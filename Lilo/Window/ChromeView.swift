@@ -23,7 +23,7 @@ final class ChromeView: NSView {
     private(set) var surfaces: [IOSurface] = []
     /// The frame each surface last presented, 0 for none, from which its age follows.
     private var presented: [Int] = []
-    private var frames = 0
+    private(set) var frames = 0
     private var front = 0
     private(set) var link: CADisplayLink?
     private(set) var timer: DispatchSourceTimer?
@@ -31,7 +31,7 @@ final class ChromeView: NSView {
     private(set) var failed = false
     private var pointerInside = false
     /// The page's cursor at its last draw.
-    private var cursor = NSCursor.arrow
+    private(set) var cursor = NSCursor.arrow
     /// The modifiers of the last input sent: a navigation the page asks for in response carries none of its own.
     private var lastModifiers: UInt32 = 0
     /// The page's keyboard focus at the last take: its editable field's box places an input method's window.
@@ -186,11 +186,9 @@ final class ChromeView: NSView {
         var wake: StitchWake?
         run { wake = try page?.wake() }
         guard let wake, !failed else { return stopFrames() }
-        let cursor = Self.cursor(wake.cursor)
-        if cursor != self.cursor {
-            self.cursor = cursor
-            if pointerInside { cursor.set() }
-        }
+        cursor = Self.cursor(wake.cursor)
+        // Against the current cursor, not the last one set: AppKit and the views beside reset it on their own.
+        if pointerInside, NSCursor.current != cursor { cursor.set() }
         if wake.kind == STITCH_WAKE_NEXT_FRAME, isShown {
             cancelTimer()
             startLink()
@@ -398,7 +396,7 @@ final class ChromeView: NSView {
 
     /// Where the page takes the pointer, its cursor, whatever the content under it asked for.
     override func cursorUpdate(with event: NSEvent) {
-        if takesPoint(convert(event.locationInWindow, from: nil)) { cursor.set() } else { super.cursorUpdate(with: event) }
+        if takesPoint(convert(event.locationInWindow, from: nil)) { cursor.set() } else { handCursorOn(event) }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -420,6 +418,15 @@ final class ChromeView: NSView {
         guard pointerInside else { return }
         pointerInside = false
         send(makeInput(STITCH_INPUT_POINTER_LEAVE, event))
+        handCursorOn(event)
+    }
+
+    /// The cursor of the view under the page where the page lets the pointer through: the arrow, unless that view sets
+    /// its own. AppKit sends the cursor update to this view, as its tracking area covers the window.
+    private func handCursorOn(_ event: NSEvent) {
+        NSCursor.arrow.set()
+        guard let root = unsafe window?.contentView, let superview = unsafe root.superview else { return }
+        unsafe root.hitTest(superview.convert(event.locationInWindow, from: nil))?.cursorUpdate(with: event)
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -338,4 +338,70 @@ final class ChromeViewTests: XCTestCase {
         try tab(shift: true)
         XCTAssertTrue(window.firstResponder === content, "Shift+Tab from the page's first element does not leave it")
     }
+    /// Moves sent to a key window, routed by AppKit to the view's tracking area: each element's cursor, a move between
+    /// two elements that changes no pixel included, the content's own cursor where the page lets the pointer through,
+    /// and the page's cursor again after something else set another.
+    func testCursorFollowsThePointerThroughTheWindow() async throws {
+        final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
+        final class Content: NSView {
+            override func updateTrackingAreas() {
+                super.updateTrackingAreas()
+                trackingAreas.forEach(removeTrackingArea)
+                addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
+            }
+            override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+        }
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.acceptsMouseMovedEvents = true
+        let content = Content(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        let chrome = ChromeView(frame: content.frame)
+        defer { chrome.close() }
+        try XCTUnwrap(window.contentView).addSubview(content)
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        var mounted = false
+        chrome.onMessage = { json in
+            if (try? JSONSerialization.jsonObject(with: json) as? [String: Any])?["payload"].flatMap({ $0 as? [String: Any] })?["event"] as? String == "chromeMounted" {
+                mounted = true
+            }
+        }
+        // Two boxes over the content with a cursor and no hover style: moving onto them draws nothing.
+        let probe = """
+            addEventListener("DOMContentLoaded", () => {
+              for (const [left, cursor] of [[600, "pointer"], [700, "text"]]) {
+                const box = document.createElement("div");
+                box.style.cssText = `position: fixed; left: ${left}px; top: 300px; width: 80px; height: 80px; z-index: 2147483647; cursor: ${cursor}`;
+                document.documentElement.append(box);
+              }
+            });
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let booted = await pollUntil { mounted && chrome.isShown }
+        XCTAssertTrue(booted, "the bundle never mounted")
+        _ = await pollUntil { chrome.link == nil }
+        func move(_ x: Double, _ y: Double) async throws -> NSCursor {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: .mouseMoved, location: chrome.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 0, pressure: 0
+            )))
+            _ = await pollUntil { chrome.link == nil }
+            return NSCursor.current
+        }
+
+        let buttonPoint = try await move(95, 22)
+        XCTAssertEqual(buttonPoint, .pointingHand, "over a button")
+        XCTAssertFalse(chrome.takesPoint(NSPoint(x: 400, y: 450)))
+        let contentPoint = try await move(400, 450)
+        XCTAssertEqual(contentPoint, .crosshair, "the content's own cursor where the page lets the pointer through")
+        let pointerBox = try await move(640, 340)
+        XCTAssertEqual(pointerBox, .pointingHand, "over a box that changes no pixel under the pointer")
+        let textBox = try await move(740, 340)
+        XCTAssertEqual(textBox, .iBeam, "from one such box to another")
+        NSCursor.arrow.set()
+        let again = try await move(741, 341)
+        XCTAssertEqual(again, .iBeam, "the page's cursor does not come back after another view set its own")
+    }
 }
