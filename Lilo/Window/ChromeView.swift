@@ -74,6 +74,9 @@ final class ChromeView: NSView {
         super.init(frame: frame)
         wakeTarget.view = self
         NotificationCenter.default.addObserver(self, selector: #selector(powerStateChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(reduceMotionChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         layer?.contentsGravity = .topLeft
@@ -97,6 +100,7 @@ final class ChromeView: NSView {
         try page.startClock()
         try page.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
         try page.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled)
+        try page.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         self.page = page
         isShown = false
         updateVisibility()
@@ -601,6 +605,11 @@ final class ChromeView: NSView {
                 view.schedule()
             }
         }
+    }
+
+    @objc private func reduceMotionChanged() {
+        run { try page?.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
+        schedule()
     }
 
     /// The DOM `key` of the keys that type no character.
