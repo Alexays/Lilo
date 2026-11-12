@@ -295,6 +295,13 @@ final class ChromeView: NSView {
         return self
     }
 
+    /// Whether the page takes `point`, in the view's coordinates, or lets it through to the content under it.
+    func takesPoint(_ point: NSPoint) -> Bool {
+        var takes = false
+        run { takes = try page?.takesPoint(x: Float(point.x), y: Float(point.y)) ?? false }
+        return takes
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
