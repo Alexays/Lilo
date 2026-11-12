@@ -2,8 +2,8 @@ import IOSurface
 import XCTest
 @testable import Lilo
 
-/// Chrome features that depend on images and DOM observers, driven through a real window: the screenshot editor and its
-/// export, a conversation's image, the page toolbar's address balance.
+/// Chrome features driven through a real window: images (the screenshot editor and its export, a conversation's image),
+/// transitions and keyframes after idle, the cursor, DOM observers, the history view and the settings' switches.
 @MainActor
 final class ChromeWindowFeatureTests: XCTestCase {
     /// A booted, revealed and settled window, what the chrome posted, and a way to read its DOM.
@@ -52,6 +52,21 @@ final class ChromeWindowFeatureTests: XCTestCase {
                 hasher.combine(bytes: unsafe UnsafeRawBufferPointer(start: surface.baseAddress + y * surface.bytesPerRow + x0 * 4, count: (x1 - x0) * 4))
             }
             return hasher.finalize()
+        }
+
+        /// How many distinct pixel values the presented frame holds in `rect`, in CSS pixels.
+        func shades(_ rect: NSRect) -> Int {
+            guard let surface = chrome.layer?.contents as? IOSurface, let scale = chrome.window?.backingScaleFactor else { return 0 }
+            surface.lock(options: .readOnly, seed: nil)
+            defer { surface.unlock(options: .readOnly, seed: nil) }
+            let x0 = max(0, Int(rect.minX * scale)), x1 = min(surface.width, Int(rect.maxX * scale))
+            let y0 = max(0, Int(rect.minY * scale)), y1 = min(surface.height, Int(rect.maxY * scale))
+            var shades = Set<UInt32>()
+            for y in y0..<max(y0, y1) {
+                let row = unsafe (surface.baseAddress + y * surface.bytesPerRow).assumingMemoryBound(to: UInt32.self)
+                for x in x0..<max(x0, x1) { shades.insert(unsafe row[x]) }
+            }
+            return shades.count
         }
 
         func mouse(_ type: NSEvent.EventType, x: Double, y: Double) throws {
@@ -310,15 +325,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
                 x: try XCTUnwrap(box["x"] as? Double), y: try XCTUnwrap(box["y"] as? Double),
                 width: try XCTUnwrap(box["width"] as? Double), height: try XCTUnwrap(box["height"] as? Double)
             ).insetBy(dx: -3, dy: -3)
-            // Nothing in the page moves for a second: its style timeline is left a second behind.
-            var idle = false
-            for _ in 0..<8 where !idle {
-                let before = shown.chrome.frames
-                try await Task.sleep(for: .seconds(1))
-                idle = shown.chrome.frames == before && shown.chrome.link == nil
-            }
-            XCTAssertTrue(idle, "the page never stayed a second without a frame")
-
+            try await idle(shown)
             let start = ContinuousClock.now
             let event = try XCTUnwrap(NSEvent.mouseEvent(
                 with: .mouseMoved, location: shown.chrome.convert(NSPoint(x: glyph.midX, y: glyph.midY), to: nil), modifierFlags: [],
@@ -328,25 +335,164 @@ final class ChromeWindowFeatureTests: XCTestCase {
             NSApp.sendEvent(event)
             shown.chrome.mouseMoved(with: event)
             // The move's wake asks for a task due at once (the restyle), whose own wake asks for frames.
-            var linkStart: Duration? = shown.chrome.link == nil ? nil : .zero
-            var looks: [Int] = []
-            var lastFrame = shown.chrome.frames
-            var linkEnd: Duration?
-            while ContinuousClock.now - start < .milliseconds(900) {
-                try await Task.sleep(for: .milliseconds(2))
-                if shown.chrome.frames != lastFrame {
-                    lastFrame = shown.chrome.frames
-                    if let look = shown.region(glyph), look != looks.last { looks.append(look) }
-                }
-                if linkStart == nil, shown.chrome.link != nil { linkStart = ContinuousClock.now - start }
-                if linkStart != nil, linkEnd == nil, shown.chrome.link == nil { linkEnd = ContinuousClock.now - start }
-            }
-            let started = try XCTUnwrap(linkStart, "\(selector): the move started no display link")
+            let played = try await sample(shown, glyph, since: start)
+            let started = try XCTUnwrap(played.started, "\(selector): the move started no display link")
             XCTAssertLessThan(started, .milliseconds(20), "\(selector): the display link started late")
-            let running = try XCTUnwrap(linkEnd, "\(selector): the display link outlives its transition")
+            let running = try XCTUnwrap(played.ended, "\(selector): the display link outlives its transition")
             XCTAssertGreaterThan(running, .milliseconds(250), "\(selector): frames stopped before the 280 ms transition ended")
             // The first look is the glyph at rest under the hover's first frame, the last the turned one.
-            XCTAssertGreaterThanOrEqual(looks.count - 2, 3, "\(selector): \(looks.count) distinct looks of the glyph, no transition between")
+            XCTAssertGreaterThanOrEqual(played.looks - 2, 3, "\(selector): \(played.looks) distinct looks of the glyph, no transition between")
+        }
+    }
+
+    /// Waits until nothing in the page has moved for a second, so its clock is left a second behind.
+    private func idle(_ shown: Shown) async throws {
+        var idle = false
+        for _ in 0..<8 where !idle {
+            let before = shown.chrome.frames
+            try await Task.sleep(for: .seconds(1))
+            idle = shown.chrome.frames == before && shown.chrome.link == nil
+        }
+        XCTAssertTrue(idle, "the page never stayed a second without a frame")
+    }
+
+    /// Watches the frames until 900 ms after `start`: when the display link started and stopped, counted from `start`,
+    /// and how many distinct looks of `rect` were drawn.
+    private func sample(_ shown: Shown, _ rect: NSRect, since start: ContinuousClock.Instant) async throws -> (started: Duration?, ended: Duration?, looks: Int) {
+        var started: Duration? = shown.chrome.link == nil ? nil : .zero
+        var ended: Duration?
+        var looks: [Int] = []
+        var lastFrame = -1
+        while ContinuousClock.now - start < .milliseconds(900) {
+            if shown.chrome.frames != lastFrame {
+                lastFrame = shown.chrome.frames
+                if let look = shown.region(rect), look != looks.last { looks.append(look) }
+            }
+            if started == nil, shown.chrome.link != nil { started = ContinuousClock.now - start }
+            if started != nil, ended == nil, shown.chrome.link == nil { ended = ContinuousClock.now - start }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        return (started, ended, looks.count)
+    }
+
+    /// A notice slides in over the page after a second without a frame: its keyframes play to the end, then frames stop.
+    func testPopoverKeyframesPlayAfterAnIdleSecond() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        try await idle(shown)
+        let start = ContinuousClock.now
+        shown.controller.bridgeRouter.send(event: "sessionRestoreDegraded", data: ["spaceName": "S"])
+        // The notice sits over the top of the page.
+        let played = try await sample(shown, NSRect(x: 0, y: 0, width: 1000, height: 160), since: start)
+        let capsule = (try await shown.evaluate("document.querySelector('.notice-capsule') !== null")) as? Bool
+        XCTAssertEqual(capsule, true, "the notice never showed")
+        let started = try XCTUnwrap(played.started, "the notice started no display link")
+        XCTAssertLessThan(started, .milliseconds(100), "the display link started late")
+        let ended = try XCTUnwrap(played.ended, "the display link outlives the notice's keyframes")
+        XCTAssertGreaterThan(ended, .milliseconds(180), "frames stopped before the 220 ms keyframes ended")
+        XCTAssertGreaterThanOrEqual(played.looks - 2, 3, "\(played.looks) distinct looks of the notice, no keyframes between")
+    }
+
+    /// A tab dragged after a second without a frame opens the bottom bar's spaces as a drop zone: its keyframes play.
+    func testDropZoneOpensWhenATabIsDragged() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        // The default browser invitation covers the top of the tab list in a test host.
+        shown.controller.bridgeRouter.send(event: "defaultBrowserStatusLoaded", data: ["isDefault": true, "shouldInvite": false])
+        let tabId = try XCTUnwrap(shown.controller.tabManager.activeOpenTabId)
+        let space = try XCTUnwrap(shown.controller.tabManager.currentSpaceId)
+        // A second space puts the spaces, the tab's drop zone, in the bottom bar.
+        try shown.controller.createSpace(name: "T", icon: "", color: "#5865f2", isPrivate: false, targetProfileId: nil)
+        shown.controller.switchToSpace(space)
+        var found: [String: Any]?
+        _ = await pollUntil {
+            found = try? await shown.evaluate("""
+                (() => {
+                  const row = document.querySelector('[data-tab-id="\(tabId.uuidString)"]')?.getBoundingClientRect();
+                  const zone = document.querySelector(".space-icons")?.getBoundingClientRect();
+                  return row && zone?.width ? { x: row.x + row.width / 2, y: row.y + row.height / 2,
+                                                zone: [zone.x, zone.y, zone.width, zone.height] } : null;
+                })()
+                """) as? [String: Any]
+            return found != nil
+        }
+        let row = try XCTUnwrap(found, "no row for the tab, or no spaces in the bottom bar")
+        let x = try XCTUnwrap(row["x"] as? Double), y = try XCTUnwrap(row["y"] as? Double)
+        let zone = try XCTUnwrap(row["zone"] as? [Double])
+        try await idle(shown)
+        let start = ContinuousClock.now
+        try shown.mouse(.leftMouseDown, x: x, y: y)
+        for step in [3.0, 8, 14, 20] { try shown.mouse(.leftMouseDragged, x: x, y: y + step) }
+        defer { try? shown.mouse(.leftMouseUp, x: x, y: y + 20) }
+        let played = try await sample(shown, NSRect(x: zone[0], y: zone[1], width: zone[2], height: zone[3]).insetBy(dx: -2, dy: -2), since: start)
+        let opened = (try await shown.evaluate("document.querySelector('.space-icons.drag-active') !== null")) as? Bool
+        XCTAssertEqual(opened, true, "the drag opened no drop zone")
+        let started = try XCTUnwrap(played.started, "the drag started no display link")
+        XCTAssertLessThan(started, .milliseconds(100), "the display link started late")
+        XCTAssertGreaterThanOrEqual(played.looks - 2, 3, "\(played.looks) distinct looks of the drop zone, no keyframes between")
+    }
+
+    /// The history view lists the profile's visits, and draws them.
+    func testHistoryShowsItsVisits() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        let history = try XCTUnwrap(shown.controller.profileContext?.history)
+        try history.recordVisit(url: "https://a.example/one", title: "Alpha page")
+        try history.recordVisit(url: "https://b.example/two", title: "Beta page")
+        shown.controller.bridgeRouter.send(event: "openHistory", data: [:])
+        var label: [String: Any]?
+        let listed = await pollUntil {
+            label = try? await shown.evaluate("""
+                (() => {
+                  const label = [...document.querySelectorAll(".row .label")].find((label) => label.textContent.includes("Alpha page"));
+                  const rect = label?.getBoundingClientRect();
+                  return rect?.width ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+                })()
+                """) as? [String: Any]
+            return label != nil
+        }
+        XCTAssertTrue(listed, "the history view never listed the visit")
+        let box = try XCTUnwrap(label)
+        let rect = NSRect(
+            x: try XCTUnwrap(box["x"] as? Double), y: try XCTUnwrap(box["y"] as? Double),
+            width: try XCTUnwrap(box["width"] as? Double), height: try XCTUnwrap(box["height"] as? Double)
+        )
+        // Text drawn in the row's label leaves many shades; a blank view leaves one.
+        _ = await pollUntil { shown.shades(rect) > 8 }
+        let shades = shown.shades(rect)
+        XCTAssertGreaterThan(shades, 8, "the visit's label is blank: \(shades) shades in \(rect)")
+    }
+
+    /// The settings' switches show the state script gives them: a checked one fills with the accent, an unchecked one
+    /// stays grey. The general section opens with switches on.
+    func testSettingsSwitchesShowTheirState() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        shown.controller.bridgeRouter.send(event: "openSettings", data: [:])
+        var tracks: [[String: Any]] = []
+        let opened = await pollUntil {
+            tracks = (try? await shown.evaluate("""
+                [...document.querySelectorAll(".ui-toggle")].map((toggle) => {
+                  const rect = toggle.querySelector(".ui-toggle-track").getBoundingClientRect();
+                  return { checked: toggle.querySelector("input").matches(":checked"), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+                }).filter((track) => track.width > 0 && track.y > 0 && track.y < 680)
+                """)) as? [[String: Any]] ?? []
+            return tracks.contains { $0["checked"] as? Bool == true }
+        }
+        XCTAssertTrue(opened, "the settings show no checked switch: \(tracks)")
+        _ = await pollUntil { shown.chrome.link == nil }
+        for track in tracks {
+            let checked = try XCTUnwrap(track["checked"] as? Bool)
+            let x = try XCTUnwrap(track["x"] as? Double), y = try XCTUnwrap(track["y"] as? Double)
+            let height = try XCTUnwrap(track["height"] as? Double)
+            // Beside the knob: on the left when checked, on the right when not.
+            let fill = try XCTUnwrap(shown.pixel(checked ? x + 4 : x + 28, y + height / 2))
+            let saturation = max(fill[0], fill[1], fill[2]) - min(fill[0], fill[1], fill[2])
+            if checked {
+                XCTAssertGreaterThan(saturation, 60, "a checked switch at \(x), \(y) is not filled with the accent: \(fill)")
+            } else {
+                XCTAssertLessThan(saturation, 30, "an unchecked switch at \(x), \(y) shows a color: \(fill)")
+            }
         }
     }
 
@@ -415,9 +561,8 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let opened = await pollUntil { (try? await shown.evaluate("document.activeElement?.localName")) as? String == "input" }
         XCTAssertTrue(opened, "the command bar has no field")
         let field = try await move(to: try await point(":focus"))
-        XCTExpectFailure("Stitch reports `cursor: auto` as AUTO over a field, where Chrome shows an I-beam") {
-            XCTAssertEqual(field.shown, field.expected, "over the command bar's field, \(field.element)")
-        }
+        XCTAssertEqual(field.expected, .iBeam, "over the command bar's field, \(field.element)")
+        XCTAssertEqual(field.shown, .iBeam, "over the command bar's field, \(field.element)")
     }
 
     /// The address in the page toolbar changes: the mutations reach an observer of the toolbar, as they reach the one
