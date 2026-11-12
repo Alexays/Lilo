@@ -201,7 +201,9 @@ final class ChromeView: NSView {
             let range = wake.pace == STITCH_PACE_HALF ? CAFrameRateRange(minimum: half, maximum: half, preferred: half) : .default
             if let link, link.preferredFrameRateRange.maximum != range.maximum { link.preferredFrameRateRange = range }
         } else if wake.kind == STITCH_WAKE_AT {
-            stopLink()
+            // A task due before the next refresh leaves a running display link on: the animation's frames go on around it.
+            let refresh = UInt64(1_000_000_000 / max(unsafe window?.screen?.maximumFramesPerSecond ?? 60, 1))
+            if wake.at_ns > StitchScriptPage.now + refresh { stopLink() }
             armTimer(at: wake.at_ns)
         } else {
             stopFrames()
