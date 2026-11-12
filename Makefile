@@ -46,6 +46,12 @@ VT_STAMP := Vendor/.ghostty-sha
 WEBKIT_FORK_URL :=
 WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
+# Stitch, the engine this branch moves to (MIGRATION.md): its C embedding library, built from STITCH_COMMIT of a Stitch
+# checkout. Until Stitch publishes it there is no prebuilt artifact: once it does, stitch-build downloads a
+# checksum-pinned one as vt-build does.
+STITCH_DIR := ../Stitch
+STITCH_COMMIT := f03d18e6b1afa122898a72f5438cdbe43e163e17
+STITCH_STAMP := Vendor/.stitch-commit
 DMGBUILD_DIR := build/dmgbuild
 # The Bitwarden-compatible server ext-e2e-passwords signs into. It publishes no macOS binary: built from this source
 # tarball (Rust from rustup, the toolchain its rust-toolchain.toml pins), self-contained with SQLite and OpenSSL inside.
@@ -93,7 +99,7 @@ TEST_WORKERS = $(shell sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl
 .PHONY: help site-release-import validate validate-ui swiftlint project-sync ui-build ui-watch ui-dev ui-lint ui-test e2e e2e-energy \
 	swift-test swift-test-slow blocker-coverage blocker-bench script-bench speedometer-bench page-bench preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
 	chrome-contracts chrome-smoke public-suffix-list app install install-debug xcode-build xcode-build-release \
-	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork bootstrap ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test agent-call \
+	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-clean bootstrap ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test agent-call \
 	logs logs-stream site-dev site-dev-stop site-preview site-native-preview site-generate site-check site-fix site-test site-e2e site-release-capture site-capture-server site-capture-deps site-lock site-audit site-add-svelte site-playground-deps site-demo-icons site-deploy site-deploy-check emoji-data password-manager-icons \
 	docs-dev docs-build docs-check docs-test docs-preview docs-deploy-check docs-deploy docs-translate docs-eval docs-lock \
 	hooks-install hooks-test lint-commit-message lint-commits \
@@ -128,7 +134,7 @@ hooks-test:
 
 ## Check the prerequisites, then fetch and build what a fresh clone needs (npm deps, libghostty-vt, UI bundle, bridge)
 bootstrap:
-	@scripts/bootstrap.sh "$(UI_DEPS) $(BRIDGE_DEPS)" "vt-build $(UI_STAMP) $(BRIDGE_STAMP) $(SWIFTLINT) $(XCODEGEN)"
+	@scripts/bootstrap.sh "$(UI_DEPS) $(BRIDGE_DEPS)" "vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(SWIFTLINT) $(XCODEGEN)"
 
 # The app embeds the UI and bridge builds, rebuilt only when their sources changed; swift-test builds the app.
 # The lint and the JS tests run beside the other steps, their output shown on failure.
@@ -310,7 +316,7 @@ e2e-energy:
 	@scripts/energy_idle_check.sh --idle $(or $(IDLE),45) --tabs $(or $(TABS),3) $(if $(filter 0,$(TERMINAL)),--no-terminal)
 
 ## Build the app and its tests for the targets that run them
-test-build: vt-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+test-build: vt-build stitch-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(TEST_CONFIG) build-for-testing -quiet
 
 # RESULT_BUNDLE=path writes an .xcresult bundle (used by CI to upload results on failure).
@@ -403,7 +409,7 @@ ext-bridge-test: $(BRIDGE_DEPS)
 	@npm --prefix $(BRIDGE_DIR) test
 
 ## Install the most used Chrome Web Store extensions and the MV3 probe in parallel runs, and check they run and what a few do on a page (network; TOP=100 IDS=a,b SHARDS=6)
-ext-smoke: vt-build $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+ext-smoke: vt-build stitch-build $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(TEST_LOCK) node scripts/ext-smoke.mjs --top '$(or $(TOP),100)' --ids '$(IDS)' --shards '$(or $(SHARDS),6)'
 
 ## Unattended ext-smoke of the top 500 (TOP=1000 for every listed one); report in .derived.noindex/ext-smoke/report.txt, non-zero exit on a regression
@@ -415,7 +421,7 @@ ext-smoke-pr:
 	@$(MAKE) --no-print-directory ext-smoke SHARDS=2 IDS="$$(grep -v '^#' LiloTests/Extensions/smoke-sentinels.txt | cut -d' ' -f1 | paste -sd, -)"
 
 ## Sign Bitwarden from the store into a local Vaultwarden, fill and save a login, then relaunch on a changed prelude (store download)
-ext-e2e-passwords: vt-build $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(VAULTWARDEN)
+ext-e2e-passwords: vt-build stitch-build $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(VAULTWARDEN)
 	@security verify-cert -q -c $(VAULTWARDEN_CERT) -p ssl -s 127.0.0.1 >/dev/null 2>&1 \
 		|| { echo "make ext-e2e-passwords: no trusted, unexpired $(VAULTWARDEN_CERT): run make ext-e2e-passwords-trust once." >&2; exit 1; }
 	@NODE_EXTRA_CA_CERTS='$(abspath $(VAULTWARDEN_CERT))' $(TEST_LOCK) node scripts/ext-e2e-passwords.mjs '$(abspath $(VAULTWARDEN))' '$(abspath $(VAULTWARDEN_CERT))'
@@ -466,24 +472,24 @@ public-suffix-list:
 	@node $(BRIDGE_DIR)/scripts/public-suffix-list.mjs
 
 ## Build the debug app bundle under build/debug
-app: vt-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+app: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh debug
 
 ## Install the release app to /Applications/Lilo.app, replacing the DMG's copy
-install: vt-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+install: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh release install
 
 ## Install the debug app to ~/Applications/Lilo.app
-install-debug: vt-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+install-debug: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh debug install
 
 ## Run the Debug xcodebuild directly
-xcode-build: vt-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+xcode-build: vt-build stitch-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(XCODEBUILD) -configuration Debug \
 		$(DEBUG_SIGNING) build
 
 ## Run the Release xcodebuild directly
-xcode-build-release: vt-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+xcode-build-release: vt-build stitch-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(XCODEBUILD) -configuration Release build
 
 # The full app bundle is required: `swift run` lacks Info.plist and the bundle resources.
@@ -503,17 +509,17 @@ agent-call:
 	@node scripts/agent_call.mjs build/debug/export/Lilo.app/Contents/MacOS/lilo-mcp "$(CALLS)"
 
 ## Build the UI bundle and create release artifacts
-release: vt-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
+release: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
 	@scripts/build-app.sh release
 
 ## Build the UI bundle and notarize the release artifacts
-release-notarize: vt-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
+release-notarize: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
 	@scripts/build-app.sh release notarize
 
 # CI's release path: the UI is built or restored beforehand and the committed bridge bundles are checked
 # against bridge-src on main, so neither needs npm here.
 ## Archive and export the release app from the UI already built (CI)
-release-archive: release-media-stage vt-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(if $(WEBKIT_FORK_URL),webkit-fork)
+release-archive: release-media-stage vt-build stitch-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(if $(WEBKIT_FORK_URL),webkit-fork)
 	@scripts/build-app.sh release
 
 # dmgbuild writes the window layout into .DS_Store itself, so no Finder or AppleScript is involved.
@@ -535,6 +541,30 @@ dmg-background:
 ## Regenerate tab bridge TS+Swift from bridge-schema/tab.json
 bridge-gen:
 	@node scripts/generate_bridge_protocol.mjs
+
+# A no-op once the stamp matches STITCH_COMMIT. The commit is read out of STITCH_DIR with git archive, which writes nothing
+# there; cargo's target sits in build/ and goes once the library is copied. Stitch's `embed` profile unwinds, turning an
+# engine panic into an error code where `release` would abort the app. Apple silicon only.
+## Build Stitch's embedding library (Vendor/StitchEmbed) from STITCH_DIR at STITCH_COMMIT with cargo
+stitch-build:
+	@[ "$$(cat $(STITCH_STAMP) 2>/dev/null)" = "$(STITCH_COMMIT)" ] && [ -f Vendor/StitchEmbed/libstitch_embed.a ] && exit 0; \
+	[ "$$(uname -m)" = arm64 ] || { echo "make stitch-build: Stitch builds on Apple silicon only." >&2; exit 1; }; \
+	command -v cargo >/dev/null || { echo "make stitch-build: building Stitch needs Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
+	git -C '$(STITCH_DIR)' cat-file -e '$(STITCH_COMMIT)^{commit}' 2>/dev/null \
+		|| { echo "make stitch-build: $(STITCH_DIR) has no commit $(STITCH_COMMIT): pass STITCH_DIR=<a Stitch checkout>." >&2; exit 1; }; \
+	set -e; /bin/rm -rf build/stitch-src build/stitch-cargo; mkdir -p build/stitch-src Vendor; \
+	git -C '$(STITCH_DIR)' archive $(STITCH_COMMIT) | tar -x -C build/stitch-src; \
+	(cd build/stitch-src && CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR='$(CURDIR)/build/stitch-cargo' \
+		cargo rustc -p stitch-embed --profile embed --locked --crate-type staticlib); \
+	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/include; \
+	/bin/cp -f build/stitch-cargo/embed/libstitch_embed.a Vendor/StitchEmbed/; \
+	/bin/cp -f build/stitch-src/crates/stitch-embed/include/stitch.h Vendor/StitchEmbed/include/; \
+	printf 'module StitchC {\n    header "stitch.h"\n    export *\n}\n' > Vendor/StitchEmbed/include/module.modulemap; \
+	/bin/rm -rf build/stitch-src build/stitch-cargo; echo $(STITCH_COMMIT) > $(STITCH_STAMP)
+
+## Remove Stitch's embedding library, which the next build makes again
+stitch-clean:
+	@/bin/rm -rf Vendor/StitchEmbed $(STITCH_STAMP)
 
 # A no-op once the stamp matches GHOSTTY_SHA. It builds from source when VT_FROM_SOURCE=1, and when
 # the download fails (release not published yet, no network) or does not match VT_SHA256.
