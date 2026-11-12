@@ -1,0 +1,452 @@
+import IOSurface
+import XCTest
+@testable import Lilo
+
+/// Chrome features that depend on images and DOM observers, driven through a real window: the screenshot editor and its
+/// export, a conversation's image, the page toolbar's address balance.
+@MainActor
+final class ChromeWindowFeatureTests: XCTestCase {
+    /// A booted, revealed and settled window, what the chrome posted, and a way to read its DOM.
+    @MainActor
+    private final class Shown {
+        let browser: TemporaryBrowserContext
+        let controller: MainWindowController
+        var actions: [(action: String, payload: [String: Any])] = []
+
+        init(_ browser: TemporaryBrowserContext, _ controller: MainWindowController) {
+            self.browser = browser
+            self.controller = controller
+        }
+
+        var chrome: ChromeView { controller.chromeView }
+
+        /// The value of a script expression in the page, as JSON gives it back.
+        func evaluate(_ expression: String) async throws -> Any? {
+            actions.removeAll { $0.action == "probeEval" }
+            chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: ["event": "probeEval", "expression": expression]))
+            _ = await pollUntil { self.actions.contains { $0.action == "probeEval" } }
+            return actions.last { $0.action == "probeEval" }?.payload["value"]
+        }
+
+        /// The color of the presented frame at a point of the page, in CSS pixels: (red, green, blue, alpha).
+        func pixel(_ x: Double, _ y: Double) -> [Int]? {
+            guard let surface = chrome.layer?.contents as? IOSurface, let scale = chrome.window?.backingScaleFactor else { return nil }
+            surface.lock(options: .readOnly, seed: nil)
+            defer { surface.unlock(options: .readOnly, seed: nil) }
+            let offset = Int(y * scale) * surface.bytesPerRow + Int(x * scale) * 4
+            guard offset >= 0, offset + 4 <= surface.allocationSize else { return nil }
+            let bytes = unsafe surface.baseAddress.assumingMemoryBound(to: UInt8.self)
+            return unsafe [Int(bytes[offset + 2]), Int(bytes[offset + 1]), Int(bytes[offset]), Int(bytes[offset + 3])]
+        }
+
+        /// A digest of the presented frame's pixels in `rect`, in CSS pixels.
+        func region(_ rect: NSRect) -> Int? {
+            guard let surface = chrome.layer?.contents as? IOSurface, let scale = chrome.window?.backingScaleFactor else { return nil }
+            surface.lock(options: .readOnly, seed: nil)
+            defer { surface.unlock(options: .readOnly, seed: nil) }
+            let x0 = max(0, Int(rect.minX * scale)), x1 = min(surface.width, Int(rect.maxX * scale))
+            let y0 = max(0, Int(rect.minY * scale)), y1 = min(surface.height, Int(rect.maxY * scale))
+            guard x1 > x0, y1 > y0 else { return nil }
+            var hasher = Hasher()
+            for y in y0..<y1 {
+                hasher.combine(bytes: unsafe UnsafeRawBufferPointer(start: surface.baseAddress + y * surface.bytesPerRow + x0 * 4, count: (x1 - x0) * 4))
+            }
+            return hasher.finalize()
+        }
+
+        func mouse(_ type: NSEvent.EventType, x: Double, y: Double) throws {
+            let window = try XCTUnwrap(chrome.window)
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: chrome.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            )))
+        }
+
+        func key(_ characters: String, _ keyCode: UInt16) throws {
+            let window = try XCTUnwrap(chrome.window)
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                    isARepeat: false, keyCode: keyCode
+                )))
+            }
+        }
+
+        func close() {
+            controller.window?.orderOut(nil)
+            browser.tearDown()
+        }
+    }
+
+    /// An opaque PNG of `width` by `height` pixels in one color.
+    private static func png(width: Int, height: Int, color: NSColor) throws -> Data {
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        color.setFill()
+        NSRect(x: 0, y: 0, width: width, height: height).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+    }
+
+    private static func isRed(_ pixel: [Int]?) -> Bool {
+        guard let pixel else { return false }
+        return pixel[0] > 200 && pixel[1] < 60 && pixel[2] < 60
+    }
+
+    private func show(layout: TabLayout = .default, url: URL? = URL(string: "about:blank"), agents: Bool = false) async throws -> Shown {
+        let browser = try await TemporaryBrowserContext()
+        let context = browser.context
+        if agents { context.settingsStore?.set("agentsEnabled", value: "true") }
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = MainWindowController(context: context)
+        controller.tabLayout = layout
+        let shown = Shown(browser, controller)
+        let window = try XCTUnwrap(controller.window)
+        // At the screen's origin window and screen points agree.
+        window.setFrame(NSRect(x: 0, y: 0, width: 1000, height: 700), display: false)
+        controller.setupBridgeEarly()
+        controller.setupBridgeLate()
+        let route = shown.chrome.onMessage
+        shown.chrome.onMessage = { [weak shown] json in
+            if let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any], let action = message["action"] as? String {
+                shown?.actions.append((action, message["payload"] as? [String: Any] ?? [:]))
+            }
+            route?(json)
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probeEval") return receive(message);
+                let value;
+                try { value = Function("return (" + message.expression + ")")(); } catch (error) { value = "error: " + error; }
+                webkit.messageHandlers.lilo.postMessage({ action: "probeEval", payload: { value: value ?? null } });
+              };
+            })();
+            """
+        try shown.chrome.load(bootstrap: MainWindowController.buildBootstrapScript(
+            sidebarWidth: controller.sidebarExpandedWidth, windowBackgroundColor: "", tabLayout: controller.shownTabLayout
+        ) + probe)
+        controller.setupViews()
+        context.windows.add(controller)
+        controller.switchToSpace(space.id)
+        _ = controller.createTabStateFirst(url: url)
+        let ready = await pollUntil { controller.didReceiveChromeReady }
+        XCTAssertTrue(ready, "the bootstrap never posted ready")
+        controller.sendInitialState()
+        window.orderFrontRegardless()
+        let revealed = await pollUntil { controller.didChromeVisualReady && shown.chrome.isShown }
+        XCTAssertTrue(revealed, "the chrome never revealed itself")
+        _ = await pollUntil { shown.chrome.link == nil }
+        return shown
+    }
+
+    /// Opens the editor on a copied 400 by 300 red capture, as the capture card's Edit does.
+    private func openEditor(_ shown: Shown) async throws -> [String: Any] {
+        let capture = ChromeUIResources.publishScreenshot(try Self.png(width: 400, height: 300, color: .red))
+        shown.controller.copiedCaptures[capture.id] = (capture.url, "capture.png")
+        shown.controller.editCopiedCapture(captureId: capture.id)
+        var image: [String: Any]?
+        let opened = await pollUntil {
+            image = try? await shown.evaluate("""
+                (() => {
+                  const image = document.querySelector(".screenshot-editor img.base");
+                  if (!image?.complete || !image.naturalWidth) return null;
+                  const rect = image.getBoundingClientRect();
+                  const layer = document.querySelector(".screenshot-editor .anno-layer");
+                  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, naturalWidth: image.naturalWidth,
+                           naturalHeight: image.naturalHeight, viewBox: layer?.getAttribute("viewBox") ?? "" };
+                })()
+                """) as? [String: Any]
+            return image?["viewBox"] as? String == "0 0 400 300"
+        }
+        XCTAssertTrue(opened, "the editor never sized its layer to the capture: \(String(describing: image))")
+        _ = await pollUntil { shown.chrome.link == nil }
+        return try XCTUnwrap(image)
+    }
+
+    func testScreenshotEditorShowsTheCaptureAtItsShape() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        let image = try await openEditor(shown)
+        XCTAssertEqual(image["naturalWidth"] as? Int, 400)
+        XCTAssertEqual(image["naturalHeight"] as? Int, 300)
+        let x = try XCTUnwrap(image["x"] as? Double), y = try XCTUnwrap(image["y"] as? Double)
+        let width = try XCTUnwrap(image["width"] as? Double), height = try XCTUnwrap(image["height"] as? Double)
+        XCTAssertGreaterThan(width, 100)
+        XCTAssertEqual(width / height, 4.0 / 3.0, accuracy: 0.02, "the capture shows out of its shape: \(width) x \(height)")
+        let painted = await pollUntil { Self.isRed(shown.pixel(x + width / 2, y + height / 2)) }
+        XCTAssertTrue(painted, "the capture's box shows \(String(describing: shown.pixel(x + width / 2, y + height / 2)))")
+    }
+
+    /// A rectangle drawn over the capture, then Copy: the PNG handed to the host is the capture's size, red, with the
+    /// rectangle baked in.
+    func testScreenshotExportBakesTheAnnotations() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        let image = try await openEditor(shown)
+        let x = try XCTUnwrap(image["x"] as? Double), y = try XCTUnwrap(image["y"] as? Double)
+        let width = try XCTUnwrap(image["width"] as? Double), height = try XCTUnwrap(image["height"] as? Double)
+        shown.controller.focusChrome()
+        try shown.key("r", 15)
+        try shown.mouse(.leftMouseDown, x: x + width / 4, y: y + height / 4)
+        try shown.mouse(.leftMouseDragged, x: x + width / 2, y: y + height / 2)
+        try shown.mouse(.leftMouseDragged, x: x + width * 3 / 4, y: y + height * 3 / 4)
+        try shown.mouse(.leftMouseUp, x: x + width * 3 / 4, y: y + height * 3 / 4)
+        let drawn = await pollUntil { (try? await shown.evaluate("document.querySelectorAll('.screenshot-editor .anno-layer > *').length")) as? Int ?? 0 > 0 }
+        XCTAssertTrue(drawn, "the drag drew no rectangle")
+
+        let button = try await shown.evaluate("""
+            (() => {
+              const button = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Copy");
+              const rect = button?.getBoundingClientRect();
+              return rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
+            })()
+            """)
+        let copy = try XCTUnwrap(button as? [String: Any], "no Copy button")
+        let copyX = try XCTUnwrap(copy["x"] as? Double), copyY = try XCTUnwrap(copy["y"] as? Double)
+        try shown.mouse(.leftMouseDown, x: copyX, y: copyY)
+        try shown.mouse(.leftMouseUp, x: copyX, y: copyY)
+        // The editor says when it cannot flatten the capture: no wait for a copy that never comes.
+        let settled = await pollUntil {
+            if shown.actions.contains(where: { $0.action == "screenshot.copy" }) { return true }
+            return (try? await shown.evaluate("document.body.innerText.includes('Could not export')")) as? Bool == true
+        }
+        XCTAssertTrue(settled, "the copy neither reached the host nor failed")
+        let url = shown.actions.last { $0.action == "screenshot.copy" }?.payload["dataURL"] as? String
+        let rep = url?.split(separator: ",", maxSplits: 1).last.flatMap { Data(base64Encoded: String($0)) }.flatMap(NSBitmapImageRep.init(data:))
+        let color = { (x: Int, y: Int) -> [Int]? in
+            guard let pixel = rep?.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return nil }
+            return [pixel.redComponent, pixel.greenComponent, pixel.blueComponent].map { Int($0 * 255) }
+        }
+        XCTExpectFailure("Stitch has no canvas 2D context, toDataURL or XMLSerializer: the editor cannot flatten") {
+            XCTAssertNotNil(rep, "the copy holds no flattened image")
+            XCTAssertEqual(rep?.pixelsWide, 400)
+            XCTAssertEqual(rep?.pixelsHigh, 300)
+            XCTAssertTrue(Self.isRed(color(200, 150)), "the export's middle is \(String(describing: color(200, 150))), not the capture")
+            XCTAssertFalse(Self.isRed(color(200, 75)), "the rectangle's top edge is not in the export")
+        }
+    }
+
+    /// Images an agent replies with take their natural size and shape in the thread: a file of its project, and one
+    /// inline as a data: URL.
+    func testConversationImageTakesItsNaturalSize() async throws {
+        let shown = try await show(agents: true)
+        defer { shown.close() }
+        let project = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: project) }
+        let file = project.appending(path: "chart.png")
+        try Self.png(width: 240, height: 120, color: .red).write(to: file)
+        let started = await shown.controller.startConversation(agentId: "test", cwd: project.path, activate: true)
+        let tab = try XCTUnwrap(started)
+        // The thread the chrome receives when it shows the conversation, as a restored one.
+        let data = try Self.png(width: 90, height: 60, color: .red).base64EncodedString()
+        try XCTUnwrap(shown.browser.context.conversations.conversations[tab.id]).log = [
+            ["type": "resource_link", "uri": file.absoluteString, "name": "chart.png"],
+            ["type": "image", "data": data, "mimeType": "image/png"],
+        ].map { ACPConnection.Payload(value: ["sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": $0]) }
+        var images: [[String: Any]] = []
+        let settled = await pollUntil {
+            images = (try? await shown.evaluate("""
+                [...document.querySelectorAll(".thread .thumb, .thread .unavailable")].map((element) => {
+                  const rect = (element.querySelector("img") ?? element).getBoundingClientRect();
+                  return { sized: element.matches(".sized"), failed: element.matches(".unavailable"), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+                })
+                """)) as? [[String: Any]] ?? []
+            return images.count == 2 && images.allSatisfy { $0["sized"] as? Bool == true || $0["failed"] as? Bool == true }
+        }
+        XCTAssertTrue(settled, "the thread never showed both images: \(images)")
+        let fileImage = try XCTUnwrap(images.first)
+        XCTAssertEqual(fileImage["sized"] as? Bool, true, "the project's image never took its natural size")
+        let width = try XCTUnwrap(fileImage["width"] as? Double), height = try XCTUnwrap(fileImage["height"] as? Double)
+        // Its box is 240 px wide, its 1 px border included.
+        XCTAssertEqual(width, 238, accuracy: 1)
+        XCTAssertEqual(width / height, 2, accuracy: 0.02)
+        let x = try XCTUnwrap(fileImage["x"] as? Double), y = try XCTUnwrap(fileImage["y"] as? Double)
+        _ = await pollUntil { shown.chrome.link == nil }
+        let painted = await pollUntil { Self.isRed(shown.pixel(x + width / 2, y + height / 2)) }
+        XCTAssertTrue(painted, "the image's box shows \(String(describing: shown.pixel(x + width / 2, y + height / 2)))")
+        XCTExpectFailure("Stitch hands a data: URL to the host's loader instead of decoding it: the image fails") {
+            XCTAssertEqual(images.last?["sized"] as? Bool, true, "the inline image never took its natural size")
+            XCTAssertEqual(images.last?["width"] as? Double ?? 0, 88, accuracy: 1)
+        }
+    }
+
+    /// A hover transition started after a long idle plays: after a second with no frame, the pointer onto the new-tab
+    /// row's plus and onto the library button's arrow, each turning over 280 ms, keeps frames coming for that long, draws
+    /// the glyph at several points between its two ends, then stops the display link.
+    func testHoverTransitionsPlayAfterAnIdleSecond() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        // A finished download puts the library button, with its arrow, in the bottom bar.
+        shown.controller.bridgeRouter.send(event: "downloadsSnapshot", data: ["items": [[
+            "id": 1, "url": "https://a.example/file.zip", "filename": "file.zip", "bytesReceived": 10, "totalBytes": 10,
+            "state": "complete", "startedAt": 1, "endedAt": 2, "fileMissing": false, "source": "url",
+        ]]])
+        // The default browser invitation covers the top of the tab list in a test host.
+        shown.controller.bridgeRouter.send(event: "defaultBrowserStatusLoaded", data: ["isDefault": true, "shouldInvite": false])
+        let window = try XCTUnwrap(shown.controller.window)
+        for selector in [".new-tab-row .plus-glyph", ".download-btn-wrap .bottom-btn"] {
+            var found: [String: Any]?
+            _ = await pollUntil {
+                found = try? await shown.evaluate("""
+                    (() => {
+                      const rect = document.querySelector(\(String(reflecting: selector)))?.getBoundingClientRect();
+                      return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+                    })()
+                    """) as? [String: Any]
+                return found != nil
+            }
+            let box = try XCTUnwrap(found, "nothing matches \(selector)")
+            let glyph = NSRect(
+                x: try XCTUnwrap(box["x"] as? Double), y: try XCTUnwrap(box["y"] as? Double),
+                width: try XCTUnwrap(box["width"] as? Double), height: try XCTUnwrap(box["height"] as? Double)
+            ).insetBy(dx: -3, dy: -3)
+            // Nothing in the page moves for a second: its style timeline is left a second behind.
+            var idle = false
+            for _ in 0..<8 where !idle {
+                let before = shown.chrome.frames
+                try await Task.sleep(for: .seconds(1))
+                idle = shown.chrome.frames == before && shown.chrome.link == nil
+            }
+            XCTAssertTrue(idle, "the page never stayed a second without a frame")
+
+            let start = ContinuousClock.now
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .mouseMoved, location: shown.chrome.convert(NSPoint(x: glyph.midX, y: glyph.midY), to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 0, pressure: 0
+            ))
+            NSApp.sendEvent(event)
+            shown.chrome.mouseMoved(with: event)
+            // The move's wake asks for a task due at once (the restyle), whose own wake asks for frames.
+            var linkStart: Duration? = shown.chrome.link == nil ? nil : .zero
+            var looks: [Int] = []
+            var lastFrame = shown.chrome.frames
+            var linkEnd: Duration?
+            while ContinuousClock.now - start < .milliseconds(900) {
+                try await Task.sleep(for: .milliseconds(2))
+                if shown.chrome.frames != lastFrame {
+                    lastFrame = shown.chrome.frames
+                    if let look = shown.region(glyph), look != looks.last { looks.append(look) }
+                }
+                if linkStart == nil, shown.chrome.link != nil { linkStart = ContinuousClock.now - start }
+                if linkStart != nil, linkEnd == nil, shown.chrome.link == nil { linkEnd = ContinuousClock.now - start }
+            }
+            let started = try XCTUnwrap(linkStart, "\(selector): the move started no display link")
+            XCTAssertLessThan(started, .milliseconds(20), "\(selector): the display link started late")
+            let running = try XCTUnwrap(linkEnd, "\(selector): the display link outlives its transition")
+            XCTAssertGreaterThan(running, .milliseconds(250), "\(selector): frames stopped before the 280 ms transition ended")
+            // The first look is the glyph at rest under the hover's first frame, the last the turned one.
+            XCTAssertGreaterThanOrEqual(looks.count - 2, 3, "\(selector): \(looks.count) distinct looks of the glyph, no transition between")
+        }
+    }
+
+    /// The pointer over a tab, a button, the sidebar's resize handle, the content, then the command bar's field: the view
+    /// takes the cursor the CSS of the element under the pointer asks for, `auto` read as Chrome does (an I-beam over a
+    /// field), and gives the content's back. A test host is not the active app, so tracking areas stay off: the moves go to
+    /// the window, then to the view as its tracking area would.
+    func testCursorFollowsThePointer() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        var tabs: [UUID] = []
+        for _ in 0..<12 { tabs += [try XCTUnwrap(shown.controller.createTabStateFirst(url: URL(string: "about:blank"), activate: false)?.id)] }
+        // Below the default browser drawer, which covers the first rows of the list in a test host.
+        let row = "[data-tab-id=\"\(tabs[10].uuidString)\"]"
+        _ = await pollUntil { (try? await shown.evaluate("document.querySelector(\(String(reflecting: row))) !== null")) as? Bool == true }
+        _ = await pollUntil { shown.chrome.link == nil }
+        let window = try XCTUnwrap(shown.controller.window)
+        func point(_ selector: String) async throws -> NSPoint {
+            let found = try await shown.evaluate("""
+                (() => {
+                  const rect = document.querySelector(\(String(reflecting: selector)))?.getBoundingClientRect();
+                  return rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
+                })()
+                """)
+            let rect = try XCTUnwrap(found as? [String: Any], "nothing matches \(selector)")
+            return NSPoint(x: try XCTUnwrap(rect["x"] as? Double), y: try XCTUnwrap(rect["y"] as? Double))
+        }
+        /// Moves the pointer to `point`: the cursor the view set, and the one Chrome shows for the element under it.
+        func move(to point: NSPoint) async throws -> (shown: NSCursor, expected: NSCursor, element: String) {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .mouseMoved, location: shown.chrome.convert(point, to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 0, pressure: 0
+            ))
+            NSApp.sendEvent(event)
+            shown.chrome.mouseMoved(with: event)
+            _ = await pollUntil { shown.chrome.link == nil }
+            guard shown.chrome.takesPoint(point) else { return (NSCursor.current, .arrow, "content") }
+            let hit = try await shown.evaluate("""
+                (() => {
+                  const element = document.elementFromPoint(\(point.x), \(point.y));
+                  const editable = element.isContentEditable || (element.localName === "input" && !["button", "checkbox", "radio", "submit"].includes(element.type)) || element.localName === "textarea";
+                  return [element.localName + "." + (element.classList[0] ?? ""), getComputedStyle(element).cursor, editable];
+                })()
+                """) as? [Any]
+            let css = hit?[1] as? String ?? ""
+            let expected: NSCursor = switch css {
+            case "pointer": .pointingHand
+            case "text": .iBeam
+            case "col-resize", "ew-resize": .columnResize
+            case "auto": hit?[2] as? Bool == true ? .iBeam : .arrow
+            default: .arrow
+            }
+            return (NSCursor.current, expected, "\(hit?[0] ?? "nothing") \(css)")
+        }
+
+        for selector in [row, "button.nav-btn", ".sidebar-resize-handle"] {
+            let step = try await move(to: try await point(selector))
+            XCTAssertEqual(step.shown, step.expected, "over \(selector), \(step.element)")
+        }
+        let content = try await move(to: NSPoint(x: 900, y: 650))
+        XCTAssertEqual(content.element, "content")
+        XCTAssertEqual(content.shown, .arrow, "the chrome's cursor stays over the content")
+
+        shown.controller.openLocation(nil)
+        let opened = await pollUntil { (try? await shown.evaluate("document.activeElement?.localName")) as? String == "input" }
+        XCTAssertTrue(opened, "the command bar has no field")
+        let field = try await move(to: try await point(":focus"))
+        XCTExpectFailure("Stitch reports `cursor: auto` as AUTO over a field, where Chrome shows an I-beam") {
+            XCTAssertEqual(field.shown, field.expected, "over the command bar's field, \(field.element)")
+        }
+    }
+
+    /// The address in the page toolbar changes: the mutations reach an observer of the toolbar, as they reach the one
+    /// that balances the address against the buttons beside it.
+    func testToolbarMutationsReachAnObserver() async throws {
+        let shown = try await show(layout: TabLayout(position: .right, address: .page), url: URL(string: "about:blank"))
+        defer { shown.close() }
+        let observing = await pollUntil {
+            (try? await shown.evaluate("""
+                (() => {
+                  const toolbar = document.querySelector(".page-toolbar");
+                  if (!toolbar?.querySelector(".url-trigger")) return false;
+                  window.__mutations = 0;
+                  new MutationObserver((records) => { window.__mutations += records.length; })
+                    .observe(toolbar, { childList: true, subtree: true, characterData: true });
+                  return true;
+                })()
+                """)) as? Bool == true
+        }
+        XCTAssertTrue(observing, "no page toolbar")
+        let balanced = (try await shown.evaluate("document.querySelector('.page-toolbar [style*=\"--address-balance\"]') !== null")) as? Bool
+        XCTAssertEqual(balanced, true, "the toolbar never balanced its address")
+        let tabId = try XCTUnwrap(shown.controller.tabManager.activeOpenTabId)
+        shown.controller.enqueueVisibleTabUpdate(shown.controller.updateRuntimeTab(id: tabId) { $0.url = URL(string: "https://a.example/") })
+        let observed = await pollUntil {
+            let text = try? await shown.evaluate("document.querySelector('.page-toolbar .url-trigger')?.textContent ?? ''") as? String
+            let count = try? await shown.evaluate("window.__mutations") as? Int
+            return text?.contains("a.example") == true && (count ?? 0) > 0
+        }
+        XCTAssertTrue(observed, "the address changed without a mutation record, or did not change")
+    }
+}
