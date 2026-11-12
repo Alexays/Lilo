@@ -65,9 +65,12 @@ function reportEntry(entry: InteractiveZoneEntry, batch: ZoneRect[]): void {
 		return;
 	}
 
-	const { x, width } = rect;
-	const y = rect.y - entry.outsetY;
-	const height = rect.height + 2 * entry.outsetY;
+	// Whole points (`| 0` truncates; the first frame's byte budget has no room for Math.round): the host hit tests in
+	// points, and each sub-pixel step of a settling spring would cost a bridge message.
+	const x = rect.x | 0;
+	const y = (rect.y - entry.outsetY) | 0;
+	const width = rect.width | 0;
+	const height = (rect.height + 2 * entry.outsetY) | 0;
 	const last = entry.lastRect;
 	if (last && last.x === x && last.y === y && last.width === width && last.height === height) {
 		return;
