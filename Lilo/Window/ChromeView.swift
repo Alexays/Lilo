@@ -390,7 +390,9 @@ final class ChromeView: NSView {
     }
 
     @objc private func windowKeyChanged() {
-        guard unsafe window?.firstResponder === self else { return }
+        // The page shows its focus, caret and active selection only in the key window.
+        if isShown { run { try page?.setLifecycle(unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE) } }
+        guard unsafe window?.firstResponder === self else { return schedule() }
         send(makeInput(unsafe window?.isKeyWindow == true ? STITCH_INPUT_WINDOW_FOCUS : STITCH_INPUT_WINDOW_BLUR, nil))
     }
 

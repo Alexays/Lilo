@@ -404,4 +404,106 @@ final class ChromeViewTests: XCTestCase {
         let again = try await move(741, 341)
         XCTAssertEqual(again, .iBeam, "the page's cursor does not come back after another view set its own")
     }
+
+    /// The page shows its focus, caret and active selection only while its window is key: a focused field's outline and
+    /// blinking caret, then its selection in the active color, go when the window resigns key, the selection turning grey.
+    func testFocusCaretAndSelectionFollowTheKeyWindow() async throws {
+        final class KeyWindow: NSWindow {
+            var key = true
+            override var isKeyWindow: Bool { key }
+        }
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        defer { chrome.close() }
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        var mounted = false
+        chrome.onMessage = { json in
+            if (try? JSONSerialization.jsonObject(with: json) as? [String: Any])?["payload"].flatMap({ $0 as? [String: Any] })?["event"] as? String == "chromeMounted" {
+                mounted = true
+            }
+        }
+        // A field over the chrome: a red outline while focused, a green caret, its text selected or not on demand.
+        let probe = """
+            addEventListener("DOMContentLoaded", () => {
+              const field = document.createElement("input");
+              field.id = "probe-field";
+              field.value = "WWWWWWWW";
+              field.style.cssText = "position: fixed; left: 300px; top: 200px; width: 300px; height: 60px; padding: 0 0 0 10px; border: 0; " +
+                "font: 40px system-ui; line-height: 60px; background: white; color: black; caret-color: rgb(0, 255, 0); z-index: 2147483647";
+              const style = document.createElement("style");
+              style.textContent = "#probe-field:focus { outline: 6px solid rgb(255, 0, 0); outline-offset: 0 }";
+              document.head.append(style);
+              document.documentElement.append(field);
+            });
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probeField") return receive(message);
+                const field = document.getElementById("probe-field");
+                field.focus();
+                if (message.select) field.select(); else field.setSelectionRange(1, 1);
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let booted = await pollUntil { mounted && chrome.isShown }
+        XCTAssertTrue(booted, "the bundle never mounted")
+        window.makeFirstResponder(chrome)
+
+        /// How many pixels of the presented frame in `rect` pass `test`, given (red, green, blue).
+        func count(_ rect: NSRect, _ test: (Int, Int, Int) -> Bool) -> Int {
+            guard let surface = chrome.layer?.contents as? IOSurface else { return 0 }
+            surface.lock(options: .readOnly, seed: nil)
+            defer { surface.unlock(options: .readOnly, seed: nil) }
+            let scale = window.backingScaleFactor
+            var found = 0
+            for y in Int(rect.minY * scale)..<Int(rect.maxY * scale) {
+                let row = unsafe (surface.baseAddress + y * surface.bytesPerRow).assumingMemoryBound(to: UInt8.self)
+                for x in Int(rect.minX * scale)..<Int(rect.maxX * scale) {
+                    let (red, green, blue) = unsafe (Int(row[x * 4 + 2]), Int(row[x * 4 + 1]), Int(row[x * 4]))
+                    if test(red, green, blue) { found += 1 }
+                }
+            }
+            return found
+        }
+        let outline = NSRect(x: 294, y: 194, width: 6, height: 72)
+        let field = NSRect(x: 300, y: 200, width: 300, height: 60)
+        let red = { (r: Int, g: Int, b: Int) in r > 200 && g < 60 && b < 60 }
+        let green = { (r: Int, g: Int, b: Int) in g > 200 && r < 80 && b < 80 }
+        // The selection's color: tinted when active, grey (no tint) when not, against the field's white and its black text.
+        let tinted = { (r: Int, g: Int, b: Int) in max(r, g, b) - min(r, g, b) > 30 }
+        let grey = { (r: Int, g: Int, b: Int) in max(r, g, b) - min(r, g, b) < 8 && r > 120 && r < 235 }
+        /// Whether a frame drawn over the next 1.2 s, the caret's blink included, has a green pixel in the field.
+        func caretShows() async -> Bool {
+            await pollUntil(timeout: 1.2) { count(field, green) > 0 }
+        }
+        func setKey(_ key: Bool) {
+            window.key = key
+            NotificationCenter.default.post(name: key ? NSWindow.didBecomeKeyNotification : NSWindow.didResignKeyNotification, object: window)
+        }
+
+        chrome.deliver("receive", json: Data(#"{"event":"probeField","select":false}"#.utf8))
+        let outlined = await pollUntil { count(outline, red) > 100 }
+        XCTAssertTrue(outlined, "the focused field shows no focus outline in the key window")
+        let caret = await caretShows()
+        XCTAssertTrue(caret, "the focused field shows no caret in the key window")
+        chrome.deliver("receive", json: Data(#"{"event":"probeField","select":true}"#.utf8))
+        let selected = await pollUntil { count(field, tinted) > 2000 }
+        XCTAssertTrue(selected, "the selection is not in the active color in the key window: \(count(field, tinted)) tinted pixels")
+
+        setKey(false)
+        let dimmed = await pollUntil { count(outline, red) == 0 && count(field, tinted) == 0 && count(field, grey) > 2000 }
+        XCTAssertTrue(dimmed, "out of the key window: \(count(outline, red)) outline, \(count(field, tinted)) tinted, \(count(field, grey)) grey pixels")
+        chrome.deliver("receive", json: Data(#"{"event":"probeField","select":false}"#.utf8))
+        _ = await pollUntil { chrome.link == nil }
+        let hiddenCaret = await caretShows()
+        XCTAssertFalse(hiddenCaret, "the caret blinks out of the key window")
+
+        setKey(true)
+        let back = await pollUntil { count(outline, red) > 100 }
+        XCTAssertTrue(back, "the focus outline does not come back with the key window")
+    }
 }
