@@ -1,0 +1,219 @@
+import XCTest
+@testable import Lilo
+
+/// Text editing in the chrome's fields: input methods through NSTextInputClient, and the clipboard through the Edit
+/// menu's commands and the page's own requests, on a private pasteboard.
+@MainActor
+final class ChromeViewEditingTests: XCTestCase {
+    private final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
+
+    /// The chrome bundle in a key window, with a text field the probe adds and focuses.
+    private struct Field {
+        let window: NSWindow
+        let chrome: ChromeView
+        let pasteboard: NSPasteboard
+        /// The field's value, selection, focus and the editing events the page saw, in order.
+        let state: () async throws -> [String: Any]
+        let deliver: ([String: Any]) throws -> Void
+
+        func log() async throws -> [String] { try await state()["log"] as? [String] ?? [] }
+        func value() async throws -> String? { try await state()["value"] as? String }
+    }
+
+    private var cleanup: [() -> Void] = []
+
+    override func tearDown() async throws {
+        cleanup.reversed().forEach { $0() }
+        cleanup = []
+    }
+
+    private func field() async throws -> Field {
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("lilo.tests.\(UUID().uuidString)"))
+        chrome.pasteboard = pasteboard
+        cleanup.append {
+            chrome.close()
+            window.orderOut(nil)
+            pasteboard.releaseGlobally()
+        }
+        var mounted = false
+        var states: [[String: Any]] = []
+        chrome.onMessage = { json in
+            guard let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+            if message["action"] as? String == "probeState", let payload = message["payload"] as? [String: Any] { states.append(payload) }
+            if (message["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              const log = [];
+              let field;
+              const post = (payload) => webkit.messageHandlers.lilo.postMessage({ action: "probeState", payload });
+              const read = () => navigator.clipboard.readText().then((text) => log.push("read:" + text), (error) => log.push("readError:" + error.name));
+              for (const type of ["compositionstart", "compositionupdate", "compositionend", "copy", "cut", "paste"]) {
+                addEventListener(type, (event) => log.push(type + ":" + (event.data ?? "")), true);
+              }
+              addEventListener("keydown", (event) => { if (event.key === "w") navigator.clipboard.writeText("from a key"); }, true);
+              addEventListener("paste", read, true);
+              const state = () => ({
+                value: field?.value ?? null, start: field?.selectionStart ?? -1, end: field?.selectionEnd ?? -1,
+                focused: !!field && document.activeElement === field, log: log.slice(),
+              });
+              host.receive = (message) => {
+                switch (message?.event) {
+                  case "probeField":
+                    field = document.createElement("input");
+                    field.style.cssText = "position: fixed; left: 20px; top: 20px; width: 200px; z-index: 2147483647";
+                    document.body.append(field);
+                    field.focus();
+                    return post(state());
+                  case "probeState": return post(state());
+                  case "probeWrite": navigator.clipboard.writeText(message.text); return post(state());
+                  case "probeRead": read(); return post(state());
+                  default: return receive(message);
+                }
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        window.orderFrontRegardless()
+        window.makeFirstResponder(chrome)
+        let booted = await pollUntil { mounted }
+        XCTAssertTrue(booted, "the bundle never mounted")
+        // Script reaches the clipboard only in a shown, focused page; the window server reports the window shown later.
+        let shown = await pollUntil { chrome.isShown }
+        XCTAssertTrue(shown)
+        let deliver = { (message: [String: Any]) throws in chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: message)) }
+        let state = { () async throws -> [String: Any] in
+            let count = states.count
+            try deliver(["event": "probeState"])
+            _ = await pollUntil { states.count > count }
+            return try XCTUnwrap(states.last)
+        }
+        try deliver(["event": "probeField"])
+        let focused = await pollUntil { (try? await state())?["focused"] as? Bool == true }
+        XCTAssertTrue(focused, "the probe's field has no focus")
+        return Field(window: window, chrome: chrome, pasteboard: pasteboard, state: state, deliver: deliver)
+    }
+
+    private func key(_ window: NSWindow, _ characters: String, unmodified: String, _ keyCode: UInt16) throws {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: unmodified,
+                isARepeat: false, keyCode: keyCode
+            )))
+        }
+    }
+
+    /// Option-E then E as the system's input context sends a dead key: the accent marked, then the accented letter
+    /// committed in its place. A test host is never the active app, so its key events do not reach the input context:
+    /// the calls are made here in the order AppKit makes them.
+    func testDeadKeyComposesAnAccent() async throws {
+        let field = try await field()
+        let none = NSRange(location: NSNotFound, length: 0)
+        field.chrome.setMarkedText("\u{B4}", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        XCTAssertTrue(field.chrome.hasMarkedText())
+        let marked = try await field.value()
+        XCTAssertEqual(marked, "\u{B4}")
+        field.chrome.insertText("\u{E9}", replacementRange: none)
+        let typed = await pollUntil { (try? await field.value()) == "\u{E9}" }
+        let seen = try await field.value()
+        XCTAssertTrue(typed, "value \(String(describing: seen))")
+        XCTAssertFalse(field.chrome.hasMarkedText())
+        let log = try await field.log()
+        XCTAssertEqual(log, ["compositionstart:", "compositionupdate:\u{B4}", "compositionupdate:\u{E9}", "compositionend:\u{E9}"])
+    }
+
+    /// Marked text shows in the field and moves the caret the candidate window follows; committed it stays, ended empty
+    /// it goes.
+    func testMarkedTextCommitsAndCancels() async throws {
+        let field = try await field()
+        let chrome = field.chrome
+        let none = NSRange(location: NSNotFound, length: 0)
+        let before = chrome.firstRect(forCharacterRange: NSRange(location: 0, length: 0), actualRange: nil)
+        chrome.setMarkedText("k", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        chrome.setMarkedText("\u{304B}", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        XCTAssertTrue(chrome.hasMarkedText())
+        XCTAssertEqual(chrome.markedRange(), NSRange(location: 0, length: 1))
+        XCTAssertEqual(chrome.selectedRange(), NSRange(location: 1, length: 0))
+        XCTAssertEqual(chrome.attributedSubstring(forProposedRange: NSRange(location: 0, length: 5), actualRange: nil)?.string, "\u{304B}")
+        let marked = try await field.value()
+        XCTAssertEqual(marked, "\u{304B}")
+        let caret = chrome.firstRect(forCharacterRange: NSRange(location: 1, length: 0), actualRange: nil)
+        XCTAssertGreaterThan(caret.height, 0)
+        XCTAssertGreaterThan(caret.minX, before.minX, "the caret did not move past the marked text")
+        XCTAssertTrue(field.window.frame.contains(caret), "the caret \(caret) is outside the window \(field.window.frame)")
+
+        chrome.insertText("\u{304B}", replacementRange: none)
+        XCTAssertFalse(chrome.hasMarkedText())
+        let committed = await pollUntil { (try? await field.value()) == "\u{304B}" }
+        XCTAssertTrue(committed)
+
+        chrome.setMarkedText("abc", selectedRange: NSRange(location: 3, length: 0), replacementRange: none)
+        let shown = try await field.value()
+        XCTAssertEqual(shown, "\u{304B}abc")
+        chrome.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none)
+        XCTAssertFalse(chrome.hasMarkedText())
+        let cancelled = await pollUntil { (try? await field.value()) == "\u{304B}" }
+        let seen = try await field.value()
+        XCTAssertTrue(cancelled, "value \(String(describing: seen))")
+        let log = try await field.log()
+        XCTAssertEqual(log.filter { $0.hasPrefix("compositionstart") }.count, 2)
+        XCTAssertEqual(log.filter { $0.hasPrefix("compositionend") }, ["compositionend:\u{304B}", "compositionend:"])
+    }
+
+    /// Paste, select all, copy and cut, sent as the Edit menu sends them, to the first responder.
+    func testEditMenuPastesSelectsCopiesAndCuts() async throws {
+        let field = try await field()
+        let window = field.window
+        let pasteboard = field.pasteboard
+        let paste = NSMenuItem(title: "Paste", action: #selector(ChromeView.paste(_:)), keyEquivalent: "v")
+        XCTAssertTrue(field.chrome.validateMenuItem(paste), "Paste is off in a focused field")
+        pasteboard.clearContents()
+        pasteboard.setString("hello", forType: .string)
+        XCTAssertTrue(window.firstResponder?.tryToPerform(#selector(ChromeView.paste(_:)), with: nil) == true)
+        let pasted = await pollUntil { (try? await field.value()) == "hello" }
+        let seen = try await field.value()
+        XCTAssertTrue(pasted, "value \(String(describing: seen))")
+        let readDuringPaste = await pollUntil { (try? await field.log())?.contains("read:hello") == true }
+        let events = try await field.log()
+        XCTAssertTrue(readDuringPaste, "a read during the user's paste is refused: \(events)")
+
+        XCTAssertTrue(window.firstResponder?.tryToPerform(#selector(ChromeView.selectAll(_:)), with: nil) == true)
+        let selected = try await field.state()
+        XCTAssertEqual([selected["start"] as? Int, selected["end"] as? Int], [0, 5], "select all")
+        pasteboard.clearContents()
+        pasteboard.setString("other", forType: .string)
+        XCTAssertTrue(window.firstResponder?.tryToPerform(#selector(ChromeView.copy(_:)), with: nil) == true)
+        XCTAssertEqual(pasteboard.string(forType: .string), "hello")
+        pasteboard.clearContents()
+        XCTAssertTrue(window.firstResponder?.tryToPerform(#selector(ChromeView.cut(_:)), with: nil) == true)
+        XCTAssertEqual(pasteboard.string(forType: .string), "hello")
+        let cut = await pollUntil { (try? await field.value()) == "" }
+        XCTAssertTrue(cut)
+        let log = try await field.log()
+        XCTAssertTrue(["paste:", "copy:", "cut:"].allSatisfy(log.contains), "events \(log)")
+    }
+
+    /// Script writes the clipboard only shortly after a user gesture, and never reads it outside the user's paste.
+    func testScriptClipboardNeedsAUserGesture() async throws {
+        let field = try await field()
+        let pasteboard = field.pasteboard
+        pasteboard.clearContents()
+        pasteboard.setString("secret", forType: .string)
+        try field.deliver(["event": "probeWrite", "text": "unasked"])
+        try field.deliver(["event": "probeRead"])
+        let refused = await pollUntil { (try? await field.log())?.contains("readError:NotAllowedError") == true }
+        let seen = try await field.log()
+        XCTAssertTrue(refused, "a script read was not refused: \(seen)")
+        XCTAssertEqual(pasteboard.string(forType: .string), "secret", "a script wrote the clipboard with no gesture")
+
+        try key(field.window, "w", unmodified: "w", 13)
+        let written = await pollUntil { pasteboard.string(forType: .string) == "from a key" }
+        XCTAssertTrue(written, "a write on a key press was refused")
+    }
+}

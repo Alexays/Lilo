@@ -38,6 +38,16 @@ final class ChromeView: NSView {
     private var focus = StitchFocus()
     /// Set while the view gives up first responder: the blur it sends is the host's, not the page handing focus on.
     private var resigning = false
+    /// An input method's text not yet committed, and its selection in it.
+    private var markedText = ""
+    private var markedSelection = NSRange(location: 0, length: 0)
+    /// The pasteboard of the Edit menu's commands and of the page's clipboard requests.
+    var pasteboard = NSPasteboard.general
+    /// When the user last pressed a key or a button in the page: its script may write the clipboard for 5 s after, as
+    /// long as Chromium's transient activation lasts.
+    private var activatedAt: UInt64 = 0
+    /// The text of the user's paste while it is sent: a script's clipboard read then gets it, any other is refused.
+    private var pastedText: String?
     /// A press that began in the chrome is held: Escape belongs to its drag, wherever key focus is.
     private(set) var holdsPress = false
     private static let surfaceCount = 3
@@ -123,7 +133,26 @@ final class ChromeView: NSView {
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }
         for navigation in navigations { follow(navigation) }
         if let onMessage { for message in messages where message.channel == 0 { onMessage(message.json) } }
-        run { focus = try page?.takeFocus() ?? focus }
+        var clipboard: [(read: UInt64, text: String)] = []
+        run {
+            clipboard = try page?.takeClipboard() ?? []
+            focus = try page?.takeFocus() ?? focus
+        }
+        for request in clipboard {
+            if request.read != 0 {
+                run { try page?.answerClipboard(read: request.read, text: pastedText) }
+            } else if StitchScriptPage.now - activatedAt < 5_000_000_000 {
+                pasteboard.clearContents()
+                pasteboard.setString(request.text, forType: .string)
+            } else {
+                Self.logger.info("refused a chrome clipboard write without a user gesture")
+            }
+        }
+        // The field holding an input method's text lost the focus: the page ended the composition.
+        if focus.editable == 0, !markedText.isEmpty {
+            markedText = ""
+            inputContext?.discardMarkedText()
+        }
         // The page gave the focus up, Tab past its last element or Shift+Tab past its first: it moves on to the content.
         if focus.changed != 0, focus.focused == 0, !resigning, let window = unsafe window, window.isKeyWindow, window.firstResponder === self {
             if lastModifiers & UInt32(STITCH_MODIFIER_SHIFT) != 0 { window.selectKeyView(preceding: self) } else { window.selectKeyView(following: self) }
@@ -355,6 +384,7 @@ final class ChromeView: NSView {
     }
 
     override func resignFirstResponder() -> Bool {
+        unmarkText()
         resigning = true
         send(makeInput(STITCH_INPUT_WINDOW_BLUR, nil))
         resigning = false
@@ -413,7 +443,7 @@ final class ChromeView: NSView {
         // The DOM's `button`: AppKit numbers the right button 1 and the middle 2, the DOM the other way round.
         input.button = UInt32([0: 0, 1: 2, 2: 1][event.buttonNumber] ?? min(event.buttonNumber, 255))
         input.clickCount = UInt32(min(event.clickCount, 255))
-        send(input)
+        send(input, activates: true)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -439,7 +469,7 @@ final class ChromeView: NSView {
         let typed = flags.contains(.command) || flags.contains(.control) ? event.charactersIgnoringModifiers : event.characters
         input.key = Self.keyNames[event.keyCode] ?? typed ?? ""
         input.code = Self.codes[event.keyCode] ?? ""
-        send(input)
+        send(input, activates: down)
     }
 
     private func makeInput(_ kind: StitchInputKind, _ event: NSEvent?) -> StitchScriptPage.Input {
@@ -458,10 +488,38 @@ final class ChromeView: NSView {
         return input
     }
 
-    private func send(_ input: StitchScriptPage.Input) {
+    /// `activates`: the user pressed a key or a button, or chose an Edit command; inputs the host makes do not.
+    private func send(_ input: StitchScriptPage.Input, activates: Bool = false) {
         lastModifiers = input.modifiers
+        if activates { activatedAt = StitchScriptPage.now }
         run { try page?.input(input) }
         drain()
+    }
+
+    // MARK: Edit menu
+
+    /// The page copies its selection: its write request comes back to `drain`.
+    @objc func copy(_ sender: Any?) { send(makeInput(STITCH_INPUT_COPY, nil), activates: true) }
+    @objc func cut(_ sender: Any?) { send(makeInput(STITCH_INPUT_CUT, nil), activates: true) }
+
+    /// The only place the pasteboard is read: the user's paste.
+    @objc func paste(_ sender: Any?) {
+        var input = makeInput(STITCH_INPUT_PASTE, nil)
+        input.key = pasteboard.string(forType: .string) ?? ""
+        pastedText = input.key
+        send(input, activates: true)
+        pastedText = nil
+    }
+
+    @objc func pasteAsPlainText(_ sender: Any?) { paste(sender) }
+
+    /// The page has no select-all of its own to call: Command-A, as the user would type it.
+    override func selectAll(_ sender: Any?) {
+        var input = makeInput(STITCH_INPUT_KEY_DOWN, nil)
+        (input.key, input.code, input.modifiers) = ("a", "KeyA", UInt32(STITCH_MODIFIER_META))
+        send(input)
+        input.kind = STITCH_INPUT_KEY_UP
+        send(input)
     }
 
     /// A link the user followed opens in a tab, in the background with Command as the chrome's own links do. The page
@@ -554,12 +612,27 @@ final class ChromeView: NSView {
     }()
 }
 
-/// Typed and committed text goes to the page as text, after its key; the page edits its fields itself. Stitch has no
-/// composition yet: marked text is dropped, and an input method sees no selection, only the focused field's box.
+extension ChromeView: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(cut(_:)), #selector(paste(_:)), #selector(pasteAsPlainText(_:)): focus.editable != 0
+        default: !failed
+        }
+    }
+}
+
+/// Typed and committed text goes to the page as text, after its key; marked text goes to the focused field until the
+/// input method commits it. The page edits its fields itself and tells the host only its caret: the ranges here are
+/// counted in the marked text, as if it began the field.
 extension ChromeView: @MainActor NSTextInputClient {
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
-        guard !text.isEmpty else { return }
+        let ending = !markedText.isEmpty
+        markedText = ""
+        guard !text.isEmpty else {
+            if ending { run { try page?.markText("", selected: NSRange(location: 0, length: 0)) } }
+            return drain()
+        }
         var input = makeInput(STITCH_INPUT_TEXT, nil)
         input.key = text
         send(input)
@@ -568,17 +641,48 @@ extension ChromeView: @MainActor NSTextInputClient {
     /// Enter, Tab, Backspace and the other commands already went to the page as keys.
     override func doCommand(by selector: Selector) {}
 
-    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {}
-    func unmarkText() {}
-    func selectedRange() -> NSRange { NSRange(location: NSNotFound, length: 0) }
-    func markedRange() -> NSRange { NSRange(location: NSNotFound, length: 0) }
-    func hasMarkedText() -> Bool { false }
-    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
+        guard !text.isEmpty || !markedText.isEmpty else { return }
+        let length = text.utf16.count
+        markedText = text
+        markedSelection = NSRange(location: min(selectedRange.location, length), length: min(selectedRange.length, length - min(selectedRange.location, length)))
+        run { try page?.markText(text, selected: markedSelection) }
+        drain()
+    }
+
+    /// The input method is done with its text as it stands: it is committed.
+    func unmarkText() {
+        guard !markedText.isEmpty else { return }
+        insertText(markedText, replacementRange: NSRange(location: NSNotFound, length: 0))
+        inputContext?.discardMarkedText()
+    }
+
+    func hasMarkedText() -> Bool { !markedText.isEmpty }
+
+    func markedRange() -> NSRange {
+        markedText.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: 0, length: markedText.utf16.count)
+    }
+
+    func selectedRange() -> NSRange {
+        if !markedText.isEmpty { return markedSelection }
+        return focus.editable != 0 ? NSRange(location: 0, length: 0) : NSRange(location: NSNotFound, length: 0)
+    }
+
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        let marked = NSRange(location: 0, length: markedText.utf16.count)
+        guard let shown = range.intersection(marked), shown.length > 0 else { return nil }
+        unsafe actualRange?.pointee = shown
+        return NSAttributedString(string: (markedText as NSString).substring(with: shown))
+    }
+
     func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
     func characterIndex(for point: NSPoint) -> Int { NSNotFound }
 
+    /// The page's caret, wherever in the marked text the range falls: the page tells no other glyph's place.
     func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
         guard focus.editable != 0, let window = unsafe window else { return .zero }
+        unsafe actualRange?.pointee = range
         let rect = NSRect(x: CGFloat(focus.rect.x), y: CGFloat(focus.rect.y), width: CGFloat(focus.rect.width), height: CGFloat(focus.rect.height))
         return window.convertToScreen(convert(rect, to: nil))
     }

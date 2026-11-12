@@ -233,6 +233,40 @@ final class StitchScriptPage {
         try StitchError.check(status)
     }
 
+    /// An input method's marked text, shown in the focused field until committed with a `STITCH_INPUT_TEXT` input or
+    /// ended empty; `selected` is the input method's selection in it, in UTF-16 code units.
+    func markText(_ text: String, selected: NSRange) throws {
+        let status = text.withCString { pointer in
+            unsafe stitch_page_mark_text(
+                handle, StitchText(text: pointer, length: text.utf8.count), UInt32(selected.location),
+                UInt32(selected.location + selected.length), Self.now
+            )
+        }
+        try StitchError.check(status)
+    }
+
+    /// What the page asked of the system clipboard since the last take: a write of `text` when `read` is 0, else a
+    /// read waiting for `answerClipboard`.
+    func takeClipboard() throws -> [(read: UInt64, text: String)] {
+        var (requests, count): (UnsafePointer<StitchClipboardRequest>?, Int) = (nil, 0)
+        try StitchError.check(unsafe stitch_page_take_clipboard(handle, &requests, &count))
+        guard let requests = unsafe requests, count > 0 else { return [] }
+        return unsafe UnsafeBufferPointer(start: requests, count: count).map { request in
+            let text = unsafe request.text.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: request.text.length), encoding: .utf8) ?? "" } ?? ""
+            return unsafe (request.read, text)
+        }
+    }
+
+    /// Answers the clipboard read `read` with `text`, or refuses it when `text` is nil.
+    func answerClipboard(read: UInt64, text: String?) throws {
+        let answer = text ?? ""
+        let status = answer.withCString { pointer in
+            unsafe stitch_page_answer_clipboard(handle, read, text == nil ? 0 : 1, StitchText(text: pointer, length: answer.utf8.count), Self.now)
+        }
+        if status == STITCH_ERROR_NOT_FOUND { return }
+        try StitchError.check(status)
+    }
+
     /// Runs `function` (a dotted path from the global) with `json` parsed as its one argument, as a task of its own.
     func callGlobal(_ function: String, json: Data) throws {
         let status = unsafe json.withUnsafeBytes { bytes in

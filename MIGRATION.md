@@ -20,7 +20,13 @@ app process.
     the chrome and lets every other through, so AppKit routes every event, drag and capture between
     the chrome and the page under it. There it shows the page's cursor.
   - Typed text goes through `NSTextInputClient.insertText` as `STITCH_INPUT_TEXT`, after the key
-    down, which goes as a key.
+    down, which goes as a key. An input method's marked text goes to `stitch_page_mark_text`
+    until it commits it (`insertText`, or `unmarkText`, which commits it as it stands) or ends it
+    empty; its candidate window sits at the page's caret (`stitch_page_take_focus`).
+  - The Edit menu's Cut, Copy, Paste and Select All go to the focused chrome page. The pasteboard
+    is read only for the user's paste, and written for the page's copy or cut, or for its script
+    up to 5 s after the user pressed a key or a button in it (Chromium's transient activation).
+    A script's clipboard read is refused, unless made during the user's paste.
   - Tab past the chrome's last element (the page gives its focus up, `stitch_page_take_focus`)
     moves the keyboard focus to the content view, and Tab past the content's last element brings it
     back to the chrome's first: the two views are each other's next key view.
@@ -62,14 +68,16 @@ page's hit test as the pointer moves.
 
 ## Known gaps on this branch
 
-- Text input: no caret or selection drawn, no pointer selection, no composition (IME, dead keys:
-  marked text is dropped). Modifier-only key events are not sent.
+- Input methods see only the marked text: the page does not tell its field's text, selection or
+  marked range, so ranges are counted from the marked text's start, the caret stands for every
+  character's rectangle, and an input method reading the text around the caret gets nothing.
+  Modifier-only key events are not sent.
 - The cursor is the one of the page's last frame: a cursor change without a redraw is not seen.
   AppKit has no public cursor for `none`, `help`, `progress`, `wait`, `move` and `all-scroll`,
   which show the arrow.
 - No drag and drop into the chrome, so links cannot be dropped on the sidebar.
 - Low power mode is read but not exercised by a test: no test may switch it on.
-- No clipboard, no dialogs, no inspector, no title-change notification.
+- The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
 - Stitch has no `Image` constructor, no `MutationObserver`, and an image's `naturalWidth` and
   `naturalHeight` stay 0 once it has loaded: the screenshot editor sizes and exports its capture
   from them, and a conversation image's box from its natural size.
