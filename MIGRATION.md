@@ -88,6 +88,8 @@ page's hit test as the pointer moves.
 - Stitch gives form controls Chromium's font (13.33px Arial) unless styled: the chrome's reset
   gives `button`, `input`, `select` and `textarea` WebKit's (11px `system-ui`) instead.
 - No drag and drop into the chrome, so links cannot be dropped on the sidebar.
+- Stitch has no `DOMMatrixReadOnly`: a tab drag that hit-tests while rows slide to their new slots
+  throws (a chrome error in the log) instead of taking their transforms out.
 - Low power mode and Reduce motion are read but not exercised by a test: no test may switch them
   on.
 - The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
