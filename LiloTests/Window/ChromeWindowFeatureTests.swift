@@ -442,6 +442,8 @@ final class ChromeWindowFeatureTests: XCTestCase {
         // A second space puts the spaces, the tab's drop zone, in the bottom bar.
         try shown.controller.createSpace(name: "T", icon: "", color: "#5865f2", isPrivate: false, targetProfileId: nil)
         shown.controller.switchToSpace(space)
+        // Measured once the space switch has settled: the rows move while it plays.
+        try await idle(shown)
         var found: [String: Any]?
         _ = await pollUntil {
             found = try? await shown.evaluate("""
@@ -457,7 +459,6 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let row = try XCTUnwrap(found, "no row for the tab, or no spaces in the bottom bar")
         let x = try XCTUnwrap(row["x"] as? Double), y = try XCTUnwrap(row["y"] as? Double)
         let zone = try XCTUnwrap(row["zone"] as? [Double])
-        try await idle(shown)
         let start = ContinuousClock.now
         try shown.mouse(.leftMouseDown, x: x, y: y)
         for step in [3.0, 8, 14, 20] { try shown.mouse(.leftMouseDragged, x: x, y: y + step) }
