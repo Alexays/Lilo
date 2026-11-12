@@ -255,6 +255,11 @@
   box-sizing: border-box;
 }
 
+/* Form controls get WebKit's macOS control font whatever the engine, which otherwise gives its own. */
+button, input, select, textarea {
+  font: 11px system-ui;
+}
+
 html, body {
   background: transparent;
   height: 100vh;
