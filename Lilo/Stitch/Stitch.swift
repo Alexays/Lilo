@@ -155,6 +155,23 @@ final class StitchScriptPage {
 
     func trim(_ level: StitchTrim) throws { try StitchError.check(stitch_page_trim(handle, level)) }
 
+    func setLowPower(_ on: Bool) throws { try StitchError.check(stitch_page_set_low_power(handle, on ? 1 : 0)) }
+
+    /// Whether the page takes the point, in CSS pixels, or lets it through to what is under it.
+    func takesPoint(x: Float, y: Float) throws -> Bool {
+        var kind = STITCH_HIT_NONE
+        try StitchError.check(unsafe stitch_page_hit_kind(handle, x, y, &kind))
+        return kind == STITCH_HIT_CONTENT
+    }
+
+    /// The page's keyboard focus now; `changed` says whether it moved since the last take.
+    func takeFocus() throws -> StitchFocus {
+        var focus = StitchFocus()
+        focus.size = UInt32(MemoryLayout<StitchFocus>.stride)
+        try StitchError.check(unsafe stitch_page_take_focus(handle, &focus))
+        return focus
+    }
+
     /// When the page next needs the host: a frame, a task at a time, or nothing.
     func wake() throws -> StitchWake {
         var wake = StitchWake()
