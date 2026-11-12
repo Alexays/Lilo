@@ -31,10 +31,13 @@ final class ChromeViewTests: XCTestCase {
 
         let surface = try XCTUnwrap(chrome.layer?.contents as? IOSurface, "a shown chrome presents its frames")
         XCTAssertEqual(surface.width, Int(chrome.bounds.width * window.backingScaleFactor))
-        surface.lock(options: .readOnly, seed: nil)
-        let bytes = unsafe UnsafeRawBufferPointer(start: surface.baseAddress, count: surface.allocationSize)
-        let painted = unsafe bytes.contains { $0 != 0 }
-        surface.unlock(options: .readOnly, seed: nil)
+        // The reveal message can arrive before the frame that shows it is drawn, on the next tick.
+        let painted = await pollUntil {
+            guard let surface = chrome.layer?.contents as? IOSurface else { return false }
+            surface.lock(options: .readOnly, seed: nil)
+            defer { surface.unlock(options: .readOnly, seed: nil) }
+            return unsafe UnsafeRawBufferPointer(start: surface.baseAddress, count: surface.allocationSize).contains { $0 != 0 }
+        }
         XCTAssertTrue(painted, "the revealed chrome's frame is blank")
 
         // Once settled nothing animates: no display link.
@@ -92,5 +95,147 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertEqual((first["rows"] as? [[String: Any]])?.first?["n"] as? Int, 1)
         XCTAssertEqual((first["rows"] as? [[String: Any]])?.first?["on"] as? Bool, true)
         XCTAssertTrue(echoed.last?["none"] is NSNull)
+    }
+
+    /// A click on a tab row, typing in the command bar and a scroll of the tab list, sent through the window as AppKit
+    /// sends them, reach the chrome and come back as the bridge calls and frames they cause.
+    func testClickTypeAndScrollThroughTheWindow() async throws {
+        let browser = try await TemporaryBrowserContext()
+        defer { browser.tearDown() }
+        let context = browser.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = MainWindowController(context: context)
+        let window = try XCTUnwrap(controller.window)
+        // At the screen's origin window and screen points agree, as a wheel event made from a CGEvent has no window.
+        window.setFrame(NSRect(x: 0, y: 0, width: 1000, height: 700), display: false)
+        controller.setupBridgeEarly()
+        controller.setupBridgeLate()
+        let chrome = controller.chromeView
+        var actions: [(action: String, payload: [String: Any])] = []
+        let route = chrome.onMessage
+        chrome.onMessage = { json in
+            if let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any], let action = message["action"] as? String {
+                actions.append((action, message["payload"] as? [String: Any] ?? [:]))
+            }
+            route?(json)
+        }
+        // Answers the host with an element's rect, the focused element and the keys the page saw: the host has no other
+        // way into the page's DOM.
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              let keys = 0;
+              addEventListener("keydown", () => keys++, true);
+              host.receive = (message) => {
+                if (message?.event !== "probeRect") return receive(message);
+                const rect = document.querySelector(message.selector)?.getBoundingClientRect();
+                const payload = rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : {};
+                webkit.messageHandlers.lilo.postMessage({ action: "probeRect", payload: { ...payload, keys, focus: document.activeElement?.tagName ?? "" } });
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(
+            sidebarWidth: controller.sidebarExpandedWidth, windowBackgroundColor: "", tabLayout: controller.shownTabLayout
+        ) + probe)
+        controller.setupViews()
+        context.windows.add(controller)
+        controller.switchToSpace(space.id)
+        let first = try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "about:blank"))?.id)
+        var background: [UUID] = []
+        for _ in 0..<40 { background += [try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "about:blank"), activate: false)?.id)] }
+        // Below the default browser drawer, which covers the first rows of the list in a test host.
+        let second = background[8]
+        let ready = await pollUntil { controller.didReceiveChromeReady }
+        XCTAssertTrue(ready, "the bootstrap never posted ready")
+        controller.sendInitialState()
+        window.orderFrontRegardless()
+        let revealed = await pollUntil { controller.didChromeVisualReady }
+        XCTAssertTrue(revealed, "the chrome never revealed itself")
+        _ = await pollUntil { chrome.link == nil }
+
+        func inspect(_ selector: String) async throws -> [String: Any] {
+            actions.removeAll { $0.action == "probeRect" }
+            let json = try JSONSerialization.data(withJSONObject: ["event": "probeRect", "selector": selector])
+            chrome.deliver("receive", json: json)
+            _ = await pollUntil { actions.contains { $0.action == "probeRect" } }
+            return try XCTUnwrap(actions.last { $0.action == "probeRect" }?.payload)
+        }
+        func rect(_ selector: String) async throws -> NSRect {
+            let payload = try await inspect(selector)
+            let value = { (key: String) in CGFloat((payload[key] as? NSNumber)?.doubleValue ?? 0) }
+            return NSRect(x: value("x"), y: value("y"), width: value("width"), height: value("height"))
+        }
+        func windowPoint(_ rect: NSRect) -> NSPoint { chrome.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil) }
+        func mouse(_ type: NSEvent.EventType, at point: NSPoint) throws {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            )))
+        }
+        func key(_ characters: String, _ keyCode: UInt16) throws {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                    isARepeat: false, keyCode: keyCode
+                )))
+            }
+        }
+        // A frame follows its change on the next tick, not at once.
+        func painted() async -> Bool {
+            await pollUntil {
+                guard let surface = chrome.layer?.contents as? IOSurface else { return false }
+                surface.lock(options: .readOnly, seed: nil)
+                defer { surface.unlock(options: .readOnly, seed: nil) }
+                return unsafe UnsafeRawBufferPointer(start: surface.baseAddress, count: surface.allocationSize).contains { $0 != 0 }
+            }
+        }
+        var shown = false
+
+        // A click on the second tab's row switches to it.
+        let row = try await rect("[data-tab-id=\"\(second.uuidString)\"]")
+        XCTAssertFalse(row.isEmpty, "the second tab has no row")
+        let point = windowPoint(row)
+        try mouse(.mouseMoved, at: point)
+        try mouse(.leftMouseDown, at: point)
+        try mouse(.leftMouseUp, at: point)
+        let switched = await pollUntil { controller.tabManager.activeOpenTabId == second }
+        XCTAssertTrue(switched, "actions: \(actions.map(\.action).suffix(12))")
+        XCTAssertTrue(actions.contains { $0.action == "switchTab" && $0.payload["id"] as? String == second.uuidString }, "no switchTab for the clicked tab")
+        shown = await painted()
+        XCTAssertTrue(shown, "blank frame")
+        XCTAssertNotEqual(first, second)
+
+        // Typing in the command bar: its input takes focus and the page sees every key.
+        controller.openLocation(nil)
+        XCTAssertTrue(window.firstResponder === chrome, "the chrome is not first responder")
+        let focused = await pollUntil { (try? await inspect("body"))?["focus"] as? String == "INPUT" }
+        XCTAssertTrue(focused, "the command bar input has no focus")
+        let keysBefore = try await inspect("body")["keys"] as? Int ?? 0
+        for (character, code) in [("e", 14), ("x", 7), ("a", 0), ("m", 46), ("p", 35), ("l", 37), ("e", 14)] as [(String, UInt16)] {
+            try key(character, code)
+        }
+        let delivered = await pollUntil { ((try? await inspect("body"))?["keys"] as? Int ?? 0) - keysBefore == 7 }
+        XCTAssertTrue(delivered, "the page did not see the 7 keys")
+        let typed = await pollUntil(timeout: 1) { actions.contains { ($0.payload["query"] as? String)?.hasSuffix("example") == true } }
+        XCTExpectFailure("Stitch inserts no text into an input from key events yet") { XCTAssertTrue(typed) }
+        shown = await painted()
+        XCTAssertTrue(shown, "blank frame")
+        try key("\u{1B}", 53)
+        _ = await pollUntil { chrome.link == nil }
+
+        // A wheel over the tab list scrolls it.
+        let rowBefore = try await rect("[data-tab-id=\"\(second.uuidString)\"]")
+        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -300, wheel2: 0, wheel3: 0))
+        let screenHeight = try XCTUnwrap(NSScreen.screens.first).frame.height
+        let location = windowPoint(rowBefore)
+        wheel.location = CGPoint(x: location.x, y: screenHeight - location.y)
+        window.sendEvent(try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        let moved = await pollUntil { (try? await rect("[data-tab-id=\"\(second.uuidString)\"]"))?.minY ?? rowBefore.minY < rowBefore.minY }
+        XCTAssertTrue(moved, "the tab list did not scroll")
+        shown = await painted()
+        XCTAssertTrue(shown, "blank frame")
+        window.orderOut(nil)
     }
 }
