@@ -426,7 +426,7 @@ final class ChromeView: NSView {
     private func handCursorOn(_ event: NSEvent) {
         NSCursor.arrow.set()
         guard let root = unsafe window?.contentView, let superview = unsafe root.superview else { return }
-        unsafe root.hitTest(superview.convert(event.locationInWindow, from: nil))?.cursorUpdate(with: event)
+        root.hitTest(superview.convert(event.locationInWindow, from: nil))?.cursorUpdate(with: event)
     }
 
     override func mouseDown(with event: NSEvent) {
