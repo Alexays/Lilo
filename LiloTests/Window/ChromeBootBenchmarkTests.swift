@@ -82,6 +82,7 @@ final class ChromeBootBenchmarkTests: XCTestCase {
                 }
                 var entry: [String: Any] = ["action": message.action, "ms": Double(now - startTime) / 1e6]
                 if message.action == "registerInteractiveZones" { entry["zones"] = message.payload["zones"] }
+                if message.action == "reportChromeError" { entry["error"] = message.payload }
                 messages.append(entry)
             }
             wrapped[ObjectIdentifier(handler as AnyObject)] = recorder
