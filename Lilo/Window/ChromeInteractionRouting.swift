@@ -215,6 +215,10 @@ final class ChromeInputController {
 
     func setContentView(_ contentView: NSView?) {
         self.contentView = contentView
+        // Tab past the last element of either side moves the keyboard focus to the other, both ways round.
+        guard let contentView else { return }
+        unsafe contentView.nextKeyView = controller.chromeView
+        unsafe controller.chromeView.nextKeyView = contentView
     }
 
     func currentContentView() -> NSView? { contentView }

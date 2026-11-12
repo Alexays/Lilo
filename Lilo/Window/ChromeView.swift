@@ -34,6 +34,10 @@ final class ChromeView: NSView {
     private var cursor = NSCursor.arrow
     /// The modifiers of the last input sent: a navigation the page asks for in response carries none of its own.
     private var lastModifiers: UInt32 = 0
+    /// The page's keyboard focus at the last take: its editable field's box places an input method's window.
+    private var focus = StitchFocus()
+    /// Set while the view gives up first responder: the blur it sends is the host's, not the page handing focus on.
+    private var resigning = false
     /// A press that began in the chrome is held: Escape belongs to its drag, wherever key focus is.
     private(set) var holdsPress = false
     private static let surfaceCount = 3
@@ -119,6 +123,11 @@ final class ChromeView: NSView {
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }
         for navigation in navigations { follow(navigation) }
         if let onMessage { for message in messages where message.channel == 0 { onMessage(message.json) } }
+        run { focus = try page?.takeFocus() ?? focus }
+        // The page gave the focus up, Tab past its last element or Shift+Tab past its first: it moves on to the content.
+        if focus.changed != 0, focus.focused == 0, !resigning, let window = unsafe window, window.isKeyWindow, window.firstResponder === self {
+            if lastModifiers & UInt32(STITCH_MODIFIER_SHIFT) != 0 { window.selectKeyView(preceding: self) } else { window.selectKeyView(following: self) }
+        }
         schedule()
     }
 
@@ -311,12 +320,24 @@ final class ChromeView: NSView {
     }
 
     override func becomeFirstResponder() -> Bool {
-        if unsafe window?.isKeyWindow == true { send(makeInput(STITCH_INPUT_WINDOW_FOCUS, nil)) }
+        guard let window = unsafe window, window.isKeyWindow else { return true }
+        send(makeInput(STITCH_INPUT_WINDOW_FOCUS, nil))
+        // Reached by Tab from the content: the page's next Tab focuses its first element, Shift+Tab its last.
+        if window.keyViewSelectionDirection != .directSelection {
+            var tab = makeInput(STITCH_INPUT_KEY_DOWN, nil)
+            (tab.key, tab.code) = ("Tab", "Tab")
+            tab.modifiers = window.keyViewSelectionDirection == .selectingPrevious ? UInt32(STITCH_MODIFIER_SHIFT) : 0
+            send(tab)
+            tab.kind = STITCH_INPUT_KEY_UP
+            send(tab)
+        }
         return true
     }
 
     override func resignFirstResponder() -> Bool {
+        resigning = true
         send(makeInput(STITCH_INPUT_WINDOW_BLUR, nil))
+        resigning = false
         return true
     }
 

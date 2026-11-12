@@ -238,4 +238,70 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(shown, "blank frame")
         window.orderOut(nil)
     }
+
+    /// Tab past the page's last element moves the keyboard focus to the content beside it, Tab from the content brings it
+    /// back to the page's first element, and Shift+Tab from there leaves again. The window reports itself key, as a test
+    /// host is not the active app.
+    func testTabHandsTheFocusBetweenThePageAndTheContent() async throws {
+        final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
+        final class Content: NSView { override var acceptsFirstResponder: Bool { true } }
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = Content(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        let chrome = ChromeView(frame: content.frame)
+        defer { chrome.close() }
+        try XCTUnwrap(window.contentView).addSubview(content)
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        unsafe content.nextKeyView = chrome
+        unsafe chrome.nextKeyView = content
+        var focused: String?
+        var mounted = false
+        chrome.onMessage = { json in
+            guard let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+            if message["action"] as? String == "probeFocus" { focused = (message["payload"] as? [String: Any])?["tag"] as? String }
+            if (message["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probeFocus") return receive(message);
+                webkit.messageHandlers.lilo.postMessage({ action: "probeFocus", payload: { tag: document.activeElement?.tagName ?? "" } });
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let booted = await pollUntil { mounted }
+        XCTAssertTrue(booted, "the bundle never mounted")
+        func tab(shift: Bool = false) throws {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: shift ? [.shift] : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
+                    isARepeat: false, keyCode: 48
+                )))
+            }
+        }
+
+        window.makeFirstResponder(chrome)
+        var presses = 0
+        while window.firstResponder !== content, presses < 500 {
+            try tab()
+            presses += 1
+        }
+        XCTAssertTrue(window.firstResponder === content, "Tab never left the page, after \(presses) presses")
+        XCTAssertGreaterThan(presses, 1, "the focus left before visiting the page's elements")
+
+        window.selectKeyView(following: content)
+        XCTAssertTrue(window.firstResponder === chrome, "Tab from the content does not reach the page")
+        chrome.deliver("receive", json: Data(#"{"event":"probeFocus"}"#.utf8))
+        let first = await pollUntil { focused != nil }
+        XCTAssertTrue(first)
+        XCTAssertNotEqual(focused, "BODY", "the page focuses no element when the focus comes back")
+
+        try tab(shift: true)
+        XCTAssertTrue(window.firstResponder === content, "Shift+Tab from the page's first element does not leave it")
+    }
 }
