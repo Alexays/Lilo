@@ -14,6 +14,8 @@ final class ChromeView: NSView {
     var performWindowDrag: ((NSEvent) -> Void)?
     /// A message the chrome posted to the `lilo` channel, as JSON.
     var onMessage: ((Data) -> Void)?
+    /// Opens a link the chrome page follows itself (one its script does not route over the bridge) in a tab.
+    var openURL: ((URL, _ inBackground: Bool) -> Void)?
     /// The most recent left-mouse-down: a window drag starts from it.
     private(set) var lastMouseDownEvent: NSEvent?
     let zoneStore: ChromeInteractiveZoneStore
@@ -31,6 +33,10 @@ final class ChromeView: NSView {
     private(set) var isShown = false
     private(set) var failed = false
     private var pointerInside = false
+    /// The page's cursor at its last draw.
+    private var cursor = NSCursor.arrow
+    /// The modifiers of the last input sent: a navigation the page asks for in response carries none of its own.
+    private var lastModifiers: UInt32 = 0
     /// A press that began in the chrome is held: Escape belongs to its drag, wherever key focus is.
     private(set) var holdsPress = false
     private static let surfaceCount = 3
@@ -105,12 +111,15 @@ final class ChromeView: NSView {
     /// Takes what the page's script posted: after every call that ran script.
     private func drain() {
         var messages: [StitchScriptPage.Message] = []
+        var navigations: [StitchScriptPage.Navigation] = []
         var errors: [String] = []
         run {
             messages = try page?.takeMessages() ?? []
+            navigations = try page?.takeNavigations() ?? []
             errors = try page?.takeErrors() ?? []
         }
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }
+        for navigation in navigations { follow(navigation) }
         if let onMessage { for message in messages where message.channel == 0 { onMessage(message.json) } }
         schedule()
     }
@@ -124,6 +133,11 @@ final class ChromeView: NSView {
         var wake: StitchWake?
         run { wake = try page?.wake() }
         guard let wake, !failed else { return stopFrames() }
+        let cursor = Self.cursor(wake.cursor)
+        if cursor != self.cursor {
+            self.cursor = cursor
+            if pointerInside { cursor.set() }
+        }
         if wake.kind == STITCH_WAKE_NEXT_FRAME, isShown {
             cancelTimer()
             startLink()
@@ -305,15 +319,18 @@ final class ChromeView: NSView {
         send(makeInput(unsafe window?.isKeyWindow == true ? STITCH_INPUT_WINDOW_FOCUS : STITCH_INPUT_WINDOW_BLUR, nil))
     }
 
-    /// The engine sets no cursor yet: the chrome's zones show the arrow, whatever the page under them asked for.
+    /// Inside the chrome's zones the chrome's cursor, whatever the page under them asked for.
     override func cursorUpdate(with event: NSEvent) {
-        if zoneStore.isInteractive(windowPoint: event.locationInWindow, in: self) { NSCursor.arrow.set() } else { super.cursorUpdate(with: event) }
+        if zoneStore.isInteractive(windowPoint: event.locationInWindow, in: self) { cursor.set() } else { super.cursorUpdate(with: event) }
     }
 
     override func mouseMoved(with event: NSEvent) {
         // Over content the chrome's :hover goes, as the pointer left it.
         if zoneStore.isInteractive(windowPoint: event.locationInWindow, in: self) {
-            pointerInside = true
+            if !pointerInside {
+                pointerInside = true
+                cursor.set()
+            }
             send(makeInput(STITCH_INPUT_POINTER_MOVE, event))
         } else {
             leave(event)
@@ -401,8 +418,42 @@ final class ChromeView: NSView {
     }
 
     private func send(_ input: StitchScriptPage.Input) {
+        lastModifiers = input.modifiers
         run { try page?.input(input) }
         drain()
+    }
+
+    /// A link the user followed opens in a tab, in the background with Command as the chrome's own links do. The page
+    /// itself never leaves Lilo's UI.
+    private func follow(_ navigation: StitchScriptPage.Navigation) {
+        guard navigation.isUser, navigation.kind == STITCH_NAVIGATION_LINK || navigation.kind == STITCH_NAVIGATION_OPEN,
+              let url = URL(string: navigation.url), ["http", "https"].contains(url.scheme?.lowercased()) else {
+            return Self.logger.error("refused a chrome page navigation away from Lilo's UI")
+        }
+        openURL?(url, lastModifiers & UInt32(STITCH_MODIFIER_META) != 0 && lastModifiers & UInt32(STITCH_MODIFIER_SHIFT) == 0)
+    }
+
+    private static func cursor(_ cursor: StitchCursor) -> NSCursor {
+        switch cursor {
+        case STITCH_CURSOR_POINTER: .pointingHand
+        case STITCH_CURSOR_TEXT: .iBeam
+        case STITCH_CURSOR_VERTICAL_TEXT: .iBeamCursorForVerticalLayout
+        case STITCH_CURSOR_CROSSHAIR, STITCH_CURSOR_CELL: .crosshair
+        case STITCH_CURSOR_CONTEXT_MENU: .contextualMenu
+        case STITCH_CURSOR_ALIAS: .dragLink
+        case STITCH_CURSOR_COPY: .dragCopy
+        case STITCH_CURSOR_NO_DROP, STITCH_CURSOR_NOT_ALLOWED: .operationNotAllowed
+        case STITCH_CURSOR_GRAB: .openHand
+        case STITCH_CURSOR_GRABBING: .closedHand
+        case STITCH_CURSOR_E_RESIZE, STITCH_CURSOR_W_RESIZE, STITCH_CURSOR_EW_RESIZE, STITCH_CURSOR_COL_RESIZE: .columnResize
+        case STITCH_CURSOR_N_RESIZE, STITCH_CURSOR_S_RESIZE, STITCH_CURSOR_NS_RESIZE, STITCH_CURSOR_ROW_RESIZE: .rowResize
+        case STITCH_CURSOR_NE_RESIZE, STITCH_CURSOR_SW_RESIZE, STITCH_CURSOR_NESW_RESIZE: .frameResize(position: .topRight, directions: .all)
+        case STITCH_CURSOR_NW_RESIZE, STITCH_CURSOR_SE_RESIZE, STITCH_CURSOR_NWSE_RESIZE: .frameResize(position: .topLeft, directions: .all)
+        case STITCH_CURSOR_ZOOM_IN: .zoomIn
+        case STITCH_CURSOR_ZOOM_OUT: .zoomOut
+        // AppKit has no public cursor for none, help, progress, wait, move and all-scroll.
+        default: .arrow
+        }
     }
 
     private func isContentInsetZone(_ event: NSEvent) -> Bool {

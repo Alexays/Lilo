@@ -236,6 +236,24 @@ final class StitchScriptPage {
         }
     }
 
+    /// A navigation the page asked for and did not make: the host follows it, or not.
+    struct Navigation {
+        let url: String
+        let kind: StitchNavigationKind
+        /// Asked while an input the host sent was being dispatched.
+        let isUser: Bool
+    }
+
+    func takeNavigations() throws -> [Navigation] {
+        var (navigations, count): (UnsafePointer<StitchNavigation>?, Int) = (nil, 0)
+        try StitchError.check(unsafe stitch_page_take_navigations(handle, &navigations, &count))
+        guard let navigations = unsafe navigations, count > 0 else { return [] }
+        return unsafe UnsafeBufferPointer(start: navigations, count: count).map { navigation in
+            let url = unsafe navigation.url.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: navigation.url.length), encoding: .utf8) ?? "" } ?? ""
+            return unsafe Navigation(url: url, kind: navigation.kind, isUser: navigation.user != 0)
+        }
+    }
+
     /// The uncaught errors of the page's script since the last take.
     func takeErrors() throws -> [String] {
         var (errors, count): (UnsafePointer<StitchText>?, Int) = (nil, 0)

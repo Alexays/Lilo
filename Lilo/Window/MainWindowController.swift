@@ -580,6 +580,7 @@ final class MainWindowController: NSWindowController {
         placeTrafficLights()
         bridgeRouter.chrome = chromeView
         chromeView.onMessage = { [weak bridgeRouter] in bridgeRouter?.receive(json: $0) }
+        chromeView.openURL = { [weak self] url, inBackground in self?.createTabStateFirst(url: url, activate: !inBackground) }
         tabManager.browserStateStore = context.browserState
         tabManager.delegate = self
         tabManager.engineDelegate = self
