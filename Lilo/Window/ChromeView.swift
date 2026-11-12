@@ -194,13 +194,12 @@ final class ChromeView: NSView {
         drain()
     }
 
-    /// Draws into the least recently presented surface the window server no longer reads, else waits for the next tick.
+    /// Draws into the first surface the window server no longer reads, else waits for the next tick. The first, not
+    /// the oldest: a surface's memory is committed when first drawn, and two usually suffice, the third only when the
+    /// window server still holds the previous frame.
     private func drawFrame(at time: UInt64) {
         guard isShown, !surfaces.isEmpty else { return }
-        let free = surfaces.indices
-            .filter { $0 != front || frames == 0 }
-            .sorted { presented[$0] < presented[$1] }
-            .first { !surfaces[$0].isInUse }
+        let free = surfaces.indices.first { ($0 != front || frames == 0) && !surfaces[$0].isInUse }
         guard let back = free else { return }
         let age = presented[back] == 0 ? 0 : UInt32(frames + 1 - presented[back])
         var drawn = false
