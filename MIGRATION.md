@@ -1,0 +1,79 @@
+# Migration to Stitch
+
+The `stitch` branch moves Lilo to the Stitch engine one surface at a time. It lives next to `main`,
+which stays on WebKit and is the fallback, until Stitch carries every surface. There is no runtime
+switch and no second code path: on this branch a replaced surface runs on Stitch only.
+
+## What runs on Stitch
+
+The chrome (the Svelte UI: sidebar, toolbar, popups, panels) runs in a scripted Stitch page, in the
+app process.
+
+- `Lilo/Stitch/Stitch.swift`: the context and the scripted page over the C API
+  (`Vendor/StitchEmbed`, built by `make stitch-build` from `../Stitch` at the commit pinned in the
+  Makefile, `STITCH_COMMIT`).
+- `Lilo/Window/ChromeView.swift` replaces `OverlayWebView`: an `NSView` that owns the page, draws
+  it into a swap chain of three IOSurfaces set as its layer's contents (the engine writes each frame
+  once, the host copies nothing), runs a display link only while the page asks for a frame and one
+  timer only for its next task, and forwards mouse, wheel, keys and window focus. Its `hitTest`
+  answers only inside the zones the chrome registers, so AppKit routes every event, drag and
+  capture between the chrome and the page under it.
+- The bridge keeps its protocol and payloads. The page posts on `webkit.messageHandlers.lilo` as it
+  did; the host calls `__liloHost.receive` and `__liloHost.receiveBatch`, a document-start script
+  that hands them to `window.__lilo` or queues them in `__liloBootstrapEvents` until the bundle
+  loads. The Svelte code is unchanged.
+- The page loads the built bundle from the app's `chrome-ui` folder (`build/chrome-ui`, copied as
+  a resource), not from the `lilo-chrome://` scheme: Stitch reads a module the moment it is
+  imported, which a host loader cannot answer in time.
+- JIT: both entitlements files grant `com.apple.security.cs.allow-jit`.
+
+Deleted, because AppKit's own routing replaces them: `OverlayWebView`, `ChromeEventRouter`,
+`ChromeCaptureMachine`, `ChromeHoverStateMachine`, `ChromeInputCoordinator`, the interaction shield,
+`HitboxDebugOverlayView`, `ChromeUISchemeHandler`, the chrome's navigation delegate, its process
+recovery and reload alert, the chrome preload at launch, the Chrome Devtools and Hitbox Debug menu
+items, the `LILO_UI_DEV_SERVER` dev server, and their tests.
+
+## What is still WebKit, and why
+
+Tab content stays a `WKWebView`: Stitch has no navigation, network stack for pages, dialogs,
+downloads, clipboard, drag and drop, IME or accessibility yet. The chrome reaches into the content
+in one place only, `ChromeCoveredContent` (`Lilo/Window/ChromeInteractionRouting.swift`), which the
+content view implements: the chrome covers the pointer, the content drops its hover. What else
+remains only because the content is a `WKWebView`: `TrackingAreaSuspender` (a WKWebView tracks
+every point of its view, chrome zones included) and the hovered-link clear.
+
+## Known gaps on this branch
+
+- Text input: no IME, no dead keys, no `NSTextInputClient`; modifier-only key events are not sent.
+- No cursor from the page: the chrome's zones show the arrow.
+- No drag and drop into the chrome, so links cannot be dropped on the sidebar.
+- No clipboard, no dialogs, no inspector, no title-change notification.
+- Images the host served on `lilo-chrome://` do not load: the screenshot editor's capture,
+  downloads' file icons, conversation images and password-manager logos.
+- A V8 abort ends the app: there is no chrome process to recover.
+- `Lilo/Generated/ChromeUIAssets.swift` is still generated (its script checks the bundle budgets)
+  but no longer compiled. `make changelog-media`, `make run-ui-dev` and the startup benchmark's
+  `chromePreloadIssued` and `chromeServed:index.js` marks belong to the WebKit chrome.
+- `docs/ARCHITECTURE.md` describes `main`.
+
+## Merging main
+
+Merge, never rebase: the branch is long-lived and shared.
+
+1. `git fetch origin && git merge origin/main`
+2. Conflicts land in the few files this branch edits: `MainWindowController` and its `+Setup`,
+   `+Input`, `+WindowChrome` extensions, `BridgeRouter`, `ChromeInteractionRouting`, `Makefile`,
+   `project.yml`. A change on main to a deleted file is dropped, and its intent carried over to
+   `ChromeView` when it still applies.
+3. `make project-sync` when main added or removed Swift files.
+4. `make validate`, then commit the merge.
+
+## Build and try
+
+1. Check out `../Stitch` (next to this repository) with the commit `STITCH_COMMIT` names. The
+   library builds for Apple silicon only and needs `cargo`.
+2. `make stitch-build` (a few minutes the first time, 183 MB into `Vendor/StitchEmbed`).
+3. `make app` builds the Debug app into `build/debug/export/Lilo.app`, bundle identifier
+   `fr.arouillard.lilo.debug`: it keeps its own data, apart from an installed release.
+4. Open that app. Try the sidebar, the toolbar, popups and menus, keys in the command bar, scroll
+   in the sidebar, switching tabs and spaces, the window's focus, and dark mode.
