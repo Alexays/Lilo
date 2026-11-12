@@ -131,7 +131,7 @@ final class ChromeViewTests: XCTestCase {
                 if (message?.event !== "probeRect") return receive(message);
                 const rect = document.querySelector(message.selector)?.getBoundingClientRect();
                 const payload = rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : {};
-                webkit.messageHandlers.lilo.postMessage({ action: "probeRect", payload: { ...payload, keys, focus: document.activeElement?.tagName ?? "" } });
+                webkit.messageHandlers.lilo.postMessage({ action: "probeRect", payload: { ...payload, keys, focus: document.activeElement?.tagName ?? "", value: document.activeElement?.value ?? "" } });
               };
             })();
             """
@@ -207,7 +207,8 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(shown, "blank frame")
         XCTAssertNotEqual(first, second)
 
-        // Typing in the command bar: its input takes focus and the page sees every key.
+        // Typing in the command bar: its input takes focus, the page sees every key, the text lands in the input and the
+        // chrome searches for it.
         controller.openLocation(nil)
         XCTAssertTrue(window.firstResponder === chrome, "the chrome is not first responder")
         let focused = await pollUntil { (try? await inspect("body"))?["focus"] as? String == "INPUT" }
@@ -218,8 +219,10 @@ final class ChromeViewTests: XCTestCase {
         }
         let delivered = await pollUntil { ((try? await inspect("body"))?["keys"] as? Int ?? 0) - keysBefore == 7 }
         XCTAssertTrue(delivered, "the page did not see the 7 keys")
-        let typed = await pollUntil(timeout: 1) { actions.contains { ($0.payload["query"] as? String)?.hasSuffix("example") == true } }
-        XCTExpectFailure("Stitch inserts no text into an input from key events yet") { XCTAssertTrue(typed) }
+        let typed = await pollUntil { (try? await inspect("body"))?["value"] as? String == "example" }
+        XCTAssertTrue(typed, "the command bar's input does not hold the typed text")
+        let searched = await pollUntil { actions.contains { $0.action == "searchHistory" && $0.payload["query"] as? String == "example" } }
+        XCTAssertTrue(searched, "no history search for the typed text: \(actions.suffix(12).map { "\($0.action) \($0.payload)" })")
         shown = await painted()
         XCTAssertTrue(shown, "blank frame")
         try key("\u{1B}", 53)

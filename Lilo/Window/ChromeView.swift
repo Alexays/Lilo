@@ -404,7 +404,11 @@ final class ChromeView: NSView {
         send(input)
     }
 
-    override func keyDown(with event: NSEvent) { key(event, down: true) }
+    override func keyDown(with event: NSEvent) {
+        key(event, down: true)
+        // The text the key types, from the system's key map, comes to insertText after its key down.
+        interpretKeyEvents([event])
+    }
     override func keyUp(with event: NSEvent) { key(event, down: false) }
 
     private func key(_ event: NSEvent, down: Bool) {
@@ -528,4 +532,34 @@ final class ChromeView: NSView {
         for (code, digit) in digits { codes[code] = "Digit\(digit)" }
         return codes
     }()
+}
+
+/// Typed and committed text goes to the page as text, after its key; the page edits its fields itself. Stitch has no
+/// composition yet: marked text is dropped, and an input method sees no selection, only the focused field's box.
+extension ChromeView: @MainActor NSTextInputClient {
+    func insertText(_ string: Any, replacementRange: NSRange) {
+        let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
+        guard !text.isEmpty else { return }
+        var input = makeInput(STITCH_INPUT_TEXT, nil)
+        input.key = text
+        send(input)
+    }
+
+    /// Enter, Tab, Backspace and the other commands already went to the page as keys.
+    override func doCommand(by selector: Selector) {}
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {}
+    func unmarkText() {}
+    func selectedRange() -> NSRange { NSRange(location: NSNotFound, length: 0) }
+    func markedRange() -> NSRange { NSRange(location: NSNotFound, length: 0) }
+    func hasMarkedText() -> Bool { false }
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+    func characterIndex(for point: NSPoint) -> Int { NSNotFound }
+
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard focus.editable != 0, let window = unsafe window else { return .zero }
+        let rect = NSRect(x: CGFloat(focus.rect.x), y: CGFloat(focus.rect.y), width: CGFloat(focus.rect.width), height: CGFloat(focus.rect.height))
+        return window.convertToScreen(convert(rect, to: nil))
+    }
 }
