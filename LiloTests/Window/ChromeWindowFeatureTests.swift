@@ -529,6 +529,30 @@ final class ChromeWindowFeatureTests: XCTestCase {
         XCTAssertTrue(drawn, "the dialog is blank: \(shown.shades(rect)) shades in \(rect)")
     }
 
+    /// What's New reads the bundled release notes with fetch, through the view's loader, and opens with their version.
+    func testWhatsNewReadsItsReleaseNotes() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        _ = try await shown.evaluate("""
+            void fetch("/release-notes.json").then((response) => response.json())
+              .then((notes) => { globalThis.probeNotes = String(notes.version); }, (error) => { globalThis.probeNotes = "error: " + error; })
+            """)
+        var version: String?
+        _ = await pollUntil {
+            version = try? await shown.evaluate("globalThis.probeNotes") as? String
+            return version != nil
+        }
+        let notes = try XCTUnwrap(version, "the fetch never settled")
+        XCTAssertFalse(notes.isEmpty || notes.hasPrefix("error"), "the release notes did not load: \(notes)")
+        shown.controller.bridgeRouter.send(event: "openWhatsNew", data: ["version": notes, "automatic": false])
+        var shownVersion: String?
+        _ = await pollUntil {
+            shownVersion = try? await shown.evaluate("document.querySelector('.release-version')?.textContent") as? String
+            return shownVersion != nil
+        }
+        XCTAssertTrue(shownVersion?.contains(notes) == true, "the sheet shows \(String(describing: shownVersion)), not \(notes)")
+    }
+
     /// The settings' switches show the state script gives them: a checked one fills with the accent, an unchecked one
     /// stays grey. The general section opens with switches on.
     func testSettingsSwitchesShowTheirState() async throws {
