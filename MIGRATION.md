@@ -15,15 +15,25 @@ app process.
 - `Lilo/Window/ChromeView.swift` replaces `OverlayWebView`: an `NSView` that owns the page, draws
   it into a swap chain of three IOSurfaces set as its layer's contents (the engine writes each frame
   once, the host copies nothing), runs a display link only while the page asks for a frame and one
-  timer only for its next task, and forwards mouse, wheel, keys and window focus. Its `hitTest`
-  answers only inside the zones the chrome registers, so AppKit routes every event, drag and
-  capture between the chrome and the page under it. It shows the page's cursor inside those zones,
-  and opens a link the user clicks in the chrome (`stitch_page_take_navigations`, http and https
-  only) in a new tab, in the background with Command; any other navigation of the page is refused.
+  timer only for its next task, and forwards mouse, wheel, keys, typed text and window focus.
+  - Its `hitTest` asks the page (`stitch_page_hit_kind`): the view takes a point over an element of
+    the chrome and lets every other through, so AppKit routes every event, drag and capture between
+    the chrome and the page under it. There it shows the page's cursor.
+  - Typed text goes through `NSTextInputClient.insertText` as `STITCH_INPUT_TEXT`, after the key
+    down, which goes as a key.
+  - Tab past the chrome's last element (the page gives its focus up, `stitch_page_take_focus`)
+    moves the keyboard focus to the content view, and Tab past the content's last element brings it
+    back to the chrome's first: the two views are each other's next key view.
+  - In low power mode (`NSProcessInfo`, and its change notification) the page paces frames for
+    endless animations at half the display rate (`stitch_page_set_low_power`).
+  - A link the user clicks in the chrome (`stitch_page_take_navigations`, http and https only)
+    opens in a new tab, in the background with Command; any other navigation of the page is
+    refused.
 - The bridge keeps its protocol and payloads. The page posts on `webkit.messageHandlers.lilo` as it
   did; the host calls `__liloHost.receive` and `__liloHost.receiveBatch`, a document-start script
   that hands them to `window.__lilo` or queues them in `__liloBootstrapEvents` until the bundle
-  loads. The Svelte code is unchanged.
+  loads. The chrome reports zones (`registerInteractiveZones`) only where the host needs a rect or
+  a state: the PiP dock's and the glance's slots, which native views fill, and the find bar.
 - The page loads the built bundle from the app's `chrome-ui` folder (`build/chrome-ui`, copied as
   a resource), not from the `lilo-chrome://` scheme: Stitch reads a module the moment it is
   imported, which a host loader cannot answer in time.
@@ -42,20 +52,21 @@ downloads, clipboard, drag and drop, IME or accessibility yet. The chrome reache
 in one place only, `ChromeCoveredContent` (`Lilo/Window/ChromeInteractionRouting.swift`), which the
 content view implements: the chrome covers the pointer, the content drops its hover. What else
 remains only because the content is a `WKWebView`: `TrackingAreaSuspender` (a WKWebView tracks
-every point of its view, chrome zones included) and the hovered-link clear.
+every point of its view, the chrome's included) and the hovered-link clear, both driven by the
+page's hit test as the pointer moves.
 
 ## Known gaps on this branch
 
-- Text input: keys reach the page, but Stitch inserts no text into an input from them yet, and
-  `HTMLInputElement.select()` is missing, so the command bar cannot be typed in. No IME, no dead
-  keys, no `NSTextInputClient`; modifier-only key events are not sent.
+- Text input: no caret or selection drawn, no pointer selection, no composition (IME, dead keys:
+  marked text is dropped). Modifier-only key events are not sent.
 - The cursor is the one of the page's last frame: a cursor change without a redraw is not seen.
   AppKit has no public cursor for `none`, `help`, `progress`, `wait`, `move` and `all-scroll`,
   which show the arrow.
-- `ResizeObserver` delivers in the order of each observer's first `observe`, not of construction:
-  at boot two of the chrome's observers feed each other and the page reports "ResizeObserver loop
-  completed with undelivered notifications", which Chrome and WebKit do not.
+- At boot the page reports "ResizeObserver loop completed with undelivered notifications", which
+  Chrome does not: the first delivery measures the space label at width 0 (its room is not known
+  yet), and the bottom bar's observers then resize each other over three iterations.
 - No drag and drop into the chrome, so links cannot be dropped on the sidebar.
+- Low power mode is read but not exercised by a test: no test may switch it on.
 - No clipboard, no dialogs, no inspector, no title-change notification.
 - Images the host served on `lilo-chrome://` do not load: the screenshot editor's capture,
   downloads' file icons, conversation images and password-manager logos.
