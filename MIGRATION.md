@@ -16,6 +16,15 @@ app process.
   it into a swap chain of three IOSurfaces set as its layer's contents (the engine writes each frame
   once, the host copies nothing), runs a display link only while the page asks for a frame and one
   timer only for its next task, and forwards mouse, wheel, keys, typed text and window focus.
+  - Five seconds after its last frame it swaps the drawn surfaces behind the presented one for
+    undrawn ones: an idle chrome holds one frame's memory, and its next frames are drawn whole.
+  - A task due before the next display refresh leaves a running display link on, so an animation
+    keeps its frames while the page runs it.
+  - The page is `STITCH_LIFECYCLE_VISIBLE_FOCUSED` while its window is key and
+    `STITCH_LIFECYCLE_VISIBLE` otherwise: focus, caret and the active selection color show only
+    in the key window. `prefers-reduced-motion` follows the system's Reduce motion
+    (`stitch_page_set_reduced_motion`, and NSWorkspace's change notification).
+  - The engine's context runs on one thread, the main thread.
   - Its `hitTest` asks the page (`stitch_page_hit_kind`): the view takes a point over an element of
     the chrome and lets every other through, so AppKit routes every event, drag and capture between
     the chrome and the page under it. There it shows the page's cursor, set again at every wake if
@@ -79,12 +88,11 @@ page's hit test as the pointer moves.
 - Stitch gives form controls Chromium's font (13.33px Arial) unless styled: the chrome's reset
   gives `button`, `input`, `select` and `textarea` WebKit's (11px `system-ui`) instead.
 - No drag and drop into the chrome, so links cannot be dropped on the sidebar.
-- Low power mode is read but not exercised by a test: no test may switch it on.
+- Low power mode and Reduce motion are read but not exercised by a test: no test may switch them
+  on.
 - The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
 - The screenshot editor cannot export a capture with annotations: Stitch has no canvas 2D context,
   no `toDataURL` and no `XMLSerializer`, so it says it could not export.
-- An image in a `data:` URL goes to the host's loader, which fails it: an agent's inline image
-  shows as unavailable. Images from the bundle and from open projects show at their natural size.
 - Release media come whole: the engine's requests carry no `Range` header.
 - `stitch_warm_system_fonts` is not called: at launch it moved about 1 ms off the chrome's first
   frame, inside the noise, as AppKit has already loaded CoreText's fonts in an app.
