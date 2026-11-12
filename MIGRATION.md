@@ -18,7 +18,9 @@ app process.
   timer only for its next task, and forwards mouse, wheel, keys, typed text and window focus.
   - Its `hitTest` asks the page (`stitch_page_hit_kind`): the view takes a point over an element of
     the chrome and lets every other through, so AppKit routes every event, drag and capture between
-    the chrome and the page under it. There it shows the page's cursor.
+    the chrome and the page under it. There it shows the page's cursor, set again at every wake if
+    another view replaced it; where the page lets the pointer through, the arrow, unless
+    the view under it sets its own (`cursorUpdate`).
   - Typed text goes through `NSTextInputClient.insertText` as `STITCH_INPUT_TEXT`, after the key
     down, which goes as a key. An input method's marked text goes to `stitch_page_mark_text`
     until it commits it (`insertText`, or `unmarkText`, which commits it as it stands) or ends it
@@ -72,20 +74,26 @@ page's hit test as the pointer moves.
   marked range, so ranges are counted from the marked text's start, the caret stands for every
   character's rectangle, and an input method reading the text around the caret gets nothing.
   Modifier-only key events are not sent.
-- The cursor is the one of the page's last frame: a cursor change without a redraw is not seen.
-  AppKit has no public cursor for `none`, `help`, `progress`, `wait`, `move` and `all-scroll`,
+- Over a field, `cursor: auto` shows the arrow: Stitch does not resolve `auto` to the I-beam over
+  editable text as Chrome does (`testCursorFollowsThePointer` expects the failure). AppKit has no
+  public cursor for `none`, `help`, `progress`, `wait`, `move` and `all-scroll`,
   which show the arrow.
 - No drag and drop into the chrome, so links cannot be dropped on the sidebar.
 - Low power mode is read but not exercised by a test: no test may switch it on.
 - The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
-- Stitch has no `Image` constructor, no `MutationObserver`, and an image's `naturalWidth` and
-  `naturalHeight` stay 0 once it has loaded: the screenshot editor sizes and exports its capture
-  from them, and a conversation image's box from its natural size.
+- The screenshot editor cannot export a capture with annotations: Stitch has no canvas 2D context,
+  no `toDataURL` and no `XMLSerializer`, so it says it could not export.
+- An image in a `data:` URL goes to the host's loader, which fails it: an agent's inline image
+  shows as unavailable. Images from the bundle and from open projects show at their natural size.
 - Release media come whole: the engine's requests carry no `Range` header.
 - `stitch_warm_system_fonts` is not called: at launch it moved about 1 ms off the chrome's first
   frame, inside the noise, as AppKit has already loaded CoreText's fonts in an app.
   `stitch_warm_code` is not called either: its gain shows only with the binary out of the file
-  cache, which needs `sudo purge` to measure.
+  cache, which needs `sudo purge` to measure. Nor is `stitch_warm_intl`: started with the window, on
+  a utility queue, it moved no time off the first frame beyond the noise.
+- A task due at once still waits for a timer with 2 ms of leeway: running it at once boots the
+  page before its window lays out (a second layout, a ResizeObserver loop error), and a timer
+  without leeway measured no faster.
 - A V8 abort ends the app: there is no chrome process to recover.
 - `make changelog-media`, `make run-ui-dev` and the startup benchmark's
   `chromePreloadIssued` and `chromeServed:index.js` marks belong to the WebKit chrome.
