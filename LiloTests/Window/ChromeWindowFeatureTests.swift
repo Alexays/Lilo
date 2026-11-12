@@ -289,10 +289,8 @@ final class ChromeWindowFeatureTests: XCTestCase {
         _ = await pollUntil { shown.chrome.link == nil }
         let painted = await pollUntil { Self.isRed(shown.pixel(x + width / 2, y + height / 2)) }
         XCTAssertTrue(painted, "the image's box shows \(String(describing: shown.pixel(x + width / 2, y + height / 2)))")
-        XCTExpectFailure("Stitch hands a data: URL to the host's loader instead of decoding it: the image fails") {
-            XCTAssertEqual(images.last?["sized"] as? Bool, true, "the inline image never took its natural size")
-            XCTAssertEqual(images.last?["width"] as? Double ?? 0, 88, accuracy: 1)
-        }
+        XCTAssertEqual(images.last?["sized"] as? Bool, true, "the inline image never took its natural size")
+        XCTAssertEqual(images.last?["width"] as? Double ?? 0, 88, accuracy: 1)
     }
 
     /// A hover transition started after a long idle plays: after a second with no frame, the pointer onto the new-tab
@@ -309,7 +307,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         // The default browser invitation covers the top of the tab list in a test host.
         shown.controller.bridgeRouter.send(event: "defaultBrowserStatusLoaded", data: ["isDefault": true, "shouldInvite": false])
         let window = try XCTUnwrap(shown.controller.window)
-        for selector in [".new-tab-row .plus-glyph", ".download-btn-wrap .bottom-btn"] {
+        for selector in [".new-tab-row .plus-glyph", ".download-btn-wrap .download-arrow"] {
             var found: [String: Any]?
             _ = await pollUntil {
                 found = try? await shown.evaluate("""
@@ -342,6 +340,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             XCTAssertGreaterThan(running, .milliseconds(250), "\(selector): frames stopped before the 280 ms transition ended")
             // The first look is the glyph at rest under the hover's first frame, the last the turned one.
             XCTAssertGreaterThanOrEqual(played.looks - 2, 3, "\(selector): \(played.looks) distinct looks of the glyph, no transition between")
+            XCTAssertEqual(played.gaps, 0, "\(selector): the display link stopped in the middle of the transition")
         }
     }
 
@@ -356,11 +355,13 @@ final class ChromeWindowFeatureTests: XCTestCase {
         XCTAssertTrue(idle, "the page never stayed a second without a frame")
     }
 
-    /// Watches the frames until 900 ms after `start`: when the display link started and stopped, counted from `start`,
-    /// and how many distinct looks of `rect` were drawn.
-    private func sample(_ shown: Shown, _ rect: NSRect, since start: ContinuousClock.Instant) async throws -> (started: Duration?, ended: Duration?, looks: Int) {
+    /// Watches the frames until 900 ms after `start`: when the display link started and last stopped, counted from
+    /// `start`, how many times it stopped for less than 40 ms, and how many distinct looks of `rect` were drawn.
+    private func sample(_ shown: Shown, _ rect: NSRect, since start: ContinuousClock.Instant)
+        async throws -> (started: Duration?, ended: Duration?, gaps: Int, looks: Int) {
         var started: Duration? = shown.chrome.link == nil ? nil : .zero
         var ended: Duration?
+        var gaps = 0
         var looks: [Int] = []
         var lastFrame = -1
         while ContinuousClock.now - start < .milliseconds(900) {
@@ -370,9 +371,45 @@ final class ChromeWindowFeatureTests: XCTestCase {
             }
             if started == nil, shown.chrome.link != nil { started = ContinuousClock.now - start }
             if started != nil, ended == nil, shown.chrome.link == nil { ended = ContinuousClock.now - start }
+            // Started again within a few frames: stopped in the middle of what it drew, rather than started for something new.
+            if let stop = ended, shown.chrome.link != nil {
+                if ContinuousClock.now - start - stop < .milliseconds(40) { gaps += 1 }
+                ended = nil
+            }
             try await Task.sleep(for: .milliseconds(2))
         }
-        return (started, ended, looks.count)
+        return (started, ended, gaps, looks.count)
+    }
+
+    /// After a while without frames the view swaps its drawn back surfaces for undrawn ones: the next frames, drawn
+    /// whole into them, show the same page.
+    func testFramesAfterAnIdleWhileDrawTheWholePage() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        shown.controller.bridgeRouter.send(event: "defaultBrowserStatusLoaded", data: ["isDefault": true, "shouldInvite": false])
+        let found = try await shown.evaluate("""
+            (() => { const rect = document.querySelector(".new-tab-row .plus-glyph")?.getBoundingClientRect(); return rect ? [rect.x + rect.width / 2, rect.y + rect.height / 2] : null; })()
+            """)
+        let plus = try XCTUnwrap(found as? [Double], "no new-tab row")
+        try await idle(shown)
+        // Everything but the top rows, where the hover shows.
+        let still = NSRect(x: 0, y: plus[1] + 40, width: 1000, height: 700 - plus[1] - 40)
+        let before = try XCTUnwrap(shown.region(still))
+        // Held, so that no new surface can take an old one's address.
+        let drawn = shown.chrome.surfaces
+        let swapped = await pollUntil(timeout: 8) { shown.chrome.surfaces.contains { surface in !drawn.contains { $0 === surface } } }
+        XCTAssertTrue(swapped, "the idle view keeps its drawn back surfaces")
+
+        let window = try XCTUnwrap(shown.controller.window)
+        let frames = shown.chrome.frames
+        shown.chrome.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(
+            with: .mouseMoved, location: shown.chrome.convert(NSPoint(x: plus[0], y: plus[1]), to: nil), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+            clickCount: 0, pressure: 0
+        )))
+        let settled = await pollUntil { shown.chrome.frames > frames + 2 && shown.chrome.link == nil }
+        XCTAssertTrue(settled, "the hover drew no frames")
+        XCTAssertEqual(shown.region(still), before, "the page drawn into the new surfaces differs from the one before")
     }
 
     /// A notice slides in over the page after a second without a frame: its keyframes play to the end, then frames stop.
@@ -389,8 +426,9 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let started = try XCTUnwrap(played.started, "the notice started no display link")
         XCTAssertLessThan(started, .milliseconds(100), "the display link started late")
         let ended = try XCTUnwrap(played.ended, "the display link outlives the notice's keyframes")
-        XCTAssertGreaterThan(ended, .milliseconds(180), "frames stopped before the 220 ms keyframes ended")
+        XCTAssertGreaterThan(ended, .milliseconds(180), "frames stopped before the 220 ms keyframes ended: link \(started) to \(ended)")
         XCTAssertGreaterThanOrEqual(played.looks - 2, 3, "\(played.looks) distinct looks of the notice, no keyframes between")
+        XCTAssertEqual(played.gaps, 0, "the display link stopped in the middle of the keyframes")
     }
 
     /// A tab dragged after a second without a frame opens the bottom bar's spaces as a drop zone: its keyframes play.
@@ -430,6 +468,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let started = try XCTUnwrap(played.started, "the drag started no display link")
         XCTAssertLessThan(started, .milliseconds(100), "the display link started late")
         XCTAssertGreaterThanOrEqual(played.looks - 2, 3, "\(played.looks) distinct looks of the drop zone, no keyframes between")
+        XCTAssertEqual(played.gaps, 0, "the display link stopped in the middle of the keyframes")
     }
 
     /// The history view lists the profile's visits, and draws them.
@@ -461,6 +500,33 @@ final class ChromeWindowFeatureTests: XCTestCase {
         _ = await pollUntil { shown.shades(rect) > 8 }
         let shades = shown.shades(rect)
         XCTAssertGreaterThan(shades, 8, "the visit's label is blank: \(shades) shades in \(rect)")
+    }
+
+    /// Clear browsing data opens as the window's modal dialog, and draws.
+    func testClearBrowsingDataOpensAsAModal() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        shown.controller.bridgeRouter.send(event: "openClearBrowsingData", data: [:])
+        var found: [String: Any]?
+        let opened = await pollUntil {
+            found = try? await shown.evaluate("""
+                (() => {
+                  const dialog = document.querySelector("dialog[open]");
+                  const rect = dialog?.getBoundingClientRect();
+                  return rect?.width ? { modal: dialog.matches(":modal"), x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+                })()
+                """) as? [String: Any]
+            return found != nil
+        }
+        XCTAssertTrue(opened, "no open dialog")
+        let box = try XCTUnwrap(found)
+        XCTAssertEqual(box["modal"] as? Bool, true, "the dialog is not modal")
+        let rect = NSRect(
+            x: try XCTUnwrap(box["x"] as? Double), y: try XCTUnwrap(box["y"] as? Double),
+            width: try XCTUnwrap(box["width"] as? Double), height: try XCTUnwrap(box["height"] as? Double)
+        )
+        let drawn = await pollUntil { shown.shades(rect) > 8 }
+        XCTAssertTrue(drawn, "the dialog is blank: \(shown.shades(rect)) shades in \(rect)")
     }
 
     /// The settings' switches show the state script gives them: a checked one fills with the accent, an unchecked one
@@ -560,7 +626,8 @@ final class ChromeWindowFeatureTests: XCTestCase {
         shown.controller.openLocation(nil)
         let opened = await pollUntil { (try? await shown.evaluate("document.activeElement?.localName")) as? String == "input" }
         XCTAssertTrue(opened, "the command bar has no field")
-        let field = try await move(to: try await point(":focus"))
+        // The window is not key in a test host: the field holds the focus, but `:focus` does not match.
+        let field = try await move(to: try await point("input.command-bar-input"))
         XCTAssertEqual(field.expected, .iBeam, "over the command bar's field, \(field.element)")
         XCTAssertEqual(field.shown, .iBeam, "over the command bar's field, \(field.element)")
     }
