@@ -292,14 +292,17 @@ final class ChromeView: NSView {
         }
     }
 
+    /// The viewport follows the view's size while hidden too: the page lays out and its script measures at that size
+    /// before its first frame.
     private func resizePage() {
-        guard isShown, let page, let window = unsafe window, bounds.width >= 1, bounds.height >= 1 else { return }
-        let backing = window.backingScaleFactor
+        guard let page, bounds.width >= 1, bounds.height >= 1 else { return }
+        let backing = unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         layer?.contentsScale = backing
         run {
             try page.resize(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: backing)
             // After a resize every surface's pixels are unknown to the engine: each is drawn whole next.
             presented = Array(repeating: 0, count: Self.surfaceCount)
+            guard isShown else { return }
             let size = try page.deviceSize()
             guard surfaces.first.map({ ($0.width, $0.height) != (size.width, size.height) }) ?? true else { return }
             let sRGB = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList()

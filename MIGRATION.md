@@ -24,6 +24,8 @@ app process.
   - Tab past the chrome's last element (the page gives its focus up, `stitch_page_take_focus`)
     moves the keyboard focus to the content view, and Tab past the content's last element brings it
     back to the chrome's first: the two views are each other's next key view.
+  - The page's viewport follows the view's size while the page is hidden too: the chrome lays out
+    and measures at its real size before its first frame.
   - In low power mode (`NSProcessInfo`, and its change notification) the page paces frames for
     endless animations at half the display rate (`stitch_page_set_low_power`).
   - A link the user clicks in the chrome (`stitch_page_take_navigations`, http and https only)
@@ -65,9 +67,6 @@ page's hit test as the pointer moves.
 - The cursor is the one of the page's last frame: a cursor change without a redraw is not seen.
   AppKit has no public cursor for `none`, `help`, `progress`, `wait`, `move` and `all-scroll`,
   which show the arrow.
-- At boot the page reports "ResizeObserver loop completed with undelivered notifications", which
-  Chrome does not: the first delivery measures the space label at width 0 (its room is not known
-  yet), and the bottom bar's observers then resize each other over three iterations.
 - No drag and drop into the chrome, so links cannot be dropped on the sidebar.
 - Low power mode is read but not exercised by a test: no test may switch it on.
 - No clipboard, no dialogs, no inspector, no title-change notification.

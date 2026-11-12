@@ -97,6 +97,37 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(echoed.last?["none"] is NSNull)
     }
 
+    /// A page not yet shown lays out at its view's size, so what its script measures before the first frame holds.
+    func testHiddenPageLaysOutAtTheViewSize() async throws {
+        let chrome = ChromeView(frame: .zero)
+        defer { chrome.close() }
+        var mounted = false
+        var size: String?
+        chrome.onMessage = { json in
+            guard let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+            if message["action"] as? String == "probeSize" { size = (message["payload"] as? [String: Any])?["size"] as? String }
+            if (message["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probeSize") return receive(message);
+                webkit.messageHandlers.lilo.postMessage({ action: "probeSize", payload: { size: document.body.clientWidth + "x" + innerHeight } });
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        let booted = await pollUntil { mounted }
+        XCTAssertTrue(booted, "the bundle never mounted")
+        chrome.setFrameSize(NSSize(width: 800, height: 500))
+        chrome.deliver("receive", json: Data(#"{"event":"probeSize"}"#.utf8))
+        let answered = await pollUntil { size != nil }
+        XCTAssertTrue(answered)
+        XCTAssertFalse(chrome.isShown)
+        XCTAssertEqual(size, "800x500")
+    }
+
     /// A click on a tab row, typing in the command bar and a scroll of the tab list, sent through the window as AppKit
     /// sends them, reach the chrome and come back as the bridge calls and frames they cause.
     func testClickTypeAndScrollThroughTheWindow() async throws {
