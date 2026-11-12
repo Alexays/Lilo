@@ -17,7 +17,9 @@ app process.
   once, the host copies nothing), runs a display link only while the page asks for a frame and one
   timer only for its next task, and forwards mouse, wheel, keys and window focus. Its `hitTest`
   answers only inside the zones the chrome registers, so AppKit routes every event, drag and
-  capture between the chrome and the page under it.
+  capture between the chrome and the page under it. It shows the page's cursor inside those zones,
+  and opens a link the user clicks in the chrome (`stitch_page_take_navigations`, http and https
+  only) in a new tab, in the background with Command; any other navigation of the page is refused.
 - The bridge keeps its protocol and payloads. The page posts on `webkit.messageHandlers.lilo` as it
   did; the host calls `__liloHost.receive` and `__liloHost.receiveBatch`, a document-start script
   that hands them to `window.__lilo` or queues them in `__liloBootstrapEvents` until the bundle
@@ -44,8 +46,15 @@ every point of its view, chrome zones included) and the hovered-link clear.
 
 ## Known gaps on this branch
 
-- Text input: no IME, no dead keys, no `NSTextInputClient`; modifier-only key events are not sent.
-- No cursor from the page: the chrome's zones show the arrow.
+- Text input: keys reach the page, but Stitch inserts no text into an input from them yet, and
+  `HTMLInputElement.select()` is missing, so the command bar cannot be typed in. No IME, no dead
+  keys, no `NSTextInputClient`; modifier-only key events are not sent.
+- The cursor is the one of the page's last frame: a cursor change without a redraw is not seen.
+  AppKit has no public cursor for `none`, `help`, `progress`, `wait`, `move` and `all-scroll`,
+  which show the arrow.
+- `ResizeObserver` delivers in the order of each observer's first `observe`, not of construction:
+  at boot two of the chrome's observers feed each other and the page reports "ResizeObserver loop
+  completed with undelivered notifications", which Chrome and WebKit do not.
 - No drag and drop into the chrome, so links cannot be dropped on the sidebar.
 - No clipboard, no dialogs, no inspector, no title-change notification.
 - Images the host served on `lilo-chrome://` do not load: the screenshot editor's capture,
@@ -67,6 +76,13 @@ Merge, never rebase: the branch is long-lived and shared.
    `ChromeView` when it still applies.
 3. `make project-sync` when main added or removed Swift files.
 4. `make validate`, then commit the merge.
+
+## Measuring the chrome
+
+`ChromeBootBenchmarkTests` (`LiloTests/Window`) boots a window's chrome to its first revealed frame
+and writes the app's instructions, CPU time and memory over that interval, plus every bridge message
+of the next 3 s, to the JSON file `TEST_RUNNER_LILO_CHROME_BENCH_OUT` names. It skips without it.
+Run it alone, one run per test process, alternating with the same test on `main`.
 
 ## Build and try
 
