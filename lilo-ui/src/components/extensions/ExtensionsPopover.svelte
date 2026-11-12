@@ -2,7 +2,6 @@
      the address bar's overflow clipping never cuts it. -->
 <script lang="ts">
   import { dismissable } from "../../lib/actions/dismissable";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { portal } from "../../lib/actions/portal";
   import { tooltip } from "../../lib/tooltip";
   import { t } from "../../lib/i18n/state.svelte";
@@ -124,7 +123,6 @@
   {@attach dismissable({ onDismiss: onclose, ignore: ".extension-menu-btn", returnFocus: anchor })}
   onkeydown={handleKeydown}
   use:portal
-  use:reportInteractiveZone={{ id: "extensions-popover" }}
 >
   <div class="float-popover-head">
     <span class="float-popover-title">{t("extensions.addressBarMenu")}</span>

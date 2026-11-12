@@ -127,7 +127,6 @@
 <UiShellFrame
   active={shellOpen}
   ariaLabel="Design system"
-  interactiveZoneId="design-system-shell"
   eyebrow="Design System"
   title={sectionMeta.title}
   description={sectionMeta.description}

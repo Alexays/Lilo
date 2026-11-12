@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import type { TabPosition } from "../../lib/bridge";
   import { t } from "../../lib/i18n/state.svelte";
   import { getTabEdgeTarget } from "../../stores/tabEdgeDrag.svelte";
@@ -10,7 +9,7 @@
 </script>
 
 <!-- While the tabs are lifted: a mark on every free edge, the aimed one filled at the tabs' final size. -->
-<div class="tab-edge-drag" use:reportInteractiveZone={{ id: "tab-edge-drag" }} aria-hidden="true">
+<div class="tab-edge-drag" aria-hidden="true">
   {#each EDGES.filter((edge) => edge !== getTabPosition()) as edge (edge)}
     <span class="mark {edge}"></span>
     {#if edge === target}

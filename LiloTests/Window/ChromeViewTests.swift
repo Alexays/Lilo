@@ -53,7 +53,7 @@ final class ChromeViewTests: XCTestCase {
 
     /// Events cross intact and in order through `__liloHost`, one by one or batched.
     func testRouterEventsReachTheBridgeIntactInOrder() async throws {
-        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500), zoneStore: ChromeInteractiveZoneStore())
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
         defer { chrome.close() }
         var actions: [(action: String, payload: [String: Any])] = []
         chrome.onMessage = { json in
@@ -236,62 +236,6 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(moved, "the tab list did not scroll")
         shown = await painted()
         XCTAssertTrue(shown, "blank frame")
-        window.orderOut(nil)
-    }
-
-    /// The page's own hit test answers as the zones the chrome reports, at boot, with a popup and with the command bar
-    /// open, on a 4 pt grid. Near a zone's corner the page follows the element's rounded corner where the zone is square.
-    func testPageHitTestAnswersAsTheInteractiveZones() async throws {
-        let browser = try await TemporaryBrowserContext()
-        defer { browser.tearDown() }
-        let context = browser.context
-        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
-        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
-        let controller = MainWindowController(context: context)
-        let window = try XCTUnwrap(controller.window)
-        window.setContentSize(NSSize(width: 1000, height: 700))
-        controller.setupBridgeEarly()
-        controller.loadChromeUI()
-        controller.setupViews()
-        context.windows.add(controller)
-        controller.switchToSpace(space.id)
-        _ = controller.createTabStateFirst(url: URL(string: "about:blank"))
-        for _ in 0..<5 { _ = controller.createTabStateFirst(url: URL(string: "about:blank"), activate: false) }
-        let chrome = controller.chromeView
-        let ready = await pollUntil { controller.didReceiveChromeReady }
-        XCTAssertTrue(ready, "the bootstrap never posted ready")
-        controller.sendInitialState()
-        window.orderFrontRegardless()
-        let revealed = await pollUntil { controller.didChromeVisualReady }
-        XCTAssertTrue(revealed, "the chrome never revealed itself")
-
-        func differences(_ state: String) -> [String] {
-            let zones = controller.chromeInteractiveZones.currentZones().values
-            var found: [String] = []
-            for y in stride(from: 0.5, to: chrome.bounds.height, by: 4) {
-                for x in stride(from: 0.5, to: chrome.bounds.width, by: 4) {
-                    let point = NSPoint(x: x, y: y)
-                    let nearCorner = zones.contains { zone in
-                        [NSPoint(x: zone.minX, y: zone.minY), NSPoint(x: zone.maxX, y: zone.minY), NSPoint(x: zone.minX, y: zone.maxY), NSPoint(x: zone.maxX, y: zone.maxY)]
-                            .contains { abs($0.x - x) < 16 && abs($0.y - y) < 16 }
-                    }
-                    let zone = controller.chromeInteractiveZones.isInteractive(point, in: chrome.bounds, isFlipped: true)
-                    if !nearCorner, zone != chrome.takesPoint(point) { found.append("\(state) (\(x), \(y)) zone \(zone)") }
-                }
-            }
-            return found
-        }
-        _ = await pollUntil { chrome.link == nil }
-        XCTAssertEqual(differences("boot"), [])
-        controller.openTabSwitcher(holding: [.control], backwards: false)
-        let switcher = await pollUntil { controller.chromeInteractiveZones.currentZones()["tab-switcher"] != nil && chrome.link == nil }
-        XCTAssertTrue(switcher, "the tab switcher never opened")
-        XCTAssertEqual(differences("tab switcher"), [])
-        controller.closeTabSwitcher(commit: false)
-        controller.openLocation(nil)
-        let bar = await pollUntil { controller.chromeInteractiveZones.currentZones()["command-bar-backdrop"] != nil && chrome.link == nil }
-        XCTAssertTrue(bar, "the command bar never opened")
-        XCTAssertEqual(differences("command bar"), [])
         window.orderOut(nil)
     }
 }

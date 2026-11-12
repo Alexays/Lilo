@@ -2,7 +2,6 @@
   import { cubicOut } from "svelte/easing";
   import { springEase } from "../../lib/motion/spring";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { t } from "../../lib/i18n/state.svelte";
   import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
@@ -10,7 +9,6 @@
   interface Props {
     active: boolean;
     ariaLabel: string;
-    interactiveZoneId: string;
     eyebrow?: string;
     title: string;
     description?: string;
@@ -28,7 +26,6 @@
   let {
     active,
     ariaLabel,
-    interactiveZoneId,
     eyebrow,
     title,
     description,
@@ -65,7 +62,6 @@
     class:nav-compact={narrow.current}
     aria-label={ariaLabel}
     transition:shellTransition|global
-    use:reportInteractiveZone={{ id: interactiveZoneId, active }}
   >
     {#if nav}
       <div class="ui-shell-frame-nav">{@render nav(narrow.current)}</div>

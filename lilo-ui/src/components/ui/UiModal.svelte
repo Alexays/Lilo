@@ -3,12 +3,11 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { fade } from "svelte/transition";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { isSidebarVisible } from "../../stores/ui.svelte";
 
   interface Props {
-    /** The interactive zone native routes the page area's clicks to. */
+    /** Names the modal: its `data-modal`. */
     zone: string;
     title?: string;
     /** Replaces the title when it needs company (an icon, a subtitle); gets the id to label the modal with. */
@@ -91,7 +90,6 @@
   onkeydown={handleKeydown}
   onclick={(event) => { if (event.target === dialog) onbackdrop?.(); }}
   out:fade|global={{ duration: prefersReducedMotion() ? 150 : 120 }}
-  use:reportInteractiveZone={{ id: zone }}
 >
   <section class="ui-modal-panel float-surface" class:scrolls class:headless={!header && !title} style:--ui-modal-width="{width}px">
     {#if header || title}

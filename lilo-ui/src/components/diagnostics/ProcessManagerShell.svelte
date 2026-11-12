@@ -159,7 +159,6 @@
 <UiShellFrame
   active={open}
   ariaLabel={t("processManager.title")}
-  interactiveZoneId="processes-shell"
   title={t(SECTION_TITLE_KEYS[section])}
   {note}
   nav={isVerticalLayout() ? undefined : processNav}

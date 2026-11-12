@@ -97,7 +97,6 @@
 <UiShellFrame
   active={open}
   ariaLabel={t("downloadsPanel.title")}
-  interactiveZoneId="downloads-shell"
   title={query.trim() ? t("downloadsPanel.searchResults") : t("downloadsPanel.allDownloads")}
   nav={isVerticalLayout() ? undefined : downloadsNav}
 >

@@ -5,20 +5,17 @@ import QuartzCore
 import StitchC
 
 /// The browser chrome: Lilo's Svelte bundle running in a Stitch page in this process, drawn into IOSurfaces the layer
-/// shows as they are (no copy). It owns the pixels of the chrome's interactive zones: everywhere else `hitTest`
-/// answers nil, so AppKit hands the event to the content underneath. The page is driven by what its wake asks for
+/// shows as they are (no copy). It owns the points the page takes, by the page's own hit test: everywhere else
+/// `hitTest` answers nil, so AppKit hands the event to the content underneath. The page is driven by what its wake asks for
 /// only: a display link while it wants frames, one timer for its next task, nothing at idle.
 @MainActor
 final class ChromeView: NSView {
-    var maximizeWindow: (() -> Void)?
-    var performWindowDrag: ((NSEvent) -> Void)?
     /// A message the chrome posted to the `lilo` channel, as JSON.
     var onMessage: ((Data) -> Void)?
     /// Opens a link the chrome page follows itself (one its script does not route over the bridge) in a tab.
     var openURL: ((URL, _ inBackground: Bool) -> Void)?
     /// The most recent left-mouse-down: a window drag starts from it.
     private(set) var lastMouseDownEvent: NSEvent?
-    let zoneStore: ChromeInteractiveZoneStore
 
     private var page: StitchScriptPage?
     /// Reached by the engine's waker from V8's threads; holds the view weakly, and outlives the page.
@@ -58,8 +55,7 @@ final class ChromeView: NSView {
         weak var view: ChromeView?
     }
 
-    init(frame: NSRect, zoneStore: ChromeInteractiveZoneStore) {
-        self.zoneStore = zoneStore
+    override init(frame: NSRect) {
         wakeTarget = WakeTarget()
         super.init(frame: frame)
         wakeTarget.view = self
@@ -291,8 +287,7 @@ final class ChromeView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         // `point` is in the superview's coordinates.
-        guard unsafe zoneStore.isInteractive(windowPoint: superview?.convert(point, to: nil) ?? point, in: self) else { return nil }
-        return self
+        unsafe takesPoint(convert(point, from: superview)) ? self : nil
     }
 
     /// Whether the page takes `point`, in the view's coordinates, or lets it through to the content under it.
@@ -325,14 +320,14 @@ final class ChromeView: NSView {
         send(makeInput(unsafe window?.isKeyWindow == true ? STITCH_INPUT_WINDOW_FOCUS : STITCH_INPUT_WINDOW_BLUR, nil))
     }
 
-    /// Inside the chrome's zones the chrome's cursor, whatever the page under them asked for.
+    /// Where the page takes the pointer, its cursor, whatever the content under it asked for.
     override func cursorUpdate(with event: NSEvent) {
-        if zoneStore.isInteractive(windowPoint: event.locationInWindow, in: self) { cursor.set() } else { super.cursorUpdate(with: event) }
+        if takesPoint(convert(event.locationInWindow, from: nil)) { cursor.set() } else { super.cursorUpdate(with: event) }
     }
 
     override func mouseMoved(with event: NSEvent) {
         // Over content the chrome's :hover goes, as the pointer left it.
-        if zoneStore.isInteractive(windowPoint: event.locationInWindow, in: self) {
+        if takesPoint(convert(event.locationInWindow, from: nil)) {
             if !pointerInside {
                 pointerInside = true
                 cursor.set()
@@ -353,20 +348,10 @@ final class ChromeView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         lastMouseDownEvent = event
-        if event.clickCount == 2, isContentInsetZone(event) {
-            if let maximizeWindow { maximizeWindow() } else { unsafe window?.zoom(nil) }
-            return
-        }
         press(STITCH_INPUT_POINTER_DOWN, event)
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        if let lastMouseDownEvent, lastMouseDownEvent.clickCount == 1, isContentInsetZone(lastMouseDownEvent) {
-            if let performWindowDrag { performWindowDrag(lastMouseDownEvent) } else { unsafe window?.performDrag(with: lastMouseDownEvent) }
-            return
-        }
-        send(makeInput(STITCH_INPUT_POINTER_MOVE, event))
-    }
+    override func mouseDragged(with event: NSEvent) { send(makeInput(STITCH_INPUT_POINTER_MOVE, event)) }
 
     override func mouseUp(with event: NSEvent) { press(STITCH_INPUT_POINTER_UP, event) }
     override func rightMouseDown(with event: NSEvent) { press(STITCH_INPUT_POINTER_DOWN, event) }
@@ -460,10 +445,6 @@ final class ChromeView: NSView {
         // AppKit has no public cursor for none, help, progress, wait, move and all-scroll.
         default: .arrow
         }
-    }
-
-    private func isContentInsetZone(_ event: NSEvent) -> Bool {
-        zoneStore.zoneId(at: convert(event.locationInWindow, from: nil), in: bounds, isFlipped: isFlipped) == "content-inset-zone"
     }
 
     /// Runs a Stitch call; a failure, a panic included, stops the page: main, on WebKit, is this branch's fallback.

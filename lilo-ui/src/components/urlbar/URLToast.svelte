@@ -3,7 +3,6 @@
   import { menuKeys } from "../../lib/actions/menuKeys";
   import { tabActions } from "../../lib/bridge/actions";
   import ExtensionIcons from "../extensions/ExtensionIcons.svelte";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { portal } from "../../lib/actions/portal";
   import { tooltip } from "../../lib/tooltip";
   import { t } from "../../lib/i18n/state.svelte";
@@ -187,7 +186,6 @@
           aria-label={t("urlToast.screenshot")}
           style="top:{menuTop}px;right:{menuRight}px"
           use:portal
-          use:reportInteractiveZone={{ id: "screenshot-menu", active: true }}
           onkeydown={(e) => {
             if (e.key !== "Escape") return;
             // The bar around it would take this Escape too.

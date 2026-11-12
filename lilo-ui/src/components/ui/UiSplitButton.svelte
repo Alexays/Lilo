@@ -4,7 +4,6 @@
   import type { Snippet } from "svelte";
   import { dismissable } from "../../lib/actions/dismissable";
   import { menuKeys } from "../../lib/actions/menuKeys";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { portal } from "../../lib/actions/portal";
   import { popoverOut } from "../../lib/motion/restingTransitions";
 
@@ -93,7 +92,6 @@
     style:bottom={position.up ? `${position.bottom}px` : undefined}
     bind:this={menu}
     use:portal
-    use:reportInteractiveZone={{ id: `split-${menuId}` }}
     onkeydown={handleKeydown}
     {@attach menuKeys}
     {@attach dismissable({ onDismiss: () => (open = false), ignore: `[data-split-menu="${menuId}"]`, returnFocus: chevron })}

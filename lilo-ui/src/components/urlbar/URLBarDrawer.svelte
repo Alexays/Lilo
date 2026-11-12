@@ -4,7 +4,6 @@
 <script lang="ts">
   import { untrack, type ComponentProps } from "svelte";
   import { dismissable } from "../../lib/actions/dismissable";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { portal } from "../../lib/actions/portal";
   import {
     getActiveUrlBarDrawer,
@@ -80,7 +79,6 @@
     class:open
     class:wide={shown.kind === "site"}
     role="group"
-    use:reportInteractiveZone={{ id: "url-bar-drawer", active: open, outsetY: 12 }}
     onpointerdown={pinSiteDrawer}
     {@attach shown.kind === "site" &&
       dismissable({ onDismiss: () => setSiteDrawerOpen(false), ignore: ".url-display", escape: true })}
@@ -112,7 +110,6 @@
     style:width="{POPOVER_WIDTH}px"
     style:--arrow-x="{anchorRect.left + anchorRect.width / 2 - popoverLeft}px"
     use:portal
-    use:reportInteractiveZone={{ id: "extension-request", active: open, outsetY: 6 }}
   >
     <PermissionRequestDrawer request={shown} />
   </div>
@@ -169,7 +166,7 @@
     transform: rotate(45deg);
   }
 
-  /* Bridges the gap to the address, so the pointer reaches the drawer without leaving it. Its zone's outsetY covers it. */
+  /* Bridges the gap to the address, so the pointer reaches the drawer without leaving it. */
   .url-drawer::after {
     content: "";
     position: absolute;

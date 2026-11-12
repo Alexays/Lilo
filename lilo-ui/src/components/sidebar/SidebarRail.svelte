@@ -19,7 +19,6 @@
   import { areTrafficLightsVisible, setSidebarRail } from "../../stores/ui.svelte";
   import { getChosenAppIcon, getReadyUpdate } from "../../stores/settings.svelte";
   import { pressTabsHeader } from "../../stores/tabEdgeDrag.svelte";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
 
   // Floating: revealed from the window's edge over the page while the sidebar is hidden.
@@ -168,7 +167,6 @@
   class="sidebar-rail tabs-surface"
   class:floating
   role="presentation"
-  use:reportInteractiveZone={{ id: "sidebar-rail" }}
   onmouseenter={onenter}
   onmouseleave={onleave}
   transition:fly|global={{ x: getTabPosition() === "right" ? 84 : -84, opacity: 1, duration: floating && !prefersReducedMotion() ? 240 : 0 }}

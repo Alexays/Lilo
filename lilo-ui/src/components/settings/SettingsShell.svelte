@@ -127,7 +127,6 @@
 <UiShellFrame
   active={shellOpen}
   ariaLabel={t("settings.panelTitle")}
-  interactiveZoneId="settings-shell"
   {title}
   {note}
   onback={subpage && !query.trim() ? closeSettingsSubpage : undefined}

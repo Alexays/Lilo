@@ -3,7 +3,6 @@
   import { untrack } from "svelte";
   import { cubicIn } from "svelte/easing";
   import { fade } from "svelte/transition";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { dismissable } from "../../lib/actions/dismissable";
   import { conversationActions } from "./conversationActions";
   import { t } from "../../lib/i18n/state.svelte";
@@ -146,7 +145,6 @@
       out:closeBar
       role="dialog"
       aria-label={t("agents.ask.label")}
-      use:reportInteractiveZone={{ id: "agents-ask-bar" }}
       {@attach dismissable({ onDismiss: closeAskBar, ignore: "[role='menu']", escape: true })}
     >
       <PromptField

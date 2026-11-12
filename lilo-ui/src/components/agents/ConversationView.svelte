@@ -22,7 +22,6 @@
   import { onDestroy, untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fade } from "svelte/transition";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { conversationActions } from "./conversationActions";
   import { announce } from "../../lib/announce";
   import type { BridgeSplitPaneFrame } from "../../lib/bridge/protocol";
@@ -567,7 +566,6 @@
     style:width="{frame.width * 100}%"
     style:height="{frame.height * 100}%"
     aria-label={header.title}
-    use:reportInteractiveZone={{ id: `conversation-${tabId}` }}
     onkeydown={(event) => {
       if (event.metaKey && event.key === "." && stop()) event.preventDefault();
     }}

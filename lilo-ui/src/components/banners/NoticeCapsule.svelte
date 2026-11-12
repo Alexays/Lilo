@@ -1,7 +1,6 @@
 <!-- The window's notices in one capsule over the top of the page: the first one, and the rest folded
      behind "N more notices" until it is opened. Each notice keeps its own action or close button. -->
 <script lang="ts">
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { extensionActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
   import {
@@ -77,7 +76,6 @@
       class="notice-capsule float-surface"
       class:open
       role="alert"
-      use:reportInteractiveZone={{ id: "notices" }}
     >
       <div class="notice-row">
         <span class="notice-message">{first.message}</span>

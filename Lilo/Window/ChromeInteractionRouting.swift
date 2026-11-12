@@ -35,12 +35,13 @@ extension WKWebView: ChromeCoveredContent {
     }
 }
 
-/// Native source of truth for chrome-owned interactive rects.
+/// Where the chrome lays out what the host places over it (the PiP dock's and the glance's slots) and whether its find
+/// bar is open, by zone id, in the chrome's viewport points.
 final class ChromeInteractiveZoneStore {
     private var zones: [String: NSRect] = [:]
     var onZonesChanged: (([String: NSRect]) -> Void)?
 
-    /// One frame's worth of moved zones (a window or sidebar resize moves them all): one fanout.
+    /// One frame's worth of moved zones: one fanout.
     func registerZones(_ batch: [(id: String, rect: NSRect)]) {
         assert(Thread.isMainThread)
         var changed = false
@@ -60,29 +61,6 @@ final class ChromeInteractiveZoneStore {
     func currentZones() -> [String: NSRect] {
         assert(Thread.isMainThread)
         return zones
-    }
-
-    func isInteractive(_ point: NSPoint, in bounds: NSRect, isFlipped: Bool = false) -> Bool {
-        assert(Thread.isMainThread)
-        let viewportPoint = viewportPoint(from: point, in: bounds, isFlipped: isFlipped)
-        // O(zones): ~6 rects, linear contains. Deliberately not spatially indexed
-        // (YAGNI at this size). Do not "optimize" blindly.
-        return zones.values.contains { $0.contains(viewportPoint) }
-    }
-
-    func zoneId(at point: NSPoint, in bounds: NSRect, isFlipped: Bool = false) -> String? {
-        assert(Thread.isMainThread)
-        let viewportPoint = viewportPoint(from: point, in: bounds, isFlipped: isFlipped)
-        return zones.first { $0.value.contains(viewportPoint) }?.key
-    }
-
-    @MainActor
-    func isInteractive(windowPoint: NSPoint, in chromeView: NSView) -> Bool {
-        isInteractive(chromeView.convert(windowPoint, from: nil), in: chromeView.bounds, isFlipped: chromeView.isFlipped)
-    }
-
-    func viewportPoint(from point: NSPoint, in bounds: NSRect, isFlipped: Bool) -> NSPoint {
-        isFlipped ? point : NSPoint(x: point.x, y: bounds.height - point.y)
     }
 }
 
@@ -260,11 +238,12 @@ final class ChromeInputController {
         return true
     }
 
-    /// Over a chrome zone the pages under it keep no hover and no hovered link; a press on content tells the chrome,
+    /// Over the chrome the pages under it keep no hover and no hovered link; a press on content tells the chrome,
     /// which blurs its focused element, and makes that pane's tab the active one.
     func updatePointer(for event: NSEvent) {
         controller.sidePanel.pointerMoved(to: event.locationInWindow)
-        let overChrome = controller.chromeInteractiveZones.isInteractive(windowPoint: event.locationInWindow, in: controller.chromeView)
+        let chrome = controller.chromeView
+        let overChrome = chrome.takesPoint(chrome.convert(event.locationInWindow, from: nil))
         // A drag holds its page's hover wherever the pointer goes, as AppKit holds the drag's view.
         if overChrome != pointerOverChrome, NSEvent.pressedMouseButtons == 0 {
             pointerOverChrome = overChrome

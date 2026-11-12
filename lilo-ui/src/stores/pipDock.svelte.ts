@@ -5,7 +5,7 @@ let _title = $state("");
 let _aspectRatio = $state(1.6);
 
 // The native side docks a scaled in-call tab over the slot this store drives; the slot's
-// interactive zone rect is how the native view knows where to sit.
+// reported rect is how the native view knows where to sit.
 export function initPipDockStore(): void {
 	on("pipDockChanged", (data) => {
 		_active = data.active;

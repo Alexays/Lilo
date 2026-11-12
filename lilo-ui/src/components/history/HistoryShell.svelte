@@ -318,7 +318,6 @@
 <UiShellFrame
   active={shellOpen}
   ariaLabel={t("historyPage.title")}
-  interactiveZoneId="history-shell"
   {title}
   note={rows.length > 0 ? t("historyPage.cmdClickNote") : undefined}
   nav={isVerticalLayout() ? undefined : historyNav}

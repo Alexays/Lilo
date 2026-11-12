@@ -111,20 +111,9 @@ test("the sidebar going away after the strip came keeps the strip clickable", as
 	await expect(page.locator(".tab-strip .strip-tab").first()).toBeVisible();
 	const strip = (await page.locator(".tab-strip-host").boundingBox())!;
 
-	// The old sidebar's teardown can trail the strip's mount: replay its removals last, as a live window sends them.
-	await expect.poll(async () => {
-		const zones = new Map<string, { y: number; width: number; height: number }>();
-		const removals: string[] = [];
-		for (const command of await sentCommands(page)) {
-			if (command.action === "registerInteractiveZones") {
-				for (const zone of command.payload.zones as { id: string; y: number; width: number; height: number }[]) zones.set(zone.id, zone);
-			} else if (command.action === "removeInteractiveZone") {
-				removals.push(command.payload.id as string);
-			}
-		}
-		for (const id of removals) zones.delete(id);
-		return [...zones.values()].some((zone) => zone.y <= strip.y + 1 && zone.height >= strip.height - 1 && zone.width >= strip.width - 1);
-	}).toBe(true);
+	await expect
+		.poll(() => page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest(".tab-strip-host"), { x: strip.x + strip.width / 2, y: strip.y + strip.height / 2 }))
+		.toBe(true);
 });
 
 test("many squeezed pills never slide under the Settings tab", async ({ page }) => {

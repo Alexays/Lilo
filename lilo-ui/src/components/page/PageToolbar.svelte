@@ -3,7 +3,6 @@
   import NavControls from "../sidebar/NavControls.svelte";
   import URLDisplay from "../urlbar/URLDisplay.svelte";
   import { chromeActions } from "../../lib/bridge/actions";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { getTabPosition, isAddressInPageToolbar, isAddressInRightTabs } from "../../stores/tabLayout.svelte";
   import { areTrafficLightsVisible, isSidebarVisible } from "../../stores/ui.svelte";
   import { getActiveTab } from "../../stores/tabs.svelte";
@@ -71,7 +70,6 @@
   class:row
   class:collapsed={!isSidebarVisible()}
   {style}
-  use:reportInteractiveZone={{ id: "page-toolbar" }}
   onpointerdown={startWindowDrag}
   ondblclick={(event) => {
     if (!(event.target as HTMLElement).closest("button, .url-display")) chromeActions.maximizeWindow();

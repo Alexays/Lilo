@@ -2,18 +2,17 @@ import { chromeActions } from "../bridge/actions";
 import type { BridgeCommandPayloadMap } from "../bridge/protocol";
 import { createFrameScheduler } from "../motion/frameScheduler";
 
+// Where an element sits, for the host: the native views it lays over the chrome's slots (the PiP dock, the glance's
+// page) and whether the find bar is open. The host hit tests the page itself.
 type InteractiveZoneConfig = {
 	id: string;
 	active?: boolean;
-	/** Px the zone reaches past the top and bottom edges: an arrow or a hover bridge drawn outside the box. */
-	outsetY?: number;
 };
 
 type InteractiveZoneEntry = {
 	el: HTMLElement;
 	zoneId: string;
 	active: boolean;
-	outsetY: number;
 	lastRect: { x: number; y: number; width: number; height: number } | null;
 };
 
@@ -65,12 +64,12 @@ function reportEntry(entry: InteractiveZoneEntry, batch: ZoneRect[]): void {
 		return;
 	}
 
-	// Whole points (`| 0` truncates; the first frame's byte budget has no room for Math.round): the host hit tests in
-	// points, and each sub-pixel step of a settling spring would cost a bridge message.
+	// Whole points: the host lays its views out in points, and each sub-pixel step of a settling spring would cost a
+	// bridge message.
 	const x = rect.x | 0;
-	const y = (rect.y - entry.outsetY) | 0;
+	const y = rect.y | 0;
 	const width = rect.width | 0;
-	const height = (rect.height + 2 * entry.outsetY) | 0;
+	const height = rect.height | 0;
 	const last = entry.lastRect;
 	if (last && last.x === x && last.y === y && last.width === width && last.height === height) {
 		return;
@@ -161,7 +160,6 @@ export function reportInteractiveZone(
 		el,
 		zoneId: config.id,
 		active: config.active ?? true,
-		outsetY: config.outsetY ?? 0,
 		lastRect: null,
 	};
 

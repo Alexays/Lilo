@@ -5,7 +5,6 @@
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiSearchField from "../ui/UiSearchField.svelte";
   import { dismissable } from "../../lib/actions/dismissable";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { portal } from "../../lib/actions/portal";
   import { tabActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
@@ -135,7 +134,6 @@
   style={`left: ${left}px; top: ${top}px; width: ${WIDTH}px; transform-origin: ${origin};`}
   out:popoverOut|global
   use:portal
-  use:reportInteractiveZone={{ id: "folder-popover" }}
   onmouseenter={() => {
     hovered = true;
     onenter();

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { chromeActions, folderActions, tabActions } from "../../lib/bridge/actions";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { t } from "../../lib/i18n/state.svelte";
   import { getContentPlaceholderLockedFolderId, getContentPlaceholderTabId } from "../../stores/banners.svelte";
   import { openLockPanel } from "../../stores/folderLock.svelte";
@@ -23,7 +22,6 @@
   <div
     class="content-placeholder chrome-content-overlay-root"
     class:sidebar-hidden={!isSidebarVisible()}
-    use:reportInteractiveZone={{ id: "content-placeholder" }}
   >
     <div class="card">
       {#if lockedFolder}

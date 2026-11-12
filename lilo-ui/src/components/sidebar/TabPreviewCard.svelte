@@ -1,5 +1,5 @@
-<!-- Floating hover preview for a sidebar tab row. Purely visual (pointer-events none, no
-     interactive zone) except for a terminal waiting on a menu: then it offers the options, and
+<!-- Floating hover preview for a sidebar tab row. Purely visual (pointer-events none)
+     except for a terminal waiting on a menu: then it offers the options, and
      takes clicks over the page. A pinned tab or a favorite glances instead: its live page, the
      host's own view laid over the card's page slot, in a card the user can resize. -->
 <script lang="ts">
@@ -124,7 +124,6 @@
     bind:clientHeight={cardHeight}
     bind:clientWidth={cardWidth}
     aria-hidden={!answerable && !glance}
-    use:reportInteractiveZone={{ id: "tab-preview-card", active: answerable || glance }}
     onmouseenter={holdTabPreview}
     onpointermove={() => glance && holdTabPreview()}
     onmouseleave={() => (glance ? leaveTabPreview() : answerable && clearTabPreview())}

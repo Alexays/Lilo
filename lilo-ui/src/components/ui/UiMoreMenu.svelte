@@ -2,7 +2,6 @@
 <script lang="ts">
   import { dismissable } from "../../lib/actions/dismissable";
   import { menuKeys } from "../../lib/actions/menuKeys";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { portal } from "../../lib/actions/portal";
   import { tooltip } from "../../lib/tooltip";
   import { popoverOut } from "../../lib/motion/restingTransitions";
@@ -71,7 +70,6 @@
     style:top="{position.top}px"
     bind:this={menu}
     use:portal
-    use:reportInteractiveZone={{ id: `more-${menuId}` }}
     onkeydown={handleKeydown}
     {@attach menuKeys}
     {@attach dismissable({ onDismiss: () => (open = false), ignore: `[data-more-menu="${menuId}"]`, returnFocus: button })}

@@ -32,9 +32,8 @@
     setSidebarRail,
     showSidebarOverlay,
   } from "./stores/ui.svelte";
-  import { reportInteractiveZone } from "./lib/actions/interactiveZone";
   import { getTabPosition, hasPageToolbar, isAddressVisible, isPageToolbarShown, isVerticalLayout } from "./stores/tabLayout.svelte";
-  import { isLiftingTabs } from "./stores/tabEdgeDrag.svelte";
+  import { isLiftingTabs, pressTabsHeader } from "./stores/tabEdgeDrag.svelte";
   import { createFrameScheduler } from "./lib/motion/frameScheduler";
   import { clearAllHover } from "./lib/hoverClear";
 
@@ -410,13 +409,15 @@
   <!-- The frame around the content area (sidebar band, inset ring, rounded corners)
        is painted natively by WindowFrameView, so nothing full-viewport here. -->
 
-  <!-- Double-click inset padding to maximize -->
-  <!-- A docked toolbar or strip over the page handles its own window drag. -->
+  <!-- The inset above the page drags the window and zooms it on a double click, as a title bar does. A docked toolbar
+       or strip over the page handles its own window drag. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="content-inset-zone"
     class:sidebar-hidden={!isSidebarVisible()}
     class:zone-inactive={isSidebarVisible() && (hasPageToolbar() || !isVerticalLayout())}
-    use:reportInteractiveZone={{ id: "content-inset-zone", active: !isSidebarVisible() || (!hasPageToolbar() && isVerticalLayout()) }}
+    onpointerdown={pressTabsHeader}
+    ondblclick={() => chromeActions.maximizeWindow()}
   ></div>
 
   {#if isPageToolbarShown()}
@@ -459,7 +460,6 @@
     class:swiping={swipeBackground !== null}
     style:background-color={shownMaterial === "glass" && !isSidebarOverlay() && !railShown ? null : swipeBackground}
     inert={railShown}
-    use:reportInteractiveZone={{ id: "sidebar", active: isSidebarShown() && !railShown }}
     onmouseenter={cancelSidebarOverlayHide}
     onmouseleave={scheduleSidebarOverlayHide}
   >
@@ -489,10 +489,6 @@
   <div
     class="sidebar-overlay-tolerance"
     class:zone-inactive={!isSidebarOverlay()}
-    use:reportInteractiveZone={{
-      id: "sidebar-overlay-tolerance",
-      active: isSidebarOverlay(),
-    }}
     onmouseenter={cancelSidebarOverlayHide}
     onmouseleave={scheduleSidebarOverlayHide}
   ></div>
@@ -501,10 +497,6 @@
   <div
     class="sidebar-hover-trigger"
     class:zone-inactive={isSidebarShown()}
-    use:reportInteractiveZone={{
-      id: "sidebar-hover-trigger",
-      active: !isSidebarShown(),
-    }}
     onmouseenter={openSidebarOverlay}
     onmouseleave={scheduleSidebarOverlayHide}
   ></div>

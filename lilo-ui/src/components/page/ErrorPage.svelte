@@ -3,7 +3,6 @@
   import { postMessage } from "../../lib/bridge";
   import { getActiveTab } from "../../stores/tabs.svelte";
   import { isSidebarVisible } from "../../stores/ui.svelte";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { t } from "../../lib/i18n/state.svelte";
   import UiButton from "../ui/UiButton.svelte";
 
@@ -105,7 +104,6 @@
   <div
     class="error-page chrome-content-overlay-root"
     class:sidebar-hidden={!isSidebarVisible()}
-    use:reportInteractiveZone={{ id: "error-page" }}
   >
     <div class="error-card" role="alert">
       <div class="error-icon" aria-hidden="true">

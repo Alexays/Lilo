@@ -20,7 +20,6 @@
   import type { Snippet } from "svelte";
   import { fade } from "svelte/transition";
   import { dismissable } from "../../lib/actions/dismissable";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { portal } from "../../lib/actions/portal";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { popoverOut } from "../../lib/motion/restingTransitions";
@@ -136,7 +135,6 @@
     style:bottom={position.up ? `${position.bottom}px` : undefined}
     bind:this={menuEl}
     use:portal
-    use:reportInteractiveZone={{ id: `menu-${menuId}` }}
     onkeydown={handleKeydown}
     {@attach dismissable({ onDismiss: () => (open = false), ignore: `[data-menu-picker="${menuId}"]`, returnFocus: buttonEl })}
   >

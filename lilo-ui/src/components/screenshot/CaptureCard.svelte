@@ -4,7 +4,6 @@
   import { fade, fly } from "svelte/transition";
   import { cubicIn, quintOut } from "svelte/easing";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { t } from "../../lib/i18n/state.svelte";
   import { ensureContrast, TEXT_CONTRAST } from "../../lib/sidebarTheme";
   import { isSidebarVisible } from "../../stores/ui.svelte";
@@ -100,7 +99,6 @@
       style:opacity={swipeX ? Math.max(0.3, 1 - swipeX / 240) : undefined}
       in:enter
       out:leave
-      use:reportInteractiveZone={{ id: "capture-card" }}
       onmouseenter={pauseCaptureCard}
       onmouseleave={resumeCaptureCard}
       onfocusin={pauseCaptureCard}

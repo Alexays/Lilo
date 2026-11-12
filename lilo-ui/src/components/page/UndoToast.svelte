@@ -6,7 +6,6 @@
 <script lang="ts">
   import { fade, slide } from "svelte/transition";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { tooltip } from "../../lib/tooltip";
   import { shortcutKeys } from "../../stores/shortcutKeys.svelte";
   import { t } from "../../lib/i18n/state.svelte";
@@ -41,7 +40,6 @@
         class:message
         role="group"
         style={`--undo-duration: ${UNDO_TOAST_DURATION_MS}ms`}
-        use:reportInteractiveZone={{ id: "undo-toast" }}
         onmouseenter={pauseUndoToast}
         onmouseleave={resumeUndoToast}
         onfocusin={pauseUndoToast}

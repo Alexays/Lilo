@@ -1,6 +1,5 @@
 <script lang="ts">
   import TabStrip from "./TabStrip.svelte";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { dismissable } from "../../lib/actions/dismissable";
   import { closeEditor, editorState, getActivePanel, getPageShell, isDesignSystemShellOpen, isEditorOpen } from "../../stores/panels.svelte";
   import { getTabPosition } from "../../stores/tabLayout.svelte";
@@ -64,7 +63,6 @@
   class:strip-hidden={!isSidebarShown()}
   class:strip-overlay={isSidebarOverlay()}
   class:covers-page={coversPage}
-  use:reportInteractiveZone={{ id: "tab-strip", active: isSidebarShown() }}
   onmouseenter={onenter}
   onmouseleave={onleave}
 >
@@ -78,7 +76,6 @@
       class="strip-panels tabs-surface"
       class:open={isPanelOpen}
       inert={!isPanelOpen}
-      use:reportInteractiveZone={{ id: "strip-panels", active: isPanelOpen }}
     >
       <panels.default active={isPanelOpen} />
     </div>
@@ -95,7 +92,6 @@
       style:bottom={editorAt.bottom !== undefined ? `${editorAt.bottom}px` : null}
       style:max-height={editorAt.maxHeight}
       style:width="{EDITOR_WIDTH}px"
-      use:reportInteractiveZone={{ id: "strip-editor" }}
       {@attach editorState().mode === "edit" ? dismissEditor : undefined}
     >
       <editor.default inPopover />

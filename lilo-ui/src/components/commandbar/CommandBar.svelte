@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { createFrameScheduler } from "../../lib/motion/frameScheduler";
   import { t } from "../../lib/i18n/state.svelte";
@@ -571,10 +570,6 @@
     class="command-bar-backdrop chrome-content-overlay-root"
     class:sidebar-hidden={!isSidebarVisible()}
     class:docked
-    use:reportInteractiveZone={{
-      id: "command-bar-backdrop",
-      active: shown,
-    }}
     out:fade={{ duration: prefersReducedMotion() ? 0 : 120 }}
     onkeydown={handleKeydown}
   >

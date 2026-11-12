@@ -189,7 +189,7 @@ final class MainWindowController: NSWindowController {
     var findBarOpenAtNavigationStart = false
     let bridgeRouter = BridgeRouter()
     /// The chrome page; it loads once the window's views are laid out (loadChromeUI).
-    lazy var chromeView = ChromeView(frame: .zero, zoneStore: chromeInteractiveZones)
+    lazy var chromeView = ChromeView(frame: .zero)
     /// Sized and added to the window by setupViews.
     var contentContainerView: NSView = ContentContainerView()
     /// Keeps a backgrounded call visible: its web view moves into an always-on-top panel.

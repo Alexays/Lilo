@@ -5,7 +5,6 @@
   import AgentTile from "./AgentTile.svelte";
   import PermissionButtons from "./PermissionButtons.svelte";
   import { dismissable } from "../../lib/actions/dismissable";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { portal } from "../../lib/actions/portal";
   import { terminalActions } from "../../lib/bridge/actions";
   import type { BridgeConversationSummary } from "../../lib/bridge/protocol";
@@ -92,7 +91,6 @@
   aria-label={t("agents.badge.title")}
   style="{position.vertical} left: {position.left}px; width: {WIDTH}px;"
   use:portal
-  use:reportInteractiveZone={{ id: "agents-popover" }}
   onkeydown={handleKeydown}
   {@attach dismissable({ onDismiss: onclose, ignore: ".agents-button, .ui-split-menu", escape: true, returnFocus: anchor })}
 >

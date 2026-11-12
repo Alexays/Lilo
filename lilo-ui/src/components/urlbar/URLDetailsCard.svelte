@@ -32,7 +32,6 @@
 </script>
 
 <script lang="ts">
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -52,7 +51,6 @@
 
 <div
   class="url-details float-surface"
-  use:reportInteractiveZone={{ id: "url-details", outsetY: 2 }}
   role="group"
   aria-label={title || location.before + location.strong + location.after}
   transition:fly={{ y: -4, duration: prefersReducedMotion() ? 0 : 160, easing: cubicOut }}

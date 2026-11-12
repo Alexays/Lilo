@@ -110,7 +110,6 @@
 <UiShellFrame
   active={open}
   ariaLabel={t("diagnostics.title")}
-  interactiveZoneId="diagnostics-shell"
   title={t(SECTION_TITLE_KEYS[section])}
   {note}
   nav={isVerticalLayout() ? undefined : diagnosticsNav}

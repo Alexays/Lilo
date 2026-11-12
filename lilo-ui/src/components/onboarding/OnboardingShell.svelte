@@ -6,7 +6,6 @@
   import OnboardingUsage from "./OnboardingUsage.svelte";
   import OnboardingAgents from "./OnboardingAgents.svelte";
   import { onboardingSteps } from "./onboardingModel";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { announce } from "../../lib/announce";
   import { chromeActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
@@ -101,14 +100,14 @@
 
 {#if onboarding.visible}
   {#if step === "arrival"}
-    <div class="toast" use:reportInteractiveZone={{ id: "onboarding-toast" }}>
+    <div class="toast">
       <span>{arrivalText}</span>
       <button onclick={finishOnboarding}>{t("onboarding.arrival.done")}</button>
     </div>
   {:else if onboarding.collapsed}
-    <button class="pill" use:reportInteractiveZone={{ id: "onboarding-pill" }} onclick={expandOnboarding}>{t("onboarding.resume")}</button>
+    <button class="pill" onclick={expandOnboarding}>{t("onboarding.resume")}</button>
   {:else}
-    <div class="onb" role="dialog" aria-modal="true" aria-label={title} use:reportInteractiveZone={{ id: "onboarding" }} onclickcapture={ignoreRepeatClick}>
+    <div class="onb" role="dialog" aria-modal="true" aria-label={title} onclickcapture={ignoreRepeatClick}>
       {#if step !== "intro"}
         {#if onboarding.mode === "full"}
           <div class="dots" aria-hidden="true">

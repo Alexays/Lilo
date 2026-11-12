@@ -6,7 +6,6 @@
     type Annotation, type Handle,
   } from "../../lib/screenshot/annotationModel";
   import { BLUR_RADIUS_PX, flattenToPNG } from "../../lib/screenshot/export";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { createFrameScheduler } from "../../lib/motion/frameScheduler";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { isSidebarVisible } from "../../stores/ui.svelte";
@@ -363,7 +362,6 @@
     class:sidebar-hidden={!isSidebarVisible()}
     role="dialog"
     aria-label={t("screenshot.editor")}
-    use:reportInteractiveZone={{ id: "screenshot-editor", active: screenshotEditor.open }}
   >
     <div class="backdrop" transition:fade={{ duration: prefersReducedMotion() ? 0 : 220 }}></div>
 

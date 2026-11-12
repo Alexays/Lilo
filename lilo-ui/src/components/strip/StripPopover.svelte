@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { dismissable } from "../../lib/actions/dismissable";
   import { menuKeys } from "../../lib/actions/menuKeys";
   import { portal } from "../../lib/actions/portal";
@@ -53,7 +52,6 @@
   style={`left: ${left}px; top: ${top}px; transform-origin: ${origin};`}
   out:popoverOut|global
   use:portal
-  use:reportInteractiveZone={{ id: "strip-popover" }}
   {@attach dismiss}
   {@attach role === "menu" && menuKeys}
 >

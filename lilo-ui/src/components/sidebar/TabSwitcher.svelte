@@ -2,7 +2,6 @@
      keeps focus), so the selection is announced through a live region. -->
 <script lang="ts">
   import SiteFavicon from "../ui/SiteFavicon.svelte";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import type { BridgeRecentTab } from "../../lib/bridge/protocol";
   import { t } from "../../lib/i18n/state.svelte";
   import { terminalTitle } from "../../lib/terminalTitle";
@@ -57,7 +56,7 @@
 
 {#if visible}
   <div class="tab-switcher-area" class:sidebar-hidden={!isSidebarVisible()}>
-    <div class="tab-switcher float-surface" use:reportInteractiveZone={{ id: "tab-switcher" }}>
+    <div class="tab-switcher float-surface">
       <div
         class="tab-switcher-list"
         role="listbox"
