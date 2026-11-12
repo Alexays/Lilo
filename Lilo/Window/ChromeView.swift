@@ -59,6 +59,7 @@ final class ChromeView: NSView {
         wakeTarget = WakeTarget()
         super.init(frame: frame)
         wakeTarget.view = self
+        NotificationCenter.default.addObserver(self, selector: #selector(powerStateChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         layer?.contentsGravity = .topLeft
@@ -84,6 +85,7 @@ final class ChromeView: NSView {
         )
         try page.startClock()
         try page.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
+        try page.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled)
         self.page = page
         isShown = false
         updateVisibility()
@@ -137,6 +139,10 @@ final class ChromeView: NSView {
         if wake.kind == STITCH_WAKE_NEXT_FRAME, isShown {
             cancelTimer()
             startLink()
+            // Under low power a frame for infinite animations alone comes every second refresh.
+            let half = Float(unsafe window?.screen?.maximumFramesPerSecond ?? 60) / 2
+            let range = wake.pace == STITCH_PACE_HALF ? CAFrameRateRange(minimum: half, maximum: half, preferred: half) : .default
+            if let link, link.preferredFrameRateRange.maximum != range.maximum { link.preferredFrameRateRange = range }
         } else if wake.kind == STITCH_WAKE_AT {
             stopLink()
             armTimer(at: wake.at_ns)
@@ -147,7 +153,6 @@ final class ChromeView: NSView {
 
     private func startLink() {
         guard link == nil else { return }
-        // Every refresh: the pace's 60 Hz cap matters only to a host in low power, which Lilo does not set.
         let link = displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -465,6 +470,17 @@ final class ChromeView: NSView {
         stopFrames()
         updateVisibility()
         page = nil
+    }
+
+    @objc nonisolated private func powerStateChanged() {
+        let target = wakeTarget
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard let view = target.view else { return }
+                view.run { try view.page?.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled) }
+                view.schedule()
+            }
+        }
     }
 
     /// The DOM `key` of the keys that type no character.
