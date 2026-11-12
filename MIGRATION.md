@@ -74,10 +74,10 @@ page's hit test as the pointer moves.
   marked range, so ranges are counted from the marked text's start, the caret stands for every
   character's rectangle, and an input method reading the text around the caret gets nothing.
   Modifier-only key events are not sent.
-- Over a field, `cursor: auto` shows the arrow: Stitch does not resolve `auto` to the I-beam over
-  editable text as Chrome does (`testCursorFollowsThePointer` expects the failure). AppKit has no
-  public cursor for `none`, `help`, `progress`, `wait`, `move` and `all-scroll`,
+- AppKit has no public cursor for `none`, `help`, `progress`, `wait`, `move` and `all-scroll`,
   which show the arrow.
+- Stitch gives form controls Chromium's font (13.33px Arial) unless styled: the chrome's reset
+  gives `button`, `input`, `select` and `textarea` WebKit's (11px `system-ui`) instead.
 - No drag and drop into the chrome, so links cannot be dropped on the sidebar.
 - Low power mode is read but not exercised by a test: no test may switch it on.
 - The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
