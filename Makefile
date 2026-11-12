@@ -50,7 +50,7 @@ WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # checkout. Until Stitch publishes it there is no prebuilt artifact: once it does, stitch-build downloads a
 # checksum-pinned one as vt-build does.
 STITCH_DIR := ../Stitch
-STITCH_COMMIT := 8f4f13e5f2e7219a44b1b570d282527c67aa40a0
+STITCH_COMMIT := 4f375b651ed9471a7863656ebed9efe64891a721
 STITCH_STAMP := Vendor/.stitch-commit
 DMGBUILD_DIR := build/dmgbuild
 # The Bitwarden-compatible server ext-e2e-passwords signs into. It publishes no macOS binary: built from this source
