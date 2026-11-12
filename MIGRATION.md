@@ -82,6 +82,10 @@ page's hit test as the pointer moves.
   `naturalHeight` stay 0 once it has loaded: the screenshot editor sizes and exports its capture
   from them, and a conversation image's box from its natural size.
 - Release media come whole: the engine's requests carry no `Range` header.
+- `stitch_warm_system_fonts` is not called: at launch it moved about 1 ms off the chrome's first
+  frame, inside the noise, as AppKit has already loaded CoreText's fonts in an app.
+  `stitch_warm_code` is not called either: its gain shows only with the binary out of the file
+  cache, which needs `sudo purge` to measure.
 - A V8 abort ends the app: there is no chrome process to recover.
 - `make changelog-media`, `make run-ui-dev` and the startup benchmark's
   `chromePreloadIssued` and `chromeServed:index.js` marks belong to the WebKit chrome.
