@@ -485,7 +485,15 @@ final class ChromeView: NSView {
         if event.type != .keyDown, event.type != .keyUp {
             let point = convert(event.locationInWindow, from: nil)
             (input.x, input.y) = (Float(point.x), Float(point.y))
-            input.buttons = UInt32(NSEvent.pressedMouseButtons & 0x1F)
+            // The buttons held at the event, not at its handling: a queued drag still holds its button, a queued up does not.
+            var buttons = NSEvent.pressedMouseButtons
+            switch event.type {
+            case .leftMouseDown, .leftMouseDragged, .rightMouseDown, .rightMouseDragged, .otherMouseDown, .otherMouseDragged:
+                buttons |= 1 << event.buttonNumber
+            case .leftMouseUp, .rightMouseUp, .otherMouseUp: buttons &= ~(1 << event.buttonNumber)
+            default: break
+            }
+            input.buttons = UInt32(buttons & 0x1F)
         }
         let flags = event.modifierFlags
         input.modifiers = (flags.contains(.shift) ? UInt32(STITCH_MODIFIER_SHIFT) : 0)
