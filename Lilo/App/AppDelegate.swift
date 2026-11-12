@@ -83,8 +83,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let allBehaviors = NSSelectorFromString("_setLinkedOnOrAfterEverything")
         if WKProcessPool.responds(to: allBehaviors) { _ = unsafe (WKProcessPool.self as AnyObject).perform(allBehaviors) }
         ThemePreference.applyCachedAtLaunch()
-        // The test host never shows the window it would be for.
-        if !ProcessInfo.isRunningUnderXCTest { MainWindowController.preloadChromeWebView() }
         StartupMetrics.mark("applicationWillFinishLaunching")
         NSAppleEventManager.shared().setEventHandler(
             self,

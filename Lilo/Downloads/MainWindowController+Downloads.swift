@@ -46,14 +46,14 @@ extension MainWindowController: QLPreviewPanelDataSource {
         // setDraggingFrame expects the source view's coordinate space; the web view is
         // flipped, so window coordinates would mirror the y position (icon pops in from
         // the bottom of the panel instead of under the pointer).
-        let loc = chromeWebView.convert(event.locationInWindow, from: nil)
+        let loc = chromeView.convert(event.locationInWindow, from: nil)
         let size = NSSize(width: 32, height: 32)
         draggingItem.setDraggingFrame(
             NSRect(x: loc.x - size.width / 2, y: loc.y - size.height / 2,
                    width: size.width, height: size.height),
             contents: NSWorkspace.shared.icon(forFile: fileURL.path)
         )
-        chromeWebView.beginDraggingSession(with: [draggingItem], event: event, source: self)
+        chromeView.beginDraggingSession(with: [draggingItem], event: event, source: self)
     }
 
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel?) -> Bool { true }

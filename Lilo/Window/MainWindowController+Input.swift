@@ -106,13 +106,6 @@ extension MainWindowController {
         bridgeRouter.send(event: "openExtensions")
     }
 
-    @objc func toggleHitboxDebug(_ sender: NSMenuItem?) {
-        let enabled = unsafe !UserDefaults.lilo.bool(forKey: Self.hitboxDebugDefaultsKey)
-        unsafe UserDefaults.lilo.set(enabled, forKey: Self.hitboxDebugDefaultsKey)
-        sender?.state = enabled ? .on : .off
-        chromeInput.setDebugOverlayShown(enabled)
-    }
-
     @objc func openExtensionFromMenu(_ sender: NSMenuItem) {
         guard let extensionId = sender.representedObject as? String else { return }
         Task { @MainActor [weak self] in
@@ -221,7 +214,6 @@ extension MainWindowController {
     }
 
     @objc func showWebInspector(_ sender: Any?) { focusedEngineTab?.showWebInspector() }
-    @objc func showChromeWebInspector(_ sender: Any?) { _ = WebInspectorSupport.show(for: chromeWebView) }
     @objc func inspectElement(_ sender: Any?) { focusedEngineTab?.toggleWebInspectorElementSelection() }
     @objc func showWebInspectorConsole(_ sender: Any?) { focusedEngineTab?.showWebInspectorConsole() }
     @objc func showWebInspectorResources(_ sender: Any?) { focusedEngineTab?.showWebInspectorResources() }
@@ -425,15 +417,14 @@ extension MainWindowController {
         // WebKit would scroll with them otherwise, so the page never lets them go.
         if event.type == .keyDown, event.keyCode == 123 || event.keyCode == 124,
            event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function]) == .command,
-           let webView = window?.firstResponder as? WKWebView, webView !== chromeWebView,
+           let webView = window?.firstResponder as? WKWebView,
            WebViewPrivateAccessors(webView).int("_selectionAttributes") == 0 {
             if event.keyCode == 123 { goBackInHistory(nil) } else { goForwardInHistory(nil) }
             return true
         }
         // Escape while a press is held in the chrome (a sidebar drag) belongs to that drag,
         // wherever key focus is.
-        if event.type == .keyDown, event.keyCode == 53, chromeInput.coordinator.isCapturing,
-           chromeInput.coordinator.effectiveCaptureTarget == .chrome {
+        if event.type == .keyDown, event.keyCode == 53, chromeView.holdsPress {
             bridgeRouter.send(event: "cancelDrag")
             return true
         }
@@ -441,7 +432,7 @@ extension MainWindowController {
         // (command bar, find bar) and the page's dialog come first.
         if event.type == .keyDown, event.keyCode == 53,
            event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function]).isEmpty,
-           window?.firstResponder !== chromeWebView, let engine = focusedEngineTab, engine.isLoading, engine.modalDialogs.isEmpty {
+           window?.firstResponder !== chromeView, let engine = focusedEngineTab, engine.isLoading, engine.modalDialogs.isEmpty {
             if event !== keyLeftToPage, window?.firstResponder is WKWebView {
                 keyLeftToPage = event
                 return false
@@ -467,8 +458,7 @@ extension MainWindowController {
         guard let id = KeyboardShortcuts.action(for: event) else { return false }
         if event === keyLeftToPage {
             keyLeftToPage = nil
-        } else if !Self.reservedShortcuts.contains(id), let webView = (event.window ?? window)?.firstResponder as? WKWebView,
-                  webView !== chromeWebView {
+        } else if !Self.reservedShortcuts.contains(id), (event.window ?? window)?.firstResponder is WKWebView {
             keyLeftToPage = event
             return false
         }
@@ -572,7 +562,7 @@ extension MainWindowController {
         // keeps its own keys, such as a WKWebExtension popup web view, which would type them twice.
         let responder = window.firstResponder
         guard responder == nil || responder === window else { return false }
-        return chromeInput.router.routeUnhandledGlobalEvent(event)
+        return chromeInput.routeUnhandledGlobalEvent(event)
     }
 
     /// A key a web view sends back unhandled ends here, past the window. AppKit beeps for it, which no browser does:

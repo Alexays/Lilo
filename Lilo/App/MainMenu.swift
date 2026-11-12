@@ -201,10 +201,7 @@ extension AppDelegate {
         let separator = NSMenuItem.separator()
         developMenu.addItem(separator)
         let designSystemItem = developMenu.add("Design System".localized, #selector(MainWindowController.openDesignSystem(_:)), icon: .designSystem)
-        let chromeDevtoolsItem = developMenu.add("Open Chrome Devtools".localized, #selector(MainWindowController.showChromeWebInspector(_:)), icon: .chromeDevtools)
-        let hitboxDebugItem = developMenu.add("Show Hitbox Debug Overlay".localized, #selector(MainWindowController.toggleHitboxDebug(_:)), icon: .hitboxOverlay)
-        hitboxDebugItem.state = unsafe UserDefaults.lilo.bool(forKey: MainWindowController.hitboxDebugDefaultsKey) ? .on : .off
-        for item in [separator, designSystemItem, chromeDevtoolsItem, hitboxDebugItem] {
+        for item in [separator, designSystemItem] {
             item.tag = Self.developerToolsTag
             item.isHidden = !developerTools
         }

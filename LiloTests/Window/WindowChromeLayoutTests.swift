@@ -218,8 +218,8 @@ final class WindowChromeLayoutTests: XCTestCase {
             tabLayout: TabLayout(position: .right, address: .page)
         )
 
-        XCTAssertTrue(script.source.contains("root.dataset.tabPosition = 'right'"))
-        XCTAssertTrue(script.source.contains("root.dataset.address = 'page'"))
+        XCTAssertTrue(script.contains("root.dataset.tabPosition = 'right'"))
+        XCTAssertTrue(script.contains("root.dataset.address = 'page'"))
     }
 
     func testTheLightsStayHiddenWhileTheTabsFloatInFromTheRightOrBottom() throws {
@@ -270,13 +270,5 @@ final class WindowChromeLayoutTests: XCTestCase {
 
         XCTAssertTrue(options.isSuperset(of: proposed))
         XCTAssertTrue(options.contains(.autoHideToolbar), "the toolbar comes down with the menu bar, over the sidebar header otherwise")
-
-        // AppKit hands the revealed title bar's height to the web view under it; WebKit would paint a pocket that tall.
-        let overlay = controller.chromeWebView
-        overlay.setFullScreenTitlebarOverlayHeight(66)
-        let key = "fullScreenTitlebarOverlayHeight"
-        if overlay.responds(to: NSSelectorFromString(key)) {
-            XCTAssertEqual(overlay.value(forKey: key) as? CGFloat, 0)
-        }
     }
 }

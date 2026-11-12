@@ -30,7 +30,11 @@ targets:
         # Icon Composer file: actool turns it into Assets.car (Liquid Glass appearances) plus AppIcon.icns.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # libghostty-vt bundles C++ (simdutf, highway). The header room takes the dyld environment of LiloFork.
-        OTHER_LDFLAGS: $(inherited) -lc++ -Wl,-headerpad,0x200
+        # Stitch's embedding library (make stitch-build, MIGRATION.md) brings V8, also C++, and needs CoreText and iconv.
+        OTHER_LDFLAGS: $(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed -lstitch_embed -framework CoreText -liconv
+        SWIFT_INCLUDE_PATHS: $(inherited) $(SRCROOT)/Vendor/StitchEmbed/include
+        # Stitch builds for Apple silicon only.
+        ARCHS: arm64
         # SE-0458: every unsafe construct is marked `unsafe`, and an unmarked one fails the build.
         SWIFT_STRICT_MEMORY_SAFETY: YES
         OTHER_SWIFT_FLAGS: $(inherited) -Werror StrictMemorySafety
@@ -79,6 +83,13 @@ targets:
       # Build products of make ui-build / bridge-gen; gitignored, so a fresh checkout may lack them.
       - path: Lilo/Generated
         optional: true
+        # The chrome loads from the chrome-ui folder: the embed only checks the bundle's budgets.
+        excludes:
+          - ChromeUIAssets.swift
+      # The built chrome bundle, which the chrome's Stitch page reads from disk.
+      - path: build/chrome-ui
+        type: folder
+        buildPhase: resources
       - path: LiloPowerHelper/fr.arouillard.lilo.power.plist
         buildPhase:
           copyFiles:
@@ -118,11 +129,11 @@ targets:
       - path: Lilo/Resources/shell-integration
         type: folder
         buildPhase: resources
-      # Images of the chrome UI, which ChromeUISchemeHandler serves from the bundle and Vite's dev server from public/.
+      # Images of the chrome UI, which ChromeUIResources serves from the bundle.
       - path: lilo-ui/public/password-managers
         type: folder
         buildPhase: resources
-      # The installed release's films and stills, which ChromeUISchemeHandler serves with byte ranges.
+      # The installed release's films and stills, which ChromeUIResources serves whole.
       - path: lilo-ui/public/release-media
         type: folder
         buildPhase: resources
@@ -173,6 +184,8 @@ targets:
       base:
         # Not on the shared xcconfig's Swift 6: the tests are not yet clean under strict concurrency.
         SWIFT_VERSION: "5.0"
+        SWIFT_INCLUDE_PATHS: $(inherited) $(SRCROOT)/Vendor/StitchEmbed/include
+        ARCHS: arm64
         GENERATE_INFOPLIST_FILE: YES
         # Registers the observer that removes the WebKit stores tests leave behind.
         INFOPLIST_KEY_NSPrincipalClass: LiloTestRunCleanup

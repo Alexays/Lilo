@@ -15,7 +15,7 @@ extension MainWindowController {
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setData(png, forType: .png)
-        let copy = ChromeUISchemeHandler.publishScreenshot(png)
+        let copy = ChromeUIResources.publishScreenshot(png)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
         let dateStr = formatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
@@ -31,7 +31,7 @@ extension MainWindowController {
     /// The card's Edit: the editor opens on the copied capture, which it holds from then on.
     func editCopiedCapture(captureId: String) {
         guard let capture = copiedCaptures.removeValue(forKey: captureId) else { return }
-        if let previous = screenshotCaptureId, previous != captureId { ChromeUISchemeHandler.discardScreenshot(id: previous) }
+        if let previous = screenshotCaptureId, previous != captureId { ChromeUIResources.discardScreenshot(id: previous) }
         screenshotCaptureId = captureId
         bridgeRouter.send(event: "screenshotCaptured", data: [
             "id": captureId,
@@ -43,7 +43,7 @@ extension MainWindowController {
     /// The card of a copied capture is gone: nothing can open it any more.
     func releaseCopiedCapture(captureId: String) {
         guard copiedCaptures.removeValue(forKey: captureId) != nil else { return }
-        ChromeUISchemeHandler.discardScreenshot(id: captureId)
+        ChromeUIResources.discardScreenshot(id: captureId)
     }
 
     @objc func takeFullPageScreenshot(_ sender: Any? = nil) {

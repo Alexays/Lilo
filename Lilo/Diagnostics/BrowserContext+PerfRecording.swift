@@ -39,9 +39,6 @@ extension BrowserContext {
             guard let pid, pid > 0, seen.insert(pid).inserted else { return }
             processes.append(PerfRecorder.Process(pid: Int32(pid), role: role))
         }
-        for window in windows.windows {
-            add(WebViewPrivateAccessors(window.chromeWebView).pid("_webProcessIdentifier"), "chrome")
-        }
         for process in browserState.processSnapshot(diagnosticsProvider: { $0.processIdentifiers }) {
             switch process.kind {
             case .webContent, .provisionalWebContent: add(process.pid, "tab")

@@ -1,0 +1,249 @@
+import Foundation
+import IOSurface
+import OSLog
+import StitchC
+
+private let logger = Logger(liloCategory: "stitch")
+
+/// A failed Stitch call: its status and the engine's message.
+struct StitchError: Error, CustomStringConvertible {
+    let status: StitchStatus
+    let message: String
+
+    var description: String { "stitch status \(status.rawValue): \(message)" }
+
+    /// Throws the thread's last error when `status` is not STITCH_OK.
+    static func check(_ status: StitchStatus) throws {
+        guard status != STITCH_OK else { return }
+        var text: UnsafePointer<CChar>?
+        var length = 0
+        let message = unsafe stitch_last_error(&text, &length) == STITCH_OK
+            ? unsafe text.flatMap { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: length), encoding: .utf8) } ?? ""
+            : ""
+        throw StitchError(status: status, message: message)
+    }
+}
+
+/// The engine's shared state (fonts, style sheets, worker threads), created with the first page and destroyed with
+/// the last. Every call on it and on its pages stays on the main thread, which creates it.
+@MainActor
+final class StitchContextRef {
+    let handle: StitchContext
+    private static weak var shared: StitchContextRef?
+
+    /// A library of another ABI, or one whose panics abort the process instead of returning an error, is never used.
+    static let isUsable: Bool = {
+        let features = stitch_features()
+        let needed = UInt64(STITCH_FEATURE_PANIC_UNWIND) | UInt64(STITCH_FEATURE_BGRA8)
+        let usable = stitch_abi_version() == UInt32(STITCH_ABI_VERSION) && features & needed == needed
+        if !usable { logger.error("stitch library unusable: abi \(stitch_abi_version()), features \(features)") }
+        return usable
+    }()
+
+    /// "major.minor.patch" of the linked library.
+    static var version: String {
+        let version = stitch_version()
+        return "\(version >> 16).\((version >> 8) & 0xFF).\(version & 0xFF)"
+    }
+
+    static func acquire() throws -> StitchContextRef {
+        if let shared { return shared }
+        guard isUsable else { throw StitchError(status: STITCH_ERROR_UNSUPPORTED, message: "stitch library unusable") }
+        let context = try StitchContextRef()
+        shared = context
+        return context
+    }
+
+    private init() throws {
+        let log: StitchLogFn = { _, level, message, length in
+            guard let message = unsafe message else { return }
+            let text = unsafe String(bytes: UnsafeRawBufferPointer(start: message, count: length), encoding: .utf8) ?? ""
+            if level == STITCH_LOG_ERROR { logger.error("\(text, privacy: .private)") } else { logger.info("\(text, privacy: .private)") }
+        }
+        // threads 0: the engine picks the performance cores, whose parked threads cost nothing at idle. JIT on: the
+        // entitlements grant com.apple.security.cs.allow-jit.
+        var options = unsafe StitchContextOptions(size: UInt32(MemoryLayout<StitchContextOptions>.stride), threads: 0, log: log, user: nil, flags: 0)
+        var handle: StitchContext = 0
+        try StitchError.check(unsafe stitch_context_create_with(&options, &handle))
+        self.handle = handle
+    }
+
+    isolated deinit {
+        let status = stitch_context_destroy(handle)
+        if status != STITCH_OK { logger.error("stitch context destroy: status \(status.rawValue)") }
+    }
+}
+
+/// A scripted page whose loader is the host: it runs only when the host calls it, on the main thread.
+@MainActor
+final class StitchScriptPage {
+    let handle: StitchPage
+    /// Destroying the context destroys its pages: it lives as long as they do.
+    private let context: StitchContextRef
+
+    /// What the page posted to a channel, copied out of the engine's borrowed storage.
+    struct Message {
+        let channel: Int
+        let json: Data
+    }
+
+    /// The host's monotonic clock: mach absolute time, as DispatchTime and CADisplayLink count it.
+    static var now: UInt64 { DispatchTime.now().uptimeNanoseconds }
+
+    /// Loads `entry` from `directory`, the only place its resources come from: the engine reads a module the moment
+    /// it imports it, which a host loader cannot answer in time. `scripts` (name, source) run in order before the
+    /// document's own, `channels` become `window.webkit.messageHandlers.<name>`, `waker` is called from any thread
+    /// when V8 has work.
+    init(directory: URL, entry: String, scripts: [(name: String, source: String)], channels: [String], width: Int, height: Int, scale: CGFloat,
+         waker: StitchWakeFn?, wakerUser: UnsafeMutableRawPointer?) throws {
+        let context = try StitchContextRef.acquire()
+        self.context = context
+        // Strings live for the call only: the engine copies what it keeps.
+        let language = Locale.preferredLanguages.first ?? "en-US"
+        let texts = [directory.path, entry, language, TimeZone.current.identifier] + channels + scripts.flatMap { [$0.name, $0.source] }
+        let cStrings = unsafe texts.map { unsafe strdup($0) }
+        defer { for unsafe pointer in unsafe cStrings { unsafe free(pointer) } }
+        let stitchTexts = unsafe zip(cStrings, texts).map { unsafe StitchText(text: $0, length: $1.utf8.count) }
+        var viewport = Self.viewport(width: width, height: height, scale: scale)
+        var handle: StitchPage = 0
+        let status = stitchTexts.withUnsafeBufferPointer { all in
+            guard let base = all.baseAddress else { return STITCH_ERROR_NULL }
+            var options = unsafe StitchScriptOptions(
+                size: UInt32(MemoryLayout<StitchScriptOptions>.stride), clock: STITCH_CLOCK_SYSTEM, unix_origin_ms: 0,
+                languages: base + 2, language_count: 1, time_zone: all[3],
+                channels: base + 4, channel_count: channels.count,
+                scripts: base + 4 + channels.count, script_count: scripts.count,
+                console: STITCH_CONSOLE_NONE, heap_limit: 0, waker: waker, waker_user: wakerUser
+            )
+            return unsafe stitch_page_load_script_file(
+                context.handle, all[0].text, all[0].length, all[1].text, all[1].length, &options, &viewport, Self.now, &handle
+            )
+        }
+        try StitchError.check(status)
+        self.handle = handle
+    }
+
+    private static func viewport(width: Int, height: Int, scale: CGFloat) -> StitchViewport {
+        StitchViewport(
+            size: UInt32(MemoryLayout<StitchViewport>.stride), width: UInt32(max(width, 1)), height: UInt32(max(height, 1)),
+            scale: Float(scale), inset_top: 0, inset_right: 0, inset_bottom: 0, inset_left: 0
+        )
+    }
+
+    isolated deinit {
+        let status = stitch_page_destroy(handle)
+        if status != STITCH_OK { logger.error("stitch page destroy: status \(status.rawValue)") }
+    }
+
+    func startClock() throws { try StitchError.check(stitch_page_start_clock(handle, Self.now)) }
+
+    func resize(width: Int, height: Int, scale: CGFloat) throws {
+        var viewport = Self.viewport(width: width, height: height, scale: scale)
+        try StitchError.check(unsafe stitch_page_resize(handle, &viewport))
+    }
+
+    /// The size in pixels of the targets the page draws into.
+    func deviceSize() throws -> (width: Int, height: Int) {
+        var (width, height): (UInt32, UInt32) = (0, 0)
+        try StitchError.check(unsafe stitch_page_device_size(handle, &width, &height))
+        return (Int(width), Int(height))
+    }
+
+    func setLifecycle(_ state: StitchLifecycle) throws { try StitchError.check(stitch_page_set_lifecycle(handle, state, Self.now)) }
+
+    func setColorScheme(dark: Bool) throws { try StitchError.check(stitch_page_set_color_scheme(handle, dark ? 1 : 0)) }
+
+    func trim(_ level: StitchTrim) throws { try StitchError.check(stitch_page_trim(handle, level)) }
+
+    /// When the page next needs the host: a frame, a task at a time, or nothing.
+    func wake() throws -> StitchWake {
+        var wake = StitchWake()
+        wake.size = UInt32(MemoryLayout<StitchWake>.stride)
+        try StitchError.check(unsafe stitch_page_wake(handle, &wake))
+        return wake
+    }
+
+    func runTasks() throws { try StitchError.check(stitch_page_run_tasks(handle, Self.now)) }
+
+    /// Draws the frame shown at `time` into `surface`, drawn `age` presenting draws ago (0: unknown). False when
+    /// there is nothing to present.
+    func draw(into surface: IOSurface, age: UInt32, time: UInt64) throws -> Bool {
+        let size = try deviceSize()
+        guard surface.width == size.width, surface.height == size.height else {
+            throw StitchError(status: STITCH_ERROR_TARGET, message: "surface \(surface.width)x\(surface.height), page \(size.width)x\(size.height)")
+        }
+        let locked = unsafe surface.lock(options: [], seed: nil)
+        guard locked == kIOReturnSuccess else { throw StitchError(status: STITCH_ERROR_TARGET, message: "IOSurfaceLock \(locked)") }
+        defer { unsafe surface.unlock(options: [], seed: nil) }
+        var target = unsafe StitchTarget(
+            size: UInt32(MemoryLayout<StitchTarget>.stride), width: UInt32(size.width), height: UInt32(size.height),
+            format: STITCH_FORMAT_BGRA8, pixels: surface.baseAddress.assumingMemoryBound(to: UInt8.self),
+            stride: surface.bytesPerRow, age: age
+        )
+        var (damage, count) = (StitchRect(), 0)
+        try StitchError.check(unsafe stitch_page_draw(handle, time, &target, &damage, 1, &count))
+        return count > 0
+    }
+
+    /// A user event as the DOM sees it: positions in CSS pixels from the viewport's top left, wheel deltas in device
+    /// pixels, `key` and `code` for key events.
+    struct Input {
+        var kind: StitchInputKind
+        var x: Float = 0
+        var y: Float = 0
+        var dx: Float = 0
+        var dy: Float = 0
+        var button: UInt32 = 0
+        var clickCount: UInt32 = 0
+        var buttons: UInt32 = 0
+        var modifiers: UInt32 = 0
+        var isRepeat = false
+        var timestamp: UInt64
+        var key = ""
+        var code = ""
+    }
+
+    func input(_ input: Input) throws {
+        let status = input.key.withCString { key in
+            input.code.withCString { code in
+                var event = unsafe StitchInputEvent(
+                    size: UInt32(MemoryLayout<StitchInputEvent>.stride), kind: input.kind, x: input.x, y: input.y,
+                    dx: input.dx, dy: input.dy, button: input.button, click_count: input.clickCount, buttons: input.buttons,
+                    modifiers: input.modifiers, key: StitchText(text: key, length: input.key.utf8.count),
+                    code: StitchText(text: code, length: input.code.utf8.count), location: 0, repeat: input.isRepeat ? 1 : 0,
+                    timestamp_ns: input.timestamp
+                )
+                return unsafe stitch_page_input(handle, &event)
+            }
+        }
+        try StitchError.check(status)
+    }
+
+    /// Runs `function` (a dotted path from the global) with `json` parsed as its one argument, as a task of its own.
+    func callGlobal(_ function: String, json: Data) throws {
+        let status = unsafe json.withUnsafeBytes { bytes in
+            unsafe stitch_page_call_global(handle, function, function.utf8.count, bytes.baseAddress?.assumingMemoryBound(to: CChar.self), bytes.count)
+        }
+        try StitchError.check(status)
+    }
+
+    func takeMessages() throws -> [Message] {
+        var (messages, count): (UnsafePointer<StitchMessage>?, Int) = (nil, 0)
+        try StitchError.check(unsafe stitch_page_take_messages(handle, &messages, &count))
+        guard let messages = unsafe messages, count > 0 else { return [] }
+        return unsafe UnsafeBufferPointer(start: messages, count: count).map { message in
+            unsafe Message(channel: Int(message.channel), json: Data(bytes: message.json.text, count: message.json.length))
+        }
+    }
+
+    /// The uncaught errors of the page's script since the last take.
+    func takeErrors() throws -> [String] {
+        var (errors, count): (UnsafePointer<StitchText>?, Int) = (nil, 0)
+        try StitchError.check(unsafe stitch_page_take_errors(handle, &errors, &count))
+        guard let errors = unsafe errors, count > 0 else { return [] }
+        return unsafe UnsafeBufferPointer(start: errors, count: count).map { text in
+            guard let pointer = unsafe text.text else { return "" }
+            return unsafe String(bytes: UnsafeRawBufferPointer(start: pointer, count: text.length), encoding: .utf8) ?? ""
+        }
+    }
+}

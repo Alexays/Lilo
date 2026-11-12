@@ -125,7 +125,7 @@ final class AgentConsentTests: AgentToolTestCase {
         _ = await newcomer.initialize(name: "Newcomer")
         let asked = await pollUntil(timeout: 5) { self.control.pendingConsentAnswers.count == 1 }
         XCTAssertTrue(asked)
-        let router = BridgeRouter(chromeWebView: window.chromeWebView)
+        let router = BridgeRouter()
         let recorder = BridgeEventRecorder(router)
         let handler = SettingsBridgeHandler(
             settingsStore: context.settingsStore!, sitePermissionStoreProvider: { nil }, zoomStoreProvider: { nil },

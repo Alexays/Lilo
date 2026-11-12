@@ -41,7 +41,7 @@ final class TabDockControllerTests: XCTestCase {
         window.setupTabDock()
         let call = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://call.example/")))
         let engine = try XCTUnwrap(window.tabManager.engineTab(for: call.id))
-        window.tabDock.dock(engine, logicalSize: .zero, in: window.contentContainerView, above: nil, chromeView: window.chromeWebView)
+        window.tabDock.dock(engine, logicalSize: .zero, in: window.contentContainerView, above: nil, chromeView: window.chromeView)
         window.switchToSpace(otherSpace.id)
 
         window.tabDock.onReturnToTab?(call.id)

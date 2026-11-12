@@ -234,7 +234,7 @@ final class SitePermissionStoreTests: XCTestCase {
         let handler = SettingsBridgeHandler(
             settingsStore: settingsStore, sitePermissionStoreProvider: { [store] in store },
             zoomStoreProvider: { nil }, historyStoreProvider: { nil }, extensionRegistryProvider: { nil },
-            dataStoreProvider: { nil }, context: nil, bridgeRouter: BridgeRouter(chromeWebView: WKWebView())
+            dataStoreProvider: { nil }, context: nil, bridgeRouter: BridgeRouter()
         )
         var revoked: [String] = []
         handler.onSitePermissionRevoked = { origin, type in revoked.append("\(type) \(origin)") }

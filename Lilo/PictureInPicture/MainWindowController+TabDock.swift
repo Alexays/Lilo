@@ -6,9 +6,8 @@ import AppKit
 extension MainWindowController {
 
     func setupTabDock() {
-        // Single zone-stream fanout: the debug hitbox overlay reads the same feed when present.
+        // Single zone-stream fanout.
         chromeInteractiveZones.onZonesChanged = { [weak self] zones in
-            self?.chromeInput.debugOverlay?.zones = zones
             self?.tabDock.zonesChanged(zones)
             self?.tabGlance.zonesChanged(zones)
         }
@@ -63,8 +62,8 @@ extension MainWindowController {
             engine,
             logicalSize: contentContainerView.bounds.size,
             in: contentView,
-            above: chromeWebView,
-            chromeView: chromeWebView
+            above: chromeView,
+            chromeView: chromeView
         )
     }
 

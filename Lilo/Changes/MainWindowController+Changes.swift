@@ -35,7 +35,7 @@ extension MainWindowController {
         // The chrome draws a conversation over its empty content view: its peek goes above the chrome.
         if tab.kind == .agent, let root = window?.contentView {
             peek.frame = contentContainerView.frame
-            root.addSubview(peek, positioned: .above, relativeTo: chromeWebView)
+            root.addSubview(peek, positioned: .above, relativeTo: chromeView)
         } else {
             peek.frame = contentContainerView.bounds
             contentContainerView.addSubview(peek, positioned: .above, relativeTo: nil)

@@ -24,7 +24,7 @@ extension MainWindowController {
               let contentView = window?.contentView, let engine = tabManager.beginGlance(ofTab: tabId)
         else { return bridgeRouter.send(event: "tabGlanceEnded") }
         engine.applyPageBackgroundColor(currentContentSurfaceColor)
-        tabGlance.show(engine, in: contentView, above: chromeWebView)
+        tabGlance.show(engine, in: contentView, above: chromeView)
     }
 
     /// Gives the glanced tab its view back. `notify` closes the card when it did not ask for this itself.

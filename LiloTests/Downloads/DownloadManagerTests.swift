@@ -107,10 +107,10 @@ final class DownloadManagerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         manager.downloadsFolderProvider = { folder }
         manager.attach(windowStore)
-        let windowRouter = BridgeRouter(chromeWebView: WKWebView())
+        let windowRouter = BridgeRouter()
         let windowEvents = BridgeEventRecorder(windowRouter)
         let windowHandler = DownloadBridgeHandler(downloadManager: manager, bridgeRouter: windowRouter, storeProvider: { windowStore })
-        let tabWindowRouter = BridgeRouter(chromeWebView: WKWebView())
+        let tabWindowRouter = BridgeRouter()
         let tabWindowEvents = BridgeEventRecorder(tabWindowRouter)
         let tabWindowHandler = DownloadBridgeHandler(downloadManager: manager, bridgeRouter: tabWindowRouter, storeProvider: { tabStore })
         var finished = false

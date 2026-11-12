@@ -1,6 +1,40 @@
 import AppKit
 import WebKit
 
+/// Private WebKit SPI reaching `_impl` past `WKMouseTrackingObserver`'s topmost gate: WKWebView does not override
+/// mouseExited, so this selector is the only native way to clear a page's hover. _simulateMouseExit: needs 14.0+.
+@objc private protocol WKMouseSimSPI {
+    @objc(_simulateMouseExit:) func _simulateMouseExit(_ event: NSEvent)
+}
+
+/// The one thing the chrome host asks of the tab content under it, the seam a non-WebKit content view implements.
+@MainActor
+protocol ChromeCoveredContent: AnyObject {
+    /// The chrome now covers the pointer: the content drops the hover it holds.
+    func liloClearPageHover()
+}
+
+extension WKWebView: ChromeCoveredContent {
+    /// Clears stuck :hover by re-hit-testing at `windowPoint` (WebKit maps the exit to a buttonless move).
+    func liloSimulateMouseExit(atWindowPoint windowPoint: NSPoint) {
+        guard let window = unsafe window,
+              let event = unsafe NSEvent.enterExitEvent(
+                with: .mouseExited, location: windowPoint, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)
+        else { return }
+        let sel = #selector(WKMouseSimSPI._simulateMouseExit(_:))
+        guard responds(to: sel) else { return }
+        unsafe unsafeBitCast(self, to: WKMouseSimSPI.self)._simulateMouseExit(event)
+    }
+
+    /// Clears all stale :hover by re-hit-testing a point outside the viewport: an edge point rounds back onto an
+    /// edge-spanning element, while 200pt past the top-left corner is far enough that WebKit does not clamp it in.
+    func liloClearPageHover() {
+        liloSimulateMouseExit(atWindowPoint: convert(NSPoint(x: -200, y: -200), to: nil))
+    }
+}
+
 /// Native source of truth for chrome-owned interactive rects.
 final class ChromeInteractiveZoneStore {
     private var zones: [String: NSRect] = [:]
@@ -68,7 +102,8 @@ final class TrackingAreaSuspender {
     private var suspendedTrackingAreas: [SuspendedTrackingArea] = []
     private var restoreBehavior: RestoreBehavior = .reattach
 
-    // Removing tracking areas is the only reliable way to stop WKWebView hover/cursor churn behind chrome.
+    // Removing tracking areas is the only reliable way to stop a WKWebView's hover and cursor churn under the chrome:
+    // WebKit tracks every point of its view, chrome zones included.
     func setSuspended(_ suspended: Bool, in rootView: NSView?, restoreBehavior: RestoreBehavior = .reattach) {
         guard let rootView else {
             restore()
@@ -141,116 +176,27 @@ private extension NSTrackingArea {
     }
 }
 
-/// Owns the pixels where the chrome overlaps content and forwards each event to the surface the input
-/// coordinator picks. Hover is deliberately not overridden: the global monitor and
-/// `ChromeHoverStateMachine` set and clear chrome `:hover` symmetrically.
-final class ChromeInteractionShieldView: NSView {
-    weak var input: ChromeInputController?
-    private var isRoutingCursorUpdate = false
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        // `point` is in the superview's coordinates, and the chrome web view that hosts the shield is flipped.
-        guard unsafe input?.router.target(forWindowPoint: superview?.convert(point, to: nil) ?? point) == .chrome else { return nil }
-        return self
-    }
-
-    override func mouseDown(with event: NSEvent) { route(event, .leftMouseDown) { $0.mouseDown(with: $1) } }
-    override func mouseDragged(with event: NSEvent) { route(event, .leftMouseDragged) { $0.mouseDragged(with: $1) } }
-    override func mouseUp(with event: NSEvent) { route(event, .leftMouseUp) { $0.mouseUp(with: $1) } }
-    override func rightMouseDown(with event: NSEvent) { route(event, .rightMouseDown) { $0.rightMouseDown(with: $1) } }
-    override func rightMouseDragged(with event: NSEvent) { route(event, .rightMouseDragged) { $0.rightMouseDragged(with: $1) } }
-    override func rightMouseUp(with event: NSEvent) { route(event, .rightMouseUp) { $0.rightMouseUp(with: $1) } }
-    override func otherMouseDown(with event: NSEvent) { route(event, .otherMouseDown) { $0.otherMouseDown(with: $1) } }
-    override func otherMouseDragged(with event: NSEvent) { route(event, .otherMouseDragged) { $0.otherMouseDragged(with: $1) } }
-    override func otherMouseUp(with event: NSEvent) { route(event, .otherMouseUp) { $0.otherMouseUp(with: $1) } }
-    override func scrollWheel(with event: NSEvent) { route(event, .scrollWheel) { $0.scrollWheel(with: $1) } }
-    override func magnify(with event: NSEvent) { route(event, .magnify) { $0.magnify(with: $1) } }
-    override func rotate(with event: NSEvent) { route(event, .rotate) { $0.rotate(with: $1) } }
-    override func swipe(with event: NSEvent) { route(event, .swipe) { $0.swipe(with: $1) } }
-    override func smartMagnify(with event: NSEvent) { route(event, .smartMagnify) { $0.smartMagnify(with: $1) } }
-
-    override func cursorUpdate(with event: NSEvent) {
-        guard !isRoutingCursorUpdate else { return }
-        isRoutingCursorUpdate = true
-        defer { isRoutingCursorUpdate = false }
-        route(event, .cursorUpdate) { $0.cursorUpdate(with: $1) }
-    }
-
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        input?.router.chromeView?.draggingEntered(sender) ?? []
-    }
-
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        input?.router.chromeView?.draggingUpdated(sender) ?? []
-    }
-
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
-        input?.router.chromeView?.draggingExited(sender)
-    }
-
-    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        input?.router.chromeView?.prepareForDragOperation(sender) ?? false
-    }
-
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        input?.router.chromeView?.performDragOperation(sender) ?? false
-    }
-
-    override func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {
-        input?.router.chromeView?.concludeDragOperation(sender)
-    }
-
-    override func wantsPeriodicDraggingUpdates() -> Bool {
-        true
-    }
-
-    /// The shield is the sole feeder of the capture machine: it sees the whole chrome-owned
-    /// down/drag/up sequence, which the monitor's mask excludes, so it returns capture effects only.
-    private func route(_ event: NSEvent, _ family: ChromeEventRouter.EventFamily, forward: (NSView, NSEvent) -> Void) {
-        guard let input else { return }
-        let sample = PointerSample(
-            target: input.router.target(forWindowPoint: event.locationInWindow) == .chrome ? .chrome : .content,
-            isMouseDown: event.isMouseDown,
-            scrollPhase: event.captureGesturePhase(for: family)
-        )
-        let (target, effects) = input.coordinator.routePositional(sample, family: family)
-        switch target {
-        case .chrome: input.router.chromeView.map { forward($0, event) }
-        case .content: (input.controller.splitPanes.view(for: event) ?? input.router.currentContentView()).map { forward($0, event) }
-        case .none: break
-        }
-        // After the forward: a release over the page resamples into a chrome hover clear, which WebKit turns into a
-        // buttonless move that cancels the chrome's pointer drag before its mouse-up lands.
-        input.apply(effects, for: event)
-    }
-}
-
-/// Routes the pointer between the chrome overlay and the content area. Owns the event router, the
-/// shield, the input coordinator and the hover monitor, and is the only place their effects apply.
+/// The window's keyboard shortcuts and pointer bookkeeping around the chrome. AppKit routes each event between the
+/// chrome and the content itself, from `ChromeView.hitTest`; what remains here exists because tab content is a WKWebView,
+/// which hovers every point of its view, those under chrome zones too.
 @MainActor
 final class ChromeInputController {
+    enum Surface: Equatable {
+        case chrome
+        case content
+        case none
+    }
+
     unowned let controller: MainWindowController
-    let coordinator = ChromeInputCoordinator()
-    lazy var router = ChromeEventRouter(zoneStore: controller.chromeInteractiveZones, captureMachine: coordinator.capture)
-    /// Takes the pointer over chrome zones, inside the chrome web view so WebKit applies the chrome's cursor.
-    let shield = ChromeInteractionShieldView()
+    /// What the content area shows (a page, a terminal, a diff); nil between tabs.
+    private weak var contentView: NSView?
     private let contentHoverSuspender = TrackingAreaSuspender()
     private var keyMonitor: Any?
     private var hoverMonitor: Any?
-    /// Last drag-type set applied to the shield; registerForDraggedTypes only runs on change.
-    private var shieldDragTypes: Set<NSPasteboard.PasteboardType> = []
-    private(set) var debugOverlay: HitboxDebugOverlayView?
-
-    /// What the shield registers for before the chrome web view reports its own drag types, file URLs
-    /// included, so a file dropped on page content always reaches the shield.
-    private static let fallbackDragTypes: [NSPasteboard.PasteboardType] = [
-        .fileURL, .URL, .string, .png, .tiff, .pdf, .rtf, .html,
-        NSPasteboard.PasteboardType("NSFilenamesPboardType")
-    ]
+    private var pointerOverChrome = false
 
     init(controller: MainWindowController) {
         self.controller = controller
-        shield.input = self
     }
 
     /// Hands every key to the window's shortcuts and every mouse move and press to `updatePointer(for:)`.
@@ -260,8 +206,6 @@ final class ChromeInputController {
             MainActor.assumeIsolated { self?.controller.handleMonitoredKeyboardEvent(event) == true } ? nil : event
         }
         controller.window?.acceptsMouseMovedEvents = true
-        // No .cursorUpdate: real mouseMoved events already carry every positional change, and
-        // feeding cursor updates too doubles the synthetic moves into WebKit while hovering chrome.
         hoverMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .otherMouseUp]
         ) { [weak self] event in
@@ -285,145 +229,64 @@ final class ChromeInputController {
         }
     }
 
-    /// Stops the monitors and clears the hover transition and the capture latch, so a reused window
-    /// can't start with a stale hover that suppresses the next chrome entry, or a grab that binds the next gesture.
     func stop() {
         for monitor in [keyMonitor, hoverMonitor].compactMap({ $0 }) { NSEvent.removeMonitor(monitor) }
         (keyMonitor, hoverMonitor) = (nil, nil)
-        coordinator.reset()
+        contentHoverSuspender.setSuspended(false, in: nil)
     }
 
-    /// Points the router at what the content area shows. The chrome web view's `registeredDraggedTypes`
-    /// is empty before its first load, so the shield registers a file-capable set of its own until then.
     func setContentView(_ contentView: NSView?) {
-        router.updateContentView(contentView)
-        let chromeTypes = controller.chromeWebView.registeredDraggedTypes
-        let targetTypes = Set(chromeTypes.isEmpty ? Self.fallbackDragTypes : chromeTypes)
-        guard targetTypes != shieldDragTypes else { return }
-        shieldDragTypes = targetTypes
-        shield.registerForDraggedTypes(Array(targetTypes))
+        self.contentView = contentView
     }
 
-    func setDebugOverlayShown(_ shown: Bool) {
-        guard let contentView = controller.window?.contentView else { return }
-        guard shown else {
-            debugOverlay?.removeFromSuperview()
-            debugOverlay = nil
-            return
-        }
-        let overlay = debugOverlay ?? HitboxDebugOverlayView(frame: contentView.bounds)
-        overlay.autoresizingMask = [.width, .height]
-        overlay.wantsLayer = true
-        overlay.layer?.backgroundColor = NSColor.clear.cgColor
-        overlay.zones = controller.chromeInteractiveZones.currentZones()
-        if unsafe overlay.superview == nil {
-            contentView.addSubview(overlay, positioned: .above, relativeTo: nil)
-        }
-        debugOverlay = overlay
-        // Seeds the ownership legend before the first mouse move; zone updates reach the overlay through
-        // the fanout installed in setupTabDock.
-        overlay.ownership = InteractionOwnershipSnapshot(
-            capture: coordinator.isCapturing ? coordinator.effectiveCaptureTarget : nil,
-            hover: .none,
-            focus: controller.focusOwner
-        )
+    func currentContentView() -> NSView? { contentView }
+
+    func containsContentResponder(_ responder: NSResponder?) -> Bool {
+        guard let responder = responder as? NSView, let contentView else { return false }
+        return responder === contentView || responder.isDescendant(of: contentView)
     }
 
-    /// The global monitor is the sole caller of `updatePointer`, so one physical move is never classified
-    /// and run through the machines twice.
+    /// A key no view took while focus is nowhere goes to the content.
+    func routeUnhandledGlobalEvent(_ event: NSEvent) -> Bool {
+        guard let contentView else { return false }
+        // A page under its tab-modal dialog takes no keys.
+        if contentView.subviews.contains(where: { $0 is TabModalDialogView }) { return false }
+        switch event.type {
+        case .keyDown: contentView.keyDown(with: event)
+        case .keyUp: contentView.keyUp(with: event)
+        case .flagsChanged: contentView.flagsChanged(with: event)
+        default: return false
+        }
+        return true
+    }
+
+    /// Over a chrome zone the pages under it keep no hover and no hovered link; a press on content tells the chrome,
+    /// which blurs its focused element, and makes that pane's tab the active one.
     func updatePointer(for event: NSEvent) {
         controller.sidePanel.pointerMoved(to: event.locationInWindow)
-        let target: ChromeEventRouter.Target = router.target(forWindowPoint: event.locationInWindow) == .chrome ? .chrome : .content
-        // The debug overlay reflects every sampled point, even on the no-op fast path; redraw is change-only.
-        if let debugOverlay {
-            let chrome = controller.chromeWebView
-            debugOverlay.testedPoint = controller.chromeInteractiveZones.viewportPoint(
-                from: chrome.convert(event.locationInWindow, from: nil), in: chrome.bounds, isFlipped: chrome.isFlipped
-            )
-            debugOverlay.testedPointIsInteractive = target == .chrome
-            debugOverlay.ownership = InteractionOwnershipSnapshot(
-                capture: coordinator.isCapturing ? coordinator.effectiveCaptureTarget : nil,
-                hover: target,
-                focus: controller.focusOwner
-            )
-        }
-        // Presses go through here too, because a content press never reaches the shield: its hitTest returns
-        // nil over content. `updatePointer` self-gates, returning `.none` while a grab is held. The monitor
-        // never sees scroll or zoom gestures (those reach the shield), so this feed carries no fling phase.
-        let sample = PointerSample(target: target, isMouseDown: event.isMouseDown, scrollPhase: .none)
-        apply(coordinator.updatePointer(sample), for: event)
-        // A press on a pane goes straight to its view, never through the shield: this is where it
-        // makes that pane's tab the active one.
-        if event.isMouseDown, target == .content {
-            _ = controller.splitPanes.view(for: event)
-            controller.tabManager.activeEngineTab?.logUserInteraction()
-        }
-    }
-
-    /// The single impure sink, executing in the order the coordinator already merged. The only place that
-    /// forwards chrome moves, toggles tracking and sends `contentInteraction`.
-    func apply(_ effects: [InteractionEffect], for event: NSEvent?) {
-        for effect in effects {
-            switch effect {
-            case .hover(let hoverEffect):
-                applyHoverEffect(hoverEffect, for: event)
-            case .capture(.resamplePointer):
-                // A grab just ended: resample the live pointer so hover and cursor resync to the release
-                // position. No NSEvent on a resample: the hover applier's move and clear paths guard on it.
-                guard let window = controller.window else { continue }
-                let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
-                let target: ChromeEventRouter.Target = router.target(forWindowPoint: windowPoint) == .chrome ? .chrome : .content
-                apply(coordinator.updatePointer(PointerSample(target: target, isMouseDown: false, scrollPhase: .none)), for: nil)
-            case .capture:
-                // Drag and drop is relayed by ChromeEventRouter; the mouse and gesture paths only emit `.resamplePointer`.
-                break
-            }
-        }
-    }
-
-    private func applyHoverEffect(_ effect: ChromeHoverEffect, for event: NSEvent?) {
-        let chrome = controller.chromeWebView
-        switch effect {
-        case .setContentTrackingSuspended(let suspended):
-            // The whole content container: every split pane sits under the chrome overlay.
-            contentHoverSuspender.setSuspended(
-                suspended,
-                in: controller.contentContainerView,
-                restoreBehavior: .reattachNonTooltipAreas
-            )
-            // Suspending tracking only freezes the content page's `:hover`, since removing the tracking areas
-            // kills WebKit's natural mouseExited, so the clear is driven explicitly.
-            if suspended {
+        let overChrome = controller.chromeInteractiveZones.isInteractive(windowPoint: event.locationInWindow, in: controller.chromeView)
+        // A drag holds its page's hover wherever the pointer goes, as AppKit holds the drag's view.
+        if overChrome != pointerOverChrome, NSEvent.pressedMouseButtons == 0 {
+            pointerOverChrome = overChrome
+            contentHoverSuspender.setSuspended(overChrome, in: controller.contentContainerView, restoreBehavior: .reattachNonTooltipAreas)
+            // Removing the tracking areas freezes the page's :hover rather than clearing it, so the clear is explicit.
+            if overChrome {
                 for id in controller.displayedTabIds {
-                    (controller.tabManager.engineTab(for: id)?.view as? WKWebView)?.liloClearPageHover()
+                    (controller.tabManager.engineTab(for: id)?.view as? ChromeCoveredContent)?.liloClearPageHover()
                 }
-                // The hovered-link readout needs the same explicit clear: WebKit stops reporting the
-                // element under the pointer for a view it no longer tracks, so the bar would keep
-                // showing the last link the pointer crossed on its way out.
                 controller.sendHoveredLink("")
             }
-        case .setChromeTrackingEnabled(let enabled):
-            chrome.setMouseTrackingEnabled(enabled)
-        case .clearChromeHover:
-            // Re-hit-test at the now-content point, where `#chrome-root` is pointer-events:none, so `:hover`
-            // clears and mouseleave fires. A capture-end resample has no event and maps the live pointer.
-            let windowPoint = unsafe event?.locationInWindow ?? chrome.window?.convertPoint(fromScreen: NSEvent.mouseLocation) ?? .zero
-            chrome.liloSimulateMouseExit(atWindowPoint: windowPoint)
-        case .emitContentInteraction:
-            // Native focus is already AppKit's, so this only blurs `document.activeElement` inside `#chrome-root`.
-            // Emitted on the hover feed, for a press on content only.
-            controller.bridgeRouter.send(event: "contentInteraction", data: ["isMouseDown": true])
-        case .forwardMoveToChrome:
-            // Refreshes `:hover` for intra-chrome targets. A capture-end resample has no NSEvent, it only clears.
-            guard let event else { return }
-            chrome.liloSimulateMouseMove(event)
         }
+        guard event.isMouseDown, !overChrome else { return }
+        _ = controller.splitPanes.view(for: event)
+        controller.tabManager.activeEngineTab?.logUserInteraction()
+        controller.bridgeRouter.send(event: "contentInteraction", data: ["isMouseDown": true])
     }
 }
 
 extension MainWindowController {
     /// Which surface owns keyboard focus, read from `window.firstResponder`; never read on a hover move.
-    var focusOwner: ChromeEventRouter.Target {
+    var focusOwner: ChromeInputController.Surface {
         if isFirstResponderInsideChromeUI() { return .chrome }
         if isFirstResponderInsideContentView() { return .content }
         return .none
@@ -434,19 +297,18 @@ extension MainWindowController {
     }
 
     func isFirstResponderInsideContentView() -> Bool {
-        chromeInput.router.containsContentResponder(window?.firstResponder)
+        chromeInput.containsContentResponder(window?.firstResponder)
     }
 
-    /// True if `responder` is the chrome web view or a descendant of it.
+    /// True if `responder` is the chrome view.
     func contains(responder: NSResponder?) -> Bool {
-        guard let view = responder as? NSView else { return false }
-        return view === chromeWebView || view.isDescendant(of: chromeWebView)
+        responder === chromeView
     }
 
     /// Click-less request to give the chrome keyboard focus (command bar, new tab, history).
     func focusChrome() {
         guard focusOwner != .chrome else { return }
-        window?.makeFirstResponder(chromeWebView)
+        window?.makeFirstResponder(chromeView)
     }
 
     /// Gives `contentView` keyboard focus (tab activation), and always blurs the chrome DOM, which may

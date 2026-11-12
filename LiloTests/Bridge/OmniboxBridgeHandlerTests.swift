@@ -16,7 +16,7 @@ final class OmniboxBridgeHandlerTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        router = BridgeRouter(chromeWebView: WKWebView())
+        router = BridgeRouter()
         emitted = []
         forwarded = []
         router.javaScriptSink = { [weak self] _, arguments, completion in
@@ -148,7 +148,7 @@ final class OmniboxBridgeHandlerTests: XCTestCase {
     // MARK: - Several windows
 
     func test_relayRoutesEachReplyToTheWindowThatAsked() async {
-        let otherRouter = BridgeRouter(chromeWebView: WKWebView())
+        let otherRouter = BridgeRouter()
         var otherForwarded: [[String: Any]] = []
         otherRouter.javaScriptSink = { _, arguments, completion in
             if let message = arguments["message"] as? [String: Any],

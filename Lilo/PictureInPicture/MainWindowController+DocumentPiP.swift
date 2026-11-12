@@ -55,7 +55,7 @@ extension MainWindowController {
             tabDock.sidebarOnRight = tabLayout.position == .right
             // Docking replaces a docked tab, whose undock tears the chrome slot down: mount it after.
             let size = documentPiP.windowSize
-            tabDock.dockPictureInPicture(webView, size: size, openerId: openerId, in: contentView, above: chromeWebView, chromeView: chromeWebView)
+            tabDock.dockPictureInPicture(webView, size: size, openerId: openerId, in: contentView, above: chromeView, chromeView: chromeView)
             // At most 4:3 portrait: a taller window would push the sidebar's tabs away.
             setPipDockActive(true, title: tabManager.engineTab(for: openerId)?.currentTitle ?? "", aspectRatio: max(0.75, size.width / size.height))
         } else {

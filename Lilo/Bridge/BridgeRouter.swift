@@ -1,25 +1,25 @@
 import Foundation
 import OSLog
-import WebKit
 
 /// Routes incoming bridge messages from the Svelte chrome to the appropriate handler.
 /// Also provides the Swift-to-Svelte communication channel.
 @MainActor
-final class BridgeRouter: NSObject, WKScriptMessageHandler {
+final class BridgeRouter: NSObject {
 
     private static let logger = Logger(liloCategory: "bridge")
 
     private(set) var handlers: [String: any BridgeHandler] = [:]
-    private weak var chromeWebView: WKWebView?
+    /// The chrome page's view, whose `lilo` channel is the only way in: the page has no frames and loads nothing remote.
+    weak var chrome: ChromeView?
     private var coalescer = BridgeEventCoalescer()
     private var coalescedEventFlushScheduled = false
     /// Raw events waiting for the end of the main-loop turn, behind the coalesced events drained
-    /// before them: everything one turn sends ships in a single chrome JS call.
+    /// before them: everything one turn sends ships in a single chrome call.
     private var outbox: [(event: String, data: [String: Any])] = []
     private var turnFlushScheduled = false
     private var lastSeq = 0
-    /// The chrome JS call WebKit has not completed yet: at most one is in flight, so a starved or
-    /// suspended chrome process never queues stale payloads; what waits ships as one batch after it.
+    /// The call a test sink has not completed yet: at most one is in flight, and what waits ships as one batch after it.
+    /// The chrome page completes each call at once.
     private var inFlightCallId: Int?
     private var lastCallId = 0
 
@@ -29,67 +29,28 @@ final class BridgeRouter: NSObject, WKScriptMessageHandler {
         didSet { if oldValue && !isSilenced { flushPendingCoalescedEvents() } }
     }
 
-    init(chromeWebView: WKWebView) {
-        self.chromeWebView = chromeWebView
-        super.init()
-    }
-
     /// Registers a handler for its declared actions. A handler shared with the gap router declares
     /// only its UI actions: a gap action here would let the chrome page forge an extension's call.
     func register(handler: any BridgeHandler) {
         handler.handledActions.forEach { handlers[$0] = handler }
     }
 
-    // MARK: - Caller authentication
+    // MARK: - Svelte to Swift
 
-    /// Only the trusted chrome UI's main frame may reach these privileged handlers: sub-frames are rejected outright, and the origin must be
-    /// `lilo-chrome://` (registered only on the chrome web view); http/https are accepted only in DEBUG, for `LILO_UI_DEV_SERVER`.
-    static func isTrustedChromeMessage(isMainFrame: Bool, originScheme: String) -> Bool {
-        guard isMainFrame else { return false }
-        let scheme = originScheme.lowercased()
-        // Production: the chrome UI's own scheme.
-        if scheme == ChromeUISchemeHandler.scheme { return true }
-        #if DEBUG
-        // Dev server (LILO_UI_DEV_SERVER) serves the chrome UI over http/https.
-        return scheme == "http" || scheme == "https"
-        #else
-        return false
-        #endif
-    }
-
-    // MARK: - WKScriptMessageHandler
-
-    // WKScriptMessageHandler delivers on the main thread: parse + route synchronously in the same
-    // turn. The Task exists only because handlers are async.
-    nonisolated func userContentController(
-        _ userContentController: WKUserContentController,
-        didReceive message: WKScriptMessage
-    ) {
-        MainActor.assumeIsolated {
-            let frame = message.frameInfo
-            guard Self.isTrustedChromeMessage(
-                isMainFrame: frame.isMainFrame,
-                originScheme: frame.securityOrigin.protocol
-            ) else {
-                Self.logger.warning(
-                    "Rejected bridge message from untrusted context (mainFrame=\(frame.isMainFrame, privacy: .public), scheme=\(frame.securityOrigin.protocol, privacy: .public))"
-                )
-                return
+    /// A message the chrome posted, `{action, payload}` as JSON: parsed and routed in the same turn. The Task exists
+    /// only because handlers are async.
+    func receive(json: Data) {
+        guard let body = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let bridgeMessage = BridgeMessage(dictionary: body),
+              let handler = handlers[bridgeMessage.action] else {
+            return
+        }
+        Task { @MainActor in
+            let signpost = PerfSignposts.bridge.beginInterval("handle", id: PerfSignposts.bridge.makeSignpostID(), bridgeMessage.action)
+            if let error = await handler.handle(message: bridgeMessage) as? BridgeError {
+                Self.logger.error("\(bridgeMessage.action, privacy: .public) failed: \(error.message, privacy: .public)")
             }
-
-            guard let body = message.body as? [String: Any],
-                  let bridgeMessage = BridgeMessage(dictionary: body),
-                  let handler = handlers[bridgeMessage.action] else {
-                return
-            }
-
-            Task { @MainActor in
-                let signpost = PerfSignposts.bridge.beginInterval("handle", id: PerfSignposts.bridge.makeSignpostID(), bridgeMessage.action)
-                if let error = await handler.handle(message: bridgeMessage) as? BridgeError {
-                    Self.logger.error("\(bridgeMessage.action, privacy: .public) failed: \(error.message, privacy: .public)")
-                }
-                PerfSignposts.bridge.endInterval("handle", signpost)
-            }
+            PerfSignposts.bridge.endInterval("handle", signpost)
         }
     }
 
@@ -165,10 +126,7 @@ final class BridgeRouter: NSObject, WKScriptMessageHandler {
         for pair in outbox { stamped.append(wireMessage(event: pair.event, data: pair.data)) }
         outbox.removeAll(keepingCapacity: true)
         logPayloadSize(stamped)
-        callChromeJavaScript(
-            "if (window.__lilo?.receiveBatch) { window.__lilo.receiveBatch(messages); } else { const bootstrap = window.__liloBootstrapEvents || (window.__liloBootstrapEvents = []); bootstrap.push(...messages); }",
-            arguments: ["messages": stamped]
-        )
+        callChrome("receiveBatch", arguments: ["messages": stamped])
     }
 
     /// State-sync events the UI sequences to detect a lost message (gap) and request a resync.
@@ -190,10 +148,7 @@ final class BridgeRouter: NSObject, WKScriptMessageHandler {
     /// Dispatches a pre-stamped message directly to the chrome without consuming a seq number.
     private func dispatch(_ message: [String: Any]) {
         logPayloadSize([message])
-        callChromeJavaScript(
-            "if (window.__lilo?.receive) { window.__lilo.receive(message); } else { const bootstrap = window.__liloBootstrapEvents || (window.__liloBootstrapEvents = []); bootstrap.push(message); }",
-            arguments: ["message": message]
-        )
+        callChrome("receive", arguments: ["message": message])
     }
 
     /// Events shipped to the chrome, with their size in bytes only while Instruments records the
@@ -208,45 +163,39 @@ final class BridgeRouter: NSObject, WKScriptMessageHandler {
         PerfSignposts.bridge.emitEvent("send", "\(events): \(bytes) bytes")
     }
 
-    /// Test seam: when set, receives every outgoing chrome JS call instead of the web view, so
-    /// wire order and stamped payloads are observable without a live page. The sink calls
-    /// `completion` when the call would complete in WebKit.
-    var javaScriptSink: (@MainActor (_ script: String, _ arguments: [String: Any], _ completion: @escaping @MainActor () -> Void) -> Void)?
+    /// Test seam: when set, receives every outgoing chrome call instead of the chrome page, so wire order and stamped
+    /// payloads are observable without a page. `function` is the `__liloHost` function the page would run; the sink
+    /// calls `completion` when the call would complete.
+    var javaScriptSink: (@MainActor (_ function: String, _ arguments: [String: Any], _ completion: @escaping @MainActor () -> Void) -> Void)?
 
-    private func callChromeJavaScript(_ script: String, arguments: [String: Any]) {
-        guard javaScriptSink != nil || chromeWebView != nil else { return }
-        lastCallId += 1
-        let callId = lastCallId
-        inFlightCallId = callId
-        let completion: @MainActor @Sendable () -> Void = { [weak self] in
-            // A call forgotten by resetInFlightCall must not release the one that replaced it.
-            guard let self, self.inFlightCallId == callId else { return }
-            self.inFlightCallId = nil
-            // Coalesced events alone keep their 16 ms window: shipping them now would cost a call
-            // per round trip under a steady stream.
-            if !self.outbox.isEmpty {
-                self.flushOutbox()
-            } else if !self.coalescer.pendingByEvent.isEmpty {
-                self.scheduleCoalescedEventFlush()
-            }
-        }
+    /// Runs `__liloHost.<function>` on the chrome page with the one value of `arguments`, as JSON. The page takes it as a
+    /// task of its own, in this process: nothing can starve it, so the call completes at once.
+    private func callChrome(_ function: String, arguments: [String: Any]) {
         if let javaScriptSink {
-            javaScriptSink(script, arguments, completion)
+            lastCallId += 1
+            let callId = lastCallId
+            inFlightCallId = callId
+            javaScriptSink(function, arguments) { [weak self] in self?.completeCall(callId) }
             return
         }
-        var script = script, arguments = arguments
-        // WebKit converts an object argument value by value on both sides; one JSON string crosses whole and the page parses it
-        // several times faster, which matters for a sidebar patch of thousands of tabs.
-        if JSONSerialization.isValidJSONObject(arguments), let json = try? JSONSerialization.data(withJSONObject: arguments),
-           let payload = String(bytes: json, encoding: .utf8) {
-            script = "const { \(arguments.keys.sorted().joined(separator: ", ")) } = JSON.parse(payload); \(script)"
-            arguments = ["payload": payload]
+        guard let chrome, let value = arguments.values.first else { return }
+        // The page takes JSON only: a non-finite number cannot cross.
+        guard JSONSerialization.isValidJSONObject([value]), let json = try? JSONSerialization.data(withJSONObject: value) else {
+            return Self.logger.fault("\(function, privacy: .public): an event is not JSON and is dropped")
         }
-        // Without a user gesture: a state push must not hand the chrome a transient activation it can spend.
-        guard let chromeWebView else { return }
-        WebViewPrivateAccessors(chromeWebView).callAsyncWithoutUserGesture(script, arguments: arguments) { error in
-            if let error { Self.logger.error("chrome JS call failed: \(ExtensionDiagnostics.diagnosticDescription(for: error), privacy: .public)") }
-            completion()
+        chrome.deliver(function, json: json)
+    }
+
+    private func completeCall(_ callId: Int) {
+        // A call forgotten by resetInFlightCall must not release the one that replaced it.
+        guard inFlightCallId == callId else { return }
+        inFlightCallId = nil
+        // Coalesced events alone keep their 16 ms window: shipping them now would cost a call per round trip under a
+        // steady stream.
+        if !outbox.isEmpty {
+            flushOutbox()
+        } else if !coalescer.pendingByEvent.isEmpty {
+            scheduleCoalescedEventFlush()
         }
     }
 

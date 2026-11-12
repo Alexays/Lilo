@@ -44,7 +44,7 @@ extension MainWindowController {
     /// IPC call is processed, so the last mouse-down the overlay web view received stands in.
     var chromeLeftMouseEvent: NSEvent? {
         if let event = NSApp.currentEvent, event.type == .leftMouseDown || event.type == .leftMouseDragged { return event }
-        return chromeWebView.lastMouseDownEvent
+        return chromeView.lastMouseDownEvent
     }
 
     func startWindowDrag() {
@@ -235,7 +235,7 @@ extension MainWindowController {
         searchHandler?.sentFaviconHosts = []
         historyPageHandler?.sentFaviconHosts = []
         // A reloaded chrome has lost its capture cards: nothing can open their captures any more.
-        copiedCaptures.keys.forEach(ChromeUISchemeHandler.discardScreenshot)
+        copiedCaptures.keys.forEach(ChromeUIResources.discardScreenshot)
         copiedCaptures = [:]
         for row in data["extensions"] as? [[String: Any]] ?? [] {
             if let id = row["id"] as? String { sentExtensionRows[id] = row }
@@ -274,9 +274,6 @@ extension MainWindowController {
     func handleChromeReady() {
         whatsNewUIReady = false
         didReceiveChromeReady = true
-        #if DEBUG
-        unsafe chromeInput.setDebugOverlayShown(UserDefaults.lilo.bool(forKey: Self.hitboxDebugDefaultsKey))
-        #endif
         dispatchChromeInitialStateIfPossible()
     }
 

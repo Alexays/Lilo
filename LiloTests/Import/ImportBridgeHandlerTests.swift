@@ -18,7 +18,7 @@ final class ImportBridgeHandlerTests: XCTestCase {
             try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: chrome.path)
             try? fm.removeItem(at: home)
         }
-        let router = BridgeRouter(chromeWebView: WKWebView())
+        let router = BridgeRouter()
         let events = BridgeEventRecorder(router)
         let handler = ImportBridgeHandler(bridgeRouter: router, home: home, holdExtensionTabs: { _ in }, makeImporter: { fatalError("no import runs here") })
         let scans = { events.events.filter { $0.name == "importSourcesLoaded" } }
@@ -51,7 +51,7 @@ final class ImportBridgeHandlerTests: XCTestCase {
             try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: safari.path)
             try? fm.removeItem(at: home)
         }
-        let router = BridgeRouter(chromeWebView: WKWebView())
+        let router = BridgeRouter()
         let events = BridgeEventRecorder(router)
         var opened: [URL] = []
         let handler = ImportBridgeHandler(bridgeRouter: router, home: home, openURL: { opened.append($0); return true },
@@ -107,7 +107,7 @@ final class ImportBridgeHandlerTests: XCTestCase {
         let (window, registry) = try browser.makeExtensionWindow()
         let shown = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank")))
         let (home, storeId, unpacked) = try makeWelcomingExtension()
-        let router = BridgeRouter(chromeWebView: WKWebView())
+        let router = BridgeRouter()
         let events = BridgeEventRecorder(router)
         let sink = BrowserImporter.Sink(
             activeProfileId: { registry.profileId }, activeSpaceId: { window.tabManager.currentSpaceId }, tree: { _ in nil }, apply: { _ in },

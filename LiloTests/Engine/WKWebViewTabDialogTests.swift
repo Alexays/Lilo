@@ -164,7 +164,7 @@ final class WKWebViewTabDialogTests: XCTestCase {
         let (_, engine) = try await pageTab()
         let dialog = try await raise("window.answer = confirm('sure?')", in: engine)
 
-        window.makeFirstResponder(controller.chromeWebView)
+        window.makeFirstResponder(controller.chromeView)
         _ = window.performKeyEquivalent(with: try key(53, in: window))
         XCTAssertNotNil(dialog.superview, "Escape typed in the sidebar or address bar leaves the dialog alone")
 

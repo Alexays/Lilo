@@ -93,10 +93,12 @@ final class KeyboardShortcutsTests: XCTestCase {
         XCTAssertFalse(controller.handleMonitoredKeyboardEvent(keyDown("[", .command, keyCode: 33, in: controller)), "⌘[ indents in an editor")
         XCTAssertTrue(controller.handleMonitoredKeyboardEvent(keyDown("w", .command, keyCode: 13, in: controller)), "⌘W never reaches the page")
 
-        window.contentView?.addSubview(controller.chromeWebView)
-        window.makeFirstResponder(controller.chromeWebView)
-        XCTAssertTrue(controller.handleMonitoredKeyboardEvent(keyDown("V", [.shift, .command], keyCode: 9, in: controller)),
-                      "the address bar is no page")
+        window.contentView?.addSubview(controller.chromeView)
+        window.makeFirstResponder(controller.chromeView)
+        // The chrome page has no clipboard yet, so the paste itself does nothing there.
+        let pasteInChrome = keyDown("V", [.shift, .command], keyCode: 9, in: controller)
+        _ = controller.handleMonitoredKeyboardEvent(pasteInChrome)
+        XCTAssertFalse(controller.keyLeftToPage === pasteInChrome, "the address bar is no page")
     }
 
     func testATerminalTabKeepsThePageOnlyKeys() async throws {

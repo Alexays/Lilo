@@ -394,8 +394,6 @@ export const demoMenus: DemoMenuItem[] = [
     command("Feature Flags (about:config)…", "featureFlags"),
     { ...separator, developerOnly: true },
     { ...command("Design System", "designSystem"), developerOnly: true },
-    { ...mac("Open Chrome Devtools"), developerOnly: true },
-    { ...mac("Show Hitbox Debug Overlay"), developerOnly: true },
   ]),
   submenu("Window", [
     command("Minimize", "minimize", "window.minimize", "⌘M"),

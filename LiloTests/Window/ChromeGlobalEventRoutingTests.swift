@@ -223,7 +223,7 @@ final class ChromeGlobalEventRoutingTests: XCTestCase {
         let controller = MainWindowController()
         let sink = TestGlobalKeySinkView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
 
-        controller.chromeInput.router.updateContentView(sink)
+        controller.chromeInput.setContentView(sink)
 
         let event = NSEvent.keyEvent(
             with: .keyDown,
@@ -247,10 +247,10 @@ final class ChromeGlobalEventRoutingTests: XCTestCase {
         let controller = MainWindowController()
         let sink = TestGlobalKeySinkView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
 
-        controller.chromeInput.router.updateContentView(sink)
-        controller.chromeWebView.frame = controller.window!.contentView!.bounds
-        controller.window?.contentView?.addSubview(controller.chromeWebView)
-        XCTAssertTrue(controller.window!.makeFirstResponder(controller.chromeWebView))
+        controller.chromeInput.setContentView(sink)
+        controller.chromeView.frame = controller.window!.contentView!.bounds
+        controller.window?.contentView?.addSubview(controller.chromeView)
+        XCTAssertTrue(controller.window!.makeFirstResponder(controller.chromeView))
         XCTAssertTrue(controller.isFirstResponderInsideChromeUI())
 
         let event = NSEvent.keyEvent(
@@ -274,7 +274,7 @@ final class ChromeGlobalEventRoutingTests: XCTestCase {
         let controller = MainWindowController()
         let sink = TestGlobalKeySinkView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
 
-        controller.chromeInput.router.updateContentView(sink)
+        controller.chromeInput.setContentView(sink)
         controller.window?.contentView?.addSubview(sink)
         XCTAssertTrue(controller.window!.makeFirstResponder(sink))
 
@@ -299,7 +299,7 @@ final class ChromeGlobalEventRoutingTests: XCTestCase {
     func testKeyStaysWithFocusedNonContentViewLikeExtensionPopup() {
         let controller = MainWindowController()
         let contentSink = TestGlobalKeySinkView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
-        controller.chromeInput.router.updateContentView(contentSink)
+        controller.chromeInput.setContentView(contentSink)
 
         // An extension action popup hosted in this window's responder chain needs native delivery: the global fallback
         // would re-dispatch to the active tab and double-type every character.
@@ -330,8 +330,8 @@ final class ChromeGlobalEventRoutingTests: XCTestCase {
         let controller = MainWindowController()
         let sink = TestGlobalKeySinkView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
 
-        controller.chromeWebView.frame = controller.window!.contentView!.bounds
-        controller.window?.contentView?.addSubview(controller.chromeWebView)
+        controller.chromeView.frame = controller.window!.contentView!.bounds
+        controller.window?.contentView?.addSubview(controller.chromeView)
         controller.window?.contentView?.addSubview(sink)
         XCTAssertTrue(controller.window!.makeFirstResponder(sink))
         XCTAssertFalse(controller.isFirstResponderInsideChromeUI())

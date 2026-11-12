@@ -109,9 +109,9 @@ final class MainWindowController: NSWindowController {
 
     /// AppKit holds the delegate weakly, so the picker must be retained while its popover is up.
     var activeSharePicker: NSSharingServicePicker?
-    /// The capture this window's screenshot editor shows, held by `ChromeUISchemeHandler`.
+    /// The capture this window's screenshot editor shows, held by `ChromeUIResources`.
     var screenshotCaptureId: String?
-    /// Captures copied, held by `ChromeUISchemeHandler` while their card can still open or save
+    /// Captures copied, held by `ChromeUIResources` while their card can still open or save
     /// them, with the name each saves under.
     var copiedCaptures: [String: (image: URL, filename: String)] = [:]
 
@@ -128,7 +128,6 @@ final class MainWindowController: NSWindowController {
         }
         return max(1, Int((Double(base) * context.lifecycleConfig.foregroundEngineBudgetMultiplier).rounded()))
     }
-    static let hitboxDebugDefaultsKey = "liloDebugHitboxes"
 
     struct PendingPermissionRequest {
         let id: UUID
@@ -188,8 +187,9 @@ final class MainWindowController: NSWindowController {
     let chromeInteractiveZones = ChromeInteractiveZoneStore()
     /// Whether the find bar was open as the active page's last navigation started: its commit then closes the bar.
     var findBarOpenAtNavigationStart = false
-    let bridgeRouter: BridgeRouter
-    let chromeWebView: OverlayWebView
+    let bridgeRouter = BridgeRouter()
+    /// The chrome page; it loads once the window's views are laid out (loadChromeUI).
+    lazy var chromeView = ChromeView(frame: .zero, zoneStore: chromeInteractiveZones)
     /// Sized and added to the window by setupViews.
     var contentContainerView: NSView = ContentContainerView()
     /// Keeps a backgrounded call visible: its web view moves into an always-on-top panel.
@@ -276,9 +276,6 @@ final class MainWindowController: NSWindowController {
     var lastHoveredLinkHref = ""
     var lastPreconnectedHost: String?
     /// Timestamps of chrome-UI reloads after a WebContent process death; bounds a crash-reload loop.
-    var chromeReloadAttempts: [Date] = []
-    static let chromeReloadMaxAttempts = 3
-    static let chromeReloadAttemptWindow: TimeInterval = 60
     var didCompleteSessionRestore = false
     var pendingExternalURLs: [URL] = []
     var hasDispatchedChromeInitialState = false
@@ -576,28 +573,13 @@ final class MainWindowController: NSWindowController {
         var frame: NSRect?
         if case let .space(_, savedFrame, _) = launch { frame = savedFrame }
         let window = Self.makeWindow(frame: frame)
-        // Own mark: NSWindow creation is ~30ms of the launch on its own, and without this the next
-        // mark ("prewarmChromeWebView") reads as if the web view cost it.
+        // Own mark: NSWindow creation is ~30ms of the launch on its own.
         StartupMetrics.mark("mainWindowCreated")
-        didStartChromeUILoad = Self._preloadedWebView != nil
-        chromeWebView = Self._preloadedWebView ?? Self.makeChromeWebView(frame: .zero)
-        Self._preloadedWebView = nil
-        bridgeRouter = BridgeRouter(chromeWebView: chromeWebView)
-        StartupMetrics.mark("prewarmChromeWebView")
         super.init(window: window)
         window.delegate = self
         placeTrafficLights()
-        chromeWebView.eventRouter = chromeInput.router
-        chromeInput.router.routesDragToChrome = { [weak self] in self?.splitPanes.isLinkDrag($0) ?? false }
-        chromeInput.router.chromeDragChanged = { [weak self] sender in
-            // The chrome's drop events cannot read a dropped file's path, so the links come from the pasteboard, and go
-            // as the drag leaves. Text goes as is: the chrome tells an address from other text as its address bar does.
-            let pasteboard = sender?.draggingPasteboard
-            // Finder hands file reference URLs (file:///.file/id=...): the tab shows and loads the file's path instead.
-            let urls = (pasteboard?.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []).map { $0.filePathURL ?? $0 as URL }
-            let text = urls.isEmpty ? pasteboard?.string(forType: .string).flatMap { $0.count <= 2048 ? $0 : nil } : nil
-            self?.bridgeRouter.send(event: "linkDrag", data: ["urls": urls.map(\.absoluteString), "text": text ?? ""])
-        }
+        bridgeRouter.chrome = chromeView
+        chromeView.onMessage = { [weak bridgeRouter] in bridgeRouter?.receive(json: $0) }
         tabManager.browserStateStore = context.browserState
         tabManager.delegate = self
         tabManager.engineDelegate = self
@@ -944,16 +926,15 @@ extension MainWindowController: NSWindowDelegate {
         context.profileContexts.pinnedProfileIds = Set(context.windows.windows.compactMap { $0.profileContext?.profileId })
         context.scheduleWindowsSave()
         teardownTabShare()
-        screenshotCaptureId.map(ChromeUISchemeHandler.discardScreenshot)
-        copiedCaptures.keys.forEach(ChromeUISchemeHandler.discardScreenshot)
+        screenshotCaptureId.map(ChromeUIResources.discardScreenshot)
+        copiedCaptures.keys.forEach(ChromeUIResources.discardScreenshot)
         floatingTabPanel.dismiss()
         if let window {
             for profile in context.profileContexts.allContexts { profile.extensions.notifyWindowClosed(for: window) }
         }
         chromeInput.stop()
-        // Whatever still holds this controller, the chrome page and its WebContent process end with the window.
-        let close = NSSelectorFromString("_close")
-        if chromeWebView.responds(to: close) { unsafe chromeWebView.perform(close) }
+        // Whatever still holds this controller, the chrome page ends with the window.
+        chromeView.close()
     }
 
     /// The empty toolbar only sizes the windowed title bar: shown for good in full screen, it would cover the

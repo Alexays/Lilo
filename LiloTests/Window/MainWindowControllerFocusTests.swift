@@ -22,9 +22,9 @@ final class MainWindowControllerFocusTests: XCTestCase {
     private func makeController() -> (MainWindowController, NSView) {
         let controller = MainWindowController(context: browserContext.context)
         let sink = TestFocusContentView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
-        controller.chromeInput.router.updateContentView(sink)
-        controller.chromeWebView.frame = controller.window!.contentView!.bounds
-        controller.window?.contentView?.addSubview(controller.chromeWebView)
+        controller.chromeInput.setContentView(sink)
+        controller.chromeView.frame = controller.window!.contentView!.bounds
+        controller.window?.contentView?.addSubview(controller.chromeView)
         controller.window?.contentView?.addSubview(sink)
         // Startup is skipped under XCTest, so what `showContentView` needs is wired by hand.
         controller.contentContainerView = NSView(frame: sink.frame)
@@ -47,7 +47,7 @@ final class MainWindowControllerFocusTests: XCTestCase {
 
     func testFocusContentIntentMovesOwnerToContent() {
         let (controller, sink) = makeController()
-        XCTAssertTrue(controller.window!.makeFirstResponder(controller.chromeWebView))
+        XCTAssertTrue(controller.window!.makeFirstResponder(controller.chromeView))
         XCTAssertEqual(controller.focusOwner, .chrome)
 
         controller.focusContent(sink)
@@ -59,7 +59,7 @@ final class MainWindowControllerFocusTests: XCTestCase {
 
     func testContainsResponderMatchesChromeView() {
         let (controller, sink) = makeController()
-        XCTAssertTrue(controller.contains(responder: controller.chromeWebView))
+        XCTAssertTrue(controller.contains(responder: controller.chromeView))
         XCTAssertFalse(controller.contains(responder: sink))
     }
 
@@ -76,7 +76,7 @@ final class MainWindowControllerFocusTests: XCTestCase {
     func testActivatingTabWithURLMovesFocusToContent() {
         let (controller, _) = makeController()
         let tab = installActiveTab(on: controller, url: URL(string: "https://example.com")!)
-        XCTAssertTrue(controller.window!.makeFirstResponder(controller.chromeWebView))
+        XCTAssertTrue(controller.window!.makeFirstResponder(controller.chromeView))
 
         controller.tabManager.activateTabRuntime(id: tab.id)
 

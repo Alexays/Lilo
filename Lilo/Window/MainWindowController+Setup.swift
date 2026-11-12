@@ -23,69 +23,9 @@ extension MainWindowController {
 
         applyWindowChromeColors(currentWindowBackgroundCSSColor())
 
-        chromeWebView.frame = contentView.bounds
-        chromeWebView.autoresizingMask = [.width, .height]
-
-        chromeInput.shield.frame = chromeWebView.bounds
-        chromeInput.shield.autoresizingMask = [.width, .height]
-        chromeInput.setContentView(tabManager.activeEngineTab?.view)
-
-        contentView.addSubview(chromeWebView, positioned: .above, relativeTo: windowFrameView)
-        chromeWebView.addSubview(chromeInput.shield)
-    }
-
-    /// The chrome keeps no data (its CSP loads nothing remote), so it need not open a store on disk. One store for
-    /// every window: WebKit shares a related web view's process only within the same store.
-    private static let chromeDataStore = WKWebsiteDataStore.nonPersistent()
-    /// The last chrome made, so the next window's chrome joins its process instead of launching and warming its own.
-    private static weak var lastChromeWebView: OverlayWebView?
-
-    static func makeChromeWebView(frame: CGRect) -> OverlayWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = chromeDataStore
-        let setRelatedWebView = NSSelectorFromString("_setRelatedWebView:")
-        if let lastChromeWebView, config.responds(to: setRelatedWebView) {
-            unsafe config.perform(setRelatedWebView, with: lastChromeWebView)
-        }
-        config.userContentController = WKUserContentController()
-        config.setURLSchemeHandler(ChromeUISchemeHandler(), forURLScheme: ChromeUISchemeHandler.scheme)
-        WebInspectorSupport.prepare(configuration: config)
-        // The chrome draws with system fonts only. Allowed user-installed fonts make WebKit enumerate every
-        // installed font on this thread before it launches the chrome's process. KVC resolves this key to
-        // the private `_setShouldAllowUserInstalledFonts:`; without it the write raises.
-        if config.preferences.responds(to: NSSelectorFromString("_setShouldAllowUserInstalledFonts:")) {
-            config.preferences.setValue(false, forKey: "shouldAllowUserInstalledFonts")
-        }
-        // The chrome is a full-window layer that paints little and seldom. With accelerated drawing, WebKit keeps
-        // GPU surfaces the size of the window for it, its transparent root included; drawn in software it keeps none.
-        if config.preferences.responds(to: NSSelectorFromString("_setAcceleratedDrawingEnabled:")) {
-            config.preferences.setValue(false, forKey: "acceleratedDrawingEnabled")
-        }
-        let webView = OverlayWebView(frame: frame, configuration: config)
-        WebInspectorSupport.enable(for: webView)
-        lastChromeWebView = webView
-        return webView
-    }
-
-    // MARK: - Chrome Preload
-
-    static var _preloadedWebView: OverlayWebView?
-
-    static func preloadChromeWebView() {
-        guard _preloadedWebView == nil else { return }
-        let webView = makeChromeWebView(frame: .zero)
-        let cachedWidth = unsafe UserDefaults.lilo.double(forKey: "cachedSidebarWidth")
-        let sidebarWidth = cachedWidth > 0 ? CGFloat(cachedWidth).clamped(to: sidebarWidthRange) : defaultSidebarWidth
-        let bgColor = unsafe UserDefaults.lilo.string(forKey: cachedWindowBgColorKey) ?? ""
-        unsafe webView.configuration.userContentController.addUserScript(
-            buildBootstrapScript(
-                sidebarWidth: sidebarWidth, windowBackgroundColor: bgColor,
-                tabLayout: TabLayout.cached.shown(toolbarVisible: UserDefaults.lilo.object(forKey: "cachedToolbarVisible") as? Bool ?? true)
-            )
-        )
-        webView.load(URLRequest(url: ChromeUISchemeHandler.indexURL))
-        _preloadedWebView = webView
-        StartupMetrics.mark("chromePreloadIssued")
+        chromeView.frame = contentView.bounds
+        chromeView.autoresizingMask = [.width, .height]
+        contentView.addSubview(chromeView, positioned: .above, relativeTo: windowFrameView)
     }
 
     func restoreWindowChromeState() {
@@ -400,7 +340,6 @@ extension MainWindowController {
     // MARK: - Bridge Setup
 
     func setupBridgeEarly() {
-        chromeWebView.navigationDelegate = self
         // Factory handlers are shared by every window: each resolves the window that shows the page.
         context.engineFactory.formDirtyHandler = { [weak context] webView, dirty, isMainFrame in
             // A space switch parks the engines it hides before their pages report going hidden.
@@ -453,8 +392,6 @@ extension MainWindowController {
         bridgeRouter.register(handler: TabShareBridgeHandler(resolve: { [weak self] requestId, choice in
             self?.resolveTabSharePicker(requestId: requestId, choice: choice)
         }))
-
-        chromeWebView.configuration.userContentController.add(bridgeRouter, name: "lilo")
 
         // Lifecycle observers (and any initial Low-Power-Mode application) run before the bridge
         // exists, so deliver the current constrained-power state now that the chrome can receive it.
@@ -729,8 +666,8 @@ extension MainWindowController {
             onError: { [weak self] message in
                 self?.bridgeRouter.send(event: "screenshotError", data: ["message": message])
             },
-            capture: { ChromeUISchemeHandler.screenshot(id: $0) },
-            discardCapture: { ChromeUISchemeHandler.discardScreenshot(id: $0) }
+            capture: { ChromeUIResources.screenshot(id: $0) },
+            discardCapture: { ChromeUIResources.discardScreenshot(id: $0) }
         )
         bridgeRouter.register(handler: screenshotHandler)
 
@@ -753,36 +690,15 @@ extension MainWindowController {
     func loadChromeUI() {
         guard !didStartChromeUILoad else { return }
         didStartChromeUILoad = true
-
-        installChromeBootstrapScript()
-
-        chromeWebView.load(URLRequest(url: chromeUIDevServerURL() ?? ChromeUISchemeHandler.indexURL))
-    }
-
-    func chromeUIDevServerURL() -> URL? {
-        #if DEBUG
-        let environment = ProcessInfo.processInfo.environment
-        let rawValue = environment["LILO_UI_DEV_SERVER"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !rawValue.isEmpty else { return nil }
-
-        let normalizedValue: String
-        if rawValue.contains("://") {
-            normalizedValue = rawValue
-        } else {
-            normalizedValue = "http://\(rawValue)"
+        do {
+            try chromeView.load(bootstrap: Self.buildBootstrapScript(
+                sidebarWidth: sidebarExpandedWidth, windowBackgroundColor: storedWindowBackgroundColor ?? "", tabLayout: shownTabLayout
+            ))
+        } catch {
+            Logger(liloCategory: "chrome").fault("chrome page failed to load: \(String(describing: error), privacy: .public)")
         }
-
-        guard let url = URL(string: normalizedValue),
-              let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme),
-              url.host != nil else {
-            return nil
-        }
-
-        return url
-        #else
-        return nil
-        #endif
+        StartupMetrics.mark("chromeNavigationStarted")
+        startupNonCriticalUICoordinator.markNavigationStarted()
     }
 
     func makeChromeInitialState() -> [String: Any] {
@@ -830,18 +746,8 @@ extension MainWindowController {
         return storedWindowBackgroundColor
     }
 
-    func installChromeBootstrapScript() {
-        let controller = chromeWebView.configuration.userContentController
-        controller.removeAllUserScripts()
-        controller.addUserScript(Self.buildBootstrapScript(
-            sidebarWidth: sidebarExpandedWidth,
-            windowBackgroundColor: storedWindowBackgroundColor ?? "",
-            tabLayout: shownTabLayout
-        ))
-    }
-
-    static func buildBootstrapScript(sidebarWidth: CGFloat, windowBackgroundColor: String, tabLayout: TabLayout) -> WKUserScript {
-        let source = """
+    static func buildBootstrapScript(sidebarWidth: CGFloat, windowBackgroundColor: String, tabLayout: TabLayout) -> String {
+        """
                 (() => {
                     window.__liloBootstrapEvents = [];
                     const root = document.documentElement;
@@ -868,7 +774,6 @@ extension MainWindowController {
                     });
                 })();
                 """
-        return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
     }
 
     func dispatchChromeInitialStateIfPossible() {

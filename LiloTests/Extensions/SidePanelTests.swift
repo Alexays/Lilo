@@ -135,7 +135,7 @@ final class SidePanelTests: XCTestCase {
         let frameIndex = try XCTUnwrap(subviews.firstIndex { $0 === window.windowFrameView })
         let panelIndex = try XCTUnwrap(subviews.firstIndex { $0 is SidePanelView })
         let dividerIndex = try XCTUnwrap(subviews.firstIndex { $0 is SplitDividerView })
-        let chromeIndex = try XCTUnwrap(subviews.firstIndex { $0 === window.chromeWebView })
+        let chromeIndex = try XCTUnwrap(subviews.firstIndex { $0 === window.chromeView })
         XCTAssertGreaterThan(panelIndex, frameIndex, "the opaque frame covers the room reserved for the panel")
         XCTAssertGreaterThan(dividerIndex, frameIndex, "the resize handle stays visible too")
         XCTAssertLessThan(panelIndex, chromeIndex, "chrome overlays can still cover the panel")

@@ -64,7 +64,7 @@ final class BuildIdentityTests: XCTestCase {
         let handler = SettingsBridgeHandler(
             settingsStore: settingsStore, sitePermissionStoreProvider: { sitePermissions },
             zoomStoreProvider: { nil }, historyStoreProvider: { nil }, extensionRegistryProvider: { nil },
-            dataStoreProvider: { nil }, context: nil, bridgeRouter: BridgeRouter(chromeWebView: WKWebView())
+            dataStoreProvider: { nil }, context: nil, bridgeRouter: BridgeRouter()
         )
         func send(_ action: String) async throws {
             XCTAssertTrue(handler.handledActions.contains(action), "the router only delivers declared actions")

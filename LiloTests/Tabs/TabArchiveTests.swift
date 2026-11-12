@@ -171,7 +171,7 @@ final class TabArchiveTests: XCTestCase {
         let docked = try openTab(window, "https://call.example/", activate: true)
         let engine = try XCTUnwrap(window.tabManager.engineTab(for: docked.id))
         _ = try openTab(window, "https://active.example/", activate: true)
-        window.tabDock.dock(engine, logicalSize: .zero, in: window.contentContainerView, above: nil, chromeView: window.chromeWebView)
+        window.tabDock.dock(engine, logicalSize: .zero, in: window.contentContainerView, above: nil, chromeView: window.chromeView)
 
         window.clearUnpinnedTabs(nil)
 

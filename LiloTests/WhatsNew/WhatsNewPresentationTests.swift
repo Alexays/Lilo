@@ -33,8 +33,8 @@ final class WhatsNewPresentationTests: XCTestCase {
         let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 30))
         content.addSubview(field)
         root.addSubview(content)
-        controller.chromeWebView.frame = root.bounds
-        root.addSubview(controller.chromeWebView)
+        controller.chromeView.frame = root.bounds
+        root.addSubview(controller.chromeView)
         controller.contentContainerView = content
         controller.bridgeRouter.javaScriptSink = { _, _, completion in completion() }
         XCTAssertTrue(window.makeFirstResponder(field))

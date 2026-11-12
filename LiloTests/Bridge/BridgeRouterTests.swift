@@ -1,71 +1,5 @@
-import WebKit
 import XCTest
 @testable import Lilo
-
-/// `BridgeRouter.isTrustedChromeMessage` is the caller-authentication guard that gates privileged
-/// bridge handlers. `WKScriptMessage`/`WKFrameInfo` are not constructible in a unit test, so the
-/// guard's decision lives in this pure function and is tested directly.
-@MainActor
-final class BridgeRouterTests: XCTestCase {
-
-    // MARK: - Trusted: main frame, lilo-chrome:// scheme
-
-    func testTrustsChromeSchemeMainFrame() {
-        XCTAssertTrue(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: "lilo-chrome"))
-        XCTAssertTrue(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: "LILO-CHROME"))
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: false, originScheme: "lilo-chrome"))
-    }
-
-    func testRejectsOpaqueOriginMainFrame() {
-        // The chrome UI is never delivered via loadHTMLString(baseURL: nil); an empty scheme
-        // means an unexpected opaque-origin document and must not reach privileged handlers.
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: ""))
-    }
-
-    // MARK: - Rejected: any sub-frame, regardless of origin
-
-    func test_subFrame_opaqueOrigin_isRejected() {
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: false, originScheme: ""))
-    }
-
-    func test_subFrame_httpsOrigin_isRejected() {
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: false, originScheme: "https"))
-    }
-
-    func test_subFrame_extensionOrigin_isRejected() {
-        // A chrome-extension iframe embedded in the chrome web view must not reach these handlers.
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: false, originScheme: "chrome-extension"))
-    }
-
-    // MARK: - Main-frame navigation to hostile content
-
-    func test_mainFrame_hostileHttpOrigin_isRejectedInRelease() {
-        // A main-frame navigation away from the trusted chrome content (e.g. to http/https) must be
-        // rejected in release builds; only the DEBUG dev-server path accepts http/https.
-        #if DEBUG
-        XCTAssertTrue(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: "https"))
-        XCTAssertTrue(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: "http"))
-        #else
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: "https"))
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: "http"))
-        #endif
-    }
-
-    func test_mainFrame_customScheme_isRejected() {
-        // A non-empty, non-http(s) scheme on the main frame is never the trusted chrome context.
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: "chrome-extension"))
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: "file"))
-    }
-
-    // MARK: - Case-insensitivity
-
-    func test_originScheme_isCaseInsensitive() {
-        #if DEBUG
-        XCTAssertTrue(BridgeRouter.isTrustedChromeMessage(isMainFrame: true, originScheme: "HTTPS"))
-        #endif
-        XCTAssertFalse(BridgeRouter.isTrustedChromeMessage(isMainFrame: false, originScheme: "HTTP"))
-    }
-}
 
 /// Wire-order tests for the coalescer/sequencer/silencing interplay, observed through the
 /// `javaScriptSink` seam (each sink call is one Swift-to-JS hop, in dispatch order).
@@ -85,7 +19,7 @@ final class BridgeRouterWireOrderTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        router = BridgeRouter(chromeWebView: WKWebView())
+        router = BridgeRouter()
         wires = []
         holdsCalls = false
         heldCompletions = []
@@ -334,29 +268,5 @@ final class BridgeCommandMapCoverageTests: XCTestCase {
 
         let missing = Set(window.bridgeRouter.handlers.keys).subtracting(commandNames)
         XCTAssertTrue(missing.isEmpty, "handled actions missing from BridgeCommandPayloadMap: \(missing.sorted())")
-    }
-}
-
-/// Events reach a real page intact and in order, whether they cross as JSON or, when JSON cannot carry them, as objects.
-@MainActor
-final class BridgeRouterPageDeliveryTests: XCTestCase {
-    func testEventsArriveIntactInOrderAsJSONOrObjects() async throws {
-        let web = WKWebView()
-        web.loadHTMLString("<script>window.got = []; window.__lilo = { receive: (m) => got.push(m), receiveBatch: (ms) => got.push(...ms) };</script>",
-                           baseURL: nil)
-        _ = await pollUntil { !web.isLoading }
-        let router = BridgeRouter(chromeWebView: web)
-        func count() async -> Int? { try? await web.evaluateJavaScript("got.length") as? Int }
-        router.send(event: "first", data: ["title": "Café 日本語 🎉 \"quoted\" \\ </script>", "rows": [["n": 1, "on": true]]])
-        _ = await pollUntil { await count() == 1 }
-        // NaN is not JSON: this one crosses as objects.
-        router.send(event: "second", data: ["ratio": Double.nan])
-        router.send(event: "third", data: ["none": NSNull()])
-        let arrived = await pollUntil { await count() == 3 }
-        XCTAssertTrue(arrived)
-        let summary = try await web.evaluateJavaScript("""
-            JSON.stringify([got[0].event, got[0].title, got[0].rows[0].n, got[0].rows[0].on, Number.isNaN(got[1].ratio), got[2].none, got[2].event])
-            """) as? String
-        XCTAssertEqual(summary, #"["first","Café 日本語 🎉 \"quoted\" \\ </script>",1,true,true,null,"third"]"#)
     }
 }
