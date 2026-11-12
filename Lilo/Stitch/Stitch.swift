@@ -322,7 +322,7 @@ final class StitchScriptPage {
                 var response = unsafe StitchResponse(
                     size: UInt32(MemoryLayout<StitchResponse>.stride), status: 200, id: id, failed: body == nil ? 1 : 0,
                     content_type: StitchText(text: type, length: contentType.utf8.count),
-                    body: bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), body_length: bytes.count
+                    body: bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), body_length: bytes.count, headers: nil, header_count: 0
                 )
                 return unsafe stitch_page_respond(handle, &response)
             }
