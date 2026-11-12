@@ -51,6 +51,9 @@ final class ChromeView: NSView {
     /// A press that began in the chrome is held: Escape belongs to its drag, wherever key focus is.
     private(set) var holdsPress = false
     private static let surfaceCount = 3
+    private static let backReleaseDelay = DispatchTimeInterval.seconds(5)
+    /// The pending swap of the idle back surfaces, cancelled by the next frame.
+    private var releaseBack: DispatchWorkItem?
     private static let logger = Logger(liloCategory: "chrome")
 
     /// Runs before the bundle: delivers the host's events to the bridge, or queues them for it until it loads, as
@@ -195,6 +198,8 @@ final class ChromeView: NSView {
         if pointerInside, NSCursor.current != cursor { cursor.set() }
         if wake.kind == STITCH_WAKE_NEXT_FRAME, isShown {
             cancelTimer()
+            releaseBack?.cancel()
+            releaseBack = nil
             startLink()
             // Under low power a frame for infinite animations alone comes every second refresh.
             let half = Float(unsafe window?.screen?.maximumFramesPerSecond ?? 60) / 2
@@ -205,8 +210,10 @@ final class ChromeView: NSView {
             let refresh = UInt64(1_000_000_000 / max(unsafe window?.screen?.maximumFramesPerSecond ?? 60, 1))
             if wake.at_ns > StitchScriptPage.now + refresh { stopLink() }
             armTimer(at: wake.at_ns)
+            armBackRelease()
         } else {
             stopFrames()
+            armBackRelease()
         }
     }
 
@@ -338,16 +345,38 @@ final class ChromeView: NSView {
             guard isShown else { return }
             let size = try page.deviceSize()
             guard surfaces.first.map({ ($0.width, $0.height) != (size.width, size.height) }) ?? true else { return }
-            let sRGB = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList()
-            surfaces = try (0..<Self.surfaceCount).map { _ in
-                guard let surface = IOSurface(properties: [
-                    .width: size.width, .height: size.height, .bytesPerElement: 4, .pixelFormat: 0x4247_5241 // 'BGRA'
-                ]) else { throw StitchError(status: STITCH_ERROR_TOO_LARGE, message: "no IOSurface of \(size.width)x\(size.height)") }
-                if let sRGB { IOSurfaceSetValue(surface, kIOSurfaceColorSpace, sRGB) }
-                return surface
-            }
+            surfaces = try (0..<Self.surfaceCount).map { _ in try Self.makeSurface(width: size.width, height: size.height) }
         }
         schedule()
+    }
+
+    /// A surface the page draws into. Its memory is committed when first drawn.
+    private static func makeSurface(width: Int, height: Int) throws -> IOSurface {
+        guard let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: 0x4247_5241 /* 'BGRA' */])
+        else { throw StitchError(status: STITCH_ERROR_TOO_LARGE, message: "no IOSurface of \(width)x\(height)") }
+        if let sRGB = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList() { IOSurfaceSetValue(surface, kIOSurfaceColorSpace, sRGB) }
+        return surface
+    }
+
+    /// Once frames have stopped for a while, swaps the drawn surfaces behind the presented one for undrawn ones: an idle
+    /// chrome holds the memory of one frame, and the next frame after it is drawn whole.
+    private func armBackRelease() {
+        guard releaseBack == nil, surfaces.indices.contains(where: { $0 != front && presented[$0] != 0 }) else { return }
+        let release = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.releaseBack = nil
+                guard self.isShown, self.link == nil else { return }
+                self.run {
+                    for index in self.surfaces.indices where index != self.front && self.presented[index] != 0 {
+                        self.surfaces[index] = try Self.makeSurface(width: self.surfaces[index].width, height: self.surfaces[index].height)
+                        self.presented[index] = 0
+                    }
+                }
+            }
+        }
+        releaseBack = release
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.backReleaseDelay, execute: release)
     }
 
     // MARK: Input
