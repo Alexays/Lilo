@@ -65,9 +65,14 @@ VAULTWARDEN_CERT := build/vaultwarden-tls/cert.pem
 # Inside the checkout, so a worktree's build goes with the worktree instead of staying in ~/Library.
 XCODEBUILD := xcodebuild -project Lilo.xcodeproj -scheme Lilo -destination 'platform=macOS' -derivedDataPath $(CURDIR)/.derived.noindex/xcode
 # They wait out real clocks (a worker's 30 s unload, a controller's first 5 s, a terminal's 5 s between
-# line counts): about 100 s together. The ruleset compile takes a second alone, but WebKit starves it while
-# the other test runs keep every core busy: past its 120 s bound, it only skips.
-SLOW_TESTS := GapRouterStoreProviderTests/testAnIdleWorkerUnloadsOnChromesScheduleAndHearsLaterEvents \
+# line counts): about 125 s together. The ruleset compile takes a second alone, but WebKit starves it while
+# the other test runs keep every core busy: past its 120 s bound, it only skips. The chrome's frame tests wait out
+# an idle second or the 5 s release of its surfaces.
+SLOW_TESTS := ChromeWindowFeatureTests/testDropZoneOpensWhenATabIsDragged \
+	ChromeWindowFeatureTests/testFramesAfterAnIdleWhileDrawTheWholePage \
+	ChromeWindowFeatureTests/testHoverTransitionsPlayAfterAnIdleSecond \
+	ChromeWindowFeatureTests/testPopoverKeyframesPlayAfterAnIdleSecond \
+	GapRouterStoreProviderTests/testAnIdleWorkerUnloadsOnChromesScheduleAndHearsLaterEvents \
 	GitDiffTests/testTerminalLineCountsRunOncePerIntervalButFollowADirectoryChangeAtOnce \
 	ProfileExtensionRegistryTests/testReEnabledOrReloadedWorkerHearsNeitherOnInstalledNorOnStartup \
 	ProfileExtensionRegistryTests/testWorkersRestoredLateHearOnStartupOnly \
