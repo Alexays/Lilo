@@ -34,14 +34,17 @@ app process.
   that hands them to `window.__lilo` or queues them in `__liloBootstrapEvents` until the bundle
   loads. The chrome reports zones (`registerInteractiveZones`) only where the host needs a rect or
   a state: the PiP dock's and the glance's slots, which native views fill, and the find bar.
-- The page loads the built bundle from the app's `chrome-ui` folder (`build/chrome-ui`, copied as
-  a resource), not from the `lilo-chrome://` scheme: Stitch reads a module the moment it is
-  imported, which a host loader cannot answer in time.
+- The page loads `lilo-chrome://ui/index.html` with the host as its loader
+  (`stitch_page_load_script_url`): `ChromeView` takes the page's requests and answers them from
+  `ChromeUIResources` (`Lilo/Bridge`), which serves the bundle compiled into the binary
+  (`ChromeUIAssets`), the screenshot editor's captures, downloads' file icons, conversation images
+  (off the main thread, from open projects only) and password-manager logos. Anything else fails.
 - JIT: both entitlements files grant `com.apple.security.cs.allow-jit`.
 
 Deleted, because AppKit's own routing replaces them: `OverlayWebView`, `ChromeEventRouter`,
 `ChromeCaptureMachine`, `ChromeHoverStateMachine`, `ChromeInputCoordinator`, the interaction shield,
-`HitboxDebugOverlayView`, `ChromeUISchemeHandler`, the chrome's navigation delegate, its process
+`HitboxDebugOverlayView`, `ChromeUISchemeHandler` (its responses moved to `ChromeUIResources`), the
+chrome's navigation delegate, its process
 recovery and reload alert, the chrome preload at launch, the Chrome Devtools and Hitbox Debug menu
 items, the `LILO_UI_DEV_SERVER` dev server, and their tests.
 
@@ -68,11 +71,12 @@ page's hit test as the pointer moves.
 - No drag and drop into the chrome, so links cannot be dropped on the sidebar.
 - Low power mode is read but not exercised by a test: no test may switch it on.
 - No clipboard, no dialogs, no inspector, no title-change notification.
-- Images the host served on `lilo-chrome://` do not load: the screenshot editor's capture,
-  downloads' file icons, conversation images and password-manager logos.
+- Stitch has no `Image` constructor, no `MutationObserver`, and an image's `naturalWidth` and
+  `naturalHeight` stay 0 once it has loaded: the screenshot editor sizes and exports its capture
+  from them, and a conversation image's box from its natural size.
+- Release media come whole: the engine's requests carry no `Range` header.
 - A V8 abort ends the app: there is no chrome process to recover.
-- `Lilo/Generated/ChromeUIAssets.swift` is still generated (its script checks the bundle budgets)
-  but no longer compiled. `make changelog-media`, `make run-ui-dev` and the startup benchmark's
+- `make changelog-media`, `make run-ui-dev` and the startup benchmark's
   `chromePreloadIssued` and `chromeServed:index.js` marks belong to the WebKit chrome.
 - `docs/ARCHITECTURE.md` describes `main`.
 

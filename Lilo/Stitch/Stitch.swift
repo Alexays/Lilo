@@ -90,17 +90,16 @@ final class StitchScriptPage {
     /// The host's monotonic clock: mach absolute time, as DispatchTime and CADisplayLink count it.
     static var now: UInt64 { DispatchTime.now().uptimeNanoseconds }
 
-    /// Loads `entry` from `directory`, the only place its resources come from: the engine reads a module the moment
-    /// it imports it, which a host loader cannot answer in time. `scripts` (name, source) run in order before the
-    /// document's own, `channels` become `window.webkit.messageHandlers.<name>`, `waker` is called from any thread
-    /// when V8 has work.
-    init(directory: URL, entry: String, scripts: [(name: String, source: String)], channels: [String], width: Int, height: Int, scale: CGFloat,
+    /// Loads `url` with the host as its loader: every request, the document's first, comes out of `takeRequests` and
+    /// waits for its `respond`. `scripts` (name, source) run in order before the document's own, `channels` become
+    /// `window.webkit.messageHandlers.<name>`, `waker` is called from any thread when V8 has work.
+    init(url: String, scripts: [(name: String, source: String)], channels: [String], width: Int, height: Int, scale: CGFloat,
          waker: StitchWakeFn?, wakerUser: UnsafeMutableRawPointer?) throws {
         let context = try StitchContextRef.acquire()
         self.context = context
         // Strings live for the call only: the engine copies what it keeps.
         let language = Locale.preferredLanguages.first ?? "en-US"
-        let texts = [directory.path, entry, language, TimeZone.current.identifier] + channels + scripts.flatMap { [$0.name, $0.source] }
+        let texts = [url, language, TimeZone.current.identifier] + channels + scripts.flatMap { [$0.name, $0.source] }
         let cStrings = unsafe texts.map { unsafe strdup($0) }
         defer { for unsafe pointer in unsafe cStrings { unsafe free(pointer) } }
         let stitchTexts = unsafe zip(cStrings, texts).map { unsafe StitchText(text: $0, length: $1.utf8.count) }
@@ -110,14 +109,12 @@ final class StitchScriptPage {
             guard let base = all.baseAddress else { return STITCH_ERROR_NULL }
             var options = unsafe StitchScriptOptions(
                 size: UInt32(MemoryLayout<StitchScriptOptions>.stride), clock: STITCH_CLOCK_SYSTEM, unix_origin_ms: 0,
-                languages: base + 2, language_count: 1, time_zone: all[3],
-                channels: base + 4, channel_count: channels.count,
-                scripts: base + 4 + channels.count, script_count: scripts.count,
+                languages: base + 1, language_count: 1, time_zone: all[2],
+                channels: base + 3, channel_count: channels.count,
+                scripts: base + 3 + channels.count, script_count: scripts.count,
                 console: STITCH_CONSOLE_NONE, heap_limit: 0, waker: waker, waker_user: wakerUser
             )
-            return unsafe stitch_page_load_script_file(
-                context.handle, all[0].text, all[0].length, all[1].text, all[1].length, &options, &viewport, Self.now, &handle
-            )
+            return unsafe stitch_page_load_script_url(context.handle, all[0].text, all[0].length, &options, &viewport, Self.now, &handle)
         }
         try StitchError.check(status)
         self.handle = handle
@@ -269,6 +266,34 @@ final class StitchScriptPage {
             let url = unsafe navigation.url.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: navigation.url.length), encoding: .utf8) ?? "" } ?? ""
             return unsafe Navigation(url: url, kind: navigation.kind, isUser: navigation.user != 0)
         }
+    }
+
+    /// The URLs the page asked for since the last take, by request id.
+    func takeRequests() throws -> [(id: UInt64, url: String)] {
+        var (requests, count): (UnsafePointer<StitchRequest>?, Int) = (nil, 0)
+        try StitchError.check(unsafe stitch_page_take_requests(handle, &requests, &count))
+        guard let requests = unsafe requests, count > 0 else { return [] }
+        return unsafe UnsafeBufferPointer(start: requests, count: count).map { request in
+            let url = unsafe request.url.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: request.url.length), encoding: .utf8) ?? "" } ?? ""
+            return unsafe (request.id, url)
+        }
+    }
+
+    /// Answers request `id` with `body`, or fails it when `body` is nil. False when the page no longer waits for it.
+    func respond(id: UInt64, contentType: String, body: Data?) throws -> Bool {
+        let status = contentType.withCString { type in
+            unsafe (body ?? Data()).withUnsafeBytes { bytes in
+                var response = unsafe StitchResponse(
+                    size: UInt32(MemoryLayout<StitchResponse>.stride), status: 200, id: id, failed: body == nil ? 1 : 0,
+                    content_type: StitchText(text: type, length: contentType.utf8.count),
+                    body: bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), body_length: bytes.count
+                )
+                return unsafe stitch_page_respond(handle, &response)
+            }
+        }
+        if status == STITCH_ERROR_NOT_FOUND { return false }
+        try StitchError.check(status)
+        return true
     }
 
     /// The uncaught errors of the page's script since the last take.

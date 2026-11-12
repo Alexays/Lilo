@@ -83,13 +83,6 @@ targets:
       # Build products of make ui-build / bridge-gen; gitignored, so a fresh checkout may lack them.
       - path: Lilo/Generated
         optional: true
-        # The chrome loads from the chrome-ui folder: the embed only checks the bundle's budgets.
-        excludes:
-          - ChromeUIAssets.swift
-      # The built chrome bundle, which the chrome's Stitch page reads from disk.
-      - path: build/chrome-ui
-        type: folder
-        buildPhase: resources
       - path: LiloPowerHelper/fr.arouillard.lilo.power.plist
         buildPhase:
           copyFiles:

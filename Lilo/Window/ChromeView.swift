@@ -70,19 +70,16 @@ final class ChromeView: NSView {
         layer?.isOpaque = false
     }
 
-    /// Loads the chrome bundle the app ships in `chrome-ui` in a viewport of the view's size, `bootstrap` running
-    /// before it.
+    /// Loads the chrome bundle from `lilo-chrome://ui/`, which this view serves, in a viewport of the view's size,
+    /// `bootstrap` running before it.
     func load(bootstrap: String) throws {
-        guard let directory = Bundle.main.url(forResource: "chrome-ui", withExtension: nil) else {
-            throw StitchError(status: STITCH_ERROR_NOT_FOUND, message: "the app has no chrome-ui folder")
-        }
         let waker: StitchWakeFn = { user in
             guard let user = unsafe user else { return }
             let target = unsafe Unmanaged<WakeTarget>.fromOpaque(user).takeUnretainedValue()
             DispatchQueue.main.async { MainActor.assumeIsolated { target.view?.schedule() } }
         }
         let page = try unsafe StitchScriptPage(
-            directory: directory, entry: "index.html", scripts: [("lilo-host.js", Self.hostScript), ("lilo-bootstrap.js", bootstrap)], channels: ["lilo"],
+            url: ChromeUIResources.indexURL, scripts: [("lilo-host.js", Self.hostScript), ("lilo-bootstrap.js", bootstrap)], channels: ["lilo"],
             width: Int(bounds.width), height: Int(bounds.height),
             scale: unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2,
             waker: waker, wakerUser: unsafe Unmanaged.passUnretained(wakeTarget).toOpaque()
@@ -115,11 +112,14 @@ final class ChromeView: NSView {
         var messages: [StitchScriptPage.Message] = []
         var navigations: [StitchScriptPage.Navigation] = []
         var errors: [String] = []
+        var requests: [(id: UInt64, url: String)] = []
         run {
             messages = try page?.takeMessages() ?? []
             navigations = try page?.takeNavigations() ?? []
             errors = try page?.takeErrors() ?? []
+            requests = try page?.takeRequests() ?? []
         }
+        for request in requests { answer(request) }
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }
         for navigation in navigations { follow(navigation) }
         if let onMessage { for message in messages where message.channel == 0 { onMessage(message.json) } }
@@ -129,6 +129,23 @@ final class ChromeView: NSView {
             if lastModifiers & UInt32(STITCH_MODIFIER_SHIFT) != 0 { window.selectKeyView(preceding: self) } else { window.selectKeyView(following: self) }
         }
         schedule()
+    }
+
+    /// Serves a request of the page from `ChromeUIResources`, and fails one for anything else. A conversation image is
+    /// read off the main thread; the page drops the answer to a request it canceled meanwhile.
+    private func answer(_ request: (id: UInt64, url: String)) {
+        guard request.url.hasPrefix(ChromeUIResources.conversationFilePrefix) else {
+            let found = ChromeUIResources.resource(at: request.url)
+            run { _ = try page?.respond(id: request.id, contentType: found?.contentType ?? "", body: found?.body) }
+            return
+        }
+        let roots = ChromeUIResources.conversationRoots
+        Task { [weak self, weak page] in
+            let found = await Task.detached(priority: .userInitiated) { ChromeUIResources.conversationImage(at: request.url, roots: roots) }.value
+            guard let self, let page, page === self.page else { return }
+            run { _ = try page.respond(id: request.id, contentType: found?.contentType ?? "", body: found?.body) }
+            schedule()
+        }
     }
 
     // MARK: Frames

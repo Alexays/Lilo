@@ -137,6 +137,7 @@ final class ConversationHost {
             .contentModificationDate ?? .distantPast
         conversations[tab.id] = conversation
         closed.remove(tab.id)
+        ChromeUIResources.conversationRoots.insert(URL(fileURLWithPath: conversation.cwd).standardizedFileURL.resolvingSymlinksInPath().path)
         if let project = GitDiff.projectRoot(containing: conversation.cwd), let window = context?.windows.window(forTab: tab.id),
            let updated = window.updateRuntimeTab(id: tab.id, mutate: { $0.project = project }) {
             window.enqueueVisibleTabUpdate(updated)
