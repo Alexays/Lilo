@@ -60,9 +60,9 @@ final class StitchContextRef {
             let text = unsafe String(bytes: UnsafeRawBufferPointer(start: message, count: length), encoding: .utf8) ?? ""
             if level == STITCH_LOG_ERROR { logger.error("\(text, privacy: .private)") } else { logger.info("\(text, privacy: .private)") }
         }
-        // threads 0: the engine picks the performance cores, whose parked threads cost nothing at idle. JIT on: the
+        // One thread: the chrome's frames are small, and a pool's threads only add their stacks and caches. JIT on: the
         // entitlements grant com.apple.security.cs.allow-jit.
-        var options = unsafe StitchContextOptions(size: UInt32(MemoryLayout<StitchContextOptions>.stride), threads: 0, log: log, user: nil, flags: 0)
+        var options = unsafe StitchContextOptions(size: UInt32(MemoryLayout<StitchContextOptions>.stride), threads: 1, log: log, user: nil, flags: 0)
         var handle: StitchContext = 0
         try StitchError.check(unsafe stitch_context_create_with(&options, &handle))
         self.handle = handle
