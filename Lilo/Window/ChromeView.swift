@@ -50,6 +50,18 @@ final class ChromeView: NSView {
     /// A press that began in the chrome is held: Escape belongs to its drag, wherever key focus is.
     private(set) var holdsPress = false
     private static let surfaceCount = 3
+    /// The page's size in device pixels: the part of the surfaces it draws, from their top left.
+    private var pageSize = (width: 0, height: 0)
+    /// The size of the frame the layer shows.
+    private var shownSize = (width: 0, height: 0)
+    /// The view changed size since its last frame.
+    private(set) var resizeFramePending = false
+    /// Between viewWillStartLiveResize and viewDidEndLiveResize.
+    private(set) var liveResizing = false
+    /// How many resizes showed the last frame with its edges extended instead of a frame of their size.
+    private(set) var extendedFrames = 0
+    /// Leaves the frame of a new size to the display link, as a page too slow for the resize callback would.
+    var defersResizeFrames = false
     private static let backReleaseDelay = DispatchTimeInterval.seconds(5)
     /// The pending swap of the idle back surfaces, cancelled by the next frame.
     private var releaseBack: DispatchWorkItem?
@@ -265,16 +277,60 @@ final class ChromeView: NSView {
     /// window server still holds the previous frame.
     private func drawFrame(at time: UInt64) {
         guard isShown, !surfaces.isEmpty else { return }
-        let free = surfaces.indices.first { ($0 != front || frames == 0) && !surfaces[$0].isInUse }
+        var free = surfaces.indices.first { ($0 != front || frames == 0) && !surfaces[$0].isInUse }
+        if free == nil, resizeFramePending, let model = surfaces.first {
+            // The window server holds every surface and the resize needs its frame now: one more, until the idle release.
+            run { surfaces.append(try Self.makeSurface(width: model.width, height: model.height)) }
+            presented.append(0)
+            free = surfaces.count - 1
+        }
         guard let back = free else { return }
         let age = presented[back] == 0 ? 0 : UInt32(frames + 1 - presented[back])
         var drawn = false
         run { drawn = try page?.draw(into: surfaces[back], age: age, time: time) ?? false }
-        guard drawn else { return }
+        guard drawn, let layer else { return }
         frames += 1
         presented[back] = frames
         front = back
-        layer?.contents = surfaces[back]
+        resizeFramePending = false
+        let surface = surfaces[back]
+        // In the transaction of the bounds change, if any: the window's edge and its content move as one.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = surface
+        layer.contentsRect = CGRect(
+            x: 0, y: 0, width: CGFloat(pageSize.width) / CGFloat(surface.width), height: CGFloat(pageSize.height) / CGFloat(surface.height)
+        )
+        layer.contentsGravity = .topLeft
+        layer.contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1)
+        CATransaction.commit()
+        shownSize = pageSize
+    }
+
+    /// The frame of the view's new size, drawn in the resize callback itself: its contents join the transaction of the
+    /// bounds change, whenever AppKit commits it.
+    private func drawResizeFrame() {
+        if !defersResizeFrames { drawFrame(at: StitchScriptPage.now) }
+        if resizeFramePending { extendShownFrame() }
+        drain()
+    }
+
+    /// Without a frame of the new size: the shown one at 1:1 from the top left, cut to the new size, its last column
+    /// and row stretched over what it leaves uncovered, until the frame comes.
+    private func extendShownFrame() {
+        guard let layer, let surface = layer.contents as? IOSurface, shownSize.width > 0, shownSize.height > 0 else { return }
+        let kept = (width: min(shownSize.width, pageSize.width), height: min(shownSize.height, pageSize.height))
+        extendedFrames += 1
+        let width = CGFloat(kept.width), height = CGFloat(kept.height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contentsRect = CGRect(x: 0, y: 0, width: width / CGFloat(surface.width), height: height / CGFloat(surface.height))
+        layer.contentsGravity = .resize
+        layer.contentsCenter = CGRect(
+            x: kept.width < pageSize.width ? (width - 1) / width : 0, y: kept.height < pageSize.height ? (height - 1) / height : 0,
+            width: kept.width < pageSize.width ? 1 / width : 1, height: kept.height < pageSize.height ? 1 / height : 1
+        )
+        CATransaction.commit()
     }
 
     // MARK: Visibility and size
@@ -316,8 +372,6 @@ final class ChromeView: NSView {
             run { try page?.setLifecycle(unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE) }
             viewDidChangeEffectiveAppearance()
             resizePage()
-            drawFrame(at: StitchScriptPage.now)
-            drain()
         } else {
             stopLink()
             surfaces = []
@@ -339,13 +393,30 @@ final class ChromeView: NSView {
         layer?.contentsScale = backing
         run {
             try page.resize(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: backing)
+            pageSize = try page.deviceSize()
+            if isShown, surfaces.first.map({ $0.width < pageSize.width || $0.height < pageSize.height }) ?? true {
+                // A live resize draws into surfaces of the whole screen: no surface is made or zero-filled per step.
+                let screen = unsafe window?.screen.map { (width: Int($0.frame.width * backing), height: Int($0.frame.height * backing)) }
+                let capacity = liveResizing ? (width: max(pageSize.width, screen?.width ?? 0), height: max(pageSize.height, screen?.height ?? 0)) : pageSize
+                surfaces = try (0..<Self.surfaceCount).map { _ in try Self.makeSurface(width: capacity.width, height: capacity.height) }
+            }
             // After a resize every surface's pixels are unknown to the engine: each is drawn whole next.
-            presented = Array(repeating: 0, count: Self.surfaceCount)
-            guard isShown else { return }
-            let size = try page.deviceSize()
-            guard surfaces.first.map({ ($0.width, $0.height) != (size.width, size.height) }) ?? true else { return }
-            surfaces = try (0..<Self.surfaceCount).map { _ in try Self.makeSurface(width: size.width, height: size.height) }
+            presented = Array(repeating: 0, count: surfaces.count)
         }
+        guard isShown else { return schedule() }
+        resizeFramePending = true
+        drawResizeFrame()
+    }
+
+    override func viewWillStartLiveResize() {
+        super.viewWillStartLiveResize()
+        liveResizing = true
+    }
+
+    /// The surfaces of the whole screen go back to the window's size with the idle release.
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        liveResizing = false
         schedule()
     }
 
@@ -360,15 +431,22 @@ final class ChromeView: NSView {
     /// Once frames have stopped for a while, swaps the drawn surfaces behind the presented one for undrawn ones: an idle
     /// chrome holds the memory of one frame, and the next frame after it is drawn whole.
     private func armBackRelease() {
-        guard releaseBack == nil, surfaces.indices.contains(where: { $0 != front && presented[$0] != 0 }) else { return }
+        guard releaseBack == nil, surfaces.count > Self.surfaceCount || surfaces.indices.contains(where: {
+            $0 != front && (presented[$0] != 0 || surfaces[$0].width != pageSize.width || surfaces[$0].height != pageSize.height)
+        }) else { return }
         let release = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.releaseBack = nil
-                guard self.isShown, self.link == nil else { return }
+                guard self.isShown, self.link == nil, !self.liveResizing else { return }
+                if self.surfaces.count > Self.surfaceCount {
+                    let kept = [self.front] + self.surfaces.indices.filter { $0 != self.front }.prefix(Self.surfaceCount - 1)
+                    (self.surfaces, self.presented, self.front) = (kept.map { self.surfaces[$0] }, kept.map { self.presented[$0] }, 0)
+                }
                 self.run {
-                    for index in self.surfaces.indices where index != self.front && self.presented[index] != 0 {
-                        self.surfaces[index] = try Self.makeSurface(width: self.surfaces[index].width, height: self.surfaces[index].height)
+                    for index in self.surfaces.indices where index != self.front && (self.presented[index] != 0 || self.surfaces[index].width != self.pageSize.width
+                        || self.surfaces[index].height != self.pageSize.height) {
+                        self.surfaces[index] = try Self.makeSurface(width: self.pageSize.width, height: self.pageSize.height)
                         self.presented[index] = 0
                     }
                 }

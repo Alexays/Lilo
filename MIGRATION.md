@@ -112,6 +112,30 @@ page's hit test as the pointer moves.
   `chromePreloadIssued` and `chromeServed:index.js` marks belong to the WebKit chrome.
 - `docs/ARCHITECTURE.md` describes `main`.
 
+## Resizing
+
+Every transaction Core Animation commits shows a frame of the window's size: no strip of another
+color, not even the page's background, ever shows at the edge being dragged.
+
+1. In the resize callback (`setFrameSize`) the view resizes the page, draws its frame and sets it
+   as the layer's contents, actions disabled, in the transaction of the bounds change. A live
+   resize draws into surfaces of the screen's pixel size, made at its first growing step, and shows
+   the page's part with `contentsRect`: no surface is made or zero-filled per step. One more is
+   made when the window server still holds all three. The idle release takes them back to the
+   window's size five seconds after the resize ends.
+2. Content in another process (later): the host would wait for the content's frame of the new size
+   up to a deadline of about one display interval, the 90th percentile of its recent frame times
+   capped at the interval, and commit the chrome's frame and the content's together. Nothing on
+   this branch exercises it: the content is a `WKWebView`, which WebKit resizes on its own.
+3. A frame that misses the callback (`defersResizeFrames` forces it in tests): the last frame stays
+   at 1:1 from the top left, cut to the new size; when the window grew, its last column and row
+   stretch over the new strips (`contentsCenter` with a one-pixel band), until the display link
+   draws the frame of the new size. `extendedFrames` counts it: zero for the chrome in the tests'
+   sweep.
+
+The window's background is the chrome's sidebar color, or clear under the glass sidebar, so it
+never shows through as another color.
+
 ## Merging main
 
 Merge, never rebase: the branch is long-lived and shared.

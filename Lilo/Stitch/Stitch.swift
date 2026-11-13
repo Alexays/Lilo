@@ -181,11 +181,11 @@ final class StitchScriptPage {
 
     func runTasks() throws { try StitchError.check(stitch_page_run_tasks(handle, Self.now)) }
 
-    /// Draws the frame shown at `time` into `surface`, drawn `age` presenting draws ago (0: unknown). False when
-    /// there is nothing to present.
+    /// Draws the frame shown at `time` into the top left of `surface`, drawn `age` presenting draws ago (0: unknown).
+    /// False when there is nothing to present.
     func draw(into surface: IOSurface, age: UInt32, time: UInt64) throws -> Bool {
         let size = try deviceSize()
-        guard surface.width == size.width, surface.height == size.height else {
+        guard surface.width >= size.width, surface.height >= size.height else {
             throw StitchError(status: STITCH_ERROR_TARGET, message: "surface \(surface.width)x\(surface.height), page \(size.width)x\(size.height)")
         }
         let locked = unsafe surface.lock(options: [], seed: nil)
