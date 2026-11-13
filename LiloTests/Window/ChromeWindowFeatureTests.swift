@@ -241,7 +241,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             guard let pixel = rep?.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return nil }
             return [pixel.redComponent, pixel.greenComponent, pixel.blueComponent].map { Int($0 * 255) }
         }
-        XCTExpectFailure("Stitch has no canvas 2D context, toDataURL or XMLSerializer: the editor cannot flatten") {
+        XCTExpectFailure("Stitch taints a canvas with an image of the document's own lilo-chrome: origin: toDataURL throws") {
             XCTAssertNotNil(rep, "the copy holds no flattened image")
             XCTAssertEqual(rep?.pixelsWide, 400)
             XCTAssertEqual(rep?.pixelsHigh, 300)

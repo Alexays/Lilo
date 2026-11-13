@@ -95,8 +95,9 @@ page's hit test as the pointer moves.
 - Low power mode and Reduce motion are read but not exercised by a test: no test may switch them
   on.
 - The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
-- The screenshot editor cannot export a capture with annotations: Stitch has no canvas 2D context,
-  no `toDataURL` and no `XMLSerializer`, so it says it could not export.
+- The screenshot editor cannot export a capture with annotations: Stitch taints a canvas with an
+  image from the document's own `lilo-chrome:` scheme (it compares opaque origins, where its loader
+  compares scheme and host), so `toDataURL` throws and the editor says it could not export.
 - Release media come whole: the engine's requests carry no `Range` header.
 - `stitch_warm_system_fonts` is not called: at launch it moved about 1 ms off the chrome's first
   frame, inside the noise, as AppKit has already loaded CoreText's fonts in an app.
