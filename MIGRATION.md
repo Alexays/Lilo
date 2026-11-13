@@ -33,11 +33,16 @@ app process.
   - Typed text goes through `NSTextInputClient.insertText` as `STITCH_INPUT_TEXT`, after the key
     down, which goes as a key. An input method's marked text goes to `stitch_page_mark_text`
     until it commits it (`insertText`, or `unmarkText`, which commits it as it stands) or ends it
-    empty; its candidate window sits at the page's caret (`stitch_page_take_focus`).
-  - The Edit menu's Cut, Copy, Paste and Select All go to the focused chrome page. The pasteboard
+    empty. The input method reads the focused field from the page: its text, selection and marked
+    range (`stitch_page_text_input`), a range's rectangle (`stitch_page_text_rect`), the character
+    under a point (`stitch_page_text_index`), and replaces a range it selects
+    (`stitch_page_select_text`).
+  - The Edit menu's Cut, Copy, Paste, Select All, Undo and Redo go to the focused chrome page. The pasteboard
     is read only for the user's paste, and written for the page's copy or cut, or for its script
     up to 5 s after the user pressed a key or a button in it (Chromium's transient activation).
-    A script's clipboard read is refused, unless made during the user's paste.
+    A script's clipboard read is refused, unless made during the user's paste. The host keeps that
+    window itself: the engine counts the Tab the host sends when the view takes the focus as a user
+    gesture, so its `stitch_page_clipboard_detail` reports every write as activated.
   - Tab past the chrome's last element (the page gives its focus up, `stitch_page_take_focus`)
     moves the keyboard focus to the content view, and Tab past the content's last element brings it
     back to the chrome's first: the two views are each other's next key view.
@@ -79,10 +84,7 @@ page's hit test as the pointer moves.
 
 ## Known gaps on this branch
 
-- Input methods see only the marked text: the page does not tell its field's text, selection or
-  marked range, so ranges are counted from the marked text's start, the caret stands for every
-  character's rectangle, and an input method reading the text around the caret gets nothing.
-  Modifier-only key events are not sent.
+- Modifier-only key events are not sent.
 - AppKit has no public cursor for `none`, `help`, `progress`, `wait`, `move` and `all-scroll`,
   which show the arrow.
 - Stitch gives form controls Chromium's font (13.33px Arial) unless styled: the chrome's reset

@@ -166,6 +166,36 @@ final class ChromeViewEditingTests: XCTestCase {
         XCTAssertEqual(log.filter { $0.hasPrefix("compositionend") }, ["compositionend:\u{304B}", "compositionend:"])
     }
 
+    /// An input method reads the field through the page: its value, selection, glyph rectangles and the character under
+    /// a point; a replacement range replaces those characters; Undo and Redo take the typed run back and forth.
+    func testInputMethodReadsTheFieldAndUndoRedoes() async throws {
+        let field = try await field()
+        let chrome = field.chrome
+        let none = NSRange(location: NSNotFound, length: 0)
+        chrome.insertText("hello", replacementRange: none)
+        let typed = await pollUntil { (try? await field.value()) == "hello" }
+        XCTAssertTrue(typed)
+        XCTAssertEqual(chrome.selectedRange(), NSRange(location: 5, length: 0))
+        XCTAssertEqual(chrome.markedRange().location, NSNotFound)
+        XCTAssertEqual(chrome.attributedSubstring(forProposedRange: NSRange(location: 1, length: 3), actualRange: nil)?.string, "ell")
+        var actual = NSRange(location: 0, length: 0)
+        let glyphs = unsafe chrome.firstRect(forCharacterRange: NSRange(location: 1, length: 2), actualRange: &actual)
+        XCTAssertEqual(actual, NSRange(location: 1, length: 2))
+        XCTAssertGreaterThan(glyphs.width, 0)
+        XCTAssertEqual(chrome.characterIndex(for: NSPoint(x: glyphs.midX, y: glyphs.midY)), 2)
+        XCTAssertEqual(chrome.characterIndex(for: NSPoint(x: field.window.frame.maxX - 5, y: field.window.frame.minY + 5)), NSNotFound)
+
+        chrome.insertText("J", replacementRange: NSRange(location: 0, length: 1))
+        let replaced = await pollUntil { (try? await field.value()) == "Jello" }
+        XCTAssertTrue(replaced)
+        XCTAssertTrue(field.window.firstResponder?.tryToPerform(#selector(ChromeView.undo(_:)), with: nil) == true)
+        let undone = await pollUntil { (try? await field.value()) == "hello" }
+        XCTAssertTrue(undone)
+        XCTAssertTrue(field.window.firstResponder?.tryToPerform(#selector(ChromeView.redo(_:)), with: nil) == true)
+        let redone = await pollUntil { (try? await field.value()) == "Jello" }
+        XCTAssertTrue(redone)
+    }
+
     /// Paste, select all, copy and cut, sent as the Edit menu sends them, to the first responder.
     func testEditMenuPastesSelectsCopiesAndCuts() async throws {
         let field = try await field()

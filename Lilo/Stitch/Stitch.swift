@@ -259,6 +259,42 @@ final class StitchScriptPage {
         }
     }
 
+    /// The focused text field's value, selection and marked range, in UTF-16 code units; nil without one.
+    func textInput() throws -> (text: String, selected: NSRange, marked: NSRange?)? {
+        var state = unsafe StitchTextInput()
+        unsafe state.size = UInt32(MemoryLayout<StitchTextInput>.stride)
+        try StitchError.check(unsafe stitch_page_text_input(handle, &state))
+        guard unsafe state.editable != 0 else { return nil }
+        let text = unsafe state.text.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: state.text.length), encoding: .utf8) ?? "" } ?? ""
+        let selected = unsafe NSRange(location: Int(state.selected_start), length: Int(state.selected_end) - Int(state.selected_start))
+        let marked = unsafe state.marked != 0 ? NSRange(location: Int(state.marked_start), length: Int(state.marked_end) - Int(state.marked_start)) : nil
+        return (text, selected, marked)
+    }
+
+    /// The part on its first line of `range` of the focused field's value, in CSS pixels, and where that part ends;
+    /// nil without a focused field showing text.
+    func textRect(_ range: NSRange) throws -> (rect: CGRect, lineEnd: Int)? {
+        var (rect, lineEnd) = (StitchRectF(), UInt32(0))
+        let status = unsafe stitch_page_text_rect(handle, UInt32(range.location), UInt32(range.location + range.length), &rect, &lineEnd)
+        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        try StitchError.check(status)
+        return (CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height)), Int(lineEnd))
+    }
+
+    /// The code unit of the focused field's value nearest to a point in CSS pixels inside the field; nil elsewhere.
+    func textIndex(x: Float, y: Float) throws -> Int? {
+        var index: UInt32 = 0
+        let status = unsafe stitch_page_text_index(handle, x, y, &index)
+        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        try StitchError.check(status)
+        return Int(index)
+    }
+
+    /// Selects `range` of the focused field's value for the next text or marked text to replace.
+    func selectText(_ range: NSRange) throws {
+        try StitchError.check(stitch_page_select_text(handle, UInt32(range.location), UInt32(range.location + range.length), Self.now))
+    }
+
     /// Answers the clipboard read `read` with `text`, or refuses it when `text` is nil.
     func answerClipboard(read: UInt64, text: String?) throws {
         let answer = text ?? ""

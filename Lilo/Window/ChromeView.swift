@@ -38,9 +38,8 @@ final class ChromeView: NSView {
     private var focus = StitchFocus()
     /// Set while the view gives up first responder: the blur it sends is the host's, not the page handing focus on.
     private var resigning = false
-    /// An input method's text not yet committed, and its selection in it.
+    /// An input method's text not yet committed.
     private var markedText = ""
-    private var markedSelection = NSRange(location: 0, length: 0)
     /// The pasteboard of the Edit menu's commands and of the page's clipboard requests.
     var pasteboard = NSPasteboard.general
     /// When the user last pressed a key or a button in the page: its script may write the clipboard for 5 s after, as
@@ -565,14 +564,10 @@ final class ChromeView: NSView {
 
     @objc func pasteAsPlainText(_ sender: Any?) { paste(sender) }
 
-    /// The page has no select-all of its own to call: Command-A, as the user would type it.
-    override func selectAll(_ sender: Any?) {
-        var input = makeInput(STITCH_INPUT_KEY_DOWN, nil)
-        (input.key, input.code, input.modifiers) = ("a", "KeyA", UInt32(STITCH_MODIFIER_META))
-        send(input)
-        input.kind = STITCH_INPUT_KEY_UP
-        send(input)
-    }
+    override func selectAll(_ sender: Any?) { send(makeInput(STITCH_INPUT_SELECT_ALL, nil)) }
+    /// The focused field's own steps: the page keeps them, a typed run being one.
+    @objc func undo(_ sender: Any?) { send(makeInput(STITCH_INPUT_UNDO, nil)) }
+    @objc func redo(_ sender: Any?) { send(makeInput(STITCH_INPUT_REDO, nil)) }
 
     /// A link the user followed opens in a tab, in the background with Command as the chrome's own links do. The page
     /// itself never leaves Lilo's UI.
@@ -672,20 +667,20 @@ final class ChromeView: NSView {
 extension ChromeView: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(cut(_:)), #selector(paste(_:)), #selector(pasteAsPlainText(_:)): focus.editable != 0
+        case #selector(cut(_:)), #selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(undo(_:)), #selector(redo(_:)): focus.editable != 0
         default: !failed
         }
     }
 }
 
 /// Typed and committed text goes to the page as text, after its key; marked text goes to the focused field until the
-/// input method commits it. The page edits its fields itself and tells the host only its caret: the ranges here are
-/// counted in the marked text, as if it began the field.
+/// input method commits it. Ranges are UTF-16 code units of the focused field's value, as the page reports them.
 extension ChromeView: @MainActor NSTextInputClient {
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         let ending = !markedText.isEmpty
         markedText = ""
+        if replacementRange.location != NSNotFound, !ending { run { try page?.selectText(replacementRange) } }
         guard !text.isEmpty else {
             if ending { run { try page?.markText("", selected: NSRange(location: 0, length: 0)) } }
             return drain()
@@ -701,10 +696,11 @@ extension ChromeView: @MainActor NSTextInputClient {
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         guard !text.isEmpty || !markedText.isEmpty else { return }
+        if replacementRange.location != NSNotFound, markedText.isEmpty { run { try page?.selectText(replacementRange) } }
         let length = text.utf16.count
         markedText = text
-        markedSelection = NSRange(location: min(selectedRange.location, length), length: min(selectedRange.length, length - min(selectedRange.location, length)))
-        run { try page?.markText(text, selected: markedSelection) }
+        let start = min(selectedRange.location, length)
+        run { try page?.markText(text, selected: NSRange(location: start, length: min(selectedRange.length, length - start))) }
         drain()
     }
 
@@ -717,30 +713,38 @@ extension ChromeView: @MainActor NSTextInputClient {
 
     func hasMarkedText() -> Bool { !markedText.isEmpty }
 
-    func markedRange() -> NSRange {
-        markedText.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: 0, length: markedText.utf16.count)
+    private var textInput: (text: String, selected: NSRange, marked: NSRange?)? {
+        var state: (text: String, selected: NSRange, marked: NSRange?)?
+        run { state = try page?.textInput() }
+        return state
     }
 
-    func selectedRange() -> NSRange {
-        if !markedText.isEmpty { return markedSelection }
-        return focus.editable != 0 ? NSRange(location: 0, length: 0) : NSRange(location: NSNotFound, length: 0)
-    }
+    func markedRange() -> NSRange { textInput?.marked ?? NSRange(location: NSNotFound, length: 0) }
+
+    func selectedRange() -> NSRange { textInput?.selected ?? NSRange(location: NSNotFound, length: 0) }
 
     func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
-        let marked = NSRange(location: 0, length: markedText.utf16.count)
-        guard let shown = range.intersection(marked), shown.length > 0 else { return nil }
+        guard let text = textInput?.text as NSString?, let shown = range.intersection(NSRange(location: 0, length: text.length)) else { return nil }
         unsafe actualRange?.pointee = shown
-        return NSAttributedString(string: (markedText as NSString).substring(with: shown))
+        return NSAttributedString(string: text.substring(with: shown))
     }
 
     func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
-    func characterIndex(for point: NSPoint) -> Int { NSNotFound }
 
-    /// The page's caret, wherever in the marked text the range falls: the page tells no other glyph's place.
+    func characterIndex(for point: NSPoint) -> Int {
+        guard let window = unsafe window else { return NSNotFound }
+        let local = convert(window.convertPoint(fromScreen: point), from: nil)
+        var index: Int?
+        run { index = try page?.textIndex(x: Float(local.x), y: Float(local.y)) }
+        return index ?? NSNotFound
+    }
+
     func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
-        guard focus.editable != 0, let window = unsafe window else { return .zero }
-        unsafe actualRange?.pointee = range
-        let rect = NSRect(x: CGFloat(focus.rect.x), y: CGFloat(focus.rect.y), width: CGFloat(focus.rect.width), height: CGFloat(focus.rect.height))
-        return window.convertToScreen(convert(rect, to: nil))
+        guard let window = unsafe window else { return .zero }
+        var found: (rect: CGRect, lineEnd: Int)?
+        run { found = try page?.textRect(range) }
+        guard let found else { return .zero }
+        unsafe actualRange?.pointee = NSRange(location: range.location, length: max(0, found.lineEnd - range.location))
+        return window.convertToScreen(convert(found.rect, to: nil))
     }
 }
