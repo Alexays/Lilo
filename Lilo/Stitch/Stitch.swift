@@ -217,6 +217,8 @@ final class StitchScriptPage {
         var timestamp: UInt64
         var key = ""
         var code = ""
+        /// Made by the host, not the user: it grants no user activation.
+        var isHost = false
     }
 
     func input(_ input: Input) throws {
@@ -227,7 +229,7 @@ final class StitchScriptPage {
                     dx: input.dx, dy: input.dy, button: input.button, click_count: input.clickCount, buttons: input.buttons,
                     modifiers: input.modifiers, key: StitchText(text: key, length: input.key.utf8.count),
                     code: StitchText(text: code, length: input.code.utf8.count), location: 0, repeat: input.isRepeat ? 1 : 0,
-                    timestamp_ns: input.timestamp
+                    timestamp_ns: input.timestamp, flags: input.isHost ? UInt32(STITCH_INPUT_FLAG_HOST) : 0
                 )
                 return unsafe stitch_page_input(handle, &event)
             }
@@ -249,13 +251,18 @@ final class StitchScriptPage {
 
     /// What the page asked of the system clipboard since the last take: a write of `text` when `read` is 0, else a
     /// read waiting for `answerClipboard`.
-    func takeClipboard() throws -> [(read: UInt64, text: String)] {
+    /// The page's clipboard requests: a read to answer, or a write with whether a user gesture allows it.
+    func takeClipboard() throws -> [(read: UInt64, text: String, activated: Bool)] {
         var (requests, count): (UnsafePointer<StitchClipboardRequest>?, Int) = (nil, 0)
         try StitchError.check(unsafe stitch_page_take_clipboard(handle, &requests, &count))
         guard let requests = unsafe requests, count > 0 else { return [] }
-        return unsafe UnsafeBufferPointer(start: requests, count: count).map { request in
+        return try (0..<count).map { index in
+            let request = unsafe requests[index]
             let text = unsafe request.text.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: request.text.length), encoding: .utf8) ?? "" } ?? ""
-            return unsafe (request.read, text)
+            var detail = unsafe StitchClipboardDetail()
+            unsafe detail.size = UInt32(MemoryLayout<StitchClipboardDetail>.stride)
+            try StitchError.check(unsafe stitch_page_clipboard_detail(handle, index, &detail))
+            return unsafe (request.read, text, detail.activated != 0)
         }
     }
 

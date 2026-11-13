@@ -241,13 +241,16 @@ final class ChromeWindowFeatureTests: XCTestCase {
             guard let pixel = rep?.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return nil }
             return [pixel.redComponent, pixel.greenComponent, pixel.blueComponent].map { Int($0 * 255) }
         }
-        XCTExpectFailure("Stitch taints a canvas with an image of the document's own lilo-chrome: origin: toDataURL throws") {
-            XCTAssertNotNil(rep, "the copy holds no flattened image")
-            XCTAssertEqual(rep?.pixelsWide, 400)
-            XCTAssertEqual(rep?.pixelsHigh, 300)
-            XCTAssertTrue(Self.isRed(color(200, 150)), "the export's middle is \(String(describing: color(200, 150))), not the capture")
-            XCTAssertFalse(Self.isRed(color(200, 75)), "the rectangle's top edge is not in the export")
-        }
+        XCTAssertNotNil(rep, "the copy holds no flattened image")
+        XCTAssertEqual(rep?.pixelsWide, 400)
+        XCTAssertEqual(rep?.pixelsHigh, 300)
+        XCTAssertTrue(Self.isRed(color(200, 150)), "the export's middle is \(String(describing: color(200, 150))), not the capture")
+        // The rectangle as the editor holds it, in the capture's pixels.
+        let held = try await shown.evaluate("""
+            (() => { const r = document.querySelector(".screenshot-editor .anno-layer rect"); return r ? [+r.getAttribute("x"), +r.getAttribute("y"), +r.getAttribute("width")] : null; })()
+            """)
+        let box = try XCTUnwrap(held as? [Double], "no rectangle in the annotation layer")
+        XCTAssertFalse(Self.isRed(color(Int(box[0] + box[2] / 2), Int(box[1]))), "the rectangle's top edge is not in the export")
     }
 
     /// Images an agent replies with take their natural size and shape in the thread: a file of its project, and one

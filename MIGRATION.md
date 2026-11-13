@@ -38,11 +38,10 @@ app process.
     under a point (`stitch_page_text_index`), and replaces a range it selects
     (`stitch_page_select_text`).
   - The Edit menu's Cut, Copy, Paste, Select All, Undo and Redo go to the focused chrome page. The pasteboard
-    is read only for the user's paste, and written for the page's copy or cut, or for its script
-    up to 5 s after the user pressed a key or a button in it (Chromium's transient activation).
-    A script's clipboard read is refused, unless made during the user's paste. The host keeps that
-    window itself: the engine counts the Tab the host sends when the view takes the focus as a user
-    gesture, so its `stitch_page_clipboard_detail` reports every write as activated.
+    is read only for the user's paste, and written for a script's write the engine reports made
+    with the user's activation (`stitch_page_clipboard_detail`). A script's clipboard read is
+    refused, unless made during the user's paste. The Tab the host sends as the view takes the
+    focus carries `STITCH_INPUT_FLAG_HOST`: it grants no activation.
   - Tab past the chrome's last element (the page gives its focus up, `stitch_page_take_focus`)
     moves the keyboard focus to the content view, and Tab past the content's last element brings it
     back to the chrome's first: the two views are each other's next key view.
@@ -95,9 +94,6 @@ page's hit test as the pointer moves.
 - Low power mode and Reduce motion are read but not exercised by a test: no test may switch them
   on.
 - The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
-- The screenshot editor cannot export a capture with annotations: Stitch taints a canvas with an
-  image from the document's own `lilo-chrome:` scheme (it compares opaque origins, where its loader
-  compares scheme and host), so `toDataURL` throws and the editor says it could not export.
 - Release media come whole: the engine's requests carry no `Range` header.
 - `stitch_warm_system_fonts` is not called: at launch it moved about 1 ms off the chrome's first
   frame, inside the noise, as AppKit has already loaded CoreText's fonts in an app.

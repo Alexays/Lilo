@@ -42,11 +42,10 @@ final class ChromeView: NSView {
     private var markedText = ""
     /// The pasteboard of the Edit menu's commands and of the page's clipboard requests.
     var pasteboard = NSPasteboard.general
-    /// When the user last pressed a key or a button in the page: its script may write the clipboard for 5 s after, as
-    /// long as Chromium's transient activation lasts.
-    private var activatedAt: UInt64 = 0
     /// The text of the user's paste while it is sent: a script's clipboard read then gets it, any other is refused.
     private var pastedText: String?
+    /// Set while the Edit menu's Copy or Cut is sent: the page's write then is the user's.
+    private var copying = false
     /// A press that began in the chrome is held: Escape belongs to its drag, wherever key focus is.
     private(set) var holdsPress = false
     private static let surfaceCount = 3
@@ -151,7 +150,7 @@ final class ChromeView: NSView {
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }
         for navigation in navigations { follow(navigation) }
         if let onMessage { for message in messages where message.channel == 0 { onMessage(message.json) } }
-        var clipboard: [(read: UInt64, text: String)] = []
+        var clipboard: [(read: UInt64, text: String, activated: Bool)] = []
         run {
             clipboard = try page?.takeClipboard() ?? []
             focus = try page?.takeFocus() ?? focus
@@ -159,7 +158,7 @@ final class ChromeView: NSView {
         for request in clipboard {
             if request.read != 0 {
                 run { try page?.answerClipboard(read: request.read, text: pastedText) }
-            } else if StitchScriptPage.now - activatedAt < 5_000_000_000 {
+            } else if request.activated || copying {
                 pasteboard.clearContents()
                 pasteboard.setString(request.text, forType: .string)
             } else {
@@ -484,7 +483,7 @@ final class ChromeView: NSView {
         // Reached by Tab from the content: the page's next Tab focuses its first element, Shift+Tab its last.
         if window.keyViewSelectionDirection != .directSelection {
             var tab = makeInput(STITCH_INPUT_KEY_DOWN, nil)
-            (tab.key, tab.code) = ("Tab", "Tab")
+            (tab.key, tab.code, tab.isHost) = ("Tab", "Tab", true)
             tab.modifiers = window.keyViewSelectionDirection == .selectingPrevious ? UInt32(STITCH_MODIFIER_SHIFT) : 0
             send(tab)
             tab.kind = STITCH_INPUT_KEY_UP
@@ -564,7 +563,7 @@ final class ChromeView: NSView {
         // The DOM's `button`: AppKit numbers the right button 1 and the middle 2, the DOM the other way round.
         input.button = UInt32([0: 0, 1: 2, 2: 1][event.buttonNumber] ?? min(event.buttonNumber, 255))
         input.clickCount = UInt32(min(event.clickCount, 255))
-        send(input, activates: true)
+        send(input)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -590,7 +589,7 @@ final class ChromeView: NSView {
         let typed = flags.contains(.command) || flags.contains(.control) ? event.charactersIgnoringModifiers : event.characters
         input.key = Self.keyNames[event.keyCode] ?? typed ?? ""
         input.code = Self.codes[event.keyCode] ?? ""
-        send(input, activates: down)
+        send(input)
     }
 
     private func makeInput(_ kind: StitchInputKind, _ event: NSEvent?) -> StitchScriptPage.Input {
@@ -617,10 +616,8 @@ final class ChromeView: NSView {
         return input
     }
 
-    /// `activates`: the user pressed a key or a button, or chose an Edit command; inputs the host makes do not.
-    private func send(_ input: StitchScriptPage.Input, activates: Bool = false) {
+    private func send(_ input: StitchScriptPage.Input) {
         lastModifiers = input.modifiers
-        if activates { activatedAt = StitchScriptPage.now }
         run { try page?.input(input) }
         drain()
     }
@@ -628,15 +625,21 @@ final class ChromeView: NSView {
     // MARK: Edit menu
 
     /// The page copies its selection: its write request comes back to `drain`.
-    @objc func copy(_ sender: Any?) { send(makeInput(STITCH_INPUT_COPY, nil), activates: true) }
-    @objc func cut(_ sender: Any?) { send(makeInput(STITCH_INPUT_CUT, nil), activates: true) }
+    @objc func copy(_ sender: Any?) { edit(STITCH_INPUT_COPY) }
+    @objc func cut(_ sender: Any?) { edit(STITCH_INPUT_CUT) }
+
+    private func edit(_ kind: StitchInputKind) {
+        copying = true
+        send(makeInput(kind, nil))
+        copying = false
+    }
 
     /// The only place the pasteboard is read: the user's paste.
     @objc func paste(_ sender: Any?) {
         var input = makeInput(STITCH_INPUT_PASTE, nil)
         input.key = pasteboard.string(forType: .string) ?? ""
         pastedText = input.key
-        send(input, activates: true)
+        send(input)
         pastedText = nil
     }
 
