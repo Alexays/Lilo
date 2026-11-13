@@ -269,10 +269,13 @@ final class StitchScriptPage {
         try StitchError.check(status)
     }
 
-    /// Runs `function` (a dotted path from the global) with `json` parsed as its one argument, as a task of its own.
+    /// Runs `function` (a dotted path from the global) with `json` parsed as its one argument, as a task of its own, now:
+    /// a transition or a timer it starts counts from the call, not from the page's last.
     func callGlobal(_ function: String, json: Data) throws {
         let status = unsafe json.withUnsafeBytes { bytes in
-            unsafe stitch_page_call_global(handle, function, function.utf8.count, bytes.baseAddress?.assumingMemoryBound(to: CChar.self), bytes.count)
+            unsafe stitch_page_call_global_at(
+                handle, function, function.utf8.count, bytes.baseAddress?.assumingMemoryBound(to: CChar.self), bytes.count, Self.now
+            )
         }
         try StitchError.check(status)
     }
