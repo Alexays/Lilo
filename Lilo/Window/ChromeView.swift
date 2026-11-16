@@ -387,21 +387,19 @@ final class ChromeView: NSView {
     private func resizePage() {
         guard let page, bounds.width >= 1, bounds.height >= 1 else { return }
         let backing = unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let rescaled = layer?.contentsScale != backing
         layer?.contentsScale = backing
         run {
             try page.resize(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: backing)
             pageSize = try page.deviceSize()
-            let remade = isShown && surfaces.first.map { $0.width < pageSize.width || $0.height < pageSize.height } ?? true
-            if remade {
+            if isShown, surfaces.first.map({ $0.width < pageSize.width || $0.height < pageSize.height }) ?? true {
                 // A live resize draws into surfaces of the whole screen: no surface is made or zero-filled per step.
                 let screen = unsafe window?.screen.map { (width: Int($0.frame.width * backing), height: Int($0.frame.height * backing)) }
                 let capacity = liveResizing ? (width: max(pageSize.width, screen?.width ?? 0), height: max(pageSize.height, screen?.height ?? 0)) : pageSize
                 surfaces = try (0..<Self.surfaceCount).map { _ in try Self.makeSurface(width: capacity.width, height: capacity.height) }
             }
-            // A surface kept at the same scale keeps its stride and its pixels in their rows: the engine still knows its
-            // age, and draws only what the resize changed.
-            if remade || rescaled { presented = Array(repeating: 0, count: surfaces.count) }
+            // Every surface is drawn whole after a resize: with its age kept, a shrink at the same scale draws nothing
+            // (no damage) and the view would show no frame of its new size.
+            presented = Array(repeating: 0, count: surfaces.count)
         }
         guard isShown else { return schedule() }
         resizeFramePending = true
