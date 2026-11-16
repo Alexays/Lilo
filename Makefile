@@ -279,13 +279,10 @@ changelog-draft: release-media/node_modules/.installed $(CHANGIE)
 	@test -n '$(DRAFT)' || { echo 'DRAFT=file is required: the changelog-draft skill writes it' >&2; exit 2; }
 	@CHANGIE='$(CHANGIE)' LILO_RELEASE='$(RELEASE)' LILO_DRAFT='$(DRAFT)' node release-media/draft.mjs
 
-# Built once when missing so a fresh clone compiles; ui-build, which validate's UI stamp runs on any
-# UI source change, refreshes both.
-$(CHROME_UI_ASSETS):
-	@$(MAKE) --no-print-directory ui-build
-
-$(NATIVE_STRINGS):
-	@python3 scripts/generate_native_strings.py
+# Both come out of ui-build, which the UI stamp runs on any UI source change: every Swift build depends on them, so
+# none compiles a stale interface. The recipe only makes them again when deleted under an up-to-date stamp.
+$(CHROME_UI_ASSETS) $(NATIVE_STRINGS): $(UI_STAMP)
+	@[ -f $@ ] || $(MAKE) --no-print-directory ui-build
 
 ## Regenerate the Space emoji picker's dataset from Unicode and CLDR (downloads them)
 emoji-data:
@@ -325,7 +322,7 @@ e2e-energy:
 	@scripts/energy_idle_check.sh --idle $(or $(IDLE),45) --tabs $(or $(TABS),3) $(if $(filter 0,$(TERMINAL)),--no-terminal)
 
 ## Build the app and its tests for the targets that run them
-test-build: vt-build stitch-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+test-build: vt-build stitch-build $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(TEST_CONFIG) build-for-testing -quiet
 
 # RESULT_BUNDLE=path writes an .xcresult bundle (used by CI to upload results on failure).
@@ -493,12 +490,12 @@ install-debug: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASS
 	@scripts/build-app.sh debug install
 
 ## Run the Debug xcodebuild directly
-xcode-build: vt-build stitch-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+xcode-build: vt-build stitch-build $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(XCODEBUILD) -configuration Debug \
 		$(DEBUG_SIGNING) build
 
 ## Run the Release xcodebuild directly
-xcode-build-release: vt-build stitch-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+xcode-build-release: vt-build stitch-build $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(XCODEBUILD) -configuration Release build
 
 # The full app bundle is required: `swift run` lacks Info.plist and the bundle resources.
