@@ -6,6 +6,8 @@
   import { chromeActions } from "../../lib/bridge/actions";
   import { getActiveTabId, isSpaceHydrated } from "../../stores/tabs.svelte";
   import { getSpacePagerVirtualIndex } from "../../stores/pager.svelte";
+  import { editorState } from "../../stores/panels.svelte";
+  import { getFocusedSpaceId, getSpaceById } from "../../stores/spaces.svelte";
   import { trackUserScroll } from "../../lib/motion/userScroll";
 
   let {
@@ -32,10 +34,14 @@
   let scrollViewportHeight = $state(0);
   let showTopScrollCue = $state(false);
   let showBottomScrollCue = $state(false);
-  // The favorites share the tabs' scroller: they stay pinned at its top while they fit in
-  // 40% of it, and past that scroll away with the tabs, so the tab list never collapses.
+  // The favorites share the tabs' scroller: on a solid window they stay pinned at its top while they
+  // fit in 40% of it, and past that scroll away with the tabs, so the tab list never collapses.
+  // Pinned, they hide the rows under them with a flat fill, which would cut a block out of glass or grain.
   let favoritesHeight = $state(0);
-  const favoritesPinned = $derived(favoritesHeight > 0 && favoritesHeight <= scrollViewportHeight * 0.4);
+  const solidMaterial = $derived(
+    (editorState().open ? editorState().material : getSpaceById(getFocusedSpaceId())?.material ?? "solid") === "solid",
+  );
+  const favoritesPinned = $derived(solidMaterial && favoritesHeight > 0 && favoritesHeight <= scrollViewportHeight * 0.4);
 
   function updateScrollCues(): void {
     const el = spaceScrollEl;
