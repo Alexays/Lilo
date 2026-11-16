@@ -32,7 +32,6 @@
     <string>$(LILO_APP_NAME)</string>
     <key>CFBundleDisplayName</key>
     <string>$(LILO_APP_NAME)</string>
-    <!-- Stitch chrome trial build: declared but never chosen by Launch Services over another app (rank None). -->
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -41,7 +40,7 @@
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>
-            <string>None</string>
+            <string>$(LILO_HANDLER_RANK)</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.html</string>
@@ -53,7 +52,7 @@
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>
-            <string>None</string>
+            <string>$(LILO_HANDLER_RANK)</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.xhtml</string>
@@ -65,7 +64,7 @@
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>
-            <string>None</string>
+            <string>$(LILO_PDF_HANDLER_RANK)</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>com.adobe.pdf</string>
@@ -82,32 +81,31 @@
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>CFBundleURLName</key>
-            <string>$(PRODUCT_BUNDLE_IDENTIFIER).web</string>
+            <string>fr.arouillard.lilo.web</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>http</string>
                 <string>https</string>
             </array>
             <key>LSHandlerRank</key>
-            <string>None</string>
+            <string>$(LILO_HANDLER_RANK)</string>
         </dict>
     </array>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>$(MARKETING_VERSION) Stitch trial</string>
+    <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>SUFeedURL</key>
     <string>https://github.com/Alexays/Lilo/releases/latest/download/appcast.xml</string>
-    <!-- Stitch chrome trial build: without a key AppDelegate makes no updater at all. -->
     <key>SUPublicEDKey</key>
-    <string></string>
-    <!-- Stitch chrome trial build: no automatic check or install, so no published release replaces it. -->
+    <string>$(SPARKLE_PUBLIC_ED_KEY)</string>
+    <!-- Checks and downloads in the background from the first launch, without Sparkle's permission prompt. -->
     <key>SUEnableAutomaticChecks</key>
-    <false/>
+    <true/>
     <key>SUAutomaticallyUpdate</key>
-    <false/>
+    <true/>
     <!-- Hourly, Sparkle's minimum: a release reaches the sidebar's update card within the hour. -->
     <key>SUScheduledCheckInterval</key>
     <integer>3600</integer>

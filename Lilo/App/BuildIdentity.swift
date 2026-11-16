@@ -1,14 +1,18 @@
 import Foundation
 
-/// Who this build is: the Stitch chrome trial never shares an installed or Debug Lilo's data, socket, helper or keychain items.
-/// Shared by the app, `lilo-mcp` and the power helper; each identifier matches LILO_BUNDLE_ID_SUFFIX in project.yml.
+/// Who this build is: a Debug build, the test host and the STITCH_TRIAL build never share the installed app's or a
+/// main checkout's Debug data, socket, helper or keychain items. Shared by the app, `lilo-mcp` and the power helper;
+/// each identifier matches its LILO_BUNDLE_ID_SUFFIX (project.yml, scripts/build-app.sh).
 enum BuildIdentity {
     #if DEBUG
     static let appIdentifier = "fr.arouillard.lilo.stitch-trial.debug"
     static let dataFolderName = "Lilo-Stitch-Trial-Debug"
-    #else
+    #elseif STITCH_TRIAL
     static let appIdentifier = "fr.arouillard.lilo.stitch-trial"
     static let dataFolderName = "Lilo-Stitch-Trial"
+    #else
+    static let appIdentifier = "fr.arouillard.lilo"
+    static let dataFolderName = "Lilo"
     #endif
 
     /// ~/Library/Application Support/<dataFolderName>; a non-empty LILO_APP_SUPPORT_DIR environment

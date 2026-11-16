@@ -515,9 +515,9 @@ agent-call:
 		until [ -S "$(HOME)/Library/Application Support/Lilo-Stitch-Trial-Debug/agent.sock" ] && sleep 3; do sleep 1; done; }
 	@node scripts/agent_call.mjs build/debug/export/Lilo.app/Contents/MacOS/lilo-mcp "$(CALLS)"
 
-## Build the UI bundle and create release artifacts
+## Build the UI bundle and create release artifacts (STITCH_TRIAL=1: the isolated trial identity, see scripts/build-app.sh)
 release: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
-	@scripts/build-app.sh release
+	@STITCH_TRIAL='$(STITCH_TRIAL)' scripts/build-app.sh release
 
 ## Build the UI bundle and notarize the release artifacts
 release-notarize: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)

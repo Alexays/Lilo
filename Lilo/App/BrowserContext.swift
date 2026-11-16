@@ -374,9 +374,13 @@ final class BrowserContext {
         // After the state above: the alert's modal loop runs queued work that reads it.
         reportMovedAsideDatabases()
         // Last: an agent may connect at once, and its calls need the profiles and spaces loaded above.
-        // The Stitch chrome trial build never rewrites the agents' configuration files (AgentClientConfig.repairMovedConfigs).
         if settingsStore.get("agentControlEnabled") == "true" {
             agentControl.setEnabled(true)
+            #if !STITCH_TRIAL
+            // It reads and may rewrite the agents' configuration files: off the main thread.
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            Task.detached(priority: .utility) { AgentClientConfig.repairMovedConfigs(home: home) }
+            #endif
         }
     }
 
