@@ -44,11 +44,24 @@ final class ChromeViewTests: XCTestCase {
         let settled = await pollUntil { chrome.link == nil }
         XCTAssertTrue(settled, "the display link outlives the boot")
 
+        let shownSurface = try XCTUnwrap(chrome.layer?.contents as? IOSurface)
         window.orderOut(nil)
         let hidden = await pollUntil { !chrome.isShown }
         XCTAssertTrue(hidden)
         XCTAssertNil(chrome.link)
-        XCTAssertTrue(chrome.surfaces.isEmpty, "a hidden chrome keeps no surfaces")
+        XCTAssertTrue(chrome.layer?.contents as? IOSurface === shownSurface, "a hidden chrome keeps showing its last frame")
+        XCTAssertEqual(chrome.surfaces.count, 1, "a hidden chrome keeps only the presented surface")
+
+        // A change while hidden draws nothing; the reveal draws it.
+        let framesWhileHidden = chrome.frames
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(chrome.frames, framesWhileHidden, "a hidden chrome drew a frame")
+        XCTAssertNil(chrome.link)
+        window.orderFrontRegardless()
+        let redrawn = await pollUntil { chrome.frames > framesWhileHidden }
+        XCTAssertTrue(redrawn, "the reveal drew no frame")
+        XCTAssertEqual(chrome.surfaces.count, 3)
     }
 
     /// Events cross intact and in order through `__liloHost`, one by one or batched.

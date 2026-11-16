@@ -359,21 +359,30 @@ final class ChromeView: NSView {
         schedule()
     }
 
-    /// Visible: surfaces, and a whole frame at once. Hidden or occluded: the surfaces go and the page frees what it
-    /// rebuilds on demand; its timers keep running, as the chrome follows the browser's state while hidden.
+    /// Visible: surfaces, and a whole frame at once. Hidden or occluded: the shown frame stays, the other surfaces go,
+    /// the page frees what it rebuilds on demand and its timers keep running, as the chrome follows the browser's state.
     private func updateVisibility() {
         let shown = unsafe !failed && !isHiddenOrHasHiddenAncestor && window.map { $0.occlusionState.contains(.visible) } == true
         guard shown != isShown else { return }
         isShown = shown
         if shown {
-            run { try page?.setLifecycle(unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE) }
+            run {
+                try page?.setLifecycle(unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE)
+                while !surfaces.isEmpty, surfaces.count < Self.surfaceCount {
+                    surfaces.append(try Self.makeSurface(width: surfaces[0].width, height: surfaces[0].height))
+                    presented.append(0)
+                }
+            }
             viewDidChangeEffectiveAppearance()
             resizePage()
         } else {
             stopLink()
-            surfaces = []
-            presented = []
-            layer?.contents = nil
+            releaseBack?.cancel()
+            releaseBack = nil
+            // The trim below makes the next frame whole whatever its age.
+            let kept = failed || !surfaces.indices.contains(front) ? [] : [surfaces[front]]
+            (surfaces, presented, front) = (kept, kept.map { _ in 0 }, 0)
+            if kept.isEmpty { layer?.contents = nil }
             run {
                 try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
                 try page?.trim(STITCH_TRIM_FRAME)
