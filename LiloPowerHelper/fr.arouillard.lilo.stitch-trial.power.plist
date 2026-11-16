@@ -2,14 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- The Debug build's own daemon: it never replaces the installed app's (fr.arouillard.lilo.power.plist). -->
+	<!-- The Stitch trial's own daemon: it never replaces an installed or Debug Lilo's. -->
 	<key>Label</key>
-	<string>fr.arouillard.lilo.debug.power</string>
+	<string>fr.arouillard.lilo.stitch-trial.power</string>
 	<key>BundleProgram</key>
 	<string>Contents/MacOS/LiloPowerHelper</string>
 	<key>MachServices</key>
 	<dict>
-		<key>fr.arouillard.lilo.debug.power</key>
+		<key>fr.arouillard.lilo.stitch-trial.power</key>
 		<true/>
 	</dict>
 	<!-- At boot it undoes what a run cut short left in its state file, then exits when idle. -->
@@ -17,7 +17,7 @@
 	<true/>
 	<key>AssociatedBundleIdentifiers</key>
 	<array>
-		<string>fr.arouillard.lilo.debug</string>
+		<string>fr.arouillard.lilo.stitch-trial</string>
 	</array>
 </dict>
 </plist>

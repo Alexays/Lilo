@@ -229,20 +229,10 @@ final class SettingsBridgeHandler: BridgeHandler {
             if let options = terminalOptionsProvider?() { bridgeRouter?.send(event: "terminalOptions", data: options) }
 
         case "connectAgentClient":
-            var text = "Copied the MCP configuration".localized
-            var level = "info"
-            if let client = message.string("client").flatMap(AgentClientConfig.Client.init(rawValue:)) {
-                do {
-                    text = try await AgentClientConfig.connect(client, home: FileManager.default.homeDirectoryForCurrentUser)
-                } catch {
-                    text = error.localizedDescription
-                    level = "error"
-                }
-            } else {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(AgentClientConfig.genericConfigJSON, forType: .string)
-            }
-            bridgeRouter?.sendActionCompleted("settingsActionCompleted", action: "connectAgentClient", message: text, level: level)
+            // The Stitch chrome trial build never writes another tool's configuration file: it only copies the entry.
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(AgentClientConfig.genericConfigJSON, forType: .string)
+            bridgeRouter?.sendActionCompleted("settingsActionCompleted", action: "connectAgentClient", message: "Copied the MCP configuration".localized, level: "info")
             await publishAgentClients()
 
         case "getAgentClients":
