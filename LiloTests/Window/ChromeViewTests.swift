@@ -133,22 +133,25 @@ final class ChromeViewTests: XCTestCase {
                 let evalRefused = false;
                 try { Function("return 1")(); } catch { evalRefused = true; }
                 const links = document.querySelectorAll("link[rel=stylesheet]").length;
-                const sheets = [...document.styleSheets].filter((sheet) => sheet.href && sheet.cssRules.length > 0).length;
+                const sheets = [...document.styleSheets].filter((sheet) => sheet.ownerNode?.localName === "link" && sheet.cssRules.length > 0).length;
                 webkit.messageHandlers.lilo.postMessage({ action: "probePolicy", payload: {
                   failures, evalRefused, links, sheets, policy: document.querySelector("meta[http-equiv=Content-Security-Policy]") !== null,
+                  rootMounted: (document.getElementById("app")?.childElementCount ?? 0) > 0,
                 } });
               };
             })();
             """
         try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
         let booted = await pollUntil { mounted }
-        XCTAssertTrue(booted, "the bundle never mounted under its policy")
+        // A policy refusing the bundle's own script reports nothing: a stale embed (`make ui-build`) shows only as this.
+        XCTAssertTrue(booted, "the bundle never mounted under its policy: its entry script or stylesheet was refused or failed")
         chrome.deliver("receive", json: Data(#"{"event":"probePolicy"}"#.utf8))
         let answered = await pollUntil { report != nil }
         XCTAssertTrue(answered)
         XCTAssertEqual(report?["policy"] as? Bool, true, "the bundle carries no policy")
         XCTAssertEqual(report?["evalRefused"] as? Bool, true, "the policy is not enforced")
         XCTAssertEqual(report?["failures"] as? [String], [], "the boot failed to load or run something")
+        XCTAssertEqual(report?["rootMounted"] as? Bool, true, "the bundle's root is empty")
         XCTAssertGreaterThan(report?["links"] as? Int ?? 0, 0)
         XCTAssertEqual(report?["sheets"] as? Int, report?["links"] as? Int, "a stylesheet did not load")
     }
