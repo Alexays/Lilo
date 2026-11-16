@@ -660,6 +660,57 @@ final class ChromeWindowFeatureTests: XCTestCase {
         XCTAssertEqual(field.shown, .iBeam, "over the command bar's field, \(field.element)")
     }
 
+    /// A pointer resting on a closed favorite opens its glance: the card in the chrome, the tab's page woken over the
+    /// card's slot once its intro ends, and both stay while the pointer stays.
+    func testGlanceShowsAClosedFavoritesPageWhileThePointerRests() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        shown.controller.bridgeRouter.send(event: "defaultBrowserStatusLoaded", data: ["isDefault": true, "shouldInvite": false])
+        // The window's full setup wires these; the harness boots without it.
+        shown.controller.setupTabDock()
+        shown.controller.setupTabGlance()
+        let favorite = try XCTUnwrap(shown.controller.tabManager.activeOpenTabId)
+        shown.controller.bookmarkCurrentTab(nil)
+        _ = shown.controller.createTabStateFirst(url: URL(string: "about:blank"))
+        shown.controller.closeTabStateFirst(id: favorite)
+        func rect(_ selector: String) async throws -> NSRect? {
+            let found = try await shown.evaluate("""
+                (() => { const r = document.querySelector(\(String(reflecting: selector)))?.getBoundingClientRect(); return r ? [r.x, r.y, r.width, r.height] : null; })()
+                """) as? [Double]
+            return found.map { NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
+        }
+        var tile: NSRect?
+        _ = await pollUntil {
+            tile = try? await rect(".bookmark-tile.closed")
+            return tile != nil
+        }
+        // Hovered once the sidebar settled: a row still moving would carry the tile from under the pointer.
+        try await idle(shown)
+        tile = try await rect(".bookmark-tile.closed")
+        let point = try XCTUnwrap(tile, "no closed favorite tile")
+        let window = try XCTUnwrap(shown.controller.window)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .mouseMoved, location: shown.chrome.convert(NSPoint(x: point.midX, y: point.midY), to: nil), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+            clickCount: 0, pressure: 0
+        ))
+        NSApp.sendEvent(event)
+        shown.chrome.mouseMoved(with: event)
+        let opened = await pollUntil(timeout: 3) { shown.controller.tabGlance.engineId == favorite }
+        XCTAssertTrue(opened, "no glance of the favorite; the chrome asked: \(shown.actions.map(\.action).filter { $0.contains("Glance") || $0.contains("Zone") })")
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(shown.controller.tabGlance.engineId, favorite, "the glance closed under a resting pointer: \(shown.actions.map(\.action).filter { $0.contains("Glance") })")
+        let card = (try await shown.evaluate("document.querySelector('.tab-preview-card.glance') !== null")) as? Bool
+        XCTAssertEqual(card, true, "the chrome shows no glance card")
+        let page = try XCTUnwrap(shown.controller.tabManager.engineTab(for: favorite)?.view.superview)
+        XCTAssertFalse(page.isHidden, "the favorite's page is not shown over the card")
+        let slotRect = try await rect(".tab-glance-page")
+        let slot = try XCTUnwrap(slotRect, "no page slot in the card")
+        let shownSlot = shown.chrome.convert(page.frame, from: page.superview)
+        XCTAssertEqual(shownSlot.minX, slot.minX, accuracy: 1, "the page sits off its slot: \(shownSlot) for \(slot)")
+        XCTAssertEqual(shownSlot.minY, slot.minY, accuracy: 1, "the page sits off its slot: \(shownSlot) for \(slot)")
+    }
+
     /// The address in the page toolbar changes: the mutations reach an observer of the toolbar, as they reach the one
     /// that balances the address against the buttons beside it.
     func testToolbarMutationsReachAnObserver() async throws {

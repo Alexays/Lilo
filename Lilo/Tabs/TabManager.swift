@@ -477,14 +477,14 @@ final class TabManager {
     /// bar item on hover). One at a time: the previous one, never shown, goes back to sleep, as this one does after 20 s.
     /// Never while the shown page loads, which it would compete with for the network and CPU.
     func warmTab(id: UUID) {
-        guard !engineFactory.suppressWarmPool, activeEngineTab?.isLoading != true else { return }
+        guard !engineFactory.suppressWarmPool, activeEngineTab?.isLoading != true, tab(for: id)?.isClosed == false else { return }
         wakeUnseen(id)
     }
 
     /// Loads a sleeping tab out of sight, in place of the one loaded so before it.
     @discardableResult
     private func wakeUnseen(_ id: UUID) -> WKWebViewTab? {
-        guard id != activeTabId, engineHost.engine(for: id) == nil, let tab = tab(for: id), tab.url != nil, !tab.isClosed else { return nil }
+        guard id != activeTabId, engineHost.engine(for: id) == nil, let tab = tab(for: id), tab.url != nil else { return nil }
         sleepWarmedTab()
         guard let engine = ensureLiveEngine(forTabId: id) else { return nil }
         warmedTab = (id, engine)
@@ -511,7 +511,7 @@ final class TabManager {
         if let shown = updateTab(id: id, mutate: { $0.isLoading = engine.isLoading }) { delegate?.tabManager(self, didUpdateTab: shown) }
     }
 
-    /// Hands a tab's page to the sidebar's hover card. A sleeping tab wakes unseen, as one the pointer rests on, even when
+    /// Hands a tab's page to the sidebar's hover card. A sleeping tab or a closed favorite wakes unseen, even when
     /// warming is held back: the card shows the page now. It waits to sleep again until the card lets go of it.
     func beginGlance(ofTab id: UUID) -> WKWebViewTab? {
         endGlance()
@@ -531,8 +531,9 @@ final class TabManager {
     }
 
     /// The user clicked or typed in the glanced page: more than a look, so the tab stays awake as one they opened.
+    /// A closed favorite stays closed, so it sleeps again with the card: only opening it keeps its page.
     func keepGlancedTabAwake() {
-        if let glancedTabId { keepAwake(glancedTabId) }
+        if let glancedTabId, tab(for: glancedTabId)?.isClosed == false { keepAwake(glancedTabId) }
     }
 
     private func sleepWarmedTab() {

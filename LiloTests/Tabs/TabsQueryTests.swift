@@ -438,6 +438,22 @@ final class TabsQueryTests: XCTestCase {
         XCTAssertNil(tabManager.engineTab(for: saved.id), "the card gone, the tab follows the usual lifecycle")
     }
 
+    func testAClosedFavoriteWakesForTheCardOnlyAndSleepsAgainEvenIfUsed() {
+        let active = makeTab()
+        let favorite = makeTab(url: URL(string: "https://example.com/favorite"), isBookmarked: true, isClosed: true)
+        let other = makeTab(url: URL(string: "https://example.com/other"))
+        installRuntimeTabs([active, favorite, other], activeTabId: active.id)
+
+        tabManager.warmTab(id: favorite.id)
+        XCTAssertNil(tabManager.engineTab(for: favorite.id), "a closed favorite the pointer rests on stays asleep")
+        XCTAssertNotNil(tabManager.beginGlance(ofTab: favorite.id), "the card gets the page of a closed favorite")
+        tabManager.keepGlancedTabAwake()
+        tabManager.endGlance()
+        // The next tab rested on takes the place of the one woken unseen before it.
+        tabManager.warmTab(id: other.id)
+        XCTAssertNil(tabManager.engineTab(for: favorite.id), "used in the card, the closed favorite still sleeps again")
+    }
+
     func testAGlancedTabOnlyLookedAtSleepsAgainAndOneTheUserUsedStaysAwake() {
         let active = makeTab()
         let looked = makeTab(url: URL(string: "https://example.com/looked")), used = makeTab(url: URL(string: "https://example.com/used"))
