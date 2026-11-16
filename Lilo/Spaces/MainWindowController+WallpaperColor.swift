@@ -10,7 +10,6 @@ extension MainWindowController {
         guard enabled else {
             for (center, token) in wallpaperColorObservers { center.removeObserver(token) }
             wallpaperColorObservers = []
-            sentWallpaperKey = nil
             return
         }
         if wallpaperColorObservers.isEmpty {
@@ -26,23 +25,27 @@ extension MainWindowController {
                 (app, app.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main, using: refresh))
             ]
         }
-        sentWallpaperKey = nil
-        sendWallpaperColor()
+        sendWallpaperColor(resend: true)
     }
 
-    private func sendWallpaperColor() {
+    /// Reads the picture only when it is not the one last read: the same one is resent as it was, if `resend`.
+    private func sendWallpaperColor(resend: Bool = false) {
         guard let screen = window?.screen ?? NSScreen.main,
               let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return }
         let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         let key = "\(url.path)|\(modified?.timeIntervalSince1970 ?? 0)"
-        guard key != sentWallpaperKey else { return }
-        sentWallpaperKey = key
+        guard key != wallpaperSent?.key else {
+            if resend, let payload = wallpaperSent?.payload { bridgeRouter.send(event: "wallpaperColorChanged", data: payload) }
+            return
+        }
+        wallpaperSent = (key, nil)
         Task { [weak self] in
             let wallpaper = await Task.detached(priority: .utility) { Self.wallpaper(at: url) }.value
             // An empty color tells the UI to fall back to the Space's own.
-            self?.bridgeRouter.send(event: "wallpaperColorChanged", data: [
-                "color": wallpaper?.color ?? "", "thumbnail": wallpaper?.thumbnail ?? ""
-            ])
+            let payload = ["color": wallpaper?.color ?? "", "thumbnail": wallpaper?.thumbnail ?? ""]
+            guard let self, self.wallpaperSent?.key == key else { return }
+            self.wallpaperSent = (key, payload)
+            self.bridgeRouter.send(event: "wallpaperColorChanged", data: payload)
         }
     }
 

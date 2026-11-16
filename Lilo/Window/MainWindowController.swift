@@ -260,7 +260,8 @@ final class MainWindowController: NSWindowController {
     var systemScreenBarColor: String?
     /// Set while the chrome shows a Space that follows the wallpaper.
     var wallpaperColorObservers: [(NotificationCenter, NSObjectProtocol)] = []
-    var sentWallpaperKey: String?
+    /// The wallpaper last read, by path and date, and what it sent: nil while it is read.
+    var wallpaperSent: (key: String, payload: [String: String]?)?
     /// The color applyWindowChromeColors last painted everywhere, so a resend of it is a no-op.
     var lastAppliedWindowChromeColor: NSColor?
     var didStartChromeUILoad = false
