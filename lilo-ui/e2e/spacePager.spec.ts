@@ -1,0 +1,54 @@
+// A swipe crossing the middle of two Spaces switches the active one, but mounts and re-renders no pane:
+// those wait for the pager to come to rest.
+import { expect, test, type Page } from "@playwright/test";
+import { bootChrome, sentCommands } from "./fakeHost";
+import { initialWorld, SPACE_2 } from "./fixtures";
+import { tab, treeItem } from "../src/stores/testFixtures";
+
+const SPACE_3 = "space-3";
+
+function threeSpaces() {
+	const world = initialWorld();
+	world.spaces.push({ ...world.spaces[1], id: SPACE_3, name: "Read", icon: "R", sortOrder: 2 });
+	world.tabsBySpace[SPACE_3] = [tab("tab-eta", SPACE_3, { title: "Eta Books" })];
+	world.treeItemsBySpace[SPACE_3] = [treeItem("tab-eta", SPACE_3, 0)];
+	world.activeTabBySpace[SPACE_3] = "tab-eta";
+	return world;
+}
+
+// Moves the pager as fingers on the trackpad do: snapping off and the scroll's end held back, so it rests between
+// two pages until the fingers lift.
+async function scrollPager(page: Page, pages: number, lift = false): Promise<void> {
+	await page.locator(".space-track").evaluate(async (track, { pages, lift }) => {
+		const state = window as unknown as { heldScrollEnd?: boolean };
+		if (state.heldScrollEnd === undefined) {
+			track.parentElement!.addEventListener("scrollend", (event) => { if (state.heldScrollEnd) event.stopPropagation(); }, true);
+			track.style.scrollSnapType = "none";
+		}
+		state.heldScrollEnd = true;
+		track.scrollLeft = track.clientWidth * pages;
+		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		if (!lift) return;
+		state.heldScrollEnd = false;
+		track.dispatchEvent(new Event("scrollend"));
+	}, { pages, lift });
+}
+
+test("crossing the middle of a swipe switches the Space and leaves the panes as they were", async ({ page }) => {
+	await bootChrome(page, threeSpaces());
+	const pane = (index: number) => page.locator(".space-pane").nth(index);
+	const row = (id: string) => page.locator(`.tab-item[data-tab-id="${id}"]`);
+	await expect(pane(2).locator(".space-page")).toHaveCount(0);
+	await expect(row("tab-alpha")).toHaveClass(/\binteractive\b/);
+
+	await scrollPager(page, 0.6);
+	await expect.poll(async () => (await sentCommands(page)).some((c) => c.action === "switchSpace" && c.payload?.id === SPACE_2)).toBe(true);
+	await expect(pane(2).locator(".space-page")).toHaveCount(0);
+	await expect(row("tab-alpha")).toHaveClass(/\binteractive\b/);
+	await expect(row("tab-zeta")).not.toHaveClass(/\binteractive\b/);
+
+	await scrollPager(page, 1, true);
+	await expect(pane(2).locator(".space-page")).toHaveCount(1);
+	await expect(row("tab-zeta")).toHaveClass(/\binteractive\b/);
+	await expect(row("tab-alpha")).not.toHaveClass(/\binteractive\b/);
+});

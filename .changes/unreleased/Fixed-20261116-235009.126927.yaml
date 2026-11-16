@@ -1,0 +1,3 @@
+kind: Fixed
+body: Swiping between Spaces no longer stalls at its midpoint while the next Space's tabs are built
+time: 2026-11-16T23:50:09.126927+01:00

@@ -36,6 +36,19 @@
 
   // At rest the pager sits on an integer index and the other panes are clipped off-screen.
   const pagerAtRest = $derived(Math.abs(visualIndex - Math.round(visualIndex)) < 0.005);
+  // Held from the pager's last rest: crossing a swipe's midpoint, where the active Space changes, mounts and
+  // re-renders no pane; one further out mounts only as it comes into view.
+  let restingIndex = 0;
+  let restingActiveId = "";
+  const mountedIndex = $derived.by(() => {
+    if (pagerAtRest) restingIndex = Math.round(visualIndex);
+    return restingIndex;
+  });
+  const interactiveSpaceId = $derived.by(() => {
+    const activeId = getActiveSpaceId();
+    if (pagerAtRest) restingActiveId = activeId;
+    return restingActiveId;
+  });
 
   function getPaneStyle(index: number): string {
     const distance = Math.abs(index - visualIndex);
@@ -144,11 +157,11 @@
               class:pane-hidden={pagerAtRest && Math.abs(index - visualIndex) > 0.5}
               style={getPaneStyle(index)}
             >
-              <!-- Only the focused pane and its immediate neighbors stay mounted. -->
-              {#if Math.abs(index - Math.round(visualIndex)) <= 1}
+              <!-- Only the pane at rest and its immediate neighbors stay mounted, and any pane in view. -->
+              {#if Math.abs(index - mountedIndex) <= 1 || Math.abs(index - visualIndex) < 1}
                 <SpacePage
                   spaceId={space.id}
-                  interactive={space.id === getActiveSpaceId()}
+                  interactive={space.id === interactiveSpaceId}
                   {index}
                 />
               {/if}
