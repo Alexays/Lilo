@@ -53,8 +53,8 @@ final class ChromeViewEditingTests: XCTestCase {
               let field;
               const post = (payload) => webkit.messageHandlers.lilo.postMessage({ action: "probeState", payload });
               const read = () => navigator.clipboard.readText().then((text) => log.push("read:" + text), (error) => log.push("readError:" + error.name));
-              for (const type of ["compositionstart", "compositionupdate", "compositionend", "copy", "cut", "paste"]) {
-                addEventListener(type, (event) => log.push(type + ":" + (event.data ?? "")), true);
+              for (const type of ["compositionstart", "compositionupdate", "compositionend", "copy", "cut", "paste", "mousedown", "click", "contextmenu"]) {
+                addEventListener(type, (event) => log.push(type + ":" + (event.data ?? event.button ?? "")), true);
               }
               addEventListener("keydown", (event) => { if (event.key === "w") navigator.clipboard.writeText("from a key"); }, true);
               addEventListener("paste", read, true);
@@ -213,7 +213,13 @@ final class ChromeViewEditingTests: XCTestCase {
         let events = try await field.log()
         XCTAssertTrue(readDuringPaste, "a read during the user's paste is refused: \(events)")
 
+        let copy = NSMenuItem(title: "Copy", action: #selector(ChromeView.copy(_:)), keyEquivalent: "c")
+        let cutItem = NSMenuItem(title: "Cut", action: #selector(ChromeView.cut(_:)), keyEquivalent: "x")
+        XCTAssertFalse(field.chrome.validateMenuItem(copy), "Copy is on with nothing selected in the field")
+        XCTAssertFalse(field.chrome.validateMenuItem(cutItem), "Cut is on with nothing selected in the field")
         XCTAssertTrue(window.firstResponder?.tryToPerform(#selector(ChromeView.selectAll(_:)), with: nil) == true)
+        XCTAssertTrue(field.chrome.validateMenuItem(copy), "Copy is off over a selection")
+        XCTAssertTrue(field.chrome.validateMenuItem(cutItem), "Cut is off over a selection")
         let selected = try await field.state()
         XCTAssertEqual([selected["start"] as? Int, selected["end"] as? Int], [0, 5], "select all")
         pasteboard.clearContents()
@@ -227,6 +233,25 @@ final class ChromeViewEditingTests: XCTestCase {
         XCTAssertTrue(cut)
         let log = try await field.log()
         XCTAssertTrue(["paste:", "copy:", "cut:"].allSatisfy(log.contains), "events \(log)")
+    }
+
+    /// A Control-click is AppKit's secondary click: the page sees a right button press and its contextmenu, no click.
+    func testControlClickOpensThePagesContextMenu() async throws {
+        let field = try await field()
+        let window = field.window
+        // On the probe's field, in window points.
+        let point = field.chrome.convert(NSPoint(x: 60, y: 30), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [.control], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            )))
+        }
+        let opened = await pollUntil { (try? await field.log())?.contains("contextmenu:2") == true }
+        let log = try await field.log()
+        XCTAssertTrue(opened, "no contextmenu: \(log)")
+        XCTAssertTrue(log.contains("mousedown:2"), "the press is not the right button's: \(log)")
+        XCTAssertFalse(log.contains { $0.hasPrefix("click:") }, "a Control-click clicked: \(log)")
     }
 
     /// Script writes the clipboard only shortly after a user gesture, and never reads it outside the user's paste.

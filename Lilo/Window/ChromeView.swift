@@ -46,6 +46,8 @@ final class ChromeView: NSView {
     private var pastedText: String?
     /// A press that began in the chrome is held: Escape belongs to its drag, wherever key focus is.
     private(set) var holdsPress = false
+    /// The left button went down with Control, AppKit's secondary click: the page gets the right button until it is up.
+    private var controlClick = false
     private static let surfaceCount = 3
     /// The page's size in device pixels: the part of the surfaces it draws, from their top left.
     private var pageSize = (width: 0, height: 0)
@@ -567,11 +569,13 @@ final class ChromeView: NSView {
 
     private func press(_ kind: StitchInputKind, _ event: NSEvent) {
         holdsPress = NSEvent.pressedMouseButtons != 0 && kind == STITCH_INPUT_POINTER_DOWN
+        if kind == STITCH_INPUT_POINTER_DOWN, event.buttonNumber == 0 { controlClick = event.modifierFlags.contains(.control) }
         var input = makeInput(kind, event)
         // The DOM's `button`: AppKit numbers the right button 1 and the middle 2, the DOM the other way round.
-        input.button = UInt32([0: 0, 1: 2, 2: 1][event.buttonNumber] ?? min(event.buttonNumber, 255))
+        input.button = controlClick && event.buttonNumber == 0 ? 2 : UInt32([0: 0, 1: 2, 2: 1][event.buttonNumber] ?? min(event.buttonNumber, 255))
         input.clickCount = UInt32(min(event.clickCount, 255))
         send(input)
+        if kind == STITCH_INPUT_POINTER_UP, event.buttonNumber == 0 { controlClick = false }
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -614,6 +618,8 @@ final class ChromeView: NSView {
             case .leftMouseUp, .rightMouseUp, .otherMouseUp: buttons &= ~(1 << event.buttonNumber)
             default: break
             }
+            // AppKit's bits are the DOM's but for a Control-click, whose left button is the page's right one.
+            if controlClick, buttons & 1 != 0 { buttons = buttons & ~1 | 2 }
             input.buttons = UInt32(buttons & 0x1F)
         }
         let flags = event.modifierFlags
@@ -750,7 +756,10 @@ final class ChromeView: NSView {
 extension ChromeView: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(cut(_:)), #selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(undo(_:)), #selector(redo(_:)): focus.editable != 0
+        case #selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(undo(_:)), #selector(redo(_:)): focus.editable != 0
+        // In a field, only a selection is copied or cut; a selection elsewhere in the page is not reported, so Copy stays on.
+        case #selector(cut(_:)): focus.editable != 0 && textInput.map { $0.selected.length > 0 } == true
+        case #selector(copy(_:)): focus.editable == 0 || textInput.map { $0.selected.length > 0 } == true
         default: !failed
         }
     }
