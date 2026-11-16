@@ -44,8 +44,6 @@ final class ChromeView: NSView {
     var pasteboard = NSPasteboard.general
     /// The text of the user's paste while it is sent: a script's clipboard read then gets it, any other is refused.
     private var pastedText: String?
-    /// Set while the Edit menu's Copy or Cut is sent: the page's write then is the user's.
-    private var copying = false
     /// A press that began in the chrome is held: Escape belongs to its drag, wherever key focus is.
     private(set) var holdsPress = false
     private static let surfaceCount = 3
@@ -158,7 +156,7 @@ final class ChromeView: NSView {
         for request in clipboard {
             if request.read != 0 {
                 run { try page?.answerClipboard(read: request.read, text: pastedText) }
-            } else if request.activated || copying {
+            } else if request.activated {
                 pasteboard.clearContents()
                 pasteboard.setString(request.text, forType: .string)
             } else {
@@ -389,18 +387,21 @@ final class ChromeView: NSView {
     private func resizePage() {
         guard let page, bounds.width >= 1, bounds.height >= 1 else { return }
         let backing = unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let rescaled = layer?.contentsScale != backing
         layer?.contentsScale = backing
         run {
             try page.resize(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: backing)
             pageSize = try page.deviceSize()
-            if isShown, surfaces.first.map({ $0.width < pageSize.width || $0.height < pageSize.height }) ?? true {
+            let remade = isShown && surfaces.first.map { $0.width < pageSize.width || $0.height < pageSize.height } ?? true
+            if remade {
                 // A live resize draws into surfaces of the whole screen: no surface is made or zero-filled per step.
                 let screen = unsafe window?.screen.map { (width: Int($0.frame.width * backing), height: Int($0.frame.height * backing)) }
                 let capacity = liveResizing ? (width: max(pageSize.width, screen?.width ?? 0), height: max(pageSize.height, screen?.height ?? 0)) : pageSize
                 surfaces = try (0..<Self.surfaceCount).map { _ in try Self.makeSurface(width: capacity.width, height: capacity.height) }
             }
-            // After a resize every surface's pixels are unknown to the engine: each is drawn whole next.
-            presented = Array(repeating: 0, count: surfaces.count)
+            // A surface kept at the same scale keeps its stride and its pixels in their rows: the engine still knows its
+            // age, and draws only what the resize changed.
+            if remade || rescaled { presented = Array(repeating: 0, count: surfaces.count) }
         }
         guard isShown else { return schedule() }
         resizeFramePending = true
@@ -625,14 +626,8 @@ final class ChromeView: NSView {
     // MARK: Edit menu
 
     /// The page copies its selection: its write request comes back to `drain`.
-    @objc func copy(_ sender: Any?) { edit(STITCH_INPUT_COPY) }
-    @objc func cut(_ sender: Any?) { edit(STITCH_INPUT_CUT) }
-
-    private func edit(_ kind: StitchInputKind) {
-        copying = true
-        send(makeInput(kind, nil))
-        copying = false
-    }
+    @objc func copy(_ sender: Any?) { send(makeInput(STITCH_INPUT_COPY, nil)) }
+    @objc func cut(_ sender: Any?) { send(makeInput(STITCH_INPUT_CUT, nil)) }
 
     /// The only place the pasteboard is read: the user's paste.
     @objc func paste(_ sender: Any?) {
