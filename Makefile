@@ -46,10 +46,12 @@ VT_STAMP := Vendor/.ghostty-sha
 WEBKIT_FORK_URL :=
 WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
-# Stitch, the engine this branch moves to (MIGRATION.md): its C embedding library, built from STITCH_COMMIT of a Stitch
-# checkout. Until Stitch publishes it there is no prebuilt artifact: once it does, stitch-build downloads a
-# checksum-pinned one as vt-build does.
-STITCH_DIR := ../Stitch
+# Stitch, the engine this branch moves to (MIGRATION.md): its C embedding library, built from STITCH_COMMIT in a Stitch
+# worktree of its own, which stitch-build checks out. Until Stitch publishes it there is no prebuilt artifact: once it
+# does, stitch-build downloads a checksum-pinned one as vt-build does.
+STITCH_DIR := ../Stitch-lilo
+# Cargo's target directory, kept between builds: V8 and the dependencies build once. Off the internal disk.
+STITCH_TARGET_DIR := /Volumes/PSSD/stitch-build/lilo
 STITCH_COMMIT := d6384906e35a987f8c05350321e29dbee5622b5c
 STITCH_STAMP := Vendor/.stitch-commit
 DMGBUILD_DIR := build/dmgbuild
@@ -547,25 +549,37 @@ dmg-background:
 bridge-gen:
 	@node scripts/generate_bridge_protocol.mjs
 
-# A no-op once the stamp matches STITCH_COMMIT. The commit is read out of STITCH_DIR with git archive, which writes nothing
-# there; cargo's target sits in build/ and goes once the library is copied. Stitch's `embed` profile unwinds, turning an
-# engine panic into an error code where `release` would abort the app. Apple silicon only.
-## Build Stitch's embedding library (Vendor/StitchEmbed) from STITCH_DIR at STITCH_COMMIT with cargo
+# A no-op once the stamp matches STITCH_COMMIT. STITCH_DIR is a Stitch worktree given to this build: a clean one is
+# checked out at STITCH_COMMIT. The build takes one of Stitch's build slots when STITCH_BUILD_SLOTS names their directory,
+# links the V8 archive Stitch's Makefile pins (it must be in V8_ARCHIVE_DIR), and goes through sccache when installed.
+# Stitch's `embed` profile unwinds, turning an engine panic into an error code where `release` would abort the app.
+# Apple silicon only.
+## Build Stitch's embedding library (Vendor/StitchEmbed) in STITCH_DIR at STITCH_COMMIT with cargo, into STITCH_TARGET_DIR
 stitch-build:
 	@[ "$$(cat $(STITCH_STAMP) 2>/dev/null)" = "$(STITCH_COMMIT)" ] && [ -f Vendor/StitchEmbed/libstitch_embed.a ] && exit 0; \
 	[ "$$(uname -m)" = arm64 ] || { echo "make stitch-build: Stitch builds on Apple silicon only." >&2; exit 1; }; \
 	command -v cargo >/dev/null || { echo "make stitch-build: building Stitch needs Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
+	[ -d '$(dir $(STITCH_TARGET_DIR))' ] || { echo "make stitch-build: $(dir $(STITCH_TARGET_DIR)) is missing: pass STITCH_TARGET_DIR=<dir>." >&2; exit 1; }; \
 	git -C '$(STITCH_DIR)' cat-file -e '$(STITCH_COMMIT)^{commit}' 2>/dev/null \
-		|| { echo "make stitch-build: $(STITCH_DIR) has no commit $(STITCH_COMMIT): pass STITCH_DIR=<a Stitch checkout>." >&2; exit 1; }; \
-	set -e; /bin/rm -rf build/stitch-src build/stitch-cargo; mkdir -p build/stitch-src Vendor; \
-	git -C '$(STITCH_DIR)' archive $(STITCH_COMMIT) | tar -x -C build/stitch-src; \
-	(cd build/stitch-src && CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR='$(CURDIR)/build/stitch-cargo' \
-		cargo rustc -p stitch-embed --profile embed --locked --crate-type staticlib); \
+		|| { echo "make stitch-build: $(STITCH_DIR) has no commit $(STITCH_COMMIT): pass STITCH_DIR=<a Stitch worktree>." >&2; exit 1; }; \
+	[ -z "$$(git -C '$(STITCH_DIR)' status --porcelain --untracked-files=no)" ] \
+		|| { echo "make stitch-build: $(STITCH_DIR) has uncommitted changes: it must be a worktree for this build only." >&2; exit 1; }; \
+	set -e; git -C '$(STITCH_DIR)' -c advice.detachedHead=false checkout --quiet --detach $(STITCH_COMMIT); \
+	v8=$$(sed -n 's/^V8_ARCHIVE_SHA256 := //p' '$(STITCH_DIR)/Makefile'); \
+	if [ -n "$$v8" ]; then \
+		archive=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/librusty_v8-$$v8.a.gz; \
+		[ -f "$$archive" ] || { echo "make stitch-build: no V8 archive $$archive: run make v8-archive in $(STITCH_DIR)." >&2; exit 1; }; \
+		export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$v8"; \
+	fi; \
+	command -v sccache >/dev/null && export RUSTC_WRAPPER=sccache; \
+	slot=; [ -x '$(STITCH_DIR)/scripts/build-slot.sh' ] && slot=scripts/build-slot.sh; \
+	(cd '$(STITCH_DIR)' && CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR='$(STITCH_TARGET_DIR)' \
+		$$slot cargo rustc -p stitch-embed --profile embed --locked --crate-type staticlib); \
 	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/include; \
-	/bin/cp -f build/stitch-cargo/embed/libstitch_embed.a Vendor/StitchEmbed/; \
-	/bin/cp -f build/stitch-src/crates/stitch-embed/include/stitch.h Vendor/StitchEmbed/include/; \
+	/bin/cp -f '$(STITCH_TARGET_DIR)/embed/libstitch_embed.a' Vendor/StitchEmbed/; \
+	/bin/cp -f '$(STITCH_DIR)/crates/stitch-embed/include/stitch.h' Vendor/StitchEmbed/include/; \
 	printf 'module StitchC {\n    header "stitch.h"\n    export *\n}\n' > Vendor/StitchEmbed/include/module.modulemap; \
-	/bin/rm -rf build/stitch-src build/stitch-cargo; echo $(STITCH_COMMIT) > $(STITCH_STAMP)
+	echo $(STITCH_COMMIT) > $(STITCH_STAMP)
 
 ## Remove Stitch's embedding library, which the next build makes again
 stitch-clean:
