@@ -90,6 +90,7 @@ final class ChromeView: NSView {
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(reduceMotionChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
         )
+        NotificationCenter.default.addObserver(self, selector: #selector(scrollerStyleChanged), name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         layer?.contentsGravity = .topLeft
@@ -479,13 +480,15 @@ final class ChromeView: NSView {
         return takes
     }
 
+    /// Hover in the key window only, as WebKit tracks it, but always with legacy scroll bars, which WebKit tracks always.
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self
-        ))
+        let active: NSTrackingArea.Options = NSScroller.preferredScrollerStyle == .legacy ? .activeAlways : .activeInKeyWindow
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, active, .inVisibleRect], owner: self))
     }
+
+    @objc private func scrollerStyleChanged() { updateTrackingAreas() }
 
     override func becomeFirstResponder() -> Bool {
         guard let window = unsafe window, window.isKeyWindow else { return true }
