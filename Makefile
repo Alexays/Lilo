@@ -53,6 +53,8 @@ STITCH_DIR := ../Stitch-lilo
 # Cargo's target directory, kept between builds: V8 and the dependencies build once. Off the internal disk.
 STITCH_TARGET_DIR := /Volumes/PSSD/stitch-build/lilo
 STITCH_COMMIT := d14d87f916c70b24fadcb9caf6d51f6bc44f7971
+# Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
+export STITCH_COMMIT
 STITCH_STAMP := Vendor/.stitch-commit
 DMGBUILD_DIR := build/dmgbuild
 # The Bitwarden-compatible server ext-e2e-passwords signs into. It publishes no macOS binary: built from this source
