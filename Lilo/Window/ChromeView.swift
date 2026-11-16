@@ -212,10 +212,15 @@ final class ChromeView: NSView {
             releaseBack?.cancel()
             releaseBack = nil
             startLink()
-            // Under low power a frame for infinite animations alone comes every second refresh.
-            let half = Float(unsafe window?.screen?.maximumFramesPerSecond ?? 60) / 2
-            let range = wake.pace == STITCH_PACE_HALF ? CAFrameRateRange(minimum: half, maximum: half, preferred: half) : .default
-            if let link, link.preferredFrameRateRange.maximum != range.maximum { link.preferredFrameRateRange = range }
+            // Under low power a frame for infinite animations alone comes every second refresh. Otherwise the screen's
+            // full rate: on a ProMotion display the system may hold a link of the default range at 60.
+            let fastest = Float(unsafe window?.screen?.maximumFramesPerSecond ?? 60)
+            let range = wake.pace == STITCH_PACE_HALF ? CAFrameRateRange(minimum: fastest / 2, maximum: fastest / 2, preferred: fastest / 2)
+                : fastest > 60 ? CAFrameRateRange(minimum: 80, maximum: fastest, preferred: fastest) : .default
+            if let link, case let shown = link.preferredFrameRateRange,
+               (shown.minimum, shown.maximum, shown.preferred) != (range.minimum, range.maximum, range.preferred) {
+                link.preferredFrameRateRange = range
+            }
         } else if wake.kind == STITCH_WAKE_AT {
             // A task due before the next refresh leaves a running display link on: the animation's frames go on around it.
             let refresh = UInt64(1_000_000_000 / max(unsafe window?.screen?.maximumFramesPerSecond ?? 60, 1))
@@ -586,7 +591,26 @@ final class ChromeView: NSView {
         // Device pixels, as the DOM's deltaMode 0; AppKit's deltas point the other way, and a notched wheel counts lines.
         let scale = Float(unsafe window?.backingScaleFactor ?? 2) * (event.hasPreciseScrollingDeltas ? 1 : 40)
         (input.dx, input.dy) = (-Float(event.scrollingDeltaX) * scale, -Float(event.scrollingDeltaY) * scale)
+        input.wheelPhase = Self.wheelPhase(event)
         send(input)
+    }
+
+    /// Where the wheel is in the trackpad gesture: the fingers' phase, then the momentum after them; a mouse wheel has neither.
+    private static func wheelPhase(_ event: NSEvent) -> StitchWheelPhase {
+        switch event.momentumPhase {
+        case .began: return STITCH_WHEEL_PHASE_MOMENTUM_BEGAN
+        case .changed: return STITCH_WHEEL_PHASE_MOMENTUM_CHANGED
+        case .ended, .cancelled: return STITCH_WHEEL_PHASE_MOMENTUM_ENDED
+        default: break
+        }
+        switch event.phase {
+        // mayBegin: fingers rest on the trackpad, which stops a running snap as it stops momentum.
+        case .began, .mayBegin: return STITCH_WHEEL_PHASE_BEGAN
+        case .changed: return STITCH_WHEEL_PHASE_CHANGED
+        case .ended, .cancelled: return STITCH_WHEEL_PHASE_ENDED
+        // No gesture: a notched mouse wheel's notch, or a precise device without phases.
+        default: return event.hasPreciseScrollingDeltas ? STITCH_WHEEL_PHASE_UNKNOWN : STITCH_WHEEL_PHASE_NOTCH
+        }
     }
 
     override func keyDown(with event: NSEvent) {

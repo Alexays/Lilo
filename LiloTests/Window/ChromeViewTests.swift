@@ -329,6 +329,69 @@ final class ChromeViewTests: XCTestCase {
         window.orderOut(nil)
     }
 
+    /// A trackpad gesture's wheels carry their phase: the scroll lasts while the fingers move and ends once they lift,
+    /// where a wheel without phases would end it at once.
+    func testTrackpadScrollEndsWhenTheFingersLift() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        defer { chrome.close() }
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        var mounted = false
+        var state: [String: Any]?
+        chrome.onMessage = { json in
+            guard let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+            if message["action"] as? String == "probeScroll" { state = message["payload"] as? [String: Any] }
+            if (message["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              let scroller, ends = 0;
+              host.receive = (message) => {
+                if (message?.event === "probeScroller") {
+                  scroller = document.createElement("div");
+                  scroller.style.cssText = "position: fixed; inset: 0; overflow: auto; z-index: 2147483647; background: white";
+                  scroller.innerHTML = "<div style='height: 5000px'></div>";
+                  scroller.addEventListener("scrollend", () => ends++);
+                  document.body.append(scroller);
+                } else if (message?.event !== "probeScroll") return receive(message);
+                webkit.messageHandlers.lilo.postMessage({ action: "probeScroll", payload: { top: scroller?.scrollTop ?? -1, ends } });
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let booted = await pollUntil { mounted && chrome.isShown }
+        XCTAssertTrue(booted, "the bundle never mounted")
+        func ask(_ event: String) async -> [String: Any]? {
+            state = nil
+            chrome.deliver("receive", json: Data(#"{"event":"\#(event)"}"#.utf8))
+            _ = await pollUntil { state != nil }
+            return state
+        }
+        _ = await ask("probeScroller")
+        let screenHeight = try XCTUnwrap(NSScreen.screens.first).frame.height
+        func wheel(_ phase: CGScrollPhase, dy: Int32) throws {
+            let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0))
+            event.location = CGPoint(x: 300, y: screenHeight - 200)
+            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            chrome.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+        }
+        try wheel(.began, dy: 0)
+        for _ in 0..<4 { try wheel(.changed, dy: -40) }
+        let moved = await pollUntil { (await ask("probeScroll")?["top"] as? Double ?? 0) > 0 }
+        XCTAssertTrue(moved, "the gesture did not scroll")
+        try await Task.sleep(for: .milliseconds(300))
+        let endsWhileTouching = await ask("probeScroll")?["ends"] as? Int
+        XCTAssertEqual(endsWhileTouching, 0, "the scroll ended while the fingers still touched")
+        try wheel(.ended, dy: 0)
+        let ended = await pollUntil { await ask("probeScroll")?["ends"] as? Int == 1 }
+        XCTAssertTrue(ended, "the scroll did not end once the fingers lifted")
+    }
+
     /// Tab past the page's last element moves the keyboard focus to the content beside it, Tab from the content brings it
     /// back to the page's first element, and Shift+Tab from there leaves again. The window reports itself key, as a test
     /// host is not the active app.

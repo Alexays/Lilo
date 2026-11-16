@@ -209,6 +209,8 @@ final class StitchScriptPage {
         var y: Float = 0
         var dx: Float = 0
         var dy: Float = 0
+        /// A wheel's place in the user's gesture.
+        var wheelPhase = STITCH_WHEEL_PHASE_UNKNOWN
         var button: UInt32 = 0
         var clickCount: UInt32 = 0
         var buttons: UInt32 = 0
@@ -230,7 +232,7 @@ final class StitchScriptPage {
                     modifiers: input.modifiers, key: StitchText(text: key, length: input.key.utf8.count),
                     code: StitchText(text: code, length: input.code.utf8.count), location: 0, repeat: input.isRepeat ? 1 : 0,
                     timestamp_ns: input.timestamp, flags: input.isHost ? UInt32(STITCH_INPUT_FLAG_HOST) : 0,
-                    commands: StitchText(), wheel_phase: STITCH_WHEEL_PHASE_UNKNOWN.rawValue
+                    commands: StitchText(), wheel_phase: input.wheelPhase.rawValue
                 )
                 return unsafe stitch_page_input(handle, &event)
             }
