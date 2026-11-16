@@ -628,7 +628,6 @@
       style:top="{helpPosition.top}px"
       style:max-height="calc(100dvh - {helpPosition.top + 8}px)"
       use:portal
-      use:reportInteractiveZone={{ id: "command-bar-help" }}
       {@attach dismissable({ onDismiss: () => (detailsOpen = false), ignore: ".command-bar-info" })}
     >
       {#if autocompleteSuggestion && caretAtEnd}

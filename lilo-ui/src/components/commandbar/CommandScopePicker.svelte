@@ -2,7 +2,6 @@
   import { dismissable } from "../../lib/actions/dismissable";
   import { menuKeys } from "../../lib/actions/menuKeys";
   import { portal } from "../../lib/actions/portal";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { popoverOut } from "../../lib/motion/restingTransitions";
   import type { CommandScope } from "../../lib/inputParser";
   import { LINE_ICONS } from "./commandBarIcons";
@@ -88,7 +87,6 @@
     style:top="{position.top}px"
     style:max-height="calc(100dvh - {position.top + 16}px)"
     use:portal
-    use:reportInteractiveZone={{ id: `scope-${id}` }}
     out:popoverOut
     onkeydown={handleKeydown}
     {@attach menuKeys}
