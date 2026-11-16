@@ -163,6 +163,65 @@ final class ChromeWindowFeatureTests: XCTestCase {
         return shown
     }
 
+    /// The chrome boots before the window's database opens, as at launch: the stored settings it asks for then reach it
+    /// before its initial state, so its first frame with tabs already follows them.
+    func testStoredSettingsReachTheChromeBeforeItsInitialState() async throws {
+        let browser = try await TemporaryBrowserContext()
+        defer { browser.tearDown() }
+        let context = browser.context
+        context.settingsStore?.set("hideSpaceNames", value: "true")
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = MainWindowController(context: context)
+        defer { controller.window?.orderOut(nil) }
+        controller.setupBridgeEarly()
+        var events: [(event: String, hideSpaceNames: String?)] = []
+        var early: [String] = []
+        let route = controller.chromeView.onMessage
+        controller.chromeView.onMessage = { json in
+            let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
+            if message?["action"] as? String == "probeEvent", let payload = message?["payload"] as? [String: Any] {
+                events.append((payload["event"] as? String ?? "", payload["hide"] as? String))
+                return
+            }
+            if let action = message?["action"] as? String, controller.bridgeRouter.handlers[action] == nil { early.append(action) }
+            route?(json)
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive, receiveBatch = host.receiveBatch;
+              const note = (message) => webkit.messageHandlers.lilo.postMessage({ action: "probeEvent",
+                payload: { event: message?.event ?? "", hide: message?.settings?.hideSpaceNames ?? null } });
+              host.receive = (message) => { note(message); receive(message); };
+              host.receiveBatch = (messages) => { messages.forEach(note); receiveBatch(messages); };
+            })();
+            """
+        try controller.chromeView.load(bootstrap: MainWindowController.buildBootstrapScript(
+            sidebarWidth: controller.sidebarExpandedWidth, windowBackgroundColor: "", tabLayout: controller.shownTabLayout
+        ) + probe)
+        let ready = await pollUntil { controller.didReceiveChromeReady }
+        XCTAssertTrue(ready, "the bootstrap never posted ready")
+        // The page's boot requests are out before the late handlers exist.
+        try await Task.sleep(for: .milliseconds(300))
+        controller.setupViews()
+        controller.setupBridgeLate()
+        context.windows.add(controller)
+        controller.switchToSpace(space.id)
+        _ = controller.createTabStateFirst(url: URL(string: "about:blank"))
+        controller.sendInitialState()
+        let applied = await pollUntil { events.contains { $0.event == "initialState" } }
+        XCTAssertTrue(applied, "the chrome never got its initial state")
+        let first = events.firstIndex { $0.event == "initialState" } ?? 0
+        XCTAssertTrue(events[..<first].contains { $0.event == "settingsLoaded" && $0.hideSpaceNames == "true" },
+                      "the stored settings came after the initial state: \(events.map(\.event))")
+        // Asked before the late handlers existed, each still gets its answer.
+        for (action, answer) in [("getDefaultBrowserStatus", "defaultBrowserStatusLoaded"), ("getOnboardingState", "onboardingState"),
+                                 ("requestDownloadsSnapshot", "downloadsSnapshot")] where early.contains(action) {
+            let answered = await pollUntil(timeout: 3) { events.contains { $0.event == answer } }
+            XCTAssertTrue(answered, "\(action), asked at boot, never got \(answer)")
+        }
+    }
+
     /// Opens the editor on a copied 400 by 300 red capture, as the capture card's Edit does.
     private func openEditor(_ shown: Shown) async throws -> [String: Any] {
         let capture = ChromeUIResources.publishScreenshot(try Self.png(width: 400, height: 300, color: .red))

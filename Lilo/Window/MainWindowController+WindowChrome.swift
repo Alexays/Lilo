@@ -242,6 +242,8 @@ extension MainWindowController {
         }
 
         StartupMetrics.mark("chromeInitialStateSent")
+        // In the same batch as the state, ahead of it: the first frame with tabs already follows the stored settings.
+        if let settingsStore = context.settingsStore { bridgeRouter.send(event: "settingsLoaded", data: ["settings": settingsStore.allSettings()]) }
         bridgeRouter.send(event: "initialState", data: data)
         sendShortcutKeys()
         if (NSApp.delegate as? AppDelegate)?.readyUpdate != nil { sendUpdateReady() }
