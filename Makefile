@@ -52,7 +52,7 @@ WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 STITCH_DIR := ../Stitch-lilo
 # Cargo's target directory, kept between builds: V8 and the dependencies build once. Off the internal disk.
 STITCH_TARGET_DIR := /Volumes/PSSD/stitch-build/lilo
-STITCH_COMMIT := d14d87f916c70b24fadcb9caf6d51f6bc44f7971
+STITCH_COMMIT := ef4dca24d610840a5a637a201aea620438e7a723
 # Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
 export STITCH_COMMIT
 STITCH_STAMP := Vendor/.stitch-commit
