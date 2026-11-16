@@ -52,7 +52,7 @@ WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 STITCH_DIR := ../Stitch-lilo
 # Cargo's target directory, kept between builds: V8 and the dependencies build once. Off the internal disk.
 STITCH_TARGET_DIR := /Volumes/PSSD/stitch-build/lilo
-STITCH_COMMIT := 3f72a1667ba137b7afbec10a69b29074b3f648da
+STITCH_COMMIT := d14d87f916c70b24fadcb9caf6d51f6bc44f7971
 STITCH_STAMP := Vendor/.stitch-commit
 DMGBUILD_DIR := build/dmgbuild
 # The Bitwarden-compatible server ext-e2e-passwords signs into. It publishes no macOS binary: built from this source
