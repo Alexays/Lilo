@@ -69,7 +69,7 @@ final class AboutWindow: NSWindow {
     init(version: String, build: String, engines: [Engine], copyright: String, open: @escaping (URL) -> Void) {
         details = Self.details(version: version, build: build, engines: engines)
         self.open = open
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 520, height: 480), styleMask: [.titled, .closable, .fullSizeContentView],
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 520, height: 400), styleMask: [.titled, .closable, .fullSizeContentView],
                    backing: .buffered, defer: true)
         title = "About Lilo".localized
         titleVisibility = .hidden
@@ -136,9 +136,7 @@ final class AboutWindow: NSWindow {
         footer.spacing = 16
 
         let numerals = Self.numerals(version, width: Self.contentWidth)
-        let bottomSpacer = Self.spacer()
-        bottomSpacer.setContentHuggingPriority(.init(1), for: .vertical)
-        let stack = NSStackView(views: [header, numerals, buildLine, cardBox, bottomSpacer, footer])
+        let stack = NSStackView(views: [header, numerals, buildLine, cardBox, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.distribution = .fill
@@ -147,6 +145,7 @@ final class AboutWindow: NSWindow {
         stack.setCustomSpacing(10, after: header)
         stack.setCustomSpacing(-4, after: numerals)
         stack.setCustomSpacing(26, after: buildLine)
+        stack.setCustomSpacing(26, after: cardBox)
         stack.edgeInsets = NSEdgeInsets(top: 40, left: 36, bottom: 26, right: 36)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
@@ -160,7 +159,8 @@ final class AboutWindow: NSWindow {
             icon.heightAnchor.constraint(equalToConstant: 40)
         ] + [header, buildLine, cardBox, footer].map { $0.widthAnchor.constraint(equalToConstant: Self.contentWidth) })
         contentView = content
-        setContentSize(NSSize(width: 520, height: 480))
+        // As tall as the rows: one engine more or less moves the footer with the card.
+        setContentSize(NSSize(width: 520, height: content.fittingSize.height))
         center()
     }
 

@@ -44,6 +44,16 @@ final class AboutWindowTests: XCTestCase {
         XCTAssertEqual(single.card.arrangedSubviews.count, 1, "no divider under the last row")
     }
 
+    func testTheWindowIsAsTallAsItsRows() {
+        let both = AboutWindow(version: "0.21.0", build: "44", engines: [stitch, webKit], copyright: "Copyright", open: { _ in })
+        let one = AboutWindow(version: "0.21.0", build: "44", engines: [stitch], copyright: "Copyright", open: { _ in })
+        let height = { (window: NSWindow) in window.contentRect(forFrameRect: window.frame).height }
+        XCTAssertEqual(height(both), both.contentView?.fittingSize.height ?? 0, accuracy: 0.5, "space left under the rows")
+        XCTAssertEqual(height(both) - height(one), both.card.fittingSize.height - one.card.fittingSize.height, accuracy: 0.5,
+                       "a row less does not shorten the window by its height")
+        XCTAssertLessThan(height(both), 480)
+    }
+
     func testTheBuildDetailsNameEveryVersionTheFullCommitAndTheSystem() {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         let details = AboutWindow.details(version: "0.21.0", build: "44", engines: [stitch, webKit])
