@@ -58,8 +58,8 @@ final class WindowFrameView: NSView {
     /// Matches the chrome sidebar slide: `--motion-duration-slow` with `--motion-ease-standard`.
     static let toggleDuration: TimeInterval = 0.28
     static let toggleTiming = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.2, 1)
-    /// Matches the chrome sidebar's `background-color 0.34s var(--motion-ease-spring)` fade.
-    static let colorFadeDuration: TimeInterval = 0.34
+    /// Matches the chrome sidebar's `background-color var(--motion-duration-slow) var(--motion-ease-spring)` fade.
+    static let colorFadeDuration: TimeInterval = 0.28
     private static let colorFadeTiming = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
 
     private(set) var edges: ContentEdges

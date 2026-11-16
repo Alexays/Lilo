@@ -117,7 +117,6 @@
     }
     return background;
   }
-  let pendingBgReportTimeout: ReturnType<typeof setTimeout> | null = null;
   let lastThemeVars: Record<string, string> = {};
   let sidebarOverlayHideTimeout: ReturnType<typeof setTimeout> | null = null;
   const sidebarResizeFrame = createFrameScheduler();
@@ -208,22 +207,6 @@
 
     lastReportedSidebarBackground = `${bg} ${material}`;
     chromeActions.updateWindowBackground(bg, material, false, accent);
-  }
-
-  function scheduleSidebarBackgroundReport() {
-    // A new material goes out at once: the native frame and glass must change with the sidebar, not 100 ms after.
-    if (lastReportedSidebarBackground && !lastReportedSidebarBackground.endsWith(` ${shownMaterial}`)) {
-      reportSidebarBg();
-      return;
-    }
-    if (pendingBgReportTimeout !== null) {
-      return; // trailing-edge: let the existing timeout fire
-    }
-
-    pendingBgReportTimeout = setTimeout(() => {
-      pendingBgReportTimeout = null;
-      reportSidebarBg();
-    }, 100);
   }
 
   function cancelSidebarOverlayHide() {
@@ -325,7 +308,7 @@
 
   $effect(() => {
     applySidebarTheme();
-    scheduleSidebarBackgroundReport();
+    reportSidebarBg();
   });
 
   // Derived apart so the active tab's other patches don't re-run the effect.
@@ -344,7 +327,7 @@
       if (lastSwipeFrameColor) {
         lastSwipeFrameColor = "";
         lastReportedSidebarBackground = "";
-        scheduleSidebarBackgroundReport();
+        reportSidebarBg();
       }
       return;
     }
@@ -356,7 +339,7 @@
   onMount(() => {
     const handleColorSchemeChange = () => {
       applySidebarTheme();
-      scheduleSidebarBackgroundReport();
+      reportSidebarBg();
     };
 
     colorSchemeQuery.addEventListener("change", handleColorSchemeChange);
@@ -386,9 +369,6 @@
     });
 
     return () => {
-      if (pendingBgReportTimeout !== null) {
-        clearTimeout(pendingBgReportTimeout);
-      }
       sidebarResizeFrame.cancel();
       cancelSidebarOverlayHide();
       disposeInitialStateReady();

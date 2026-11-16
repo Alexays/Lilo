@@ -145,7 +145,7 @@ extension MainWindowController {
             little.window.backgroundColor = resolvedColor
             little.engine.applyPageBackgroundColor(surfaceColor)
         }
-        // The visible frame paint: fades over ~0.34s to match the chrome sidebar's own background-color transition.
+        // The visible frame paint: fades with the chrome sidebar's own background-color transition.
         // Space swipes take `applySwipeFrameColor` instead, frame by frame without a fade.
         windowFrameView?.setFrameColor(frameColor)
         syncPageBar()
