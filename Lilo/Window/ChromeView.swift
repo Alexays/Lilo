@@ -48,6 +48,17 @@ final class ChromeView: NSView {
     private(set) var holdsPress = false
     /// The left button went down with Control, AppKit's secondary click: the page gets the right button until it is up.
     private var controlClick = false
+    /// Whether a drag over the content goes to the chrome instead (a web link aimed at a split pane's edge).
+    var routesDragToChrome: ((any NSDraggingInfo) -> Bool)?
+    /// Called as a drag enters the chrome, before the page sees it, and with nil as it leaves: the `linkDrag` message.
+    var chromeDragChanged: (((any NSDraggingInfo)?) -> Void)?
+    /// Where the current drag is: over the page, over the content view under it, or neither.
+    private var overPage = false
+    private weak var contentDrag: NSView?
+    /// The operation the page took at the drag's last step, for prepareForDragOperation.
+    private var pageOperation: UInt32 = 0
+    /// The operations a drag the page started allows, while its session runs.
+    private var pageDragOperations: UInt32?
     /// While a key down's bindings are interpreted: its editor commands, and its text calls, which follow the key down.
     private var keyCommands: [String]?
     private var keyTextCalls: [() -> Void] = []
@@ -121,6 +132,7 @@ final class ChromeView: NSView {
         try page.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         try page.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         self.page = page
+        registerForDraggedTypes([.fileURL, .URL, .string, .html, NSPasteboard.PasteboardType("NSFilenamesPboardType")])
         systemColorsChanged()
         isShown = false
         updateVisibility()
@@ -593,7 +605,51 @@ final class ChromeView: NSView {
         press(STITCH_INPUT_POINTER_DOWN, event)
     }
 
-    override func mouseDragged(with event: NSEvent) { send(makeInput(STITCH_INPUT_POINTER_MOVE, event)) }
+    override func mouseDragged(with event: NSEvent) {
+        send(makeInput(STITCH_INPUT_POINTER_MOVE, event))
+        var waiting = false
+        run { waiting = try page?.wake().drag != 0 }
+        if waiting { beginPageDrag(event) }
+    }
+
+    /// Begins the session of the drag the page started, its image taken from the frame shown.
+    private func beginPageDrag(_ event: NSEvent) {
+        var taken: StitchScriptPage.DragRequest?
+        run { taken = try page?.takeDrag() }
+        guard let request = taken else { return }
+        let item = NSPasteboardItem()
+        for entry in request.items {
+            switch entry.type {
+            case "text/uri-list":
+                // The first URL of the list; its lines starting with # are comments.
+                if let url = entry.data.split(whereSeparator: \.isNewline).first(where: { !$0.hasPrefix("#") }) {
+                    item.setString(String(url), forType: .URL)
+                }
+            case "text/plain": item.setString(entry.data, forType: .string)
+            case "text/html": item.setString(entry.data, forType: .html)
+            default: break
+            }
+        }
+        let dragging = NSDraggingItem(pasteboardWriter: item)
+        let at = convert(event.locationInWindow, from: nil)
+        let frame = request.image.isEmpty ? CGRect(x: at.x - 8, y: at.y - 8, width: 16, height: 16) : request.image
+        dragging.setDraggingFrame(frame, contents: dragImage(request.image))
+        pageDragOperations = request.operations
+        holdsPress = false
+        let session = beginDraggingSession(with: [dragging], event: lastMouseDownEvent ?? event, source: self)
+        session.animatesToStartingPositionsOnCancelOrFail = true
+    }
+
+    /// The page's image for the drag: its rect of the frame shown, as the engine renders no separate one.
+    private func dragImage(_ rect: CGRect) -> NSImage? {
+        guard !rect.isEmpty, let surface = layer?.contents as? IOSurface, let scale = unsafe window?.backingScaleFactor else { return nil }
+        let pixels = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale)
+        // Core Image counts rows from the bottom; the surface's go down.
+        let image = CIImage(ioSurface: surface)
+            .cropped(to: CGRect(x: pixels.minX, y: CGFloat(surface.height) - pixels.maxY, width: pixels.width, height: pixels.height))
+        guard let cgImage = CIContext().createCGImage(image, from: image.extent) else { return nil }
+        return NSImage(cgImage: cgImage, size: rect.size)
+    }
 
     override func mouseUp(with event: NSEvent) { press(STITCH_INPUT_POINTER_UP, event) }
     override func rightMouseDown(with event: NSEvent) { press(STITCH_INPUT_POINTER_DOWN, event) }
@@ -684,18 +740,134 @@ final class ChromeView: NSView {
             if controlClick, buttons & 1 != 0 { buttons = buttons & ~1 | 2 }
             input.buttons = UInt32(buttons & 0x1F)
         }
-        let flags = event.modifierFlags
-        input.modifiers = (flags.contains(.shift) ? UInt32(STITCH_MODIFIER_SHIFT) : 0)
+        input.modifiers = Self.modifierBits(event.modifierFlags)
+        return input
+    }
+
+    private static func modifierBits(_ flags: NSEvent.ModifierFlags) -> UInt32 {
+        (flags.contains(.shift) ? UInt32(STITCH_MODIFIER_SHIFT) : 0)
             | (flags.contains(.control) ? UInt32(STITCH_MODIFIER_CONTROL) : 0)
             | (flags.contains(.option) ? UInt32(STITCH_MODIFIER_ALT) : 0)
             | (flags.contains(.command) ? UInt32(STITCH_MODIFIER_META) : 0)
-        return input
     }
 
     private func send(_ input: StitchScriptPage.Input) {
         lastModifiers = input.modifiers
         run { try page?.input(input) }
         drain()
+    }
+
+    // MARK: Drag and drop
+
+    /// The view covers the window, so AppKit hands it every drag: the page's part goes to the page, the rest to the
+    /// content view under the point, as its hitTest lets the point through there.
+    override func wantsPeriodicDraggingUpdates() -> Bool { false }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { routeDrag(sender, ending: false) }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { routeDrag(sender, ending: false) }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        if overPage { leavePage(sender) }
+        contentDrag?.draggingExited(sender)
+        contentDrag = nil
+    }
+
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        _ = routeDrag(sender, ending: true)
+        return overPage ? pageOperation != 0 : contentDrag?.prepareForDragOperation(sender) ?? false
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard overPage else { return contentDrag?.performDragOperation(sender) ?? false }
+        let (items, files) = Self.dragData(sender.draggingPasteboard, values: true)
+        let done = pageDragStep(STITCH_DRAG_DROP, sender, items: items, files: files)
+        overPage = false
+        chromeDragChanged?(nil)
+        return done != 0
+    }
+
+    override func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {
+        contentDrag?.concludeDragOperation(sender)
+        contentDrag = nil
+    }
+
+    /// Sends this step to the page or to the content view under the pointer, leaving the other as the drag crosses.
+    /// `ending` (prepare) only switches sides, without a step: AppKit's prepare is no move.
+    private func routeDrag(_ sender: any NSDraggingInfo, ending: Bool) -> NSDragOperation {
+        let point = convert(sender.draggingLocation, from: nil)
+        if takesPoint(point) || routesDragToChrome?(sender) == true {
+            if let content = contentDrag {
+                content.draggingExited(sender)
+                contentDrag = nil
+            }
+            if !overPage {
+                overPage = true
+                chromeDragChanged?(sender)
+                let (items, files) = Self.dragData(sender.draggingPasteboard, values: false)
+                return Self.dragOperation(pageDragStep(STITCH_DRAG_ENTER, sender, items: items, files: files))
+            }
+            return ending ? Self.dragOperation(pageOperation) : Self.dragOperation(pageDragStep(STITCH_DRAG_OVER, sender))
+        }
+        if overPage { leavePage(sender) }
+        let under = unsafe window?.contentView.flatMap { root in
+            unsafe root.superview.flatMap { root.hitTest($0.convert(sender.draggingLocation, from: nil)) }
+        }
+        let types = Set(sender.draggingPasteboard.types ?? [])
+        var destination = under
+        while let view = destination, types.isDisjoint(with: view.registeredDraggedTypes) { destination = unsafe view.superview }
+        if contentDrag !== destination {
+            contentDrag?.draggingExited(sender)
+            contentDrag = destination
+            return ending ? [] : destination?.draggingEntered(sender) ?? []
+        }
+        return ending ? [] : destination?.draggingUpdated(sender) ?? []
+    }
+
+    private func leavePage(_ sender: (any NSDraggingInfo)?) {
+        _ = pageDragStep(STITCH_DRAG_LEAVE, sender)
+        overPage = false
+        chromeDragChanged?(nil)
+    }
+
+    private func pageDragStep(_ kind: StitchDragKind, _ sender: (any NSDraggingInfo)?,
+                              items: [StitchScriptPage.DragItem] = [], files: [String] = []) -> UInt32 {
+        let point = sender.map { convert($0.draggingLocation, from: nil) } ?? .zero
+        let mask = sender.map { Self.stitchOperations($0.draggingSourceOperationMask) } ?? 0
+        var operation: UInt32 = 0
+        run {
+            operation = try page?.drag(kind, x: Float(point.x), y: Float(point.y), modifiers: Self.modifierBits(NSEvent.modifierFlags),
+                                       operations: mask, items: items, files: files) ?? 0
+        }
+        pageOperation = operation
+        drain()
+        return operation
+    }
+
+    /// The pasteboard as drag data: the types only at the enter (script reads no data before the drop), the values at
+    /// the drop; file paths at both, for `types` to hold "Files".
+    private static func dragData(_ pasteboard: NSPasteboard, values: Bool) -> ([StitchScriptPage.DragItem], [String]) {
+        let urls = (pasteboard.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []).map { $0.filePathURL ?? $0 as URL }
+        let links = urls.filter { !$0.isFileURL }.map(\.absoluteString)
+        let types = pasteboard.types ?? []
+        var items: [StitchScriptPage.DragItem] = []
+        if !links.isEmpty { items.append(.init(type: "text/uri-list", data: values ? links.joined(separator: "\r\n") : "")) }
+        if types.contains(.string) { items.append(.init(type: "text/plain", data: values ? pasteboard.string(forType: .string) ?? "" : "")) }
+        if types.contains(.html) { items.append(.init(type: "text/html", data: values ? pasteboard.string(forType: .html) ?? "" : "")) }
+        return (items, urls.filter(\.isFileURL).map(\.path))
+    }
+
+    fileprivate static func stitchOperations(_ mask: NSDragOperation) -> UInt32 {
+        (mask.contains(.copy) ? UInt32(STITCH_DRAG_COPY) : 0) | (mask.contains(.link) ? UInt32(STITCH_DRAG_LINK) : 0)
+            | (mask.contains(.move) || mask.contains(.generic) ? UInt32(STITCH_DRAG_MOVE) : 0)
+    }
+
+    private static func dragOperation(_ operation: UInt32) -> NSDragOperation {
+        switch operation {
+        case UInt32(STITCH_DRAG_COPY): .copy
+        case UInt32(STITCH_DRAG_LINK): .link
+        case UInt32(STITCH_DRAG_MOVE): .move
+        default: []
+        }
     }
 
     // MARK: Edit menu
@@ -817,6 +989,27 @@ final class ChromeView: NSView {
         for (code, digit) in digits { codes[code] = "Digit\(digit)" }
         return codes
     }()
+}
+
+extension ChromeView: NSDraggingSource {
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        let allowed = pageDragOperations ?? 0
+        var mask: NSDragOperation = []
+        if allowed & UInt32(STITCH_DRAG_COPY) != 0 { mask.insert(.copy) }
+        if allowed & UInt32(STITCH_DRAG_LINK) != 0 { mask.insert(.link) }
+        if allowed & UInt32(STITCH_DRAG_MOVE) != 0 { mask.formUnion([.move, .generic]) }
+        return mask
+    }
+
+    /// The page's `dragend`, owed whatever became of the session; AppKit reports the operation done.
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        let point = convert(unsafe window?.convertPoint(fromScreen: screenPoint) ?? .zero, from: nil)
+        run {
+            _ = try page?.drag(STITCH_DRAG_END, x: Float(point.x), y: Float(point.y), modifiers: 0, operations: Self.stitchOperations(operation))
+        }
+        pageDragOperations = nil
+        drain()
+    }
 }
 
 extension ChromeView: NSMenuItemValidation {

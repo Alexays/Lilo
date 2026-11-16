@@ -278,6 +278,62 @@ final class StitchScriptPage {
         try StitchError.check(status)
     }
 
+    /// A drag item: a MIME type and its UTF-8 data.
+    struct DragItem { var type: String; var data: String }
+
+    /// A drag the page started: its data, the STITCH_DRAG_* operations it allows, the element's rect for the image
+    /// (empty for none) and the pointer's offset in it, in CSS pixels.
+    struct DragRequest { var operations: UInt32; var items: [DragItem]; var image: CGRect; var offset: CGPoint }
+
+    /// One step of the drag session over the page; the STITCH_DRAG_* operation the page takes, 0 to refuse.
+    /// `items` and `files` are read at ENTER (types, data may be empty) and DROP (with data) only.
+    func drag(_ kind: StitchDragKind, x: Float, y: Float, modifiers: UInt32, operations: UInt32,
+              items: [DragItem] = [], files: [String] = []) throws -> UInt32 {
+        // One buffer for every string: the views below point into it for the call.
+        var bytes = Data()
+        var spans: [(Int, Int)] = []
+        for text in items.flatMap({ [$0.type, $0.data] }) + files {
+            spans.append((bytes.count, text.utf8.count))
+            bytes.append(contentsOf: text.utf8)
+        }
+        var operation: UInt32 = 0
+        let status = unsafe bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let base = unsafe raw.baseAddress?.assumingMemoryBound(to: CChar.self)
+            let texts = unsafe spans.map { span in unsafe StitchText(text: base.map { unsafe $0 + span.0 }, length: span.1) }
+            let list = unsafe items.indices.map { unsafe StitchDragItem(type: texts[2 * $0], data: texts[2 * $0 + 1]) }
+            let paths = unsafe Array(texts[(2 * items.count)...])
+            return unsafe list.withUnsafeBufferPointer { list in
+                unsafe paths.withUnsafeBufferPointer { paths in
+                    var event = unsafe StitchDragEvent(
+                        size: UInt32(MemoryLayout<StitchDragEvent>.stride), kind: kind, x: x, y: y, modifiers: modifiers,
+                        operations: operations, items: list.baseAddress, item_count: list.count,
+                        files: paths.baseAddress, file_count: paths.count, timestamp_ns: Self.now
+                    )
+                    return unsafe stitch_page_drag(handle, &event, &operation)
+                }
+            }
+        }
+        try StitchError.check(status)
+        return operation
+    }
+
+    /// The drag the page started, once: `wake().drag` says one waits.
+    func takeDrag() throws -> DragRequest? {
+        var request = unsafe StitchDragRequest()
+        unsafe request.size = UInt32(MemoryLayout<StitchDragRequest>.stride)
+        let status = unsafe stitch_page_take_drag(handle, &request)
+        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        try StitchError.check(status)
+        let string = { (text: StitchText) in
+            unsafe text.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: text.length), encoding: .utf8) ?? "" } ?? ""
+        }
+        let items = unsafe (0..<request.item_count).map { unsafe DragItem(type: string(request.items[$0].type), data: string(request.items[$0].data)) }
+        let image = unsafe CGRect(x: CGFloat(request.image.x), y: CGFloat(request.image.y),
+                                  width: CGFloat(request.image.width), height: CGFloat(request.image.height))
+        return unsafe DragRequest(operations: request.operations, items: items, image: image,
+                                  offset: CGPoint(x: CGFloat(request.offset_x), y: CGFloat(request.offset_y)))
+    }
+
     /// An input method's marked text, shown in the focused field until committed with a `STITCH_INPUT_TEXT` input or
     /// ended empty; `selected` is the input method's selection in it, in UTF-16 code units.
     func markText(_ text: String, selected: NSRange) throws {

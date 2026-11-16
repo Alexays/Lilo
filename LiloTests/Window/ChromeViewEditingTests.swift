@@ -71,6 +71,15 @@ final class ChromeViewEditingTests: XCTestCase {
                     field.focus();
                     return post(state());
                   case "probeState": return post(state());
+                  case "probeDropZone": {
+                    const zone = document.createElement("div");
+                    zone.style.cssText = "position: fixed; left: 300px; top: 200px; width: 100px; height: 50px; z-index: 2147483647";
+                    for (const type of ["dragenter", "dragover"]) zone.addEventListener(type, (event) => event.preventDefault());
+                    for (const type of ["dragenter", "dragleave"]) zone.addEventListener(type, (event) => log.push(type + ":" + event.dataTransfer.types.join(",")));
+                    zone.addEventListener("drop", (event) => { event.preventDefault(); log.push("drop:" + event.dataTransfer.getData("text/uri-list")); });
+                    document.body.append(zone);
+                    return post(state());
+                  }
                   case "probeTitled": {
                     const titled = document.createElement("div");
                     titled.title = "Made-up title";
@@ -335,6 +344,74 @@ final class ChromeViewEditingTests: XCTestCase {
         }
         let accent = try await field.state()["accent"] as? String
         XCTAssertEqual(accent, expected)
+    }
+
+    /// What AppKit tells a drag destination, at a point of the window, for a pasteboard.
+    @MainActor private final class Drag: NSObject, NSDraggingInfo {
+        let draggingPasteboard: NSPasteboard
+        var draggingLocation: NSPoint
+        let draggingDestinationWindow: NSWindow?
+        init(_ pasteboard: NSPasteboard, at point: NSPoint, in window: NSWindow) {
+            (draggingPasteboard, draggingLocation, draggingDestinationWindow) = (pasteboard, point, window)
+        }
+        var draggingSourceOperationMask: NSDragOperation { [.copy, .link, .generic] }
+        var draggedImageLocation: NSPoint { draggingLocation }
+        var draggedImage: NSImage? { nil }
+        var draggingSource: Any? { nil }
+        var draggingSequenceNumber: Int { 1 }
+        var draggingFormation: NSDraggingFormation = .default
+        var animatesToDestination = false
+        var numberOfValidItemsForDrop = 1
+        var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+        func slideDraggedImage(to screenPoint: NSPoint) {}
+        func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions = [], for view: NSView?, classes classArray: [AnyClass],
+                                    searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
+                                    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+        func resetSpringLoading() {}
+    }
+
+    /// A link dragged over the chrome goes to the page, which reads its types on entering and its URL at the drop; over
+    /// the rest it goes to the content view under the point, and the page sees it leave.
+    func testDragGoesToThePageOrToTheContentUnderIt() async throws {
+        let field = try await field()
+        let chrome = field.chrome
+        final class Content: NSView {
+            var steps: [String] = []
+            override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { steps.append("enter"); return .copy }
+            override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { steps.append("over"); return .copy }
+            override func draggingExited(_ sender: (any NSDraggingInfo)?) { steps.append("exit") }
+        }
+        let content = Content(frame: chrome.frame)
+        content.registerForDraggedTypes([.URL, .string])
+        try XCTUnwrap(field.window.contentView).addSubview(content, positioned: .below, relativeTo: chrome)
+        try field.deliver(["event": "probeDropZone"])
+        _ = try await field.state()
+        let pasteboard = field.pasteboard
+        pasteboard.clearContents()
+        pasteboard.writeObjects([URL(string: "https://example.com/dropped")! as NSURL])
+        let drag = Drag(pasteboard, at: chrome.convert(NSPoint(x: 350, y: 225), to: nil), in: field.window)
+
+        XCTAssertEqual(chrome.draggingEntered(drag), .copy, "the page refused the link over its drop zone")
+        _ = chrome.draggingUpdated(drag)
+        // Off the page, where it lets the point through: the content view's.
+        let page = drag.draggingLocation
+        let through = stride(from: 5.0, to: 600, by: 10).lazy.flatMap { x in stride(from: 5.0, to: 400, by: 10).lazy.map { NSPoint(x: x, y: $0) } }
+            .first { !chrome.takesPoint($0) }
+        drag.draggingLocation = chrome.convert(try XCTUnwrap(through, "the page lets no point through"), to: nil)
+        XCTAssertEqual(chrome.draggingUpdated(drag), .copy)
+        XCTAssertEqual(content.steps, ["enter"])
+        drag.draggingLocation = page
+        _ = chrome.draggingUpdated(drag)
+        XCTAssertEqual(content.steps, ["enter", "exit"])
+        XCTAssertTrue(chrome.prepareForDragOperation(drag))
+        XCTAssertTrue(chrome.performDragOperation(drag))
+        chrome.concludeDragOperation(drag)
+        let dropped = await pollUntil { (try? await field.log())?.contains("drop:https://example.com/dropped") == true }
+        let log = try await field.log()
+        XCTAssertTrue(dropped, "no drop with the link: \(log)")
+        XCTAssertTrue(log.first { $0.hasPrefix("drag") }?.hasPrefix("dragenter:") == true, "events \(log)")
+        XCTAssertTrue(log.first { $0.hasPrefix("dragenter") }?.contains("text/uri-list") == true, "events \(log)")
+        XCTAssertTrue(log.contains { $0.hasPrefix("dragleave") }, "the page did not see the drag leave for the content: \(log)")
     }
 
     /// A Control-click is AppKit's secondary click: the page sees a right button press and its contextmenu, no click.

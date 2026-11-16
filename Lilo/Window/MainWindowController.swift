@@ -581,6 +581,16 @@ final class MainWindowController: NSWindowController {
         bridgeRouter.chrome = chromeView
         chromeView.onMessage = { [weak bridgeRouter] in bridgeRouter?.receive(json: $0) }
         chromeView.openURL = { [weak self] url, inBackground in self?.createTabStateFirst(url: url, activate: !inBackground) }
+        chromeView.routesDragToChrome = { [weak self] in self?.splitPanes.isLinkDrag($0) ?? false }
+        chromeView.chromeDragChanged = { [weak self] sender in
+            // The chrome's drop events read no file path, so the links come from the pasteboard, and go as the drag
+            // leaves. Text goes as is: the chrome tells an address from other text as its address bar does.
+            let pasteboard = sender?.draggingPasteboard
+            // Finder hands file reference URLs (file:///.file/id=...): the tab shows and loads the file's path instead.
+            let urls = (pasteboard?.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []).map { $0.filePathURL ?? $0 as URL }
+            let text = urls.isEmpty ? pasteboard?.string(forType: .string).flatMap { $0.count <= 2048 ? $0 : nil } : nil
+            self?.bridgeRouter.send(event: "linkDrag", data: ["urls": urls.map(\.absoluteString), "text": text ?? ""])
+        }
         tabManager.browserStateStore = context.browserState
         tabManager.delegate = self
         tabManager.engineDelegate = self
