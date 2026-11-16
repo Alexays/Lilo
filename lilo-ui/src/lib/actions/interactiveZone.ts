@@ -200,7 +200,8 @@ export function reportInteractiveZone(
 		pollingFrame = requestAnimationFrame(tick);
 	};
 
-	const isOwnMotionEvent = (event: Event) => event.target === el;
+	// An ancestor's motion moves the zone too: the glance card's entrance carries its page slot.
+	const isOwnMotionEvent = (event: Event) => event.target instanceof Node && event.target.contains(el);
 
 	const handleTransitionStart = (event: TransitionEvent) => {
 		if (!isOwnMotionEvent(event) || !isGeometryTransition(event.propertyName)) return;
@@ -231,12 +232,12 @@ export function reportInteractiveZone(
 
 	entriesByElement.set(el, entry);
 	resizeObserver?.observe(el);
-	el.addEventListener("transitionstart", handleTransitionStart);
-	el.addEventListener("transitionend", handleTransitionEnd);
-	el.addEventListener("transitioncancel", handleTransitionEnd);
-	el.addEventListener("animationstart", handleAnimationStart);
-	el.addEventListener("animationend", handleAnimationEnd);
-	el.addEventListener("animationcancel", handleAnimationEnd);
+	window.addEventListener("transitionstart", handleTransitionStart, true);
+	window.addEventListener("transitionend", handleTransitionEnd, true);
+	window.addEventListener("transitioncancel", handleTransitionEnd, true);
+	window.addEventListener("animationstart", handleAnimationStart, true);
+	window.addEventListener("animationend", handleAnimationEnd, true);
+	window.addEventListener("animationcancel", handleAnimationEnd, true);
 	scheduleEntry(entry);
 	// Svelte's transitions run on the Web Animations API, which fires no animation or transition events: a card flying
 	// in would keep the zone of its first, off-screen frame. Its intro has started by the next frame.
@@ -268,12 +269,12 @@ export function reportInteractiveZone(
 			pendingEntries.delete(entry);
 			entriesByElement.delete(el);
 			resizeObserver?.unobserve(el);
-			el.removeEventListener("transitionstart", handleTransitionStart);
-			el.removeEventListener("transitionend", handleTransitionEnd);
-			el.removeEventListener("transitioncancel", handleTransitionEnd);
-			el.removeEventListener("animationstart", handleAnimationStart);
-			el.removeEventListener("animationend", handleAnimationEnd);
-			el.removeEventListener("animationcancel", handleAnimationEnd);
+			window.removeEventListener("transitionstart", handleTransitionStart, true);
+			window.removeEventListener("transitionend", handleTransitionEnd, true);
+			window.removeEventListener("transitioncancel", handleTransitionEnd, true);
+			window.removeEventListener("animationstart", handleAnimationStart, true);
+			window.removeEventListener("animationend", handleAnimationEnd, true);
+			window.removeEventListener("animationcancel", handleAnimationEnd, true);
 			if (entry.lastRect !== null) {
 				chromeActions.removeInteractiveZone(entry.zoneId);
 			}
