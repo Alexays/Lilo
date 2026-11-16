@@ -22,6 +22,9 @@ final class BridgeRouter: NSObject {
     /// The chrome page completes each call at once.
     private var inFlightCallId: Int?
     private var lastCallId = 0
+    /// What the chrome asked before its handler was registered: its boot requests (the settings first) run ahead of the
+    /// handlers the window registers once its database is open, and reach them then. Nil once every handler is in.
+    private var waitingMessages: [BridgeMessage]? = []
 
     /// While silenced the coalescing flush is suppressed and events ship in one batch on unsilence. Raw events still ship at the end of
     /// the turn (or when the call in flight completes): they are rare and must keep their position in the stream.
@@ -41,10 +44,25 @@ final class BridgeRouter: NSObject {
     /// only because handlers are async.
     func receive(json: Data) {
         guard let body = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
-              let bridgeMessage = BridgeMessage(dictionary: body),
-              let handler = handlers[bridgeMessage.action] else {
+              let bridgeMessage = BridgeMessage(dictionary: body) else {
             return
         }
+        guard let handler = handlers[bridgeMessage.action] else {
+            waitingMessages?.append(bridgeMessage)
+            return
+        }
+        route(bridgeMessage, to: handler)
+    }
+
+    /// Every handler is registered: the messages that waited for theirs go to them in order, the others are dropped as
+    /// unknown, as is any later message nothing handles.
+    func handlersReady() {
+        guard let messages = waitingMessages else { return }
+        waitingMessages = nil
+        for message in messages { if let handler = handlers[message.action] { route(message, to: handler) } }
+    }
+
+    private func route(_ bridgeMessage: BridgeMessage, to handler: any BridgeHandler) {
         Task { @MainActor in
             let signpost = PerfSignposts.bridge.beginInterval("handle", id: PerfSignposts.bridge.makeSignpostID(), bridgeMessage.action)
             if let error = await handler.handle(message: bridgeMessage) as? BridgeError {

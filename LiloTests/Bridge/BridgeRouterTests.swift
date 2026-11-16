@@ -245,6 +245,43 @@ final class BridgeRouterWireOrderTests: XCTestCase {
 
 /// Commands are hand-typed on the TypeScript side: every action the chrome bridge handles must
 /// appear in `BridgeCommandPayloadMap`, or the UI can only send it through an untyped call.
+/// The chrome's boot requests reach handlers the window registers only after its database opens.
+@MainActor
+final class BridgeRouterEarlyMessageTests: XCTestCase {
+    private final class Recorder: BridgeHandler {
+        let handledActions: Set<String>
+        var received: [String] = []
+        init(_ actions: Set<String>) { handledActions = actions }
+        func handle(message: BridgeMessage) async -> Any? {
+            received.append(message.string("n", default: ""))
+            return nil
+        }
+    }
+
+    private func post(_ router: BridgeRouter, _ action: String, _ n: String) throws {
+        router.receive(json: try JSONSerialization.data(withJSONObject: ["action": action, "payload": ["n": n]]))
+    }
+
+    func testAMessageBeforeItsHandlerReachesItOnceEveryHandlerIsIn() async throws {
+        let router = BridgeRouter()
+        try post(router, "getSettings", "1")
+        try post(router, "getSettings", "2")
+        let late = Recorder(["getSettings"])
+        router.register(handler: late)
+        router.handlersReady()
+        _ = await pollUntil { late.received.count == 2 }
+        XCTAssertEqual(late.received, ["1", "2"], "the boot requests did not reach their handler in order")
+
+        // Once every handler is in, a message nothing handles is dropped, not held for a later handler.
+        try post(router, "unknown", "3")
+        let later = Recorder(["unknown"])
+        router.register(handler: later)
+        router.handlersReady()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(later.received, [])
+    }
+}
+
 @MainActor
 final class BridgeCommandMapCoverageTests: XCTestCase {
     func testEveryChromeBridgeActionIsInTheTypeScriptCommandMap() async throws {

@@ -683,6 +683,7 @@ extension MainWindowController {
             self.chromeFaviconSyncedSpaceIds.remove(resolvedSpaceId)
             self.emitSpaceBrowserChange(spaceId: resolvedSpaceId)
         })
+        bridgeRouter.handlersReady()
     }
 
     // MARK: - Chrome UI Loading
