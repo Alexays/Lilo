@@ -110,6 +110,49 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(echoed.last?["none"] is NSNull)
     }
 
+    /// The bundle boots under its own policy: every script and stylesheet it links loads, nothing fails, and the policy
+    /// holds (code from strings is refused).
+    func testInterfaceBootsUnderItsOwnPolicy() async throws {
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        defer { chrome.close() }
+        var mounted = false
+        var report: [String: Any]?
+        chrome.onMessage = { json in
+            guard let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+            if message["action"] as? String == "probePolicy" { report = message["payload"] as? [String: Any] }
+            if (message["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const failures = [];
+              addEventListener("error", (event) => failures.push(event.message || event.target?.outerHTML || "error"), true);
+              addEventListener("unhandledrejection", (event) => failures.push(String(event.reason)), true);
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probePolicy") return receive(message);
+                let evalRefused = false;
+                try { Function("return 1")(); } catch { evalRefused = true; }
+                const links = document.querySelectorAll("link[rel=stylesheet]").length;
+                const sheets = [...document.styleSheets].filter((sheet) => sheet.href && sheet.cssRules.length > 0).length;
+                webkit.messageHandlers.lilo.postMessage({ action: "probePolicy", payload: {
+                  failures, evalRefused, links, sheets, policy: document.querySelector("meta[http-equiv=Content-Security-Policy]") !== null,
+                } });
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        let booted = await pollUntil { mounted }
+        XCTAssertTrue(booted, "the bundle never mounted under its policy")
+        chrome.deliver("receive", json: Data(#"{"event":"probePolicy"}"#.utf8))
+        let answered = await pollUntil { report != nil }
+        XCTAssertTrue(answered)
+        XCTAssertEqual(report?["policy"] as? Bool, true, "the bundle carries no policy")
+        XCTAssertEqual(report?["evalRefused"] as? Bool, true, "the policy is not enforced")
+        XCTAssertEqual(report?["failures"] as? [String], [], "the boot failed to load or run something")
+        XCTAssertGreaterThan(report?["links"] as? Int ?? 0, 0)
+        XCTAssertEqual(report?["sheets"] as? Int, report?["links"] as? Int, "a stylesheet did not load")
+    }
+
     /// A page not yet shown lays out at its view's size, so what its script measures before the first frame holds.
     func testHiddenPageLaysOutAtTheViewSize() async throws {
         let chrome = ChromeView(frame: .zero)

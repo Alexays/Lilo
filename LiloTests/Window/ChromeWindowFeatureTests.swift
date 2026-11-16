@@ -20,10 +20,11 @@ final class ChromeWindowFeatureTests: XCTestCase {
 
         var chrome: ChromeView { controller.chromeView }
 
-        /// The value of a script expression in the page, as JSON gives it back.
-        func evaluate(_ expression: String) async throws -> Any? {
+        /// What a probe returns in the page for `arguments`, as JSON gives it back.
+        func evaluate(_ probe: Probe, _ arguments: Any...) async throws -> Any? {
             actions.removeAll { $0.action == "probeEval" }
-            chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: ["event": "probeEval", "expression": expression]))
+            let message: [String: Any] = ["event": "probeEval", "probe": "\(probe)", "arguments": arguments]
+            chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: message))
             _ = await pollUntil { self.actions.contains { $0.action == "probeEval" } }
             return actions.last { $0.action == "probeEval" }?.payload["value"]
         }
@@ -95,6 +96,111 @@ final class ChromeWindowFeatureTests: XCTestCase {
         }
     }
 
+    /// The page's DOM as the tests read it: functions compiled with the probe, as the interface's policy refuses code
+    /// made from strings.
+    enum Probe: String, CaseIterable {
+        case exists = "(selector) => document.querySelector(selector) !== null"
+        case text = "(selector) => document.querySelector(selector)?.textContent"
+        case rect = """
+            (selector) => {
+              const rect = document.querySelector(selector)?.getBoundingClientRect();
+              return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+            }
+            """
+        case rectList = """
+            (selector) => { const r = document.querySelector(selector)?.getBoundingClientRect(); return r ? [r.x, r.y, r.width, r.height] : null; }
+            """
+        case center = """
+            (selector) => {
+              const rect = document.querySelector(selector)?.getBoundingClientRect();
+              return rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
+            }
+            """
+        case editorImage = """
+            () => {
+              const image = document.querySelector(".screenshot-editor img.base");
+              if (!image?.complete || !image.naturalWidth) return null;
+              const rect = image.getBoundingClientRect();
+              const layer = document.querySelector(".screenshot-editor .anno-layer");
+              return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, naturalWidth: image.naturalWidth,
+                       naturalHeight: image.naturalHeight, viewBox: layer?.getAttribute("viewBox") ?? "" };
+            }
+            """
+        case annotationCount = "() => document.querySelectorAll('.screenshot-editor .anno-layer > *').length"
+        case copyButtonCenter = """
+            () => {
+              const button = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Copy");
+              const rect = button?.getBoundingClientRect();
+              return rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
+            }
+            """
+        case exportFailed = "() => document.body.innerText.includes('Could not export')"
+        case annotationRect = """
+            () => { const r = document.querySelector(".screenshot-editor .anno-layer rect"); return r ? [+r.getAttribute("x"), +r.getAttribute("y"), +r.getAttribute("width")] : null; }
+            """
+        case threadImages = """
+            () => [...document.querySelectorAll(".thread .thumb, .thread .unavailable")].map((element) => {
+              const rect = (element.querySelector("img") ?? element).getBoundingClientRect();
+              return { sized: element.matches(".sized"), failed: element.matches(".unavailable"), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+            })
+            """
+        case plusGlyphCenter = """
+            () => { const rect = document.querySelector(".new-tab-row .plus-glyph")?.getBoundingClientRect(); return rect ? [rect.x + rect.width / 2, rect.y + rect.height / 2] : null; }
+            """
+        case rowAndSpaceIcons = """
+            (tabId) => {
+              const row = document.querySelector(`[data-tab-id="${tabId}"]`)?.getBoundingClientRect();
+              const zone = document.querySelector(".space-icons")?.getBoundingClientRect();
+              return row && zone?.width ? { x: row.x + row.width / 2, y: row.y + row.height / 2,
+                                            zone: [zone.x, zone.y, zone.width, zone.height] } : null;
+            }
+            """
+        case labelRect = """
+            (text) => {
+              const label = [...document.querySelectorAll(".row .label")].find((label) => label.textContent.includes(text));
+              const rect = label?.getBoundingClientRect();
+              return rect?.width ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+            }
+            """
+        case openDialog = """
+            () => {
+              const dialog = document.querySelector("dialog[open]");
+              const rect = dialog?.getBoundingClientRect();
+              return rect?.width ? { modal: dialog.matches(":modal"), x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+            }
+            """
+        case fetchReleaseNotes = """
+            () => void fetch("/release-notes.json").then((response) => response.json())
+              .then((notes) => { globalThis.probeNotes = String(notes.version); }, (error) => { globalThis.probeNotes = "error: " + error; })
+            """
+        case releaseNotesVersion = "() => globalThis.probeNotes"
+        case toggles = """
+            () => [...document.querySelectorAll(".ui-toggle")].map((toggle) => {
+              const rect = toggle.querySelector(".ui-toggle-track").getBoundingClientRect();
+              return { checked: toggle.querySelector("input").matches(":checked"), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+            }).filter((track) => track.width > 0 && track.y > 0 && track.y < 680)
+            """
+        case elementAt = """
+            (x, y) => {
+              const element = document.elementFromPoint(x, y);
+              const editable = element.isContentEditable || (element.localName === "input" && !["button", "checkbox", "radio", "submit"].includes(element.type)) || element.localName === "textarea";
+              return [element.localName + "." + (element.classList[0] ?? ""), getComputedStyle(element).cursor, editable];
+            }
+            """
+        case activeElementName = "() => document.activeElement?.localName"
+        case observeToolbar = """
+            () => {
+              const toolbar = document.querySelector(".page-toolbar");
+              if (!toolbar?.querySelector(".url-trigger")) return false;
+              window.__mutations = 0;
+              new MutationObserver((records) => { window.__mutations += records.length; })
+                .observe(toolbar, { childList: true, subtree: true, characterData: true });
+              return true;
+            }
+            """
+        case mutations = "() => window.__mutations"
+    }
+
     /// An opaque PNG of `width` by `height` pixels in one color.
     private static func png(width: Int, height: Int, color: NSColor) throws -> Data {
         let rep = try XCTUnwrap(NSBitmapImageRep(
@@ -137,11 +243,12 @@ final class ChromeWindowFeatureTests: XCTestCase {
         }
         let probe = """
             (() => {
+              const probes = { \(Probe.allCases.map { "\($0): \($0.rawValue)" }.joined(separator: ",\n")) };
               const host = window.__liloHost, receive = host.receive;
               host.receive = (message) => {
                 if (message?.event !== "probeEval") return receive(message);
                 let value;
-                try { value = Function("return (" + message.expression + ")")(); } catch (error) { value = "error: " + error; }
+                try { value = probes[message.probe](...message.arguments); } catch (error) { value = "error: " + error; }
                 webkit.messageHandlers.lilo.postMessage({ action: "probeEval", payload: { value: value ?? null } });
               };
             })();
@@ -229,16 +336,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         shown.controller.editCopiedCapture(captureId: capture.id)
         var image: [String: Any]?
         let opened = await pollUntil {
-            image = try? await shown.evaluate("""
-                (() => {
-                  const image = document.querySelector(".screenshot-editor img.base");
-                  if (!image?.complete || !image.naturalWidth) return null;
-                  const rect = image.getBoundingClientRect();
-                  const layer = document.querySelector(".screenshot-editor .anno-layer");
-                  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, naturalWidth: image.naturalWidth,
-                           naturalHeight: image.naturalHeight, viewBox: layer?.getAttribute("viewBox") ?? "" };
-                })()
-                """) as? [String: Any]
+            image = try? await shown.evaluate(.editorImage) as? [String: Any]
             return image?["viewBox"] as? String == "0 0 400 300"
         }
         XCTAssertTrue(opened, "the editor never sized its layer to the capture: \(String(describing: image))")
@@ -274,16 +372,10 @@ final class ChromeWindowFeatureTests: XCTestCase {
         try shown.mouse(.leftMouseDragged, x: x + width / 2, y: y + height / 2)
         try shown.mouse(.leftMouseDragged, x: x + width * 3 / 4, y: y + height * 3 / 4)
         try shown.mouse(.leftMouseUp, x: x + width * 3 / 4, y: y + height * 3 / 4)
-        let drawn = await pollUntil { (try? await shown.evaluate("document.querySelectorAll('.screenshot-editor .anno-layer > *').length")) as? Int ?? 0 > 0 }
+        let drawn = await pollUntil { (try? await shown.evaluate(.annotationCount)) as? Int ?? 0 > 0 }
         XCTAssertTrue(drawn, "the drag drew no rectangle")
 
-        let button = try await shown.evaluate("""
-            (() => {
-              const button = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Copy");
-              const rect = button?.getBoundingClientRect();
-              return rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
-            })()
-            """)
+        let button = try await shown.evaluate(.copyButtonCenter)
         let copy = try XCTUnwrap(button as? [String: Any], "no Copy button")
         let copyX = try XCTUnwrap(copy["x"] as? Double), copyY = try XCTUnwrap(copy["y"] as? Double)
         try shown.mouse(.leftMouseDown, x: copyX, y: copyY)
@@ -291,7 +383,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         // The editor says when it cannot flatten the capture: no wait for a copy that never comes.
         let settled = await pollUntil {
             if shown.actions.contains(where: { $0.action == "screenshot.copy" }) { return true }
-            return (try? await shown.evaluate("document.body.innerText.includes('Could not export')")) as? Bool == true
+            return (try? await shown.evaluate(.exportFailed)) as? Bool == true
         }
         XCTAssertTrue(settled, "the copy neither reached the host nor failed")
         let url = shown.actions.last { $0.action == "screenshot.copy" }?.payload["dataURL"] as? String
@@ -305,9 +397,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         XCTAssertEqual(rep?.pixelsHigh, 300)
         XCTAssertTrue(Self.isRed(color(200, 150)), "the export's middle is \(String(describing: color(200, 150))), not the capture")
         // The rectangle as the editor holds it, in the capture's pixels.
-        let held = try await shown.evaluate("""
-            (() => { const r = document.querySelector(".screenshot-editor .anno-layer rect"); return r ? [+r.getAttribute("x"), +r.getAttribute("y"), +r.getAttribute("width")] : null; })()
-            """)
+        let held = try await shown.evaluate(.annotationRect)
         let box = try XCTUnwrap(held as? [Double], "no rectangle in the annotation layer")
         XCTAssertFalse(Self.isRed(color(Int(box[0] + box[2] / 2), Int(box[1]))), "the rectangle's top edge is not in the export")
     }
@@ -332,12 +422,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         ].map { ACPConnection.Payload(value: ["sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": $0]) }
         var images: [[String: Any]] = []
         let settled = await pollUntil {
-            images = (try? await shown.evaluate("""
-                [...document.querySelectorAll(".thread .thumb, .thread .unavailable")].map((element) => {
-                  const rect = (element.querySelector("img") ?? element).getBoundingClientRect();
-                  return { sized: element.matches(".sized"), failed: element.matches(".unavailable"), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-                })
-                """)) as? [[String: Any]] ?? []
+            images = (try? await shown.evaluate(.threadImages)) as? [[String: Any]] ?? []
             return images.count == 2 && images.allSatisfy { $0["sized"] as? Bool == true || $0["failed"] as? Bool == true }
         }
         XCTAssertTrue(settled, "the thread never showed both images: \(images)")
@@ -372,12 +457,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         for selector in [".new-tab-row .plus-glyph", ".download-btn-wrap .download-arrow"] {
             var found: [String: Any]?
             _ = await pollUntil {
-                found = try? await shown.evaluate("""
-                    (() => {
-                      const rect = document.querySelector(\(String(reflecting: selector)))?.getBoundingClientRect();
-                      return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
-                    })()
-                    """) as? [String: Any]
+                found = try? await shown.evaluate(.rect, selector) as? [String: Any]
                 return found != nil
             }
             let box = try XCTUnwrap(found, "nothing matches \(selector)")
@@ -449,9 +529,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let shown = try await show()
         defer { shown.close() }
         shown.controller.bridgeRouter.send(event: "defaultBrowserStatusLoaded", data: ["isDefault": true, "shouldInvite": false])
-        let found = try await shown.evaluate("""
-            (() => { const rect = document.querySelector(".new-tab-row .plus-glyph")?.getBoundingClientRect(); return rect ? [rect.x + rect.width / 2, rect.y + rect.height / 2] : null; })()
-            """)
+        let found = try await shown.evaluate(.plusGlyphCenter)
         let plus = try XCTUnwrap(found as? [Double], "no new-tab row")
         try await idle(shown)
         // Everything but the top rows, where the hover shows.
@@ -483,7 +561,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         shown.controller.bridgeRouter.send(event: "sessionRestoreDegraded", data: ["spaceName": "S"])
         // The notice sits over the top of the page.
         let played = try await sample(shown, NSRect(x: 0, y: 0, width: 1000, height: 160), since: start)
-        let capsule = (try await shown.evaluate("document.querySelector('.notice-capsule') !== null")) as? Bool
+        let capsule = (try await shown.evaluate(.exists, ".notice-capsule")) as? Bool
         XCTAssertEqual(capsule, true, "the notice never showed")
         let started = try XCTUnwrap(played.started, "the notice started no display link")
         XCTAssertLessThan(started, .milliseconds(100), "the display link started late")
@@ -508,14 +586,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         try await idle(shown)
         var found: [String: Any]?
         _ = await pollUntil {
-            found = try? await shown.evaluate("""
-                (() => {
-                  const row = document.querySelector('[data-tab-id="\(tabId.uuidString)"]')?.getBoundingClientRect();
-                  const zone = document.querySelector(".space-icons")?.getBoundingClientRect();
-                  return row && zone?.width ? { x: row.x + row.width / 2, y: row.y + row.height / 2,
-                                                zone: [zone.x, zone.y, zone.width, zone.height] } : null;
-                })()
-                """) as? [String: Any]
+            found = try? await shown.evaluate(.rowAndSpaceIcons, tabId.uuidString) as? [String: Any]
             return found != nil
         }
         let row = try XCTUnwrap(found, "no row for the tab, or no spaces in the bottom bar")
@@ -526,7 +597,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         for step in [3.0, 8, 14, 20] { try shown.mouse(.leftMouseDragged, x: x, y: y + step) }
         defer { try? shown.mouse(.leftMouseUp, x: x, y: y + 20) }
         let played = try await sample(shown, NSRect(x: zone[0], y: zone[1], width: zone[2], height: zone[3]).insetBy(dx: -2, dy: -2), since: start)
-        let opened = (try await shown.evaluate("document.querySelector('.space-icons.drag-active') !== null")) as? Bool
+        let opened = (try await shown.evaluate(.exists, ".space-icons.drag-active")) as? Bool
         XCTAssertEqual(opened, true, "the drag opened no drop zone")
         let started = try XCTUnwrap(played.started, "the drag started no display link")
         XCTAssertLessThan(started, .milliseconds(100), "the display link started late")
@@ -544,13 +615,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         shown.controller.bridgeRouter.send(event: "openHistory", data: [:])
         var label: [String: Any]?
         let listed = await pollUntil {
-            label = try? await shown.evaluate("""
-                (() => {
-                  const label = [...document.querySelectorAll(".row .label")].find((label) => label.textContent.includes("Alpha page"));
-                  const rect = label?.getBoundingClientRect();
-                  return rect?.width ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
-                })()
-                """) as? [String: Any]
+            label = try? await shown.evaluate(.labelRect, "Alpha page") as? [String: Any]
             return label != nil
         }
         XCTAssertTrue(listed, "the history view never listed the visit")
@@ -572,13 +637,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         shown.controller.bridgeRouter.send(event: "openClearBrowsingData", data: [:])
         var found: [String: Any]?
         let opened = await pollUntil {
-            found = try? await shown.evaluate("""
-                (() => {
-                  const dialog = document.querySelector("dialog[open]");
-                  const rect = dialog?.getBoundingClientRect();
-                  return rect?.width ? { modal: dialog.matches(":modal"), x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
-                })()
-                """) as? [String: Any]
+            found = try? await shown.evaluate(.openDialog) as? [String: Any]
             return found != nil
         }
         XCTAssertTrue(opened, "no open dialog")
@@ -596,13 +655,10 @@ final class ChromeWindowFeatureTests: XCTestCase {
     func testWhatsNewReadsItsReleaseNotes() async throws {
         let shown = try await show()
         defer { shown.close() }
-        _ = try await shown.evaluate("""
-            void fetch("/release-notes.json").then((response) => response.json())
-              .then((notes) => { globalThis.probeNotes = String(notes.version); }, (error) => { globalThis.probeNotes = "error: " + error; })
-            """)
+        _ = try await shown.evaluate(.fetchReleaseNotes)
         var version: String?
         _ = await pollUntil {
-            version = try? await shown.evaluate("globalThis.probeNotes") as? String
+            version = try? await shown.evaluate(.releaseNotesVersion) as? String
             return version != nil
         }
         let notes = try XCTUnwrap(version, "the fetch never settled")
@@ -610,7 +666,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         shown.controller.bridgeRouter.send(event: "openWhatsNew", data: ["version": notes, "automatic": false])
         var shownVersion: String?
         _ = await pollUntil {
-            shownVersion = try? await shown.evaluate("document.querySelector('.release-version')?.textContent") as? String
+            shownVersion = try? await shown.evaluate(.text, ".release-version") as? String
             return shownVersion != nil
         }
         XCTAssertTrue(shownVersion?.contains(notes) == true, "the sheet shows \(String(describing: shownVersion)), not \(notes)")
@@ -624,12 +680,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         shown.controller.bridgeRouter.send(event: "openSettings", data: [:])
         var tracks: [[String: Any]] = []
         let opened = await pollUntil {
-            tracks = (try? await shown.evaluate("""
-                [...document.querySelectorAll(".ui-toggle")].map((toggle) => {
-                  const rect = toggle.querySelector(".ui-toggle-track").getBoundingClientRect();
-                  return { checked: toggle.querySelector("input").matches(":checked"), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-                }).filter((track) => track.width > 0 && track.y > 0 && track.y < 680)
-                """)) as? [[String: Any]] ?? []
+            tracks = (try? await shown.evaluate(.toggles)) as? [[String: Any]] ?? []
             return tracks.contains { $0["checked"] as? Bool == true }
         }
         XCTAssertTrue(opened, "the settings show no checked switch: \(tracks)")
@@ -660,16 +711,11 @@ final class ChromeWindowFeatureTests: XCTestCase {
         for _ in 0..<12 { tabs += [try XCTUnwrap(shown.controller.createTabStateFirst(url: URL(string: "about:blank"), activate: false)?.id)] }
         // Below the default browser drawer, which covers the first rows of the list in a test host.
         let row = "[data-tab-id=\"\(tabs[10].uuidString)\"]"
-        _ = await pollUntil { (try? await shown.evaluate("document.querySelector(\(String(reflecting: row))) !== null")) as? Bool == true }
+        _ = await pollUntil { (try? await shown.evaluate(.exists, row)) as? Bool == true }
         _ = await pollUntil { shown.chrome.link == nil }
         let window = try XCTUnwrap(shown.controller.window)
         func point(_ selector: String) async throws -> NSPoint {
-            let found = try await shown.evaluate("""
-                (() => {
-                  const rect = document.querySelector(\(String(reflecting: selector)))?.getBoundingClientRect();
-                  return rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
-                })()
-                """)
+            let found = try await shown.evaluate(.center, selector)
             let rect = try XCTUnwrap(found as? [String: Any], "nothing matches \(selector)")
             return NSPoint(x: try XCTUnwrap(rect["x"] as? Double), y: try XCTUnwrap(rect["y"] as? Double))
         }
@@ -684,13 +730,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             shown.chrome.mouseMoved(with: event)
             _ = await pollUntil { shown.chrome.link == nil }
             guard shown.chrome.takesPoint(point) else { return (NSCursor.current, .arrow, "content") }
-            let hit = try await shown.evaluate("""
-                (() => {
-                  const element = document.elementFromPoint(\(point.x), \(point.y));
-                  const editable = element.isContentEditable || (element.localName === "input" && !["button", "checkbox", "radio", "submit"].includes(element.type)) || element.localName === "textarea";
-                  return [element.localName + "." + (element.classList[0] ?? ""), getComputedStyle(element).cursor, editable];
-                })()
-                """) as? [Any]
+            let hit = try await shown.evaluate(.elementAt, point.x, point.y) as? [Any]
             let css = hit?[1] as? String ?? ""
             let expected: NSCursor = switch css {
             case "pointer": .pointingHand
@@ -711,7 +751,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         XCTAssertEqual(content.shown, .arrow, "the chrome's cursor stays over the content")
 
         shown.controller.openLocation(nil)
-        let opened = await pollUntil { (try? await shown.evaluate("document.activeElement?.localName")) as? String == "input" }
+        let opened = await pollUntil { (try? await shown.evaluate(.activeElementName)) as? String == "input" }
         XCTAssertTrue(opened, "the command bar has no field")
         // The window is not key in a test host: the field holds the focus, but `:focus` does not match.
         let field = try await move(to: try await point("input.command-bar-input"))
@@ -733,9 +773,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         _ = shown.controller.createTabStateFirst(url: URL(string: "about:blank"))
         shown.controller.closeTabStateFirst(id: favorite)
         func rect(_ selector: String) async throws -> NSRect? {
-            let found = try await shown.evaluate("""
-                (() => { const r = document.querySelector(\(String(reflecting: selector)))?.getBoundingClientRect(); return r ? [r.x, r.y, r.width, r.height] : null; })()
-                """) as? [Double]
+            let found = try await shown.evaluate(.rectList, selector) as? [Double]
             return found.map { NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
         }
         var tile: NSRect?
@@ -759,7 +797,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         XCTAssertTrue(opened, "no glance of the favorite; the chrome asked: \(shown.actions.map(\.action).filter { $0.contains("Glance") || $0.contains("Zone") })")
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(shown.controller.tabGlance.engineId, favorite, "the glance closed under a resting pointer: \(shown.actions.map(\.action).filter { $0.contains("Glance") })")
-        let card = (try await shown.evaluate("document.querySelector('.tab-preview-card.glance') !== null")) as? Bool
+        let card = (try await shown.evaluate(.exists, ".tab-preview-card.glance")) as? Bool
         XCTAssertEqual(card, true, "the chrome shows no glance card")
         let page = try XCTUnwrap(shown.controller.tabManager.engineTab(for: favorite)?.view.superview)
         XCTAssertFalse(page.isHidden, "the favorite's page is not shown over the card")
@@ -776,25 +814,16 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let shown = try await show(layout: TabLayout(position: .right, address: .page), url: URL(string: "about:blank"))
         defer { shown.close() }
         let observing = await pollUntil {
-            (try? await shown.evaluate("""
-                (() => {
-                  const toolbar = document.querySelector(".page-toolbar");
-                  if (!toolbar?.querySelector(".url-trigger")) return false;
-                  window.__mutations = 0;
-                  new MutationObserver((records) => { window.__mutations += records.length; })
-                    .observe(toolbar, { childList: true, subtree: true, characterData: true });
-                  return true;
-                })()
-                """)) as? Bool == true
+            (try? await shown.evaluate(.observeToolbar)) as? Bool == true
         }
         XCTAssertTrue(observing, "no page toolbar")
-        let balanced = (try await shown.evaluate("document.querySelector('.page-toolbar [style*=\"--address-balance\"]') !== null")) as? Bool
+        let balanced = (try await shown.evaluate(.exists, ".page-toolbar [style*=\"--address-balance\"]")) as? Bool
         XCTAssertEqual(balanced, true, "the toolbar never balanced its address")
         let tabId = try XCTUnwrap(shown.controller.tabManager.activeOpenTabId)
         shown.controller.enqueueVisibleTabUpdate(shown.controller.updateRuntimeTab(id: tabId) { $0.url = URL(string: "https://a.example/") })
         let observed = await pollUntil {
-            let text = try? await shown.evaluate("document.querySelector('.page-toolbar .url-trigger')?.textContent ?? ''") as? String
-            let count = try? await shown.evaluate("window.__mutations") as? Int
+            let text = try? await shown.evaluate(.text, ".page-toolbar .url-trigger") as? String
+            let count = try? await shown.evaluate(.mutations) as? Int
             return text?.contains("a.example") == true && (count ?? 0) > 0
         }
         XCTAssertTrue(observed, "the address changed without a mutation record, or did not change")

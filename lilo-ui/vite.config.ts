@@ -13,20 +13,22 @@ function cspPlugin(): Plugin {
 			const htmlAsset = bundle[htmlKey];
 			if (htmlAsset.type !== "asset") return;
 
-			// Strict CSP for the privileged chrome web view, served over lilo-chrome://
-			// (ChromeUISchemeHandler). 'self' covers the entry script, lazy chunks and the
-			// stylesheet; style-src keeps 'unsafe-inline' for style attributes (pager pane
-			// opacity/blur); img-src adds 'self' for the native file icons the scheme serves;
-			// img-src/font-src allow data: for inline assets and future @font-face; connect-src 'self' covers Vite's modulepreload polyfill fetches.
+			// Strict CSP for the privileged chrome, served over lilo-chrome://ui/
+			// (ChromeUIResources). Where the scheme's origin is opaque (Stitch), 'self' matches
+			// nothing: `lilo-chrome:` covers the entry script, lazy chunks and the stylesheet;
+			// style-src keeps 'unsafe-inline' for style attributes (pager pane opacity/blur);
+			// img-src covers the native file icons the scheme serves; img-src/font-src allow
+			// data: for inline assets and future @font-face; connect-src covers Vite's
+			// modulepreload polyfill fetches.
 			// Build-only (`generateBundle` never runs in `vite dev`), so HMR is unaffected.
 			const csp =
 				"default-src 'none'; " +
-				"script-src 'self'; " +
-				"style-src 'self' 'unsafe-inline'; " +
-				"img-src 'self' data: blob:; " +
-				"media-src 'self'; " +
+				"script-src 'self' lilo-chrome:; " +
+				"style-src 'self' lilo-chrome: 'unsafe-inline'; " +
+				"img-src 'self' lilo-chrome: data: blob:; " +
+				"media-src 'self' lilo-chrome:; " +
 				"font-src data:; " +
-				"connect-src 'self'; " +
+				"connect-src 'self' lilo-chrome:; " +
 				"base-uri 'none'; " +
 				"form-action 'none'";
 			htmlAsset.source = (htmlAsset.source as string).replace(
