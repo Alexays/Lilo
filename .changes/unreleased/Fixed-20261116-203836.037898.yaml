@@ -1,0 +1,3 @@
+kind: Fixed
+body: Clicking another Space slides to it smoothly to the end instead of jumping there halfway.
+time: 2026-11-16T20:38:36.037898+01:00

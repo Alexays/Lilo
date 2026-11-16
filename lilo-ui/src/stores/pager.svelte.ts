@@ -51,6 +51,7 @@ let pagerWidth = 0;
 let pagerResizeObserver: ResizeObserver | undefined;
 let removePagerListeners: (() => void) | undefined;
 let programmaticScrollTargetId: string | null = null;
+let smoothScrollTargetId: string | null = null;
 const scrollFrame = createFrameScheduler();
 const programmaticReleaseFrame = createFrameScheduler();
 let pendingSettleTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -404,12 +405,15 @@ function syncPagerToSpace(
 		return;
 	}
 
-	pagerElement.scrollTo({ left: targetLeft, behavior: prefersReducedMotion() ? "instant" : behavior });
+	const instant = prefersReducedMotion();
+	smoothScrollTargetId = !instant && behavior === "smooth" ? targetId : null;
+	pagerElement.scrollTo({ left: targetLeft, behavior: instant ? "instant" : behavior });
 	updateVirtualIndex();
 }
 
 function settlePagerAfterScroll(): void {
 	scrollFrame.cancel();
+	smoothScrollTargetId = null;
 
 	if (cancelPagerSwipeForSidebarDnd()) {
 		return;
@@ -652,6 +656,7 @@ function lockPagerToSpace(targetId: string): void {
 
 function releaseProgrammaticScrollLock(): void {
 	programmaticScrollTargetId = null;
+	smoothScrollTargetId = null;
 	_isScrolling = false;
 }
 
@@ -817,7 +822,13 @@ function forcePagerToSpace(
 	const targetLeft = getTargetLeftForSpace(targetId, spaces);
 	if (targetLeft === null) return;
 
-	if (Math.abs(pagerElement.scrollLeft - targetLeft) >= pagerSnapTolerance) {
+	// Setting the position would cut short the smooth scroll still running to this target.
+	const smoothScrollRunning =
+		smoothScrollTargetId === targetId && programmaticScrollTargetId === targetId;
+	if (
+		!smoothScrollRunning &&
+		Math.abs(pagerElement.scrollLeft - targetLeft) >= pagerSnapTolerance
+	) {
 		pagerElement.scrollLeft = targetLeft;
 	}
 

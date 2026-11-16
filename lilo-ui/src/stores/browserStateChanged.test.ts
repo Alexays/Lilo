@@ -689,3 +689,96 @@ test("full state without favicons keeps the favicons the store already holds", a
 		"data:image/png;base64,moving",
 	);
 });
+
+test("the host's answer to a clicked space lets the pager's smooth scroll finish", async () => {
+	const posted = stubBridgeWindow();
+	(globalThis as { document?: unknown }).document = {
+		documentElement: { classList: { contains: () => false } },
+	};
+	const frames: FrameRequestCallback[] = [];
+	(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = (
+		callback: FrameRequestCallback,
+	) => frames.push(callback);
+	(globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame = () => {};
+	(globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+		observe() {}
+		disconnect() {}
+	};
+	const runFrames = () => {
+		for (let frame = 0; frame < 10 && frames.length > 0; frame++) {
+			for (const callback of frames.splice(0)) callback(0);
+		}
+	};
+
+	const loadStore = await freshStores();
+	const { applySpaceInitialState, initSpaceStore } =
+		await loadStore("/src/stores/spaces.svelte.ts");
+	const { initPagerStore, setSpacePagerElement, switchSpaceAnimated } =
+		await loadStore("/src/stores/pager.svelte.ts");
+
+	const space = (id: string, sortOrder: number) => ({
+		id,
+		name: id,
+		icon: "S",
+		color: "#5865f2",
+		profileId: "profile",
+		isPrivate: false,
+		sortOrder,
+	});
+	applySpaceInitialState({
+		activeSpaceId: "home",
+		activeTabId: "",
+		sidebarWidth: 0,
+		sidebarVisible: true,
+		spaces: [space("home", 0), space("work", 1)],
+		tabs: [],
+		folders: [],
+		treeItems: [],
+	} satisfies BridgeInitialStatePayload);
+	initSpaceStore();
+	initPagerStore();
+
+	// A smooth scrollTo starts the scroll; the frames below move it.
+	const listeners = new Map<string, EventListener>();
+	const smoothScrolls: number[] = [];
+	const pagerElement = {
+		clientWidth: 320,
+		scrollLeft: 0,
+		onscrollend: null,
+		addEventListener(type: string, listener: EventListener) {
+			listeners.set(type, listener);
+		},
+		removeEventListener() {},
+		scrollTo({ left, behavior }: ScrollToOptions) {
+			if (behavior === "smooth") smoothScrolls.push(left ?? 0);
+			else this.scrollLeft = left ?? 0;
+		},
+	};
+	setSpacePagerElement(pagerElement as unknown as HTMLDivElement);
+	runFrames();
+
+	switchSpaceAnimated("work");
+	assert.deepEqual(smoothScrolls, [320]);
+	pagerElement.scrollLeft = 200;
+	listeners.get("scroll")?.(new Event("scroll"));
+	runFrames();
+	const switchMessage = posted.find((message) => message.action === "switchSpace");
+	assert.equal(switchMessage?.payload.id, "work");
+
+	const receive = (globalThis as { window: { __lilo: { receive(msg: unknown): void } } })
+		.window.__lilo.receive;
+	receive({
+		event: "browserStateChanged",
+		changedSpaceId: "work",
+		transitionId: String(switchMessage?.payload.transitionId),
+		states: [{ spaceId: "work", activeTabId: "", tabs: [], folders: [], treeItems: [] }],
+	});
+	runFrames();
+	assert.equal(pagerElement.scrollLeft, 200, "the answer cut the smooth scroll short");
+
+	// Once the scroll ends a few pixels short, the pager is set on the page exactly.
+	pagerElement.scrollLeft = 318;
+	listeners.get("scrollend")?.(new Event("scrollend"));
+	runFrames();
+	assert.equal(pagerElement.scrollLeft, 320);
+});
