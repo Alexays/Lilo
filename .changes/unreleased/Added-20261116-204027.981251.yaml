@@ -1,0 +1,3 @@
+kind: Added
+body: In Lilo's own fields, the Control-key editing shortcuts (Control-A, Control-E, Control-K, Control-Y and the others) work, hovering a button shows its tooltip, Edit > Delete works and the Edit menu enables Copy, Cut, Undo and Redo only when they apply, and the interface follows your accent color, Increase Contrast and a change of time zone.
+time: 2026-11-16T20:40:27.981251+01:00

@@ -66,9 +66,23 @@ final class StitchContextRef {
         var handle: StitchContext = 0
         try StitchError.check(unsafe stitch_context_create_with(&options, &handle))
         self.handle = handle
+        timeZoneObserver = NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { StitchContextRef.shared?.timeZoneChanged() }
+        }
+    }
+
+    private var timeZoneObserver: (any NSObjectProtocol)?
+
+    /// The pages see the system's new zone; the next page loads ask for it, as `TimeZone.current` then gives it.
+    private func timeZoneChanged() {
+        NSTimeZone.resetSystemTimeZone()
+        let zone = TimeZone.current.identifier
+        let status = zone.withCString { unsafe stitch_context_set_time_zone(handle, StitchText(text: $0, length: zone.utf8.count)) }
+        if status != STITCH_OK { logger.error("stitch time zone \(zone, privacy: .public): status \(status.rawValue)") }
     }
 
     isolated deinit {
+        if let timeZoneObserver { NotificationCenter.default.removeObserver(timeZoneObserver) }
         let status = stitch_context_destroy(handle)
         if status != STITCH_OK { logger.error("stitch context destroy: status \(status.rawValue)") }
     }
@@ -156,6 +170,28 @@ final class StitchScriptPage {
 
     func setReducedMotion(_ reduce: Bool) throws { try StitchError.check(stitch_page_set_reduced_motion(handle, reduce ? 1 : 0)) }
 
+    func setContrast(more: Bool) throws { try StitchError.check(stitch_page_set_contrast(handle, more ? 1 : 0)) }
+
+    /// The system's accent and selection colors, each 0xRRGGBBAA in sRGB.
+    func setSystemColors(accent: UInt32, highlight: UInt32, inactiveHighlight: UInt32) throws {
+        try StitchError.check(stitch_page_set_system_colors(handle, accent, highlight, inactiveHighlight))
+    }
+
+    /// The `title` under the pointer, empty for none.
+    func pointerTitle() throws -> String {
+        var title = unsafe StitchText()
+        try StitchError.check(unsafe stitch_page_pointer_title(handle, &title))
+        return unsafe title.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: title.length), encoding: .utf8) ?? "" } ?? ""
+    }
+
+    /// What the Edit menu validates against: a selection, an editable focus, undo and redo.
+    func editState() throws -> StitchEditState {
+        var state = StitchEditState()
+        state.size = UInt32(MemoryLayout<StitchEditState>.stride)
+        try StitchError.check(unsafe stitch_page_edit_state(handle, &state))
+        return state
+    }
+
     /// Whether the page takes the point, in CSS pixels, or lets it through to what is under it.
     func takesPoint(x: Float, y: Float) throws -> Bool {
         var kind = STITCH_HIT_NONE
@@ -221,21 +257,23 @@ final class StitchScriptPage {
         var code = ""
         /// Made by the host, not the user: it grants no user activation.
         var isHost = false
+        /// A key down's editor commands from the system's key bindings, as Chrome names them, joined by ','.
+        var commands = ""
     }
 
     func input(_ input: Input) throws {
         let status = input.key.withCString { key in
-            input.code.withCString { code in
+            input.code.withCString { code in input.commands.withCString { commands in
                 var event = unsafe StitchInputEvent(
                     size: UInt32(MemoryLayout<StitchInputEvent>.stride), kind: input.kind, x: input.x, y: input.y,
                     dx: input.dx, dy: input.dy, button: input.button, click_count: input.clickCount, buttons: input.buttons,
                     modifiers: input.modifiers, key: StitchText(text: key, length: input.key.utf8.count),
                     code: StitchText(text: code, length: input.code.utf8.count), location: 0, repeat: input.isRepeat ? 1 : 0,
                     timestamp_ns: input.timestamp, flags: input.isHost ? UInt32(STITCH_INPUT_FLAG_HOST) : 0,
-                    commands: StitchText(), wheel_phase: input.wheelPhase.rawValue
+                    commands: StitchText(text: commands, length: input.commands.utf8.count), wheel_phase: input.wheelPhase.rawValue
                 )
                 return unsafe stitch_page_input(handle, &event)
-            }
+            } }
         }
         try StitchError.check(status)
     }

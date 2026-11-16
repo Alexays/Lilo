@@ -592,9 +592,14 @@ final class ChromeViewTests: XCTestCase {
         let field = NSRect(x: 300, y: 200, width: 300, height: 60)
         let red = { (r: Int, g: Int, b: Int) in r > 200 && g < 60 && b < 60 }
         let green = { (r: Int, g: Int, b: Int) in g > 200 && r < 80 && b < 80 }
-        // The selection's color: tinted when active, grey (no tint) when not, against the field's white and its black text.
+        // The selection's color: tinted when active, the system's inactive selection grey when not.
         let tinted = { (r: Int, g: Int, b: Int) in max(r, g, b) - min(r, g, b) > 30 }
-        let grey = { (r: Int, g: Int, b: Int) in max(r, g, b) - min(r, g, b) < 8 && r > 120 && r < 235 }
+        var inactive = [0, 0, 0]
+        chrome.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let color = NSColor.unemphasizedSelectedTextBackgroundColor.usingColorSpace(.sRGB)
+            inactive = [color?.redComponent, color?.greenComponent, color?.blueComponent].map { Int((($0 ?? 0) * 255).rounded()) }
+        }
+        let grey = { (r: Int, g: Int, b: Int) in zip([r, g, b], inactive).allSatisfy { abs($0 - $1) <= 6 } }
         /// Whether a frame drawn over the next 1.2 s, the caret's blink included, has a green pixel in the field.
         func caretShows() async -> Bool {
             await pollUntil(timeout: 1.2) { count(field, green) > 0 }

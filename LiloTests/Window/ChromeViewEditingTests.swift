@@ -50,7 +50,7 @@ final class ChromeViewEditingTests: XCTestCase {
             (() => {
               const host = window.__liloHost, receive = host.receive;
               const log = [];
-              let field;
+              let field, accent;
               const post = (payload) => webkit.messageHandlers.lilo.postMessage({ action: "probeState", payload });
               const read = () => navigator.clipboard.readText().then((text) => log.push("read:" + text), (error) => log.push("readError:" + error.name));
               for (const type of ["compositionstart", "compositionupdate", "compositionend", "copy", "cut", "paste", "mousedown", "click", "contextmenu"]) {
@@ -60,7 +60,7 @@ final class ChromeViewEditingTests: XCTestCase {
               addEventListener("paste", read, true);
               const state = () => ({
                 value: field?.value ?? null, start: field?.selectionStart ?? -1, end: field?.selectionEnd ?? -1,
-                focused: !!field && document.activeElement === field, log: log.slice(),
+                focused: !!field && document.activeElement === field, log: log.slice(), accent,
               });
               host.receive = (message) => {
                 switch (message?.event) {
@@ -71,6 +71,20 @@ final class ChromeViewEditingTests: XCTestCase {
                     field.focus();
                     return post(state());
                   case "probeState": return post(state());
+                  case "probeTitled": {
+                    const titled = document.createElement("div");
+                    titled.title = "Made-up title";
+                    titled.style.cssText = "position: fixed; left: 300px; top: 200px; width: 100px; height: 50px; z-index: 2147483647";
+                    document.body.append(titled);
+                    return post(state());
+                  }
+                  case "probeAccent": {
+                    const swatch = document.createElement("div");
+                    swatch.style.color = "AccentColor";
+                    document.body.append(swatch);
+                    accent = getComputedStyle(swatch).color;
+                    return post(state());
+                  }
                   case "probeWrite": navigator.clipboard.writeText(message.text); return post(state());
                   case "probeRead": read(); return post(state());
                   default: return receive(message);
@@ -233,6 +247,94 @@ final class ChromeViewEditingTests: XCTestCase {
         XCTAssertTrue(cut)
         let log = try await field.log()
         XCTAssertTrue(["paste:", "copy:", "cut:"].allSatisfy(log.contains), "events \(log)")
+    }
+
+    /// The Emacs bindings of the system's key map reach the field as its editor commands: Control-A to the line's start,
+    /// Control-K to kill to its end, Control-Y to yank it back.
+    func testKeyBindingsRunTheirEditorCommands() async throws {
+        let field = try await field()
+        let none = NSRange(location: NSNotFound, length: 0)
+        field.chrome.insertText("hello world", replacementRange: none)
+        let typed = await pollUntil { (try? await field.value()) == "hello world" }
+        XCTAssertTrue(typed)
+        func control(_ letter: String, _ keyCode: UInt16) throws {
+            let control = String(UnicodeScalar(UInt8(letter.unicodeScalars.first!.value) - 96))
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                field.window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [.control], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: field.window.windowNumber, context: nil, characters: control, charactersIgnoringModifiers: letter,
+                    isARepeat: false, keyCode: keyCode
+                )))
+            }
+        }
+        try control("a", 0)
+        let start = await pollUntil { (try? await field.state())?["start"] as? Int == 0 }
+        XCTAssertTrue(start, "Control-A did not move the caret to the line's start")
+        try control("k", 40)
+        let killed = await pollUntil { (try? await field.value()) == "" }
+        XCTAssertTrue(killed, "Control-K did not kill to the line's end")
+        try control("y", 16)
+        let yanked = await pollUntil { (try? await field.value()) == "hello world" }
+        XCTAssertTrue(yanked, "Control-Y did not yank the killed text back")
+    }
+
+    /// The Edit menu follows the page's edit state: Undo once something was typed, Copy, Cut and Delete over a selection
+    /// only; Delete removes the selection.
+    func testEditMenuFollowsTheEditStateAndDeletes() async throws {
+        let field = try await field()
+        let chrome = field.chrome
+        let item = { (action: Selector) in NSMenuItem(title: "", action: action, keyEquivalent: "") }
+        XCTAssertFalse(chrome.validateMenuItem(item(#selector(ChromeView.undo(_:)))), "Undo is on before any edit")
+        chrome.insertText("hello", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let typed = await pollUntil { (try? await field.value()) == "hello" }
+        XCTAssertTrue(typed)
+        XCTAssertTrue(chrome.validateMenuItem(item(#selector(ChromeView.undo(_:)))), "Undo is off after typing")
+        XCTAssertFalse(chrome.validateMenuItem(item(#selector(ChromeView.redo(_:)))), "Redo is on with nothing undone")
+        for action in [#selector(ChromeView.copy(_:)), #selector(ChromeView.cut(_:)), #selector(ChromeView.delete(_:))] {
+            XCTAssertFalse(chrome.validateMenuItem(item(action)), "\(action) is on at a caret")
+        }
+        XCTAssertTrue(field.window.firstResponder?.tryToPerform(#selector(ChromeView.selectAll(_:)), with: nil) == true)
+        for action in [#selector(ChromeView.copy(_:)), #selector(ChromeView.cut(_:)), #selector(ChromeView.delete(_:))] {
+            XCTAssertTrue(chrome.validateMenuItem(item(action)), "\(action) is off over a selection")
+        }
+        XCTAssertTrue(field.window.firstResponder?.tryToPerform(#selector(ChromeView.delete(_:)), with: nil) == true)
+        let deleted = await pollUntil { (try? await field.value()) == "" }
+        XCTAssertTrue(deleted, "Delete did not remove the selection")
+    }
+
+    /// The `title` under the pointer becomes the view's tooltip, which AppKit shows at the pointer, and goes as it leaves.
+    func testTitleUnderThePointerIsTheTooltip() async throws {
+        let field = try await field()
+        let chrome = field.chrome
+        try field.deliver(["event": "probeTitled"])
+        _ = try await field.state()
+        func move(_ x: CGFloat, _ y: CGFloat) throws {
+            chrome.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(
+                with: .mouseMoved, location: chrome.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: field.window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 0, pressure: 0
+            )))
+        }
+        try move(350, 225)
+        let shown = await pollUntil { chrome.toolTip == "Made-up title" }
+        XCTAssertTrue(shown, "tooltip \(String(describing: chrome.toolTip))")
+        try move(500, 350)
+        let gone = await pollUntil { chrome.toolTip == nil }
+        XCTAssertTrue(gone, "tooltip \(String(describing: chrome.toolTip)) outside the titled element")
+    }
+
+    /// AccentColor is the system's accent as the view's appearance resolves it, not Chrome's fixed blue.
+    func testAccentColorIsTheSystems() async throws {
+        let field = try await field()
+        try field.deliver(["event": "probeAccent"])
+        var expected = ""
+        field.chrome.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB)
+            let channels = [accent?.redComponent, accent?.greenComponent, accent?.blueComponent].map { Int((($0 ?? 0) * 255).rounded()) }
+            expected = "rgb(\(channels[0]), \(channels[1]), \(channels[2]))"
+        }
+        let accent = try await field.state()["accent"] as? String
+        XCTAssertEqual(accent, expected)
     }
 
     /// A Control-click is AppKit's secondary click: the page sees a right button press and its contextmenu, no click.

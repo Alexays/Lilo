@@ -48,6 +48,9 @@ final class ChromeView: NSView {
     private(set) var holdsPress = false
     /// The left button went down with Control, AppKit's secondary click: the page gets the right button until it is up.
     private var controlClick = false
+    /// While a key down's bindings are interpreted: its editor commands, and its text calls, which follow the key down.
+    private var keyCommands: [String]?
+    private var keyTextCalls: [() -> Void] = []
     private static let surfaceCount = 3
     /// The page's size in device pixels: the part of the surfaces it draws, from their top left.
     private var pageSize = (width: 0, height: 0)
@@ -88,9 +91,10 @@ final class ChromeView: NSView {
         wakeTarget.view = self
         NotificationCenter.default.addObserver(self, selector: #selector(powerStateChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(reduceMotionChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+            self, selector: #selector(accessibilityDisplayChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
         )
         NotificationCenter.default.addObserver(self, selector: #selector(scrollerStyleChanged), name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged), name: NSColor.systemColorsDidChangeNotification, object: nil)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         layer?.contentsGravity = .topLeft
@@ -115,7 +119,9 @@ final class ChromeView: NSView {
         try page.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
         try page.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled)
         try page.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        try page.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         self.page = page
+        systemColorsChanged()
         isShown = false
         updateVisibility()
         drain()
@@ -205,6 +211,12 @@ final class ChromeView: NSView {
         run { wake = try page?.wake() }
         guard let wake, !failed else { return stopFrames() }
         cursor = Self.cursor(wake.cursor)
+        if wake.title_changed != 0 {
+            var title = ""
+            run { title = try page?.pointerTitle() ?? "" }
+            // AppKit's own tooltip: its delay, its placement at the pointer.
+            if toolTip ?? "" != title { toolTip = title.isEmpty ? nil : title }
+        }
         // Against the current cursor, not the last one set: AppKit and the views beside reset it on their own.
         if pointerInside, NSCursor.current != cursor { cursor.set() }
         if wake.kind == STITCH_WAKE_NEXT_FRAME, isShown {
@@ -364,6 +376,22 @@ final class ChromeView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         run { try page?.setColorScheme(dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+        systemColorsChanged()
+    }
+
+    /// The system's accent, not Chrome's fixed blue, and its selection colors, as this view's appearance resolves them.
+    @objc private func systemColorsChanged() {
+        func rgba(_ color: NSColor) -> UInt32 {
+            guard let srgb = color.usingColorSpace(.sRGB) else { return 0 }
+            return [srgb.redComponent, srgb.greenComponent, srgb.blueComponent, srgb.alphaComponent]
+                .reduce(UInt32(0)) { $0 << 8 | UInt32(($1 * 255).rounded()) }
+        }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            run {
+                try page?.setSystemColors(accent: rgba(.controlAccentColor), highlight: rgba(.selectedTextBackgroundColor),
+                                          inactiveHighlight: rgba(.unemphasizedSelectedTextBackgroundColor))
+            }
+        }
         schedule()
     }
 
@@ -613,15 +641,22 @@ final class ChromeView: NSView {
         }
     }
 
+    /// The system's key bindings run first: the key down carries the editor commands they give, and the text they type
+    /// or mark goes to the page after it, in order.
     override func keyDown(with event: NSEvent) {
-        key(event, down: true)
-        // The text the key types, from the system's key map, comes to insertText after its key down.
+        keyCommands = []
         interpretKeyEvents([event])
+        let commands = keyCommands ?? []
+        let textCalls = keyTextCalls
+        (keyCommands, keyTextCalls) = (nil, [])
+        key(event, down: true, commands: commands.joined(separator: ","))
+        for call in textCalls { call() }
     }
     override func keyUp(with event: NSEvent) { key(event, down: false) }
 
-    private func key(_ event: NSEvent, down: Bool) {
+    private func key(_ event: NSEvent, down: Bool, commands: String = "") {
         var input = makeInput(down ? STITCH_INPUT_KEY_DOWN : STITCH_INPUT_KEY_UP, event)
+        input.commands = commands
         input.isRepeat = event.isARepeat
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         // The DOM's `key` is the character typed, or the unmodified one under Command or Control, or the key's name.
@@ -684,6 +719,7 @@ final class ChromeView: NSView {
     /// The focused field's own steps: the page keeps them, a typed run being one.
     @objc func undo(_ sender: Any?) { send(makeInput(STITCH_INPUT_UNDO, nil)) }
     @objc func redo(_ sender: Any?) { send(makeInput(STITCH_INPUT_REDO, nil)) }
+    @objc func delete(_ sender: Any?) { send(makeInput(STITCH_INPUT_DELETE, nil)) }
 
     /// A link the user followed opens in a tab, in the background with Command as the chrome's own links do. The page
     /// itself never leaves Lilo's UI.
@@ -749,8 +785,11 @@ final class ChromeView: NSView {
         }
     }
 
-    @objc private func reduceMotionChanged() {
-        run { try page?.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
+    @objc private func accessibilityDisplayChanged() {
+        run {
+            try page?.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            try page?.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+        }
         schedule()
     }
 
@@ -782,12 +821,18 @@ final class ChromeView: NSView {
 
 extension ChromeView: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        switch item.action {
-        case #selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(undo(_:)), #selector(redo(_:)): focus.editable != 0
-        // In a field, only a selection is copied or cut; a selection elsewhere in the page is not reported, so Copy stays on.
-        case #selector(cut(_:)): focus.editable != 0 && textInput.map { $0.selected.length > 0 } == true
-        case #selector(copy(_:)): focus.editable == 0 || textInput.map { $0.selected.length > 0 } == true
-        default: !failed
+        let editing = [#selector(copy(_:)), #selector(cut(_:)), #selector(delete(_:)), #selector(paste(_:)), #selector(pasteAsPlainText(_:)),
+                       #selector(undo(_:)), #selector(redo(_:))]
+        guard let action = item.action, editing.contains(action) else { return !failed }
+        var state: StitchEditState?
+        run { state = try page?.editState() }
+        guard let state else { return false }
+        switch action {
+        case #selector(copy(_:)): return state.has_selection != 0
+        case #selector(cut(_:)), #selector(delete(_:)): return state.has_selection != 0 && state.editable != 0
+        case #selector(undo(_:)): return state.can_undo != 0
+        case #selector(redo(_:)): return state.can_redo != 0
+        default: return state.editable != 0
         }
     }
 }
@@ -796,6 +841,7 @@ extension ChromeView: NSMenuItemValidation {
 /// input method commits it. Ranges are UTF-16 code units of the focused field's value, as the page reports them.
 extension ChromeView: @MainActor NSTextInputClient {
     func insertText(_ string: Any, replacementRange: NSRange) {
+        guard keyCommands == nil else { return keyTextCalls.append { [weak self] in self?.insertText(string, replacementRange: replacementRange) } }
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         let ending = !markedText.isEmpty
         markedText = ""
@@ -809,10 +855,20 @@ extension ChromeView: @MainActor NSTextInputClient {
         send(input)
     }
 
-    /// Enter, Tab, Backspace and the other commands already went to the page as keys.
-    override func doCommand(by selector: Selector) {}
+    /// A key down's editor commands, named as Chrome names them. Enter and Tab (the insert commands) and noop: are the
+    /// key's own; outside a key down there is nothing to run.
+    override func doCommand(by selector: Selector) {
+        let name = String(NSStringFromSelector(selector).dropLast())
+        guard keyCommands != nil, name != "noop", !name.hasPrefix("insert") else { return }
+        let renamed = ["pageDown": "MovePageDown", "pageUp": "MovePageUp", "pageDownAndModifySelection": "MovePageDownAndModifySelection",
+                       "pageUpAndModifySelection": "MovePageUpAndModifySelection"]
+        keyCommands?.append(renamed[name] ?? name)
+    }
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        guard keyCommands == nil else {
+            return keyTextCalls.append { [weak self] in self?.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange) }
+        }
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         guard !text.isEmpty || !markedText.isEmpty else { return }
         if replacementRange.location != NSNotFound, markedText.isEmpty { run { try page?.selectText(replacementRange) } }
