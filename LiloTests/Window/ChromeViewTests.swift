@@ -187,6 +187,38 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertEqual(size, "800x500")
     }
 
+    /// Calls that leave the page's next task where it was keep its timer, which still fires.
+    func testCallsKeepThePendingTimer() async throws {
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        defer { chrome.close() }
+        var mounted = false
+        var fired = false
+        chrome.onMessage = { json in
+            guard let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+            if message["action"] as? String == "probeFired" { fired = true }
+            if (message["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event === "probeNoop") return;
+                if (message?.event !== "probeTimer") return receive(message);
+                setTimeout(() => webkit.messageHandlers.lilo.postMessage({ action: "probeFired" }), 300);
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        let booted = await pollUntil { mounted }
+        XCTAssertTrue(booted, "the bundle never mounted")
+        chrome.deliver("receive", json: Data(#"{"event":"probeTimer"}"#.utf8))
+        let timer = try XCTUnwrap(chrome.timer)
+        for _ in 0..<20 { chrome.deliver("receive", json: Data(#"{"event":"probeNoop"}"#.utf8)) }
+        XCTAssertTrue(chrome.timer === timer, "a call made another timer for the same task")
+        let ran = await pollUntil(timeout: 5) { fired }
+        XCTAssertTrue(ran, "the kept timer never ran the task")
+    }
+
     /// A click on a tab row, typing in the command bar and a scroll of the tab list, sent through the window as AppKit
     /// sends them, reach the chrome and come back as the bridge calls and frames they cause.
     func testClickTypeAndScrollThroughTheWindow() async throws {

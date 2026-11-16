@@ -27,6 +27,8 @@ final class ChromeView: NSView {
     private var front = 0
     private(set) var link: CADisplayLink?
     private(set) var timer: DispatchSourceTimer?
+    /// The page's time the pending timer fires at.
+    private var timerDeadline: UInt64 = 0
     private(set) var isShown = false
     private(set) var failed = false
     private var pointerInside = false
@@ -264,20 +266,24 @@ final class ChromeView: NSView {
         self.link = link
     }
 
+    /// Moves the pending timer rather than making another: every input asks again, often for the same deadline.
     private func armTimer(at time: UInt64) {
-        cancelTimer()
-        let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: DispatchTime(uptimeNanoseconds: max(time, StitchScriptPage.now)), leeway: .milliseconds(2))
-        timer.setEventHandler { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.timer = nil
-                self.run { try self.page?.runTasks() }
-                self.drain()
+        if timer != nil, time == timerDeadline { return }
+        if timer == nil {
+            let timer = DispatchSource.makeTimerSource(queue: .main)
+            timer.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.timer = nil
+                    self.run { try self.page?.runTasks() }
+                    self.drain()
+                }
             }
+            timer.resume()
+            self.timer = timer
         }
-        timer.resume()
-        self.timer = timer
+        timer?.schedule(deadline: DispatchTime(uptimeNanoseconds: max(time, StitchScriptPage.now)), leeway: .milliseconds(2))
+        timerDeadline = time
     }
 
     private func stopLink() {
