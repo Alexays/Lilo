@@ -9,8 +9,8 @@ test("clicking a space in the bottom bar switches the sidebar to it", async ({
 	await bootChrome(page, initialWorld());
 	const targetPane = page.locator(".space-pane").nth(1);
 
-	// The second space is seeded but not hydrated until the switch echo arrives.
-	await expect(targetPane.locator(".tab-list [data-tab-id]")).toHaveCount(0);
+	// The neighbour's rows come ahead of any switch, built while nothing moves.
+	await expect(targetPane.locator(".tab-list [data-tab-id]")).toHaveCount(1);
 
 	await page.locator(`[data-space-dnd-id="${SPACE_2}"] .space-icon-btn`).click();
 
@@ -21,10 +21,7 @@ test("clicking a space in the bottom bar switches the sidebar to it", async ({
 		"aria-selected",
 		"true",
 	);
-	const commands = await sentCommands(page);
-	expect(
-		commands.find((c) => c.action === "switchSpace")?.payload,
-	).toMatchObject({ id: SPACE_2 });
+	await expect.poll(async () => (await sentCommands(page)).find((c) => c.action === "switchSpace")?.payload).toMatchObject({ id: SPACE_2 });
 });
 
 test("closing a tab removes its row; restoring brings it back", async ({

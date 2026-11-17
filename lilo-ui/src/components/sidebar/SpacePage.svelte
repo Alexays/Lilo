@@ -6,6 +6,7 @@
   import { chromeActions } from "../../lib/bridge/actions";
   import { getActiveTabId, isSpaceHydrated } from "../../stores/tabs.svelte";
   import { getSpacePagerVirtualIndex } from "../../stores/pager.svelte";
+  import { requestSpaceState } from "../../stores/sidebar.svelte";
   import { editorState } from "../../stores/panels.svelte";
   import { getFocusedSpaceId, getSpaceById } from "../../stores/spaces.svelte";
   import { trackUserScroll } from "../../lib/motion/userScroll";
@@ -24,6 +25,11 @@
   );
 
   const hydrated = $derived(isSpaceHydrated(spaceId));
+  // A neighbour pane mounts at rest: its rows are built then, while nothing moves, not at a swipe's crossing. The
+  // Space being switched to gets its state with the switch.
+  $effect(() => {
+    if (!hydrated && spaceId !== getFocusedSpaceId()) requestSpaceState(spaceId);
+  });
 
   // Each row owns its active highlight (TabItem `.active`); this component only flies a
   // one-shot travel ghost between rows on activation, across the pinned/unpinned boundary.

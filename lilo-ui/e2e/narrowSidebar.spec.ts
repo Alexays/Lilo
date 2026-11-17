@@ -48,8 +48,8 @@ test("at its minimum with the address in the sidebar, the history buttons keep t
 	expect(reload.width).toBe(28);
 
 	const sidebar = (await page.locator(".sidebar-viewport").boundingBox())!;
-	const terminal = (await page.locator(".new-terminal-button").boundingBox())!;
-	const agents = page.locator(".new-tab-line .agents-button");
+	const terminal = (await page.locator(".new-terminal-button >> visible=true").boundingBox())!;
+	const agents = page.locator(".new-tab-line .agents-button >> visible=true");
 	const agentsBox = (await agents.boundingBox())!;
 	expect(agentsBox.x).toBeGreaterThanOrEqual(terminal.x + terminal.width);
 	expect(agentsBox.x + agentsBox.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);

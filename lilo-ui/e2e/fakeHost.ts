@@ -280,6 +280,11 @@ export async function installFakeHost(
 					}
 					break;
 				}
+				case "requestBrowserStateSync": {
+					const spaceId = payload.spaceId || state.activeSpaceId;
+					echo(spaceId, [spaceId]);
+					break;
+				}
 				case "moveTabToSpace":
 					moveTabToSpace(payload.tabId ?? "", payload.spaceId ?? "");
 					break;
@@ -327,7 +332,7 @@ export async function bootChrome(
 	page: Page,
 	world: FakeHostWorld,
 	// The strip layouts have no sidebar list to wait for.
-	ready = ".tab-list [data-tab-id]",
+	ready = ".tab-list [data-tab-id] >> visible=true",
 ): Promise<void> {
 	await installFakeHost(page, world);
 	await page.goto("/");

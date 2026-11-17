@@ -105,7 +105,8 @@ function handleStateChangedSideEffects(
 	data: BridgeBrowserStateChangedPayload,
 ): void {
 	const previousActiveSpaceId = getActiveSpaceId();
-	if (!data.changedSpaceId || data.changedSpaceId === previousActiveSpaceId) {
+	// Only a switch carries a transition or a profile: a neighbour's state sent ahead is no switch.
+	if ((!data.transitionId && !data.profileId) || !data.changedSpaceId || data.changedSpaceId === previousActiveSpaceId) {
 		return;
 	}
 

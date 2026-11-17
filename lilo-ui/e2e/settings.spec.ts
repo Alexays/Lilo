@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld } from "./fixtures";
+import { tab } from "../src/stores/testFixtures";
 
 test("a new profile's color swatches are named, not read out as hex codes", async ({ page }) => {
 	await bootChrome(page, initialWorld());
@@ -144,14 +145,17 @@ test("an extension's page is built from the settings lists and names the extensi
 });
 
 test("a Space whose tabs the chrome has not loaded yet shows no tab count", async ({ page }) => {
-	await bootChrome(page, initialWorld());
+	const world = initialWorld();
+	world.spaces.push({ ...world.spaces[1], id: "space-3", name: "Read", icon: "R", sortOrder: 2 });
+	world.tabsBySpace["space-3"] = [tab("tab-eta", "space-3", { title: "Eta Books" })];
+	await bootChrome(page, world);
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
 	await page.locator(".section-nav-button").filter({ hasText: "Tabs and spaces" }).click();
 
 	const row = (name: string) => page.locator(".ui-list-row").filter({ has: page.locator(".ui-list-row-title", { hasText: name }) });
 	await expect(row("Work")).toContainText("Tabs: 5");
-	// Play holds a tab, but only the active Space's tabs come with the initial state.
-	await expect(row("Play")).not.toContainText("Tabs:");
+	// Read holds a tab, but only the active Space's tabs and its neighbour's reach the chrome.
+	await expect(row("Read")).not.toContainText("Tabs:");
 });
 
 test.describe("in French at the window's minimum size", () => {

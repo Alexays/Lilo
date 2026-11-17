@@ -52,15 +52,27 @@ test("crossing the middle of a swipe switches the Space and leaves the panes as 
 	await expect(pane(1)).toBeVisible();
 });
 
+test("a window opening on the middle Space holds both neighbours' rows before any gesture", async ({ page }) => {
+	const world = threeSpaces();
+	world.activeSpaceId = SPACE_2;
+	await bootChrome(page, world);
+	const pane = (index: number) => page.locator(".space-pane").nth(index);
+	await expect(pane(0).locator('.tab-item[data-tab-id="tab-alpha"]')).toHaveCount(1);
+	await expect(pane(2).locator('.tab-item[data-tab-id="tab-eta"]')).toHaveCount(1);
+	const requested = (await sentCommands(page)).filter((c) => c.action === "requestBrowserStateSync").map((c) => c.payload?.spaceId);
+	expect(requested.sort()).toEqual([SPACE_1, SPACE_3].sort());
+});
+
 test("the pager coming to rest on another Space changes no row of the two panes", async ({ page }) => {
 	await bootChrome(page, threeSpaces());
 	await scrollPager(page, 0.6);
 	await page.evaluate(() => {
 		const state = window as unknown as { rowChanges?: string[] };
 		state.rowChanges = [];
-		new MutationObserver((records) => {
-			for (const r of records) if (!(r.target as Element).matches?.(".space-pane")) state.rowChanges!.push(`${(r.target as Element).className} ${r.attributeName ?? r.type}`);
-		}).observe(document.querySelector(".space-slider")!, { subtree: true, attributes: true, childList: true });
+		const observer = new MutationObserver((records) => {
+			for (const r of records) if (!(r.target as Element).matches?.(".space-pane")) state.rowChanges!.push(`${(r.target as Element).className} ${r.attributeName ?? r.type} ${(r.target as Element).getAttribute?.("data-dnd-item-id") ?? ""}`);
+		});
+		for (const pane of [...document.querySelectorAll(".space-pane")].slice(0, 2)) observer.observe(pane, { subtree: true, attributes: true, childList: true });
 	});
 	await scrollPager(page, 1, true);
 	await expect(page.locator(".space-pane").nth(0)).toHaveClass(/\bpane-hidden\b/);

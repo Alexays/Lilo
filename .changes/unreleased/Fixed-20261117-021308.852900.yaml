@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'The first swipe to a neighbouring Space no longer stutters while its tabs appear: they are ready before the swipe starts.'
+time: 2026-11-17T02:13:08.8529+01:00

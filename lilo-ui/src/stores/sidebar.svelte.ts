@@ -276,6 +276,13 @@ function requestResync(): void {
 // non-hydrated-space resync does not discard valid contiguous patches for other (hydrated) spaces.
 const pendingHydrationSpaces = new Set<string>();
 
+/** Asks the host, once, for the full state of a Space the chrome does not hold yet. */
+export function requestSpaceState(spaceId: string): void {
+	if (getSpaceSidebar(spaceId).hydrated || pendingHydrationSpaces.has(spaceId)) return;
+	pendingHydrationSpaces.add(spaceId);
+	postMessage("requestBrowserStateSync", { spaceId });
+}
+
 // --- bridge event application ---
 
 function applyBrowserStateChanged(data: BridgeBrowserStateChangedPayload): void {
@@ -431,10 +438,7 @@ function applySidebarChanged(data: BridgeSidebarChangedPayload): void {
 	// A diff against a non-hydrated space omits tabs missing here: resync this space only, so other spaces'
 	// contiguous patches still apply and the global gap-recovery latch stays untouched.
 	if (!current.hydrated) {
-		if (!pendingHydrationSpaces.has(spaceId)) {
-			pendingHydrationSpaces.add(spaceId);
-			postMessage("requestBrowserStateSync", { spaceId });
-		}
+		requestSpaceState(spaceId);
 		return;
 	}
 

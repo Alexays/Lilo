@@ -90,7 +90,7 @@ test("dragging an unpinned row into the bookmarks grid bookmarks it", async ({
 	const activePane = pane(page, 0);
 
 	const from = await centerOf(page, '.tab-list [data-tab-id="tab-gamma"]');
-	const to = await centerOf(page, ".bookmarked-list");
+	const to = await centerOf(page, ".space-pane >> nth=0 >> .bookmarked-list");
 	await dragFromTo(page, from, to);
 
 	await expect(activePane.locator(".bookmarked-list .bookmark-tile")).toHaveCount(2);

@@ -87,7 +87,7 @@ test("a closed stack holding every open tab still shows", async ({ page }) => {
 	world.activeTabBySpace[SPACE_1] = "tab-home";
 	await bootChrome(page, world, ".pinned-list [data-tab-id]");
 
-	await expect(page.locator(".tab-list")).not.toHaveClass(/is-empty/);
+	await expect(page.locator(".space-pane").first().locator(".tab-list")).not.toHaveClass(/is-empty/);
 	await expect(page.getByRole("treeitem", { name: "Acme Docs, 3 tabs" })).toBeVisible();
 });
 
