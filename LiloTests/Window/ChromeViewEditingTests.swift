@@ -98,6 +98,14 @@ final class ChromeViewEditingTests: XCTestCase {
                     return post(state());
                   }
                   case "probeWrite": navigator.clipboard.writeText(message.text); return post(state());
+                  case "probeWriteOn":
+                    addEventListener(message.type, async (event) => {
+                      if (message.type === "keydown" && !(event.metaKey && event.key === "c")) return;
+                      if (message.delay === 0) await Promise.resolve();
+                      if (message.delay > 0) await new Promise((resolve) => setTimeout(resolve, message.delay));
+                      navigator.clipboard.writeText(message.text).then(() => log.push("written:" + message.text), (error) => log.push("writeError:" + error.name));
+                    }, { capture: true, once: true });
+                    return post(state());
                   case "probeRead": read(); return post(state());
                   default: return receive(message);
                 }
@@ -605,5 +613,36 @@ final class ChromeViewEditingTests: XCTestCase {
         try key(field.window, "w", unmodified: "w", 13)
         let written = await pollUntil { pasteboard.string(forType: .string) == "from a key" }
         XCTAssertTrue(written, "a write on a key press was refused")
+    }
+
+    /// A click's write lands also after an await or a timer, as Chrome's activation lasts; a Command-C the Edit menu
+    /// leaves to the page (nothing selected) is a gesture too, as the command bar's copy of a row needs.
+    func testScriptClipboardWriteAfterAClickOrCommandC() async throws {
+        let field = try await field()
+        let pasteboard = field.pasteboard
+        let point = field.chrome.convert(NSPoint(x: 60, y: 30), to: nil)
+        for (delay, text) in [(-1, "sync"), (0, "microtask"), (300, "timer")] {
+            try field.deliver(["event": "probeWriteOn", "type": "click", "delay": delay, "text": text])
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                field.window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: field.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+                )))
+            }
+            let written = await pollUntil { pasteboard.string(forType: .string) == text }
+            let log = try await field.log()
+            XCTAssertTrue(written, "a click's \(text) write did not land: \(log)")
+        }
+        try field.deliver(["event": "probeWriteOn", "type": "keydown", "delay": -1, "text": "command c"])
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            field.window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: [.command], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: field.window.windowNumber, context: nil, characters: "c", charactersIgnoringModifiers: "c",
+                isARepeat: false, keyCode: 8
+            )))
+        }
+        let written = await pollUntil { pasteboard.string(forType: .string) == "command c" }
+        let log = try await field.log()
+        XCTAssertTrue(written, "a Command-C write did not land: \(log)")
     }
 }
