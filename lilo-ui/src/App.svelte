@@ -177,6 +177,8 @@
     // The system screens' background: `--bg-primary` (global.css) faintly tinted by the sidebar.
     variables["--shell-bg"] = interpolateHexColors(colorSchemeQuery.matches ? "#0f0f1a" : "#ffffff", variables["--sidebar-bg"], 0.04);
 
+    // Switched mid-slide, the theme lands at once: its color transitions would restyle their subtrees on every frame.
+    if (untrack(() => swipe) && root.dataset.instantTheme === undefined) root.dataset.instantTheme = "";
     for (const [name, value] of Object.entries(variables)) {
       if (lastThemeVars[name] !== value) {
         root.style.setProperty(name, value);
@@ -309,6 +311,10 @@
   $effect(() => {
     applySidebarTheme();
     reportSidebarBg();
+  });
+  const sliding = $derived(swipe !== null);
+  $effect(() => {
+    if (!sliding) delete document.documentElement.dataset.instantTheme;
   });
 
   // Derived apart so the active tab's other patches don't re-run the effect.

@@ -282,6 +282,11 @@ html[data-booting='true'] .sidebar-panel {
   opacity: 0;
 }
 
+/* Set by App.svelte while a theme switched mid-slide: the panes keep their own fades. */
+html[data-instant-theme] :not(.space-pane) {
+  transition: none !important;
+}
+
 html[data-booting='true'] #chrome-root {
   opacity: 0;
 }
