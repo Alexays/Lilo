@@ -1,6 +1,6 @@
 # Lilo Roadmap
 
-Lilo is a macOS WebKit browser with a Swift backend and a Svelte chrome overlay. The project bias is KISS: keep WebKit as the only engine, keep the Makefile as the contributor command surface, and add abstractions only when current code needs them.
+Lilo is a macOS browser with a Swift backend: web pages run on WebKit, and the Svelte interface (sidebar, toolbar, panels) is drawn by Stitch. The project bias is KISS: keep WebKit as the only engine for web pages, keep the Makefile as the contributor command surface, and add abstractions only when current code needs them.
 
 Architecture lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); contributor setup and validation in [CONTRIBUTING.md](CONTRIBUTING.md); extension support in [COMPATIBILITY.md](COMPATIBILITY.md).
 
@@ -28,7 +28,7 @@ Architecture lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); contributor 
 - Split view, page translation
 - Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card
 - Multiple windows over shared Spaces, with per-window selection and windows restored on relaunch
-- Accessibility: VoiceOver across the sidebar tree, panels, Changes view and terminal, full keyboard reach, Reduce motion and Increase contrast
+- Accessibility: VoiceOver in the Changes view, the terminal and the other native views, full keyboard reach, Reduce motion and Increase contrast
 - Localization in 15 languages: English, French, Spanish, German, Italian, Dutch, Polish, Turkish, Ukrainian, Russian, Brazilian Portuguese, Japanese, Korean, Simplified and Traditional Chinese
 - Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update
 - AppleScript dictionary, Shortcuts actions and a Focus filter, bookmarks in Spotlight, Screen Time
@@ -38,6 +38,7 @@ Architecture lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); contributor 
 
 ## Next
 
+- VoiceOver for the interface Stitch draws: the sidebar tree and panels, as they read when WebKit drew them
 - A launch that feels instant: the sidebar on screen in under 300 ms (about 410 ms today)
 - Published energy and memory measurements against Safari, Chrome and Arc, with the method
 - Terminal tabs: shell integration beyond zsh
