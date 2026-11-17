@@ -88,12 +88,11 @@ page's hit test as the pointer moves.
   which show the arrow.
 - Stitch gives form controls Chromium's font (13.33px Arial) unless styled: the chrome's reset
   gives `button`, `input`, `select` and `textarea` WebKit's (11px `system-ui`) instead.
-- No drag and drop into the chrome, so links cannot be dropped on the sidebar.
-- Stitch has no `DOMMatrixReadOnly`: a tab drag that hit-tests while rows slide to their new slots
-  throws (a chrome error in the log) instead of taking their transforms out.
 - Low power mode and Reduce motion are read but not exercised by a test: no test may switch them
   on.
 - The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
+- VoiceOver does not read the chrome: Lilo does not read the accessibility tree Stitch keeps
+  (`stitch_page_ax_update`, in Stitch's main at d36873a99).
 - Release media come whole: the engine's requests carry no `Range` header.
 - `stitch_warm_system_fonts` is not called: at launch it moved about 1 ms off the chrome's first
   frame, inside the noise, as AppKit has already loaded CoreText's fonts in an app.
