@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'Swiping between Spaces no longer stutters halfway: the Space switches once the swipe comes to rest, a single time even across several Spaces.'
-time: 2026-11-17T10:30:12.669985+01:00
