@@ -341,6 +341,8 @@ test("without pins the divider line only shows while dragging", async ({
 	await page.locator(`[data-space-dnd-id="${SPACE_2}"] .space-icon-btn`).click();
 	const divider = pane(page, 1).locator(".pinned-tab-divider");
 	await expect(divider).toHaveClass(/hidden-line/);
+	// The pane takes a drag once the click's slide comes to rest on it.
+	await expect(pane(page, 0)).toHaveClass(/\bpane-hidden\b/);
 
 	await pressAndLift(page, '.space-pane >> nth=1 >> .tab-list [data-tab-id="tab-zeta"]');
 	await expect(divider).not.toHaveClass(/hidden-line/);

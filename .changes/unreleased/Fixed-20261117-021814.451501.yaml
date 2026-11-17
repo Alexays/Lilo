@@ -1,0 +1,3 @@
+kind: Fixed
+body: Escape closes a screen opened from a menu right away, even while the menu still fades out.
+time: 2026-11-17T02:18:14.451501+01:00

@@ -27,6 +27,26 @@ test("a system screen takes the focus when it opens and hands it back to its but
 	await expect(button).toBeFocused();
 });
 
+test("Escape closes the screen a menu opened while the menu still fades out", async ({ page }) => {
+	// Every animation 20 times slower: the menu's fade-out still runs when Escape comes.
+	await page.addInitScript(() => {
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (keyframes, options) {
+			return animate.call(this, keyframes, typeof options === "object" ? { ...options, duration: Number(options.duration ?? 0) * 20 } : options);
+		};
+	});
+	await bootChrome(page, initialWorld());
+	await startDownload(page);
+	await page.getByRole("button", { name: /^Downloads/ }).click();
+	await page.getByRole("menuitem", { name: "Show all downloads" }).click();
+	const panel = page.getByRole("region", { name: "Downloads" });
+	await expect(panel).toBeVisible();
+	await expect(page.locator(".strip-popover")).toHaveAttribute("inert", "");
+
+	await page.keyboard.press("Escape");
+	await expect(panel).toHaveCount(0);
+});
+
 test("Escape closes the command bar over a panel, not the panel", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openDownloads" }));

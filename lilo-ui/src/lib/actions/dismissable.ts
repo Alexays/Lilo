@@ -28,8 +28,9 @@ export function dismissable({ onDismiss, ignore, escape, returnFocus }: Dismissa
 			}
 		};
 		const handleKeydown = (event: KeyboardEvent) => {
-			// An Escape the focused bar already took (leaving a scope, closing the find bar) is not ours.
-			if (event.key !== "Escape" || event.defaultPrevented) return;
+			// An Escape the focused bar already took (leaving a scope, closing the find bar) is not ours, nor one reaching a
+			// node already on its way out (Svelte makes it inert for its outro): it belongs to what opened since.
+			if (event.key !== "Escape" || event.defaultPrevented || node.inert) return;
 			event.preventDefault();
 			onDismiss();
 		};
