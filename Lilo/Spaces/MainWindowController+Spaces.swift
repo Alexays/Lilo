@@ -420,6 +420,7 @@ extension MainWindowController {
         defer {
             StartupMetrics.recordDurationSample("switchToSpace", startUptime: switchStart)
             PerfSignposts.energy.endInterval("switchToSpace", signpost)
+            if ChromeFrameTrace.isEnabled { chromeView.frameTrace?.marks("a Space switch of \((DispatchTime.now().uptimeNanoseconds - switchStart) / 1000) us") }
         }
 
         isPerformingSpaceSwitch = true

@@ -83,6 +83,7 @@ final class ChromeView: NSView {
     private static let logger = Logger(liloCategory: "chrome")
     /// `defaults write <bundle id> ChromeTextInputTrace -bool YES` logs each step of the keyboard's text, without the text.
     private static let tracesTextInput = UserDefaults.standard.bool(forKey: "ChromeTextInputTrace")
+    let frameTrace = ChromeFrameTrace.isEnabled ? ChromeFrameTrace() : nil
     private var loggedTextDrop = false
 
     /// Runs before the bundle: delivers the host's events to the bridge, or queues them for it until it loads, as
@@ -154,8 +155,10 @@ final class ChromeView: NSView {
 
     /// Runs `__liloHost.<function>` with `json` as its argument: `receive` for one event, `receiveBatch` for several.
     func deliver(_ function: String, json: Data) {
+        let start = frameTrace == nil ? 0 : StitchScriptPage.now
         run { try page?.callGlobal("__liloHost.\(function)", json: json) }
         drain()
+        frameTrace?.hostMessage(since: start)
     }
 
     /// Takes what the page's script posted: after every call that ran script.
@@ -267,6 +270,7 @@ final class ChromeView: NSView {
         let link = displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         self.link = link
+        frameTrace?.linkStarted()
     }
 
     /// Moves the pending timer rather than making another: every input asks again, often for the same deadline.
@@ -292,6 +296,7 @@ final class ChromeView: NSView {
     private func stopLink() {
         link?.invalidate()
         link = nil
+        frameTrace?.linkStopped()
     }
 
     private func cancelTimer() {
@@ -305,9 +310,12 @@ final class ChromeView: NSView {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        let start = frameTrace == nil ? 0 : StitchScriptPage.now, before = frames
         // The time the frame shows: transitions and animation frames follow the display, not this callback.
         drawFrame(at: UInt64(link.targetTimestamp * 1_000_000_000))
+        let drawn = frameTrace == nil ? 0 : StitchScriptPage.now
         drain()
+        frameTrace?.tick(link, start: start, drawn: drawn, presented: frames != before, page: page?.handle)
     }
 
     /// Draws into the first surface the window server no longer reads, else waits for the next tick. The first, not
@@ -685,6 +693,7 @@ final class ChromeView: NSView {
         let scale = Float(unsafe window?.backingScaleFactor ?? 2) * (event.hasPreciseScrollingDeltas ? 1 : 40)
         (input.dx, input.dy) = (-Float(event.scrollingDeltaX) * scale, -Float(event.scrollingDeltaY) * scale)
         input.wheelPhase = Self.wheelPhase(event)
+        frameTrace?.wheel(input.wheelPhase)
         send(input)
     }
 
@@ -763,8 +772,10 @@ final class ChromeView: NSView {
 
     private func send(_ input: StitchScriptPage.Input) {
         lastModifiers = input.modifiers
+        let start = frameTrace == nil ? 0 : StitchScriptPage.now
         run { try page?.input(input) }
         drain()
+        frameTrace?.input(since: start)
     }
 
     // MARK: Drag and drop
