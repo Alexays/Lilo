@@ -71,6 +71,9 @@ final class ChromeViewEditingTests: XCTestCase {
                     field.focus();
                     return post(state());
                   case "probeState": return post(state());
+                  case "probeCancelKey":
+                    addEventListener("keydown", (event) => { if (event.key === message.key) event.preventDefault(); }, true);
+                    return post(state());
                   case "probeDropZone": {
                     const zone = document.createElement("div");
                     zone.style.cssText = "position: fixed; left: 300px; top: 200px; width: 100px; height: 50px; z-index: 2147483647";
@@ -176,6 +179,73 @@ final class ChromeViewEditingTests: XCTestCase {
         let seen = try await field.value()
         XCTAssertTrue(marked, "value \(String(describing: seen))")
         XCTAssertTrue(field.chrome.hasMarkedText())
+    }
+
+    /// A dead key then its letter, as AppKit's input context gives them within each key down: one accented letter.
+    func testDeadKeyThenLetterTypesOneAccentedLetter() async throws {
+        let field = try await field()
+        let none = NSRange(location: NSNotFound, length: 0)
+        var step = 0
+        try interpreting { chrome in
+            step += 1
+            if step == 1 {
+                let marked = NSMutableAttributedString(string: "^")
+                chrome.setMarkedText(marked, selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+                marked.mutableString.setString("")
+            } else {
+                let typed = NSMutableString(string: "\u{EA}")
+                chrome.insertText(typed, replacementRange: none)
+                typed.setString("")
+            }
+        }
+        try key(field.window, "", unmodified: "^", 33)
+        try key(field.window, "\u{EA}", unmodified: "e", 14)
+        let typed = await pollUntil { (try? await field.value()) == "\u{EA}" }
+        let seen = try await field.value()
+        XCTAssertTrue(typed, "value \(String(describing: seen))")
+        XCTAssertFalse(field.chrome.hasMarkedText())
+    }
+
+    /// Press and hold: the letter typed, then the accent picked from the menu after the keys, replacing it.
+    func testAccentPickedFromTheMenuReplacesItsLetter() async throws {
+        let field = try await field()
+        try interpreting { chrome in
+            let typed = NSMutableString(string: "e")
+            chrome.insertText(typed, replacementRange: NSRange(location: NSNotFound, length: 0))
+            typed.setString("")
+        }
+        try key(field.window, "e", unmodified: "e", 14)
+        _ = await pollUntil { (try? await field.value()) == "e" }
+        field.chrome.insertText(NSMutableString(string: "\u{E9}"), replacementRange: NSRange(location: 0, length: 1))
+        let typed = await pollUntil { (try? await field.value()) == "\u{E9}" }
+        let seen = try await field.value()
+        XCTAssertTrue(typed, "value \(String(describing: seen))")
+    }
+
+    /// A replacement range past the field's text is refused by the page, which still takes the text and later keys.
+    func testOutOfRangeReplacementKeepsThePage() async throws {
+        let field = try await field()
+        field.chrome.insertText("abc", replacementRange: NSRange(location: NSNotFound, length: 0))
+        _ = await pollUntil { (try? await field.value()) == "abc" }
+        field.chrome.insertText("x", replacementRange: NSRange(location: 10, length: 5))
+        field.chrome.insertText("y", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let typed = await pollUntil { (try? await field.value())?.hasSuffix("y") == true }
+        let seen = try await field.value()
+        XCTAssertTrue(typed, "value \(String(describing: seen))")
+        XCTAssertFalse(field.chrome.failed)
+    }
+
+    /// Text an input method sends after the keys, not that of the key down before it: a canceled key does not drop it.
+    func testLateTextAfterACanceledKeyTypes() async throws {
+        let field = try await field()
+        try field.deliver(["event": "probeCancelKey", "key": "x"])
+        try key(field.window, "x", unmodified: "x", 7)
+        let canceled = try await field.value()
+        XCTAssertEqual(canceled, "", "the canceled key typed")
+        field.chrome.insertText("\u{E9}", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let typed = await pollUntil { (try? await field.value()) == "\u{E9}" }
+        let seen = try await field.value()
+        XCTAssertTrue(typed, "value \(String(describing: seen))")
     }
 
     /// Keys through the window and its input context: the text each types reaches the field after its key down.
