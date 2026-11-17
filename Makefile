@@ -572,7 +572,8 @@ stitch-build:
 # V8_ARCHIVE_DIR; V8_ARCHIVE_SHA256_X86_64 given to this make names one for a commit that pins none. Without a pin, the
 # v8 crate's prebuilt archive, which its build script refuses for x86_64 on Apple silicon (it expects the arm64 checksum). Stitch's `embed` profile unwinds, turning an
 # engine panic into an error code where `release` would abort the app. Each build takes one of Stitch's build slots
-# when STITCH_BUILD_SLOTS names their directory, and goes through sccache when installed.
+# when STITCH_BUILD_SLOTS names their directory. No sccache: it serves the v8 crate from its cache without hashing the
+# V8 archive bundled into it, so a changed archive would not be linked.
 ## Build Stitch's universal embedding library from STITCH_DIR at STITCH_COMMIT with cargo, instead of downloading it
 stitch-build-source:
 	@command -v cargo >/dev/null || { echo "make stitch-build-source: building Stitch needs Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
@@ -584,7 +585,6 @@ stitch-build-source:
 	(cd '$(STITCH_DIR)' && rustup target list --installed | grep -qx x86_64-apple-darwin) \
 		|| { echo "make stitch-build-source: run 'rustup target add aarch64-apple-darwin x86_64-apple-darwin' in $(STITCH_DIR)." >&2; exit 1; }; \
 	target='$(abspath $(or $(STITCH_TARGET_DIR),$(STITCH_DIR)/target))'; \
-	command -v sccache >/dev/null && export RUSTC_WRAPPER=sccache; \
 	slot=; [ -x '$(STITCH_DIR)/scripts/build-slot.sh' ] && slot=scripts/build-slot.sh; \
 	for arch in aarch64 x86_64; do \
 		pin=$$(sed -n "s/^V8_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
