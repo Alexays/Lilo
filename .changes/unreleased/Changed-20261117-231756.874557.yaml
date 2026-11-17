@@ -1,0 +1,3 @@
+kind: Changed
+body: The Develop menu's tools for Lilo's own interface, Open Chrome Devtools and Show Hitbox Debug Overlay, are gone, as the interface is no longer a WebKit page.
+time: 2026-11-17T23:17:56.874557+01:00
