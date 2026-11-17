@@ -43,6 +43,8 @@ declare global {
   interface Window {
     __lilo?: LiloBridgeReceiver;
     __liloBootstrapEvents?: DispatchableBridgePayload[];
+    /** Sets the host's booting state, locale, layout, sidebar width and color on the document's root. */
+    __liloApplyBootstrap?: () => void;
     webkit?: {
       messageHandlers?: {
         lilo?: LiloMessageHandler;

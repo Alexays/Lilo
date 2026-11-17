@@ -1,0 +1,3 @@
+kind: Fixed
+body: At launch the sidebar now appears at its saved width and in the Space's color, without first showing the default ones.
+time: 2026-11-17T10:01:26.243512+01:00

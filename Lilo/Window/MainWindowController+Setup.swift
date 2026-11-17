@@ -751,23 +751,28 @@ extension MainWindowController {
         """
                 (() => {
                     window.__liloBootstrapEvents = [];
-                    const root = document.documentElement;
-                    if (!root) {
-                        return;
-                    }
+                    // The bundle applies it again before it mounts: an engine may run this script before the
+                    // document's own root exists.
+                    window.__liloApplyBootstrap = () => {
+                        const root = document.documentElement;
+                        if (!root) {
+                            return;
+                        }
 
-                    root.dataset.booting = 'true';
-                    root.dataset.locale = '\(Localization.locale)';
-                    root.dataset.tabPosition = '\(tabLayout.position.rawValue)';
-                    root.dataset.address = '\(tabLayout.address.rawValue)';
+                        root.dataset.booting = 'true';
+                        root.dataset.locale = '\(Localization.locale)';
+                        root.dataset.tabPosition = '\(tabLayout.position.rawValue)';
+                        root.dataset.address = '\(tabLayout.address.rawValue)';
 
-                    if (\(sidebarWidth) > 0) {
-                        root.style.setProperty('--sidebar-width', `${\(sidebarWidth)}px`);
-                    }
+                        if (\(sidebarWidth) > 0) {
+                            root.style.setProperty('--sidebar-width', `${\(sidebarWidth)}px`);
+                        }
 
-                    if ('\(windowBackgroundColor)') {
-                        root.style.setProperty('--sidebar-bg', '\(windowBackgroundColor)');
-                    }
+                        if ('\(windowBackgroundColor)') {
+                            root.style.setProperty('--sidebar-bg', '\(windowBackgroundColor)');
+                        }
+                    };
+                    window.__liloApplyBootstrap();
 
                     window.webkit?.messageHandlers?.lilo?.postMessage({
                         action: 'ready',

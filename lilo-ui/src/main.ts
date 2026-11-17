@@ -12,6 +12,9 @@ import { initChromeStores } from "./stores/init";
 import "./styles/global.css";
 import "./styles/utilities.css";
 
+// On the root the page renders, before anything reads it: the host's bootstrap may have run before it existed.
+window.__liloApplyBootstrap?.();
+
 addEventListener("error", (event) => reportChromeError(event.error ?? event.message));
 addEventListener("unhandledrejection", (event) => reportChromeError(event.reason));
 

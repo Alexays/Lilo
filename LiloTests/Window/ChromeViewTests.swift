@@ -64,6 +64,64 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertEqual(chrome.surfaces.count, 3)
     }
 
+    /// A launch shows the window before the chrome is ready: its first visible frame already has the Space's color and
+    /// the saved width, never the default state the restored one then replaces.
+    func testFirstVisibleFrameHoldsTheRestoredSidebar() async throws {
+        let browser = try await TemporaryBrowserContext()
+        defer { browser.tearDown() }
+        let context = browser.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", color: "#e05a9c", profileId: profileId)
+        let controller = MainWindowController(context: context)
+        controller.sidebarExpandedWidth = MainWindowController.defaultSidebarWidth - 50
+        let window = try XCTUnwrap(controller.window)
+        window.setContentSize(NSSize(width: 1000, height: 700))
+        controller.setupBridgeEarly()
+        controller.loadChromeUI()
+        controller.setupViews()
+        context.windows.add(controller)
+        controller.switchToSpace(space.id)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let chrome = controller.chromeView
+
+        // Each presented frame's sidebar color and the last point of its row that has it, in points.
+        var samples: [(color: [UInt8], edge: Int)] = []
+        var sampled = 0
+        func sample() {
+            guard chrome.frames != sampled, let surface = chrome.layer?.contents as? IOSurface else { return }
+            sampled = chrome.frames
+            let scale = Int(window.backingScaleFactor), row = Int(chrome.bounds.height) / 2 * scale
+            surface.lock(options: .readOnly, seed: nil)
+            defer { surface.unlock(options: .readOnly, seed: nil) }
+            let pixels = unsafe surface.baseAddress.assumingMemoryBound(to: UInt8.self)
+            func pixel(_ x: Int) -> [UInt8] { (0..<4).map { unsafe pixels[row * surface.bytesPerRow + x * scale * 4 + $0] } }
+            let color = pixel(3)
+            guard color[3] > 0 else { return }
+            let edge = (3..<Int(chrome.bounds.width)).last { x in zip(pixel(x), color).allSatisfy { abs(Int($0) - Int($1)) <= 2 } } ?? 0
+            samples.append((color, edge))
+        }
+        let ready = await pollUntil { sample(); return controller.didReceiveChromeReady }
+        XCTAssertTrue(ready)
+        controller.sendInitialState()
+        var still = 0
+        for _ in 0..<15_000 where still < 1000 {
+            let before = chrome.frames
+            sample()
+            try await Task.sleep(for: .milliseconds(1))
+            still = chrome.frames == before && controller.didChromeVisualReady ? still + 1 : 0
+        }
+        // The sidebar fades in: each frame's premultiplied color is the settled one at that frame's alpha.
+        let settled = try XCTUnwrap(samples.last, "no visible frame")
+        for (index, frame) in samples.enumerated() {
+            let expected = settled.color.prefix(3).map { Int($0) * Int(frame.color[3]) / 255 }
+            XCTAssertTrue(zip(frame.color.prefix(3), expected).allSatisfy { abs(Int($0) - $1) <= 3 },
+                          "visible frame \(index)'s sidebar \(frame.color) is not the Space's \(settled.color)")
+            XCTAssertEqual(frame.edge, settled.edge, accuracy: 2, "visible frame \(index)'s sidebar is not the saved width")
+        }
+        XCTAssertEqual(settled.edge, Int(controller.sidebarExpandedWidth), accuracy: 12)
+    }
+
     /// Events cross intact and in order through `__liloHost`, one by one or batched.
     func testRouterEventsReachTheBridgeIntactInOrder() async throws {
         let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
