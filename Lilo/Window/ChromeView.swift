@@ -81,6 +81,9 @@ final class ChromeView: NSView {
     /// The pending swap of the idle back surfaces, cancelled by the next frame.
     private var releaseBack: DispatchWorkItem?
     private static let logger = Logger(liloCategory: "chrome")
+    /// `defaults write <bundle id> ChromeTextInputTrace -bool YES` logs each step of the keyboard's text, without the text.
+    private static let tracesTextInput = UserDefaults.standard.bool(forKey: "ChromeTextInputTrace")
+    private var loggedTextDrop = false
 
     /// Runs before the bundle: delivers the host's events to the bridge, or queues them for it until it loads, as
     /// the bundle reads `__liloBootstrapEvents` at boot.
@@ -711,6 +714,7 @@ final class ChromeView: NSView {
         let commands = keyCommands ?? []
         let textCalls = keyTextCalls
         (keyCommands, keyTextCalls) = (nil, [])
+        traceTextInput("keyDown \(event.keyCode) commands \(commands) text calls \(textCalls.count)")
         key(event, down: true, commands: commands.joined(separator: ","))
         for call in textCalls { call() }
     }
@@ -1040,8 +1044,14 @@ extension ChromeView: NSMenuItemValidation {
 /// input method commits it. Ranges are UTF-16 code units of the focused field's value, as the page reports them.
 extension ChromeView: @MainActor NSTextInputClient {
     func insertText(_ string: Any, replacementRange: NSRange) {
-        guard keyCommands == nil else { return keyTextCalls.append { [weak self] in self?.insertText(string, replacementRange: replacementRange) } }
+        // Copied now: the input method may reuse its string once the call returns.
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
+        traceTextInput("insertText \(type(of: string)) of \(text.utf16.count) range \(replacementRange) in key down \(keyCommands != nil)")
+        guard keyCommands == nil else { return keyTextCalls.append { [weak self] in self?.insertText(text, replacementRange: replacementRange) } }
+        if page == nil || failed, !text.isEmpty, !loggedTextDrop {
+            loggedTextDrop = true
+            Self.logger.error("chrome: typed text dropped, the page is \(self.failed ? "failed" : "not loaded", privacy: .public)")
+        }
         let ending = !markedText.isEmpty
         markedText = ""
         if replacementRange.location != NSNotFound, !ending { run { try page?.selectText(replacementRange) } }
@@ -1058,6 +1068,7 @@ extension ChromeView: @MainActor NSTextInputClient {
     /// key's own; outside a key down there is nothing to run.
     override func doCommand(by selector: Selector) {
         let name = String(NSStringFromSelector(selector).dropLast())
+        traceTextInput("doCommand \(name) in key down \(keyCommands != nil)")
         guard keyCommands != nil, name != "noop", !name.hasPrefix("insert") else { return }
         let renamed = ["pageDown": "MovePageDown", "pageUp": "MovePageUp", "pageDownAndModifySelection": "MovePageDownAndModifySelection",
                        "pageUpAndModifySelection": "MovePageUpAndModifySelection"]
@@ -1065,10 +1076,11 @@ extension ChromeView: @MainActor NSTextInputClient {
     }
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        guard keyCommands == nil else {
-            return keyTextCalls.append { [weak self] in self?.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange) }
-        }
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
+        traceTextInput("setMarkedText \(type(of: string)) of \(text.utf16.count) selected \(selectedRange) range \(replacementRange) in key down \(keyCommands != nil)")
+        guard keyCommands == nil else {
+            return keyTextCalls.append { [weak self] in self?.setMarkedText(text, selectedRange: selectedRange, replacementRange: replacementRange) }
+        }
         guard !text.isEmpty || !markedText.isEmpty else { return }
         if replacementRange.location != NSNotFound, markedText.isEmpty { run { try page?.selectText(replacementRange) } }
         let length = text.utf16.count
@@ -1086,6 +1098,12 @@ extension ChromeView: @MainActor NSTextInputClient {
     }
 
     func hasMarkedText() -> Bool { !markedText.isEmpty }
+
+    private func traceTextInput(_ message: @autoclosure () -> String) {
+        guard Self.tracesTextInput else { return }
+        let message = message()
+        Self.logger.log("text input: \(message, privacy: .public)")
+    }
 
     private var textInput: (text: String, selected: NSRange, marked: NSRange?)? {
         var state: (text: String, selected: NSRange, marked: NSRange?)?

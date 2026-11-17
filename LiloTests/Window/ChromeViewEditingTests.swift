@@ -132,6 +132,92 @@ final class ChromeViewEditingTests: XCTestCase {
         }
     }
 
+    /// Stands in for the input method within the key down's interpretKeyEvents: `answer` runs there, as AppKit's
+    /// calls do, on the chrome views of this test.
+    private func interpreting(_ answer: @escaping @MainActor (ChromeView) -> Void) throws {
+        let selector = #selector(NSResponder.interpretKeyEvents(_:))
+        let inherited = try XCTUnwrap(class_getInstanceMethod(ChromeView.superclass(), selector))
+        let block: @convention(block) (AnyObject, NSArray) -> Void = { view, _ in
+            MainActor.assumeIsolated { if let view = view as? ChromeView { answer(view) } }
+        }
+        let imp = imp_implementationWithBlock(block)
+        if !class_addMethod(ChromeView.self, selector, imp, method_getTypeEncoding(inherited)) {
+            method_setImplementation(try XCTUnwrap(class_getInstanceMethod(ChromeView.self, selector)), imp)
+        }
+        cleanup.append {
+            if let own = class_getInstanceMethod(ChromeView.self, selector) { method_setImplementation(own, method_getImplementation(inherited)) }
+        }
+    }
+
+    /// The text a key types reaches the field, though AppKit empties the string it handed once interpretation ends.
+    func testTypedTextOutlivesTheInputMethodsString() async throws {
+        let field = try await field()
+        try interpreting { chrome in
+            let typed = NSMutableString(string: "a")
+            chrome.insertText(typed, replacementRange: NSRange(location: NSNotFound, length: 0))
+            typed.setString("")
+        }
+        try key(field.window, "a", unmodified: "a", 0)
+        let typed = await pollUntil { (try? await field.value()) == "a" }
+        let seen = try await field.value()
+        XCTAssertTrue(typed, "value \(String(describing: seen))")
+    }
+
+    /// The same for the text an input method marks within a key down: the accent shows, then commits.
+    func testMarkedTextOutlivesTheInputMethodsString() async throws {
+        let field = try await field()
+        try interpreting { chrome in
+            let marked = NSMutableAttributedString(string: "\u{B4}")
+            chrome.setMarkedText(marked, selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            marked.mutableString.setString("")
+        }
+        try key(field.window, "\u{B4}", unmodified: "e", 14)
+        let marked = await pollUntil { (try? await field.value()) == "\u{B4}" }
+        let seen = try await field.value()
+        XCTAssertTrue(marked, "value \(String(describing: seen))")
+        XCTAssertTrue(field.chrome.hasMarkedText())
+    }
+
+    /// Keys through the window and its input context: the text each types reaches the field after its key down.
+    func testTypedKeysReachTheFieldAsText() async throws {
+        let field = try await field()
+        try XCTUnwrap(field.chrome.inputContext).activate()
+        try key(field.window, "a", unmodified: "a", 0)
+        try key(field.window, "b", unmodified: "b", 11)
+        let typed = await pollUntil { (try? await field.value()) == "ab" }
+        let seen = try await field.value()
+        XCTAssertTrue(typed, "value \(String(describing: seen))")
+    }
+
+    /// An input method that answers after the key is done: its text, outside any key down, still types.
+    func testTextAfterItsKeyTypes() async throws {
+        let field = try await field()
+        let none = NSRange(location: NSNotFound, length: 0)
+        for (letter, keyCode) in [("a", UInt16(0)), ("b", UInt16(11))] {
+            try key(field.window, "", unmodified: "", keyCode)
+            field.chrome.insertText(NSMutableString(string: letter), replacementRange: none)
+        }
+        let typed = await pollUntil { (try? await field.value()) == "ab" }
+        let seen = try await field.value()
+        XCTAssertTrue(typed, "value \(String(describing: seen))")
+    }
+
+    /// A replacement range replaces that range, as in WebKit: the caret's own range types at the caret, another
+    /// range is replaced wherever the caret is.
+    func testTextReplacesItsReplacementRange() async throws {
+        let field = try await field()
+        field.chrome.insertText("abc", replacementRange: NSRange(location: NSNotFound, length: 0))
+        _ = await pollUntil { (try? await field.value()) == "abc" }
+        field.chrome.insertText("\u{E9}", replacementRange: NSRange(location: 3, length: 0))
+        let atCaret = await pollUntil { (try? await field.value()) == "abc\u{E9}" }
+        let first = try await field.value()
+        XCTAssertTrue(atCaret, "value \(String(describing: first))")
+        field.chrome.insertText("x", replacementRange: NSRange(location: 0, length: 0))
+        let atStart = await pollUntil { (try? await field.value()) == "xabc\u{E9}" }
+        let second = try await field.value()
+        XCTAssertTrue(atStart, "value \(String(describing: second))")
+    }
+
     /// Option-E then E as the system's input context sends a dead key: the accent marked, then the accented letter
     /// committed in its place. A test host is never the active app, so its key events do not reach the input context:
     /// the calls are made here in the order AppKit makes them.
