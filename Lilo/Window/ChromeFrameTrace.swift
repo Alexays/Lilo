@@ -5,7 +5,8 @@ import StitchC
 
 /// `defaults write ~/Library/Preferences/<bundle id> ChromeFrameTrace -bool YES` (the path form: the bare domain can land in an
 /// old container's preferences the app does not read), read at launch: logs the chrome's late frames, those after a gesture
-/// begins or a Space switches, and display link starts, to the chrome-frames category and ChromeFrameTrace.log in the caches.
+/// begins or a Space switches, those carrying wheels (with their deltas) and display link starts, to the chrome-frames
+/// category and ChromeFrameTrace.log in the caches.
 @MainActor
 final class ChromeFrameTrace {
     static let isEnabled = UserDefaults.standard.bool(forKey: "ChromeFrameTrace")
@@ -32,6 +33,8 @@ final class ChromeFrameTrace {
     private var inputNs: UInt64 = 0
     private var hostNs: UInt64 = 0
     private var hostCalls = 0
+    /// The wheels since the last presented frame and their deltas, in device pixels as the page gets them.
+    private var wheels: [String] = []
     /// The bridge events of those host messages, with each message's size.
     private var events: [String] = []
     /// Ticks since the last presented frame that presented nothing: the page had no change, or no surface was free.
@@ -59,12 +62,13 @@ final class ChromeFrameTrace {
         emptyTicks = 0
     }
 
-    func wheel(_ phase: StitchWheelPhase) {
+    func wheel(_ phase: StitchWheelPhase, dx: Float, dy: Float) {
         let name = [STITCH_WHEEL_PHASE_BEGAN: "began", STITCH_WHEEL_PHASE_CHANGED: "changed", STITCH_WHEEL_PHASE_ENDED: "ended",
                     STITCH_WHEEL_PHASE_MOMENTUM_BEGAN: "momentum began", STITCH_WHEEL_PHASE_MOMENTUM_CHANGED: "momentum",
                     STITCH_WHEEL_PHASE_MOMENTUM_ENDED: "momentum ended"][phase] ?? "other"
         if phase == STITCH_WHEEL_PHASE_BEGAN, self.phase != "began" { mark = "gesture began" }
         self.phase = name
+        wheels.append(dy == 0 ? "\(dx)" : "\(dx),\(dy)")
     }
 
     func marks(_ event: String) { mark = event }
@@ -88,11 +92,11 @@ final class ChromeFrameTrace {
             first = "display link started, first callback \(ms(start - linkStart)) ms after"
             self.linkStart = nil
         }
-        defer { if presented { lastPresented = link.targetTimestamp; mark = nil; inputNs = 0; hostNs = 0; hostCalls = 0; events = []; emptyTicks = 0 } }
+        defer { if presented { lastPresented = link.targetTimestamp; mark = nil; inputNs = 0; hostNs = 0; hostCalls = 0; events = []; wheels = []; emptyTicks = 0 } }
         guard presented else { emptyTicks += 1; return }
         let interval = lastPresented.map { link.targetTimestamp - $0 }
         let late = interval.map { $0 > period * 1.5 } ?? false
-        guard late || mark != nil || first != nil else { return }
+        guard late || mark != nil || first != nil || !wheels.isEmpty else { return }
         var stats = StitchStats()
         stats.size = UInt32(MemoryLayout<StitchStats>.stride)
         if let page { _ = unsafe stitch_page_stats(page, &stats) }
@@ -102,6 +106,7 @@ final class ChromeFrameTrace {
         line += " (style \(stats.draw_style_us) layout \(stats.draw_layout_us) paint \(stats.draw_paint_us) render \(stats.draw_render_us) us"
         line += ", restyled \(stats.elements_restyled), damaged \(stats.damaged_pixels / 1000)k px)"
         line += ", phase \(phase)"
+        if !wheels.isEmpty { line += ", wheels \(wheels.count) dx \(wheels.joined(separator: " "))" }
         if !events.isEmpty { line += ", host events \(events.joined(separator: ", "))" }
         if let mark { line += ", after \(mark)" }
         if let first { line += ", \(first)" }

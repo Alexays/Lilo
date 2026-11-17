@@ -706,7 +706,7 @@ final class ChromeView: NSView {
         let scale = Float(unsafe window?.backingScaleFactor ?? 2) * (event.hasPreciseScrollingDeltas ? 1 : 40)
         (input.dx, input.dy) = (-Float(event.scrollingDeltaX) * scale, -Float(event.scrollingDeltaY) * scale)
         input.wheelPhase = Self.wheelPhase(event)
-        frameTrace?.wheel(input.wheelPhase)
+        frameTrace?.wheel(input.wheelPhase, dx: input.dx, dy: input.dy)
         send(input)
     }
 
