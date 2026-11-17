@@ -542,8 +542,9 @@ final class ChromeViewTests: XCTestCase {
         try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
-        let booted = await pollUntil { mounted }
-        XCTAssertTrue(booted, "the bundle never mounted")
+        // The page holds the keyboard focus, and so can give it up to Tab, only once the window server reports it visible.
+        let booted = await pollUntil { mounted && chrome.isShown }
+        XCTAssertTrue(booted, "the bundle never mounted on screen")
         func tab(shift: Bool = false) throws {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
