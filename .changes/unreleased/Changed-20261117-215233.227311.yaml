@@ -1,0 +1,3 @@
+kind: Changed
+body: 'Lilo''s sidebar, toolbar and panels are now drawn by Stitch, a web engine built for Lilo, instead of a hidden WebKit page: the interface uses less memory and appears sooner at launch, on Apple silicon and Intel Macs alike. Web pages still run on WebKit. VoiceOver does not read the sidebar and panels yet; it still reads web pages and Lilo''s native views.'
+time: 2026-11-17T21:52:33.227311+01:00
