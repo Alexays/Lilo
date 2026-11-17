@@ -20,7 +20,7 @@ app process.
     undrawn ones: an idle chrome holds one frame's memory, and its next frames are drawn whole.
   - A task due before the next display refresh leaves a running display link on, so an animation
     keeps its frames while the page runs it.
-  - The page is `STITCH_LIFECYCLE_VISIBLE_FOCUSED` while its window is key and
+  - The page is `STITCH_LIFECYCLE_VISIBLE_FOCUSED` while its window is key and on screen, and
     `STITCH_LIFECYCLE_VISIBLE` otherwise: focus, caret and the active selection color show only
     in the key window. `prefers-reduced-motion` follows the system's Reduce motion
     (`stitch_page_set_reduced_motion`, and NSWorkspace's change notification).
@@ -92,7 +92,7 @@ page's hit test as the pointer moves.
   on.
 - The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
 - VoiceOver does not read the chrome: Lilo does not read the accessibility tree Stitch keeps
-  (`stitch_page_ax_update`, in Stitch's main at d36873a99).
+  (`stitch_page_ax_update`, in the pinned engine).
 - Release media come whole: the engine's requests carry no `Range` header.
 - `stitch_warm_system_fonts` is not called: at launch it moved about 1 ms off the chrome's first
   frame, inside the noise, as AppKit has already loaded CoreText's fonts in an app.
@@ -103,9 +103,10 @@ page's hit test as the pointer moves.
   page before its window lays out (a second layout, a ResizeObserver loop error), and a timer
   without leeway measured no faster.
 - A V8 abort ends the app: there is no chrome process to recover.
+- Tab in a key window that another window covers whole stays in the chrome: the page of an
+  occluded window is hidden, and a hidden page holds no keyboard focus to give up.
 - `make changelog-media`, `make run-ui-dev` and the startup benchmark's
   `chromePreloadIssued` and `chromeServed:index.js` marks belong to the WebKit chrome.
-- `docs/ARCHITECTURE.md` describes `main`.
 
 ## Resizing
 
