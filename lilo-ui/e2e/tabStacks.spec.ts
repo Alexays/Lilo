@@ -55,6 +55,8 @@ test("the stack's close button closes its pages at once", async ({ page }) => {
 
 	const stack = page.getByRole("treeitem", { name: "Acme Docs, 3 tabs" });
 	await stack.hover();
+	// A click on the button still scaling in retries with other scroll alignments, which snap the pager to the next Space.
+	await expect(stack.getByRole("button", { name: "Close Stack" })).toHaveCSS("transform", "none");
 	await stack.getByRole("button", { name: "Close Stack" }).click();
 
 	await expect(stack).toHaveAttribute("aria-expanded", "false");

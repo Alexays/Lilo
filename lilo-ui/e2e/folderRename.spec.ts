@@ -40,6 +40,8 @@ test("a folder name accepts spaces while renaming", async ({ page }) => {
 	await bootWithFolder(page);
 
 	await page.locator(".folder-row").hover();
+	// A click on the button still scaling in retries with other scroll alignments, which snap the pager to the next Space.
+	await expect(page.locator(".folder-row .action-btn").first()).toHaveCSS("transform", "none");
 	await page.locator(".folder-row .action-btn").first().click();
 	const input = page.locator(".folder-title-input");
 	await expect(input).toBeFocused();
