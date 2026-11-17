@@ -28,6 +28,15 @@ Declared in `project.yml` and `Package.swift`, pinned in `Package.resolved`.
   JavaScriptCore, whose complete source is the fork's repository. The frameworks stay separately replaceable.
   WebKit bundles further components (ANGLE, libwebrtc, among others) under their own licenses, listed in its source
 
+## Stitch
+
+- Built from the Stitch commit pinned in the `Makefile` (`make stitch-build` downloads that build,
+  `make stitch-build-source` compiles it) (https://github.com/Alexays/Stitch) and linked statically
+  into Lilo: it draws Lilo's interface
+- License: Mozilla Public License 2.0; the source of every file of that commit is at the link above
+- Links V8 (BSD-3-Clause) with its components, Stylo (MPL-2.0) and the other crates its own
+  `THIRD-PARTY-NOTICES.md` lists, which the download carries next to its `LICENSE`
+
 ## libghostty-vt (Ghostty)
 
 - Built from the Ghostty commit pinned in the `Makefile` (`make vt-build` downloads that build, `make vt-build-source` compiles it)
