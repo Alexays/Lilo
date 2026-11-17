@@ -24,7 +24,6 @@
 		04286CABF2965C3CB293520A /* WKEngineFactoryScriptletTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41B43C831833AD0D8279C79E /* WKEngineFactoryScriptletTests.swift */; };
 		04F5D2FE5569F59A21652CA9 /* TabModalDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7903E95332ACF9AF41922079 /* TabModalDialog.swift */; };
 		0557133FDE9D0B01465A21A1 /* OmniboxBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9701BB474C5D4FD7055B9993 /* OmniboxBridgeHandler.swift */; };
-		05B775B30294C61FD1432BB6 /* fr.arouillard.lilo.stitch-trial.power.plist in CopyFiles */ = {isa = PBXBuildFile; fileRef = 25C55F7E2CDE497451F0F0D2 /* fr.arouillard.lilo.stitch-trial.power.plist */; };
 		065A22042826A2D12C45B35D /* SpeedometerBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A092BFAA00A2246E685E3CD0 /* SpeedometerBenchmarkTests.swift */; };
 		065AFC84B5E000C6EC025732 /* ChromeMasquerade.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6CF8BC122165D6C530F812A /* ChromeMasquerade.swift */; };
 		0686B8F23554B02148FBF17F /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B99882422E6612B227F35C07 /* GRDB */; };
@@ -53,7 +52,6 @@
 		131FB963079F34383BD546A1 /* PermissionsBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC58EBDE0A6458BDC410D61A /* PermissionsBridgeHandler.swift */; };
 		13551416566ABAED01463838 /* ExtensionInfoBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF5C138CBF7D8E40D1C8BE41 /* ExtensionInfoBuilder.swift */; };
 		141DADE272E93068B0EA5996 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4FE15307329EC67F06E1646A /* InfoPlist.strings */; };
-		14452EDDB64858B20903D4CF /* fr.arouillard.lilo.stitch-trial.debug.power.plist in CopyFiles */ = {isa = PBXBuildFile; fileRef = D4165AD91D8961A6E73C5880 /* fr.arouillard.lilo.stitch-trial.debug.power.plist */; };
 		148EAB0732F916B6D6E87AF2 /* ChromeWebStoreInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 339391BB6F08298773CD855D /* ChromeWebStoreInstaller.swift */; };
 		1490FFC1604CCD35AA9E7E86 /* WindowStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4FED9A491E750ED9AF6E9C0 /* WindowStoreTests.swift */; };
 		14B6E7D912F2009C2F622E7C /* MainWindowController+Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9076F7F331C58FFCAC4FEE70 /* MainWindowController+Media.swift */; };
@@ -335,6 +333,7 @@
 		7D7988BEE1D150754F30CDF8 /* PermissionRequestQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C5A63DD73D3B6D7E5BB7E77 /* PermissionRequestQueueTests.swift */; };
 		7D81D60A5B7DA9670FABD089 /* ScreenCaptureStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35EC083831FA1D9DD747B556 /* ScreenCaptureStream.swift */; };
 		7E4FCDF1B58FE4DD7EE9C9EF /* ChromiumCookieDecryptor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36F11F1968C823B36B2C3E1E /* ChromiumCookieDecryptor.swift */; };
+		7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */ = {isa = PBXBuildFile; fileRef = AF174A69E20B976CAC9392BA /* fr.arouillard.lilo.debug.power.plist */; };
 		7F037B2D5FF6AEFA959E4B61 /* MainWindowController+Share.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30EDFB2CB546C251266256D5 /* MainWindowController+Share.swift */; };
 		7F73EE8AB55D354FB5F03354 /* MetricKitArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA5C09EA60F8F9CBD6797AB /* MetricKitArchive.swift */; };
 		7FB4835C2C0AE222CAAE94D9 /* FaviconService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 853BB0BD40ADD33FE7FD8DD5 /* FaviconService.swift */; };
@@ -759,9 +758,8 @@
 			dstPath = Contents/Library/LaunchDaemons;
 			dstSubfolderSpec = 1;
 			files = (
+				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
 				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
-				14452EDDB64858B20903D4CF /* fr.arouillard.lilo.stitch-trial.debug.power.plist in CopyFiles */,
-				05B775B30294C61FD1432BB6 /* fr.arouillard.lilo.stitch-trial.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -888,7 +886,6 @@
 		25070794B4BCDF01CE236E9C /* smoke-sentinels.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "smoke-sentinels.txt"; sourceTree = "<group>"; };
 		2521868A0E2897106F9F72A7 /* MainWindowController+TabArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+TabArchive.swift"; sourceTree = "<group>"; };
 		25AD58D14FCE14EFCD3D7CD1 /* PerfRecorderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerfRecorderTests.swift; sourceTree = "<group>"; };
-		25C55F7E2CDE497451F0F0D2 /* fr.arouillard.lilo.stitch-trial.power.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "fr.arouillard.lilo.stitch-trial.power.plist"; sourceTree = "<group>"; };
 		26FC433BB1995D1405AE72C7 /* NotificationPolyfillTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationPolyfillTests.swift; sourceTree = "<group>"; };
 		2796BC634BEA848B9AB4C7B1 /* FullPageSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullPageSnapshotTests.swift; sourceTree = "<group>"; };
 		280FDCE1DE656133E7952F1E /* DocumentPictureInPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPictureInPicture.swift; sourceTree = "<group>"; };
@@ -1282,6 +1279,7 @@
 		AE1C1A77F1C3408FD1C89D61 /* WebKitGapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebKitGapTests.swift; sourceTree = "<group>"; };
 		AE1DEF333D02A932AD84ED0A /* BridgeRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeRouterTests.swift; sourceTree = "<group>"; };
 		AEBB7A5A6633D26F9EAC4A0E /* TestProfileIds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestProfileIds.swift; sourceTree = "<group>"; };
+		AF174A69E20B976CAC9392BA /* fr.arouillard.lilo.debug.power.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = fr.arouillard.lilo.debug.power.plist; sourceTree = "<group>"; };
 		AF9B73AA345818CD0EFCCBBE /* EngineHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHost.swift; sourceTree = "<group>"; };
 		AFFBFB96C3A2AA0F60FC069D /* NativeStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeStrings.swift; sourceTree = "<group>"; };
 		B052B5D0D33F8C42E574F2D2 /* PageWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageWorld.swift; sourceTree = "<group>"; };
@@ -1390,7 +1388,6 @@
 		D1AC3553D2B9508AC971E4C6 /* GhosttyVt.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GhosttyVt.xcframework; path = Vendor/GhosttyVt.xcframework; sourceTree = "<group>"; };
 		D2962AC3ACF3F78F6210E4D9 /* SpaceTabState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTabState.swift; sourceTree = "<group>"; };
 		D2DEE2C9CA17BFDCCDC68024 /* DeviceGapAPITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceGapAPITests.swift; sourceTree = "<group>"; };
-		D4165AD91D8961A6E73C5880 /* fr.arouillard.lilo.stitch-trial.debug.power.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "fr.arouillard.lilo.stitch-trial.debug.power.plist"; sourceTree = "<group>"; };
 		D41F699A304DA693AFB801D0 /* MediaControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaControl.swift; sourceTree = "<group>"; };
 		D4FED9A491E750ED9AF6E9C0 /* WindowStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowStoreTests.swift; sourceTree = "<group>"; };
 		D52C44088C17BF760DDEF92E /* AgentUnattendedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUnattendedTests.swift; sourceTree = "<group>"; };
@@ -2364,9 +2361,8 @@
 		A1A486096BE3D8A33016206B /* LiloPowerHelper */ = {
 			isa = PBXGroup;
 			children = (
+				AF174A69E20B976CAC9392BA /* fr.arouillard.lilo.debug.power.plist */,
 				B325E86E7858E5725C968570 /* fr.arouillard.lilo.power.plist */,
-				D4165AD91D8961A6E73C5880 /* fr.arouillard.lilo.stitch-trial.debug.power.plist */,
-				25C55F7E2CDE497451F0F0D2 /* fr.arouillard.lilo.stitch-trial.power.plist */,
 				8C59BD19569C28D371A40FB5 /* main.swift */,
 			);
 			path = LiloPowerHelper;
@@ -3844,7 +3840,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Lilo/Lilo.Debug.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				EXCLUDED_SOURCE_FILE_NAMES = "fr.arouillard.lilo.power.plist fr.arouillard.lilo.stitch-trial.power.plist";
+				EXCLUDED_SOURCE_FILE_NAMES = fr.arouillard.lilo.power.plist;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"Vendor\"",
@@ -3854,10 +3850,8 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				LILO_APP_NAME = "Lilo Stitch Trial Debug";
-				LILO_BUNDLE_ID_SUFFIX = ".stitch-trial.debug";
-				LILO_HANDLER_RANK = Default;
-				LILO_PDF_HANDLER_RANK = Alternate;
+				LILO_APP_NAME = "Lilo Debug";
+				LILO_BUNDLE_ID_SUFFIX = .debug;
 				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
@@ -3911,7 +3905,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Lilo/Lilo.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				EXCLUDED_SOURCE_FILE_NAMES = "fr.arouillard.lilo.stitch-trial.debug.power.plist fr.arouillard.lilo.stitch-trial.power.plist";
+				EXCLUDED_SOURCE_FILE_NAMES = fr.arouillard.lilo.debug.power.plist;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"Vendor\"",
@@ -3922,8 +3916,6 @@
 					"@executable_path/../Frameworks",
 				);
 				LILO_APP_NAME = Lilo;
-				LILO_HANDLER_RANK = Default;
-				LILO_PDF_HANDLER_RANK = Alternate;
 				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";

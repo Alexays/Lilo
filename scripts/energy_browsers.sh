@@ -70,7 +70,7 @@ if $BUILD && [[ $SELECTED == *lilo* ]]; then
     # Its own bundle id: automation that resolves the app by id never reaches the installed Lilo.
     xcodebuild -project "$ROOT/Lilo.xcodeproj" -scheme Lilo -configuration Release \
         -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
-        LILO_BUNDLE_ID_SUFFIX=.stitch-trial.bench CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= ENABLE_HARDENED_RUNTIME=NO build >/dev/null
+        LILO_BUNDLE_ID_SUFFIX=.bench CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= ENABLE_HARDENED_RUNTIME=NO build >/dev/null
 fi
 
 # powermetrics needs root; the browsers run as the user.

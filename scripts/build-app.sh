@@ -28,12 +28,6 @@ Notarization (a keychain profile, or an Apple ID and app-specific password):
   LILO_NOTARY_APPLE_ID        Apple ID, used with LILO_TEAM_ID.
   LILO_NOTARY_APP_PASSWORD    App-specific password for that Apple ID.
 
-Identity:
-  STITCH_TRIAL=1              Release only, never installed: an identity of its own for measurements beside the
-                              installed Lilo (fr.arouillard.lilo.stitch-trial, "Lilo Stitch Trial", data in
-                              Lilo-Stitch-Trial), no updater, never chosen to open links or files, no agent
-                              configuration written. Built into build/release-stitch-trial.
-
 Architecture:
   LILO_NATIVE_ARCH=1          Build this Mac's architecture only, as install does.
 
@@ -58,20 +52,10 @@ for arg in "$@"; do
     esac
 done
 
-TRIAL=""
-if [ "${STITCH_TRIAL:-}" = 1 ]; then
-    if [ "$CONFIG" != release ] || [ "$INSTALL" = true ]; then
-        echo "STITCH_TRIAL=1 builds a release that is never installed." >&2
-        exit 1
-    fi
-    TRIAL="-stitch-trial"
-fi
-
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-# The trial has its own build folder: an incremental build never removes the other identity's launch daemon.
-DERIVED_DATA_DIR="$ROOT/.derived.noindex/build-app$TRIAL"
-OUT_DIR="$ROOT/build/$CONFIG$TRIAL"
+DERIVED_DATA_DIR="$ROOT/.derived.noindex/build-app"
+OUT_DIR="$ROOT/build/$CONFIG"
 ARCHIVE_PATH="$OUT_DIR/archive/Lilo.xcarchive"
 EXPORT_DIR="$OUT_DIR/export"
 APP="$EXPORT_DIR/Lilo.app"
@@ -102,13 +86,6 @@ else
     SIGNING="ad-hoc"
     SIGNING_SETTINGS=("DEVELOPMENT_TEAM=" "CODE_SIGN_IDENTITY=-")
     SIGNING_LABEL="ad-hoc"
-fi
-
-# BuildIdentity's STITCH_TRIAL branch, with the bundle identifier, name and launch daemon that match it.
-if [ -n "$TRIAL" ]; then
-    SIGNING_SETTINGS+=(LILO_BUNDLE_ID_SUFFIX=.stitch-trial "LILO_APP_NAME=Lilo Stitch Trial" SPARKLE_PUBLIC_ED_KEY=
-        LILO_HANDLER_RANK=None LILO_PDF_HANDLER_RANK=None 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) STITCH_TRIAL'
-        "EXCLUDED_SOURCE_FILE_NAMES=fr.arouillard.lilo.power.plist fr.arouillard.lilo.stitch-trial.debug.power.plist")
 fi
 
 # A distributed release without the Sparkle public key could never update itself.

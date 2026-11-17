@@ -40,7 +40,7 @@
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>
-            <string>$(LILO_HANDLER_RANK)</string>
+            <string>Default</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.html</string>
@@ -52,7 +52,7 @@
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>
-            <string>$(LILO_HANDLER_RANK)</string>
+            <string>Default</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.xhtml</string>
@@ -64,7 +64,7 @@
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>
-            <string>$(LILO_PDF_HANDLER_RANK)</string>
+            <string>Alternate</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>com.adobe.pdf</string>
@@ -88,7 +88,7 @@
                 <string>https</string>
             </array>
             <key>LSHandlerRank</key>
-            <string>$(LILO_HANDLER_RANK)</string>
+            <string>Default</string>
         </dict>
     </array>
     <key>CFBundlePackageType</key>

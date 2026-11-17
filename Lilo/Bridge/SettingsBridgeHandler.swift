@@ -231,13 +231,7 @@ final class SettingsBridgeHandler: BridgeHandler {
         case "connectAgentClient":
             var text = "Copied the MCP configuration".localized
             var level = "info"
-            #if STITCH_TRIAL
-            // The trial build never writes another tool's configuration file: it only copies the entry.
-            let client: AgentClientConfig.Client? = nil
-            #else
-            let client = message.string("client").flatMap(AgentClientConfig.Client.init(rawValue:))
-            #endif
-            if let client {
+            if let client = message.string("client").flatMap(AgentClientConfig.Client.init(rawValue:)) {
                 do {
                     text = try await AgentClientConfig.connect(client, home: FileManager.default.homeDirectoryForCurrentUser)
                 } catch {

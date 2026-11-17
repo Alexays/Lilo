@@ -100,7 +100,7 @@ TEST_LOCK := lockf -k $(or $(TMPDIR),/tmp/)lilo-swift-test.lock
 # A test that never ends would hold the lock for good: past its allowance, rounded up to the minute, xcodebuild
 # samples it, ends it as failed and goes on. A test that needs longer sets its own executionTimeAllowance.
 TEST_TIMEOUTS := -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 600
-TEST_CONFIG := $(XCODEBUILD) -configuration Debug LILO_BUNDLE_ID_SUFFIX=.stitch-trial.tests $(DEBUG_SIGNING)
+TEST_CONFIG := $(XCODEBUILD) -configuration Debug LILO_BUNDLE_ID_SUFFIX=.tests $(DEBUG_SIGNING)
 TEST := $(TEST_LOCK) $(TEST_CONFIG) test-without-building $(TEST_TIMEOUTS)
 # CI (which sets CI) runs a failed test once more and lists it in the job summary; locally a flake fails.
 TEST_RETRY := $(if $(CI),-retry-tests-on-failure -test-iterations 2)
@@ -510,14 +510,14 @@ agent-call:
 	@test -n "$(CALLS)" || { echo "CALLS=calls.json is required" >&2; exit 2; }
 	@test -d build/debug/export/Lilo.app || { echo "run make app first" >&2; exit 1; }
 	@pgrep -qf "build/debug/export/Lilo.app/Contents/MacOS/Lilo$$" || { \
-		/bin/rm -f "$(HOME)/Library/Application Support/Lilo-Stitch-Trial-Debug/agent.sock"; \
+		/bin/rm -f "$(HOME)/Library/Application Support/Lilo-Debug/agent.sock"; \
 		LILO_AGENT_ALLOW_ALL=1 ./build/debug/export/Lilo.app/Contents/MacOS/Lilo >/dev/null 2>&1 & \
-		until [ -S "$(HOME)/Library/Application Support/Lilo-Stitch-Trial-Debug/agent.sock" ] && sleep 3; do sleep 1; done; }
+		until [ -S "$(HOME)/Library/Application Support/Lilo-Debug/agent.sock" ] && sleep 3; do sleep 1; done; }
 	@node scripts/agent_call.mjs build/debug/export/Lilo.app/Contents/MacOS/lilo-mcp "$(CALLS)"
 
-## Build the UI bundle and create release artifacts (STITCH_TRIAL=1: the isolated trial identity, see scripts/build-app.sh)
+## Build the UI bundle and create release artifacts
 release: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
-	@STITCH_TRIAL='$(STITCH_TRIAL)' scripts/build-app.sh release
+	@scripts/build-app.sh release
 
 ## Build the UI bundle and notarize the release artifacts
 release-notarize: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
