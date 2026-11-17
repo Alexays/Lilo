@@ -488,7 +488,7 @@ test("native browserStateChanged during a user swipe does not snap the pager ear
 
 	const loadStore = await freshStores();
 
-	const { applySpaceInitialState, initSpaceStore } =
+	const { applySpaceInitialState, getPendingSpaceTransition, initSpaceStore } =
 		await loadStore("/src/stores/spaces.svelte.ts");
 	const { getSpacePagerVirtualIndex, initPagerStore, setSpacePagerElement } =
 		await loadStore("/src/stores/pager.svelte.ts");
@@ -545,11 +545,10 @@ test("native browserStateChanged during a user swipe does not snap the pager ear
 	pagerElement.scrollLeft = 170;
 	listeners.get("scroll")?.(new Event("scroll"));
 
-	const switchMessage = postedMessages.find(
-		(message) => message.action === "switchSpace",
-	);
-	assert.equal(switchMessage?.payload.id, targetSpaceId);
-	const transitionId = String(switchMessage?.payload.transitionId ?? "");
+	// Past the middle the swipe takes the focus alone: the host switches once the pager rests.
+	assert.equal(postedMessages.some((message) => message.action === "switchSpace"), false);
+	assert.equal(getPendingSpaceTransition()?.targetId, targetSpaceId);
+	const transitionId = String(getPendingSpaceTransition()?.transitionId ?? "");
 	assert.notEqual(transitionId, "");
 
 	const payload = {

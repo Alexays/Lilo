@@ -296,12 +296,14 @@ export function setSpacePagerElement(element?: HTMLDivElement): void {
 }
 
 export function getSpacePagerVirtualIndex(): number {
+	// Read on every call so a caller tracks it: the pager's element and width are not reactive.
+	const virtualIndex = _virtualIndex;
 	const activeIndex = activePagedIndex;
 	return activeIndex < 0
 		? 0
 		: !pagerElement || pagerWidth <= 0
 			? activeIndex
-			: _virtualIndex;
+			: virtualIndex;
 }
 
 export function switchSpaceAnimated(targetId: string): void {
@@ -390,7 +392,7 @@ function processPagerScroll(): void {
 	}
 
 	beginSwipeSessionIfNeeded(spaces);
-	maybeCommitSwipeDuringGesture(spaces);
+	focusSwipeTargetDuringGesture(spaces);
 }
 
 function updateVirtualIndex(): void {
@@ -501,7 +503,9 @@ function settlePagerAfterScroll(): void {
 			source: "swipe",
 		});
 
-		if (snappedSpace.id !== getFocusedSpaceId()) {
+		if (snappedSpace.id === getActiveSpaceId()) {
+			clearSpaceTransition();
+		} else {
 			const snappedIndex = getSpaceIndex(snappedSpace.id, spaces);
 			const transitionId = makeTransitionId();
 			activeSwipeSession.committedIndex =
@@ -566,7 +570,10 @@ function maybeActivatePendingClick(): void {
 	pendingClickActivation = null;
 }
 
-function maybeCommitSwipeDuringGesture(spaces: SpaceList): void {
+// Past the middle the swipe's target takes the focus (and the theme) here alone: the host switches once the pager
+// rests, so no Space switch runs on the main thread while the panes move, and a gesture crossing several Spaces
+// switches once.
+function focusSwipeTargetDuringGesture(spaces: SpaceList): void {
 	const swipeSession = activeSwipeSession;
 	if (!swipeSession) {
 		return;
@@ -601,13 +608,12 @@ function maybeCommitSwipeDuringGesture(spaces: SpaceList): void {
 	swipeSession.committedIndex = targetIndex;
 	swipeSession.lastTransitionId = transitionId;
 	beginSpaceTransition(targetSpace.id, transitionId);
-	traceSwipe("commitSwipeBoundary", {
+	traceSwipe("crossSwipeBoundary", {
 		targetId: targetSpace.id,
 		transitionId,
 		anchorIndex: swipeSession.startIndex,
 		source: "swipe",
 	});
-	commitSpaceSwitch(targetSpace.id, transitionId, "swipe");
 }
 
 function commitSpaceSwitch(
