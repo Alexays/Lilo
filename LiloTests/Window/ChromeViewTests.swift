@@ -187,6 +187,29 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertEqual(size, "800x500")
     }
 
+    /// A shown view without a size draws nothing, then draws as soon as it gets one.
+    func testShownViewWithoutASizeDrawsOnceSized() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let chrome = ChromeView(frame: .zero)
+        defer { chrome.close(); window.orderOut(nil) }
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        var mounted = false
+        chrome.onMessage = { json in
+            let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
+            if (message?["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default))
+        window.orderFrontRegardless()
+        let booted = await pollUntil { mounted && chrome.isShown }
+        XCTAssertTrue(booted, "the bundle never mounted in a shown view")
+        XCTAssertEqual(chrome.frames, 0)
+
+        chrome.setFrameSize(NSSize(width: 800, height: 500))
+        let drawn = await pollUntil { chrome.frames > 0 }
+        XCTAssertTrue(drawn, "a view given a size drew no frame")
+    }
+
     /// Calls that leave the page's next task where it was keep its timer, which still fires.
     func testCallsKeepThePendingTimer() async throws {
         let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))

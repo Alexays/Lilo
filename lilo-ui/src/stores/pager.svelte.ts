@@ -53,7 +53,6 @@ let removePagerListeners: (() => void) | undefined;
 let programmaticScrollTargetId: string | null = null;
 let smoothScrollTargetId: string | null = null;
 const scrollFrame = createFrameScheduler();
-const programmaticReleaseFrame = createFrameScheduler();
 let pendingSettleTimeout: ReturnType<typeof setTimeout> | null = null;
 let activeSwipeSession: SwipeSession | null = null;
 let pendingClickActivation: PendingClickActivation | null = null;
@@ -64,8 +63,6 @@ const pagerSnapTolerance = 1;
 const pagerSnapSettleTolerance = 2;
 const clickActivationThreshold = 0.58;
 const swipeCommitThreshold = 0.5;
-const programmaticReleaseMaxFrames = 60;
-const programmaticReleaseStableFrames = 2;
 const settleCheckMaxAttempts = 60;
 
 /** Native drops UI traces unless its tracing is on: off, the per-frame bridge calls are skipped. */
@@ -132,13 +129,11 @@ export function initPagerStore(): void {
 		// A space created in the same batch has no page yet and the scroll clamps short of it:
 		// the lock re-aligns frame by frame until its page is laid out.
 		lockPagerToSpace(data.changedSpaceId);
-		forcePagerToSpace(data.changedSpaceId);
 		releaseProgrammaticScrollWhenCommitted(data.changedSpaceId);
 	});
 
 	on("spaceDeleted", () => {
 		clearSpaceTransition();
-		programmaticReleaseFrame.cancel();
 		releaseProgrammaticScrollLock();
 		schedulePagerFocusSync();
 	});
@@ -149,13 +144,12 @@ export function initPagerStore(): void {
 		activeSwipeSession = null;
 		pendingClickActivation = null;
 		cancelPendingSettleTimeout();
-		programmaticReleaseFrame.cancel();
 
 		if (focusedSpaceId) {
 			lockPagerToSpace(focusedSpaceId);
 			if (pagerElement) {
 				refreshPagerWidth();
-				forcePagerToSpace(focusedSpaceId, reorderedSpaces);
+				releaseProgrammaticScrollWhenCommitted(focusedSpaceId);
 			} else {
 				const focusedIndex = getSpaceIndex(focusedSpaceId, reorderedSpaces);
 				if (focusedIndex >= 0) {
@@ -173,7 +167,6 @@ export function initPagerStore(): void {
 				return;
 			}
 
-			forcePagerToSpace(focusedSpaceId);
 			releaseProgrammaticScrollWhenCommitted(focusedSpaceId);
 		}, true);
 	});
@@ -198,6 +191,14 @@ export function setSpacePagerElement(element?: HTMLDivElement): void {
 	refreshPagerWidth();
 
 	const handleScroll = () => {
+		// A held pager follows no scroll: the one landing it on its Space lets the hold go, with no frame callback,
+		// which a hidden window does not run.
+		if (programmaticScrollTargetId) {
+			updateVirtualIndex();
+			if (!pagerSupportsScrollEnd) scheduleSettleCheck();
+			releaseProgrammaticScrollWhenCommitted(programmaticScrollTargetId);
+			return;
+		}
 		scrollFrame.schedule(processPagerScroll);
 	};
 
@@ -208,9 +209,7 @@ export function setSpacePagerElement(element?: HTMLDivElement): void {
 
 	// The user's fingers win over a programmatic hold, whether or not its release ever came.
 	const handleWheel = () => {
-		if (!programmaticScrollTargetId) return;
-		programmaticReleaseFrame.cancel();
-		releaseProgrammaticScrollLock();
+		if (programmaticScrollTargetId) releaseProgrammaticScrollLock();
 	};
 
 	pagerElement.addEventListener("scroll", handleScroll, { passive: true });
@@ -267,6 +266,8 @@ export function setSpacePagerElement(element?: HTMLDivElement): void {
 		syncPagerToFocus();
 	});
 	pagerResizeObserver.observe(pagerElement);
+	// A Space's page laid out after its switch widens the slider: the held pager then reaches it.
+	if (pagerElement.firstElementChild) pagerResizeObserver.observe(pagerElement.firstElementChild);
 
 	removePagerListeners = () => {
 		pagerElement?.removeEventListener("scroll", handleScroll);
@@ -309,6 +310,9 @@ export function switchSpaceAnimated(targetId: string): void {
 	const spaces = getPagedSpaces();
 	const targetIndex = getSpaceIndex(targetId, spaces);
 	if (targetIndex < 0) return;
+
+	// A click takes over from the hold an earlier switch keeps, which would pull the pager back to its Space.
+	if (programmaticScrollTargetId && programmaticScrollTargetId !== targetId) releaseProgrammaticScrollLock();
 
 	if (targetId === getActiveSpaceId()) {
 		syncPagerToSpace(targetId, "smooth", spaces);
@@ -659,7 +663,6 @@ function makeTransitionId(): string {
 }
 
 function lockPagerToSpace(targetId: string): void {
-	programmaticReleaseFrame.cancel();
 	programmaticScrollTargetId = targetId;
 }
 
@@ -669,46 +672,15 @@ function releaseProgrammaticScrollLock(): void {
 	_isScrolling = false;
 }
 
-function releaseProgrammaticScrollWhenCommitted(
-	targetId: string,
-	frame = 0,
-	stableFrames = 0,
-): void {
-	if (programmaticScrollTargetId !== targetId) return;
-
-	if (getActiveSpaceId() !== targetId) return;
-
-	programmaticReleaseFrame.schedule(() => {
-		const spaces = getPagedSpaces();
-		forcePagerToSpace(targetId, spaces);
-		updateVirtualIndex();
-
-		if (
-			programmaticScrollTargetId !== targetId ||
-			getActiveSpaceId() !== targetId
-		) {
-			return;
-		}
-
-		const aligned = isPagerAlignedWithSpace(targetId, spaces);
-		const nextStableFrames = aligned ? stableFrames + 1 : 0;
-
-		if (aligned && nextStableFrames >= programmaticReleaseStableFrames) {
-			releaseProgrammaticScrollLock();
-			return;
-		}
-
-		if (frame >= programmaticReleaseMaxFrames) {
-			releaseProgrammaticScrollLock();
-			return;
-		}
-
-		releaseProgrammaticScrollWhenCommitted(
-			targetId,
-			frame + 1,
-			nextStableFrames,
-		);
-	});
+// The hold lets go once the active Space is its target and the pager rests on it: at once when nothing has to move,
+// else on the scroll that lands it there.
+function releaseProgrammaticScrollWhenCommitted(targetId: string): void {
+	if (programmaticScrollTargetId !== targetId || !pagerElement) return;
+	const left = pagerElement.scrollLeft;
+	forcePagerToSpace(targetId);
+	if (getActiveSpaceId() === targetId && pagerElement.scrollLeft === left && isPagerAlignedWithSpace(targetId)) {
+		releaseProgrammaticScrollLock();
+	}
 }
 
 function schedulePagerFocusSync(
@@ -870,7 +842,6 @@ function teardownPagerElement(): void {
 	pendingClickActivation = null;
 	cancelPendingSettleTimeout();
 	scrollFrame.cancel();
-	programmaticReleaseFrame.cancel();
 	releaseProgrammaticScrollLock();
 	pagerSupportsScrollEnd = false;
 	pagerWidth = 0;

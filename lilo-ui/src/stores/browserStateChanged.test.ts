@@ -374,7 +374,11 @@ test("a space created and shown in one batch gets the pager once its page is lai
 		callback: FrameRequestCallback,
 	) => frames.push(callback);
 	(globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame = () => {};
+	const resized: (() => void)[] = [];
 	(globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+		constructor(callback: () => void) {
+			resized.push(callback);
+		}
 		observe() {}
 		disconnect() {}
 	};
@@ -419,6 +423,7 @@ test("a space created and shown in one batch gets the pager once its page is lai
 		set scrollLeft(value: number) {
 			left = Math.min(value, (laidOutPages - 1) * 320);
 		},
+		firstElementChild: {},
 		addEventListener() {},
 		removeEventListener() {},
 		scrollTo({ left }: { left: number }) {
@@ -439,10 +444,9 @@ test("a space created and shown in one batch gets the pager once its page is lai
 			states: [{ spaceId: "private", activeTabId: "", tabs: [], folders: [], treeItems: [] }],
 		},
 	]);
+	// The page laid out widens the slider.
 	laidOutPages = 3;
-	for (let frame = 0; frame < 10 && frames.length > 0; frame++) {
-		for (const callback of frames.splice(0)) callback(0);
-	}
+	for (const callback of resized) callback();
 
 	assert.equal(pagerElement.scrollLeft, 640);
 });

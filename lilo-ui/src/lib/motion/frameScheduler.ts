@@ -12,7 +12,8 @@ export function createFrameScheduler(): {
 	return {
 		schedule(fn: () => void): void {
 			pending = fn;
-			if (frame !== null) return;
+			// Requested anew each time: a request that never runs (a hidden page's) cannot hold back the next.
+			if (frame !== null) cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(() => {
 				frame = null;
 				const run = pending;

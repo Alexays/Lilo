@@ -1,0 +1,3 @@
+kind: Fixed
+body: Clicking another Space while the sidebar still slides to the previous one now goes there instead of sliding back.
+time: 2026-11-17T02:21:25.976419+01:00

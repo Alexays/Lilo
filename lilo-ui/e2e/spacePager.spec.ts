@@ -113,9 +113,39 @@ test("a swipe takes over from a host switch whose pager hold never let go", asyn
 		window.__lilo!.receive({ event: "browserStateChanged", changedSpaceId: "space-2", profileId: "profile", states: [] } as never);
 		window.requestAnimationFrame = frame;
 	});
-	await expect(page.locator(".space-pane").nth(1)).not.toHaveAttribute("inert");
+	await expect(page.locator(".space-pane").nth(1)).toBeVisible();
 	await page.locator(".space-track").hover();
 	await page.mouse.wheel(-40, 0);
 	await scrollPager(page, 0, true);
 	await expect.poll(async () => (await sentCommands(page)).some((c) => c.action === "switchSpace" && c.payload?.id === SPACE_1)).toBe(true);
+});
+
+test("a host switch made while the window draws no frames lets go of the pager once it lands", async ({ page }) => {
+	await bootChrome(page, threeSpaces());
+	// An occluded window runs no animation frame: the switch and the scroll it starts come without any.
+	await page.evaluate(async () => {
+		const frame = window.requestAnimationFrame;
+		window.requestAnimationFrame = () => 0;
+		window.__lilo!.receive({ event: "browserStateChanged", changedSpaceId: "space-2", profileId: "profile", states: [] } as never);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		window.requestAnimationFrame = frame;
+	});
+	await expect.poll(() => page.locator(".space-track").evaluate((track) => track.scrollLeft / track.clientWidth)).toBe(1);
+
+	// The fingers alone, with no wheel event dropping the hold for them.
+	await scrollPager(page, 0, true);
+	await expect.poll(async () => (await sentCommands(page)).some((c) => c.action === "switchSpace" && c.payload?.id === SPACE_1)).toBe(true);
+});
+
+test("a click on another Space takes over from the one still sliding", async ({ page }) => {
+	const world = threeSpaces();
+	for (let i = 4; i <= 6; i++) world.spaces.push({ ...world.spaces[1], id: `space-${i}`, name: `Space ${i}`, icon: String(i), sortOrder: i });
+	await bootChrome(page, world);
+	const switched = (id: string) => expect.poll(async () => (await sentCommands(page)).some((c) => c.action === "switchSpace" && c.payload?.id === id)).toBe(true);
+	// A slide across five Spaces switches past its middle and runs on: the second click comes while it does.
+	await page.locator('[data-space-dnd-id="space-6"] .space-icon-btn').click();
+	await switched("space-6");
+	await page.locator(`[data-space-dnd-id="${SPACE_2}"] .space-icon-btn`).click();
+	await switched(SPACE_2);
+	await expect.poll(() => page.locator(".space-track").evaluate((track) => track.scrollLeft / track.clientWidth)).toBe(1);
 });
