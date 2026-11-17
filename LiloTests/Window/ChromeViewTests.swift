@@ -573,6 +573,46 @@ final class ChromeViewTests: XCTestCase {
         try tab(shift: true)
         XCTAssertTrue(window.firstResponder === content, "Shift+Tab from the page's first element does not leave it")
     }
+    /// The address shows "Copied" once the host reports the page URL copied, as Edit > Copy Page URL does.
+    func testCopiedPageURLShowsItsFeedback() async throws {
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        defer { chrome.close() }
+        var feedback: [String: Any]?
+        var mounted = false
+        chrome.onMessage = { json in
+            guard let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+            if message["action"] as? String == "probeFeedback" { feedback = message["payload"] as? [String: Any] }
+            if (message["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probeFeedback") return receive(message);
+                const element = document.querySelector(".url-host.feedback"), rect = element?.getBoundingClientRect();
+                webkit.messageHandlers.lilo.postMessage({ action: "probeFeedback", payload: {
+                  text: element?.textContent?.trim() ?? "", width: rect?.width ?? 0, height: rect?.height ?? 0,
+                  opacity: element ? Number(getComputedStyle(element).opacity) : 0 } });
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        let booted = await pollUntil { mounted }
+        XCTAssertTrue(booted, "the bundle never mounted")
+
+        chrome.deliver("receive", json: Data(#"{"event":"urlCopied"}"#.utf8))
+        var shown = false
+        for _ in 0..<20 where !shown {
+            feedback = nil
+            chrome.deliver("receive", json: Data(#"{"event":"probeFeedback"}"#.utf8))
+            _ = await pollUntil { feedback != nil }
+            shown = (feedback?["width"] as? Double ?? 0) > 0 && (feedback?["opacity"] as? Double ?? 0) > 0.5
+            if !shown { try await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        XCTAssertTrue(shown, "no visible feedback: \(feedback ?? [:])")
+        XCTAssertEqual(feedback?["text"] as? String, "Copied")
+    }
+
     /// Moves sent to a key window, routed by AppKit to the view's tracking area: each element's cursor, a move between
     /// two elements that changes no pixel included, the content's own cursor where the page lets the pointer through,
     /// and the page's cursor again after something else set another.
