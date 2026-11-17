@@ -141,8 +141,8 @@ extension MainWindowController {
             return
         }
 
-        NSPasteboard.general.clearContents()
-        let didCopy = NSPasteboard.general.setString(url, forType: .string)
+        chromeView.pasteboard.clearContents()
+        let didCopy = chromeView.pasteboard.setString(url, forType: .string)
         bridgeRouter.send(event: didCopy ? "urlCopied" : "urlCopyFailed")
     }
 

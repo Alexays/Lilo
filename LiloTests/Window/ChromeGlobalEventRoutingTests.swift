@@ -148,6 +148,30 @@ final class ChromeGlobalEventRoutingTests: XCTestCase {
         XCTAssertTrue(wentBack, "a key the page lets go still goes back")
     }
 
+    /// ⇧⌘C copies the page's address whether the page or the interface holds the focus, through the window's monitor.
+    func testCommandShiftCCopiesThePageURLFromThePageOrTheInterface() async throws {
+        let browserContext = try await TemporaryBrowserContext()
+        defer { browserContext.tearDown() }
+        let (controller, engine, _, second) = try await makeTabWithHistory(browserContext)
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("lilo.tests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        controller.chromeView.pasteboard = pasteboard
+        let window = try focusPage(of: engine, in: controller)
+        defer { controller.chromeInput.stop() }
+
+        try sendKey("C", [.shift, .command], keyCode: 8, to: window)
+        let fromPage = await pollUntil { pasteboard.string(forType: .string) == second.absoluteString }
+        XCTAssertTrue(fromPage, "copied from the page: \(pasteboard.string(forType: .string) ?? "nothing")")
+
+        pasteboard.clearContents()
+        controller.chromeView.frame = NSRect(x: 0, y: 0, width: 800, height: 40)
+        window.contentView?.addSubview(controller.chromeView)
+        XCTAssertTrue(window.makeFirstResponder(controller.chromeView))
+        try sendKey("C", [.shift, .command], keyCode: 8, to: window)
+        let fromInterface = await pollUntil { pasteboard.string(forType: .string) == second.absoluteString }
+        XCTAssertTrue(fromInterface, "copied from the interface: \(pasteboard.string(forType: .string) ?? "nothing")")
+    }
+
     /// Escape reaches the page first, as in Chrome: a dialog closing on it leaves the load going, and
     /// a page that lets it go stops loading.
     func testThePageGetsEscapeBeforeItStopsTheLoad() async throws {
