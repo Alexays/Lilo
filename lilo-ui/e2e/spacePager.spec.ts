@@ -2,7 +2,7 @@
 // those wait for the pager to come to rest.
 import { expect, test, type Page } from "@playwright/test";
 import { bootChrome, sentCommands } from "./fakeHost";
-import { initialWorld, SPACE_2 } from "./fixtures";
+import { initialWorld, SPACE_1, SPACE_2 } from "./fixtures";
 import { tab, treeItem } from "../src/stores/testFixtures";
 
 const SPACE_3 = "space-3";
@@ -51,4 +51,20 @@ test("crossing the middle of a swipe switches the Space and leaves the panes as 
 	await expect(pane(2).locator(".space-page")).toHaveCount(1);
 	await expect(row("tab-zeta")).toHaveClass(/\binteractive\b/);
 	await expect(row("tab-alpha")).not.toHaveClass(/\binteractive\b/);
+});
+
+test("a swipe takes over from a host switch whose pager hold never let go", async ({ page }) => {
+	await bootChrome(page, threeSpaces());
+	// A switch made outside the sidebar holds the pager on its Space until frames show it settled: here none comes.
+	await page.evaluate(() => {
+		const frame = window.requestAnimationFrame;
+		window.requestAnimationFrame = () => 0;
+		window.__lilo!.receive({ event: "browserStateChanged", changedSpaceId: "space-2", profileId: "profile", states: [] } as never);
+		window.requestAnimationFrame = frame;
+	});
+	await expect(page.locator(".space-pane").nth(1)).not.toHaveAttribute("inert");
+	await page.locator(".space-track").hover();
+	await page.mouse.wheel(-40, 0);
+	await scrollPager(page, 0, true);
+	await expect.poll(async () => (await sentCommands(page)).some((c) => c.action === "switchSpace" && c.payload?.id === SPACE_1)).toBe(true);
 });

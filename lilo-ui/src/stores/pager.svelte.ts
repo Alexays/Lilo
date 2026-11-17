@@ -206,7 +206,15 @@ export function setSpacePagerElement(element?: HTMLDivElement): void {
 		settlePagerAfterScroll();
 	};
 
+	// The user's fingers win over a programmatic hold, whether or not its release ever came.
+	const handleWheel = () => {
+		if (!programmaticScrollTargetId) return;
+		programmaticReleaseFrame.cancel();
+		releaseProgrammaticScrollLock();
+	};
+
 	pagerElement.addEventListener("scroll", handleScroll, { passive: true });
+	pagerElement.addEventListener("wheel", handleWheel, { passive: true });
 	if (pagerSupportsScrollEnd) {
 		pagerElement.addEventListener("scrollend", handleScrollEnd);
 	}
@@ -262,6 +270,7 @@ export function setSpacePagerElement(element?: HTMLDivElement): void {
 
 	removePagerListeners = () => {
 		pagerElement?.removeEventListener("scroll", handleScroll);
+		pagerElement?.removeEventListener("wheel", handleWheel);
 		if (pagerSupportsScrollEnd) {
 			pagerElement?.removeEventListener("scrollend", handleScrollEnd);
 		}
