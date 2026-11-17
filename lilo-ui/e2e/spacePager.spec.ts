@@ -37,20 +37,34 @@ async function scrollPager(page: Page, pages: number, lift = false): Promise<voi
 test("crossing the middle of a swipe switches the Space and leaves the panes as they were", async ({ page }) => {
 	await bootChrome(page, threeSpaces());
 	const pane = (index: number) => page.locator(".space-pane").nth(index);
-	const row = (id: string) => page.locator(`.tab-item[data-tab-id="${id}"]`);
 	await expect(pane(2).locator(".space-page")).toHaveCount(0);
-	await expect(row("tab-alpha")).toHaveClass(/\binteractive\b/);
+	// At rest a pane out of view is hidden, so it takes no click and no focus.
+	await expect(pane(1)).toBeHidden();
 
 	await scrollPager(page, 0.6);
 	await expect.poll(async () => (await sentCommands(page)).some((c) => c.action === "switchSpace" && c.payload?.id === SPACE_2)).toBe(true);
 	await expect(pane(2).locator(".space-page")).toHaveCount(0);
-	await expect(row("tab-alpha")).toHaveClass(/\binteractive\b/);
-	await expect(row("tab-zeta")).not.toHaveClass(/\binteractive\b/);
+	await expect(pane(1)).toBeVisible();
 
 	await scrollPager(page, 1, true);
 	await expect(pane(2).locator(".space-page")).toHaveCount(1);
-	await expect(row("tab-zeta")).toHaveClass(/\binteractive\b/);
-	await expect(row("tab-alpha")).not.toHaveClass(/\binteractive\b/);
+	await expect(pane(0)).toBeHidden();
+	await expect(pane(1)).toBeVisible();
+});
+
+test("the pager coming to rest on another Space changes no row of the two panes", async ({ page }) => {
+	await bootChrome(page, threeSpaces());
+	await scrollPager(page, 0.6);
+	await page.evaluate(() => {
+		const state = window as unknown as { rowChanges?: string[] };
+		state.rowChanges = [];
+		new MutationObserver((records) => {
+			for (const r of records) if (!(r.target as Element).matches?.(".space-pane")) state.rowChanges!.push(`${(r.target as Element).className} ${r.attributeName ?? r.type}`);
+		}).observe(document.querySelector(".space-slider")!, { subtree: true, attributes: true, childList: true });
+	});
+	await scrollPager(page, 1, true);
+	await expect(page.locator(".space-pane").nth(0)).toHaveClass(/\bpane-hidden\b/);
+	expect(await page.evaluate(() => (window as unknown as { rowChanges: string[] }).rowChanges)).toEqual([]);
 });
 
 test("a row out of view takes its new state at once, where one in view plays its transition", async ({ page }) => {

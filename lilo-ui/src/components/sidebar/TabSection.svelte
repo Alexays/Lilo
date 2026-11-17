@@ -1151,7 +1151,6 @@
           <TabItem
             {tab}
             isActive={tab.id === activeTabId}
-            interactive={interactive}
             disableTooltip={dragActive}
             actionsInert={dragActive}
             splitDropTarget={splitDropTabId === tab.id}
@@ -1164,7 +1163,6 @@
         <TabItem
           {tab}
           isActive={tab.id === activeTabId}
-          interactive={interactive}
           disableTooltip={dragActive}
           actionsInert={dragActive}
           splitDropTarget={splitDropTabId === tab.id}
@@ -1216,7 +1214,7 @@
           pageCount={children.length}
           isActive={conversation.id === activeTabId}
           containsActive={conversation.id !== activeTabId && folderHolds(folder.id, activeTabId)}
-          interactive={interactive && shown}
+          interactive={shown}
           {level}
           tabStop={folder.id === tabStopId}
           onCollapse={(collapsed) => folderActions.setCollapsed(folder.id, collapsed)}
@@ -1230,7 +1228,7 @@
         {level}
         tabStop={folder.id === tabStopId}
         containsActiveTab={folderHolds(folder.id, activeTabId)}
-        peekTabs={interactive ? () => children.flatMap((child) => (child.kind === "tab" && tabsById.get(child.id)) || []) : undefined}
+        peekTabs={() => children.flatMap((child) => (child.kind === "tab" && tabsById.get(child.id)) || [])}
         onCollapse={(collapsed) =>
           folderActions.setCollapsed(folder.id, collapsed)}
         onRename={() => (renamingFolderId = folder.id)}
@@ -1277,7 +1275,7 @@
                     use:dndItem={{
                       item: row.item,
                       zoneId: folderZone(folder.id).id,
-                      disabled: !interactive || !childrenShown,
+                      disabled: !childrenShown,
                       onCancel: resetSidebarDrag,
                       onDropOutsideWindow: moveTabOutOfWindow,
                     }}
@@ -1298,7 +1296,7 @@
                   use:dndItem={{
                     item: childEntry,
                     zoneId: folderZone(folder.id).id,
-                    disabled: isShadowItem(childEntry) || !interactive || !childrenShown,
+                    disabled: isShadowItem(childEntry) || !childrenShown,
                     onCancel: resetSidebarDrag,
                     onDropOutsideWindow: moveTabOutOfWindow,
                   }}
@@ -1319,7 +1317,7 @@
                   use:dndItem={{
                     item: childEntry,
                     zoneId: folderZone(folder.id).id,
-                    disabled: isShadowItem(childEntry) || !interactive || !childrenShown,
+                    disabled: isShadowItem(childEntry) || !childrenShown,
                     onCancel: resetSidebarDrag,
                     onDropOutsideWindow: moveTabOutOfWindow,
                   }}
@@ -1366,7 +1364,7 @@
         <TabItem
           {tab}
           isActive={tab.id === activeTabId}
-          interactive={interactive && childrenShown}
+          interactive={childrenShown}
           disableTooltip={dragActive || !childrenShown}
           actionsInert={dragActive}
           splitDropTarget={splitDropTabId === tab.id}
@@ -1386,7 +1384,6 @@
         use:dndItem={{
           item: childEntry,
           zoneId: folderZone(folderId).id,
-          disabled: !interactive,
           onCancel: resetSidebarDrag,
           onDropOutsideWindow: moveTabOutOfWindow,
         }}
@@ -1394,7 +1391,6 @@
         <TabItem
           {tab}
           isActive={tab.id === activeTabId}
-          interactive={interactive}
           disableTooltip={dragActive}
           tooltipAnchor=".split-row"
           actionsInert={dragActive}
@@ -1426,7 +1422,6 @@
       <div class="new-tab-line" bind:this={newTabLineEl}>
         <button
           class="new-tab-row"
-          disabled={!interactive}
           use:tooltip={{ text: t("tabSection.newTab"), shortcut: shortcutKeys("tab.new") }}
           onclick={toggleNewTab}
         >
@@ -1437,7 +1432,6 @@
             class="new-terminal-button"
             aria-label={t("tabSection.newTerminal")}
             use:tooltip={{ text: t("tabSection.newTerminal"), shortcut: shortcutKeys("terminal.newTab") }}
-            disabled={!interactive}
             onclick={() => tabActions.newTerminal()}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -1468,7 +1462,6 @@
       tray={segment.tray}
       {folded}
       tabs={trayTabs.get(segment.tray) ?? []}
-      {interactive}
       tabStop={false}
       onToggle={(next) => setTrayFolded(segment.tray, next)}
     />
@@ -1481,7 +1474,6 @@
         tabs={info.tabs}
         face={open ? undefined : info.tabs.find((tab) => tab.id === activeTabId)}
         {open}
-        {interactive}
         tabStop={false}
         onToggle={(next) => setStackOpen(segment.host, next)}
         onClose={() => tabActions.closeMany(info.tabs.map((tab) => tab.id))}
@@ -1512,7 +1504,7 @@
     use:dndItem={{
       item: entry,
       zoneId: rootZone.id,
-      disabled: segment.kind !== "row" || isShadowItem(entry) || !interactive,
+      disabled: segment.kind !== "row" || isShadowItem(entry),
       onCancel: resetSidebarDrag,
       onDropOutsideWindow: moveTabOutOfWindow,
     }}
@@ -1559,7 +1551,7 @@
               use:dndItem={{
                 item: row.entry,
                 zoneId: rootZone.id,
-                disabled: isShadowItem(row.entry) || !interactive,
+                disabled: isShadowItem(row.entry),
                 onCancel: resetSidebarDrag,
                 onDropOutsideWindow: moveTabOutOfWindow,
               }}
@@ -1594,7 +1586,7 @@
                     use:dndItem={{
                       item: rowEntry,
                       zoneId: rootZone.id,
-                      disabled: isShadowItem(rowEntry) || !interactive,
+                      disabled: isShadowItem(rowEntry),
                       onCancel: resetSidebarDrag,
                       onDropOutsideWindow: moveTabOutOfWindow,
                     }}
@@ -1635,7 +1627,7 @@
           use:dndItem={{
             item: entry,
             zoneId: rootZone.id,
-            disabled: !!head || isShadowItem(entry) || !interactive,
+            disabled: !!head || isShadowItem(entry),
             onCancel: resetSidebarDrag,
             onDropOutsideWindow: moveTabOutOfWindow,
           }}
@@ -1664,7 +1656,7 @@
           use:dndItem={{
             item: entry,
             zoneId: rootZone.id,
-            disabled: !!head || isShadowItem(entry) || !interactive,
+            disabled: !!head || isShadowItem(entry),
             onCancel: resetSidebarDrag,
             onDropOutsideWindow: moveTabOutOfWindow,
           }}
@@ -1754,7 +1746,6 @@
           {#if !dragActive && !pinnedDividerHidden}
             <button
               class="divider-action list-options"
-              disabled={!interactive}
               use:tooltip={{ text: t("tabSection.listOptions") }}
               aria-label={t("tabSection.listOptions")}
               onclick={(event) => sidebarActions.showTabListMenu(spaceId, event.currentTarget.getBoundingClientRect())}
@@ -1769,7 +1760,6 @@
           {#if canClear && !dragActive && !pinnedDividerHidden}
             <button
               class="divider-action clear-unpinned"
-              disabled={!interactive}
               use:tooltip={{ text: t("tabSection.clearUnpinnedTooltip"), shortcut: shortcutKeys("tab.clearUnpinned") }}
               aria-label={t("tabSection.clearUnpinnedTooltip")}
               onclick={() => tabActions.clearUnpinned()}

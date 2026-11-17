@@ -12,7 +12,6 @@
     tabs,
     face,
     open,
-    interactive,
     tabStop,
     onToggle,
     onClose,
@@ -22,7 +21,6 @@
     tabs: TabState[];
     face?: TabState;
     open: boolean;
-    interactive: boolean;
     tabStop: boolean;
     onToggle: (open: boolean) => void;
     onClose: () => void;
@@ -52,10 +50,9 @@
   aria-expanded={open}
   aria-label={t("tabSection.stackLabel", { name: title, count: tabs.length })}
   tabindex={tabStop ? 0 : -1}
-  onclick={() => interactive && onToggle(!open)}
+  onclick={() => onToggle(!open)}
   onkeydown={handleKeydown}
   oncontextmenu={(event) => {
-    if (!interactive) return;
     event.preventDefault();
     onContextMenu((event.currentTarget as HTMLElement).getBoundingClientRect());
   }}
@@ -73,7 +70,7 @@
     </svg>
   </span>
   <!-- No close on the face: it would read as closing that page, not the whole stack. -->
-  {#if interactive && !face}
+  {#if !face}
     <button
       class="action-btn stack-close"
       aria-label={t("tabSection.closeStack")}

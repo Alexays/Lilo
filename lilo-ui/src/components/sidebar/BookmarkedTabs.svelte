@@ -330,7 +330,7 @@
             <div role="listitem">
               <div
                 role="button"
-                tabindex={interactive ? 0 : -1}
+                tabindex="0"
                 class="bookmark-tile"
                 class:active={bookmark.id === activeTabId}
                 aria-current={bookmark.id === activeTabId ? "true" : undefined}
@@ -407,7 +407,7 @@
             use:dndItem={{
               item: entry,
               zoneId: bookmarkZone.id,
-              disabled: isShadowItem(entry) || !interactive || isMovingToSpace,
+              disabled: isShadowItem(entry) || isMovingToSpace,
               onCancel: resetSidebarDrag,
             }}
           >
@@ -425,7 +425,7 @@
             use:dndItem={{
               item: entry,
               zoneId: bookmarkZone.id,
-              disabled: isShadowItem(entry) || !interactive || isMovingToSpace,
+              disabled: isShadowItem(entry) || isMovingToSpace,
               onCancel: resetSidebarDrag,
             }}
           >

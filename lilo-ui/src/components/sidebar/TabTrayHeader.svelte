@@ -9,7 +9,6 @@
     tray,
     folded,
     tabs,
-    interactive,
     tabStop,
     onToggle,
   }: {
@@ -18,7 +17,6 @@
     folded: boolean;
     /** The tray's tabs: a terminal's own, an agent's conversation. */
     tabs: TabState[];
-    interactive: boolean;
     tabStop: boolean;
     onToggle: (folded: boolean) => void;
   } = $props();
@@ -69,7 +67,7 @@
   aria-expanded={!folded}
   aria-label={label}
   tabindex={tabStop ? 0 : -1}
-  onclick={() => interactive && onToggle(!folded)}
+  onclick={() => onToggle(!folded)}
   onkeydown={handleKeydown}
 >
   <span class="tray-glyph">{@render glyph()}</span>

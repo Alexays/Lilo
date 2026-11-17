@@ -397,7 +397,6 @@ export function dndItem(
 		update(next: DndItemParams) {
 			if (next.item.id === current.item.id) {
 				current = next;
-				node.dataset.dndItemId = current.item.id;
 				return;
 			}
 			dndEngineStore.unregisterItem(current.item.id, node);
