@@ -137,6 +137,7 @@ final class ChromeView: NSView {
         try page.startClock()
         try page.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
         try page.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled)
+        try page.setScrollPhysics(STITCH_SCROLL_PHYSICS_PLATFORM)
         try page.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         try page.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         self.page = page

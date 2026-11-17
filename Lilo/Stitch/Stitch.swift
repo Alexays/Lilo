@@ -168,6 +168,8 @@ final class StitchScriptPage {
 
     func setLowPower(_ on: Bool) throws { try StitchError.check(stitch_page_set_low_power(handle, on ? 1 : 0)) }
 
+    func setScrollPhysics(_ physics: StitchScrollPhysics) throws { try StitchError.check(stitch_page_set_scroll_physics(handle, physics)) }
+
     func setReducedMotion(_ reduce: Bool) throws { try StitchError.check(stitch_page_set_reduced_motion(handle, reduce ? 1 : 0)) }
 
     func setContrast(more: Bool) throws { try StitchError.check(stitch_page_set_contrast(handle, more ? 1 : 0)) }

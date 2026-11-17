@@ -508,6 +508,73 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(ended, "the scroll did not end once the fingers lifted")
     }
 
+    /// The interface takes the platform's scroll physics: a pager snaps as the fingers lift without momentum, moving by
+    /// the next frame, where Chrome's physics would hold it still for 100 ms first.
+    func testPagerSnapsAsTheFingersLift() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        defer { chrome.close() }
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        var mounted = false
+        var state: [String: Any]?
+        chrome.onMessage = { json in
+            guard let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+            if message["action"] as? String == "probePager" { state = message["payload"] as? [String: Any] }
+            if (message["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              let pager;
+              host.receive = (message) => {
+                if (message?.event === "probePagerMake") {
+                  pager = document.createElement("div");
+                  pager.style.cssText = "position: fixed; left: 0; top: 0; width: 268px; height: 400px; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; z-index: 2147483647; background: white";
+                  pager.innerHTML = "<div></div><div></div><div></div>".replaceAll("<div>", "<div style='flex: 0 0 268px; scroll-snap-align: start; scroll-snap-stop: always'>");
+                  document.body.append(pager);
+                } else if (message?.event === "probePagerLift") {
+                  const lifted = pager.scrollLeft;
+                  requestAnimationFrame(() => webkit.messageHandlers.lilo.postMessage({ action: "probePager", payload: { lifted, next: pager.scrollLeft } }));
+                  return;
+                } else if (message?.event !== "probePager") return receive(message);
+                webkit.messageHandlers.lilo.postMessage({ action: "probePager", payload: { left: pager?.scrollLeft ?? -1 } });
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let booted = await pollUntil { mounted && chrome.isShown }
+        XCTAssertTrue(booted, "the bundle never mounted")
+        func ask(_ event: String) async -> [String: Any]? {
+            state = nil
+            chrome.deliver("receive", json: Data(#"{"event":"\#(event)"}"#.utf8))
+            _ = await pollUntil { state != nil }
+            return state
+        }
+        _ = await ask("probePagerMake")
+        let screenHeight = try XCTUnwrap(NSScreen.screens.first).frame.height
+        func wheel(_ phase: CGScrollPhase, dx: Int32) throws {
+            let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: dx, wheel3: 0))
+            event.location = CGPoint(x: 100, y: screenHeight - 200)
+            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            chrome.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+        }
+        try wheel(.began, dx: 0)
+        for _ in 0..<4 { try wheel(.changed, dx: -25) }
+        let moved = await pollUntil { (await ask("probePager")?["left"] as? Double ?? 0) > 0 }
+        XCTAssertTrue(moved, "the gesture did not scroll the pager")
+        try wheel(.ended, dx: 0)
+        let lift = await ask("probePagerLift")
+        let lifted = try XCTUnwrap(lift?["lifted"] as? Double), next = try XCTUnwrap(lift?["next"] as? Double)
+        XCTAssertGreaterThan(lifted, 0)
+        XCTAssertLessThan(next, lifted, "the pager held still for a frame after the fingers lifted")
+        let settled = await pollUntil { await ask("probePager")?["left"] as? Double == 0 }
+        XCTAssertTrue(settled, "the pager did not snap back")
+    }
+
     /// Tab past the page's last element moves the keyboard focus to the content beside it, Tab from the content brings it
     /// back to the page's first element, and Shift+Tab from there leaves again. The window reports itself key, as a test
     /// host is not the active app.
