@@ -25,7 +25,9 @@ final class ChromeView: NSView {
     private var presented: [Int] = []
     private(set) var frames = 0
     private var front = 0
-    private(set) var link: CADisplayLink?
+    /// Made once and paused between frames: making a link each time frames resume delays its first callback.
+    private var link: CADisplayLink?
+    var isLinkRunning: Bool { link.map { !$0.isPaused } ?? false }
     private(set) var timer: DispatchSourceTimer?
     /// The page's time the pending timer fires at.
     private var timerDeadline: UInt64 = 0
@@ -266,10 +268,14 @@ final class ChromeView: NSView {
     }
 
     private func startLink() {
-        guard link == nil else { return }
-        let link = displayLink(target: self, selector: #selector(tick))
-        link.add(to: .main, forMode: .common)
-        self.link = link
+        if let link {
+            guard link.isPaused else { return }
+            link.isPaused = false
+        } else {
+            let link = displayLink(target: self, selector: #selector(tick))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
         frameTrace?.linkStarted()
     }
 
@@ -294,8 +300,8 @@ final class ChromeView: NSView {
     }
 
     private func stopLink() {
-        link?.invalidate()
-        link = nil
+        guard let link, !link.isPaused else { return }
+        link.isPaused = true
         frameTrace?.linkStopped()
     }
 
@@ -392,7 +398,14 @@ final class ChromeView: NSView {
         center.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didResignKeyNotification, object: newWindow)
     }
 
-    override func viewDidMoveToWindow() { updateVisibility() }
+    override func viewDidMoveToWindow() {
+        // The link holds the view: it goes with the window.
+        if unsafe window == nil {
+            link?.invalidate()
+            link = nil
+        }
+        updateVisibility()
+    }
     override func viewDidHide() { updateVisibility() }
     override func viewDidUnhide() { updateVisibility() }
     @objc private func occlusionChanged() { updateVisibility() }
@@ -510,7 +523,7 @@ final class ChromeView: NSView {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.releaseBack = nil
-                guard self.isShown, self.link == nil, !self.liveResizing else { return }
+                guard self.isShown, !self.isLinkRunning, !self.liveResizing else { return }
                 if self.surfaces.count > Self.surfaceCount {
                     let kept = [self.front] + self.surfaces.indices.filter { $0 != self.front }.prefix(Self.surfaceCount - 1)
                     (self.surfaces, self.presented, self.front) = (kept.map { self.surfaces[$0] }, kept.map { self.presented[$0] }, 0)
@@ -963,6 +976,8 @@ final class ChromeView: NSView {
     func close() {
         failed = true
         stopFrames()
+        link?.invalidate()
+        link = nil
         updateVisibility()
         page = nil
     }

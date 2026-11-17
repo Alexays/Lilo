@@ -29,7 +29,7 @@ final class ChromeResizeTests: XCTestCase {
         }
         try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default))
         window.orderFrontRegardless()
-        let settled = await pollUntil { chrome.isShown && chrome.frames > 0 && chrome.link == nil && chrome.timer == nil }
+        let settled = await pollUntil { chrome.isShown && chrome.frames > 0 && !chrome.isLinkRunning && chrome.timer == nil }
         XCTAssertTrue(settled, "the chrome never settled")
         return (window, chrome)
     }

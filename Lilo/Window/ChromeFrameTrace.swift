@@ -5,7 +5,7 @@ import StitchC
 
 /// `defaults write ~/Library/Preferences/<bundle id> ChromeFrameTrace -bool YES` (the path form: the bare domain can land in an
 /// old container's preferences the app does not read), read at launch: logs the chrome's late frames, those after a gesture
-/// begins or a Space switches, and new display links, to the chrome-frames category and ChromeFrameTrace.log in the caches.
+/// begins or a Space switches, and display link starts, to the chrome-frames category and ChromeFrameTrace.log in the caches.
 @MainActor
 final class ChromeFrameTrace {
     static let isEnabled = UserDefaults.standard.bool(forKey: "ChromeFrameTrace")
@@ -24,7 +24,7 @@ final class ChromeFrameTrace {
 
     /// The target time of the last presented frame, while the link has run since it; nil after an idle gap.
     private var lastPresented: CFTimeInterval?
-    /// When the display link was made, until its first callback.
+    /// When the display link was made or resumed, until its first callback.
     private var linkStart: UInt64?
     /// What the next presented frame follows: a gesture's beginning or a Space switch.
     private var mark: String?
@@ -85,7 +85,7 @@ final class ChromeFrameTrace {
         let callbackLate = Double(start) / 1e9 - link.timestamp
         var first: String?
         if let linkStart {
-            first = "new display link, first callback \(ms(start - linkStart)) ms after it was made"
+            first = "display link started, first callback \(ms(start - linkStart)) ms after"
             self.linkStart = nil
         }
         defer { if presented { lastPresented = link.targetTimestamp; mark = nil; inputNs = 0; hostNs = 0; hostCalls = 0; events = []; emptyTicks = 0 } }

@@ -40,15 +40,15 @@ final class ChromeViewTests: XCTestCase {
         }
         XCTAssertTrue(painted, "the revealed chrome's frame is blank")
 
-        // Once settled nothing animates: no display link.
-        let settled = await pollUntil { chrome.link == nil }
+        // Once settled nothing animates: the display link is paused.
+        let settled = await pollUntil { !chrome.isLinkRunning }
         XCTAssertTrue(settled, "the display link outlives the boot")
 
         let shownSurface = try XCTUnwrap(chrome.layer?.contents as? IOSurface)
         window.orderOut(nil)
         let hidden = await pollUntil { !chrome.isShown }
         XCTAssertTrue(hidden)
-        XCTAssertNil(chrome.link)
+        XCTAssertFalse(chrome.isLinkRunning)
         XCTAssertTrue(chrome.layer?.contents as? IOSurface === shownSurface, "a hidden chrome keeps showing its last frame")
         XCTAssertEqual(chrome.surfaces.count, 1, "a hidden chrome keeps only the presented surface")
 
@@ -57,7 +57,7 @@ final class ChromeViewTests: XCTestCase {
         window.appearance = NSAppearance(named: .darkAqua)
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(chrome.frames, framesWhileHidden, "a hidden chrome drew a frame")
-        XCTAssertNil(chrome.link)
+        XCTAssertFalse(chrome.isLinkRunning)
         window.orderFrontRegardless()
         let redrawn = await pollUntil { chrome.frames > framesWhileHidden }
         XCTAssertTrue(redrawn, "the reveal drew no frame")
@@ -355,7 +355,7 @@ final class ChromeViewTests: XCTestCase {
         window.orderFrontRegardless()
         let revealed = await pollUntil { controller.didChromeVisualReady }
         XCTAssertTrue(revealed, "the chrome never revealed itself")
-        _ = await pollUntil { chrome.link == nil }
+        _ = await pollUntil { !chrome.isLinkRunning }
 
         func inspect(_ selector: String) async throws -> [String: Any] {
             actions.removeAll { $0.action == "probeRect" }
@@ -429,7 +429,7 @@ final class ChromeViewTests: XCTestCase {
         shown = await painted()
         XCTAssertTrue(shown, "blank frame")
         try key("\u{1B}", 53)
-        _ = await pollUntil { chrome.link == nil }
+        _ = await pollUntil { !chrome.isLinkRunning }
 
         // A wheel over the tab list scrolls it.
         let rowBefore = try await rect("[data-tab-id=\"\(second.uuidString)\"]")
@@ -615,14 +615,14 @@ final class ChromeViewTests: XCTestCase {
         defer { window.orderOut(nil) }
         let booted = await pollUntil { mounted && chrome.isShown }
         XCTAssertTrue(booted, "the bundle never mounted")
-        _ = await pollUntil { chrome.link == nil }
+        _ = await pollUntil { !chrome.isLinkRunning }
         func move(_ x: Double, _ y: Double) async throws -> NSCursor {
             window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
                 with: .mouseMoved, location: chrome.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                 clickCount: 0, pressure: 0
             )))
-            _ = await pollUntil { chrome.link == nil }
+            _ = await pollUntil { !chrome.isLinkRunning }
             return NSCursor.current
         }
 
@@ -738,7 +738,7 @@ final class ChromeViewTests: XCTestCase {
         let dimmed = await pollUntil { count(outline, red) == 0 && count(field, tinted) == 0 && count(field, grey) > 2000 }
         XCTAssertTrue(dimmed, "out of the key window: \(count(outline, red)) outline, \(count(field, tinted)) tinted, \(count(field, grey)) grey pixels")
         chrome.deliver("receive", json: Data(#"{"event":"probeField","select":false}"#.utf8))
-        _ = await pollUntil { chrome.link == nil }
+        _ = await pollUntil { !chrome.isLinkRunning }
         let hiddenCaret = await caretShows()
         XCTAssertFalse(hiddenCaret, "the caret blinks out of the key window")
 

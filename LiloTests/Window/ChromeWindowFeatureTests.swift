@@ -266,7 +266,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         window.orderFrontRegardless()
         let revealed = await pollUntil { controller.didChromeVisualReady && shown.chrome.isShown }
         XCTAssertTrue(revealed, "the chrome never revealed itself")
-        _ = await pollUntil { shown.chrome.link == nil }
+        _ = await pollUntil { !shown.chrome.isLinkRunning }
         return shown
     }
 
@@ -340,7 +340,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             return image?["viewBox"] as? String == "0 0 400 300"
         }
         XCTAssertTrue(opened, "the editor never sized its layer to the capture: \(String(describing: image))")
-        _ = await pollUntil { shown.chrome.link == nil }
+        _ = await pollUntil { !shown.chrome.isLinkRunning }
         return try XCTUnwrap(image)
     }
 
@@ -433,7 +433,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         XCTAssertEqual(width, 238, accuracy: 1)
         XCTAssertEqual(width / height, 2, accuracy: 0.02)
         let x = try XCTUnwrap(fileImage["x"] as? Double), y = try XCTUnwrap(fileImage["y"] as? Double)
-        _ = await pollUntil { shown.chrome.link == nil }
+        _ = await pollUntil { !shown.chrome.isLinkRunning }
         let painted = await pollUntil { Self.isRed(shown.pixel(x + width / 2, y + height / 2)) }
         XCTAssertTrue(painted, "the image's box shows \(String(describing: shown.pixel(x + width / 2, y + height / 2)))")
         XCTAssertEqual(images.last?["sized"] as? Bool, true, "the inline image never took its natural size")
@@ -492,7 +492,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         for _ in 0..<8 where !idle {
             let before = shown.chrome.frames
             try await Task.sleep(for: .seconds(1))
-            idle = shown.chrome.frames == before && shown.chrome.link == nil
+            idle = shown.chrome.frames == before && !shown.chrome.isLinkRunning
         }
         XCTAssertTrue(idle, "the page never stayed a second without a frame")
     }
@@ -501,7 +501,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
     /// `start`, how many times it stopped for less than 40 ms, and how many distinct looks of `rect` were drawn.
     private func sample(_ shown: Shown, _ rect: NSRect, since start: ContinuousClock.Instant)
         async throws -> (started: Duration?, ended: Duration?, gaps: Int, looks: Int) {
-        var started: Duration? = shown.chrome.link == nil ? nil : .zero
+        var started: Duration? = shown.chrome.isLinkRunning ? .zero : nil
         var ended: Duration?
         var gaps = 0
         var looks: [Int] = []
@@ -511,10 +511,10 @@ final class ChromeWindowFeatureTests: XCTestCase {
                 lastFrame = shown.chrome.frames
                 if let look = shown.region(rect), look != looks.last { looks.append(look) }
             }
-            if started == nil, shown.chrome.link != nil { started = ContinuousClock.now - start }
-            if started != nil, ended == nil, shown.chrome.link == nil { ended = ContinuousClock.now - start }
+            if started == nil, shown.chrome.isLinkRunning { started = ContinuousClock.now - start }
+            if started != nil, ended == nil, !shown.chrome.isLinkRunning { ended = ContinuousClock.now - start }
             // Started again within a few frames: stopped in the middle of what it drew, rather than started for something new.
-            if let stop = ended, shown.chrome.link != nil {
+            if let stop = ended, shown.chrome.isLinkRunning {
                 if ContinuousClock.now - start - stop < .milliseconds(40) { gaps += 1 }
                 ended = nil
             }
@@ -547,7 +547,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
             clickCount: 0, pressure: 0
         )))
-        let settled = await pollUntil { shown.chrome.frames > frames + 2 && shown.chrome.link == nil }
+        let settled = await pollUntil { shown.chrome.frames > frames + 2 && !shown.chrome.isLinkRunning }
         XCTAssertTrue(settled, "the hover drew no frames")
         XCTAssertEqual(shown.region(still), before, "the page drawn into the new surfaces differs from the one before")
     }
@@ -684,7 +684,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             return tracks.contains { $0["checked"] as? Bool == true }
         }
         XCTAssertTrue(opened, "the settings show no checked switch: \(tracks)")
-        _ = await pollUntil { shown.chrome.link == nil }
+        _ = await pollUntil { !shown.chrome.isLinkRunning }
         for track in tracks {
             let checked = try XCTUnwrap(track["checked"] as? Bool)
             let x = try XCTUnwrap(track["x"] as? Double), y = try XCTUnwrap(track["y"] as? Double)
@@ -712,7 +712,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         // Below the default browser drawer, which covers the first rows of the list in a test host.
         let row = "[data-tab-id=\"\(tabs[10].uuidString)\"]"
         _ = await pollUntil { (try? await shown.evaluate(.exists, row)) as? Bool == true }
-        _ = await pollUntil { shown.chrome.link == nil }
+        _ = await pollUntil { !shown.chrome.isLinkRunning }
         let window = try XCTUnwrap(shown.controller.window)
         func point(_ selector: String) async throws -> NSPoint {
             let found = try await shown.evaluate(.center, selector)
@@ -728,7 +728,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             ))
             NSApp.sendEvent(event)
             shown.chrome.mouseMoved(with: event)
-            _ = await pollUntil { shown.chrome.link == nil }
+            _ = await pollUntil { !shown.chrome.isLinkRunning }
             guard shown.chrome.takesPoint(point) else { return (NSCursor.current, .arrow, "content") }
             let hit = try await shown.evaluate(.elementAt, point.x, point.y) as? [Any]
             let css = hit?[1] as? String ?? ""
