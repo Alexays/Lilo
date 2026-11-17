@@ -10,8 +10,8 @@ The chrome (the Svelte UI: sidebar, toolbar, popups, panels) runs in a scripted 
 app process.
 
 - `Lilo/Stitch/Stitch.swift`: the context and the scripted page over the C API
-  (`Vendor/StitchEmbed`, built by `make stitch-build` from `../Stitch` at the commit pinned in the
-  Makefile, `STITCH_COMMIT`).
+  (`Vendor/StitchEmbed`, the universal library `make stitch-build` downloads for the commit pinned in
+  the Makefile, `STITCH_COMMIT`, or `make stitch-build-source` compiles from a Stitch checkout).
 - `Lilo/Window/ChromeView.swift` replaces `OverlayWebView`: an `NSView` that owns the page, draws
   it into a swap chain of three IOSurfaces set as its layer's contents (the engine writes each frame
   once, the host copies nothing), runs a display link only while the page asks for a frame and one
@@ -153,10 +153,10 @@ Run it alone, one run per test process, alternating with the same test on `main`
 
 ## Build and try
 
-1. Check out `../Stitch` (next to this repository) with the commit `STITCH_COMMIT` names. The
-   library builds for Apple silicon only and needs `cargo`.
-2. `make stitch-build` (a few minutes the first time, 183 MB into `Vendor/StitchEmbed`).
-3. `make app` builds the Debug app into `build/debug/export/Lilo.app`, bundle identifier
+1. `make stitch-build` downloads the library (about 100 MB into `Vendor/StitchEmbed`). Without a
+   published one, it compiles it from `../Stitch` (`STITCH_DIR`), a checkout holding `STITCH_COMMIT`:
+   cargo, both architectures' Rust targets and the V8 archives Stitch's Makefile pins.
+2. `make app` builds the Debug app into `build/debug/export/Lilo.app`, bundle identifier
    `fr.arouillard.lilo.debug`: it keeps its own data, apart from an installed release.
-4. Open that app. Try the sidebar, the toolbar, popups and menus, keys in the command bar, scroll
+3. Open that app. Try the sidebar, the toolbar, popups and menus, keys in the command bar, scroll
    in the sidebar, switching tabs and spaces, the window's focus, and dark mode.

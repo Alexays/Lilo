@@ -27,6 +27,7 @@ extensions.
 | Changie | 1.26.0 (downloaded by Make) | release notes and app versioning |
 | SwiftLint, XcodeGen | 0.65.0 and 2.46.0 (downloaded by Make) | `make validate` and `make project-sync` |
 | Zig | 0.16.x (`brew install zig`) | only `make vt-build-source`, which compiles libghostty-vt instead of downloading it |
+| Rust | rustup, with the `aarch64-apple-darwin` and `x86_64-apple-darwin` targets | only `make stitch-build-source`, which compiles Stitch's library from a Stitch checkout instead of downloading it |
 
 Python 3 comes with Xcode. No Apple Developer account is needed.
 
@@ -45,8 +46,12 @@ open build/debug/export/Lilo.app
 in place. It downloads libghostty-vt, the terminal library, prebuilt for the pinned Ghostty commit
 and checked against the sha256 in the `Makefile`; `make vt-build-source` (or `VT_FROM_SOURCE=1`)
 compiles it with Zig instead, which is also what happens, with a message, when the download is
-not available. `make install-debug` installs the Debug build into `~/Applications`, and
-`make install` a Release build into `/Applications`.
+not available. Stitch's embedding library, which draws the interface, comes the same way:
+`make stitch-build` downloads it for the pinned `STITCH_COMMIT` and checks it against
+`STITCH_EMBED_SHA256`, and `make stitch-build-source` (or `STITCH_FROM_SOURCE=1`) compiles both
+architectures from a Stitch checkout (`STITCH_DIR`, `../Stitch` by default). `make install-debug`
+installs the Debug build into `~/Applications`, and `make install` a Release build into
+`/Applications`.
 
 Run `sudo DevToolsSecurity -enable` once: otherwise `xcodebuild` eventually fails to launch the test
 host with `INTERNAL ERROR: childPID > 0`, once its cached debugger authorization expires.
@@ -125,7 +130,7 @@ make validate
   (`NativeStrings.swift`, `ChromeUIAssets.swift`), `make emoji-data` (`emojiData*.gen.ts`),
   `make public-suffix-list` (`public-suffix-list.dat`, `topLevelDomains.gen.ts`) or
   `make chrome-surface` (`chrome-constants.gen.ts`).
-- **`Package.swift` is for fast local checks only.** Once `make vt-build` and `make ui-build` have
+- **`Package.swift` is for fast local checks only.** Once `make vt-build`, `make stitch-build` and `make ui-build` have
   run, `swift build` and `swift test --filter <TestClass>` work, but `xcodebuild` (through `make`)
   is the official build, and `swift run` lacks the app's Info.plist: use `make run-ui-dev` to launch
   a real bundle.

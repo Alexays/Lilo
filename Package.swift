@@ -16,7 +16,8 @@ let package = Package(
             dependencies: [
                 .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "Sparkle", package: "Sparkle"),
-                "GhosttyVt"
+                "GhosttyVt",
+                "StitchC"
             ],
             path: "Lilo",
             exclude: [
@@ -49,9 +50,17 @@ let package = Package(
             ],
             // Mirrors the Xcode target's SWIFT_STRICT_MEMORY_SAFETY and its warning-as-error group.
             swiftSettings: [.unsafeFlags(["-strict-memory-safety", "-Werror", "StrictMemorySafety"])],
-            linkerSettings: [.linkedLibrary("c++")]
+            // Stitch's library (make stitch-build) brings V8, also C++, and needs CoreText and iconv.
+            linkerSettings: [
+                .linkedLibrary("c++"),
+                .unsafeFlags(["-L\(Context.packageDirectory)/Vendor/StitchEmbed/lib"]),
+                .linkedLibrary("stitch_embed"),
+                .linkedFramework("CoreText"),
+                .linkedLibrary("iconv")
+            ]
         ),
         .binaryTarget(name: "GhosttyVt", path: "Vendor/GhosttyVt.xcframework"),
+        .systemLibrary(name: "StitchC", path: "Vendor/StitchEmbed/include"),
         .testTarget(
             name: "LiloTests",
             dependencies: ["Lilo", "GhosttyVt"],

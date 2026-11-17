@@ -35,10 +35,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # libghostty-vt bundles C++ (simdutf, highway). The header room takes the dyld environment of LiloFork.
         # Stitch's embedding library (make stitch-build, MIGRATION.md) brings V8, also C++, and needs CoreText and iconv.
-        OTHER_LDFLAGS: $(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed -lstitch_embed -framework CoreText -liconv
+        OTHER_LDFLAGS: $(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv
         SWIFT_INCLUDE_PATHS: $(inherited) $(SRCROOT)/Vendor/StitchEmbed/include
-        # Stitch builds for Apple silicon only.
-        ARCHS: arm64
         # SE-0458: every unsafe construct is marked `unsafe`, and an unmarked one fails the build.
         SWIFT_STRICT_MEMORY_SAFETY: YES
         OTHER_SWIFT_FLAGS: $(inherited) -Werror StrictMemorySafety
@@ -187,7 +185,6 @@ targets:
         # Not on the shared xcconfig's Swift 6: the tests are not yet clean under strict concurrency.
         SWIFT_VERSION: "5.0"
         SWIFT_INCLUDE_PATHS: $(inherited) $(SRCROOT)/Vendor/StitchEmbed/include
-        ARCHS: arm64
         GENERATE_INFOPLIST_FILE: YES
         # Registers the observer that removes the WebKit stores tests leave behind.
         INFOPLIST_KEY_NSPrincipalClass: LiloTestRunCleanup

@@ -121,6 +121,10 @@ jobs:
       - name: Download libghostty-vt
         run: make vt-build
 
+      # The universal library Stitch publishes for STITCH_COMMIT, checked against STITCH_EMBED_SHA256.
+      - name: Download Stitch
+        run: make stitch-build
+
       # Signed with Developer ID, hardened runtime and a secure timestamp; the DMG's notarization covers it.
       - name: Build and sign
         env:

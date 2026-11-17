@@ -3841,7 +3841,6 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 79A5723DF4A4CDEF65E81429 /* Base.xcconfig */;
 			buildSettings = {
-				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Lilo/Lilo.Debug.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -3859,7 +3858,7 @@
 				LILO_BUNDLE_ID_SUFFIX = ".stitch-trial.debug";
 				LILO_HANDLER_RANK = Default;
 				LILO_PDF_HANDLER_RANK = Alternate;
-				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed -lstitch_embed -framework CoreText -liconv";
+				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;
@@ -3909,7 +3908,6 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 4656FEC628965639BB621024 /* Release.xcconfig */;
 			buildSettings = {
-				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Lilo/Lilo.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -3926,7 +3924,7 @@
 				LILO_APP_NAME = Lilo;
 				LILO_HANDLER_RANK = Default;
 				LILO_PDF_HANDLER_RANK = Alternate;
-				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed -lstitch_embed -framework CoreText -liconv";
+				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;
@@ -4002,7 +4000,6 @@
 		C5E5E5311912DDE160F93DD2 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ARCHS = arm64;
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				COMBINE_HIDPI_IMAGES = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -4022,7 +4019,6 @@
 		E0B7BC0136BCD19342DCD3EC /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ARCHS = arm64;
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				COMBINE_HIDPI_IMAGES = YES;
 				GENERATE_INFOPLIST_FILE = YES;

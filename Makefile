@@ -46,13 +46,14 @@ VT_STAMP := Vendor/.ghostty-sha
 WEBKIT_FORK_URL :=
 WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
-# Stitch, the engine this branch moves to (MIGRATION.md): its C embedding library, built from STITCH_COMMIT in a Stitch
-# worktree of its own, which stitch-build checks out. Until Stitch publishes it there is no prebuilt artifact: once it
-# does, stitch-build downloads a checksum-pinned one as vt-build does.
-STITCH_DIR := ../Stitch-lilo
-# Cargo's target directory, kept between builds: V8 and the dependencies build once. Off the internal disk.
-STITCH_TARGET_DIR := /Volumes/PSSD/stitch-build/lilo
+# Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
+# makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
 STITCH_COMMIT := 37bfc7605a674cf42b3b32eda7eea2e08e33cc3c
+STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
+STITCH_EMBED_SHA256 :=
+# stitch-build-source's Stitch checkout, and cargo's target directory (empty: the checkout's own target/).
+STITCH_DIR ?= ../Stitch
+STITCH_TARGET_DIR ?=
 # Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
 export STITCH_COMMIT
 STITCH_STAMP := Vendor/.stitch-commit
@@ -108,7 +109,7 @@ TEST_WORKERS = $(shell sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl
 .PHONY: help site-release-import validate validate-ui swiftlint project-sync ui-build ui-watch ui-dev ui-lint ui-test e2e e2e-energy \
 	swift-test swift-test-slow blocker-coverage blocker-bench script-bench speedometer-bench page-bench preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
 	chrome-contracts chrome-smoke public-suffix-list app install install-debug xcode-build xcode-build-release \
-	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-clean bootstrap ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test agent-call \
+	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source stitch-zip stitch-clean bootstrap ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test agent-call \
 	logs logs-stream site-dev site-dev-stop site-preview site-native-preview site-generate site-check site-fix site-test site-e2e site-release-capture site-capture-server site-capture-deps site-lock site-audit site-add-svelte site-playground-deps site-demo-icons site-deploy site-deploy-check emoji-data password-manager-icons \
 	docs-dev docs-build docs-check docs-test docs-preview docs-deploy-check docs-deploy docs-translate docs-eval docs-lock \
 	hooks-install hooks-test lint-commit-message lint-commits \
@@ -548,37 +549,70 @@ dmg-background:
 bridge-gen:
 	@node scripts/generate_bridge_protocol.mjs
 
-# A no-op once the stamp matches STITCH_COMMIT. STITCH_DIR is a Stitch worktree given to this build: a clean one is
-# checked out at STITCH_COMMIT. The build takes one of Stitch's build slots when STITCH_BUILD_SLOTS names their directory,
-# links the V8 archive Stitch's Makefile pins (it must be in V8_ARCHIVE_DIR), and goes through sccache when installed.
-# Stitch's `embed` profile unwinds, turning an engine panic into an error code where `release` would abort the app.
-# Apple silicon only.
-## Build Stitch's embedding library (Vendor/StitchEmbed) in STITCH_DIR at STITCH_COMMIT with cargo, into STITCH_TARGET_DIR
+# A no-op once the stamp matches STITCH_COMMIT. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
+# pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.
+## Download Stitch's prebuilt universal embedding library (Vendor/StitchEmbed) for the pinned STITCH_COMMIT
 stitch-build:
-	@[ "$$(cat $(STITCH_STAMP) 2>/dev/null)" = "$(STITCH_COMMIT)" ] && [ -f Vendor/StitchEmbed/libstitch_embed.a ] && exit 0; \
-	[ "$$(uname -m)" = arm64 ] || { echo "make stitch-build: Stitch builds on Apple silicon only." >&2; exit 1; }; \
-	command -v cargo >/dev/null || { echo "make stitch-build: building Stitch needs Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
-	[ -d '$(dir $(STITCH_TARGET_DIR))' ] || { echo "make stitch-build: $(dir $(STITCH_TARGET_DIR)) is missing: pass STITCH_TARGET_DIR=<dir>." >&2; exit 1; }; \
-	git -C '$(STITCH_DIR)' cat-file -e '$(STITCH_COMMIT)^{commit}' 2>/dev/null \
-		|| { echo "make stitch-build: $(STITCH_DIR) has no commit $(STITCH_COMMIT): pass STITCH_DIR=<a Stitch worktree>." >&2; exit 1; }; \
-	[ -z "$$(git -C '$(STITCH_DIR)' status --porcelain --untracked-files=no)" ] \
-		|| { echo "make stitch-build: $(STITCH_DIR) has uncommitted changes: it must be a worktree for this build only." >&2; exit 1; }; \
-	set -e; git -C '$(STITCH_DIR)' -c advice.detachedHead=false checkout --quiet --detach $(STITCH_COMMIT); \
-	v8=$$(sed -n 's/^V8_ARCHIVE_SHA256 := //p' '$(STITCH_DIR)/Makefile'); \
-	if [ -n "$$v8" ]; then \
-		archive=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/librusty_v8-$$v8.a.gz; \
-		[ -f "$$archive" ] || { echo "make stitch-build: no V8 archive $$archive: run make v8-archive in $(STITCH_DIR)." >&2; exit 1; }; \
-		export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$v8"; \
+	@[ "$$(cat $(STITCH_STAMP) 2>/dev/null)" = "$(STITCH_COMMIT)" ] && [ -f Vendor/StitchEmbed/lib/libstitch_embed.a ] && exit 0; \
+	{ [ "$(STITCH_FROM_SOURCE)" = 1 ] || [ -z "$(STITCH_EMBED_SHA256)" ]; } && exec $(MAKE) --no-print-directory stitch-build-source; \
+	zip=build/StitchEmbed-$(STITCH_COMMIT).zip; mkdir -p build Vendor; \
+	if ! curl -fsSL --retry 2 -o "$$zip" "$(STITCH_EMBED_URL)"; then \
+		/bin/rm -f "$$zip"; \
+		echo "make stitch-build: no prebuilt Stitch library at $(STITCH_EMBED_URL), building it from source instead." >&2; \
+		exec $(MAKE) --no-print-directory stitch-build-source; \
 	fi; \
+	if ! echo "$(STITCH_EMBED_SHA256)  $$zip" | shasum -a 256 -c --status; then \
+		echo "make stitch-build: $(STITCH_EMBED_URL) has sha256 $$(shasum -a 256 "$$zip" | cut -d' ' -f1), not STITCH_EMBED_SHA256, building it from source instead." >&2; \
+		/bin/rm -f "$$zip"; exec $(MAKE) --no-print-directory stitch-build-source; \
+	fi; \
+	/bin/rm -rf Vendor/StitchEmbed && unzip -q "$$zip" -d Vendor && /bin/rm -f "$$zip" && echo $(STITCH_COMMIT) > $(STITCH_STAMP)
+
+# STITCH_DIR is a Stitch checkout given to this build: a clean one is checked out at STITCH_COMMIT. Each architecture links
+# the V8 archive Stitch's Makefile pins for it (V8_ARCHIVE_SHA256, V8_ARCHIVE_SHA256_X86_64), which must then be in
+# V8_ARCHIVE_DIR; V8_ARCHIVE_SHA256_X86_64 given to this make names one for a commit that pins none. Without a pin, the
+# v8 crate's prebuilt archive, which its build script refuses for x86_64 on Apple silicon (it expects the arm64 checksum). Stitch's `embed` profile unwinds, turning an
+# engine panic into an error code where `release` would abort the app. Each build takes one of Stitch's build slots
+# when STITCH_BUILD_SLOTS names their directory, and goes through sccache when installed.
+## Build Stitch's universal embedding library from STITCH_DIR at STITCH_COMMIT with cargo, instead of downloading it
+stitch-build-source:
+	@command -v cargo >/dev/null || { echo "make stitch-build-source: building Stitch needs Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
+	git -C '$(STITCH_DIR)' cat-file -e '$(STITCH_COMMIT)^{commit}' 2>/dev/null \
+		|| { echo "make stitch-build-source: $(STITCH_DIR) has no commit $(STITCH_COMMIT): pass STITCH_DIR=<a Stitch checkout>." >&2; exit 1; }; \
+	[ -z "$$(git -C '$(STITCH_DIR)' status --porcelain --untracked-files=no)" ] \
+		|| { echo "make stitch-build-source: $(STITCH_DIR) has uncommitted changes: it must be a checkout for this build only." >&2; exit 1; }; \
+	set -e; git -C '$(STITCH_DIR)' -c advice.detachedHead=false checkout --quiet --detach $(STITCH_COMMIT); \
+	(cd '$(STITCH_DIR)' && rustup target list --installed | grep -qx x86_64-apple-darwin) \
+		|| { echo "make stitch-build-source: run 'rustup target add aarch64-apple-darwin x86_64-apple-darwin' in $(STITCH_DIR)." >&2; exit 1; }; \
+	target='$(abspath $(or $(STITCH_TARGET_DIR),$(STITCH_DIR)/target))'; \
 	command -v sccache >/dev/null && export RUSTC_WRAPPER=sccache; \
 	slot=; [ -x '$(STITCH_DIR)/scripts/build-slot.sh' ] && slot=scripts/build-slot.sh; \
-	(cd '$(STITCH_DIR)' && CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR='$(STITCH_TARGET_DIR)' \
-		$$slot cargo rustc -p stitch-embed --profile embed --locked --crate-type staticlib); \
-	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/include; \
-	/bin/cp -f '$(STITCH_TARGET_DIR)/embed/libstitch_embed.a' Vendor/StitchEmbed/; \
+	for arch in aarch64 x86_64; do \
+		pin=$$(sed -n "s/^V8_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
+		[ $$arch = x86_64 ] && [ -z "$$pin" ] && pin='$(V8_ARCHIVE_SHA256_X86_64)'; \
+		unset RUSTY_V8_ARCHIVE RUSTY_V8_ARCHIVE_SHA256; \
+		if [ -n "$$pin" ]; then \
+			archive=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/librusty_v8-$$pin.a.gz; \
+			[ -f "$$archive" ] || { echo "make stitch-build-source: no V8 archive $$archive: run make v8-archive in $(STITCH_DIR)." >&2; exit 1; }; \
+			export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$pin"; \
+		fi; \
+		(cd '$(STITCH_DIR)' && CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" \
+			$$slot cargo rustc -p stitch-embed --profile embed --locked --crate-type staticlib --target $$arch-apple-darwin); \
+	done; \
+	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/lib Vendor/StitchEmbed/include; \
+	lipo -create "$$target/aarch64-apple-darwin/embed/libstitch_embed.a" "$$target/x86_64-apple-darwin/embed/libstitch_embed.a" \
+		-output Vendor/StitchEmbed/lib/libstitch_embed.a; \
 	/bin/cp -f '$(STITCH_DIR)/crates/stitch-embed/include/stitch.h' Vendor/StitchEmbed/include/; \
 	printf 'module StitchC {\n    header "stitch.h"\n    export *\n}\n' > Vendor/StitchEmbed/include/module.modulemap; \
+	/bin/cp -f '$(STITCH_DIR)/LICENSE' '$(STITCH_DIR)/THIRD-PARTY-NOTICES.md' Vendor/StitchEmbed/; \
 	echo $(STITCH_COMMIT) > $(STITCH_STAMP)
+
+# Fixed timestamps and file order, so one build always zips to the same bytes.
+## Build Stitch's library from source and zip it to build/StitchEmbed.zip, the asset stitch-build downloads
+stitch-zip: stitch-build-source
+	@/bin/rm -f build/StitchEmbed.zip; mkdir -p build; \
+	/usr/bin/find Vendor/StitchEmbed -exec touch -h -t 200001010000 {} +; \
+	(cd Vendor && /usr/bin/find StitchEmbed | LC_ALL=C sort | zip -qX -9 -y ../build/StitchEmbed.zip -@); \
+	shasum -a 256 build/StitchEmbed.zip
 
 ## Remove Stitch's embedding library, which the next build makes again
 stitch-clean:
