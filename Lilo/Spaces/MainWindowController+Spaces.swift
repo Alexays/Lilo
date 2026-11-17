@@ -416,11 +416,12 @@ extension MainWindowController {
               let targetSpace = spaceManager.space(with: spaceId) else { return }
 
         let switchStart = DispatchTime.now().uptimeNanoseconds
+        var laps = ChromeFrameTrace.isEnabled ? ChromeFrameTrace.Laps() : nil
         let signpost = PerfSignposts.energy.beginInterval("switchToSpace")
         defer {
             StartupMetrics.recordDurationSample("switchToSpace", startUptime: switchStart)
             PerfSignposts.energy.endInterval("switchToSpace", signpost)
-            if ChromeFrameTrace.isEnabled { chromeView.frameTrace?.marks("a Space switch of \((DispatchTime.now().uptimeNanoseconds - switchStart) / 1000) us") }
+            if ChromeFrameTrace.isEnabled { chromeView.frameTrace?.marks("a Space switch of \((DispatchTime.now().uptimeNanoseconds - switchStart) / 1000) us\(laps?.text ?? "")") }
         }
 
         isPerformingSpaceSwitch = true
@@ -439,6 +440,7 @@ extension MainWindowController {
         if let previousSpaceId, previousSpaceId != spaceId {
             persistInteractionStates(forSpace: previousSpaceId, debounced: true)
         }
+        laps?.lap("interactionStates")
 
         StartupMetrics.trace("swipe-native",
             "stage=switchToSpaceStart target=\(spaceId.uuidString) transition=\(transitionId ?? "") previous=\(previousSpaceId?.uuidString ?? "") previousActiveTab=\(previousActiveTabId?.uuidString ?? "")")
@@ -447,13 +449,16 @@ extension MainWindowController {
         // activateProfileContext below then finds it cached.
         guard (try? context.poolReportingFailure(for: targetSpace.profileId)) != nil,
               (try? context.profileContexts.context(for: targetSpace.profileId)) != nil else { return }
+        laps?.lap("profileCheck")
 
         if let oldSpaceId = previousSpaceId, oldSpaceId != spaceId {
             leaveSpace(oldSpaceId, previousActiveTabId: previousActiveTabId, nextSpaceId: spaceId)
         }
+        laps?.lap("leave")
 
         // Activated after parking, so the leaving space is saved through its own profile's persistence.
         guard (try? activateProfileContext(for: targetSpace)) != nil else { return }
+        laps?.lap("activate")
 
         spaceManager.activeSpaceId = spaceId
         tabManager.currentSpaceId = spaceId
@@ -465,6 +470,7 @@ extension MainWindowController {
         // The frame takes the color the chrome reports for the space it shows: deriving it here too
         // could paint a different one the chrome then never corrects, its report being unchanged.
         if !forSessionRestore { saveSpaceSelection(targetSpace) }
+        laps?.lap("selection")
 
         if previousSpaceId == spaceId, !tabManager.currentTabs.isEmpty {
             // Keep current tabs in memory when only the space metadata changed.
@@ -485,6 +491,7 @@ extension MainWindowController {
                 restoredSpaceSnapshot(for: targetSpace)
             }
             let projection = context.browserState.projectedSidebar(from: snapshot)
+            laps?.lap("snapshot")
             // Store snapshots are sanitized at ingest (restoredSpaceSnapshot); cached ones only
             // ever round-trip the in-memory store, so activation trusts them as-is.
             let restoredTabs = projection.tabs
@@ -515,6 +522,7 @@ extension MainWindowController {
             }
             // The store's state is already repaired, and restoreVisibleRuntime pruned the overlay.
             tabManager.applyDurableProjectionToRuntime(restoredState, spaceId: spaceId, prunesStaleOverlay: false, repairsState: false)
+            laps?.lap("restore")
             if previousSpaceId != spaceId { context.browserState.retainLiveHost(tabManager.engineHost, for: spaceId) }
             // Parked engines may still point at the window that parked them, closed since.
             for engine in restoredEngines.values {
@@ -525,15 +533,20 @@ extension MainWindowController {
             syncActiveBrowserState()
         }
 
+        laps?.lap("engines")
         if !forSessionRestore {
             emitSpaceBrowserChange(spaceId: spaceId, transitionId: transitionId, profileId: targetSpace.profileId)
+            laps?.lap("emit")
 
             StartupMetrics.trace("swipe-native",
                 "stage=browserStateChangedSent id=\(spaceId.uuidString) transition=\(transitionId ?? "") tabs=\(tabManager.currentTabs.count) activeTab=\(tabManager.activeOpenTabId?.uuidString ?? "")")
 
             profileContext?.sessionPersistence?.scheduleSave()
+            laps?.lap("sessionSave")
             context.scheduleWindowsSave()
+            laps?.lap("windowsSave")
             sendArchivedTabs()
+            laps?.lap("archivedTabs")
             // Tabs left idle while their Space was away go once it is on screen.
             DispatchQueue.main.async { [weak context] in context?.archiveIdleTabs() }
         }

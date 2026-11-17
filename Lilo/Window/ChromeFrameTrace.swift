@@ -3,7 +3,8 @@ import OSLog
 import QuartzCore
 import StitchC
 
-/// `defaults write <bundle id> ChromeFrameTrace -bool YES`, read at launch: logs the chrome's late frames, those after a gesture
+/// `defaults write ~/Library/Preferences/<bundle id> ChromeFrameTrace -bool YES` (the path form: the bare domain can land in an
+/// old container's preferences the app does not read), read at launch: logs the chrome's late frames, those after a gesture
 /// begins or a Space switches, and new display links, to the chrome-frames category and ChromeFrameTrace.log in the caches.
 @MainActor
 final class ChromeFrameTrace {
@@ -31,8 +32,22 @@ final class ChromeFrameTrace {
     private var inputNs: UInt64 = 0
     private var hostNs: UInt64 = 0
     private var hostCalls = 0
+    /// The bridge events of those host messages, with each message's size.
+    private var events: [String] = []
     /// Ticks since the last presented frame that presented nothing: the page had no change, or no surface was free.
     private var emptyTicks = 0
+
+    /// The time of each step of a piece of work, in microseconds, for the mark it leaves.
+    @MainActor struct Laps {
+        private var last = StitchScriptPage.now
+        private(set) var text = ""
+
+        mutating func lap(_ name: String) {
+            let now = StitchScriptPage.now
+            text += " \(name) \((now - last) / 1000)"
+            last = now
+        }
+    }
 
     func linkStarted() {
         linkStart = StitchScriptPage.now
@@ -56,6 +71,8 @@ final class ChromeFrameTrace {
 
     func input(since start: UInt64) { inputNs += StitchScriptPage.now - start }
 
+    func hostEvents(_ names: [String], bytes: Int) { events.append("\(names.joined(separator: "+")) \(bytes) B") }
+
     func hostMessage(since start: UInt64) {
         hostNs += StitchScriptPage.now - start
         hostCalls += 1
@@ -71,7 +88,7 @@ final class ChromeFrameTrace {
             first = "new display link, first callback \(ms(start - linkStart)) ms after it was made"
             self.linkStart = nil
         }
-        defer { if presented { lastPresented = link.targetTimestamp; mark = nil; inputNs = 0; hostNs = 0; hostCalls = 0; emptyTicks = 0 } }
+        defer { if presented { lastPresented = link.targetTimestamp; mark = nil; inputNs = 0; hostNs = 0; hostCalls = 0; events = []; emptyTicks = 0 } }
         guard presented else { emptyTicks += 1; return }
         let interval = lastPresented.map { link.targetTimestamp - $0 }
         let late = interval.map { $0 > period * 1.5 } ?? false
@@ -85,6 +102,7 @@ final class ChromeFrameTrace {
         line += " (style \(stats.draw_style_us) layout \(stats.draw_layout_us) paint \(stats.draw_paint_us) render \(stats.draw_render_us) us"
         line += ", restyled \(stats.elements_restyled), damaged \(stats.damaged_pixels / 1000)k px)"
         line += ", phase \(phase)"
+        if !events.isEmpty { line += ", host events \(events.joined(separator: ", "))" }
         if let mark { line += ", after \(mark)" }
         if let first { line += ", \(first)" }
         Self.logger.log("\(line, privacy: .public)")

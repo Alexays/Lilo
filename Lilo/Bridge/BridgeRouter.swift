@@ -201,6 +201,10 @@ final class BridgeRouter: NSObject {
         guard JSONSerialization.isValidJSONObject([value]), let json = try? JSONSerialization.data(withJSONObject: value) else {
             return Self.logger.fault("\(function, privacy: .public): an event is not JSON and is dropped")
         }
+        if let trace = chrome.frameTrace {
+            let messages = value as? [[String: Any]] ?? [value as? [String: Any] ?? [:]]
+            trace.hostEvents(messages.compactMap { $0["event"] as? String }, bytes: json.count)
+        }
         chrome.deliver(function, json: json)
     }
 
