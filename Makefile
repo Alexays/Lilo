@@ -109,7 +109,7 @@ TEST_WORKERS = $(shell sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl
 .PHONY: help site-release-import validate validate-ui swiftlint project-sync ui-build ui-watch ui-dev ui-lint ui-test e2e e2e-energy \
 	swift-test swift-test-slow blocker-coverage blocker-bench script-bench speedometer-bench page-bench preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
 	chrome-contracts chrome-smoke public-suffix-list app install install-debug xcode-build xcode-build-release \
-	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source stitch-zip stitch-clean bootstrap ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test agent-call \
+	release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source stitch-zip stitch-clean bootstrap ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test agent-call \
 	logs logs-stream site-dev site-dev-stop site-preview site-native-preview site-generate site-check site-fix site-test site-e2e site-release-capture site-capture-server site-capture-deps site-lock site-audit site-add-svelte site-playground-deps site-demo-icons site-deploy site-deploy-check emoji-data password-manager-icons \
 	docs-dev docs-build docs-check docs-test docs-preview docs-deploy-check docs-deploy docs-translate docs-eval docs-lock \
 	hooks-install hooks-test lint-commit-message lint-commits \
@@ -293,7 +293,7 @@ emoji-data:
 password-manager-icons:
 	@python3 scripts/generate_password_manager_icons.py
 
-## Rebuild the UI bundle (build/chrome-ui) on change; use ui-dev for live reload in the app
+## Rebuild the UI bundle (build/chrome-ui) on change; ui-preview reloads live in a browser
 ui-watch: $(UI_DEPS)
 	@npm --prefix $(UI_DIR) run watch
 
@@ -498,11 +498,6 @@ xcode-build: vt-build stitch-build $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_
 ## Run the Release xcodebuild directly
 xcode-build-release: vt-build stitch-build $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(XCODEBUILD) -configuration Release build
-
-# The full app bundle is required: `swift run` lacks Info.plist and the bundle resources.
-## Launch the app against the local Vite dev server
-run-ui-dev: app
-	@LILO_UI_DEV_SERVER=http://localhost:5173 ./build/debug/export/Lilo.app/Contents/MacOS/Lilo
 
 # LILO_AGENT_ALLOW_ALL lets any agent client in without asking: only a Debug build reads it.
 ## Call the debug app's agent tools from a shell, starting the app first if needed (CALLS=calls.json, see scripts/agent_call.mjs)

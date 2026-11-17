@@ -12,7 +12,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 | `Lilo/Changes/` | Changes tabs: a repository's changed files and their git diff |
 | `Lilo/ContentBlocker/` | Filter list download and conversion to WebKit content rules, the cosmetic and scriptlet runtimes, the bundled fallback block list, and the stand-ins served for `$redirect` filters |
 | `Lilo/Conversations/` | Agent conversations over ACP: the agent registry (`ACPAgentCatalog`), the connection to an agent process, checkpoints, project files, the host and its bridge handler, and the window's conversation behavior |
-| `Lilo/Diagnostics/` | Process Manager snapshots and its bridge handler, lifecycle diagnostics, the hitbox debug overlay |
+| `Lilo/Diagnostics/` | Process Manager snapshots and its bridge handler, lifecycle diagnostics |
 | `Lilo/Downloads/` | Download manager, backends, dock progress, the downloads bridge handler |
 | `Lilo/Engine/` | WKWebView tab implementation, engine factory, data stores, the web API bridges (notifications, geolocation, Web Serial, EyeDropper), find in page, PiP, page translation, the Chrome Web Store masquerade, private WebKit accessors |
 | `Lilo/Extensions/` | The generated extension bridge bundles (`Chrome*.js`), the bundled Public Suffix List, and the window's extension behavior (`MainWindowController+Extensions.swift`) |
@@ -38,7 +38,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 | `Lilo/TabShare/` | Tab sharing: screen capture stream, H.264 encoder, session controller, the `lilo-capture://` frame scheme and the bridge handler |
 | `Lilo/Terminal/` | Terminal tabs: libghostty-vt session, Metal renderer, glyph atlas, input handling |
 | `Lilo/WhatsNew/` | The What's New sheet: its seen state, its bridge handler and the window's behavior that shows it |
-| `Lilo/Window/` | MainWindowController and its extensions, WindowRegistry, chrome event routing, traffic lights, overlay web view, page popups, the extension side panel, AppleScript support |
+| `Lilo/Window/` | MainWindowController and its extensions, WindowRegistry, chrome event routing, traffic lights, `ChromeView` (the interface drawn by Stitch), page popups, the extension side panel, AppleScript support |
 | `lilo-ui/src/components/` | Svelte components, grouped by area (`sidebar/`, `spaces/`, `urlbar/`, `commandbar/`, `settings/`, `extensions/`, `downloads/`, `screenshot/`, `diagnostics/`, `banners/`, `page/` for what overlays the page, `onboarding/`, `agents/` for conversations, `strip/` for the top or bottom tab strip, `history/`, `whatsnew/`, and `ui/` for shared controls), each `*Model.ts` beside the component it serves; `DeferredChrome.svelte` is the lazily loaded chunk of everything the first paint does not need |
 | `lilo-ui/src/stores/` | UI state (`*.svelte.ts` stores) |
 | `lilo-ui/src/lib/` | Shared pure logic, the bridge client and its generated protocol, i18n catalogs |
@@ -60,7 +60,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 ### Placement rule
 
 - A feature with its own model, bridge handler or window behavior gets `Lilo/<Feature>/`, holding all of it: its `MainWindowController+<Feature>.swift` and its `*BridgeHandler.swift` included.
-- `Lilo/Window/` is window mechanics only: the window controller, event routing, overlay, traffic lights, panels.
+- `Lilo/Window/` is window mechanics only: the window controller, event routing, the interface view, traffic lights, panels.
 - `Lilo/Bridge/` is the bridge's routing and the handlers that cut across features.
 - `Lilo/Engine/` is WebKit glue: the tab's web view, the engine factory, data stores, private API accessors.
 - Tests mirror source paths: the tests of `Lilo/<Folder>/X.swift` go in `LiloTests/<Folder>/`.
@@ -89,7 +89,7 @@ User-facing docs and the interface capitalize these names as below; code identif
 | **command bar** | The `Cmd+T` field over the page that searches tabs, history, bookmarks, Spaces and actions. |
 | **capture card** | The card a screenshot floats as over the page, with edit, save and dismiss. |
 | **terminal tab**, **Changes view** | A libghostty-vt terminal in a tab, and the view of a repository's diff. |
-| **chrome** (lowercase) | The browser UI layer, the Svelte overlay drawn above the pages (`ChromeEventRouter`, `lilo-chrome://`). |
+| **chrome** (lowercase) | The browser UI layer, the Svelte interface Stitch draws above the pages (`ChromeView`, `lilo-chrome://`). |
 | **Chrome** (capitalized) | Google Chrome, the browser whose extension APIs Lilo matches. |
 | **Gap API** | A Chrome extension API WebKit lacks that Lilo implements itself (see [Gap API layer](#gap-api-layer)). |
 
@@ -103,7 +103,7 @@ User-facing docs and the interface capitalize these names as below; code identif
 │       Renders web pages                          │
 │       Offset left by sidebar width (0 if hidden) │
 │                                                  │
-│  z:1  Chrome WKWebView (full window, overlay)    │
+│  z:1  ChromeView (full window, drawn by Stitch)  │
 │       Svelte 5 UI - transparent background       │
 │       ┌──────────┐                               │
 │       │ Sidebar  │  opaque (tabs, spaces, etc.)  │
@@ -113,11 +113,11 @@ User-facing docs and the interface capitalize these names as below; code identif
 └──────────────────────────────────────────────────┘
 ```
 
-**ChromeEventRouter** (`Lilo/Window/`) routes mouse and keyboard events to the correct layer. The Svelte UI registers the zones it owns (sidebar, toolbar, popups) in `ChromeInteractiveZoneStore` (`ChromeInteractionRouting.swift`), `ChromeHitClassifier` maps a window point to chrome or content against those zones, and everything else passes through to the content web view.
+`ChromeView` (`Lilo/Window/`) asks the Stitch page what is under each point (`stitch_page_hit_kind`): it takes a point over an element of the interface and lets every other through, so AppKit routes every event, drag and capture between the interface and the page under it. The Svelte UI registers zones only where the host needs a rect or a state: the PiP dock's and the glance's slots, and the find bar. [MIGRATION.md](../MIGRATION.md) describes the view and the engine it draws with.
 
-The chrome web view loads its bundle from `lilo-chrome://ui/index.html`, an app-private custom scheme served by `ChromeUISchemeHandler` (`Lilo/Bridge/`). The assets are compiled into the binary: `make ui-build` turns the Vite output into `Lilo/Generated/ChromeUIAssets.swift`.
+The interface page loads its bundle from `lilo-chrome://ui/index.html`: `ChromeView` answers the page's requests from `ChromeUIResources` (`Lilo/Bridge/`), which serves the assets compiled into the binary (`make ui-build` writes `ChromeUIAssets.swift`). The engine, Stitch, is a static library pinned by commit (`make stitch-build`).
 
-Why the chrome is a web view rather than native, what it costs (measured) and when a screen moves to native: [WEB-CHROME.md](WEB-CHROME.md).
+Why the chrome is web technology rather than native, what it costs (measured) and when a screen moves to native: [WEB-CHROME.md](WEB-CHROME.md).
 
 ## Windows and shared state
 
@@ -156,7 +156,7 @@ bridgeRouter.send(event, data)
 callAsyncJavaScript(...)               ──► window.__lilo.receive(message)
 ```
 
-`BridgeRouter` accepts messages only from the chrome web view's main frame loaded over `lilo-chrome://` (debug builds also accept the Vite dev server); see `isTrustedChromeMessage`. In the other direction, frequent events such as per-tab state patches and download progress are coalesced for 16 ms, then delivered together through `window.__lilo.receiveBatch`. At most one chrome call is in flight: what is sent meanwhile waits and ships as one batch when WebKit completes it, so a starved or suspended chrome process never queues stale payloads (a chrome reload forgets the call it will never complete). The tab bridge's message types are generated from `bridge-schema/tab.json` by `make bridge-gen`, into `lilo-ui/src/lib/bridge/tabProtocol.gen.ts` and `Lilo/Generated/TabBridgeSchema.gen.swift`.
+`BridgeRouter` receives what the interface page posts through `ChromeView`, a page that only ever runs Lilo's bundle: every navigation away from it is refused. In the other direction, frequent events such as per-tab state patches and download progress are coalesced for 16 ms, then delivered together through `window.__lilo.receiveBatch`. At most one chrome call is in flight: what is sent meanwhile waits and ships as one batch when WebKit completes it, so a starved or suspended chrome process never queues stale payloads (a chrome reload forgets the call it will never complete). The tab bridge's message types are generated from `bridge-schema/tab.json` by `make bridge-gen`, into `lilo-ui/src/lib/bridge/tabProtocol.gen.ts` and `Lilo/Generated/TabBridgeSchema.gen.swift`.
 
 ## Extension architecture
 

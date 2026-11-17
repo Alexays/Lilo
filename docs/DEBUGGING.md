@@ -2,11 +2,11 @@
 
 How to inspect, diagnose, and get logs out of a development build of Lilo. Everything below assumes a debug build (`make install-debug` or `make app`). Lilo's own Web Inspector works on page content in every build, and on the chrome overlay in debug builds; Safari's Develop menu sees them, and extension contexts, in debug builds only (an unpacked extension's in a release too, see [section 2](#2-inspecting-page-content-and-extension-contexts)).
 
-## 1. Inspecting the chrome overlay
+## 1. Inspecting the interface
 
-The browser UI (sidebar, command bar, panels) is a Svelte app in a transparent WKWebView. To open Web Inspector on it in a debug build, use **Develop > Open Chrome Devtools**, or pick the Lilo chrome web view in Safari under Develop > your Mac.
+The browser UI (sidebar, command bar, panels) is a Svelte app drawn by Stitch in the window's `ChromeView`, in the app process ([MIGRATION.md](../MIGRATION.md)). It has no Web Inspector. To inspect or step through it, run `make ui-preview`: the same bundle in a browser against the e2e fake host, with that browser's devtools and hot reload. What only the app shows (a native view, a host message, a frame's timing) is debugged from Swift: the interface's script errors reach the `chrome` log category (section 6).
 
-The overlay is served over the app-private `lilo-chrome://` scheme (`lilo-chrome://ui/index.html`). Under `make run-ui-dev` it is served from the Vite dev server at `http://localhost:5173` instead, so URLs in the inspector will differ between the two modes.
+The app compiles the bundle in (`make ui-build` writes `ChromeUIAssets.swift`) and serves it to the page as `lilo-chrome://ui/index.html` through `ChromeUIResources` (`Lilo/Bridge/`).
 
 ## 2. Inspecting page content and extension contexts
 
@@ -41,9 +41,9 @@ make perf-compare BEFORE=before.json AFTER=after.json
 
 `perf-summary` prints the costliest intervals, each hang with the intervals running on the main thread at the time, per-process averages and peaks, and event counts. A hang that no interval covers needs a stack: look for it in `metadata.metricKit` (`atos` with the release's dSYM), or reproduce it under Instruments. While a session records, the frame meter wakes the main thread every frame, so Lilo's own wakeups read about one per frame higher than at rest: measure idle energy with `make e2e-energy` instead.
 
-## 4. Hitbox debug overlay
+## 4. Clicks on the wrong layer
 
-**Develop > Show Hitbox Debug Overlay** (debug builds) visualizes the interactive zones the chrome overlay registers with the native event router. Use it when clicks land on the wrong layer (page instead of UI, or vice versa). The setting persists in `UserDefaults` across launches; select the menu item again to turn it off.
+`ChromeView` asks the page what is under each point (`stitch_page_hit_kind`): it takes a point over an element of the interface and lets every other through to the page below, so AppKit routes every event. A click that lands on the wrong layer is a hit-test question for the page: reproduce it in a `ChromeViewTests` test, which sends real events to a window.
 
 ## 5. Design System panel
 
@@ -76,11 +76,10 @@ The `defaults` commands below name the preferences file rather than the `fr.arou
 ## 7. UI hot reload
 
 ```bash
-make ui-dev        # terminal 1: Vite dev server on localhost:5173
-make run-ui-dev    # terminal 2: build and launch the app against it
+make ui-preview    # the interface in a browser with hot reload, against the e2e fake host
 ```
 
-`run-ui-dev` sets `LILO_UI_DEV_SERVER` so the chrome web view loads from the dev server, giving hot module reload on every edit under `lilo-ui/src/`. It still builds the full app bundle first: `swift run` lacks Info.plist and bundle resources, and the app needs the embedded UI assets to compile even when they are overridden at runtime.
+The app itself has no hot reload: it draws the bundle compiled into it, so a change shows there after `make app`.
 
 ## 8. Extension debugging
 
@@ -128,7 +127,6 @@ In Instruments, add the os_signpost instrument filtered on that subsystem to see
 |---------|-----|
 | `xcodebuild` fails with `cannot find 'ChromeUIAssets'` or `'NativeStrings'` in scope | The git-ignored generated sources are missing: run `make ui-build` (or `make app`, which includes it) |
 | Chrome UI shows old changes | The embedded UI bundle is stale: run `make ui-build` before rebuilding the app |
-| Blank chrome UI under `make run-ui-dev` | The Vite dev server is not running: start `make ui-dev` first |
 | `xcodebuild` fails after adding a Swift file | The Xcode project is out of sync with the file system: run `make project-sync` |
 | Build stops with `Building libghostty-vt from source requires Zig 0.16.x` | The prebuilt libghostty-vt could not be used (offline, or not yet published for a new pin; the line above says which): retry online, or install Zig 0.16 (`brew install zig`) to compile it |
 | Keychain (or camera and microphone) prompt on every rebuild or test run | Debug builds and the test host (`fr.arouillard.lilo.tests`) are ad-hoc signed by default; set `LILO_DEBUG_TEAM_ID` in a git-ignored `Makefile.local` (see `Makefile.local.example`) |

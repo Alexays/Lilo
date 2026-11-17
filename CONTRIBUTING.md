@@ -106,10 +106,9 @@ The [Makefile](Makefile) is the only command surface: `make help` lists every ta
 you use daily:
 
 ```bash
-# Interface work, with hot module reload in the running app
-make ui-dev          # terminal 1: Vite dev server on localhost:5173
-make run-ui-dev      # terminal 2: builds the app and launches it against the dev server
-make ui-preview      # or the interface alone in a browser, without Xcode
+# Interface work
+make ui-preview      # the interface in a browser with hot module reload, without Xcode
+make app             # the interface as the app draws it with Stitch (the bundle is compiled in)
 
 # Swift work
 make app             # Debug bundle in build/debug/export/Lilo.app
@@ -132,7 +131,7 @@ make validate
   `make chrome-surface` (`chrome-constants.gen.ts`).
 - **`Package.swift` is for fast local checks only.** Once `make vt-build`, `make stitch-build` and `make ui-build` have
   run, `swift build` and `swift test --filter <TestClass>` work, but `xcodebuild` (through `make`)
-  is the official build, and `swift run` lacks the app's Info.plist: use `make run-ui-dev` to launch
+  is the official build, and `swift run` lacks the app's Info.plist: use `make app` to build
   a real bundle.
 
 ## Tests and validation
