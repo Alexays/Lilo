@@ -149,3 +149,28 @@ test("a click on another Space takes over from the one still sliding", async ({ 
 	await switched(SPACE_2);
 	await expect.poll(() => page.locator(".space-track").evaluate((track) => track.scrollLeft / track.clientWidth)).toBe(1);
 });
+
+// Brings a swipe past its middle to rest on the second Space, then reports the far pane's mount two frames on.
+async function landOnSecondSpace(page: Page): Promise<number> {
+	await scrollPager(page, 0.6);
+	return page.locator(".space-track").evaluate(async (track) => {
+		const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+		track.scrollLeft = track.clientWidth;
+		await frame();
+		await frame();
+		return document.querySelectorAll(".space-pane")[2].querySelectorAll(".space-page").length;
+	});
+}
+
+test("the far neighbour mounts on the frame after the pager rests, not in it", async ({ page }) => {
+	await bootChrome(page, threeSpaces());
+	expect(await landOnSecondSpace(page)).toBe(0);
+	await expect(page.locator(".space-pane").nth(2).locator(".space-page")).toHaveCount(1);
+});
+
+test("a swipe begun before the far neighbour mounts still switches", async ({ page }) => {
+	await bootChrome(page, threeSpaces());
+	expect(await landOnSecondSpace(page)).toBe(0);
+	await scrollPager(page, 0, true);
+	await expect.poll(async () => (await sentCommands(page)).filter((c) => c.action === "switchSpace").at(-1)?.payload?.id).toBe(SPACE_1);
+});

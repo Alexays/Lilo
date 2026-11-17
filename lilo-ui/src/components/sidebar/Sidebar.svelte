@@ -38,11 +38,16 @@
   const pagerAtRest = $derived(Math.abs(visualIndex - Math.round(visualIndex)) < 0.005);
   // Held from the pager's last rest: crossing a swipe's midpoint, where the active Space changes, mounts and
   // re-renders no pane; one further out mounts only as it comes into view.
-  let restingIndex = 0;
   let restingActiveId = "";
-  const mountedIndex = $derived.by(() => {
-    if (pagerAtRest) restingIndex = Math.round(visualIndex);
-    return restingIndex;
+  let mountedIndex = $state(0);
+  // The far neighbour mounts on the frame after the rest, never in it: the rest frame carries only the two panes'
+  // flip. A gesture begun first cancels it, and it can only reach the panes already mounted.
+  $effect(() => {
+    if (!pagerAtRest) return;
+    const index = Math.round(visualIndex);
+    if (index === mountedIndex) return;
+    const frame = requestAnimationFrame(() => (mountedIndex = index));
+    return () => cancelAnimationFrame(frame);
   });
   const interactiveSpaceId = $derived.by(() => {
     const activeId = getActiveSpaceId();
