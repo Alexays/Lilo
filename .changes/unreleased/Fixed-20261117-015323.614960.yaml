@@ -1,0 +1,3 @@
+kind: Fixed
+body: A Space next to the current one shows its tabs' latest state as soon as a swipe reveals it, instead of catching up mid-swipe.
+time: 2026-11-17T01:53:23.61496+01:00

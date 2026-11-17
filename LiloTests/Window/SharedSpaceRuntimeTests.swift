@@ -616,6 +616,35 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         XCTAssertEqual(patches[3].count, tab.runtimePatchData.count, "full state reseeds the chrome, so the next patch is complete")
     }
 
+    /// The pager keeps the rows of a Space it does not show: they follow their tabs, so showing the Space changes none.
+    func testATabOfAParkedSpaceStillPatchesItsRow() async throws {
+        let window = makeWindow()
+        window.switchToSpace(spaceS.id)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://parked.example")))
+        let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
+        window.tab(engine, didUpdateLoading: true)
+        window.switchToSpace(spaceT.id)
+        var patches: [(spaceId: String?, tab: [String: Any])] = []
+        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
+            let messages = arguments["messages"] as? [[String: Any]] ?? (arguments["message"] as? [String: Any]).map { [$0] } ?? []
+            for message in messages {
+                for operation in message["operations"] as? [[String: Any]] ?? [] where operation["kind"] as? String == "tabUpdated" {
+                    if let payload = operation["tab"] as? [String: Any], payload["id"] as? String == tab.id.uuidString {
+                        patches.append((operation["spaceId"] as? String, payload))
+                    }
+                }
+            }
+            completion()
+        }
+
+        window.tab(engine, didUpdateLoading: false)
+        _ = await pollUntil(timeout: 5) { patches.contains { $0.tab["isLoading"] as? Bool == false } }
+
+        let patch = try XCTUnwrap(patches.last { $0.tab["isLoading"] as? Bool == false }, "a parked tab's load ships to the pager")
+        XCTAssertEqual(patch.spaceId, spaceS.id.uuidString)
+        XCTAssertNil(patch.tab["faviconDataURL"], "a runtime patch carries no favicon")
+    }
+
     func testProgressReachesTheActiveTabInVisibleStepsAndABackgroundTabOnlyWhenDone() throws {
         let window = makeWindow()
         window.switchToSpace(spaceS.id)

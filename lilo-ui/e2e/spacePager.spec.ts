@@ -53,6 +53,31 @@ test("crossing the middle of a swipe switches the Space and leaves the panes as 
 	await expect(row("tab-alpha")).not.toHaveClass(/\binteractive\b/);
 });
 
+test("a row out of view takes its new state at once, where one in view plays its transition", async ({ page }) => {
+	await bootChrome(page, initialWorld());
+	// A visit fills the neighbour's pane, which then stays mounted out of view.
+	await scrollPager(page, 1, true);
+	await expect(page.locator(".tab-item[data-tab-id=\"tab-zeta\"]")).toHaveCount(1);
+	await scrollPager(page, 0, true);
+	await expect(page.locator(".space-pane").nth(1)).toHaveClass(/\bpane-hidden\b/);
+	const row = (id: string) => page.locator(`.tab-item[data-tab-id="${id}"]`);
+	// Native's patch for a tab's load, and the row's icons one frame later.
+	const load = (id: string, spaceId: string, isLoading: boolean) => page.evaluate(async ({ id, spaceId, isLoading }) => {
+		window.__lilo!.receive({ event: "browserStatePatch", operations: [{ kind: "tabUpdated", spaceId, tab: { id, isLoading } }] } as never);
+		await new Promise((resolve) => requestAnimationFrame(resolve));
+		return document.querySelectorAll(`.tab-item[data-tab-id="${id}"] .tab-icon-inner`).length;
+	}, { id, spaceId, isLoading });
+
+	await load("tab-zeta", SPACE_2, true);
+	await load("tab-beta", SPACE_1, true);
+	await expect(row("tab-zeta")).toHaveClass(/\bloading\b/);
+	await expect(row("tab-beta").locator(".tab-icon-inner")).toHaveCount(1);
+
+	expect(await load("tab-zeta", SPACE_2, false)).toBe(1);
+	await expect(row("tab-zeta")).not.toHaveClass(/\bloading\b/);
+	expect(await load("tab-beta", SPACE_1, false), "the shown row cross-fades its two icons").toBe(2);
+});
+
 test("a swipe takes over from a host switch whose pager hold never let go", async ({ page }) => {
 	await bootChrome(page, threeSpaces());
 	// A switch made outside the sidebar holds the pager on its Space until frames show it settled: here none comes.

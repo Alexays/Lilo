@@ -327,19 +327,22 @@ final class MainWindowController: NSWindowController {
         }
     )
     func enqueueVisibleTabUpdate(_ tab: Tab?, includeFavicon: Bool = false) {
-        guard let tab, isVisibleTab(tab.id),
-              let spaceId = tab.spaceId ?? tabManager.currentSpaceId else { return }
+        guard let tab, let spaceId = tab.spaceId ?? context.browserState.owningSpaceId(forTab: tab.id) else { return }
         emitVisibleTabUpdate(tab, spaceId: spaceId, includeFavicon: includeFavicon)
     }
 
-    /// Sent to every window showing the tab's space.
+    /// Sent to every window whose chrome holds the tab's space: a pager keeps the rows of the Spaces it does not show,
+    /// which must not change when one is shown. Runtime patches omit the favicon (the UI keeps the one it has); a favicon
+    /// change ships it to the windows showing the space, and the others' next full state of it carries it.
     func emitVisibleTabUpdate(_ tab: Tab, spaceId: UUID, includeFavicon: Bool = false) {
-        // Runtime patches omit the favicon (the UI keeps the one it has); favicon changes ship it.
-        let payload = includeFavicon ? tab.bridgeData : tab.runtimePatchData
-        sendTabUpdate(payload, spaceId: spaceId)
-        for window in context.windows.windows(showing: spaceId) where window !== self {
-            window.sendTabUpdate(payload, spaceId: spaceId)
+        let runtime = tab.runtimePatchData
+        func send(to window: MainWindowController) {
+            let shows = window.tabManager.currentSpaceId == spaceId
+            guard shows || window.chromeFaviconSyncedSpaceIds.contains(spaceId) else { return }
+            window.sendTabUpdate(includeFavicon && shows ? tab.bridgeData : runtime, spaceId: spaceId)
         }
+        send(to: self)
+        for window in context.windows.windows where window !== self { send(to: window) }
     }
 
     /// Ships only the fields that differ from what this window's chrome last received for the tab.

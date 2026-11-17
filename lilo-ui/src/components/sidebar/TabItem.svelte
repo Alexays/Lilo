@@ -411,9 +411,10 @@
     );
   }
 
-  function iconMorph(_node: Element) {
+  // A row in a pane out of view takes its new state at once: an animation there draws nothing but runs every frame.
+  function iconMorph(node: Element) {
     return {
-      duration: prefersReducedMotion() ? 0 : 200,
+      duration: prefersReducedMotion() || node.closest(".pane-hidden") ? 0 : 200,
       easing: cubicOut,
       css: (t: number) => `
         opacity: ${t};
@@ -423,9 +424,9 @@
   }
 
   // Pops out of the icon's corner on arrival and shrinks back into it on leaving.
-  function pipPop(_node: Element, { leaving = false }: { leaving?: boolean } = {}) {
+  function pipPop(node: Element, { leaving = false }: { leaving?: boolean } = {}) {
     return {
-      duration: prefersReducedMotion() ? 0 : leaving ? 160 : 320,
+      duration: prefersReducedMotion() || node.closest(".pane-hidden") ? 0 : leaving ? 160 : 320,
       easing: leaving ? cubicOut : springEase,
       css: (t: number) => `opacity: ${Math.min(1, t * 2)}; transform: scale(${t});`,
     };
