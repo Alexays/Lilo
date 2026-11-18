@@ -21,9 +21,9 @@ final class ChromeView: NSView {
     /// Reached by the engine's waker from V8's threads; holds the view weakly, and outlives the page.
     private let wakeTarget: WakeTarget
     private(set) var surfaces: [IOSurface] = []
-    /// `defaults write <bundle id> ChromeSingleSurface -bool YES`, read at launch: the page draws its scroll areas into its
-    /// frame instead of handing them to the window server as layers.
-    var usesHostLayers = !UserDefaults.standard.bool(forKey: "ChromeSingleSurface") {
+    /// `defaults write <bundle id> ChromeHostLayers -bool YES`, read at launch: the page hands its scroll areas to the window
+    /// server as layers instead of drawing them into its frame. Off: on the Space swipe they cost more than they save.
+    var usesHostLayers = UserDefaults.standard.bool(forKey: "ChromeHostLayers") {
         didSet { if usesHostLayers != oldValue { applyHostLayers() } }
     }
     /// The page's retained layers over the frame, while `usesHostLayers`.
@@ -359,8 +359,8 @@ final class ChromeView: NSView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         if let hostLayers, let page { run { try hostLayers.update(page: page, bounds: layer.bounds, scale: layer.contentsScale) } }
-        // An empty damage: only the layers changed, and the surface holds the frame shown.
-        guard damage.width > 0, damage.height > 0 else { return }
+        // An empty damage of the shown size under host layers: only the layers changed, the surface holds the frame shown.
+        guard hostLayers == nil || (damage.width > 0 && damage.height > 0) || shownSize != pageSize else { return }
         front = back
         let surface = surfaces[back]
         layer.contents = surface
