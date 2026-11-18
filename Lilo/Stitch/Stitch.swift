@@ -219,9 +219,27 @@ final class StitchScriptPage {
 
     func runTasks() throws { try StitchError.check(stitch_page_run_tasks(handle, Self.now)) }
 
+    /// With `on`, the host composites the page's retained layers over the frame (`hostLayers`, `hostTiles`).
+    func setHostLayers(_ on: Bool) throws { try StitchError.check(stitch_page_set_host_layers(handle, on ? 1 : 0)) }
+
+    /// Writes the host layers of the last draw into `layers`, as many as fit; returns how many there are.
+    func hostLayers(into layers: inout [StitchHostLayer]) throws -> Int {
+        var count = 0
+        try layers.withUnsafeMutableBufferPointer { try StitchError.check(unsafe stitch_page_host_layers(handle, $0.baseAddress, $0.count, &count)) }
+        return count
+    }
+
+    /// Writes the kept tiles of the host layer at `layer` into `tiles`, as many as fit; returns how many there are.
+    func hostTiles(layer: Int, into tiles: inout [StitchHostTile]) throws -> Int {
+        var count = 0
+        try tiles.withUnsafeMutableBufferPointer { try StitchError.check(unsafe stitch_page_host_tiles(handle, layer, $0.baseAddress, $0.count, &count)) }
+        return count
+    }
+
     /// Draws the frame shown at `time` into the top left of `surface`, drawn `age` presenting draws ago (0: unknown).
-    /// False when there is nothing to present.
-    func draw(into surface: IOSurface, age: UInt32, time: UInt64) throws -> Bool {
+    /// Nil when there is nothing to present; an empty damage when only the host layers changed and the surface caught up
+    /// with the frame shown.
+    func draw(into surface: IOSurface, age: UInt32, time: UInt64) throws -> StitchRect? {
         let size = try deviceSize()
         guard surface.width >= size.width, surface.height >= size.height else {
             throw StitchError(status: STITCH_ERROR_TARGET, message: "surface \(surface.width)x\(surface.height), page \(size.width)x\(size.height)")
@@ -236,7 +254,21 @@ final class StitchScriptPage {
         )
         var (damage, count) = (StitchRect(), 0)
         try StitchError.check(unsafe stitch_page_draw(handle, time, &target, &damage, 1, &count))
-        return count > 0
+        guard count > 0 else { return nil }
+        // Over the capacity of one: the whole target.
+        return count == 1 ? damage : StitchRect(x: 0, y: 0, width: UInt32(size.width), height: UInt32(size.height))
+    }
+
+    /// Draws the page whole, its host layers composed in, into the top left of `surface` at `scale`, outside the frames shown.
+    func capture(into surface: IOSurface, scale: CGFloat) throws {
+        let locked = unsafe surface.lock(options: [], seed: nil)
+        guard locked == kIOReturnSuccess else { throw StitchError(status: STITCH_ERROR_TARGET, message: "IOSurfaceLock \(locked)") }
+        defer { unsafe surface.unlock(options: [], seed: nil) }
+        var target = unsafe StitchTarget(
+            size: UInt32(MemoryLayout<StitchTarget>.stride), width: UInt32(surface.width), height: UInt32(surface.height),
+            format: STITCH_FORMAT_BGRA8, pixels: surface.baseAddress.assumingMemoryBound(to: UInt8.self), stride: surface.bytesPerRow, age: 0
+        )
+        try StitchError.check(unsafe stitch_page_capture(handle, &target, Float(scale)))
     }
 
     /// A user event as the DOM sees it: positions in CSS pixels from the viewport's top left, wheel deltas in device

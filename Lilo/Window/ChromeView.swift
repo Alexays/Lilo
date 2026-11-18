@@ -5,7 +5,7 @@ import QuartzCore
 import StitchC
 
 /// The browser chrome: Lilo's Svelte bundle running in a Stitch page in this process, drawn into IOSurfaces the layer
-/// shows as they are (no copy). It owns the points the page takes, by the page's own hit test: everywhere else
+/// shows as they are (no copy), its scroll areas' tiles in layers of their own over it (`ChromeHostLayers`). It owns the points the page takes, by the page's own hit test: everywhere else
 /// `hitTest` answers nil, so AppKit hands the event to the content underneath. The page is driven by what its wake asks for
 /// only: a display link while it wants frames, one timer for its next task, nothing at idle.
 @MainActor
@@ -21,6 +21,13 @@ final class ChromeView: NSView {
     /// Reached by the engine's waker from V8's threads; holds the view weakly, and outlives the page.
     private let wakeTarget: WakeTarget
     private(set) var surfaces: [IOSurface] = []
+    /// `defaults write <bundle id> ChromeSingleSurface -bool YES`, read at launch: the page draws its scroll areas into its
+    /// frame instead of handing them to the window server as layers.
+    var usesHostLayers = !UserDefaults.standard.bool(forKey: "ChromeSingleSurface") {
+        didSet { if usesHostLayers != oldValue { applyHostLayers() } }
+    }
+    /// The page's retained layers over the frame, while `usesHostLayers`.
+    private(set) var hostLayers: ChromeHostLayers?
     /// The frame each surface last presented, 0 for none, from which its age follows.
     private var presented: [Int] = []
     private(set) var frames = 0
@@ -141,6 +148,7 @@ final class ChromeView: NSView {
         try page.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         try page.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         self.page = page
+        applyHostLayers()
         registerForDraggedTypes([.fileURL, .URL, .string, .html, NSPasteboard.PasteboardType("NSFilenamesPboardType")])
         systemColorsChanged()
         isShown = false
@@ -322,7 +330,7 @@ final class ChromeView: NSView {
         drawFrame(at: UInt64(link.targetTimestamp * 1_000_000_000))
         let drawn = frameTrace == nil ? 0 : StitchScriptPage.now
         drain()
-        frameTrace?.tick(link, start: start, drawn: drawn, presented: frames != before, page: page?.handle)
+        frameTrace?.tick(link, start: start, drawn: drawn, presented: frames != before, page: page?.handle, copied: hostLayers?.bytesCopied)
     }
 
     /// Draws into the first surface the window server no longer reads, else waits for the next tick. The first, not
@@ -339,25 +347,39 @@ final class ChromeView: NSView {
         }
         guard let back = free else { return }
         let age = presented[back] == 0 ? 0 : UInt32(frames + 1 - presented[back])
-        var drawn = false
-        run { drawn = try page?.draw(into: surfaces[back], age: age, time: time) ?? false }
-        guard drawn, let layer else { return }
+        var damage: StitchRect?
+        run { damage = try page?.draw(into: surfaces[back], age: age, time: time) }
+        guard let damage, let layer else { return }
         frames += 1
         presented[back] = frames
-        front = back
         resizeFramePending = false
-        let surface = surfaces[back]
-        // In the transaction of the bounds change, if any: the window's edge and its content move as one.
+        // In the transaction of the bounds change, if any: the window's edge and its content move as one, and the frame
+        // with the layers it leaves holes for.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if let hostLayers, let page { run { try hostLayers.update(page: page, bounds: layer.bounds, scale: layer.contentsScale) } }
+        // An empty damage: only the layers changed, and the surface holds the frame shown.
+        guard damage.width > 0, damage.height > 0 else { return }
+        front = back
+        let surface = surfaces[back]
         layer.contents = surface
         layer.contentsRect = CGRect(
             x: 0, y: 0, width: CGFloat(pageSize.width) / CGFloat(surface.width), height: CGFloat(pageSize.height) / CGFloat(surface.height)
         )
         layer.contentsGravity = .topLeft
         layer.contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1)
-        CATransaction.commit()
         shownSize = pageSize
+    }
+
+    /// Turns the page's host layers on or off, its next frame drawn whole.
+    private func applyHostLayers() {
+        guard let page, let layer else { return }
+        run { try page.setHostLayers(usesHostLayers) }
+        hostLayers = usesHostLayers ? ChromeHostLayers(root: layer) : nil
+        presented = presented.map { _ in 0 }
+        // The engine asks no frame for the switch: the next one, drawn whole, comes now.
+        if isShown { drawFrame(at: StitchScriptPage.now) }
     }
 
     /// The frame of the view's new size, drawn in the resize callback itself: its contents join the transaction of the
@@ -462,6 +484,7 @@ final class ChromeView: NSView {
             let kept = failed || !surfaces.indices.contains(front) ? [] : [surfaces[front]]
             (surfaces, presented, front) = (kept, kept.map { _ in 0 }, 0)
             if kept.isEmpty { layer?.contents = nil }
+            hostLayers?.reset()
             run {
                 try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
                 try page?.trim(STITCH_TRIM_FRAME)
@@ -475,6 +498,8 @@ final class ChromeView: NSView {
     private func resizePage() {
         guard let page, bounds.width >= 1, bounds.height >= 1 else { return }
         let backing = unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        // The tiles of another scale come whole with the next frame.
+        if layer?.contentsScale != backing { hostLayers?.reset() }
         layer?.contentsScale = backing
         run {
             try page.resize(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: backing)
@@ -507,17 +532,17 @@ final class ChromeView: NSView {
     }
 
     /// A surface the page draws into. Its memory is committed when first drawn.
-    private static func makeSurface(width: Int, height: Int) throws -> IOSurface {
+    static func makeSurface(width: Int, height: Int) throws -> IOSurface {
         guard let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: 0x4247_5241 /* 'BGRA' */])
         else { throw StitchError(status: STITCH_ERROR_TOO_LARGE, message: "no IOSurface of \(width)x\(height)") }
         if let sRGB = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList() { IOSurfaceSetValue(surface, kIOSurfaceColorSpace, sRGB) }
         return surface
     }
 
-    /// Once frames have stopped for a while, swaps the drawn surfaces behind the presented one for undrawn ones: an idle
-    /// chrome holds the memory of one frame, and the next frame after it is drawn whole.
+    /// Once frames have stopped for a while, swaps the drawn surfaces behind the presented one for undrawn ones and drops
+    /// the host layers' spares: an idle chrome holds the memory of one frame and its tiles, the next frame drawn whole.
     private func armBackRelease() {
-        guard releaseBack == nil, surfaces.count > Self.surfaceCount || surfaces.indices.contains(where: {
+        guard releaseBack == nil, surfaces.count > Self.surfaceCount || hostLayers?.hasSpares == true || surfaces.indices.contains(where: {
             $0 != front && (presented[$0] != 0 || surfaces[$0].width != pageSize.width || surfaces[$0].height != pageSize.height)
         }) else { return }
         let release = DispatchWorkItem { [weak self] in
@@ -525,6 +550,7 @@ final class ChromeView: NSView {
                 guard let self else { return }
                 self.releaseBack = nil
                 guard self.isShown, !self.isLinkRunning, !self.liveResizing else { return }
+                self.hostLayers?.releaseSpares()
                 if self.surfaces.count > Self.surfaceCount {
                     let kept = [self.front] + self.surfaces.indices.filter { $0 != self.front }.prefix(Self.surfaceCount - 1)
                     (self.surfaces, self.presented, self.front) = (kept.map { self.surfaces[$0] }, kept.map { self.presented[$0] }, 0)
@@ -671,9 +697,17 @@ final class ChromeView: NSView {
         session.animatesToStartingPositionsOnCancelOrFail = true
     }
 
-    /// The page's image for the drag: its rect of the frame shown, as the engine renders no separate one.
+    /// The page's image for the drag: its rect of the frame shown, as the engine renders no separate one. Under host
+    /// layers the frame lacks them: a capture composes them in.
     private func dragImage(_ rect: CGRect) -> NSImage? {
-        guard !rect.isEmpty, let surface = layer?.contents as? IOSurface, let scale = unsafe window?.backingScaleFactor else { return nil }
+        guard !rect.isEmpty, let shown = layer?.contents as? IOSurface, let scale = unsafe window?.backingScaleFactor else { return nil }
+        var surface = shown
+        if hostLayers?.isEmpty == false, let page {
+            run {
+                surface = try Self.makeSurface(width: pageSize.width, height: pageSize.height)
+                try page.capture(into: surface, scale: scale)
+            }
+        }
         let pixels = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale)
         // Core Image counts rows from the bottom; the surface's go down.
         let image = CIImage(ioSurface: surface)

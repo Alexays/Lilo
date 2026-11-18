@@ -83,7 +83,8 @@ final class ChromeFrameTrace {
     }
 
     /// After a tick: `start` when its callback began, `drawn` when the draw returned.
-    func tick(_ link: CADisplayLink, start: UInt64, drawn: UInt64, presented: Bool, page: StitchPage?) {
+    /// `copied`: the bytes the host layers copied into their surfaces, nil on a single surface.
+    func tick(_ link: CADisplayLink, start: UInt64, drawn: UInt64, presented: Bool, page: StitchPage?, copied: Int?) {
         let end = StitchScriptPage.now
         let period = link.targetTimestamp - link.timestamp
         let callbackLate = Double(start) / 1e9 - link.timestamp
@@ -104,7 +105,9 @@ final class ChromeFrameTrace {
         line += ", \(emptyTicks) empty ticks before, callback \(ms(callbackLate)) ms after its vsync"
         line += ", input \(ms(inputNs)) host messages \(hostCalls) in \(ms(hostNs)) draw \(ms(drawn - start)) drain \(ms(end - drawn)) ms"
         line += " (style \(stats.draw_style_us) layout \(stats.draw_layout_us) paint \(stats.draw_paint_us) render \(stats.draw_render_us) us"
-        line += ", restyled \(stats.elements_restyled), damaged \(stats.damaged_pixels / 1000)k px)"
+        line += ", restyled \(stats.elements_restyled), damaged \(stats.damaged_pixels / 1000)k px"
+        line += ", layers \(stats.layers) bands \(stats.layer_bands_drawn) refusal \(stats.layer_refusal)"
+        line += copied.map { ", host layers copied \($0 / 1024) KB)" } ?? ")"
         line += ", phase \(phase)"
         if !wheels.isEmpty { line += ", wheels \(wheels.count) dx \(wheels.joined(separator: " "))" }
         if !events.isEmpty { line += ", host events \(events.joined(separator: ", "))" }

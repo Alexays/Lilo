@@ -72,6 +72,7 @@ The `defaults` commands below name the preferences file rather than the `fr.arou
 | Switch | Effect |
 |--------|--------|
 | `LILO_APP_SUPPORT_DIR=<path>` (environment) | Store the database, sessions, extensions and the agent socket under `<path>` instead of `~/Library/Application Support/Lilo` (`Lilo-Debug` in a debug build); handy for a throwaway profile. Keep it short: the socket path must fit in 104 bytes. `lilo-mcp` run with the same variable connects there and never opens the app |
+| `defaults write ~/Library/Preferences/fr.arouillard.lilo.plist ChromeSingleSurface -bool YES` (read at launch) | The interface page draws its scroll areas into its one frame instead of handing their tiles to the window server as layers (`ChromeHostLayers`): the way back if a scroll or a Space switch draws wrong, and the other side of a comparison. `ChromeFrameTrace` logs the bytes the layers copy a frame |
 
 ## 7. UI hot reload
 
