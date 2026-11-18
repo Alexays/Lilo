@@ -48,7 +48,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
 # makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := f94ba2a43b606915f480f68d1fe8c852f73dbdb0
+STITCH_COMMIT := f6c2b17ad032c77f8f453c383709f73d1c821497
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # stitch-build-source's Stitch checkout, and cargo's target directory (empty: the checkout's own target/).

@@ -47,6 +47,10 @@ app process.
     back to the chrome's first: the two views are each other's next key view.
   - The page scrolls with the platform's physics (`stitch_page_set_scroll_physics`): WebKit's
     momentum, snap and rubber-band curves, so a pager snaps as the fingers lift.
+  - The engine moves a scroll area's retained tiles instead of drawing it again, also over the
+    transparent page, unless something drawn over the area or around it refuses it
+    (`StitchStats.layer_refusal`). The Spaces pager is not retained whole yet: the panes' blur and
+    masks refuse their lists, and the URL bar's drawers lie over the pager while they are open.
   - The page's viewport follows the view's size while the page is hidden too: the chrome lays out
     and measures at its real size before its first frame.
   - In low power mode (`NSProcessInfo`, and its change notification) the page paces frames for
