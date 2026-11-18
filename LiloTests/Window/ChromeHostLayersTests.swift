@@ -111,11 +111,23 @@ final class ChromeHostLayersTests: XCTestCase {
         print("HOST-LAYERS-PIXELS \(ports.count) layers, \(ports.filter { $0.mask != nil }.count) masked")
 
         let layered = try render()
-        let stage = try XCTUnwrap(chrome.layer?.sublayers?.last)
-        stage.isHidden = true
-        let bare = try render()
-        stage.isHidden = false
-        print("HOST-LAYERS-PIXELS mid-swipe: hiding the layers changes \(zip(layered.pixels, bare.pixels).reduce(0) { $0 + ($1.0 != $1.1 ? 1 : 0) }) bytes")
+        // Read from the surface shown: the bytes the frame still draws under the layers, which draw their ports themselves.
+        let frame = try XCTUnwrap(chrome.layer?.contents as? IOSurface)
+        let scale = try XCTUnwrap(chrome.layer).contentsScale
+        _ = unsafe frame.lock(options: .readOnly, seed: nil)
+        var (under, area) = (0, 0)
+        for port in ports {
+            let rect = port.frame.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+            let (left, right) = (max(Int(rect.minX), 0), min(Int(rect.maxX), frame.width))
+            for y in max(Int(rect.minY), 0)..<min(Int(rect.maxY), frame.height) {
+                let row = unsafe frame.baseAddress.advanced(by: y * frame.bytesPerRow).assumingMemoryBound(to: UInt8.self)
+                for x in left * 4..<right * 4 where unsafe row[x] != 0 { under += 1 }
+                area += (right - left) * 4
+            }
+        }
+        _ = unsafe frame.unlock(options: .readOnly, seed: nil)
+        XCTAssertGreaterThan(area, 0)
+        print("HOST-LAYERS-PIXELS mid-swipe: the frame holds \(under) nonzero bytes of \(area) under the ports")
         let framesBefore = chrome.frames
         chrome.usesHostLayers = false
         let drawn = await pollUntil { chrome.frames > framesBefore }
