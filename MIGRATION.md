@@ -62,6 +62,18 @@ app process.
   stops the page with its last frame shown, and the window loads a new one, in a new context after
   a panic, which gets the full initial state as at launch: three times a minute at most, then an
   alert offers one more reload or Quit.
+- The page's V8 heap is limited to 512 MiB (`StitchScriptPage.heapLimit`, seven times a long session's peak):
+  a runaway script stops there, long before the 4 GiB pointer cage every window's page shares, and the
+  wake's `out_of_memory` makes the view fail the page, which the window loads again as after any failure.
+- Assistive apps read and drive the chrome (`ChromeAccessibility`): the view's accessibility children are
+  the engine's tree (`stitch_page_ax_update`), made of `NSAccessibilityElement`s with WebKit's roles
+  and subroles for the ARIA and HTML roles, names, values, states, frames, rows of outlines and tables,
+  the keyboard focus (with `aria-activedescendant`), hit tests, and the actions the engine performs
+  (press, focus, value, selection, increment, expand). The tree starts at an assistive app's first
+  question to the view and updates after each drawn frame and each wake that reports a change, posting
+  focus, value, title, selection, row and layout notifications, and an announcement for a status, alert
+  or log whose text changed. It stops at the next update a minute after the last question while
+  VoiceOver and Switch Control are off: a window no assistive app asks about keeps nothing.
 - The bridge keeps its protocol and payloads. The page posts on `webkit.messageHandlers.lilo` as it
   did; the host calls `__liloHost.receive` and `__liloHost.receiveBatch`, a document-start script
   that hands them to `window.__lilo` or queues them in `__liloBootstrapEvents` until the bundle
@@ -101,8 +113,6 @@ page's hit test as the pointer moves.
 - Low power mode and Reduce motion are read but not exercised by a test: no test may switch them
   on.
 - The clipboard holds plain text only. No dialogs, no inspector, no title-change notification.
-- VoiceOver does not read the chrome: Lilo does not read the accessibility tree Stitch keeps
-  (`stitch_page_ax_update`, in the pinned engine).
 - Release media come whole: the engine's requests carry no `Range` header.
 - `stitch_warm_system_fonts` is not called: at launch it moved about 1 ms off the chrome's first
   frame, inside the noise, as AppKit has already loaded CoreText's fonts in an app.
@@ -112,7 +122,8 @@ page's hit test as the pointer moves.
 - A task due at once still waits for a timer with 2 ms of leeway: running it at once boots the
   page before its window lays out (a second layout, a ResizeObserver loop error), and a timer
   without leeway measured no faster.
-- A V8 abort (a fatal error or out of memory in V8, which unwinding cannot catch) ends the app.
+- A V8 fatal error (a failed check inside V8, or the machine out of memory) ends the app: unwinding cannot
+  catch it, and only a helper process for the interface would survive it.
 - Tab in a key window that another window covers whole stays in the chrome: the page of an
   occluded window is hidden, and a hidden page holds no keyboard focus to give up.
 - `make changelog-media`, `make run-ui-dev` and the startup benchmark's
