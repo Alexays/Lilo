@@ -19,7 +19,21 @@ final class ChromeView: NSView {
     /// The most recent left-mouse-down: a window drag starts from it.
     private(set) var lastMouseDownEvent: NSEvent?
 
-    private(set) var page: StitchScriptPage?
+    private(set) var page: StitchScriptPage? {
+        didSet {
+            guard oldValue !== page, let accessibility else { return }
+            // An assistive app reading the old page's tree reads the new one's.
+            if let root = accessibility.root { unsafe NSAccessibility.post(element: root, notification: .uiElementDestroyed) }
+            self.accessibility = page.map { ChromeAccessibility(view: self, page: $0) }
+            accessibilityFrames = -1
+        }
+    }
+    /// The page's accessibility tree, kept from an assistive app's first question to the view until a minute without
+    /// one while VoiceOver and Switch Control are off.
+    private(set) var accessibility: ChromeAccessibility?
+    private var accessibilityAsked: UInt64 = 0
+    /// `frames` at the tree's last update: the next one follows the next frame drawn.
+    private var accessibilityFrames = -1
     /// Reached by the engine's waker from V8's threads; holds the view weakly, and outlives the page.
     private let wakeTarget: WakeTarget
     private(set) var surfaces: [IOSurface] = []
@@ -246,6 +260,7 @@ final class ChromeView: NSView {
             if wake?.out_of_memory ?? 0 != 0 { throw StitchError(status: STITCH_ERROR_TOO_LARGE, message: "the interface's script ran out of memory") }
         }
         guard let wake, !failed else { return stopFrames() }
+        if accessibility != nil, wake.ax_changed != 0 || frames != accessibilityFrames { updateAccessibility() }
         cursor = Self.cursor(wake.cursor)
         if wake.title_changed != 0 {
             var title = ""
@@ -415,6 +430,53 @@ final class ChromeView: NSView {
             width: kept.width < pageSize.width ? 1 / width : 1, height: kept.height < pageSize.height ? 1 / height : 1
         )
         CATransaction.commit()
+    }
+
+    // MARK: Accessibility
+
+    /// The tree, started at an assistive app's first question.
+    private func askedTree() -> ChromeAccessibility? {
+        accessibilityAsked = StitchScriptPage.now
+        if accessibility == nil, let page, !failed {
+            accessibility = ChromeAccessibility(view: self, page: page)
+            updateAccessibility()
+        }
+        return accessibility
+    }
+
+    private func updateAccessibility() {
+        accessibilityFrames = frames
+        let idle = StitchScriptPage.now - accessibilityAsked > 60_000_000_000
+        if idle, !NSWorkspace.shared.isVoiceOverEnabled, !NSWorkspace.shared.isSwitchControlEnabled {
+            run { try accessibility?.stop() }
+            accessibility = nil
+            return
+        }
+        run { try accessibility?.update() }
+    }
+
+    /// An assistive app's action on the page, which then draws and reports as after an input.
+    func runAccessibilityAction(_ call: () throws -> Void) {
+        accessibilityAsked = StitchScriptPage.now
+        run(call)
+        drain()
+    }
+
+    override func accessibilityChildren() -> [Any]? { askedTree()?.root.map { [$0] } ?? [] }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        let hit = isolated(self) { view -> ChromeAccessibilityElement? in
+            guard let tree = view.askedTree(), let window = unsafe view.window else { return nil }
+            return tree.hitTest(view.convert(window.convertPoint(fromScreen: point), from: nil))
+        }
+        return hit ?? super.accessibilityHitTest(point)
+    }
+
+    override var accessibilityFocusedUIElement: Any? {
+        isolated(self) { view -> Any? in
+            let tree = view.askedTree()
+            return tree?.focused ?? tree?.root ?? view
+        }
     }
 
     // MARK: Visibility and size

@@ -260,6 +260,7 @@
 		60D335269AFF7F7E1B0C87B9 /* FaviconServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB46BCC3C651590249A2DD23 /* FaviconServiceTests.swift */; };
 		60F9EE3DF4112BC208DDA97A /* GermanLocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF4C14BD276448B7DB404808 /* GermanLocalizationTests.swift */; };
 		6131EEF6D6CC1459FAC5F9E3 /* ProcessManagerBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BF6F76F19ACB69556EADEDC /* ProcessManagerBridgeHandler.swift */; };
+		618F73B5867583789A044487 /* ChromeAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86442CFC434A035601C9EC53 /* ChromeAccessibility.swift */; };
 		61C9A55E16172E76E57FAB78 /* GapBridgeRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7621A483875816236726BF75 /* GapBridgeRouter.swift */; };
 		6217E81450FEAE121C27C163 /* ChromeInteractionRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE864D3FF8865FB6179D8C03 /* ChromeInteractionRouting.swift */; };
 		62C30F4CD6B425BAAD8EA87F /* WKBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA66666850D239784C0E57A5 /* WKBackend.swift */; };
@@ -1160,6 +1161,7 @@
 		84D7323613A42BD1DC97DB49 /* GeolocationBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeolocationBridge.swift; sourceTree = "<group>"; };
 		853BB0BD40ADD33FE7FD8DD5 /* FaviconService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaviconService.swift; sourceTree = "<group>"; };
 		857CC4EE3AA04D16AB3FD769 /* PagePopupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagePopupTests.swift; sourceTree = "<group>"; };
+		86442CFC434A035601C9EC53 /* ChromeAccessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeAccessibility.swift; sourceTree = "<group>"; };
 		8645B8F8EB009D2DAC91F097 /* SettingsBrowsingDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsBrowsingDataTests.swift; sourceTree = "<group>"; };
 		86904AA0C37B0F3F6F91D8FF /* LinkTabPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkTabPlacementTests.swift; sourceTree = "<group>"; };
 		86AC937AE6AF880326D45CB6 /* FaviconStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaviconStoreTests.swift; sourceTree = "<group>"; };
@@ -2206,6 +2208,7 @@
 			isa = PBXGroup;
 			children = (
 				1E2D3017282732FA173A586B /* AppleScriptSupport.swift */,
+				86442CFC434A035601C9EC53 /* ChromeAccessibility.swift */,
 				D87923C87302A7B92230AC7B /* ChromeFrameTrace.swift */,
 				1ADAFEB706E2C2ED570901CF /* ChromeHostLayers.swift */,
 				DE864D3FF8865FB6179D8C03 /* ChromeInteractionRouting.swift */,
@@ -3148,6 +3151,7 @@
 				4B0F88DE8E4A358363EC8C11 /* CaptureUsageObserver.swift in Sources */,
 				E52DDF8BB5FFD1A894B9D906 /* ChangesHost.swift in Sources */,
 				9358B45753D2AF3919B969A6 /* ChangesView.swift in Sources */,
+				618F73B5867583789A044487 /* ChromeAccessibility.swift in Sources */,
 				4ED32C84ECE43884DC1CA14F /* ChromeBridgeHandler.swift in Sources */,
 				71B491631AF1AD332B5153DE /* ChromeFrameTrace.swift in Sources */,
 				DA374A9C6B2175C65B662BDC /* ChromeHostLayers.swift in Sources */,

@@ -521,6 +521,78 @@ final class StitchScriptPage {
         return true
     }
 
+    /// A node of the page's accessibility tree, copied out of the engine's borrowed storage. Bounds are in CSS pixels
+    /// from the border box of `container` (the document's origin for 0), its scroll left out.
+    struct AxNode {
+        var role: StitchAxRole
+        var parent: StitchNode
+        var children: [StitchNode]
+        var ignored: Bool
+        var states: UInt32
+        var name: String
+        var description: String
+        var value: String
+        var level: Int
+        var position: Int
+        var setSize: Int
+        /// UTF-16 code units of a focused field's value.
+        var selection: NSRange
+        var controls: [StitchNode]
+        var activeDescendant: StitchNode
+        var container: StitchNode
+        var bounds: CGRect
+        var scroll: CGPoint
+    }
+
+    /// Brings the accessibility tree up to date, starting it on the first call, which lists every node as changed.
+    func axUpdate() throws -> (removed: [StitchNode], changed: [StitchNode]) {
+        var update = unsafe StitchAxUpdate()
+        unsafe update.size = UInt32(MemoryLayout<StitchAxUpdate>.stride)
+        try StitchError.check(unsafe stitch_page_ax_update(handle, &update))
+        let removed = unsafe update.removed.map { unsafe Array(UnsafeBufferPointer(start: $0, count: update.removed_count)) } ?? []
+        let changed = unsafe update.changed.map { unsafe Array(UnsafeBufferPointer(start: $0, count: update.changed_count)) } ?? []
+        return (removed, changed)
+    }
+
+    /// The node as the last `axUpdate` left it; nil outside the tree.
+    func axNode(_ node: StitchNode) throws -> AxNode? {
+        var ax = unsafe StitchAxNode()
+        unsafe ax.size = UInt32(MemoryLayout<StitchAxNode>.stride)
+        let status = unsafe stitch_page_ax_node(handle, node, &ax)
+        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        try StitchError.check(status)
+        let string = { (text: StitchText) in
+            unsafe text.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: text.length), encoding: .utf8) ?? "" } ?? ""
+        }
+        let list = { (nodes: UnsafePointer<StitchNode>?, count: Int) in
+            unsafe nodes.map { unsafe Array(UnsafeBufferPointer(start: $0, count: count)) } ?? []
+        }
+        return unsafe AxNode(
+            role: ax.role, parent: ax.parent, children: list(ax.children, ax.child_count), ignored: ax.ignored != 0,
+            states: ax.states, name: string(ax.name), description: string(ax.description), value: string(ax.value),
+            level: Int(ax.level), position: Int(ax.position), setSize: Int(ax.set_size),
+            selection: NSRange(location: Int(ax.selection_start), length: Int(ax.selection_end) - Int(ax.selection_start)),
+            controls: list(ax.controls, ax.control_count), activeDescendant: ax.active_descendant, container: ax.container,
+            bounds: CGRect(x: CGFloat(ax.bounds.x), y: CGFloat(ax.bounds.y), width: CGFloat(ax.bounds.width), height: CGFloat(ax.bounds.height)),
+            scroll: CGPoint(x: CGFloat(ax.scroll_x), y: CGFloat(ax.scroll_y))
+        )
+    }
+
+    /// Performs an assistive app's action on `node`; false when the node does not take it.
+    func axAction(_ node: StitchNode, _ action: StitchAxAction, value: String = "", range: NSRange = NSRange()) throws -> Bool {
+        let status = value.withCString { text in
+            unsafe stitch_page_ax_action(
+                handle, node, action, text, value.utf8.count, UInt32(range.location), UInt32(range.location + range.length), Self.now
+            )
+        }
+        if status == STITCH_ERROR_ARGUMENT || status == STITCH_ERROR_NOT_FOUND { return false }
+        try StitchError.check(status)
+        return true
+    }
+
+    /// Drops the accessibility tree: the page keeps nothing for it until the next `axUpdate`.
+    func axStop() throws { try StitchError.check(stitch_page_ax_stop(handle)) }
+
     /// The uncaught errors of the page's script since the last take.
     func takeErrors() throws -> [String] {
         var (errors, count): (UnsafePointer<StitchText>?, Int) = (nil, 0)

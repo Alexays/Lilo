@@ -189,6 +189,13 @@ final class ChromeWindowFeatureTests: XCTestCase {
             }
             """
         case activeElementName = "() => document.activeElement?.localName"
+        case activeElementRect = """
+            () => {
+              const element = document.activeElement;
+              const rect = element && element !== document.body ? element.getBoundingClientRect() : null;
+              return rect ? [rect.x, rect.y, rect.width, rect.height] : null;
+            }
+            """
         case observeToolbar = """
             () => {
               const toolbar = document.querySelector(".page-toolbar");
@@ -871,5 +878,74 @@ final class ChromeWindowFeatureTests: XCTestCase {
         XCTAssertTrue(booted, "no new page applied the window's state")
         XCTAssertNotEqual(shown.chrome.page?.handle, stopped)
         XCTAssertEqual(shown.controller.chromeReloadAttempts.count, 1)
+    }
+
+    /// Every element of the chrome's accessibility tree under `element`, the ignored ones left out as AppKit hands them.
+    private static func accessibilityTree(_ element: NSAccessibilityElement) -> [NSAccessibilityElement] {
+        [element] + (element.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }.flatMap(accessibilityTree)
+    }
+
+    /// An assistive app reads and drives the chrome through the macOS accessibility API as it did the WebKit chrome:
+    /// no tree is kept until one asks; then every control shown has a role and a name, the sidebar's tabs are an
+    /// outline whose active row is selected, the element with the keyboard focus follows Tab, a hit test finds the
+    /// control under a point, and a press acts.
+    func testAssistiveAppsReadAndDriveTheChrome() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        try shown.mouse(.mouseMoved, x: 120, y: 200)
+        _ = await pollUntil { !shown.chrome.isLinkRunning }
+        XCTAssertNil(shown.chrome.accessibility, "the chrome kept an accessibility tree before any assistive app asked")
+
+        let root = try XCTUnwrap(shown.chrome.accessibilityChildren()?.first as? NSAccessibilityElement)
+        XCTAssertEqual(root.accessibilityRole()?.rawValue, "AXWebArea")
+        XCTAssertTrue(root.accessibilityParent() as? ChromeView === shown.chrome)
+        let window = try XCTUnwrap(shown.chrome.window)
+        let elements = Self.accessibilityTree(root)
+        let controls: Set<NSAccessibility.Role> = [.button, .checkBox, .radioButton, .textField, .popUpButton, .link, .menuItem, .comboBox]
+        let shownControls = elements.filter { element in
+            element.accessibilityRole().map(controls.contains) == true && element.accessibilityFrame().intersects(window.frame)
+                && element.accessibilityFrame().width > 1
+        }
+        XCTAssertGreaterThan(shownControls.count, 5, "the chrome shows its controls")
+        let unnamed = shownControls.filter { ($0.accessibilityLabel() ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+        XCTAssertEqual(unnamed.map { "\($0.accessibilityRole()?.rawValue ?? "") at \($0.accessibilityFrame())" }, [], "controls with no name")
+
+        // The sidebar's outlines (pinned and open tabs) hold the tab rows; the active one is selected.
+        let rows = elements.filter { $0.accessibilityRole() == .outline }
+            .flatMap { ($0.accessibilityRows() ?? []).compactMap { $0 as? NSAccessibilityElement } }
+        XCTAssertTrue(rows.contains { $0.accessibilitySubrole() == .outlineRow && $0.isAccessibilitySelected() }, "no selected tab row")
+
+        // The press of the new tab row, found by a hit test at its center, creates a tab.
+        let centerValue = try await shown.evaluate(.center, ".new-tab-row")
+        let center = try XCTUnwrap(centerValue as? [String: Double])
+        let point = window.convertPoint(toScreen: shown.chrome.convert(NSPoint(x: center["x"] ?? 0, y: center["y"] ?? 0), to: nil))
+        var hit = shown.chrome.accessibilityHitTest(point) as? NSAccessibilityElement
+        while let element = hit, element.accessibilityRole() != .button { hit = element.accessibilityParent() as? NSAccessibilityElement }
+        let button = try XCTUnwrap(hit, "the hit test found no button under the new tab row")
+        XCTAssertTrue(button.accessibilityFrame().contains(point))
+        shown.actions.removeAll()
+        XCTAssertTrue(button.accessibilityPerformPress())
+        let created = await pollUntil { shown.actions.contains { $0.action == "createTab" } }
+        XCTAssertTrue(created, "the press created no tab")
+        try shown.key("\u{1b}", 53)
+
+        // The focused element is the page's focused element, and follows Tab.
+        window.makeFirstResponder(shown.chrome)
+        var focusedFrames: [NSRect] = []
+        for _ in 0..<2 {
+            try shown.key("\t", 48)
+            let followed = await pollUntil {
+                guard let rect = try? await shown.evaluate(.activeElementRect) as? [Double],
+                      let focused = shown.chrome.accessibilityFocusedUIElement as? NSAccessibilityElement, focused.isAccessibilityFocused()
+                else { return false }
+                let expected = window.convertToScreen(shown.chrome.convert(NSRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3]), to: nil))
+                let frame = focused.accessibilityFrame()
+                guard abs(frame.minX - expected.minX) < 1, abs(frame.minY - expected.minY) < 1, abs(frame.width - expected.width) < 1 else { return false }
+                focusedFrames.append(frame)
+                return true
+            }
+            XCTAssertTrue(followed, "the focused element did not follow the page's focus")
+        }
+        XCTAssertEqual(Set(focusedFrames.map { "\($0)" }).count, 2, "Tab did not move the focused element")
     }
 }
