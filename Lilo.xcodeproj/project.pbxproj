@@ -175,6 +175,7 @@
 		426D225A383C496DD464122B /* BookmarkStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F35BF930C5354C8F563896E /* BookmarkStoreTests.swift */; };
 		432D0EFE3C6916452994A1FB /* NavigationHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B132999217708CB269B684B /* NavigationHistoryTests.swift */; };
 		43BCE93C3883317A600DF0AE /* DownloadQuarantineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9444438C18C0D569B59EB360 /* DownloadQuarantineTests.swift */; };
+		43D35EC24C114E2D6CD650CA /* ChromeSoakTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6725C3728A5D0991917F01D6 /* ChromeSoakTests.swift */; };
 		445805C243121CE3AE409BDF /* PageTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8BCFD2826741F47BAAF2B31 /* PageTranslatorTests.swift */; };
 		4508412DCF105C84E2C694CB /* HistoryBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = C68DA653CAE7D50B16736228 /* HistoryBridgeHandler.swift */; };
 		45A5F818227AC065097C7256 /* AgentProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C70E431D718485B81E57D06 /* AgentProfiles.swift */; };
@@ -1071,6 +1072,7 @@
 		66BA3D1A4F224E2732A5EE78 /* PagePopupController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagePopupController.swift; sourceTree = "<group>"; };
 		66CC09193C8693894A47E81F /* ChromeBootstrapScriptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeBootstrapScriptTests.swift; sourceTree = "<group>"; };
 		66D362EDC166C7BA54B345CA /* BridgeProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeProtocol.swift; sourceTree = "<group>"; };
+		6725C3728A5D0991917F01D6 /* ChromeSoakTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeSoakTests.swift; sourceTree = "<group>"; };
 		679CBA4FBF82EC3604570BFB /* RecentTabsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentTabsTests.swift; sourceTree = "<group>"; };
 		67E40EDB4E5F12B521F3F99F /* MinimumFontSizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinimumFontSizeTests.swift; sourceTree = "<group>"; };
 		68191F789AD259FECF8EE0B5 /* FilterTablesProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterTablesProbe.swift; sourceTree = "<group>"; };
@@ -2815,6 +2817,7 @@
 				17DE7CDFB6B2E07E21D8566D /* ChromeHostLayersTests.swift */,
 				F9A37478AFB6EED6CEA14186 /* ChromeInteractionZoneStoreTests.swift */,
 				9259754C6DD2EB7FCD061ED4 /* ChromeResizeTests.swift */,
+				6725C3728A5D0991917F01D6 /* ChromeSoakTests.swift */,
 				DC99C9CE70D02A396B27C9F3 /* ChromeViewEditingTests.swift */,
 				BC5B3D0DA8C8E0B6A09C040A /* ChromeViewTests.swift */,
 				17F367CED036E34D3FF8AA17 /* ChromeWindowFeatureTests.swift */,
@@ -3492,6 +3495,7 @@
 				2CA4BAED18CE02C21DADD363 /* ChromeInteractionZoneStoreTests.swift in Sources */,
 				F3D601F4E9853450CC0905B6 /* ChromeMasqueradeTests.swift in Sources */,
 				5B7FD1866C99ED084000C9DA /* ChromeResizeTests.swift in Sources */,
+				43D35EC24C114E2D6CD650CA /* ChromeSoakTests.swift in Sources */,
 				EE70E8431F4D9015A811269F /* ChromeSurfaceTests.swift in Sources */,
 				FD30B020C19724C61B90943C /* ChromeUIResourcesTests.swift in Sources */,
 				6BB0363E1321AE3E74D4DCC9 /* ChromeViewEditingTests.swift in Sources */,
