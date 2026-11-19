@@ -58,6 +58,10 @@ app process.
   - A link the user clicks in the chrome (`stitch_page_take_navigations`, http and https only)
     opens in a new tab, in the background with Command; any other navigation of the page is
     refused.
+- A failed Stitch call, a panic included (the library unwinds: `STITCH_FEATURE_PANIC_UNWIND`),
+  stops the page with its last frame shown, and the window loads a new one, in a new context after
+  a panic, which gets the full initial state as at launch: three times a minute at most, then an
+  alert offers one more reload or Quit.
 - The bridge keeps its protocol and payloads. The page posts on `webkit.messageHandlers.lilo` as it
   did; the host calls `__liloHost.receive` and `__liloHost.receiveBatch`, a document-start script
   that hands them to `window.__lilo` or queues them in `__liloBootstrapEvents` until the bundle
@@ -74,7 +78,7 @@ Deleted, because AppKit's own routing replaces them: `OverlayWebView`, `ChromeEv
 `ChromeCaptureMachine`, `ChromeHoverStateMachine`, `ChromeInputCoordinator`, the interaction shield,
 `HitboxDebugOverlayView`, `ChromeUISchemeHandler` (its responses moved to `ChromeUIResources`), the
 chrome's navigation delegate, its process
-recovery and reload alert, the chrome preload at launch, the Chrome Devtools and Hitbox Debug menu
+termination handler, the chrome preload at launch, the Chrome Devtools and Hitbox Debug menu
 items, the `LILO_UI_DEV_SERVER` dev server, and their tests.
 
 ## What is still WebKit, and why
@@ -108,7 +112,7 @@ page's hit test as the pointer moves.
 - A task due at once still waits for a timer with 2 ms of leeway: running it at once boots the
   page before its window lays out (a second layout, a ResizeObserver loop error), and a timer
   without leeway measured no faster.
-- A V8 abort ends the app: there is no chrome process to recover.
+- A V8 abort (a fatal error or out of memory in V8, which unwinding cannot catch) ends the app.
 - Tab in a key window that another window covers whole stays in the chrome: the page of an
   occluded window is hidden, and a hidden page holds no keyboard focus to give up.
 - `make changelog-media`, `make run-ui-dev` and the startup benchmark's
