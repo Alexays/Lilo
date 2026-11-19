@@ -200,6 +200,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             }
             """
         case mutations = "() => window.__mutations"
+        case exhaustHeap = "() => { const kept = []; for (;;) kept.push(new Array(100000).fill(1)); }"
     }
 
     /// An opaque PNG of `width` by `height` pixels in one color.
@@ -853,6 +854,22 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let frames = shown.chrome.frames
         let drawn = await pollUntil { shown.chrome.frames > frames && !shown.chrome.isLinkRunning }
         XCTAssertTrue(drawn, "the new page drew no frame")
+        XCTAssertEqual(shown.controller.chromeReloadAttempts.count, 1)
+    }
+
+    /// A chrome script that grows without bound is stopped at the page's heap limit, the app goes on, and a new page
+    /// takes the stopped one's place with the window's state.
+    func testAChromeScriptOutOfMemoryLoadsTheChromeAgain() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        shown.controller.didCompleteSessionRestore = true
+        let stopped = try XCTUnwrap(shown.chrome.page).handle
+        shown.actions.removeAll()
+        let message: [String: Any] = ["event": "probeEval", "probe": "\(Probe.exhaustHeap)", "arguments": []]
+        shown.chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: message))
+        let booted = await pollUntil { shown.actions.contains { $0.action == "initialStateApplied" } }
+        XCTAssertTrue(booted, "no new page applied the window's state")
+        XCTAssertNotEqual(shown.chrome.page?.handle, stopped)
         XCTAssertEqual(shown.controller.chromeReloadAttempts.count, 1)
     }
 }

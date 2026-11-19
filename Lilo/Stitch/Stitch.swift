@@ -101,6 +101,10 @@ final class StitchScriptPage {
         let json: Data
     }
 
+    /// The most the page's V8 heap may hold: about seven times what a long session's interface peaks at, so that a
+    /// runaway script stops long before V8's own limit or the pointer cage the process's pages share, which abort.
+    static let heapLimit: UInt64 = 512 << 20
+
     /// The host's monotonic clock: mach absolute time, as DispatchTime and CADisplayLink count it.
     static var now: UInt64 { DispatchTime.now().uptimeNanoseconds }
 
@@ -126,7 +130,7 @@ final class StitchScriptPage {
                 languages: base + 1, language_count: 1, time_zone: all[2],
                 channels: base + 3, channel_count: channels.count,
                 scripts: base + 3 + channels.count, script_count: scripts.count,
-                console: STITCH_CONSOLE_NONE, heap_limit: 0, waker: waker, waker_user: wakerUser
+                console: STITCH_CONSOLE_NONE, heap_limit: Self.heapLimit, waker: waker, waker_user: wakerUser
             )
             return unsafe stitch_page_load_script_url(context.handle, all[0].text, all[0].length, &options, &viewport, Self.now, &handle)
         }

@@ -240,7 +240,11 @@ final class ChromeView: NSView {
     func schedule() {
         guard !failed else { return stopFrames() }
         var wake: StitchWake?
-        run { wake = try page?.wake() }
+        run {
+            wake = try page?.wake()
+            // The heap limit stopped a script, whose work stays undone: a new page takes this one's place.
+            if wake?.out_of_memory ?? 0 != 0 { throw StitchError(status: STITCH_ERROR_TOO_LARGE, message: "the interface's script ran out of memory") }
+        }
         guard let wake, !failed else { return stopFrames() }
         cursor = Self.cursor(wake.cursor)
         if wake.title_changed != 0 {
