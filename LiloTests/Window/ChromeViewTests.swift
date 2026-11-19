@@ -81,6 +81,8 @@ final class ChromeViewTests: XCTestCase {
         controller.setupViews()
         context.windows.add(controller)
         controller.switchToSpace(space.id)
+        // Above other apps' windows and overlays: covered, the window would draw no frame until the end of the fade.
+        window.level = .statusBar
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
         let chrome = controller.chromeView

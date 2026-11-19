@@ -264,6 +264,8 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let ready = await pollUntil { controller.didReceiveChromeReady }
         XCTAssertTrue(ready, "the bootstrap never posted ready")
         controller.sendInitialState()
+        // Above other apps' windows and overlays: a covered window draws nothing and holds the events sent to it.
+        window.level = .statusBar
         window.orderFrontRegardless()
         let revealed = await pollUntil { controller.didChromeVisualReady && shown.chrome.isShown }
         XCTAssertTrue(revealed, "the chrome never revealed itself")
