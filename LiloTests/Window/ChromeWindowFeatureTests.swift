@@ -821,8 +821,11 @@ final class ChromeWindowFeatureTests: XCTestCase {
             (try? await shown.evaluate(.observeToolbar)) as? Bool == true
         }
         XCTAssertTrue(observing, "no page toolbar")
-        let balanced = (try await shown.evaluate(.exists, ".page-toolbar [style*=\"--address-balance\"]")) as? Bool
-        XCTAssertEqual(balanced, true, "the toolbar never balanced its address")
+        // The balance lands with the observer's first callback, after the frame that laid the toolbar out.
+        let balanced = await pollUntil {
+            (try? await shown.evaluate(.exists, ".page-toolbar [style*=\"--address-balance\"]")) as? Bool == true
+        }
+        XCTAssertTrue(balanced, "the toolbar never balanced its address")
         let tabId = try XCTUnwrap(shown.controller.tabManager.activeOpenTabId)
         shown.controller.enqueueVisibleTabUpdate(shown.controller.updateRuntimeTab(id: tabId) { $0.url = URL(string: "https://a.example/") })
         let observed = await pollUntil {
