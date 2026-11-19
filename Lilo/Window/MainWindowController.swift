@@ -276,7 +276,10 @@ final class MainWindowController: NSWindowController {
     /// that only changes when the pointer crosses a link boundary.
     var lastHoveredLinkHref = ""
     var lastPreconnectedHost: String?
-    /// Timestamps of chrome-UI reloads after a WebContent process death; bounds a crash-reload loop.
+    /// When the chrome page failed and was loaded again: bounds a failure-reload loop.
+    var chromeReloadAttempts: [Date] = []
+    static let chromeReloadMaxAttempts = 3
+    static let chromeReloadAttemptWindow: TimeInterval = 60
     var didCompleteSessionRestore = false
     var pendingExternalURLs: [URL] = []
     var hasDispatchedChromeInitialState = false
@@ -585,6 +588,7 @@ final class MainWindowController: NSWindowController {
         bridgeRouter.chrome = chromeView
         chromeView.onMessage = { [weak bridgeRouter] in bridgeRouter?.receive(json: $0) }
         chromeView.openURL = { [weak self] url, inBackground in self?.createTabStateFirst(url: url, activate: !inBackground) }
+        chromeView.onFailure = { [weak self] in self?.chromePageFailed() }
         chromeView.routesDragToChrome = { [weak self] in self?.splitPanes.isLinkDrag($0) ?? false }
         chromeView.chromeDragChanged = { [weak self] sender in
             // The chrome's drop events read no file path, so the links come from the pasteboard, and go as the drag

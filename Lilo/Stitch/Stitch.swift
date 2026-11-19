@@ -29,7 +29,8 @@ struct StitchError: Error, CustomStringConvertible {
 @MainActor
 final class StitchContextRef {
     let handle: StitchContext
-    private static weak var shared: StitchContextRef?
+    /// A context that panicked refuses every call: the window's next page makes a new one.
+    static weak var shared: StitchContextRef?
 
     /// A library of another ABI, or one whose panics abort the process instead of returning an error, is never used.
     static let isUsable: Bool = {

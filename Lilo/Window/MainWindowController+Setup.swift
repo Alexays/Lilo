@@ -702,6 +702,51 @@ extension MainWindowController {
         startupNonCriticalUICoordinator.markNavigationStarted()
     }
 
+    /// The chrome is the whole interface: a failed page would leave the window frozen on its last frame. It loads again,
+    /// a few times a minute at most, then the user chooses between one more reload and quitting.
+    func chromePageFailed() {
+        let now = Date()
+        chromeReloadAttempts.removeAll { now.timeIntervalSince($0) > Self.chromeReloadAttemptWindow }
+        guard chromeReloadAttempts.count < Self.chromeReloadMaxAttempts else {
+            Logger(liloCategory: "chrome").fault("chrome page failed \(Self.chromeReloadMaxAttempts, privacy: .public) times within \(Int(Self.chromeReloadAttemptWindow), privacy: .public) s")
+            return presentChromeRecoveryAlert()
+        }
+        chromeReloadAttempts.append(now)
+        reloadChromeUI()
+    }
+
+    /// The new page posts `ready` as a first one does: the full initial state goes to it again.
+    func reloadChromeUI() {
+        whatsNewUIReady = false
+        didReceiveChromeReady = false
+        hasDispatchedChromeInitialState = false
+        bridgeRouter.resetInFlightCall()
+        do {
+            try chromeView.reload(bootstrap: Self.buildBootstrapScript(
+                sidebarWidth: sidebarExpandedWidth, windowBackgroundColor: storedWindowBackgroundColor ?? "", tabLayout: shownTabLayout
+            ))
+        } catch {
+            Logger(liloCategory: "chrome").fault("chrome page failed to load again: \(String(describing: error), privacy: .public)")
+            chromePageFailed()
+        }
+    }
+
+    private func presentChromeRecoveryAlert() {
+        // Nobody to ask without a window or under the test host.
+        guard let window, !ProcessInfo.isRunningUnderXCTest else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "The browser interface stopped responding.".localized
+        alert.informativeText = "Lilo can reload its interface; your tabs are kept.".localized
+        alert.addButton(withTitle: "Reload UI".localized)
+        alert.addButton(withTitle: "Quit".localized)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response != .alertSecondButtonReturn else { return NSApp.terminate(nil) }
+            self?.chromeReloadAttempts.removeAll()
+            self?.reloadChromeUI()
+        }
+    }
+
     func makeChromeInitialState() -> [String: Any] {
         let currentSpaceId = tabManager.currentSpaceId
         let currentTreeItems = currentSpaceId.map { tabManager.sidebarTreeItems(forSpace: $0) } ?? []

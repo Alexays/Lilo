@@ -12,12 +12,14 @@ import StitchC
 final class ChromeView: NSView {
     /// A message the chrome posted to the `lilo` channel, as JSON.
     var onMessage: ((Data) -> Void)?
+    /// Called once after a Stitch call failed, a panic included, and the page stopped: the window loads a new one.
+    var onFailure: (() -> Void)?
     /// Opens a link the chrome page follows itself (one its script does not route over the bridge) in a tab.
     var openURL: ((URL, _ inBackground: Bool) -> Void)?
     /// The most recent left-mouse-down: a window drag starts from it.
     private(set) var lastMouseDownEvent: NSEvent?
 
-    private var page: StitchScriptPage?
+    private(set) var page: StitchScriptPage?
     /// Reached by the engine's waker from V8's threads; holds the view weakly, and outlives the page.
     private let wakeTarget: WakeTarget
     private(set) var surfaces: [IOSurface] = []
@@ -997,16 +999,28 @@ final class ChromeView: NSView {
         }
     }
 
-    /// Runs a Stitch call; a failure, a panic included, stops the page: main, on WebKit, is this branch's fallback.
+    /// Runs a Stitch call; a failure, a panic included, stops the page, its last frame still shown, and asks for a new one.
     private func run(_ call: () throws -> Void) {
         guard !failed else { return }
         do {
             try call()
         } catch {
             Self.logger.fault("chrome page failed: \(String(describing: error), privacy: .public)")
+            if (error as? StitchError)?.status == STITCH_ERROR_PANIC { StitchContextRef.shared = nil }
             failed = true
             stopFrames()
+            // Not from inside the failed call's caller, which may still hold the page.
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onFailure?() } }
         }
+    }
+
+    /// Replaces a failed page with a new one of the same bundle, drawn whole into the surfaces of the last frame.
+    func reload(bootstrap: String) throws {
+        page = nil
+        failed = false
+        (focus, markedText, holdsPress, controlClick, pageDragOperations) = (StitchFocus(), "", false, false, nil)
+        presented = presented.map { _ in 0 }
+        try load(bootstrap: bootstrap)
     }
 
     /// Ends the page, its frames and its timers.

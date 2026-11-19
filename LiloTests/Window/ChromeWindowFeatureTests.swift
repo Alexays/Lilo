@@ -1,4 +1,5 @@
 import IOSurface
+import StitchC
 import XCTest
 @testable import Lilo
 
@@ -828,5 +829,25 @@ final class ChromeWindowFeatureTests: XCTestCase {
             return text?.contains("a.example") == true && (count ?? 0) > 0
         }
         XCTAssertTrue(observed, "the address changed without a mutation record, or did not change")
+    }
+
+    /// A chrome page that fails, here destroyed under the view, gives way to a new one, which boots with the window's
+    /// state and draws: the window never stays frozen on its last frame.
+    func testAFailedChromePageLoadsAgainWithTheWindowState() async throws {
+        let shown = try await show()
+        defer { shown.close() }
+        shown.controller.didCompleteSessionRestore = true
+        let failed = try XCTUnwrap(shown.chrome.page).handle
+        XCTAssertEqual(stitch_page_destroy(failed), STITCH_OK)
+        shown.actions.removeAll()
+        shown.chrome.schedule()
+        let booted = await pollUntil { shown.actions.contains { $0.action == "initialStateApplied" } }
+        XCTAssertTrue(booted, "the new page never applied the window's state")
+        XCTAssertNotEqual(shown.chrome.page?.handle, failed)
+        XCTAssertFalse(shown.chrome.failed)
+        let frames = shown.chrome.frames
+        let drawn = await pollUntil { shown.chrome.frames > frames && !shown.chrome.isLinkRunning }
+        XCTAssertTrue(drawn, "the new page drew no frame")
+        XCTAssertEqual(shown.controller.chromeReloadAttempts.count, 1)
     }
 }
