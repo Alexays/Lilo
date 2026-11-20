@@ -421,11 +421,19 @@ final class StitchScriptPage {
         return (text, selected, marked)
     }
 
+    /// `range` as the engine's code unit bounds; nil for NSNotFound or a range past them, which AppKit and assistive apps send.
+    private static func bounds(_ range: NSRange) -> (UInt32, UInt32)? {
+        guard let start = UInt32(exactly: range.location), let length = UInt32(exactly: range.length) else { return nil }
+        let (end, overflow) = start.addingReportingOverflow(length)
+        return overflow ? nil : (start, end)
+    }
+
     /// The part on its first line of `range` of the focused field's value, in CSS pixels, and where that part ends;
     /// nil without a focused field showing text.
     func textRect(_ range: NSRange) throws -> (rect: CGRect, lineEnd: Int)? {
+        guard let (start, end) = Self.bounds(range) else { return nil }
         var (rect, lineEnd) = (StitchRectF(), UInt32(0))
-        let status = unsafe stitch_page_text_rect(handle, UInt32(range.location), UInt32(range.location + range.length), &rect, &lineEnd)
+        let status = unsafe stitch_page_text_rect(handle, start, end, &rect, &lineEnd)
         if status == STITCH_ERROR_NOT_FOUND { return nil }
         try StitchError.check(status)
         return (CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height)), Int(lineEnd))
@@ -442,7 +450,8 @@ final class StitchScriptPage {
 
     /// Selects `range` of the focused field's value for the next text or marked text to replace.
     func selectText(_ range: NSRange) throws {
-        try StitchError.check(stitch_page_select_text(handle, UInt32(range.location), UInt32(range.location + range.length), Self.now))
+        guard let (start, end) = Self.bounds(range) else { return }
+        try StitchError.check(stitch_page_select_text(handle, start, end, Self.now))
     }
 
     /// Answers the clipboard read `read` with `text`, or refuses it when `text` is nil.
@@ -580,9 +589,10 @@ final class StitchScriptPage {
 
     /// Performs an assistive app's action on `node`; false when the node does not take it.
     func axAction(_ node: StitchNode, _ action: StitchAxAction, value: String = "", range: NSRange = NSRange()) throws -> Bool {
+        guard let (start, end) = Self.bounds(range) else { return false }
         let status = value.withCString { text in
             unsafe stitch_page_ax_action(
-                handle, node, action, text, value.utf8.count, UInt32(range.location), UInt32(range.location + range.length), Self.now
+                handle, node, action, text, value.utf8.count, start, end, Self.now
             )
         }
         if status == STITCH_ERROR_ARGUMENT || status == STITCH_ERROR_NOT_FOUND { return false }

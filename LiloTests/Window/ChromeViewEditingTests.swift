@@ -371,6 +371,9 @@ final class ChromeViewEditingTests: XCTestCase {
         XCTAssertGreaterThan(glyphs.width, 0)
         XCTAssertEqual(chrome.characterIndex(for: NSPoint(x: glyphs.midX, y: glyphs.midY)), 2)
         XCTAssertEqual(chrome.characterIndex(for: NSPoint(x: field.window.frame.maxX - 5, y: field.window.frame.minY + 5)), NSNotFound)
+        // AutoFill asks for the rect of the range selectedRange() gives with no field focused.
+        XCTAssertEqual(chrome.firstRect(forCharacterRange: none, actualRange: nil), .zero)
+        XCTAssertEqual(chrome.firstRect(forCharacterRange: NSRange(location: NSNotFound, length: 3), actualRange: nil), .zero)
 
         chrome.insertText("J", replacementRange: NSRange(location: 0, length: 1))
         let replaced = await pollUntil { (try? await field.value()) == "Jello" }
