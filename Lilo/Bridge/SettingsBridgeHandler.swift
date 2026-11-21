@@ -185,6 +185,7 @@ final class SettingsBridgeHandler: BridgeHandler {
             if let key = message.string("key"), let value = message.string("value"), store.get(key) != value {
                 if key == "pinnedExtensions" { extensionRegistryProvider()?.pinnedExtensionsChanged(from: store.get(key), to: value) }
                 store.set(key, value: value)
+                context?.stitchTabs.settingChanged(key)
                 let engineFactory = context?.engineFactory
                 if key == "contentBlockerEnabled" { context?.setContentBlockerEnabled(value == "true") }
                 if key == "contentBlockerAllowedDomains" { blockerAllowlistChanged(reloadTabId: nil) }
@@ -492,6 +493,7 @@ final class SettingsBridgeHandler: BridgeHandler {
     /// Rebuilds the blocker, then reloads the tab given, if any.
     private func blockerAllowlistChanged(reloadTabId: UUID?) {
         guard let context, let store = settingsStore else { return }
+        context.stitchTabs.settingChanged("contentBlockerAllowlist")
         Task {
             await context.engineFactory.rebuildBlocker(allowlist: store.blockerAllowlist)
             if let reloadTabId { onReloadTab?(reloadTabId) }

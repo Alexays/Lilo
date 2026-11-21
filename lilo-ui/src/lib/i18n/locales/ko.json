@@ -1596,6 +1596,9 @@
 		"addressBar": "주소 막대: {url}",
 		"noProject": "프로젝트 없음",
 		"details": {
+			"engine": "엔진",
+			"stitchPreview": "Stitch (미리 보기)",
+			"reloadInWebKit": "WebKit으로 다시 로드",
 			"branch": "브랜치",
 			"command": "명령",
 			"lastCommand": "마지막 명령",
@@ -2082,6 +2085,7 @@
 		"Lilo Help": "Lilo 도움말",
 		"What’s New": "새로운 기능",
 		"Report an Issue…": "문제 신고…",
+		"Report a Broken Page…": "깨진 페이지 신고…",
 		"Your internet, in bloom.": "나의 인터넷이 피어나는 곳.",
 		"Version %@": "버전 %@",
 		"Build %@": "빌드 %@",
@@ -2599,6 +2603,8 @@
 		}
 	},
 	"siteDrawer": {
+		"alwaysWebKit": "이 사이트에서 항상 WebKit 사용",
+		"useWebKit": "WebKit 사용",
 		"allPermissions": "모든 권한",
 		"inUse": "지금 사용 중",
 		"popupsBlocked": "이 페이지에서 차단됨",

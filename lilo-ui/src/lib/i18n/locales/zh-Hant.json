@@ -1596,6 +1596,9 @@
 		"addressBar": "網址列：{url}",
 		"noProject": "無專案",
 		"details": {
+			"engine": "引擎",
+			"stitchPreview": "Stitch（預覽版）",
+			"reloadInWebKit": "使用 WebKit 重新載入",
 			"branch": "分支",
 			"command": "指令",
 			"lastCommand": "上一個指令",
@@ -2082,6 +2085,7 @@
 		"Lilo Help": "Lilo 輔助說明",
 		"What’s New": "最新內容",
 		"Report an Issue…": "回報問題…",
+		"Report a Broken Page…": "回報網頁問題…",
 		"Your internet, in bloom.": "讓你的網路生活，綻放。",
 		"Version %@": "版本 %@",
 		"Build %@": "建置 %@",
@@ -2599,6 +2603,8 @@
 		}
 	},
 	"siteDrawer": {
+		"alwaysWebKit": "此網站一律使用 WebKit",
+		"useWebKit": "使用 WebKit",
 		"allPermissions": "所有權限",
 		"inUse": "正在使用",
 		"popupsBlocked": "已在此頁面上阻擋",

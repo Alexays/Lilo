@@ -4,7 +4,7 @@
   import { on } from "../../lib/bridge";
   import { announce } from "../../lib/announce";
   import { tooltip } from "../../lib/tooltip";
-  import { chromeActions, settingsActions, terminalActions } from "../../lib/bridge/actions";
+  import { chromeActions, settingsActions, tabActions, terminalActions } from "../../lib/bridge/actions";
   import { getActiveTab } from "../../stores/tabs.svelte";
   import { getRecoveredPage } from "../../stores/pageHang.svelte";
   import { copyText } from "../../lib/clipboard";
@@ -547,6 +547,19 @@
           tone: allowlisted ? "muted" : undefined,
         });
       }
+    }
+    if (getActiveTab()?.isOnStitch) {
+      rows.push({
+        label: t("urlBar.details.engine"),
+        value: t("urlBar.details.stitchPreview"),
+        action: {
+          label: t("urlBar.details.reloadInWebKit"),
+          run: () => {
+            closeDetails();
+            tabActions.reloadInWebKit(false);
+          },
+        },
+      });
     }
     // The memory is an estimate when several tabs share a process, hence the "≈".
     const usage = tabUsage(activeTabId);

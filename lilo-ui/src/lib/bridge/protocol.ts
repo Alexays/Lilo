@@ -688,6 +688,7 @@ export interface BridgeCommandPayloadMap {
 	reload: EmptyPayload;
 	showCachedCopy: EmptyPayload;
 	reportUnresponsivePage: EmptyPayload;
+	reloadInWebKit: { always: boolean };
 	stopLoading: EmptyPayload;
 	zoomIn: EmptyPayload;
 	zoomOut: EmptyPayload;

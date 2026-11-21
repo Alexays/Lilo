@@ -1596,6 +1596,9 @@
 		"addressBar": "アドレスバー：{url}",
 		"noProject": "プロジェクトなし",
 		"details": {
+			"engine": "エンジン",
+			"stitchPreview": "Stitch（プレビュー）",
+			"reloadInWebKit": "WebKitで再読み込み",
 			"branch": "ブランチ",
 			"command": "コマンド",
 			"lastCommand": "前のコマンド",
@@ -2082,6 +2085,7 @@
 		"Lilo Help": "Lilo ヘルプ",
 		"What’s New": "新機能",
 		"Report an Issue…": "問題を報告…",
+		"Report a Broken Page…": "壊れたページを報告…",
 		"Your internet, in bloom.": "あなたのインターネットが、花ひらく。",
 		"Version %@": "バージョン %@",
 		"Build %@": "ビルド %@",
@@ -2599,6 +2603,8 @@
 		}
 	},
 	"siteDrawer": {
+		"alwaysWebKit": "このサイトでは常にWebKitを使用",
+		"useWebKit": "WebKitを使用",
 		"allPermissions": "すべてのアクセス権",
 		"inUse": "現在使用中",
 		"popupsBlocked": "このページでブロックされました",

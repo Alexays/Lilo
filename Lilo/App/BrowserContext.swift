@@ -407,6 +407,7 @@ final class BrowserContext {
         )
         service.listSelection = { [weak self] in self?.settingsStore?.filterListSelection ?? .init() }
         service.onBlockerExtensionChanged = { [weak self] in self?.reloadBlockerExtension() }
+        service.onListsFetched = { [weak self] in self?.stitchTabs.filtersChanged() }
         filterListService = service
         service.start()
     }

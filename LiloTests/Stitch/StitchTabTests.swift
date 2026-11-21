@@ -1,6 +1,7 @@
 import AppKit
 import IOSurface
 import StitchC
+import os
 import XCTest
 @testable import Lilo
 
@@ -10,13 +11,26 @@ import XCTest
 final class StitchTabTests: XCTestCase {
     private var browserContext: TemporaryBrowserContext!
     private var server: TinyHTTPServer!
+    /// The paths the server was asked for, in order.
+    private let requests = OSAllocatedUnfairLock<[String]>(initialState: [])
 
     override func setUp() async throws {
         try await super.setUp()
         browserContext = try await TemporaryBrowserContext()
+        let requests = requests
         server = try await TinyHTTPServer { request in
-            let html = if request.hasPrefix("GET /b ") {
-                "<title>Second</title><body style='margin:0;background:rgb(255,0,0)'>"
+            let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+            requests.withLock { $0.append(path) }
+            if path == "/file.bin" {
+                return ("200 OK", ["Content-Type: application/octet-stream", "Content-Disposition: attachment; filename=\"report.bin\""], Data(repeating: 7, count: 4096))
+            }
+            if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
+            let html = if path == "/ads" {
+                "<title>Ads</title><img src='/ad.png'>"
+            } else if path == "/download" {
+                "<title>Download</title><body style='margin:0'><a href='/file.bin' style='display:block;height:100vh'>file</a>"
+            } else if request.hasPrefix("GET /b ") {
+                "<title>Second</title><body style='margin:0;background:rgb(255,0,0)'><script>let n = 0; for (let i = 0; i < 1e6; i++) n += i</script>"
             } else if request.hasPrefix("GET /popup ") {
                 "<title>Popup</title><body style='margin:0;background:rgb(255,0,0)'>"
             } else {
@@ -95,6 +109,80 @@ final class StitchTabTests: XCTestCase {
 
         window.closeTabStateFirst(id: popup.id, undoable: false, askingPage: false)
         XCTAssertNil(window.tabManager.stitchTabs.view(for: popup.id), "closing the tab ends its page")
+    }
+
+    func testContentBlockerListsBlockOnStitchTabsUntilTheBlockerIsOff() async throws {
+        let selection = try XCTUnwrap(browserContext.context.settingsStore).filterListSelection
+        let cache = try XCTUnwrap(FilterListService.session.configuration.urlCache)
+        for (index, source) in FilterListService.sources(for: selection).enumerated() {
+            let response = try XCTUnwrap(HTTPURLResponse(url: source, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil))
+            let list = index == 0 ? "[Adblock Plus 2.0]\n/ad.png\n" : "! empty\n"
+            cache.storeCachedResponse(CachedURLResponse(response: response, data: Data(list.utf8)), for: URLRequest(url: source))
+        }
+        defer { cache.removeAllCachedResponses() }
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/ads")))
+        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Ads" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+        XCTAssertFalse(requests.withLock { $0.contains("/ad.png") }, "the first page of a new session already blocks")
+
+        browserContext.context.settingsStore?.set("contentBlockerEnabled", value: "false")
+        window.tabManager.stitchTabs.settingChanged("contentBlockerEnabled")
+        try await Task.sleep(for: .milliseconds(200))
+        window.tabManager.reloadActiveTab()
+        loaded = await pollUntil { self.requests.withLock { $0.contains("/ad.png") } }
+        XCTAssertTrue(loaded, "with the blocker off the image loads")
+    }
+
+    func testADownloadOfAStitchTabLandsInTheDownloadsFolder() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-downloads-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manager = browserContext.context.downloadManager
+        manager.downloadsFolderProvider = { folder }
+        let window = try makeWindow(stitch: true)
+        let store = try XCTUnwrap(window.downloadStore)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/download")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Download" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+
+        try click(view, x: 10, y: 10)
+        let saved = await pollUntil { (try? store.fetchAll(limit: 10))?.first?.state == .complete }
+        XCTAssertTrue(saved, "the download completes")
+        let item = try XCTUnwrap(try store.fetchAll(limit: 10).first)
+        XCTAssertEqual(item.filename, "report.bin")
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("report.bin")), Data(repeating: 7, count: 4096))
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.title, "Download", "the page stays")
+    }
+
+    func testAFailedLoadShowsTheErrorPageWithTheNetworkError() async throws {
+        let window = try makeWindow(stitch: true)
+        // A port a server listened on, and nothing since.
+        var closed: TinyHTTPServer? = try await TinyHTTPServer(index: "")
+        let address = "http://127.0.0.1:\(try XCTUnwrap(closed).port)/"
+        closed = nil
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: address)))
+        let failed = await pollUntil { window.tabManager.tab(for: tab.id)?.hasNavigationError == true }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.navigationErrorCode, NSURLErrorCannotConnectToHost)
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.navigationErrorURL, address)
+    }
+
+    func testReloadInWebKitMovesTheTabAndAlwaysKeepsItsSiteThere() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.isOnStitch == true && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+
+        window.reloadActiveTabInWebKit(always: true)
+        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id))
+        XCTAssertNotNil(window.tabManager.engineTab(for: tab.id), "the page loads on WebKit")
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.isOnStitch, false)
+
+        let other = try XCTUnwrap(window.createTabStateFirst(url: url("/b")))
+        XCTAssertNil(window.tabManager.stitchTabs.view(for: other.id), "the site stays on WebKit")
+        XCTAssertNotNil(window.tabManager.engineTab(for: other.id))
     }
 
     func testAHostedPageDrawsItsFrame() async throws {

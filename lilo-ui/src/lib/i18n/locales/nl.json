@@ -1596,6 +1596,9 @@
 		"addressBar": "Adresbalk: {url}",
 		"noProject": "Geen project",
 		"details": {
+			"engine": "Engine",
+			"stitchPreview": "Stitch (preview)",
+			"reloadInWebKit": "Opnieuw laden met WebKit",
 			"branch": "Branch",
 			"command": "Commando",
 			"lastCommand": "Laatste commando",
@@ -2082,6 +2085,7 @@
 		"Lilo Help": "Lilo Help",
 		"What’s New": "Nieuw in Lilo",
 		"Report an Issue…": "Meld een probleem…",
+		"Report a Broken Page…": "Meld een defecte pagina…",
 		"Your internet, in bloom.": "Jouw internet, in bloei.",
 		"Version %@": "Versie %@",
 		"Build %@": "Build %@",
@@ -2599,6 +2603,8 @@
 		}
 	},
 	"siteDrawer": {
+		"alwaysWebKit": "Altijd WebKit gebruiken voor deze site",
+		"useWebKit": "Gebruik WebKit",
 		"allPermissions": "Alle bevoegdheden",
 		"inUse": "Nu in gebruik",
 		"popupsBlocked": "Geblokkeerd op deze pagina",

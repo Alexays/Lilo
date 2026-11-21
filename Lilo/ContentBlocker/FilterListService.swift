@@ -132,6 +132,8 @@ final class FilterListService {
     var listSelection: @MainActor () -> ListSelection = { ListSelection() }
     /// The built-in extension was rewritten; the profiles reload it.
     var onBlockerExtensionChanged: (() -> Void)?
+    /// A refresh fetched the lists: their texts are in the HTTP cache.
+    var onListsFetched: (() -> Void)?
     private(set) var isRefreshing = false
     /// The lists the running refresh fetches, and whether the selection changed under it.
     private var refreshingSources: [URL] = []
@@ -154,7 +156,7 @@ final class FilterListService {
 
     /// Conditional requests against an on-disk HTTP cache: a list unchanged since the last fetch costs a 304.
     /// Background traffic, kept off Low Data Mode networks: the cached rules keep blocking meanwhile.
-    private nonisolated static let session: URLSession = {
+    nonisolated static let session: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.networkServiceType = .background
         configuration.allowsConstrainedNetworkAccess = false
@@ -162,6 +164,13 @@ final class FilterListService {
                                           directory: cacheDirectory.appendingPathComponent("filter-lists-http", isDirectory: true))
         return URLSession(configuration: configuration)
     }()
+
+    /// The texts of `sources` as last fetched, from the HTTP cache and never the network; the lists never fetched are
+    /// left out.
+    nonisolated static func cachedListTexts(for sources: [URL]) -> [String] {
+        guard let cache = session.configuration.urlCache else { return [] }
+        return sources.compactMap { url in cache.cachedResponse(for: URLRequest(url: url)).flatMap { String(data: $0.data, encoding: .utf8) } }
+    }
 
     // Test seams: list fetching, network-path reads, and cache persistence.
     var fetchList: @Sendable (URL) async -> String? = { url in
@@ -342,6 +351,7 @@ final class FilterListService {
             return text.contains("!#trusted") ? text.replacingOccurrences(of: "!#trusted", with: "! #trusted") : text
         }
         fetched = []
+        if !texts.isEmpty { onListsFetched?() }
         guard !texts.isEmpty else {  // keep existing rules
             scheduleRetryWhenOnline()
             return

@@ -111,6 +111,7 @@ final class TabBridgeHandler: BridgeHandler {
         "reload",
         "showCachedCopy",
         "reportUnresponsivePage",
+        "reloadInWebKit",
         "stopLoading",
         "screenshotPage",
         "editCapture",
@@ -308,6 +309,9 @@ final class TabBridgeHandler: BridgeHandler {
 
         case "reportUnresponsivePage":
             windowController?.reportUnresponsivePage()
+
+        case "reloadInWebKit":
+            windowController?.reloadActiveTabInWebKit(always: message.bool("always"))
 
         case "stopLoading":
             tabManager.activeEngineTab?.stopLoading()

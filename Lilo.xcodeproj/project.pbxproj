@@ -591,6 +591,7 @@
 		CFA61DFF3EA0EFB4B920F10C /* SitePermissionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E458A8C4075DA751CB1D872 /* SitePermissionStoreTests.swift */; };
 		CFAB0EF281F26A8CB865F66F /* PageFindController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15E352D8AF7C9DBB3E4F57EB /* PageFindController.swift */; };
 		D0816FE4D1EFA8FB76928DBD /* DatabaseManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B44038CADFE5A0A3F880B83 /* DatabaseManagerTests.swift */; };
+		D0F9D9EE9238454705ACDCEA /* StitchBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97716D196796055E4A688831 /* StitchBackend.swift */; };
 		D0FCF6B686E2B71840C7C207 /* RecentlyClosedStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE7166AA46F363A6A230BD96 /* RecentlyClosedStack.swift */; };
 		D12538EE0E87B395D7CCBFDF /* SpaceBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44786C1BB32D8EB3B1C40945 /* SpaceBridgeHandlerTests.swift */; };
 		D1C0E92DC53047A13F1A1D84 /* DownloadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FD2CCE891FAD6B6EE01D505 /* DownloadStore.swift */; };
@@ -1245,6 +1246,7 @@
 		961991360DA5168C46288870 /* AboutWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutWindowTests.swift; sourceTree = "<group>"; };
 		9701BB474C5D4FD7055B9993 /* OmniboxBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OmniboxBridgeHandler.swift; sourceTree = "<group>"; };
 		9757DFD6257FF724FD3E58D9 /* TtsBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TtsBridgeHandler.swift; sourceTree = "<group>"; };
+		97716D196796055E4A688831 /* StitchBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StitchBackend.swift; sourceTree = "<group>"; };
 		97A54DFDCAE5F4C28B2880DD /* WKWebViewTabPrintTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WKWebViewTabPrintTests.swift; sourceTree = "<group>"; };
 		97A6DAEDC4C211B50447A556 /* AppIcons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AppIcons; path = Lilo/Resources/AppIcons; sourceTree = SOURCE_ROOT; };
 		97C395055212534811683918 /* WindowChromeColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowChromeColorTests.swift; sourceTree = "<group>"; };
@@ -2232,6 +2234,7 @@
 				9106EF60CBC6AD48FB25741C /* InFlightDownloads.swift */,
 				DC0BA8B1233291906B027737 /* MainWindowController+Downloads.swift */,
 				5B0ADA4FA130D5616136D531 /* ProgressEmitGate.swift */,
+				97716D196796055E4A688831 /* StitchBackend.swift */,
 				F7FEAC377AF4CE0C189E6558 /* URLSessionBackend.swift */,
 				BA66666850D239784C0E57A5 /* WKBackend.swift */,
 			);
@@ -3434,6 +3437,7 @@
 				A709BC82F5507A4AF5DF8E39 /* StartupMetrics.swift in Sources */,
 				B40D5C7C968C67A32BA4109C /* StateSyncBridgeHandler.swift in Sources */,
 				CE68F9F83A3E38962525B8B4 /* Stitch.swift in Sources */,
+				D0F9D9EE9238454705ACDCEA /* StitchBackend.swift in Sources */,
 				3B63F4D51D3A4465FCFDD693 /* StitchHosted.swift in Sources */,
 				B87A5D89D42A5CC239CEBFFC /* StitchTabHost.swift in Sources */,
 				EE38C63FEAA69A6C7D090825 /* StitchTabView.swift in Sources */,

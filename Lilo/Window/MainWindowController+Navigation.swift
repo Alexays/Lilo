@@ -273,6 +273,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
     /// Records a user-approved certificate exception for `host` in the active tab's profile or private Space (on the
     /// failed URL's port, pinned to the certificate that failed) and reloads so the page can load.
     func allowInsecureTrust(forHost host: String) {
+        if let view = tabManager.activeStitchView { return tabManager.stitchTabs.allowCertificate(of: view, host: host) }
         let normalized = host.lowercased()
         var hostURL = URLComponents()
         (hostURL.scheme, hostURL.host) = ("https", normalized)

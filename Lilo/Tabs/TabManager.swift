@@ -164,6 +164,14 @@ final class TabManager {
         }
     }
 
+    /// The tab's page again on WebKit, at the address it shows, for as long as Lilo runs.
+    func reloadInWebKit(_ id: UUID) {
+        guard let view = stitchTabs.view(for: id) else { return }
+        let url = view.url ?? tab(for: id)?.url
+        stitchTabs.moveToWebKit(id)
+        if let url { load(url, inTab: id) }
+    }
+
     /// The tab's Stitch page, made and loaded with the tab's page when the tab runs on Stitch and has none: nil for a
     /// tab on WebKit. An extension's page and an agent's tab stay on WebKit, whose APIs they need.
     @discardableResult
@@ -175,7 +183,7 @@ final class TabManager {
         guard engineHost.engine(for: id) == nil, stitchTabs.runsOnStitch(id), let tab = tab(for: id), tab.kind == .web, !tab.isAgentControlled
         else { return nil }
         let url = requestedURL ?? ((tab.isPinned || tab.isBookmarked) ? (tab.homeURL ?? tab.url) : tab.url)
-        guard url?.scheme?.lowercased() != "chrome-extension",
+        guard url?.scheme?.lowercased() != "chrome-extension", !stitchTabs.prefersWebKit(url),
               let view = stitchTabs.ensureView(for: id, dataStore: dataStore ?? engineFactory.defaultDataStore()) else { return nil }
         if let pageContainer { view.frame = pageContainer.bounds }
         bindStitchView?(view)
@@ -215,7 +223,7 @@ final class TabManager {
         isPinned: Bool = false,
         nativeConfiguration: WKWebViewConfiguration? = nil
     ) -> Tab {
-        if nativeConfiguration == nil, stitchTabs.isEnabled, url?.scheme?.lowercased() != "chrome-extension" {
+        if nativeConfiguration == nil, stitchTabs.isEnabled, url?.scheme?.lowercased() != "chrome-extension", !stitchTabs.prefersWebKit(url) {
             // The page loads in `loadPreparedTab`, once the tab is in the tree.
             var tab = Tab(url: url, title: Tab.fallbackTitle(for: url), isPinned: isPinned, spaceId: currentSpaceId)
             if url != nil { tab.isLoading = true }
@@ -470,7 +478,7 @@ final class TabManager {
     /// pages, or between two extensions, rebuilds the engine in the configuration `url` needs.
     func load(_ url: URL, inTab id: UUID) {
         guard let tab = tab(for: id), tab.kind == .web, protectingFolder(of: tab)?.isLocked != true else { return }
-        if url.scheme?.lowercased() == "chrome-extension" {
+        if url.scheme?.lowercased() == "chrome-extension" || stitchTabs.prefersWebKit(url) {
             stitchTabs.forget(id)
         } else if let view = stitchTabs.view(for: id) {
             bindStitchView?(view)

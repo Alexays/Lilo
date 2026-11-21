@@ -83,6 +83,22 @@
   </dl>
 {/if}
 
+{#if tab?.isOnStitch}
+  <div class="box">
+    <div class="box-row">
+      <div class="row-text"><div class="row-label">{t("siteDrawer.alwaysWebKit")}</div></div>
+      <button
+        type="button"
+        class="box-button"
+        onclick={() => {
+          setSiteDrawerOpen(false);
+          tabActions.reloadInWebKit(true);
+        }}>{t("siteDrawer.useWebKit")}</button
+      >
+    </div>
+  </div>
+{/if}
+
 {#if permissionRows.length > 0 || zoomed || hiddenCount > 0}
   <div class="section-title">{t("sitePermissions.manage")}</div>
   <div class="box">

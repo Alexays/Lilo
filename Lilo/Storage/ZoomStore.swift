@@ -28,7 +28,15 @@ final class ZoomStore {
             let levels = privateZoomLevels.object(forKey: store) ?? NSMutableDictionary()
             levels[normalizedHost] = zoom
             privateZoomLevels.setObject(levels, forKey: store)
-        } else if abs(zoom - defaultZoom) < 0.01 {
+        } else {
+            setZoom(zoom, forHost: normalizedHost, default: defaultZoom)
+        }
+    }
+
+    /// The profile's level for `host`; none when it is the default.
+    func setZoom(_ zoom: Double, forHost host: String, default defaultZoom: Double) {
+        guard let normalizedHost = normalizeHost(host) else { return }
+        if abs(zoom - defaultZoom) < 0.01 {
             removeZoom(forHost: host)
         } else {
             zoomLevels[normalizedHost] = zoom

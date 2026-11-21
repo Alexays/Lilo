@@ -24,6 +24,8 @@ final class StitchTabView: NSView {
     /// The page asked for `url` in another tab, a window or another app: `opening` is its index in the page's last take,
     /// for `StitchHostedPage(opening:of:)`.
     var onOpen: ((StitchTabView, _ url: URL, _ opening: Int, _ inBackground: Bool) -> Void)?
+    /// A response the page does not show, for the host to save.
+    var onDownload: ((StitchTabView, StitchHostedPage.Download) -> Void)?
 
     private(set) var surfaces: [IOSurface] = []
     private var presented: [Int] = []
@@ -104,7 +106,17 @@ final class StitchTabView: NSView {
             try page?.setLifecycle(isShown ? (unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE)
                                        : STITCH_LIFECYCLE_HIDDEN)
         }
+        zoom = nil
         resizePage()
+    }
+
+    /// The page's own zoom, nil to follow the session's default.
+    private(set) var zoom: Double?
+
+    func setZoom(_ zoom: Double?) {
+        self.zoom = zoom
+        run { try page?.setZoom(percent: zoom.map { min(max(Int(($0 * 100).rounded()), 25), 500) } ?? 0) }
+        schedule()
     }
 
     func goBack() { run { _ = try page?.go(-1) } }
@@ -127,7 +139,9 @@ final class StitchTabView: NSView {
         guard let page else { return }
         var next = (url: url, title: title, loading: isLoading, back: canGoBack, forward: canGoForward, failure: failure)
         var navigations: [StitchScriptPage.Navigation] = []
+        var downloads: [StitchHostedPage.Download] = []
         run {
+            downloads = try page.takeDownloads()
             let state = try page.state()
             let history = try page.history()
             next.loading = state == UInt32(STITCH_HOSTED_LOADING.rawValue) || history.navigating
@@ -146,6 +160,7 @@ final class StitchTabView: NSView {
             onChange?(self)
         }
         for (index, navigation) in navigations.enumerated() { follow(navigation, index: index) }
+        for download in downloads { onDownload?(self, download) }
         schedule()
     }
 

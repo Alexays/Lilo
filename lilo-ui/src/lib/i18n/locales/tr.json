@@ -1596,6 +1596,9 @@
 		"addressBar": "Adres çubuğu: {url}",
 		"noProject": "Proje yok",
 		"details": {
+			"engine": "Motor",
+			"stitchPreview": "Stitch (önizleme)",
+			"reloadInWebKit": "WebKit ile yeniden yükle",
 			"branch": "Dal",
 			"command": "Komut",
 			"lastCommand": "Son komut",
@@ -2082,6 +2085,7 @@
 		"Lilo Help": "Lilo Yardım",
 		"What’s New": "Yenilikler",
 		"Report an Issue…": "Sorun Bildir…",
+		"Report a Broken Page…": "Bozuk bir sayfayı bildir…",
 		"Your internet, in bloom.": "İnternetiniz çiçek açsın.",
 		"Version %@": "Sürüm %@",
 		"Build %@": "Derleme %@",
@@ -2599,6 +2603,8 @@
 		}
 	},
 	"siteDrawer": {
+		"alwaysWebKit": "Bu sitede her zaman WebKit kullan",
+		"useWebKit": "WebKit kullan",
 		"allPermissions": "Tüm izinler",
 		"inUse": "Şu anda kullanımda",
 		"popupsBlocked": "Bu sayfada engellendi",

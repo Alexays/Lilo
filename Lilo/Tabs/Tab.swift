@@ -67,6 +67,8 @@ struct Tab: Sendable, Equatable {
     var isNotSecure = false
     /// Web tabs, runtime only: a window the page asked for without a click was refused since it committed.
     var hasBlockedPopup = false
+    /// Web tabs, runtime only: the page runs on Stitch instead of WebKit.
+    var isOnStitch = false
     var groupId: UUID?
     var spaceId: UUID?
     var windowId: UUID?
@@ -254,6 +256,8 @@ struct Tab: Sendable, Equatable {
                 put(field, isNotSecure)
             case .hasBlockedPopup:
                 put(field, hasBlockedPopup)
+            case .isOnStitch:
+                put(field, isOnStitch)
             case .faviconDataURL:
                 data[field.rawValue] = faviconDataURL ?? ""
             case .faviconDominantColor:
@@ -330,6 +334,7 @@ private struct TabRuntimeState: Equatable, Sendable {
     let navigationErrorUsesHSTS: Bool; let navigationErrorNoCertificate: Bool; let navigationErrorRedirectedFrom: String
     let isNotSecure: Bool
     let hasBlockedPopup: Bool
+    let isOnStitch: Bool
     let windowId: UUID?
     let hasUnsavedFormData: Bool
     let gitBranch: String
@@ -362,6 +367,7 @@ private struct TabRuntimeState: Equatable, Sendable {
         navigationErrorNoCertificate = tab.navigationErrorNoCertificate; navigationErrorRedirectedFrom = tab.navigationErrorRedirectedFrom
         isNotSecure = tab.isNotSecure
         hasBlockedPopup = tab.hasBlockedPopup
+        isOnStitch = tab.isOnStitch
         windowId = tab.windowId
         hasUnsavedFormData = tab.hasUnsavedFormData
         gitBranch = tab.gitBranch
@@ -396,6 +402,7 @@ private struct TabRuntimeState: Equatable, Sendable {
         tab.navigationErrorNoCertificate = navigationErrorNoCertificate; tab.navigationErrorRedirectedFrom = navigationErrorRedirectedFrom
         tab.isNotSecure = isNotSecure
         tab.hasBlockedPopup = hasBlockedPopup
+        tab.isOnStitch = isOnStitch
         tab.windowId = windowId
         tab.hasUnsavedFormData = hasUnsavedFormData
         tab.gitBranch = gitBranch

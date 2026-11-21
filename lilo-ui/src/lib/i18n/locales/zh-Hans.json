@@ -1596,6 +1596,9 @@
 		"addressBar": "地址栏：{url}",
 		"noProject": "无项目",
 		"details": {
+			"engine": "引擎",
+			"stitchPreview": "Stitch（预览版）",
+			"reloadInWebKit": "使用 WebKit 重新载入",
 			"branch": "分支",
 			"command": "命令",
 			"lastCommand": "上一条命令",
@@ -2082,6 +2085,7 @@
 		"Lilo Help": "Lilo 帮助",
 		"What’s New": "更新内容",
 		"Report an Issue…": "报告问题…",
+		"Report a Broken Page…": "报告网页问题…",
 		"Your internet, in bloom.": "让你的互联网，焕然绽放。",
 		"Version %@": "版本 %@",
 		"Build %@": "构建 %@",
@@ -2599,6 +2603,8 @@
 		}
 	},
 	"siteDrawer": {
+		"alwaysWebKit": "此网站始终使用 WebKit",
+		"useWebKit": "使用 WebKit",
 		"allPermissions": "所有权限",
 		"inUse": "正在使用",
 		"popupsBlocked": "已在此页面上阻止",

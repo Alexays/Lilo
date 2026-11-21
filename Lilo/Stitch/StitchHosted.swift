@@ -11,10 +11,18 @@ private let logger = Logger(liloCategory: "stitch")
 @MainActor
 final class StitchSessionRef {
     let handle: StitchSession
+    /// The website data store it serves.
+    let identifier: String
     private var source: DispatchSourceRead?
     private var timer: DispatchSourceTimer?
     /// The views of its pages, told after each pump.
     private let tabs = NSHashTable<StitchTabView>.weakObjects()
+    /// What each saved download is told when the engine reports its progress.
+    private var downloads: [UInt64: (StitchDownloadProgress) -> Void] = [:]
+    /// The sites whose policy Lilo set, so a site the settings no longer name gets its policy removed.
+    var policySites: Set<String> = []
+    /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
+    var filtersHash = ""
     private static var sessions: [String: Weak] = [:]
 
     private struct Weak { weak var session: StitchSessionRef? }
@@ -31,14 +39,18 @@ final class StitchSessionRef {
     }
 
     /// The session of the store `identifier`: on disk under `directory` for a persistent store, nil for a private one.
+    /// The sessions that have pages now.
+    static var live: [StitchSessionRef] { sessions.values.compactMap(\.session) }
+
     static func shared(identifier: String, directory: URL?) throws -> StitchSessionRef {
         if let session = sessions[identifier]?.session { return session }
-        let session = try StitchSessionRef(directory: directory)
+        let session = try StitchSessionRef(identifier: identifier, directory: directory)
         sessions[identifier] = Weak(session: session)
         return session
     }
 
-    private init(directory: URL?) throws {
+    private init(identifier: String, directory: URL?) throws {
+        self.identifier = identifier
         guard Self.isAvailable else { throw StitchError(status: STITCH_ERROR_UNSUPPORTED, message: "no hosted Stitch in this build") }
         let helper = Self.helperPath, profile = directory?.path ?? ""
         var handle: StitchSession = 0
@@ -75,12 +87,67 @@ final class StitchSessionRef {
 
     func add(_ tab: StitchTabView) { tabs.add(tab) }
 
+    /// Blocks with `lists` (Adblock Plus syntax), compiled in the call; none blocks nothing.
+    func setFilters(_ lists: [String]) throws {
+        let status = unsafe lists.withUTF8Texts { texts in unsafe stitch_session_set_filters(handle, texts.baseAddress, texts.count) }
+        try StitchError.check(status)
+    }
+
+    /// The policy of `site` and its subdomains, the session's own for an empty site; nil removes it.
+    func setSitePolicy(_ site: String, _ policy: StitchSitePolicy?) throws {
+        let status = if var policy {
+            unsafe stitch_session_set_site_policy(handle, site, site.utf8.count, &policy)
+        } else {
+            unsafe stitch_session_set_site_policy(handle, site, site.utf8.count, nil)
+        }
+        try StitchError.check(status)
+    }
+
+    /// The user's languages, BCP 47 tags, most preferred first.
+    func setLanguages(_ languages: [String]) throws {
+        let status = unsafe languages.withUTF8Texts { texts in unsafe stitch_session_set_languages(handle, texts.baseAddress, texts.count) }
+        try StitchError.check(status)
+    }
+
+    func setMinimumFontSize(_ size: Int) throws {
+        var fonts = unsafe StitchFonts()
+        unsafe fonts.size = UInt32(MemoryLayout<StitchFonts>.stride)
+        unsafe fonts.minimum_size = UInt32(min(max(size, 0), 72))
+        try StitchError.check(unsafe stitch_session_set_fonts(handle, &fonts))
+    }
+
+    /// Writes download `id` to a new file at `path`; `progress` hears each change the engine reports, until it ends.
+    func saveDownload(_ id: UInt64, to path: String, progress: @escaping (StitchDownloadProgress) -> Void) throws {
+        try StitchError.check(unsafe stitch_session_save_download(handle, id, path, path.utf8.count))
+        downloads[id] = progress
+    }
+
+    /// Stops download `id`, deleting its file unless it is done, and forgets it.
+    func cancelDownload(_ id: UInt64) {
+        downloads[id] = nil
+        let status = stitch_session_cancel_download(handle, id)
+        if status != STITCH_OK, status != STITCH_ERROR_NOT_FOUND { logger.error("stitch download cancel: status \(status.rawValue)") }
+    }
+
+    private func takeDownloadUpdates() {
+        var (ids, count): (UnsafePointer<UInt64>?, Int) = (nil, 0)
+        guard unsafe stitch_session_take_download_updates(handle, &ids, &count) == STITCH_OK, let ids = unsafe ids, count > 0 else { return }
+        for id in unsafe Array(UnsafeBufferPointer(start: ids, count: count)) {
+            var progress = StitchDownloadProgress()
+            progress.size = UInt32(MemoryLayout<StitchDownloadProgress>.stride)
+            guard unsafe stitch_session_download_progress(handle, id, &progress) == STITCH_OK, let report = downloads[id] else { continue }
+            if progress.state == STITCH_DOWNLOAD_DONE || progress.state == STITCH_DOWNLOAD_FAILED { cancelDownload(id) }
+            report(progress)
+        }
+    }
+
     /// Runs the network and the helpers' replies, then lets each page take what came; arms the deadline the pump gives.
     func pump() {
         var at: UInt64 = 0
         let status = unsafe stitch_session_pump(handle, StitchScriptPage.now, &at)
         if status != STITCH_OK { logger.error("stitch session pump: status \(status.rawValue)") }
         for tab in tabs.allObjects { tab.sessionDidPump() }
+        if !downloads.isEmpty { takeDownloadUpdates() }
         guard at != 0 else {
             timer?.cancel()
             timer = nil
@@ -222,6 +289,35 @@ final class StitchHostedPage {
 
     func input(_ input: StitchScriptPage.Input) throws { try StitchScriptPage.input(input, to: handle) }
 
+    /// A response the page does not show, for the host to save or not.
+    struct Download {
+        let id: UInt64
+        let url: String
+        let name: String
+        let size: Int64
+        let isUser: Bool
+    }
+
+    func takeDownloads() throws -> [Download] {
+        var (downloads, count): (UnsafePointer<StitchDownload>?, Int) = (nil, 0)
+        try StitchError.check(unsafe stitch_page_take_downloads(handle, &downloads, &count))
+        guard let downloads = unsafe downloads, count > 0 else { return [] }
+        return unsafe UnsafeBufferPointer(start: downloads, count: count).map { download in
+            unsafe Download(
+                id: download.id, url: Self.string(download.url.text, download.url.length),
+                name: Self.string(download.name.text, download.name.length), size: download.size, isUser: download.user != 0
+            )
+        }
+    }
+
+    /// The certificate error of the page's last connection, 0 for none, and the SHA-256 of its leaf.
+    func certificate() throws -> (error: Int32, leaf: [UInt8]) {
+        var certificate = unsafe StitchCertificate()
+        unsafe certificate.size = UInt32(MemoryLayout<StitchCertificate>.stride)
+        try StitchError.check(unsafe stitch_page_certificate(handle, &certificate))
+        return unsafe (certificate.error, withUnsafeBytes(of: certificate.leaf_sha256) { unsafe Array($0) })
+    }
+
     func takeNavigations() throws -> [StitchScriptPage.Navigation] {
         var (navigations, count): (UnsafePointer<StitchNavigation>?, Int) = (nil, 0)
         try StitchError.check(unsafe stitch_page_take_navigations(handle, &navigations, &count))
@@ -253,5 +349,21 @@ final class StitchHostedPage {
         try StitchError.check(unsafe stitch_page_finish_draw(handle, &damage, 1, &count))
         guard count > 0 else { return nil }
         return count == 1 ? damage : StitchRect(x: 0, y: 0, width: UInt32(size.width), height: UInt32(size.height))
+    }
+}
+
+extension Array where Element == String {
+    /// The strings as StitchTexts for the length of `body`.
+    fileprivate func withUTF8Texts<Result>(_ body: (UnsafeBufferPointer<StitchText>) -> Result) -> Result {
+        let joined = [UInt8](self.joined().utf8)
+        return unsafe joined.withUnsafeBufferPointer { bytes in
+            var offset = 0
+            let texts = unsafe map { text in
+                defer { offset += text.utf8.count }
+                let start = unsafe bytes.baseAddress.map { unsafe UnsafeRawPointer($0).advanced(by: offset).assumingMemoryBound(to: CChar.self) }
+                return unsafe StitchText(text: start, length: text.utf8.count)
+            }
+            return unsafe texts.withUnsafeBufferPointer(body)
+        }
     }
 }

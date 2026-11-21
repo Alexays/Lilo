@@ -1596,6 +1596,9 @@
 		"addressBar": "Barra de direcciones: {url}",
 		"noProject": "Sin proyecto",
 		"details": {
+			"engine": "Motor",
+			"stitchPreview": "Stitch (vista previa)",
+			"reloadInWebKit": "Volver a cargar con WebKit",
 			"branch": "Rama",
 			"command": "Comando",
 			"lastCommand": "Último comando",
@@ -2082,6 +2085,7 @@
 		"Lilo Help": "Ayuda de Lilo",
 		"What’s New": "Novedades",
 		"Report an Issue…": "Informar de un problema…",
+		"Report a Broken Page…": "Informar de una página con errores…",
 		"Your internet, in bloom.": "Tu internet, en flor.",
 		"Version %@": "Versión %@",
 		"Build %@": "Compilación %@",
@@ -2599,6 +2603,8 @@
 		}
 	},
 	"siteDrawer": {
+		"alwaysWebKit": "Usar siempre WebKit en este sitio",
+		"useWebKit": "Usar WebKit",
 		"allPermissions": "Todos los permisos",
 		"inUse": "En uso ahora",
 		"popupsBlocked": "Bloqueadas en esta página",

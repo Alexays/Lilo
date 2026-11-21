@@ -1,4 +1,5 @@
 import AppKit
+import StitchC
 
 /// Web tabs on Stitch in the window: their page shown like any tab's content, their state in the sidebar and the
 /// address bar, the pages they open as tabs beside them.
@@ -8,6 +9,68 @@ extension MainWindowController {
         view.onOpen = { [weak self] view, url, opening, inBackground in
             self?.openStitchNavigation(from: view, url: url, opening: opening, inBackground: inBackground)
         }
+        view.onDownload = { [weak self] view, download in self?.saveStitchDownload(download, of: view) }
+    }
+
+    /// Saves the download in the tab's profile, or its private space, as a WebKit tab's.
+    private func saveStitchDownload(_ download: StitchHostedPage.Download, of view: StitchTabView) {
+        let spaceId = tabManager.tab(for: view.id)?.spaceId
+        let space = spaceId.flatMap { context.spaceManager?.space(with: $0) }
+        let profileId = space?.profileId
+        let store = profileId == nil || profileId == profileContext?.profileId
+            ? profileContext?.downloads : profileId.flatMap { try? context.profileContexts.context(for: $0).downloads }
+        guard let store else { return view.session.cancelDownload(download.id) }
+        let privateSpaceId = space?.isPrivate == true ? spaceId : nil
+        Task { await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId) }
+    }
+
+    /// The engine's failure, "<url>: <net error>", as the error page reads a WebKit one: the URL error codes it knows
+    /// for the network errors it explains, Chrome's code otherwise.
+    static func stitchNavigationError(_ failure: String) -> (code: Int, name: String, url: String, noCertificate: Bool)? {
+        guard let colon = failure.range(of: ": ", options: .backwards) else { return nil }
+        let name = String(failure[colon.upperBound...])
+        let codes: [String: Int] = [
+            "NameNotResolved": NSURLErrorCannotFindHost, "AddressInvalid": NSURLErrorCannotFindHost,
+            "TimedOut": NSURLErrorTimedOut, "ConnectionTimedOut": NSURLErrorTimedOut,
+            "ConnectionRefused": NSURLErrorCannotConnectToHost, "ConnectionFailed": NSURLErrorCannotConnectToHost,
+            "AddressUnreachable": NSURLErrorCannotConnectToHost, "ConnectionClosed": NSURLErrorNetworkConnectionLost,
+            "ConnectionReset": NSURLErrorNetworkConnectionLost, "ConnectionAborted": NSURLErrorNetworkConnectionLost,
+            "EmptyResponse": NSURLErrorNetworkConnectionLost, "InternetDisconnected": NSURLErrorNotConnectedToInternet,
+            "CertDateInvalid": NSURLErrorServerCertificateHasBadDate, "CertAuthorityInvalid": NSURLErrorServerCertificateHasUnknownRoot,
+            "CertCommonNameInvalid": NSURLErrorServerCertificateUntrusted, "CertInvalid": NSURLErrorServerCertificateUntrusted,
+            "CertRevoked": NSURLErrorServerCertificateUntrusted, "SslProtocolError": NSURLErrorSecureConnectionFailed,
+            "SslVersionOrCipherMismatch": NSURLErrorSecureConnectionFailed, "QuicHandshakeFailed": NSURLErrorSecureConnectionFailed
+        ]
+        let handshake = ["SslProtocolError", "SslVersionOrCipherMismatch", "QuicHandshakeFailed"].contains(name)
+        return (codes[name] ?? NSURLErrorUnknown, name, String(failure[..<colon.lowerBound]), handshake)
+    }
+
+    /// The active tab's page again, on WebKit, and its site always on WebKit when `always`.
+    func reloadActiveTabInWebKit(always: Bool) {
+        guard let tab = tabManager.activeTab, tabManager.stitchTabs.view(for: tab.id) != nil else { return }
+        if always, let url = tab.url { tabManager.stitchTabs.setPrefersWebKit(true, for: url) }
+        tabManager.reloadInWebKit(tab.id)
+        updateAndEmit(tab.id) { $0.isOnStitch = false }
+    }
+
+    /// Help > Report a Broken Page: Lilo's bug form, filled with the engine and the page's origin only, as a path or
+    /// a query can hold tokens and the report is public.
+    @objc func reportBrokenPage(_ sender: Any?) {
+        guard let page = tabManager.activeTab?.url, let host = page.host() else { return }
+        let onStitch = tabManager.activeStitchView != nil
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let engine = onStitch ? "Stitch \(stitch_version() >> 16).\((stitch_version() >> 8) & 0xFF).\(stitch_version() & 0xFF)" : WKEngineFactory.webKitDescription
+        var form = URLComponents(string: "https://github.com/Alexays/Lilo/issues/new")
+        form?.queryItems = [
+            URLQueryItem(name: "template", value: "bug_report.yml"),
+            URLQueryItem(name: "title", value: "[Broken page] \(host)"),
+            URLQueryItem(name: "labels", value: onStitch ? "stitch" : nil),
+            URLQueryItem(name: "lilo-version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String),
+            URLQueryItem(name: "webkit-version", value: engine),
+            URLQueryItem(name: "macos-version", value: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"),
+            URLQueryItem(name: "actual", value: "URL: \(page.scheme ?? "https")://\(host)\nEngine: \(engine)\n\nWhat looks or works wrong:\n")
+        ].filter { $0.value != nil }
+        createTabStateFirst(url: form?.url)
     }
 
     func showStitchTabView(_ view: StitchTabView, for tab: Tab) {
@@ -24,6 +87,7 @@ extension MainWindowController {
             if urlChanged, tab.url?.host?.lowercased() != view.url?.host?.lowercased() {
                 (tab.faviconDataURL, tab.faviconDominantColor, tab.faviconURL) = (nil, nil, nil)
             }
+            tab.isOnStitch = true
             tab.url = view.url ?? tab.url
             tab.title = resolvedTabTitle(currentTitle: view.title, url: tab.url, existingTitle: tab.title, pageLoaded: loaded)
             tab.isLoading = view.isLoading
@@ -31,8 +95,23 @@ extension MainWindowController {
             tab.estimatedProgress = view.isLoading ? 0.1 : 1
             tab.canGoBack = view.canGoBack
             tab.canGoForward = view.canGoForward
+            let error = view.isLoading ? nil : Self.stitchNavigationError(view.failure)
+            tab.hasNavigationError = error != nil
+            tab.navigationErrorCode = error?.code ?? 0
+            tab.navigationErrorDomain = error == nil ? "" : "Stitch"
+            tab.navigationErrorDescription = error?.name ?? ""
+            tab.navigationErrorURL = error?.url ?? ""
+            tab.navigationErrorNoCertificate = error?.noCertificate ?? false
+            // The engine lets no one past a revoked certificate.
+            tab.navigationErrorUsesHSTS = error?.name == "CertRevoked"
+            tab.navigationErrorRedirectedFrom = ""
         }
         guard let updated else { return }
+        // A page of another site takes that site's zoom, as a WebKit tab does.
+        if urlChanged, let host = view.url?.host?.lowercased() {
+            let isPrivate = updated.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate != false
+            view.setZoom(isPrivate ? nil : profileContext?.zoom.allZoomLevels[host])
+        }
         enqueueVisibleTabUpdate(updated, includeFavicon: urlChanged)
         if view.id == tabManager.activeOpenTabId {
             syncPageBar()

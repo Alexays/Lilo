@@ -1630,6 +1630,9 @@
 		"addressBar": "Адресний рядок: {url}",
 		"noProject": "Без проєкту",
 		"details": {
+			"engine": "Рушій",
+			"stitchPreview": "Stitch (попередня версія)",
+			"reloadInWebKit": "Перезавантажити у WebKit",
 			"branch": "Гілка",
 			"command": "Команда",
 			"lastCommand": "Остання команда",
@@ -2126,6 +2129,7 @@
 		"Lilo Help": "Довідка Lilo",
 		"What’s New": "Що нового",
 		"Report an Issue…": "Повідомити про проблему…",
+		"Report a Broken Page…": "Повідомити про несправну сторінку…",
 		"Your internet, in bloom.": "Ваш інтернет розквітає.",
 		"Version %@": "Версія %@",
 		"Build %@": "Збірка %@",
@@ -2645,6 +2649,8 @@
 		}
 	},
 	"siteDrawer": {
+		"alwaysWebKit": "Завжди використовувати WebKit для цього сайту",
+		"useWebKit": "Використовувати WebKit",
 		"allPermissions": "Усі дозволи",
 		"inUse": "Використовується зараз",
 		"popupsBlocked": "Заблоковано на цій сторінці",

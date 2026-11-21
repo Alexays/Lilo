@@ -102,6 +102,7 @@ export const tabActions = {
 	reload: emitEmpty("reload"),
 	showCachedCopy: emitEmpty("showCachedCopy"),
 	reportUnresponsivePage: emitEmpty("reportUnresponsivePage"),
+	reloadInWebKit: (always: boolean): void => emit("reloadInWebKit", { always }),
 	stopLoading: emitEmpty("stopLoading"),
 	zoomIn: emitEmpty("zoomIn"),
 	zoomOut: emitEmpty("zoomOut"),

@@ -26,6 +26,7 @@ final class DownloadManager {
     @MainActor private struct Lane {
         let wk = WKBackend()
         let url = URLSessionBackend()
+        let stitch = StitchBackend()
     }
     private var lanes: [ObjectIdentifier: Lane] = [:]
 
@@ -106,6 +107,7 @@ final class DownloadManager {
         let profileId = store.profileId
         lane.wk.store = store
         lane.url.store = store
+        lane.stitch.store = store
         lane.wk.onUpdated = { [weak self] item in self?.notifyObservers(item) }
         lane.url.onUpdated = { [weak self] item in
             guard let self else { return }
@@ -115,6 +117,7 @@ final class DownloadManager {
             }
             notifyObservers(item)
         }
+        lane.stitch.onUpdated = lane.url.onUpdated
         lane.wk.onResumableFailure = { [weak self, weak store] id, error in
             if let store { self?.resumeAfterNetworkDrop(id: id, in: store, error: error) }
         }
@@ -176,6 +179,27 @@ final class DownloadManager {
     /// Whether items stamped with `profileId` are a private space's, which extensions and notifications never see.
     func isPrivateDownload(profileId: UUID?) -> Bool {
         profileId.map { privateStores[$0] != nil } ?? false
+    }
+
+    // MARK: - Stitch downloads
+
+    /// Saves a download of a web tab on Stitch where a download goes, after the save panel when the user asks for one;
+    /// the row goes to `store`, or to the private space's memory store.
+    func startStitchDownload(_ download: StitchHostedPage.Download, of session: StitchSessionRef, in store: DownloadStore, privateSpaceId: UUID? = nil) async {
+        let target: DownloadStore? = if let privateSpaceId { privateStore(forSpace: privateSpaceId) } else { store }
+        let name = download.name.isEmpty ? (URL(string: download.url)?.lastPathComponent ?? "download") : download.name
+        let proposed = WKBackend.resolveDestination(for: name, in: resolvedDownloadsFolder(downloadsFolderProvider()))
+        // A save panel the user cancels saves nothing.
+        let chosen: URL? = if let chooseDestination { await chooseDestination(proposed, nil, false) } else { proposed }
+        guard let store = target, let destination = chosen else {
+            return session.cancelDownload(download.id)
+        }
+        do {
+            try lane(for: store).stitch.start(download, of: session, to: destination)
+        } catch {
+            Self.logger.error("stitch download failed to start: \(error.localizedDescription, privacy: .public)")
+            session.cancelDownload(download.id)
+        }
     }
 
     // MARK: - Extension downloads (chrome.downloads.download)
@@ -316,7 +340,13 @@ final class DownloadManager {
     /// Ends a download still in flight or paused: its backend lets go of it and observers see it interrupted.
     private func stop(id: Int64, in store: DownloadStore) {
         let lane = lane(for: store)
-        if lane.wk.isTracking(id: id) { lane.wk.cancel(id: id) } else if lane.url.isTracking(id: id) { lane.url.cancel(id: id) } else {
+        if lane.wk.isTracking(id: id) {
+            lane.wk.cancel(id: id)
+        } else if lane.url.isTracking(id: id) {
+            lane.url.cancel(id: id)
+        } else if lane.stitch.isTracking(id: id) {
+            lane.stitch.cancel(id: id)
+        } else {
             guard var item = try? store.fetch(id: id),
                   item.state == .inProgress || item.state == .paused else { return }
             item.state = .interrupted; item.error = DownloadInterruptReason.userCanceled.rawValue; item.endedAt = Date()

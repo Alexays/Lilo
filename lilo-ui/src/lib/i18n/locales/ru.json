@@ -1630,6 +1630,9 @@
 		"addressBar": "Адресная строка: {url}",
 		"noProject": "Без проекта",
 		"details": {
+			"engine": "Движок",
+			"stitchPreview": "Stitch (предварительная версия)",
+			"reloadInWebKit": "Перезагрузить в WebKit",
 			"branch": "Ветка",
 			"command": "Команда",
 			"lastCommand": "Последняя команда",
@@ -2126,6 +2129,7 @@
 		"Lilo Help": "Справка Lilo",
 		"What’s New": "Что нового",
 		"Report an Issue…": "Сообщить о проблеме…",
+		"Report a Broken Page…": "Сообщить о неработающей странице…",
 		"Your internet, in bloom.": "Ваш интернет расцветает.",
 		"Version %@": "Версия %@",
 		"Build %@": "Сборка %@",
@@ -2645,6 +2649,8 @@
 		}
 	},
 	"siteDrawer": {
+		"alwaysWebKit": "Всегда использовать WebKit для этого сайта",
+		"useWebKit": "Использовать WebKit",
 		"allPermissions": "Все разрешения",
 		"inUse": "Используется сейчас",
 		"popupsBlocked": "Заблокированы на этой странице",

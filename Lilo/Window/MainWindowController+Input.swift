@@ -349,6 +349,12 @@ extension MainWindowController {
             bridgeRouter.send(event: "zoomChanged", data: ["level": terminal.setZoom(by: zoomIn ? 1 : -1)])
             return
         }
+        if focusedEngineTab == nil, let view = tabManager.activeStitchView {
+            let zoom = view.zoom ?? context.settingsStore?.defaultZoom ?? 1
+            let next = zoomIn ? Self.pageZoomLevels.first { $0 > zoom + 0.001 } : Self.pageZoomLevels.last { $0 < zoom - 0.001 }
+            if let next { applyUserZoom(next, to: view) }
+            return
+        }
         guard let engine = focusedEngineTab else { return }
         let zoom = engine.pageZoom
         let next = zoomIn ? Self.pageZoomLevels.first { $0 > zoom + 0.001 } : Self.pageZoomLevels.last { $0 < zoom - 0.001 }
@@ -360,8 +366,20 @@ extension MainWindowController {
             bridgeRouter.send(event: "zoomChanged", data: ["level": terminal.setZoom(by: nil)])
             return
         }
+        if focusedEngineTab == nil, let view = tabManager.activeStitchView {
+            return applyUserZoom(context.settingsStore?.defaultZoom ?? 1, to: view)
+        }
         guard let engine = focusedEngineTab else { return }
         applyUserZoom(context.settingsStore?.defaultZoom ?? 1, to: engine)
+    }
+
+    /// A zoom the user asked for on a Stitch tab, kept for its site as a WebKit tab's, but in a Private Space.
+    private func applyUserZoom(_ zoom: Double, to view: StitchTabView) {
+        let defaultZoom = context.settingsStore?.defaultZoom ?? 1
+        view.setZoom(abs(zoom - defaultZoom) < 0.01 ? nil : zoom)
+        let isPrivate = tabManager.tab(for: view.id)?.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate != false
+        if !isPrivate, let host = view.url?.host { profileContext?.zoom.setZoom(zoom, forHost: host, default: defaultZoom) }
+        bridgeRouter.send(event: "zoomChanged", data: ["level": zoom])
     }
 
     /// A zoom the user asked for, as the tab's extension zoom settings allow: a disabled tab ignores
@@ -665,7 +683,8 @@ extension MainWindowController: NSUserInterfaceValidations {
             return activeTerminalView != nil || tabManager.activeTab?.agentId != nil || focusedEngineTab?.canFindAgain == true
         }
         // A terminal or Changes tab has no page for these.
-        if action == #selector(reloadCurrentPage(_:)) { return focusedEngineTab != nil }
+        if action == #selector(reloadCurrentPage(_:)) { return focusedEngineTab != nil || stitchView != nil }
+        if action == #selector(reportBrokenPage(_:)) { return ["http", "https"].contains(tabManager.activeTab?.url?.scheme) }
         if action == #selector(togglePictureInPicture(_:)) { return tabManager.activeEngineTab != nil }
         if action == #selector(printCurrentPage(_:)) { return focusedEngineTab?.wkWebView.url != nil }
         if action == #selector(toggleReader(_:)) {

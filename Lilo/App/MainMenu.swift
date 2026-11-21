@@ -228,6 +228,7 @@ extension AppDelegate {
         helpMenu.add("Diagnostics".localized, #selector(MainWindowController.openDiagnostics(_:)), icon: .diagnostics)
         helpMenu.add("Record Performance Session".localized, #selector(MainWindowController.togglePerfRecording(_:)), icon: .perfRecording)
         helpMenu.add("Report an Issue…".localized, #selector(MainWindowController.reportIssue(_:)), icon: .reportIssue)
+        helpMenu.add("Report a Broken Page…".localized, #selector(MainWindowController.reportBrokenPage(_:)), icon: .reportBrokenPage)
         NSApp.helpMenu = helpMenu
 
         NSApp.mainMenu = mainMenu

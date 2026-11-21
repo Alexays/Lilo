@@ -22,7 +22,7 @@ enum MenuIcon: CaseIterable {
     case recentlyClosed, archivedTabs, recentlyVisited, history, clearBrowsingData, nextSpace, previousSpace, previousTab, nextTab
     case goToTab, moveToSpace, clearUnpinned, webInspector, inspectElement, console, viewSource, sources, profiling
     case processManager, loadExtension, featureFlags, designSystem, chromeDevtools, hitboxOverlay, nextWaitingTerminal
-    case terminals, recentDownloads, help, whatsNew, shortcuts, onboarding, diagnostics, perfRecording, reportIssue, addExtension, manageExtensions
+    case terminals, recentDownloads, help, whatsNew, shortcuts, onboarding, diagnostics, perfRecording, reportIssue, reportBrokenPage, addExtension, manageExtensions
 
     var symbolName: String {
         switch self {
@@ -162,6 +162,7 @@ enum MenuIcon: CaseIterable {
         case .diagnostics: "stethoscope"
         case .perfRecording: "record.circle"
         case .reportIssue: "exclamationmark.bubble"
+        case .reportBrokenPage: "exclamationmark.triangle"
         case .addExtension: "plus.circle"
         case .manageExtensions: "slider.horizontal.3"
         }
