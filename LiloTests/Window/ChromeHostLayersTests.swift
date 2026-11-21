@@ -57,39 +57,15 @@ final class ChromeHostLayersTests: XCTestCase {
         chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: ["event": "probeHold"]))
         let holding = await pollUntil { held }
         XCTAssertTrue(holding, "the probe never scrolled the lists")
-        // Still: no frame presented for half a second.
+        // Still: no frame presented for half a second, within five.
         func settle() async -> Bool {
             var last = chrome.frames
-            for _ in 0..<60 {
+            for _ in 0..<10 {
                 try? await Task.sleep(for: .milliseconds(500))
                 if chrome.frames == last { return true }
                 last = chrome.frames
             }
             return false
-        }
-        // The view's backing layer renders only its contents: a plain layer in its place, with its contents and its
-        // sublayers moved in for the render, renders the whole tree.
-        func render() throws -> (pixels: [UInt8], width: Int) {
-            let root = try XCTUnwrap(chrome.layer)
-            let scale = root.contentsScale
-            let (width, height) = (Int(root.bounds.width * scale), Int(root.bounds.height * scale))
-            let bitmap = try XCTUnwrap(CGContext(
-                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-            ))
-            bitmap.scaleBy(x: scale, y: scale)
-            let mirror = CALayer()
-            mirror.frame = root.bounds
-            mirror.isGeometryFlipped = root.isGeometryFlipped
-            (mirror.contents, mirror.contentsRect, mirror.contentsGravity, mirror.contentsCenter, mirror.contentsScale) =
-                (root.contents, root.contentsRect, root.contentsGravity, root.contentsCenter, root.contentsScale)
-            let sublayers = root.sublayers ?? []
-            sublayers.forEach(mirror.addSublayer)
-            mirror.render(in: bitmap)
-            sublayers.forEach(root.addSublayer)
-            let data = try XCTUnwrap(bitmap.data)
-            return (unsafe Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: width * height * 4)), width)
         }
         // Fingers held on the trackpad mid-swipe: the pager stays between the two panes.
         let screenHeight = try XCTUnwrap(NSScreen.screens.first).frame.height
@@ -110,7 +86,7 @@ final class ChromeHostLayersTests: XCTestCase {
         let ports = try XCTUnwrap(chrome.layer?.sublayers?.last?.sublayers)
         print("HOST-LAYERS-PIXELS \(ports.count) layers, \(ports.filter { $0.mask != nil }.count) masked")
 
-        let layered = try render()
+        let layered = try Self.render(chrome)
         // Read from the surface shown: the bytes the frame still draws under the layers, which draw their ports themselves.
         let frame = try XCTUnwrap(chrome.layer?.contents as? IOSurface)
         let scale = try XCTUnwrap(chrome.layer).contentsScale
@@ -135,7 +111,7 @@ final class ChromeHostLayersTests: XCTestCase {
         let settled = await settle()
         XCTAssertTrue(settled, "the single surface never stopped drawing")
         XCTAssertNil(chrome.hostLayers)
-        let single = try render()
+        let single = try Self.render(chrome)
         XCTAssertEqual(layered.pixels.count, single.pixels.count)
         XCTAssertTrue(single.pixels.contains { $0 != 0 }, "blank frame")
         var (largest, differing, at) = (0, 0, 0)
@@ -156,5 +132,91 @@ final class ChromeHostLayersTests: XCTestCase {
         let hidden = await pollUntil { !chrome.isShown }
         XCTAssertTrue(hidden)
         XCTAssertEqual(chrome.hostLayers?.surfaceBytes, 0, "a hidden view keeps tile surfaces")
+    }
+
+    /// A scroll area scrolled a step per frame, a row changing color each step, composes through its tiles (lent surfaces,
+    /// the last one shorter than its surface) as a page drawing it into its single surface does, at every step.
+    func testScrolledLayerComposesAsTheSingleSurfaceAtEveryFrame() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        // A scroller of colored rows over an opaque background, its content not a whole number of tiles tall.
+        let probe = """
+            addEventListener("DOMContentLoaded", () => {
+              const scroller = document.createElement("div");
+              scroller.style.cssText = "position: fixed; left: 20px; top: 20px; width: 300px; height: 300px; overflow: auto; background: white; z-index: 2147483647";
+              for (let i = 0; i < 31; i++) {
+                const row = document.createElement("div");
+                row.style.cssText = `height: 37px; background: hsl(${i * 37} 70% 60%); font: 14px sans-serif`;
+                row.textContent = `Row ${i}`;
+                scroller.append(row);
+              }
+              document.documentElement.append(scroller);
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probeStep") return receive(message);
+                scroller.scrollTop = message.top;
+                scroller.children[message.row].style.background = "rgb(20 40 220)";
+                requestAnimationFrame(() => requestAnimationFrame(() => webkit.messageHandlers.lilo.postMessage({ action: "probeStepped", payload: {} })));
+              };
+            });
+            """
+        var stepped = [0, 0]
+        let views = try (0..<2).map { index in
+            let chrome = ChromeView(frame: NSRect(x: index * 400, y: 0, width: 400, height: 400))
+            chrome.usesHostLayers = index == 0
+            chrome.onMessage = { json in
+                if (try? JSONSerialization.jsonObject(with: json) as? [String: Any])?["action"] as? String == "probeStepped" { stepped[index] += 1 }
+            }
+            try XCTUnwrap(window.contentView).addSubview(chrome)
+            try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+            return chrome
+        }
+        defer { views.forEach { $0.close() } }
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let shown = await pollUntil { views.allSatisfy(\.isShown) }
+        XCTAssertTrue(shown)
+        // Past the last row: the last tile, shorter than the others, draws too.
+        for step in 0..<24 {
+            let message = try JSONSerialization.data(withJSONObject: ["event": "probeStep", "top": step * 37 + 11, "row": step + 2])
+            views.forEach { $0.deliver("receive", json: message) }
+            let drawn = await pollUntil { stepped == [step + 1, step + 1] && views.allSatisfy { !$0.isLinkRunning } }
+            XCTAssertTrue(drawn, "step \(step) never drew")
+            let hostLayers = try XCTUnwrap(views[0].hostLayers)
+            XCTAssertFalse(hostLayers.isEmpty, "no host layer at step \(step): the comparison would not cover them")
+            let (layered, single) = (try Self.render(views[0]), try Self.render(views[1]))
+            var (largest, at) = (0, 0)
+            for index in single.pixels.indices {
+                let difference = abs(Int(layered.pixels[index]) - Int(single.pixels[index]))
+                if difference > largest { (largest, at) = (difference, index / 4) }
+            }
+            XCTAssertLessThanOrEqual(largest, 1, "step \(step): largest difference \(largest) at \(at % layered.width),\(at / layered.width)")
+            if largest > 1 { break }
+        }
+    }
+
+    /// The view's backing layer renders only its contents: a plain layer in its place, with its contents and its
+    /// sublayers moved in for the render, renders the whole tree.
+    private static func render(_ chrome: ChromeView) throws -> (pixels: [UInt8], width: Int) {
+        let root = try XCTUnwrap(chrome.layer)
+        let scale = root.contentsScale
+        let (width, height) = (Int(root.bounds.width * scale), Int(root.bounds.height * scale))
+        let bitmap = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ))
+        bitmap.scaleBy(x: scale, y: scale)
+        let mirror = CALayer()
+        mirror.frame = root.bounds
+        mirror.isGeometryFlipped = root.isGeometryFlipped
+        (mirror.contents, mirror.contentsRect, mirror.contentsGravity, mirror.contentsCenter, mirror.contentsScale) =
+            (root.contents, root.contentsRect, root.contentsGravity, root.contentsCenter, root.contentsScale)
+        let sublayers = root.sublayers ?? []
+        sublayers.forEach(mirror.addSublayer)
+        mirror.render(in: bitmap)
+        sublayers.forEach(root.addSublayer)
+        let data = try XCTUnwrap(bitmap.data)
+        return (unsafe Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: width * height * 4)), width)
     }
 }

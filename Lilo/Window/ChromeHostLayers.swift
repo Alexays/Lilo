@@ -247,6 +247,9 @@ import StitchC
                 (held.surface, held.spares, held.address, held.lent) = (lent, [], address, true)
                 held.layer.backgroundColor = nil
                 held.layer.contents = lent
+                // A lent surface is a whole tile tall: the last tile, shorter, shows its top rows only.
+                let shown = CGRect(x: 0, y: 0, width: 1, height: CGFloat(rows) / CGFloat(lent.height))
+                if held.layer.contentsRect != shown { held.layer.contentsRect = shown }
                 replaced += 1
                 continue
             }
@@ -282,6 +285,8 @@ import StitchC
             (held.surface, held.address) = (surface, address)
             held.layer.backgroundColor = nil
             held.layer.contents = surface
+            let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+            if held.layer.contentsRect != whole { held.layer.contentsRect = whole }
             replaced += 1
         }
         for (index, gone) in kept.tiles where !present.contains(index) {
