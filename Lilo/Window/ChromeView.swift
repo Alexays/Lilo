@@ -347,7 +347,11 @@ final class ChromeView: NSView {
         guard let back = free else { return }
         let age = presented[back] == 0 ? 0 : UInt32(frames + 1 - presented[back])
         var damage: StitchRect?
-        run { damage = try page?.draw(into: surfaces[back], age: age, time: time) }
+        run {
+            guard let page else { return }
+            try hostLayers?.lend(page: page)
+            damage = try page.draw(into: surfaces[back], age: age, time: time)
+        }
         guard let damage, let layer else { return }
         frames += 1
         presented[back] = frames
@@ -483,8 +487,10 @@ final class ChromeView: NSView {
             let kept = failed || !surfaces.indices.contains(front) ? [] : [surfaces[front]]
             (surfaces, presented, front) = (kept, kept.map { _ in 0 }, 0)
             if kept.isEmpty { layer?.contents = nil }
-            hostLayers?.reset()
-            run { try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN) }
+            run {
+                if let page { try hostLayers?.reset(page: page) }
+                try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
+            }
             schedule()
         }
     }
@@ -495,7 +501,7 @@ final class ChromeView: NSView {
         guard let page, bounds.width >= 1, bounds.height >= 1 else { return }
         let backing = unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         // The tiles of another scale come whole with the next frame.
-        if layer?.contentsScale != backing { hostLayers?.reset() }
+        if layer?.contentsScale != backing { run { try hostLayers?.reset(page: page) } }
         layer?.contentsScale = backing
         run {
             try page.resize(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: backing)

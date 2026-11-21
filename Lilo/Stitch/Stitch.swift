@@ -217,6 +217,17 @@ final class StitchScriptPage {
     /// With `on`, the host composites the page's retained layers over the frame (`hostLayers`, `hostTiles`).
     func setHostLayers(_ on: Bool) throws { try StitchError.check(stitch_page_set_host_layers(handle, on ? 1 : 0)) }
 
+    /// Lends the next draw `surfaces`, locked, in the frame's format, to draw the host layers' tiles into.
+    func lendSurfaces(_ surfaces: [IOSurface]) throws {
+        let targets = unsafe surfaces.map { surface in
+            unsafe StitchTarget(
+                size: UInt32(MemoryLayout<StitchTarget>.stride), width: UInt32(surface.width), height: UInt32(surface.height),
+                format: STITCH_FORMAT_BGRA8, pixels: surface.baseAddress.assumingMemoryBound(to: UInt8.self), stride: surface.bytesPerRow, age: 0
+            )
+        }
+        try targets.withUnsafeBufferPointer { try StitchError.check(unsafe stitch_page_lend_surfaces(handle, $0.baseAddress, $0.count)) }
+    }
+
     /// Writes the host layers of the last draw into `layers`, as many as fit; returns how many there are.
     func hostLayers(into layers: inout [StitchHostLayer]) throws -> Int {
         var count = 0
