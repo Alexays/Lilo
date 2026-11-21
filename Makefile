@@ -596,12 +596,17 @@ stitch-build-source:
 			[ -f "$$archive" ] || { echo "make stitch-build-source: no V8 archive $$archive: run make v8-archive in $(STITCH_DIR)." >&2; exit 1; }; \
 			export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$pin"; \
 		fi; \
-		(cd '$(STITCH_DIR)' && CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" \
-			$$slot cargo rustc -p stitch-embed --profile embed --locked --crate-type staticlib --target $$arch-apple-darwin); \
+		(cd '$(STITCH_DIR)' && export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" \
+			&& $$slot cargo rustc -p stitch-embed --profile embed --locked --features hosted --crate-type staticlib --target $$arch-apple-darwin \
+			&& $$slot cargo build -p stitch-helper -p stitch-media --profile embed --locked --target $$arch-apple-darwin); \
 	done; \
-	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/lib Vendor/StitchEmbed/include; \
+	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/lib Vendor/StitchEmbed/include Vendor/StitchEmbed/bin; \
 	lipo -create "$$target/aarch64-apple-darwin/embed/libstitch_embed.a" "$$target/x86_64-apple-darwin/embed/libstitch_embed.a" \
 		-output Vendor/StitchEmbed/lib/libstitch_embed.a; \
+	for program in stitch-helper stitch-media; do \
+		lipo -create "$$target/aarch64-apple-darwin/embed/$$program" "$$target/x86_64-apple-darwin/embed/$$program" \
+			-output Vendor/StitchEmbed/bin/$$program; \
+	done; \
 	/bin/cp -f '$(STITCH_DIR)/crates/stitch-embed/include/stitch.h' Vendor/StitchEmbed/include/; \
 	printf 'module StitchC {\n    header "stitch.h"\n    export *\n}\n' > Vendor/StitchEmbed/include/module.modulemap; \
 	/bin/cp -f '$(STITCH_DIR)/LICENSE' '$(STITCH_DIR)/THIRD-PARTY-NOTICES.md' Vendor/StitchEmbed/; \
