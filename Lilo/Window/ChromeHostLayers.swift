@@ -48,8 +48,9 @@ import StitchC
     private var retired: [IOSurface] = []
     /// The free surfaces lent to the next draw, locked, by the address of their memory.
     private var lending: [UInt: IOSurface] = [:]
-    /// The scroll areas' tile sizes at the last update, which `lend` lends surfaces of.
-    private var sizes: Set<Size> = []
+    /// The scroll areas' tile sizes at the last update, each with the number of its tiles that update redrew: what
+    /// `lend` lends surfaces for.
+    private var redrawn: [Size: Int] = [:]
     private var layers = unsafe [StitchHostLayer](repeating: StitchHostLayer(), count: 64)
     private var tiles = unsafe [StitchHostTile](repeating: StitchHostTile(), count: 256)
     /// The bytes the last update copied into surfaces, for the frame trace.
@@ -76,17 +77,17 @@ import StitchC
         return (shown + pool.values.joined() + lending.values + retired).reduce(0) { $0 + $1.allocationSize }
     }
 
-    /// Lends the next draw two free surfaces of each scroll area's tile size: only those the window server stopped
-    /// reading, as the engine may write any lent surface.
+    /// Lends the next draw free surfaces of each scroll area's tile size, as many as the last draw redrew tiles of it,
+    /// one to four: only those the window server stopped reading, as the engine may write any lent surface.
     func lend(page: StitchScriptPage) throws {
         for surface in retired where !surface.isInUse { keep(surface, locked: false) }
         retired.removeAll { !$0.isInUse }
         for surface in lending.values { keep(surface, locked: true) }
         lending = [:]
-        guard !sizes.isEmpty else { return }
+        guard !redrawn.isEmpty else { return }
         var lent: [IOSurface] = []
-        for size in sizes {
-            for _ in 0..<2 {
+        for (size, tiles) in redrawn {
+            for _ in 0..<min(max(tiles, 1), 4) {
                 let surface = try take(size)
                 lending[UInt(bitPattern: unsafe surface.baseAddress)] = surface
                 lent.append(surface)
@@ -98,7 +99,7 @@ import StitchC
     /// Lays out the layers of the page's last draw at `scale` device pixels per point, in the caller's transaction.
     func update(page: StitchScriptPage, bounds: CGRect, scale: CGFloat) throws {
         bytesCopied = 0
-        sizes = []
+        redrawn = [:]
         let count = try unsafe page.hostLayers(into: &layers)
         if stage.frame != bounds { stage.frame = bounds }
         var seen: [Key] = []
@@ -108,8 +109,6 @@ import StitchC
                 Key(area: layer.area, sticky: layer.sticky), layer.content, layer.delta, layer.port, Int(layer.tile_rows), layer.mask
             )
             seen.append(key)
-            // Sticky boxes, small and seldom drawn, stay in the engine's memory.
-            if key.sticky == 0 { sizes.insert(Size(width: Int(content.2 - content.0), height: tileRows)) }
             let kept = self.kept[key] ?? make(key)
             let frame = CGRect(
                 x: CGFloat(port.0) / scale, y: CGFloat(port.1) / scale, width: CGFloat(port.2 - port.0) / scale, height: CGFloat(port.3 - port.1) / scale
@@ -118,7 +117,9 @@ import StitchC
             let origin = CGPoint(x: CGFloat(content.0 - delta.0 - port.0) / scale, y: CGFloat(content.1 - delta.1 - port.1) / scale)
             if kept.content.position != origin { kept.content.position = origin }
             unsafe mask(kept, alpha, width: Int(port.2 - port.0), height: Int(port.3 - port.1))
-            try lay(kept, index, width: Int(content.2 - content.0), height: Int(content.3 - content.1), tileRows: tileRows, page: page, scale: scale)
+            let tiles = try lay(kept, index, width: Int(content.2 - content.0), height: Int(content.3 - content.1), tileRows: tileRows, page: page, scale: scale)
+            // Sticky boxes, small and seldom drawn, stay in the engine's memory.
+            if key.sticky == 0 { redrawn[Size(width: Int(content.2 - content.0), height: tileRows), default: 0] += tiles }
         }
         for key in Set(kept.keys).subtracting(seen) {
             guard let gone = kept.removeValue(forKey: key) else { continue }
@@ -137,7 +138,7 @@ import StitchC
         try page.setHostLayers(false)
         stage.sublayers = nil
         dropPool()
-        (kept, order, retired, sizes) = ([:], [], [], [])
+        (kept, order, retired, redrawn) = ([:], [], [], [:])
         try page.setHostLayers(true)
     }
 
@@ -203,12 +204,14 @@ import StitchC
 
     /// The kept tiles of `layer`. A tile drawn into a lent surface shows it; of one in the engine's memory, the rows the
     /// engine drew and those the surface written missed are copied into a surface the window server does not read. Either
-    /// replaces the tile's surface: a new contents is what makes Core Animation show the change.
-    private func lay(_ kept: Kept, _ layer: Int, width: Int, height: Int, tileRows: Int, page: StitchScriptPage, scale: CGFloat) throws {
+    /// replaces the tile's surface: a new contents is what makes Core Animation show the change. Returns how many it
+    /// replaced.
+    private func lay(_ kept: Kept, _ layer: Int, width: Int, height: Int, tileRows: Int, page: StitchScriptPage, scale: CGFloat) throws -> Int {
         let listed = try unsafe page.hostTiles(layer: layer, into: &tiles)
         let size = CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
         if kept.content.bounds.size != size { kept.content.bounds.size = size }
         var present = Set<UInt32>()
+        var replaced = 0
         for listing in unsafe 0..<min(listed, tiles.count) {
             let tile = unsafe tiles[listing]
             let (number, kind, drawnRows, color, pointer) = unsafe (tile.index, tile.kind, tile.drawn, tile.color, tile.pixels)
@@ -244,6 +247,7 @@ import StitchC
                 (held.surface, held.spares, held.address, held.lent) = (lent, [], address, true)
                 held.layer.backgroundColor = nil
                 held.layer.contents = lent
+                replaced += 1
                 continue
             }
             if held.lent {
@@ -278,12 +282,14 @@ import StitchC
             (held.surface, held.address) = (surface, address)
             held.layer.backgroundColor = nil
             held.layer.contents = surface
+            replaced += 1
         }
         for (index, gone) in kept.tiles where !present.contains(index) {
             retired += [gone.surface].compactMap { $0 } + gone.spares.map(\.surface)
             gone.layer.removeFromSuperlayer()
             kept.tiles[index] = nil
         }
+        return replaced
     }
 
     /// A free surface of `size`, locked.
