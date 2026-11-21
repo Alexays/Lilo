@@ -728,7 +728,8 @@ final class ChromeWindowFeatureTests: XCTestCase {
             ))
             NSApp.sendEvent(event)
             shown.chrome.mouseMoved(with: event)
-            _ = await pollUntil { !shown.chrome.isLinkRunning }
+            // The move's cursor comes with the frame or the task due now it waits for, not with a later timer's.
+            _ = await pollUntil { !shown.chrome.isLinkRunning && (shown.chrome.timer == nil || shown.chrome.timerDeadline > StitchScriptPage.now + 50_000_000) }
             guard shown.chrome.takesPoint(point) else { return (NSCursor.current, .arrow, "content") }
             let hit = try await shown.evaluate(.elementAt, point.x, point.y) as? [Any]
             let css = hit?[1] as? String ?? ""

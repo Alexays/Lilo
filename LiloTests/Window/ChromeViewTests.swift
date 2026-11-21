@@ -730,7 +730,8 @@ final class ChromeViewTests: XCTestCase {
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                 clickCount: 0, pressure: 0
             )))
-            _ = await pollUntil { !chrome.isLinkRunning }
+            // The move's cursor comes with the frame or the task due now it waits for, not with a later timer's.
+            _ = await pollUntil { !chrome.isLinkRunning && (chrome.timer == nil || chrome.timerDeadline > StitchScriptPage.now + 50_000_000) }
             return NSCursor.current
         }
 

@@ -37,7 +37,7 @@ final class ChromeView: NSView {
     var isLinkRunning: Bool { link.map { !$0.isPaused } ?? false }
     private(set) var timer: DispatchSourceTimer?
     /// The page's time the pending timer fires at.
-    private var timerDeadline: UInt64 = 0
+    private(set) var timerDeadline: UInt64 = 0
     private(set) var isShown = false
     private(set) var failed = false
     private var pointerInside = false
