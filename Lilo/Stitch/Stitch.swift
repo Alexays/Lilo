@@ -60,9 +60,8 @@ final class StitchContextRef {
             let text = unsafe String(bytes: UnsafeRawBufferPointer(start: message, count: length), encoding: .utf8) ?? ""
             if level == STITCH_LOG_ERROR { logger.error("\(text, privacy: .private)") } else { logger.info("\(text, privacy: .private)") }
         }
-        // One thread: the chrome's frames are small, and a pool's threads only add their stacks and caches. JIT on: the
-        // entitlements grant com.apple.security.cs.allow-jit.
-        var options = unsafe StitchContextOptions(size: UInt32(MemoryLayout<StitchContextOptions>.stride), threads: 1, log: log, user: nil, flags: 0)
+        // JIT on: the entitlements grant com.apple.security.cs.allow-jit.
+        var options = unsafe StitchContextOptions(size: UInt32(MemoryLayout<StitchContextOptions>.stride), log: log, user: nil, flags: 0)
         var handle: StitchContext = 0
         try StitchError.check(unsafe stitch_context_create_with(&options, &handle))
         self.handle = handle
@@ -164,11 +163,7 @@ final class StitchScriptPage {
 
     func setColorScheme(dark: Bool) throws { try StitchError.check(stitch_page_set_color_scheme(handle, dark ? 1 : 0)) }
 
-    func trim(_ level: StitchTrim) throws { try StitchError.check(stitch_page_trim(handle, level)) }
-
     func setLowPower(_ on: Bool) throws { try StitchError.check(stitch_page_set_low_power(handle, on ? 1 : 0)) }
-
-    func setScrollPhysics(_ physics: StitchScrollPhysics) throws { try StitchError.check(stitch_page_set_scroll_physics(handle, physics)) }
 
     func setReducedMotion(_ reduce: Bool) throws { try StitchError.check(stitch_page_set_reduced_motion(handle, reduce ? 1 : 0)) }
 
@@ -304,7 +299,8 @@ final class StitchScriptPage {
                     modifiers: input.modifiers, key: StitchText(text: key, length: input.key.utf8.count),
                     code: StitchText(text: code, length: input.code.utf8.count), location: 0, repeat: input.isRepeat ? 1 : 0,
                     timestamp_ns: input.timestamp, flags: input.isHost ? UInt32(STITCH_INPUT_FLAG_HOST) : 0,
-                    commands: StitchText(text: commands, length: input.commands.utf8.count), wheel_phase: input.wheelPhase.rawValue
+                    commands: StitchText(text: commands, length: input.commands.utf8.count), wheel_phase: input.wheelPhase.rawValue,
+                    html: StitchText()
                 )
                 return unsafe stitch_page_input(handle, &event)
             } }

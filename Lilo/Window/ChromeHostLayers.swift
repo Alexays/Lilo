@@ -1,4 +1,3 @@
-import Accelerate
 import IOSurface
 import QuartzCore
 import StitchC
@@ -207,16 +206,9 @@ import StitchC
             let (from, to) = (Int(spare.missing.0), Int(spare.missing.1))
             let surface = spare.surface
             unsafe surface.lock(options: [], seed: nil)
-            var source = unsafe vImage_Buffer(
-                data: UnsafeMutableRawPointer(mutating: pixels + from * width * 4), height: vImagePixelCount(to - from),
-                width: vImagePixelCount(width), rowBytes: width * 4
-            )
-            var target = unsafe vImage_Buffer(
-                data: surface.baseAddress + from * surface.bytesPerRow, height: vImagePixelCount(to - from),
-                width: vImagePixelCount(width), rowBytes: surface.bytesPerRow
-            )
-            // Premultiplied RGBA to the surface's BGRA.
-            _ = unsafe vImagePermuteChannels_ARGB8888(&source, &target, [2, 1, 0, 3], vImage_Flags(kvImageNoFlags))
+            for row in from..<to {
+                unsafe (surface.baseAddress + row * surface.bytesPerRow).copyMemory(from: pixels + row * width * 4, byteCount: width * 4)
+            }
             unsafe surface.unlock(options: [], seed: nil)
             bytesCopied += width * (to - from) * 4
             if let old = held.surface { held.spares.append((old, drawn)) }

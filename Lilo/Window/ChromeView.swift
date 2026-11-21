@@ -144,7 +144,6 @@ final class ChromeView: NSView {
         try page.startClock()
         try page.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
         try page.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled)
-        try page.setScrollPhysics(STITCH_SCROLL_PHYSICS_PLATFORM)
         try page.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         try page.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         self.page = page
@@ -461,7 +460,8 @@ final class ChromeView: NSView {
     }
 
     /// Visible: surfaces, and a whole frame at once. Hidden or occluded: the shown frame stays, the other surfaces go,
-    /// the page frees what it rebuilds on demand and its timers keep running, as the chrome follows the browser's state.
+    /// the page frees what it rebuilds on demand a minute later and its timers keep running, as the chrome follows the
+    /// browser's state.
     private func updateVisibility() {
         let shown = unsafe !failed && !isHiddenOrHasHiddenAncestor && window.map { $0.occlusionState.contains(.visible) } == true
         guard shown != isShown else { return }
@@ -480,15 +480,11 @@ final class ChromeView: NSView {
             stopLink()
             releaseBack?.cancel()
             releaseBack = nil
-            // The trim below makes the next frame whole whatever its age.
             let kept = failed || !surfaces.indices.contains(front) ? [] : [surfaces[front]]
             (surfaces, presented, front) = (kept, kept.map { _ in 0 }, 0)
             if kept.isEmpty { layer?.contents = nil }
             hostLayers?.reset()
-            run {
-                try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
-                try page?.trim(STITCH_TRIM_FRAME)
-            }
+            run { try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN) }
             schedule()
         }
     }

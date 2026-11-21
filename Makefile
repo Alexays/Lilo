@@ -48,7 +48,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
 # makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := 147158c5c4e04a29cddd324e5715c6292773e502
+STITCH_COMMIT := bd79c0f1eac786da70386c94d025f04c9d994cfe
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # stitch-build-source's Stitch checkout, and cargo's target directory (empty: the checkout's own target/).
@@ -568,7 +568,9 @@ stitch-build:
 # v8 crate's prebuilt archive, which its build script refuses for x86_64 on Apple silicon (it expects the arm64 checksum). Stitch's `embed` profile unwinds, turning an
 # engine panic into an error code where `release` would abort the app. Each build takes one of Stitch's build slots
 # when STITCH_BUILD_SLOTS names their directory. No sccache: it serves the v8 crate from its cache without hashing the
-# V8 archive bundled into it, so a changed archive would not be linked.
+# V8 archive bundled into it, so a changed archive would not be linked. The v8 crate publishes no binding for its sandbox
+# on macOS: as Stitch's Makefile does, both CPUs take the one of pointer compression alone, which differs only in what
+# Stitch does not read.
 ## Build Stitch's universal embedding library from STITCH_DIR at STITCH_COMMIT with cargo, instead of downloading it
 stitch-build-source:
 	@command -v cargo >/dev/null || { echo "make stitch-build-source: building Stitch needs Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
@@ -581,6 +583,10 @@ stitch-build-source:
 		|| { echo "make stitch-build-source: run 'rustup target add aarch64-apple-darwin x86_64-apple-darwin' in $(STITCH_DIR)." >&2; exit 1; }; \
 	target='$(abspath $(or $(STITCH_TARGET_DIR),$(STITCH_DIR)/target))'; \
 	slot=; [ -x '$(STITCH_DIR)/scripts/build-slot.sh' ] && slot=scripts/build-slot.sh; \
+	v8=$$(sed -n '/^name = "v8"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' '$(STITCH_DIR)/Cargo.lock'); \
+	binding=$$(ls $${CARGO_HOME:-$$HOME/.cargo}/registry/src/*/v8-$$v8/gen/src_binding_ptrcomp_release_aarch64-apple-darwin.rs 2>/dev/null | head -1); \
+	if [ -n "$$binding" ]; then export RUSTY_V8_SRC_BINDING_PATH="$$binding"; \
+	else export RUSTY_V8_SRC_BINDING_URL=https://github.com/denoland/rusty_v8/releases/download/v$$v8/src_binding_ptrcomp_release_aarch64-apple-darwin.rs; fi; \
 	for arch in aarch64 x86_64; do \
 		pin=$$(sed -n "s/^V8_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
 		[ $$arch = x86_64 ] && [ -z "$$pin" ] && pin='$(V8_ARCHIVE_SHA256_X86_64)'; \
