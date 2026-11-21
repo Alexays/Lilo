@@ -816,7 +816,7 @@ final class ChromeView: NSView {
     }
 
     /// Where the wheel is in the trackpad gesture: the fingers' phase, then the momentum after them; a mouse wheel has neither.
-    private static func wheelPhase(_ event: NSEvent) -> StitchWheelPhase {
+    static func wheelPhase(_ event: NSEvent) -> StitchWheelPhase {
         switch event.momentumPhase {
         case .began: return STITCH_WHEEL_PHASE_MOMENTUM_BEGAN
         case .changed: return STITCH_WHEEL_PHASE_MOMENTUM_CHANGED
@@ -881,7 +881,7 @@ final class ChromeView: NSView {
         return input
     }
 
-    private static func modifierBits(_ flags: NSEvent.ModifierFlags) -> UInt32 {
+    static func modifierBits(_ flags: NSEvent.ModifierFlags) -> UInt32 {
         (flags.contains(.shift) ? UInt32(STITCH_MODIFIER_SHIFT) : 0)
             | (flags.contains(.control) ? UInt32(STITCH_MODIFIER_CONTROL) : 0)
             | (flags.contains(.option) ? UInt32(STITCH_MODIFIER_ALT) : 0)
@@ -1119,13 +1119,13 @@ final class ChromeView: NSView {
     }
 
     /// The DOM `key` of the keys that type no character.
-    private static let keyNames: [UInt16: String] = [
+    static let keyNames: [UInt16: String] = [
         36: "Enter", 76: "Enter", 48: "Tab", 51: "Backspace", 53: "Escape", 117: "Delete", 115: "Home", 119: "End",
         116: "PageUp", 121: "PageDown", 123: "ArrowLeft", 124: "ArrowRight", 125: "ArrowDown", 126: "ArrowUp"
     ]
 
     /// The DOM `code` of each key of an ANSI keyboard, by macOS virtual key code.
-    private static let codes: [UInt16: String] = {
+    static let codes: [UInt16: String] = {
         var codes: [UInt16: String] = [
             36: "Enter", 76: "NumpadEnter", 48: "Tab", 49: "Space", 51: "Backspace", 53: "Escape", 117: "Delete", 115: "Home",
             119: "End", 116: "PageUp", 121: "PageDown", 123: "ArrowLeft", 124: "ArrowRight", 125: "ArrowDown", 126: "ArrowUp",

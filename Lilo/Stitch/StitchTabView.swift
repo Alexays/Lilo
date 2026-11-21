@@ -1,0 +1,509 @@
+import AppKit
+import IOSurface
+import OSLog
+import QuartzCore
+import StitchC
+
+/// A web tab on Stitch: its page runs in a sandboxed helper of its profile's session, and this view shows the frames
+/// the helper draws, in IOSurfaces the layer shows as they are, and sends it the user's input. It draws only when the
+/// page asks for a frame and is shown; it runs nothing at idle.
+@MainActor
+final class StitchTabView: NSView {
+    let id: UUID
+    let session: StitchSessionRef
+    private(set) var page: StitchHostedPage?
+    private(set) var url: URL?
+    private(set) var title = ""
+    private(set) var isLoading = false
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
+    /// Why the helper stopped or the last navigation failed, empty while it shows a page.
+    private(set) var failure = ""
+    /// The URL, title, loading or history changed.
+    var onChange: ((StitchTabView) -> Void)?
+    /// The page asked for `url` in another tab, a window or another app: `opening` is its index in the page's last take,
+    /// for `StitchHostedPage(opening:of:)`.
+    var onOpen: ((StitchTabView, _ url: URL, _ opening: Int, _ inBackground: Bool) -> Void)?
+
+    private(set) var surfaces: [IOSurface] = []
+    private var presented: [Int] = []
+    private(set) var frames = 0
+    private var front = 0
+    private var link: CADisplayLink?
+    var isLinkRunning: Bool { link.map { !$0.isPaused } ?? false }
+    private(set) var isShown = false
+    private var pageSize = (width: 0, height: 0)
+    private var lastModifiers: UInt32 = 0
+    /// The left button went down with Control, AppKit's secondary click: the page gets the right button until it is up.
+    private var controlClick = false
+    private var keyCommands: [String]?
+    private var keyTextCalls: [() -> Void] = []
+    private var markedText = ""
+    var pasteboard = NSPasteboard.general
+    private static let surfaceCount = 3
+    private static let logger = Logger(liloCategory: "stitch-tab")
+
+    init(id: UUID, session: StitchSessionRef, frame: NSRect = NSRect(x: 0, y: 0, width: 800, height: 600)) {
+        self.id = id
+        self.session = session
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        layer?.contentsGravity = .topLeft
+        layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+        session.add(self)
+        NotificationCenter.default.addObserver(self, selector: #selector(powerStateChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(accessibilityDisplayChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private var scale: CGFloat { unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
+
+    // MARK: Navigation
+
+    /// Loads `url` in a new page of the session, which takes this one's place.
+    func load(_ url: URL) {
+        adopt { try StitchHostedPage(session: session, url: url.absoluteString, width: Int(bounds.width), height: Int(bounds.height), scale: scale) }
+        self.url = url
+        isLoading = true
+        onChange?(self)
+    }
+
+    /// Shows navigation `index` of `opener`'s last take to `url`, opened as the asking document's request.
+    func open(_ index: Int, of opener: StitchHostedPage, url: URL) {
+        adopt { try StitchHostedPage(opening: index, of: opener, width: Int(bounds.width), height: Int(bounds.height), scale: scale) }
+        self.url = url
+        isLoading = true
+        onChange?(self)
+    }
+
+    private func adopt(_ make: () throws -> StitchHostedPage) {
+        do {
+            page = try make()
+            failure = ""
+        } catch {
+            page = nil
+            failure = String(describing: error)
+            Self.logger.error("stitch tab could not load: \(String(describing: error), privacy: .public)")
+            return
+        }
+        // The whole frame of the new page comes with its first draw.
+        presented = presented.map { _ in 0 }
+        run {
+            try page?.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled)
+            try page?.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            try page?.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+            try page?.setColorScheme(dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+            try page?.setLifecycle(isShown ? (unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE)
+                                       : STITCH_LIFECYCLE_HIDDEN)
+        }
+        resizePage()
+    }
+
+    func goBack() { run { _ = try page?.go(-1) } }
+    func goForward() { run { _ = try page?.go(1) } }
+    func reload() { run { try page?.reload() } }
+    func stopLoading() { run { try page?.stop() } }
+
+    func close() {
+        stopLink()
+        link?.invalidate()
+        link = nil
+        page = nil
+        surfaces = []
+        layer?.contents = nil
+    }
+
+    /// Reads what the session's pump brought: the page's state, address, title, history and the navigations it asks of
+    /// the host, then arms a frame if it wants one.
+    func sessionDidPump() {
+        guard let page else { return }
+        var next = (url: url, title: title, loading: isLoading, back: canGoBack, forward: canGoForward, failure: failure)
+        var navigations: [StitchScriptPage.Navigation] = []
+        run {
+            let state = try page.state()
+            let history = try page.history()
+            next.loading = state == UInt32(STITCH_HOSTED_LOADING.rawValue) || history.navigating
+            next.back = history.index > 0
+            next.forward = history.index + 1 < history.count
+            next.failure = try page.failure()
+            if state == UInt32(STITCH_HOSTED_LIVE.rawValue) {
+                let address = try page.url()
+                if !address.isEmpty { next.url = URL(string: address) ?? next.url }
+                next.title = try page.title()
+                navigations = try page.takeNavigations()
+            }
+        }
+        if (next.url, next.title, next.loading, next.back, next.forward, next.failure) != (url, title, isLoading, canGoBack, canGoForward, failure) {
+            (url, title, isLoading, canGoBack, canGoForward, failure) = (next.url, next.title, next.loading, next.back, next.forward, next.failure)
+            onChange?(self)
+        }
+        for (index, navigation) in navigations.enumerated() { follow(navigation, index: index) }
+        schedule()
+    }
+
+    /// What the page did not load itself: a link or window for another browsing context, a move through the history past
+    /// its own entries. Command opens a link in the background, as everywhere in Lilo.
+    private func follow(_ navigation: StitchScriptPage.Navigation, index: Int) {
+        switch navigation.kind {
+        case STITCH_NAVIGATION_TRAVERSE:
+            run { _ = try page?.go(Int32(navigation.target) ?? 0) }
+        case STITCH_NAVIGATION_LINK, STITCH_NAVIGATION_OPEN, STITCH_NAVIGATION_FORM:
+            // A window the page opened without the user's click is refused, as WebKit's popup blocking does.
+            guard navigation.isUser, let url = URL(string: navigation.url) else { return }
+            let meta = lastModifiers & UInt32(STITCH_MODIFIER_META) != 0
+            onOpen?(self, url, index, meta && lastModifiers & UInt32(STITCH_MODIFIER_SHIFT) == 0)
+        default:
+            Self.logger.info("stitch tab: navigation kind \(navigation.kind.rawValue) not followed yet")
+        }
+    }
+
+    // MARK: Frames
+
+    /// Arms the display link while the shown page wants frames, and nothing else.
+    func schedule() {
+        var wake: StitchWake?
+        run { wake = try page?.wake() }
+        if wake?.title_changed != 0, let page {
+            var tip = ""
+            run { tip = try page.pointerTitle() }
+            if toolTip ?? "" != tip { toolTip = tip.isEmpty ? nil : tip }
+        }
+        if wake?.kind == STITCH_WAKE_NEXT_FRAME, isShown { startLink() } else { stopLink() }
+    }
+
+    private func startLink() {
+        if let link {
+            link.isPaused = false
+        } else {
+            let link = displayLink(target: self, selector: #selector(tick))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+    }
+
+    private func stopLink() {
+        guard let link, !link.isPaused else { return }
+        link.isPaused = true
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        drawFrame(at: UInt64(link.targetTimestamp * 1_000_000_000))
+        schedule()
+    }
+
+    /// Draws into the first surface the window server no longer reads, else waits for the next tick.
+    private func drawFrame(at time: UInt64) {
+        guard isShown, let page, !surfaces.isEmpty,
+              let back = surfaces.indices.first(where: { ($0 != front || frames == 0) && !surfaces[$0].isInUse }) else { return }
+        let age = presented[back] == 0 ? 0 : UInt32(frames + 1 - presented[back])
+        var damage: StitchRect?
+        run { damage = try page.draw(into: surfaces[back], age: age, time: time) }
+        guard damage != nil, let layer else { return }
+        frames += 1
+        presented[back] = frames
+        front = back
+        let surface = surfaces[back]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = surface
+        layer.contentsRect = CGRect(
+            x: 0, y: 0, width: CGFloat(pageSize.width) / CGFloat(surface.width), height: CGFloat(pageSize.height) / CGFloat(surface.height)
+        )
+        CATransaction.commit()
+    }
+
+    // MARK: Visibility and size
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        let center = NotificationCenter.default
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.removeObserver(self, name: name, object: nil)
+        }
+        guard let newWindow else { return }
+        center.addObserver(self, selector: #selector(occlusionChanged), name: NSWindow.didChangeOcclusionStateNotification, object: newWindow)
+        center.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didBecomeKeyNotification, object: newWindow)
+        center.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didResignKeyNotification, object: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        // The link holds the view: it goes with the window.
+        if unsafe window == nil {
+            link?.invalidate()
+            link = nil
+        }
+        updateVisibility()
+    }
+    override func viewDidHide() { updateVisibility() }
+    override func viewDidUnhide() { updateVisibility() }
+    @objc private func occlusionChanged() { updateVisibility() }
+    override func viewDidChangeBackingProperties() { resizePage() }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        resizePage()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+        run { try page?.setColorScheme(dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+        schedule()
+    }
+
+    @objc private func windowKeyChanged() {
+        guard isShown else { return }
+        run { try page?.setLifecycle(unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE) }
+        if unsafe window?.firstResponder === self {
+            send(makeInput(unsafe window?.isKeyWindow == true ? STITCH_INPUT_WINDOW_FOCUS : STITCH_INPUT_WINDOW_BLUR, nil))
+        }
+    }
+
+    /// Shown: surfaces and a whole frame. Hidden: the shown frame stays, the other surfaces go, and the page is hidden,
+    /// its helper freeing what drawing keeps.
+    private func updateVisibility() {
+        let shown = unsafe !isHiddenOrHasHiddenAncestor && window.map { $0.occlusionState.contains(.visible) } == true
+        guard shown != isShown else { return }
+        isShown = shown
+        if shown {
+            run { try page?.setLifecycle(unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE) }
+            resizePage()
+        } else {
+            stopLink()
+            let kept = surfaces.indices.contains(front) ? [surfaces[front]] : []
+            (surfaces, presented, front) = (kept, kept.map { _ in 0 }, 0)
+            run { try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN) }
+        }
+        schedule()
+    }
+
+    /// The viewport follows the view's size while hidden too, so a tab shown later needs no relayout.
+    private func resizePage() {
+        guard let page, bounds.width >= 1, bounds.height >= 1 else { return }
+        let backing = scale
+        layer?.contentsScale = backing
+        run {
+            try page.resize(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: backing)
+            pageSize = try page.deviceSize()
+            if isShown, surfaces.count < Self.surfaceCount || surfaces.contains(where: { $0.width < pageSize.width || $0.height < pageSize.height }) {
+                surfaces = try (0..<Self.surfaceCount).map { _ in try ChromeView.makeSurface(width: pageSize.width, height: pageSize.height) }
+            }
+            presented = Array(repeating: 0, count: surfaces.count)
+        }
+        schedule()
+    }
+
+    // MARK: Input
+
+    override func becomeFirstResponder() -> Bool {
+        if unsafe window?.isKeyWindow == true { send(makeInput(STITCH_INPUT_WINDOW_FOCUS, nil)) }
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        unmarkText()
+        send(makeInput(STITCH_INPUT_WINDOW_BLUR, nil))
+        return true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) { send(makeInput(STITCH_INPUT_POINTER_MOVE, event)) }
+    override func mouseExited(with event: NSEvent) { send(makeInput(STITCH_INPUT_POINTER_LEAVE, event)) }
+    override func mouseDown(with event: NSEvent) {
+        unsafe window?.makeFirstResponder(self)
+        press(STITCH_INPUT_POINTER_DOWN, event)
+    }
+    override func mouseDragged(with event: NSEvent) { send(makeInput(STITCH_INPUT_POINTER_MOVE, event)) }
+    override func mouseUp(with event: NSEvent) { press(STITCH_INPUT_POINTER_UP, event) }
+    override func rightMouseDown(with event: NSEvent) { press(STITCH_INPUT_POINTER_DOWN, event) }
+    override func rightMouseDragged(with event: NSEvent) { send(makeInput(STITCH_INPUT_POINTER_MOVE, event)) }
+    override func rightMouseUp(with event: NSEvent) { press(STITCH_INPUT_POINTER_UP, event) }
+    override func otherMouseDown(with event: NSEvent) { press(STITCH_INPUT_POINTER_DOWN, event) }
+    override func otherMouseDragged(with event: NSEvent) { send(makeInput(STITCH_INPUT_POINTER_MOVE, event)) }
+    override func otherMouseUp(with event: NSEvent) { press(STITCH_INPUT_POINTER_UP, event) }
+
+    private func press(_ kind: StitchInputKind, _ event: NSEvent) {
+        if kind == STITCH_INPUT_POINTER_DOWN, event.buttonNumber == 0 { controlClick = event.modifierFlags.contains(.control) }
+        var input = makeInput(kind, event)
+        // The DOM's `button`: AppKit numbers the right button 1 and the middle 2, the DOM the other way round.
+        input.button = controlClick && event.buttonNumber == 0 ? 2 : UInt32([0: 0, 1: 2, 2: 1][event.buttonNumber] ?? min(event.buttonNumber, 255))
+        input.clickCount = UInt32(min(event.clickCount, 255))
+        send(input)
+        if kind == STITCH_INPUT_POINTER_UP, event.buttonNumber == 0 { controlClick = false }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        var input = makeInput(STITCH_INPUT_WHEEL, event)
+        // Device pixels, as the DOM's deltaMode 0; AppKit's deltas point the other way, and a notched wheel counts lines.
+        let factor = Float(scale) * (event.hasPreciseScrollingDeltas ? 1 : 40)
+        (input.dx, input.dy) = (-Float(event.scrollingDeltaX) * factor, -Float(event.scrollingDeltaY) * factor)
+        input.wheelPhase = ChromeView.wheelPhase(event)
+        send(input)
+    }
+
+    /// The system's key bindings run first: the key down carries the editor commands they give, and the text they type
+    /// goes to the page after it, in order.
+    override func keyDown(with event: NSEvent) {
+        keyCommands = []
+        interpretKeyEvents([event])
+        let commands = keyCommands ?? []
+        let textCalls = keyTextCalls
+        (keyCommands, keyTextCalls) = (nil, [])
+        key(event, down: true, commands: commands.joined(separator: ","))
+        for call in textCalls { call() }
+    }
+    override func keyUp(with event: NSEvent) { key(event, down: false) }
+
+    private func key(_ event: NSEvent, down: Bool, commands: String = "") {
+        var input = makeInput(down ? STITCH_INPUT_KEY_DOWN : STITCH_INPUT_KEY_UP, event)
+        input.commands = commands
+        input.isRepeat = event.isARepeat
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let typed = flags.contains(.command) || flags.contains(.control) ? event.charactersIgnoringModifiers : event.characters
+        input.key = ChromeView.keyNames[event.keyCode] ?? typed ?? ""
+        input.code = ChromeView.codes[event.keyCode] ?? ""
+        send(input)
+    }
+
+    private func makeInput(_ kind: StitchInputKind, _ event: NSEvent?) -> StitchScriptPage.Input {
+        var input = StitchScriptPage.Input(kind: kind, timestamp: event.map { UInt64($0.timestamp * 1_000_000_000) } ?? StitchScriptPage.now)
+        guard let event else { return input }
+        if event.type != .keyDown, event.type != .keyUp {
+            let point = convert(event.locationInWindow, from: nil)
+            (input.x, input.y) = (Float(point.x), Float(point.y))
+            var buttons = NSEvent.pressedMouseButtons
+            switch event.type {
+            case .leftMouseDown, .leftMouseDragged, .rightMouseDown, .rightMouseDragged, .otherMouseDown, .otherMouseDragged:
+                buttons |= 1 << event.buttonNumber
+            case .leftMouseUp, .rightMouseUp, .otherMouseUp: buttons &= ~(1 << event.buttonNumber)
+            default: break
+            }
+            if controlClick, buttons & 1 != 0 { buttons = buttons & ~1 | 2 }
+            input.buttons = UInt32(buttons & 0x1F)
+        }
+        input.modifiers = ChromeView.modifierBits(event.modifierFlags)
+        return input
+    }
+
+    private func send(_ input: StitchScriptPage.Input) {
+        lastModifiers = input.modifiers
+        run { try page?.input(input) }
+        schedule()
+    }
+
+    // MARK: Edit menu
+
+    @objc func copy(_ sender: Any?) { send(makeInput(STITCH_INPUT_COPY, nil)) }
+    @objc func cut(_ sender: Any?) { send(makeInput(STITCH_INPUT_CUT, nil)) }
+
+    @objc func paste(_ sender: Any?) {
+        var input = makeInput(STITCH_INPUT_PASTE, nil)
+        input.key = pasteboard.string(forType: .string) ?? ""
+        send(input)
+    }
+
+    @objc func pasteAsPlainText(_ sender: Any?) { paste(sender) }
+    override func selectAll(_ sender: Any?) { send(makeInput(STITCH_INPUT_SELECT_ALL, nil)) }
+    @objc func undo(_ sender: Any?) { send(makeInput(STITCH_INPUT_UNDO, nil)) }
+    @objc func redo(_ sender: Any?) { send(makeInput(STITCH_INPUT_REDO, nil)) }
+    @objc func delete(_ sender: Any?) { send(makeInput(STITCH_INPUT_DELETE, nil)) }
+
+    // MARK: Engine
+
+    /// Runs a Stitch call; a failure is logged and the page goes on, as a call on a page whose helper ended fails until
+    /// the next load replaces it.
+    private func run(_ call: () throws -> Void) {
+        do {
+            try call()
+        } catch {
+            Self.logger.error("stitch tab call failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    @objc private func powerStateChanged() {
+        run { try page?.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled) }
+        schedule()
+    }
+
+    @objc private func accessibilityDisplayChanged() {
+        run {
+            try page?.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            try page?.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+        }
+        schedule()
+    }
+}
+
+extension StitchTabView: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let editing = [#selector(copy(_:)), #selector(cut(_:)), #selector(delete(_:)), #selector(paste(_:)), #selector(pasteAsPlainText(_:)),
+                       #selector(undo(_:)), #selector(redo(_:))]
+        guard let action = item.action, editing.contains(action) else { return page != nil }
+        var state: StitchEditState?
+        run { state = try page?.editState() }
+        guard let state else { return false }
+        switch action {
+        case #selector(copy(_:)): return state.has_selection != 0
+        case #selector(cut(_:)), #selector(delete(_:)): return state.has_selection != 0 && state.editable != 0
+        case #selector(undo(_:)): return state.can_undo != 0
+        case #selector(redo(_:)): return state.can_redo != 0
+        default: return state.editable != 0
+        }
+    }
+}
+
+/// Typed and committed text goes to the page after its key. A hosted page shows no marked text yet: an input method's
+/// text goes in once committed.
+extension StitchTabView: @MainActor NSTextInputClient {
+    func insertText(_ string: Any, replacementRange: NSRange) {
+        let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
+        guard keyCommands == nil else { return keyTextCalls.append { [weak self] in self?.insertText(text, replacementRange: replacementRange) } }
+        markedText = ""
+        guard !text.isEmpty else { return }
+        var input = makeInput(STITCH_INPUT_TEXT, nil)
+        input.key = text
+        send(input)
+    }
+
+    override func doCommand(by selector: Selector) {
+        let name = String(NSStringFromSelector(selector).dropLast())
+        guard keyCommands != nil, name != "noop", !name.hasPrefix("insert") else { return }
+        let renamed = ["pageDown": "MovePageDown", "pageUp": "MovePageUp", "pageDownAndModifySelection": "MovePageDownAndModifySelection",
+                       "pageUpAndModifySelection": "MovePageUpAndModifySelection"]
+        keyCommands?.append(renamed[name] ?? name)
+    }
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        markedText = (string as? NSAttributedString)?.string ?? string as? String ?? ""
+    }
+
+    func unmarkText() {
+        guard !markedText.isEmpty else { return }
+        insertText(markedText, replacementRange: NSRange(location: NSNotFound, length: 0))
+        inputContext?.discardMarkedText()
+    }
+
+    func hasMarkedText() -> Bool { !markedText.isEmpty }
+    func markedRange() -> NSRange { markedText.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: 0, length: markedText.utf16.count) }
+    func selectedRange() -> NSRange { NSRange(location: NSNotFound, length: 0) }
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+    func characterIndex(for point: NSPoint) -> Int { NSNotFound }
+
+    /// Under the view's top left: the engine gives no caret box for a hosted page yet.
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard let window = unsafe window else { return .zero }
+        return window.convertToScreen(convert(NSRect(x: 0, y: 0, width: 0, height: 20), to: nil))
+    }
+}

@@ -40,6 +40,10 @@ final class TabManager {
     let terminalHost: TerminalHost
     /// Changes tabs' views, app-wide like the terminals whose repositories they show.
     let changesHost: ChangesHost
+    /// Web tabs that run on Stitch instead of WebKit, app-wide like the terminals.
+    let stitchTabs: StitchTabHost
+    /// Wires a Stitch tab's view to the window whose tabs it serves, each time this manager hands it out.
+    var bindStitchView: ((StitchTabView) -> Void)?
 
     /// Delegate for tab lifecycle events.
     weak var delegate: Delegate?
@@ -79,10 +83,12 @@ final class TabManager {
 
     let agentChatHost = AgentChatHost()
 
-    init(engineFactory: WKEngineFactory, terminalHost: TerminalHost = TerminalHost(), changesHost: ChangesHost = ChangesHost()) {
+    init(engineFactory: WKEngineFactory, terminalHost: TerminalHost = TerminalHost(), changesHost: ChangesHost = ChangesHost(),
+         stitchTabs: StitchTabHost = StitchTabHost()) {
         self.engineFactory = engineFactory
         self.terminalHost = terminalHost
         self.changesHost = changesHost
+        self.stitchTabs = stitchTabs
         engineHost = EngineHost(engineFactory: engineFactory)
     }
 
@@ -137,9 +143,13 @@ final class TabManager {
 
     func engineTab(for id: UUID) -> WKWebViewTab? { engineHost.engine(for: id) }
 
+    /// The active tab's page when it runs on Stitch.
+    var activeStitchView: StitchTabView? { activeTab.flatMap { stitchTabs.view(for: $0.id) } }
+
     /// The view already showing a tab, without starting a shell or reviving a discarded engine.
     func loadedContentView(forTabId id: UUID) -> NSView? {
-        terminalHost.view(for: id) ?? changesHost.view(for: id) ?? agentChatHost.view(for: id) ?? engineHost.engine(for: id)?.view
+        terminalHost.view(for: id) ?? changesHost.view(for: id) ?? agentChatHost.view(for: id) ?? stitchTabs.view(for: id)
+            ?? engineHost.engine(for: id)?.view
     }
 
     /// The view that shows a tab: its terminal (shell started on first use), its diff, or its live
@@ -150,8 +160,27 @@ final class TabManager {
         case .terminal: return terminalHost.ensureView(for: tab)
         case .changes: return changesHost.ensureView(for: tab)
         case .agent: return agentChatHost.ensureView(for: tab.id)
-        case .web: return ensureLiveEngine(forTabId: id)?.view
+        case .web: return ensureStitchView(forTabId: id) ?? ensureLiveEngine(forTabId: id)?.view
         }
+    }
+
+    /// The tab's Stitch page, made and loaded with the tab's page when the tab runs on Stitch and has none: nil for a
+    /// tab on WebKit. An extension's page and an agent's tab stay on WebKit, whose APIs they need.
+    @discardableResult
+    func ensureStitchView(forTabId id: UUID, url requestedURL: URL? = nil) -> StitchTabView? {
+        if let view = stitchTabs.view(for: id) {
+            bindStitchView?(view)
+            return view
+        }
+        guard engineHost.engine(for: id) == nil, stitchTabs.runsOnStitch(id), let tab = tab(for: id), tab.kind == .web, !tab.isAgentControlled
+        else { return nil }
+        let url = requestedURL ?? ((tab.isPinned || tab.isBookmarked) ? (tab.homeURL ?? tab.url) : tab.url)
+        guard url?.scheme?.lowercased() != "chrome-extension",
+              let view = stitchTabs.ensureView(for: id, dataStore: dataStore ?? engineFactory.defaultDataStore()) else { return nil }
+        if let pageContainer { view.frame = pageContainer.bounds }
+        bindStitchView?(view)
+        if let url { view.load(url) }
+        return view
     }
     func engineTab(forWebView webView: WKWebView) -> WKWebViewTab? { engineHost.engine(forWebView: webView) }
     /// A background space's tab of this window's profile too: it stays open to extensions in its space's window.
@@ -166,7 +195,9 @@ final class TabManager {
 
     /// A failed form submission reloads the page it was sent from: a load of its URL would be a GET without the form.
     func reloadActiveTab(fromOrigin: Bool = false) {
-        if let s = activeTab?.navigationErrorURL, !s.isEmpty, let url = URL(string: s), activeEngineTab?.pendingMainFrameSendsBody != true {
+        if let view = activeStitchView {
+            view.reload()
+        } else if let s = activeTab?.navigationErrorURL, !s.isEmpty, let url = URL(string: s), activeEngineTab?.pendingMainFrameSendsBody != true {
             activeEngineTab?.loadURL(url)
         } else if fromOrigin {
             activeEngineTab?.reloadFromOrigin()
@@ -184,6 +215,12 @@ final class TabManager {
         isPinned: Bool = false,
         nativeConfiguration: WKWebViewConfiguration? = nil
     ) -> Tab {
+        if nativeConfiguration == nil, stitchTabs.isEnabled, url?.scheme?.lowercased() != "chrome-extension" {
+            // The page loads in `loadPreparedTab`, once the tab is in the tree.
+            var tab = Tab(url: url, title: Tab.fallbackTitle(for: url), isPinned: isPinned, spaceId: currentSpaceId)
+            if url != nil { tab.isLoading = true }
+            return tab
+        }
         let (engine, url) = makeEngine(tabId: nil, loading: url, nativeConfiguration: nativeConfiguration)
 
         var tab = Tab(
@@ -217,6 +254,7 @@ final class TabManager {
 
     /// `interactionState`, when it holds a page, replaces the load with that page and its history.
     func loadPreparedTab(_ tab: Tab, nativeConfiguration: WKWebViewConfiguration?, interactionState: Any? = nil) {
+        if nativeConfiguration == nil, engineHost.engine(for: tab.id) == nil, ensureStitchView(forTabId: tab.id) != nil { return }
         guard nativeConfiguration == nil, let url = tab.url, let engine = engineHost.engine(for: tab.id) else { return }
         // An extension page loads fresh, as a woken one does: its history may name a stale extension host.
         if let interactionState, engine.extensionHost == nil, engine.restoreInteractionState(interactionState) { return }
@@ -229,6 +267,7 @@ final class TabManager {
             registry.controller.didCloseTab(adapter, windowIsClosing: false)
         }
         extensionRegistry?.forgetTab(id)
+        stitchTabs.forget(id)
         engineHost.teardown(engineHost.removeEngine(for: id))
         // Close/discard removes the tab from the tree; drop its overlay entry at the source so it can't
         // orphan. This is what lets the post-command projection skip the O(all-tabs) global prune.
@@ -267,13 +306,15 @@ final class TabManager {
             }
             return
         }
-        if engineHost.engine(for: id)?.isPageLost == true {
-            discardEngines([id])
+        if ensureStitchView(forTabId: id) == nil {
+            if engineHost.engine(for: id)?.isPageLost == true {
+                discardEngines([id])
+            }
+            if engineHost.engine(for: id) == nil {
+                createEngine(forTabId: id)
+            }
+            engineHost.engine(for: id)?.resume()   // no-op if it was never frozen
         }
-        if engineHost.engine(for: id) == nil {
-            createEngine(forTabId: id)
-        }
-        engineHost.engine(for: id)?.resume()   // no-op if it was never frozen
         activeTabId = id
         // Runtime-path activations (space-switch restore, non-command) must stamp lastActiveAt too,
         // else it stays nil and the tab is never idle-frozen/discarded.
@@ -411,6 +452,10 @@ final class TabManager {
     /// discarded one, without activating the tab (sharing must not switch the visible tab).
     func ensureLiveEngine(forTabId id: UUID) -> WKWebViewTab? {
         if let tab = tab(for: id), tab.kind != .web || protectingFolder(of: tab)?.isLocked == true { return nil }
+        // A tab on Stitch has no WebKit page: what needs one is unavailable there, never a second page beside it.
+        if engineHost.engine(for: id) == nil, stitchTabs.view(for: id) != nil || (stitchTabs.runsOnStitch(id) && tab(for: id)?.isAgentControlled != true) {
+            return nil
+        }
         if engineHost.engine(for: id)?.isPageLost == true {
             discardEngines([id])
         }
@@ -425,6 +470,15 @@ final class TabManager {
     /// pages, or between two extensions, rebuilds the engine in the configuration `url` needs.
     func load(_ url: URL, inTab id: UUID) {
         guard let tab = tab(for: id), tab.kind == .web, protectingFolder(of: tab)?.isLocked != true else { return }
+        if url.scheme?.lowercased() == "chrome-extension" {
+            stitchTabs.forget(id)
+        } else if let view = stitchTabs.view(for: id) {
+            bindStitchView?(view)
+            return view.load(url)
+        } else if engineHost.engine(for: id) == nil, ensureStitchView(forTabId: id, url: url) != nil {
+            if id == activeTabId { activateTabRuntime(id: id) }
+            return
+        }
         // A preload that failed before committing is dropped: the tab loads the URL itself and shows the error.
         if let preload = topHitPreload, preload.url == url, preload.tabId == id, tab.url == nil,
            preload.engine.isLoading || preload.engine.hasCommittedContent {

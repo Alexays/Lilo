@@ -46,6 +46,7 @@ final class BrowserContext {
     var lastFaviconWarmProfileId: UUID?
     let terminalHost = TerminalHost()
     let changesHost = ChangesHost()
+    let stitchTabs = StitchTabHost()
     /// Set by the first window: the terminal host is shared, so one observer serves every window.
     var terminalAppearanceObservation: NSKeyValueObservation?
     var terminalActivityPending = false
@@ -312,6 +313,8 @@ final class BrowserContext {
         KeyboardShortcuts.load(from: settingsStore)
         terminalHost.powerKeeper = powerKeeper
         terminalHost.changesHost = changesHost
+        stitchTabs.settingsStore = settingsStore
+        stitchTabs.appSupportDirectory = appSupportDirectory
         if !ProcessInfo.isRunningUnderXCTest {
             keepAwakeStatusItem = KeepAwakeStatusItem(context: self)
             powerKeeper.start(lidActions: { [weak self] in

@@ -237,8 +237,12 @@ extension MainWindowController {
     // Shared with the keyboard shortcuts below: menu items carry the key equivalents (so the combos
     // show in the menu), and these actions back both the menu and the chrome's own controls.
 
-    @objc func goBackInHistory(_ sender: Any?) { focusedEngineTab?.goBack() }
-    @objc func goForwardInHistory(_ sender: Any?) { focusedEngineTab?.goForward() }
+    @objc func goBackInHistory(_ sender: Any?) {
+        if let engine = focusedEngineTab { engine.goBack() } else { tabManager.activeStitchView?.goBack() }
+    }
+    @objc func goForwardInHistory(_ sender: Any?) {
+        if let engine = focusedEngineTab { engine.goForward() } else { tabManager.activeStitchView?.goForward() }
+    }
 
     /// The active tab's previous or next page in a new tab, as Cmd- or middle-clicking Back and Forward does in Chrome and Safari.
     func openHistoryInNewTab(forward: Bool, inBackground: Bool) {
@@ -251,7 +255,9 @@ extension MainWindowController {
     @objc func reloadCurrentPage(_ sender: Any?) {
         if let engine = focusedEngineTab, engine !== tabManager.activeEngineTab { engine.reload() } else { tabManager.reloadActiveTab() }
     }
-    @objc func stopLoadingCurrentPage(_ sender: Any?) { focusedEngineTab?.stopLoading() }
+    @objc func stopLoadingCurrentPage(_ sender: Any?) {
+        if let engine = focusedEngineTab { engine.stopLoading() } else { tabManager.activeStitchView?.stopLoading() }
+    }
     @objc func zoomInCurrentPage(_ sender: Any?) { zoomActiveTab(in: true) }
     @objc func zoomOutCurrentPage(_ sender: Any?) { zoomActiveTab(in: false) }
     @objc func resetCurrentPageZoom(_ sender: Any?) { resetActiveTabZoom() }
@@ -601,9 +607,10 @@ extension MainWindowController: NSUserInterfaceValidations {
 
         if action == #selector(closeCurrentTab(_:)) { return tabManager.activeTab != nil }
         if action == #selector(openPageAsTab(_:)) { return pagePopups.values.contains { unsafe $0.peekView?.superview != nil } }
-        if action == #selector(goBackInHistory(_:)) { return focusedEngineTab?.canGoBack == true }
-        if action == #selector(goForwardInHistory(_:)) { return focusedEngineTab?.wkWebView.canGoForward == true }
-        if action == #selector(stopLoadingCurrentPage(_:)) { return focusedEngineTab?.isLoading == true }
+        let stitchView = focusedEngineTab == nil ? tabManager.activeStitchView : nil
+        if action == #selector(goBackInHistory(_:)) { return focusedEngineTab?.canGoBack ?? stitchView?.canGoBack == true }
+        if action == #selector(goForwardInHistory(_:)) { return focusedEngineTab?.wkWebView.canGoForward ?? stitchView?.canGoForward == true }
+        if action == #selector(stopLoadingCurrentPage(_:)) { return focusedEngineTab?.isLoading ?? stitchView?.isLoading == true }
         if action == #selector(showNextTab(_:)) || action == #selector(showPreviousTab(_:)) { return tabManager.currentTabs.count > 1 }
         if action == #selector(togglePerfRecording(_:)) {
             (item as? NSMenuItem)?.title = PerfRecorder.isRecording ? "Stop Performance Recording".localized : "Record Performance Session".localized

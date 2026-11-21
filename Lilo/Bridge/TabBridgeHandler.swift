@@ -290,10 +290,10 @@ final class TabBridgeHandler: BridgeHandler {
             navigate(to: typedURL(message), with: tabManager)
 
         case "goBack":
-            tabManager.activeEngineTab?.goBack()
+            if let engine = tabManager.activeEngineTab { engine.goBack() } else { tabManager.activeStitchView?.goBack() }
 
         case "goForward":
-            tabManager.activeEngineTab?.goForward()
+            if let engine = tabManager.activeEngineTab { engine.goForward() } else { tabManager.activeStitchView?.goForward() }
 
         case "openHistoryInNewTab":
             windowController?.openHistoryInNewTab(forward: message.bool("forward"), inBackground: !message.bool("foreground"))
@@ -726,9 +726,9 @@ final class TabBridgeHandler: BridgeHandler {
             }
         }
         // A terminal has no page to navigate: the URL opens in a new tab.
-        if let id = tabManager.activeTabId, tabManager.activeEngineTab != nil {
+        if let id = tabManager.activeTabId, tabManager.activeEngineTab != nil || tabManager.activeStitchView != nil {
             tabManager.load(url, inTab: id)
-            if let engine = tabManager.activeEngineTab { windowController?.focusContent(engine.view) }
+            if let view = tabManager.activeEngineTab?.view ?? tabManager.activeStitchView { windowController?.focusContent(view) }
         } else {
             windowController?.createTabStateFirst(url: url)
         }

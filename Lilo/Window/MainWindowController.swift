@@ -575,7 +575,9 @@ final class MainWindowController: NSWindowController {
     init(context: BrowserContext = BrowserContext(), launch: Launch = .restoreSession) {
         self.context = context
         self.launch = launch
-        tabManager = TabManager(engineFactory: context.engineFactory, terminalHost: context.terminalHost, changesHost: context.changesHost)
+        tabManager = TabManager(
+            engineFactory: context.engineFactory, terminalHost: context.terminalHost, changesHost: context.changesHost, stitchTabs: context.stitchTabs
+        )
         StartupMetrics.mark("mainWindowInitStart")
         var frame: NSRect?
         if case let .space(_, savedFrame, _) = launch { frame = savedFrame }
@@ -602,6 +604,7 @@ final class MainWindowController: NSWindowController {
         tabManager.browserStateStore = context.browserState
         tabManager.delegate = self
         tabManager.engineDelegate = self
+        tabManager.bindStitchView = { [weak self] view in self?.bindStitchView(view) }
         tabManager.pageContainer = contentContainerView
         setupTerminalHost()
         guard !ProcessInfo.isRunningUnderXCTest else { return }
@@ -742,10 +745,12 @@ extension MainWindowController: TabManager.Delegate {
                 }
             }
         }
-        if let tab = manager.activeTab, tab.kind != .web {
+        let stitchView = manager.stitchTabs.view(for: id)
+        if let tab = manager.activeTab, tab.kind != .web || stitchView != nil {
             switch tab.kind {
             case .terminal: showTerminalView(for: tab)
             case .agent: showAgentChatView(for: tab)
+            case .web: if let stitchView { showStitchTabView(stitchView, for: tab) }
             default: showChangesTabView(for: tab)
             }
             // Nothing a page left on screen may outlive it: tracker count, Handoff.

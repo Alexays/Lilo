@@ -306,7 +306,10 @@ final class StitchScriptPage {
         var commands = ""
     }
 
-    func input(_ input: Input) throws {
+    func input(_ input: Input) throws { try Self.input(input, to: handle) }
+
+    /// Sends `input` to `page`, in this process or hosted.
+    static func input(_ input: Input, to page: StitchPage) throws {
         let status = input.key.withCString { key in
             input.code.withCString { code in input.commands.withCString { commands in
                 var event = unsafe StitchInputEvent(
@@ -318,7 +321,7 @@ final class StitchScriptPage {
                     commands: StitchText(text: commands, length: input.commands.utf8.count), wheel_phase: input.wheelPhase.rawValue,
                     html: StitchText()
                 )
-                return unsafe stitch_page_input(handle, &event)
+                return unsafe stitch_page_input(page, &event)
             } }
         }
         try StitchError.check(status)
@@ -490,6 +493,8 @@ final class StitchScriptPage {
         let kind: StitchNavigationKind
         /// Asked while an input the host sent was being dispatched.
         let isUser: Bool
+        /// The browsing context it names: empty for the page itself, "_blank" for a new one, or a name.
+        var target = ""
     }
 
     func takeNavigations() throws -> [Navigation] {

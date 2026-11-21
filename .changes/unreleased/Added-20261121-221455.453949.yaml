@@ -1,0 +1,3 @@
+kind: Added
+body: 'A preview setting in Advanced runs web pages on Stitch, Lilo''s own engine, instead of WebKit: new tabs and tabs as they wake load with it, links and new windows open as tabs, and turning it off brings WebKit back for the next pages'
+time: 2026-11-21T22:14:55.453949+01:00

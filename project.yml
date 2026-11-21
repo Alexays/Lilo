@@ -91,6 +91,17 @@ targets:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchDaemons
+      # The sandboxed processes of web tabs on Stitch, built with the library (make stitch-build).
+      - path: Vendor/StitchEmbed/bin/stitch-helper
+        attributes: [CodeSignOnCopy]
+        buildPhase:
+          copyFiles:
+            destination: executables
+      - path: Vendor/StitchEmbed/bin/stitch-media
+        attributes: [CodeSignOnCopy]
+        buildPhase:
+          copyFiles:
+            destination: executables
       - path: Lilo/Lilo.Debug.entitlements
         buildPhase: none
       - path: Lilo/Lilo.entitlements
