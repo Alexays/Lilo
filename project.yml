@@ -50,6 +50,17 @@ targets:
         Release:
           CODE_SIGN_ENTITLEMENTS: Lilo/Lilo.entitlements
           EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.debug.power.plist
+    # Under the hardened runtime (Release), the page helper runs V8 with JIT: it gets allow-jit, which the app keeps too
+    # for the interface's own scripts. Xcode signs the app after this, sealing the helpers as they are.
+    postBuildScripts:
+      - name: Sign the Stitch helpers
+        basedOnDependencyAnalysis: false
+        script: |
+          [ "$ENABLE_HARDENED_RUNTIME" = YES ] || exit 0
+          dir="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH"
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS \
+            --entitlements "$SRCROOT/Lilo/StitchHelper.entitlements" "$dir/stitch-helper"
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS "$dir/stitch-media"
     dependencies:
       - package: GRDB
         product: GRDB
