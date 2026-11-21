@@ -158,6 +158,7 @@
 			"protection": "Protection",
 			"browsingData": "Données de navigation",
 			"tools": "Outils de développement",
+			"webEngine": "Moteur web",
 			"permissions": "Permissions",
 			"zoom": "Zoom",
 			"hiddenElements": "Éléments masqués",
@@ -451,6 +452,11 @@
 				"title": "Diagnostics",
 				"description": "Métriques de démarrage, cycle de vie des onglets et journaux des extensions.",
 				"keywords": "debug journaux métriques"
+			},
+			"stitchWebTabs": {
+				"title": "Afficher les pages avec Stitch",
+				"description": "Aperçu. Les onglets que vous ouvrez, et ceux qui se réveillent, chargent leurs pages avec le moteur de Lilo au lieu de WebKit. Les onglets déjà ouverts gardent le leur.",
+				"keywords": "stitch webkit moteur aperçu expérimental rendu"
 			},
 			"developMenu": {
 				"title": "Afficher le menu Développement",

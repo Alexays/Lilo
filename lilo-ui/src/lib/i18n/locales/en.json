@@ -158,6 +158,7 @@
 			"protection": "Protection",
 			"browsingData": "Browsing data",
 			"tools": "Developer tools",
+			"webEngine": "Web engine",
 			"permissions": "Permissions",
 			"zoom": "Zoom",
 			"hiddenElements": "Hidden elements",
@@ -451,6 +452,11 @@
 				"title": "Diagnostics",
 				"description": "Startup metrics, tab lifecycle, and extension logs.",
 				"keywords": "debug logs metrics performance"
+			},
+			"stitchWebTabs": {
+				"title": "Run web pages on Stitch",
+				"description": "Preview. Tabs you open, and tabs as they wake, load their pages with Lilo's own engine instead of WebKit. Tabs already open keep theirs.",
+				"keywords": "stitch webkit engine preview experimental rendering"
 			},
 			"developMenu": {
 				"title": "Show the Develop menu",

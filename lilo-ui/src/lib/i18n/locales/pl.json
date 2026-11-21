@@ -158,6 +158,7 @@
 			"protection": "Ochrona",
 			"browsingData": "Dane przeglądania",
 			"tools": "Narzędzia deweloperskie",
+			"webEngine": "Silnik WWW",
 			"permissions": "Uprawnienia",
 			"zoom": "Powiększenie",
 			"hiddenElements": "Ukryte elementy",
@@ -451,6 +452,11 @@
 				"title": "Diagnostyka",
 				"description": "Pomiary uruchamiania, cykl życia kart i dzienniki rozszerzeń.",
 				"keywords": "debugowanie dzienniki pomiary wydajność"
+			},
+			"stitchWebTabs": {
+				"title": "Wyświetlaj strony za pomocą Stitch",
+				"description": "Podgląd. Otwierane karty i karty wybudzane ze snu wczytują strony własnym silnikiem Lilo zamiast WebKit. Już otwarte karty zachowują swój.",
+				"keywords": "stitch webkit silnik podgląd eksperymentalny renderowanie"
 			},
 			"developMenu": {
 				"title": "Pokazuj menu Programowanie",

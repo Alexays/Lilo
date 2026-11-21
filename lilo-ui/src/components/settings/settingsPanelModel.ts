@@ -82,6 +82,7 @@ export type SettingId =
   | "peekPinnedTabLinks"
   | "tabGlance"
   | "meetingCard"
+  | "stitchWebTabs"
   | "developMenu"
   | "contentBlocker"
   | "blockerTrackers"
@@ -165,6 +166,7 @@ export const SETTING_TOGGLES: Partial<Record<SettingId, { key: string; fallback:
   agentsNotifyDone: { key: "agentsNotifyDone", fallback: true },
   agentControl: { key: "agentControlEnabled", fallback: false },
   agentAskBeforeActions: { key: "agentAskBeforeActions", fallback: true },
+  stitchWebTabs: { key: "stitchWebTabs", fallback: false },
   developMenu: { key: "showDevelopMenu", fallback: true },
 };
 
@@ -243,6 +245,7 @@ export const SETTINGS: SettingModel[] = [
   { id: "agentAskBeforeActions", section: "agents", groupKey: "settings.groups.agentAccess", requires: "agentControl" },
   { id: "agentAlwaysAllowed", section: "agents", groupKey: "settings.groups.agentAccess", requires: "agentControl" },
   { id: "agentOther", section: "agents", groupKey: "settings.groups.agentClients", requires: "agentControl" },
+  { id: "stitchWebTabs", section: "advanced", groupKey: "settings.groups.webEngine" },
   { id: "developMenu", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "processManager", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "diagnostics", section: "advanced", groupKey: "settings.groups.tools" },

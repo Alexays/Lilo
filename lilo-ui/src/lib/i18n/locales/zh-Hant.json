@@ -158,6 +158,7 @@
 			"protection": "保護",
 			"browsingData": "瀏覽資料",
 			"tools": "開發者工具",
+			"webEngine": "網頁引擎",
 			"permissions": "權限",
 			"zoom": "縮放",
 			"hiddenElements": "已隱藏的元素",
@@ -451,6 +452,11 @@
 				"title": "診斷",
 				"description": "啟動指標、分頁生命週期與延伸功能記錄。",
 				"keywords": "除錯 記錄 指標 效能"
+			},
+			"stitchWebTabs": {
+				"title": "使用 Stitch 顯示網頁",
+				"description": "預覽版。新開啟的分頁以及喚醒的分頁會使用 Lilo 自己的引擎而非 WebKit 載入頁面。已開啟的分頁保持原引擎。",
+				"keywords": "stitch webkit 引擎 預覽 實驗 渲染"
 			},
 			"developMenu": {
 				"title": "顯示「開發」選單",

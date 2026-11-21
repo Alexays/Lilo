@@ -236,6 +236,9 @@ final class SettingsStore {
     /// Terminal tabs can be opened; when off, existing ones stay until closed.
     var terminalEnabled: Bool { self.get("terminalEnabled") != "false" }
 
+    /// Web tabs made from now on run on Stitch instead of WebKit.
+    var stitchWebTabs: Bool { self.get("stitchWebTabs") == "true" }
+
     /// Whether sites asking for `type` are refused without a prompt: the user's default for sites
     /// they have not answered. Camera and microphone share one default.
     func refusesPermissionRequests(_ type: String) -> Bool {

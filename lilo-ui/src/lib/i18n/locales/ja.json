@@ -158,6 +158,7 @@
 			"protection": "保護",
 			"browsingData": "閲覧データ",
 			"tools": "開発ツール",
+			"webEngine": "Web エンジン",
 			"permissions": "アクセス権",
 			"zoom": "ズーム",
 			"hiddenElements": "非表示にした要素",
@@ -451,6 +452,11 @@
 				"title": "診断",
 				"description": "起動時の指標、タブのライフサイクル、機能拡張のログ。",
 				"keywords": "デバッグ ログ 指標 パフォーマンス"
+			},
+			"stitchWebTabs": {
+				"title": "Stitch で Web ページを表示",
+				"description": "プレビュー。新しく開いたタブとスリープから復帰したタブは、WebKit の代わりに Lilo 独自のエンジンでページを読み込みます。すでに開いているタブはそのままです。",
+				"keywords": "stitch webkit エンジン プレビュー 実験的 レンダリング"
 			},
 			"developMenu": {
 				"title": "「開発」メニューを表示",

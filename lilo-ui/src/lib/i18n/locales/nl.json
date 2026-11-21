@@ -158,6 +158,7 @@
 			"protection": "Bescherming",
 			"browsingData": "Browsegegevens",
 			"tools": "Ontwikkelaarstools",
+			"webEngine": "Webengine",
 			"permissions": "Bevoegdheden",
 			"zoom": "Zoom",
 			"hiddenElements": "Verborgen elementen",
@@ -451,6 +452,11 @@
 				"title": "Diagnostiek",
 				"description": "Opstartmetingen, levenscyclus van tabbladen en extensielogboeken.",
 				"keywords": "debug logboeken metingen prestaties"
+			},
+			"stitchWebTabs": {
+				"title": "Webpagina's weergeven met Stitch",
+				"description": "Voorvertoning. Tabbladen die je opent, en tabbladen die ontwaken, laden hun pagina's met Lilo's eigen engine in plaats van WebKit. Al geopende tabbladen houden de hunne.",
+				"keywords": "stitch webkit engine voorvertoning experimenteel weergave"
 			},
 			"developMenu": {
 				"title": "Toon het Ontwikkel-menu",

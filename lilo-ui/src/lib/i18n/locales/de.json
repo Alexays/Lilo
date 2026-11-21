@@ -158,6 +158,7 @@
 			"protection": "Schutz",
 			"browsingData": "Browserdaten",
 			"tools": "Entwicklerwerkzeuge",
+			"webEngine": "Web-Engine",
 			"permissions": "Berechtigungen",
 			"zoom": "Zoom",
 			"hiddenElements": "Ausgeblendete Elemente",
@@ -451,6 +452,11 @@
 				"title": "Diagnose",
 				"description": "Startmesswerte, Tab-Lebenszyklus und Erweiterungsprotokolle.",
 				"keywords": "debug protokolle messwerte leistung"
+			},
+			"stitchWebTabs": {
+				"title": "Webseiten mit Stitch anzeigen",
+				"description": "Vorschau. Tabs, die du öffnest, und Tabs beim Aufwachen laden ihre Seiten mit Lilos eigener Engine statt mit WebKit. Bereits geöffnete Tabs behalten ihre.",
+				"keywords": "stitch webkit engine vorschau experimentell darstellung"
 			},
 			"developMenu": {
 				"title": "Menü „Entwickler“ anzeigen",

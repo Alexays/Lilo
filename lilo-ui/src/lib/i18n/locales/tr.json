@@ -158,6 +158,7 @@
 			"protection": "Koruma",
 			"browsingData": "Tarama verileri",
 			"tools": "Geliştirici araçları",
+			"webEngine": "Web motoru",
 			"permissions": "İzinler",
 			"zoom": "Büyütme",
 			"hiddenElements": "Gizlenen öğeler",
@@ -451,6 +452,11 @@
 				"title": "Tanılama",
 				"description": "Başlatma ölçümleri, sekme yaşam döngüsü ve genişletme günlükleri.",
 				"keywords": "hata ayıkla günlük ölçüm performans"
+			},
+			"stitchWebTabs": {
+				"title": "Web sayfalarını Stitch ile göster",
+				"description": "Önizleme. Açtığınız sekmeler ve uyanan sekmeler, sayfalarını WebKit yerine Lilo'nun kendi motoruyla yükler. Zaten açık olan sekmeler kendi motorlarını korur.",
+				"keywords": "stitch webkit motor önizleme deneysel işleme"
 			},
 			"developMenu": {
 				"title": "Geliştirme menüsünü göster",

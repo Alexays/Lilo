@@ -158,6 +158,7 @@
 			"protection": "保护",
 			"browsingData": "浏览数据",
 			"tools": "开发者工具",
+			"webEngine": "网页引擎",
 			"permissions": "权限",
 			"zoom": "缩放",
 			"hiddenElements": "已隐藏的元素",
@@ -451,6 +452,11 @@
 				"title": "诊断",
 				"description": "启动指标、标签页生命周期和扩展日志。",
 				"keywords": "调试 日志 指标 性能"
+			},
+			"stitchWebTabs": {
+				"title": "使用 Stitch 显示网页",
+				"description": "预览版。新打开的标签页以及唤醒的标签页会使用 Lilo 自己的引擎而非 WebKit 载入页面。已打开的标签页保持原引擎。",
+				"keywords": "stitch webkit 引擎 预览 实验 渲染"
 			},
 			"developMenu": {
 				"title": "显示“开发”菜单",

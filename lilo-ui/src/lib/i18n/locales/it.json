@@ -158,6 +158,7 @@
 			"protection": "Protezione",
 			"browsingData": "Dati di navigazione",
 			"tools": "Strumenti per sviluppatori",
+			"webEngine": "Motore web",
 			"permissions": "Permessi",
 			"zoom": "Zoom",
 			"hiddenElements": "Elementi nascosti",
@@ -451,6 +452,11 @@
 				"title": "Diagnostica",
 				"description": "Metriche di avvio, ciclo di vita delle schede e registri delle estensioni.",
 				"keywords": "debug registri metriche prestazioni"
+			},
+			"stitchWebTabs": {
+				"title": "Mostra le pagine con Stitch",
+				"description": "Anteprima. Le schede che apri, e quelle che si riattivano, caricano le pagine con il motore di Lilo invece di WebKit. Le schede già aperte mantengono il loro.",
+				"keywords": "stitch webkit motore anteprima sperimentale rendering"
 			},
 			"developMenu": {
 				"title": "Mostra il menu Sviluppo",

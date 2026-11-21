@@ -158,6 +158,7 @@
 			"protection": "Protección",
 			"browsingData": "Datos de navegación",
 			"tools": "Herramientas para desarrolladores",
+			"webEngine": "Motor web",
 			"permissions": "Permisos",
 			"zoom": "Zoom",
 			"hiddenElements": "Elementos ocultos",
@@ -451,6 +452,11 @@
 				"title": "Diagnóstico",
 				"description": "Métricas de inicio, ciclo de vida de pestañas y registros de extensiones.",
 				"keywords": "depuración registros métricas rendimiento"
+			},
+			"stitchWebTabs": {
+				"title": "Mostrar las páginas con Stitch",
+				"description": "Vista previa. Las pestañas que abras, y las que se reactiven, cargan sus páginas con el motor propio de Lilo en lugar de WebKit. Las pestañas ya abiertas conservan el suyo.",
+				"keywords": "stitch webkit motor vista previa experimental renderizado"
 			},
 			"developMenu": {
 				"title": "Mostrar el menú Desarrollo",
