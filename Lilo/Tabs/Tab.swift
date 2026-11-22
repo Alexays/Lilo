@@ -429,6 +429,8 @@ final class RuntimeOverlayStore {
     /// re-derive state from the overlay (e.g. syncActiveBrowserState) can early-return when this is
     /// unchanged since their last read. It only goes up, never resets, so it can never alias.
     private(set) var version: UInt64 = 0
+    /// Hears each tab whose runtime state a discard reset: nothing else tells the interface its page stopped loading or playing.
+    var onDiscard: ((UUID) -> Void)?
 
     func setRuntimeState(from tab: Tab) {
         let state = TabRuntimeState(tab)
@@ -455,6 +457,7 @@ final class RuntimeOverlayStore {
         guard next != state else { return }
         states[id] = next == TabRuntimeState(Tab(id: id)) ? nil : next
         version &+= 1
+        onDiscard?(id)
     }
 
     func applied(to tab: Tab) -> Tab {

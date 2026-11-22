@@ -94,4 +94,32 @@ final class BlankTabLoadingTests: XCTestCase {
 
         XCTAssertFalse(try isLoading(window, tab.id))
     }
+
+    /// A tab whose engine goes while it loads stops loading in the interface too, or its row would spin forever.
+    func testDiscardingALoadingTabTellsTheInterfaceItStopped() throws {
+        let window = try makeWindow()
+        var shownLoading: [String: Bool] = [:]
+        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
+            let messages = arguments["messages"] as? [[String: Any]] ?? [arguments["message"] as? [String: Any]].compactMap { $0 }
+            for operation in messages.flatMap({ $0["operations"] as? [[String: Any]] ?? [] }) {
+                for tab in [operation["tab"] as? [String: Any]].compactMap({ $0 }) + (operation["upsertTabs"] as? [[String: Any]] ?? []) {
+                    if let id = tab["id"] as? String, let loading = tab["isLoading"] as? Bool { shownLoading[id] = loading }
+                }
+            }
+            completion()
+        }
+        window.createTabStateFirst(url: nil)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:9/"), activate: false))
+        XCTAssertTrue(try isLoading(window, tab.id))
+
+        // In the turn that started the load: the engine goes before it could report an end.
+        window.tabManager.discardEngines([tab.id])
+        let deadline = Date().addingTimeInterval(2)
+        while shownLoading[tab.id.uuidString] != false, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+
+        XCTAssertFalse(try isLoading(window, tab.id))
+        XCTAssertEqual(shownLoading[tab.id.uuidString], false, "the interface still shows the discarded tab loading")
+    }
 }

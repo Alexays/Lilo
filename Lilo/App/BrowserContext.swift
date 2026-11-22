@@ -142,6 +142,8 @@ final class BrowserContext {
     /// Spaces whose tab state could not be read this launch: they start empty and are never saved over it.
     var unreadableSpaceIds: Set<UUID> = []
     private var bootstrapTask: Task<Void, Error>?
+    /// Tabs whose runtime state a discard reset this turn, shipped to the interface at its end.
+    private var discardResetTabIds: Set<UUID> = []
 
     init(
         browserState: BrowserStateStore = BrowserStateStore(),
@@ -179,6 +181,29 @@ final class BrowserContext {
         installDownloadGapEventObservers()
         installTabGroupEventObserver()
         installTabShareRouting()
+        installDiscardEmitter()
+    }
+
+    /// Ships the tabs a discard reset once the turn ends: a discard runs inside the store's own mutations, which must not be read
+    /// mid-way. The state shipped is the one at that time.
+    private func installDiscardEmitter() {
+        browserState.runtimeOverlay.onDiscard = { [weak self] id in
+            guard let self else { return }
+            if discardResetTabIds.isEmpty {
+                DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.emitDiscardResetTabs() } }
+            }
+            discardResetTabIds.insert(id)
+        }
+    }
+
+    private func emitDiscardResetTabs() {
+        let ids = discardResetTabIds
+        discardResetTabIds = []
+        guard let window = windows.windows.first else { return }
+        for id in ids {
+            guard let (spaceId, durable) = browserState.durableTab(for: id) else { continue }
+            window.emitVisibleTabUpdate(browserState.runtimeOverlay.applied(to: durable), spaceId: spaceId)
+        }
     }
 
     /// The bridge is shared by every window: each call goes to the window holding the page, never
