@@ -391,6 +391,28 @@ final class StitchHostedPage {
     func stopFind() throws { try StitchError.check(stitch_page_stop_find(handle, 1, StitchScriptPage.now)) }
 
     /// A dialog the page's script waits on: `kind` 0 alert, 1 confirm, 2 prompt, 3 leave the page.
+    struct Icon {
+        let url: URL
+        let sizes: String
+        let kind: UInt32
+    }
+
+    /// The icons the document declares, then its /favicon.ico when it declares none.
+    func icons() throws -> [Icon] {
+        var icons: [Icon] = []
+        for index in 0... {
+            var icon = unsafe StitchIcon()
+            unsafe icon.size = UInt32(MemoryLayout<StitchIcon>.stride)
+            let status = unsafe stitch_page_icon(handle, index, &icon)
+            if status == STITCH_ERROR_NOT_FOUND { return icons }
+            try StitchError.check(status)
+            if let url = unsafe URL(string: Self.string(icon.url.text, icon.url.length)) {
+                icons.append(unsafe Icon(url: url, sizes: Self.string(icon.sizes.text, icon.sizes.length), kind: icon.kind))
+            }
+        }
+        return icons
+    }
+
     struct Dialog {
         let kind: UInt32
         let message: String

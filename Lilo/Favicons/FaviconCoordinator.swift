@@ -31,9 +31,15 @@ final class FaviconCoordinator {
     /// Show a cached favicon immediately if available, expired or not. Returns the icon shown.
     @discardableResult
     func applyCached(from tab: WKWebViewTab) -> FaviconService.Resolved? {
-        guard let pageHost = tab.currentURL?.faviconKey, let partition = partition(of: tab),
+        applyCached(tabId: tab.id, url: tab.currentURL, partition: partition(of: tab))
+    }
+
+    /// `applyCached` for a page of any engine: its tab, address and cache partition.
+    @discardableResult
+    func applyCached(tabId: UUID, url: URL?, partition: UUID?) -> FaviconService.Resolved? {
+        guard let pageHost = url?.faviconKey, let partition,
               let cached = service.cached(for: pageHost, partition: partition) else { return nil }
-        applyFavicon(tab.id, cached.dataURL, cached.dominantColor, cached.iconURL.flatMap(URL.init(string:)))
+        applyFavicon(tabId, cached.dataURL, cached.dominantColor, cached.iconURL.flatMap(URL.init(string:)))
         service.persistCachedIfUnwritten(host: pageHost, partition: partition)
         return cached
     }
@@ -53,11 +59,16 @@ final class FaviconCoordinator {
     /// icon costs tens of KB for a 32px thumbnail. Concurrent loads for one host are coalesced; the
     /// dominant color is computed once.
     func extract(from tab: WKWebViewTab, icons: [WKWebViewTab.LinkIcon]) {
-        let shown = applyCached(from: tab)
+        extract(tabId: tab.id, partition: partition(of: tab), currentURL: { [weak tab] in tab?.currentURL }, icons: icons)
+    }
+
+    /// `extract` for a page of any engine: `currentURL` is the page's address now, nil once the page is gone.
+    func extract(tabId: UUID, partition: UUID?, currentURL: @escaping () -> URL?, icons: [WKWebViewTab.LinkIcon]) {
+        let shown = applyCached(tabId: tabId, url: currentURL(), partition: partition)
         // A site can switch icons on the same host (after signing in, say): an icon the page no
         // longer offers is refetched before its TTL runs out.
         let offered = shown?.iconURL.map { url in icons.contains { $0.url.absoluteString == url } } ?? false
-        let key = tab.currentURL?.faviconKey.flatMap { host in partition(of: tab).map { FaviconService.Key(partition: $0, host: host) } }
+        let key = currentURL()?.faviconKey.flatMap { host in partition.map { FaviconService.Key(partition: $0, host: host) } }
         guard let key, (shown?.isExpired ?? true) || !offered,
               failedAt[key].map({ Date().timeIntervalSince($0) >= Self.failureRetryInterval }) ?? true,
               !icons.isEmpty else {
@@ -65,7 +76,6 @@ final class FaviconCoordinator {
             return
         }
 
-        let tabId = tab.id
         let fetch: Task<FaviconService.Resolved?, Never>
         if let existing = inFlight[key] {
             icons.forEach { $0.decide(nil) }
@@ -117,9 +127,9 @@ final class FaviconCoordinator {
             inFlight[key] = fetch
         }
 
-        Task { @MainActor [weak self, weak tab] in
+        Task { @MainActor [weak self] in
             // The tab may have moved to another host while the icon loaded: the cache keeps it, the tab does not.
-            guard let resolved = await fetch.value, let self, tab?.currentURL?.faviconKey == key.host,
+            guard let resolved = await fetch.value, let self, currentURL()?.faviconKey == key.host,
                   resolved.dataURL != shown?.dataURL || resolved.dominantColor != shown?.dominantColor || resolved.iconURL != shown?.iconURL else { return }
             self.applyFavicon(tabId, resolved.dataURL, resolved.dominantColor, resolved.iconURL.flatMap(URL.init(string:)))
         }

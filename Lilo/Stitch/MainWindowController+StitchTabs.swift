@@ -16,6 +16,7 @@ extension MainWindowController {
             if active > 0 { data["matchIndex"] = active }
             bridgeRouter.send(event: "findInPageResult", data: data)
         }
+        view.onIcons = { [weak self] view, icons in self?.loadStitchIcons(icons, of: view) }
         view.onContextMenu = { [weak self] view, menu in self?.showStitchContextMenu(menu, of: view) }
         view.onCredentials = { [weak self] view, challenge in self?.askStitchCredentials(challenge, for: view) }
         view.onDialog = { [weak self] view, dialog in self?.runStitchDialog(dialog, of: view) }
@@ -251,6 +252,37 @@ extension MainWindowController {
         if tab.url == nil { focusChrome() } else { focusContent(view) }
     }
 
+    /// The cache partition of the tab's space: its profile's, or its own for a private space.
+    private func stitchFaviconPartition(of id: UUID) -> UUID? {
+        tabManager.tab(for: id)?.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.dataStoreId
+    }
+
+    private static let iconSession = URLSession(configuration: {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 10
+        return configuration
+    }())
+
+    /// The page's icons through the favicon pipeline of WebKit tabs: the engine fetches none, so each is loaded here, without
+    /// the page's cookies, once the coordinator picks it.
+    private func loadStitchIcons(_ icons: [StitchHostedPage.Icon], of view: StitchTabView) {
+        let offered = icons.map { icon in
+            let size = icon.sizes.split(whereSeparator: \.isWhitespace).flatMap { $0.split(separator: "x", omittingEmptySubsequences: true) }
+                .compactMap { Int($0) }.max() ?? 0
+            return WKWebViewTab.LinkIcon(url: icon.url, size: size, isTouchIcon: icon.kind != UInt32(STITCH_ICON_FAVICON.rawValue)) { receiver in
+                guard let receiver else { return }
+                Task {
+                    let loaded = try? await Self.iconSession.data(from: icon.url)
+                    let status = (loaded?.1 as? HTTPURLResponse)?.statusCode ?? 200
+                    receiver(status == 200 ? loaded?.0 : nil)
+                }
+            }
+        }
+        faviconCoordinator.extract(
+            tabId: view.id, partition: stitchFaviconPartition(of: view.id), currentURL: { [weak view] in view?.url }, icons: offered
+        )
+    }
+
     private func stitchViewDidChange(_ view: StitchTabView) {
         let loaded = !view.isLoading
         var urlChanged = false
@@ -287,6 +319,9 @@ extension MainWindowController {
             view.setZoom(isPrivate ? nil : profileContext?.zoom.allZoomLevels[host])
         }
         enqueueVisibleTabUpdate(updated, includeFavicon: urlChanged)
+        if urlChanged, updated.faviconDataURL == nil {
+            faviconCoordinator.applyCached(tabId: view.id, url: view.url, partition: stitchFaviconPartition(of: view.id))
+        }
         if view.id == tabManager.activeOpenTabId {
             syncPageBar()
             publishActiveTab()

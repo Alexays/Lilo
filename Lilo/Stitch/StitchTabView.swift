@@ -39,6 +39,8 @@ final class StitchTabView: NSView {
     var onCredentials: ((StitchTabView, StitchSessionRef.Challenge) -> Void)?
     /// A secondary press the page did not take asks for its context menu.
     var onContextMenu: ((StitchTabView, StitchHostedPage.ContextMenu) -> Void)?
+    /// The page's icons changed: all of them as the document now declares.
+    var onIcons: ((StitchTabView, [StitchHostedPage.Icon]) -> Void)?
     /// A find's result: its query, its number of matches and the active one's ordinal from 1.
     var onFind: ((StitchTabView, _ query: String, _ matches: Int, _ active: Int) -> Void)?
     /// The last find's query, kept past the find bar's closing for Find Next.
@@ -328,6 +330,11 @@ final class StitchTabView: NSView {
             var tip = ""
             run { tip = try page.pointerTitle() }
             if toolTip ?? "" != tip { toolTip = tip.isEmpty ? nil : tip }
+        }
+        if let wake, wake.changed & UInt32(STITCH_CHANGED_ICONS) != 0, let page, let onIcons {
+            var icons: [StitchHostedPage.Icon] = []
+            run { icons = try page.icons() }
+            if !icons.isEmpty { onIcons(self, icons) }
         }
         if let wake, wake.changed & UInt32(STITCH_CHANGED_DIALOG) != 0, !isDialogAsked, let page {
             var dialog: StitchHostedPage.Dialog?

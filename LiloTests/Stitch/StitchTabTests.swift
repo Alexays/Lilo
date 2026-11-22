@@ -31,6 +31,7 @@ final class StitchTabTests: XCTestCase {
                 }
                 return ("200 OK", ["Content-Type: text/html"], Data("<title>Signed in</title>".utf8))
             }
+            if path == "/red.png" || path == "/favicon.ico" { return ("200 OK", ["Content-Type: image/png"], Self.redPNG) }
             if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
             let html = if path == "/dialogs" {
                 "<title>Dialogs</title><script>alert('a'); document.title = confirm('b') ? prompt('c', 'd') : 'Dismissed'</script>"
@@ -39,6 +40,10 @@ final class StitchTabTests: XCTestCase {
             } else if path == "/media" {
                 "<title>Media</title><script>navigator.mediaDevices.getUserMedia({video: true, audio: true})"
                     + ".then(() => document.title = 'Stream', error => document.title = error.name)</script>"
+            } else if path == "/icon" {
+                "<title>Icon</title><link rel=icon href=/red.png sizes=16x16>"
+            } else if path == "/scripted-icon" {
+                "<title>Scripted</title><script>document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: '/red.png'}))</script>"
             } else if path == "/find" {
                 "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
@@ -65,6 +70,13 @@ final class StitchTabTests: XCTestCase {
         server = nil
         super.tearDown()
     }
+
+    private static let redPNG: Data = {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        for x in 0..<16 { for y in 0..<16 { rep.setColor(NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1), atX: x, y: y) } }
+        return rep.representation(using: .png, properties: [:])!
+    }()
 
     private func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(server.port)\(path)")! }
 
@@ -127,6 +139,20 @@ final class StitchTabTests: XCTestCase {
 
         window.closeTabStateFirst(id: popup.id, undoable: false, askingPage: false)
         XCTAssertNil(window.tabManager.stitchTabs.view(for: popup.id), "closing the tab ends its page")
+    }
+
+    func testAStitchTabShowsItsPagesIconFromTheSharedFaviconCache() async throws {
+        let window = try makeWindow(stitch: true)
+        for path in ["/icon", "/scripted-icon", "/"] {
+            let tab = try XCTUnwrap(window.createTabStateFirst(url: url(path)))
+            XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id))
+            let shown = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.faviconDataURL?.hasPrefix("data:image/png") == true }
+            XCTAssertTrue(shown, "\(path): a declared icon, one a script adds, or the /favicon.ico fallback")
+            XCTAssertNotNil(window.tabManager.tab(for: tab.id)?.faviconDominantColor)
+            let space = try XCTUnwrap(window.tabManager.tab(for: tab.id)?.spaceId.flatMap { browserContext.context.spaceManager?.space(with: $0) })
+            XCTAssertNotNil(browserContext.context.faviconService.cached(for: try XCTUnwrap(url(path).faviconKey), partition: space.dataStoreId), "the shared cache")
+            browserContext.context.faviconService.clear(for: try XCTUnwrap(url(path).faviconKey), partition: space.dataStoreId)
+        }
     }
 
     func testAStitchTabsDialogsCoverItsPageAndAnswerItsScript() async throws {
