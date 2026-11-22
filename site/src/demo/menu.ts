@@ -425,6 +425,7 @@ export const demoMenus: DemoMenuItem[] = [
     mac("Diagnostics"),
     mac("Record Performance Session"),
     mac("Report an Issue…"),
+    mac("Report a Broken Page…"),
   ]),
 ];
 
