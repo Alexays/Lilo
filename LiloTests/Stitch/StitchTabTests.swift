@@ -135,6 +135,8 @@ final class StitchTabTests: XCTestCase {
             XCTAssertTrue(dialog.superview === view)
             XCTAssertTrue(texts(in: dialog).contains("127.0.0.1:\(server.port) says"), "the dialog names the site asking")
             XCTAssertNotNil(window.tabManager.tab(for: tab.id)?.awaitingInputSince, "the tab waits for the user")
+            // The window resizes while the script waits: the page keeps its surface.
+            view.setFrameSize(NSSize(width: view.bounds.width - 10, height: view.bounds.height - 10))
             if let typed { try XCTUnwrap(views(in: dialog).compactMap { $0 as? NSTextField }.first(where: \.isEditable)).stringValue = typed }
             try XCTUnwrap(views(in: dialog).compactMap { $0 as? NSButton }.first { $0.tintProminence == .primary }).performClick(nil)
         }

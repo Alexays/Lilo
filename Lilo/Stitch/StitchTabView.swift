@@ -50,8 +50,6 @@ final class StitchTabView: NSView {
     var lastDialogOrigin: String?
     var suppressedDialogOrigin: String?
     private(set) var isDialogAsked = false
-    /// A resize sent while the page's script waits on a dialog loses its surface in the helper: it waits for the answer.
-    private var resizesAfterDialog = false
     /// Answers a close for a page whose beforeunload never comes back, as Chrome's hang timer does.
     private var leaveTimeout: DispatchWorkItem?
 
@@ -119,7 +117,7 @@ final class StitchTabView: NSView {
 
     private func adopt(_ make: () throws -> StitchHostedPage) {
         dismissModalDialogs()
-        (isDialogAsked, resizesAfterDialog) = (false, false)
+        isDialogAsked = false
         do {
             page = try make()
             failure = ""
@@ -251,10 +249,6 @@ final class StitchTabView: NSView {
     func answerDialog(accepted: Bool, text: String?) {
         isDialogAsked = false
         run { try page?.answerDialog(accepted: accepted, text: text) }
-        if resizesAfterDialog {
-            resizesAfterDialog = false
-            resizePage()
-        }
     }
 
     func close() {
@@ -496,10 +490,6 @@ final class StitchTabView: NSView {
     /// The viewport follows the view's size while hidden too, so a tab shown later needs no relayout.
     private func resizePage() {
         guard embedder == nil, let page, bounds.width >= 1, bounds.height >= 1 else { return }
-        guard !isDialogAsked else {
-            resizesAfterDialog = true
-            return
-        }
         let backing = scale
         layer?.contentsScale = backing
         run {
