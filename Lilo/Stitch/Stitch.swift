@@ -247,6 +247,28 @@ final class StitchScriptPage {
         return count
     }
 
+    /// Shows `tab`, a hosted page, in the first `stitch-surface` element of the page named `name`.
+    func embed(_ name: String, tab: StitchHostedPage) throws {
+        try StitchError.check(unsafe stitch_page_embed(handle, name, name.utf8.count, tab.handle, Self.now))
+    }
+
+    /// Lets the element named `name` go: it shows no tab.
+    func unembed(_ name: String) throws {
+        try StitchError.check(unsafe stitch_page_unembed(handle, name, name.utf8.count, Self.now))
+    }
+
+    /// Gives the keys to the tab shown under `name`, or to the page itself for an empty name.
+    func focusEmbedded(_ name: String) throws {
+        try StitchError.check(unsafe stitch_page_focus_embedded(handle, name, name.utf8.count, Self.now))
+    }
+
+    /// Writes the tabs the host stacks over the last draw into `embeds`, as many as fit; returns how many there are.
+    func embeds(into embeds: inout [StitchEmbed]) throws -> Int {
+        var count = 0
+        try embeds.withUnsafeMutableBufferPointer { try StitchError.check(unsafe stitch_page_embeds(handle, $0.baseAddress, $0.count, &count)) }
+        return count
+    }
+
     /// Draws the frame shown at `time` into the top left of `surface`, drawn `age` presenting draws ago (0: unknown).
     /// Nil when there is nothing to present; an empty damage when only the host layers changed and the surface caught up
     /// with the frame shown.

@@ -330,6 +330,27 @@ final class StitchHostedPage {
         }
     }
 
+    /// Draws the frame shown at `time` into the page's own surfaces, which the interface embedding the page shows
+    /// (`surface`, `frames`): whether it drew.
+    func drawOwn(time: UInt64) throws -> Bool {
+        try StitchError.check(unsafe stitch_page_draw_deferred(handle, time, nil))
+        var count = 0
+        try StitchError.check(unsafe stitch_page_finish_draw(handle, nil, 0, &count))
+        return count > 0
+    }
+
+    /// The surface of the page's last frame, nil before its first or once the system took its memory.
+    var surface: IOSurface? {
+        unsafe stitch_page_surface(handle).map { unsafe Unmanaged<IOSurface>.fromOpaque($0).takeUnretainedValue() }
+    }
+
+    /// The frames of other sites the page shows, to stack over its surface, as many as fit.
+    func frames(into frames: inout [StitchFrame]) throws -> Int {
+        var count = 0
+        try frames.withUnsafeMutableBufferPointer { try StitchError.check(unsafe stitch_page_frames(handle, $0.baseAddress, $0.count, &count)) }
+        return count
+    }
+
     /// Draws the frame shown at `time` into the top left of `surface`, drawn `age` presenting draws ago (0: unknown); nil
     /// when nothing changed. The helper's frame is copied in on the engine's threads.
     func draw(into surface: IOSurface, age: UInt32, time: UInt64) throws -> StitchRect? {
