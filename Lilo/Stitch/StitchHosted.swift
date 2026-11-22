@@ -159,8 +159,8 @@ final class StitchSessionRef {
         var taken = unsafe StitchAuthChallenge()
         while unsafe stitch_session_take_challenge(handle, &taken) == STITCH_OK {
             let (url, realm) = unsafe (
-                URL(string: String(decoding: UnsafeRawBufferPointer(start: taken.url.text, count: taken.url.length), as: UTF8.self)),
-                String(decoding: UnsafeRawBufferPointer(start: taken.realm.text, count: taken.realm.length), as: UTF8.self)
+                URL(string: String(bytes: UnsafeRawBufferPointer(start: taken.url.text, count: taken.url.length), encoding: .utf8) ?? ""),
+                String(bytes: UnsafeRawBufferPointer(start: taken.realm.text, count: taken.realm.length), encoding: .utf8) ?? ""
             )
             let (token, isProxy) = unsafe (taken.token, taken.proxy != 0)
             let origin = { (url: URL?) in url.map { "\($0.scheme ?? "")://\($0.host() ?? ""):\($0.port ?? 0)" } }
