@@ -10,6 +10,12 @@ extension MainWindowController {
             self?.openStitchNavigation(from: view, url: url, opening: opening, inBackground: inBackground)
         }
         view.onDownload = { [weak self] view, download in self?.saveStitchDownload(download, of: view) }
+        view.onFind = { [weak self] view, query, matches, active in
+            guard let self, tabManager.activeStitchView === view else { return }
+            var data: [String: Any] = ["query": query, "matchFound": matches > 0, "matchCount": matches]
+            if active > 0 { data["matchIndex"] = active }
+            bridgeRouter.send(event: "findInPageResult", data: data)
+        }
         view.onDialog = { [weak self] view, dialog in self?.runStitchDialog(dialog, of: view) }
         view.onModalDialogsChange = { [weak self] view in self?.stitchDialogsChanged(view) }
         view.onLeaveAnswer = { [weak self] view, leave in

@@ -32,6 +32,13 @@ final class StitchTabView: NSView {
     var onModalDialogsChange: ((StitchTabView) -> Void)?
     /// The page answered `askToLeave`: true when it may be left.
     var onLeaveAnswer: ((StitchTabView, Bool) -> Void)?
+    /// A find's result: its query, its number of matches and the active one's ordinal from 1.
+    var onFind: ((StitchTabView, _ query: String, _ matches: Int, _ active: Int) -> Void)?
+    /// The last find's query, kept past the find bar's closing for Find Next.
+    private(set) var findQuery = ""
+    private var findsCase = false
+    /// The query the page searches for now: a result comes for it.
+    private var findingQuery = ""
     /// The alerts, confirms, prompts and sign-ins the page waits on: the first covers the page, the next shows once it
     /// is answered.
     private(set) var modalDialogs: [TabModalDialogView] = []
@@ -186,6 +193,29 @@ final class StitchTabView: NSView {
         return true
     }
 
+    // MARK: Find
+
+    /// Finds `query`, ignoring case unless `caseSensitive`; the same query again moves to the next match.
+    func find(_ query: String, caseSensitive: Bool, backward: Bool = false) {
+        (findQuery, findsCase) = (query, caseSensitive)
+        findingQuery = query
+        let flags = (caseSensitive ? UInt32(STITCH_FIND_MATCH_CASE) : 0) | (backward ? UInt32(STITCH_FIND_BACKWARD) : 0)
+        run { try page?.find(query, flags: flags) }
+        schedule()
+    }
+
+    func findAgain(backward: Bool) {
+        guard !findQuery.isEmpty else { return }
+        find(findQuery, caseSensitive: findsCase, backward: backward)
+    }
+
+    /// Ends the find like the find bar's closing: the active match stays selected, the query stays for Find Next.
+    func stopFind() {
+        guard !findingQuery.isEmpty else { return }
+        findingQuery = ""
+        run { try page?.stopFind() }
+    }
+
     // MARK: Dialogs
 
     /// Covers the page with `dialog`, over this tab only; the next waits until it is answered.
@@ -300,6 +330,11 @@ final class StitchTabView: NSView {
                 isDialogAsked = true
                 if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
             }
+        }
+        if let wake, wake.changed & UInt32(STITCH_CHANGED_FIND) != 0, let page {
+            var result: (matches: Int, active: Int)?
+            run { result = try page.findResult() }
+            if let result, !findingQuery.isEmpty { onFind?(self, findingQuery, result.matches, result.active) }
         }
         if let wake, wake.changed & UInt32(STITCH_CHANGED_BEFORE_UNLOAD) != 0, let page {
             var leave: Bool?

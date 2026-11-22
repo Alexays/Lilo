@@ -27,6 +27,8 @@ final class StitchTabTests: XCTestCase {
             if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
             let html = if path == "/dialogs" {
                 "<title>Dialogs</title><script>alert('a'); document.title = confirm('b') ? prompt('c', 'd') : 'Dismissed'</script>"
+            } else if path == "/find" {
+                "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
                 "<title>Leave</title><script>onbeforeunload = event => event.preventDefault()</script>"
             } else if path == "/ads" {
@@ -144,6 +146,34 @@ final class StitchTabTests: XCTestCase {
         // Without the user's activation the page's handler asks nothing: it may be left.
         let closed = await pollUntil { window.tabManager.stitchTabs.view(for: tab.id) == nil }
         XCTAssertTrue(closed, "the tab closes once the page lets it")
+    }
+
+    func testTheFindBarCountsAndStepsThroughAStitchTabsMatches() async throws {
+        let window = try makeWindow(stitch: true)
+        var results: [[String: Any]] = []
+        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
+            let messages = arguments["messages"] as? [[String: Any]] ?? [arguments["message"] as? [String: Any]].compactMap { $0 }
+            results += messages.filter { $0["event"] as? String == "findInPageResult" }
+            completion()
+        }
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/find")))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Find" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+        let handler = TabBridgeHandler(tabManager: window.tabManager, windowController: window, stateCommandHandler: window.applyBrowserCommand)
+        let steps: [(String, [String: Any], Int?)] = [
+            ("findInPage", ["query": "apple"], 1), ("findNext", [:], 2), ("findNext", [:], 3), ("findNext", [:], 1), ("findPrevious", [:], 3),
+            ("findInPage", ["query": "apple", "caseSensitive": true], 1), ("findInPage", ["query": "pear"], nil)
+        ]
+        for (action, payload, index) in steps {
+            results = []
+            _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": action, "payload": payload])))
+            let count = payload["caseSensitive"] != nil ? 2 : index == nil ? 0 : 3
+            let reported = await pollUntil {
+                results.last.map { $0["matchCount"] as? Int == count && $0["matchIndex"] as? Int == index && $0["matchFound"] as? Bool == (index != nil) } == true
+            }
+            XCTAssertTrue(reported, "\(action) \(payload) reports match \(String(describing: index)) of \(count), got \(results)")
+        }
+        _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": "dismissFind", "payload": [:]])))
     }
 
     func testContentBlockerListsBlockOnStitchTabsUntilTheBlockerIsOff() async throws {

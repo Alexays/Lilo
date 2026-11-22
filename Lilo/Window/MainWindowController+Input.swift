@@ -316,8 +316,10 @@ extension MainWindowController {
         } else if tabManager.activeTab?.agentId != nil {
             // The chrome draws a conversation: its find bar searches the thread itself.
             bridgeRouter.send(event: "findStep", data: ["forward": true])
+        } else if let engine = focusedEngineTab {
+            engine.findNext()
         } else {
-            focusedEngineTab?.findNext()
+            tabManager.activeStitchView?.findAgain(backward: false)
         }
     }
 
@@ -326,8 +328,10 @@ extension MainWindowController {
             terminal.findAgain(older: false)
         } else if tabManager.activeTab?.agentId != nil {
             bridgeRouter.send(event: "findStep", data: ["forward": false])
+        } else if let engine = focusedEngineTab {
+            engine.findPrevious()
         } else {
-            focusedEngineTab?.findPrevious()
+            tabManager.activeStitchView?.findAgain(backward: true)
         }
     }
 
@@ -681,6 +685,7 @@ extension MainWindowController: NSUserInterfaceValidations {
         if action == #selector(reloadCurrentPageFromOrigin(_:)) { return focusedEngineTab !== tabManager.activeEngineTab || tabManager.activeTab?.url != nil }
         if action == #selector(findNextMatch(_:)) || action == #selector(findPreviousMatch(_:)) {
             return activeTerminalView != nil || tabManager.activeTab?.agentId != nil || focusedEngineTab?.canFindAgain == true
+                || tabManager.activeStitchView?.findQuery.isEmpty == false
         }
         // A terminal or Changes tab has no page for these.
         if action == #selector(reloadCurrentPage(_:)) { return focusedEngineTab != nil || stitchView != nil }

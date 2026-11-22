@@ -296,6 +296,25 @@ final class StitchHostedPage {
 
     func input(_ input: StitchScriptPage.Input) throws { try StitchScriptPage.input(input, to: handle) }
 
+    /// Finds `query` in the page; the same query and flags again move to the next match.
+    func find(_ query: String, flags: UInt32) throws {
+        let status = query.withCString { pointer in
+            unsafe stitch_page_find(handle, StitchText(text: pointer, length: query.utf8.count), flags, StitchScriptPage.now)
+        }
+        try StitchError.check(status)
+    }
+
+    /// The last find's matches and the active one's ordinal from 1.
+    func findResult() throws -> (matches: Int, active: Int) {
+        var result = StitchFindResult()
+        result.size = UInt32(MemoryLayout<StitchFindResult>.stride)
+        try StitchError.check(unsafe stitch_page_find_result(handle, &result))
+        return (Int(result.matches), Int(result.active))
+    }
+
+    /// Ends the find, its active match left selected.
+    func stopFind() throws { try StitchError.check(stitch_page_stop_find(handle, 1, StitchScriptPage.now)) }
+
     /// A dialog the page's script waits on: `kind` 0 alert, 1 confirm, 2 prompt, 3 leave the page.
     struct Dialog {
         let kind: UInt32
