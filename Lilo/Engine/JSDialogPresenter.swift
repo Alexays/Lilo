@@ -8,8 +8,7 @@ enum JSDialogPresenter {
     /// An alert without `cancelTitle`, a confirm with it, a prompt with `field` too. With `suppress`, it offers to stop
     /// the page's further dialogs, as Chrome does from a page's second one.
     @MainActor static func pageDialog(
-        in webView: WKWebView,
-        frame: WKFrameInfo,
+        title: String,
         message: String,
         field: NSTextField? = nil,
         cancelTitle: String? = nil,
@@ -20,7 +19,7 @@ enum JSDialogPresenter {
             NSButton(checkboxWithTitle: "Prevent this page from creating additional dialogs".localized, target: nil, action: nil)
         }
         return TabModalDialogView(
-            title: pageTitle(in: webView, frame: frame),
+            title: title,
             message: message,
             accessories: [field, suppressBox].compactMap { $0 },
             acceptTitle: "OK".localized,
@@ -32,11 +31,15 @@ enum JSDialogPresenter {
     }
 
     /// The site that asks, as Chrome words it, so a frame cannot pass for the page it is embedded in.
-    @MainActor private static func pageTitle(in webView: WKWebView, frame: WKFrameInfo) -> String {
+    @MainActor static func pageTitle(in webView: WKWebView, frame: WKFrameInfo) -> String {
         let page = webView.url
         let origin = frame.securityOrigin
         let isEmbedded = !frame.isMainFrame
             && (origin.protocol != page?.scheme || origin.host != page?.host() || origin.port != page?.port ?? 0)
+        return pageTitle(for: page, isEmbedded: isEmbedded)
+    }
+
+    static func pageTitle(for page: URL?, isEmbedded: Bool) -> String {
         if let page, let host = page.host(), page.scheme == "https" || page.scheme == "http" {
             let site = page.port.map { "\(host):\($0)" } ?? host
             return unsafe String(format: (isEmbedded ? "An embedded page on %@ says" : "%@ says").localized, site)
@@ -47,11 +50,11 @@ enum JSDialogPresenter {
     /// Confirmation before leaving a page with an onbeforeunload handler. Like browsers, the page's
     /// own message is ignored (anti-abuse); only a generic prompt is shown. completion(true) = leave.
     static func runBeforeUnload(
-        in webView: WKWebView,
+        in view: NSView,
         completion: @escaping @MainActor @Sendable (Bool) -> Void
     ) {
         DispatchQueue.main.async {
-            guard let w = unsafe webView.window else { completion(true); return }
+            guard let w = unsafe view.window else { completion(true); return }
             let alert = NSAlert()
             alert.messageText = "Leave this page?".localized
             alert.informativeText = "Changes you made may not be saved.".localized

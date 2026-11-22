@@ -10,6 +10,40 @@ extension MainWindowController {
             self?.openStitchNavigation(from: view, url: url, opening: opening, inBackground: inBackground)
         }
         view.onDownload = { [weak self] view, download in self?.saveStitchDownload(download, of: view) }
+        view.onDialog = { [weak self] view, dialog in self?.runStitchDialog(dialog, of: view) }
+        view.onModalDialogsChange = { [weak self] view in self?.stitchDialogsChanged(view) }
+        view.onLeaveAnswer = { [weak self] view, leave in
+            if leave { self?.closeTabStateFirst(id: view.id, askingPage: false) }
+        }
+    }
+
+    /// The page's alert, confirm or prompt over its tab, as a WebKit tab's; the confirmation to leave it as a sheet,
+    /// its tab shown to ask.
+    private func runStitchDialog(_ dialog: StitchHostedPage.Dialog, of view: StitchTabView) {
+        if dialog.kind == 3 {
+            if tabManager.activeTab?.id != view.id { switchToRecentTab(view.id) }
+            return JSDialogPresenter.runBeforeUnload(in: window?.contentView ?? view) { [weak view] leave in
+                view?.answerDialog(accepted: leave, text: nil)
+            }
+        }
+        let origin = view.url.map { "\($0.scheme ?? "")://\($0.host() ?? ""):\($0.port ?? 0)" } ?? ""
+        guard origin != view.suppressedDialogOrigin else { return view.answerDialog(accepted: false, text: nil) }
+        var suppress: (@MainActor @Sendable () -> Void)?
+        if origin == view.lastDialogOrigin { suppress = { [weak view] in view?.suppressedDialogOrigin = origin } }
+        view.lastDialogOrigin = origin
+        let field = dialog.kind == 2 ? NSTextField(string: dialog.defaultText) : nil
+        field?.setAccessibilityLabel(dialog.message)
+        view.presentModalDialog(JSDialogPresenter.pageDialog(
+            title: JSDialogPresenter.pageTitle(for: view.url, isEmbedded: false), message: dialog.message, field: field,
+            cancelTitle: dialog.kind == 0 ? nil : "Cancel".localized, suppress: suppress
+        ) { [weak view] accepted in view?.answerDialog(accepted: accepted, text: accepted ? field?.stringValue : nil) })
+    }
+
+    /// The tab waits for the user while a dialog covers its page. The interface draws nothing over a page it embeds:
+    /// the active tab shows natively meanwhile.
+    private func stitchDialogsChanged(_ view: StitchTabView) {
+        enqueueVisibleTabUpdate(updateRuntimeTab(id: view.id) { $0.awaitingInputSince = view.modalDialogs.isEmpty ? nil : Date() })
+        if let tab = tabManager.activeTab, tab.id == view.id { showStitchTabView(view, for: tab) }
     }
 
     /// Saves the download in the tab's profile, or its private space, as a WebKit tab's.
@@ -75,7 +109,7 @@ extension MainWindowController {
 
     func showStitchTabView(_ view: StitchTabView, for tab: Tab) {
         // The interface shows the page in its own element, but for a split, which lays its panes out natively.
-        if tabManager.activeSplit == nil, view.embed(in: chromeView, as: "page") {
+        if tabManager.activeSplit == nil, view.modalDialogs.isEmpty, view.embed(in: chromeView, as: "page") {
             chromeInput.setContentView(view)
             processOutgoingContentViews(contentContainerView.subviews.filter { $0 !== view })
             view.removeFromSuperview()

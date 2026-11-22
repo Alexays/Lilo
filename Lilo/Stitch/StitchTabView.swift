@@ -26,6 +26,23 @@ final class StitchTabView: NSView {
     var onOpen: ((StitchTabView, _ url: URL, _ opening: Int, _ inBackground: Bool) -> Void)?
     /// A response the page does not show, for the host to save.
     var onDownload: ((StitchTabView, StitchHostedPage.Download) -> Void)?
+    /// The page's script waits on `dialog` until `answerDialog`; without a listener it is answered dismissed.
+    var onDialog: ((StitchTabView, StitchHostedPage.Dialog) -> Void)?
+    /// A dialog came over the page or the last one went.
+    var onModalDialogsChange: ((StitchTabView) -> Void)?
+    /// The page answered `askToLeave`: true when it may be left.
+    var onLeaveAnswer: ((StitchTabView, Bool) -> Void)?
+    /// The alerts, confirms, prompts and sign-ins the page waits on: the first covers the page, the next shows once it
+    /// is answered.
+    private(set) var modalDialogs: [TabModalDialogView] = []
+    /// The site of the page that showed the last dialog, and the one whose further dialogs the user stopped.
+    var lastDialogOrigin: String?
+    var suppressedDialogOrigin: String?
+    private(set) var isDialogAsked = false
+    /// A resize sent while the page's script waits on a dialog loses its surface in the helper: it waits for the answer.
+    private var resizesAfterDialog = false
+    /// Answers a close for a page whose beforeunload never comes back, as Chrome's hang timer does.
+    private var leaveTimeout: DispatchWorkItem?
 
     private(set) var surfaces: [IOSurface] = []
     private var presented: [Int] = []
@@ -90,6 +107,8 @@ final class StitchTabView: NSView {
     }
 
     private func adopt(_ make: () throws -> StitchHostedPage) {
+        dismissModalDialogs()
+        (isDialogAsked, resizesAfterDialog) = (false, false)
         do {
             page = try make()
             failure = ""
@@ -122,12 +141,92 @@ final class StitchTabView: NSView {
         schedule()
     }
 
-    func goBack() { run { _ = try page?.go(-1) } }
-    func goForward() { run { _ = try page?.go(1) } }
-    func reload() { run { try page?.reload() } }
-    func stopLoading() { run { try page?.stop() } }
+    // A hosted page holds the commands sent while its script waits on a dialog: the dialog goes first.
+    func goBack() {
+        dismissModalDialogs()
+        run { _ = try page?.go(-1) }
+    }
+
+    func goForward() {
+        dismissModalDialogs()
+        run { _ = try page?.go(1) }
+    }
+
+    func reload() {
+        dismissModalDialogs()
+        run { try page?.reload() }
+    }
+
+    func stopLoading() {
+        dismissModalDialogs()
+        run { try page?.stop() }
+    }
+
+    /// Asks the page's beforeunload handlers whether it may close: false when there is no page to ask, else
+    /// `onLeaveAnswer` hears the answer.
+    func askToLeave() -> Bool {
+        dismissModalDialogs()
+        guard let page, (try? page.state()) == UInt32(STITCH_HOSTED_LIVE.rawValue) else { return false }
+        var asked = false
+        run {
+            try page.beforeUnload()
+            asked = true
+        }
+        guard asked else { return false }
+        leaveTimeout?.cancel()
+        let timeout = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isDialogAsked else { return }
+                self.leaveTimeout = nil
+                self.onLeaveAnswer?(self, true)
+            }
+        }
+        leaveTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: timeout)
+        return true
+    }
+
+    // MARK: Dialogs
+
+    /// Covers the page with `dialog`, over this tab only; the next waits until it is answered.
+    func presentModalDialog(_ dialog: TabModalDialogView) {
+        dialog.onFinish = { [weak self, weak dialog] in
+            guard let self else { return }
+            modalDialogs.removeAll { $0 === dialog }
+            if let next = modalDialogs.first { next.show(in: self) }
+            if modalDialogs.isEmpty { onModalDialogsChange?(self) }
+        }
+        modalDialogs.append(dialog)
+        guard modalDialogs.count == 1 else { return }
+        onModalDialogsChange?(self)
+        dialog.show(in: self)
+    }
+
+    /// Answers every dialog the page waits on as dismissed: the tab closes or the page goes.
+    func dismissModalDialogs() {
+        guard !modalDialogs.isEmpty else { return }
+        let dialogs = modalDialogs
+        modalDialogs = []
+        for dialog in dialogs {
+            dialog.onFinish = nil
+            dialog.dismiss()
+        }
+        onModalDialogsChange?(self)
+    }
+
+    func answerDialog(accepted: Bool, text: String?) {
+        isDialogAsked = false
+        run { try page?.answerDialog(accepted: accepted, text: text) }
+        if resizesAfterDialog {
+            resizesAfterDialog = false
+            resizePage()
+        }
+    }
 
     func close() {
+        dismissModalDialogs()
+        leaveTimeout?.cancel()
+        leaveTimeout = nil
         stopLink()
         link?.invalidate()
         link = nil
@@ -194,9 +293,22 @@ final class StitchTabView: NSView {
             run { tip = try page.pointerTitle() }
             if toolTip ?? "" != tip { toolTip = tip.isEmpty ? nil : tip }
         }
-        // No dialog is shown over a Stitch tab yet: answered dismissed, as WebKit does without a UI delegate, the script goes on.
-        if let wake, wake.changed & UInt32(STITCH_CHANGED_DIALOG) != 0, let page {
-            _ = unsafe stitch_page_answer_dialog(page.handle, 0, StitchText())
+        if let wake, wake.changed & UInt32(STITCH_CHANGED_DIALOG) != 0, !isDialogAsked, let page {
+            var dialog: StitchHostedPage.Dialog?
+            run { dialog = try page.dialog() }
+            if let dialog {
+                isDialogAsked = true
+                if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
+            }
+        }
+        if let wake, wake.changed & UInt32(STITCH_CHANGED_BEFORE_UNLOAD) != 0, let page {
+            var leave: Bool?
+            run { leave = try page.beforeUnloadResult() }
+            if let leave {
+                leaveTimeout?.cancel()
+                leaveTimeout = nil
+                onLeaveAnswer?(self, leave)
+            }
         }
         if wake?.kind == STITCH_WAKE_NEXT_FRAME, isShown { startLink() } else { stopLink() }
     }
@@ -339,6 +451,10 @@ final class StitchTabView: NSView {
     /// The viewport follows the view's size while hidden too, so a tab shown later needs no relayout.
     private func resizePage() {
         guard embedder == nil, let page, bounds.width >= 1, bounds.height >= 1 else { return }
+        guard !isDialogAsked else {
+            resizesAfterDialog = true
+            return
+        }
         let backing = scale
         layer?.contentsScale = backing
         run {

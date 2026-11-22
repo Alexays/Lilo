@@ -28,8 +28,8 @@ private final class LiloWindow: NSWindow {
             return false
         }
         // A page under its tab-modal dialog hands the keyboard to the dialog.
-        if let webView = responder as? WKWebView,
-           let dialog = webView.subviews.last(where: { $0 is TabModalDialogView }) as? TabModalDialogView {
+        if let page = responder as? NSView, page is WKWebView || page is StitchTabView,
+           let dialog = page.subviews.last(where: { $0 is TabModalDialogView }) as? TabModalDialogView {
             return dialog.focus()
         }
         return super.makeFirstResponder(responder)

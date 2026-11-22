@@ -182,17 +182,17 @@ final class TabModalDialogView: NSView {
         panel.layer?.shadowPath = unsafe CGPath(roundedRect: panel.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
 
-    /// Covers `webView`'s page, and takes the keyboard when the page is on screen.
-    func show(in webView: WKWebView) {
-        frame = webView.bounds
+    /// Covers `page`, and takes the keyboard when the page is on screen.
+    func show(in page: NSView) {
+        frame = page.bounds
         // Takes every drop the page would, to refuse it.
-        registerForDraggedTypes(webView.registeredDraggedTypes)
-        webView.addSubview(self, positioned: .above, relativeTo: nil)
+        registerForDraggedTypes(page.registeredDraggedTypes)
+        page.addSubview(self, positioned: .above, relativeTo: nil)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             animator().alphaValue = 1
         }
-        guard let window = unsafe webView.window, !webView.isHiddenOrHasHiddenAncestor else { return }
+        guard let window = unsafe page.window, !page.isHiddenOrHasHiddenAncestor else { return }
         focus()
         unsafe NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
             .announcement: announcement, .priority: NSAccessibilityPriorityLevel.high.rawValue

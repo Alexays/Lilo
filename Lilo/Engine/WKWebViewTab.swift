@@ -2731,7 +2731,7 @@ extension WKWebViewTab: WKUIDelegate {
                  completionHandler: @escaping @MainActor @Sendable () -> Void) {
         if agentDialogHandler?("alert(\(message)) dismissed") == true { completionHandler(); return }
         runPageDialog(dismiss: completionHandler) { suppress in
-            JSDialogPresenter.pageDialog(in: webView, frame: frame, message: message, suppress: suppress) { _ in completionHandler() }
+            JSDialogPresenter.pageDialog(title: JSDialogPresenter.pageTitle(in: webView, frame: frame), message: message, suppress: suppress) { _ in completionHandler() }
         }
     }
 
@@ -2742,7 +2742,7 @@ extension WKWebViewTab: WKUIDelegate {
         if agentDialogHandler?("confirm(\(message)) accepted") == true { completionHandler(true); return }
         runPageDialog(dismiss: { completionHandler(false) }, make: { suppress in
             JSDialogPresenter.pageDialog(
-                in: webView, frame: frame, message: message, cancelTitle: "Cancel".localized, suppress: suppress, completion: completionHandler
+                title: JSDialogPresenter.pageTitle(in: webView, frame: frame), message: message, cancelTitle: "Cancel".localized, suppress: suppress, completion: completionHandler
             )
         })
     }
@@ -2757,7 +2757,7 @@ extension WKWebViewTab: WKUIDelegate {
             let field = NSTextField(string: defaultText ?? "")
             field.setAccessibilityLabel(prompt)
             return JSDialogPresenter.pageDialog(
-                in: webView, frame: frame, message: prompt, field: field, cancelTitle: "Cancel".localized, suppress: suppress
+                title: JSDialogPresenter.pageTitle(in: webView, frame: frame), message: prompt, field: field, cancelTitle: "Cancel".localized, suppress: suppress
             ) { completionHandler($0 ? field.stringValue : nil) }
         })
     }

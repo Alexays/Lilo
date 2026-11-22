@@ -176,6 +176,7 @@ final class StitchHostedPage {
         var handle: StitchPage = 0
         try StitchError.check(unsafe stitch_page_load_hosted(session.handle, url, url.utf8.count, &viewport, &handle))
         self.handle = handle
+        self.viewport = (width, height, scale)
     }
 
     /// Navigation `index` of the opener's last take, opened as a new page with the asking document's request and sandbox.
@@ -185,6 +186,7 @@ final class StitchHostedPage {
         var handle: StitchPage = 0
         try StitchError.check(unsafe stitch_page_open_hosted(opener.handle, index, &viewport, &handle))
         self.handle = handle
+        self.viewport = (width, height, scale)
     }
 
     isolated deinit {
@@ -204,9 +206,14 @@ final class StitchHostedPage {
         return unsafe String(bytes: UnsafeRawBufferPointer(start: text, count: length), encoding: .utf8) ?? ""
     }
 
+    /// The page's size as last given: the same again sends nothing, as a helper remaps its surface on each resize.
+    private var viewport: (width: Int, height: Int, scale: CGFloat)
+
     func resize(width: Int, height: Int, scale: CGFloat) throws {
+        guard (width, height, scale) != self.viewport else { return }
         var viewport = Self.viewport(width: width, height: height, scale: scale)
         try StitchError.check(unsafe stitch_page_resize(handle, &viewport))
+        self.viewport = (width, height, scale)
     }
 
     func deviceSize() throws -> (width: Int, height: Int) {
@@ -288,6 +295,48 @@ final class StitchHostedPage {
     }
 
     func input(_ input: StitchScriptPage.Input) throws { try StitchScriptPage.input(input, to: handle) }
+
+    /// A dialog the page's script waits on: `kind` 0 alert, 1 confirm, 2 prompt, 3 leave the page.
+    struct Dialog {
+        let kind: UInt32
+        let message: String
+        let defaultText: String
+    }
+
+    /// The dialog the page waits on, nil when none.
+    func dialog() throws -> Dialog? {
+        var dialog = unsafe StitchDialog()
+        unsafe dialog.size = UInt32(MemoryLayout<StitchDialog>.stride)
+        let status = unsafe stitch_page_dialog(handle, &dialog)
+        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        try StitchError.check(status)
+        return unsafe Dialog(
+            kind: dialog.kind, message: Self.string(dialog.message.text, dialog.message.length),
+            defaultText: Self.string(dialog.default_text.text, dialog.default_text.length)
+        )
+    }
+
+    /// Ends the dialog's wait: `text` is a prompt's answer.
+    func answerDialog(accepted: Bool, text: String?) throws {
+        let answer = text ?? ""
+        let status = answer.withCString { pointer in
+            unsafe stitch_page_answer_dialog(handle, accepted ? 1 : 0, StitchText(text: pointer, length: answer.utf8.count))
+        }
+        if status == STITCH_ERROR_NOT_FOUND { return }
+        try StitchError.check(status)
+    }
+
+    /// Runs the page's beforeunload handlers ahead of a close; the answer comes with STITCH_CHANGED_BEFORE_UNLOAD.
+    func beforeUnload() throws { try StitchError.check(stitch_page_before_unload(handle, StitchScriptPage.now)) }
+
+    /// Whether the page may be left, read once; nil while no answer waits.
+    func beforeUnloadResult() throws -> Bool? {
+        var leave: UInt32 = 0
+        let status = unsafe stitch_page_before_unload_result(handle, &leave)
+        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        try StitchError.check(status)
+        return leave != 0
+    }
 
     /// A response the page does not show, for the host to save or not.
     struct Download {

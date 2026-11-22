@@ -26,7 +26,9 @@ final class StitchTabTests: XCTestCase {
             }
             if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
             let html = if path == "/dialogs" {
-                "<title>Dialogs</title><script>alert('a'); document.title = confirm('b') ? 'Accepted' : 'Dismissed'</script>"
+                "<title>Dialogs</title><script>alert('a'); document.title = confirm('b') ? prompt('c', 'd') : 'Dismissed'</script>"
+            } else if path == "/leave" {
+                "<title>Leave</title><script>onbeforeunload = event => event.preventDefault()</script>"
             } else if path == "/ads" {
                 "<title>Ads</title><img src='/ad.png'>"
             } else if path == "/download" {
@@ -113,11 +115,35 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNil(window.tabManager.stitchTabs.view(for: popup.id), "closing the tab ends its page")
     }
 
-    func testAStitchTabsScriptGoesOnPastItsDialogsAnsweredDismissed() async throws {
+    func testAStitchTabsDialogsCoverItsPageAndAnswerItsScript() async throws {
         let window = try makeWindow(stitch: true)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/dialogs")))
-        let answered = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Dismissed" }
-        XCTAssertTrue(answered, "the page's script still waits on a dialog")
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        for (message, typed) in [("a", nil), ("b", nil), ("c", "typed")] as [(String, String?)] {
+            let raised = await pollUntil { view.modalDialogs.first.map { self.texts(in: $0).contains(message) } == true }
+            XCTAssertTrue(raised, "the page's \(message) dialog covers its tab")
+            let dialog = try XCTUnwrap(view.modalDialogs.first)
+            XCTAssertTrue(dialog.superview === view)
+            XCTAssertTrue(texts(in: dialog).contains("127.0.0.1:\(server.port) says"), "the dialog names the site asking")
+            XCTAssertNotNil(window.tabManager.tab(for: tab.id)?.awaitingInputSince, "the tab waits for the user")
+            if let typed { try XCTUnwrap(views(in: dialog).compactMap { $0 as? NSTextField }.first(where: \.isEditable)).stringValue = typed }
+            try XCTUnwrap(views(in: dialog).compactMap { $0 as? NSButton }.first { $0.tintProminence == .primary }).performClick(nil)
+        }
+        let answered = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "typed" }
+        XCTAssertTrue(answered, "the script goes on with each answer, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
+        XCTAssertNil(window.tabManager.tab(for: tab.id)?.awaitingInputSince)
+    }
+
+    func testClosingAStitchTabRunsItsBeforeunloadThenCloses() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/leave")))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Leave" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+        window.closeTabStateFirst(id: tab.id)
+        XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id), "the page is asked first")
+        // Without the user's activation the page's handler asks nothing: it may be left.
+        let closed = await pollUntil { window.tabManager.stitchTabs.view(for: tab.id) == nil }
+        XCTAssertTrue(closed, "the tab closes once the page lets it")
     }
 
     func testContentBlockerListsBlockOnStitchTabsUntilTheBlockerIsOff() async throws {
@@ -251,6 +277,11 @@ final class StitchTabTests: XCTestCase {
         let followed = await pollUntil { controller.tabManager.tab(for: tab.id)?.title == "Second" }
         XCTAssertTrue(followed, "the click reaches the tab, which follows its link")
     }
+
+    /// Every view under `root`, depth first.
+    private func views(in root: NSView) -> [NSView] { root.subviews.flatMap { [$0] + views(in: $0) } }
+
+    private func texts(in root: NSView) -> [String] { views(in: root).compactMap { ($0 as? NSTextField)?.stringValue ?? ($0 as? NSTextView)?.string } }
 
     func testAHostedPageDrawsItsFrame() async throws {
         XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
