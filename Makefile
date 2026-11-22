@@ -54,6 +54,8 @@ STITCH_EMBED_SHA256 :=
 # stitch-build-source's Stitch checkout, and cargo's target directory (empty: the checkout's own target/).
 STITCH_DIR ?= ../Stitch
 STITCH_TARGET_DIR ?=
+# The app's minimum macOS (project.yml): the library's C objects otherwise target the build machine's macOS.
+STITCH_DEPLOYMENT_TARGET := $(shell sed -n 's/^ *macOS: "\(.*\)"$$/\1/p' project.yml)
 # Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
 export STITCH_COMMIT
 STITCH_STAMP := Vendor/.stitch-commit
@@ -623,7 +625,7 @@ stitch-build-source:
 			[ -f "$$archive" ] || { echo "make stitch-build-source: no V8 archive $$archive: run make v8-archive in $(STITCH_DIR)." >&2; exit 1; }; \
 			export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$pin"; \
 		fi; \
-		(cd '$(STITCH_DIR)' && export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" \
+		(cd '$(STITCH_DIR)' && export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) \
 			&& $$slot cargo rustc -p stitch-embed --profile embed --locked --features hosted --crate-type staticlib --target $$arch-apple-darwin \
 			&& $$slot cargo build -p stitch-helper -p stitch-media --profile embed --locked --target $$arch-apple-darwin); \
 	done; \
