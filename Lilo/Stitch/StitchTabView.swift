@@ -104,8 +104,20 @@ final class StitchTabView: NSView {
 
     // MARK: Navigation
 
-    /// Loads `url` in a new page of the session, which takes this one's place.
+    /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one.
     func load(_ url: URL) {
+        if let page {
+            dismissModalDialogs()
+            var navigated = false
+            run { try page.navigate(to: url.absoluteString); navigated = true }
+            if navigated {
+                self.url = url
+                isLoading = true
+                onChange?(self)
+                schedule()
+                return
+            }
+        }
         adopt { try StitchHostedPage(session: session, url: url.absoluteString, width: Int(bounds.width), height: Int(bounds.height), scale: scale) }
         self.url = url
         isLoading = true

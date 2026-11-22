@@ -333,6 +333,22 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.title, "Download", "the page stays")
     }
 
+    func testATypedURLNavigatesTheTabsPageInsteadOfCreatingANewOne() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+        let page = try XCTUnwrap(view.page)
+
+        view.load(url("/b"))
+        XCTAssertTrue(view.page === page, "the page stays, so the engine holds its frame until the new one paints")
+        loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Second" }
+        XCTAssertTrue(loaded)
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.url, url("/b"))
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoBack, true, "the navigation adds a history entry")
+    }
+
     func testAFailedLoadShowsTheErrorPageWithTheNetworkError() async throws {
         let window = try makeWindow(stitch: true)
         // A port a server listened on, and nothing since.

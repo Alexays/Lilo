@@ -280,6 +280,12 @@ final class StitchHostedPage {
     func reload() throws { try StitchError.check(stitch_page_reload(handle)) }
     func stop() throws { try StitchError.check(stitch_page_stop(handle)) }
 
+    /// The user's own navigation: the page stays drawn until the new document answers.
+    func navigate(to url: String) throws {
+        var url = url
+        try url.withUTF8 { try StitchError.check(unsafe stitch_page_navigate(handle, $0.baseAddress, $0.count, 0)) }
+    }
+
     /// The page's own zoom in percent, 0 to follow its site's.
     func setZoom(percent: Int) throws { try StitchError.check(stitch_page_set_zoom(handle, UInt32(percent))) }
 
