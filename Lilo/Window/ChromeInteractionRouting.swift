@@ -290,6 +290,8 @@ extension MainWindowController {
 
     /// Click-less request to give the chrome keyboard focus (command bar, new tab, history).
     func focusChrome() {
+        // The keys of an embedded tab are the chrome view's too: the page decides which side takes them.
+        chromeView.focusEmbedded("")
         guard focusOwner != .chrome else { return }
         window?.makeFirstResponder(chromeView)
     }
@@ -297,6 +299,12 @@ extension MainWindowController {
     /// Gives `contentView` keyboard focus (tab activation), and always blurs the chrome DOM, which may
     /// still hold `activeElement` from a prior chrome visit (`blurChromeFocus` in App.svelte).
     func focusContent(_ contentView: NSView) {
+        if let stitch = contentView as? StitchTabView, stitch.embedder != nil {
+            if focusOwner != .chrome { window?.makeFirstResponder(chromeView) }
+            chromeView.focusEmbedded("page")
+            bridgeRouter.send(event: "contentInteraction", data: ["isMouseDown": true])
+            return
+        }
         if focusOwner != .content {
             window?.makeFirstResponder(contentView)
         }

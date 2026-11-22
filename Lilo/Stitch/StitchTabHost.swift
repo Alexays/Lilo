@@ -25,6 +25,11 @@ final class StitchTabHost {
 
     func view(for id: UUID) -> StitchTabView? { views[id] }
 
+    /// Takes every tab but `id` back from the interface `chrome` shows them in.
+    func unembed(from chrome: ChromeView, except id: UUID) {
+        for view in views.values where view.id != id && view.embedder === chrome { view.unembed(from: chrome, as: "page") }
+    }
+
     /// Whether a page made now for the tab runs on Stitch.
     func runsOnStitch(_ id: UUID) -> Bool { views[id] != nil || (isEnabled && !webKitTabIds.contains(id)) }
 
@@ -79,6 +84,7 @@ final class StitchTabHost {
 
     func forget(_ id: UUID) {
         guard let view = views.removeValue(forKey: id) else { return }
+        if let chrome = view.embedder { view.unembed(from: chrome, as: "page") }
         view.removeFromSuperview()
         view.close()
     }

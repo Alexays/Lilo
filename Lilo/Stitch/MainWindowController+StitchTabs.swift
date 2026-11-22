@@ -74,6 +74,15 @@ extension MainWindowController {
     }
 
     func showStitchTabView(_ view: StitchTabView, for tab: Tab) {
+        // The interface shows the page in its own element, but for a split, which lays its panes out natively.
+        if tabManager.activeSplit == nil, view.embed(in: chromeView, as: "page") {
+            chromeInput.setContentView(view)
+            processOutgoingContentViews(contentContainerView.subviews.filter { $0 !== view })
+            view.removeFromSuperview()
+            if tab.url == nil { focusChrome() } else { focusContent(view) }
+            return
+        }
+        view.unembed(from: chromeView, as: "page")
         showNativeContentView(view, forTabId: tab.id)
         // A blank tab opens with the command bar: keyboard focus stays in the chrome.
         if tab.url == nil { focusChrome() } else { focusContent(view) }

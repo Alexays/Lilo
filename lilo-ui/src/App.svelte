@@ -406,6 +406,12 @@
     ondblclick={() => chromeActions.maximizeWindow()}
   ></div>
 
+  {#if getActiveTab(getActiveSpaceId())?.isOnStitch}
+    {#await import("./components/page/PageSurface.svelte") then surface}
+      <surface.default sidebarHidden={!isSidebarVisible()} />
+    {/await}
+  {/if}
+
   {#if isPageToolbarShown()}
     <!-- Loaded on demand: the default left layout's first paint carries none of it. -->
     {#await import("./components/page/PageToolbar.svelte") then toolbar}

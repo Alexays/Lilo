@@ -1,0 +1,3 @@
+kind: Changed
+body: Web pages on Stitch show inside Lilo's interface, the window server stacking their frames as they are, with the content area's rounded corners; clicks and keys reach the page or the interface they are meant for
+time: 2026-11-22T06:22:00.558613+01:00

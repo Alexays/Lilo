@@ -185,6 +185,64 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNotNil(window.tabManager.engineTab(for: other.id))
     }
 
+    /// With the interface loaded, the active Stitch tab shows in its page element: the window server stacks the tab's
+    /// surface over the content area, rounded as the frame around it, and a click there reaches the tab through the chrome.
+    func testTheInterfaceEmbedsTheActiveTabOverTheContentAreaAndRoutesItsClicks() async throws {
+        let context = browserContext.context
+        context.settingsStore?.set("stitchWebTabs", value: "true")
+        context.settingsStore?.didPromptDefaultBrowser = true
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = MainWindowController(context: context)
+        let window = try XCTUnwrap(controller.window)
+        window.setFrame(NSRect(x: 0, y: 0, width: 900, height: 600), display: false)
+        controller.setupBridgeEarly()
+        controller.setupBridgeLate()
+        let chrome = controller.chromeView
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(
+            sidebarWidth: controller.sidebarExpandedWidth, windowBackgroundColor: "", tabLayout: controller.shownTabLayout
+        ))
+        controller.setupViews()
+        context.windows.add(controller)
+        controller.switchToSpace(space.id)
+        let ready = await pollUntil { controller.didReceiveChromeReady }
+        XCTAssertTrue(ready, "the bootstrap never posted ready")
+        controller.sendInitialState()
+        window.level = .statusBar
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let revealed = await pollUntil { controller.didChromeVisualReady && chrome.isShown }
+        XCTAssertTrue(revealed, "the chrome never revealed itself")
+
+        let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: tab.id))
+        let content = chrome.convert(controller.contentContainerView.bounds, from: controller.contentContainerView)
+        var group: CALayer?
+        let stacked = await pollUntil {
+            group = chrome.embedLayers?.stage.sublayers?.first
+            return view.embedder === chrome && controller.tabManager.tab(for: tab.id)?.title == "First" && group.map { abs($0.frame.minX - content.minX) < 1
+                && abs($0.frame.minY - content.minY) < 1 && abs($0.frame.width - content.width) < 1 && abs($0.frame.height - content.height) < 1 } == true
+                && group?.sublayers?.first?.sublayers?.first?.contents is IOSurface
+        }
+        XCTAssertTrue(stacked, "the tab's surface is stacked over the content area \(content), got \(String(describing: group?.frame))")
+        XCTAssertNil(view.superview, "the tab's own view leaves the content area")
+        XCTAssertEqual(group?.cornerRadius, WindowFrameView.contentCornerRadius)
+        XCTAssertEqual(group?.masksToBounds, true)
+
+        // The page's first link fills its top half.
+        let point = NSPoint(x: content.minX + 20, y: content.minY + 20)
+        XCTAssertTrue(chrome.hitTest(chrome.convert(point, to: chrome.superview)) === chrome, "the chrome takes a click over the tab")
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: chrome.convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            ))
+            if type == .leftMouseDown { chrome.mouseDown(with: event) } else { chrome.mouseUp(with: event) }
+        }
+        let followed = await pollUntil { controller.tabManager.tab(for: tab.id)?.title == "Second" }
+        XCTAssertTrue(followed, "the click reaches the tab, which follows its link")
+    }
+
     func testAHostedPageDrawsItsFrame() async throws {
         XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
         let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)

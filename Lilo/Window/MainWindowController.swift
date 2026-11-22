@@ -723,6 +723,7 @@ extension MainWindowController: TabManager.Delegate {
         }
         let announcedByCommand = activationAnnouncedByCommand == id
         activationAnnouncedByCommand = nil
+        manager.stitchTabs.unembed(from: chromeView, except: id)
         if let tab = manager.activeTab, let folder = manager.protectingFolder(of: tab), folder.isLocked {
             contentContainerView.subviews.forEach { $0.removeFromSuperview() }
             updateDisplayedTabs([])
