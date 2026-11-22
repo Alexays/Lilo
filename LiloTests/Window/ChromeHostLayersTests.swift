@@ -81,8 +81,8 @@ final class ChromeHostLayersTests: XCTestCase {
         defer { try? wheel(.ended, dx: 0) }
         let still = await settle()
         XCTAssertTrue(still, "the interface never stopped drawing")
-        let hostLayers = try XCTUnwrap(chrome.hostLayers)
-        XCTAssertFalse(hostLayers.isEmpty, "no host layer: the comparison would not cover them")
+        // Not kept in a local: held past the switch below, its layers would stay in the tree over the single surface.
+        XCTAssertFalse(try XCTUnwrap(chrome.hostLayers).isEmpty, "no host layer: the comparison would not cover them")
         let ports = try XCTUnwrap(chrome.layer?.sublayers?.last?.sublayers)
         print("HOST-LAYERS-PIXELS \(ports.count) layers, \(ports.filter { $0.mask != nil }.count) masked")
 
