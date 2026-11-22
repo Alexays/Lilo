@@ -249,7 +249,11 @@ final class WKWebViewTab: NSObject {
         return state
     }
     private lazy var contextMenuBuilder = ContextMenuBuilder(
-        webView: webView,
+        page: { [unowned self] in (webView.url, webView.canGoBack, webView.canGoForward) },
+        onGo: { [weak self] delta in
+            guard let webView = self?.webView else { return }
+            if delta < 0 { webView.goBack() } else if delta > 0 { webView.goForward() } else { webView.reload() }
+        },
         onOpenInNewTab: { [weak self] url in if let self { delegate?.tab(self, didCreateNewTab: url, inBackground: true) } },
         onOpenInPrivateSpace: { [weak self] url in if let self { delegate?.tab(self, openLinkInNewPrivateSpace: url) } },
         onOpenInNewWindow: { [weak self] url in if let self { delegate?.tab(self, openLinkInNewWindow: url) } },

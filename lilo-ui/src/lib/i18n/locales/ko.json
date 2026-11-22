@@ -2141,6 +2141,8 @@
 		"Cut": "오려두기",
 		"Copy": "복사하기",
 		"Copy Page URL": "페이지 URL 복사",
+		"Copy Link Address": "링크 주소 복사",
+		"Copy Image Address": "이미지 주소 복사",
 		"Paste": "붙여넣기",
 		"Select All": "모두 선택",
 		"View": "보기",

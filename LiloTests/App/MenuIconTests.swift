@@ -220,10 +220,8 @@ final class MenuIconTests: XCTestCase {
     }
 
     func testPageLinkAndImageMenus() {
-        let webView = WKWebView(frame: .zero)
-        webView.loadHTMLString("", baseURL: URL(string: "https://example.com/"))
         let builder = ContextMenuBuilder(
-            webView: webView, onOpenInNewTab: { _ in }, onOpenInPrivateSpace: { _ in }, onOpenInNewWindow: { _ in },
+            page: { (URL(string: "https://example.com/"), false, false) }, onGo: { _ in }, onOpenInNewTab: { _ in }, onOpenInPrivateSpace: { _ in }, onOpenInNewWindow: { _ in },
             onTogglePiP: {}, onBookmark: {}, onHideElement: {}, onTranslate: {}, onDownload: { _ in }, onSearchWeb: {}, onSearchImage: { _ in }
         )
         let page = NSMenu()

@@ -426,7 +426,9 @@ extension MainWindowController: WKWebViewTab.Delegate {
         }
     }
 
-    func tab(_ tab: WKWebViewTab, openLinkInNewPrivateSpace url: URL) {
+    func tab(_ tab: WKWebViewTab, openLinkInNewPrivateSpace url: URL) { openLinkInNewPrivateSpace(url) }
+
+    func openLinkInNewPrivateSpace(_ url: URL) {
         do {
             // createSpace activates the new space synchronously (through switchToSpace),
             // so the tab below lands in it.

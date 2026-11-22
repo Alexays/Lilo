@@ -13,37 +13,43 @@ private func isDownloadable(_ url: URL) -> Bool {
 }
 
 /// Builds a tab's context menu from WebKit's: Lilo's tab, window and space actions replace "Open Link in New Window", plus
-/// nav/copy/translate/PiP items. It is the items' `@objc` target, hence `NSObject`; the tab injects the behavior.
+/// nav/copy/translate/PiP items. It is the items' `@objc` target, hence `NSObject`; the tab injects the behavior, and
+/// a page without PiP, translation or downloads by URL passes nil for them, which leaves their items out.
 @MainActor
 final class ContextMenuBuilder: NSObject {
     private static let logger = Logger(liloCategory: "context-menu")
 
-    private let webView: WKWebView
+    /// The page's URL and history now.
+    private let page: () -> (url: URL?, canGoBack: Bool, canGoForward: Bool)
+    /// Back (-1), forward (1) or reload (0).
+    private let onGo: (Int) -> Void
     private let onOpenInNewTab: (URL) -> Void
     private let onOpenInPrivateSpace: (URL) -> Void
     private let onOpenInNewWindow: (URL) -> Void
-    private let onTogglePiP: () -> Void
+    private let onTogglePiP: (() -> Void)?
     private let onBookmark: () -> Void
     private let onHideElement: () -> Void
-    private let onTranslate: () -> Void
-    private let onDownload: (URL) -> Void
+    private let onTranslate: (() -> Void)?
+    private let onDownload: ((URL) -> Void)?
     private let onSearchWeb: () -> Void
     private let onSearchImage: (URL) -> Void
 
     init(
-        webView: WKWebView,
+        page: @escaping () -> (url: URL?, canGoBack: Bool, canGoForward: Bool),
+        onGo: @escaping (Int) -> Void,
         onOpenInNewTab: @escaping (URL) -> Void,
         onOpenInPrivateSpace: @escaping (URL) -> Void,
         onOpenInNewWindow: @escaping (URL) -> Void,
-        onTogglePiP: @escaping () -> Void,
+        onTogglePiP: (() -> Void)?,
         onBookmark: @escaping () -> Void,
         onHideElement: @escaping () -> Void,
-        onTranslate: @escaping () -> Void,
-        onDownload: @escaping (URL) -> Void,
+        onTranslate: (() -> Void)?,
+        onDownload: ((URL) -> Void)?,
         onSearchWeb: @escaping () -> Void,
         onSearchImage: @escaping (URL) -> Void
     ) {
-        self.webView = webView
+        self.page = page
+        self.onGo = onGo
         self.onOpenInNewTab = onOpenInNewTab
         self.onOpenInPrivateSpace = onOpenInPrivateSpace
         self.onOpenInNewWindow = onOpenInNewWindow
@@ -81,8 +87,9 @@ final class ContextMenuBuilder: NSObject {
     func build(
         _ menu: NSMenu, linkURL: URL?, imageURL: URL? = nil, element: NSObject? = nil,
         offersNewWindow: Bool = true, offersHideElement: Bool = false, searchEngineName: String? = nil,
-        imageSearchEngineName: String? = nil
+        imageSearchEngineName: String? = nil, isTextTarget textTarget: Bool = false
     ) {
+        let page = page()
         // WebKit's "Search with Google" hands the selection to the system's search service, which opens the default browser.
         if let searchEngineName, let item = menu.items.first(where: { $0.identifier?.rawValue.localizedCaseInsensitiveContains("SearchWeb") ?? false }) {
             item.title = unsafe String(format: "Search with %@".localized, searchEngineName)
@@ -92,7 +99,7 @@ final class ContextMenuBuilder: NSObject {
 
         // WebKit's native "Download Image"/"Download Linked File" items never fire WKDownloadDelegate,
         // so route them through Lilo's download pipeline (via `onDownload`).
-        wireDownloadItems(in: menu, imageURL: imageURL, linkURL: linkURL)
+        if onDownload != nil { wireDownloadItems(in: menu, imageURL: imageURL, linkURL: linkURL) }
 
         // After "Copy Image", which only an image's menu has (a video's has none). The engine fetches the image by URL.
         if let imageSearchEngineName, let imageURL, ["http", "https"].contains(imageURL.scheme?.lowercased()),
@@ -104,7 +111,7 @@ final class ContextMenuBuilder: NSObject {
 
         // Read by KVC (private class), false when WebKit renames a property.
         let hitTest = element.flatMap { $0.responds(to: NSSelectorFromString("hitTestResult")) ? $0.value(forKey: "hitTestResult") as? NSObject : nil }
-        let isTextTarget = ["isContentEditable", "isSelected"].contains { getter in
+        let isTextTarget = textTarget || ["isContentEditable", "isSelected"].contains { getter in
             hitTest?.responds(to: NSSelectorFromString(getter)) == true && hitTest?.value(forKey: getter) as? Bool == true
         }
 
@@ -133,7 +140,7 @@ final class ContextMenuBuilder: NSObject {
 
         // Last in every menu but a text field's: ads are often links and images.
         func addHideElement() {
-            guard offersHideElement, !isTextTarget, ["http", "https"].contains(webView.url?.scheme) else { return }
+            guard offersHideElement, !isTextTarget, ["http", "https"].contains(page.url?.scheme) else { return }
             menu.addItem(.separator())
             menu.addItem(makeMenuItem("Hide Element…", icon: .hideElement, action: #selector(contextMenuHideElement)))
         }
@@ -144,11 +151,11 @@ final class ContextMenuBuilder: NSObject {
             return menu.showItemImages()
         }
         menu.addItem(.separator())
-        menu.addItem(makeMenuItem("Back", icon: .back, action: #selector(contextMenuBack), isEnabled: webView.canGoBack))
-        menu.addItem(makeMenuItem("Forward", icon: .forward, action: #selector(contextMenuForward), isEnabled: webView.canGoForward))
+        menu.addItem(makeMenuItem("Back", icon: .back, action: #selector(contextMenuBack), isEnabled: page.canGoBack))
+        menu.addItem(makeMenuItem("Forward", icon: .forward, action: #selector(contextMenuForward), isEnabled: page.canGoForward))
         menu.addItem(makeMenuItem("Reload", icon: .reload, action: #selector(contextMenuReload)))
 
-        if let url = webView.url {
+        if let url = page.url {
             menu.addItem(.separator())
             let copyItem = makeMenuItem("Copy Page URL", icon: .copyLink, action: #selector(contextMenuCopyURL(_:)))
             copyItem.representedObject = url
@@ -156,9 +163,9 @@ final class ContextMenuBuilder: NSObject {
             menu.addItem(makeMenuItem("Bookmark This Page", icon: .bookmark, action: #selector(contextMenuBookmark)))
         }
 
-        menu.addItem(.separator())
-        menu.addItem(makeMenuItem("Translate Page", icon: .translate, action: #selector(contextMenuTranslate)))
-        menu.addItem(makeMenuItem("Picture in Picture", icon: .pictureInPicture, action: #selector(contextMenuTogglePiP)))
+        if onTranslate != nil || onTogglePiP != nil { menu.addItem(.separator()) }
+        if onTranslate != nil { menu.addItem(makeMenuItem("Translate Page", icon: .translate, action: #selector(contextMenuTranslate))) }
+        if onTogglePiP != nil { menu.addItem(makeMenuItem("Picture in Picture", icon: .pictureInPicture, action: #selector(contextMenuTogglePiP))) }
         addHideElement()
         // Inspect Element is left to WebKit's own default item.
         menu.showItemImages()
@@ -234,7 +241,7 @@ final class ContextMenuBuilder: NSObject {
 
     @objc private func contextMenuDownload(_ sender: NSMenuItem) {
         guard let url = sender.representedObject as? URL else { return }
-        onDownload(url)
+        onDownload?(url)
     }
 
     @objc private func contextMenuOpenLinkInNewTab(_ sender: NSMenuItem) {
@@ -252,16 +259,16 @@ final class ContextMenuBuilder: NSObject {
         onOpenInPrivateSpace(url)
     }
 
-    @objc private func contextMenuBack() { webView.goBack() }
-    @objc private func contextMenuForward() { webView.goForward() }
-    @objc private func contextMenuReload() { webView.reload() }
+    @objc private func contextMenuBack() { onGo(-1) }
+    @objc private func contextMenuForward() { onGo(1) }
+    @objc private func contextMenuReload() { onGo(0) }
 
     @objc private func contextMenuCopyURL(_ sender: NSMenuItem) {
         if let url = sender.representedObject as? URL { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(url.absoluteString, forType: .string) }
     }
 
-    @objc private func contextMenuTogglePiP() { onTogglePiP() }
+    @objc private func contextMenuTogglePiP() { onTogglePiP?() }
     @objc private func contextMenuBookmark() { onBookmark() }
     @objc private func contextMenuHideElement() { onHideElement() }
-    @objc private func contextMenuTranslate() { onTranslate() }
+    @objc private func contextMenuTranslate() { onTranslate?() }
 }

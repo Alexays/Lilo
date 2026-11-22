@@ -200,6 +200,29 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(signedIn, "the request goes again with the credentials, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
     }
 
+    func testASecondaryPressOnALinkAsksForItsContextMenu() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+        XCTAssertNotNil(view.onContextMenu, "the window shows the page's menu")
+        // The window's menu tracks the mouse on screen: the test reads what it would show instead.
+        var asked: StitchHostedPage.ContextMenu?
+        view.onContextMenu = { _, menu in asked = menu }
+        let page = try XCTUnwrap(view.page)
+        for kind in [STITCH_INPUT_POINTER_DOWN, STITCH_INPUT_POINTER_UP] {
+            var input = StitchScriptPage.Input(kind: kind, x: 10, y: 10, timestamp: StitchScriptPage.now)
+            (input.button, input.buttons, input.clickCount) = (2, kind == STITCH_INPUT_POINTER_DOWN ? 2 : 0, 1)
+            try page.input(input)
+        }
+        let shown = await pollUntil { asked != nil }
+        XCTAssertTrue(shown, "the press asks for a context menu")
+        XCTAssertEqual(asked?.linkURL, url("/b"))
+        XCTAssertEqual(asked?.isEditable, false)
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.title, "First", "the press follows no link")
+    }
+
     func testContentBlockerListsBlockOnStitchTabsUntilTheBlockerIsOff() async throws {
         let selection = try XCTUnwrap(browserContext.context.settingsStore).filterListSelection
         let cache = try XCTUnwrap(FilterListService.session.configuration.urlCache)

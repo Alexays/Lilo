@@ -34,6 +34,8 @@ final class StitchTabView: NSView {
     var onLeaveAnswer: ((StitchTabView, Bool) -> Void)?
     /// A server asks the page's credentials: the host answers with `session.answerChallenge`.
     var onCredentials: ((StitchTabView, StitchSessionRef.Challenge) -> Void)?
+    /// A secondary press the page did not take asks for its context menu.
+    var onContextMenu: ((StitchTabView, StitchHostedPage.ContextMenu) -> Void)?
     /// A find's result: its query, its number of matches and the active one's ordinal from 1.
     var onFind: ((StitchTabView, _ query: String, _ matches: Int, _ active: Int) -> Void)?
     /// The last find's query, kept past the find bar's closing for Find Next.
@@ -332,6 +334,12 @@ final class StitchTabView: NSView {
                 isDialogAsked = true
                 if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
             }
+        }
+        if let wake, wake.changed & UInt32(STITCH_CHANGED_CONTEXT_MENU) != 0, let page {
+            var menu: StitchHostedPage.ContextMenu?
+            run { menu = try page.takeContextMenu() }
+            // The menu tracks the mouse in a loop of its own: never inside the session's pump or a frame.
+            if let menu, let onContextMenu { DispatchQueue.main.async { [weak self] in if let self { onContextMenu(self, menu) } } }
         }
         if let wake, wake.changed & UInt32(STITCH_CHANGED_FIND) != 0, let page {
             var result: (matches: Int, active: Int)?

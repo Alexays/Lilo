@@ -2141,6 +2141,8 @@
 		"Cut": "Cut",
 		"Copy": "Copy",
 		"Copy Page URL": "Copy Page URL",
+		"Copy Link Address": "Copy Link Address",
+		"Copy Image Address": "Copy Image Address",
 		"Paste": "Paste",
 		"Select All": "Select All",
 		"View": "View",

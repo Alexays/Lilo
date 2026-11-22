@@ -8,7 +8,8 @@ final class ContextMenuBuilderTests: XCTestCase {
         onTranslate: @escaping () -> Void = {}, onDownload: @escaping (URL) -> Void = { _ in }, onSearchWeb: @escaping () -> Void = {}, onSearchImage: @escaping (URL) -> Void = { _ in }
     ) -> ContextMenuBuilder {
         ContextMenuBuilder(
-            webView: WKWebView(frame: .zero),
+            page: { (nil, false, false) },
+            onGo: { _ in },
             onOpenInNewTab: { _ in },
             onOpenInPrivateSpace: { _ in },
             onOpenInNewWindow: { _ in },

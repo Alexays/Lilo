@@ -346,6 +346,31 @@ final class StitchHostedPage {
 
     func input(_ input: StitchScriptPage.Input) throws { try StitchScriptPage.input(input, to: handle) }
 
+    /// What a context menu offers for the last secondary press: the point in the page's view, the element pressed.
+    struct ContextMenu {
+        let point: CGPoint
+        let media: UInt32
+        let isEditable: Bool
+        let linkURL: URL?
+        let sourceURL: URL?
+        let selection: String
+    }
+
+    /// The context menu the last secondary press asks for, nil when none waits.
+    func takeContextMenu() throws -> ContextMenu? {
+        var menu = unsafe StitchContextMenu()
+        unsafe menu.size = UInt32(MemoryLayout<StitchContextMenu>.stride)
+        let status = unsafe stitch_page_take_context_menu(handle, &menu)
+        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        try StitchError.check(status)
+        let link = unsafe Self.string(menu.link_url.text, menu.link_url.length), source = unsafe Self.string(menu.src_url.text, menu.src_url.length)
+        return unsafe ContextMenu(
+            point: CGPoint(x: CGFloat(menu.x), y: CGFloat(menu.y)), media: menu.media, isEditable: menu.editable != 0,
+            linkURL: link.isEmpty ? nil : URL(string: link), sourceURL: source.isEmpty ? nil : URL(string: source),
+            selection: Self.string(menu.selection_text.text, menu.selection_text.length)
+        )
+    }
+
     /// Finds `query` in the page; the same query and flags again move to the next match.
     func find(_ query: String, flags: UInt32) throws {
         let status = query.withCString { pointer in

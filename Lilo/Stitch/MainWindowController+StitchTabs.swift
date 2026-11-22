@@ -16,6 +16,7 @@ extension MainWindowController {
             if active > 0 { data["matchIndex"] = active }
             bridgeRouter.send(event: "findInPageResult", data: data)
         }
+        view.onContextMenu = { [weak self] view, menu in self?.showStitchContextMenu(menu, of: view) }
         view.onCredentials = { [weak self] view, challenge in self?.askStitchCredentials(challenge, for: view) }
         view.onDialog = { [weak self] view, dialog in self?.runStitchDialog(dialog, of: view) }
         view.onModalDialogsChange = { [weak self] view in self?.stitchDialogsChanged(view) }
@@ -44,6 +45,84 @@ extension MainWindowController {
             title: JSDialogPresenter.pageTitle(for: view.url, isEmbedded: false), message: dialog.message, field: field,
             cancelTitle: dialog.kind == 0 ? nil : "Cancel".localized, suppress: suppress
         ) { [weak view] accepted in view?.answerDialog(accepted: accepted, text: accepted ? field?.stringValue : nil) })
+    }
+
+    /// The page menu of WebKit tabs at the pressed point: the link's, the image's, the selection's or the text field's
+    /// items first, then Lilo's. Nothing for downloads, translation or Picture in Picture, which Stitch tabs lack.
+    private func showStitchContextMenu(_ pressed: StitchHostedPage.ContextMenu, of view: StitchTabView) {
+        guard tabManager.activeStitchView === view else { return }
+        let opener = view.id
+        let openInNewTab = { [weak self] (url: URL) in
+            guard let self else { return }
+            let beside = sidebarItemBeside(opener)
+            if let created = createTabStateFirst(
+                url: url, activate: false, opener: opener, sidebarParentFolderId: beside?.parentFolderId,
+                sidebarSection: beside?.section, sidebarIndex: beside.map { $0.sortOrder + 1 }
+            ) { noteBackgroundTab(created.id) }
+        }
+        let builder = ContextMenuBuilder(
+            page: { [weak view] in (view?.url, view?.canGoBack == true, view?.canGoForward == true) },
+            onGo: { [weak view] delta in if delta < 0 { view?.goBack() } else if delta > 0 { view?.goForward() } else { view?.reload() } },
+            onOpenInNewTab: openInNewTab,
+            onOpenInPrivateSpace: { [weak self] url in self?.openLinkInNewPrivateSpace(url) },
+            onOpenInNewWindow: { [weak self] url in
+                guard let self, let spaceId = tabManager.currentSpaceId else { return }
+                context.openWindow(on: spaceId, opening: .urls([url]))
+            },
+            onTogglePiP: nil,
+            onBookmark: { [weak self] in self?.bookmarkCurrentTab(nil) },
+            onHideElement: {},
+            onTranslate: nil,
+            onDownload: nil,
+            onSearchWeb: { [weak self] in
+                guard let self, let search = URL(string: SearchQueryBridgeHandler.searchURL(for: pressed.selection, settings: context.settingsStore)) else { return }
+                openInNewTab(search)
+            },
+            onSearchImage: { [weak self] url in
+                guard let self else { return }
+                let template = SearchQueryBridgeHandler.imageSearchEngine(settings: context.settingsStore).urlTemplate
+                if let search = URL(string: SearchQueryBridgeHandler.searchURL(for: url.absoluteString, template: template)) { openInNewTab(search) }
+            }
+        )
+        let menu = NSMenu()
+        func add(_ title: String, _ icon: MenuIcon?, _ action: Selector?, target: AnyObject?, _ object: Any? = nil, id: String? = nil) {
+            let item = menu.addItem(withTitle: title.localized, action: action, keyEquivalent: "")
+            (item.target, item.image, item.representedObject) = (target, icon?.image, object)
+            item.identifier = id.map { NSUserInterfaceItemIdentifier($0) }
+        }
+        let image = pressed.media == UInt32(STITCH_MEDIA_IMAGE.rawValue) ? pressed.sourceURL : nil
+        if pressed.isEditable {
+            add("Cut", nil, #selector(StitchTabView.cut(_:)), target: view)
+            add("Copy", .copy, #selector(StitchTabView.copy(_:)), target: view)
+            add("Paste", .paste, #selector(StitchTabView.paste(_:)), target: view)
+        } else if !pressed.selection.isEmpty {
+            add("Copy", .copy, #selector(StitchTabView.copy(_:)), target: view)
+        }
+        if !pressed.selection.isEmpty {
+            // The builder titles and wires the search item it finds under this identifier.
+            add("Search with %@", .find, nil, target: nil, id: "SearchWeb")
+        }
+        if let image {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            add("Copy Image Address", .copyLink, #selector(copyStitchMenuURL(_:)), target: self, image, id: "CopyImage")
+        }
+        builder.build(
+            menu, linkURL: pressed.linkURL, imageURL: image, offersNewWindow: !prefersSingleWindow, searchEngineName: searchEngineName,
+            imageSearchEngineName: imageSearchEngineName, isTextTarget: pressed.isEditable || !pressed.selection.isEmpty
+        )
+        if let link = pressed.linkURL {
+            add("Copy Link Address", .copyLink, #selector(copyStitchMenuURL(_:)), target: self, link)
+            menu.showItemImages()
+        }
+        let host: NSView = unsafe view.window == nil ? contentContainerView : view
+        let point = NSPoint(x: pressed.point.x, y: host.isFlipped ? pressed.point.y : host.bounds.height - pressed.point.y)
+        withExtendedLifetime(builder) { _ = menu.popUp(positioning: nil, at: point, in: host) }
+    }
+
+    @objc private func copyStitchMenuURL(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
     }
 
     /// The login sheet of WebKit tabs over the tab, its saved password used first: in the profile's keychain, never
