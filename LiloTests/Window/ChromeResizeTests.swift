@@ -149,6 +149,8 @@ final class ChromeResizeTests: XCTestCase {
         var added = 0
         var costs: [UInt64] = []
         for (step, size) in sizes.enumerated() {
+            // AppKit's next step waits for the window server to take the last frame, which a loaded machine delays.
+            _ = await pollUntil(timeout: 1) { chrome.surfaces.contains { $0 !== layer.contents as? IOSurface && !$0.isInUse } }
             let frames = chrome.frames
             let before = Self.instructions()
             window.setFrame(NSRect(origin: .zero, size: size), display: true)

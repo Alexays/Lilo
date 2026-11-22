@@ -536,8 +536,12 @@ final class ChromeViewTests: XCTestCase {
                   pager.innerHTML = "<div></div><div></div><div></div>".replaceAll("<div>", "<div style='flex: 0 0 268px; scroll-snap-align: start; scroll-snap-stop: always'>");
                   document.body.append(pager);
                 } else if (message?.event === "probePagerLift") {
-                  const lifted = pager.scrollLeft;
-                  requestAnimationFrame(() => webkit.messageHandlers.lilo.postMessage({ action: "probePager", payload: { lifted, next: pager.scrollLeft } }));
+                  // A frame timed less than a millisecond after the lift shows no motion yet: the one after it is judged.
+                  const lifted = pager.scrollLeft, at = performance.now();
+                  requestAnimationFrame(function next(time) {
+                    if (time - at < 1) return requestAnimationFrame(next);
+                    webkit.messageHandlers.lilo.postMessage({ action: "probePager", payload: { lifted, next: pager.scrollLeft } });
+                  });
                   return;
                 } else if (message?.event !== "probePager") return receive(message);
                 webkit.messageHandlers.lilo.postMessage({ action: "probePager", payload: { left: pager?.scrollLeft ?? -1 } });
