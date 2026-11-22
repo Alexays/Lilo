@@ -393,7 +393,11 @@ final class ChromeView: NSView {
             try hostLayers?.lend(page: page)
             damage = try page.draw(into: surfaces[back], age: age, time: time)
         }
-        guard let damage, let layer else { return }
+        guard let damage, let layer else {
+            // The tabs the page stacks change without damage of its own, as when another tab takes a slot.
+            updateEmbeds()
+            return
+        }
         frames += 1
         presented[back] = frames
         resizeFramePending = false
