@@ -60,7 +60,7 @@ final class LittleWindowTests: XCTestCase {
         XCTAssertNil(little.engine.currentURL)
         XCTAssertEqual(little.mode, .start)
         XCTAssertEqual(little.window.frame.size, LittleWindowController.startSize)
-        XCTAssertTrue(little.window.firstResponder is WKWebView, "the command bar's chrome has the keyboard")
+        XCTAssertIdentical(little.window.firstResponder, little.chromeView, "the command bar's chrome has the keyboard")
         XCTAssertNotIdentical(little.window.firstResponder, little.engine.wkWebView)
         for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             XCTAssertEqual(little.window.standardWindowButton(type)?.isHidden, true, "the card has no traffic lights")
