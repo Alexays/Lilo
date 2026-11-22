@@ -178,6 +178,8 @@ export interface BridgeAgentInfo {
 	description: string;
 	/** An SVG data URL from the ACP registry. */
 	icon?: string;
+	/** Offered first: one of Lilo's featured agents. */
+	featured?: boolean;
 }
 
 export interface BridgeFolderLock {
@@ -628,8 +630,10 @@ export interface BridgeCommandPayloadMap {
 	/** The system color sampler, answered by `screenColorSampled`. */
 	sampleScreenColor: EmptyPayload;
 	sidebarOverlayChanged: { visible: boolean };
+	/** A system screen covers the page (Settings, History, Downloads, ...); ⌘W closes it before the tab. */
+	pageShellChanged: { open: boolean };
 	showTabSecurityInfo: EmptyPayload;
-	showTabContextMenu: { id: string; x: number; y: number; width: number; height: number };
+	showTabContextMenu: { id: string; x: number; y: number; width: number; height: number; selectedIds?: string[] };
 	showFolderContextMenu: { id: string; x: number; y: number; width: number; height: number };
 	showTabStackContextMenu: { ids: string[]; host: string; name: string; x: number; y: number; width: number; height: number };
 	showSidebarContextMenu: { x: number; y: number; width: number; height: number; spaceId?: string };
@@ -699,6 +703,12 @@ export interface BridgeCommandPayloadMap {
 	dismissFind: EmptyPayload;
 	/** A chrome bar closed: the keyboard goes back to the page. */
 	focusPage: EmptyPayload;
+	/** The Little window's chrome is up and wants its state. */
+	littleReady: EmptyPayload;
+	/** Files the Little window's page as a tab: of `spaceId`, else of the Space the window was opened for. */
+	littleOpenInSpace: { spaceId?: string };
+	littleCopyLink: EmptyPayload;
+	littleClose: EmptyPayload;
 	screenshotPage: { mode: "full" | "viewport" | "region" };
 	/** Opens the editor on a copied capture, which it holds from then on. */
 	editCapture: { captureId: string };
@@ -716,6 +726,8 @@ export interface BridgeCommandPayloadMap {
 	newSplitView: EmptyPayload;
 	newTerminal: EmptyPayload;
 	splitTab: { tabId: string; side: SplitDropSide; targetTabId?: string };
+	/** Takes a split pane's tab out of the split, back into the list; the tab stays open. */
+	unsplitTab: { tabId: string };
 	splitURL: { url: string; side: SplitDropSide; targetTabId?: string };
 	openDroppedLinks: { urls: string[] } & BridgeLinkDropTarget;
 	peekURL: { url: string };
@@ -1003,6 +1015,7 @@ export interface BridgeEventPayloadMap {
 	/** A drag entered the chrome: its links (file URLs included), else its text. */
 	linkDrag: { urls: string[]; text: string };
 	openCommandBar: { createOnSubmit?: boolean; newTab?: boolean; prefill?: string; selectAll?: boolean };
+	littleState: BridgeLittleState;
 	toggleCommandBar: { prefill?: string; selectAll?: boolean };
 	openHistory: { query?: string; host?: string; openedFrom?: string };
 	closeCommandBarAfterNavigation: EmptyPayload;
@@ -1014,6 +1027,8 @@ export interface BridgeEventPayloadMap {
 	openDiagnostics: EmptyPayload;
 	openProcessManager: EmptyPayload;
 	openDownloads: EmptyPayload;
+	// ⌘W while a system screen covers the page: close it, leaving the tab behind.
+	closePageShell: EmptyPayload;
 	/** `id`: the extension whose details page opens. */
 	openExtensions: { id?: string };
 	openConfig: EmptyPayload;
@@ -1217,6 +1232,8 @@ export interface BridgeEventPayloadMap {
 	processSnapshotUpdated: BridgeProcessSnapshot;
 	tabMemoryUpdated: { tabId: string; bytes: number; cpuPercent?: number };
 	splitPanesChanged: { panes: BridgeSplitPaneFrame[] };
+	/** A split pane dragged by its handle, at the content-area point (fractions, as the pane frames). */
+	splitPaneDrag: { tabId: string; phase: "move" | "end" | "cancel"; x: number; y: number };
 	/** Width the extension side panel and its divider take right of the content; 0 when closed. */
 	sidePanelWidthChanged: { width: number };
 	processManagerActionCompleted: BridgeProcessManagerActionStatusPayload;
@@ -1265,6 +1282,19 @@ export interface BridgeEventPayloadMap {
 	openAddSpaceEditor: EmptyPayload;
 	urlCopied: EmptyPayload;
 	urlCopyFailed: EmptyPayload;
+}
+
+/** What a Little window's chrome shows: the start search, or the page's address and where it can be filed. */
+export interface BridgeLittleState {
+	mode: "start" | "page";
+	/** The page's address; empty before its first navigation. */
+	url: string;
+	loading: boolean;
+	/** The Space the window was opened for, its accent color for the strip's palette. */
+	space: { id: string; name: string; icon: string; color: string };
+	otherSpaces: { id: string; name: string; icon: string }[];
+	/** Width the traffic lights take at the strip's start. */
+	leadingInset: number;
 }
 
 export type BridgeCommandName = keyof BridgeCommandPayloadMap;

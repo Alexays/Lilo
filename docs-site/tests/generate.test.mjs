@@ -177,7 +177,7 @@ test("a compatibility heading written twice fails instead of dropping the second
 test("an enum value or parameter name with a pipe stays in its cell", () => {
   const file = SOURCES.tools[0];
   const odd = read(file).replace('"enum": ["interactive", "all"]', '"enum": ["inter|active", "all"]').replace('"filter": [', '"fil|ter": [');
-  const markdown = mcpPartial([parseTools(odd, file), tools[1], tools[2]], summaries);
+  const markdown = mcpPartial([parseTools(odd, file), tools[1], tools[2], tools[3]], summaries);
   assert.match(markdown, /^\| `fil\\\|ter` \| `string`: `inter\\\|active`, `all` \| no \|/mu);
 });
 

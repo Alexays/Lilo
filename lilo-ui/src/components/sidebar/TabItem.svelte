@@ -31,6 +31,7 @@
   } from "../../stores/tabPreview.svelte";
   import { subscribeHoverClear } from "../../lib/hoverClear";
   import { getSelectionTravelTarget } from "../../stores/selectionTravel.svelte";
+  import { contextSelectionIds, isTabSelected, tabClickSelection } from "../../stores/tabSelection.svelte";
   import { getRenamingTabId, setRenamingTabId } from "../../stores/tabRename.svelte";
   import { t } from "../../lib/i18n/state.svelte";
   import { getActingAgentTabIds, isAgentsSpace } from "../../stores/agents.svelte";
@@ -53,6 +54,7 @@
     tooltipAnchor,
     actionsInert = false,
     splitDropTarget = false,
+    inSplit = false,
     level = 1,
     tabStop = true,
     stackName,
@@ -65,6 +67,8 @@
     tooltipAnchor?: string;
     actionsInert?: boolean;
     splitDropTarget?: boolean;
+    /** The row is a pane of a split: its × takes the tab out of the split instead of closing it. */
+    inSplit?: boolean;
     /** Depth in the sidebar tree, 1 at the root. */
     level?: number;
     /** The one row of its tree that Tab lands on; arrows move between the others. */
@@ -117,6 +121,10 @@
 
   const tooltipURL = $derived(tooltipTabURL(tab.url));
 
+  function handleClick(event: MouseEvent) {
+    if (interactive && !tabClickSelection(event, tab.id, tabItemEl?.closest(".space-page") ?? null)) switchToTab();
+  }
+
   function switchToTab() {
     if (!interactive) return;
     // A Space's last tab outlives its dismissed bar: its row stands in for New Tab, hidden while it is active.
@@ -163,6 +171,11 @@
     // The row unmounts on close, so its mouseleave never fires.
     clearTabPreview();
 
+    if (inSplit) {
+      tabActions.unsplitTab(tab.id);
+      return;
+    }
+
     const intent = resolveTabCloseIntent(tab);
     if (intent === "unpin") {
       tabActions.unpin(tab.id);
@@ -187,6 +200,7 @@
   }
 
   const closeButtonLabel = $derived(
+    inSplit ? t("tabItem.removeFromSplit") :
     tab.isClosed && tab.isPinned ? t("tabItem.removePinnedTab") :
     tab.isClosed && tab.isBookmarked ? t("tabItem.removeBookmark") :
     t("tabItem.closeTab")
@@ -280,6 +294,8 @@
   const agentActing = $derived(getActingAgentTabIds().has(tab.id));
   const hangSeconds = $derived(getHangSeconds(tab.id));
   const hangRepeat = $derived(hangSeconds !== null && !!getPageHang(tab.id)?.repeat);
+  // Never sleeps: the tab is exempt from freezing and unloading, so it keeps using memory.
+  const neverSleeps = $derived(!!tab.neverSleep && !tab.isClosed && !isTerminal);
   const rowLabel = $derived(
     [
       terminalLabel || displayTitle,
@@ -291,6 +307,7 @@
       captureLabel,
       tab.isMuted ? t("tabItem.muted") : tab.isAudioPlaying ? t("tabItem.playingAudio") : "",
       tab.isClosed && !isTerminal ? t("tabItem.sleeping") : "",
+      neverSleeps ? t("tabItem.neverSleeps") : "",
       awaitingInput && !isTerminal ? t("tabItem.terminalAttention") : "",
       pageUnreadCount > 0 ? t("tabItem.unreadCount", { count: String(pageUnreadCount) }) : hasPageUnread ? t("tabItem.unread") : "",
       terminalIconLabel,
@@ -339,6 +356,7 @@
   // two rows that actually flip rebuild their tooltip params.
   const isPreviewedTab = $derived(getTabPreviewTabId() === tab.id);
 
+  const isSelected = $derived(interactive && isTabSelected(tab.id));
   const isRenaming = $derived(interactive && getRenamingTabId() === tab.id);
 
   const tooltipContent = $derived({
@@ -408,6 +426,7 @@
       rect.top,
       rect.width,
       rect.height,
+      contextSelectionIds(tab.id),
     );
   }
 
@@ -438,6 +457,7 @@
   data-tab-id={tab.id}
   class="tab-item"
   class:active={isActive}
+  class:selected={isSelected}
   class:travel-hold={travelHold}
   class:closed={tab.isClosed}
   class:loading={tab.isLoading}
@@ -447,10 +467,10 @@
   role="treeitem"
   tabindex={interactive && tabStop ? 0 : -1}
   aria-level={level}
-  aria-selected={isActive}
+  aria-selected={isActive || isSelected}
   aria-label={rowLabel}
   use:tooltip={tooltipContent}
-  onclick={switchToTab}
+  onclick={handleClick}
   onauxclick={(e) => e.button === 1 && requestCloseTab()}
   oncontextmenu={handleContextMenu}
   onkeydown={(e) => {
@@ -607,6 +627,11 @@
         class="tab-title"
         ondblclick={tab.isPinned && interactive ? () => setRenamingTabId(tab.id) : undefined}
       >{terminalLabel || rowTitle}{#if awayTitle}<span class="away-title"><span class="away-slash" aria-hidden="true">/</span>{awayTitle}</span>{/if}</span>
+      {#if neverSleeps}
+        <span class="never-sleep" aria-hidden="true" use:tooltip={{ text: t("tabItem.neverSleeps"), placement: tooltipSide() }}>
+          <svg viewBox="0 0 16 16"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z" fill="currentColor"/></svg>
+        </span>
+      {/if}
     {/if}
     {#if terminalHint}
       <span class="terminal-hint">{terminalHint}</span>
@@ -738,6 +763,11 @@
     box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
   }
 
+  /* A selected row away from the active tab wears the same surface, a little quieter. */
+  .tab-item.selected:not(.active) {
+    background: color-mix(in srgb, var(--sidebar-sel) 65%, transparent);
+  }
+
   .tab-item.split-drop-target {
     background: var(--accent-tint-22);
     box-shadow: inset 0 0 0 1px var(--accent);
@@ -806,6 +836,14 @@
   }
 
   .away-title {
+    color: var(--text-secondary);
+  }
+
+  .never-sleep {
+    display: flex;
+    flex: none;
+    width: 11px;
+    height: 11px;
     color: var(--text-secondary);
   }
 

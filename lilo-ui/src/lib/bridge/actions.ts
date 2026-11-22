@@ -49,6 +49,7 @@ export const chromeActions = {
 	setSidebarRail: (rail: boolean): void => emit("setSidebarRail", { rail }),
 	sidebarOverlayChanged: (visible: boolean): void =>
 		emit("sidebarOverlayChanged", { visible }),
+	pageShellChanged: (open: boolean): void => emit("pageShellChanged", { open }),
 	permissionResponse: (requestId: string, granted: boolean): void =>
 		emit("permissionResponse", { requestId, granted }),
 	dismissPermissionRequest: (requestId: string): void =>
@@ -75,6 +76,14 @@ export const chromeActions = {
 	): void => emit("traceSpaceDnd", payload),
 };
 
+/** The Little window's own commands; its command bar's navigations go through `tabActions`. */
+export const littleActions = {
+	ready: emitEmpty("littleReady"),
+	openInSpace: (spaceId?: string): void => emit("littleOpenInSpace", spaceId ? { spaceId } : {}),
+	copyLink: emitEmpty("littleCopyLink"),
+	close: emitEmpty("littleClose"),
+};
+
 export const tabActions = {
 	create: (url?: string, typed?: boolean, background?: boolean): void =>
 		url ? emit("createTab", background ? { url, typed, background } : { url, typed }) : emit("createTab"),
@@ -93,8 +102,8 @@ export const tabActions = {
 	returnHome: emitId("returnTabHome"),
 	setMuted: (id: string, muted: boolean): void =>
 		emit(muted ? "muteTab" : "unmuteTab", { id }),
-	showContextMenu: (id: string, x: number, y: number, width: number, height: number): void =>
-		emit("showTabContextMenu", { id, x, y, width, height }),
+	showContextMenu: (id: string, x: number, y: number, width: number, height: number, selectedIds?: string[]): void =>
+		emit("showTabContextMenu", { id, x, y, width, height, selectedIds }),
 	navigate: (url: string, typed?: boolean): void => emit("navigate", { url, typed }),
 	goBack: emitEmpty("goBack"),
 	goForward: emitEmpty("goForward"),
@@ -121,6 +130,7 @@ export const tabActions = {
 	newTerminal: emitEmpty("newTerminal"),
 	splitTab: (tabId: string, side: SplitDropSide, targetTabId?: string): void =>
 		emit("splitTab", { tabId, side, targetTabId }),
+	unsplitTab: (tabId: string): void => emit("unsplitTab", { tabId }),
 	splitURL: (url: string, side: SplitDropSide, targetTabId?: string): void =>
 		emit("splitURL", { url, side, targetTabId }),
 	openDroppedLinks: (urls: string[], target: BridgeLinkDropTarget): void =>

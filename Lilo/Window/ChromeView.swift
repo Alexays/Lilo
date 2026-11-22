@@ -148,14 +148,14 @@ final class ChromeView: NSView {
 
     /// Loads the chrome bundle from `lilo-chrome://ui/`, which this view serves, in a viewport of the view's size,
     /// `bootstrap` running before it.
-    func load(bootstrap: String) throws {
+    func load(bootstrap: String, url: String = ChromeUIResources.indexURL) throws {
         let waker: StitchWakeFn = { user in
             guard let user = unsafe user else { return }
             let target = unsafe Unmanaged<WakeTarget>.fromOpaque(user).takeUnretainedValue()
             DispatchQueue.main.async { MainActor.assumeIsolated { target.view?.schedule() } }
         }
         let page = try unsafe StitchScriptPage(
-            url: ChromeUIResources.indexURL, scripts: [("lilo-host.js", Self.hostScript), ("lilo-bootstrap.js", bootstrap)], channels: ["lilo"],
+            url: url, scripts: [("lilo-host.js", Self.hostScript), ("lilo-bootstrap.js", bootstrap)], channels: ["lilo"],
             width: Int(bounds.width), height: Int(bounds.height),
             scale: unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2,
             waker: waker, wakerUser: unsafe Unmanaged.passUnretained(wakeTarget).toOpaque()
@@ -236,6 +236,23 @@ final class ChromeView: NSView {
     /// Serves a request of the page from `ChromeUIResources`, and fails one for anything else. A conversation image is
     /// read off the main thread; the page drops the answer to a request it canceled meanwhile.
     private func answer(_ request: (id: UInt64, url: String)) {
+        if request.url.hasPrefix(ChromeUIResources.downloadPreviewPrefix) {
+            // The window's own store resolves the id: ids repeat from one profile to the next.
+            let id = Int64(request.url.dropFirst(ChromeUIResources.downloadPreviewPrefix.count))
+            let controller = unsafe window?.windowController as? MainWindowController
+            guard let id, let controller, let store = controller.downloadStore,
+                  let file = controller.context.downloadManager.fileURL(id: id, in: store) else {
+                run { _ = try page?.respond(id: request.id, contentType: "", body: nil) }
+                return
+            }
+            Task { [weak self, weak page] in
+                let png = await ChromeUIResources.thumbnailPNG(of: file)
+                guard let self, let page, page === self.page else { return }
+                run { _ = try page.respond(id: request.id, contentType: png == nil ? "" : "image/png", body: png) }
+                schedule()
+            }
+            return
+        }
         guard request.url.hasPrefix(ChromeUIResources.conversationFilePrefix) else {
             let found = ChromeUIResources.resource(at: request.url)
             run { _ = try page?.respond(id: request.id, contentType: found?.contentType ?? "", body: found?.body) }

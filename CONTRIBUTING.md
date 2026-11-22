@@ -23,7 +23,7 @@ extensions.
 |------|---------|------------|
 | macOS | 26 or later | running Lilo |
 | Xcode | 27, selected with `xcode-select`, and its Metal toolchain | building the app (Swift 6, the macOS 27 SDK) |
-| Node.js | 22.23.4+ (`.nvmrc` pins 22) | the Svelte interface, extension bridge and Astro website; all `make ui-preview` needs |
+| Node.js | 22.23.4+ (`.nvmrc` pins 22.23.4) | the Svelte interface, extension bridge and Astro website; all `make ui-preview` needs |
 | Changie | 1.26.0 (downloaded by Make) | release notes and app versioning |
 | SwiftLint, XcodeGen | 0.65.0 and 2.46.0 (downloaded by Make) | `make validate` and `make project-sync` |
 | Zig | 0.16.x (`brew install zig`) | only `make vt-build-source`, which compiles libghostty-vt instead of downloading it |
@@ -42,7 +42,7 @@ make app               # Debug build in build/debug/export/Lilo.app
 open build/debug/export/Lilo.app
 ```
 
-`make bootstrap` says what is missing and how to install it, and is a no-op once everything is
+`make bootstrap` runs every check first (macOS, Xcode 27, the Metal toolchain, Developer mode, Node.js against the `engines` of the packages, free disk space, and Zig when libghostty-vt cannot be downloaded) and installs nothing until they all pass, so a broken setup fails in under a second instead of after the downloads. It says what is missing and how to fix it, and is a no-op once everything is
 in place. It downloads libghostty-vt, the terminal library, prebuilt for the pinned Ghostty commit
 and checked against the sha256 in the `Makefile`; `make vt-build-source` (or `VT_FROM_SOURCE=1`)
 compiles it with Zig instead, which is also what happens, with a message, when the download is
@@ -53,8 +53,17 @@ architectures from a Stitch checkout (`STITCH_DIR`, `../Stitch` by default). `ma
 installs the Debug build into `~/Applications`, and `make install` a Release build into
 `/Applications`.
 
-Run `sudo DevToolsSecurity -enable` once: otherwise `xcodebuild` eventually fails to launch the test
+Options go in `BOOTSTRAP_ARGS`: `--with-sites` also installs the website and documentation dependencies and Changie, which `make validate` otherwise fetches on its first run (about 1.6 GB); `--json` prints one JSON object with a status per check and sends make's output to stderr, for scripts and agents.
+
+```bash
+make bootstrap BOOTSTRAP_ARGS="--with-sites --json"
+```
+
+The exit code tells what to do next: `0` ready, `1` a build step failed, `2` a tool is missing and installs without an account (Node.js, Zig), `3` a person must act (a `sudo` command, the Apple ID download of the Metal toolchain, a system update, free disk space). `make bootstrap-test` checks this with stubbed tools. On a machine that is not a Mac it checks Node.js and disk, installs the JavaScript dependencies and lists the `make` targets CI runs on Linux; the app needs macOS.
+
+Developer mode is one of the checks: without `sudo DevToolsSecurity -enable`, `xcodebuild` eventually fails to launch the test
 host with `INTERNAL ERROR: childPID > 0`, once its cached debugger authorization expires.
+The Metal toolchain is a separate Apple-ID-authenticated download of a few GB (`xcodebuild -downloadComponent MetalToolchain`, about 10 minutes).
 
 ### Interface only
 
@@ -70,6 +79,15 @@ settings. Query parameters pick what it shows: `?world=default|empty|onboarding`
 `&theme=light|dark` (the system's otherwise) and `&open=settings|commandbar`, for example
 `/preview/?world=onboarding&theme=dark`. Commands the interface sends are in
 `window.__sentCommands`. The preview never ships: the app embeds only the `index.html` build.
+
+### Package manager
+
+Every `package.json` (the repository root and each project) sets `packageManager` to the same
+exact npm, `npm@10.9.9`, the one Node.js 22.23.4 ships with, so CI, Cloudflare's builds and your
+machine install with one version. npm itself ignores the field; only Corepack (`corepack enable`)
+enforces it, refusing another package manager or another npm version with an error that names the
+expected one. In that case run `corepack install`, or leave Corepack off and use the npm that comes
+with the Node.js version `.nvmrc` pins.
 
 ### Signing
 
@@ -140,6 +158,10 @@ make validate
 tests; SwiftLint; the Xcode build and the Swift tests; commit hook and perf summary tests; website
 checks and tests; documentation site checks and tests; release-note and version sync checks.
 Run it once your change is done, and confirm it passes before you open a pull request.
+It prints one line per check, `ok  ui-lint 12.3s` or `FAIL ui-lint 12.3s`, then the full log of the failed
+checks only and a count of the bytes printed; a green run is a dozen short lines. `make validate JSON=1` prints
+one JSON object per check instead (`check`, `ok`, `dur_s`, `bytes`, and the last 20 log lines as `log_tail` when
+it failed), for scripts and agents.
 Editing an English page of the documentation site fails `make docs-check` until its French
 translation is refreshed with `make docs-translate`, which needs Claude Code; without it, ask a
 maintainer to run it on your branch. A change to `COMPATIBILITY.md` or to an agent tool definition
@@ -202,8 +224,9 @@ rather than carving out a helper just to reach it.
 - **Extension bridge** (ubuntu): `make ext-bridge-test`, and a check that the generated bundles
   match `bridge-src`.
 - **App** (the GitHub-hosted `xcode-27` macOS image, no signing secrets): a check that
-  `Lilo.xcodeproj` matches `project.yml`, SwiftLint, the Debug and Release builds,
-  `make swift-test` and `make swift-test-slow`.
+  `Lilo.xcodeproj` matches `project.yml`, SwiftLint, the Debug build,
+  `make swift-test` and `make swift-test-slow`. The Release build (`make release-archive`) runs on
+  pushes to `main` only, not on pull requests, to leave a macOS slot free.
 - **libghostty-vt** (`.github/workflows/ghostty-vt.yml`, by hand or when `GHOSTTY_SHA` changes on
   `main`): builds the xcframework `make vt-build` downloads and publishes it as the
   `ghostty-vt-<sha>` prerelease, whose notes give the new `VT_SHA256`.

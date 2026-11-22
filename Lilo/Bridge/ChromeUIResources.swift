@@ -1,4 +1,5 @@
 import AppKit
+import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
 /// What the chrome's page loads from `lilo-chrome://ui/`: its bundle, compiled into the binary, and the images the host
@@ -7,6 +8,8 @@ import UniformTypeIdentifiers
 enum ChromeUIResources {
     static let indexURL = "lilo-chrome://ui/index.html"
     nonisolated static let conversationFilePrefix = "lilo-chrome://ui/conversation-file/"
+    static let downloadPreviewPrefix = "lilo-chrome://ui/download-preview/"
+    private static let downloadPreviewPointSize: CGFloat = 80
     private static let origin = "lilo-chrome://ui/"
     /// Captures open in the screenshot editor, by id. Served from the chrome's own origin rather than as data URLs: a
     /// full-page PNG runs to tens of megabytes, and a same-origin image keeps the editor's export canvas untainted.
@@ -77,5 +80,18 @@ enum ChromeUIResources {
               ((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max) < 20_000_000,
               let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
         return (UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream", data)
+    }
+
+    /// Quick Look's thumbnail of the file's content, or nil for a type that has none: the chrome then shows the type's icon.
+    static func thumbnailPNG(of file: URL) async -> Data? {
+        let size = CGSize(width: downloadPreviewPointSize, height: downloadPreviewPointSize)
+        let request = QLThumbnailGenerator.Request(fileAt: file, size: size, scale: 2, representationTypes: .thumbnail)
+        return await withCheckedContinuation { continuation in
+            QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { thumbnail, _ in
+                continuation.resume(returning: thumbnail.flatMap {
+                    NSBitmapImageRep(cgImage: $0.cgImage).representation(using: .png, properties: [:])
+                })
+            }
+        }
     }
 }

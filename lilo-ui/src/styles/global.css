@@ -46,7 +46,7 @@
 
   --sidebar-width: 260px;
   /* Mirrors MainWindowController.sidebarRailWidth. */
-  --sidebar-rail-width: 76px;
+  --sidebar-rail-width: 40px;
   --sidebar-bg: var(--bg-secondary);
   --sidebar-contrast: #1d1d1f;
   --content-inset: 8px;
@@ -356,6 +356,14 @@ html[data-sidebar-rail]:not([data-tabs-hidden])[data-tab-position='left'] {
 
 html[data-sidebar-rail]:not([data-tabs-hidden])[data-tab-position='right'] {
   --tabs-right: calc(var(--sidebar-rail-width) + var(--content-inset));
+}
+
+/* The sidebar viewport is --sidebar-width plus the 8 px inset: under a 203 px sidebar, the close and
+   sound buttons wait behind the row's fade so the titles keep their room. */
+@container sidebar (width < 211px) {
+  .tab-item .tab-actions {
+    display: none;
+  }
 }
 
 /* Hidden or floating over the page, the tabs leave it every edge. */

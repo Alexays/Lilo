@@ -55,6 +55,8 @@ final class ConversationHost {
         var acceptsImages = false
         var replacesSystemPrompt = false
         var authMethods: [[String: Any]] = []
+        /// The saved-flows skill goes with the first prompt, as an attachment does: once is enough.
+        var flowsSkillSent = false
         /// Replays of `session/load` repeat what the log already holds after an idle stop.
         var replaying = false
         var title = ""
@@ -167,9 +169,13 @@ final class ConversationHost {
             stopSignIn(conversation)
             if conversation.restored { save(conversation, synchronously: true) }
         }
-        let gone = closed.filter { context?.browserState.durableTab(for: $0) == nil }.map(threadFile)
-        guard !gone.isEmpty else { return }
-        saveQueue.sync { for file in gone { try? FileManager.default.removeItem(at: file) } }
+        let ended = closed.filter { context?.browserState.durableTab(for: $0) == nil }
+        guard !ended.isEmpty else { return }
+        let files = ended.map(threadFile), actions = threads.deletingLastPathComponent().appending(path: "Actions")
+        saveQueue.sync {
+            for file in files { try? FileManager.default.removeItem(at: file) }
+            for tabId in ended { AgentActionLog.remove("conversation-\(tabId.uuidString)", in: actions) }
+        }
     }
 
     private func threadFile(_ tabId: UUID) -> URL { threads.appending(path: "\(tabId.uuidString).json") }
@@ -1205,12 +1211,18 @@ final class ConversationHost {
         if state == .busy { keepAwake(conversation) }
     }
 
+    /// The agent's question about a page opened or closed: its row turns amber or back.
+    func questionChanged(tabId: UUID) {
+        if let conversation = conversations[tabId] { updateTab(conversation) }
+    }
+
     private func updateTab(_ conversation: Conversation) {
         scheduleSummary()
+        let asking = context?.agentControl.isAsking(conversation: conversation.tabId) == true
         guard let window = context?.windows.window(forTab: conversation.tabId) else { return }
         let updated = window.updateRuntimeTab(id: conversation.tabId) { tab in
             tab.terminalState = conversation.state.rawValue
-            tab.awaitingInputSince = conversation.permissions.isEmpty ? nil : (tab.awaitingInputSince ?? Date())
+            tab.awaitingInputSince = conversation.permissions.isEmpty && !asking ? nil : (tab.awaitingInputSince ?? Date())
             tab.hasUnreadOutput = conversation.unread
             if !conversation.title.isEmpty { tab.title = conversation.title }
         }

@@ -14,6 +14,7 @@
   import PageHangCard from "./page/PageHangCard.svelte";
   import ScreenshotEditor from "./screenshot/ScreenshotEditor.svelte";
   import CaptureCard from "./screenshot/CaptureCard.svelte";
+  import DownloadStack from "./downloads/DownloadStack.svelte";
   import TabSharePicker from "./page/TabSharePicker.svelte";
   import TabPreviewCard from "./sidebar/TabPreviewCard.svelte";
   import TabSwitcher from "./sidebar/TabSwitcher.svelte";
@@ -21,7 +22,7 @@
   import WhatsNewHost from "./whatsnew/WhatsNewHost.svelte";
   import AgentConnectModal from "./agents/AgentConnectModal.svelte";
   import ErrorBoundary from "./ui/ErrorBoundary.svelte";
-  import { getPageShell, isClearBrowsingDataOpen, isDesignSystemShellOpen } from "../stores/panels.svelte";
+  import { getPageShell, isClearBrowsingDataOpen, isDesignSystemShellOpen, reportPageShellState } from "../stores/panels.svelte";
   import { getSetting } from "../stores/settings.svelte";
   import { getSplitPanes } from "../stores/splitPanes.svelte";
   import { getActiveTab, getTabsById } from "../stores/tabs.svelte";
@@ -46,6 +47,8 @@
   $effect(() => {
     const shell = getPageShell();
     if (shell && !shellsLoaded.includes(shell)) shellsLoaded = [...shellsLoaded, shell];
+    // ⌘W closes the open system screen before the tab behind it; native learns the state here.
+    reportPageShellState();
   });
   let askBarLoaded = $state(false);
   $effect(() => {
@@ -74,6 +77,7 @@
 {/each}
 <ErrorBoundary><OnboardingShell /></ErrorBoundary>
 <ContextTips />
+<DownloadStack />
 <WhatsNewHost />
 <!-- Design System showcase is a contributor tool. Shipped in every build so it's reachable from
      installed/release apps too; self-gates via its UiShellFrame `active`.

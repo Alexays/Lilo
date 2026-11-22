@@ -260,7 +260,11 @@ final class ChromeInputController {
                 controller.sendHoveredLink("")
             }
         }
-        guard event.isMouseDown, !overChrome else { return }
+        // Every move, press or not: the split panes' hover handles and divider pills follow the pointer.
+        controller.splitPanes.updateHover(atWindowPoint: overChrome ? nil : event.locationInWindow)
+        guard event.isMouseDown else { return }
+        // A conversation pane is all chrome: the press still focuses the pane's tab.
+        guard !overChrome else { return controller.splitPanes.activatePaneForChromePress(atWindowPoint: event.locationInWindow) }
         _ = controller.splitPanes.view(for: event)
         controller.tabManager.activeEngineTab?.logUserInteraction()
         controller.bridgeRouter.send(event: "contentInteraction", data: ["isMouseDown": true])
