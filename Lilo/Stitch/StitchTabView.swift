@@ -32,6 +32,8 @@ final class StitchTabView: NSView {
     var onModalDialogsChange: ((StitchTabView) -> Void)?
     /// The page answered `askToLeave`: true when it may be left.
     var onLeaveAnswer: ((StitchTabView, Bool) -> Void)?
+    /// A server asks the page's credentials: the host answers with `session.answerChallenge`.
+    var onCredentials: ((StitchTabView, StitchSessionRef.Challenge) -> Void)?
     /// A find's result: its query, its number of matches and the active one's ordinal from 1.
     var onFind: ((StitchTabView, _ query: String, _ matches: Int, _ active: Int) -> Void)?
     /// The last find's query, kept past the find bar's closing for Find Next.

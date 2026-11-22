@@ -24,6 +24,13 @@ final class StitchTabTests: XCTestCase {
             if path == "/file.bin" {
                 return ("200 OK", ["Content-Type: application/octet-stream", "Content-Disposition: attachment; filename=\"report.bin\""], Data(repeating: 7, count: 4096))
             }
+            if path == "/auth" {
+                // user:secret
+                guard request.range(of: "Authorization: Basic dXNlcjpzZWNyZXQ=", options: .caseInsensitive) != nil else {
+                    return ("401 Unauthorized", ["Content-Type: text/html", "WWW-Authenticate: Basic realm=\"Lab\""], Data("<title>Denied</title>".utf8))
+                }
+                return ("200 OK", ["Content-Type: text/html"], Data("<title>Signed in</title>".utf8))
+            }
             if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
             let html = if path == "/dialogs" {
                 "<title>Dialogs</title><script>alert('a'); document.title = confirm('b') ? prompt('c', 'd') : 'Dismissed'</script>"
@@ -174,6 +181,23 @@ final class StitchTabTests: XCTestCase {
             XCTAssertTrue(reported, "\(action) \(payload) reports match \(String(describing: index)) of \(count), got \(results)")
         }
         _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": "dismissFind", "payload": [:]])))
+    }
+
+    func testAStitchTabSignsInThroughTheLoginSheet() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/auth")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let asked = await pollUntil { view.modalDialogs.first.map { self.texts(in: $0).contains("Authentication Required") } == true }
+        XCTAssertTrue(asked, "the server's challenge shows the login sheet over the tab")
+        let dialog = try XCTUnwrap(view.modalDialogs.first)
+        XCTAssertTrue(texts(in: dialog).contains { $0.contains("Lab") }, "the sheet names the realm")
+        let fields = views(in: dialog).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+        XCTAssertEqual(fields.count, 2)
+        fields[0].stringValue = "user"
+        fields[1].stringValue = "secret"
+        try XCTUnwrap(views(in: dialog).compactMap { $0 as? NSButton }.first { $0.tintProminence == .primary }).performClick(nil)
+        let signedIn = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Signed in" }
+        XCTAssertTrue(signedIn, "the request goes again with the credentials, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
     }
 
     func testContentBlockerListsBlockOnStitchTabsUntilTheBlockerIsOff() async throws {

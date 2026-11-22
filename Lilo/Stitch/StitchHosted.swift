@@ -23,6 +23,8 @@ final class StitchSessionRef {
     var policySites: Set<String> = []
     /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
     var filtersHash = ""
+    /// The realms given credentials, as "<origin> <realm>": asked again, the server refused them.
+    private var answeredRealms: Set<String> = []
     private static var sessions: [String: Weak] = [:]
 
     private struct Weak { weak var session: StitchSessionRef? }
@@ -62,7 +64,7 @@ final class StitchSessionRef {
                     helper: StitchText(text: helperText, length: helper.utf8.count),
                     profile: StitchText(text: profileText, length: profile.utf8.count),
                     policy: nil, policy_user: nil,
-                    flags: UInt32(STITCH_SESSION_REMOTE) | UInt32(STITCH_SESSION_NO_FILTERS),
+                    flags: UInt32(STITCH_SESSION_REMOTE) | UInt32(STITCH_SESSION_NO_FILTERS) | UInt32(STITCH_SESSION_ASK_CREDENTIALS),
                     external_schemes: StitchText(), hsts_preload: StitchText()
                 )
                 return unsafe stitch_session_create(&options, &handle)
@@ -141,6 +143,53 @@ final class StitchSessionRef {
         }
     }
 
+    /// A server's or a proxy's request for credentials, asked by the tab whose page has its origin.
+    struct Challenge {
+        let token: UInt64
+        let url: URL
+        let realm: String
+        let isProxy: Bool
+        /// The realm was given credentials before, which the server refused.
+        let isRetry: Bool
+    }
+
+    /// Hands each challenge to the tab of its origin, else to a loading tab; one no tab takes is answered without
+    /// credentials, its 401 the response.
+    private func takeChallenges() {
+        var taken = unsafe StitchAuthChallenge()
+        while unsafe stitch_session_take_challenge(handle, &taken) == STITCH_OK {
+            let (url, realm) = unsafe (
+                URL(string: String(decoding: UnsafeRawBufferPointer(start: taken.url.text, count: taken.url.length), as: UTF8.self)),
+                String(decoding: UnsafeRawBufferPointer(start: taken.realm.text, count: taken.realm.length), as: UTF8.self)
+            )
+            let (token, isProxy) = unsafe (taken.token, taken.proxy != 0)
+            let origin = { (url: URL?) in url.map { "\($0.scheme ?? "")://\($0.host() ?? ""):\($0.port ?? 0)" } }
+            let views = tabs.allObjects
+            guard let url, let view = views.first(where: { origin($0.url) == origin(url) }) ?? views.first(where: \.isLoading),
+                  let ask = view.onCredentials else {
+                answerChallenge(token, user: nil, password: "")
+                continue
+            }
+            let key = "\(origin(url) ?? "") \(realm)"
+            let isRetry = !answeredRealms.insert(key).inserted
+            ask(view, Challenge(token: token, url: url, realm: realm, isProxy: isProxy, isRetry: isRetry))
+        }
+    }
+
+    /// Sends the request of challenge `token` again with the credentials, or without them for a nil `user`.
+    func answerChallenge(_ token: UInt64, user: String?, password: String) {
+        let name = user ?? ""
+        let status = name.withCString { userText in
+            password.withCString { passwordText in
+                unsafe stitch_session_answer_challenge(
+                    handle, token, StitchText(text: userText, length: name.utf8.count),
+                    StitchText(text: passwordText, length: password.utf8.count), user == nil ? 1 : 0
+                )
+            }
+        }
+        if status != STITCH_OK { logger.error("stitch challenge answer: status \(status.rawValue)") }
+    }
+
     /// Runs the network and the helpers' replies, then lets each page take what came; arms the deadline the pump gives.
     func pump() {
         var at: UInt64 = 0
@@ -148,6 +197,7 @@ final class StitchSessionRef {
         if status != STITCH_OK { logger.error("stitch session pump: status \(status.rawValue)") }
         for tab in tabs.allObjects { tab.sessionDidPump() }
         if !downloads.isEmpty { takeDownloadUpdates() }
+        takeChallenges()
         guard at != 0 else {
             timer?.cancel()
             timer = nil

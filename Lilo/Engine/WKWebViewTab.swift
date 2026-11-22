@@ -2327,7 +2327,8 @@ extension WKWebViewTab: WKNavigationDelegate {
                         MainActor.assumeIsolated {
                             guard let self else { return completionHandler(.cancelAuthenticationChallenge, nil) }
                             HTTPAuthChallengeHandler().resolve(
-                                challenge, keychainProfile: self.webView.configuration.websiteDataStore.identifier,
+                                challenge.protectionSpace, previousFailureCount: challenge.previousFailureCount,
+                                proposedUser: challenge.proposedCredential?.user, keychainProfile: self.webView.configuration.websiteDataStore.identifier,
                                 present: self.presentModalDialog, completion: completionHandler
                             )
                         }

@@ -16,6 +16,7 @@ extension MainWindowController {
             if active > 0 { data["matchIndex"] = active }
             bridgeRouter.send(event: "findInPageResult", data: data)
         }
+        view.onCredentials = { [weak self] view, challenge in self?.askStitchCredentials(challenge, for: view) }
         view.onDialog = { [weak self] view, dialog in self?.runStitchDialog(dialog, of: view) }
         view.onModalDialogsChange = { [weak self] view in self?.stitchDialogsChanged(view) }
         view.onLeaveAnswer = { [weak self] view, leave in
@@ -43,6 +44,26 @@ extension MainWindowController {
             title: JSDialogPresenter.pageTitle(for: view.url, isEmbedded: false), message: dialog.message, field: field,
             cancelTitle: dialog.kind == 0 ? nil : "Cancel".localized, suppress: suppress
         ) { [weak view] accepted in view?.answerDialog(accepted: accepted, text: accepted ? field?.stringValue : nil) })
+    }
+
+    /// The login sheet of WebKit tabs over the tab, its saved password used first: in the profile's keychain, never
+    /// for a private space.
+    private func askStitchCredentials(_ challenge: StitchSessionRef.Challenge, for view: StitchTabView) {
+        let session = view.session
+        let identifier = session.identifier
+        let profile = identifier.hasPrefix("persistent:") ? UUID(uuidString: String(identifier.dropFirst("persistent:".count))) : nil
+        let method = NSURLAuthenticationMethodHTTPBasic
+        let host = challenge.url.host() ?? ""
+        let port = challenge.url.port ?? (challenge.url.scheme == "https" ? 443 : 80)
+        let space = challenge.isProxy
+            ? URLProtectionSpace(proxyHost: host, port: port, type: NSURLProtectionSpaceHTTPProxy, realm: challenge.realm, authenticationMethod: method)
+            : URLProtectionSpace(host: host, port: port, protocol: challenge.url.scheme, realm: challenge.realm, authenticationMethod: method)
+        HTTPAuthChallengeHandler().resolve(
+            space, previousFailureCount: challenge.isRetry ? 1 : 0, proposedUser: nil, keychainProfile: profile, present: view.presentModalDialog
+        ) { disposition, credential in
+            let user = disposition == .useCredential ? credential?.user : nil
+            session.answerChallenge(challenge.token, user: user, password: credential?.password ?? "")
+        }
     }
 
     /// The tab waits for the user while a dialog covers its page. The interface draws nothing over a page it embeds:

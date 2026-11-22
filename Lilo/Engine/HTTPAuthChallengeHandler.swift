@@ -11,31 +11,32 @@ struct HTTPAuthChallengeHandler {
     /// with it. Saved credentials belong to `keychainProfile`; a private data store passes nil, so what is typed
     /// there never outlives the session.
     func resolve(
-        _ challenge: URLAuthenticationChallenge,
+        _ space: URLProtectionSpace,
+        previousFailureCount: Int,
+        proposedUser: String?,
         keychainProfile: UUID?,
         present: (TabModalDialogView) -> Void,
         completion: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        let space = challenge.protectionSpace
         let storedCredential = keychainProfile.flatMap { HTTPAuthKeychain.storedCredential(for: space, profileId: $0) }
-        if challenge.previousFailureCount == 0, let storedCredential {
+        if previousFailureCount == 0, let storedCredential {
             completion(.useCredential, storedCredential)
             return
         }
 
-        if let keychainProfile, challenge.previousFailureCount > 0 {
+        if let keychainProfile, previousFailureCount > 0 {
             HTTPAuthKeychain.delete(for: space, profileId: keychainProfile)
         }
 
         let realm = space.realm ?? "Restricted Area".localized
-        var message = unsafe challenge.previousFailureCount > 0
+        var message = unsafe previousFailureCount > 0
             ? String(format: "Saved credentials were rejected by %@.\nRealm: \"%@\"".localized, space.host, realm)
             : String(format: "%@ requires a username and password.\nRealm: \"%@\"".localized, space.host, realm)
         if !space.receivesCredentialSecurely {
             message += "\n\n" + "This connection is not secure: the password will be sent unencrypted.".localized
         }
 
-        let usernameField = NSTextField(string: challenge.proposedCredential?.user ?? storedCredential?.user ?? "")
+        let usernameField = NSTextField(string: proposedUser ?? storedCredential?.user ?? "")
         usernameField.placeholderString = "Username".localized
         usernameField.setAccessibilityLabel("Username".localized)
         usernameField.contentType = .username
