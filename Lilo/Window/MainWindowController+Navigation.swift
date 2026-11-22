@@ -705,8 +705,9 @@ extension MainWindowController: WKWebViewTab.Delegate {
         return (try? context.profileContexts.context(for: space.profileId))?.sitePermissions
     }
 
-    func requestSitePermission(type: String, origin: String, webView: WKWebView?, completion: @escaping (Bool) -> Void) {
-        let owner = tabId(owning: webView)
+    /// A page of tab `owner` asks for `type`: the stored answer, else the user's default, else the prompt on the tab;
+    /// `page` is the WebKit page asking, whose agent answers instead of the user.
+    func requestSitePermission(type: String, origin: String, tabId owner: UUID?, page: WKWebViewTab? = nil, completion: @escaping (Bool) -> Void) {
         if type == "notifications", permissionSpace(forTab: owner)?.isPrivate == true {
             // As in Chrome's incognito: denied without asking, after a random delay so a page cannot tell a private space by timing it.
             return DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(.random(in: 1000...3000))) { completion(false) }
@@ -716,7 +717,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
             return
         }
         if context.settingsStore?.refusesPermissionRequests(type) != false { return completion(false) }
-        if (webView?.uiDelegate as? WKWebViewTab)?.agentDialogHandler?("\(type) permission for \(origin) denied: agent tabs never ask the user") == true {
+        if page?.agentDialogHandler?("\(type) permission for \(origin) denied: agent tabs never ask the user") == true {
             return completion(false)
         }
 
@@ -726,11 +727,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
             return
         }
         enqueuePermissionRequest(tabId: tabId, type: type, origin: origin, completion: completion)
-    }
-
-    private func tabId(owning webView: WKWebView?) -> UUID? {
-        guard let webView else { return nil }
-        return tabManager.engineTab(forWebView: webView)?.id
     }
 
     func tab(_ tab: WKWebViewTab, didUpdateAudioPlaying isPlaying: Bool) {

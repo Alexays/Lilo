@@ -420,6 +420,35 @@ final class StitchHostedPage {
         try StitchError.check(status)
     }
 
+    /// A permission the page asks the user for: `name` is Chrome's ("geolocation", "notifications", "camera",
+    /// "microphone"), `origin` the serialized origin of the asking document.
+    struct PermissionRequest {
+        let id: UInt32
+        let name: String
+        let origin: String
+    }
+
+    func setAsks(_ asks: UInt32) throws { try StitchError.check(stitch_page_set_asks(handle, asks)) }
+
+    /// The next request not taken yet, nil when none waits.
+    func takePermissionRequest() throws -> PermissionRequest? {
+        var request = unsafe StitchPermissionRequest()
+        unsafe request.size = UInt32(MemoryLayout<StitchPermissionRequest>.stride)
+        let status = unsafe stitch_page_take_permission_request(handle, &request)
+        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        try StitchError.check(status)
+        return unsafe PermissionRequest(
+            id: request.id, name: Self.string(request.name.text, request.name.length), origin: Self.string(request.origin.text, request.origin.length)
+        )
+    }
+
+    /// Answers request `id`; one of a document the page left is gone.
+    func answerPermissionRequest(_ id: UInt32, _ answer: StitchPermissionAnswer) throws {
+        let status = stitch_page_answer_permission_request(handle, id, answer, StitchScriptPage.now)
+        if status == STITCH_ERROR_NOT_FOUND { return }
+        try StitchError.check(status)
+    }
+
     /// Runs the page's beforeunload handlers ahead of a close; the answer comes with STITCH_CHANGED_BEFORE_UNLOAD.
     func beforeUnload() throws { try StitchError.check(stitch_page_before_unload(handle, StitchScriptPage.now)) }
 

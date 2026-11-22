@@ -34,6 +34,11 @@ final class StitchTabTests: XCTestCase {
             if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
             let html = if path == "/dialogs" {
                 "<title>Dialogs</title><script>alert('a'); document.title = confirm('b') ? prompt('c', 'd') : 'Dismissed'</script>"
+            } else if path == "/notify" {
+                "<title>Ask</title><script>Notification.requestPermission().then(answer => document.title = answer)</script>"
+            } else if path == "/media" {
+                "<title>Media</title><script>navigator.mediaDevices.getUserMedia({video: true, audio: true})"
+                    + ".then(() => document.title = 'Stream', error => document.title = error.name)</script>"
             } else if path == "/find" {
                 "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
@@ -143,6 +148,38 @@ final class StitchTabTests: XCTestCase {
         let answered = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "typed" }
         XCTAssertTrue(answered, "the script goes on with each answer, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
         XCTAssertNil(window.tabManager.tab(for: tab.id)?.awaitingInputSince)
+    }
+
+    func testAStitchTabAsksPermissionsWithLilosPromptAndKeepsTheSitesAnswer() async throws {
+        let window = try makeWindow(stitch: true)
+        let origin = "http://127.0.0.1:\(server.port)"
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/notify")))
+        var asked = await pollUntil { window.pendingPermissionRequests.contains { $0.tabId == tab.id } }
+        XCTAssertTrue(asked, "the page's request shows Lilo's prompt on its tab")
+        var request = try XCTUnwrap(window.pendingPermissionRequests.first)
+        XCTAssertEqual(request.type, "notifications")
+        XCTAssertEqual(request.origin, origin)
+        window.resolvePermissionRequest(requestId: request.id, granted: true)
+        var answered = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "granted" }
+        XCTAssertTrue(answered, "the page hears the user's answer, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
+        XCTAssertEqual(window.storedPermissionDecision(type: "notifications", origin: origin, tabId: tab.id), true, "the answer is the site's")
+
+        let again = try XCTUnwrap(window.createTabStateFirst(url: url("/notify")))
+        answered = await pollUntil { window.tabManager.tab(for: again.id)?.title == "granted" }
+        XCTAssertTrue(answered, "another page of the site gets the stored answer")
+        XCTAssertTrue(window.pendingPermissionRequests.isEmpty, "without asking again")
+
+        let media = try XCTUnwrap(window.createTabStateFirst(url: url("/media")))
+        asked = await pollUntil { window.pendingPermissionRequests.contains { $0.tabId == media.id } }
+        XCTAssertTrue(asked)
+        request = try XCTUnwrap(window.pendingPermissionRequests.first)
+        XCTAssertEqual(window.pendingPermissionRequests.count, 1, "camera and microphone share one prompt")
+        XCTAssertEqual(request.type, "camera and microphone")
+        window.resolvePermissionRequest(requestId: request.id, granted: false)
+        answered = await pollUntil { window.tabManager.tab(for: media.id)?.title == "NotAllowedError" }
+        XCTAssertTrue(answered, "a denial reaches the page, got \(String(describing: window.tabManager.tab(for: media.id)?.title))")
+        XCTAssertEqual(window.storedPermissionDecision(type: "camera", origin: origin, tabId: media.id), false)
+        XCTAssertEqual(window.storedPermissionDecision(type: "microphone", origin: origin, tabId: media.id), false)
     }
 
     func testClosingAStitchTabRunsItsBeforeunloadThenCloses() async throws {

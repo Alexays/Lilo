@@ -273,7 +273,10 @@ extension MainWindowController {
                 completion(false)
                 return
             }
-            window.requestSitePermission(type: type, origin: origin, webView: webView, completion: completion)
+            window.requestSitePermission(
+                type: type, origin: origin, tabId: webView.flatMap(window.tabManager.engineTab(forWebView:))?.id,
+                page: webView?.uiDelegate as? WKWebViewTab, completion: completion
+            )
         }
         context.engineFactory.geolocationPermissionDecisionHandler = permissionDecisionHandler
         context.engineFactory.notificationPermissionDecisionHandler = permissionDecisionHandler

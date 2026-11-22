@@ -20,6 +20,7 @@ extension MainWindowController {
         view.onCredentials = { [weak self] view, challenge in self?.askStitchCredentials(challenge, for: view) }
         view.onDialog = { [weak self] view, dialog in self?.runStitchDialog(dialog, of: view) }
         view.onModalDialogsChange = { [weak self] view in self?.stitchDialogsChanged(view) }
+        view.onPermissionRequests = { [weak self] view, requests in self?.askStitchPermissions(requests, of: view) }
         view.onLeaveAnswer = { [weak self] view, leave in
             if leave { self?.closeTabStateFirst(id: view.id, askingPage: false) }
         }
@@ -45,6 +46,28 @@ extension MainWindowController {
             title: JSDialogPresenter.pageTitle(for: view.url, isEmbedded: false), message: dialog.message, field: field,
             cancelTitle: dialog.kind == 0 ? nil : "Cancel".localized, suppress: suppress
         ) { [weak view] accepted in view?.answerDialog(accepted: accepted, text: accepted ? field?.stringValue : nil) })
+    }
+
+    /// The page's requests through the prompt and the site decisions of WebKit tabs; camera and microphone of one site
+    /// share one prompt, as WebKit asks them.
+    private func askStitchPermissions(_ requests: [StitchHostedPage.PermissionRequest], of view: StitchTabView) {
+        var asks: [(ids: [UInt32], type: String, origin: String?)] = requests.map {
+            ([$0.id], $0.name == "geolocation" ? "location" : $0.name, PermissionOriginKey.of(URL(string: $0.origin)))
+        }
+        if let camera = asks.firstIndex(where: { $0.type == "camera" }),
+           let microphone = asks.firstIndex(where: { $0.type == "microphone" && $0.origin == asks[camera].origin }) {
+            asks[camera] = (asks[camera].ids + asks[microphone].ids, "camera and microphone", asks[camera].origin)
+            asks.remove(at: microphone)
+        }
+        for ask in asks {
+            guard let origin = ask.origin else {
+                for id in ask.ids { view.answerPermission(id, STITCH_PERMISSION_DENY) }
+                continue
+            }
+            requestSitePermission(type: ask.type, origin: origin, tabId: view.id) { [weak view] granted in
+                for id in ask.ids { view?.answerPermission(id, granted ? STITCH_PERMISSION_ALLOW : STITCH_PERMISSION_DENY) }
+            }
+        }
     }
 
     /// The page menu of WebKit tabs at the pressed point: the link's, the image's, the selection's or the text field's
@@ -256,6 +279,8 @@ extension MainWindowController {
             tab.navigationErrorRedirectedFrom = ""
         }
         guard let updated else { return }
+        // The page that asked is gone: its prompts go with it.
+        if urlChanged, let origin = PermissionOriginKey.of(view.url) { denyPermissionRequests(forTab: view.id, notFromOrigin: origin) }
         // A page of another site takes that site's zoom, as a WebKit tab does.
         if urlChanged, let host = view.url?.host?.lowercased() {
             let isPrivate = updated.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate != false

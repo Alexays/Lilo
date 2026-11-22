@@ -8,7 +8,7 @@ final class AgentUnattendedTests: AgentToolTestCase {
         let tab = try await newAgentTab()
         var granted: Bool?
 
-        window.requestSitePermission(type: "location", origin: "http://127.0.0.1", webView: try engine(forTab: tab).wkWebView) { granted = $0 }
+        window.requestSitePermission(type: "location", origin: "http://127.0.0.1", tabId: nil, page: try engine(forTab: tab)) { granted = $0 }
         let console = await client.callTool("read_console_messages", ["tabId": tab])
 
         XCTAssertEqual(granted, false)

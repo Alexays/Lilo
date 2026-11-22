@@ -28,6 +28,9 @@ final class StitchTabView: NSView {
     var onDownload: ((StitchTabView, StitchHostedPage.Download) -> Void)?
     /// The page's script waits on `dialog` until `answerDialog`; without a listener it is answered dismissed.
     var onDialog: ((StitchTabView, StitchHostedPage.Dialog) -> Void)?
+    /// The page asks the user for permissions: the host answers each with `answerPermission`; without a listener they are
+    /// dismissed.
+    var onPermissionRequests: ((StitchTabView, [StitchHostedPage.PermissionRequest]) -> Void)?
     /// A dialog came over the page or the last one went.
     var onModalDialogsChange: ((StitchTabView) -> Void)?
     /// The page answered `askToLeave`: true when it may be left.
@@ -130,6 +133,7 @@ final class StitchTabView: NSView {
         // The whole frame of the new page comes with its first draw.
         presented = presented.map { _ in 0 }
         run {
+            try page?.setAsks(UInt32(STITCH_ASK_PERMISSION_REQUESTS))
             try page?.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled)
             try page?.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
             try page?.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
@@ -251,6 +255,10 @@ final class StitchTabView: NSView {
         run { try page?.answerDialog(accepted: accepted, text: text) }
     }
 
+    func answerPermission(_ id: UInt32, _ answer: StitchPermissionAnswer) {
+        run { try page?.answerPermissionRequest(id, answer) }
+    }
+
     func close() {
         dismissModalDialogs()
         leaveTimeout?.cancel()
@@ -327,6 +335,15 @@ final class StitchTabView: NSView {
             if let dialog {
                 isDialogAsked = true
                 if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
+            }
+        }
+        if let wake, wake.asks & UInt32(STITCH_ASK_PERMISSION_REQUESTS) != 0, let page {
+            var requests: [StitchHostedPage.PermissionRequest] = []
+            run { while let request = try page.takePermissionRequest() { requests.append(request) } }
+            if let onPermissionRequests {
+                if !requests.isEmpty { onPermissionRequests(self, requests) }
+            } else {
+                for request in requests { run { try page.answerPermissionRequest(request.id, STITCH_PERMISSION_DISMISS) } }
             }
         }
         if let wake, wake.changed & UInt32(STITCH_CHANGED_CONTEXT_MENU) != 0, let page {

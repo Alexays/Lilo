@@ -75,9 +75,8 @@ final class PermissionRequestQueueTests: XCTestCase {
         XCTAssertEqual(window.storedPermissionDecision(type: "location", origin: "https://ads.example", tabId: tab.id), false)
         XCTAssertNil(window.storedPermissionDecision(type: "notifications", origin: "https://call.example", tabId: tab.id),
                      "Notification.permission reads \"default\", as in a normal space")
-        let webView = try XCTUnwrap(window.tabManager.engineTab(for: tab.id)?.wkWebView)
         let denied = expectation(description: "notifications are denied without asking")
-        window.requestSitePermission(type: "notifications", origin: "https://call.example", webView: webView) { granted in
+        window.requestSitePermission(type: "notifications", origin: "https://call.example", tabId: tab.id) { granted in
             XCTAssertFalse(granted)
             denied.fulfill()
         }
