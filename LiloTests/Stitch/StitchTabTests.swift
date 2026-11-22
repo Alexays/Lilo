@@ -25,7 +25,9 @@ final class StitchTabTests: XCTestCase {
                 return ("200 OK", ["Content-Type: application/octet-stream", "Content-Disposition: attachment; filename=\"report.bin\""], Data(repeating: 7, count: 4096))
             }
             if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
-            let html = if path == "/ads" {
+            let html = if path == "/dialogs" {
+                "<title>Dialogs</title><script>alert('a'); document.title = confirm('b') ? 'Accepted' : 'Dismissed'</script>"
+            } else if path == "/ads" {
                 "<title>Ads</title><img src='/ad.png'>"
             } else if path == "/download" {
                 "<title>Download</title><body style='margin:0'><a href='/file.bin' style='display:block;height:100vh'>file</a>"
@@ -109,6 +111,13 @@ final class StitchTabTests: XCTestCase {
 
         window.closeTabStateFirst(id: popup.id, undoable: false, askingPage: false)
         XCTAssertNil(window.tabManager.stitchTabs.view(for: popup.id), "closing the tab ends its page")
+    }
+
+    func testAStitchTabsScriptGoesOnPastItsDialogsAnsweredDismissed() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/dialogs")))
+        let answered = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Dismissed" }
+        XCTAssertTrue(answered, "the page's script still waits on a dialog")
     }
 
     func testContentBlockerListsBlockOnStitchTabsUntilTheBlockerIsOff() async throws {

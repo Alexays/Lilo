@@ -194,6 +194,10 @@ final class StitchTabView: NSView {
             run { tip = try page.pointerTitle() }
             if toolTip ?? "" != tip { toolTip = tip.isEmpty ? nil : tip }
         }
+        // No dialog is shown over a Stitch tab yet: answered dismissed, as WebKit does without a UI delegate, the script goes on.
+        if let wake, wake.changed & UInt32(STITCH_CHANGED_DIALOG) != 0, let page {
+            _ = unsafe stitch_page_answer_dialog(page.handle, 0, StitchText())
+        }
         if wake?.kind == STITCH_WAKE_NEXT_FRAME, isShown { startLink() } else { stopLink() }
     }
 
