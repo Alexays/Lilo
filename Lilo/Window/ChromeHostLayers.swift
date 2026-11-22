@@ -66,7 +66,10 @@ import StitchC
         root.addSublayer(stage)
     }
 
-    isolated deinit {
+    isolated deinit { remove() }
+
+    /// Takes the stage, its ports and tiles out of the tree and unlocks the pooled surfaces.
+    func remove() {
         dropPool()
         stage.removeFromSuperlayer()
     }

@@ -81,7 +81,6 @@ final class ChromeHostLayersTests: XCTestCase {
         defer { try? wheel(.ended, dx: 0) }
         let still = await settle()
         XCTAssertTrue(still, "the interface never stopped drawing")
-        // Not kept in a local: held past the switch below, its layers would stay in the tree over the single surface.
         XCTAssertFalse(try XCTUnwrap(chrome.hostLayers).isEmpty, "no host layer: the comparison would not cover them")
         let ports = try XCTUnwrap(chrome.layer?.sublayers?.last?.sublayers)
         print("HOST-LAYERS-PIXELS \(ports.count) layers, \(ports.filter { $0.mask != nil }.count) masked")
@@ -193,6 +192,12 @@ final class ChromeHostLayersTests: XCTestCase {
             XCTAssertLessThanOrEqual(largest, 1, "step \(step): largest difference \(largest) at \(at % layered.width),\(at / layered.width)")
             if largest > 1 { break }
         }
+        // Switched off, the layers leave the tree even while something still holds them.
+        let held = try XCTUnwrap(views[0].hostLayers)
+        let layers = views[0].layer?.sublayers?.count ?? 0
+        views[0].usesHostLayers = false
+        XCTAssertEqual(views[0].layer?.sublayers?.count ?? 0, layers - 1, "the switched-off tiles stay over the single surface")
+        withExtendedLifetime(held) {}
     }
 
     /// The view's backing layer renders only its contents: a plain layer in its place, with its contents and its

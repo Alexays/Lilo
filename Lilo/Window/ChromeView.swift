@@ -443,6 +443,7 @@ final class ChromeView: NSView {
     private func applyHostLayers() {
         guard let page, let layer else { return }
         run { try page.setHostLayers(usesHostLayers) }
+        hostLayers?.remove()
         hostLayers = usesHostLayers ? ChromeHostLayers(root: layer) : nil
         presented = presented.map { _ in 0 }
         // The engine asks no frame for the switch: the next one, drawn whole, comes now.
