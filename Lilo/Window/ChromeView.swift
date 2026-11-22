@@ -44,6 +44,9 @@ final class ChromeView: NSView {
     }
     /// The page's retained layers over the frame, while `usesHostLayers`.
     private(set) var hostLayers: ChromeHostLayers?
+    /// The tabs the page shows in its `stitch-surface` elements, by their handle, and the layers stacking them.
+    private var embedded: [StitchPage: StitchHostedPage] = [:]
+    private(set) var embedLayers: ChromeEmbeds?
     /// The frame each surface last presented, 0 for none, from which its age follows.
     private var presented: [Int] = []
     private(set) var frames = 0
@@ -383,6 +386,7 @@ final class ChromeView: NSView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         if let hostLayers, let page { run { try hostLayers.update(page: page, bounds: layer.bounds, scale: layer.contentsScale) } }
+        updateEmbeds()
         // An empty damage of the shown size under host layers: only the layers changed, the surface holds the frame shown.
         guard hostLayers == nil || (damage.width > 0 && damage.height > 0) || shownSize != pageSize else { return }
         front = back
@@ -394,6 +398,45 @@ final class ChromeView: NSView {
         layer.contentsGravity = .topLeft
         layer.contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1)
         shownSize = pageSize
+    }
+
+    /// Shows `tab` in the page's `stitch-surface` named `name`, in place of any other: whether the page took it.
+    func embed(_ name: String, tab: StitchHostedPage) -> Bool {
+        guard let page, let layer else { return false }
+        var embeds = false
+        run {
+            try page.embed(name, tab: tab)
+            embeds = true
+        }
+        guard embeds else { return false }
+        embedded = [tab.handle: tab]
+        embedLayers = embedLayers ?? ChromeEmbeds(root: layer)
+        schedule()
+        return true
+    }
+
+    /// Lets the tab shown under `name` go.
+    func unembed(_ name: String) {
+        guard !embedded.isEmpty, let page else { return }
+        run { try page.unembed(name) }
+        embedded = [:]
+        embedLayers?.reset()
+        schedule()
+    }
+
+    /// Gives the keys to the tab shown under `name`, or to the page itself for an empty name.
+    func focusEmbedded(_ name: String) {
+        guard !embedded.isEmpty, let page else { return }
+        run { try page.focusEmbedded(name) }
+    }
+
+    /// Stacks the tabs the page's last draw lists; asked again when a tab presents a frame of its own.
+    func updateEmbeds() {
+        guard let page, let layer, let embedLayers, !embedded.isEmpty else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        run { try embedLayers.update(page: page, tabs: { embedded[$0] }, bounds: layer.bounds, scale: layer.contentsScale) }
     }
 
     /// Turns the page's host layers on or off, its next frame drawn whole.
