@@ -861,4 +861,58 @@ final class ChromeViewTests: XCTestCase {
         let back = await pollUntil { count(outline, red) > 100 }
         XCTAssertTrue(back, "the focus outline does not come back with the key window")
     }
+
+    /// A screen change mid-fade, as a lid closing onto an external screen, still ends the fade opaque; with nothing
+    /// pending it starts no display link.
+    func testScreenChangeMidFadeEndsOpaqueAndStaysIdle() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        defer { chrome.close(); window.orderOut(nil) }
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        var mounted = false
+        chrome.onMessage = { json in
+            let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
+            if (message?["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probeFade") return receive(message);
+                const sheet = document.styleSheets[0];
+                sheet.insertRule("@keyframes probe-in{from{opacity:0}}", sheet.cssRules.length);
+                sheet.insertRule(".probe-fade{position:fixed;left:0;top:0;width:60px;height:60px;z-index:2147483647;background:#f00;animation:probe-in 300ms}", sheet.cssRules.length);
+                const fade = document.createElement("div");
+                fade.className = "probe-fade";
+                document.body.append(fade);
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        window.orderFrontRegardless()
+        let booted = await pollUntil { mounted && chrome.isShown }
+        XCTAssertTrue(booted, "the bundle never mounted in a shown view")
+        func red() -> Bool {
+            guard let surface = chrome.layer?.contents as? IOSurface else { return false }
+            surface.lock(options: .readOnly, seed: nil)
+            defer { surface.unlock(options: .readOnly, seed: nil) }
+            let bytes = unsafe surface.baseAddress.assumingMemoryBound(to: UInt8.self)
+            let at = 20 * surface.bytesPerRow + 20 * 4
+            return unsafe bytes[at + 2] > 250 && bytes[at + 1] < 5 && bytes[at] < 5
+        }
+        chrome.deliver("receive", json: Data(#"{"event":"probeFade"}"#.utf8))
+        try await Task.sleep(for: .milliseconds(60))
+        NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: window)
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+        let opaque = await pollUntil(timeout: 3) { !chrome.isLinkRunning && red() }
+        XCTAssertTrue(opaque, "the fade never ended opaque after a screen change, link \(chrome.isLinkRunning), frames \(chrome.frames)")
+        let frames = chrome.frames
+        NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: window)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(chrome.isLinkRunning, "a screen change with nothing pending started the display link")
+        XCTAssertEqual(chrome.frames, frames, "a screen change with nothing pending drew a frame")
+    }
 }

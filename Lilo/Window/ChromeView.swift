@@ -548,11 +548,14 @@ final class ChromeView: NSView {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         let center = NotificationCenter.default
-        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                     NSWindow.didChangeScreenNotification, NSApplication.didChangeScreenParametersNotification] {
             center.removeObserver(self, name: name, object: nil)
         }
         guard let newWindow else { return }
         center.addObserver(self, selector: #selector(occlusionChanged), name: NSWindow.didChangeOcclusionStateNotification, object: newWindow)
+        center.addObserver(self, selector: #selector(screenChanged), name: NSWindow.didChangeScreenNotification, object: newWindow)
+        center.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         center.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didBecomeKeyNotification, object: newWindow)
         center.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didResignKeyNotification, object: newWindow)
     }
@@ -568,6 +571,15 @@ final class ChromeView: NSView {
     override func viewDidHide() { updateVisibility() }
     override func viewDidUnhide() { updateVisibility() }
     @objc private func occlusionChanged() { updateVisibility() }
+
+    /// A display going away, as when a lid closes onto an external screen, can leave the link silent and the occlusion
+    /// state unannounced: a new link, the visibility read again, and the frame the page asks for.
+    @objc private func screenChanged() {
+        link?.invalidate()
+        link = nil
+        updateVisibility()
+        schedule()
+    }
     override func viewDidChangeBackingProperties() { resizePage() }
 
     override func setFrameSize(_ newSize: NSSize) {
