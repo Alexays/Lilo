@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import StitchC
 import WebKit
 import os
 
@@ -647,6 +648,25 @@ final class ProfileExtensionRegistry {
             let held = (granted ? kept.union(names) : kept.subtracting(names)).sorted()
             state.gapPermissions = held.isEmpty ? nil : held
         }
+    }
+
+    /// The loaded extensions as a Stitch session of the profile loads them, by id: a private session's only those the
+    /// user allowed in private. An installed copy WebKit's preparation once wrote into is not as Chrome reads it: it
+    /// waits for its next update or reinstall.
+    func stitchExtensions(private isPrivate: Bool) -> [String: StitchExtensionLoad] {
+        var loads: [String: StitchExtensionLoad] = [:]
+        for runtime in loadedRuntimes {
+            let state = access.states[runtime.id]
+            guard !isPrivate || state?.allowsPrivateAccess == true else { continue }
+            guard runtime.installPath != runtime.sourcePath,
+                  !FileManager.default.fileExists(atPath: runtime.installPath + "/_lilo") else { continue }
+            loads[runtime.id] = StitchExtensionLoad(
+                path: runtime.installPath, version: runtime.context.webExtension.version ?? "",
+                flags: state?.allowsPrivateAccess == true ? UInt32(STITCH_EXTENSION_INCOGNITO) : 0,
+                userScripts: state?.allowsUserScripts == true
+            )
+        }
+        return loads
     }
 
     /// Scopes a gap event to the extensions Chrome would actually deliver it to.

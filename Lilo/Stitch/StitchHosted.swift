@@ -25,6 +25,10 @@ final class StitchSessionRef {
     var policySites: Set<String> = []
     /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
     var filtersHash = ""
+    /// The extensions loaded, by Lilo's id, as last loaded; Stitch's own id for each.
+    private var extensions: [String: (load: StitchExtensionLoad, stitchId: String)] = [:]
+    /// The observers that keep `extensions` in step with the profile's.
+    var extensionObservers: [NSObjectProtocol] = []
     /// The realms given credentials, as "<origin> <realm>": asked again, the server refused them.
     private var answeredRealms: Set<String> = []
     private static var sessions: [String: Weak] = [:]
@@ -115,6 +119,7 @@ final class StitchSessionRef {
     }
 
     isolated deinit {
+        extensionObservers.forEach(NotificationCenter.default.removeObserver)
         source?.cancel()
         timer?.cancel()
         let status = stitch_session_destroy(handle)
@@ -177,6 +182,34 @@ final class StitchSessionRef {
             let waiters = cookieWaiters ?? []
             cookieWaiters = nil
             waiters.forEach { $0() }
+        }
+    }
+
+    /// Loads the extensions of `wanted` the session lacks or has another version of, and removes the others: pages
+    /// loaded from now on run them.
+    func setExtensions(_ wanted: [String: StitchExtensionLoad]) {
+        for (id, loaded) in extensions {
+            if let load = wanted[id], load.path == loaded.load.path, load.version == loaded.load.version, load.flags == loaded.load.flags { continue }
+            let status = unsafe stitch_session_remove_extension(handle, loaded.stitchId, loaded.stitchId.utf8.count)
+            if status != STITCH_OK { logger.error("stitch extension remove: status \(status.rawValue)") }
+            extensions[id] = nil
+        }
+        for (id, load) in wanted {
+            if extensions[id] == nil {
+                var stitchId = [UInt8](repeating: 0, count: 32)
+                do {
+                    try StitchError.check(unsafe stitch_session_load_extension(handle, load.path, load.path.utf8.count, load.flags, &stitchId))
+                } catch {
+                    logger.error("stitch extension load \(id, privacy: .public): \(String(describing: error), privacy: .public)")
+                    continue
+                }
+                // Stitch starts with user scripts off.
+                extensions[id] = (StitchExtensionLoad(path: load.path, version: load.version, flags: load.flags, userScripts: false), String(bytes: stitchId, encoding: .utf8) ?? "")
+            }
+            guard let loaded = extensions[id], loaded.load.userScripts != load.userScripts else { continue }
+            let status = unsafe stitch_session_set_extension_user_scripts(handle, loaded.stitchId, loaded.stitchId.utf8.count, load.userScripts ? 1 : 0)
+            if status != STITCH_OK { logger.error("stitch extension user scripts: status \(status.rawValue)") }
+            extensions[id]?.load.userScripts = load.userScripts
         }
     }
 
@@ -302,6 +335,15 @@ final class StitchSessionRef {
         }
         timer?.schedule(deadline: DispatchTime(uptimeNanoseconds: max(at, StitchScriptPage.now)), leeway: .milliseconds(2))
     }
+}
+
+/// An extension as a Stitch session loads it: the folder Chrome would read, the version there (an update replaces the
+/// folder in place), the STITCH_EXTENSION_ flags, and the user's "Allow User Scripts" toggle.
+struct StitchExtensionLoad: Equatable {
+    var path: String
+    var version: String
+    var flags: UInt32
+    var userScripts: Bool
 }
 
 /// A web page in a helper of a session: the subset of the page calls a hosted page answers, and its navigation.

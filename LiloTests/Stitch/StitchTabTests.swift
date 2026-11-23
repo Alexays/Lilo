@@ -37,7 +37,7 @@ final class StitchTabTests: XCTestCase {
                 return ("200 OK", ["Content-Type: text/html"], Data("<title>cookies: \(cookie)</title>".utf8))
             }
             if path == "/red.png" || path == "/favicon.ico" { return ("200 OK", ["Content-Type: image/png"], Self.redPNG) }
-            if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
+            if path == "/ad.png" || path == "/tracker.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
             let html = if path == "/dialogs" {
                 "<title>Dialogs</title><script>alert('a'); document.title = confirm('b') ? prompt('c', 'd') : 'Dismissed'</script>"
             } else if path == "/notify" {
@@ -55,6 +55,8 @@ final class StitchTabTests: XCTestCase {
                 "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
                 "<title>Leave</title><script>onbeforeunload = event => event.preventDefault()</script>"
+            } else if path == "/extension" {
+                "<title>Plain</title><img src='/tracker.png'>"
             } else if path == "/ads" {
                 "<title>Ads</title><img src='/ad.png'>"
             } else if path == "/download" {
@@ -511,6 +513,55 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(loaded, "the page loads, got \(String(describing: title))")
         let sent = Set((title ?? "").dropFirst("cookies: ".count).components(separatedBy: "; "))
         XCTAssertEqual(sent, ["kept=1", "session=1"], "the first request carries the host's cookies, the session and HttpOnly one too")
+    }
+
+    /// A small MV3 extension: a content script that stores a value, reads it back and shows it in the title, and a static
+    /// declarativeNetRequest rule that blocks a tracker image.
+    private func makeExtension() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-extension-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let files = [
+            "manifest.json": """
+            {"manifest_version": 3, "name": "Probe", "version": "1.0", "permissions": ["storage", "declarativeNetRequest"],
+             "host_permissions": ["<all_urls>"],
+             "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_idle"}],
+             "declarative_net_request": {"rule_resources": [{"id": "block", "enabled": true, "path": "rules.json"}]}}
+            """,
+            "content.js": """
+            chrome.storage.local.set({probe: 42}).then(() => chrome.storage.local.get('probe'))
+                .then(items => { document.title = 'stored:' + items.probe })
+            """,
+            "rules.json": """
+            [{"id": 1, "priority": 1, "action": {"type": "block"}, "condition": {"urlFilter": "/tracker.png", "resourceTypes": ["image"]}}]
+            """
+        ]
+        for (name, text) in files { try text.write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        return folder
+    }
+
+    func testAnInstalledExtensionRunsInStitchTabsAndLeavesWithItsUninstall() async throws {
+        let window = try makeWindow(stitch: true)
+        let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
+        let folder = try makeExtension()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await registry.load(from: folder)
+        let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
+
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/extension")))
+        XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id))
+        var title: String?
+        var ran = await pollUntil {
+            title = window.tabManager.tab(for: tab.id)?.title
+            return title == "stored:42"
+        }
+        XCTAssertTrue(ran, "the content script runs and its storage round trip ends, got \(String(describing: title))")
+        XCTAssertFalse(requests.withLock { $0.contains("/tracker.png") }, "the extension's static rule blocks the tracker")
+
+        await registry.unload(extensionId: id)
+        window.tabManager.reloadActiveTab()
+        ran = await pollUntil { self.requests.withLock { $0.contains("/tracker.png") } }
+        XCTAssertTrue(ran, "an uninstalled extension blocks nothing in the pages loaded after")
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.title, "Plain", "nor runs its content script")
     }
 
     func testAProfileSessionKeepsItsCookiesForTheNextOne() async throws {

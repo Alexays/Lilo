@@ -186,7 +186,7 @@ final class TabManager {
         else { return nil }
         let url = requestedURL ?? ((tab.isPinned || tab.isBookmarked) ? (tab.homeURL ?? tab.url) : tab.url)
         guard url?.scheme?.lowercased() != "chrome-extension", !stitchTabs.prefersWebKit(url),
-              let view = stitchTabs.ensureView(for: id, dataStore: dataStore ?? engineFactory.defaultDataStore()) else { return nil }
+              let view = stitchTabs.ensureView(for: id, dataStore: dataStore ?? engineFactory.defaultDataStore(), extensions: extensionRegistry) else { return nil }
         if let pageContainer { view.frame = pageContainer.bounds }
         bindStitchView?(view)
         if let url { view.load(url) }

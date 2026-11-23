@@ -105,6 +105,16 @@ On 2026-10-24, past their popups and signed out: ColorZilla's eyedropper samples
 | Endpoint Verification | does not work | it reads `chrome.enterprise.reportingPrivate`, a private API Chrome gives this Google extension only, to report the device to Google Workspace; Lilo cannot provide it, so access policies that require a verified device refuse Lilo |
 | Tampermonkey | works | nothing measured: as in Chrome, its scripts need "Allow user scripts" |
 
+### Extensions in Stitch tabs
+
+Web tabs on Stitch (the experimental engine setting) run the profile's enabled extensions in Stitch's own extension runtime, from the extension's installed folder as Chrome reads it. Content scripts, static and dynamic declarativeNetRequest rules, `storage`, messaging between an extension's contexts, `userScripts` and the other namespaces the engine answers itself work as in Chrome. What still differs:
+
+- The calls and events that need the browser's interface (`tabs.create` and the other tab changes, `windows`, `action` badges and popups, `contextMenus`, `bookmarks`, `history`, `downloads`, `notifications`, `sidePanel`, `offscreen`, `runtime.openOptionsPage`, native messaging) fail as unsupported in a Stitch tab's extension contexts.
+- An extension's data is its own on each engine: what it stores while serving Stitch tabs is not what its WebKit side stores, and Stitch keeps it only while the profile has Stitch tabs open.
+- The sites the user limited an extension to are not applied: it reaches every site its manifest asks for.
+- An extension installed before this support waits for its next update, or a reinstall, to run in Stitch tabs.
+- The built-in content blocker blocks requests in Stitch tabs, but does not hide elements nor run scriptlets there yet.
+
 ### User agent and the Chrome Web Store
 
 Lilo presents itself as Chrome where extensions expect it (`ChromeMasquerade`), and as Safari everywhere else:
