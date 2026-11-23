@@ -310,6 +310,8 @@ final class StitchHostedPage {
     let handle: StitchPage
     /// Destroying the session destroys its pages: it lives as long as they do.
     let session: StitchSessionRef
+    /// The element DevTools highlights, drawn over the page's frame while its window is open.
+    var highlight: CALayer?
 
     init(session: StitchSessionRef, url: String, width: Int, height: Int, scale: CGFloat) throws {
         self.session = session

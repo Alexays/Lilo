@@ -76,7 +76,8 @@ extension MainWindowController {
     }
 
     /// The page menu of WebKit tabs at the pressed point: the link's, the image's, the selection's or the text field's
-    /// items first, then Lilo's. Nothing for downloads, translation or Picture in Picture, which Stitch tabs lack.
+    /// items first, then Lilo's, then Inspect Element. Nothing for downloads, translation or Picture in Picture, which
+    /// Stitch tabs lack.
     private func showStitchContextMenu(_ pressed: StitchHostedPage.ContextMenu, of view: StitchTabView) {
         guard tabManager.activeStitchView === view else { return }
         let opener = view.id
@@ -142,9 +143,20 @@ extension MainWindowController {
             add("Copy Link Address", .copyLink, #selector(copyStitchMenuURL(_:)), target: self, link)
             menu.showItemImages()
         }
+        menu.addItem(.separator())
+        let zoom = view.zoom ?? 1
+        add("Inspect Element", .inspectElement, #selector(inspectStitchElement(_:)), target: self,
+            NSValue(point: NSPoint(x: pressed.point.x / zoom, y: pressed.point.y / zoom)))
+        menu.showItemImages()
         let host: NSView = unsafe view.window == nil ? contentContainerView : view
         let point = NSPoint(x: pressed.point.x, y: host.isFlipped ? pressed.point.y : host.bounds.height - pressed.point.y)
         withExtendedLifetime(builder) { _ = menu.popUp(positioning: nil, at: point, in: host) }
+    }
+
+    /// Opens DevTools on the element pressed, given in CSS pixels of the page's viewport.
+    @objc private func inspectStitchElement(_ sender: NSMenuItem) {
+        guard let point = (sender.representedObject as? NSValue)?.pointValue else { return }
+        tabManager.activeStitchView?.showDevTools()?.inspect(at: point)
     }
 
     @objc private func copyStitchMenuURL(_ sender: NSMenuItem) {

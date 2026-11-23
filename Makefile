@@ -51,6 +51,10 @@ WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 STITCH_COMMIT := 898f1eb29f66b659b1c1d3d0a4fe4630c40304b0
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
+# Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
+DEVTOOLS_FRONTEND_REVISION := 1751934
+DEVTOOLS_FRONTEND_SHA256 := 8a788d2a61323e58b974b751071d781d358c64e4c6e7f1e54519c51de8cd073a
+DEVTOOLS_FRONTEND_STAMP := Vendor/.devtools-frontend-sha256
 # stitch-build-source's Stitch checkout, and cargo's target directory (empty: the checkout's own target/).
 STITCH_DIR ?= ../Stitch
 STITCH_TARGET_DIR ?=
@@ -112,7 +116,7 @@ TEST_WORKERS = $(shell sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl
 .PHONY: help site-release-import validate validate-ui swiftlint project-sync ui-build ui-watch ui-dev ui-lint ui-test e2e e2e-energy \
 	swift-test swift-test-slow blocker-coverage blocker-bench script-bench speedometer-bench page-bench preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
 	chrome-contracts chrome-smoke public-suffix-list app install install-debug xcode-build xcode-build-release \
-	release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source stitch-zip stitch-clean bootstrap bootstrap-test ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test check-summary-test agent-app agent-call \
+	release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source devtools-frontend stitch-zip stitch-clean bootstrap bootstrap-test ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test check-summary-test agent-app agent-call \
 	logs logs-stream site-dev site-dev-stop site-preview site-native-preview site-generate site-check site-fix site-test site-e2e site-release-capture site-capture-server site-capture-deps site-lock site-audit site-add-svelte site-playground-deps site-demo-icons site-deploy site-deploy-check emoji-data password-manager-icons \
 	docs-dev docs-build docs-check docs-test docs-preview docs-deploy-check docs-deploy docs-translate docs-eval docs-lock \
 	hooks-install hooks-test lint-commit-message lint-commits \
@@ -148,7 +152,7 @@ hooks-test:
 ## Check every prerequisite, then fetch and build what a fresh clone needs (BOOTSTRAP_ARGS="--with-sites --json")
 bootstrap:
 	@VT_URL="$(VT_URL)" VT_STAMP="$(VT_STAMP)" GHOSTTY_SHA="$(GHOSTTY_SHA)" VT_FROM_SOURCE="$(VT_FROM_SOURCE)" \
-		scripts/bootstrap.sh $(BOOTSTRAP_ARGS) "$(UI_DEPS) $(BRIDGE_DEPS)" "vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(SWIFTLINT) $(XCODEGEN)" "$(SITE_DEPS) $(DOCS_DEPS) $(CHANGIE)"
+		scripts/bootstrap.sh $(BOOTSTRAP_ARGS) "$(UI_DEPS) $(BRIDGE_DEPS)" "vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(SWIFTLINT) $(XCODEGEN)" "$(SITE_DEPS) $(DOCS_DEPS) $(CHANGIE)"
 
 ## Test the bootstrap checks with stubbed tools
 bootstrap-test:
@@ -338,7 +342,7 @@ e2e-energy:
 	@scripts/energy_idle_check.sh --idle $(or $(IDLE),45) --tabs $(or $(TABS),3) $(if $(filter 0,$(TERMINAL)),--no-terminal)
 
 ## Build the app and its tests for the targets that run them
-test-build: vt-build stitch-build $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+test-build: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(TEST_CONFIG) build-for-testing -quiet
 
 # RESULT_BUNDLE=path writes an .xcresult bundle (used by CI to upload results on failure).
@@ -431,7 +435,7 @@ ext-bridge-test: $(BRIDGE_DEPS)
 	@npm --prefix $(BRIDGE_DIR) test
 
 ## Install the most used Chrome Web Store extensions and the MV3 probe in parallel runs, and check they run and what a few do on a page (network; TOP=100 IDS=a,b SHARDS=6)
-ext-smoke: vt-build stitch-build $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+ext-smoke: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(TEST_LOCK) node scripts/ext-smoke.mjs --top '$(or $(TOP),100)' --ids '$(IDS)' --shards '$(or $(SHARDS),6)'
 
 ## Unattended ext-smoke of the top 500 (TOP=1000 for every listed one); report in .derived.noindex/ext-smoke/report.txt, non-zero exit on a regression
@@ -443,7 +447,7 @@ ext-smoke-pr:
 	@$(MAKE) --no-print-directory ext-smoke SHARDS=2 IDS="$$(grep -v '^#' LiloTests/Extensions/smoke-sentinels.txt | cut -d' ' -f1 | paste -sd, -)"
 
 ## Sign Bitwarden from the store into a local Vaultwarden, fill and save a login, then relaunch on a changed prelude (store download)
-ext-e2e-passwords: vt-build stitch-build $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(VAULTWARDEN)
+ext-e2e-passwords: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(VAULTWARDEN)
 	@security verify-cert -q -c $(VAULTWARDEN_CERT) -p ssl -s 127.0.0.1 >/dev/null 2>&1 \
 		|| { echo "make ext-e2e-passwords: no trusted, unexpired $(VAULTWARDEN_CERT): run make ext-e2e-passwords-trust once." >&2; exit 1; }
 	@NODE_EXTRA_CA_CERTS='$(abspath $(VAULTWARDEN_CERT))' $(TEST_LOCK) node scripts/ext-e2e-passwords.mjs '$(abspath $(VAULTWARDEN))' '$(abspath $(VAULTWARDEN_CERT))'
@@ -494,24 +498,24 @@ public-suffix-list:
 	@node $(BRIDGE_DIR)/scripts/public-suffix-list.mjs
 
 ## Build the debug app bundle under build/debug
-app: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+app: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh debug
 
 ## Install the release app to /Applications/Lilo.app, replacing the DMG's copy
-install: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+install: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh release install
 
 ## Install the debug app to ~/Applications/Lilo.app
-install-debug: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+install-debug: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh debug install
 
 ## Run the Debug xcodebuild directly
-xcode-build: vt-build stitch-build $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+xcode-build: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(XCODEBUILD) -configuration Debug \
 		$(DEBUG_SIGNING) build
 
 ## Run the Release xcodebuild directly
-xcode-build-release: vt-build stitch-build $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+xcode-build-release: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(XCODEBUILD) -configuration Release build
 
 # LILO_AGENT_ALLOW_ALL lets any agent client in without asking, LILO_AGENT_CLICKS=allow|deny answers every
@@ -540,17 +544,17 @@ agent-call:
 	@node scripts/agent_call.mjs build/debug/export/Lilo.app/Contents/MacOS/lilo-mcp "$(CALLS)"
 
 ## Build the UI bundle and create release artifacts
-release: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
+release: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
 	@scripts/build-app.sh release
 
 ## Build the UI bundle and notarize the release artifacts
-release-notarize: vt-build stitch-build $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
+release-notarize: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
 	@scripts/build-app.sh release notarize
 
 # CI's release path: the UI is built or restored beforehand and the committed bridge bundles are checked
 # against bridge-src on main, so neither needs npm here.
 ## Archive and export the release app from the UI already built (CI)
-release-archive: release-media-stage vt-build stitch-build $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(if $(WEBKIT_FORK_URL),webkit-fork)
+release-archive: release-media-stage vt-build stitch-build devtools-frontend $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(if $(WEBKIT_FORK_URL),webkit-fork)
 	@scripts/build-app.sh release
 
 # dmgbuild writes the window layout into .DS_Store itself, so no Finder or AppleScript is involved.
@@ -572,6 +576,19 @@ dmg-background:
 ## Regenerate tab bridge TS+Swift from bridge-schema/tab.json
 bridge-gen:
 	@node scripts/generate_bridge_protocol.mjs
+
+# A no-op once the stamp matches DEVTOOLS_FRONTEND_SHA256. Only its English is kept: the other languages are most of its size.
+## Download Chromium's DevTools front end (Vendor/devtools-frontend) for the pinned DEVTOOLS_FRONTEND_REVISION
+devtools-frontend:
+	@[ "$$(cat $(DEVTOOLS_FRONTEND_STAMP) 2>/dev/null)" = "$(DEVTOOLS_FRONTEND_SHA256)" ] && [ -f Vendor/devtools-frontend/devtools_app.html ] && exit 0; \
+	set -e; zip=build/devtools-frontend-$(DEVTOOLS_FRONTEND_REVISION).zip; out=build/devtools-frontend; mkdir -p build Vendor; \
+	curl -fsSL --retry 2 -o "$$zip" https://storage.googleapis.com/chromium-browser-snapshots/Mac_Arm/$(DEVTOOLS_FRONTEND_REVISION)/devtools-frontend.zip; \
+	echo "$(DEVTOOLS_FRONTEND_SHA256)  $$zip" | shasum -a 256 -c --status \
+		|| { echo "make devtools-frontend: $$zip does not match DEVTOOLS_FRONTEND_SHA256." >&2; /bin/rm -f "$$zip"; exit 1; }; \
+	/bin/rm -rf Vendor/devtools-frontend "$$out" && unzip -q "$$zip" -d "$$out"; \
+	/usr/bin/find "$$out" -path '*/locales/*.json' ! -name en-US.json -delete; \
+	/bin/mv -f "$$out/devtools-frontend/front_end" Vendor/devtools-frontend && /bin/rm -rf "$$out" "$$zip"; \
+	echo $(DEVTOOLS_FRONTEND_SHA256) > $(DEVTOOLS_FRONTEND_STAMP)
 
 # A no-op once the stamp matches STITCH_COMMIT. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
 # pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.

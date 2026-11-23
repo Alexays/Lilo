@@ -53,6 +53,8 @@ final class StitchTabView: NSView {
     /// The alerts, confirms, prompts and sign-ins the page waits on: the first covers the page, the next shows once it
     /// is answered.
     private(set) var modalDialogs: [TabModalDialogView] = []
+    /// Chromium's DevTools on the page, while its window is open.
+    private(set) var devTools: StitchDevTools?
     /// The site of the page that showed the last dialog, and the one whose further dialogs the user stopped.
     var lastDialogOrigin: String?
     var suppressedDialogOrigin: String?
@@ -147,6 +149,7 @@ final class StitchTabView: NSView {
 
     private func adopt(_ make: () throws -> StitchHostedPage) {
         dismissModalDialogs()
+        devTools?.close()
         isDialogAsked = false
         do {
             page = try make()
@@ -289,6 +292,7 @@ final class StitchTabView: NSView {
     func close() {
         pendingURL = nil
         dismissModalDialogs()
+        devTools?.close()
         leaveTimeout?.cancel()
         leaveTimeout = nil
         stopLink()
@@ -327,7 +331,32 @@ final class StitchTabView: NSView {
         }
         for (index, navigation) in navigations.enumerated() { follow(navigation, index: index) }
         for download in downloads { onDownload?(self, download) }
+        if let devTools {
+            devTools.updateHighlight()
+            // Over the frame this view shows, or the one the interface embeds, which stacks it with the page's.
+            if let embedder {
+                if devTools.highlight.superlayer == nil || devTools.highlight.superlayer === layer { embedder.updateEmbeds() }
+            } else if let layer, devTools.highlight.superlayer !== layer {
+                devTools.highlight.isGeometryFlipped = !layer.contentsAreFlipped()
+                devTools.highlight.frame = layer.bounds
+                layer.addSublayer(devTools.highlight)
+            }
+        }
         schedule()
+    }
+
+    /// The page's DevTools window, opened on first call.
+    func showDevTools() -> StitchDevTools? {
+        if let devTools { return devTools }
+        guard let page else { return nil }
+        do {
+            devTools = try StitchDevTools(page: page, title: url?.absoluteString ?? title)
+        } catch {
+            Self.logger.error("stitch devtools could not open: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+        devTools?.onClose = { [weak self] in self?.devTools = nil }
+        return devTools
     }
 
     /// What the page did not load itself: a link or window for another browsing context, a move through the history past

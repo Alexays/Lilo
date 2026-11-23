@@ -295,6 +295,29 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.title, "First", "the press follows no link")
     }
 
+    func testDevToolsOpenTheTabsInspectorSessionWithTheirWindowAndCloseItWithIt() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+        let page = try XCTUnwrap(view.page)
+        let ping = Array(#"{"id":1,"method":"DOM.enable"}"#.utf8)
+        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_ERROR_HANDLE, "no session before DevTools")
+        XCTAssertNil(view.devTools)
+
+        window.showWebInspector(nil)
+        let devTools = try XCTUnwrap(view.devTools, "Show Web Inspector opens Chromium's DevTools on a Stitch tab")
+        let answered = await pollUntil(timeout: 30) { devTools.hasDocument }
+        XCTAssertTrue(answered, "the front end loads and gets the page's document through the session")
+        window.showWebInspector(nil)
+        XCTAssertTrue(view.devTools === devTools, "one window per tab")
+
+        devTools.close()
+        XCTAssertNil(view.devTools)
+        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_ERROR_HANDLE, "the session closes with the window")
+    }
+
     func testContentBlockerListsBlockOnStitchTabsUntilTheBlockerIsOff() async throws {
         let selection = try XCTUnwrap(browserContext.context.settingsStore).filterListSelection
         let cache = try XCTUnwrap(FilterListService.session.configuration.urlCache)

@@ -221,10 +221,22 @@ extension MainWindowController {
         if let id = tabManager.activeOpenTabId, let tab = tabManager.activeTab { tabManager.setTabMuted(id: id, muted: !tab.isMuted) }
     }
 
-    @objc func showWebInspector(_ sender: Any?) { focusedEngineTab?.showWebInspector() }
-    @objc func inspectElement(_ sender: Any?) { focusedEngineTab?.toggleWebInspectorElementSelection() }
-    @objc func showWebInspectorConsole(_ sender: Any?) { focusedEngineTab?.showWebInspectorConsole() }
-    @objc func showWebInspectorResources(_ sender: Any?) { focusedEngineTab?.showWebInspectorResources() }
+    @objc func showWebInspector(_ sender: Any?) {
+        if let engine = focusedEngineTab { engine.showWebInspector() } else { tabManager.activeStitchView?.showDevTools()?.show() }
+    }
+    @objc func inspectElement(_ sender: Any?) {
+        if let engine = focusedEngineTab {
+            engine.toggleWebInspectorElementSelection()
+        } else {
+            tabManager.activeStitchView?.showDevTools()?.show("DevToolsAPI.enterInspectElementMode()")
+        }
+    }
+    @objc func showWebInspectorConsole(_ sender: Any?) {
+        if let engine = focusedEngineTab { engine.showWebInspectorConsole() } else { tabManager.activeStitchView?.showDevTools()?.show("DevToolsAPI.showPanel('console')") }
+    }
+    @objc func showWebInspectorResources(_ sender: Any?) {
+        if let engine = focusedEngineTab { engine.showWebInspectorResources() } else { tabManager.activeStitchView?.showDevTools()?.show("DevToolsAPI.showPanel('sources')") }
+    }
     @objc func toggleWebInspectorPageProfiling(_ sender: Any?) { focusedEngineTab?.toggleWebInspectorPageProfiling() }
 
     @objc func reloadCurrentPageFromOrigin(_ sender: Any?) {
@@ -735,6 +747,11 @@ extension MainWindowController: NSUserInterfaceValidations {
             || action == #selector(showWebInspectorConsole(_:))
             || action == #selector(showWebInspectorResources(_:))
             || action == #selector(toggleWebInspectorPageProfiling(_:)) {
+            // Chromium's DevTools on a Stitch tab, but for page profiling, which is Web Inspector's.
+            if focusedEngineTab == nil, tabManager.activeStitchView?.page != nil, action != #selector(toggleWebInspectorPageProfiling(_:)) {
+                (item as? NSMenuItem)?.state = .off
+                return true
+            }
             guard let engine = focusedEngineTab,
                   engine.supportsWebInspector else {
                 if let menuItem = item as? NSMenuItem {
