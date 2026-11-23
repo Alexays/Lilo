@@ -66,8 +66,15 @@ final class StitchTabView: NSView {
     private var presented: [Int] = []
     private(set) var frames = 0
     private var front = 0
-    private var link: CADisplayLink?
-    var isLinkRunning: Bool { link.map { !$0.isPaused } ?? false }
+    /// Embedded, the view is in no window: the link follows the interface's view, which keeps the beat of the screen
+    /// showing the page.
+    private(set) lazy var frameLink = FrameLink(source: self, onTick: { [weak self] link in self?.tick(link) ?? false }, refresh: { [weak self] in
+        self?.updateVisibility()
+        self?.schedule()
+    })
+    var isLinkRunning: Bool { frameLink.isRunning }
+    /// Consecutive draws that found every surface held by the window server.
+    private var busyDraws = 0
     private(set) var isShown = false
     /// The interface showing this page in one of its elements: it sizes the page, sets its lifecycle, routes its input
     /// and stacks its frames, which the page draws into surfaces of its own.
@@ -92,6 +99,8 @@ final class StitchTabView: NSView {
         layer?.contentsGravity = .topLeft
         layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
         session.add(self)
+        // Its screen and wake observers read the visibility again before any frame is asked for.
+        _ = frameLink
         NotificationCenter.default.addObserver(self, selector: #selector(powerStateChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(accessibilityDisplayChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
@@ -295,9 +304,7 @@ final class StitchTabView: NSView {
         devTools?.close()
         leaveTimeout?.cancel()
         leaveTimeout = nil
-        stopLink()
-        link?.invalidate()
-        link = nil
+        frameLink.invalidate()
         page = nil
         surfaces = []
         layer?.contents = nil
@@ -428,44 +435,38 @@ final class StitchTabView: NSView {
                 onLeaveAnswer?(self, leave)
             }
         }
-        if wake?.kind == STITCH_WAKE_NEXT_FRAME, isShown { startLink() } else { stopLink() }
+        if wake?.kind == STITCH_WAKE_NEXT_FRAME, isShown { frameLink.start() } else { frameLink.stop() }
     }
 
-    private func startLink() {
-        if let link {
-            link.isPaused = false
-        } else {
-            // Embedded, the view is in no window: the interface's view keeps the beat of the screen showing the page.
-            let link = (embedder ?? self).displayLink(target: self, selector: #selector(tick))
-            link.add(to: .main, forMode: .common)
-            self.link = link
-        }
-    }
-
-    private func stopLink() {
-        guard let link, !link.isPaused else { return }
-        link.isPaused = true
-    }
-
-    @objc private func tick(_ link: CADisplayLink) {
-        drawFrame(at: UInt64(link.targetTimestamp * 1_000_000_000))
+    /// Whether the frame went undrawn while shown.
+    private func tick(_ link: CADisplayLink) -> Bool {
+        let drew = drawFrame(at: UInt64(link.targetTimestamp * 1_000_000_000))
         schedule()
+        return isShown && !drew
     }
 
-    /// Draws into the first surface the window server no longer reads, else waits for the next tick.
-    private func drawFrame(at time: UInt64) {
+    /// Draws into the first surface the window server no longer reads, else waits for the next tick: whether it drew.
+    private func drawFrame(at time: UInt64) -> Bool {
         if let embedder {
             var drew = false
             run { drew = try page?.drawOwn(time: time) ?? false }
             if drew { embedder.updateEmbeds() }
-            return
+            return drew
         }
-        guard isShown, let page, !surfaces.isEmpty,
-              let back = surfaces.indices.first(where: { ($0 != front || frames == 0) && !surfaces[$0].isInUse }) else { return }
+        guard isShown, let page, !surfaces.isEmpty else { return false }
+        var free = surfaces.indices.first { ($0 != front || frames == 0) && !surfaces[$0].isInUse }
+        busyDraws = free == nil ? busyDraws + 1 : 0
+        if free == nil, busyDraws >= 2, surfaces.count <= Self.surfaceCount, let model = surfaces.first {
+            // The window server kept every surface a second tick: one more, until the view is hidden.
+            run { surfaces.append(try ChromeView.makeSurface(width: model.width, height: model.height)) }
+            presented.append(0)
+            free = surfaces.count - 1
+        }
+        guard let back = free else { return false }
         let age = presented[back] == 0 ? 0 : UInt32(frames + 1 - presented[back])
         var damage: StitchRect?
         run { damage = try page.draw(into: surfaces[back], age: age, time: time) }
-        guard damage != nil, let layer else { return }
+        guard damage != nil, let layer else { return false }
         frames += 1
         presented[back] = frames
         front = back
@@ -477,6 +478,7 @@ final class StitchTabView: NSView {
             x: 0, y: 0, width: CGFloat(pageSize.width) / CGFloat(surface.width), height: CGFloat(pageSize.height) / CGFloat(surface.height)
         )
         CATransaction.commit()
+        return true
     }
 
     // MARK: Visibility and size
@@ -494,10 +496,7 @@ final class StitchTabView: NSView {
 
     override func viewDidMoveToWindow() {
         // The link holds the view: it goes with the window, but for an embedded page's, which follows the interface.
-        if unsafe window == nil, embedder == nil {
-            link?.invalidate()
-            link = nil
-        }
+        if unsafe window == nil, embedder == nil { frameLink.invalidate() }
         updateVisibility()
     }
     override func viewDidHide() { updateVisibility() }
@@ -519,8 +518,8 @@ final class StitchTabView: NSView {
     /// Shows the page in the interface's element named `name` instead of this view: whether the interface took it.
     func embed(in chrome: ChromeView, as name: String) -> Bool {
         guard let page, chrome.embed(name, tab: page) else { return false }
-        link?.invalidate()
-        link = nil
+        frameLink.invalidate()
+        frameLink.source = chrome
         embedder = chrome
         isShown = true
         schedule()
@@ -533,8 +532,8 @@ final class StitchTabView: NSView {
         chrome.unembed(name)
         embedder = nil
         isShown = false
-        link?.invalidate()
-        link = nil
+        frameLink.invalidate()
+        frameLink.source = self
         presented = presented.map { _ in 0 }
         updateVisibility()
     }
@@ -558,7 +557,7 @@ final class StitchTabView: NSView {
             run { try page?.setLifecycle(unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE) }
             resizePage()
         } else {
-            stopLink()
+            frameLink.stop()
             let kept = surfaces.indices.contains(front) ? [surfaces[front]] : []
             (surfaces, presented, front) = (kept, kept.map { _ in 0 }, 0)
             run { try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN) }

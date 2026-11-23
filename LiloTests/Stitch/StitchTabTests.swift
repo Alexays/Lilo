@@ -59,6 +59,8 @@ final class StitchTabTests: XCTestCase {
                 "<title>Ads</title><img src='/ad.png'>"
             } else if path == "/download" {
                 "<title>Download</title><body style='margin:0'><a href='/file.bin' style='display:block;height:100vh'>file</a>"
+            } else if path == "/pulse" {
+                "<title>Pulse</title><style>@keyframes pulse{to{opacity:.2}}div{width:100px;height:100px;background:#f00;animation:pulse 1s infinite alternate}</style><div></div>"
             } else if request.hasPrefix("GET /b ") {
                 "<title>Second</title><body style='margin:0;background:rgb(255,0,0)'><script>let n = 0; for (let i = 0; i < 1e6; i++) n += i</script>"
             } else if request.hasPrefix("GET /popup ") {
@@ -487,6 +489,37 @@ final class StitchTabTests: XCTestCase {
             return pixel! == (0, 0, 255)
         }
         XCTAssertTrue(drawn, "the page's red background reaches the surface, got \(String(describing: pixel))")
+    }
+
+    /// An animating tab keeps drawing while the window server holds every surface, and past a display link that stops
+    /// ticking.
+    func testAnAnimatingTabDrawsPastHeldSurfacesAndADeadLink() async throws {
+        XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
+        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 150), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        let view = StitchTabView(id: UUID(), session: session, frame: NSRect(x: 0, y: 0, width: 200, height: 150))
+        defer { view.close(); window.orderOut(nil) }
+        try XCTUnwrap(window.contentView).addSubview(view)
+        window.orderFrontRegardless()
+        view.load(url("/pulse"))
+        let animating = await pollUntil { view.isShown && view.frames > 2 && view.isLinkRunning }
+        XCTAssertTrue(animating, "the tab never animated, frames \(view.frames)")
+
+        let held = view.surfaces
+        for surface in held { surface.incrementUseCount() }
+        var frames = view.frames
+        let drawn = await pollUntil(timeout: 1) { view.frames > frames }
+        for surface in held { surface.decrementUseCount() }
+        XCTAssertTrue(drawn, "no frame drawn while every surface is in use, surfaces \(view.surfaces.count)")
+
+        let dead = try XCTUnwrap(view.frameLink.link)
+        dead.invalidate()
+        frames = view.frames
+        let revived = await pollUntil(timeout: 1) { view.frames > frames + 2 && view.frameLink.link !== dead }
+        XCTAssertTrue(revived, "frames stopped with the display link, frames \(view.frames) from \(frames)")
     }
 
     func testAStitchSessionStartsWithWebKitsCookies() async throws {

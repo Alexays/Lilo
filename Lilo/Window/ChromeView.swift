@@ -52,8 +52,13 @@ final class ChromeView: NSView {
     private(set) var frames = 0
     private var front = 0
     /// Made once and paused between frames: making a link each time frames resume delays its first callback.
-    private var link: CADisplayLink?
-    var isLinkRunning: Bool { link.map { !$0.isPaused } ?? false }
+    private(set) lazy var frameLink = FrameLink(source: self, onTick: { [weak self] link in self?.tick(link) ?? false }, refresh: { [weak self] in
+        self?.updateVisibility()
+        self?.schedule()
+    })
+    var isLinkRunning: Bool { frameLink.isRunning }
+    /// Consecutive draws that found every surface held by the window server.
+    private var busyDraws = 0
     private(set) var timer: DispatchSourceTimer?
     /// The page's time the pending timer fires at.
     private(set) var timerDeadline: UInt64 = 0
@@ -144,6 +149,8 @@ final class ChromeView: NSView {
         layerContentsRedrawPolicy = .never
         layer?.contentsGravity = .topLeft
         layer?.isOpaque = false
+        // Its screen and wake observers read the visibility again before any frame is asked for.
+        _ = frameLink
     }
 
     /// Loads the chrome bundle from `lilo-chrome://ui/`, which this view serves, in a viewport of the view's size,
@@ -300,7 +307,7 @@ final class ChromeView: NSView {
             let fastest = Float(unsafe window?.screen?.maximumFramesPerSecond ?? 60)
             let range = wake.pace == STITCH_PACE_HALF ? CAFrameRateRange(minimum: fastest / 2, maximum: fastest / 2, preferred: fastest / 2)
                 : fastest > 60 ? CAFrameRateRange(minimum: 80, maximum: fastest, preferred: fastest) : .default
-            if let link, case let shown = link.preferredFrameRateRange,
+            if let link = frameLink.link, case let shown = link.preferredFrameRateRange,
                (shown.minimum, shown.maximum, shown.preferred) != (range.minimum, range.maximum, range.preferred) {
                 link.preferredFrameRateRange = range
             }
@@ -317,15 +324,7 @@ final class ChromeView: NSView {
     }
 
     private func startLink() {
-        if let link {
-            guard link.isPaused else { return }
-            link.isPaused = false
-        } else {
-            let link = displayLink(target: self, selector: #selector(tick))
-            link.add(to: .main, forMode: .common)
-            self.link = link
-        }
-        frameTrace?.linkStarted()
+        if frameLink.start() { frameTrace?.linkStarted() }
     }
 
     /// Moves the pending timer rather than making another: every input asks again, often for the same deadline.
@@ -349,9 +348,7 @@ final class ChromeView: NSView {
     }
 
     private func stopLink() {
-        guard let link, !link.isPaused else { return }
-        link.isPaused = true
-        frameTrace?.linkStopped()
+        if frameLink.stop() { frameTrace?.linkStopped() }
     }
 
     private func cancelTimer() {
@@ -364,13 +361,15 @@ final class ChromeView: NSView {
         cancelTimer()
     }
 
-    @objc private func tick(_ link: CADisplayLink) {
+    /// Whether the frame went undrawn while shown.
+    private func tick(_ link: CADisplayLink) -> Bool {
         let start = frameTrace == nil ? 0 : StitchScriptPage.now, before = frames
         // The time the frame shows: transitions and animation frames follow the display, not this callback.
         drawFrame(at: UInt64(link.targetTimestamp * 1_000_000_000))
         let drawn = frameTrace == nil ? 0 : StitchScriptPage.now
         drain()
         frameTrace?.tick(link, start: start, drawn: drawn, presented: frames != before, page: page?.handle, copied: hostLayers?.bytesCopied)
+        return isShown && frames == before
     }
 
     /// Draws into the first surface the window server no longer reads, else waits for the next tick. The first, not
@@ -379,8 +378,10 @@ final class ChromeView: NSView {
     private func drawFrame(at time: UInt64) {
         guard isShown, !surfaces.isEmpty else { return }
         var free = surfaces.indices.first { ($0 != front || frames == 0) && !surfaces[$0].isInUse }
-        if free == nil, resizeFramePending, let model = surfaces.first {
-            // The window server holds every surface and the resize needs its frame now: one more, until the idle release.
+        busyDraws = free == nil ? busyDraws + 1 : 0
+        if free == nil, resizeFramePending || (busyDraws >= 2 && surfaces.count <= Self.surfaceCount), let model = surfaces.first {
+            // The window server holds every surface and the resize needs its frame now, or it kept them a second tick:
+            // one more, until the idle release.
             run { surfaces.append(try Self.makeSurface(width: model.width, height: model.height)) }
             presented.append(0)
             free = surfaces.count - 1
@@ -548,38 +549,24 @@ final class ChromeView: NSView {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         let center = NotificationCenter.default
-        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
-                     NSWindow.didChangeScreenNotification, NSApplication.didChangeScreenParametersNotification] {
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             center.removeObserver(self, name: name, object: nil)
         }
         guard let newWindow else { return }
         center.addObserver(self, selector: #selector(occlusionChanged), name: NSWindow.didChangeOcclusionStateNotification, object: newWindow)
-        center.addObserver(self, selector: #selector(screenChanged), name: NSWindow.didChangeScreenNotification, object: newWindow)
-        center.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         center.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didBecomeKeyNotification, object: newWindow)
         center.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didResignKeyNotification, object: newWindow)
     }
 
     override func viewDidMoveToWindow() {
-        // The link holds the view: it goes with the window.
-        if unsafe window == nil {
-            link?.invalidate()
-            link = nil
-        }
+        // The link goes with the window.
+        if unsafe window == nil { frameLink.invalidate() }
         updateVisibility()
     }
     override func viewDidHide() { updateVisibility() }
     override func viewDidUnhide() { updateVisibility() }
     @objc private func occlusionChanged() { updateVisibility() }
 
-    /// A display going away, as when a lid closes onto an external screen, can leave the link silent and the occlusion
-    /// state unannounced: a new link, the visibility read again, and the frame the page asks for.
-    @objc private func screenChanged() {
-        link?.invalidate()
-        link = nil
-        updateVisibility()
-        schedule()
-    }
     override func viewDidChangeBackingProperties() { resizePage() }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -636,8 +623,8 @@ final class ChromeView: NSView {
                 if let page { try hostLayers?.reset(page: page) }
                 try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
             }
-            schedule()
         }
+        schedule()
     }
 
     /// The viewport follows the view's size while hidden too: the page lays out and its script measures at that size
@@ -1170,8 +1157,7 @@ final class ChromeView: NSView {
     func close() {
         failed = true
         stopFrames()
-        link?.invalidate()
-        link = nil
+        frameLink.invalidate()
         updateVisibility()
         page = nil
     }
