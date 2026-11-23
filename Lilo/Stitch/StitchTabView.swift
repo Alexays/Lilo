@@ -41,6 +41,8 @@ final class StitchTabView: NSView {
     var onCredentials: ((StitchTabView, StitchSessionRef.Challenge) -> Void)?
     /// A secondary press the page did not take asks for its context menu.
     var onContextMenu: ((StitchTabView, StitchHostedPage.ContextMenu) -> Void)?
+    /// DevTools docked into the tab or left it: the host shows the tab again, natively while DevTools is docked.
+    var onDevToolsDock: ((StitchTabView) -> Void)?
     /// The page's icons changed: all of them as the document now declares.
     var onIcons: ((StitchTabView, [StitchHostedPage.Icon]) -> Void)?
     /// A find's result: its query, its number of matches and the active one's ordinal from 1.
@@ -292,13 +294,14 @@ final class StitchTabView: NSView {
     func close() {
         pendingURL = nil
         dismissModalDialogs()
-        devTools?.close()
         leaveTimeout?.cancel()
         leaveTimeout = nil
         stopLink()
         link?.invalidate()
         link = nil
         page = nil
+        // After the page goes, so that a docked DevTools leaves the closed tab without showing it again.
+        devTools?.close()
         surfaces = []
         layer?.contents = nil
     }
@@ -336,10 +339,13 @@ final class StitchTabView: NSView {
             // Over the frame this view shows, or the one the interface embeds, which stacks it with the page's.
             if let embedder {
                 if devTools.highlight.superlayer == nil || devTools.highlight.superlayer === layer { embedder.updateEmbeds() }
-            } else if let layer, devTools.highlight.superlayer !== layer {
-                devTools.highlight.isGeometryFlipped = !layer.contentsAreFlipped()
-                devTools.highlight.frame = layer.bounds
-                layer.addSublayer(devTools.highlight)
+            } else if let layer {
+                if devTools.highlight.superlayer !== layer {
+                    devTools.highlight.isGeometryFlipped = !layer.contentsAreFlipped()
+                    layer.addSublayer(devTools.highlight)
+                }
+                // Docked DevTools resizes the view.
+                if devTools.highlight.frame != layer.bounds { devTools.highlight.frame = layer.bounds }
             }
         }
         schedule()
@@ -350,12 +356,22 @@ final class StitchTabView: NSView {
         if let devTools { return devTools }
         guard let page else { return nil }
         do {
-            devTools = try StitchDevTools(page: page, title: url?.absoluteString ?? title)
+            devTools = try StitchDevTools(page: page, view: self, title: url?.absoluteString ?? title)
         } catch {
             Self.logger.error("stitch devtools could not open: \(String(describing: error), privacy: .public)")
             return nil
         }
-        devTools?.onClose = { [weak self] in self?.devTools = nil }
+        devTools?.onClose = { [weak self] in
+            guard let self else { return }
+            let docked = devTools?.isDocked == true
+            devTools = nil
+            if docked, self.page != nil { onDevToolsDock?(self) }
+        }
+        devTools?.onDock = { [weak self] in
+            guard let self else { return }
+            onDevToolsDock?(self)
+        }
+        if devTools?.isDocked == true { onDevToolsDock?(self) }
         return devTools
     }
 

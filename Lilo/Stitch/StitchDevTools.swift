@@ -4,9 +4,9 @@ import StitchC
 import UniformTypeIdentifiers
 import WebKit
 
-/// Chromium's DevTools front end on a Stitch tab's page, in a window of its own. It talks to Lilo through the embedder
-/// interface Chrome gives it (devtools_compatibility.js) and Lilo to the page's inspector session: no socket listens,
-/// and the session opens with the window and closes with it.
+/// Chromium's DevTools front end on a Stitch tab's page, docked into the tab on the side its own menu picks, or in a
+/// window of its own. It talks to Lilo through the embedder interface Chrome gives it (devtools_compatibility.js) and
+/// Lilo to the page's inspector session: no socket listens, and the session opens with DevTools and closes with it.
 @MainActor
 final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     /// The front end make devtools-frontend puts in the bundle.
@@ -15,30 +15,44 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     /// The id of Lilo's own protocol calls, which the front end never uses.
     private static let ownCall = -1
     private static let logger = Logger(liloCategory: "stitch-devtools")
+    /// The front end's settings, its dock side and panel sizes among them, for every tab, as Web Inspector keeps its own.
+    private static let preferencesKey = "StitchDevToolsPreferences"
 
     let page: StitchHostedPage
+    /// The tab's view, which gives its frame to DevTools while docked and gets back the part the front end leaves it.
+    private weak var view: NSView?
     let window: NSWindow
     /// The highlighted element's boxes over the page, from the inside out; the tab shows it over its frame.
     let highlight = CALayer()
     var onClose: (() -> Void)?
+    /// DevTools docked into the tab or left it: the tab shows itself again.
+    var onDock: (() -> Void)?
+    private(set) var isDocked: Bool
+    /// The tab view's frame while docked, which DevTools covers, and the part the front end shows the page in.
+    private var slot = NSRect.zero
+    private var pageBounds: NSRect?
+    private var isLayingOut = false
+    private var isOpen = true
     private let webView: WKWebView
     /// The session's messages the front end has not been given yet.
     private var inbox: [String] = []
     private var isLoaded = false
     /// Front end calls waiting for it to load.
     private var calls: [String] = []
-    /// The front end's settings, for this window only. Its English is the only language bundled.
-    private var preferences: [String: String] = ["language": "\"en-US\""]
+    private var preferences: [String: String] {
+        didSet { unsafe UserDefaults.lilo.set(preferences, forKey: Self.preferencesKey) }
+    }
     /// The point Inspect Element picks once the front end has the document, and the id of its first DOM.getDocument.
     private var pick: CGPoint?
     private var documentCall: Int?
     private(set) var hasDocument = false
 
-    init(page: StitchHostedPage, title: String) throws {
+    init(page: StitchHostedPage, view: NSView, title: String) throws {
         guard let frontend = Self.frontend, FileManager.default.fileExists(atPath: frontend.appendingPathComponent("devtools_app.html").path) else {
             throw StitchError(status: STITCH_ERROR_UNSUPPORTED, message: "no DevTools front end in the bundle")
         }
         self.page = page
+        self.view = view
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
         let configuration = WKWebViewConfiguration()
@@ -58,6 +72,11 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             content.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         webView = WKWebView(frame: window.contentLayoutRect, configuration: configuration)
+        let saved = unsafe UserDefaults.lilo.dictionary(forKey: Self.preferencesKey) as? [String: String] ?? [:]
+        // Its English is the only language bundled.
+        preferences = saved.merging(["language": "\"en-US\""]) { _, english in english }
+        // The front end's dock side, docked on the right by default as Chrome's.
+        isDocked = saved["currentDockState"] != "\"undocked\""
         super.init()
         content.add(WeakMessageHandler(self), name: "devtools")
         for kind in 0..<4 {
@@ -73,12 +92,12 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             MainActor.assumeIsolated { unsafe Unmanaged<StitchDevTools>.fromOpaque(user).takeUnretainedValue().received(text) }
         }, unsafe Unmanaged.passUnretained(self).toOpaque()))
 
-        window.contentView = webView
+        if isDocked { dock() } else { window.contentView = webView }
         window.title = "DevTools - \(title)"
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.setFrameAutosaveName("StitchDevTools")
-        if let app = URL(string: "\(Self.scheme)://devtools/devtools_app.html") { webView.load(URLRequest(url: app)) }
+        if let app = URL(string: "\(Self.scheme)://devtools/devtools_app.html?can_dock=true") { webView.load(URLRequest(url: app)) }
     }
 
     /// Shows the window, and runs `call`, JavaScript of the front end, once it has loaded.
@@ -89,7 +108,8 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             calls.append(call)
         }
         // A test's windows stay off screen and never take the focus.
-        if !ProcessInfo.isRunningUnderXCTest { window.makeKeyAndOrderFront(nil) }
+        guard !ProcessInfo.isRunningUnderXCTest else { return }
+        if isDocked { unsafe webView.window?.makeFirstResponder(webView) } else { window.makeKeyAndOrderFront(nil) }
     }
 
     /// Opens the Elements panel on the element at `point`, in CSS pixels of the page's viewport.
@@ -99,14 +119,72 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         if hasDocument { pickElement() }
     }
 
-    func close() { window.close() }
+    func close() {
+        if window.isVisible { window.close() } else { windowWillClose(Notification(name: NSWindow.willCloseNotification)) }
+    }
 
     func windowWillClose(_ notification: Notification) {
+        guard isOpen else { return }
+        isOpen = false
+        if isDocked { undock() }
         _ = unsafe stitch_inspector_close(page.handle)
         highlight.removeFromSuperlayer()
         page.highlight = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "devtools")
         onClose?()
+    }
+
+    // MARK: Docking
+
+    /// DevTools takes the tab view's frame, under the view, which keeps the part the front end leaves the page.
+    private func dock() {
+        guard let view else { return }
+        slot = view.frame
+        pageBounds = nil
+        NotificationCenter.default.addObserver(self, selector: #selector(viewFrameChanged), name: NSView.frameDidChangeNotification, object: view)
+        layOutDocked()
+    }
+
+    private func undock() {
+        NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: view)
+        webView.removeFromSuperview()
+        isLayingOut = true
+        view?.frame = slot
+        isLayingOut = false
+    }
+
+    /// Whoever sizes the tab view gives the frame DevTools and the page share.
+    @objc private func viewFrameChanged() {
+        guard !isLayingOut, let view else { return }
+        slot = view.frame
+        layOutDocked()
+    }
+
+    /// Places DevTools in the slot under the tab view, which gets the front end's page bounds, the whole slot until it
+    /// sends them. Called again once the tab is shown, as the window drops the views of the tab it hid.
+    func layOutDocked() {
+        guard isDocked, let view, let container = unsafe view.superview else { return }
+        isLayingOut = true
+        defer { isLayingOut = false }
+        if unsafe webView.superview !== container { container.addSubview(webView, positioned: .below, relativeTo: view) }
+        if webView.frame != slot { webView.frame = slot }
+        let shown = pageBounds.map { webView.convert($0, to: container) } ?? slot
+        if view.frame != shown { view.frame = shown }
+    }
+
+    private func setDocked(_ docked: Bool) {
+        guard docked != isDocked else { return }
+        isDocked = docked
+        if docked {
+            window.orderOut(nil)
+            webView.removeFromSuperview()
+            dock()
+        } else {
+            undock()
+            window.contentView = webView
+            show()
+        }
+        onDock?()
     }
 
     private func run(_ call: String) {
@@ -230,6 +308,11 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             NSPasteboard.general.setString(params.first as? String ?? "", forType: .string)
         case "inspectedURLChanged":
             if let url = params.first as? String { window.title = "DevTools - \(url)" }
+        case "setIsDocked": setDocked(params.first as? Bool ?? false)
+        case "setInspectedPageBounds":
+            guard let bounds = params.first as? [String: Double] else { break }
+            pageBounds = NSRect(x: bounds["x"] ?? 0, y: bounds["y"] ?? 0, width: bounds["width"] ?? 0, height: bounds["height"] ?? 0)
+            layOutDocked()
         case "bringToFront": show()
         case "closeWindow": close()
         default: break

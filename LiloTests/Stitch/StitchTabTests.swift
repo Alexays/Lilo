@@ -2,6 +2,7 @@ import AppKit
 import IOSurface
 import StitchC
 import os
+import WebKit
 import XCTest
 @testable import Lilo
 
@@ -311,11 +312,30 @@ final class StitchTabTests: XCTestCase {
         let answered = await pollUntil(timeout: 30) { devTools.hasDocument }
         XCTAssertTrue(answered, "the front end loads and gets the page's document through the session")
         window.showWebInspector(nil)
-        XCTAssertTrue(view.devTools === devTools, "one window per tab")
+        XCTAssertTrue(view.devTools === devTools, "one per tab")
+
+        let container = try XCTUnwrap(view.superview, "docked DevTools shows the tab natively")
+        let slot = container.bounds
+        XCTAssertTrue(devTools.isDocked, "docked by default, as Chrome's")
+        XCTAssertFalse(devTools.window.isVisible)
+        let laidOut = await pollUntil(timeout: 30) { view.frame != slot && slot.contains(view.frame) && !view.frame.isEmpty }
+        XCTAssertTrue(laidOut, "the page keeps the part of the tab the front end leaves it")
+        let docked = try XCTUnwrap(container.subviews.first { $0 is WKWebView })
+        XCTAssertEqual(docked.frame, slot, "the front end covers the tab's frame, under the page")
 
         devTools.close()
         XCTAssertNil(view.devTools)
-        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_ERROR_HANDLE, "the session closes with the window")
+        XCTAssertNil(docked.superview)
+        XCTAssertEqual(view.frame, slot, "the page gets the tab's frame back")
+        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_ERROR_HANDLE, "the session closes with DevTools")
+
+        UserDefaults.lilo.set(["currentDockState": "\"undocked\""], forKey: "StitchDevToolsPreferences")
+        defer { UserDefaults.lilo.removeObject(forKey: "StitchDevToolsPreferences") }
+        window.showWebInspector(nil)
+        let undocked = try XCTUnwrap(view.devTools)
+        XCTAssertFalse(undocked.isDocked, "the side the front end last picked")
+        XCTAssertTrue(undocked.window.contentView is WKWebView)
+        undocked.close()
     }
 
     func testContentBlockerListsBlockOnStitchTabsUntilTheBlockerIsOff() async throws {

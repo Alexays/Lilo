@@ -21,6 +21,10 @@ extension MainWindowController {
         view.onCredentials = { [weak self] view, challenge in self?.askStitchCredentials(challenge, for: view) }
         view.onDialog = { [weak self] view, dialog in self?.runStitchDialog(dialog, of: view) }
         view.onModalDialogsChange = { [weak self] view in self?.stitchDialogsChanged(view) }
+        view.onDevToolsDock = { [weak self] view in
+            guard let self, let tab = tabManager.activeTab, tab.id == view.id else { return }
+            showStitchTabView(view, for: tab)
+        }
         view.onLatePage = { [weak self] view in
             guard let self, let tab = tabManager.activeTab, tab.id == view.id else { return }
             showStitchTabView(view, for: tab)
@@ -254,8 +258,9 @@ extension MainWindowController {
     }
 
     func showStitchTabView(_ view: StitchTabView, for tab: Tab) {
-        // The interface shows the page in its own element, but for a split, which lays its panes out natively.
-        if tabManager.activeSplit == nil, view.modalDialogs.isEmpty, view.embed(in: chromeView, as: "page") {
+        // The interface shows the page in its own element, but for a split, which lays its panes out natively, and for
+        // docked DevTools, which shares the tab's frame with the page.
+        if tabManager.activeSplit == nil, view.modalDialogs.isEmpty, view.devTools?.isDocked != true, view.embed(in: chromeView, as: "page") {
             chromeInput.setContentView(view)
             processOutgoingContentViews(contentContainerView.subviews.filter { $0 !== view })
             view.removeFromSuperview()
@@ -264,6 +269,7 @@ extension MainWindowController {
         }
         view.unembed(from: chromeView, as: "page")
         showNativeContentView(view, forTabId: tab.id)
+        view.devTools?.layOutDocked()
         // A blank tab opens with the command bar: keyboard focus stays in the chrome.
         if tab.url == nil { focusChrome() } else { focusContent(view) }
     }
