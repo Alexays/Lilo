@@ -44,6 +44,8 @@ final class StitchTabTests: XCTestCase {
                 "<title>Icon</title><link rel=icon href=/red.png sizes=16x16>"
             } else if path == "/scripted-icon" {
                 "<title>Scripted</title><script>document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: '/red.png'}))</script>"
+            } else if path == "/cookie" {
+                "<script>document.title = document.cookie || 'none'; document.cookie = 'kept=1; max-age=3600'</script>"
             } else if path == "/find" {
                 "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
@@ -457,5 +459,16 @@ final class StitchTabTests: XCTestCase {
             return pixel! == (0, 0, 255)
         }
         XCTAssertTrue(drawn, "the page's red background reaches the surface, got \(String(describing: pixel))")
+    }
+
+    func testAProfileSessionKeepsItsCookiesForTheNextOne() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-profile-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for expected in ["none", "kept=1"] {
+            let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: directory)
+            let page = try StitchHostedPage(session: session, url: url("/cookie").absoluteString, width: 64, height: 48, scale: 1)
+            let title = await pollUntil { (try? page.title()) == expected }
+            XCTAssertTrue(title, "the page reads \(expected), got \(String(describing: try? page.title()))")
+        }
     }
 }

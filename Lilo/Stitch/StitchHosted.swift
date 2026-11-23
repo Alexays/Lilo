@@ -1,6 +1,7 @@
 import AppKit
 import IOSurface
 import OSLog
+import Security
 import StitchC
 
 private let logger = Logger(liloCategory: "stitch")
@@ -29,6 +30,32 @@ final class StitchSessionRef {
 
     private struct Weak { weak var session: StitchSessionRef? }
 
+    /// The key sealing the profiles' Stitch cookies, made once and kept in the keychain as Chrome keeps its Safe Storage
+    /// key. When the keychain cannot give or keep it, a key for this run alone: those cookies do not outlive the app.
+    private static let cookieKey: [UInt8] = {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: BuildIdentity.appIdentifier + ".stitch-cookies",
+            kSecAttrAccount as String: "cookies"
+        ]
+        var result: CFTypeRef?
+        let status = unsafe SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data, data.count == 32 { return [UInt8](data) }
+        var key = [UInt8](repeating: 0, count: 32)
+        _ = unsafe SecRandomCopyBytes(kSecRandomDefault, key.count, &key)
+        // A key the keychain holds but would not give (locked, refused) is kept for the runs that can read it.
+        guard status == errSecItemNotFound else {
+            logger.error("stitch cookie key: keychain read failed (\(status))")
+            return key
+        }
+        let item = query.merging([
+            kSecValueData as String: Data(key),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]) { $1 }
+        if SecItemAdd(item as CFDictionary, nil) != errSecSuccess { logger.error("stitch cookie key: not stored in the keychain") }
+        return key
+    }()
+
     /// The helper programs ship beside the app's executable.
     static var helperPath: String {
         Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("stitch-helper").path ?? ""
@@ -55,19 +82,23 @@ final class StitchSessionRef {
         self.identifier = identifier
         guard Self.isAvailable else { throw StitchError(status: STITCH_ERROR_UNSUPPORTED, message: "no hosted Stitch in this build") }
         let helper = Self.helperPath, profile = directory?.path ?? ""
+        let key = directory == nil ? [] : Self.cookieKey
         var handle: StitchSession = 0
         let status = helper.withCString { helperText in
             profile.withCString { profileText in
-                // Lilo's content blocker gives the session its lists: no filter image of the engine's own.
-                var options = unsafe StitchSessionOptions(
-                    size: UInt32(MemoryLayout<StitchSessionOptions>.stride),
-                    helper: StitchText(text: helperText, length: helper.utf8.count),
-                    profile: StitchText(text: profileText, length: profile.utf8.count),
-                    policy: nil, policy_user: nil,
-                    flags: UInt32(STITCH_SESSION_REMOTE) | UInt32(STITCH_SESSION_NO_FILTERS) | UInt32(STITCH_SESSION_ASK_CREDENTIALS),
-                    external_schemes: StitchText(), hsts_preload: StitchText()
-                )
-                return unsafe stitch_session_create(&options, &handle)
+                unsafe key.withUnsafeBufferPointer { keyBytes in
+                    // Lilo's content blocker gives the session its lists: no filter image of the engine's own.
+                    var options = unsafe StitchSessionOptions(
+                        size: UInt32(MemoryLayout<StitchSessionOptions>.stride),
+                        helper: StitchText(text: helperText, length: helper.utf8.count),
+                        profile: StitchText(text: profileText, length: profile.utf8.count),
+                        policy: nil, policy_user: nil,
+                        flags: UInt32(STITCH_SESSION_REMOTE) | UInt32(STITCH_SESSION_NO_FILTERS) | UInt32(STITCH_SESSION_ASK_CREDENTIALS),
+                        external_schemes: StitchText(), hsts_preload: StitchText(),
+                        cookie_key: keyBytes.baseAddress, cookie_key_length: keyBytes.count
+                    )
+                    return unsafe stitch_session_create(&options, &handle)
+                }
             }
         }
         try StitchError.check(status)
