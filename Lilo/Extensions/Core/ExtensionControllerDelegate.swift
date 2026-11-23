@@ -277,7 +277,7 @@ final class ExtensionControllerDelegate: NSObject, WKWebExtensionControllerDeleg
 
     /// Opens `url` in `space`, shown first as `browserWindow` allows. In a space no window shows, the tab waits unloaded,
     /// already open to extensions. `index` lands it just before the tab shown there, in that tab's folder.
-    private func openTab(
+    func openTab(
         url: URL?, activate: Bool, in space: WindowExtensionAdapter, for context: WKWebExtensionContext, opener: UUID? = nil, index: Int? = nil
     ) -> (window: MainWindowController, tab: Tab)? {
         guard let registry, let spaceId = space.spaceId,

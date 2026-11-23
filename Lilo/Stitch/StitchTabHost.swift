@@ -7,7 +7,9 @@ import StitchC
 /// session the user's settings when the session is made and when they change.
 @MainActor
 final class StitchTabHost {
-    private var views: [UUID: StitchTabView] = [:]
+    private(set) var views: [UUID: StitchTabView] = [:]
+    /// The ids Stitch's extensions know each space's window by.
+    var extensionWindowIds: [UUID: Int32] = [:]
     weak var settingsStore: SettingsStore?
     /// The app's data folder: a persistent profile's Stitch cache lives in its folder there.
     var appSupportDirectory = ""
@@ -15,7 +17,7 @@ final class StitchTabHost {
     private var webKitTabIds: Set<UUID> = []
     /// The leaf certificates the user went past an error for, by host, for as long as Lilo runs.
     private var certificateExceptions: [String: (error: Int32, leaf: [UInt8])] = [:]
-    private static let logger = Logger(liloCategory: "stitch-tab")
+    static let logger = Logger(liloCategory: "stitch-tab")
 
     /// The settings key of the sites whose tabs always run on WebKit.
     static let webKitSitesKey = "stitchWebKitSites"
@@ -129,6 +131,7 @@ final class StitchTabHost {
             guard let session, let registry else { return }
             session.setExtensions(registry.stitchExtensions(private: isPrivate))
         }
+        serveExtensions(of: registry, in: session)
         sync()
         session.extensionObservers = [Notification.Name.extensionRuntimeLoaded, .extensionDidUnload].map {
             NotificationCenter.default.addObserver(forName: $0, object: registry, queue: .main) { _ in MainActor.assumeIsolated(sync) }

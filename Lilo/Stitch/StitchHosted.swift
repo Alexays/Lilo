@@ -29,6 +29,15 @@ final class StitchSessionRef {
     private var extensions: [String: (load: StitchExtensionLoad, stitchId: String)] = [:]
     /// The observers that keep `extensions` in step with the profile's.
     var extensionObservers: [NSObjectProtocol] = []
+    /// The profile whose extensions the session runs.
+    weak var extensionRegistry: ProfileExtensionRegistry?
+    /// The context menu items each extension added, by Lilo's extension id, in creation order.
+    var extensionMenus: [String: [[String: Any]]] = [:]
+    /// Answers the extension calls the engine leaves to Lilo; a notice expects no answer.
+    var onExtensionAsk: ((StitchSessionRef, ExtensionAsk) -> Void)?
+    /// Gives each page the tab state its extensions see; run once per turn after `extensionTabsChanged`.
+    var syncExtensionTabs: ((StitchSessionRef) -> Void)?
+    private var extensionTabsSyncScheduled = false
     /// The realms given credentials, as "<origin> <realm>": asked again, the server refused them.
     private var answeredRealms: Set<String> = []
     private static var sessions: [String: Weak] = [:]
@@ -100,7 +109,8 @@ final class StitchSessionRef {
                         helper: StitchText(text: helperText, length: helper.utf8.count),
                         profile: StitchText(text: profileText, length: profile.utf8.count),
                         policy: nil, policy_user: nil,
-                        flags: UInt32(STITCH_SESSION_REMOTE) | UInt32(STITCH_SESSION_NO_FILTERS) | UInt32(STITCH_SESSION_ASK_CREDENTIALS),
+                        flags: UInt32(STITCH_SESSION_REMOTE) | UInt32(STITCH_SESSION_NO_FILTERS) | UInt32(STITCH_SESSION_ASK_CREDENTIALS)
+                            | UInt32(STITCH_SESSION_EXTENSION_HOST),
                         external_schemes: StitchText(), hsts_preload: StitchText(),
                         cookie_key: keyBytes.baseAddress, cookie_key_length: keyBytes.count
                     )
@@ -193,6 +203,7 @@ final class StitchSessionRef {
             let status = unsafe stitch_session_remove_extension(handle, loaded.stitchId, loaded.stitchId.utf8.count)
             if status != STITCH_OK { logger.error("stitch extension remove: status \(status.rawValue)") }
             extensions[id] = nil
+            extensionMenus[id] = nil
         }
         for (id, load) in wanted {
             if extensions[id] == nil {
@@ -210,6 +221,69 @@ final class StitchSessionRef {
             let status = unsafe stitch_session_set_extension_user_scripts(handle, loaded.stitchId, loaded.stitchId.utf8.count, load.userScripts ? 1 : 0)
             if status != STITCH_OK { logger.error("stitch extension user scripts: status \(status.rawValue)") }
             extensions[id]?.load.userScripts = load.userScripts
+        }
+    }
+
+    var hasExtensions: Bool { !extensions.isEmpty }
+
+    /// An extension call that needs Lilo's interface: `extensionId` is Lilo's id, `args` the call's arguments as the
+    /// extension gave them, `tab` the calling page's tab id (-1 for a background). A notice takes no answer.
+    struct ExtensionAsk {
+        let token: UInt64
+        let extensionId: String
+        let name: String
+        let args: [Any]
+        let tab: Int32
+        let isNotice: Bool
+    }
+
+    private func takeExtensionAsks() {
+        var taken = unsafe StitchExtensionAsk()
+        while unsafe stitch_session_take_extension_ask(handle, &taken) == STITCH_OK {
+            let (stitchId, name, args) = unsafe (StitchHostedPage.string(taken.extension), StitchHostedPage.string(taken.name), StitchHostedPage.string(taken.args))
+            let (token, tab, isNotice) = unsafe (taken.token, taken.tab, taken.notice != 0)
+            guard let id = extensions.first(where: { $0.value.stitchId == stitchId })?.key, let onExtensionAsk else {
+                if !isNotice { failExtensionAsk(token, "\(name) is not available") }
+                continue
+            }
+            let values = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [Any] ?? []
+            onExtensionAsk(self, ExtensionAsk(token: token, extensionId: id, name: name, args: values, tab: tab, isNotice: isNotice))
+        }
+    }
+
+    /// Answers ask `token` with `result`, any JSON value; nil is `null`.
+    func answerExtensionAsk(_ token: UInt64, _ result: Any?) {
+        let data = (try? JSONSerialization.data(withJSONObject: result ?? NSNull(), options: .fragmentsAllowed)) ?? Data("null".utf8)
+        let status = unsafe data.withUnsafeBytes { unsafe stitch_session_answer_extension_ask(handle, token, $0.baseAddress, $0.count, 0) }
+        if status != STITCH_OK { logger.error("stitch extension answer: status \(status.rawValue)") }
+    }
+
+    /// Fails ask `token` with `message`, the call's lastError.
+    func failExtensionAsk(_ token: UInt64, _ message: String) {
+        let status = unsafe message.withCString { unsafe stitch_session_answer_extension_ask(handle, token, $0, message.utf8.count, 1) }
+        if status != STITCH_OK { logger.error("stitch extension answer: status \(status.rawValue)") }
+    }
+
+    /// Dispatches Lilo's event `name` (as "action.onClicked") with `args` to the extension of Lilo's `id`: false when it is
+    /// not loaded here or may not hear it.
+    @discardableResult
+    func extensionEvent(_ id: String, _ name: String, _ args: [Any]) -> Bool {
+        guard let stitchId = extensions[id]?.stitchId,
+              let data = try? JSONSerialization.data(withJSONObject: args) else { return false }
+        let status = unsafe data.withUnsafeBytes { bytes in
+            unsafe stitch_session_extension_event(handle, stitchId, stitchId.utf8.count, name, name.utf8.count, bytes.baseAddress, bytes.count)
+        }
+        return status == STITCH_OK
+    }
+
+    /// The tabs' order, activation or window changed: their state reaches the engine once, at the end of the turn.
+    func extensionTabsChanged() {
+        guard !extensions.isEmpty, syncExtensionTabs != nil, !extensionTabsSyncScheduled else { return }
+        extensionTabsSyncScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            extensionTabsSyncScheduled = false
+            syncExtensionTabs?(self)
         }
     }
 
@@ -322,6 +396,7 @@ final class StitchSessionRef {
         for tab in tabs.allObjects { tab.sessionDidPump() }
         if !downloads.isEmpty { takeDownloadUpdates() }
         takeChallenges()
+        if !extensions.isEmpty { takeExtensionAsks() }
         guard at != 0 else {
             timer?.cancel()
             timer = nil
@@ -386,6 +461,8 @@ final class StitchHostedPage {
         )
     }
 
+    static func string(_ text: StitchText) -> String { unsafe string(text.text, text.length) }
+
     private static func string(_ text: UnsafePointer<CChar>?, _ length: Int) -> String {
         guard let text = unsafe text else { return "" }
         return unsafe String(bytes: UnsafeRawBufferPointer(start: text, count: length), encoding: .utf8) ?? ""
@@ -430,6 +507,17 @@ final class StitchHostedPage {
         if status == STITCH_ERROR_NOT_FOUND { return false }
         try StitchError.check(status)
         return true
+    }
+
+    /// The page's tab id as its session's extensions see it, nil until it has one.
+    func extensionTabId() -> Int32? {
+        var id: Int32 = 0
+        return unsafe stitch_page_extension_tab_id(handle, &id) == STITCH_OK ? id : nil
+    }
+
+    func setExtensionTab(_ tab: StitchExtensionTab) throws {
+        var tab = tab
+        try StitchError.check(unsafe stitch_page_set_extension_tab(handle, &tab))
     }
 
     func wake() throws -> StitchWake {

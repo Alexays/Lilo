@@ -19,6 +19,8 @@ final class StitchTabView: NSView {
     private(set) var canGoForward = false
     /// Why the helper stopped or the last navigation failed, empty while it shows a page.
     private(set) var failure = ""
+    /// The tab state last given to the page's extensions, so an unchanged one is not sent again.
+    var extensionTab: (window: Int32, index: Int32, opener: Int32, flags: UInt32)?
     /// The URL, title, loading or history changed.
     var onChange: ((StitchTabView) -> Void)?
     /// The page asked for `url` in another tab, a window or another app: `opening` is its index in the page's last take,
@@ -160,6 +162,8 @@ final class StitchTabView: NSView {
             Self.logger.error("stitch tab could not load: \(String(describing: error), privacy: .public)")
             return
         }
+        extensionTab = nil
+        session.extensionTabsChanged()
         // The whole frame of the new page comes with its first draw.
         presented = presented.map { _ in 0 }
         run {
