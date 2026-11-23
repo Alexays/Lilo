@@ -31,6 +31,11 @@ final class StitchTabTests: XCTestCase {
                 }
                 return ("200 OK", ["Content-Type: text/html"], Data("<title>Signed in</title>".utf8))
             }
+            if path == "/echo-cookie" {
+                let cookie = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("cookie:") }?.dropFirst(7)
+                    .trimmingCharacters(in: .whitespaces) ?? ""
+                return ("200 OK", ["Content-Type: text/html"], Data("<title>cookies: \(cookie)</title>".utf8))
+            }
             if path == "/red.png" || path == "/favicon.ico" { return ("200 OK", ["Content-Type: image/png"], Self.redPNG) }
             if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
             let html = if path == "/dialogs" {
@@ -459,6 +464,30 @@ final class StitchTabTests: XCTestCase {
             return pixel! == (0, 0, 255)
         }
         XCTAssertTrue(drawn, "the page's red background reaches the surface, got \(String(describing: pixel))")
+    }
+
+    func testAStitchSessionStartsWithWebKitsCookies() async throws {
+        let window = try makeWindow(stitch: true)
+        let store = try XCTUnwrap(window.tabManager.dataStore).backingStore.httpCookieStore
+        let host = try XCTUnwrap(url("/").host)
+        let later = Date().addingTimeInterval(3600)
+        for properties: [HTTPCookiePropertyKey: Any] in [
+            [.name: "kept", .value: "1", .domain: host, .path: "/", .expires: later],
+            [.name: "session", .value: "1", .domain: host, .path: "/", HTTPCookiePropertyKey("HttpOnly"): "TRUE"],
+            [.name: "other", .value: "1", .domain: ".example.com", .path: "/", .expires: later]
+        ] {
+            await store.setCookie(try XCTUnwrap(HTTPCookie(properties: properties)))
+        }
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/echo-cookie")))
+        XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id))
+        var title: String?
+        let loaded = await pollUntil {
+            title = window.tabManager.tab(for: tab.id)?.title
+            return title?.hasPrefix("cookies:") == true
+        }
+        XCTAssertTrue(loaded, "the page loads, got \(String(describing: title))")
+        let sent = Set((title ?? "").dropFirst("cookies: ".count).components(separatedBy: "; "))
+        XCTAssertEqual(sent, ["kept=1", "session=1"], "the first request carries the host's cookies, the session and HttpOnly one too")
     }
 
     func testAProfileSessionKeepsItsCookiesForTheNextOne() async throws {

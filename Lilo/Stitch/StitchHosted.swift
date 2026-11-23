@@ -3,6 +3,7 @@ import IOSurface
 import OSLog
 import Security
 import StitchC
+import WebKit
 
 private let logger = Logger(liloCategory: "stitch")
 
@@ -119,6 +120,63 @@ final class StitchSessionRef {
     }
 
     func add(_ tab: StitchTabView) { tabs.add(tab) }
+
+    /// The work waiting for WebKit's cookies to be imported (`importCookies`), nil when none is under way, so a new
+    /// session's first request already carries them.
+    private var cookieWaiters: [() -> Void]?
+
+    /// Runs `body` once the cookies being imported are in the session, at once when none are being imported.
+    func afterCookies(_ body: @escaping () -> Void) {
+        if cookieWaiters == nil { body() } else { cookieWaiters?.append(body) }
+    }
+
+    /// Imports every cookie `store` holds, once, as the cookies of the browser the user leaves: they replace the
+    /// session's of the same name, domain, path and partition, and those only the session has stay.
+    func importCookies(from store: WKHTTPCookieStore) {
+        guard cookieWaiters == nil else { return }
+        cookieWaiters = []
+        #if DEBUG
+        let start = ContinuousClock.now
+        #endif
+        store.getAllCookies { [weak self] cookies in
+            guard let self else { return }
+            var texts: [String] = []
+            texts.reserveCapacity(cookies.count * 5)
+            for cookie in cookies {
+                let partition = cookie.properties?[HTTPCookiePropertyKey("StoragePartition")] as? String ?? ""
+                texts += [cookie.name, cookie.value, cookie.domain, cookie.path,
+                          partition.isEmpty || partition.contains("://") ? partition : "https://" + partition]
+            }
+            var imported = 0
+            let status = unsafe texts.withUTF8Texts { text in
+                let list = unsafe cookies.enumerated().map { index, cookie in
+                    let sameSite = switch cookie.sameSitePolicy?.rawValue.lowercased() {
+                    // WebKit reads a cookie without SameSite as None, which Chrome refuses without Secure: Chrome's default then.
+                    case "none" where cookie.isSecure: STITCH_SAME_SITE_NONE
+                    case "lax": STITCH_SAME_SITE_LAX
+                    case "strict": STITCH_SAME_SITE_STRICT
+                    default: STITCH_SAME_SITE_UNSPECIFIED
+                    }
+                    let flags = (cookie.isSecure ? UInt32(STITCH_COOKIE_SECURE) : 0)
+                        | (cookie.isHTTPOnly ? UInt32(STITCH_COOKIE_HTTP_ONLY) : 0)
+                        | (cookie.domain.hasPrefix(".") ? 0 : UInt32(STITCH_COOKIE_HOST_ONLY))
+                    return unsafe StitchCookie(
+                        name: text[index * 5], value: text[index * 5 + 1], domain: text[index * 5 + 2], path: text[index * 5 + 3],
+                        partition: text[index * 5 + 4], expiry: cookie.expiresDate?.timeIntervalSince1970 ?? 0,
+                        flags: flags, same_site: UInt32(sameSite)
+                    )
+                }
+                return unsafe stitch_session_import_cookies(handle, list, list.count, &imported)
+            }
+            if status != STITCH_OK { logger.error("stitch cookie import: status \(status.rawValue)") }
+            #if DEBUG
+            logger.debug("stitch cookie import: \(imported) of \(cookies.count) in \(ContinuousClock.now - start)")
+            #endif
+            let waiters = cookieWaiters ?? []
+            cookieWaiters = nil
+            waiters.forEach { $0() }
+        }
+    }
 
     /// Blocks with `lists` (Adblock Plus syntax), compiled in the call; none blocks nothing.
     func setFilters(_ lists: [String]) throws {

@@ -31,6 +31,8 @@ final class StitchTabView: NSView {
     /// The page asks the user for permissions: the host answers each with `answerPermission`; without a listener they are
     /// dismissed.
     var onPermissionRequests: ((StitchTabView, [StitchHostedPage.PermissionRequest]) -> Void)?
+    /// The page was made after the tab was shown, once the session had WebKit's cookies: the host shows it again.
+    var onLatePage: ((StitchTabView) -> Void)?
     /// A dialog came over the page or the last one went.
     var onModalDialogsChange: ((StitchTabView) -> Void)?
     /// The page answered `askToLeave`: true when it may be left.
@@ -104,6 +106,9 @@ final class StitchTabView: NSView {
 
     // MARK: Navigation
 
+    /// The URL a page is made for once the session has WebKit's cookies; nil when none waits or the tab closed.
+    private var pendingURL: URL?
+
     /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one.
     func load(_ url: URL) {
         if let page {
@@ -118,7 +123,15 @@ final class StitchTabView: NSView {
                 return
             }
         }
-        adopt { try StitchHostedPage(session: session, url: url.absoluteString, width: Int(bounds.width), height: Int(bounds.height), scale: scale) }
+        pendingURL = url
+        var waited = false
+        session.afterCookies { [weak self] in
+            guard let self, let url = pendingURL else { return }
+            pendingURL = nil
+            adopt { try StitchHostedPage(session: session, url: url.absoluteString, width: Int(bounds.width), height: Int(bounds.height), scale: scale) }
+            if waited { onLatePage?(self) }
+        }
+        waited = true
         self.url = url
         isLoading = true
         onChange?(self)
@@ -274,6 +287,7 @@ final class StitchTabView: NSView {
     }
 
     func close() {
+        pendingURL = nil
         dismissModalDialogs()
         leaveTimeout?.cancel()
         leaveTimeout = nil

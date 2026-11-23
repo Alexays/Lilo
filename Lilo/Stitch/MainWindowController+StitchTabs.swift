@@ -21,6 +21,10 @@ extension MainWindowController {
         view.onCredentials = { [weak self] view, challenge in self?.askStitchCredentials(challenge, for: view) }
         view.onDialog = { [weak self] view, dialog in self?.runStitchDialog(dialog, of: view) }
         view.onModalDialogsChange = { [weak self] view in self?.stitchDialogsChanged(view) }
+        view.onLatePage = { [weak self] view in
+            guard let self, let tab = tabManager.activeTab, tab.id == view.id else { return }
+            showStitchTabView(view, for: tab)
+        }
         view.onPermissionRequests = { [weak self] view, requests in self?.askStitchPermissions(requests, of: view) }
         view.onLeaveAnswer = { [weak self] view, leave in
             if leave { self?.closeTabStateFirst(id: view.id, askingPage: false) }

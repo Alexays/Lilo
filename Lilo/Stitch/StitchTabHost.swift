@@ -70,7 +70,10 @@ final class StitchTabHost {
             : nil
         let isNew = !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }
         guard let session = try? StitchSessionRef.shared(identifier: dataStore.identifier, directory: directory) else { return nil }
-        if isNew { configure(session) }
+        if isNew {
+            configure(session)
+            session.importCookies(from: dataStore.backingStore.httpCookieStore)
+        }
         let view = StitchTabView(id: id, session: session)
         views[id] = view
         return view
