@@ -21,7 +21,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     /// The highlighted element's boxes over the page, from the inside out; the tab shows it over its frame.
     let highlight = CALayer()
     var onClose: (() -> Void)?
-    private var webView: WKWebView!
+    private let webView: WKWebView
     /// The session's messages the front end has not been given yet.
     private var inbox: [String] = []
     private var isLoaded = false
@@ -41,24 +41,9 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         self.page = page
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
-        super.init()
-        for kind in 0..<4 {
-            let box = CAShapeLayer()
-            box.fillRule = kind == 0 ? .nonZero : .evenOdd
-            highlight.addSublayer(box)
-        }
-        highlight.isHidden = true
-        page.highlight = highlight
-        try StitchError.check(unsafe stitch_inspector_open(page.handle, { user, message, length in
-            guard let user = unsafe user, let message = unsafe message else { return }
-            let text = unsafe String(decoding: UnsafeBufferPointer(start: message, count: length), as: UTF8.self)
-            MainActor.assumeIsolated { unsafe Unmanaged<StitchDevTools>.fromOpaque(user).takeUnretainedValue().received(text) }
-        }, unsafe Unmanaged.passUnretained(self).toOpaque()))
-
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(FrontendFiles(), forURLScheme: Self.scheme)
         let content = configuration.userContentController
-        content.add(WeakMessageHandler(self), name: "devtools")
         // The host side of devtools_compatibility.js, which Chrome injects the same way.
         let host = """
         window.DevToolsHost = {
@@ -73,17 +58,36 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             content.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         webView = WKWebView(frame: window.contentLayoutRect, configuration: configuration)
+        super.init()
+        content.add(WeakMessageHandler(self), name: "devtools")
+        for kind in 0..<4 {
+            let box = CAShapeLayer()
+            box.fillRule = kind == 0 ? .nonZero : .evenOdd
+            highlight.addSublayer(box)
+        }
+        highlight.isHidden = true
+        page.highlight = highlight
+        try StitchError.check(unsafe stitch_inspector_open(page.handle, { user, message, length in
+            guard let user = unsafe user, let message = unsafe message else { return }
+            let text = unsafe String(bytes: UnsafeBufferPointer(start: message, count: length), encoding: .utf8) ?? ""
+            MainActor.assumeIsolated { unsafe Unmanaged<StitchDevTools>.fromOpaque(user).takeUnretainedValue().received(text) }
+        }, unsafe Unmanaged.passUnretained(self).toOpaque()))
+
         window.contentView = webView
         window.title = "DevTools - \(title)"
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.setFrameAutosaveName("StitchDevTools")
-        webView.load(URLRequest(url: URL(string: "\(Self.scheme)://devtools/devtools_app.html")!))
+        if let app = URL(string: "\(Self.scheme)://devtools/devtools_app.html") { webView.load(URLRequest(url: app)) }
     }
 
     /// Shows the window, and runs `call`, JavaScript of the front end, once it has loaded.
     func show(_ call: String? = nil) {
-        if let call { isLoaded ? run(call) : calls.append(call) }
+        if let call, isLoaded {
+            run(call)
+        } else if let call {
+            calls.append(call)
+        }
         // A test's windows stay off screen and never take the focus.
         if !ProcessInfo.isRunningUnderXCTest { window.makeKeyAndOrderFront(nil) }
     }
@@ -248,8 +252,7 @@ private final class FrontendFiles: NSObject, WKURLSchemeHandler {
             return task.didFailWithError(URLError(.fileDoesNotExist))
         }
         let type = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-        task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                                        headerFields: ["Content-Type": type, "Content-Length": "\(data.count)"])!)
+        task.didReceive(URLResponse(url: url, mimeType: type, expectedContentLength: data.count, textEncodingName: nil))
         task.didReceive(data)
         task.didFinish()
     }
