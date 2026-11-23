@@ -22,20 +22,23 @@ final class ExtensionFiles {
         directory.map { path.hasPrefix($0.path + "/") } ?? false
     }
 
-    /// The folder WebKit loads the extension at `url` from, which preparation writes into: `url` itself for a copy Lilo
-    /// installed, else an APFS clone of it, cloned again once any of its files changed. Safe off the main thread.
+    /// The folder WebKit loads the extension at `url` from, which preparation writes into: an APFS clone of it, cloned
+    /// again once any of its files changed, so the installed folder stays as Chrome reads it for Stitch tabs. A copy
+    /// Lilo installed changes only by replacement, so its manifest alone stamps it. Safe off the main thread.
     nonisolated func workingCopy(of url: URL) throws -> URL {
-        guard let unpackedDirectory, !owns(url.path) else { return url }
+        guard let unpackedDirectory else { return url }
         let fm = FileManager.default
         let folder = url.resolvingSymlinksInPath()
         let clone = Self.unpackedClone(of: url, in: unpackedDirectory)
-        let stampURL = clone.appendingPathComponent("_lilo/unpacked-source.txt")
+        // Beside the extension's files, never in a folder of theirs, which an extension could ship as a file.
+        let stampURL = clone.appendingPathComponent(".lilo-source-stamp")
         var hasher = SHA256()
-        if let files = fm.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey], options: [.skipsHiddenFiles]) {
-            for case let file as URL in files {
-                let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-                hasher.update(data: Data("\(file.path) \(values?.fileSize ?? -1) \(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)\n".utf8))
-            }
+        let files = owns(url.path) ? [folder.appendingPathComponent("manifest.json")]
+            : fm.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey], options: [.skipsHiddenFiles])?
+                .compactMap { $0 as? URL } ?? []
+        for file in files {
+            let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            hasher.update(data: Data("\(file.path) \(values?.fileSize ?? -1) \(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)\n".utf8))
         }
         let stamp = Data(hasher.finalize().map { unsafe String(format: "%02x", $0) }.joined().utf8)
         if (try? Data(contentsOf: stampURL)) == stamp { return clone }
@@ -44,9 +47,7 @@ final class ExtensionFiles {
         let staged = unpackedDirectory.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
         try Self.clone(folder, to: staged)
         do {
-            let stagedStamp = staged.appendingPathComponent("_lilo/unpacked-source.txt")
-            try fm.createDirectory(at: stagedStamp.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try stamp.write(to: stagedStamp)
+            try stamp.write(to: staged.appendingPathComponent(".lilo-source-stamp"))
             if fm.fileExists(atPath: clone.path) {
                 _ = try fm.replaceItemAt(clone, withItemAt: staged)
             } else {
@@ -136,13 +137,11 @@ final class ExtensionFiles {
         Self.discard(backup)
     }
 
-    /// Deletes a copy Lilo installed, or the clone of an unpacked folder, which itself is left alone.
+    /// Deletes a copy Lilo installed and the clone WebKit loads; an unpacked folder itself is left alone.
     func remove(_ path: String) {
-        if owns(path) {
-            Self.discard(URL(fileURLWithPath: path, isDirectory: true))
-        } else if let unpackedDirectory {
-            Self.discard(Self.unpackedClone(of: URL(fileURLWithPath: path, isDirectory: true), in: unpackedDirectory))
-        }
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        if owns(path) { Self.discard(url) }
+        if let unpackedDirectory { Self.discard(Self.unpackedClone(of: url, in: unpackedDirectory)) }
     }
 
     /// Frees the path at once with a rename; the recursive removal runs detached, and a folder a quit leaves is swept.

@@ -25,7 +25,7 @@ final class ProfileExtensionRegistry {
         let id: String
         /// The folder WebKit loads, which preparation writes into.
         let sourcePath: String
-        /// The folder the installed record names: `sourcePath`, or the unpacked folder it is a clone of.
+        /// The folder the installed record names, as Chrome reads it: `sourcePath` is a clone of it.
         let installPath: String
         /// Manifest permissions plus the optional ones granted at Lilo's prompt, cached as a set so
         /// per-event permission scoping is a lookup.
@@ -95,8 +95,8 @@ final class ProfileExtensionRegistry {
     /// launches; set when the profile context is built.
     weak var settingsStore: SettingsStore?
 
-    var loadedExtensions: [(context: WKWebExtensionContext, id: String, sourcePath: String)] {
-        loadedRuntimes.map { (context: $0.context, id: $0.id, sourcePath: $0.sourcePath) }
+    var loadedExtensions: [(context: WKWebExtensionContext, id: String, sourcePath: String, installPath: String)] {
+        loadedRuntimes.map { (context: $0.context, id: $0.id, sourcePath: $0.sourcePath, installPath: $0.installPath) }
     }
 
     var hasLoadedExtensions: Bool { !loadedRuntimes.isEmpty }

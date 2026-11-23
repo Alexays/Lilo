@@ -86,7 +86,13 @@ final class ExtensionFilesTests: XCTestCase {
         files.remove(folder.path)
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("version.txt").path))
-        XCTAssertEqual(try files.workingCopy(of: files.directory!.appendingPathComponent(extensionId)), files.directory!.appendingPathComponent(extensionId))
+        let installed = files.directory!.appendingPathComponent(extensionId)
+        try FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
+        try "{}".write(to: installed.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
+        let installedCopy = try files.workingCopy(of: installed)
+        XCTAssertNotEqual(installedCopy, installed, "a store copy is prepared in a clone too, so Stitch tabs read it as Chrome does")
+        try "prepared".write(to: installedCopy.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(try String(contentsOf: installed.appendingPathComponent("manifest.json"), encoding: .utf8), "{}")
     }
 
     // MARK: - Extension ids

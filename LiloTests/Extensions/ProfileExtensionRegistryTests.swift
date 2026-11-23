@@ -310,9 +310,9 @@ final class ProfileExtensionRegistryTests: XCTestCase {
         try await assertWorkersHeard("ran installed:install", installed.map { ($0.id, "\($0.name) worker on install") })
 
         let (name, id) = installed[0]
-        let sourcePath = try XCTUnwrap(registry.loadedExtensions.first { $0.id == id }?.sourcePath)
+        let installPath = try XCTUnwrap(registry.loadedExtensions.first { $0.id == id }?.installPath)
         await registry.disable(extensionId: id)
-        let manifestURL = URL(fileURLWithPath: sourcePath).appendingPathComponent("manifest.json")
+        let manifestURL = URL(fileURLWithPath: installPath).appendingPathComponent("manifest.json")
         var manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any])
         manifest["version"] = "2.0"
         try JSONSerialization.data(withJSONObject: manifest).write(to: manifestURL)
@@ -440,9 +440,9 @@ final class ProfileExtensionRegistryTests: XCTestCase {
 
         // What the background supervisor's full reload does.
         for (_, id) in installed {
-            let sourcePath = try XCTUnwrap(registry.loadedExtensions.first { $0.id == id }?.sourcePath)
+            let installPath = try XCTUnwrap(registry.loadedExtensions.first { $0.id == id }?.installPath)
             await registry.unload(extensionId: id, removePersistedRecord: false)
-            try await registry.load(from: URL(fileURLWithPath: sourcePath), extensionId: id)
+            try await registry.load(from: URL(fileURLWithPath: installPath), extensionId: id)
         }
         try await assertWorkersHeard("ran", installed.map { ($0.id, "\($0.name) worker reloaded") })
     }
@@ -1195,7 +1195,7 @@ final class ProfileExtensionRegistryTests: XCTestCase {
         let stored = try await storage.load(id: loadedId)
         XCTAssertEqual(stored?.name, "DB Install Persist")
         XCTAssertEqual(stored?.version, "1.0")
-        XCTAssertEqual(stored?.path, registry.loadedExtensions.first?.sourcePath)
+        XCTAssertEqual(stored?.path, registry.loadedExtensions.first?.installPath)
         XCTAssertTrue(stored?.isEnabled ?? false)
     }
 
