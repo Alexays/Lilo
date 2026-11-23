@@ -34,6 +34,10 @@ final class StitchSessionRef {
     /// The key sealing the profiles' Stitch cookies, made once and kept in the keychain as Chrome keeps its Safe Storage
     /// key. When the keychain cannot give or keep it, a key for this run alone: those cookies do not outlive the app.
     private static let cookieKey: [UInt8] = {
+        var key = [UInt8](repeating: 0, count: 32)
+        _ = unsafe SecRandomCopyBytes(kSecRandomDefault, key.count, &key)
+        // Each test build is signed anew, so the keychain would ask for the login password on every run.
+        if ProcessInfo.isRunningUnderXCTest { return key }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: BuildIdentity.appIdentifier + ".stitch-cookies",
@@ -42,8 +46,6 @@ final class StitchSessionRef {
         var result: CFTypeRef?
         let status = unsafe SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &result)
         if status == errSecSuccess, let data = result as? Data, data.count == 32 { return [UInt8](data) }
-        var key = [UInt8](repeating: 0, count: 32)
-        _ = unsafe SecRandomCopyBytes(kSecRandomDefault, key.count, &key)
         // A key the keychain holds but would not give (locked, refused) is kept for the runs that can read it.
         guard status == errSecItemNotFound else {
             logger.error("stitch cookie key: keychain read failed (\(status))")
