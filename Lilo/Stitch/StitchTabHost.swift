@@ -71,8 +71,9 @@ final class StitchTabHost {
         let isNew = !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }
         guard let session = try? StitchSessionRef.shared(identifier: dataStore.identifier, directory: directory) else { return nil }
         if isNew {
-            configure(session)
+            // WebKit reads its cookies in its network process while the filter lists compile here.
             session.importCookies(from: dataStore.backingStore.httpCookieStore)
+            configure(session)
         }
         let view = StitchTabView(id: id, session: session)
         views[id] = view
