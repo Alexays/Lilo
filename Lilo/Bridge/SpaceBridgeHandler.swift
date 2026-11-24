@@ -10,6 +10,7 @@ final class SpaceBridgeHandler: BridgeHandler {
         "createSpace",
         "deleteSpace",
         "switchSpace",
+        "prepareSpaceSwitch",
         "moveTabToSpace",
         "moveFolderToSpace",
         "moveSpace",
@@ -66,6 +67,9 @@ final class SpaceBridgeHandler: BridgeHandler {
             let transitionId = message.string("transitionId")
             guard let windowController else { break }
             windowController.requestSpaceSwitch(id: id, transitionId: transitionId)
+
+        case "prepareSpaceSwitch":
+            windowController?.prepareSpaceSwitch(to: message.uuid("id"))
 
         case "moveTabToSpace":
             guard let tabId = message.uuid("tabId"), let spaceId = message.uuid("spaceId") else { break }

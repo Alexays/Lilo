@@ -116,7 +116,7 @@ TEST_WORKERS = $(shell sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl
 .PHONY: help site-release-import validate validate-ui swiftlint project-sync ui-build ui-watch ui-dev ui-lint ui-test e2e e2e-energy \
 	swift-test swift-test-slow blocker-coverage blocker-bench script-bench speedometer-bench page-bench preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
 	chrome-contracts chrome-smoke public-suffix-list app install install-debug xcode-build xcode-build-release \
-	release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source devtools-frontend stitch-zip stitch-clean tab-switch-bench bootstrap bootstrap-test ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test check-summary-test agent-app agent-call \
+	release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source devtools-frontend stitch-zip stitch-clean tab-switch-bench space-swipe-bench bootstrap bootstrap-test ui-preview check-commits startup-bench ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test check-summary-test agent-app agent-call \
 	logs logs-stream site-dev site-dev-stop site-preview site-native-preview site-generate site-check site-fix site-test site-e2e site-release-capture site-capture-server site-capture-deps site-lock site-audit site-add-svelte site-playground-deps site-demo-icons site-deploy site-deploy-check emoji-data password-manager-icons \
 	docs-dev docs-build docs-check docs-test docs-preview docs-deploy-check docs-deploy docs-translate docs-eval docs-lock \
 	hooks-install hooks-test lint-commit-message lint-commits \
@@ -426,6 +426,12 @@ port-bench: $(BRIDGE_STAMP) test-build
 tab-switch-bench: test-build
 	@out="$(abspath $(or $(OUT),build/tab-switch-bench.txt))"; mkdir -p "$$(dirname "$$out")"; /bin/rm -f "$$out"; \
 	log=$$(mktemp); TEST_RUNNER_LILO_TAB_SWITCH_BENCH="$$out" $(TEST) -only-testing:LiloTests/TabSwitchBenchmarkTests > "$$log" 2>&1 \
+		|| { tail -40 "$$log"; /bin/rm -f "$$log"; exit 1; }; /bin/rm -f "$$log"; cat "$$out"
+
+## Report the chrome's frame gaps during trackpad swipes between two Spaces of Stitch tabs (RUNS=20 TABS=40; OUT=build/space-swipe-bench.txt; TRACE=1 logs each frame to ChromeFrameTrace.log in the test app's caches)
+space-swipe-bench: test-build
+	@out="$(abspath $(or $(OUT),build/space-swipe-bench.txt))"; mkdir -p "$$(dirname "$$out")"; /bin/rm -f "$$out"; \
+	log=$$(mktemp); $(if $(TRACE),TEST_RUNNER_LILO_CHROME_FRAME_TRACE=1) TEST_RUNNER_LILO_SPACE_SWIPE_BENCH="$$out" TEST_RUNNER_LILO_SPACE_SWIPE_RUNS="$(or $(RUNS),20)" TEST_RUNNER_LILO_SPACE_SWIPE_TABS="$(or $(TABS),40)" $(TEST) -only-testing:LiloTests/SpaceSwipeBenchmarkTests > "$$log" 2>&1 \
 		|| { tail -40 "$$log"; /bin/rm -f "$$log"; exit 1; }; /bin/rm -f "$$log"; cat "$$out"
 
 ## Run the terminal throughput and lock-fairness benchmarks

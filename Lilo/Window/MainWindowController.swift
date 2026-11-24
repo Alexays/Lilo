@@ -181,6 +181,8 @@ final class MainWindowController: NSWindowController {
     var placeholderTabId: UUID?
     /// The tab this window last selected in each space it left: it returns to it.
     var activeTabBySpace: [UUID: UUID] = [:]
+    /// The active tab of the Space a slide brings in, readied until the switch shows it or the slide stops short.
+    var preparedSpaceTab: (id: UUID, view: NSView)?
     /// The spaces this window showed, most recent first: a deleted space hands the window back to them.
     var recentSpaceIds: [UUID] = []
     /// The tabs this window showed, most recent first, each with when it was left.

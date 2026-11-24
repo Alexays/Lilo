@@ -1,5 +1,5 @@
-// A swipe crossing the middle of two Spaces moves the focus there, but switches the active one, mounts and
-// re-renders no pane: those wait for the pager to come to rest.
+// A swipe crossing the middle of two Spaces switches the active one, but mounts and re-renders no pane: those wait
+// for the pager to come to rest.
 import { expect, test, type Page } from "@playwright/test";
 import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld, SPACE_1, SPACE_2 } from "./fixtures";
@@ -34,7 +34,7 @@ async function scrollPager(page: Page, pages: number, lift = false): Promise<voi
 	}, { pages, lift });
 }
 
-test("crossing the middle of a swipe leaves the Space and the panes as they were until the pager rests", async ({ page }) => {
+test("crossing the middle of a swipe switches the Space and leaves the panes as they were", async ({ page }) => {
 	await bootChrome(page, threeSpaces());
 	const pane = (index: number) => page.locator(".space-pane").nth(index);
 	const switched = async () => (await sentCommands(page)).filter((c) => c.action === "switchSpace").map((c) => c.payload?.id);
@@ -43,12 +43,12 @@ test("crossing the middle of a swipe leaves the Space and the panes as they were
 	await expect(pane(1)).toBeHidden();
 
 	await scrollPager(page, 0.6);
+	await expect.poll(switched).toEqual([SPACE_2]);
 	await expect(pane(1)).toBeVisible();
-	expect(await switched()).toEqual([]);
 	await expect(pane(2).locator(".space-page")).toHaveCount(0);
 
 	await scrollPager(page, 1, true);
-	await expect.poll(switched).toEqual([SPACE_2]);
+	expect(await switched()).toEqual([SPACE_2]);
 	await expect(pane(2).locator(".space-page")).toHaveCount(1);
 	await expect(pane(0)).toBeHidden();
 	await expect(pane(1)).toBeVisible();
