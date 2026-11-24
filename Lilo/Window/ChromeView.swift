@@ -876,7 +876,8 @@ final class ChromeView: NSView {
         (input.dx, input.dy) = (-Float(event.scrollingDeltaX) * scale, -Float(event.scrollingDeltaY) * scale)
         input.wheelPhase = Self.wheelPhase(event)
         frameTrace?.wheel(input.wheelPhase, dx: input.dx, dy: input.dy)
-        send(input)
+        // A gesture an embedded tab's page leaves swipes between its pages, as the system setting allows WebKit's.
+        send(input, swipingIn: NSEvent.isSwipeTrackingFromScrollEventsEnabled ? self : nil)
     }
 
     /// Where the wheel is in the trackpad gesture: the fingers' phase, then the momentum after them; a mouse wheel has neither.
@@ -952,10 +953,10 @@ final class ChromeView: NSView {
             | (flags.contains(.command) ? UInt32(STITCH_MODIFIER_META) : 0)
     }
 
-    private func send(_ input: StitchScriptPage.Input) {
+    private func send(_ input: StitchScriptPage.Input, swipingIn view: NSView? = nil) {
         lastModifiers = input.modifiers
         let start = frameTrace == nil ? 0 : StitchScriptPage.now
-        run { try page?.input(input) }
+        run { try page?.input(input, swipingIn: view) }
         drain()
         frameTrace?.input(since: start)
     }

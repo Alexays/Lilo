@@ -677,7 +677,8 @@ final class StitchTabView: NSView {
         let factor = Float(scale) * (event.hasPreciseScrollingDeltas ? 1 : 40)
         (input.dx, input.dy) = (-Float(event.scrollingDeltaX) * factor, -Float(event.scrollingDeltaY) * factor)
         input.wheelPhase = ChromeView.wheelPhase(event)
-        send(input)
+        // A gesture the page leaves swipes between pages, as the system setting allows WebKit's.
+        send(input, swipingIn: NSEvent.isSwipeTrackingFromScrollEventsEnabled ? self : nil)
     }
 
     /// The system's key bindings run first: the key down carries the editor commands they give, and the text they type
@@ -724,9 +725,9 @@ final class StitchTabView: NSView {
         return input
     }
 
-    private func send(_ input: StitchScriptPage.Input) {
+    private func send(_ input: StitchScriptPage.Input, swipingIn view: NSView? = nil) {
         lastModifiers = input.modifiers
-        run { try page?.input(input) }
+        run { try page?.input(input, swipingIn: view) }
         schedule()
     }
 
