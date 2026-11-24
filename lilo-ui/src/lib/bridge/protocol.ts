@@ -1232,6 +1232,8 @@ export interface BridgeEventPayloadMap {
 	processSnapshotUpdated: BridgeProcessSnapshot;
 	tabMemoryUpdated: { tabId: string; bytes: number; cpuPercent?: number };
 	splitPanesChanged: { panes: BridgeSplitPaneFrame[] };
+	/** The active Stitch tab shows in its own view rather than in the interface's page surface. */
+	stitchView: { native: boolean };
 	/** A split pane dragged by its handle, at the content-area point (fractions, as the pane frames). */
 	splitPaneDrag: { tabId: string; phase: "move" | "end" | "cancel"; x: number; y: number };
 	/** Width the extension side panel and its divider take right of the content; 0 when closed. */

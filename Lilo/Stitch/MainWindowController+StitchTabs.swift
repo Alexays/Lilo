@@ -265,7 +265,10 @@ extension MainWindowController {
     func showStitchTabView(_ view: StitchTabView, for tab: Tab) {
         // The interface shows the page in its own element, but for a split, which lays its panes out natively, and for
         // docked DevTools, which shares the tab's frame with the page.
-        if tabManager.activeSplit == nil, view.modalDialogs.isEmpty, view.devTools?.isDocked != true, view.embed(in: chromeView, as: "page") {
+        let embedded = tabManager.activeSplit == nil && view.modalDialogs.isEmpty && view.devTools?.isDocked != true && view.embed(in: chromeView, as: "page")
+        // The interface's page surface, over the content area, would take the pointer from a view shown under it.
+        bridgeRouter.send(event: "stitchView", data: ["native": !embedded])
+        if embedded {
             chromeInput.setContentView(view)
             processOutgoingContentViews(contentContainerView.subviews.filter { $0 !== view })
             view.removeFromSuperview()

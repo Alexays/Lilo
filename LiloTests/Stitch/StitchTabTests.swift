@@ -488,6 +488,17 @@ final class StitchTabTests: XCTestCase {
         }
         let followed = await pollUntil { controller.tabManager.tab(for: tab.id)?.title == "Second" }
         XCTAssertTrue(followed, "the click reaches the tab, which follows its link")
+
+        // Docked DevTools shows the tab in its own view, under the interface, which then lets its points through.
+        controller.showWebInspector(nil)
+        let devTools = try XCTUnwrap(view.devTools)
+        let frame = try XCTUnwrap(window.contentView?.superview)
+        let windowPoint = chrome.convert(point, to: nil)
+        let reached = await pollUntil { view.superview != nil && frame.hitTest(frame.convert(windowPoint, from: nil)) === view }
+        XCTAssertTrue(reached, "a click on the page under docked DevTools reaches the tab's view, not the interface")
+        devTools.close()
+        let embeddedAgain = await pollUntil { view.embedder === chrome && chrome.hitTest(chrome.convert(point, to: chrome.superview)) === chrome }
+        XCTAssertTrue(embeddedAgain, "closing DevTools gives the page back to the interface")
     }
 
     /// Every view under `root`, depth first.
