@@ -104,8 +104,7 @@ final class StitchTabHost {
     /// The user went past the certificate error of `view`'s page on `host`: connections to it take that leaf from now on.
     func allowCertificate(of view: StitchTabView, host: String) {
         let host = host.lowercased()
-        guard !host.isEmpty, let page = view.page, let certificate = try? page.certificate(),
-              certificate.error != 0 else { return }
+        guard !host.isEmpty, let certificate = view.page?.certificate, certificate.error != 0 else { return }
         certificateExceptions[host] = certificate
         for session in StitchSessionRef.live { applyPolicies(to: session) }
         view.reload()
@@ -159,21 +158,16 @@ final class StitchTabHost {
     /// for, the certificates the user went past.
     private func applyPolicies(to session: StitchSessionRef) {
         guard let settingsStore else { return }
-        func policy() -> StitchSitePolicy {
-            var policy = unsafe StitchSitePolicy()
-            policy.size = UInt32(MemoryLayout<StitchSitePolicy>.stride)
-            return policy
-        }
-        var own = policy()
+        var own = unsafe StitchSitePolicy()
         own.https = UInt32(settingsStore.httpsOnly ? STITCH_HTTPS_ONLY : STITCH_HTTPS_FIRST)
         let zoom = Int((settingsStore.defaultZoom * 100).rounded())
         own.zoom_percent = zoom == 100 ? 0 : UInt32(min(max(zoom, 25), 500))
         var sites: [String: StitchSitePolicy] = ["": own]
         for site in settingsStore.contentBlockerAllowlist.map({ $0.lowercased() }) {
-            sites[site, default: policy()].content_filter = UInt32(STITCH_POLICY_OFF)
+            sites[site, default: unsafe StitchSitePolicy()].content_filter = UInt32(STITCH_POLICY_OFF)
         }
         for (host, certificate) in certificateExceptions {
-            var site = sites[host, default: policy()]
+            var site = sites[host, default: unsafe StitchSitePolicy()]
             site.certificate_error = certificate.error
             unsafe withUnsafeMutableBytes(of: &site.certificate) { bytes in
                 for (index, byte) in certificate.leaf.prefix(32).enumerated() { unsafe bytes[index] = byte }

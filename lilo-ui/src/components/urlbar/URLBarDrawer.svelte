@@ -12,8 +12,6 @@
     setSiteDrawerOpen,
     type UrlBarDrawer,
   } from "../../stores/urlBarDrawer.svelte";
-  import DefaultBrowserDrawer from "./DefaultBrowserDrawer.svelte";
-  import PermissionRequestDrawer from "./PermissionRequestDrawer.svelte";
   import type SiteDrawer from "./SiteDrawer.svelte";
 
   let site: ComponentProps<typeof SiteDrawer> = $props();
@@ -85,7 +83,7 @@
     {@attach shown.kind === "popupBlocked" &&
       dismissable({ onDismiss: () => setPopupBlockedDrawerOpen(false), ignore: ".url-display", escape: true })}
   >
-    <!-- The Site and blocked pop-up drawers load on demand: the chrome's first frame has a byte budget. -->
+    <!-- Every drawer loads on demand: the chrome's first frame has a byte budget. -->
     {#if shown.kind === "site"}
       {#await import("./SiteDrawer.svelte") then drawer}
         <drawer.default {...site} />
@@ -95,9 +93,13 @@
         <drawer.default origin={site.origin} />
       {/await}
     {:else if shown.kind === "defaultBrowser"}
-      <DefaultBrowserDrawer />
+      {#await import("./DefaultBrowserDrawer.svelte") then drawer}
+        <drawer.default />
+      {/await}
     {:else}
-      <PermissionRequestDrawer request={shown} />
+      {#await import("./PermissionRequestDrawer.svelte") then drawer}
+        <drawer.default request={shown} />
+      {/await}
     {/if}
   </div>
 {/if}
@@ -111,7 +113,9 @@
     style:--arrow-x="{anchorRect.left + anchorRect.width / 2 - popoverLeft}px"
     use:portal
   >
-    <PermissionRequestDrawer request={shown} />
+    {#await import("./PermissionRequestDrawer.svelte") then drawer}
+      <drawer.default request={shown} />
+    {/await}
   </div>
 {/if}
 

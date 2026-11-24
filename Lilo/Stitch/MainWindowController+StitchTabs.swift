@@ -6,10 +6,19 @@ import StitchC
 extension MainWindowController {
     func bindStitchView(_ view: StitchTabView) {
         view.onChange = { [weak self] view in self?.stitchViewDidChange(view) }
-        view.onOpen = { [weak self] view, url, opening, inBackground in
-            self?.openStitchNavigation(from: view, url: url, opening: opening, inBackground: inBackground)
+        view.onOpen = { [weak self] view, url, request, inBackground, isUser in
+            self?.openStitchNavigation(from: view, url: url, request: request, inBackground: inBackground, isUser: isUser)
         }
         view.onDownload = { [weak self] view, download in self?.saveStitchDownload(download, of: view) }
+        view.onSaveLink = { [weak self] view, url, name in self?.saveStitchLink(url, name: name, of: view) }
+        // As Chrome's clipboard-read permission: the site prompt and its stored decision.
+        view.onClipboardRead = { [weak self] view, request, origin in
+            guard let self, let origin = PermissionOriginKey.of(URL(string: origin)) else { return request.answer(UInt32(STITCH_DECISION_DENY)) }
+            requestSitePermission(type: "clipboard", origin: origin, tabId: view.id) { [weak view] granted in
+                guard granted, let text = view?.pasteboard.string(forType: .string) else { return request.answer(UInt32(STITCH_DECISION_DENY)) }
+                request.answer(UInt32(STITCH_DECISION_ALLOW), text: text)
+            }
+        }
         view.onFind = { [weak self] view, query, matches, active in
             guard let self, tabManager.activeStitchView === view else { return }
             var data: [String: Any] = ["query": query, "matchFound": matches > 0, "matchCount": matches]
@@ -35,46 +44,51 @@ extension MainWindowController {
         }
     }
 
-    /// The page's alert, confirm or prompt over its tab, as a WebKit tab's; the confirmation to leave it as a sheet,
-    /// its tab shown to ask.
+    /// The page's alert, confirm or prompt over its tab, as a WebKit tab's; the confirmation to leave it or to send a
+    /// form again as a sheet, its tab shown to ask.
     private func runStitchDialog(_ dialog: StitchHostedPage.Dialog, of view: StitchTabView) {
-        if dialog.kind == 3 {
+        if dialog.kind == UInt32(STITCH_DIALOG_KIND_LEAVE) || dialog.kind == UInt32(STITCH_DIALOG_KIND_RESUBMIT) {
             if tabManager.activeTab?.id != view.id { switchToRecentTab(view.id) }
-            return JSDialogPresenter.runBeforeUnload(in: window?.contentView ?? view) { [weak view] leave in
-                view?.answerDialog(accepted: leave, text: nil)
+            let sheet = window?.contentView ?? view
+            let answer: @MainActor @Sendable (Bool) -> Void = { [weak view] accepted in view?.answerDialog(accepted: accepted, text: nil) }
+            if dialog.kind == UInt32(STITCH_DIALOG_KIND_LEAVE) {
+                JSDialogPresenter.runBeforeUnload(in: sheet, completion: answer)
+            } else {
+                JSDialogPresenter.runFormResubmission(in: sheet, completion: answer)
             }
+            return
         }
         let origin = view.url.map { "\($0.scheme ?? "")://\($0.host() ?? ""):\($0.port ?? 0)" } ?? ""
         guard origin != view.suppressedDialogOrigin else { return view.answerDialog(accepted: false, text: nil) }
         var suppress: (@MainActor @Sendable () -> Void)?
         if origin == view.lastDialogOrigin { suppress = { [weak view] in view?.suppressedDialogOrigin = origin } }
         view.lastDialogOrigin = origin
-        let field = dialog.kind == 2 ? NSTextField(string: dialog.defaultText) : nil
+        let field = dialog.kind == UInt32(STITCH_DIALOG_KIND_PROMPT) ? NSTextField(string: dialog.defaultText) : nil
         field?.setAccessibilityLabel(dialog.message)
         view.presentModalDialog(JSDialogPresenter.pageDialog(
             title: JSDialogPresenter.pageTitle(for: view.url, isEmbedded: false), message: dialog.message, field: field,
-            cancelTitle: dialog.kind == 0 ? nil : "Cancel".localized, suppress: suppress
+            cancelTitle: dialog.kind == UInt32(STITCH_DIALOG_KIND_ALERT) ? nil : "Cancel".localized, suppress: suppress
         ) { [weak view] accepted in view?.answerDialog(accepted: accepted, text: accepted ? field?.stringValue : nil) })
     }
 
     /// The page's requests through the prompt and the site decisions of WebKit tabs; camera and microphone of one site
     /// share one prompt, as WebKit asks them.
     private func askStitchPermissions(_ requests: [StitchHostedPage.PermissionRequest], of view: StitchTabView) {
-        var asks: [(ids: [UInt32], type: String, origin: String?)] = requests.map {
-            ([$0.id], $0.name == "geolocation" ? "location" : $0.name, PermissionOriginKey.of(URL(string: $0.origin)))
+        var asks: [(requests: [StitchRequest], type: String, origin: String?)] = requests.map {
+            ([$0.request], $0.name == "geolocation" ? "location" : $0.name, PermissionOriginKey.of(URL(string: $0.origin)))
         }
         if let camera = asks.firstIndex(where: { $0.type == "camera" }),
            let microphone = asks.firstIndex(where: { $0.type == "microphone" && $0.origin == asks[camera].origin }) {
-            asks[camera] = (asks[camera].ids + asks[microphone].ids, "camera and microphone", asks[camera].origin)
+            asks[camera] = (asks[camera].requests + asks[microphone].requests, "camera and microphone", asks[camera].origin)
             asks.remove(at: microphone)
         }
         for ask in asks {
             guard let origin = ask.origin else {
-                for id in ask.ids { view.answerPermission(id, STITCH_PERMISSION_DENY) }
+                for request in ask.requests { request.answer(UInt32(STITCH_DECISION_DENY)) }
                 continue
             }
-            requestSitePermission(type: ask.type, origin: origin, tabId: view.id) { [weak view] granted in
-                for id in ask.ids { view?.answerPermission(id, granted ? STITCH_PERMISSION_ALLOW : STITCH_PERMISSION_DENY) }
+            requestSitePermission(type: ask.type, origin: origin, tabId: view.id) { granted in
+                for request in ask.requests { request.answer(UInt32(granted ? STITCH_DECISION_ALLOW : STITCH_DECISION_DENY)) }
             }
         }
     }
@@ -190,7 +204,7 @@ extension MainWindowController {
             space, previousFailureCount: challenge.isRetry ? 1 : 0, proposedUser: nil, keychainProfile: profile, present: view.presentModalDialog
         ) { disposition, credential in
             let user = disposition == .useCredential ? credential?.user : nil
-            session.answerChallenge(challenge.token, user: user, password: credential?.password ?? "")
+            session.answerChallenge(challenge, user: user, password: credential?.password ?? "")
         }
     }
 
@@ -203,14 +217,28 @@ extension MainWindowController {
 
     /// Saves the download in the tab's profile, or its private space, as a WebKit tab's.
     private func saveStitchDownload(_ download: StitchHostedPage.Download, of view: StitchTabView) {
+        guard let (store, privateSpaceId) = stitchDownloadStore(of: view) else { return download.request.answer(UInt32(STITCH_DECISION_DENY)) }
+        Task { await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId) }
+    }
+
+    /// A data: link the page saves goes where a download goes, as in Chrome. An http(s) or blob: one is not saved: the
+    /// engine raises no download for a new-view request, and fetching it again here would lose the profile's cookies.
+    private func saveStitchLink(_ url: URL, name: String, of view: StitchTabView) {
+        guard url.scheme?.lowercased() == "data" else {
+            return Self.logger.info("stitch tab: a \(url.scheme ?? "", privacy: .public) link to save is not saved")
+        }
+        guard let (store, privateSpaceId) = stitchDownloadStore(of: view), let data = try? Data(contentsOf: url) else { return }
+        context.downloadManager.saveData(data, suggestedFilename: name, mimeType: "", originatingURL: view.url ?? url, in: store, privateSpaceId: privateSpaceId)
+    }
+
+    /// The download store of the view's profile, and its private space's id when it is in one.
+    private func stitchDownloadStore(of view: StitchTabView) -> (DownloadStore, UUID?)? {
         let spaceId = tabManager.tab(for: view.id)?.spaceId
         let space = spaceId.flatMap { context.spaceManager?.space(with: $0) }
         let profileId = space?.profileId
         let store = profileId == nil || profileId == profileContext?.profileId
             ? profileContext?.downloads : profileId.flatMap { try? context.profileContexts.context(for: $0).downloads }
-        guard let store else { return view.session.cancelDownload(download.id) }
-        let privateSpaceId = space?.isPrivate == true ? spaceId : nil
-        Task { await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId) }
+        return store.map { ($0, space?.isPrivate == true ? spaceId : nil) }
     }
 
     /// The engine's failure, "<url>: <net error>", as the error page reads a WebKit one: the URL error codes it knows
@@ -258,8 +286,8 @@ extension MainWindowController {
         if let view = tabManager.stitchTabs.view(for: tab.id) {
             var data: [String: Any] = ["tabId": tabId]
             // A paint before the start is the document the navigation leaves; 0 is none yet.
-            if view.navigationStart > 0, let timing = try? view.page?.paintTiming() {
-                for (key, at) in [("firstPaint", timing.first_paint_ns), ("contentfulPaint", timing.first_contentful_ns)]
+            if view.navigationStart > 0, let paint = view.page?.paint {
+                for (key, at) in [("firstPaint", paint.first), ("contentfulPaint", paint.contentful)]
                     where at >= view.navigationStart {
                     data[key] = Double(at - view.navigationStart) / 1_000_000
                 }
@@ -297,7 +325,8 @@ extension MainWindowController {
         guard let page = tabManager.activeTab?.url, let host = page.host() else { return }
         let onStitch = tabManager.activeStitchView != nil
         let os = ProcessInfo.processInfo.operatingSystemVersion
-        let engine = onStitch ? "Stitch \(stitch_version() >> 16).\((stitch_version() >> 8) & 0xFF).\(stitch_version() & 0xFF)" : WKEngineFactory.webKitDescription
+        let commit = Bundle.main.object(forInfoDictionaryKey: "LiloStitchCommit") as? String ?? ""
+        let engine = onStitch ? "Stitch \(commit.prefix(9))" : WKEngineFactory.webKitDescription
         var form = URLComponents(string: "https://github.com/Alexays/Lilo/issues/new")
         form?.queryItems = [
             URLQueryItem(name: "template", value: "bug_report.yml"),
@@ -371,11 +400,11 @@ extension MainWindowController {
                 (tab.faviconDataURL, tab.faviconDominantColor, tab.faviconURL) = (nil, nil, nil)
             }
             tab.isOnStitch = true
+            if urlChanged { tab.hasBlockedPopup = false }
             tab.url = view.url ?? tab.url
             tab.title = resolvedTabTitle(currentTitle: view.title, url: tab.url, existingTitle: tab.title, pageLoaded: loaded)
             tab.isLoading = view.isLoading
-            // No progress from the engine yet: a load shows its start, then its end.
-            tab.estimatedProgress = view.isLoading ? 0.1 : 1
+            tab.estimatedProgress = view.isLoading ? view.progress : 1
             tab.canGoBack = view.canGoBack
             tab.canGoForward = view.canGoForward
             let error = view.isLoading ? nil : Self.stitchNavigationError(view.failure)
@@ -419,15 +448,19 @@ extension MainWindowController {
 
     /// A link or window of the page for another browsing context: a tab right after the page, in its folder, its page the
     /// one the engine opens with the asking document's request.
-    private func openStitchNavigation(from view: StitchTabView, url: URL, opening: Int, inBackground: Bool) {
-        guard ["http", "https"].contains(url.scheme?.lowercased()), let opener = view.page else { return }
+    private func openStitchNavigation(from view: StitchTabView, url: URL, request: StitchRequest, inBackground: Bool, isUser: Bool) {
+        // Without the user's activation only a site allowed pop-ups opens one, as in a WebKit tab; any other is refused and shown.
+        if !isUser, PermissionOriginKey.of(view.url).flatMap({ storedPermissionDecision(type: "popups", origin: $0, tabId: view.id) }) != true {
+            return updateAndEmit(view.id) { $0.hasBlockedPopup = true }
+        }
+        guard ["http", "https"].contains(url.scheme?.lowercased()) else { return }
         let beside = sidebarItemBeside(view.id)
         // Activated once its page gives it a URL: an active tab without one is a blank tab, which opens the command bar.
         guard let created = createTabStateFirst(
             url: nil, activate: false, opener: view.id, sidebarParentFolderId: beside?.parentFolderId,
             sidebarSection: beside?.section, sidebarIndex: beside.map { $0.sortOrder + 1 }
         ), let target = tabManager.ensureStitchView(forTabId: created.id) else { return }
-        target.open(opening, of: opener, url: url)
+        target.open(request, url: url)
         if inBackground { noteBackgroundTab(created.id) } else { activateTabStateFirst(id: created.id) }
     }
 }

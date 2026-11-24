@@ -1561,6 +1561,7 @@
 		"microphone": "Microfono",
 		"location": "Posizione",
 		"notifications": "Notifiche",
+		"clipboard": "Appunti",
 		"popups": "Finestre pop-up",
 		"ask": "Chiedi",
 		"externalScheme": "Apertura dei link {scheme}",
@@ -1674,6 +1675,7 @@
 			"cameraAndMicrophone": "vuole usare la fotocamera e il microfono",
 			"location": "vuole conoscere la tua posizione",
 			"notifications": "vuole mostrare notifiche",
+			"clipboard": "vuole vedere il testo che copi",
 			"media": "vuole usare la fotocamera o il microfono"
 		},
 		"dontAllow": "Non consentire",

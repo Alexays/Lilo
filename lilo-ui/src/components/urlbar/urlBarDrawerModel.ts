@@ -3,7 +3,7 @@
 
 import type { PermissionRequest } from "../../stores/urlBarDrawer.svelte";
 
-type DrawerIconName = "camera" | "microphone" | "location" | "notifications" | "extension" | "agent";
+type DrawerIconName = "camera" | "microphone" | "location" | "notifications" | "clipboard" | "extension" | "agent";
 
 // The host reports WebKit's capture kinds by name; anything else falls back to the generic ask.
 const SITE_PERMISSION_KINDS: Record<string, DrawerIconName> = {
@@ -12,6 +12,7 @@ const SITE_PERMISSION_KINDS: Record<string, DrawerIconName> = {
   "camera and microphone": "camera",
   location: "location",
   notifications: "notifications",
+  clipboard: "clipboard",
 };
 
 const ASK_KEYS: Record<string, string> = {
@@ -20,6 +21,7 @@ const ASK_KEYS: Record<string, string> = {
   "camera and microphone": "permissionPrompt.asks.cameraAndMicrophone",
   location: "permissionPrompt.asks.location",
   notifications: "permissionPrompt.asks.notifications",
+  clipboard: "permissionPrompt.asks.clipboard",
 };
 
 export function permissionRequestIcon(request: PermissionRequest): DrawerIconName {

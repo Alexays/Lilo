@@ -284,7 +284,7 @@ final class ChromeView: NSView {
         run {
             wake = try page?.wake()
             // The heap limit stopped a script, whose work stays undone: a new page takes this one's place.
-            if wake?.out_of_memory ?? 0 != 0 { throw StitchError(status: STITCH_ERROR_TOO_LARGE, message: "the interface's script ran out of memory") }
+            if wake?.out_of_memory ?? 0 != 0 { throw StitchError(status: STITCH_STATUS_INVALID, message: "the interface's script ran out of memory") }
         }
         guard let wake, !failed else { return stopFrames() }
         if accessibility != nil, wake.ax_changed != 0 || frames != accessibilityFrames { updateAccessibility() }
@@ -668,7 +668,7 @@ final class ChromeView: NSView {
     /// A surface the page draws into. Its memory is committed when first drawn.
     static func makeSurface(width: Int, height: Int) throws -> IOSurface {
         guard let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: 0x4247_5241 /* 'BGRA' */])
-        else { throw StitchError(status: STITCH_ERROR_TOO_LARGE, message: "no IOSurface of \(width)x\(height)") }
+        else { throw StitchError(status: STITCH_STATUS_INVALID, message: "no IOSurface of \(width)x\(height)") }
         if let sRGB = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList() { IOSurfaceSetValue(surface, kIOSurfaceColorSpace, sRGB) }
         return surface
     }
@@ -1136,7 +1136,7 @@ final class ChromeView: NSView {
             try call()
         } catch {
             Self.logger.fault("chrome page failed: \(String(describing: error), privacy: .public)")
-            if (error as? StitchError)?.status == STITCH_ERROR_PANIC { StitchContextRef.shared = nil }
+            if (error as? StitchError)?.status == STITCH_STATUS_DEAD { StitchContextRef.shared = nil }
             failed = true
             stopFrames()
             // Not from inside the failed call's caller, which may still hold the page.

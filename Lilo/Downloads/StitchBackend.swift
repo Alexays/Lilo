@@ -1,7 +1,7 @@
 import Foundation
 import StitchC
 
-/// Downloads of web tabs on Stitch: the session's network writes the file, and its progress comes with its pumps.
+/// Downloads of web tabs on Stitch: the session's network writes the file, and its progress comes with its profile's updates.
 @MainActor
 final class StitchBackend {
     var store: DownloadStore? {
@@ -24,38 +24,29 @@ final class StitchBackend {
         )
         item.source = "stitch"
         try store?.insert(&item)
-        guard let id = item.id else { return session.cancelDownload(download.id) }
-        do {
-            try session.saveDownload(download.id, to: destination.path) { [weak self] progress in self?.report(progress, for: id) }
-        } catch {
-            session.cancelDownload(download.id)
-            flight.begin(id, item)
-            flight.settle(id) { item in
-                (item.state, item.error, item.endedAt) = (.interrupted, DownloadInterruptReason.fileFailed.rawValue, Date())
-                return true
-            }
-            return
-        }
+        guard let id = item.id else { return download.request.answer(UInt32(STITCH_DECISION_DENY)) }
+        unsafe session.saveDownload(download, to: destination.path) { [weak self] progress in unsafe self?.report(progress, for: id) }
         active[id] = (session, download.id)
         flight.begin(id, item)
     }
 
-    private func report(_ progress: StitchDownloadProgress, for id: Int64) {
-        switch progress.state {
-        case STITCH_DOWNLOAD_DONE, STITCH_DOWNLOAD_FAILED:
+    /// A STITCH_EVENT_DOWNLOAD_PROGRESS of the download.
+    private func report(_ progress: StitchEvent, for id: Int64) {
+        switch unsafe progress.download_state {
+        case UInt32(STITCH_DOWNLOAD_DONE), UInt32(STITCH_DOWNLOAD_FAILED):
             active[id] = nil
-            let done = progress.state == STITCH_DOWNLOAD_DONE
+            let done = unsafe progress.download_state == UInt32(STITCH_DOWNLOAD_DONE)
             flight.settle(id) { item in
-                item.bytesReceived = Int64(progress.received)
-                if done { item.totalBytes = Int64(progress.received) }
+                item.bytesReceived = unsafe Int64(progress.received)
+                if done { item.totalBytes = unsafe Int64(progress.received) }
                 item.state = done ? .complete : .interrupted
                 // A failed write is -2 (net::ERR_FAILED); any other code is the network's.
-                if !done { item.error = (progress.error == -2 ? DownloadInterruptReason.fileFailed : .serverFailed).rawValue }
+                if !done { item.error = unsafe (progress.error.code == -2 ? DownloadInterruptReason.fileFailed : .serverFailed).rawValue }
                 item.endedAt = Date()
                 return true
             }
         default:
-            flight.tick(id, bytesReceived: Int64(progress.received), totalBytes: progress.total)
+            unsafe flight.tick(id, bytesReceived: Int64(progress.received), totalBytes: progress.total)
         }
     }
 

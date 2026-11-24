@@ -15,6 +15,8 @@ final class StitchTabView: NSView {
     private(set) var url: URL?
     private(set) var title = ""
     private(set) var isLoading = false
+    /// The load's progress from 0 to 1, as Chrome estimates it.
+    private(set) var progress = 1.0
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     /// Why the helper stopped or the last navigation failed, empty while it shows a page.
@@ -22,18 +24,22 @@ final class StitchTabView: NSView {
     /// The tab state last given to the page's extensions, so an unchanged one is not sent again.
     var extensionTab: (window: Int32, index: Int32, opener: Int32, flags: UInt32)?
     /// When the last navigation started on the uptime clock, as the page's paint times: at Lilo's call for a load,
-    /// at the pump that first saw it loading for any other, which lags the page's own start by that pump.
+    /// at the update that first told it loading for any other, which lags the page's own start by that delivery.
     private(set) var navigationStart: UInt64 = 0
     /// The URL, title, loading or history changed.
     var onChange: ((StitchTabView) -> Void)?
-    /// The page asked for `url` in another tab, a window or another app: `opening` is its index in the page's last take,
-    /// for `StitchHostedPage(opening:of:)`.
-    var onOpen: ((StitchTabView, _ url: URL, _ opening: Int, _ inBackground: Bool) -> Void)?
+    /// The page asked for `url` in another tab or a window, with the user's activation or not: a page made with `request`
+    /// opens it, any answer refuses it.
+    var onOpen: ((StitchTabView, _ url: URL, _ request: StitchRequest, _ inBackground: Bool, _ isUser: Bool) -> Void)?
+    /// The page asked to save `url` (a link with `download`, a data: URL), `name` the file name it suggests.
+    var onSaveLink: ((StitchTabView, _ url: URL, _ name: String) -> Void)?
+    /// A document of `origin` reads the clipboard: the host answers `request` with its text; without a listener it is refused.
+    var onClipboardRead: ((StitchTabView, StitchRequest, _ origin: String) -> Void)?
     /// A response the page does not show, for the host to save.
     var onDownload: ((StitchTabView, StitchHostedPage.Download) -> Void)?
     /// The page's script waits on `dialog` until `answerDialog`; without a listener it is answered dismissed.
     var onDialog: ((StitchTabView, StitchHostedPage.Dialog) -> Void)?
-    /// The page asks the user for permissions: the host answers each with `answerPermission`; without a listener they are
+    /// The page asks the user for permissions: the host answers each request; without a listener they are
     /// dismissed.
     var onPermissionRequests: ((StitchTabView, [StitchHostedPage.PermissionRequest]) -> Void)?
     /// The page was made after the tab was shown, once the session had WebKit's cookies: the host shows it again.
@@ -65,7 +71,8 @@ final class StitchTabView: NSView {
     /// The site of the page that showed the last dialog, and the one whose further dialogs the user stopped.
     var lastDialogOrigin: String?
     var suppressedDialogOrigin: String?
-    private(set) var isDialogAsked = false
+    /// The dialog the page's script waits on, answered by `answerDialog`.
+    private var dialogRequest: StitchRequest?
     /// Answers a close for a page whose beforeunload never comes back, as Chrome's hang timer does.
     private var leaveTimeout: DispatchWorkItem?
 
@@ -89,7 +96,6 @@ final class StitchTabView: NSView {
     /// and stacks its frames, which the page draws into surfaces of its own.
     private(set) weak var embedder: ChromeView?
     private var pageSize = (width: 0, height: 0)
-    private var lastModifiers: UInt32 = 0
     /// The left button went down with Control, AppKit's secondary click: the page gets the right button until it is up.
     private var controlClick = false
     private var keyCommands: [String]?
@@ -107,7 +113,6 @@ final class StitchTabView: NSView {
         layerContentsRedrawPolicy = .never
         layer?.contentsGravity = .topLeft
         layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
-        session.add(self)
         // Its screen and wake observers read the visibility again before any frame is asked for.
         _ = frameLink
         NotificationCenter.default.addObserver(self, selector: #selector(powerStateChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
@@ -158,10 +163,14 @@ final class StitchTabView: NSView {
         onChange?(self)
     }
 
-    /// Shows navigation `index` of `opener`'s last take to `url`, opened as the asking document's request.
-    func open(_ index: Int, of opener: StitchHostedPage, url: URL) {
+    /// Opens `url` as the new-page `request` of another page asks, with the asking document's request.
+    func open(_ request: StitchRequest, url: URL) {
         navigationStart = StitchScriptPage.now
-        adopt { try StitchHostedPage(opening: index, of: opener, width: Int(bounds.width), height: Int(bounds.height), scale: scale) }
+        adopt {
+            try StitchHostedPage(
+                session: session, url: url.absoluteString, opening: request, width: Int(bounds.width), height: Int(bounds.height), scale: scale
+            )
+        }
         self.url = url
         isLoading = true
         onChange?(self)
@@ -170,10 +179,12 @@ final class StitchTabView: NSView {
     private func adopt(_ make: () throws -> StitchHostedPage) {
         dismissModalDialogs()
         devTools?.close()
-        isDialogAsked = false
+        dialogRequest = nil
         do {
             page = try make()
             failure = ""
+            page?.tab = self
+            unsafe page?.onUpdate = { [weak self] update in unsafe self?.pageDidUpdate(update) }
         } catch {
             page = nil
             failure = String(describing: error)
@@ -209,12 +220,12 @@ final class StitchTabView: NSView {
     // A hosted page holds the commands sent while its script waits on a dialog: the dialog goes first.
     func goBack() {
         dismissModalDialogs()
-        run { _ = try page?.go(-1) }
+        run { try page?.go(-1) }
     }
 
     func goForward() {
         dismissModalDialogs()
-        run { _ = try page?.go(1) }
+        run { try page?.go(1) }
     }
 
     func reload() {
@@ -231,7 +242,7 @@ final class StitchTabView: NSView {
     /// `onLeaveAnswer` hears the answer.
     func askToLeave() -> Bool {
         dismissModalDialogs()
-        guard let page, (try? page.state()) == UInt32(STITCH_HOSTED_LIVE.rawValue) else { return false }
+        guard let page, !page.hasEnded else { return false }
         var asked = false
         run {
             try page.beforeUnload()
@@ -241,7 +252,7 @@ final class StitchTabView: NSView {
         leaveTimeout?.cancel()
         let timeout = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, !self.isDialogAsked else { return }
+                guard let self, self.dialogRequest == nil else { return }
                 self.leaveTimeout = nil
                 self.onLeaveAnswer?(self, true)
             }
@@ -303,12 +314,8 @@ final class StitchTabView: NSView {
     }
 
     func answerDialog(accepted: Bool, text: String?) {
-        isDialogAsked = false
-        run { try page?.answerDialog(accepted: accepted, text: text) }
-    }
-
-    func answerPermission(_ id: UInt32, _ answer: StitchPermissionAnswer) {
-        run { try page?.answerPermissionRequest(id, answer) }
+        dialogRequest?.answer(UInt32(accepted ? STITCH_DECISION_ALLOW : STITCH_DECISION_DENY), text: text ?? "")
+        dialogRequest = nil
     }
 
     func close() {
@@ -324,35 +331,61 @@ final class StitchTabView: NSView {
         layer?.contents = nil
     }
 
-    /// Reads what the session's pump brought: the page's state, address, title, history and the navigations it asks of
-    /// the host, then arms a frame if it wants one.
-    func sessionDidPump() {
+    /// Takes what the page's update told: its state, then the requests and notices it brings, then arms a frame if the
+    /// page wants one.
+    private func pageDidUpdate(_ update: StitchUpdate) {
         guard let page else { return }
-        var next = (url: url, title: title, loading: isLoading, back: canGoBack, forward: canGoForward, failure: failure)
-        var navigations: [StitchScriptPage.Navigation] = []
-        var downloads: [StitchHostedPage.Download] = []
-        run {
-            downloads = try page.takeDownloads()
-            let state = try page.state()
-            let history = try page.history()
-            next.loading = state == UInt32(STITCH_HOSTED_LOADING.rawValue) || history.navigating
-            next.back = history.index > 0
-            next.forward = history.index + 1 < history.count
-            next.failure = try page.failure()
-            if state == UInt32(STITCH_HOSTED_LIVE.rawValue) {
-                let address = try page.url()
-                if !address.isEmpty { next.url = URL(string: address) ?? next.url }
-                next.title = try page.title()
-                navigations = try page.takeNavigations()
-            }
-        }
-        if (next.url, next.title, next.loading, next.back, next.forward, next.failure) != (url, title, isLoading, canGoBack, canGoForward, failure) {
+        let next = (
+            url: page.url.isEmpty ? url : URL(string: page.url) ?? url, title: page.title, loading: page.isLoading, progress: Double(page.progress),
+            back: page.history.index > 0, forward: page.history.index + 1 < page.history.count, failure: page.failure
+        )
+        if (next.url, next.title, next.loading, next.progress) != (url, title, isLoading, progress)
+            || (next.back, next.forward, next.failure) != (canGoBack, canGoForward, failure) {
             if next.loading, !isLoading { navigationStart = StitchScriptPage.now }
-            (url, title, isLoading, canGoBack, canGoForward, failure) = (next.url, next.title, next.loading, next.back, next.forward, next.failure)
+            (url, title, isLoading, progress, canGoBack, canGoForward, failure)
+                = (next.url, next.title, next.loading, next.progress, next.back, next.forward, next.failure)
             onChange?(self)
         }
-        for (index, navigation) in navigations.enumerated() { follow(navigation, index: index) }
-        for download in downloads { onDownload?(self, download) }
+        if unsafe update.changed & UInt32(STITCH_CHANGED_ICONS) != 0, !page.icons.isEmpty { onIcons?(self, page.icons) }
+        if unsafe update.changed & UInt32(STITCH_CHANGED_FIND) != 0, !findingQuery.isEmpty { onFind?(self, findingQuery, page.found.matches, page.found.active) }
+        var permissions: [StitchHostedPage.PermissionRequest] = []
+        for unsafe event in unsafe UnsafeBufferPointer(start: update.events, count: update.event_count) {
+            switch unsafe event.kind {
+            case UInt32(STITCH_EVENT_NEW_VIEW): unsafe open(event)
+            case UInt32(STITCH_EVENT_DIALOG): unsafe dialog(event)
+            case UInt32(STITCH_EVENT_PERMISSION):
+                permissions.append(unsafe .init(request: StitchRequest(event.reply), name: StitchHostedPage.string(event.name), origin: StitchHostedPage.string(event.url)))
+            case UInt32(STITCH_EVENT_DOWNLOAD):
+                let download = unsafe StitchHostedPage.Download(
+                    request: StitchRequest(event.reply), id: event.id, url: StitchHostedPage.string(event.url), name: StitchHostedPage.string(event.name),
+                    size: event.total, isUser: event.user_gesture
+                )
+                onDownload?(self, download)
+            case UInt32(STITCH_EVENT_CONTEXT_MENU):
+                let (link, source) = unsafe (StitchHostedPage.string(event.url), StitchHostedPage.string(event.src_url))
+                let menu = unsafe StitchHostedPage.ContextMenu(
+                    point: CGPoint(x: CGFloat(event.x), y: CGFloat(event.y)), media: event.media, isEditable: event.editable,
+                    linkURL: link.isEmpty ? nil : URL(string: link), sourceURL: source.isEmpty ? nil : URL(string: source),
+                    selection: StitchHostedPage.string(event.text)
+                )
+                // The menu tracks the mouse in a loop of its own: never inside the engine's delivery or a frame.
+                if let onContextMenu { DispatchQueue.main.async { [weak self] in if let self { onContextMenu(self, menu) } } }
+            case UInt32(STITCH_EVENT_CLIPBOARD_READ):
+                unsafe onClipboardRead?(self, StitchRequest(event.reply), StitchHostedPage.string(event.frame.origin))
+            case UInt32(STITCH_EVENT_CLIPBOARD_WRITE):
+                guard unsafe event.user_gesture else {
+                    Self.logger.info("refused a page clipboard write without a user gesture")
+                    continue
+                }
+                pasteboard.clearContents()
+                pasteboard.setString(unsafe StitchHostedPage.string(event.text), forType: .string)
+            case UInt32(STITCH_EVENT_INSPECTOR): devTools?.received(unsafe StitchHostedPage.string(event.data))
+            // Unanswered, a request gets Chrome's default.
+            default: break
+            }
+        }
+        // Unheard, they are dismissed.
+        if !permissions.isEmpty { onPermissionRequests?(self, permissions) }
         if let devTools {
             devTools.updateHighlight()
             // Over the frame this view shows, or the one the interface embeds, which stacks it with the page's.
@@ -368,6 +401,14 @@ final class StitchTabView: NSView {
             }
         }
         schedule()
+    }
+
+    /// A dialog the page's script waits on, or the confirmation to post a form again on a reload or a move through the
+    /// history.
+    private func dialog(_ event: StitchEvent) {
+        dialogRequest = unsafe StitchRequest(event.reply)
+        let dialog = unsafe StitchHostedPage.Dialog(kind: event.dialog, message: StitchHostedPage.string(event.text), defaultText: StitchHostedPage.string(event.name))
+        if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
     }
 
     /// The page's DevTools window, opened on first call.
@@ -394,20 +435,18 @@ final class StitchTabView: NSView {
         return devTools
     }
 
-    /// What the page did not load itself: a link or window for another browsing context, a move through the history past
-    /// its own entries. Command opens a link in the background, as everywhere in Lilo.
-    private func follow(_ navigation: StitchScriptPage.Navigation, index: Int) {
-        switch navigation.kind {
-        case STITCH_NAVIGATION_TRAVERSE:
-            run { _ = try page?.go(Int32(navigation.target) ?? 0) }
-        case STITCH_NAVIGATION_LINK, STITCH_NAVIGATION_OPEN, STITCH_NAVIGATION_FORM:
-            // A window the page opened without the user's click is refused, as WebKit's popup blocking does.
-            guard navigation.isUser, let url = URL(string: navigation.url) else { return }
-            let meta = lastModifiers & UInt32(STITCH_MODIFIER_META) != 0
-            onOpen?(self, url, index, meta && lastModifiers & UInt32(STITCH_MODIFIER_SHIFT) == 0)
-        default:
-            Self.logger.info("stitch tab: navigation kind \(navigation.kind.rawValue) not followed yet")
+    /// A link or window for another browsing context, opened as a tab where the page asks, or a link to save.
+    private func open(_ event: StitchEvent) {
+        let request = unsafe StitchRequest(event.reply)
+        guard let url = unsafe URL(string: StitchHostedPage.string(event.url)) else { return }
+        let (disposition, isUser) = unsafe (event.disposition, event.user_gesture)
+        if disposition == STITCH_DISPOSITION_SAVE_TO_DISK.rawValue {
+            onSaveLink?(self, url, unsafe StitchHostedPage.string(event.name))
+            return
         }
+        let opens = [STITCH_DISPOSITION_FOREGROUND_TAB, STITCH_DISPOSITION_BACKGROUND_TAB, STITCH_DISPOSITION_NEW_WINDOW, STITCH_DISPOSITION_POPUP]
+        guard opens.contains(where: { $0.rawValue == disposition }) else { return }
+        onOpen?(self, url, request, disposition == STITCH_DISPOSITION_BACKGROUND_TAB.rawValue, isUser)
     }
 
     // MARK: Frames
@@ -421,40 +460,7 @@ final class StitchTabView: NSView {
             run { tip = try page.pointerTitle() }
             if toolTip ?? "" != tip { toolTip = tip.isEmpty ? nil : tip }
         }
-        if let wake, wake.changed & UInt32(STITCH_CHANGED_ICONS) != 0, let page, let onIcons {
-            var icons: [StitchHostedPage.Icon] = []
-            run { icons = try page.icons() }
-            if !icons.isEmpty { onIcons(self, icons) }
-        }
-        if let wake, wake.changed & UInt32(STITCH_CHANGED_DIALOG) != 0, !isDialogAsked, let page {
-            var dialog: StitchHostedPage.Dialog?
-            run { dialog = try page.dialog() }
-            if let dialog {
-                isDialogAsked = true
-                if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
-            }
-        }
-        if let wake, wake.asks & UInt32(STITCH_ASK_PERMISSION_REQUESTS) != 0, let page {
-            var requests: [StitchHostedPage.PermissionRequest] = []
-            run { while let request = try page.takePermissionRequest() { requests.append(request) } }
-            if let onPermissionRequests {
-                if !requests.isEmpty { onPermissionRequests(self, requests) }
-            } else {
-                for request in requests { run { try page.answerPermissionRequest(request.id, STITCH_PERMISSION_DISMISS) } }
-            }
-        }
-        if let wake, wake.changed & UInt32(STITCH_CHANGED_CONTEXT_MENU) != 0, let page {
-            var menu: StitchHostedPage.ContextMenu?
-            run { menu = try page.takeContextMenu() }
-            // The menu tracks the mouse in a loop of its own: never inside the session's pump or a frame.
-            if let menu, let onContextMenu { DispatchQueue.main.async { [weak self] in if let self { onContextMenu(self, menu) } } }
-        }
-        if let wake, wake.changed & UInt32(STITCH_CHANGED_FIND) != 0, let page {
-            var result: (matches: Int, active: Int)?
-            run { result = try page.findResult() }
-            if let result, !findingQuery.isEmpty { onFind?(self, findingQuery, result.matches, result.active) }
-        }
-        if let wake, wake.changed & UInt32(STITCH_CHANGED_BEFORE_UNLOAD) != 0, let page {
+        if let wake, wake.changed & UInt32(STITCH_WAKE_CHANGED_BEFORE_UNLOAD) != 0, let page {
             var leave: Bool?
             run { leave = try page.beforeUnloadResult() }
             if let leave {
@@ -725,7 +731,6 @@ final class StitchTabView: NSView {
     }
 
     private func send(_ input: StitchScriptPage.Input) {
-        lastModifiers = input.modifiers
         run { try page?.input(input) }
         schedule()
     }

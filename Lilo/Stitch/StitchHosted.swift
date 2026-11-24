@@ -7,26 +7,65 @@ import WebKit
 
 private let logger = Logger(liloCategory: "stitch")
 
-/// The network of a profile's Stitch tabs: one session per website data store, made with its first tab and destroyed
-/// with its last, so a profile that never opens one pays nothing. Its pages run in sandboxed `stitch-helper` processes;
-/// it runs only when its descriptor is readable or at the deadline its pump gives.
+/// A request of a page or a profile waiting on Lilo, answered once; one dropped unanswered gets Chrome's default.
 @MainActor
-final class StitchSessionRef {
-    let handle: StitchSession
+final class StitchRequest {
+    private var reply: StitchReply
+
+    init(_ reply: StitchReply) { self.reply = reply }
+
+    /// A STITCH_DECISION_*: `text` is a prompt's answer, a path, a user or JSON, `secret` a password.
+    func answer(_ decision: UInt32, text: String = "", secret: String = "") {
+        guard reply.raw != 0 else { return }
+        let status = text.withCString { text in
+            secret.withCString { secret in
+                var answer = unsafe StitchAnswer()
+                unsafe answer.decision = decision
+                unsafe answer.text = StitchText(text: text, length: strlen(text))
+                unsafe answer.secret = StitchText(text: secret, length: strlen(secret))
+                return unsafe stitch_reply(reply, &answer)
+            }
+        }
+        reply = StitchReply()
+        // A request of a page or profile gone meanwhile is gone with it.
+        if status != STITCH_STATUS_OK, status != STITCH_STATUS_GONE { logger.error("stitch reply: status \(status.rawValue)") }
+    }
+
+    /// The reply for the call that answers it itself (a page opening a new-page request): nil once answered.
+    func take() -> StitchReply? {
+        guard reply.raw != 0 else { return nil }
+        defer { reply = StitchReply() }
+        return reply
+    }
+
+    isolated deinit {
+        if reply.raw != 0 { _ = unsafe stitch_reply(reply, nil) }
+    }
+}
+
+/// A profile's network and storage for its Stitch tabs: one per website data store, made with its first tab and destroyed
+/// with its last, so a profile that never opens one pays nothing. Its pages run in sandboxed `stitch-helper` processes on
+/// the engine's thread, which pushes what changed to the main queue: nothing runs here between two of its updates.
+@MainActor
+@safe final class StitchSessionRef {
+    private(set) var handle = StitchProfile()
     /// The website data store it serves.
     let identifier: String
-    private var source: DispatchSourceRead?
-    private var timer: DispatchSourceTimer?
-    /// The views of its pages, told after each pump.
-    private let tabs = NSHashTable<StitchTabView>.weakObjects()
+    /// The pages of the profile, which its updates go to.
+    private var pages: [UInt64: WeakPage] = [:]
     /// What each saved download is told when the engine reports its progress.
-    private var downloads: [UInt64: (StitchDownloadProgress) -> Void] = [:]
+    private var downloads: [UInt64: (StitchEvent) -> Void] = unsafe [:]
     /// The sites whose policy Lilo set, so a site the settings no longer name gets its policy removed.
     var policySites: Set<String> = []
     /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
     var filtersHash = ""
-    /// The extensions loaded, by Lilo's id, as last loaded; Stitch's own id for each.
+    /// The extensions loaded, by Lilo's id, as last loaded; Stitch's own id for each, empty while it loads.
     private var extensions: [String: (load: StitchExtensionLoad, stitchId: String)] = [:]
+    /// The extensions last asked for, applied again as each load ends.
+    private var wantedExtensions: [String: StitchExtensionLoad] = [:]
+    /// The loads under way, by their tag, for Lilo's id.
+    private var extensionLoads: [UInt64: String] = [:]
+    private var nextTag: UInt64 = 1
     /// The observers that keep `extensions` in step with the profile's.
     var extensionObservers: [NSObjectProtocol] = []
     /// The profile whose extensions the session runs.
@@ -43,6 +82,7 @@ final class StitchSessionRef {
     private static var sessions: [String: Weak] = [:]
 
     private struct Weak { weak var session: StitchSessionRef? }
+    private struct WeakPage { weak var page: StitchHostedPage? }
 
     /// The key sealing the profiles' Stitch cookies, made once and kept in the keychain as Chrome keeps its Safe Storage
     /// key. When the keychain cannot give or keep it, a key for this run alone: those cookies do not outlive the app.
@@ -77,16 +117,34 @@ final class StitchSessionRef {
         Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("stitch-helper").path ?? ""
     }
 
-    /// Whether this build can run Stitch tabs: a library with hosted pages, and the helper beside the app.
-    static var isAvailable: Bool {
-        StitchContextRef.isUsable && stitch_features() & UInt64(STITCH_FEATURE_HOSTED) != 0
-            && FileManager.default.isExecutableFile(atPath: helperPath)
-    }
+    /// Whether this build can run Stitch tabs: the helper is beside the app.
+    static var isAvailable: Bool { FileManager.default.isExecutableFile(atPath: helperPath) }
 
-    /// The session of the store `identifier`: on disk under `directory` for a persistent store, nil for a private one.
+    /// The process's Stitch thread, which runs every profile and page: made with the first profile, kept for the app's life.
+    private static let engine: StitchEngine? = {
+        let helper = helperPath
+        var engine = StitchEngine()
+        let status = helper.withCString { text in
+            var config = unsafe StitchEngineConfig()
+            unsafe config.helper_path = StitchText(text: text, length: helper.utf8.count)
+            unsafe config.queue.post = { _, work, arg in
+                guard let work = unsafe work else { return }
+                let arg = UInt(bitPattern: arg)
+                DispatchQueue.main.async { unsafe work(UnsafeMutableRawPointer(bitPattern: arg)) }
+            }
+            return unsafe stitch_engine_create(&config, &engine)
+        }
+        guard status == STITCH_STATUS_OK else {
+            logger.error("stitch engine create: status \(status.rawValue)")
+            return nil
+        }
+        return engine
+    }()
+
     /// The sessions that have pages now.
     static var live: [StitchSessionRef] { sessions.values.compactMap(\.session) }
 
+    /// The session of the store `identifier`: on disk under `directory` for a persistent store, nil for a private one.
     static func shared(identifier: String, directory: URL?) throws -> StitchSessionRef {
         if let session = sessions[identifier]?.session { return session }
         let session = try StitchSessionRef(identifier: identifier, directory: directory)
@@ -96,47 +154,89 @@ final class StitchSessionRef {
 
     private init(identifier: String, directory: URL?) throws {
         self.identifier = identifier
-        guard Self.isAvailable else { throw StitchError(status: STITCH_ERROR_UNSUPPORTED, message: "no hosted Stitch in this build") }
-        let helper = Self.helperPath, profile = directory?.path ?? ""
+        guard Self.isAvailable, let engine = Self.engine else {
+            throw StitchError(status: STITCH_STATUS_UNSUPPORTED, message: "no Stitch engine in this build")
+        }
+        let profile = directory?.path ?? ""
         let key = directory == nil ? [] : Self.cookieKey
-        var handle: StitchSession = 0
-        let status = helper.withCString { helperText in
-            profile.withCString { profileText in
-                unsafe key.withUnsafeBufferPointer { keyBytes in
-                    // Lilo's content blocker gives the session its lists: no filter image of the engine's own.
-                    var options = unsafe StitchSessionOptions(
-                        size: UInt32(MemoryLayout<StitchSessionOptions>.stride),
-                        helper: StitchText(text: helperText, length: helper.utf8.count),
-                        profile: StitchText(text: profileText, length: profile.utf8.count),
-                        policy: nil, policy_user: nil,
-                        flags: UInt32(STITCH_SESSION_REMOTE) | UInt32(STITCH_SESSION_NO_FILTERS) | UInt32(STITCH_SESSION_ASK_CREDENTIALS)
-                            | UInt32(STITCH_SESSION_EXTENSION_HOST),
-                        external_schemes: StitchText(), hsts_preload: StitchText(),
-                        cookie_key: keyBytes.baseAddress, cookie_key_length: keyBytes.count
-                    )
-                    return unsafe stitch_session_create(&options, &handle)
+        var handle = StitchProfile()
+        let status = profile.withCString { profileText in
+            unsafe key.withUnsafeBufferPointer { keyBytes in
+                var config = unsafe StitchProfileConfig()
+                unsafe config.directory = StitchText(text: profileText, length: profile.utf8.count)
+                unsafe config.flags = UInt32(STITCH_PROFILE_REMOTE) | UInt32(STITCH_PROFILE_ASK_CREDENTIALS) | UInt32(STITCH_PROFILE_EXTENSION_HOST)
+                unsafe config.cookie_key = keyBytes.baseAddress
+                unsafe config.cookie_key_length = keyBytes.count
+                // The profile is destroyed before this object goes: no update comes after.
+                unsafe config.delegate.context = Unmanaged.passUnretained(self).toOpaque()
+                unsafe config.delegate.update = { context, update in
+                    guard let context = unsafe context, let update = unsafe update else { return }
+                    MainActor.assumeIsolated {
+                        unsafe Unmanaged<StitchSessionRef>.fromOpaque(context).takeUnretainedValue().apply(update.pointee)
+                    }
                 }
+                return unsafe stitch_profile_create(engine, &config, &handle)
             }
         }
         try StitchError.check(status)
         self.handle = handle
-        var fd: Int32 = -1
-        try StitchError.check(unsafe stitch_session_fd(handle, &fd))
-        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
-        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.pump() } }
-        source.resume()
-        self.source = source
     }
 
     isolated deinit {
         extensionObservers.forEach(NotificationCenter.default.removeObserver)
-        source?.cancel()
-        timer?.cancel()
-        let status = stitch_session_destroy(handle)
-        if status != STITCH_OK { logger.error("stitch session destroy: status \(status.rawValue)") }
+        let status = stitch_profile_destroy(handle)
+        if status != STITCH_STATUS_OK { logger.error("stitch profile destroy: status \(status.rawValue)") }
     }
 
-    func add(_ tab: StitchTabView) { tabs.add(tab) }
+    func add(_ page: StitchHostedPage) { pages[page.handle] = WeakPage(page: page) }
+    func remove(_ page: StitchHostedPage) { pages[page.handle] = nil }
+
+    /// A page's update goes to its page; the profile's own carries its requests.
+    private func apply(_ update: StitchUpdate) {
+        guard unsafe update.view.raw == 0 else {
+            unsafe pages[update.view.raw]?.page?.apply(update)
+            return
+        }
+        for unsafe event in unsafe UnsafeBufferPointer(start: update.events, count: update.event_count) {
+            switch unsafe event.kind {
+            case UInt32(STITCH_EVENT_DOWNLOAD_PROGRESS):
+                guard let report = unsafe downloads[event.id] else { continue }
+                if unsafe event.download_state == UInt32(STITCH_DOWNLOAD_DONE) || event.download_state == UInt32(STITCH_DOWNLOAD_FAILED) {
+                    unsafe cancelDownload(event.id)
+                }
+                unsafe report(event)
+            case UInt32(STITCH_EVENT_CREDENTIALS): unsafe challenge(event)
+            case UInt32(STITCH_EVENT_EXTENSION_CALL), UInt32(STITCH_EVENT_EXTENSION_NOTICE): unsafe extensionAsk(event)
+            case UInt32(STITCH_EVENT_DONE): unsafe done(event)
+            // No client certificate picker on Stitch tabs: unanswered, the load ends on its SslClientAuthCertNeeded error page
+            // and the host's next request asks again.
+            default: break
+            }
+        }
+    }
+
+    /// A tagged call ended: an extension's load, or the profile's build (tag 0), which failed.
+    private func done(_ event: StitchEvent) {
+        let error = unsafe StitchHostedPage.string(event.error.message)
+        guard let id = unsafe extensionLoads.removeValue(forKey: event.id) else {
+            if unsafe event.id == 0 { logger.error("stitch profile could not be built: \(error, privacy: .public)") }
+            return
+        }
+        guard unsafe event.error.domain == UInt32(STITCH_ERROR_DOMAIN_NONE) else {
+            logger.error("stitch extension load \(id, privacy: .public): \(error, privacy: .public)")
+            extensions[id] = nil
+            return
+        }
+        let stitchId = unsafe StitchHostedPage.string(event.name)
+        guard extensions[id] != nil else {
+            // Unloaded while it loaded.
+            let status = unsafe stitch_profile_remove_extension(handle, stitchId, stitchId.utf8.count)
+            if status != STITCH_STATUS_OK { logger.error("stitch extension remove: status \(status.rawValue)") }
+            return
+        }
+        extensions[id]?.stitchId = stitchId
+        setExtensions(wantedExtensions)
+    }
 
     /// The work waiting for WebKit's cookies to be imported (`importCookies`), nil when none is under way, so a new
     /// session's first request already carries them.
@@ -152,9 +252,6 @@ final class StitchSessionRef {
     func importCookies(from store: WKHTTPCookieStore) {
         guard cookieWaiters == nil else { return }
         cookieWaiters = []
-        #if DEBUG
-        let start = ContinuousClock.now
-        #endif
         store.getAllCookies { [weak self] cookies in
             guard let self else { return }
             var texts: [String] = []
@@ -164,7 +261,6 @@ final class StitchSessionRef {
                 texts += [cookie.name, cookie.value, cookie.domain, cookie.path,
                           partition.isEmpty || partition.contains("://") ? partition : "https://" + partition]
             }
-            var imported = 0
             let status = unsafe texts.withUTF8Texts { text in
                 let list = unsafe cookies.enumerated().map { index, cookie in
                     let sameSite = switch cookie.sameSitePolicy?.rawValue.lowercased() {
@@ -183,12 +279,10 @@ final class StitchSessionRef {
                         flags: flags, same_site: UInt32(sameSite)
                     )
                 }
-                return unsafe stitch_session_import_cookies(handle, list, list.count, &imported)
+                return unsafe stitch_profile_import_cookies(handle, list, list.count, 0)
             }
-            if status != STITCH_OK { logger.error("stitch cookie import: status \(status.rawValue)") }
-            #if DEBUG
-            logger.debug("stitch cookie import: \(imported) of \(cookies.count) in \(ContinuousClock.now - start)")
-            #endif
+            if status != STITCH_STATUS_OK { logger.error("stitch cookie import: status \(status.rawValue)") }
+            // The engine takes its calls in order: a page made from now on finds the cookies in.
             let waiters = cookieWaiters ?? []
             cookieWaiters = nil
             waiters.forEach { $0() }
@@ -198,28 +292,33 @@ final class StitchSessionRef {
     /// Loads the extensions of `wanted` the session lacks or has another version of, and removes the others: pages
     /// loaded from now on run them.
     func setExtensions(_ wanted: [String: StitchExtensionLoad]) {
+        wantedExtensions = wanted
         for (id, loaded) in extensions {
             if let load = wanted[id], load.path == loaded.load.path, load.version == loaded.load.version, load.flags == loaded.load.flags { continue }
-            let status = unsafe stitch_session_remove_extension(handle, loaded.stitchId, loaded.stitchId.utf8.count)
-            if status != STITCH_OK { logger.error("stitch extension remove: status \(status.rawValue)") }
+            // One still loading is removed when its load ends.
+            if !loaded.stitchId.isEmpty {
+                let status = unsafe stitch_profile_remove_extension(handle, loaded.stitchId, loaded.stitchId.utf8.count)
+                if status != STITCH_STATUS_OK { logger.error("stitch extension remove: status \(status.rawValue)") }
+            }
             extensions[id] = nil
             extensionMenus[id] = nil
         }
         for (id, load) in wanted {
             if extensions[id] == nil {
-                var stitchId = [UInt8](repeating: 0, count: 32)
-                do {
-                    try StitchError.check(unsafe stitch_session_load_extension(handle, load.path, load.path.utf8.count, load.flags, &stitchId))
-                } catch {
-                    logger.error("stitch extension load \(id, privacy: .public): \(String(describing: error), privacy: .public)")
+                let tag = nextTag
+                nextTag += 1
+                let status = unsafe stitch_profile_load_extension(handle, load.path, load.path.utf8.count, load.flags, tag)
+                guard status == STITCH_STATUS_OK else {
+                    logger.error("stitch extension load \(id, privacy: .public): status \(status.rawValue)")
                     continue
                 }
+                extensionLoads[tag] = id
                 // Stitch starts with user scripts off.
-                extensions[id] = (StitchExtensionLoad(path: load.path, version: load.version, flags: load.flags, userScripts: false), String(bytes: stitchId, encoding: .utf8) ?? "")
+                extensions[id] = (StitchExtensionLoad(path: load.path, version: load.version, flags: load.flags, userScripts: false), "")
             }
-            guard let loaded = extensions[id], loaded.load.userScripts != load.userScripts else { continue }
-            let status = unsafe stitch_session_set_extension_user_scripts(handle, loaded.stitchId, loaded.stitchId.utf8.count, load.userScripts ? 1 : 0)
-            if status != STITCH_OK { logger.error("stitch extension user scripts: status \(status.rawValue)") }
+            guard let loaded = extensions[id], !loaded.stitchId.isEmpty, loaded.load.userScripts != load.userScripts else { continue }
+            let status = unsafe stitch_profile_set_extension_user_scripts(handle, loaded.stitchId, loaded.stitchId.utf8.count, load.userScripts ? 1 : 0)
+            if status != STITCH_STATUS_OK { logger.error("stitch extension user scripts: status \(status.rawValue)") }
             extensions[id]?.load.userScripts = load.userScripts
         }
     }
@@ -229,7 +328,7 @@ final class StitchSessionRef {
     /// An extension call that needs Lilo's interface: `extensionId` is Lilo's id, `args` the call's arguments as the
     /// extension gave them, `tab` the calling page's tab id (-1 for a background). A notice takes no answer.
     struct ExtensionAsk {
-        let token: UInt64
+        let request: StitchRequest
         let extensionId: String
         let name: String
         let args: [Any]
@@ -237,43 +336,41 @@ final class StitchSessionRef {
         let isNotice: Bool
     }
 
-    private func takeExtensionAsks() {
-        var taken = unsafe StitchExtensionAsk()
-        while unsafe stitch_session_take_extension_ask(handle, &taken) == STITCH_OK {
-            let (stitchId, name, args) = unsafe (StitchHostedPage.string(taken.extension), StitchHostedPage.string(taken.name), StitchHostedPage.string(taken.args))
-            let (token, tab, isNotice) = unsafe (taken.token, taken.tab, taken.notice != 0)
-            guard let id = extensions.first(where: { $0.value.stitchId == stitchId })?.key, let onExtensionAsk else {
-                if !isNotice { failExtensionAsk(token, "\(name) is not available") }
-                continue
-            }
-            let values = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [Any] ?? []
-            onExtensionAsk(self, ExtensionAsk(token: token, extensionId: id, name: name, args: values, tab: tab, isNotice: isNotice))
+    private func extensionAsk(_ event: StitchEvent) {
+        let (stitchId, name, args) = unsafe (StitchHostedPage.string(event.name), StitchHostedPage.string(event.method), StitchHostedPage.string(event.text))
+        let request = unsafe StitchRequest(event.reply)
+        let isNotice = unsafe event.kind == UInt32(STITCH_EVENT_EXTENSION_NOTICE)
+        guard let id = extensions.first(where: { $0.value.stitchId == stitchId })?.key, let onExtensionAsk else {
+            if !isNotice { failExtensionAsk(request, "\(name) is not available") }
+            return
         }
+        let values = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [Any] ?? []
+        unsafe onExtensionAsk(self, ExtensionAsk(request: request, extensionId: id, name: name, args: values, tab: event.tab, isNotice: isNotice))
     }
 
-    /// Answers ask `token` with `result`, any JSON value; nil is `null`.
-    func answerExtensionAsk(_ token: UInt64, _ result: Any?) {
-        let data = (try? JSONSerialization.data(withJSONObject: result ?? NSNull(), options: .fragmentsAllowed)) ?? Data("null".utf8)
-        let status = unsafe data.withUnsafeBytes { unsafe stitch_session_answer_extension_ask(handle, token, $0.baseAddress, $0.count, 0) }
-        if status != STITCH_OK { logger.error("stitch extension answer: status \(status.rawValue)") }
+    /// Answers `request` with `result`, any JSON value; nil is `null`.
+    func answerExtensionAsk(_ request: StitchRequest, _ result: Any?) {
+        let json = (try? JSONSerialization.data(withJSONObject: result ?? NSNull(), options: .fragmentsAllowed)).flatMap { String(bytes: $0, encoding: .utf8) }
+        request.answer(UInt32(STITCH_DECISION_ALLOW), text: json ?? "null")
     }
 
-    /// Fails ask `token` with `message`, the call's lastError.
-    func failExtensionAsk(_ token: UInt64, _ message: String) {
-        let status = unsafe message.withCString { unsafe stitch_session_answer_extension_ask(handle, token, $0, message.utf8.count, 1) }
-        if status != STITCH_OK { logger.error("stitch extension answer: status \(status.rawValue)") }
+    /// Fails `request` with `message`, the call's lastError.
+    func failExtensionAsk(_ request: StitchRequest, _ message: String) {
+        request.answer(UInt32(STITCH_DECISION_DENY), text: message)
     }
 
     /// Dispatches Lilo's event `name` (as "action.onClicked") with `args` to the extension of Lilo's `id`: false when it is
     /// not loaded here or may not hear it.
     @discardableResult
     func extensionEvent(_ id: String, _ name: String, _ args: [Any]) -> Bool {
-        guard let stitchId = extensions[id]?.stitchId,
+        guard let stitchId = extensions[id]?.stitchId, !stitchId.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: args) else { return false }
         let status = unsafe data.withUnsafeBytes { bytes in
-            unsafe stitch_session_extension_event(handle, stitchId, stitchId.utf8.count, name, name.utf8.count, bytes.baseAddress, bytes.count)
+            unsafe stitch_profile_extension_event(
+                handle, stitchId, stitchId.utf8.count, name, name.utf8.count, bytes.baseAddress, bytes.count
+            )
         }
-        return status == STITCH_OK
+        return status == STITCH_STATUS_OK
     }
 
     /// The tabs' order, activation or window changed: their state reaches the engine once, at the end of the turn.
@@ -287,63 +384,50 @@ final class StitchSessionRef {
         }
     }
 
-    /// Blocks with `lists` (Adblock Plus syntax), compiled in the call; none blocks nothing.
+    /// Blocks with `lists` (Adblock Plus syntax), compiled on the engine's threads; none blocks nothing.
     func setFilters(_ lists: [String]) throws {
-        let status = unsafe lists.withUTF8Texts { texts in unsafe stitch_session_set_filters(handle, texts.baseAddress, texts.count) }
+        let status = unsafe lists.withUTF8Texts { texts in unsafe stitch_profile_set_filters(handle, texts.baseAddress, texts.count) }
         try StitchError.check(status)
     }
 
     /// The policy of `site` and its subdomains, the session's own for an empty site; nil removes it.
     func setSitePolicy(_ site: String, _ policy: StitchSitePolicy?) throws {
         let status = if var policy {
-            unsafe stitch_session_set_site_policy(handle, site, site.utf8.count, &policy)
+            unsafe stitch_profile_set_site_policy(handle, site, site.utf8.count, &policy)
         } else {
-            unsafe stitch_session_set_site_policy(handle, site, site.utf8.count, nil)
+            unsafe stitch_profile_set_site_policy(handle, site, site.utf8.count, nil)
         }
         try StitchError.check(status)
     }
 
     /// The user's languages, BCP 47 tags, most preferred first.
     func setLanguages(_ languages: [String]) throws {
-        let status = unsafe languages.withUTF8Texts { texts in unsafe stitch_session_set_languages(handle, texts.baseAddress, texts.count) }
+        let status = unsafe languages.withUTF8Texts { texts in unsafe stitch_profile_set_languages(handle, texts.baseAddress, texts.count) }
         try StitchError.check(status)
     }
 
     func setMinimumFontSize(_ size: Int) throws {
         var fonts = unsafe StitchFonts()
-        unsafe fonts.size = UInt32(MemoryLayout<StitchFonts>.stride)
         unsafe fonts.minimum_size = UInt32(min(max(size, 0), 72))
-        try StitchError.check(unsafe stitch_session_set_fonts(handle, &fonts))
+        try StitchError.check(unsafe stitch_profile_set_fonts(handle, &fonts))
     }
 
-    /// Writes download `id` to a new file at `path`; `progress` hears each change the engine reports, until it ends.
-    func saveDownload(_ id: UInt64, to path: String, progress: @escaping (StitchDownloadProgress) -> Void) throws {
-        try StitchError.check(unsafe stitch_session_save_download(handle, id, path, path.utf8.count))
-        downloads[id] = progress
+    /// Writes `download` to a new file at `path`; `progress` hears each change the engine reports, until it ends.
+    func saveDownload(_ download: StitchHostedPage.Download, to path: String, progress: @escaping (StitchEvent) -> Void) {
+        download.request.answer(UInt32(STITCH_DECISION_ALLOW), text: path)
+        unsafe downloads[download.id] = unsafe progress
     }
 
     /// Stops download `id`, deleting its file unless it is done, and forgets it.
     func cancelDownload(_ id: UInt64) {
-        downloads[id] = nil
-        let status = stitch_session_cancel_download(handle, id)
-        if status != STITCH_OK, status != STITCH_ERROR_NOT_FOUND { logger.error("stitch download cancel: status \(status.rawValue)") }
-    }
-
-    private func takeDownloadUpdates() {
-        var (ids, count): (UnsafePointer<UInt64>?, Int) = (nil, 0)
-        guard unsafe stitch_session_take_download_updates(handle, &ids, &count) == STITCH_OK, let ids = unsafe ids, count > 0 else { return }
-        for id in unsafe Array(UnsafeBufferPointer(start: ids, count: count)) {
-            var progress = StitchDownloadProgress()
-            progress.size = UInt32(MemoryLayout<StitchDownloadProgress>.stride)
-            guard unsafe stitch_session_download_progress(handle, id, &progress) == STITCH_OK, let report = downloads[id] else { continue }
-            if progress.state == STITCH_DOWNLOAD_DONE || progress.state == STITCH_DOWNLOAD_FAILED { cancelDownload(id) }
-            report(progress)
-        }
+        unsafe downloads[id] = nil
+        let status = stitch_profile_cancel_download(handle, id)
+        if status != STITCH_STATUS_OK { logger.error("stitch download cancel: status \(status.rawValue)") }
     }
 
     /// A server's or a proxy's request for credentials, asked by the tab whose page has its origin.
     struct Challenge {
-        let token: UInt64
+        let request: StitchRequest
         let url: URL
         let realm: String
         let isProxy: Bool
@@ -351,64 +435,24 @@ final class StitchSessionRef {
         let isRetry: Bool
     }
 
-    /// Hands each challenge to the tab of its origin, else to a loading tab; one no tab takes is answered without
+    /// Hands the challenge to the tab of its origin, else to a loading tab; one no tab takes is answered without
     /// credentials, its 401 the response.
-    private func takeChallenges() {
-        var taken = unsafe StitchAuthChallenge()
-        while unsafe stitch_session_take_challenge(handle, &taken) == STITCH_OK {
-            let (url, realm) = unsafe (
-                URL(string: String(bytes: UnsafeRawBufferPointer(start: taken.url.text, count: taken.url.length), encoding: .utf8) ?? ""),
-                String(bytes: UnsafeRawBufferPointer(start: taken.realm.text, count: taken.realm.length), encoding: .utf8) ?? ""
-            )
-            let (token, isProxy) = unsafe (taken.token, taken.proxy != 0)
-            let origin = { (url: URL?) in url.map { "\($0.scheme ?? "")://\($0.host() ?? ""):\($0.port ?? 0)" } }
-            let views = tabs.allObjects
-            guard let url, let view = views.first(where: { origin($0.url) == origin(url) }) ?? views.first(where: \.isLoading),
-                  let ask = view.onCredentials else {
-                answerChallenge(token, user: nil, password: "")
-                continue
-            }
-            let key = "\(origin(url) ?? "") \(realm)"
-            let isRetry = !answeredRealms.insert(key).inserted
-            ask(view, Challenge(token: token, url: url, realm: realm, isProxy: isProxy, isRetry: isRetry))
-        }
+    private func challenge(_ event: StitchEvent) {
+        let (url, realm) = unsafe (URL(string: StitchHostedPage.string(event.url)), StitchHostedPage.string(event.text))
+        let request = unsafe StitchRequest(event.reply)
+        let origin = { (url: URL?) in url.map { "\($0.scheme ?? "")://\($0.host() ?? ""):\($0.port ?? 0)" } }
+        let tabs = pages.values.compactMap { $0.page?.tab }
+        guard let url, let tab = tabs.first(where: { origin($0.url) == origin(url) }) ?? tabs.first(where: \.isLoading),
+              let ask = tab.onCredentials else { return request.answer(UInt32(STITCH_DECISION_DENY)) }
+        let key = "\(origin(url) ?? "") \(realm)"
+        let isRetry = !answeredRealms.insert(key).inserted
+        unsafe ask(tab, Challenge(request: request, url: url, realm: realm, isProxy: event.proxy, isRetry: isRetry))
     }
 
-    /// Sends the request of challenge `token` again with the credentials, or without them for a nil `user`.
-    func answerChallenge(_ token: UInt64, user: String?, password: String) {
-        let name = user ?? ""
-        let status = name.withCString { userText in
-            password.withCString { passwordText in
-                unsafe stitch_session_answer_challenge(
-                    handle, token, StitchText(text: userText, length: name.utf8.count),
-                    StitchText(text: passwordText, length: password.utf8.count), user == nil ? 1 : 0
-                )
-            }
-        }
-        if status != STITCH_OK { logger.error("stitch challenge answer: status \(status.rawValue)") }
-    }
-
-    /// Runs the network and the helpers' replies, then lets each page take what came; arms the deadline the pump gives.
-    func pump() {
-        var at: UInt64 = 0
-        let status = unsafe stitch_session_pump(handle, StitchScriptPage.now, &at)
-        if status != STITCH_OK { logger.error("stitch session pump: status \(status.rawValue)") }
-        for tab in tabs.allObjects { tab.sessionDidPump() }
-        if !downloads.isEmpty { takeDownloadUpdates() }
-        takeChallenges()
-        if !extensions.isEmpty { takeExtensionAsks() }
-        guard at != 0 else {
-            timer?.cancel()
-            timer = nil
-            return
-        }
-        if timer == nil {
-            let timer = DispatchSource.makeTimerSource(queue: .main)
-            timer.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.pump() } }
-            timer.resume()
-            self.timer = timer
-        }
-        timer?.schedule(deadline: DispatchTime(uptimeNanoseconds: max(at, StitchScriptPage.now)), leeway: .milliseconds(2))
+    /// Sends the request of the challenge again with the credentials, or without them for a nil `user`.
+    func answerChallenge(_ challenge: Challenge, user: String?, password: String) {
+        guard let user else { return challenge.request.answer(UInt32(STITCH_DECISION_DENY)) }
+        challenge.request.answer(UInt32(STITCH_DECISION_ALLOW), text: user, secret: password)
     }
 }
 
@@ -421,51 +465,113 @@ struct StitchExtensionLoad: Equatable {
     var userScripts: Bool
 }
 
-/// A web page in a helper of a session: the subset of the page calls a hosted page answers, and its navigation.
+/// A web page in a helper of a session: what its updates told, and the page calls a hosted page answers.
 @MainActor
-final class StitchHostedPage {
+@safe final class StitchHostedPage {
+    /// The view's handle, which the page calls take.
     let handle: StitchPage
     /// Destroying the session destroys its pages: it lives as long as they do.
     let session: StitchSessionRef
     /// The element DevTools highlights, drawn over the page's frame while its window is open.
     var highlight: CALayer?
+    /// The tab showing the page, which its credentials are asked of.
+    weak var tab: StitchTabView?
+    /// Hears each update once the page's state took it: what changed and the page's events, borrowed for the call.
+    var onUpdate: ((StitchUpdate) -> Void)?
 
-    init(session: StitchSessionRef, url: String, width: Int, height: Int, scale: CGFloat) throws {
-        self.session = session
-        var viewport = Self.viewport(width: width, height: height, scale: scale)
-        var handle: StitchPage = 0
-        try StitchError.check(unsafe stitch_page_load_hosted(session.handle, url, url.utf8.count, &viewport, &handle))
-        self.handle = handle
-        self.viewport = (width, height, scale)
+    private(set) var url: String
+    private(set) var title = ""
+    private(set) var isLoading = true
+    private(set) var progress: Float = 0.1
+    private(set) var history = (index: 0, count: 1)
+    /// Why the last navigation failed, "<url>: <net error>", or why the helper ended; empty once one commits.
+    private(set) var failure = ""
+    /// The helper ended (crashed, hung, refused): nothing runs until the next load.
+    private(set) var hasEnded = false
+    private(set) var icons: [Icon] = []
+    /// The last find's matches and the active one's ordinal from 1.
+    private(set) var found = (matches: 0, active: 0)
+    /// When the current document first presented a frame and a contentful one, on the uptime clock; 0 until then.
+    private(set) var paint = (first: UInt64(0), contentful: UInt64(0))
+    /// The certificate error the document failed on, 0 for none, and the SHA-256 of its leaf.
+    private(set) var certificate = (error: Int32(0), leaf: [UInt8]())
+    /// The page's tab id as its session's extensions see it, nil until it has one.
+    private(set) var extensionTabId: Int32?
+    /// What waits for the engine to give the page its extension tab id.
+    private var extensionTabWaiters: [(Int32) -> Void] = []
+
+    /// Runs `body` with the page's extension tab id, at once or with the update that brings it; never if the page goes first.
+    func withExtensionTabId(_ body: @escaping (Int32) -> Void) {
+        if let extensionTabId { body(extensionTabId) } else { extensionTabWaiters.append(body) }
     }
 
-    /// Navigation `index` of the opener's last take, opened as a new page with the asking document's request and sandbox.
-    init(opening index: Int, of opener: StitchHostedPage, width: Int, height: Int, scale: CGFloat) throws {
-        session = opener.session
-        var viewport = Self.viewport(width: width, height: height, scale: scale)
-        var handle: StitchPage = 0
-        try StitchError.check(unsafe stitch_page_open_hosted(opener.handle, index, &viewport, &handle))
-        self.handle = handle
-        self.viewport = (width, height, scale)
+    /// `url` in a new helper, or the page a new-page `request` of another page opens, as the asking document's request.
+    init(session: StitchSessionRef, url: String, opening request: StitchRequest? = nil, width: Int, height: Int, scale: CGFloat) throws {
+        self.session = session
+        self.url = url
+        var config = unsafe StitchViewConfig()
+        unsafe config.profile = session.handle
+        unsafe config.viewport = Self.viewport(width: width, height: height, scale: scale)
+        if let reply = request?.take() { unsafe config.opener = reply }
+        var view = StitchView()
+        let status = url.withCString { text in
+            unsafe config.url = StitchText(text: text, length: url.utf8.count)
+            return unsafe stitch_view_create(&config, &view)
+        }
+        try StitchError.check(status)
+        handle = view.raw
+        viewport = (width, height, scale)
+        session.add(self)
     }
 
     isolated deinit {
-        let status = stitch_page_destroy(handle)
-        if status != STITCH_OK { logger.error("stitch hosted page destroy: status \(status.rawValue)") }
+        session.remove(self)
+        let status = stitch_view_destroy(StitchView(raw: handle))
+        if status != STITCH_STATUS_OK { logger.error("stitch view destroy: status \(status.rawValue)") }
     }
 
     private static func viewport(width: Int, height: Int, scale: CGFloat) -> StitchViewport {
         StitchViewport(
-            size: UInt32(MemoryLayout<StitchViewport>.stride), width: UInt32(max(width, 1)), height: UInt32(max(height, 1)),
-            scale: Float(scale), inset_top: 0, inset_right: 0, inset_bottom: 0, inset_left: 0
+            width: UInt32(max(width, 1)), height: UInt32(max(height, 1)), scale: Float(scale), inset_top: 0, inset_right: 0, inset_bottom: 0,
+            inset_left: 0
         )
     }
 
-    static func string(_ text: StitchText) -> String { unsafe string(text.text, text.length) }
+    static func string(_ text: StitchText) -> String {
+        guard let pointer = unsafe text.text else { return "" }
+        return unsafe String(bytes: UnsafeRawBufferPointer(start: pointer, count: text.length), encoding: .utf8) ?? ""
+    }
 
-    private static func string(_ text: UnsafePointer<CChar>?, _ length: Int) -> String {
-        guard let text = unsafe text else { return "" }
-        return unsafe String(bytes: UnsafeRawBufferPointer(start: text, count: length), encoding: .utf8) ?? ""
+    /// Takes what the update changed, then lets the tab hear it.
+    fileprivate func apply(_ update: StitchUpdate) {
+        let changed = unsafe update.changed
+        if changed & UInt32(STITCH_CHANGED_URL) != 0 { url = unsafe Self.string(update.url) }
+        if changed & UInt32(STITCH_CHANGED_TITLE) != 0 { title = unsafe Self.string(update.title) }
+        if changed & UInt32(STITCH_CHANGED_LOADING) != 0 { (isLoading, progress) = unsafe (update.loading, update.progress) }
+        if changed & UInt32(STITCH_CHANGED_HISTORY) != 0 { history = unsafe (Int(update.history_index), max(update.history_count, 1)) }
+        if changed & UInt32(STITCH_CHANGED_ERROR) != 0 {
+            hasEnded = unsafe update.error.domain == UInt32(STITCH_ERROR_DOMAIN_PROCESS)
+            failure = unsafe update.error.domain == UInt32(STITCH_ERROR_DOMAIN_NONE) ? "" : unsafe Self.string(update.error.message)
+        }
+        if changed & UInt32(STITCH_CHANGED_ICONS) != 0 {
+            icons = unsafe UnsafeBufferPointer(start: update.icons, count: update.icon_count).compactMap { icon in
+                unsafe URL(string: Self.string(icon.url)).map { unsafe Icon(url: $0, sizes: Self.string(icon.sizes), kind: icon.kind) }
+            }
+        }
+        if changed & UInt32(STITCH_CHANGED_FIND) != 0 { found = unsafe (Int(update.find_matches), Int(update.find_active)) }
+        if changed & UInt32(STITCH_CHANGED_PAINT) != 0 { paint = unsafe (update.first_paint_ns, update.first_contentful_paint_ns) }
+        if changed & UInt32(STITCH_CHANGED_SECURITY) != 0 {
+            certificate = unsafe (update.certificate.error, withUnsafeBytes(of: update.certificate.leaf_sha256) { unsafe Array($0) })
+        }
+        if changed & UInt32(STITCH_CHANGED_EXTENSION_TAB) != 0 {
+            extensionTabId = unsafe update.extension_tab_id < 0 ? nil : update.extension_tab_id
+            if let extensionTabId, !extensionTabWaiters.isEmpty {
+                let waiters = extensionTabWaiters
+                extensionTabWaiters = []
+                for waiter in waiters { waiter(extensionTabId) }
+            }
+        }
+        unsafe onUpdate?(update)
     }
 
     /// The page's size as last given: the same again sends nothing, as a helper remaps its surface on each resize.
@@ -501,18 +607,10 @@ final class StitchHostedPage {
     /// The page's own zoom in percent, 0 to follow its site's.
     func setZoom(percent: Int) throws { try StitchError.check(stitch_page_set_zoom(handle, UInt32(percent))) }
 
-    /// False past either end of the history.
-    func go(_ delta: Int32) throws -> Bool {
+    /// Past either end of the history the call does nothing.
+    func go(_ delta: Int32) throws {
         let status = stitch_page_go(handle, delta)
-        if status == STITCH_ERROR_NOT_FOUND { return false }
-        try StitchError.check(status)
-        return true
-    }
-
-    /// The page's tab id as its session's extensions see it, nil until it has one.
-    func extensionTabId() -> Int32? {
-        var id: Int32 = 0
-        return unsafe stitch_page_extension_tab_id(handle, &id) == STITCH_OK ? id : nil
+        if status != STITCH_STATUS_GONE { try StitchError.check(status) }
     }
 
     func setExtensionTab(_ tab: StitchExtensionTab) throws {
@@ -520,63 +618,21 @@ final class StitchHostedPage {
         try StitchError.check(unsafe stitch_page_set_extension_tab(handle, &tab))
     }
 
+    /// The page's wake as its last update left it: a frame wanted, the pointer's title, a beforeunload answer.
     func wake() throws -> StitchWake {
         var wake = StitchWake()
-        wake.size = UInt32(MemoryLayout<StitchWake>.stride)
         try StitchError.check(unsafe stitch_page_wake(handle, &wake))
         return wake
-    }
-
-    /// When the current document first presented a frame and a contentful one, on the uptime clock; 0 until then.
-    func paintTiming() throws -> StitchPaintTiming {
-        var timing = StitchPaintTiming()
-        timing.size = UInt32(MemoryLayout<StitchPaintTiming>.stride)
-        try StitchError.check(unsafe stitch_page_paint_timing(handle, &timing))
-        return timing
-    }
-
-    /// A STITCH_HOSTED_* state.
-    func state() throws -> UInt32 {
-        var state: UInt32 = 0
-        try StitchError.check(unsafe stitch_page_state(handle, &state))
-        return state
-    }
-
-    func url() throws -> String {
-        var (text, length): (UnsafePointer<CChar>?, Int) = (nil, 0)
-        try StitchError.check(unsafe stitch_page_url(handle, &text, &length))
-        return unsafe Self.string(text, length)
-    }
-
-    func title() throws -> String {
-        var (text, length): (UnsafePointer<CChar>?, Int) = (nil, 0)
-        try StitchError.check(unsafe stitch_page_title(handle, &text, &length))
-        return unsafe Self.string(text, length)
-    }
-
-    /// Why the helper stopped, or why the last navigation failed; empty once one commits.
-    func failure() throws -> String {
-        var (text, length): (UnsafePointer<CChar>?, Int) = (nil, 0)
-        try StitchError.check(unsafe stitch_page_failure(handle, &text, &length))
-        return unsafe Self.string(text, length)
-    }
-
-    /// The current entry, the number of entries, and whether a navigation is in flight.
-    func history() throws -> (index: Int, count: Int, navigating: Bool) {
-        var (index, count, navigating): (Int, Int, Int32) = (0, 0, 0)
-        try StitchError.check(unsafe stitch_page_history(handle, &index, &count, &navigating))
-        return (index, count, navigating != 0)
     }
 
     func pointerTitle() throws -> String {
         var title = unsafe StitchText()
         try StitchError.check(unsafe stitch_page_pointer_title(handle, &title))
-        return unsafe Self.string(title.text, title.length)
+        return unsafe Self.string(title)
     }
 
     func editState() throws -> StitchEditState {
         var state = StitchEditState()
-        state.size = UInt32(MemoryLayout<StitchEditState>.stride)
         try StitchError.check(unsafe stitch_page_edit_state(handle, &state))
         return state
     }
@@ -593,21 +649,6 @@ final class StitchHostedPage {
         let selection: String
     }
 
-    /// The context menu the last secondary press asks for, nil when none waits.
-    func takeContextMenu() throws -> ContextMenu? {
-        var menu = unsafe StitchContextMenu()
-        unsafe menu.size = UInt32(MemoryLayout<StitchContextMenu>.stride)
-        let status = unsafe stitch_page_take_context_menu(handle, &menu)
-        if status == STITCH_ERROR_NOT_FOUND { return nil }
-        try StitchError.check(status)
-        let link = unsafe Self.string(menu.link_url.text, menu.link_url.length), source = unsafe Self.string(menu.src_url.text, menu.src_url.length)
-        return unsafe ContextMenu(
-            point: CGPoint(x: CGFloat(menu.x), y: CGFloat(menu.y)), media: menu.media, isEditable: menu.editable != 0,
-            linkURL: link.isEmpty ? nil : URL(string: link), sourceURL: source.isEmpty ? nil : URL(string: source),
-            selection: Self.string(menu.selection_text.text, menu.selection_text.length)
-        )
-    }
-
     /// Finds `query` in the page; the same query and flags again move to the next match.
     func find(_ query: String, flags: UInt32) throws {
         let status = query.withCString { pointer in
@@ -616,149 +657,52 @@ final class StitchHostedPage {
         try StitchError.check(status)
     }
 
-    /// The last find's matches and the active one's ordinal from 1.
-    func findResult() throws -> (matches: Int, active: Int) {
-        var result = StitchFindResult()
-        result.size = UInt32(MemoryLayout<StitchFindResult>.stride)
-        try StitchError.check(unsafe stitch_page_find_result(handle, &result))
-        return (Int(result.matches), Int(result.active))
-    }
-
     /// Ends the find, its active match left selected.
     func stopFind() throws { try StitchError.check(stitch_page_stop_find(handle, 1, StitchScriptPage.now)) }
 
-    /// A dialog the page's script waits on: `kind` 0 alert, 1 confirm, 2 prompt, 3 leave the page.
     struct Icon {
         let url: URL
         let sizes: String
         let kind: UInt32
     }
 
-    /// The icons the document declares, then its /favicon.ico when it declares none.
-    func icons() throws -> [Icon] {
-        var icons: [Icon] = []
-        for index in 0... {
-            var icon = unsafe StitchIcon()
-            unsafe icon.size = UInt32(MemoryLayout<StitchIcon>.stride)
-            let status = unsafe stitch_page_icon(handle, index, &icon)
-            if status == STITCH_ERROR_NOT_FOUND { return icons }
-            try StitchError.check(status)
-            if let url = unsafe URL(string: Self.string(icon.url.text, icon.url.length)) {
-                icons.append(unsafe Icon(url: url, sizes: Self.string(icon.sizes.text, icon.sizes.length), kind: icon.kind))
-            }
-        }
-        return icons
-    }
-
+    /// A dialog the page's script waits on: `kind` a STITCH_DIALOG_KIND_*.
     struct Dialog {
         let kind: UInt32
         let message: String
         let defaultText: String
     }
 
-    /// The dialog the page waits on, nil when none.
-    func dialog() throws -> Dialog? {
-        var dialog = unsafe StitchDialog()
-        unsafe dialog.size = UInt32(MemoryLayout<StitchDialog>.stride)
-        let status = unsafe stitch_page_dialog(handle, &dialog)
-        if status == STITCH_ERROR_NOT_FOUND { return nil }
-        try StitchError.check(status)
-        return unsafe Dialog(
-            kind: dialog.kind, message: Self.string(dialog.message.text, dialog.message.length),
-            defaultText: Self.string(dialog.default_text.text, dialog.default_text.length)
-        )
-    }
-
-    /// Ends the dialog's wait: `text` is a prompt's answer.
-    func answerDialog(accepted: Bool, text: String?) throws {
-        let answer = text ?? ""
-        let status = answer.withCString { pointer in
-            unsafe stitch_page_answer_dialog(handle, accepted ? 1 : 0, StitchText(text: pointer, length: answer.utf8.count))
-        }
-        if status == STITCH_ERROR_NOT_FOUND { return }
-        try StitchError.check(status)
-    }
-
     /// A permission the page asks the user for: `name` is Chrome's ("geolocation", "notifications", "camera",
     /// "microphone"), `origin` the serialized origin of the asking document.
     struct PermissionRequest {
-        let id: UInt32
+        let request: StitchRequest
         let name: String
         let origin: String
     }
 
     func setAsks(_ asks: UInt32) throws { try StitchError.check(stitch_page_set_asks(handle, asks)) }
 
-    /// The next request not taken yet, nil when none waits.
-    func takePermissionRequest() throws -> PermissionRequest? {
-        var request = unsafe StitchPermissionRequest()
-        unsafe request.size = UInt32(MemoryLayout<StitchPermissionRequest>.stride)
-        let status = unsafe stitch_page_take_permission_request(handle, &request)
-        if status == STITCH_ERROR_NOT_FOUND { return nil }
-        try StitchError.check(status)
-        return unsafe PermissionRequest(
-            id: request.id, name: Self.string(request.name.text, request.name.length), origin: Self.string(request.origin.text, request.origin.length)
-        )
-    }
-
-    /// Answers request `id`; one of a document the page left is gone.
-    func answerPermissionRequest(_ id: UInt32, _ answer: StitchPermissionAnswer) throws {
-        let status = stitch_page_answer_permission_request(handle, id, answer, StitchScriptPage.now)
-        if status == STITCH_ERROR_NOT_FOUND { return }
-        try StitchError.check(status)
-    }
-
-    /// Runs the page's beforeunload handlers ahead of a close; the answer comes with STITCH_CHANGED_BEFORE_UNLOAD.
+    /// Runs the page's beforeunload handlers ahead of a close; the answer comes with STITCH_WAKE_CHANGED_BEFORE_UNLOAD.
     func beforeUnload() throws { try StitchError.check(stitch_page_before_unload(handle, StitchScriptPage.now)) }
 
     /// Whether the page may be left, read once; nil while no answer waits.
     func beforeUnloadResult() throws -> Bool? {
         var leave: UInt32 = 0
         let status = unsafe stitch_page_before_unload_result(handle, &leave)
-        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        if status == STITCH_STATUS_GONE { return nil }
         try StitchError.check(status)
         return leave != 0
     }
 
-    /// A response the page does not show, for the host to save or not.
+    /// A response the page does not show, for the host to save or not: `request` answered with a path saves it.
     struct Download {
+        let request: StitchRequest
         let id: UInt64
         let url: String
         let name: String
         let size: Int64
         let isUser: Bool
-    }
-
-    func takeDownloads() throws -> [Download] {
-        var (downloads, count): (UnsafePointer<StitchDownload>?, Int) = (nil, 0)
-        try StitchError.check(unsafe stitch_page_take_downloads(handle, &downloads, &count))
-        guard let downloads = unsafe downloads, count > 0 else { return [] }
-        return unsafe UnsafeBufferPointer(start: downloads, count: count).map { download in
-            unsafe Download(
-                id: download.id, url: Self.string(download.url.text, download.url.length),
-                name: Self.string(download.name.text, download.name.length), size: download.size, isUser: download.user != 0
-            )
-        }
-    }
-
-    /// The certificate error of the page's last connection, 0 for none, and the SHA-256 of its leaf.
-    func certificate() throws -> (error: Int32, leaf: [UInt8]) {
-        var certificate = unsafe StitchCertificate()
-        unsafe certificate.size = UInt32(MemoryLayout<StitchCertificate>.stride)
-        try StitchError.check(unsafe stitch_page_certificate(handle, &certificate))
-        return unsafe (certificate.error, withUnsafeBytes(of: certificate.leaf_sha256) { unsafe Array($0) })
-    }
-
-    func takeNavigations() throws -> [StitchScriptPage.Navigation] {
-        var (navigations, count): (UnsafePointer<StitchNavigation>?, Int) = (nil, 0)
-        try StitchError.check(unsafe stitch_page_take_navigations(handle, &navigations, &count))
-        guard let navigations = unsafe navigations, count > 0 else { return [] }
-        return unsafe UnsafeBufferPointer(start: navigations, count: count).map { navigation in
-            unsafe StitchScriptPage.Navigation(
-                url: Self.string(navigation.url.text, navigation.url.length), kind: navigation.kind, isUser: navigation.user != 0,
-                target: Self.string(navigation.target.text, navigation.target.length)
-            )
-        }
     }
 
     /// Draws the frame shown at `time` into the page's own surfaces, which the interface embedding the page shows
@@ -787,14 +731,14 @@ final class StitchHostedPage {
     func draw(into surface: IOSurface, age: UInt32, time: UInt64) throws -> StitchRect? {
         let size = try deviceSize()
         guard surface.width >= size.width, surface.height >= size.height else {
-            throw StitchError(status: STITCH_ERROR_TARGET, message: "surface \(surface.width)x\(surface.height), page \(size.width)x\(size.height)")
+            throw StitchError(status: STITCH_STATUS_INVALID, message: "surface \(surface.width)x\(surface.height), page \(size.width)x\(size.height)")
         }
         let locked = unsafe surface.lock(options: [], seed: nil)
-        guard locked == kIOReturnSuccess else { throw StitchError(status: STITCH_ERROR_TARGET, message: "IOSurfaceLock \(locked)") }
+        guard locked == kIOReturnSuccess else { throw StitchError(status: STITCH_STATUS_INVALID, message: "IOSurfaceLock \(locked)") }
         defer { unsafe surface.unlock(options: [], seed: nil) }
         var target = unsafe StitchTarget(
-            size: UInt32(MemoryLayout<StitchTarget>.stride), width: UInt32(size.width), height: UInt32(size.height),
-            format: STITCH_FORMAT_BGRA8, pixels: surface.baseAddress.assumingMemoryBound(to: UInt8.self), stride: surface.bytesPerRow, age: age
+            width: UInt32(size.width), height: UInt32(size.height), format: STITCH_FORMAT_BGRA8,
+            pixels: surface.baseAddress.assumingMemoryBound(to: UInt8.self), stride: surface.bytesPerRow, age: age
         )
         try StitchError.check(unsafe stitch_page_draw_deferred(handle, time, &target))
         var (damage, count) = (StitchRect(), 0)

@@ -99,7 +99,6 @@ final class ChromeFrameTrace {
         let late = interval.map { $0 > period * 1.5 } ?? false
         guard late || mark != nil || first != nil || !wheels.isEmpty else { return }
         var stats = StitchStats()
-        stats.size = UInt32(MemoryLayout<StitchStats>.stride)
         if let page { _ = unsafe stitch_page_stats(page, &stats) }
         var line = "frame interval \(interval.map { ms($0) } ?? "-") ms, period \(ms(period)) ms"
         line += ", \(emptyTicks) empty ticks before, callback \(ms(callbackLate)) ms after its vsync"

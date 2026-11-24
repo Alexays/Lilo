@@ -1561,6 +1561,7 @@
 		"microphone": "マイク",
 		"location": "位置情報",
 		"notifications": "通知",
+		"clipboard": "クリップボード",
 		"popups": "ポップアップウインドウ",
 		"ask": "確認する",
 		"externalScheme": "{scheme} リンクを開く",
@@ -1674,6 +1675,7 @@
 			"cameraAndMicrophone": "がカメラとマイクの使用を求めています",
 			"location": "が位置情報を求めています",
 			"notifications": "が通知の表示を求めています",
+			"clipboard": "がコピーしたテキストの読み取りを求めています",
 			"media": "がカメラまたはマイクの使用を求めています"
 		},
 		"dontAllow": "許可しない",

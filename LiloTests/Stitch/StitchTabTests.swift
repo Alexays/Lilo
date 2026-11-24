@@ -325,7 +325,7 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(loaded)
         let page = try XCTUnwrap(view.page)
         let ping = Array(#"{"id":1,"method":"DOM.enable"}"#.utf8)
-        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_ERROR_HANDLE, "no session before DevTools")
+        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_STATUS_OK, "without a session a send is posted and dropped on the engine's thread")
         XCTAssertNil(view.devTools)
 
         window.showWebInspector(nil)
@@ -348,13 +348,15 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNil(view.devTools)
         XCTAssertNil(docked.superview)
         XCTAssertEqual(view.frame, slot, "the page gets the tab's frame back")
-        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_ERROR_HANDLE, "the session closes with DevTools")
+        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_STATUS_OK, "after DevTools a send is posted and dropped on the engine's thread")
 
         UserDefaults.lilo.set(["currentDockState": "\"undocked\""], forKey: "StitchDevToolsPreferences")
         defer { UserDefaults.lilo.removeObject(forKey: "StitchDevToolsPreferences") }
         window.showWebInspector(nil)
         let undocked = try XCTUnwrap(view.devTools)
         XCTAssertFalse(undocked.isDocked, "the side the front end last picked")
+        let reopened = await pollUntil(timeout: 30) { undocked.hasDocument }
+        XCTAssertTrue(reopened, "DevTools opens on the tab again and gets the page's document")
         XCTAssertTrue(undocked.window.contentView is WKWebView)
         undocked.close()
     }
@@ -552,7 +554,7 @@ final class StitchTabTests: XCTestCase {
         let surface = try ChromeView.makeSurface(width: 64, height: 48)
         var pixel: (UInt8, UInt8, UInt8)?
         let drawn = await pollUntil {
-            guard (try? page.title()) == "Second", (try? page.draw(into: surface, age: 0, time: StitchScriptPage.now)) != nil else { return false }
+            guard page.title == "Second", (try? page.draw(into: surface, age: 0, time: StitchScriptPage.now)) != nil else { return false }
             unsafe surface.lock(options: .readOnly, seed: nil)
             defer { unsafe surface.unlock(options: .readOnly, seed: nil) }
             let row = unsafe surface.baseAddress.advanced(by: 24 * surface.bytesPerRow).assumingMemoryBound(to: UInt8.self)
@@ -736,8 +738,8 @@ final class StitchTabTests: XCTestCase {
         for expected in ["none", "kept=1"] {
             let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: directory)
             let page = try StitchHostedPage(session: session, url: url("/cookie").absoluteString, width: 64, height: 48, scale: 1)
-            let title = await pollUntil { (try? page.title()) == expected }
-            XCTAssertTrue(title, "the page reads \(expected), got \(String(describing: try? page.title()))")
+            let title = await pollUntil { page.title == expected }
+            XCTAssertTrue(title, "the page reads \(expected), got \(page.title)")
         }
     }
 }

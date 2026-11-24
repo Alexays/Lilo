@@ -9,7 +9,7 @@ extension StitchTabHost {
     func serveExtensions(of registry: ProfileExtensionRegistry, in session: StitchSessionRef) {
         session.extensionRegistry = registry
         session.onExtensionAsk = { [weak self, weak registry] session, ask in
-            guard let self, let registry else { return ask.isNotice ? () : session.failExtensionAsk(ask.token, "The browser is closing") }
+            guard let self, let registry else { return ask.isNotice ? () : session.failExtensionAsk(ask.request, "The browser is closing") }
             if ask.isNotice { noteExtensionChange(ask, in: session, registry: registry) } else { answer(ask, in: session, registry: registry) }
         }
         session.syncExtensionTabs = { [weak self, weak registry] session in
@@ -25,7 +25,7 @@ extension StitchTabHost {
 
     /// The Stitch view whose page is the session's tab `id`.
     func view(extensionTab id: Int32, in session: StitchSessionRef) -> StitchTabView? {
-        views.values.first { $0.session === session && $0.page?.extensionTabId() == id }
+        views.values.first { $0.session === session && $0.page?.extensionTabId == id }
     }
 
     // MARK: Tab state
@@ -58,13 +58,12 @@ extension StitchTabHost {
             if tab?.isMuted == true { flags |= UInt32(STITCH_EXTENSION_TAB_MUTED) }
             if window.isPrivateWindow { flags |= UInt32(STITCH_EXTENSION_TAB_INCOGNITO) }
             if window === focused { flags |= UInt32(STITCH_EXTENSION_TAB_FOCUSED_WINDOW) }
-            let opener = adapter.parent.flatMap { views[$0.tabId]?.page?.extensionTabId() } ?? -1
+            let opener = adapter.parent.flatMap { views[$0.tabId]?.page?.extensionTabId } ?? -1
             let state = (window: extensionWindowId(window), index: Int32(index == NSNotFound ? 0 : index), opener: opener, flags: flags)
             guard view.extensionTab.map({ $0 != state }) ?? true else { continue }
             do {
                 try page.setExtensionTab(StitchExtensionTab(
-                    size: UInt32(MemoryLayout<StitchExtensionTab>.stride), window: state.window, index: state.index,
-                    opener: state.opener, group: -1, flags: state.flags
+                    window: state.window, index: state.index, opener: state.opener, group: -1, flags: state.flags
                 ))
                 view.extensionTab = state
             } catch {
@@ -76,7 +75,7 @@ extension StitchTabHost {
     // MARK: Asks
 
     private func answer(_ ask: StitchSessionRef.ExtensionAsk, in session: StitchSessionRef, registry: ProfileExtensionRegistry) {
-        let token = ask.token
+        let token = ask.request
         let fail = { (message: String) in session.failExtensionAsk(token, message) }
         let done = { (error: Error?) in if let error { fail(error.localizedDescription) } else { session.answerExtensionAsk(token, nil) } }
         guard let context = registry.context(for: ask.extensionId) else { return fail("The extension is not loaded") }
@@ -193,13 +192,15 @@ extension StitchTabHost {
         }
     }
 
-    /// Answers `token` with the session's tab id of `tabId` once its page exists; a tab not on Stitch fails it.
-    private func answerTab(_ tabId: UUID, token: UInt64, in session: StitchSessionRef) {
+    /// Answers `token` with the session's tab id of `tabId` once its page has one; a tab not on Stitch fails it, and so
+    /// does one whose page goes first, as the unanswered token then does.
+    private func answerTab(_ tabId: UUID, token: StitchRequest, in session: StitchSessionRef) {
         guard let view = views[tabId], view.session === session else {
             return session.failExtensionAsk(token, "The tab does not run on Stitch")
         }
         session.afterCookies { [weak view] in
-            if let id = view?.page?.extensionTabId() { session.answerExtensionAsk(token, id) } else { session.failExtensionAsk(token, "The tab closed") }
+            guard let page = view?.page else { return session.failExtensionAsk(token, "The tab closed") }
+            page.withExtensionTabId { session.answerExtensionAsk(token, $0) }
         }
     }
 
@@ -220,7 +221,7 @@ extension StitchTabHost {
         default: "normal"
         }
         let tabs = window.tabs(for: context).compactMap { ($0 as? TabExtensionAdapter).flatMap { views[$0.tabId] } }
-            .filter { $0.session === session }.compactMap { $0.page?.extensionTabId() }
+            .filter { $0.session === session }.compactMap { $0.page?.extensionTabId }
         return [
             "id": extensionWindowId(window), "focused": window === session.extensionRegistry?.delegate.windowAdapter,
             "incognito": window.isPrivateWindow, "type": "normal", "state": state, "alwaysOnTop": false,
@@ -302,7 +303,7 @@ extension StitchTabHost {
     /// Chrome shows them; choosing one fires its extension's `contextMenus.onClicked` with the tab.
     func extensionMenuItems(for pressed: StitchHostedPage.ContextMenu, of view: StitchTabView) -> [NSMenuItem] {
         let session = view.session
-        guard !session.extensionMenus.isEmpty, let registry = session.extensionRegistry, let tabId = view.page?.extensionTabId() else { return [] }
+        guard !session.extensionMenus.isEmpty, let registry = session.extensionRegistry, let tabId = view.page?.extensionTabId else { return [] }
         var contexts: Set<String> = ["all", "page"]
         if pressed.linkURL != nil { contexts.insert("link") }
         if !pressed.selection.isEmpty { contexts = ["all", "selection"] }
