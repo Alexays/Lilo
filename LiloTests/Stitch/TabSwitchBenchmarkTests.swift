@@ -210,6 +210,127 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         try report.write(toFile: out, atomically: true, encoding: .utf8)
     }
 
+    /// One open or navigation in ms from the user's action, each stage -1 when it never came.
+    private struct Stages {
+        var call = -1.0, helper = -1.0, sent = -1.0, live = -1.0, frame = -1.0, shown = -1.0
+    }
+
+    nonisolated private static func uptime() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
+
+    private static func helperPids() -> Set<pid_t> {
+        var pids = [pid_t](repeating: 0, count: 256)
+        let count = pids.withUnsafeMutableBufferPointer { unsafe proc_listchildpids(getpid(), $0.baseAddress, Int32($0.count * MemoryLayout<pid_t>.size)) }
+        return Set(pids.prefix(Int(max(count, 0))).filter { pid in
+            var name = [CChar](repeating: 0, count: 256)
+            unsafe proc_name(pid, &name, UInt32(name.count))
+            return String(cString: name).hasPrefix("stitch-helper")
+        })
+    }
+
+    /// Runs `action`, then polls the tab's stages until tab `n`'s frame is stacked on screen: a helper started, the
+    /// navigation sent to the engine, its document live, its first frame drawn, that frame stacked.
+    private func timeStages(_ controller: MainWindowController, n: Int, tab: () -> UUID?, _ action: () -> Void) async -> Stages {
+        let pidsBefore = Self.helperPids()
+        let start = Self.uptime()
+        func ms(_ at: UInt64) -> Double { Double(at - start) / 1e6 }
+        action()
+        var stages = Stages(call: ms(Self.uptime()))
+        let path = "/t\(n)"
+        while ms(Self.uptime()) < 10_000 {
+            let now = Self.uptime()
+            if stages.helper < 0, !Self.helperPids().subtracting(pidsBefore).isEmpty { stages.helper = ms(now) }
+            if let id = tab(), let view = controller.tabManager.stitchTabs.view(for: id), let page = view.page, view.url?.path == path {
+                if stages.sent < 0 { stages.sent = ms(now) }
+                if stages.live < 0, (try? page.state()) == UInt32(STITCH_HOSTED_LIVE.rawValue), (try? page.url())?.hasSuffix(path) == true {
+                    stages.live = ms(now)
+                }
+                var timing = unsafe StitchPaintTiming()
+                timing.size = UInt32(MemoryLayout<StitchPaintTiming>.stride)
+                if stages.frame < 0, stages.live >= 0, unsafe stitch_page_paint_timing(page.handle, &timing) == STITCH_OK,
+                   timing.first_paint_ns > start {
+                    stages.frame = ms(timing.first_paint_ns)
+                }
+            }
+            if let stage = controller.chromeView.embedLayers?.stage, Self.stacks(stage, n) {
+                stages.shown = ms(Self.uptime())
+                break
+            }
+            try? await Task.sleep(for: .microseconds(250))
+        }
+        return stages
+    }
+
+    private func add(_ name: String, _ samples: [Stages]) {
+        func median(_ key: KeyPath<Stages, Double>) -> String {
+            let values = samples.map { $0[keyPath: key] }.filter { $0 >= 0 }.sorted()
+            return values.isEmpty ? "     -" : String(format: "%6.1f", values[values.count / 2])
+        }
+        report += "\(name.padding(toLength: 34, withPad: " ", startingAt: 0)) n=\(samples.count)  call \(median(\.call))  helper \(median(\.helper))"
+            + "  sent \(median(\.sent))  live \(median(\.live))  frame \(median(\.frame))  shown \(median(\.shown)) ms\n"
+        flush()
+    }
+
+    /// From the user's action to the page on screen, for a new tab in a profile with no Stitch page (its session made
+    /// then), a new tab beside a live one, and a navigation in a live tab, interleaved; the profile holds
+    /// `LILO_BENCH_COOKIES` cookies and the filter lists in `LILO_BENCH_LISTS` (a folder of easylist.txt, easyprivacy.txt).
+    func testNavigationLatency() async throws {
+        executionTimeAllowance = 600
+        let env = ProcessInfo.processInfo.environment
+        let out = try XCTUnwrap(env["LILO_TAB_SWITCH_BENCH"])
+        let (controller, _) = try await makeWindow()
+        defer { controller.window?.orderOut(nil) }
+        let tabs = controller.tabManager.stitchTabs
+        let store = try XCTUnwrap(controller.tabManager.dataStore).backingStore.httpCookieStore
+        let cookieCount = Int(env["LILO_BENCH_COOKIES"] ?? "") ?? 2000
+        for index in 0..<cookieCount {
+            let cookie = try XCTUnwrap(HTTPCookie(properties: [
+                .name: "c\(index)", .value: String(repeating: "v", count: 40), .domain: ".site\(index % 300).example.com", .path: "/",
+                .expires: Date(timeIntervalSinceNow: 86_400), .secure: "TRUE",
+            ]))
+            await store.setCookie(cookie)
+        }
+        var cached: [URL] = []
+        if let folder = env["LILO_BENCH_LISTS"], let cache = FilterListService.session.configuration.urlCache {
+            for (name, url) in [("easylist.txt", "https://easylist.to/easylist/easylist.txt"),
+                                ("easyprivacy.txt", "https://easylist.to/easylist/easyprivacy.txt")] {
+                let data = try Data(contentsOf: URL(fileURLWithPath: folder).appendingPathComponent(name))
+                let url = URL(string: url)!
+                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Cache-Control": "max-age=86400"])!
+                cache.storeCachedResponse(CachedURLResponse(response: response, data: data), for: URLRequest(url: url))
+                cached.append(url)
+            }
+        }
+        defer { for url in cached { FilterListService.session.configuration.urlCache?.removeCachedResponse(for: URLRequest(url: url)) } }
+        let lists = FilterListService.cachedListTexts(for: FilterListService.sources(for: try XCTUnwrap(controller.context.settingsStore).filterListSelection))
+        report += "profile: \(cookieCount) cookies, \(lists.count) filter lists (\(lists.reduce(0) { $0 + $1.utf8.count } / 1000) kB)\n"
+
+        var cold: [Stages] = [], warm: [Stages] = [], navigation: [Stages] = []
+        var n = 30
+        for _ in 0..<7 {
+            for id in controller.tabManager.allTabs.map(\.id) { tabs.forget(id) }
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertTrue(StitchSessionRef.live.isEmpty, "a session outlived its pages")
+            n += 1
+            var first: UUID?
+            let url1 = url(n)
+            cold.append(await timeStages(controller, n: n, tab: { first }) { first = controller.createTabStateFirst(url: url1)?.id })
+            // The session's spare helper starts once its page presented: what a later open finds.
+            try await Task.sleep(for: .milliseconds(500))
+            n += 1
+            var second: UUID?
+            let url2 = url(n)
+            warm.append(await timeStages(controller, n: n, tab: { second }) { second = controller.createTabStateFirst(url: url2)?.id })
+            try await Task.sleep(for: .milliseconds(500))
+            n += 1
+            let url3 = url(n)
+            navigation.append(await timeStages(controller, n: n, tab: { second }) { controller.tabManager.load(url3, inTab: second!) })
+        }
+        add("new tab, profile's first Stitch tab", cold)
+        add("new tab beside a live one", warm)
+        add("navigation in a live tab", navigation)
+        try report.write(toFile: out, atomically: true, encoding: .utf8)
+    }
+
     /// A second window opening `spaceId` as a launch restores it: timed from the space switch to its active tab's frame.
     private func makeWindowShowing(_ spaceId: UUID) async throws -> (MainWindowController, Sample) {
         let context = browserContext.context
