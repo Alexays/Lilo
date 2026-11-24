@@ -4,8 +4,9 @@ import XCTest
 
 /// `make space-swipe-bench`: trackpad swipes between two Spaces of Stitch tabs on the real interface, at 120 Hz with
 /// momentum, timing each chrome frame. Reports the longest gap between two frames of a swipe, the gap that carries the
-/// Space switch, and the main thread's longest stall, overall and in the turn that switched. Writes the report to the path
-/// in LILO_SPACE_SWIPE_BENCH; skipped otherwise.
+/// Space switch, and the main thread's longest stall, overall and in the turn that switched. The gaps are seen from a
+/// main-thread timer, up to a few ms after the frames; LILO_CHROME_FRAME_TRACE logs each frame's own interval and cost
+/// (ChromeFrameTrace). Writes the report to the path in LILO_SPACE_SWIPE_BENCH; skipped otherwise.
 @MainActor
 final class SpaceSwipeBenchmarkTests: XCTestCase {
     private var browserContext: TemporaryBrowserContext!
@@ -20,6 +21,7 @@ final class SpaceSwipeBenchmarkTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         guard ProcessInfo.processInfo.environment["LILO_SPACE_SWIPE_BENCH"] != nil else { throw XCTSkip("Run by make space-swipe-bench") }
+        if ProcessInfo.processInfo.environment["LILO_CHROME_FRAME_TRACE"] != nil { UserDefaults.standard.register(defaults: ["ChromeFrameTrace": true]) }
         browserContext = try await TemporaryBrowserContext()
         server = try await TinyHTTPServer { request in
             let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? ""

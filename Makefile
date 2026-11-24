@@ -428,10 +428,10 @@ tab-switch-bench: test-build
 	log=$$(mktemp); TEST_RUNNER_LILO_TAB_SWITCH_BENCH="$$out" $(TEST) -only-testing:LiloTests/TabSwitchBenchmarkTests > "$$log" 2>&1 \
 		|| { tail -40 "$$log"; /bin/rm -f "$$log"; exit 1; }; /bin/rm -f "$$log"; cat "$$out"
 
-## Report the chrome's frame gaps during trackpad swipes between two Spaces of Stitch tabs (RUNS=20 TABS=40; OUT=build/space-swipe-bench.txt)
+## Report the chrome's frame gaps during trackpad swipes between two Spaces of Stitch tabs (RUNS=20 TABS=40; OUT=build/space-swipe-bench.txt; TRACE=1 logs each frame to ChromeFrameTrace.log in the test app's caches)
 space-swipe-bench: test-build
 	@out="$(abspath $(or $(OUT),build/space-swipe-bench.txt))"; mkdir -p "$$(dirname "$$out")"; /bin/rm -f "$$out"; \
-	log=$$(mktemp); TEST_RUNNER_LILO_SPACE_SWIPE_BENCH="$$out" TEST_RUNNER_LILO_SPACE_SWIPE_RUNS="$(or $(RUNS),20)" TEST_RUNNER_LILO_SPACE_SWIPE_TABS="$(or $(TABS),40)" $(TEST) -only-testing:LiloTests/SpaceSwipeBenchmarkTests > "$$log" 2>&1 \
+	log=$$(mktemp); $(if $(TRACE),TEST_RUNNER_LILO_CHROME_FRAME_TRACE=1) TEST_RUNNER_LILO_SPACE_SWIPE_BENCH="$$out" TEST_RUNNER_LILO_SPACE_SWIPE_RUNS="$(or $(RUNS),20)" TEST_RUNNER_LILO_SPACE_SWIPE_TABS="$(or $(TABS),40)" $(TEST) -only-testing:LiloTests/SpaceSwipeBenchmarkTests > "$$log" 2>&1 \
 		|| { tail -40 "$$log"; /bin/rm -f "$$log"; exit 1; }; /bin/rm -f "$$log"; cat "$$out"
 
 ## Run the terminal throughput and lock-fairness benchmarks
