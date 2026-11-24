@@ -761,6 +761,7 @@ export interface BridgeCommandPayloadMap {
 	};
 	deleteSpace: { id: string };
 	switchSpace: { id: string; transitionId?: string };
+	prepareSpaceSwitch: { id: string };
 	moveTabToSpace: { tabId: string; spaceId: string };
 	moveFolderToSpace: { folderId: string; spaceId: string };
 	moveSpace: { id: string; toIndex: number };

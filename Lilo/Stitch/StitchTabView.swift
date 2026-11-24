@@ -80,6 +80,8 @@ final class StitchTabView: NSView {
     /// Consecutive draws that found every surface held by the window server.
     private var busyDraws = 0
     private(set) var isShown = false
+    /// Drawing for `embedder` before it shows the page, which `embed` ends.
+    private(set) var isPreparingEmbed = false
     /// The interface showing this page in one of its elements: it sizes the page, sets its lifecycle, routes its input
     /// and stacks its frames, which the page draws into surfaces of its own.
     private(set) weak var embedder: ChromeView?
@@ -535,9 +537,25 @@ final class StitchTabView: NSView {
         schedule()
     }
 
+    /// Wakes the page and draws its frame into its own surfaces as an embedded page does, before `chrome` shows it: the
+    /// interface then shows a current frame the moment it embeds the page. Whether the page is drawing.
+    func prepareEmbed(in chrome: ChromeView) -> Bool {
+        guard embedder == nil, let page, modalDialogs.isEmpty, devTools?.isDocked != true else { return false }
+        frameLink.invalidate()
+        frameLink.source = chrome
+        embedder = chrome
+        isShown = true
+        isPreparingEmbed = true
+        run { try page.setLifecycle(STITCH_LIFECYCLE_VISIBLE) }
+        _ = drawFrame(at: StitchScriptPage.now)
+        schedule()
+        return true
+    }
+
     /// Shows the page in the interface's element named `name` instead of this view: whether the interface took it.
     func embed(in chrome: ChromeView, as name: String) -> Bool {
         guard let page, chrome.embed(name, tab: page) else { return false }
+        isPreparingEmbed = false
         frameLink.invalidate()
         frameLink.source = chrome
         embedder = chrome
@@ -549,7 +567,9 @@ final class StitchTabView: NSView {
     /// Takes the page back from the interface: this view shows it again once it is in a window.
     func unembed(from chrome: ChromeView, as name: String) {
         guard embedder === chrome else { return }
-        chrome.unembed(name)
+        // A page drawn ahead is in no element of the interface: it only goes hidden again.
+        if isPreparingEmbed { run { try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN) } } else { chrome.unembed(name) }
+        isPreparingEmbed = false
         embedder = nil
         isShown = false
         frameLink.invalidate()

@@ -162,6 +162,36 @@ extension MainWindowController {
         switchToSpace(id, transitionId: transitionId)
     }
 
+    /// Readies the active tab of the Space a slide brings in, so the switch halfway shows a drawn page: a Stitch tab
+    /// wakes and draws its frame, a WebKit tab's view paints under the shown content. Nil lets the last one go.
+    func prepareSpaceSwitch(to spaceId: UUID?) {
+        releasePreparedSpaceTab()
+        // A Space another window shows keeps its views there.
+        guard let spaceId, spaceId != tabManager.currentSpaceId, context.browserState.liveHost(for: spaceId) == nil,
+              let snapshot = context.browserState.space(id: spaceId),
+              let tabId = activeTabBySpace[spaceId] ?? snapshot.spaceTab.state.activeTabId else { return }
+        if let view = tabManager.stitchTabs.view(for: tabId) {
+            if view.prepareEmbed(in: chromeView) { preparedSpaceTab = (tabId, view) }
+        } else if let engine = snapshot.engines[tabId], unsafe engine.view.superview == nil,
+                  tabManager.activeStitchView?.embedder === chromeView || contentContainerView.subviews.contains(where: { !$0.isHidden }) {
+            // Shown content covers it until the switch puts it on top.
+            engine.fitView(in: contentContainerView.bounds)
+            contentContainerView.addSubview(engine.view, positioned: .below, relativeTo: nil)
+            preparedSpaceTab = (tabId, engine.view)
+        }
+    }
+
+    /// Puts the readied tab back as its parked Space keeps it, unless the switch showed it.
+    func releasePreparedSpaceTab() {
+        guard let prepared = preparedSpaceTab else { return }
+        preparedSpaceTab = nil
+        if let view = prepared.view as? StitchTabView {
+            if view.isPreparingEmbed { view.unembed(from: chromeView, as: "page") }
+        } else if tabManager.engineTab(for: prepared.id) == nil, unsafe prepared.view.superview === contentContainerView {
+            prepared.view.removeFromSuperview()
+        }
+    }
+
     func canCarryTabEngineBetweenSpaces(from sourceSpace: Space, to targetSpace: Space) -> Bool {
         !sourceSpace.isPrivate && !targetSpace.isPrivate && sourceSpace.profileId == targetSpace.profileId
     }
@@ -427,6 +457,7 @@ extension MainWindowController {
         isPerformingSpaceSwitch = true
         defer {
             isPerformingSpaceSwitch = false
+            releasePreparedSpaceTab()
         }
 
         let previousSpaceId = tabManager.currentSpaceId

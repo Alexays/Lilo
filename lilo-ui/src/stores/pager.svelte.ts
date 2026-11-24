@@ -61,7 +61,8 @@ let pagerSupportsScrollEnd = false;
 
 const pagerSnapTolerance = 1;
 const pagerSnapSettleTolerance = 2;
-const clickActivationThreshold = 0.58;
+// A click swaps the content once the panes are halfway, its incoming tab readied since the slide began.
+const clickActivationThreshold = 0.5;
 const swipeCommitThreshold = 0.5;
 const settleCheckMaxAttempts = 60;
 
@@ -142,7 +143,7 @@ export function initPagerStore(): void {
 		const focusedSpaceId = getFocusedSpaceId();
 		const reorderedSpaces = getPagedSpaces();
 		activeSwipeSession = null;
-		pendingClickActivation = null;
+		dropPendingClickActivation();
 		cancelPendingSettleTimeout();
 
 		if (focusedSpaceId) {
@@ -329,12 +330,18 @@ export function switchSpaceAnimated(targetId: string): void {
 		transitionId,
 		source: "click",
 	});
-	pendingClickActivation = {
-		targetId,
-		transitionId,
-		startIndex,
-		targetIndex,
-	};
+	// No slide to wait for: the content swaps at once.
+	if (prefersReducedMotion()) {
+		commitSpaceSwitch(targetId, transitionId, "click");
+	} else {
+		spaceActions.prepareSwitch(targetId);
+		pendingClickActivation = {
+			targetId,
+			transitionId,
+			startIndex,
+			targetIndex,
+		};
+	}
 
 	syncPagerToSpace(targetId, "smooth", spaces);
 }
@@ -355,7 +362,7 @@ function cancelPagerSwipeForSidebarDnd(): boolean {
 	if (!isSidebarDndActive()) return false;
 
 	activeSwipeSession = null;
-	pendingClickActivation = null;
+	dropPendingClickActivation();
 	cancelPendingSettleTimeout();
 	clearSpaceTransition();
 	_isScrolling = false;
@@ -472,7 +479,7 @@ function settlePagerAfterScroll(): void {
 			pendingClickActivation.startIndex,
 		);
 		if (!targetSpace) {
-			pendingClickActivation = null;
+			dropPendingClickActivation();
 			syncPagerToFocus();
 			return;
 		}
@@ -490,7 +497,7 @@ function settlePagerAfterScroll(): void {
 		if (targetSpace.id === getActiveSpaceId()) {
 			forcePagerToSpace(targetSpace.id, spaces);
 			clearSpaceTransition();
-			pendingClickActivation = null;
+			dropPendingClickActivation();
 			return;
 		}
 	}
@@ -755,6 +762,13 @@ function cancelPendingClickActivation(
 	pendingClickActivation = null;
 }
 
+// A click's slide ending short of its Space lets the host put back the tab it readied.
+function dropPendingClickActivation(): void {
+	if (!pendingClickActivation) return;
+	pendingClickActivation = null;
+	spaceActions.prepareSwitch("");
+}
+
 function getSpaceIndex(
 	spaceId: string | undefined,
 	spaces: SpaceList = getPagedSpaces(),
@@ -845,7 +859,7 @@ function teardownPagerElement(): void {
 
 	clearSpaceTransition();
 	activeSwipeSession = null;
-	pendingClickActivation = null;
+	dropPendingClickActivation();
 	cancelPendingSettleTimeout();
 	scrollFrame.cancel();
 	releaseProgrammaticScrollLock();

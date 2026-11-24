@@ -186,6 +186,8 @@ export const spaceActions = {
 		emit("moveSpace", { id, toIndex }),
 	switchTo: (id: string, transitionId?: string): void =>
 		emit("switchSpace", { id, transitionId }),
+	/** Readies the active tab of the Space a slide brings in; an empty id lets it go. */
+	prepareSwitch: emitId("prepareSpaceSwitch"),
 };
 
 export const folderActions = {

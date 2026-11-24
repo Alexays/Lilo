@@ -693,11 +693,13 @@ test("full state without favicons keeps the favicons the store already holds", a
 	);
 });
 
-test("the host's answer to a clicked space lets the pager's smooth scroll finish", async () => {
+// Two Spaces, "home" shown, under a pager whose smooth scrollTo only records its target: the test moves it.
+async function bootClickedPager({ reducedMotion = false } = {}) {
 	const posted = stubBridgeWindow();
 	(globalThis as { document?: unknown }).document = {
 		documentElement: { classList: { contains: () => false } },
 	};
+	(globalThis as { window: { matchMedia?: unknown } }).window.matchMedia = () => ({ matches: reducedMotion });
 	const frames: FrameRequestCallback[] = [];
 	(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = (
 		callback: FrameRequestCallback,
@@ -760,11 +762,24 @@ test("the host's answer to a clicked space lets the pager's smooth scroll finish
 	setSpacePagerElement(pagerElement as unknown as HTMLDivElement);
 	runFrames();
 
+	const scroll = (left: number) => {
+		pagerElement.scrollLeft = left;
+		listeners.get("scroll")?.(new Event("scroll"));
+		runFrames();
+	};
+	const settle = (left: number) => {
+		pagerElement.scrollLeft = left;
+		listeners.get("scrollend")?.(new Event("scrollend"));
+		runFrames();
+	};
+	return { posted, pagerElement, smoothScrolls, scroll, settle, runFrames, switchSpaceAnimated };
+}
+
+test("the host's answer to a clicked space lets the pager's smooth scroll finish", async () => {
+	const { posted, pagerElement, smoothScrolls, scroll, settle, runFrames, switchSpaceAnimated } = await bootClickedPager();
 	switchSpaceAnimated("work");
 	assert.deepEqual(smoothScrolls, [320]);
-	pagerElement.scrollLeft = 200;
-	listeners.get("scroll")?.(new Event("scroll"));
-	runFrames();
+	scroll(200);
 	const switchMessage = posted.find((message) => message.action === "switchSpace");
 	assert.equal(switchMessage?.payload.id, "work");
 
@@ -780,8 +795,34 @@ test("the host's answer to a clicked space lets the pager's smooth scroll finish
 	assert.equal(pagerElement.scrollLeft, 200, "the answer cut the smooth scroll short");
 
 	// Once the scroll ends a few pixels short, the pager is set on the page exactly.
-	pagerElement.scrollLeft = 318;
-	listeners.get("scrollend")?.(new Event("scrollend"));
-	runFrames();
+	settle(318);
 	assert.equal(pagerElement.scrollLeft, 320);
+});
+
+test("a clicked space readies its tab as the slide starts and switches halfway", async () => {
+	const { posted, scroll, switchSpaceAnimated } = await bootClickedPager();
+	const sent = () => posted.map((message) => `${message.action}:${String(message.payload?.id ?? "")}`);
+	switchSpaceAnimated("work");
+	assert.deepEqual(sent(), ["prepareSpaceSwitch:work"]);
+	scroll(159);
+	assert.deepEqual(sent(), ["prepareSpaceSwitch:work"]);
+	scroll(160);
+	assert.deepEqual(sent(), ["prepareSpaceSwitch:work", "switchSpace:work"]);
+});
+
+test("a clicked space's slide coming back lets its readied tab go", async () => {
+	const { posted, scroll, settle, switchSpaceAnimated } = await bootClickedPager();
+	switchSpaceAnimated("work");
+	scroll(100);
+	settle(0);
+	assert.deepEqual(
+		posted.map((message) => `${message.action}:${String(message.payload?.id ?? "")}`),
+		["prepareSpaceSwitch:work", "prepareSpaceSwitch:"],
+	);
+});
+
+test("with reduced motion a clicked space switches at once, nothing readied", async () => {
+	const { posted, switchSpaceAnimated } = await bootClickedPager({ reducedMotion: true });
+	switchSpaceAnimated("work");
+	assert.deepEqual(posted.map((message) => message.action), ["switchSpace"]);
 });
