@@ -28,7 +28,7 @@
   import URLToast from "./URLToast.svelte";
   import URLProgress from "./URLProgress.svelte";
   import URLBarDrawer from "./URLBarDrawer.svelte";
-  import URLDetailsCard, { type DetailAction, type DetailLocation, type DetailRow } from "./URLDetailsCard.svelte";
+  import type { DetailAction, DetailLocation, DetailRow } from "./URLDetailsCard.svelte";
   import { formatTerminalDuration } from "../../lib/terminalTitle";
   import { startTabMemoryLiveRefresh, stopTabMemoryLiveRefresh, tabUsage } from "../../stores/tabMemory.svelte";
   import { permissionOriginFromURL } from "../../lib/sitePermissions";
@@ -1037,13 +1037,16 @@
     rows={detailsRows}
   />
 
+  <!-- The details card loads on its first hover: the chrome's first frame has a byte budget. -->
   {#if detailsOpen && detailsAvailable}
-    <URLDetailsCard
-      title={detailsTitle}
-      location={detailsLocation}
-      rows={detailsRows}
-      actions={detailsActions}
-    />
+    {#await import("./URLDetailsCard.svelte") then card}
+      <card.default
+        title={detailsTitle}
+        location={detailsLocation}
+        rows={detailsRows}
+        actions={detailsActions}
+      />
+    {/await}
   {/if}
 </div>
 {/if}
