@@ -35,6 +35,9 @@ type SwipeSession = {
 	startIndex: number;
 	committedIndex: number;
 	lastTransitionId: string;
+	/** The Space whose tab the host readies, empty for none, and the index the panes were last at. */
+	preparedId: string;
+	lastIndex: number;
 };
 
 type PendingClickActivation = {
@@ -61,7 +64,7 @@ let pagerSupportsScrollEnd = false;
 
 const pagerSnapTolerance = 1;
 const pagerSnapSettleTolerance = 2;
-// A click swaps the content once the panes are halfway, its incoming tab readied since the slide began.
+// A click or a swipe swaps the content once the panes are halfway, its incoming tab readied since they began to move.
 const clickActivationThreshold = 0.5;
 const swipeCommitThreshold = 0.5;
 const settleCheckMaxAttempts = 60;
@@ -399,7 +402,7 @@ function processPagerScroll(): void {
 	}
 
 	beginSwipeSessionIfNeeded(spaces);
-	focusSwipeTargetDuringGesture(spaces);
+	switchSwipeTargetDuringGesture(spaces);
 }
 
 function updateVirtualIndex(): void {
@@ -510,9 +513,8 @@ function settlePagerAfterScroll(): void {
 			source: "swipe",
 		});
 
-		if (snappedSpace.id === getActiveSpaceId()) {
-			clearSpaceTransition();
-		} else {
+		if (activeSwipeSession.preparedId) spaceActions.prepareSwitch("");
+		if (snappedSpace.id !== getFocusedSpaceId()) {
 			const snappedIndex = getSpaceIndex(snappedSpace.id, spaces);
 			const transitionId = makeTransitionId();
 			activeSwipeSession.committedIndex =
@@ -551,6 +553,8 @@ function beginSwipeSessionIfNeeded(spaces: SpaceList): void {
 		startIndex,
 		committedIndex: startIndex,
 		lastTransitionId: "",
+		preparedId: "",
+		lastIndex: startIndex,
 	};
 
 	traceSwipe("beginSwipeSession", {
@@ -577,10 +581,8 @@ function maybeActivatePendingClick(): void {
 	pendingClickActivation = null;
 }
 
-// Past the middle the swipe's target takes the focus (and the theme) here alone: the host switches once the pager
-// rests, so no Space switch runs on the main thread while the panes move, and a gesture crossing several Spaces
-// switches once.
-function focusSwipeTargetDuringGesture(spaces: SpaceList): void {
+// The neighbour the panes move towards readies its tab; past the middle it takes the focus and the host switches to it.
+function switchSwipeTargetDuringGesture(spaces: SpaceList): void {
 	const swipeSession = activeSwipeSession;
 	if (!swipeSession) {
 		return;
@@ -594,6 +596,14 @@ function focusSwipeTargetDuringGesture(spaces: SpaceList): void {
 		0,
 		Math.min(spaces.length - 1, swipeSession.committedIndex),
 	);
+	const side = Math.sign(_virtualIndex - committedIndex);
+	const towards = side === Math.sign(_virtualIndex - swipeSession.lastIndex) ? spaces[committedIndex + side] : undefined;
+	swipeSession.lastIndex = _virtualIndex;
+	if (side !== 0 && towards && towards.id !== swipeSession.preparedId) {
+		swipeSession.preparedId = towards.id;
+		spaceActions.prepareSwitch(towards.id);
+	}
+
 	let targetIndex = committedIndex;
 
 	if (_virtualIndex >= committedIndex + swipeCommitThreshold) {
@@ -614,6 +624,8 @@ function focusSwipeTargetDuringGesture(spaces: SpaceList): void {
 	const transitionId = makeTransitionId();
 	swipeSession.committedIndex = targetIndex;
 	swipeSession.lastTransitionId = transitionId;
+	// The switch takes the readied tab: the host lets it go.
+	swipeSession.preparedId = "";
 	beginSpaceTransition(targetSpace.id, transitionId);
 	traceSwipe("crossSwipeBoundary", {
 		targetId: targetSpace.id,
@@ -621,6 +633,7 @@ function focusSwipeTargetDuringGesture(spaces: SpaceList): void {
 		anchorIndex: swipeSession.startIndex,
 		source: "swipe",
 	});
+	commitSpaceSwitch(targetSpace.id, transitionId, "swipe");
 }
 
 function commitSpaceSwitch(

@@ -189,6 +189,7 @@
 		468791E265F6262978E3127A /* TabShareBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C35045AF7887F095CC9BBAF /* TabShareBridgeHandlerTests.swift */; };
 		478DF92B2DE96A37675787C7 /* WebstoreInstallHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 192FFA8D4A9C55A709558A7A /* WebstoreInstallHandler.swift */; };
 		47A6D45F5A6403F743D60062 /* TabArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2058C60D712964A86B869B1D /* TabArchive.swift */; };
+		4855D86FA90D04E5D4622F17 /* SpaceSwipeBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35F7C918496C14EC1B260D03 /* SpaceSwipeBenchmarkTests.swift */; };
 		4914B8F46DE28B83AC7723F0 /* SearchBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F14320C179015732A2B1775D /* SearchBridgeHandlerTests.swift */; };
 		49394FED0A83BF9BC70F9FA7 /* SpaceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0B491588CDFD138D534C43 /* SpaceManager.swift */; };
 		49522518C2DD3AD730F46358 /* arc-storable-sidebar.json in Resources */ = {isa = PBXBuildFile; fileRef = BFFE0215E62DF39CA5A5BA91 /* arc-storable-sidebar.json */; };
@@ -785,22 +786,22 @@
 		95383EF8512724869F46FB2B /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Library/LaunchDaemons;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
-				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
+				6A7D5B4335FB57BEF129D51D /* stitch-helper in CopyFiles */,
+				C5785B380546FFC4714E921E /* stitch-media in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
 			files = (
-				6A7D5B4335FB57BEF129D51D /* stitch-helper in CopyFiles */,
-				C5785B380546FFC4714E921E /* stitch-media in CopyFiles */,
+				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
+				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -981,6 +982,7 @@
 		35C70B5C0116D385738F1BB1 /* FolderAutoLockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderAutoLockTests.swift; sourceTree = "<group>"; };
 		35DB3552045162A7C7483438 /* MainWindowController+HideElement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+HideElement.swift"; sourceTree = "<group>"; };
 		35EC083831FA1D9DD747B556 /* ScreenCaptureStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenCaptureStream.swift; sourceTree = "<group>"; };
+		35F7C918496C14EC1B260D03 /* SpaceSwipeBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceSwipeBenchmarkTests.swift; sourceTree = "<group>"; };
 		36638B06A4A888385340A81E /* CaptureUsageObserverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureUsageObserverTests.swift; sourceTree = "<group>"; };
 		3686E6A985CE876911689EDD /* ChromeSurfaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeSurfaceTests.swift; sourceTree = "<group>"; };
 		36F11F1968C823B36B2C3E1E /* ChromiumCookieDecryptor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromiumCookieDecryptor.swift; sourceTree = "<group>"; };
@@ -2959,6 +2961,7 @@
 				D127FE22E412BD3725926CC1 /* ProfileSwitchTests.swift */,
 				1957E0C36D17C64137430863 /* QRCodeTests.swift */,
 				42E6A2F13825700070354B2E /* SharedSpaceRuntimeTests.swift */,
+				35F7C918496C14EC1B260D03 /* SpaceSwipeBenchmarkTests.swift */,
 				14E58A0A08E9FB06A4BB77A8 /* SplitPaneChromePressTests.swift */,
 				E6180B1134D0FDD304CEB2AD /* SplitPaneFrameTests.swift */,
 				F13600639DAEB0FA8ED0BE36 /* SplitPanesControllerTests.swift */,
@@ -3829,6 +3832,7 @@
 				BFAFA9F6790074808C1A9CE7 /* SidebarState.swift in Sources */,
 				CFA61DFF3EA0EFB4B920F10C /* SitePermissionStoreTests.swift in Sources */,
 				D12538EE0E87B395D7CCBFDF /* SpaceBridgeHandlerTests.swift in Sources */,
+				4855D86FA90D04E5D4622F17 /* SpaceSwipeBenchmarkTests.swift in Sources */,
 				DA32A5FD99B3F50E6A97CD22 /* SpaceTabMutationTests.swift in Sources */,
 				F4D711532BC0F03A8BCDBAE3 /* SpaceTabStateStoreTests.swift in Sources */,
 				87A0CE80FFCC0F5E733B2A03 /* SpaceTabStateTests.swift in Sources */,

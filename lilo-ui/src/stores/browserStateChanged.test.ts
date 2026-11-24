@@ -545,11 +545,14 @@ test("native browserStateChanged during a user swipe does not snap the pager ear
 	pagerElement.scrollLeft = 170;
 	listeners.get("scroll")?.(new Event("scroll"));
 
-	// Past the middle the swipe takes the focus alone: the host switches once the pager rests.
-	assert.equal(postedMessages.some((message) => message.action === "switchSpace"), false);
+	// The neighbour the swipe moves towards readies its tab; past the middle the host switches to it.
+	assert.deepEqual(
+		postedMessages.map((message) => `${message.action}:${String(message.payload?.id ?? "")}`),
+		[`prepareSpaceSwitch:${targetSpaceId}`, `switchSpace:${targetSpaceId}`],
+	);
 	assert.equal(getPendingSpaceTransition()?.targetId, targetSpaceId);
 	const transitionId = String(getPendingSpaceTransition()?.transitionId ?? "");
-	assert.notEqual(transitionId, "");
+	assert.equal(postedMessages.at(-1)?.payload.transitionId, transitionId);
 
 	const payload = {
 		event: "browserStateChanged",
