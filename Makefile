@@ -655,6 +655,7 @@ stitch-build-source:
 			export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$pin"; \
 		fi; \
 		(cd '$(STITCH_DIR)' && export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) \
+			RUSTC_WRAPPER='$(abspath scripts/stitch-rustc.sh)' \
 			&& $$slot cargo rustc -p stitch-embed --profile embed --locked --features hosted --crate-type staticlib --target $$arch-apple-darwin \
 			&& $$slot cargo build -p stitch-helper -p stitch-media --profile embed --locked --target $$arch-apple-darwin); \
 	done; \
