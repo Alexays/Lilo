@@ -237,10 +237,59 @@ extension MainWindowController {
     /// The active tab's page again, on WebKit, and its site always on WebKit when `always`.
     func reloadActiveTabInWebKit(always: Bool) {
         guard let tab = tabManager.activeTab, tabManager.stitchTabs.view(for: tab.id) != nil else { return }
-        if always, let url = tab.url { tabManager.stitchTabs.setPrefersWebKit(true, for: url) }
+        if always { setActiveSiteAlwaysWebKit(true) }
         tabManager.reloadInWebKit(tab.id)
         updateAndEmit(tab.id) { $0.isOnStitch = false }
     }
+
+    /// Keeps the active tab's site on WebKit, or lets it run on Stitch again; every window's chrome sees the change.
+    func setActiveSiteAlwaysWebKit(_ always: Bool) {
+        guard let url = tabManager.activeTab?.url, let settingsStore = context.settingsStore else { return }
+        tabManager.stitchTabs.setPrefersWebKit(always, for: url)
+        let data: [String: Any] = ["settings": settingsStore.allSettings()]
+        context.windows.windows.forEach { $0.bridgeRouter.send(event: "settingsLoaded", data: data) }
+    }
+
+    /// The active tab's load times in ms from its navigation start, and on WebKit its web process's memory and CPU
+    /// time, read once for the site drawer. A value the engine does not tell is left out.
+    func sendPageMetrics() {
+        guard let tab = tabManager.activeTab else { return }
+        let tabId = tab.id.uuidString
+        if let view = tabManager.stitchTabs.view(for: tab.id) {
+            var data: [String: Any] = ["tabId": tabId]
+            // A paint before the start is the document the navigation leaves; 0 is none yet.
+            if view.navigationStart > 0, let timing = try? view.page?.paintTiming() {
+                for (key, at) in [("firstPaint", timing.first_paint_ns), ("contentfulPaint", timing.first_contentful_ns)]
+                    where at >= view.navigationStart {
+                    data[key] = Double(at - view.navigationStart) / 1_000_000
+                }
+            }
+            return bridgeRouter.send(event: "pageMetricsLoaded", data: data)
+        }
+        guard let webView = tabManager.engineTab(for: tab.id)?.wkWebView else { return }
+        let pid = WebViewPrivateAccessors(webView).pid("_webProcessIdentifier")
+        let memory = pid.flatMap(ProcessTaskInfoSampler.physicalFootprint(pid:)).map(Double.init)
+        let cpu = pid.flatMap(ProcessTaskInfoSampler.taskInfo(pid:)).map { Double(ProcessTaskInfoSampler.cpuNanoseconds($0)) / 1_000_000 }
+        Task { @MainActor [weak self] in
+            // The bridge world reads the page's own timeline without leaving a trace the page can see.
+            let times = try? await webView.callAsyncJavaScript(Self.pageTimesScript, contentWorld: PageWorld.bridgeWorld) as? [String: Any]
+            var data: [String: Any] = ["tabId": tabId]
+            data["memoryBytes"] = memory
+            data["cpuMs"] = cpu
+            for (key, value) in times ?? [:] { data[key] = value as? Double }
+            self?.bridgeRouter.send(event: "pageMetricsLoaded", data: data)
+        }
+    }
+
+    private static let pageTimesScript = """
+        const navigation = performance.getEntriesByType('navigation')[0]
+        const paint = name => performance.getEntriesByName(name, 'paint')[0]?.startTime ?? null
+        // An event's start is 0 until it fired.
+        return {
+          firstPaint: paint('first-paint'), contentfulPaint: paint('first-contentful-paint'),
+          domReady: navigation?.domContentLoadedEventStart || null, load: navigation?.loadEventStart || null
+        }
+        """
 
     /// Help > Report a Broken Page: Lilo's bug form, filled with the engine and the page's origin only, as a path or
     /// a query can hold tokens and the report is public.

@@ -432,6 +432,27 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNotNil(window.tabManager.engineTab(for: other.id))
     }
 
+    func testReloadInStitchMovesAWebKitTabBackUnlessItsSiteStaysOnWebKit() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.isOnStitch == true && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+        window.reloadActiveTabInWebKit(always: false)
+        XCTAssertNotNil(window.tabManager.engineTab(for: tab.id))
+
+        window.tabManager.reloadActiveTabInStitch()
+        XCTAssertNil(window.tabManager.engineTab(for: tab.id), "the WebKit engine goes")
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        XCTAssertEqual(view.url, url("/"))
+        let back = await pollUntil { window.tabManager.tab(for: tab.id)?.isOnStitch == true }
+        XCTAssertTrue(back)
+
+        window.reloadActiveTabInWebKit(always: true)
+        window.tabManager.reloadActiveTabInStitch()
+        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id), "a site kept on WebKit stays there")
+        XCTAssertNotNil(window.tabManager.engineTab(for: tab.id))
+    }
+
     /// With the interface loaded, the active Stitch tab shows in its page element: the window server stacks the tab's
     /// surface over the content area, rounded as the frame around it, and a click there reaches the tab through the chrome.
     func testTheInterfaceEmbedsTheActiveTabOverTheContentAreaAndRoutesItsClicks() async throws {

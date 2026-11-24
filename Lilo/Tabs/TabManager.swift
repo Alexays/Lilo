@@ -174,6 +174,16 @@ final class TabManager {
         if let url { load(url, inTab: id) }
     }
 
+    /// The active tab's page again, on Stitch, from its WebKit engine's address.
+    func reloadActiveTabInStitch() {
+        guard let id = activeTabId, stitchTabs.isEnabled, stitchTabs.view(for: id) == nil,
+              let url = engineHost.engine(for: id)?.currentURL ?? tab(for: id)?.url, !stitchTabs.prefersWebKit(url) else { return }
+        stitchTabs.moveToStitch(id)
+        discardEngine(id)
+        ensureStitchView(forTabId: id, url: url)
+        activateTabRuntime(id: id)
+    }
+
     /// The tab's Stitch page, made and loaded with the tab's page when the tab runs on Stitch and has none: nil for a
     /// tab on WebKit. An extension's page and an agent's tab stay on WebKit, whose APIs they need.
     @discardableResult

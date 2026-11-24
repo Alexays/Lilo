@@ -2,6 +2,18 @@ import type { BridgeTabSnapshot } from "./tabProtocol.gen";
 
 export type EmptyPayload = Record<string, never>;
 
+/** The active tab's load times in ms from its navigation start, and its process's memory and CPU time: a value its
+ * engine does not tell is absent. */
+export interface BridgePageMetrics {
+	tabId: string;
+	firstPaint?: number;
+	contentfulPaint?: number;
+	domReady?: number;
+	load?: number;
+	memoryBytes?: number;
+	cpuMs?: number;
+}
+
 /** A capture to save or copy: native writes its own PNG of capture `id` (cropped to `crop`), or
  * the editor's flattened `dataURL` when there are annotations to bake in. */
 export interface BridgeTabShareAudio {
@@ -693,6 +705,9 @@ export interface BridgeCommandPayloadMap {
 	showCachedCopy: EmptyPayload;
 	reportUnresponsivePage: EmptyPayload;
 	reloadInWebKit: { always: boolean };
+	reloadInStitch: EmptyPayload;
+	setAlwaysWebKit: { always: boolean };
+	getPageMetrics: EmptyPayload;
 	stopLoading: EmptyPayload;
 	zoomIn: EmptyPayload;
 	zoomOut: EmptyPayload;
@@ -1231,6 +1246,7 @@ export interface BridgeEventPayloadMap {
 	contentBlockerStatus: BridgeContentBlockerStatus;
 	processSnapshotUpdated: BridgeProcessSnapshot;
 	tabMemoryUpdated: { tabId: string; bytes: number; cpuPercent?: number };
+	pageMetricsLoaded: BridgePageMetrics;
 	splitPanesChanged: { panes: BridgeSplitPaneFrame[] };
 	/** The active Stitch tab shows in its own view rather than in the interface's page surface. */
 	stitchView: { native: boolean };
