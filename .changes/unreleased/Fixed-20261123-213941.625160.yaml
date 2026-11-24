@@ -1,0 +1,3 @@
+kind: Fixed
+body: The interface and web tabs no longer stop drawing after closing a laptop's lid onto an external display, a wake from sleep or another screen change, which could leave a panel or a page invisible but still clickable
+time: 2026-11-23T21:39:41.62516+01:00

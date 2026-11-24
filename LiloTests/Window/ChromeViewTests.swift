@@ -861,4 +861,98 @@ final class ChromeViewTests: XCTestCase {
         let back = await pollUntil { count(outline, red) > 100 }
         XCTAssertTrue(back, "the focus outline does not come back with the key window")
     }
+
+    /// A booted chrome in a shown, transparent window that never takes focus, whose `probeFade` message adds a red
+    /// square at its top left fading in over `duration`.
+    private func fadingChrome(duration: Int) async throws -> (window: NSWindow, chrome: ChromeView) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        var mounted = false
+        chrome.onMessage = { json in
+            let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
+            if (message?["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probeFade") return receive(message);
+                const sheet = document.styleSheets[0];
+                sheet.insertRule("@keyframes probe-in{from{opacity:0}}", sheet.cssRules.length);
+                sheet.insertRule(".probe-fade{position:fixed;left:0;top:0;width:60px;height:60px;z-index:2147483647;background:#f00;animation:probe-in \(duration)ms}", sheet.cssRules.length);
+                const fade = document.createElement("div");
+                fade.className = "probe-fade";
+                document.body.append(fade);
+              };
+            })();
+            """
+        try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
+        window.orderFrontRegardless()
+        let booted = await pollUntil { mounted && chrome.isShown }
+        XCTAssertTrue(booted, "the bundle never mounted in a shown view")
+        _ = await pollUntil { !chrome.isLinkRunning }
+        return (window, chrome)
+    }
+
+    private func red(_ chrome: ChromeView) -> Bool {
+        guard let surface = chrome.layer?.contents as? IOSurface else { return false }
+        surface.lock(options: .readOnly, seed: nil)
+        defer { surface.unlock(options: .readOnly, seed: nil) }
+        let bytes = unsafe surface.baseAddress.assumingMemoryBound(to: UInt8.self)
+        let at = 20 * surface.bytesPerRow + 20 * 4
+        return unsafe bytes[at + 2] > 250 && bytes[at + 1] < 5 && bytes[at] < 5
+    }
+
+    /// A screen change or a wake mid-fade, as a lid closing onto an external screen, still ends the fade opaque; with
+    /// nothing pending it leaves no display link running and no timer.
+    func testScreenChangeMidFadeEndsOpaqueAndStaysIdle() async throws {
+        let (window, chrome) = try await fadingChrome(duration: 300)
+        defer { chrome.close(); window.orderOut(nil) }
+        chrome.deliver("receive", json: Data(#"{"event":"probeFade"}"#.utf8))
+        try await Task.sleep(for: .milliseconds(60))
+        NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: window)
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: NSWorkspace.shared)
+        let opaque = await pollUntil(timeout: 3) { !chrome.isLinkRunning && red(chrome) }
+        XCTAssertTrue(opaque, "the fade never ended opaque after a screen change, link \(chrome.isLinkRunning), frames \(chrome.frames)")
+        let frames = chrome.frames
+        NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: window)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: NSWorkspace.shared)
+        // Past the delayed second read of the visibility.
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertFalse(chrome.isLinkRunning, "a screen change with nothing pending started the display link")
+        XCTAssertNil(chrome.frameLink.watchdog, "an idle chrome keeps a watchdog timer")
+        XCTAssertEqual(chrome.frames, frames, "a screen change with nothing pending drew a frame")
+    }
+
+    /// A window server holding every surface tick after tick gets one more surface: the fade goes on drawing.
+    func testFadeDrawsWhileTheWindowServerHoldsEverySurface() async throws {
+        let (window, chrome) = try await fadingChrome(duration: 2000)
+        defer { chrome.close(); window.orderOut(nil) }
+        let held = chrome.surfaces
+        for surface in held { surface.incrementUseCount() }
+        defer { for surface in held { surface.decrementUseCount() } }
+        chrome.deliver("receive", json: Data(#"{"event":"probeFade"}"#.utf8))
+        let frames = chrome.frames
+        let drawn = await pollUntil(timeout: 1) { chrome.frames > frames }
+        XCTAssertTrue(drawn, "no frame drawn while every surface is in use, link \(chrome.isLinkRunning), surfaces \(chrome.surfaces.count)")
+    }
+
+    /// A display link that stops ticking mid-fade, as one can after a screen change, is made anew.
+    func testWatchdogReplacesADisplayLinkThatStopsTicking() async throws {
+        let (window, chrome) = try await fadingChrome(duration: 2000)
+        defer { chrome.close(); window.orderOut(nil) }
+        chrome.deliver("receive", json: Data(#"{"event":"probeFade"}"#.utf8))
+        let running = await pollUntil(timeout: 1) { chrome.isLinkRunning }
+        XCTAssertTrue(running, "the fade never started the display link")
+        let dead = try XCTUnwrap(chrome.frameLink.link)
+        dead.invalidate()
+        let frames = chrome.frames
+        let revived = await pollUntil(timeout: 1) { chrome.frames > frames + 2 && chrome.frameLink.link !== dead }
+        XCTAssertTrue(revived, "frames stopped with the display link, frames \(chrome.frames) from \(frames)")
+    }
 }
