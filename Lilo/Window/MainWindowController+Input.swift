@@ -131,6 +131,7 @@ extension MainWindowController {
             // Re-fetch: a stale worker is reloaded into a new context (see handleOpenExtensionPopup).
             guard let context = registry.context(for: extensionId) else { return }
             let tab = actionTabAdapter ?? registry.delegate.windowAdapter?.activeTab
+            if registry.performsActionOnStitch(extensionId, tab: tab) { return }
             // Reading the popup creates it: watched before its first frame loads.
             if let popup = context.action(for: tab)?.popupWebView { registry.frameCookies.watch(popup) }
             context.performAction(for: tab)

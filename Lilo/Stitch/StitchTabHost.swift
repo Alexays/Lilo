@@ -7,7 +7,9 @@ import StitchC
 /// session the user's settings when the session is made and when they change.
 @MainActor
 final class StitchTabHost {
-    private var views: [UUID: StitchTabView] = [:]
+    private(set) var views: [UUID: StitchTabView] = [:]
+    /// The ids Stitch's extensions know each space's window by.
+    var extensionWindowIds: [UUID: Int32] = [:]
     weak var settingsStore: SettingsStore?
     /// The app's data folder: a persistent profile's Stitch cache lives in its folder there.
     var appSupportDirectory = ""
@@ -15,7 +17,7 @@ final class StitchTabHost {
     private var webKitTabIds: Set<UUID> = []
     /// The leaf certificates the user went past an error for, by host, for as long as Lilo runs.
     private var certificateExceptions: [String: (error: Int32, leaf: [UInt8])] = [:]
-    private static let logger = Logger(liloCategory: "stitch-tab")
+    static let logger = Logger(liloCategory: "stitch-tab")
 
     /// The settings key of the sites whose tabs always run on WebKit.
     static let webKitSitesKey = "stitchWebKitSites"
@@ -62,7 +64,7 @@ final class StitchTabHost {
     }
 
     /// The tab's Stitch view in the session of `dataStore`, made empty if it has none; nil when Stitch cannot run.
-    func ensureView(for id: UUID, dataStore: WKEngineDataStore) -> StitchTabView? {
+    func ensureView(for id: UUID, dataStore: WKEngineDataStore, extensions: ProfileExtensionRegistry? = nil) -> StitchTabView? {
         if let view = views[id] { return view }
         let directory = dataStore.identifier.hasPrefix("persistent:") && !appSupportDirectory.isEmpty
             ? URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
@@ -73,6 +75,7 @@ final class StitchTabHost {
         if isNew {
             configure(session)
             session.importCookies(from: dataStore.backingStore.httpCookieStore)
+            if let extensions { follow(extensions, in: session, isPrivate: !dataStore.identifier.hasPrefix("persistent:")) }
         }
         let view = StitchTabView(id: id, session: session)
         views[id] = view
@@ -120,6 +123,19 @@ final class StitchTabHost {
     /// The filter lists, or the blocker's switches, changed: each session blocks with them again.
     func filtersChanged() {
         for session in StitchSessionRef.live { applyFilters(to: session) }
+    }
+
+    /// Loads the profile's extensions into the session, and again each time one loads or unloads.
+    private func follow(_ registry: ProfileExtensionRegistry, in session: StitchSessionRef, isPrivate: Bool) {
+        let sync = { [weak session, weak registry] in
+            guard let session, let registry else { return }
+            session.setExtensions(registry.stitchExtensions(private: isPrivate))
+        }
+        serveExtensions(of: registry, in: session)
+        sync()
+        session.extensionObservers = [Notification.Name.extensionRuntimeLoaded, .extensionDidUnload].map {
+            NotificationCenter.default.addObserver(forName: $0, object: registry, queue: .main) { _ in MainActor.assumeIsolated(sync) }
+        }
     }
 
     private func configure(_ session: StitchSessionRef) {

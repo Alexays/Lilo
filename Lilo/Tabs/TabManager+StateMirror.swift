@@ -120,6 +120,7 @@ extension TabManager {
             }
         }
         guard newOrder != oldOrder else { return }
+        stitchTabs.extensionTabsChanged()
 
         // Indices count the tabs WebKit sees, those with an adapter, which a new tab gets after the command that placed it.
         var oldIndexById: [UUID: Int] = [:]

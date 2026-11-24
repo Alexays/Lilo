@@ -105,6 +105,18 @@ On 2026-10-24, past their popups and signed out: ColorZilla's eyedropper samples
 | Endpoint Verification | does not work | it reads `chrome.enterprise.reportingPrivate`, a private API Chrome gives this Google extension only, to report the device to Google Workspace; Lilo cannot provide it, so access policies that require a verified device refuse Lilo |
 | Tampermonkey | works | nothing measured: as in Chrome, its scripts need "Allow user scripts" |
 
+### Extensions in Stitch tabs
+
+Web tabs on Stitch (the experimental engine setting) run the profile's enabled extensions in Stitch's own extension runtime, from the extension's installed folder as Chrome reads it. Content scripts, static and dynamic declarativeNetRequest rules, `storage`, messaging between an extension's contexts, `userScripts` and the other namespaces the engine answers itself work as in Chrome. What still differs:
+
+- The calls that need the browser's interface go to Lilo's own tab and window commands: `tabs.create`, `duplicate`, `update`, `remove`, `reload`, `goBack` and `goForward`, `windows.get`, `getCurrent`, `getLastFocused`, `getAll`, `update` and `remove`, the `action` badge, title, icon (from a path; `imageData` is ignored), popup and enabled state, `action.openPopup`, `contextMenus` (shown in the Stitch tab's menu, `onClicked` with the tab), `notifications` with their events, `runtime.openOptionsPage`, `runtime.sendNativeMessage` and `permissions.request`. Each Stitch tab's window, position, activation, pinned, muted and audible state follow Lilo's.
+- The other calls of that kind (`windows.create`, `tabs.move`, `highlight`, `discard`, `captureVisibleTab`, the zoom calls, `bookmarks`, `history`, `downloads`, `sidePanel`, `offscreen`, `tabGroups`, `sessions` and the like) fail with "not available in Stitch tabs yet", and `runtime.connectNative` is not offered. Keyboard `commands` reach only the extension's WebKit side.
+- An extension's Stitch side sees only the tabs that run on Stitch; tabs on WebKit, and the extension's own pages (its popup, options page and side panel, which run on WebKit), are not among its tabs and talk to its WebKit side.
+- An extension's data is its own on each engine: what it stores while serving Stitch tabs is not what its WebKit side stores, and Stitch keeps it only while the profile has Stitch tabs open.
+- The sites the user limited an extension to are not applied: it reaches every site its manifest asks for.
+- An extension installed before this support waits for its next update, or a reinstall, to run in Stitch tabs.
+- The built-in content blocker blocks requests in Stitch tabs, but does not hide elements nor run scriptlets there yet.
+
 ### User agent and the Chrome Web Store
 
 Lilo presents itself as Chrome where extensions expect it (`ChromeMasquerade`), and as Safari everywhere else:

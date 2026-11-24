@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import StitchC
 import WebKit
 import os
 
@@ -25,7 +26,7 @@ final class ProfileExtensionRegistry {
         let id: String
         /// The folder WebKit loads, which preparation writes into.
         let sourcePath: String
-        /// The folder the installed record names: `sourcePath`, or the unpacked folder it is a clone of.
+        /// The folder the installed record names, as Chrome reads it: `sourcePath` is a clone of it.
         let installPath: String
         /// Manifest permissions plus the optional ones granted at Lilo's prompt, cached as a set so
         /// per-event permission scoping is a lookup.
@@ -39,6 +40,9 @@ final class ProfileExtensionRegistry {
         var actionColors = ActionColors()
         /// Colors set for one tab, by Lilo tab id; they win over `actionColors` while that tab is active.
         var tabActionColors: [UUID: ActionColors] = [:]
+        /// The row's fields the extension's Stitch background set, extension-wide under nil, else by Lilo tab id: they win
+        /// over WebKit's while a tab on Stitch is active.
+        var stitchAction: [UUID?: [String: Any]] = [:]
         /// Error and permission-change notifications of this context.
         var contextObserver: NSObjectProtocol?
         var pageDiagnostics: [ExtensionPageDiagnostic] = []
@@ -95,8 +99,8 @@ final class ProfileExtensionRegistry {
     /// launches; set when the profile context is built.
     weak var settingsStore: SettingsStore?
 
-    var loadedExtensions: [(context: WKWebExtensionContext, id: String, sourcePath: String)] {
-        loadedRuntimes.map { (context: $0.context, id: $0.id, sourcePath: $0.sourcePath) }
+    var loadedExtensions: [(context: WKWebExtensionContext, id: String, sourcePath: String, installPath: String)] {
+        loadedRuntimes.map { (context: $0.context, id: $0.id, sourcePath: $0.sourcePath, installPath: $0.installPath) }
     }
 
     var hasLoadedExtensions: Bool { !loadedRuntimes.isEmpty }
@@ -283,6 +287,45 @@ final class ProfileExtensionRegistry {
         notifyExtensionsChanged()
     }
 
+    /// Sets row fields of the extension's action as its Stitch background changed them, for `tab` or extension-wide.
+    func updateStitchAction(for extensionId: String, tab: UUID?, _ fields: [String: Any]) {
+        guard updateRuntime(extensionId: extensionId, {
+            $0.stitchAction[tab, default: [:]].merge(fields) { $1 }
+            if let tab { $0.bridgePayloads[tab] = nil } else { $0.bridgePayloads = [:] }
+        }) else { return }
+        notifyExtensionsChanged()
+    }
+
+    /// Fires `action.onClicked` in the Stitch background of `tab` when the tab runs on Stitch and the action shows no popup
+    /// there: true when it did, and WebKit's action must not run.
+    func performsActionOnStitch(_ extensionId: String, tab: TabExtensionAdapter?) -> Bool {
+        guard let tab, let view = tab.tabManager?.stitchTabs.view(for: tab.tabId), let tabId = view.page?.extensionTabId(),
+              let runtime = runtimeIndex(for: extensionId).map({ loadedRuntimes[$0] }) else { return false }
+        let popup = runtime.stitchAction[tab.tabId]?["hasPopup"] ?? runtime.stitchAction[UUID?.none]?["hasPopup"]
+        guard !(popup as? Bool ?? runtime.context.action(for: tab)?.presentsPopup ?? false) else { return false }
+        noteUserGesture(extensionId: extensionId)
+        return view.session.extensionEvent(extensionId, "action.onClicked", [tabId])
+    }
+
+    /// The notifications Stitch backgrounds created, as "<extension id>:<notification id>": their events go back there.
+    var stitchNotifications: Set<String> = []
+
+    /// Sends a `notifications` event to the background that created the notification.
+    func emitNotificationEvent(_ event: String, args: [Any], extensionId: String, notificationId: String) {
+        let key = "\(extensionId):\(notificationId)"
+        guard stitchNotifications.contains(key) else { return gapEvents.emit("notifications", event, args: args, to: [extensionId]) }
+        if event == "onClosed" { stitchNotifications.remove(key) }
+        for session in StitchSessionRef.live where session.extensionRegistry === self {
+            session.extensionEvent(extensionId, "notifications.\(event)", args)
+        }
+    }
+
+    /// Runs a gap call of `extensionId` as its worker's.
+    func routeGap(_ namespace: String, _ method: String, params: [String: Any], extensionId: String) async -> (result: Any?, error: String?) {
+        guard let gapRouter else { return (nil, "Gap router unavailable") }
+        return await gapRouter.route(namespace: namespace, method: method, params: params, extensionId: extensionId, fromWorker: true, registry: self)
+    }
+
     func actionDidChange(for extensionId: String) {
         guard updateRuntime(extensionId: extensionId, {
             $0.bridgePayloads = [:]
@@ -295,6 +338,7 @@ final class ProfileExtensionRegistry {
         guard !loadedRuntimes.isEmpty else { return }
         for index in loadedRuntimes.indices {
             loadedRuntimes[index].tabActionColors[tabId] = nil
+            loadedRuntimes[index].stitchAction[tabId] = nil
             loadedRuntimes[index].bridgePayloads[tabId] = nil
         }
         NotificationCenter.default.post(name: .extensionTabDidClose, object: self, userInfo: ["tabId": tabId])
@@ -647,6 +691,25 @@ final class ProfileExtensionRegistry {
             let held = (granted ? kept.union(names) : kept.subtracting(names)).sorted()
             state.gapPermissions = held.isEmpty ? nil : held
         }
+    }
+
+    /// The loaded extensions as a Stitch session of the profile loads them, by id: a private session's only those the
+    /// user allowed in private. An installed copy WebKit's preparation once wrote into is not as Chrome reads it: it
+    /// waits for its next update or reinstall.
+    func stitchExtensions(private isPrivate: Bool) -> [String: StitchExtensionLoad] {
+        var loads: [String: StitchExtensionLoad] = [:]
+        for runtime in loadedRuntimes {
+            let state = access.states[runtime.id]
+            guard !isPrivate || state?.allowsPrivateAccess == true else { continue }
+            guard runtime.installPath != runtime.sourcePath,
+                  !FileManager.default.fileExists(atPath: runtime.installPath + "/_lilo") else { continue }
+            loads[runtime.id] = StitchExtensionLoad(
+                path: runtime.installPath, version: runtime.context.webExtension.version ?? "",
+                flags: state?.allowsPrivateAccess == true ? UInt32(STITCH_EXTENSION_INCOGNITO) : 0,
+                userScripts: state?.allowsUserScripts == true
+            )
+        }
+        return loads
     }
 
     /// Scopes a gap event to the extensions Chrome would actually deliver it to.
@@ -1363,6 +1426,9 @@ final class ProfileExtensionRegistry {
         payload["badgeColor"] = tabColors.map(\.badgeColor).flatMap { $0.isEmpty ? nil : $0 } ?? runtime.actionColors.badgeColor
         payload["badgeTextColor"] = tabColors.map(\.badgeTextColor).flatMap { $0.isEmpty ? nil : $0 } ?? runtime.actionColors.badgeTextColor
         payload["hostAccessRequest"] = access.showsHostAccessRequest(extensionId: runtime.id, context: runtime.context, on: activeTab)
+        if let activeTab, !runtime.stitchAction.isEmpty, activeTab.tabManager?.stitchTabs.view(for: activeTab.tabId) != nil {
+            for fields in [runtime.stitchAction[UUID?.none], runtime.stitchAction[activeTab.tabId]] { fields?.forEach { payload[$0] = $1 } }
+        }
     }
 
     /// The manifest's toolbar or extension icon nearest 32 px as a data URL, and the store page of a Web Store copy; each empty when absent.

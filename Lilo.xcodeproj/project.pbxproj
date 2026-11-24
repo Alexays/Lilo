@@ -580,6 +580,7 @@
 		C6614F25C52FE416C5BAFA5D /* SplitLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D2FAD7B4EEA4D41DE59E0D /* SplitLayoutTests.swift */; };
 		C67C2112F35E8163B23058B1 /* FloatingTabPanelControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 701C19D4AB3D4D44D9B3D841 /* FloatingTabPanelControllerTests.swift */; };
 		C6D7F65692A86AB2AD5ED110 /* IdleBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0BAECBC1841DEECB4531AC5 /* IdleBridgeHandlerTests.swift */; };
+		C753CD34655775B821F427DE /* StitchTabHost+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C612397AB00B94B487BF9037 /* StitchTabHost+Extensions.swift */; };
 		C7E48E863877E342AC82D980 /* BrowsingDataBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91CB9B4A20A46E812A25F931 /* BrowsingDataBridgeHandler.swift */; };
 		C800A406BCAD12718A007802 /* ExtensionFrameCookies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0118441A04967077AEFB597B /* ExtensionFrameCookies.swift */; };
 		C8168E697B338520898C5BA4 /* ImportScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DADCFC04A3D6F96E7BE1D91 /* ImportScaleTests.swift */; };
@@ -783,22 +784,22 @@
 		95383EF8512724869F46FB2B /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
 			files = (
-				6A7D5B4335FB57BEF129D51D /* stitch-helper in CopyFiles */,
-				C5785B380546FFC4714E921E /* stitch-media in CopyFiles */,
+				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
+				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Library/LaunchDaemons;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
-				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
+				6A7D5B4335FB57BEF129D51D /* stitch-helper in CopyFiles */,
+				C5785B380546FFC4714E921E /* stitch-media in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1408,6 +1409,7 @@
 		C52077CF07D74FCB5108BCD3 /* BookmarkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkStore.swift; sourceTree = "<group>"; };
 		C5751F7FF4C9FE9251178B83 /* ActionColorBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionColorBridgeHandler.swift; sourceTree = "<group>"; };
 		C5B1791567BEDE1E49504888 /* StitchTabTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StitchTabTests.swift; sourceTree = "<group>"; };
+		C612397AB00B94B487BF9037 /* StitchTabHost+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StitchTabHost+Extensions.swift"; sourceTree = "<group>"; };
 		C63EB3EA1FFE66DB60DB0028 /* LifecyclePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifecyclePolicyTests.swift; sourceTree = "<group>"; };
 		C66440537ECC07290E7880A7 /* ConversationBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationBridgeHandler.swift; sourceTree = "<group>"; };
 		C68DA653CAE7D50B16736228 /* HistoryBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryBridgeHandler.swift; sourceTree = "<group>"; };
@@ -2845,6 +2847,7 @@
 				CE69F9B8FC69C4744A361433 /* StitchDevTools.swift */,
 				16EAA093D0CFEE4331AC4D02 /* StitchHosted.swift */,
 				CFF7FBB78E42B7F18B958F29 /* StitchTabHost.swift */,
+				C612397AB00B94B487BF9037 /* StitchTabHost+Extensions.swift */,
 				240D713B0DEDF514CF974779 /* StitchTabView.swift */,
 			);
 			path = Stitch;
@@ -3519,6 +3522,7 @@
 				D0F9D9EE9238454705ACDCEA /* StitchBackend.swift in Sources */,
 				8770218CB673CA2A49273BB5 /* StitchDevTools.swift in Sources */,
 				3B63F4D51D3A4465FCFDD693 /* StitchHosted.swift in Sources */,
+				C753CD34655775B821F427DE /* StitchTabHost+Extensions.swift in Sources */,
 				B87A5D89D42A5CC239CEBFFC /* StitchTabHost.swift in Sources */,
 				EE38C63FEAA69A6C7D090825 /* StitchTabView.swift in Sources */,
 				C02C84C9486B8B0E5699D6F7 /* SystemAudioTap.swift in Sources */,

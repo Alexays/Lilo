@@ -460,12 +460,12 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
               let registry = mainWindowController?.registryOwning(extensionId: extensionId) else { return }
         switch actionId {
         case UNNotificationDefaultActionIdentifier:
-            registry.gapEvents.emit("notifications", "onClicked", args: [notificationId], to: [extensionId])
+            registry.emitNotificationEvent("onClicked", args: [notificationId], extensionId: extensionId, notificationId: notificationId)
         case UNNotificationDismissActionIdentifier:
-            registry.gapEvents.emit("notifications", "onClosed", args: [notificationId, true], to: [extensionId])
+            registry.emitNotificationEvent("onClosed", args: [notificationId, true], extensionId: extensionId, notificationId: notificationId)
         case let id where id.hasPrefix(NotificationsBridgeHandler.buttonActionPrefix):
             guard let index = Int(id.dropFirst(NotificationsBridgeHandler.buttonActionPrefix.count)) else { break }
-            registry.gapEvents.emit("notifications", "onButtonClicked", args: [notificationId, index], to: [extensionId])
+            registry.emitNotificationEvent("onButtonClicked", args: [notificationId, index], extensionId: extensionId, notificationId: notificationId)
         default:
             break
         }

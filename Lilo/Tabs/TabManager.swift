@@ -186,7 +186,7 @@ final class TabManager {
         else { return nil }
         let url = requestedURL ?? ((tab.isPinned || tab.isBookmarked) ? (tab.homeURL ?? tab.url) : tab.url)
         guard url?.scheme?.lowercased() != "chrome-extension", !stitchTabs.prefersWebKit(url),
-              let view = stitchTabs.ensureView(for: id, dataStore: dataStore ?? engineFactory.defaultDataStore()) else { return nil }
+              let view = stitchTabs.ensureView(for: id, dataStore: dataStore ?? engineFactory.defaultDataStore(), extensions: extensionRegistry) else { return nil }
         if let pageContainer { view.frame = pageContainer.bounds }
         bindStitchView?(view)
         if let url { view.load(url) }
@@ -278,6 +278,7 @@ final class TabManager {
         }
         extensionRegistry?.forgetTab(id)
         stitchTabs.forget(id)
+        stitchTabs.extensionTabsChanged()
         engineHost.teardown(engineHost.removeEngine(for: id))
         profileManager?.releaseEphemeralDataStore(forTab: id)
         // Close/discard removes the tab from the tree; drop its overlay entry at the source so it can't
@@ -308,6 +309,7 @@ final class TabManager {
             activeTabId = id
             browserStateStore?.noteTabActivated(id, leaving: previousTabId)
             delegate?.tabManager(self, didActivateTab: id)
+        stitchTabs.extensionTabsChanged()
             // Extensions see the window's stand-in tab active instead.
             if let windowAdapter, let previousAdapter = windowAdapter.activeAdapter, let registry = extensionRegistry {
                 windowAdapter.activeAdapter = nil
@@ -332,6 +334,7 @@ final class TabManager {
         browserStateStore?.noteTabActivated(id, leaving: previousTabId)
 
         delegate?.tabManager(self, didActivateTab: id)
+        stitchTabs.extensionTabsChanged()
 
         if let adapter = engineHost.tabAdapter(for: id), let registry = extensionRegistry {
             let previousAdapter = windowAdapter?.activeTab
@@ -366,6 +369,7 @@ final class TabManager {
 
     /// Tells the extension controller which of the tab properties extensions see differ between the two states.
     private func notifyExtensionsOfChanges(from old: Tab, to new: Tab) {
+        if (new.isPinned, new.isMuted, new.isAudioPlaying) != (old.isPinned, old.isMuted, old.isAudioPlaying) { stitchTabs.extensionTabsChanged() }
         guard let adapter = tabAdapter(for: new.id), let registry = extensionRegistry, registry.hasLoadedExtensions else { return }
         var changed: WKWebExtension.TabChangedProperties = []
         // A navigation's start, redirect and commit may each change the url, or not. WebKit reads none before the tab

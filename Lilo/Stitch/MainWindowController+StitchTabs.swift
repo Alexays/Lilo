@@ -148,6 +148,11 @@ extension MainWindowController {
             menu.showItemImages()
         }
         menu.addItem(.separator())
+        let extensionItems = tabManager.stitchTabs.extensionMenuItems(for: pressed, of: view)
+        if !extensionItems.isEmpty {
+            extensionItems.forEach(menu.addItem)
+            menu.addItem(.separator())
+        }
         let zoom = view.zoom ?? 1
         add("Inspect Element", .inspectElement, #selector(inspectStitchElement(_:)), target: self,
             NSValue(point: NSPoint(x: pressed.point.x / zoom, y: pressed.point.y / zoom)))

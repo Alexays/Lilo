@@ -526,6 +526,7 @@ final class ExtensionUIBridgeHandler: BridgeHandler, GapHandler {
         // the action on the torn-down one would present the popup against the dead worker (a hang).
         guard let context = registry.context(for: id) else { return }
         // Reading the popup creates it: watched before its first frame loads.
+        if registry.performsActionOnStitch(id, tab: tab) { return }
         if let popup = context.action(for: tab)?.popupWebView { registry.frameCookies.watch(popup) }
         context.performAction(for: tab)
     }

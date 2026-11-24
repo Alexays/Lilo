@@ -38,7 +38,7 @@ final class StitchTabTests: XCTestCase {
                 return ("200 OK", ["Content-Type: text/html"], Data("<title>cookies: \(cookie)</title>".utf8))
             }
             if path == "/red.png" || path == "/favicon.ico" { return ("200 OK", ["Content-Type: image/png"], Self.redPNG) }
-            if path == "/ad.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
+            if path == "/ad.png" || path == "/tracker.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
             let html = if path == "/dialogs" {
                 "<title>Dialogs</title><script>alert('a'); document.title = confirm('b') ? prompt('c', 'd') : 'Dismissed'</script>"
             } else if path == "/notify" {
@@ -56,6 +56,8 @@ final class StitchTabTests: XCTestCase {
                 "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
                 "<title>Leave</title><script>onbeforeunload = event => event.preventDefault()</script>"
+            } else if path == "/extension" {
+                "<title>Plain</title><img src='/tracker.png'>"
             } else if path == "/ads" {
                 "<title>Ads</title><img src='/ad.png'>"
             } else if path == "/download" {
@@ -531,6 +533,119 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(loaded, "the page loads, got \(String(describing: title))")
         let sent = Set((title ?? "").dropFirst("cookies: ".count).components(separatedBy: "; "))
         XCTAssertEqual(sent, ["kept=1", "session=1"], "the first request carries the host's cookies, the session and HttpOnly one too")
+    }
+
+    /// A small MV3 extension: a content script that stores a value, reads it back and shows it in the title, and a static
+    /// declarativeNetRequest rule that blocks a tracker image.
+    private func makeExtension(_ given: [String: String]? = nil) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-extension-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let files = given ?? [
+            "manifest.json": """
+            {"manifest_version": 3, "name": "Probe", "version": "1.0", "permissions": ["storage", "declarativeNetRequest"],
+             "host_permissions": ["<all_urls>"],
+             "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_idle"}],
+             "declarative_net_request": {"rule_resources": [{"id": "block", "enabled": true, "path": "rules.json"}]}}
+            """,
+            "content.js": """
+            chrome.storage.local.set({probe: 42}).then(() => chrome.storage.local.get('probe'))
+                .then(items => { document.title = 'stored:' + items.probe })
+            """,
+            "rules.json": """
+            [{"id": 1, "priority": 1, "action": {"type": "block"}, "condition": {"urlFilter": "/tracker.png", "resourceTypes": ["image"]}}]
+            """
+        ]
+        for (name, text) in files { try text.write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        return folder
+    }
+
+    func testAnInstalledExtensionRunsInStitchTabsAndLeavesWithItsUninstall() async throws {
+        let window = try makeWindow(stitch: true)
+        let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
+        let folder = try makeExtension()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await registry.load(from: folder)
+        let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
+
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/extension")))
+        XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id))
+        var title: String?
+        var ran = await pollUntil {
+            title = window.tabManager.tab(for: tab.id)?.title
+            return title == "stored:42"
+        }
+        XCTAssertTrue(ran, "the content script runs and its storage round trip ends, got \(String(describing: title))")
+        XCTAssertFalse(requests.withLock { $0.contains("/tracker.png") }, "the extension's static rule blocks the tracker")
+
+        await registry.unload(extensionId: id)
+        window.tabManager.reloadActiveTab()
+        ran = await pollUntil { self.requests.withLock { $0.contains("/tracker.png") } }
+        XCTAssertTrue(ran, "an uninstalled extension blocks nothing in the pages loaded after")
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.title, "Plain", "nor runs its content script")
+    }
+
+    /// The extension calls a Stitch tab leaves to Lilo: tabs and windows through Lilo's commands, the action badge and the
+    /// context menu items its background sets, and the clicks on them as its events.
+    func testAStitchTabsExtensionDrivesLilosTabsToolbarAndContextMenu() async throws {
+        let window = try makeWindow(stitch: true)
+        let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
+        let folder = try makeExtension([
+            "manifest.json": """
+            {"manifest_version": 3, "name": "Asks", "version": "1.0", "permissions": ["tabs", "contextMenus"],
+             "host_permissions": ["<all_urls>"], "action": {}, "background": {"service_worker": "background.js"},
+             "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["content.js"]}]}
+            """,
+            "content.js": """
+            if (location.pathname === '/extension') chrome.runtime.sendMessage('go').then(result => { document.title = result })
+            """,
+            "background.js": """
+            chrome.runtime.onMessage.addListener((message, sender, reply) => {
+              (async () => {
+                const active = await chrome.tabs.query({active: true, windowId: sender.tab.windowId})
+                await chrome.action.setBadgeText({text: '7', tabId: sender.tab.id})
+                chrome.contextMenus.create({id: 'probe', title: 'Probe item', contexts: ['page']})
+                const created = await chrome.tabs.create({url: sender.tab.url.replace('/extension', '/b'), active: false})
+                const windows = await chrome.windows.getAll()
+                await chrome.tabs.remove(created.id)
+                return [active.length, active[0]?.id === sender.tab.id, created.id !== sender.tab.id, windows.length > 0].join(',')
+              })().then(reply, error => reply('error:' + error.message))
+              return true
+            })
+            chrome.contextMenus.onClicked.addListener((info, tab) => {
+              if (info.menuItemId === 'probe') chrome.tabs.update(tab.id, {url: info.pageUrl.replace('/extension', '/popup')})
+            })
+            chrome.action.onClicked.addListener(tab => chrome.action.setBadgeText({text: 'hit', tabId: tab.id}))
+            """
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await registry.load(from: folder)
+        let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
+
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/extension")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        var title: String?
+        let answered = await pollUntil {
+            title = window.tabManager.tab(for: tab.id)?.title
+            return title?.contains(",") == true
+        }
+        XCTAssertTrue(answered, "the background answers, got \(String(describing: title))")
+        XCTAssertEqual(title, "1,true,true,true", "only the shown tab is active, a new tab opens as Lilo's, windows list")
+        let closed = await pollUntil { window.tabManager.openTabs.count == 1 }
+        XCTAssertTrue(closed, "tabs.remove closes the tab it opened")
+        let adapter = window.tabManager.tabAdapter(for: tab.id)
+        let badge = { registry.extensionBridgePayloads(activeTab: adapter).first { $0["id"] as? String == id }?["badgeText"] as? String }
+        XCTAssertEqual(badge(), "7", "the toolbar shows the badge the Stitch background set for the tab")
+
+        let pressed = StitchHostedPage.ContextMenu(point: .zero, media: 0, isEditable: false, linkURL: nil, sourceURL: nil, selection: "")
+        let item = try XCTUnwrap(window.tabManager.stitchTabs.extensionMenuItems(for: pressed, of: view).first)
+        XCTAssertEqual(item.title, "Probe item")
+        NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item)
+        let navigated = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Popup" }
+        XCTAssertTrue(navigated, "contextMenus.onClicked reaches the background with the tab, whose tabs.update navigates it")
+
+        XCTAssertTrue(registry.performsActionOnStitch(id, tab: adapter), "an action without a popup clicks in the Stitch background")
+        let clicked = await pollUntil { badge() == "hit" }
+        XCTAssertTrue(clicked, "action.onClicked runs with the tab, got \(String(describing: badge()))")
     }
 
     func testAProfileSessionKeepsItsCookiesForTheNextOne() async throws {
