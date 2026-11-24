@@ -108,6 +108,10 @@ targets:
         buildPhase:
           copyFiles:
             destination: executables
+      # Chromium's DevTools front end, which web tabs on Stitch open (make devtools-frontend).
+      - path: Vendor/devtools-frontend
+        type: folder
+        buildPhase: resources
       - path: Vendor/StitchEmbed/bin/stitch-media
         attributes: [CodeSignOnCopy]
         buildPhase:

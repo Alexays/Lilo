@@ -113,6 +113,13 @@ import StitchC
                 let surface = unsafe pointer.map { unsafe Unmanaged<IOSurface>.fromOpaque($0).takeUnretainedValue() }
                 piece.place(surface, x: frameX, y: frameY, width: frameWidth, height: frameHeight, clip: frameClip, origin: (x, y), scale: scale)
             }
+            // The element DevTools highlights, over the tab's frames, in its points from its top left.
+            if let highlight = tab.highlight {
+                if kept.group.sublayers?.last !== highlight { kept.group.addSublayer(highlight) }
+                highlight.isGeometryFlipped = false
+                let at = CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale, width: CGFloat(width) / scale, height: CGFloat(height) / scale)
+                if highlight.frame != at { highlight.frame = at }
+            }
         }
         for tab in Set(shown.keys).subtracting(seen) {
             shown.removeValue(forKey: tab)?.group.removeFromSuperlayer()

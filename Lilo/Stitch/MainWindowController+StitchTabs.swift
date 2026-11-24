@@ -21,6 +21,10 @@ extension MainWindowController {
         view.onCredentials = { [weak self] view, challenge in self?.askStitchCredentials(challenge, for: view) }
         view.onDialog = { [weak self] view, dialog in self?.runStitchDialog(dialog, of: view) }
         view.onModalDialogsChange = { [weak self] view in self?.stitchDialogsChanged(view) }
+        view.onDevToolsDock = { [weak self] view in
+            guard let self, let tab = tabManager.activeTab, tab.id == view.id else { return }
+            showStitchTabView(view, for: tab)
+        }
         view.onLatePage = { [weak self] view in
             guard let self, let tab = tabManager.activeTab, tab.id == view.id else { return }
             showStitchTabView(view, for: tab)
@@ -76,7 +80,8 @@ extension MainWindowController {
     }
 
     /// The page menu of WebKit tabs at the pressed point: the link's, the image's, the selection's or the text field's
-    /// items first, then Lilo's. Nothing for downloads, translation or Picture in Picture, which Stitch tabs lack.
+    /// items first, then Lilo's, then Inspect Element. Nothing for downloads, translation or Picture in Picture, which
+    /// Stitch tabs lack.
     private func showStitchContextMenu(_ pressed: StitchHostedPage.ContextMenu, of view: StitchTabView) {
         guard tabManager.activeStitchView === view else { return }
         let opener = view.id
@@ -142,9 +147,20 @@ extension MainWindowController {
             add("Copy Link Address", .copyLink, #selector(copyStitchMenuURL(_:)), target: self, link)
             menu.showItemImages()
         }
+        menu.addItem(.separator())
+        let zoom = view.zoom ?? 1
+        add("Inspect Element", .inspectElement, #selector(inspectStitchElement(_:)), target: self,
+            NSValue(point: NSPoint(x: pressed.point.x / zoom, y: pressed.point.y / zoom)))
+        menu.showItemImages()
         let host: NSView = unsafe view.window == nil ? contentContainerView : view
         let point = NSPoint(x: pressed.point.x, y: host.isFlipped ? pressed.point.y : host.bounds.height - pressed.point.y)
         withExtendedLifetime(builder) { _ = menu.popUp(positioning: nil, at: point, in: host) }
+    }
+
+    /// Opens DevTools on the element pressed, given in CSS pixels of the page's viewport.
+    @objc private func inspectStitchElement(_ sender: NSMenuItem) {
+        guard let point = (sender.representedObject as? NSValue)?.pointValue else { return }
+        tabManager.activeStitchView?.showDevTools()?.inspect(at: point)
     }
 
     @objc private func copyStitchMenuURL(_ sender: NSMenuItem) {
@@ -242,8 +258,9 @@ extension MainWindowController {
     }
 
     func showStitchTabView(_ view: StitchTabView, for tab: Tab) {
-        // The interface shows the page in its own element, but for a split, which lays its panes out natively.
-        if tabManager.activeSplit == nil, view.modalDialogs.isEmpty, view.embed(in: chromeView, as: "page") {
+        // The interface shows the page in its own element, but for a split, which lays its panes out natively, and for
+        // docked DevTools, which shares the tab's frame with the page.
+        if tabManager.activeSplit == nil, view.modalDialogs.isEmpty, view.devTools?.isDocked != true, view.embed(in: chromeView, as: "page") {
             chromeInput.setContentView(view)
             processOutgoingContentViews(contentContainerView.subviews.filter { $0 !== view })
             view.removeFromSuperview()
@@ -252,6 +269,7 @@ extension MainWindowController {
         }
         view.unembed(from: chromeView, as: "page")
         showNativeContentView(view, forTabId: tab.id)
+        view.devTools?.layOutDocked()
         // A blank tab opens with the command bar: keyboard focus stays in the chrome.
         if tab.url == nil { focusChrome() } else { focusContent(view) }
     }

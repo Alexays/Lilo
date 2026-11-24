@@ -37,6 +37,14 @@ Declared in `project.yml` and `Package.swift`, pinned in `Package.resolved`.
 - Links V8 (BSD-3-Clause) with its components, Stylo (MPL-2.0) and the other crates its own
   `THIRD-PARTY-NOTICES.md` lists, which the download carries next to its `LICENSE`
 
+## Chrome DevTools front end
+
+- The `devtools-frontend.zip` of the Chromium snapshot pinned in the `Makefile` (`make devtools-frontend`
+  downloads it, English only) (https://chromium.googlesource.com/devtools/devtools-frontend), bundled as
+  is: web tabs on Stitch open it as their DevTools
+- License: BSD-3-Clause - Copyright 2014 The Chromium Authors; it bundles further components (CodeMirror,
+  Lighthouse, Puppeteer, among others) under their own licenses, listed in its source
+
 ## libghostty-vt (Ghostty)
 
 - Built from the Ghostty commit pinned in the `Makefile` (`make vt-build` downloads that build, `make vt-build-source` compiles it)

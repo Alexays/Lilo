@@ -41,6 +41,8 @@ final class StitchTabView: NSView {
     var onCredentials: ((StitchTabView, StitchSessionRef.Challenge) -> Void)?
     /// A secondary press the page did not take asks for its context menu.
     var onContextMenu: ((StitchTabView, StitchHostedPage.ContextMenu) -> Void)?
+    /// DevTools docked into the tab or left it: the host shows the tab again, natively while DevTools is docked.
+    var onDevToolsDock: ((StitchTabView) -> Void)?
     /// The page's icons changed: all of them as the document now declares.
     var onIcons: ((StitchTabView, [StitchHostedPage.Icon]) -> Void)?
     /// A find's result: its query, its number of matches and the active one's ordinal from 1.
@@ -53,6 +55,8 @@ final class StitchTabView: NSView {
     /// The alerts, confirms, prompts and sign-ins the page waits on: the first covers the page, the next shows once it
     /// is answered.
     private(set) var modalDialogs: [TabModalDialogView] = []
+    /// Chromium's DevTools on the page, while its window is open.
+    private(set) var devTools: StitchDevTools?
     /// The site of the page that showed the last dialog, and the one whose further dialogs the user stopped.
     var lastDialogOrigin: String?
     var suppressedDialogOrigin: String?
@@ -147,6 +151,7 @@ final class StitchTabView: NSView {
 
     private func adopt(_ make: () throws -> StitchHostedPage) {
         dismissModalDialogs()
+        devTools?.close()
         isDialogAsked = false
         do {
             page = try make()
@@ -295,6 +300,8 @@ final class StitchTabView: NSView {
         link?.invalidate()
         link = nil
         page = nil
+        // After the page goes, so that a docked DevTools leaves the closed tab without showing it again.
+        devTools?.close()
         surfaces = []
         layer?.contents = nil
     }
@@ -327,7 +334,45 @@ final class StitchTabView: NSView {
         }
         for (index, navigation) in navigations.enumerated() { follow(navigation, index: index) }
         for download in downloads { onDownload?(self, download) }
+        if let devTools {
+            devTools.updateHighlight()
+            // Over the frame this view shows, or the one the interface embeds, which stacks it with the page's.
+            if let embedder {
+                if devTools.highlight.superlayer == nil || devTools.highlight.superlayer === layer { embedder.updateEmbeds() }
+            } else if let layer {
+                if devTools.highlight.superlayer !== layer {
+                    devTools.highlight.isGeometryFlipped = !layer.contentsAreFlipped()
+                    layer.addSublayer(devTools.highlight)
+                }
+                // Docked DevTools resizes the view.
+                if devTools.highlight.frame != layer.bounds { devTools.highlight.frame = layer.bounds }
+            }
+        }
         schedule()
+    }
+
+    /// The page's DevTools window, opened on first call.
+    func showDevTools() -> StitchDevTools? {
+        if let devTools { return devTools }
+        guard let page else { return nil }
+        do {
+            devTools = try StitchDevTools(page: page, view: self, title: url?.absoluteString ?? title)
+        } catch {
+            Self.logger.error("stitch devtools could not open: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+        devTools?.onClose = { [weak self] in
+            guard let self else { return }
+            let docked = devTools?.isDocked == true
+            devTools = nil
+            if docked, self.page != nil { onDevToolsDock?(self) }
+        }
+        devTools?.onDock = { [weak self] in
+            guard let self else { return }
+            onDevToolsDock?(self)
+        }
+        if devTools?.isDocked == true { onDevToolsDock?(self) }
+        return devTools
     }
 
     /// What the page did not load itself: a link or window for another browsing context, a move through the history past
