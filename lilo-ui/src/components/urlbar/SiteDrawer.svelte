@@ -1,16 +1,22 @@
 <!-- The Site drawer: the page and its address, what the bar has no room for (connection, blocking,
-     usage), then the site's permissions in use or decided and its zoom when it is not 100%. -->
+     usage), the engine and its load times while Stitch runs web tabs, then the site's permissions in use or decided
+     and its zoom when it is not 100%. -->
 <script lang="ts">
+  // The engine card's commands go from here: the address bar's first frame never loads them.
+  import { on, postMessage } from "../../lib/bridge";
   import { settingsActions, tabActions } from "../../lib/bridge/actions";
-  import { getFormatLocale, t } from "../../lib/i18n/state.svelte";
+  import type { BridgePageMetrics } from "../../lib/bridge/protocol";
+  import { getFormatLocale, getLocale, t } from "../../lib/i18n/state.svelte";
   import "../../lib/i18n/settingsCatalog";
   import { sitePermissionRows } from "../../lib/sitePermissions";
   import { openSettings, setSettingsQuery } from "../../stores/panels.svelte";
-  import { getHiddenElements, getSitePermissions, getZoomLevels, setHiddenElements } from "../../stores/settings.svelte";
+  import { getHiddenElements, getSetting, getSitePermissions, getZoomLevels, setHiddenElements } from "../../stores/settings.svelte";
   import { getActiveTab } from "../../stores/tabs.svelte";
   import { getPageZoom, setSiteDrawerOpen } from "../../stores/urlBarDrawer.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiSelect from "../ui/UiSelect.svelte";
+  import UiToggle from "../ui/UiToggle.svelte";
+  import { formatByteSize } from "../../lib/format";
   import type { DetailLocation, DetailRow } from "./URLDetailsCard.svelte";
   import URLDrawerIcon from "./URLDrawerIcon.svelte";
 
@@ -48,6 +54,50 @@
   const zoomed = $derived(Math.abs(zoom - 1) > 0.001);
   const percent = $derived(new Intl.NumberFormat(getFormatLocale(), { style: "percent" }));
 
+  // The engine card, while Stitch runs web tabs: which engine shows the page and how fast it loaded there.
+  const onStitch = $derived(tab?.isOnStitch ?? false);
+  const showsEngine = $derived(onStitch || getSetting("stitchWebTabs", "false") === "true");
+  const alwaysWebKit = $derived.by(() => {
+    let sites: string[];
+    try {
+      sites = JSON.parse(getSetting("stitchWebKitSites", "") || "[]");
+    } catch {
+      return false;
+    }
+    const name = host.toLowerCase();
+    return sites.some((site) => name === site || name.endsWith(`.${site}`));
+  });
+
+  // Read when the drawer opens and once more when the page finishes loading: nothing polls.
+  const tabId = $derived(tab?.id ?? "");
+  const loading = $derived(tab?.isLoading ?? false);
+  let metrics = $state.raw<BridgePageMetrics | null>(null);
+  $effect(() => on("pageMetricsLoaded", (data) => (metrics = data)));
+  $effect(() => {
+    if (!showsEngine || !tabId) return;
+    void loading;
+    postMessage("getPageMetrics");
+  });
+
+  const milliseconds = $derived(
+    new Intl.NumberFormat(getFormatLocale(), { style: "unit", unit: "millisecond", maximumFractionDigits: 0 }),
+  );
+  const shown = $derived(metrics?.tabId === tabId ? metrics : null);
+  const times = $derived([shown?.firstPaint, shown?.contentfulPaint, shown?.domReady, shown?.load]);
+  // The timeline's scale: the latest mark the engine told.
+  const span = $derived(Math.max(0, ...times.map((time) => time ?? 0)));
+  const metricRows = $derived.by(() => {
+    const time = (value: number | undefined) => (value === undefined ? "-" : milliseconds.format(value));
+    return [
+      { key: "firstPaint", value: time(shown?.firstPaint) },
+      { key: "contentfulPaint", value: time(shown?.contentfulPaint) },
+      { key: "domReady", value: time(shown?.domReady) },
+      { key: "load", value: time(shown?.load) },
+      { key: "memory", value: shown?.memoryBytes === undefined ? "-" : formatByteSize(shown.memoryBytes, getLocale()) },
+      { key: "cpu", value: time(shown?.cpuMs) },
+    ];
+  });
+
   // Kept by host without "www.", as the generic cosmetics script reads them.
   const hiddenHost = $derived(host.toLowerCase().replace(/^www\./, ""));
   const hiddenCount = $derived(getHiddenElements()[hiddenHost]?.length ?? 0);
@@ -84,18 +134,63 @@
   </dl>
 {/if}
 
-{#if tab?.isOnStitch}
+{#if showsEngine}
   <div class="box">
     <div class="box-row">
+      <div class="row-text">
+        <div class="row-label">{t("urlBar.details.engine")}</div>
+        <div class="row-detail">{onStitch ? t("urlBar.details.stitchPreview") : "WebKit"}</div>
+      </div>
+      {#if onStitch}
+        <button
+          type="button"
+          class="box-button"
+          onclick={() => {
+            setSiteDrawerOpen(false);
+            tabActions.reloadInWebKit(false);
+          }}>{t("urlBar.details.reloadInWebKit")}</button
+        >
+      {:else}
+        <button
+          type="button"
+          class="box-button"
+          disabled={alwaysWebKit}
+          onclick={() => {
+            setSiteDrawerOpen(false);
+            postMessage("reloadInStitch");
+          }}>{t("siteDrawer.reloadInStitch")}</button
+        >
+      {/if}
+    </div>
+    <div class="metrics">
+      <div class="timeline" aria-hidden="true">
+        {#if span > 0}
+          {#if shown?.load !== undefined}<span class="timeline-fill" style:--at={shown.load / span}></span>{/if}
+          {#each times as time, index (index)}
+            {#if time !== undefined}<span class="timeline-tick" style:--at={time / span}></span>{/if}
+          {/each}
+        {/if}
+      </div>
+      <dl class="metric-grid">
+        {#each metricRows as row (row.key)}
+          <div class="metric">
+            <dt>{t(`siteDrawer.${row.key}`)}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        {/each}
+      </dl>
+    </div>
+    <div class="box-row">
       <div class="row-text"><div class="row-label">{t("siteDrawer.alwaysWebKit")}</div></div>
-      <button
-        type="button"
-        class="box-button"
-        onclick={() => {
+      <UiToggle
+        checked={alwaysWebKit}
+        ariaLabel={t("siteDrawer.alwaysWebKit")}
+        onchange={(always) => {
+          if (!onStitch || !always) return postMessage("setAlwaysWebKit", { always });
           setSiteDrawerOpen(false);
           tabActions.reloadInWebKit(true);
-        }}>{t("siteDrawer.useWebKit")}</button
-      >
+        }}
+      />
     </div>
   </div>
 {/if}
@@ -329,6 +424,83 @@
   .all-permissions:focus-visible {
     outline: var(--focus-outline);
     outline-offset: -2px;
+  }
+
+  .metrics {
+    padding: 0 16px 12px;
+  }
+
+  .metrics + .box-row {
+    border-top: 1px solid var(--float-border);
+  }
+
+  .timeline {
+    position: relative;
+    height: 12px;
+    margin-bottom: 8px;
+  }
+
+  .timeline::before,
+  .timeline-fill {
+    content: "";
+    position: absolute;
+    inset: 4px auto 4px 0;
+    width: 100%;
+    border-radius: var(--radius-2xs);
+    background: var(--float-border);
+  }
+
+  .timeline-fill {
+    width: calc(var(--at) * 100%);
+    background: var(--accent);
+  }
+
+  .timeline-tick {
+    position: absolute;
+    top: 0;
+    left: clamp(0px, calc(var(--at) * 100% - 1px), calc(100% - 2px));
+    width: 2px;
+    height: 12px;
+    border-radius: var(--radius-2xs);
+    background: var(--text-primary);
+  }
+
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 16px;
+    margin: 0;
+  }
+
+  .metric {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: var(--font-size-sm);
+  }
+
+  .metric dt {
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .metric dd {
+    flex: none;
+    margin: 0;
+    color: var(--text-secondary);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .box-button:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .box-button:disabled:hover {
+    background: var(--float-surface);
   }
 
   .section-title {

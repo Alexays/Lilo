@@ -19,6 +19,9 @@ final class StitchTabView: NSView {
     private(set) var canGoForward = false
     /// Why the helper stopped or the last navigation failed, empty while it shows a page.
     private(set) var failure = ""
+    /// When the last navigation started on the uptime clock, as the page's paint times: at Lilo's call for a load,
+    /// at the pump that first saw it loading for any other, which lags the page's own start by that pump.
+    private(set) var navigationStart: UInt64 = 0
     /// The URL, title, loading or history changed.
     var onChange: ((StitchTabView) -> Void)?
     /// The page asked for `url` in another tab, a window or another app: `opening` is its index in the page's last take,
@@ -111,6 +114,7 @@ final class StitchTabView: NSView {
 
     /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one.
     func load(_ url: URL) {
+        navigationStart = StitchScriptPage.now
         if let page {
             dismissModalDialogs()
             var navigated = false
@@ -139,6 +143,7 @@ final class StitchTabView: NSView {
 
     /// Shows navigation `index` of `opener`'s last take to `url`, opened as the asking document's request.
     func open(_ index: Int, of opener: StitchHostedPage, url: URL) {
+        navigationStart = StitchScriptPage.now
         adopt { try StitchHostedPage(opening: index, of: opener, width: Int(bounds.width), height: Int(bounds.height), scale: scale) }
         self.url = url
         isLoading = true
@@ -322,6 +327,7 @@ final class StitchTabView: NSView {
             }
         }
         if (next.url, next.title, next.loading, next.back, next.forward, next.failure) != (url, title, isLoading, canGoBack, canGoForward, failure) {
+            if next.loading, !isLoading { navigationStart = StitchScriptPage.now }
             (url, title, isLoading, canGoBack, canGoForward, failure) = (next.url, next.title, next.loading, next.back, next.forward, next.failure)
             onChange?(self)
         }

@@ -395,6 +395,14 @@ final class StitchHostedPage {
         return wake
     }
 
+    /// When the current document first presented a frame and a contentful one, on the uptime clock; 0 until then.
+    func paintTiming() throws -> StitchPaintTiming {
+        var timing = StitchPaintTiming()
+        timing.size = UInt32(MemoryLayout<StitchPaintTiming>.stride)
+        try StitchError.check(unsafe stitch_page_paint_timing(handle, &timing))
+        return timing
+    }
+
     /// A STITCH_HOSTED_* state.
     func state() throws -> UInt32 {
         var state: UInt32 = 0

@@ -1,0 +1,3 @@
+kind: Added
+body: With Stitch on, the site drawer's engine card shows how fast the page loaded (first paint, contentful paint, DOM ready, load) and its memory and CPU, for WebKit and Stitch tabs alike, and can reload a WebKit tab in Stitch
+time: 2026-11-24T19:52:53.869481+01:00

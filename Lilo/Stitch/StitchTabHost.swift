@@ -85,6 +85,11 @@ final class StitchTabHost {
         forget(id)
     }
 
+    /// The tab may run on Stitch again: its next page is Stitch's.
+    func moveToStitch(_ id: UUID) {
+        webKitTabIds.remove(id)
+    }
+
     func forget(_ id: UUID) {
         guard let view = views.removeValue(forKey: id) else { return }
         if let chrome = view.embedder { view.unembed(from: chrome, as: "page") }
