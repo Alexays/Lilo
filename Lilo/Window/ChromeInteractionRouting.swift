@@ -322,8 +322,8 @@ extension MainWindowController {
             focusContent(peek.engine.wkWebView)
         } else if let terminal = activeTerminalView {
             focusContent(terminal)
-        } else if tabManager.activeTab?.url != nil, let engine = tabManager.activeEngineTab {
-            focusContent(engine.view)
+        } else if tabManager.activeTab?.url != nil, let view = tabManager.activeEngineTab?.view ?? tabManager.activeStitchView {
+            focusContent(view)
         }
     }
 }

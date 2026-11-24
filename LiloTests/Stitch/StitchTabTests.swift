@@ -142,11 +142,28 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, true)
 
         let before = Set(window.tabManager.openTabs.map(\.id))
+        // The interface's view of the tabs, patch by patch: an active tab without a URL is a blank one, under the command bar.
+        var shownURLs: [String: String] = [:]
+        var activatedBlank: [String] = []
+        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
+            let messages = arguments["messages"] as? [[String: Any]] ?? (arguments["message"] as? [String: Any]).map { [$0] } ?? []
+            for message in messages where message["event"] as? String == "browserStatePatch" {
+                for operation in message["operations"] as? [[String: Any]] ?? [] {
+                    let tabs = operation["upsertTabs"] as? [[String: Any]] ?? (operation["tab"] as? [String: Any]).map { [$0] } ?? []
+                    for tab in tabs { if let id = tab["id"] as? String, let url = tab["url"] as? String { shownURLs[id] = url } }
+                    if let active = operation["activeTabId"] as? String, let id = UUID(uuidString: active), !before.contains(id),
+                       shownURLs[active, default: ""].isEmpty { activatedBlank.append(active) }
+                }
+            }
+            completion()
+        }
         try click(view, x: 10, y: Float(view.bounds.height) * 0.75)
         let opened = await pollUntil { window.tabManager.openTabs.contains { !before.contains($0.id) && $0.title == "Popup" } }
         XCTAssertTrue(opened, "a link for a new window opens a Lilo tab")
         let popup = try XCTUnwrap(window.tabManager.openTabs.first { !before.contains($0.id) })
         XCTAssertEqual(popup.url, url("/popup"))
+        XCTAssertEqual(window.tabManager.activeTabId, popup.id, "the opened tab comes to the front")
+        XCTAssertEqual(activatedBlank, [], "the opened tab is never shown active and blank, which opens the command bar over its page")
         XCTAssertNotNil(window.tabManager.stitchTabs.view(for: popup.id), "the opened page runs on Stitch too")
 
         window.closeTabStateFirst(id: popup.id, undoable: false, askingPage: false)

@@ -518,6 +518,9 @@ function flushTabUpdates(pending: PendingTabUpdates): void {
 		// structural update pays writeSpace's normalization scan.
 		if (structural) writeSpace(spaceId, { ...current, tabs });
 		else putSpaceSidebar(spaceId, { ...current, tabs, view: viewWithUpdatedTabs(current.view, updated) });
+		// An active blank tab getting its page counts as an activation: the command bar it showed goes.
+		const active = updated.get(current.activeTabId);
+		if (active?.url && !current.view.tabsById.get(active.id)!.url) notifyApplied(spaceId);
 	}
 	pending.clear();
 }
