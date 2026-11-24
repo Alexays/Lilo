@@ -422,11 +422,12 @@ extension MainWindowController {
     private func openStitchNavigation(from view: StitchTabView, url: URL, opening: Int, inBackground: Bool) {
         guard ["http", "https"].contains(url.scheme?.lowercased()), let opener = view.page else { return }
         let beside = sidebarItemBeside(view.id)
+        // Activated once its page gives it a URL: an active tab without one is a blank tab, which opens the command bar.
         guard let created = createTabStateFirst(
-            url: nil, activate: !inBackground, opener: view.id, sidebarParentFolderId: beside?.parentFolderId,
+            url: nil, activate: false, opener: view.id, sidebarParentFolderId: beside?.parentFolderId,
             sidebarSection: beside?.section, sidebarIndex: beside.map { $0.sortOrder + 1 }
         ), let target = tabManager.ensureStitchView(forTabId: created.id) else { return }
         target.open(opening, of: opener, url: url)
-        if inBackground { noteBackgroundTab(created.id) }
+        if inBackground { noteBackgroundTab(created.id) } else { activateTabStateFirst(id: created.id) }
     }
 }

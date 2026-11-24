@@ -182,3 +182,21 @@ test("new-tab intent creates destinations on submit, cancels without a tab, and 
  bar.executeRawQuery();
  assert.equal(mutations().at(-1)?.action, "navigate", "normal address editing keeps its existing behavior");
 });
+
+test("the bar in place on a new tab leaves once the tab's page gives it a URL", async () => {
+	const ctx = await withStore();
+	const bar = ctx.commandBarModule;
+	ctx.seed([tab("blank-tab", spaceId, { url: "https://shop.example/cart" })]);
+	const patch = (operation: Record<string, unknown>) => {
+		ctx.receive({ event: "browserStatePatch", changedSpaceId: spaceId, operations: [operation] });
+		flushSync();
+	};
+
+	// A page opens a tab whose URL arrives after its activation.
+	patch({ kind: "sidebarChanged", spaceId, activeTabId: "opened", upsertTabs: [tab("opened", spaceId, { url: "" })] });
+	assert.equal(bar.isCommandBarDocked(), true, "a blank active tab shows the bar in place");
+
+	patch({ kind: "tabUpdated", spaceId, tab: { id: "opened", url: "https://shop.example/item" } });
+	assert.equal(bar.isCommandBarOpen(), false, "the tab is no longer blank: the bar leaves");
+	assert.equal(bar.isCommandBarDocked(), false);
+});
