@@ -405,6 +405,7 @@ final class StitchTabView: NSView {
     }
 
     private func endAgentSession() {
+        if agentSession?.isProfiling == true { agentCalls -= 1 }
         agentSession?.close()
         agentSession = nil
         for waiter in snapshots.values { waiter.resume(returning: nil) }

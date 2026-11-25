@@ -151,7 +151,8 @@ enum AgentDevTools {
             garbage, then saves the JavaScript heap as a file, with the biggest classes, the growth since the \
             previous snapshot, the DOM trees detached from every document and what keeps them, and with \
             className what retains that class. gc: collect garbage. Extensions of a user's profile run in its \
-            pages: the Agents profile has none.
+            pages: the Agents profile has none. A tab that runs on Stitch takes metrics, and start then stop for a \
+            CPU profile of its JavaScript; unseen, it runs at full rate during your calls and while it records.
             """, [
                 "action": ["type": "string", "enum": ["metrics", "start", "stop", "summary", "heap_snapshot", "gc"]],
                 "fromMs": AgentTools.prop("number", "stop, summary: only what happened from this many ms after the start."),
@@ -310,7 +311,7 @@ enum AgentDevTools {
         }
     }
 
-    private static let metricsScript = """
+    static let metricsScript = """
         // WebKit ignores a type it lacks instead of failing: it would read as none happened.
         const supported = PerformanceObserver.supportedEntryTypes ?? []
         const observed = type => !supported.includes(type) ? Promise.resolve(null) : new Promise(resolve => {
@@ -391,7 +392,7 @@ enum AgentDevTools {
         return try await Task.detached { [data] in try save(data, prefix: prefix) }.value
     }
 
-    nonisolated private static func save(_ contents: Data, prefix: String, extension: String = "json") throws -> URL {
+    nonisolated static func save(_ contents: Data, prefix: String, extension: String = "json") throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "lilo-agent")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // The agent reads each file as soon as it is named: a day later it is only disk.

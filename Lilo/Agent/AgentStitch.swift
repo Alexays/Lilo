@@ -16,6 +16,8 @@ final class AgentStitchSession {
     /// The execution context of the agent's world in the current document, made on first use.
     private var world: Int?
     private var isClosed = false
+    /// A CPU profile records, from performance start to stop.
+    var isProfiling = false
     private(set) var console: [(level: String, text: String)] = []
     private(set) var requests: [Request] = []
     private var requestIndex: [String: Int] = [:]
@@ -190,12 +192,12 @@ final class AgentStitchSession {
     }
 
     /// Calls a function of AgentPage.js in the agent's world, injecting the script first into a document that lacks it.
-    func page(_ method: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
+    func page(_ method: String, _ arguments: [String: Any] = [:], timeout: Duration = .seconds(30)) async throws -> Any? {
         let call = "window.__liloAgent ? window.__liloAgent[\(AgentTools.json(method))](\(AgentTools.json(arguments))) : '__lilo_missing'"
-        let value = try await evaluate(call)
+        let value = try await evaluate(call, timeout: timeout)
         guard value as? String == "__lilo_missing" else { return value }
         _ = try await evaluate(AgentTools.pageScript)
-        return try await evaluate(call)
+        return try await evaluate(call, timeout: timeout)
     }
 
     private static func parse(_ message: String) -> [String: Any]? {
@@ -271,6 +273,10 @@ enum AgentStitch {
             var reply = try await stitch.page("setValue", ["ref": arguments["ref"] as? String ?? "", "value": arguments["value"] ?? ""]) as? String ?? ""
             reply += "\n" + ((try? await stitch.page("delta") as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "No page changes")
             return [.text(reply)]
+        case "wait_for":
+            return [.text(try await waitFor(arguments, view: view))]
+        case "performance":
+            return try await performance(arguments, view: view)
         case "devtools_command":
             // The page's own Chrome DevTools Protocol, the subset Stitch serves.
             guard let method = arguments["method"] as? String, !method.isEmpty else {
@@ -382,6 +388,104 @@ enum AgentStitch {
             try? await Task.sleep(for: AgentTools.settleQuiet.network - idle)
         }
         return false
+    }
+
+    /// As wait_for on WebKit: the page's own check for a text, selector or role, the tab's URL for a url.
+    private static func waitFor(_ arguments: [String: Any], view: StitchTabView) async throws -> String {
+        let given = { (key: String) in (arguments[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        let text = given("text"), selector = given("selector"), role = given("role"), name = given("name"), url = given("url")
+        let state = arguments["state"] as? String ?? "visible"
+        guard [text, selector, role, url].compactMap({ $0 }).count == 1 else { throw AgentToolError("one of text, selector, role or url is required") }
+        guard ["visible", "hidden", "enabled"].contains(state) else { throw AgentToolError("state is visible, hidden or enabled") }
+        guard state != "enabled" || selector != nil || role != nil else { throw AgentToolError("enabled needs a selector or a role") }
+        guard url == nil || state == "visible" else { throw AgentToolError("url takes no state") }
+        guard name == nil || role != nil else { throw AgentToolError("name needs a role") }
+        let seconds = min(max((arguments["timeout"] as? NSNumber)?.doubleValue ?? 10, 0), 50)
+        if let url {
+            let parts = url.components(separatedBy: "*").map { NSRegularExpression.escapedPattern(for: $0) }
+            let pattern = parts.count > 1 ? "^" + parts.joined(separator: ".*") + "$" : parts[0]
+            let start = ContinuousClock.now
+            // The page's script dies with its document: the tab's URL is read, only while the call waits.
+            while true {
+                if let current = view.url?.absoluteString, current.range(of: pattern, options: .regularExpression) != nil {
+                    return "The URL is \(current) after \(Int((ContinuousClock.now - start) / .milliseconds(1))) ms"
+                }
+                guard ContinuousClock.now - start < .seconds(seconds) else { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw AgentToolError(unsafe "The URL is still \(view.url?.absoluteString ?? "") after \(String(format: "%g", seconds)) s")
+        }
+        var options: [String: Any] = ["state": state, "timeoutMs": seconds * 1000]
+        options["text"] = text
+        options["selector"] = selector
+        options["role"] = role
+        options["name"] = name
+        if let seen = try await session(view).page("waitFor", options, timeout: .seconds(seconds + 5)) as? String { return seen }
+        let what = selector ?? role.map { role in name.map { "\(role) \"\($0)\"" } ?? role } ?? "\"\(text ?? "")\""
+        let goal = ["hidden": "still shows", "enabled": "is still missing or disabled"][state] ?? "does not show"
+        throw AgentToolError(unsafe "\(what) \(goal) after \(String(format: "%g", seconds)) s")
+    }
+
+    // MARK: Performance
+
+    /// metrics from the page's own entries and V8's heap; start and stop a CPU profile of the page's script, saved as a
+    /// .cpuprofile file with its hottest functions. The unshown tab stays visible while it records.
+    private static func performance(_ arguments: [String: Any], view: StitchTabView) async throws -> [AgentContent] {
+        let stitch = try session(view)
+        switch arguments["action"] as? String {
+        case "metrics":
+            var result = try await stitch.evaluate("(async () => { \(AgentDevTools.metricsScript) })()") as? [String: Any] ?? [:]
+            result["entryTypesStitchLacks"] = result.removeValue(forKey: "entryTypesWebKitLacks")
+            result["memoryCovers"] = nil
+            let heap = try await stitch.call("Runtime.getHeapUsage")
+            if let used = heap["usedSize"] as? Double, let total = heap["totalSize"] as? Double {
+                result["javaScriptHeapMB"] = ["used": (used / 104_857.6).rounded() / 10, "total": (total / 104_857.6).rounded() / 10]
+            }
+            return [.text(AgentTools.json(result))]
+        case "start":
+            guard !stitch.isProfiling else { throw AgentToolError("A profile is already recording: stop it first") }
+            _ = try await stitch.call("Profiler.enable")
+            _ = try await stitch.call("Profiler.start")
+            stitch.isProfiling = true
+            view.agentCalls += 1
+            return [.text("Recording the page's JavaScript: act, then stop")]
+        case "stop":
+            guard stitch.isProfiling else { throw AgentToolError("No profile is recording: start one first") }
+            stitch.isProfiling = false
+            view.agentCalls -= 1
+            let profile = try await stitch.call("Profiler.stop", timeout: .seconds(60))["profile"] as? [String: Any] ?? [:]
+            _ = try? await stitch.call("Profiler.disable")
+            let file = try AgentDevTools.save(try JSONSerialization.data(withJSONObject: profile), prefix: "profile", extension: "cpuprofile")
+            return [.text("Saved the CPU profile to \(file.path)\n" + profileSummary(profile))]
+        default:
+            throw AgentToolError("On a tab that runs on Stitch, performance takes metrics, start or stop")
+        }
+    }
+
+    /// The profile's 20 functions of most self time, and its time by script.
+    static func profileSummary(_ profile: [String: Any]) -> String {
+        let nodes = profile["nodes"] as? [[String: Any]] ?? []
+        let samples = profile["samples"] as? [Int] ?? []
+        let deltas = profile["timeDeltas"] as? [Int] ?? []
+        var selfMicros: [Int: Int] = [:]
+        // A sample's time is the gap to the next one.
+        for (index, node) in samples.enumerated() where index + 1 < deltas.count { selfMicros[node, default: 0] += deltas[index + 1] }
+        var byFunction: [String: Int] = [:], byScript: [String: Int] = [:]
+        for node in nodes {
+            guard let id = node["id"] as? Int, let micros = selfMicros[id], let frame = node["callFrame"] as? [String: Any] else { continue }
+            let function = (frame["functionName"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "(anonymous)"
+            let script = (frame["url"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "(no script)"
+            let line = (frame["lineNumber"] as? Int ?? -1) + 1
+            byFunction[line > 0 ? "\(function) \(script):\(line)" : "\(function) \(script)", default: 0] += micros
+            byScript[script, default: 0] += micros
+        }
+        let total = selfMicros.values.reduce(0, +)
+        let ms = { (micros: Int) in unsafe String(format: "%.1f ms", Double(micros) / 1000) }
+        var lines = ["Sampled \(ms(total)), self time by function:"]
+        lines += byFunction.sorted { $0.value > $1.value }.prefix(20).map { "  \(ms($0.value))  \($0.key)" }
+        lines.append("By script:")
+        lines += byScript.sorted { $0.value > $1.value }.prefix(10).map { "  \(ms($0.value))  \($0.key)" }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: Script

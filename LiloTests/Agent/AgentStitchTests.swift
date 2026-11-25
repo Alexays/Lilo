@@ -91,4 +91,30 @@ final class AgentStitchTests: AgentToolTestCase {
         ])
         XCTAssertEqual(frame.text, "\"visible\"")
     }
+
+    func testWaitForAndPerformanceRunOnTheStitchPage() async throws {
+        let tab = try await newAgentTab()
+        _ = await client.callTool("navigate", ["tabId": tab, "url": "http://127.0.0.1:\(server.port)/"])
+        let id = try XCTUnwrap(control.tabNumbers.first { $0.value == tab }?.key)
+        XCTAssertNotNil(context.stitchTabs.view(for: id), "the agent's tab runs on Stitch")
+        let started = await client.callTool("performance", ["tabId": tab, "action": "start"])
+        XCTAssertFalse(started.isError, started.text)
+        _ = await client.callTool("javascript_tool", [
+            "tabId": tab, "action": "javascript_exec",
+            "text": "setTimeout(() => { const spin = performance.now() + 30; while (performance.now() < spin); " +
+                "document.body.append(Object.assign(document.createElement('p'), { id: 'late', textContent: 'Later' })) }, 200)"
+        ])
+        // The unshown tab keeps its timers at full rate while the profile records, between calls too.
+        let waited = await client.callTool("wait_for", ["tabId": tab, "selector": "#late", "timeout": 5])
+        XCTAssertFalse(waited.isError, waited.text)
+        let stopped = await client.callTool("performance", ["tabId": tab, "action": "stop"])
+        XCTAssertTrue(stopped.text.hasPrefix("Saved the CPU profile to "), stopped.text)
+        XCTAssertTrue(stopped.text.contains("self time by function"), stopped.text)
+
+        let metrics = await client.callTool("performance", ["tabId": tab, "action": "metrics"])
+        XCTAssertTrue(metrics.text.contains("\"javaScriptHeapMB\""), metrics.text)
+        XCTAssertTrue(metrics.text.contains("\"domNodes\""), metrics.text)
+        let missing = await client.callTool("wait_for", ["tabId": tab, "text": "Never there", "timeout": 0.3])
+        XCTAssertTrue(missing.text.contains(#""Never there" does not show after 0.3 s"#), missing.text)
+    }
 }
