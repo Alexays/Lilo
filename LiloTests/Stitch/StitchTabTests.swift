@@ -706,6 +706,19 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(attached, "the tab's layers never went under its view")
     }
 
+    func testANewPagesNavigationStartsOnceTheSessionHasWebKitsCookies() async throws {
+        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
+        session.importCookies(from: WKWebsiteDataStore.nonPersistent().httpCookieStore)
+        let view = StitchTabView(id: UUID(), session: session, frame: NSRect(x: 0, y: 0, width: 200, height: 150))
+        defer { view.close() }
+        view.load(url("/"))
+        let asked = StitchScriptPage.now
+        XCTAssertNil(view.page, "the page waits for the cookies")
+        let made = await pollUntil { view.page != nil }
+        XCTAssertTrue(made, "the page is made once the cookies are in")
+        XCTAssertGreaterThan(view.navigationStart, asked, "the cookie wait is no part of the page's load")
+    }
+
     func testAStitchSessionStartsWithWebKitsCookies() async throws {
         let window = try makeWindow(stitch: true)
         let store = try XCTUnwrap(window.tabManager.dataStore).backingStore.httpCookieStore

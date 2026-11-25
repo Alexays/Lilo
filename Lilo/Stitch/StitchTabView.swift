@@ -21,8 +21,9 @@ final class StitchTabView: NSView {
     private(set) var failure = ""
     /// The tab state last given to the page's extensions, so an unchanged one is not sent again.
     var extensionTab: (window: Int32, index: Int32, opener: Int32, flags: UInt32)?
-    /// When the last navigation started on the uptime clock, as the page's paint times: at Lilo's call for a load,
-    /// at the update that first told it loading for any other, which lags the page's own start by that delivery.
+    /// When the last navigation started on the uptime clock, as the page's paint times: at Lilo's call for a load (for a
+    /// new page, once the session has WebKit's cookies), at the update that first told it loading for any other, which
+    /// lags the page's own start by that delivery.
     private(set) var navigationStart: UInt64 = 0
     /// The URL, title, loading or history changed.
     var onChange: ((StitchTabView) -> Void)?
@@ -131,6 +132,8 @@ final class StitchTabView: NSView {
         session.afterCookies { [weak self] in
             guard let self, let url = pendingURL else { return }
             pendingURL = nil
+            // The wait for WebKit's cookies is the session's, not the page's load.
+            navigationStart = StitchScriptPage.now
             adopt {
                 try StitchHostedPage(
                     session: session, url: url.absoluteString, width: Int(bounds.width), height: Int(bounds.height), scale: scale,
