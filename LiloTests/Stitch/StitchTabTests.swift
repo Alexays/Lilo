@@ -118,8 +118,9 @@ final class StitchTabTests: XCTestCase {
         }
     }
 
-    /// A two-finger swipe right over the view, lifted with a flick, then its momentum until `done`.
-    private func swipeBack(_ view: StitchTabView, until done: () -> Bool) async throws -> Bool {
+    /// A two-finger swipe over the view, right going back, lifted with a flick, then its momentum until `done`.
+    private func swipe(_ view: StitchTabView, back: Bool = true, until done: () -> Bool) async throws -> Bool {
+        let way: Int32 = back ? 1 : -1
         let window = try XCTUnwrap(view.window)
         // The view Stitch attaches over the tab's takes its wheels.
         let content = try XCTUnwrap(view.subviews.first)
@@ -136,17 +137,17 @@ final class StitchTabTests: XCTestCase {
             if let event = NSEvent(cgEvent: event) { content.scrollWheel(with: event) }
         }
         wheel(phase: 1, dx: 0)
-        for _ in 0..<3 { wheel(phase: 2, dx: 40) }
+        for _ in 0..<3 { wheel(phase: 2, dx: 40 * way) }
         wheel(phase: 4, dx: 0)
         return await pollUntil {
-            wheel(momentum: 2, dx: 2)
+            wheel(momentum: 2, dx: 2 * way)
             return done()
         }
     }
 
-    /// As on a WebKit tab, a horizontal two-finger swipe the page leaves goes back. AppKit reads "Swipe between pages" once
-    /// per process, so the test follows the Mac's setting.
-    func testATrackpadSwipeTheTabsPageLeavesGoesBack() async throws {
+    /// As on a WebKit tab, a horizontal two-finger swipe the page leaves goes back, then forward, and no further than the
+    /// history goes. AppKit reads "Swipe between pages" once per process, so the test follows the Mac's setting.
+    func testATrackpadSwipeTheTabsPageLeavesGoesBackAndForward() async throws {
         try XCTSkipUnless(NSEvent.isSwipeTrackingFromScrollEventsEnabled, "Swipe between pages is off on this Mac")
         let window = try makeWindow(stitch: true)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
@@ -162,9 +163,23 @@ final class StitchTabTests: XCTestCase {
         host.isReleasedWhenClosed = false
         host.contentView = view
         defer { host.contentView = nil }
-        loaded = try await swipeBack(view) { title() == "First" }
+        loaded = try await swipe(view) { title() == "First" }
         XCTAssertTrue(loaded, "a swipe the page leaves goes back")
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, true)
+        loaded = try await swipe(view, back: false) { title() == "Second" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded, "a swipe the other way goes forward")
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, false)
+        let asked = requests.withLock { $0.count }
+        // The momentum of a swipe that goes nowhere: polled for a while, it never navigates.
+        var momentum = 0
+        _ = try await swipe(view, back: false) {
+            momentum += 1
+            return momentum == 30
+        }
+        XCTAssertEqual(title(), "Second", "no entry forward: the swipe goes nowhere")
+        XCTAssertEqual(requests.withLock { $0.count }, asked)
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoBack, true)
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, false)
     }
 
     func testTheSettingOffKeepsNewTabsOnWebKit() async throws {
