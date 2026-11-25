@@ -345,8 +345,11 @@ enum AgentStitch {
             })()
             """) as? [NSNumber]
         if let timings, timings.count == 4 {
-            let shown = zip(["request", "response", "first contentful paint", "load"], timings).map { name, value in
-                "\(name) \(value.doubleValue > 0 ? "\(Int(value.doubleValue.rounded())) ms" : "-")"
+            // The request starts at the navigation's start when the browser made it: 0 is its time once a response came.
+            let shown = zip(["request", "response", "first contentful paint", "load"], timings).enumerated().map { index, step in
+                let value = step.1.doubleValue
+                let timed = value > 0 || (index == 0 && timings[1].doubleValue > 0)
+                return "\(step.0) \(timed ? "\(Int(value.rounded())) ms" : "-")"
             }
             reply += "\nTimings from the navigation's start: " + shown.joined(separator: ", ")
         }
