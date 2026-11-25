@@ -321,6 +321,10 @@
     overflow: hidden;
   }
 
+  .box + .box {
+    margin-top: 12px;
+  }
+
   .box-row {
     display: flex;
     align-items: center;
