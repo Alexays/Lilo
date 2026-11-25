@@ -662,6 +662,8 @@ extension MainWindowController {
 
     func clearContentViewIfNoActiveTab() {
         guard tabManager.activeTab == nil else { return }
+        // A tab moved to another window's Space leaves this window's interface too.
+        tabManager.stitchTabs.unembed(from: chromeView, except: nil)
         contentContainerView.subviews.forEach { $0.removeFromSuperview() }
         updateDisplayedTabs([])
     }

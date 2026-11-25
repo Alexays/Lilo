@@ -28,7 +28,7 @@ final class StitchTabHost {
     func view(for id: UUID) -> StitchTabView? { views[id] }
 
     /// Takes every tab but `id` back from the interface `chrome` shows them in.
-    func unembed(from chrome: ChromeView, except id: UUID) {
+    func unembed(from chrome: ChromeView, except id: UUID?) {
         for view in views.values where view.id != id && view.embedder === chrome { view.unembed(from: chrome, as: "page") }
     }
 

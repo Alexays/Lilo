@@ -1033,8 +1033,9 @@ extension MainWindowController {
 
     func processOutgoingContentViews(_ outgoingViews: [NSView]) {
         for view in outgoingViews {
-            // A terminal leaves the window; its shell keeps running in TerminalHost.
-            if view is TerminalView || view is ChangesView {
+            // A terminal leaves the window; its shell keeps running in TerminalHost. A Stitch tab's view leaves it too:
+            // left there, it would keep its page drawing under the next tab, even once the tab moved to another window.
+            if view is TerminalView || view is ChangesView || view is StitchTabView {
                 view.removeFromSuperview()
                 continue
             }
