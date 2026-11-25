@@ -19,6 +19,37 @@ private final class LiloWindow: NSWindow {
         contentView?.bounds ?? super.contentLayoutRect
     }
 
+    /// When the window was last ordered in while the system had not yet told whether it shows; 0 once it told or the grace ended.
+    private var orderedInAt: UInt64 = 0
+    private static let occlusionGrace = DispatchTimeInterval.seconds(2)
+
+    /// A window just ordered in counts as visible until the system tells (its notification can take seconds under
+    /// load), as Chrome treats a window it opens: its views draw their first frame at once. One ordered in fully
+    /// covered never hears a change, so the system's state stands after a grace period.
+    override var occlusionState: NSWindow.OcclusionState {
+        let state = super.occlusionState
+        guard orderedInAt != 0 else { return state }
+        if state.contains(.visible) { orderedInAt = 0 }
+        return state.union(.visible)
+    }
+
+    override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        let orderingIn = place != .out && !isVisible
+        if place == .out { orderedInAt = 0 }
+        super.order(place, relativeTo: otherWin)
+        guard orderingIn, !super.occlusionState.contains(.visible) else { return }
+        StartupMetrics.markOnce("windowOrderedIn")
+        let at = DispatchTime.now().uptimeNanoseconds
+        orderedInAt = at
+        let center = NotificationCenter.default
+        center.post(name: NSWindow.didChangeOcclusionStateNotification, object: self)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.occlusionGrace) { [weak self] in
+            guard let self, orderedInAt == at else { return }
+            orderedInAt = 0
+            if !occlusionState.contains(.visible) { center.post(name: NSWindow.didChangeOcclusionStateNotification, object: self) }
+        }
+    }
+
     /// An agent tab this window does not show never takes the keyboard: WebKit asks for it when an
     /// agent click focuses a field, and granting it would pull focus from what the user is typing in.
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
