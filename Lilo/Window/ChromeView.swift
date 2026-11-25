@@ -396,6 +396,7 @@ final class ChromeView: NSView {
             return
         }
         frames += 1
+        if frames == 1 { StartupMetrics.markOnce("chromeFirstFrame") }
         presented[back] = frames
         resizeFramePending = false
         // In the transaction of the bounds change, if any: the window's edge and its content move as one, and the frame
@@ -549,7 +550,10 @@ final class ChromeView: NSView {
     }
     override func viewDidHide() { updateVisibility() }
     override func viewDidUnhide() { updateVisibility() }
-    @objc private func occlusionChanged() { updateVisibility() }
+    @objc private func occlusionChanged() {
+        StartupMetrics.markOnce("windowOcclusionReported")
+        updateVisibility()
+    }
 
     override func viewDidChangeBackingProperties() { resizePage() }
 
@@ -587,6 +591,7 @@ final class ChromeView: NSView {
         guard shown != isShown else { return }
         isShown = shown
         if shown {
+            StartupMetrics.markOnce("chromeShown")
             run {
                 try page?.setLifecycle(unsafe window?.isKeyWindow == true ? StitchLifecycle.visibleFocused : StitchLifecycle.visible)
                 while !surfaces.isEmpty, surfaces.count < Self.surfaceCount {

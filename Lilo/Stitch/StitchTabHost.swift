@@ -74,6 +74,7 @@ final class StitchTabHost {
                 .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch")
             : nil
         let isNew = !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }
+        if isNew { StartupMetrics.markOnce("stitchSessionStart") }
         guard let session = try? StitchSessionRef.shared(identifier: dataStore.identifier, directory: directory) else { return nil }
         if isNew {
             StartupMetrics.markOnce("stitchSessionCreated")
@@ -93,6 +94,7 @@ final class StitchTabHost {
             if let url, url.scheme == "https" || url.scheme == "http" { run { try session.preconnect(url.absoluteString) } }
             applyFilters(to: session, new: true)
             if let extensions { follow(extensions, in: session, isPrivate: !dataStore.identifier.hasPrefix("persistent:")) }
+            StartupMetrics.markOnce("stitchSessionConfigured")
         }
         let view = StitchTabView(id: id, session: session)
         views[id] = view

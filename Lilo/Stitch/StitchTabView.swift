@@ -143,6 +143,7 @@ final class StitchTabView: NSView {
         }
         pendingURL = url
         var waited = false
+        StartupMetrics.markOnce("firstContentLoadRequested")
         session.whenReady { [weak self] in
             guard let self, let url = pendingURL else { return }
             pendingURL = nil
@@ -411,6 +412,7 @@ final class StitchTabView: NSView {
             (url, title, isLoading, progress, canGoBack, canGoForward, failure)
                 = (next.url, next.title, next.loading, next.progress, next.back, next.forward, next.failure)
             onChange?(self)
+            if !next.loading, next.failure.isEmpty { StartupMetrics.markOnce("firstContentFinished") }
         }
         if askedAt > 0, page.paint.start >= askedAt {
             asked = (askedAt, page.paint.start)
@@ -419,6 +421,9 @@ final class StitchTabView: NSView {
         if !Self.firstLoadMarked, page.paint.firstByte > 0 {
             let epoch = { (at: UInt64) in Date().timeIntervalSince1970 * 1000 - Double(StitchPageRef.now &- at) / 1_000_000 }
             StartupMetrics.markOnce("stitchFirstByte", occurredAt: epoch(page.paint.firstByte))
+            for (event, at) in [("firstContentPainted", page.paint.first), ("firstContentfulPainted", page.paint.contentful)] where at > 0 {
+                StartupMetrics.markOnce(event, occurredAt: epoch(at))
+            }
             if page.paint.load > 0 {
                 StartupMetrics.markOnce("stitchPageLoaded", occurredAt: epoch(page.paint.load))
                 Self.firstLoadMarked = true
@@ -592,6 +597,7 @@ final class StitchTabView: NSView {
         guard embedder == nil, let page, modalDialogs.isEmpty, devTools?.isDocked != true else { return false }
         embedder = chrome
         isPreparingEmbed = true
+        StartupMetrics.markOnce("firstContentShown")
         // Attached nowhere, the page is woken by its state, set first so that it never goes hidden between.
         run {
             try page.show(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: scale)

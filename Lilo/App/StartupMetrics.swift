@@ -43,11 +43,30 @@ enum StartupMetrics {
     private static var runtimeSamples: [String: [Double]] = [:]
     private static var lastProgressUpdateTime: UInt64?
     private static var onceEvents: Set<String> = []
+    /// The main thread's stalls of 50 ms or more, as (end, duration) in ms since launch, for the launch benchmark.
+    private static var hangs: [(end: Double, duration: Double)] = []
+    private static var lastActivity: UInt64 = 0
     private static let timestampFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
+
+    /// Launch benchmark only: records every gap of 50 ms or more between two of the main run loop's activities, the
+    /// time one callout held the thread, from now on; sleeping in the wait for events is not one.
+    static func monitorHangs() {
+        lastActivity = DispatchTime.now().uptimeNanoseconds
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.allActivities.rawValue, true, 0) { _, activity in
+            MainActor.assumeIsolated {
+                let now = DispatchTime.now().uptimeNanoseconds
+                let gap = Double(now - min(now, lastActivity)) / 1_000_000
+                lastActivity = now
+                // The wait for an event is idle time.
+                if activity != .afterWaiting, gap >= 50 { hangs.append((milliseconds(from: startTime, to: now), gap)) }
+            }
+        }
+        unsafe CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
 
     static func markOnce(_ event: String, occurredAt epochMilliseconds: Double? = nil) {
         guard onceEvents.insert(event).inserted else { return }
@@ -138,6 +157,7 @@ enum StartupMetrics {
         summary["bootDurationMilliseconds"] = lastTotal(of: "chromeVisualReady") ?? visibleMarks.last?.totalMilliseconds
         return [
             "summary": summary,
+            "hangs": hangs.map { ["end": $0.end, "duration": $0.duration] },
             "marks": visibleMarks.map {
                 ["id": $0.id.uuidString, "timestamp": $0.timestamp.timeIntervalSince1970, "event": $0.event,
                  "totalMilliseconds": $0.totalMilliseconds, "deltaMilliseconds": $0.deltaMilliseconds] as [String: Any]

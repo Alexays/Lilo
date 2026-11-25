@@ -53,8 +53,9 @@ private let logger = Logger(liloCategory: "stitch")
     private static let cookieKey: [UInt8] = {
         var key = [UInt8](repeating: 0, count: 32)
         _ = unsafe SecRandomCopyBytes(kSecRandomDefault, key.count, &key)
-        // Each test build is signed anew, so the keychain would ask for the login password on every run.
-        if ProcessInfo.isRunningUnderXCTest { return key }
+        // Each test build is signed anew, so the keychain would ask for the login password on every run; a throwaway
+        // data folder must not read the real profile's key either.
+        if ProcessInfo.isRunningUnderXCTest || ProcessInfo.processInfo.environment["LILO_APP_SUPPORT_DIR"] != nil { return key }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: BuildIdentity.appIdentifier + ".stitch-cookies",

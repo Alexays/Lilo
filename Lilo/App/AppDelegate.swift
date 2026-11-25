@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static func main() {
         WebKitFork.execIfCovered()
         StartupMetrics.mark("main")
+        if ProcessInfo.processInfo.environment["LILO_STARTUP_BENCH_OUT"] != nil { StartupMetrics.monitorHangs() }
         // A write to a peer that went away (socket, pipe, child) must fail with EPIPE, not kill
         // Lilo. Children start with SIGPIPE at its default: Process and the terminal spawn reset it.
         signal(SIGPIPE, SIG_IGN)
