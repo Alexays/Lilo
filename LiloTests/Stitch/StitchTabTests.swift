@@ -113,6 +113,53 @@ final class StitchTabTests: XCTestCase {
         }
     }
 
+    /// A two-finger swipe right over the view, lifted with a flick, then its momentum until `done`.
+    private func swipeBack(_ view: StitchTabView, until done: () -> Bool) async throws -> Bool {
+        let window = try XCTUnwrap(view.window)
+        let center = window.convertPoint(toScreen: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil))
+        // Phases as CGScrollPhase and CGMomentumScrollPhase number them; a positive delta moves the content right.
+        func wheel(phase: Int64 = 0, momentum: Int64 = 0, dx: Int32) {
+            guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: dx, wheel3: 0) else { return }
+            event.location = CGPoint(x: center.x, y: (NSScreen.screens.first?.frame.height ?? 0) - center.y)
+            event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
+            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(dx))
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            if let event = NSEvent(cgEvent: event) { view.scrollWheel(with: event) }
+        }
+        wheel(phase: 1, dx: 0)
+        for _ in 0..<3 { wheel(phase: 2, dx: 40) }
+        wheel(phase: 4, dx: 0)
+        return await pollUntil {
+            wheel(momentum: 2, dx: 2)
+            return done()
+        }
+    }
+
+    /// As on a WebKit tab, a horizontal two-finger swipe the page leaves goes back. AppKit reads "Swipe between pages" once
+    /// per process, so the test follows the Mac's setting.
+    func testATrackpadSwipeTheTabsPageLeavesGoesBack() async throws {
+        try XCTSkipUnless(NSEvent.isSwipeTrackingFromScrollEventsEnabled, "Swipe between pages is off on this Mac")
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let title = { window.tabManager.tab(for: tab.id)?.title }
+        var loaded = await pollUntil { title() == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded, "the first page loads")
+        try click(view, x: 10, y: 10)
+        loaded = await pollUntil { title() == "Second" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded, "the link loads the second page")
+        // Wheels reach the view in a window, which is never shown.
+        let host = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.contentView = view
+        defer { host.contentView = nil }
+        loaded = try await swipeBack(view) { title() == "First" }
+        XCTAssertTrue(loaded, "a swipe the page leaves goes back")
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, true)
+    }
+
     func testTheSettingOffKeepsNewTabsOnWebKit() async throws {
         let window = try makeWindow(stitch: false)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))

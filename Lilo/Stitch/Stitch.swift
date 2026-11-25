@@ -328,10 +328,11 @@ final class StitchScriptPage {
         var commands = ""
     }
 
-    func input(_ input: Input) throws { try Self.input(input, to: handle) }
+    func input(_ input: Input, swipingIn view: AnyObject? = nil) throws { try Self.input(input, to: handle, swipingIn: view) }
 
-    /// Sends `input` to `page`, in this process or hosted.
-    static func input(_ input: Input, to page: StitchPage) throws {
+    /// Sends `input` to `page`, in this process or hosted. A hosted page's trackpad wheels shown in `view`, an NSView, may
+    /// swipe through its history.
+    static func input(_ input: Input, to page: StitchPage, swipingIn view: AnyObject? = nil) throws {
         let status = input.key.withCString { key in
             input.code.withCString { code in input.commands.withCString { commands in
                 var event = unsafe StitchInputEvent(
@@ -343,7 +344,8 @@ final class StitchScriptPage {
                     commands: StitchText(text: commands, length: input.commands.utf8.count), wheel_phase: input.wheelPhase.rawValue,
                     html: StitchText()
                 )
-                return unsafe stitch_page_input(page, &event)
+                guard let view else { return unsafe stitch_page_input(page, &event) }
+                return unsafe stitch_page_swipe_input(page, Unmanaged.passUnretained(view).toOpaque(), &event)
             } }
         }
         try StitchError.check(status)

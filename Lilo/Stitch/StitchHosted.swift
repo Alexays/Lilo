@@ -581,7 +581,9 @@ final class StitchHostedPage {
         return state
     }
 
-    func input(_ input: StitchScriptPage.Input) throws { try StitchScriptPage.input(input, to: handle) }
+    func input(_ input: StitchScriptPage.Input, swipingIn view: AnyObject? = nil) throws {
+        try StitchScriptPage.input(input, to: handle, swipingIn: view)
+    }
 
     /// What a context menu offers for the last secondary press: the point in the page's view, the element pressed.
     struct ContextMenu {
