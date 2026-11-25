@@ -157,8 +157,8 @@ enum AgentTools {
             control.refreshControlledTabs()
             return [.text("Created new tab. Tab ID: \(control.number(for: tab.id))")]
         case "tabs_close_mcp":
-            let (tab, _) = try control.agentTab(arguments["tabId"], session: session, evenUnresponsive: true)
-            let number = control.number(for: tab.id)
+            // Closing needs no page: a tab on Stitch gets no WebKit one for it.
+            let (tab, number, _, _) = try control.sessionTab(arguments["tabId"], session: session)
             try control.closeTab(tab)
             control.refreshControlledTabs()
             // The last blank tab of a space stays open.

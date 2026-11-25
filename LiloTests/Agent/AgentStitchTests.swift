@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import Lilo
 
@@ -6,6 +7,7 @@ import XCTest
 @MainActor
 final class AgentStitchTests: AgentToolTestCase {
     private var server: TinyHTTPServer!
+    private let pageLoads = OSAllocatedUnfairLock(initialState: 0)
 
     private static let page = """
         <title>Agent page</title>
@@ -18,8 +20,10 @@ final class AgentStitchTests: AgentToolTestCase {
         try await super.setUp()
         XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
         context.settingsStore?.set("stitchWebTabs", value: "true")
+        let pageLoads = pageLoads
         server = try await TinyHTTPServer { request in
-            request.hasPrefix("GET /data ")
+            if request.hasPrefix("GET / ") { pageLoads.withLock { $0 += 1 } }
+            return request.hasPrefix("GET /data ")
                 ? ("200 OK", ["Content-Type: text/plain"], Data("42".utf8))
                 : ("200 OK", ["Content-Type: text/html"], Data(Self.page.utf8))
         }
@@ -75,6 +79,15 @@ final class AgentStitchTests: AgentToolTestCase {
         let image = try XCTUnwrap(shot.images.first.flatMap(NSBitmapImageRep.init(data:)), shot.text)
         XCTAssertEqual(image.pixelsWide, Int(AgentStitch.viewport.width))
         XCTAssertEqual(image.pixelsHigh, Int(AgentStitch.viewport.height))
+
+        // Closing it makes no WebKit page for it, which would load its URL again.
+        let loads = pageLoads.withLock { $0 }
+        let closed = await client.callTool("tabs_close_mcp", ["tabId": tab])
+        XCTAssertEqual(closed.text, "Closed tab \(tab)")
+        XCTAssertNil(context.stitchTabs.view(for: id))
+        XCTAssertNil(context.browserState.engine(tabId: id, spaceId: space.id))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(pageLoads.withLock { $0 }, loads)
     }
 
     func testAnUnshownAgentTabIsVisibleWhileACallRunsOnIt() async throws {

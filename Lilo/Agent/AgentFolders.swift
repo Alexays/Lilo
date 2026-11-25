@@ -211,6 +211,7 @@ extension AgentControl {
         guard let commander = context.windows.activeWindow else { throw AgentToolError("Open a Lilo window so agents can work in it", code: "needs_user") }
         context.browserState.discardParkedEngines([tab.id], spaceId: spaceId) { context.discardEngine($0) }
         _ = try commander.applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: tab.id))
+        context.stitchTabs.forget(tab.id)
     }
 
     /// An engine for a tab of a space no window shows, kept with the space's others for the window that
@@ -246,7 +247,7 @@ extension AgentControl {
     }
 
     /// A tab of the session's folders or isolated space by its number, with its space and the window showing it.
-    private func sessionTab(_ number: Any?, session: AgentSession) throws -> (tab: Tab, number: Int, space: Space, host: MainWindowController?) {
+    func sessionTab(_ number: Any?, session: AgentSession) throws -> (tab: Tab, number: Int, space: Space, host: MainWindowController?) {
         // Stop and disconnect end what is still running too, a batch's next step included.
         guard !session.connection.isClosed else { throw AgentToolError("The agent was stopped") }
         guard let number = (number as? NSNumber)?.intValue ?? (number as? String).flatMap(Int.init) else {
