@@ -661,6 +661,35 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(shown(two), [moved.id], "the second window holds its active tab's layers only")
     }
 
+    /// A tab switched away from leaves the window's tree whole: its view, and every layer its page drew in, are out of the
+    /// window, whose tree holds the active tab's layers only, either way.
+    func testATabSwitchedAwayFromLeavesNoLayerInTheWindow() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = try await makeInterfaceWindow(showing: space.id)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.orderOut(nil) }
+        let root = try XCTUnwrap(window.contentView?.superview?.layer)
+        let tabs = try [url("/"), url("/pulse")].map { try XCTUnwrap(controller.createTabStateFirst(url: $0)) }
+        let views = try tabs.map { try XCTUnwrap(context.stitchTabs.view(for: $0.id)) }
+        let inWindow = { (layer: CALayer) in sequence(first: layer, next: \.superlayer).contains { $0 === root } }
+        var drawn: [[CALayer]] = [[], []]
+        for (shown, hidden) in [(1, 0), (0, 1), (1, 0)] {
+            controller.activateTabStateFirst(id: tabs[shown].id)
+            let switched = await pollUntil {
+                guard let host = views[shown].page?.attachedView, host.window === window, let layers = host.layer?.sublayers,
+                      !layers.isEmpty else { return false }
+                drawn[shown] = layers
+                return true
+            }
+            XCTAssertTrue(switched, "tab \(shown) draws in the window")
+            XCTAssertNil(views[hidden].window, "tab \(hidden)'s view is out of the window")
+            XCTAssertFalse(views[hidden].page?.attachedView?.window === window, "tab \(hidden)'s page draws under no view of the window")
+            XCTAssertFalse(drawn[hidden].contains(where: inWindow), "no layer tab \(hidden) drew in stays in the window")
+        }
+    }
+
     /// Every view under `root`, depth first.
     private func views(in root: NSView) -> [NSView] { root.subviews.flatMap { [$0] + views(in: $0) } }
 
