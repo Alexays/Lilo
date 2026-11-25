@@ -59,9 +59,10 @@ targets:
           [ "$ENABLE_HARDENED_RUNTIME" = YES ] || exit 0
           dir="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH"
           codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS \
-            --entitlements "$SRCROOT/Lilo/StitchHelper.entitlements" "$dir/stitch-helper"
-          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS "$dir/stitch-media"
-          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS "$dir/stitch-rtc"
+            --entitlements "$SRCROOT/Lilo/StitchHelper.entitlements" "$dir/Lilo Web Content"
+          for program in "Lilo Media" "Lilo WebRTC" "Lilo GPU"; do
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS "$dir/$program"
+          done
     dependencies:
       - package: GRDB
         product: GRDB
@@ -104,7 +105,7 @@ targets:
             destination: wrapper
             subpath: Contents/Library/LaunchDaemons
       # The sandboxed processes of web tabs on Stitch, built with the library (make stitch-build).
-      - path: Vendor/StitchEmbed/bin/stitch-helper
+      - path: Vendor/StitchEmbed/bin/Lilo Web Content
         attributes: [CodeSignOnCopy]
         buildPhase:
           copyFiles:
@@ -113,12 +114,17 @@ targets:
       - path: Vendor/devtools-frontend
         type: folder
         buildPhase: resources
-      - path: Vendor/StitchEmbed/bin/stitch-media
+      - path: Vendor/StitchEmbed/bin/Lilo Media
         attributes: [CodeSignOnCopy]
         buildPhase:
           copyFiles:
             destination: executables
-      - path: Vendor/StitchEmbed/bin/stitch-rtc
+      - path: Vendor/StitchEmbed/bin/Lilo WebRTC
+        attributes: [CodeSignOnCopy]
+        buildPhase:
+          copyFiles:
+            destination: executables
+      - path: Vendor/StitchEmbed/bin/Lilo GPU
         attributes: [CodeSignOnCopy]
         buildPhase:
           copyFiles:

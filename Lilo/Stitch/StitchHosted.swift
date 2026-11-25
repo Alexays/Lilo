@@ -43,7 +43,7 @@ final class StitchRequest {
 }
 
 /// A profile's network and storage for its Stitch tabs: one per website data store, made with its first tab and destroyed
-/// with its last, so a profile that never opens one pays nothing. Its pages run in sandboxed `stitch-helper` processes on
+/// with its last, so a profile that never opens one pays nothing. Its pages run in sandboxed "Lilo Web Content" processes on
 /// the engine's thread, which pushes what changed to the main queue: nothing runs here between two of its updates.
 @MainActor
 @safe final class StitchSessionRef {
@@ -111,28 +111,32 @@ final class StitchRequest {
         return key
     }()
 
-    /// The helper programs ship beside the app's executable.
-    static var helperPath: String {
-        Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("stitch-helper").path ?? ""
+    /// The engine's programs ship beside the app's executable, named as Activity Monitor shows their processes.
+    private static func programPath(_ name: String) -> String {
+        Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(name).path ?? ""
     }
 
     /// Whether this build can run Stitch tabs: the helper is beside the app.
-    static var isAvailable: Bool { FileManager.default.isExecutableFile(atPath: helperPath) }
+    static var isAvailable: Bool { FileManager.default.isExecutableFile(atPath: programPath("Lilo Web Content")) }
 
     /// The process's Stitch thread, which runs every profile and page: made with the first profile, kept for the app's life.
     private static let engine: StitchEngine? = {
-        let helper = helperPath
+        let names = ["Lilo Web Content", "Lilo Media", "Lilo WebRTC", "Lilo GPU"]
+        let paths = unsafe names.map { unsafe strdup(programPath($0)) }
+        defer { unsafe paths.forEach { unsafe free($0) } }
+        let text = { (path: UnsafeMutablePointer<CChar>?) in unsafe StitchText(text: path, length: path.map { unsafe strlen($0) } ?? 0) }
         var engine = StitchEngine()
-        let status = helper.withCString { text in
-            var config = unsafe StitchEngineConfig()
-            unsafe config.helper_path = StitchText(text: text, length: helper.utf8.count)
-            unsafe config.queue.post = { _, work, arg in
-                guard let work = unsafe work else { return }
-                let arg = UInt(bitPattern: arg)
-                DispatchQueue.main.async { unsafe work(UnsafeMutableRawPointer(bitPattern: arg)) }
-            }
-            return unsafe stitch_engine_create(&config, &engine)
+        var config = unsafe StitchEngineConfig()
+        unsafe config.helper_path = text(paths[0])
+        unsafe config.media_path = text(paths[1])
+        unsafe config.rtc_path = text(paths[2])
+        unsafe config.gpu_path = text(paths[3])
+        unsafe config.queue.post = { _, work, arg in
+            guard let work = unsafe work else { return }
+            let arg = UInt(bitPattern: arg)
+            DispatchQueue.main.async { unsafe work(UnsafeMutableRawPointer(bitPattern: arg)) }
         }
+        let status = unsafe stitch_engine_create(&config, &engine)
         guard status == STITCH_STATUS_OK else {
             logger.error("stitch engine create: status \(status.rawValue)")
             return nil

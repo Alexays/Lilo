@@ -131,7 +131,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         for pid in pids.prefix(Int(max(count, 0))) {
             var name = [CChar](repeating: 0, count: 256)
             unsafe proc_name(pid, &name, UInt32(name.count))
-            guard String(cString: name).hasPrefix("stitch-helper") else { continue }
+            guard String(cString: name) == "Lilo Web Content" else { continue }
             var info = rusage_info_v6()
             let ok = withUnsafeMutablePointer(to: &info) {
                 unsafe $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { unsafe proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) }
@@ -222,7 +222,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         return Set(pids.prefix(Int(max(count, 0))).filter { pid in
             var name = [CChar](repeating: 0, count: 256)
             unsafe proc_name(pid, &name, UInt32(name.count))
-            return String(cString: name).hasPrefix("stitch-helper")
+            return String(cString: name) == "Lilo Web Content"
         })
     }
 

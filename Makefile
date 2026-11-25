@@ -48,7 +48,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
 # makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := 49d16ee0419f7ce1e8ba4d0de3a581ed474c1d47
+STITCH_COMMIT := cd8ce2116b95c9712811feb53fd6c71b756f673b
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
@@ -628,7 +628,7 @@ stitch-build:
 # when STITCH_BUILD_SLOTS names their directory. No sccache: it serves the v8 crate from its cache without hashing the
 # V8 archive bundled into it, so a changed archive would not be linked. The v8 crate publishes no binding for its sandbox
 # on macOS: as Stitch's Makefile does, both CPUs take the one of pointer compression alone, which differs only in what
-# Stitch does not read.
+# Stitch does not read. Each program takes the name Activity Monitor shows for its processes: its executable's file name.
 ## Build Stitch's universal embedding library from STITCH_DIR at STITCH_COMMIT with cargo, instead of downloading it
 stitch-build-source:
 	@command -v cargo >/dev/null || { echo "make stitch-build-source: building Stitch needs Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
@@ -659,14 +659,14 @@ stitch-build-source:
 		(cd '$(STITCH_DIR)' && export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) \
 			RUSTC_WRAPPER='$(abspath scripts/stitch-rustc.sh)' \
 			&& $$slot cargo rustc -p stitch-embed --profile embed --locked --features hosted --crate-type staticlib --target $$arch-apple-darwin \
-			&& $$slot cargo build -p stitch-helper -p stitch-media -p stitch-rtc --profile embed --locked --target $$arch-apple-darwin); \
+			&& $$slot cargo build -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu --profile embed --locked --target $$arch-apple-darwin); \
 	done; \
 	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/lib Vendor/StitchEmbed/include Vendor/StitchEmbed/bin; \
 	lipo -create "$$target/aarch64-apple-darwin/embed/libstitch_embed.a" "$$target/x86_64-apple-darwin/embed/libstitch_embed.a" \
 		-output Vendor/StitchEmbed/lib/libstitch_embed.a; \
-	for program in stitch-helper stitch-media stitch-rtc; do \
-		lipo -create "$$target/aarch64-apple-darwin/embed/$$program" "$$target/x86_64-apple-darwin/embed/$$program" \
-			-output Vendor/StitchEmbed/bin/$$program; \
+	for program in 'stitch-helper:Lilo Web Content' 'stitch-media:Lilo Media' 'stitch-rtc:Lilo WebRTC' 'stitch-gpu:Lilo GPU'; do \
+		lipo -create "$$target/aarch64-apple-darwin/embed/$${program%%:*}" "$$target/x86_64-apple-darwin/embed/$${program%%:*}" \
+			-output "Vendor/StitchEmbed/bin/$${program#*:}"; \
 	done; \
 	/bin/cp -f '$(STITCH_DIR)/crates/stitch-embed/include/stitch.h' Vendor/StitchEmbed/include/; \
 	printf 'module StitchC {\n    header "stitch.h"\n    export *\n}\n' > Vendor/StitchEmbed/include/module.modulemap; \
