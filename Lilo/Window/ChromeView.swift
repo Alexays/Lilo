@@ -433,13 +433,15 @@ final class ChromeView: NSView {
         guard embeds else { return false }
         embedded = [tab.handle: tab]
         embedLayers = embedLayers ?? ChromeEmbeds(host: self)
+        // Attached in this window at once: the tab draws its frames, the page's next draw places them.
+        updateEmbeds()
         schedule()
         return true
     }
 
-    /// Lets the tab shown under `name` go.
-    func unembed(_ name: String) {
-        guard !embedded.isEmpty, let page else { return }
+    /// Lets `tab` go from under `name`, if it still shows there.
+    func unembed(_ name: String, tab: StitchHostedPage) {
+        guard embedded[tab.handle] === tab, let page else { return }
         run { try page.unembed(name) }
         embedded = [:]
         embedLayers?.reset()
@@ -458,7 +460,7 @@ final class ChromeView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        run { try embedLayers.update(page: page, tabs: { embedded[$0] }, bounds: layer.bounds, scale: layer.contentsScale) }
+        run { try embedLayers.update(page: page, tabs: embedded, bounds: layer.bounds, scale: layer.contentsScale) }
     }
 
     /// Turns the page's host layers on or off, its next frame drawn whole.

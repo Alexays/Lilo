@@ -509,6 +509,8 @@ struct StitchExtensionLoad: Equatable {
     var highlight: CALayer?
     /// The tab showing the page, which its credentials are asked of.
     weak var tab: StitchTabView?
+    /// The view the page shows in: a view that lost it to another detaches nothing.
+    private(set) weak var attachedView: NSView?
     /// Hears each update once the page's state took it: what changed and the page's events, borrowed for the call.
     var onUpdate: ((StitchUpdate) -> Void)?
 
@@ -784,6 +786,7 @@ struct StitchExtensionLoad: Equatable {
     func attach(to view: NSView?) throws {
         var attachment = unsafe StitchAttachment(ns_view: view.map { unsafe Unmanaged.passUnretained($0).toOpaque() })
         try StitchError.check(unsafe stitch_view_attach(StitchView(raw: handle), &attachment))
+        attachedView = view
     }
 
     /// Asks the whole viewport at `scale` pixels per point: a STITCH_EVENT_SNAPSHOT of id `tag` brings its IOSurface.

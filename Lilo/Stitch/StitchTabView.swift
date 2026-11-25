@@ -480,6 +480,8 @@ final class StitchTabView: NSView {
 
     /// Shows the page in the interface's element named `name` instead of this view: whether the interface took it.
     func embed(in chrome: ChromeView, as name: String) -> Bool {
+        // A page shows in one window at a time: the interface of another lets it go first.
+        if let previous = embedder, previous !== chrome { unembed(from: previous, as: name) }
         guard let page, chrome.embed(name, tab: page) else { return false }
         isPreparingEmbed = false
         embedder = chrome
@@ -491,7 +493,7 @@ final class StitchTabView: NSView {
     func unembed(from chrome: ChromeView, as name: String) {
         guard embedder === chrome else { return }
         // A page drawn ahead is in no element of the interface: it only goes hidden again.
-        if isPreparingEmbed { run { try page?.setVisibility(UInt32(STITCH_VISIBILITY_HIDDEN)) } } else { chrome.unembed(name) }
+        if isPreparingEmbed { run { try page?.setVisibility(UInt32(STITCH_VISIBILITY_HIDDEN)) } } else if let page { chrome.unembed(name, tab: page) }
         isPreparingEmbed = false
         embedder = nil
         isShown = false

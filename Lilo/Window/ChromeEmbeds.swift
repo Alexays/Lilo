@@ -25,6 +25,8 @@ import StitchC
         let clip = Layer()
         let view = Layer()
         weak var tab: StitchHostedPage?
+        /// Whether the host stacks the tab's frame here, as the page's last draw listed it.
+        var lifted = false
 
         init(tab: StitchHostedPage) {
             self.tab = tab
@@ -52,8 +54,9 @@ import StitchC
 
     var isEmpty: Bool { shown.isEmpty }
 
-    /// Places the tabs the page's last draw lists, attaching a newly listed one. `tabs` finds a listed tab's page.
-    func update(page: StitchScriptPage, tabs: (StitchPage) -> StitchHostedPage?, bounds: CGRect, scale: CGFloat) throws {
+    /// Places the tabs the page's last draw lists, attaching a newly listed one. Every tab of `tabs`, the page's embedded
+    /// ones, is attached in this window: one the page draws itself is out of sight, its frames drawn all the same.
+    func update(page: StitchScriptPage, tabs: [StitchPage: StitchHostedPage], bounds: CGRect, scale: CGFloat) throws {
         let count = try unsafe page.embeds(into: &embeds)
         if stage.frame != bounds { stage.frame = bounds }
         var seen: [StitchPage] = []
@@ -62,14 +65,13 @@ import StitchC
                 embeds[index].tab, embeds[index].x, embeds[index].y, embeds[index].width, embeds[index].height, embeds[index].clip,
                 embeds[index].round, embeds[index].radii, embeds[index].opacity
             )
-            guard let tab = tabs(id) else { continue }
+            guard let tab = tabs[id] else { continue }
             seen.append(id)
-            let kept = shown[id] ?? {
-                let made = Shown(tab: tab)
-                shown[id] = made
-                try? tab.attach(to: made.view)
-                return made
-            }()
+            let kept = shown(id, tab)
+            // The page lists a tab in one interface only: one shown here is attached here, whoever had it before. Lifted
+            // anew, it is attached again, which shows its frame in the view's bounds even if it draws no new one.
+            if tab.attachedView !== kept.view || !kept.lifted { try? tab.attach(to: kept.view) }
+            kept.lifted = true
             let rounded = round.0 != 0 || round.1 != 0 || round.2 != 0 || round.3 != 0
             // A rounded embed is shown inside its rounded rectangle, with the largest radius its corners take.
             let radius = max(radii.0, radii.1, radii.2, radii.3, radii.4, radii.5, radii.6, radii.7)
@@ -99,17 +101,32 @@ import StitchC
                 if highlight.frame != layer.bounds { highlight.frame = layer.bounds }
             }
         }
-        for tab in Set(shown.keys).subtracting(seen) { remove(tab) }
-        if seen != order {
-            stage.subviews = seen.compactMap { shown[$0]?.group }
-            order = seen
+        let drawn = tabs.filter { !seen.contains($0.key) }
+        for (id, tab) in drawn {
+            let kept = shown(id, tab)
+            if tab.attachedView !== kept.view { try? tab.attach(to: kept.view) }
+            kept.lifted = false
+            if kept.group.frame != .zero { kept.group.frame = .zero }
+        }
+        for tab in Set(shown.keys).subtracting(tabs.keys) { remove(tab) }
+        let stacked = drawn.keys.sorted() + seen
+        if stacked != order {
+            stage.subviews = stacked.compactMap { shown[$0]?.group }
+            order = stacked
         }
     }
 
-    /// Detaches a tab no longer listed and drops its views.
+    private func shown(_ id: StitchPage, _ tab: StitchHostedPage) -> Shown {
+        if let kept = shown[id] { return kept }
+        let made = Shown(tab: tab)
+        shown[id] = made
+        return made
+    }
+
+    /// Detaches a tab no longer listed, unless another view took it since, and drops its views.
     private func remove(_ tab: StitchPage) {
         guard let gone = shown.removeValue(forKey: tab) else { return }
-        try? gone.tab?.attach(to: nil)
+        if let page = gone.tab, page.attachedView === gone.view { try? page.attach(to: nil) }
         gone.group.removeFromSuperview()
     }
 

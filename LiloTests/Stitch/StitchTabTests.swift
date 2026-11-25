@@ -545,12 +545,11 @@ final class StitchTabTests: XCTestCase {
 
     /// With the interface loaded, the active Stitch tab shows in its page element: the tab is attached to a view over the
     /// content area, rounded as the frame around it, and a click there reaches the tab through the chrome.
-    func testTheInterfaceEmbedsTheActiveTabOverTheContentAreaAndRoutesItsClicks() async throws {
+    /// A window on screen showing `spaceId`, whose interface embeds its active Stitch tab.
+    private func makeInterfaceWindow(showing spaceId: UUID) async throws -> MainWindowController {
         let context = browserContext.context
         context.settingsStore?.set("stitchWebTabs", value: "true")
         context.settingsStore?.didPromptDefaultBrowser = true
-        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
-        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
         let controller = MainWindowController(context: context)
         let window = try XCTUnwrap(controller.window)
         window.setFrame(NSRect(x: 0, y: 0, width: 900, height: 600), display: false)
@@ -562,15 +561,25 @@ final class StitchTabTests: XCTestCase {
         ))
         controller.setupViews()
         context.windows.add(controller)
-        controller.switchToSpace(space.id)
+        controller.switchToSpace(spaceId)
         let ready = await pollUntil { controller.didReceiveChromeReady }
         XCTAssertTrue(ready, "the bootstrap never posted ready")
         controller.sendInitialState()
         window.level = .statusBar
         window.orderFrontRegardless()
-        defer { window.orderOut(nil) }
         let revealed = await pollUntil { controller.didChromeVisualReady && chrome.isShown }
         XCTAssertTrue(revealed, "the chrome never revealed itself")
+        return controller
+    }
+
+    func testTheInterfaceEmbedsTheActiveTabOverTheContentAreaAndRoutesItsClicks() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = try await makeInterfaceWindow(showing: space.id)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.orderOut(nil) }
+        let chrome = controller.chromeView
 
         let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: tab.id))
@@ -610,6 +619,46 @@ final class StitchTabTests: XCTestCase {
         devTools.close()
         let embeddedAgain = await pollUntil { view.embedder === chrome && chrome.hitTest(chrome.convert(point, to: chrome.superview)) === chrome }
         XCTAssertTrue(embeddedAgain, "closing DevTools gives the page back to the interface")
+    }
+
+    /// A tab's page shows in one window at a time: moved to another window's Space, it leaves the first window, whose
+    /// next draws take nothing from the second, and each window's layers stay its own tab's as the tab navigates.
+    func testATabMovedToAnotherWindowShowsInThatWindowOnly() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let spaces = try XCTUnwrap(context.spaceManager)
+        let (first, second) = try (spaces.createSpace(name: "A", profileId: profileId), spaces.createSpace(name: "B", profileId: profileId))
+        let one = try await makeInterfaceWindow(showing: first.id)
+        let two = try await makeInterfaceWindow(showing: second.id)
+        defer { one.window?.orderOut(nil); two.window?.orderOut(nil) }
+        let moved = try XCTUnwrap(one.createTabStateFirst(url: url("/")))
+        let stays = try XCTUnwrap(two.createTabStateFirst(url: url("/pulse")))
+        let views = try [moved, stays].map { try XCTUnwrap(context.stitchTabs.view(for: $0.id)) }
+        // The tabs whose page draws under a view of `controller`'s window, by id.
+        let shown = { (controller: MainWindowController) in
+            views.filter { $0.page?.attachedView.map { $0.window != nil && $0.window === controller.window } == true }.map(\.id)
+        }
+        let drawn = { (view: StitchTabView) in view.page?.attachedView?.layer?.sublayers?.isEmpty == false }
+        let apart = await pollUntil { shown(one) == [moved.id] && shown(two) == [stays.id] && views.allSatisfy(drawn) }
+        XCTAssertTrue(apart, "each window shows its own tab, got \(shown(one)) and \(shown(two))")
+
+        try one.moveToSpace(.tab, id: moved.id, targetSpaceId: second.id)
+        one.chromeView.updateEmbeds()
+        XCTAssertEqual(shown(one), [], "the moved tab leaves the window it left")
+        two.activateTabStateFirst(id: moved.id)
+        let handed = await pollUntil { shown(two) == [moved.id] && drawn(views[0]) }
+        XCTAssertTrue(handed, "the window the tab moved to shows it, got \(shown(two))")
+
+        // The first window draws on, the moved tab navigates: neither takes the tab from the window it is in.
+        one.chromeView.updateEmbeds()
+        views[0].load(url("/b"))
+        let navigated = await pollUntil { two.tabManager.tab(for: moved.id)?.title == "Second" }
+        XCTAssertTrue(navigated, "the moved tab navigates in its new window")
+        one.chromeView.updateEmbeds()
+        let kept = await pollUntil(timeout: 1) { shown(two) != [moved.id] || !drawn(views[0]) }
+        XCTAssertFalse(kept, "the first window's draws detach nothing from the second")
+        XCTAssertEqual(shown(one), [], "the first window holds no tab's layers")
+        XCTAssertEqual(shown(two), [moved.id], "the second window holds its active tab's layers only")
     }
 
     /// Every view under `root`, depth first.
