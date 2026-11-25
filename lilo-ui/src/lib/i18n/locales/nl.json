@@ -1561,6 +1561,7 @@
 		"microphone": "Microfoon",
 		"location": "Locatie",
 		"notifications": "Meldingen",
+		"clipboard": "Klembord",
 		"popups": "Pop-upvensters",
 		"ask": "Vraag",
 		"externalScheme": "{scheme}-links openen",
@@ -1674,6 +1675,7 @@
 			"cameraAndMicrophone": "wil je camera en microfoon gebruiken",
 			"location": "wil je locatie weten",
 			"notifications": "wil meldingen tonen",
+			"clipboard": "wil zien wat je kopieert",
 			"media": "wil je camera of microfoon gebruiken"
 		},
 		"dontAllow": "Niet toestaan",

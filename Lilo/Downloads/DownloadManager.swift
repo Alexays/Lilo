@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import WebKit
 import AppKit
+import StitchC
 import UserNotifications
 import OSLog
 
@@ -192,13 +193,13 @@ final class DownloadManager {
         // A save panel the user cancels saves nothing.
         let chosen: URL? = if let chooseDestination { await chooseDestination(proposed, nil, false) } else { proposed }
         guard let store = target, let destination = chosen else {
-            return session.cancelDownload(download.id)
+            return download.request.answer(UInt32(STITCH_DECISION_DENY))
         }
         do {
             try lane(for: store).stitch.start(download, of: session, to: destination)
         } catch {
             Self.logger.error("stitch download failed to start: \(error.localizedDescription, privacy: .public)")
-            session.cancelDownload(download.id)
+            download.request.answer(UInt32(STITCH_DECISION_DENY))
         }
     }
 

@@ -26,7 +26,8 @@ final class AboutWindow: NSWindow {
         let commit = (info["LiloStitchCommit"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let webKit = Bundle(for: WKWebView.self).object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         let engines = [
-            Engine(name: "Stitch", version: StitchContextRef.version, commit: commit),
+            // The engine tells no version of its own: its build is its commit.
+            Engine(name: "Stitch", version: String(commit?.prefix(9) ?? ""), commit: commit),
             Engine(name: "WebKit", version: webKit, note: WKEngineFactory.isForkedWebKit ? "Lilo fork".localized : nil)
         ]
         let window = shown ?? AboutWindow(version: version, build: build, engines: engines,

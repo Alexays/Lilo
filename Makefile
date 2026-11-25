@@ -48,7 +48,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
 # makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := 52268be0df3e51f8fc8d1a32b9872fe934d6f52b
+STITCH_COMMIT := 79a31fe8d8f257527b0a8726fddf9e21542ddbae
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
@@ -655,6 +655,7 @@ stitch-build-source:
 			export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$pin"; \
 		fi; \
 		(cd '$(STITCH_DIR)' && export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) \
+			RUSTC_WRAPPER='$(abspath scripts/stitch-rustc.sh)' \
 			&& $$slot cargo rustc -p stitch-embed --profile embed --locked --features hosted --crate-type staticlib --target $$arch-apple-darwin \
 			&& $$slot cargo build -p stitch-helper -p stitch-media --profile embed --locked --target $$arch-apple-darwin); \
 	done; \

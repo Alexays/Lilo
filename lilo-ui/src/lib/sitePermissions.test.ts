@@ -41,12 +41,13 @@ test("sitePermissionRows maps stored decisions and defaults absent types to ask"
 		{ type: "microphone", state: "blocked", id: "id-2" },
 		{ type: "location", state: "ask" },
 		{ type: "notifications", state: "ask" },
+		{ type: "clipboard", state: "ask" },
 		{ type: "popups", state: "allowed", id: "id-4" },
 	]);
 
 	// Another origin's records never leak in.
 	assert.deepEqual(
 		sitePermissionRows(permissions, "https://example.net").map((row) => row.state),
-		["ask", "ask", "ask", "ask", "ask"],
+		["ask", "ask", "ask", "ask", "ask", "ask"],
 	);
 });

@@ -543,12 +543,14 @@ extension MainWindowController: WKWebViewTab.Delegate {
         updateAndEmit(tab.id) { $0.hasBlockedPopup = true }
     }
 
-    /// The active page's site opens windows without a click from now on; the page has to try again, since WebKit never
+    /// The active page's site opens windows without a click from now on; the page has to try again, since neither engine
     /// offers back a window it was refused.
     func allowPopupsForActiveTab() {
-        guard let tab = tabManager.activeEngineTab, let origin = PermissionOriginKey.of(tab.currentURL) else { return }
-        rememberPermission(origin: origin, type: "popups", granted: true, tabId: tab.id)
-        updateAndEmit(tab.id) { $0.hasBlockedPopup = false }
+        let stitch = tabManager.activeTab?.isOnStitch == true ? tabManager.activeStitchView : nil
+        let page = stitch.map { ($0.id, $0.url) } ?? tabManager.activeEngineTab.map { ($0.id, $0.currentURL) }
+        guard let (id, url) = page, let origin = PermissionOriginKey.of(url) else { return }
+        rememberPermission(origin: origin, type: "popups", granted: true, tabId: id)
+        updateAndEmit(id) { $0.hasBlockedPopup = false }
     }
 
     func tab(_ tab: WKWebViewTab, allowsJavaScriptAt url: URL) -> Bool {

@@ -8,6 +8,7 @@ const SITE_PERMISSION_TYPES = [
 	"microphone",
 	"location",
 	"notifications",
+	"clipboard",
 	"popups",
 ] as const;
 

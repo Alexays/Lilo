@@ -65,11 +65,11 @@ enum JSDialogPresenter {
 
     /// Confirmation before a reload or history move sends a form's data again. completion(true) = send it.
     static func runFormResubmission(
-        in webView: WKWebView,
+        in view: NSView,
         completion: @escaping @MainActor @Sendable (Bool) -> Void
     ) {
         DispatchQueue.main.async {
-            guard let w = unsafe webView.window else { completion(false); return }
+            guard let w = unsafe view.window else { completion(false); return }
             let alert = NSAlert()
             alert.messageText = "Confirm Form Resubmission".localized
             alert.informativeText = "This page used information you entered. Loading it again sends that information again, which may repeat an action such as a purchase.".localized

@@ -1,7 +1,6 @@
 import AppKit
 import Darwin
 import IOSurface
-import StitchC
 import XCTest
 @testable import Lilo
 
@@ -241,15 +240,9 @@ final class TabSwitchBenchmarkTests: XCTestCase {
             if stages.helper < 0, !Self.helperPids().subtracting(pidsBefore).isEmpty { stages.helper = ms(now) }
             if let id = tab(), let view = controller.tabManager.stitchTabs.view(for: id), let page = view.page, view.url?.path == path {
                 if stages.sent < 0 { stages.sent = ms(now) }
-                if stages.live < 0, (try? page.state()) == UInt32(STITCH_HOSTED_LIVE.rawValue), (try? page.url())?.hasSuffix(path) == true {
-                    stages.live = ms(now)
-                }
-                var timing = unsafe StitchPaintTiming()
-                timing.size = UInt32(MemoryLayout<StitchPaintTiming>.stride)
-                if stages.frame < 0, stages.live >= 0, unsafe stitch_page_paint_timing(page.handle, &timing) == STITCH_OK,
-                   timing.first_paint_ns > start {
-                    stages.frame = ms(timing.first_paint_ns)
-                }
+                // The update's URL is the committed document's.
+                if stages.live < 0, page.url.hasSuffix(path) { stages.live = ms(now) }
+                if stages.frame < 0, stages.live >= 0, page.paint.first > start { stages.frame = ms(page.paint.first) }
             }
             if let stage = controller.chromeView.embedLayers?.stage, Self.stacks(stage, n) {
                 stages.shown = ms(Self.uptime())

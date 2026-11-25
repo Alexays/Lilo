@@ -5,22 +5,17 @@ import StitchC
 
 private let logger = Logger(liloCategory: "stitch")
 
-/// A failed Stitch call: its status and the engine's message.
+/// A failed Stitch call: its status, and Lilo's message for a failure of its own.
 struct StitchError: Error, CustomStringConvertible {
     let status: StitchStatus
-    let message: String
+    var message = ""
 
     var description: String { "stitch status \(status.rawValue): \(message)" }
 
-    /// Throws the thread's last error when `status` is not STITCH_OK.
+    /// Throws when `status` is not STITCH_STATUS_OK.
     static func check(_ status: StitchStatus) throws {
-        guard status != STITCH_OK else { return }
-        var text: UnsafePointer<CChar>?
-        var length = 0
-        let message = unsafe stitch_last_error(&text, &length) == STITCH_OK
-            ? unsafe text.flatMap { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: length), encoding: .utf8) } ?? ""
-            : ""
-        throw StitchError(status: status, message: message)
+        guard status != STITCH_STATUS_OK else { return }
+        throw StitchError(status: status)
     }
 }
 
@@ -32,24 +27,8 @@ final class StitchContextRef {
     /// A context that panicked refuses every call: the window's next page makes a new one.
     static weak var shared: StitchContextRef?
 
-    /// A library of another ABI, or one whose panics abort the process instead of returning an error, is never used.
-    static let isUsable: Bool = {
-        let features = stitch_features()
-        let needed = UInt64(STITCH_FEATURE_PANIC_UNWIND) | UInt64(STITCH_FEATURE_BGRA8)
-        let usable = stitch_abi_version() == UInt32(STITCH_ABI_VERSION) && features & needed == needed
-        if !usable { logger.error("stitch library unusable: abi \(stitch_abi_version()), features \(features)") }
-        return usable
-    }()
-
-    /// "major.minor.patch" of the linked library.
-    static var version: String {
-        let version = stitch_version()
-        return "\(version >> 16).\((version >> 8) & 0xFF).\(version & 0xFF)"
-    }
-
     static func acquire() throws -> StitchContextRef {
         if let shared { return shared }
-        guard isUsable else { throw StitchError(status: STITCH_ERROR_UNSUPPORTED, message: "stitch library unusable") }
         let context = try StitchContextRef()
         shared = context
         return context
@@ -62,7 +41,7 @@ final class StitchContextRef {
             if level == STITCH_LOG_ERROR { logger.error("\(text, privacy: .private)") } else { logger.info("\(text, privacy: .private)") }
         }
         // JIT on: the entitlements grant com.apple.security.cs.allow-jit.
-        var options = unsafe StitchContextOptions(size: UInt32(MemoryLayout<StitchContextOptions>.stride), log: log, user: nil, flags: 0)
+        var options = unsafe StitchContextOptions(log: log, user: nil, flags: 0)
         var handle: StitchContext = 0
         try StitchError.check(unsafe stitch_context_create_with(&options, &handle))
         self.handle = handle
@@ -78,13 +57,13 @@ final class StitchContextRef {
         NSTimeZone.resetSystemTimeZone()
         let zone = TimeZone.current.identifier
         let status = zone.withCString { unsafe stitch_context_set_time_zone(handle, StitchText(text: $0, length: zone.utf8.count)) }
-        if status != STITCH_OK { logger.error("stitch time zone \(zone, privacy: .public): status \(status.rawValue)") }
+        if status != STITCH_STATUS_OK { logger.error("stitch time zone \(zone, privacy: .public): status \(status.rawValue)") }
     }
 
     isolated deinit {
         if let timeZoneObserver { NotificationCenter.default.removeObserver(timeZoneObserver) }
         let status = stitch_context_destroy(handle)
-        if status != STITCH_OK { logger.error("stitch context destroy: status \(status.rawValue)") }
+        if status != STITCH_STATUS_OK { logger.error("stitch context destroy: status \(status.rawValue)") }
     }
 }
 
@@ -124,9 +103,9 @@ final class StitchScriptPage {
         var viewport = Self.viewport(width: width, height: height, scale: scale)
         var handle: StitchPage = 0
         let status = stitchTexts.withUnsafeBufferPointer { all in
-            guard let base = all.baseAddress else { return STITCH_ERROR_NULL }
+            guard let base = all.baseAddress else { return STITCH_STATUS_INVALID }
             var options = unsafe StitchScriptOptions(
-                size: UInt32(MemoryLayout<StitchScriptOptions>.stride), clock: STITCH_CLOCK_SYSTEM, unix_origin_ms: 0,
+                clock: STITCH_CLOCK_SYSTEM, unix_origin_ms: 0,
                 languages: base + 1, language_count: 1, time_zone: all[2],
                 channels: base + 3, channel_count: channels.count,
                 scripts: base + 3 + channels.count, script_count: scripts.count,
@@ -140,14 +119,14 @@ final class StitchScriptPage {
 
     private static func viewport(width: Int, height: Int, scale: CGFloat) -> StitchViewport {
         StitchViewport(
-            size: UInt32(MemoryLayout<StitchViewport>.stride), width: UInt32(max(width, 1)), height: UInt32(max(height, 1)),
+            width: UInt32(max(width, 1)), height: UInt32(max(height, 1)),
             scale: Float(scale), inset_top: 0, inset_right: 0, inset_bottom: 0, inset_left: 0
         )
     }
 
     isolated deinit {
         let status = stitch_page_destroy(handle)
-        if status != STITCH_OK { logger.error("stitch page destroy: status \(status.rawValue)") }
+        if status != STITCH_STATUS_OK { logger.error("stitch page destroy: status \(status.rawValue)") }
     }
 
     func startClock() throws { try StitchError.check(stitch_page_start_clock(handle, Self.now)) }
@@ -189,7 +168,6 @@ final class StitchScriptPage {
     /// What the Edit menu validates against: a selection, an editable focus, undo and redo.
     func editState() throws -> StitchEditState {
         var state = StitchEditState()
-        state.size = UInt32(MemoryLayout<StitchEditState>.stride)
         try StitchError.check(unsafe stitch_page_edit_state(handle, &state))
         return state
     }
@@ -204,7 +182,6 @@ final class StitchScriptPage {
     /// The page's keyboard focus now; `changed` says whether it moved since the last take.
     func takeFocus() throws -> StitchFocus {
         var focus = StitchFocus()
-        focus.size = UInt32(MemoryLayout<StitchFocus>.stride)
         try StitchError.check(unsafe stitch_page_take_focus(handle, &focus))
         return focus
     }
@@ -212,7 +189,6 @@ final class StitchScriptPage {
     /// When the page next needs the host: a frame, a task at a time, or nothing.
     func wake() throws -> StitchWake {
         var wake = StitchWake()
-        wake.size = UInt32(MemoryLayout<StitchWake>.stride)
         try StitchError.check(unsafe stitch_page_wake(handle, &wake))
         return wake
     }
@@ -226,7 +202,7 @@ final class StitchScriptPage {
     func lendSurfaces(_ surfaces: [IOSurface]) throws {
         let targets = unsafe surfaces.map { surface in
             unsafe StitchTarget(
-                size: UInt32(MemoryLayout<StitchTarget>.stride), width: UInt32(surface.width), height: UInt32(surface.height),
+                width: UInt32(surface.width), height: UInt32(surface.height),
                 format: STITCH_FORMAT_BGRA8, pixels: surface.baseAddress.assumingMemoryBound(to: UInt8.self), stride: surface.bytesPerRow, age: 0
             )
         }
@@ -275,13 +251,13 @@ final class StitchScriptPage {
     func draw(into surface: IOSurface, age: UInt32, time: UInt64) throws -> StitchRect? {
         let size = try deviceSize()
         guard surface.width >= size.width, surface.height >= size.height else {
-            throw StitchError(status: STITCH_ERROR_TARGET, message: "surface \(surface.width)x\(surface.height), page \(size.width)x\(size.height)")
+            throw StitchError(status: STITCH_STATUS_INVALID, message: "surface \(surface.width)x\(surface.height), page \(size.width)x\(size.height)")
         }
         let locked = unsafe surface.lock(options: [], seed: nil)
-        guard locked == kIOReturnSuccess else { throw StitchError(status: STITCH_ERROR_TARGET, message: "IOSurfaceLock \(locked)") }
+        guard locked == kIOReturnSuccess else { throw StitchError(status: STITCH_STATUS_INVALID, message: "IOSurfaceLock \(locked)") }
         defer { unsafe surface.unlock(options: [], seed: nil) }
         var target = unsafe StitchTarget(
-            size: UInt32(MemoryLayout<StitchTarget>.stride), width: UInt32(size.width), height: UInt32(size.height),
+            width: UInt32(size.width), height: UInt32(size.height),
             format: STITCH_FORMAT_BGRA8, pixels: surface.baseAddress.assumingMemoryBound(to: UInt8.self),
             stride: surface.bytesPerRow, age: age
         )
@@ -295,10 +271,10 @@ final class StitchScriptPage {
     /// Draws the page whole, its host layers composed in, into the top left of `surface` at `scale`, outside the frames shown.
     func capture(into surface: IOSurface, scale: CGFloat) throws {
         let locked = unsafe surface.lock(options: [], seed: nil)
-        guard locked == kIOReturnSuccess else { throw StitchError(status: STITCH_ERROR_TARGET, message: "IOSurfaceLock \(locked)") }
+        guard locked == kIOReturnSuccess else { throw StitchError(status: STITCH_STATUS_INVALID, message: "IOSurfaceLock \(locked)") }
         defer { unsafe surface.unlock(options: [], seed: nil) }
         var target = unsafe StitchTarget(
-            size: UInt32(MemoryLayout<StitchTarget>.stride), width: UInt32(surface.width), height: UInt32(surface.height),
+            width: UInt32(surface.width), height: UInt32(surface.height),
             format: STITCH_FORMAT_BGRA8, pixels: surface.baseAddress.assumingMemoryBound(to: UInt8.self), stride: surface.bytesPerRow, age: 0
         )
         try StitchError.check(unsafe stitch_page_capture(handle, &target, Float(scale)))
@@ -336,7 +312,7 @@ final class StitchScriptPage {
         let status = input.key.withCString { key in
             input.code.withCString { code in input.commands.withCString { commands in
                 var event = unsafe StitchInputEvent(
-                    size: UInt32(MemoryLayout<StitchInputEvent>.stride), kind: input.kind, x: input.x, y: input.y,
+                    kind: input.kind, x: input.x, y: input.y,
                     dx: input.dx, dy: input.dy, button: input.button, click_count: input.clickCount, buttons: input.buttons,
                     modifiers: input.modifiers, key: StitchText(text: key, length: input.key.utf8.count),
                     code: StitchText(text: code, length: input.code.utf8.count), location: 0, repeat: input.isRepeat ? 1 : 0,
@@ -378,7 +354,7 @@ final class StitchScriptPage {
             return unsafe list.withUnsafeBufferPointer { list in
                 unsafe paths.withUnsafeBufferPointer { paths in
                     var event = unsafe StitchDragEvent(
-                        size: UInt32(MemoryLayout<StitchDragEvent>.stride), kind: kind, x: x, y: y, modifiers: modifiers,
+                        kind: kind, x: x, y: y, modifiers: modifiers,
                         operations: operations, items: list.baseAddress, item_count: list.count,
                         files: paths.baseAddress, file_count: paths.count, timestamp_ns: Self.now
                     )
@@ -393,9 +369,8 @@ final class StitchScriptPage {
     /// The drag the page started, once: `wake().drag` says one waits.
     func takeDrag() throws -> DragRequest? {
         var request = unsafe StitchDragRequest()
-        unsafe request.size = UInt32(MemoryLayout<StitchDragRequest>.stride)
         let status = unsafe stitch_page_take_drag(handle, &request)
-        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        if status == STITCH_STATUS_GONE { return nil }
         try StitchError.check(status)
         let string = { (text: StitchText) in
             unsafe text.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: text.length), encoding: .utf8) ?? "" } ?? ""
@@ -430,7 +405,6 @@ final class StitchScriptPage {
             let request = unsafe requests[index]
             let text = unsafe request.text.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: request.text.length), encoding: .utf8) ?? "" } ?? ""
             var detail = unsafe StitchClipboardDetail()
-            unsafe detail.size = UInt32(MemoryLayout<StitchClipboardDetail>.stride)
             try StitchError.check(unsafe stitch_page_clipboard_detail(handle, index, &detail))
             return unsafe (request.read, text, detail.activated != 0)
         }
@@ -439,7 +413,6 @@ final class StitchScriptPage {
     /// The focused text field's value, selection and marked range, in UTF-16 code units; nil without one.
     func textInput() throws -> (text: String, selected: NSRange, marked: NSRange?)? {
         var state = unsafe StitchTextInput()
-        unsafe state.size = UInt32(MemoryLayout<StitchTextInput>.stride)
         try StitchError.check(unsafe stitch_page_text_input(handle, &state))
         guard unsafe state.editable != 0 else { return nil }
         let text = unsafe state.text.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: state.text.length), encoding: .utf8) ?? "" } ?? ""
@@ -461,7 +434,7 @@ final class StitchScriptPage {
         guard let (start, end) = Self.bounds(range) else { return nil }
         var (rect, lineEnd) = (StitchRectF(), UInt32(0))
         let status = unsafe stitch_page_text_rect(handle, start, end, &rect, &lineEnd)
-        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        if status == STITCH_STATUS_GONE { return nil }
         try StitchError.check(status)
         return (CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height)), Int(lineEnd))
     }
@@ -470,7 +443,7 @@ final class StitchScriptPage {
     func textIndex(x: Float, y: Float) throws -> Int? {
         var index: UInt32 = 0
         let status = unsafe stitch_page_text_index(handle, x, y, &index)
-        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        if status == STITCH_STATUS_GONE { return nil }
         try StitchError.check(status)
         return Int(index)
     }
@@ -487,7 +460,7 @@ final class StitchScriptPage {
         let status = answer.withCString { pointer in
             unsafe stitch_page_answer_clipboard(handle, read, text == nil ? 0 : 1, StitchText(text: pointer, length: answer.utf8.count), Self.now)
         }
-        if status == STITCH_ERROR_NOT_FOUND { return }
+        if status == STITCH_STATUS_GONE { return }
         try StitchError.check(status)
     }
 
@@ -533,7 +506,7 @@ final class StitchScriptPage {
 
     /// The URLs the page asked for since the last take, by request id.
     func takeRequests() throws -> [(id: UInt64, url: String)] {
-        var (requests, count): (UnsafePointer<StitchRequest>?, Int) = (nil, 0)
+        var (requests, count): (UnsafePointer<StitchC.StitchRequest>?, Int) = (nil, 0)
         try StitchError.check(unsafe stitch_page_take_requests(handle, &requests, &count))
         guard let requests = unsafe requests, count > 0 else { return [] }
         return unsafe UnsafeBufferPointer(start: requests, count: count).map { request in
@@ -547,14 +520,14 @@ final class StitchScriptPage {
         let status = contentType.withCString { type in
             unsafe (body ?? Data()).withUnsafeBytes { bytes in
                 var response = unsafe StitchResponse(
-                    size: UInt32(MemoryLayout<StitchResponse>.stride), status: 200, id: id, failed: body == nil ? 1 : 0,
+                    status: 200, id: id, failed: body == nil ? 1 : 0,
                     content_type: StitchText(text: type, length: contentType.utf8.count),
                     body: bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), body_length: bytes.count, headers: nil, header_count: 0
                 )
                 return unsafe stitch_page_respond(handle, &response)
             }
         }
-        if status == STITCH_ERROR_NOT_FOUND { return false }
+        if status == STITCH_STATUS_GONE { return false }
         try StitchError.check(status)
         return true
     }
@@ -585,7 +558,6 @@ final class StitchScriptPage {
     /// Brings the accessibility tree up to date, starting it on the first call, which lists every node as changed.
     func axUpdate() throws -> (removed: [StitchNode], changed: [StitchNode]) {
         var update = unsafe StitchAxUpdate()
-        unsafe update.size = UInt32(MemoryLayout<StitchAxUpdate>.stride)
         try StitchError.check(unsafe stitch_page_ax_update(handle, &update))
         let removed = unsafe update.removed.map { unsafe Array(UnsafeBufferPointer(start: $0, count: update.removed_count)) } ?? []
         let changed = unsafe update.changed.map { unsafe Array(UnsafeBufferPointer(start: $0, count: update.changed_count)) } ?? []
@@ -595,9 +567,8 @@ final class StitchScriptPage {
     /// The node as the last `axUpdate` left it; nil outside the tree.
     func axNode(_ node: StitchNode) throws -> AxNode? {
         var ax = unsafe StitchAxNode()
-        unsafe ax.size = UInt32(MemoryLayout<StitchAxNode>.stride)
         let status = unsafe stitch_page_ax_node(handle, node, &ax)
-        if status == STITCH_ERROR_NOT_FOUND { return nil }
+        if status == STITCH_STATUS_GONE { return nil }
         try StitchError.check(status)
         let string = { (text: StitchText) in
             unsafe text.text.map { unsafe String(bytes: UnsafeRawBufferPointer(start: $0, count: text.length), encoding: .utf8) ?? "" } ?? ""
@@ -624,7 +595,7 @@ final class StitchScriptPage {
                 handle, node, action, text, value.utf8.count, start, end, Self.now
             )
         }
-        if status == STITCH_ERROR_ARGUMENT || status == STITCH_ERROR_NOT_FOUND { return false }
+        if status == STITCH_STATUS_INVALID || status == STITCH_STATUS_GONE { return false }
         try StitchError.check(status)
         return true
     }

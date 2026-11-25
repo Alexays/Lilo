@@ -299,7 +299,7 @@ final class ProfileExtensionRegistry {
     /// Fires `action.onClicked` in the Stitch background of `tab` when the tab runs on Stitch and the action shows no popup
     /// there: true when it did, and WebKit's action must not run.
     func performsActionOnStitch(_ extensionId: String, tab: TabExtensionAdapter?) -> Bool {
-        guard let tab, let view = tab.tabManager?.stitchTabs.view(for: tab.tabId), let tabId = view.page?.extensionTabId(),
+        guard let tab, let view = tab.tabManager?.stitchTabs.view(for: tab.tabId), let tabId = view.page?.extensionTabId,
               let runtime = runtimeIndex(for: extensionId).map({ loadedRuntimes[$0] }) else { return false }
         let popup = runtime.stitchAction[tab.tabId]?["hasPopup"] ?? runtime.stitchAction[UUID?.none]?["hasPopup"]
         guard !(popup as? Bool ?? runtime.context.action(for: tab)?.presentsPopup ?? false) else { return false }

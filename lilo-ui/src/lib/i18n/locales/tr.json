@@ -1561,6 +1561,7 @@
 		"microphone": "Mikrofon",
 		"location": "Konum",
 		"notifications": "Bildirimler",
+		"clipboard": "Pano",
 		"popups": "Açılır pencereler",
 		"ask": "Sor",
 		"externalScheme": "{scheme} bağlantılarını açma",
@@ -1674,6 +1675,7 @@
 			"cameraAndMicrophone": "kameranızı ve mikrofonunuzu kullanmak istiyor",
 			"location": "konumunuzu öğrenmek istiyor",
 			"notifications": "bildirim göstermek istiyor",
+			"clipboard": "kopyaladığınız metni görmek istiyor",
 			"media": "kameranızı veya mikrofonunuzu kullanmak istiyor"
 		},
 		"dontAllow": "İzin Verme",

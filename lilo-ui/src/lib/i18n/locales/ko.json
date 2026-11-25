@@ -1561,6 +1561,7 @@
 		"microphone": "마이크",
 		"location": "위치",
 		"notifications": "알림",
+		"clipboard": "클립보드",
 		"popups": "팝업 윈도우",
 		"ask": "묻기",
 		"externalScheme": "{scheme} 링크 열기",
@@ -1674,6 +1675,7 @@
 			"cameraAndMicrophone": "카메라와 마이크를 사용하려고 합니다",
 			"location": "위치를 확인하려고 합니다",
 			"notifications": "알림을 표시하려고 합니다",
+			"clipboard": "복사한 텍스트를 보려고 합니다",
 			"media": "카메라 또는 마이크를 사용하려고 합니다"
 		},
 		"dontAllow": "허용 안 함",

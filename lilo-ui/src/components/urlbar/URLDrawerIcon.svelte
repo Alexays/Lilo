@@ -4,6 +4,7 @@
     | "microphone"
     | "location"
     | "notifications"
+    | "clipboard"
     | "popups"
     | "extension"
     | "agent"
@@ -29,6 +30,8 @@
   {:else if name === "notifications"}
     <path d="M5.4 13.6V9a4.6 4.6 0 0 1 9.2 0v4.6l1.2 1.6H4.2l1.2-1.6Z" />
     <path d="M8.4 17.2a1.8 1.8 0 0 0 3.2 0" />
+  {:else if name === "clipboard"}
+    <path d="M7.6 3.8H6.2a1.8 1.8 0 0 0-1.8 1.8v9.8a1.8 1.8 0 0 0 1.8 1.8h7.6a1.8 1.8 0 0 0 1.8-1.8V5.6a1.8 1.8 0 0 0-1.8-1.8h-1.4M7.6 2.6h4.8V5H7.6Z" />
   {:else if name === "popups"}
     <rect x="2.8" y="3.6" width="10.4" height="9" rx="2" />
     <path d="M7.4 15.6h7.8a2 2 0 0 0 2-2V8.2" />

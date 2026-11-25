@@ -49,7 +49,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
 
     init(page: StitchHostedPage, view: NSView, title: String) throws {
         guard let frontend = Self.frontend, FileManager.default.fileExists(atPath: frontend.appendingPathComponent("devtools_app.html").path) else {
-            throw StitchError(status: STITCH_ERROR_UNSUPPORTED, message: "no DevTools front end in the bundle")
+            throw StitchError(status: STITCH_STATUS_UNSUPPORTED, message: "no DevTools front end in the bundle")
         }
         self.page = page
         self.view = view
@@ -86,11 +86,8 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         }
         highlight.isHidden = true
         page.highlight = highlight
-        try StitchError.check(unsafe stitch_inspector_open(page.handle, { user, message, length in
-            guard let user = unsafe user, let message = unsafe message else { return }
-            let text = unsafe String(bytes: UnsafeBufferPointer(start: message, count: length), encoding: .utf8) ?? ""
-            MainActor.assumeIsolated { unsafe Unmanaged<StitchDevTools>.fromOpaque(user).takeUnretainedValue().received(text) }
-        }, unsafe Unmanaged.passUnretained(self).toOpaque()))
+        // A hosted page's replies and events come with its updates (`received`).
+        try StitchError.check(unsafe stitch_inspector_open(page.handle, nil, nil))
 
         if isDocked { dock() } else { window.contentView = webView }
         window.title = "DevTools - \(title)"
@@ -202,11 +199,11 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     private func send(_ message: String) {
         var message = message
         let status = message.withUTF8 { unsafe stitch_inspector_send(page.handle, $0.baseAddress, $0.count) }
-        if status != STITCH_OK { Self.logger.error("devtools send: status \(status.rawValue)") }
+        if status != STITCH_STATUS_OK { Self.logger.error("devtools send: status \(status.rawValue)") }
     }
 
     /// A reply or event of the session, given to the front end in one batch after the call that brought it.
-    private func received(_ message: String) {
+    func received(_ message: String) {
         if message.hasPrefix("{\"id\":") {
             let reply = (try? JSONSerialization.jsonObject(with: Data(message.utf8))) as? [String: Any]
             let id = reply?["id"] as? Int
@@ -240,11 +237,10 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         }
     }
 
-    /// Draws the highlight the session asks for: `stitch_inspector_highlight` after each pump of the page's session.
+    /// Draws the highlight the session asks for: `stitch_inspector_highlight` after each update of the page.
     func updateHighlight() {
         var shown = StitchHighlight()
-        shown.size = UInt32(MemoryLayout<StitchHighlight>.size)
-        guard unsafe stitch_inspector_highlight(page.handle, &shown) == STITCH_OK else { return }
+        guard unsafe stitch_inspector_highlight(page.handle, &shown) == STITCH_STATUS_OK else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }

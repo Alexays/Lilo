@@ -196,8 +196,7 @@ final class ChromeSoakTests: XCTestCase {
 
     private static func memory(_ chrome: ChromeView) throws -> StitchMemory {
         var memory = StitchMemory()
-        memory.size = UInt32(MemoryLayout<StitchMemory>.size)
-        XCTAssertEqual(stitch_page_memory(try XCTUnwrap(chrome.page).handle, &memory), STITCH_OK)
+        XCTAssertEqual(stitch_page_memory(try XCTUnwrap(chrome.page).handle, &memory), STITCH_STATUS_OK)
         return memory
     }
 

@@ -851,7 +851,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         defer { shown.close() }
         shown.controller.didCompleteSessionRestore = true
         let failed = try XCTUnwrap(shown.chrome.page).handle
-        XCTAssertEqual(stitch_page_destroy(failed), STITCH_OK)
+        XCTAssertEqual(stitch_page_destroy(failed), STITCH_STATUS_OK)
         shown.actions.removeAll()
         shown.chrome.schedule()
         let booted = await pollUntil { shown.actions.contains { $0.action == "initialStateApplied" } }

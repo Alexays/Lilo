@@ -1561,6 +1561,7 @@
 		"microphone": "麦克风",
 		"location": "位置",
 		"notifications": "通知",
+		"clipboard": "剪贴板",
 		"popups": "弹出式窗口",
 		"ask": "询问",
 		"externalScheme": "打开 {scheme} 链接",
@@ -1674,6 +1675,7 @@
 			"cameraAndMicrophone": "想要使用你的摄像头和麦克风",
 			"location": "想要获取你的位置",
 			"notifications": "想要显示通知",
+			"clipboard": "想要查看你复制的文本",
 			"media": "想要使用你的摄像头或麦克风"
 		},
 		"dontAllow": "不允许",
