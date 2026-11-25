@@ -61,6 +61,7 @@ targets:
           codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS \
             --entitlements "$SRCROOT/Lilo/StitchHelper.entitlements" "$dir/stitch-helper"
           codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS "$dir/stitch-media"
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS "$dir/stitch-rtc"
     dependencies:
       - package: GRDB
         product: GRDB
@@ -113,6 +114,11 @@ targets:
         type: folder
         buildPhase: resources
       - path: Vendor/StitchEmbed/bin/stitch-media
+        attributes: [CodeSignOnCopy]
+        buildPhase:
+          copyFiles:
+            destination: executables
+      - path: Vendor/StitchEmbed/bin/stitch-rtc
         attributes: [CodeSignOnCopy]
         buildPhase:
           copyFiles:

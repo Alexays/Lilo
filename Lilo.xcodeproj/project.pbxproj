@@ -636,6 +636,7 @@
 		D7B2477132F08BA55D3A0D3C /* ScreenshotBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2696FC4623FDF92617224F9 /* ScreenshotBridgeHandler.swift */; };
 		D7EA733AD6F7F7C69C7CEBFD /* FaviconCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 482190A08F468259D549D557 /* FaviconCoordinator.swift */; };
 		D883D5E21568814325A58A01 /* TabLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 824B18855F3600C939A2E78D /* TabLayout.swift */; };
+		D9511BE055C2D8939B9F347E /* stitch-rtc in CopyFiles */ = {isa = PBXBuildFile; fileRef = A9EDAF6E559B4836F04A044F /* stitch-rtc */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		D996DAE44FE5285C258EC444 /* PageCaptureBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B88080AECF44BDEDCB92DAA /* PageCaptureBridgeHandler.swift */; };
 		D9A5731AA0ECC8B90A15AC7A /* TabManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09335B2E73B532F2E99D05CC /* TabManager.swift */; };
 		D9A96ECC13EA19DC0D7E0EAB /* ProfileContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9A1963E682A692AD6BC6DF /* ProfileContext.swift */; };
@@ -786,22 +787,23 @@
 		95383EF8512724869F46FB2B /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
 			files = (
-				6A7D5B4335FB57BEF129D51D /* stitch-helper in CopyFiles */,
-				C5785B380546FFC4714E921E /* stitch-media in CopyFiles */,
+				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
+				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Library/LaunchDaemons;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
-				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
+				6A7D5B4335FB57BEF129D51D /* stitch-helper in CopyFiles */,
+				C5785B380546FFC4714E921E /* stitch-media in CopyFiles */,
+				D9511BE055C2D8939B9F347E /* stitch-rtc in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1327,6 +1329,7 @@
 		A921DB41852DA4D2D6F6DE48 /* AgentScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentScreenshotTests.swift; sourceTree = "<group>"; };
 		A9322E3534B6121C92C76FF6 /* LittleWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LittleWindowTests.swift; sourceTree = "<group>"; };
 		A965BB60BB116FC2EE91E6B8 /* DeviceSetupMemoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSetupMemoryTests.swift; sourceTree = "<group>"; };
+		A9EDAF6E559B4836F04A044F /* stitch-rtc */ = {isa = PBXFileReference; path = "stitch-rtc"; sourceTree = "<group>"; };
 		AA30DE33890C95CED361423B /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = uk.lproj/Localizable.strings; sourceTree = "<group>"; };
 		AB048332AE68A49CFDBBDFBB /* ChromeBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeBridgeHandler.swift; sourceTree = "<group>"; };
 		AB4BE10EDA93D6EAFFF88B2C /* AppShortcuts.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = AppShortcuts.strings; path = "zh-Hant.lproj/AppShortcuts.strings"; sourceTree = "<group>"; };
@@ -2531,6 +2534,7 @@
 			children = (
 				7137B2BD81DE7396EA59C586 /* stitch-helper */,
 				BC95F3FCD49BDF86A98655D7 /* stitch-media */,
+				A9EDAF6E559B4836F04A044F /* stitch-rtc */,
 			);
 			path = bin;
 			sourceTree = "<group>";
@@ -3233,7 +3237,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "[ \"$ENABLE_HARDENED_RUNTIME\" = YES ] || exit 0\ndir=\"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"\ncodesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --options runtime $OTHER_CODE_SIGN_FLAGS \\\n  --entitlements \"$SRCROOT/Lilo/StitchHelper.entitlements\" \"$dir/stitch-helper\"\ncodesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --options runtime $OTHER_CODE_SIGN_FLAGS \"$dir/stitch-media\"\n";
+			shellScript = "[ \"$ENABLE_HARDENED_RUNTIME\" = YES ] || exit 0\ndir=\"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"\ncodesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --options runtime $OTHER_CODE_SIGN_FLAGS \\\n  --entitlements \"$SRCROOT/Lilo/StitchHelper.entitlements\" \"$dir/stitch-helper\"\ncodesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --options runtime $OTHER_CODE_SIGN_FLAGS \"$dir/stitch-media\"\ncodesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --options runtime $OTHER_CODE_SIGN_FLAGS \"$dir/stitch-rtc\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

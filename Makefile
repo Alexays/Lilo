@@ -654,15 +654,17 @@ stitch-build-source:
 			[ -f "$$archive" ] || { echo "make stitch-build-source: no V8 archive $$archive: run make v8-archive in $(STITCH_DIR)." >&2; exit 1; }; \
 			export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$pin"; \
 		fi; \
+		rtc=$$(sed -n "s/^WEBRTC_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
+		export STITCH_WEBRTC_ARCHIVE=$${WEBRTC_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/webrtc}/webrtc-$$rtc.tar.gz; \
 		(cd '$(STITCH_DIR)' && export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) \
 			RUSTC_WRAPPER='$(abspath scripts/stitch-rustc.sh)' \
 			&& $$slot cargo rustc -p stitch-embed --profile embed --locked --features hosted --crate-type staticlib --target $$arch-apple-darwin \
-			&& $$slot cargo build -p stitch-helper -p stitch-media --profile embed --locked --target $$arch-apple-darwin); \
+			&& $$slot cargo build -p stitch-helper -p stitch-media -p stitch-rtc --profile embed --locked --target $$arch-apple-darwin); \
 	done; \
 	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/lib Vendor/StitchEmbed/include Vendor/StitchEmbed/bin; \
 	lipo -create "$$target/aarch64-apple-darwin/embed/libstitch_embed.a" "$$target/x86_64-apple-darwin/embed/libstitch_embed.a" \
 		-output Vendor/StitchEmbed/lib/libstitch_embed.a; \
-	for program in stitch-helper stitch-media; do \
+	for program in stitch-helper stitch-media stitch-rtc; do \
 		lipo -create "$$target/aarch64-apple-darwin/embed/$$program" "$$target/x86_64-apple-darwin/embed/$$program" \
 			-output Vendor/StitchEmbed/bin/$$program; \
 	done; \
