@@ -743,9 +743,9 @@ final class StitchTabTests: XCTestCase {
         view.load(url("/"))
         let asked = StitchScriptPage.now
         XCTAssertNil(view.page, "the page waits for the cookies")
-        let made = await pollUntil { view.page != nil }
+        let made = await pollUntil { (view.page?.paint.start ?? 0) > 0 }
         XCTAssertTrue(made, "the page is made once the cookies are in")
-        XCTAssertGreaterThan(view.navigationStart, asked, "the cookie wait is no part of the page's load")
+        XCTAssertGreaterThan(view.page?.paint.start ?? 0, asked, "the cookie wait is no part of the page's load")
     }
 
     func testAStitchSessionStartsWithWebKitsCookies() async throws {

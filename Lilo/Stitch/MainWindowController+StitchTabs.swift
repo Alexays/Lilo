@@ -272,11 +272,10 @@ extension MainWindowController {
         let tabId = tab.id.uuidString
         if let view = tabManager.stitchTabs.view(for: tab.id) {
             var data: [String: Any] = ["tabId": tabId]
-            // A paint before the start is the document the navigation leaves; 0 is none yet.
-            if view.navigationStart > 0, let paint = view.page?.paint {
-                for (key, at) in [("firstPaint", paint.first), ("contentfulPaint", paint.contentful)]
-                    where at >= view.navigationStart {
-                    data[key] = Double(at - view.navigationStart) / 1_000_000
+            // 0 is none yet.
+            if let paint = view.page?.paint, paint.start > 0 {
+                for (key, at) in [("firstPaint", paint.first), ("contentfulPaint", paint.contentful)] where at >= paint.start {
+                    data[key] = Double(at - paint.start) / 1_000_000
                 }
             }
             return bridgeRouter.send(event: "pageMetricsLoaded", data: data)

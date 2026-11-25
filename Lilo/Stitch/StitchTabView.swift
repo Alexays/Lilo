@@ -21,10 +21,6 @@ final class StitchTabView: NSView {
     private(set) var failure = ""
     /// The tab state last given to the page's extensions, so an unchanged one is not sent again.
     var extensionTab: (window: Int32, index: Int32, opener: Int32, flags: UInt32)?
-    /// When the last navigation started on the uptime clock, as the page's paint times: at Lilo's call for a load (for a
-    /// new page, once the session has WebKit's cookies), at the update that first told it loading for any other, which
-    /// lags the page's own start by that delivery.
-    private(set) var navigationStart: UInt64 = 0
     /// The URL, title, loading or history changed.
     var onChange: ((StitchTabView) -> Void)?
     /// The page asked for `url` in another tab or a window, with the user's activation or not: a page made with `request`
@@ -70,10 +66,11 @@ final class StitchTabView: NSView {
     var suppressedDialogOrigin: String?
     /// The dialog the page's script waits on, answered by `answerDialog`.
     private var dialogRequest: StitchRequest?
-    /// Answers a close for a page whose beforeunload never comes back, as Chrome's hang timer does.
-    private var leaveTimeout: DispatchWorkItem?
 
-    private(set) var isShown = false
+    /// Shown by the interface while embedded, else while in a window on screen.
+    var isShown: Bool {
+        unsafe embedder != nil || !isHiddenOrHasHiddenAncestor && window.map { $0.occlusionState.contains(.visible) } == true
+    }
     /// Shown for `embedder` before it shows the page, which `embed` ends.
     private(set) var isPreparingEmbed = false
     /// The interface showing this page in one of its elements: it sizes the page, sets its lifecycle, routes its input
@@ -115,7 +112,6 @@ final class StitchTabView: NSView {
 
     /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one.
     func load(_ url: URL) {
-        navigationStart = StitchScriptPage.now
         if let page {
             dismissModalDialogs()
             var navigated = false
@@ -132,8 +128,6 @@ final class StitchTabView: NSView {
         session.afterCookies { [weak self] in
             guard let self, let url = pendingURL else { return }
             pendingURL = nil
-            // The wait for WebKit's cookies is the session's, not the page's load.
-            navigationStart = StitchScriptPage.now
             adopt {
                 try StitchHostedPage(
                     session: session, url: url.absoluteString, width: Int(bounds.width), height: Int(bounds.height), scale: scale,
@@ -150,7 +144,6 @@ final class StitchTabView: NSView {
 
     /// Opens `url` as the new-page `request` of another page asks, with the asking document's request.
     func open(_ request: StitchRequest, url: URL) {
-        navigationStart = StitchScriptPage.now
         adopt {
             try StitchHostedPage(
                 session: session, url: url.absoluteString, opening: request, width: Int(bounds.width), height: Int(bounds.height), scale: scale,
@@ -181,7 +174,6 @@ final class StitchTabView: NSView {
         session.extensionTabsChanged()
         if embedder == nil { run { try page?.attach(to: self) } }
         zoom = nil
-        resizePage()
     }
 
     /// The page's own zoom, nil to follow the session's default.
@@ -223,18 +215,7 @@ final class StitchTabView: NSView {
             try page.close()
             asked = true
         }
-        guard asked else { return false }
-        leaveTimeout?.cancel()
-        let timeout = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.dialogRequest == nil else { return }
-                self.leaveTimeout = nil
-                self.onMayClose?(self)
-            }
-        }
-        leaveTimeout = timeout
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: timeout)
-        return true
+        return asked
     }
 
     // MARK: Find
@@ -295,8 +276,6 @@ final class StitchTabView: NSView {
     func close() {
         pendingURL = nil
         dismissModalDialogs()
-        leaveTimeout?.cancel()
-        leaveTimeout = nil
         page = nil
         // After the page goes, so that a docked DevTools leaves the closed tab without showing it again.
         devTools?.close()
@@ -312,7 +291,6 @@ final class StitchTabView: NSView {
         )
         if (next.url, next.title, next.loading, next.progress) != (url, title, isLoading, progress)
             || (next.back, next.forward, next.failure) != (canGoBack, canGoForward, failure) {
-            if next.loading, !isLoading { navigationStart = StitchScriptPage.now }
             (url, title, isLoading, progress, canGoBack, canGoForward, failure)
                 = (next.url, next.title, next.loading, next.progress, next.back, next.forward, next.failure)
             onChange?(self)
@@ -350,10 +328,7 @@ final class StitchTabView: NSView {
                 }
                 pasteboard.clearContents()
                 pasteboard.setString(unsafe StitchHostedPage.string(event.text), forType: .string)
-            case UInt32(STITCH_EVENT_CLOSE):
-                leaveTimeout?.cancel()
-                leaveTimeout = nil
-                onMayClose?(self)
+            case UInt32(STITCH_EVENT_CLOSE): onMayClose?(self)
             case UInt32(STITCH_EVENT_INSPECTOR): devTools?.received(unsafe StitchHostedPage.string(event.data))
             // Unanswered, a request gets Chrome's default.
             default: break
@@ -446,27 +421,10 @@ final class StitchTabView: NSView {
 
     // MARK: Visibility and size
 
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        let center = NotificationCenter.default
-        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-            center.removeObserver(self, name: name, object: nil)
-        }
-        guard let newWindow else { return }
-        center.addObserver(self, selector: #selector(occlusionChanged), name: NSWindow.didChangeOcclusionStateNotification, object: newWindow)
-        center.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didBecomeKeyNotification, object: newWindow)
-        center.addObserver(self, selector: #selector(windowKeyChanged), name: NSWindow.didResignKeyNotification, object: newWindow)
-    }
-
+    // Stitch follows the attached view's size, scale, occlusion and key window itself; these it cannot observe.
     override func viewDidMoveToWindow() { updateVisibility() }
     override func viewDidHide() { updateVisibility() }
     override func viewDidUnhide() { updateVisibility() }
-    @objc private func occlusionChanged() { updateVisibility() }
-    override func viewDidChangeBackingProperties() { resizePage() }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        resizePage()
-    }
 
     override func viewDidChangeEffectiveAppearance() { layer?.backgroundColor = NSColor.textBackgroundColor.cgColor }
 
@@ -475,9 +433,12 @@ final class StitchTabView: NSView {
     func prepareEmbed(in chrome: ChromeView) -> Bool {
         guard embedder == nil, let page, modalDialogs.isEmpty, devTools?.isDocked != true else { return false }
         embedder = chrome
-        isShown = true
         isPreparingEmbed = true
-        run { try page.setVisibility(UInt32(STITCH_VISIBILITY_VISIBLE)) }
+        // Attached nowhere, the page is woken by its state, set first so that it never goes hidden between.
+        run {
+            try page.show(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: scale)
+            try page.attach(to: nil)
+        }
         return true
     }
 
@@ -488,7 +449,6 @@ final class StitchTabView: NSView {
         guard let page, chrome.embed(name, tab: page) else { return false }
         isPreparingEmbed = false
         embedder = chrome
-        isShown = true
         return true
     }
 
@@ -499,48 +459,32 @@ final class StitchTabView: NSView {
         if isPreparingEmbed { run { try page?.setVisibility(UInt32(STITCH_VISIBILITY_HIDDEN)) } } else if let page { chrome.unembed(name, tab: page) }
         isPreparingEmbed = false
         embedder = nil
-        isShown = false
         run { try page?.attach(to: self) }
         updateVisibility()
     }
 
-    @objc private func windowKeyChanged() {
-        guard isShown, embedder == nil else { return }
-        run { try page?.setVisibility(pageVisibility()) }
-    }
-
-    /// Hidden unless shown; focused while the view has the key window's keyboard focus, `focused` as it is about to be.
-    private func pageVisibility(focused: Bool? = nil) -> UInt32 {
+    /// The visibility a page starts with: hidden unless shown, focused while the view has the key window's keyboard focus.
+    private func pageVisibility() -> UInt32 {
         guard isShown else { return UInt32(STITCH_VISIBILITY_HIDDEN) }
-        let focused = focused ?? (unsafe window?.firstResponder === self)
-        return UInt32(unsafe focused && window?.isKeyWindow == true ? STITCH_VISIBILITY_FOCUSED : STITCH_VISIBILITY_VISIBLE)
+        return UInt32(unsafe window?.firstResponder === self && window?.isKeyWindow == true ? STITCH_VISIBILITY_FOCUSED : STITCH_VISIBILITY_VISIBLE)
     }
 
-    /// Hidden or occluded, the page draws no frame and its helper frees what drawing keeps.
+    /// The attached page reads this view again.
     private func updateVisibility() {
         guard embedder == nil else { return }
-        let shown = unsafe !isHiddenOrHasHiddenAncestor && window.map { $0.occlusionState.contains(.visible) } == true
-        guard shown != isShown else { return }
-        isShown = shown
-        run { try page?.setVisibility(pageVisibility()) }
-    }
-
-    /// The viewport follows the view's size while hidden too, so a tab shown later needs no relayout.
-    private func resizePage() {
-        guard embedder == nil, let page, bounds.width >= 1, bounds.height >= 1 else { return }
-        run { try page.resize(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: scale) }
+        run { try page?.hostChanged() }
     }
 
     // MARK: Input
 
     override func becomeFirstResponder() -> Bool {
-        run { try page?.setVisibility(pageVisibility(focused: true)) }
+        run { try page?.hostChanged() }
         return true
     }
 
     override func resignFirstResponder() -> Bool {
         unmarkText()
-        run { try page?.setVisibility(pageVisibility(focused: false)) }
+        run { try page?.hostChanged() }
         return true
     }
 

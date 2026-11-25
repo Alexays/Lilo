@@ -530,8 +530,9 @@ struct StitchExtensionLoad: Equatable {
     private(set) var icons: [Icon] = []
     /// The last find's matches and the active one's ordinal from 1.
     private(set) var found = (matches: 0, active: 0)
-    /// When the current document first presented a frame and a contentful one, on the uptime clock; 0 until then.
-    private(set) var paint = (first: UInt64(0), contentful: UInt64(0))
+    /// When the current document's navigation started, then first presented a frame and a contentful one, on the uptime
+    /// clock; 0 until then.
+    private(set) var paint = (start: UInt64(0), first: UInt64(0), contentful: UInt64(0))
     /// The certificate error the document failed on, 0 for none, and the SHA-256 of its leaf.
     private(set) var certificate = (error: Int32(0), leaf: [UInt8]())
     /// The page's tab id as its session's extensions see it, nil until it has one.
@@ -601,7 +602,7 @@ struct StitchExtensionLoad: Equatable {
             }
         }
         if changed & UInt32(STITCH_CHANGED_FIND) != 0 { found = unsafe (Int(update.find_matches), Int(update.find_active)) }
-        if changed & UInt32(STITCH_CHANGED_PAINT) != 0 { paint = unsafe (update.first_paint_ns, update.first_contentful_paint_ns) }
+        if changed & UInt32(STITCH_CHANGED_PAINT) != 0 { paint = unsafe (update.navigation_start_ns, update.first_paint_ns, update.first_contentful_paint_ns) }
         if changed & UInt32(STITCH_CHANGED_SECURITY) != 0 {
             certificate = unsafe (update.certificate.error, withUnsafeBytes(of: update.certificate.leaf_sha256) { unsafe Array($0) })
         }
@@ -624,17 +625,19 @@ struct StitchExtensionLoad: Equatable {
         try StitchError.check(unsafe stitch_view_set_state(StitchView(raw: handle), &state))
     }
 
-    /// The same size again sends nothing, as a helper remaps its surface on each resize.
-    func resize(width: Int, height: Int, scale: CGFloat) throws {
-        let size = Self.size(width: width, height: height, scale: scale)
-        guard size != (state.width, state.height, state.scale) else { return }
-        try setState { ($0.width, $0.height, $0.scale) = size }
-    }
-
-    /// A STITCH_VISIBILITY_*: focused is shown with the user's keyboard focus.
+    /// A STITCH_VISIBILITY_* for the page while it is attached nowhere: attached, it follows its view.
     func setVisibility(_ visibility: UInt32) throws {
         guard visibility != state.visibility else { return }
         try setState { $0.visibility = visibility }
+    }
+
+    /// Shows the page at `width` by `height` points while it is attached nowhere.
+    func show(width: Int, height: Int, scale: CGFloat) throws {
+        let size = Self.size(width: width, height: height, scale: scale)
+        try setState {
+            ($0.width, $0.height, $0.scale) = size
+            $0.visibility = UInt32(STITCH_VISIBILITY_VISIBLE)
+        }
     }
 
     /// The page's own zoom in percent, 0 to follow its site's.
@@ -785,13 +788,16 @@ struct StitchExtensionLoad: Equatable {
         let isUser: Bool
     }
 
-    /// Shows the page in `view`, a layer-backed NSView where Stitch draws it on a display link of its own; nil shows it
-    /// nowhere. Attaching elsewhere moves it.
+    /// Shows the page in `view`, a layer-backed NSView where Stitch draws it on a display link of its own, following the
+    /// view's size and visibility; nil shows it nowhere, as its state says. Attaching elsewhere moves it.
     func attach(to view: NSView?) throws {
         var attachment = unsafe StitchAttachment(ns_view: view.map { unsafe Unmanaged.passUnretained($0).toOpaque() })
         try StitchError.check(unsafe stitch_view_attach(StitchView(raw: handle), &attachment))
         attachedView = view
     }
+
+    /// The attached view moved to another window, was hidden or shown, or took or gave the keys: Stitch reads it again.
+    func hostChanged() throws { try StitchError.check(stitch_view_host_changed(StitchView(raw: handle))) }
 
     /// Asks the whole viewport at `scale` pixels per point: a STITCH_EVENT_SNAPSHOT of id `tag` brings its IOSurface.
     func snapshot(scale: Float, tag: UInt64) throws { try StitchError.check(stitch_view_snapshot(StitchView(raw: handle), scale, tag)) }
