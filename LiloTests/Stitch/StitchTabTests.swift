@@ -52,6 +52,9 @@ final class StitchTabTests: XCTestCase {
                 "<title>Scripted</title><script>document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: '/red.png'}))</script>"
             } else if path == "/cookie" {
                 "<script>document.title = document.cookie || 'none'; document.cookie = 'kept=1; max-age=3600'</script>"
+            } else if path == "/compose" {
+                "<title>Compose</title><input id=field><script>field.focus(); field.oninput = () => document.title = 'marked ' + field.value"
+                    + "; field.addEventListener('compositionend', () => document.title = 'value ' + field.value)</script>"
             } else if path == "/find" {
                 "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
@@ -322,6 +325,26 @@ final class StitchTabTests: XCTestCase {
             XCTAssertTrue(reported, "\(action) \(payload) reports match \(String(describing: index)) of \(count), got \(results)")
         }
         _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": "dismissFind", "payload": [:]])))
+    }
+
+    func testAnInputMethodComposesInlineThenCommitsInTheFocusedField() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/compose")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Compose" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+        let none = NSRange(location: NSNotFound, length: 0)
+        view.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: none)
+        let marked = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "marked にほ" }
+        XCTAssertTrue(marked, "the marked text shows in the field, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
+        XCTAssertTrue(view.hasMarkedText())
+        let reported = await pollUntil { view.markedRange() == NSRange(location: 0, length: 2) }
+        XCTAssertTrue(reported, "the page reports the marked range, got \(view.markedRange())")
+        XCTAssertEqual(view.attributedSubstring(forProposedRange: NSRange(location: 0, length: 2), actualRange: nil)?.string, "にほ")
+        view.insertText("日本", replacementRange: none)
+        let committed = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "value 日本" }
+        XCTAssertTrue(committed, "the commit replaces the marked text, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
+        XCTAssertFalse(view.hasMarkedText())
     }
 
     func testAStitchTabSignsInThroughTheLoginSheet() async throws {
