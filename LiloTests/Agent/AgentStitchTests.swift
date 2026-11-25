@@ -1,0 +1,94 @@
+import XCTest
+@testable import Lilo
+
+/// An agent's tab runs on Stitch when the user's tabs do, and the agent's tools drive it over the page's own DevTools
+/// protocol: its script in an isolated world, its input as the user's, its console and network from the engine.
+@MainActor
+final class AgentStitchTests: AgentToolTestCase {
+    private var server: TinyHTTPServer!
+
+    private static let page = """
+        <title>Agent page</title>
+        <input aria-label="Name"><button onclick="console.log('clicked', typeof agentMark); \
+        fetch('/data').then(r => r.text()).then(t => document.title = 'got ' + t)">Go</button>
+        <script>var pageSecret = 1</script>
+        """
+
+    override func setUp() async throws {
+        try await super.setUp()
+        XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
+        context.settingsStore?.set("stitchWebTabs", value: "true")
+        server = try await TinyHTTPServer { request in
+            request.hasPrefix("GET /data ")
+                ? ("200 OK", ["Content-Type: text/plain"], Data("42".utf8))
+                : ("200 OK", ["Content-Type: text/html"], Data(Self.page.utf8))
+        }
+    }
+
+    override func tearDown() {
+        server = nil
+        super.tearDown()
+    }
+
+    func testAnAgentTabOnStitchIsDrivenThroughItsPagesOwnProtocol() async throws {
+        let tab = try await newAgentTab()
+        let navigated = await client.callTool("navigate", ["tabId": tab, "url": "http://127.0.0.1:\(server.port)/"])
+        XCTAssertFalse(navigated.isError, navigated.text)
+        XCTAssertTrue(navigated.text.contains("Agent page"), navigated.text)
+        XCTAssertNotNil(navigated.text.range(of: #"Timings from the navigation's start: request \d+ ms, response \d+ ms"#, options: .regularExpression),
+                        navigated.text)
+        let id = try XCTUnwrap(control.tabNumbers.first { $0.value == tab }?.key)
+        XCTAssertNotNil(context.stitchTabs.view(for: id), "the agent's tab runs on Stitch, as the user's")
+
+        // The agent's world shares the document, never the page's globals, and the page never sees the agent's.
+        let script = await client.callTool("javascript_tool", [
+            "tabId": tab, "action": "javascript_exec", "text": "window.agentMark = 1; [typeof pageSecret, document.querySelectorAll('button').length]"
+        ])
+        XCTAssertEqual(script.text, "[\n  \"undefined\",\n  1\n]")
+
+        let found = await client.callTool("find", ["tabId": tab, "query": "Go"]).text
+        let button = try XCTUnwrap(found.range(of: #"ref_\d+"#, options: .regularExpression).map { String(found[$0]) }, found)
+        let clicked = await client.callTool("computer", ["tabId": tab, "action": "left_click", "ref": button])
+        XCTAssertFalse(clicked.isError, clicked.text)
+        let fetched = await pollUntil {
+            await self.client.callTool("javascript_tool", ["tabId": tab, "action": "javascript_exec", "text": "document.title"]).text == "\"got 42\""
+        }
+        XCTAssertTrue(fetched, "a trusted click runs the page's handler")
+
+        let console = await client.callTool("read_console_messages", ["tabId": tab])
+        XCTAssertTrue(console.text.contains("[log] clicked undefined"), console.text)
+        let network = await client.callTool("read_network_requests", ["tabId": tab, "urlPattern": "/data"])
+        XCTAssertNotNil(network.text.range(of: #"GET 200 http://127\.0\.0\.1:\d+/data \(.*response \d+ ms, \d+ ms\)"#, options: .regularExpression),
+                        network.text)
+
+        let field = await client.callTool("find", ["tabId": tab, "query": "Name"]).text
+        let input = try XCTUnwrap(field.range(of: #"ref_\d+"#, options: .regularExpression).map { String(field[$0]) }, field)
+        _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "ref": input])
+        let typed = await client.callTool("computer", ["tabId": tab, "action": "type", "text": "hi"])
+        XCTAssertFalse(typed.isError, typed.text)
+        _ = await client.callTool("computer", ["tabId": tab, "action": "key", "text": "Backspace"])
+        let value = await client.callTool("javascript_tool", ["tabId": tab, "action": "javascript_exec", "text": "document.querySelector('input').value"])
+        XCTAssertEqual(value.text, "\"h\"")
+
+        // The engine draws the unshown tab for its screenshot, at one pixel per point.
+        let shot = await client.callTool("computer", ["tabId": tab, "action": "screenshot"])
+        let image = try XCTUnwrap(shot.images.first.flatMap(NSBitmapImageRep.init(data:)), shot.text)
+        XCTAssertEqual(image.pixelsWide, Int(AgentStitch.viewport.width))
+        XCTAssertEqual(image.pixelsHigh, Int(AgentStitch.viewport.height))
+    }
+
+    func testAnUnshownAgentTabIsVisibleWhileACallRunsOnIt() async throws {
+        let tab = try await newAgentTab()
+        _ = await client.callTool("navigate", ["tabId": tab, "url": "http://127.0.0.1:\(server.port)/"])
+        let id = try XCTUnwrap(control.tabNumbers.first { $0.value == tab }?.key)
+        let view = try XCTUnwrap(context.stitchTabs.view(for: id), "the agent's tab runs on Stitch")
+        XCTAssertNil(unsafe view.window, "the agent's tab is in no window")
+
+        // Visible, the page draws frames: a requestAnimationFrame callback runs within the call.
+        let frame = await client.callTool("javascript_tool", [
+            "tabId": tab, "action": "javascript_exec",
+            "text": "await new Promise(done => requestAnimationFrame(() => done(document.visibilityState)))", "timeout": 10
+        ])
+        XCTAssertEqual(frame.text, "\"visible\"")
+    }
+}

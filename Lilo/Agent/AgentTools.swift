@@ -118,6 +118,13 @@ enum AgentTools {
     static func call(
         _ name: String, arguments: [String: Any], session: AgentSession, control: AgentControl
     ) async throws -> [AgentContent] {
+        // A tab that runs on Stitch, as the user's tabs of its site do, is driven over its page's own DevTools protocol.
+        if arguments["tabId"] != nil, !name.hasPrefix("tabs_"), !name.hasPrefix("flow_"),
+           let (tab, view, manager) = try control.stitchTab(arguments["tabId"], session: session) {
+            view.agentCalls += 1
+            defer { view.agentCalls -= 1 }
+            return try await AgentStitch.call(name, arguments: arguments, tab: tab, view: view, manager: manager, session: session, control: control)
+        }
         switch name {
         case "tabs_context_mcp":
             nameFolder(session, arguments["title"], control: control)
@@ -312,7 +319,7 @@ enum AgentTools {
         control.renameFolder(of: session)
     }
 
-    private static let pageScript = Bundle.appResourceURL("AgentPage", extension: "js")
+    static let pageScript = Bundle.appResourceURL("AgentPage", extension: "js")
         .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
 
     /// Calls a function of AgentPage.js in `frame` (the main one by default), injecting the script first
@@ -560,7 +567,7 @@ enum AgentTools {
     }
 
     /// Resolves true once the DOM held still for `quietMs`, false at `maxMs` or before the document completes.
-    private static let domQuietScript = """
+    static let domQuietScript = """
         return await new Promise(resolve => {
           let quiet
           const done = settled => { observer.disconnect(); clearTimeout(quiet); clearTimeout(cap); resolve(settled) }

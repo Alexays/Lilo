@@ -202,14 +202,14 @@ enum AgentInput {
         })
         """
 
-    private struct KeyPress {
+    struct KeyPress {
         let characters: String
         let ignoringModifiers: String
         let keyCode: UInt16
         let modifiers: NSEvent.ModifierFlags
     }
 
-    private static func parseChord(_ token: String) -> KeyPress? {
+    static func parseChord(_ token: String) -> KeyPress? {
         var parts = token.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
         // "cmd++" ends with an empty part: the key itself is "+".
         if parts.count > 1, parts.last == "", parts[parts.count - 2] == "" { parts.removeLast(2); parts.append("+") }

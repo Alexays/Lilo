@@ -616,13 +616,13 @@ enum AgentInteractionTools {
     }
 
     /// Nil past a million pixels either way, which no viewport has and which would trap converting to Int.
-    private static func coordinate(_ value: Any?) -> CGPoint? {
+    static func coordinate(_ value: Any?) -> CGPoint? {
         guard let pair = value as? [NSNumber], pair.count == 2, pair.allSatisfy({ abs($0.doubleValue) < 1_000_000 }) else { return nil }
         return CGPoint(x: pair[0].doubleValue, y: pair[1].doubleValue)
     }
 
     /// Finite only: a string like "nan" or "1e999" parses, and traps where it becomes an Int or a Duration.
-    private static func number(_ value: Any?) -> Double? {
+    static func number(_ value: Any?) -> Double? {
         ((value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init)).flatMap { $0.isFinite ? $0 : nil }
     }
 }

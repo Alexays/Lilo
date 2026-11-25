@@ -87,7 +87,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         highlight.isHidden = true
         page.highlight = highlight
         // A hosted page's replies and events come with its updates (`received`).
-        try StitchError.check(unsafe stitch_inspector_open(page.handle, nil, nil))
+        try page.openInspector()
 
         if isDocked { dock() } else { window.contentView = webView }
         window.title = "DevTools - \(title)"
@@ -124,7 +124,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         guard isOpen else { return }
         isOpen = false
         if isDocked { undock() }
-        _ = unsafe stitch_inspector_close(page.handle)
+        page.closeInspector()
         highlight.removeFromSuperlayer()
         page.highlight = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "devtools")
@@ -197,9 +197,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     }
 
     private func send(_ message: String) {
-        var message = message
-        let status = message.withUTF8 { unsafe stitch_inspector_send(page.handle, $0.baseAddress, $0.count) }
-        if status != STITCH_STATUS_OK { Self.logger.error("devtools send: status \(status.rawValue)") }
+        do { try page.sendInspector(message) } catch { Self.logger.error("devtools send: \(String(describing: error), privacy: .public)") }
     }
 
     /// A reply or event of the session, given to the front end in one batch after the call that brought it.

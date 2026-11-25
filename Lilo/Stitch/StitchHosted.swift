@@ -799,6 +799,26 @@ struct StitchExtensionLoad: Equatable {
     /// The attached view moved to another window, was hidden or shown, or took or gave the keys: Stitch reads it again.
     func hostChanged() throws { try StitchError.check(stitch_view_host_changed(StitchView(raw: handle))) }
 
+    /// The page's inspector session is shared by DevTools and an agent: it opens with the first and closes with the last.
+    private var inspectorUsers = 0
+
+    func openInspector() throws {
+        if inspectorUsers == 0 { try StitchError.check(unsafe stitch_inspector_open(handle, nil, nil)) }
+        inspectorUsers += 1
+    }
+
+    func closeInspector() {
+        guard inspectorUsers > 0 else { return }
+        inspectorUsers -= 1
+        if inspectorUsers == 0 { _ = unsafe stitch_inspector_close(handle) }
+    }
+
+    /// Sends a client's message to the session; its replies and events come with the page's updates.
+    func sendInspector(_ message: String) throws {
+        var message = message
+        try StitchError.check(message.withUTF8 { unsafe stitch_inspector_send(handle, $0.baseAddress, $0.count) })
+    }
+
     /// Asks the whole viewport at `scale` pixels per point: a STITCH_EVENT_SNAPSHOT of id `tag` brings its IOSurface.
     func snapshot(scale: Float, tag: UInt64) throws { try StitchError.check(stitch_view_snapshot(StitchView(raw: handle), scale, tag)) }
 }

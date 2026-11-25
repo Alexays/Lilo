@@ -173,15 +173,17 @@ extension AgentControl {
             return tab
         }
         guard let commander = context?.windows.activeWindow else { throw AgentToolError("Open a Lilo window so agents can work in it", code: "needs_user") }
-        let engine = try makeHiddenEngine(tabId: nil, space: space, nativeConfiguration: nativeConfiguration, commander: commander)
-        let tab = Tab(id: engine.id, url: url, spaceId: space.id)
+        // A blank tab that runs on Stitch gets its page on first use, as the user's do.
+        let engine = url == nil && nativeConfiguration == nil && commander.context.stitchTabs.isEnabled
+            ? nil : try makeHiddenEngine(tabId: nil, space: space, nativeConfiguration: nativeConfiguration, commander: commander)
+        let tab = Tab(id: engine?.id ?? UUID(), url: url, spaceId: space.id)
         _ = try commander.applyBrowserCommand(.createTab(spaceId: space.id, tab: tab, activate: false))
         if let folderId {
             _ = try commander.applyBrowserCommand(.moveSidebarItem(
                 spaceId: space.id, kind: .tab, itemId: tab.id, parentFolderId: folderId, section: .unpinned, insert: .index(index)
             ))
         }
-        if let url, nativeConfiguration == nil { engine.loadURL(url) }
+        if let url, nativeConfiguration == nil { engine?.loadURL(url) }
         return tab
     }
 
@@ -243,10 +245,8 @@ extension AgentControl {
         return nextTabNumber - 1
     }
 
-    /// A tab of the session's folder by its number, with a live engine attached to a window.
-    /// A tab whose page stopped responding fails at once with `needs_user` (the user waits, reloads or closes
-    /// it), unless `evenUnresponsive`.
-    func agentTab(_ number: Any?, session: AgentSession, evenUnresponsive: Bool = false) throws -> (tab: Tab, engine: WKWebViewTab) {
+    /// A tab of the session's folders or isolated space by its number, with its space and the window showing it.
+    private func sessionTab(_ number: Any?, session: AgentSession) throws -> (tab: Tab, number: Int, space: Space, host: MainWindowController?) {
         // Stop and disconnect end what is still running too, a batch's next step included.
         guard !session.connection.isClosed else { throw AgentToolError("The agent was stopped") }
         guard let number = (number as? NSNumber)?.intValue ?? (number as? String).flatMap(Int.init) else {
@@ -267,6 +267,42 @@ extension AgentControl {
             }
             throw AgentToolError("Tab \(number) not found: use tabs_context_mcp to list your tabs")
         }
+        return (tab, number, space, host)
+    }
+
+    /// The tab's Stitch view when the tab runs on Stitch, as the user's tabs of its site do, made for it on first use;
+    /// nil for a tab on WebKit. A space no window shows has its views bound to the active window, as its hidden engines.
+    func stitchTab(_ number: Any?, session: AgentSession) throws -> (tab: Tab, view: StitchTabView, manager: TabManager?)? {
+        let (tab, _, space, host) = try sessionTab(number, session: session)
+        guard let context, tab.kind == .web, !space.isPrivate || space.id == session.isolatedSpaceId,
+              host?.tabManager.engineTab(for: tab.id) == nil, context.browserState.engine(tabId: tab.id, spaceId: space.id) == nil else { return nil }
+        let stitchTabs = context.stitchTabs
+        var view = stitchTabs.view(for: tab.id)
+        if view == nil {
+            guard stitchTabs.runsOnStitch(tab.id), !stitchTabs.prefersWebKit(tab.url), tab.url?.scheme?.lowercased() != "chrome-extension" else { return nil }
+            if let host {
+                view = host.tabManager.ensureStitchView(forTabId: tab.id)
+            } else if let profileManager = context.profileManager, let commander = context.windows.activeWindow {
+                let dataStore = space.isPrivate ? profileManager.ephemeralDataStore(for: space.id) : profileManager.dataStore(for: space.profileId)
+                view = stitchTabs.ensureView(for: tab.id, dataStore: dataStore)
+                if let view {
+                    commander.bindStitchView(view)
+                    if let url = tab.url { view.load(url) }
+                }
+            }
+        }
+        guard let view else { return nil }
+        // Unshown, it lays out at the agent's default viewport.
+        if unsafe view.window == nil, view.frame.size != AgentStitch.viewport { view.setFrameSize(AgentStitch.viewport) }
+        session.actedOn[tab.id] = Date()
+        return (tab, view, host?.tabManager)
+    }
+
+    /// A tab of the session's folder by its number, with a live engine attached to a window.
+    /// A tab whose page stopped responding fails at once with `needs_user` (the user waits, reloads or closes
+    /// it), unless `evenUnresponsive`.
+    func agentTab(_ number: Any?, session: AgentSession, evenUnresponsive: Bool = false) throws -> (tab: Tab, engine: WKWebViewTab) {
+        let (tab, number, space, host) = try sessionTab(number, session: session)
         // A tab whose engine was let go (its folder moved to another profile) gets a new one, unshown.
         guard let engine = try host?.tabManager.ensureLiveEngine(forTabId: tab.id)
             ?? context?.windows.window(forTab: tab.id)?.tabManager.engineTab(for: tab.id)

@@ -185,14 +185,14 @@ final class TabManager {
     }
 
     /// The tab's Stitch page, made and loaded with the tab's page when the tab runs on Stitch and has none: nil for a
-    /// tab on WebKit. An extension's page and an agent's tab stay on WebKit, whose APIs they need.
+    /// tab on WebKit. An extension's page stays on WebKit, whose APIs it needs.
     @discardableResult
     func ensureStitchView(forTabId id: UUID, url requestedURL: URL? = nil) -> StitchTabView? {
         if let view = stitchTabs.view(for: id) {
             bindStitchView?(view)
             return view
         }
-        guard engineHost.engine(for: id) == nil, stitchTabs.runsOnStitch(id), let tab = tab(for: id), tab.kind == .web, !tab.isAgentControlled
+        guard engineHost.engine(for: id) == nil, stitchTabs.runsOnStitch(id), let tab = tab(for: id), tab.kind == .web
         else { return nil }
         let url = requestedURL ?? ((tab.isPinned || tab.isBookmarked) ? (tab.homeURL ?? tab.url) : tab.url)
         guard url?.scheme?.lowercased() != "chrome-extension", !stitchTabs.prefersWebKit(url),

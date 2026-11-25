@@ -1,4 +1,6 @@
 import AppKit
+import CoreImage
+import IOSurface
 import OSLog
 import QuartzCore
 import StitchC
@@ -61,6 +63,18 @@ final class StitchTabView: NSView {
     private(set) var modalDialogs: [TabModalDialogView] = []
     /// Chromium's DevTools on the page, while its window is open.
     private(set) var devTools: StitchDevTools?
+    /// An agent's session on the page, from its first use of the tab until the page goes.
+    var agentSession: AgentStitchSession?
+    /// Agent calls running on the page: unshown, it is visible while one runs, as Chrome's tab a DevTools client drives.
+    var agentCalls = 0 {
+        didSet {
+            guard (agentCalls > 0) != (oldValue > 0) else { return }
+            attachPage()
+        }
+    }
+    /// The snapshots asked, by tag, answered by the page's STITCH_EVENT_SNAPSHOT.
+    private var snapshots: [UInt64: CheckedContinuation<CGImage?, Never>] = [:]
+    private var nextSnapshot: UInt64 = 1
     /// The site of the page that showed the last dialog, and the one whose further dialogs the user stopped.
     var lastDialogOrigin: String?
     var suppressedDialogOrigin: String?
@@ -158,6 +172,7 @@ final class StitchTabView: NSView {
     private func adopt(_ make: () throws -> StitchHostedPage) {
         dismissModalDialogs()
         devTools?.close()
+        endAgentSession()
         dialogRequest = nil
         do {
             page = try make()
@@ -172,7 +187,7 @@ final class StitchTabView: NSView {
         }
         extensionTab = nil
         session.extensionTabsChanged()
-        if embedder == nil { run { try page?.attach(to: self) } }
+        attachPage()
         zoom = nil
     }
 
@@ -276,6 +291,7 @@ final class StitchTabView: NSView {
     func close() {
         pendingURL = nil
         dismissModalDialogs()
+        endAgentSession()
         page = nil
         // After the page goes, so that a docked DevTools leaves the closed tab without showing it again.
         devTools?.close()
@@ -329,7 +345,18 @@ final class StitchTabView: NSView {
                 pasteboard.clearContents()
                 pasteboard.setString(unsafe StitchHostedPage.string(event.text), forType: .string)
             case UInt32(STITCH_EVENT_CLOSE): onMayClose?(self)
-            case UInt32(STITCH_EVENT_INSPECTOR): devTools?.received(unsafe StitchHostedPage.string(event.data))
+            case UInt32(STITCH_EVENT_INSPECTOR):
+                let message = unsafe StitchHostedPage.string(event.data)
+                // The agent's replies are its own; the events go to both.
+                if agentSession?.received(message) != true { devTools?.received(message) }
+            case UInt32(STITCH_EVENT_SNAPSHOT):
+                guard let waiter = unsafe snapshots.removeValue(forKey: event.id) else { continue }
+                // The surface is borrowed for the update: its pixels are copied now.
+                let image = unsafe event.surface.map { surface in
+                    let image = CIImage(ioSurface: unsafe Unmanaged<IOSurface>.fromOpaque(surface).takeUnretainedValue())
+                    return CIContext().createCGImage(image, from: image.extent)
+                }
+                waiter.resume(returning: image ?? nil)
             // Unanswered, a request gets Chrome's default.
             default: break
             }
@@ -359,6 +386,29 @@ final class StitchTabView: NSView {
         dialogRequest = unsafe StitchRequest(event.reply)
         let dialog = unsafe StitchHostedPage.Dialog(kind: event.dialog, message: StitchHostedPage.string(event.text), defaultText: StitchHostedPage.string(event.name))
         if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
+    }
+
+    /// The whole viewport at `scale` pixels per point, drawn by the engine whether the tab is shown or not; nil without a
+    /// page or a frame.
+    func snapshot(scale: CGFloat) async -> CGImage? {
+        guard let page else { return nil }
+        let tag = nextSnapshot
+        nextSnapshot += 1
+        return await withCheckedContinuation { continuation in
+            do {
+                try page.snapshot(scale: Float(scale), tag: tag)
+                snapshots[tag] = continuation
+            } catch {
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+
+    private func endAgentSession() {
+        agentSession?.close()
+        agentSession = nil
+        for waiter in snapshots.values { waiter.resume(returning: nil) }
+        snapshots = [:]
     }
 
     /// The page's DevTools window, opened on first call.
@@ -459,19 +509,40 @@ final class StitchTabView: NSView {
         if isPreparingEmbed { run { try page?.setVisibility(UInt32(STITCH_VISIBILITY_HIDDEN)) } } else if let page { chrome.unembed(name, tab: page) }
         isPreparingEmbed = false
         embedder = nil
-        run { try page?.attach(to: self) }
+        attachPage()
         updateVisibility()
     }
 
-    /// The visibility a page starts with: hidden unless shown, focused while the view has the key window's keyboard focus.
+    /// Attached to this view, the page follows it; an unshown page an agent drives is attached nowhere and visible, as
+    /// its state says, until the calls end or the view shows.
+    private func attachPage() {
+        guard embedder == nil, let page else { return }
+        if agentCalls > 0, !isShown {
+            guard page.attachedView != nil else { return }
+            run {
+                try page.show(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: scale)
+                try page.attach(to: nil)
+            }
+        } else if page.attachedView !== self {
+            // Attached first, so that the hidden state is only kept for the next time the page is attached nowhere.
+            run {
+                try page.attach(to: self)
+                try page.setVisibility(UInt32(STITCH_VISIBILITY_HIDDEN))
+            }
+        }
+    }
+
+    /// The visibility a page starts with: hidden unless shown or driven by an agent, focused while the view has the key
+    /// window's keyboard focus.
     private func pageVisibility() -> UInt32 {
-        guard isShown else { return UInt32(STITCH_VISIBILITY_HIDDEN) }
+        guard isShown || agentCalls > 0 else { return UInt32(STITCH_VISIBILITY_HIDDEN) }
         return UInt32(unsafe window?.firstResponder === self && window?.isKeyWindow == true ? STITCH_VISIBILITY_FOCUSED : STITCH_VISIBILITY_VISIBLE)
     }
 
     /// The attached page reads this view again.
     private func updateVisibility() {
         guard embedder == nil else { return }
+        if agentCalls > 0 { attachPage() }
         run { try page?.hostChanged() }
     }
 

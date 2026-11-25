@@ -454,9 +454,8 @@ final class AgentControl {
     func approveConsequentialAction(
         _ kind: String, target: [String: Any] = [:], label: String? = nil, frame: WKFrameInfo?, engine: WKWebViewTab, session: AgentSession
     ) async throws -> Bool {
-        guard context?.settingsStore?.get(Self.asksBeforeActionsKey) != "false" else { return false }
         let site = engine.currentURL?.host() ?? ""
-        guard !alwaysAllowedSites.contains(where: { site == $0 || site.hasSuffix("." + $0) }) else { return false }
+        guard asksBeforeActions(on: site) else { return false }
         var found = label
         if found == nil {
             let answer = try await AgentTools.page(engine, "consequential", target, in: frame)
@@ -470,8 +469,18 @@ final class AgentControl {
             }
         }
         guard let label = found else { return false }
-        let action = ["kind": kind, "label": label, "site": site, "tab": engine.currentTitle ?? ""]
-        switch await askAboutAction(action, engine: engine, session: session) {
+        return try await approve(kind, label: label, site: site, title: engine.currentTitle ?? "", tabId: engine.id, session: session)
+    }
+
+    /// Whether consequential actions on `site` wait for the user: not when they turned asking off, or allow the site.
+    func asksBeforeActions(on site: String) -> Bool {
+        context?.settingsStore?.get(Self.asksBeforeActionsKey) != "false" && !alwaysAllowedSites.contains { site == $0 || site.hasSuffix("." + $0) }
+    }
+
+    /// Asks the user about the action `label` names on `site`; true once allowed.
+    func approve(_ kind: String, label: String, site: String, title: String, tabId: UUID, session: AgentSession) async throws -> Bool {
+        let action = ["kind": kind, "label": label, "site": site, "tab": title]
+        switch await askAboutAction(action, tabId: tabId, session: session) {
         case .allowed:
             return true
         case .denied:
@@ -486,12 +495,12 @@ final class AgentControl {
 
     /// Asks about an action on `engine`'s page in the window holding it, where its agent's conversation row turns amber
     /// until the answer. Answered before the tool's own deadline, so the agent learns the user is needed.
-    private func askAboutAction(_ action: [String: String], engine: WKWebViewTab, session: AgentSession) async -> ConsentAnswer {
+    private func askAboutAction(_ action: [String: String], tabId: UUID, session: AgentSession) async -> ConsentAnswer {
         session.waitingForUser = true
         let conversation = session.conversationTabId
         if let conversation { askingConversations[conversation, default: 0] += 1; context?.conversations.questionChanged(tabId: conversation) }
         publishActivity()
-        let answer = await askConsent(session.clientName, action: action, tabId: engine.id, timeout: Self.actionConsentTimeout)
+        let answer = await askConsent(session.clientName, action: action, tabId: tabId, timeout: Self.actionConsentTimeout)
         session.waitingForUser = false
         if let conversation {
             askingConversations[conversation] = askingConversations[conversation].flatMap { $0 > 1 ? $0 - 1 : nil }
@@ -508,7 +517,7 @@ final class AgentControl {
         let site = engine.currentURL?.host() ?? ""
         let path = (file.path as NSString).abbreviatingWithTildeInPath
         let action = ["kind": "upload", "label": path, "site": site, "tab": engine.currentTitle ?? ""]
-        switch await askAboutAction(action, engine: engine, session: session) {
+        switch await askAboutAction(action, tabId: engine.id, session: session) {
         case .allowed:
             break
         case .denied:
