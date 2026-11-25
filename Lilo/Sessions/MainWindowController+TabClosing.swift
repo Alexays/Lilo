@@ -169,7 +169,7 @@ extension MainWindowController {
         // A page with a beforeunload handler gets to object first: WebKit runs the confirm panel
         // and comes back through tabDidRequestClose when the user leaves.
         if askingPage, let engine = tabManager.engineTab(for: id), !engine.pageRequestedClose, !engine.tryClose() { return }
-        // A Stitch page answers through the view's onLeaveAnswer, which closes the tab when it may.
+        // A Stitch page closes the tab through the view's onMayClose once it may.
         if askingPage, tabManager.stitchTabs.view(for: id)?.askToLeave() == true { return }
         if context.mediaTabIds.remove(id) != nil || context.callTabIds.remove(id) != nil { context.mediaActivityChanged() }
         pagePopups.values.filter { $0.openerTabId == id }.forEach { $0.close() }

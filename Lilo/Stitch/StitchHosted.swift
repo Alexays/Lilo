@@ -138,8 +138,40 @@ final class StitchRequest {
             logger.error("stitch engine create: status \(status.rawValue)")
             return nil
         }
-        return engine
+        let created = engine
+        let notices = [
+            (NotificationCenter.default, Notification.Name.NSProcessInfoPowerStateDidChange),
+            (NotificationCenter.default, .NSSystemTimeZoneDidChange),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+        ]
+        // Kept for the app's life, as the engine is.
+        for (center, name) in notices {
+            _ = center.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { setEnvironment(created) } }
+        }
+        appearanceObservation = NSApp?.observe(\.effectiveAppearance) { _, _ in MainActor.assumeIsolated { setEnvironment(created) } }
+        setEnvironment(created)
+        return created
     }()
+
+    private static var appearanceObservation: NSKeyValueObservation?
+
+    /// The user's system settings, the same for every page: the engine applies what differs from the last.
+    private static func setEnvironment(_ engine: StitchEngine) {
+        NSTimeZone.resetSystemTimeZone()
+        let zone = TimeZone.current.identifier
+        let workspace = NSWorkspace.shared
+        let dark = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let status = zone.withCString { text in
+            var environment = unsafe StitchEnvironment()
+            unsafe environment.color_scheme = UInt32(dark ? STITCH_COLOR_SCHEME_DARK : STITCH_COLOR_SCHEME_LIGHT)
+            unsafe environment.reduced_motion = workspace.accessibilityDisplayShouldReduceMotion
+            unsafe environment.increased_contrast = workspace.accessibilityDisplayShouldIncreaseContrast
+            unsafe environment.low_power = ProcessInfo.processInfo.isLowPowerModeEnabled
+            unsafe environment.time_zone = StitchText(text: text, length: zone.utf8.count)
+            return unsafe stitch_engine_set_environment(engine, &environment)
+        }
+        if status != STITCH_STATUS_OK { logger.error("stitch environment: status \(status.rawValue)") }
+    }
 
     /// The sessions that have pages now.
     static var live: [StitchSessionRef] { sessions.values.compactMap(\.session) }
@@ -307,18 +339,19 @@ final class StitchRequest {
             if extensions[id] == nil {
                 let tag = nextTag
                 nextTag += 1
-                let status = unsafe stitch_profile_load_extension(handle, load.path, load.path.utf8.count, load.flags, tag)
+                let flags = load.flags | (load.userScripts ? UInt32(STITCH_EXTENSION_USER_SCRIPTS) : 0)
+                let status = unsafe stitch_profile_load_extension(handle, load.path, load.path.utf8.count, flags, tag)
                 guard status == STITCH_STATUS_OK else {
                     logger.error("stitch extension load \(id, privacy: .public): status \(status.rawValue)")
                     continue
                 }
                 extensionLoads[tag] = id
-                // Stitch starts with user scripts off.
-                extensions[id] = (StitchExtensionLoad(path: load.path, version: load.version, flags: load.flags, userScripts: false), "")
+                extensions[id] = (load, "")
             }
             guard let loaded = extensions[id], !loaded.stitchId.isEmpty, loaded.load.userScripts != load.userScripts else { continue }
-            let status = unsafe stitch_profile_set_extension_user_scripts(handle, loaded.stitchId, loaded.stitchId.utf8.count, load.userScripts ? 1 : 0)
-            if status != STITCH_STATUS_OK { logger.error("stitch extension user scripts: status \(status.rawValue)") }
+            let flags = load.flags | (load.userScripts ? UInt32(STITCH_EXTENSION_USER_SCRIPTS) : 0)
+            let status = unsafe stitch_profile_set_extension_flags(handle, loaded.stitchId, loaded.stitchId.utf8.count, flags)
+            if status != STITCH_STATUS_OK { logger.error("stitch extension flags: status \(status.rawValue)") }
             extensions[id]?.load.userScripts = load.userScripts
         }
     }
@@ -366,7 +399,7 @@ final class StitchRequest {
         guard let stitchId = extensions[id]?.stitchId, !stitchId.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: args) else { return false }
         let status = unsafe data.withUnsafeBytes { bytes in
-            unsafe stitch_profile_extension_event(
+            unsafe stitch_profile_send_extension_event(
                 handle, stitchId, stitchId.utf8.count, name, name.utf8.count, bytes.baseAddress, bytes.count
             )
         }
@@ -400,16 +433,17 @@ final class StitchRequest {
         try StitchError.check(status)
     }
 
-    /// The user's languages, BCP 47 tags, most preferred first.
-    func setLanguages(_ languages: [String]) throws {
-        let status = unsafe languages.withUTF8Texts { texts in unsafe stitch_profile_set_languages(handle, texts.baseAddress, texts.count) }
+    /// The user's languages, BCP 47 tags, most preferred first, and minimum font size; preloading stays on, as Chrome's.
+    func setSettings(languages: [String], minimumFontSize: Int) throws {
+        let status = unsafe languages.withUTF8Texts { texts in
+            var settings = unsafe StitchProfileSettings()
+            unsafe settings.languages = texts.baseAddress
+            unsafe settings.language_count = texts.count
+            unsafe settings.fonts.minimum_size = UInt32(min(max(minimumFontSize, 0), 72))
+            unsafe settings.preload = true
+            return unsafe stitch_profile_set_settings(handle, &settings)
+        }
         try StitchError.check(status)
-    }
-
-    func setMinimumFontSize(_ size: Int) throws {
-        var fonts = unsafe StitchFonts()
-        unsafe fonts.minimum_size = UInt32(min(max(size, 0), 72))
-        try StitchError.check(unsafe stitch_profile_set_fonts(handle, &fonts))
     }
 
     /// Writes `download` to a new file at `path`; `progress` hears each change the engine reports, until it ends.
@@ -506,12 +540,19 @@ struct StitchExtensionLoad: Equatable {
     }
 
     /// `url` in a new helper, or the page a new-page `request` of another page opens, as the asking document's request.
-    init(session: StitchSessionRef, url: String, opening request: StitchRequest? = nil, width: Int, height: Int, scale: CGFloat) throws {
+    init(
+        session: StitchSessionRef, url: String, opening request: StitchRequest? = nil, width: Int, height: Int, scale: CGFloat,
+        visibility: UInt32 = UInt32(STITCH_VISIBILITY_VISIBLE)
+    ) throws {
         self.session = session
         self.url = url
+        var state = StitchViewState()
+        (state.width, state.height, state.scale) = Self.size(width: width, height: height, scale: scale)
+        (state.visibility, state.requests) = (visibility, UInt32(STITCH_REQUESTS_PERMISSION))
+        self.state = state
         var config = unsafe StitchViewConfig()
         unsafe config.profile = session.handle
-        unsafe config.viewport = Self.viewport(width: width, height: height, scale: scale)
+        unsafe config.state = state
         if let reply = request?.take() { unsafe config.opener = reply }
         var view = StitchView()
         let status = url.withCString { text in
@@ -520,7 +561,6 @@ struct StitchExtensionLoad: Equatable {
         }
         try StitchError.check(status)
         handle = view.raw
-        viewport = (width, height, scale)
         session.add(self)
     }
 
@@ -530,11 +570,8 @@ struct StitchExtensionLoad: Equatable {
         if status != STITCH_STATUS_OK { logger.error("stitch view destroy: status \(status.rawValue)") }
     }
 
-    private static func viewport(width: Int, height: Int, scale: CGFloat) -> StitchViewport {
-        StitchViewport(
-            width: UInt32(max(width, 1)), height: UInt32(max(height, 1)), scale: Float(scale), inset_top: 0, inset_right: 0, inset_bottom: 0,
-            inset_left: 0
-        )
+    private static func size(width: Int, height: Int, scale: CGFloat) -> (Float, Float, Float) {
+        (Float(max(width, 1)), Float(max(height, 1)), Float(scale))
     }
 
     static func string(_ text: StitchText) -> String {
@@ -574,14 +611,19 @@ struct StitchExtensionLoad: Equatable {
         unsafe onUpdate?(update)
     }
 
-    /// The page's size as last given: the same again sends nothing, as a helper remaps its surface on each resize.
-    private var viewport: (width: Int, height: Int, scale: CGFloat)
+    /// What Lilo decides about the view, sent whole on each change: the engine applies what differs from the last.
+    private var state = StitchViewState()
 
+    private func setState(_ change: (inout StitchViewState) -> Void) throws {
+        change(&state)
+        try StitchError.check(unsafe stitch_view_set_state(StitchView(raw: handle), &state))
+    }
+
+    /// The same size again sends nothing, as a helper remaps its surface on each resize.
     func resize(width: Int, height: Int, scale: CGFloat) throws {
-        guard (width, height, scale) != self.viewport else { return }
-        var viewport = Self.viewport(width: width, height: height, scale: scale)
-        try StitchError.check(unsafe stitch_page_resize(handle, &viewport))
-        self.viewport = (width, height, scale)
+        let size = Self.size(width: width, height: height, scale: scale)
+        guard size != (state.width, state.height, state.scale) else { return }
+        try setState { ($0.width, $0.height, $0.scale) = size }
     }
 
     func deviceSize() throws -> (width: Int, height: Int) {
@@ -590,35 +632,40 @@ struct StitchExtensionLoad: Equatable {
         return (Int(width), Int(height))
     }
 
-    func setLifecycle(_ state: StitchLifecycle) throws { try StitchError.check(stitch_page_set_lifecycle(handle, state, StitchScriptPage.now)) }
-    func setColorScheme(dark: Bool) throws { try StitchError.check(stitch_page_set_color_scheme(handle, dark ? 1 : 0)) }
-    func setReducedMotion(_ reduce: Bool) throws { try StitchError.check(stitch_page_set_reduced_motion(handle, reduce ? 1 : 0)) }
-    func setContrast(more: Bool) throws { try StitchError.check(stitch_page_set_contrast(handle, more ? 1 : 0)) }
-    func setLowPower(_ on: Bool) throws { try StitchError.check(stitch_page_set_low_power(handle, on ? 1 : 0)) }
-    func reload() throws { try StitchError.check(stitch_page_reload(handle)) }
-    func stop() throws { try StitchError.check(stitch_page_stop(handle)) }
-
-    /// The user's own navigation: the page stays drawn until the new document answers.
-    func navigate(to url: String) throws {
-        var url = url
-        try url.withUTF8 { try StitchError.check(unsafe stitch_page_navigate(handle, $0.baseAddress, $0.count, 0)) }
+    /// A STITCH_VISIBILITY_*: focused is shown with the user's keyboard focus.
+    func setVisibility(_ visibility: UInt32) throws {
+        guard visibility != state.visibility else { return }
+        try setState { $0.visibility = visibility }
     }
 
     /// The page's own zoom in percent, 0 to follow its site's.
-    func setZoom(percent: Int) throws { try StitchError.check(stitch_page_set_zoom(handle, UInt32(percent))) }
+    func setZoom(percent: Int) throws { try setState { $0.zoom_percent = UInt32(percent) } }
+
+    func setExtensionTab(_ tab: StitchExtensionTab) throws { try setState { $0.tab = tab } }
+
+    /// Loads, reloads, moves through the history or stops, as the user's own navigation: the page stays drawn until the
+    /// new document answers, and a load or a move asks the page's beforeunload first.
+    private func navigate(_ kind: UInt32, url: String = "", delta: Int32 = 0) -> StitchStatus {
+        url.withCString { text in
+            var navigate = unsafe StitchNavigate()
+            unsafe navigate.kind = kind
+            unsafe navigate.url = StitchText(text: text, length: url.utf8.count)
+            unsafe navigate.delta = delta
+            return unsafe stitch_view_navigate(StitchView(raw: handle), &navigate)
+        }
+    }
+
+    func navigate(to url: String) throws { try StitchError.check(navigate(UInt32(STITCH_NAVIGATE_KIND_LOAD), url: url)) }
+    func reload() throws { try StitchError.check(navigate(UInt32(STITCH_NAVIGATE_KIND_RELOAD))) }
+    func stop() throws { try StitchError.check(navigate(UInt32(STITCH_NAVIGATE_KIND_STOP))) }
 
     /// Past either end of the history the call does nothing.
     func go(_ delta: Int32) throws {
-        let status = stitch_page_go(handle, delta)
-        if status != STITCH_STATUS_GONE { try StitchError.check(status) }
+        let status = navigate(UInt32(STITCH_NAVIGATE_KIND_GO), delta: delta)
+        if status != STITCH_STATUS_GONE, status != STITCH_STATUS_INVALID { try StitchError.check(status) }
     }
 
-    func setExtensionTab(_ tab: StitchExtensionTab) throws {
-        var tab = tab
-        try StitchError.check(unsafe stitch_page_set_extension_tab(handle, &tab))
-    }
-
-    /// The page's wake as its last update left it: a frame wanted, the pointer's title, a beforeunload answer.
+    /// The page's wake as its last update left it: a frame wanted, the pointer's title.
     func wake() throws -> StitchWake {
         var wake = StitchWake()
         try StitchError.check(unsafe stitch_page_wake(handle, &wake))
@@ -637,7 +684,25 @@ struct StitchExtensionLoad: Equatable {
         return state
     }
 
-    func input(_ input: StitchScriptPage.Input) throws { try StitchScriptPage.input(input, to: handle) }
+    /// Posts `input` without waiting, `key`, `code`, `commands` and `text` its texts for the call; it allocates nothing
+    /// for a pointer, a wheel or a key.
+    func input(_ input: StitchInput, key: String = "", code: String = "", commands: String = "", text: String = "") throws {
+        let status = key.withCString { keyText in
+            code.withCString { codeText in
+                commands.withCString { commandsText in
+                    text.withCString { textText in
+                        var input = unsafe input
+                        unsafe input.key = StitchText(text: keyText, length: key.utf8.count)
+                        unsafe input.code = StitchText(text: codeText, length: code.utf8.count)
+                        unsafe input.commands = StitchText(text: commandsText, length: commands.utf8.count)
+                        unsafe input.text = StitchText(text: textText, length: text.utf8.count)
+                        return unsafe stitch_view_input(StitchView(raw: handle), &input)
+                    }
+                }
+            }
+        }
+        try StitchError.check(status)
+    }
 
     /// What a context menu offers for the last secondary press: the point in the page's view, the element pressed.
     struct ContextMenu {
@@ -649,16 +714,16 @@ struct StitchExtensionLoad: Equatable {
         let selection: String
     }
 
-    /// Finds `query` in the page; the same query and flags again move to the next match.
+    /// Finds `query` in the page; the same query and flags again move to the next match, an empty query ends the find.
     func find(_ query: String, flags: UInt32) throws {
         let status = query.withCString { pointer in
-            unsafe stitch_page_find(handle, StitchText(text: pointer, length: query.utf8.count), flags, StitchScriptPage.now)
+            unsafe stitch_view_find(StitchView(raw: handle), StitchText(text: pointer, length: query.utf8.count), flags)
         }
         try StitchError.check(status)
     }
 
     /// Ends the find, its active match left selected.
-    func stopFind() throws { try StitchError.check(stitch_page_stop_find(handle, 1, StitchScriptPage.now)) }
+    func stopFind() throws { try find("", flags: UInt32(STITCH_FIND_KEEP_SELECTION)) }
 
     struct Icon {
         let url: URL
@@ -681,19 +746,9 @@ struct StitchExtensionLoad: Equatable {
         let origin: String
     }
 
-    func setAsks(_ asks: UInt32) throws { try StitchError.check(stitch_page_set_asks(handle, asks)) }
-
-    /// Runs the page's beforeunload handlers ahead of a close; the answer comes with STITCH_WAKE_CHANGED_BEFORE_UNLOAD.
-    func beforeUnload() throws { try StitchError.check(stitch_page_before_unload(handle, StitchScriptPage.now)) }
-
-    /// Whether the page may be left, read once; nil while no answer waits.
-    func beforeUnloadResult() throws -> Bool? {
-        var leave: UInt32 = 0
-        let status = unsafe stitch_page_before_unload_result(handle, &leave)
-        if status == STITCH_STATUS_GONE { return nil }
-        try StitchError.check(status)
-        return leave != 0
-    }
+    /// Closes the page as a tab closes: its beforeunload may ask a STITCH_DIALOG_KIND_LEAVE, then STITCH_EVENT_CLOSE says
+    /// it may go.
+    func close() throws { try StitchError.check(stitch_view_close(StitchView(raw: handle))) }
 
     /// A response the page does not show, for the host to save or not: `request` answered with a path saves it.
     struct Download {

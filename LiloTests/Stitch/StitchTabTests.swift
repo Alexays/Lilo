@@ -105,11 +105,11 @@ final class StitchTabTests: XCTestCase {
 
     private func click(_ view: StitchTabView, x: Float, y: Float) throws {
         let page = try XCTUnwrap(view.page)
-        for kind in [STITCH_INPUT_POINTER_DOWN, STITCH_INPUT_POINTER_UP] {
-            var input = StitchScriptPage.Input(kind: kind, x: x, y: y, timestamp: StitchScriptPage.now)
-            input.clickCount = 1
-            input.buttons = kind == STITCH_INPUT_POINTER_DOWN ? 1 : 0
-            try page.input(input)
+        for kind in [STITCH_INPUT_KIND_POINTER_DOWN, STITCH_INPUT_KIND_POINTER_UP] {
+            var input = unsafe StitchInput()
+            unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchScriptPage.now, x, y)
+            unsafe (input.click_count, input.buttons) = (1, kind == STITCH_INPUT_KIND_POINTER_DOWN ? 1 : 0)
+            try unsafe page.input(input)
         }
     }
 
@@ -305,10 +305,11 @@ final class StitchTabTests: XCTestCase {
         var asked: StitchHostedPage.ContextMenu?
         view.onContextMenu = { _, menu in asked = menu }
         let page = try XCTUnwrap(view.page)
-        for kind in [STITCH_INPUT_POINTER_DOWN, STITCH_INPUT_POINTER_UP] {
-            var input = StitchScriptPage.Input(kind: kind, x: 10, y: 10, timestamp: StitchScriptPage.now)
-            (input.button, input.buttons, input.clickCount) = (2, kind == STITCH_INPUT_POINTER_DOWN ? 2 : 0, 1)
-            try page.input(input)
+        for kind in [STITCH_INPUT_KIND_POINTER_DOWN, STITCH_INPUT_KIND_POINTER_UP] {
+            var input = unsafe StitchInput()
+            unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchScriptPage.now, 10, 10)
+            unsafe (input.button, input.buttons, input.click_count) = (2, kind == STITCH_INPUT_KIND_POINTER_DOWN ? 2 : 0, 1)
+            try unsafe page.input(input)
         }
         let shown = await pollUntil { asked != nil }
         XCTAssertTrue(shown, "the press asks for a context menu")
@@ -550,7 +551,7 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
         let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
         let page = try StitchHostedPage(session: session, url: url("/b").absoluteString, width: 64, height: 48, scale: 1)
-        try page.setLifecycle(STITCH_LIFECYCLE_VISIBLE)
+        try page.setVisibility(UInt32(STITCH_VISIBILITY_VISIBLE))
         let surface = try ChromeView.makeSurface(width: 64, height: 48)
         var pixel: (UInt8, UInt8, UInt8)?
         let drawn = await pollUntil {

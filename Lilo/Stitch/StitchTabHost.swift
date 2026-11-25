@@ -117,7 +117,7 @@ final class StitchTabHost {
         let sessions = StitchSessionRef.live
         guard !sessions.isEmpty else { return }
         switch key {
-        case "minimumFontSize": sessions.forEach(applyFonts)
+        case "minimumFontSize": sessions.forEach(applySettings)
         case "httpsOnly", "defaultZoom", "contentBlockerAllowlist": sessions.forEach(applyPolicies)
         default: break
         }
@@ -144,14 +144,15 @@ final class StitchTabHost {
     }
 
     private func configure(_ session: StitchSessionRef) {
-        run { try session.setLanguages(Array(Locale.preferredLanguages.prefix(16))) }
-        applyFonts(to: session)
+        applySettings(to: session)
         applyPolicies(to: session)
         applyFilters(to: session, now: true)
     }
 
-    private func applyFonts(to session: StitchSessionRef) {
-        run { try session.setMinimumFontSize(Int(settingsStore?.minimumFontSize ?? 0)) }
+    private func applySettings(to session: StitchSessionRef) {
+        run {
+            try session.setSettings(languages: Array(Locale.preferredLanguages.prefix(16)), minimumFontSize: Int(settingsStore?.minimumFontSize ?? 0))
+        }
     }
 
     /// The session's own policy (HTTPS, zoom) and each site's: the blocker off for the sites the user turned it off

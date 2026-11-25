@@ -10,7 +10,6 @@ extension MainWindowController {
             self?.openStitchNavigation(from: view, url: url, request: request, inBackground: inBackground, isUser: isUser)
         }
         view.onDownload = { [weak self] view, download in self?.saveStitchDownload(download, of: view) }
-        view.onSaveLink = { [weak self] view, url, name in self?.saveStitchLink(url, name: name, of: view) }
         // As Chrome's clipboard-read permission: the site prompt and its stored decision.
         view.onClipboardRead = { [weak self] view, request, origin in
             guard let self, let origin = PermissionOriginKey.of(URL(string: origin)) else { return request.answer(UInt32(STITCH_DECISION_DENY)) }
@@ -39,9 +38,7 @@ extension MainWindowController {
             showStitchTabView(view, for: tab)
         }
         view.onPermissionRequests = { [weak self] view, requests in self?.askStitchPermissions(requests, of: view) }
-        view.onLeaveAnswer = { [weak self] view, leave in
-            if leave { self?.closeTabStateFirst(id: view.id, askingPage: false) }
-        }
+        view.onMayClose = { [weak self] view in self?.closeTabStateFirst(id: view.id, askingPage: false) }
     }
 
     /// The page's alert, confirm or prompt over its tab, as a WebKit tab's; the confirmation to leave it or to send a
@@ -219,16 +216,6 @@ extension MainWindowController {
     private func saveStitchDownload(_ download: StitchHostedPage.Download, of view: StitchTabView) {
         guard let (store, privateSpaceId) = stitchDownloadStore(of: view) else { return download.request.answer(UInt32(STITCH_DECISION_DENY)) }
         Task { await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId) }
-    }
-
-    /// A data: link the page saves goes where a download goes, as in Chrome. An http(s) or blob: one is not saved: the
-    /// engine raises no download for a new-view request, and fetching it again here would lose the profile's cookies.
-    private func saveStitchLink(_ url: URL, name: String, of view: StitchTabView) {
-        guard url.scheme?.lowercased() == "data" else {
-            return Self.logger.info("stitch tab: a \(url.scheme ?? "", privacy: .public) link to save is not saved")
-        }
-        guard let (store, privateSpaceId) = stitchDownloadStore(of: view), let data = try? Data(contentsOf: url) else { return }
-        context.downloadManager.saveData(data, suggestedFilename: name, mimeType: "", originatingURL: view.url ?? url, in: store, privateSpaceId: privateSpaceId)
     }
 
     /// The download store of the view's profile, and its private space's id when it is in one.
