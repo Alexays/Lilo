@@ -879,6 +879,23 @@ final class ChromeView: NSView {
         send(input)
     }
 
+    /// A trackpad pinch: the tab under the pointer zooms about it, unless its page takes the gesture.
+    override func magnify(with event: NSEvent) { send(Self.magnifyInput(makeInput(STITCH_INPUT_MAGNIFY, event), event)) }
+    override func smartMagnify(with event: NSEvent) { send(makeInput(STITCH_INPUT_SMART_MAGNIFY, event)) }
+
+    /// `input` carrying the pinch's change of scale and its place in the gesture.
+    static func magnifyInput(_ input: StitchScriptPage.Input, _ event: NSEvent) -> StitchScriptPage.Input {
+        var input = input
+        input.dy = Float(event.magnification)
+        input.wheelPhase = switch event.phase {
+        case .began: STITCH_WHEEL_PHASE_BEGAN
+        case .changed: STITCH_WHEEL_PHASE_CHANGED
+        case .ended, .cancelled: STITCH_WHEEL_PHASE_ENDED
+        default: STITCH_WHEEL_PHASE_UNKNOWN
+        }
+        return input
+    }
+
     /// Where the wheel is in the trackpad gesture: the fingers' phase, then the momentum after them; a mouse wheel has neither.
     static func wheelPhase(_ event: NSEvent) -> StitchWheelPhase {
         switch event.momentumPhase {

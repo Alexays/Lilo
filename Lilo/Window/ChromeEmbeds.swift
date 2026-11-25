@@ -27,7 +27,9 @@ import StitchC
                 x: CGFloat(Int32(bitPattern: bounds.x) + origin.x) / scale, y: CGFloat(Int32(bitPattern: bounds.y) + origin.y) / scale,
                 width: CGFloat(bounds.width) / scale, height: CGFloat(bounds.height) / scale
             )
-            if clip.frame != shown { clip.frame = shown }
+            // Position and size, not frame: a pinch zoom transforms the clips of the frames.
+            if clip.position != shown.origin { clip.position = shown.origin }
+            if clip.bounds.size != shown.size { clip.bounds.size = shown.size }
             let at = CGPoint(x: CGFloat(x + origin.x) / scale - shown.minX, y: CGFloat(y + origin.y) / scale - shown.minY)
             if image.position != at { image.position = at }
             let size = CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
@@ -43,6 +45,7 @@ import StitchC
     private final class Shown {
         /// Holds the embed's pieces, masked to its rounded rectangle and faded.
         let group = CALayer()
+        /// The tab's surface, clipped to the part shown, which clips its frames too.
         let own = Piece()
         var frames: [Piece] = []
 
@@ -76,9 +79,9 @@ import StitchC
         if stage.frame != bounds { stage.frame = bounds }
         var seen: [StitchPage] = []
         for index in unsafe 0..<min(count, embeds.count) {
-            let (id, x, y, width, height, clip, round, radii, opacity) = unsafe (
+            let (id, x, y, width, height, clip, round, radii, opacity, zoom) = unsafe (
                 embeds[index].tab, embeds[index].x, embeds[index].y, embeds[index].width, embeds[index].height, embeds[index].clip,
-                embeds[index].round, embeds[index].radii, embeds[index].opacity
+                embeds[index].round, embeds[index].radii, embeds[index].opacity, embeds[index].zoom
             )
             guard let tab = tabs(id) else { continue }
             seen.append(id)
@@ -97,11 +100,17 @@ import StitchC
             kept.group.masksToBounds = rounded
             if kept.group.opacity != opacity { kept.group.opacity = opacity }
             kept.own.place(tab.surface, x: x, y: y, width: width, height: height, clip: clip, origin: (0, 0), scale: scale)
+            // A pinch zoom scales the tab's surface and frames about its top left, inside the part shown: a point p of
+            // the tab shows at k p + t.
+            let (k, t) = (CGFloat(zoom.0), CGPoint(x: CGFloat(zoom.1) / scale, y: CGFloat(zoom.2) / scale))
+            let top = (x: x - Int32(bitPattern: clip.x), y: y - Int32(bitPattern: clip.y))
+            let tabOrigin = CGPoint(x: CGFloat(top.x) / scale, y: CGFloat(top.y) / scale)
+            Self.transform(kept.own.image, to: CATransform3DScale(CATransform3DMakeTranslation(t.x, t.y, 0), k, k, 1))
             let listed = try unsafe min(tab.frames(into: &frames), frames.count)
             while kept.frames.count < listed {
                 let piece = Piece()
                 kept.frames.append(piece)
-                kept.group.addSublayer(piece.clip)
+                kept.own.clip.addSublayer(piece.clip)
             }
             for (at, piece) in kept.frames.enumerated() {
                 guard at < listed else { piece.clip.isHidden = true; continue }
@@ -109,9 +118,13 @@ import StitchC
                     frames[at].surface, frames[at].x, frames[at].y, frames[at].width, frames[at].height, frames[at].clip
                 )
                 piece.clip.isHidden = false
-                // A frame is placed in the tab's own pixels, which the embed puts at `x`, `y`.
+                // A frame is placed in the tab's own pixels, which the embed puts at `x`, `y` of the stage, `top` of the
+                // tab's clip that holds it.
                 let surface = unsafe pointer.map { unsafe Unmanaged<IOSurface>.fromOpaque($0).takeUnretainedValue() }
-                piece.place(surface, x: frameX, y: frameY, width: frameWidth, height: frameHeight, clip: frameClip, origin: (x, y), scale: scale)
+                piece.place(surface, x: frameX, y: frameY, width: frameWidth, height: frameHeight, clip: frameClip, origin: top, scale: scale)
+                let at = piece.clip.position
+                let moved = CGPoint(x: (tabOrigin.x - at.x) * (1 - k) + t.x, y: (tabOrigin.y - at.y) * (1 - k) + t.y)
+                Self.transform(piece.clip, to: CATransform3DScale(CATransform3DMakeTranslation(moved.x, moved.y, 0), k, k, 1))
             }
             // The element DevTools highlights, over the tab's frames, in its points from its top left.
             if let highlight = tab.highlight {
@@ -128,6 +141,10 @@ import StitchC
             stage.sublayers = seen.compactMap { shown[$0]?.group }
             order = seen
         }
+    }
+
+    private static func transform(_ layer: CALayer, to transform: CATransform3D) {
+        if !CATransform3DEqualToTransform(layer.transform, transform) { layer.transform = transform }
     }
 
     /// Drops every layer: the page lists no tab any more.

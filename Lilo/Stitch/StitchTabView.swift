@@ -680,6 +680,9 @@ final class StitchTabView: NSView {
         send(input)
     }
 
+    override func magnify(with event: NSEvent) { send(ChromeView.magnifyInput(makeInput(STITCH_INPUT_MAGNIFY, event), event)) }
+    override func smartMagnify(with event: NSEvent) { send(makeInput(STITCH_INPUT_SMART_MAGNIFY, event)) }
+
     /// The system's key bindings run first: the key down carries the editor commands they give, and the text they type
     /// goes to the page after it, in order.
     override func keyDown(with event: NSEvent) {
