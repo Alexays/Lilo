@@ -520,8 +520,8 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNotNil(window.tabManager.engineTab(for: tab.id))
     }
 
-    /// With the interface loaded, the active Stitch tab shows in its page element: the window server stacks the tab's
-    /// surface over the content area, rounded as the frame around it, and a click there reaches the tab through the chrome.
+    /// With the interface loaded, the active Stitch tab shows in its page element: the tab is attached to a view over the
+    /// content area, rounded as the frame around it, and a click there reaches the tab through the chrome.
     func testTheInterfaceEmbedsTheActiveTabOverTheContentAreaAndRoutesItsClicks() async throws {
         let context = browserContext.context
         context.settingsStore?.set("stitchWebTabs", value: "true")
@@ -552,17 +552,17 @@ final class StitchTabTests: XCTestCase {
         let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: tab.id))
         let content = chrome.convert(controller.contentContainerView.bounds, from: controller.contentContainerView)
-        var group: CALayer?
+        var group: NSView?
         let stacked = await pollUntil {
-            group = chrome.embedLayers?.stage.sublayers?.first
+            group = chrome.embedLayers?.stage.subviews.first
             return view.embedder === chrome && controller.tabManager.tab(for: tab.id)?.title == "First" && group.map { abs($0.frame.minX - content.minX) < 1
                 && abs($0.frame.minY - content.minY) < 1 && abs($0.frame.width - content.width) < 1 && abs($0.frame.height - content.height) < 1 } == true
-                && group?.sublayers?.first?.sublayers?.first?.contents is IOSurface
+                && group?.subviews.first?.subviews.first?.layer?.sublayers?.isEmpty == false
         }
-        XCTAssertTrue(stacked, "the tab's surface is stacked over the content area \(content), got \(String(describing: group?.frame))")
+        XCTAssertTrue(stacked, "the tab is attached over the content area \(content), got \(String(describing: group?.frame))")
         XCTAssertNil(view.superview, "the tab's own view leaves the content area")
-        XCTAssertEqual(group?.cornerRadius, WindowFrameView.contentCornerRadius)
-        XCTAssertEqual(group?.masksToBounds, true)
+        XCTAssertEqual(group?.layer?.cornerRadius, WindowFrameView.contentCornerRadius)
+        XCTAssertEqual(group?.layer?.masksToBounds, true)
 
         // The page's first link fills its top half.
         let point = NSPoint(x: content.minX + 20, y: content.minY + 20)
@@ -599,22 +599,26 @@ final class StitchTabTests: XCTestCase {
         let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
         let page = try StitchHostedPage(session: session, url: url("/b").absoluteString, width: 64, height: 48, scale: 1)
         try page.setVisibility(UInt32(STITCH_VISIBILITY_VISIBLE))
-        let surface = try ChromeView.makeSurface(width: 64, height: 48)
         var pixel: (UInt8, UInt8, UInt8)?
-        let drawn = await pollUntil {
-            guard page.title == "Second", (try? page.draw(into: surface, age: 0, time: StitchScriptPage.now)) != nil else { return false }
-            unsafe surface.lock(options: .readOnly, seed: nil)
-            defer { unsafe surface.unlock(options: .readOnly, seed: nil) }
-            let row = unsafe surface.baseAddress.advanced(by: 24 * surface.bytesPerRow).assumingMemoryBound(to: UInt8.self)
-            pixel = unsafe (row[32 * 4], row[32 * 4 + 1], row[32 * 4 + 2])
-            return pixel! == (0, 0, 255)
+        unsafe page.onUpdate = { update in
+            for unsafe event in unsafe UnsafeBufferPointer(start: update.events, count: update.event_count) {
+                guard unsafe event.kind == UInt32(STITCH_EVENT_SNAPSHOT), let pointer = unsafe event.surface else { continue }
+                let surface = unsafe Unmanaged<IOSurface>.fromOpaque(pointer).takeUnretainedValue()
+                unsafe surface.lock(options: .readOnly, seed: nil)
+                defer { unsafe surface.unlock(options: .readOnly, seed: nil) }
+                let row = unsafe surface.baseAddress.advanced(by: 24 * surface.bytesPerRow).assumingMemoryBound(to: UInt8.self)
+                pixel = unsafe (row[32 * 4], row[32 * 4 + 1], row[32 * 4 + 2])
+            }
         }
-        XCTAssertTrue(drawn, "the page's red background reaches the surface, got \(String(describing: pixel))")
+        let drawn = await pollUntil {
+            if page.title == "Second" { try? page.snapshot(scale: 1, tag: 1) }
+            return pixel.map { $0 == (0, 0, 255) } == true
+        }
+        XCTAssertTrue(drawn, "the page's red background reaches its snapshot, got \(String(describing: pixel))")
     }
 
-    /// An animating tab keeps drawing while the window server holds every surface, and past a display link that stops
-    /// ticking.
-    func testAnAnimatingTabDrawsPastHeldSurfacesAndADeadLink() async throws {
+    /// A shown tab's frames go into the layers Stitch adds under its view.
+    func testAShownTabDrawsInLayersUnderItsView() async throws {
         XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
         let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 150), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -626,21 +630,8 @@ final class StitchTabTests: XCTestCase {
         try XCTUnwrap(window.contentView).addSubview(view)
         window.orderFrontRegardless()
         view.load(url("/pulse"))
-        let animating = await pollUntil { view.isShown && view.frames > 2 && view.isLinkRunning }
-        XCTAssertTrue(animating, "the tab never animated, frames \(view.frames)")
-
-        let held = view.surfaces
-        for surface in held { surface.incrementUseCount() }
-        var frames = view.frames
-        let drawn = await pollUntil(timeout: 1) { view.frames > frames }
-        for surface in held { surface.decrementUseCount() }
-        XCTAssertTrue(drawn, "no frame drawn while every surface is in use, surfaces \(view.surfaces.count)")
-
-        let dead = try XCTUnwrap(view.frameLink.link)
-        dead.invalidate()
-        frames = view.frames
-        let revived = await pollUntil(timeout: 1) { view.frames > frames + 2 && view.frameLink.link !== dead }
-        XCTAssertTrue(revived, "frames stopped with the display link, frames \(view.frames) from \(frames)")
+        let attached = await pollUntil { view.isShown && view.layer?.sublayers?.isEmpty == false }
+        XCTAssertTrue(attached, "the tab's layers never went under its view")
     }
 
     func testAStitchSessionStartsWithWebKitsCookies() async throws {

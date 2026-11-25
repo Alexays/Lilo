@@ -1,5 +1,4 @@
 import AppKit
-import IOSurface
 import OSLog
 import Security
 import StitchC
@@ -626,12 +625,6 @@ struct StitchExtensionLoad: Equatable {
         try setState { ($0.width, $0.height, $0.scale) = size }
     }
 
-    func deviceSize() throws -> (width: Int, height: Int) {
-        var (width, height): (UInt32, UInt32) = (0, 0)
-        try StitchError.check(unsafe stitch_page_device_size(handle, &width, &height))
-        return (Int(width), Int(height))
-    }
-
     /// A STITCH_VISIBILITY_*: focused is shown with the user's keyboard focus.
     func setVisibility(_ visibility: UInt32) throws {
         guard visibility != state.visibility else { return }
@@ -760,47 +753,15 @@ struct StitchExtensionLoad: Equatable {
         let isUser: Bool
     }
 
-    /// Draws the frame shown at `time` into the page's own surfaces, which the interface embedding the page shows
-    /// (`surface`, `frames`): whether it drew.
-    func drawOwn(time: UInt64) throws -> Bool {
-        try StitchError.check(unsafe stitch_page_draw_deferred(handle, time, nil))
-        var count = 0
-        try StitchError.check(unsafe stitch_page_finish_draw(handle, nil, 0, &count))
-        return count > 0
+    /// Shows the page in `view`, a layer-backed NSView where Stitch draws it on a display link of its own; nil shows it
+    /// nowhere. Attaching elsewhere moves it.
+    func attach(to view: NSView?) throws {
+        var attachment = unsafe StitchAttachment(ns_view: view.map { unsafe Unmanaged.passUnretained($0).toOpaque() })
+        try StitchError.check(unsafe stitch_view_attach(StitchView(raw: handle), &attachment))
     }
 
-    /// The surface of the page's last frame, nil before its first or once the system took its memory.
-    var surface: IOSurface? {
-        unsafe stitch_page_surface(handle).map { unsafe Unmanaged<IOSurface>.fromOpaque($0).takeUnretainedValue() }
-    }
-
-    /// The frames of other sites the page shows, to stack over its surface, as many as fit.
-    func frames(into frames: inout [StitchFrame]) throws -> Int {
-        var count = 0
-        try frames.withUnsafeMutableBufferPointer { try StitchError.check(unsafe stitch_page_frames(handle, $0.baseAddress, $0.count, &count)) }
-        return count
-    }
-
-    /// Draws the frame shown at `time` into the top left of `surface`, drawn `age` presenting draws ago (0: unknown); nil
-    /// when nothing changed. The helper's frame is copied in on the engine's threads.
-    func draw(into surface: IOSurface, age: UInt32, time: UInt64) throws -> StitchRect? {
-        let size = try deviceSize()
-        guard surface.width >= size.width, surface.height >= size.height else {
-            throw StitchError(status: STITCH_STATUS_INVALID, message: "surface \(surface.width)x\(surface.height), page \(size.width)x\(size.height)")
-        }
-        let locked = unsafe surface.lock(options: [], seed: nil)
-        guard locked == kIOReturnSuccess else { throw StitchError(status: STITCH_STATUS_INVALID, message: "IOSurfaceLock \(locked)") }
-        defer { unsafe surface.unlock(options: [], seed: nil) }
-        var target = unsafe StitchTarget(
-            width: UInt32(size.width), height: UInt32(size.height), format: STITCH_FORMAT_BGRA8,
-            pixels: surface.baseAddress.assumingMemoryBound(to: UInt8.self), stride: surface.bytesPerRow, age: age
-        )
-        try StitchError.check(unsafe stitch_page_draw_deferred(handle, time, &target))
-        var (damage, count) = (StitchRect(), 0)
-        try StitchError.check(unsafe stitch_page_finish_draw(handle, &damage, 1, &count))
-        guard count > 0 else { return nil }
-        return count == 1 ? damage : StitchRect(x: 0, y: 0, width: UInt32(size.width), height: UInt32(size.height))
-    }
+    /// Asks the whole viewport at `scale` pixels per point: a STITCH_EVENT_SNAPSHOT of id `tag` brings its IOSurface.
+    func snapshot(scale: Float, tag: UInt64) throws { try StitchError.check(stitch_view_snapshot(StitchView(raw: handle), scale, tag)) }
 }
 
 extension Array where Element == String {

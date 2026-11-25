@@ -424,7 +424,7 @@ final class ChromeView: NSView {
 
     /// Shows `tab` in the page's `stitch-surface` named `name`, in place of any other: whether the page took it.
     func embed(_ name: String, tab: StitchHostedPage) -> Bool {
-        guard let page, let layer else { return false }
+        guard let page else { return false }
         var embeds = false
         run {
             try page.embed(name, tab: tab)
@@ -432,7 +432,7 @@ final class ChromeView: NSView {
         }
         guard embeds else { return false }
         embedded = [tab.handle: tab]
-        embedLayers = embedLayers ?? ChromeEmbeds(root: layer)
+        embedLayers = embedLayers ?? ChromeEmbeds(host: self)
         schedule()
         return true
     }
@@ -452,7 +452,7 @@ final class ChromeView: NSView {
         run { try page.focusEmbedded(name) }
     }
 
-    /// Stacks the tabs the page's last draw lists; asked again when a tab presents a frame of its own.
+    /// Places the tabs the page's last draw lists.
     func updateEmbeds() {
         guard let page, let layer, let embedLayers, !embedded.isEmpty else { return }
         CATransaction.begin()

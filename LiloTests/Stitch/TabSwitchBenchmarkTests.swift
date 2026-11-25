@@ -95,7 +95,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         let chrome = controller.chromeView
         while ms(.now) < 5_000 {
             try? await Task.sleep(for: .microseconds(250))
-            if let stage = chrome.embedLayers?.stage, Self.stacks(stage, n) {
+            if let stage = chrome.embedLayers?.stage.layer, Self.stacks(stage, n) {
                 sample.stacked = ms(.now)
                 break
             }
@@ -105,7 +105,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
 
     private func waitShown(_ controller: MainWindowController, _ id: UUID, _ n: Int) async {
         let shown = await pollUntil(timeout: 5) {
-            controller.chromeView.embedLayers.map { Self.stacks($0.stage, n) } == true
+            controller.chromeView.embedLayers?.stage.layer.map { Self.stacks($0, n) } == true
         }
         XCTAssertTrue(shown, "tab \(n) never showed")
     }
@@ -244,7 +244,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
                 if stages.live < 0, page.url.hasSuffix(path) { stages.live = ms(now) }
                 if stages.frame < 0, stages.live >= 0, page.paint.first > start { stages.frame = ms(page.paint.first) }
             }
-            if let stage = controller.chromeView.embedLayers?.stage, Self.stacks(stage, n) {
+            if let stage = controller.chromeView.embedLayers?.stage.layer, Self.stacks(stage, n) {
                 stages.shown = ms(Self.uptime())
                 break
             }
@@ -366,7 +366,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
                 sentInitialState = true
             }
             guard id() != nil else { continue }
-            if let stage = controller.chromeView.embedLayers?.stage, Self.stacks(stage, 20) {
+            if let stage = controller.chromeView.embedLayers?.stage.layer, Self.stacks(stage, 20) {
                 sample.stacked = ms(.now)
                 break
             }
