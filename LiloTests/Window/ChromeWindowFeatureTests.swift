@@ -142,7 +142,9 @@ final class ChromeWindowFeatureTests: XCTestCase {
         case threadImages = """
             () => [...document.querySelectorAll(".thread .thumb, .thread .unavailable")].map((element) => {
               const rect = (element.querySelector("img") ?? element).getBoundingClientRect();
-              return { sized: element.matches(".sized"), failed: element.matches(".unavailable"), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+              let moving = false;
+              for (let e = element; e; e = e.parentElement) moving ||= e.getAnimations().some((animation) => animation.playState === "running");
+              return { sized: element.matches(".sized"), failed: element.matches(".unavailable"), moving, x: rect.x, y: rect.y, width: rect.width, height: rect.height };
             })
             """
         case plusGlyphCenter = """
@@ -434,7 +436,8 @@ final class ChromeWindowFeatureTests: XCTestCase {
         var images: [[String: Any]] = []
         let settled = await pollUntil {
             images = (try? await shown.evaluate(.threadImages)) as? [[String: Any]] ?? []
-            return images.count == 2 && images.allSatisfy { $0["sized"] as? Bool == true || $0["failed"] as? Bool == true }
+            // The conversation card's entrance scales it: its boxes are measured once it settles.
+            return images.count == 2 && images.allSatisfy { ($0["sized"] as? Bool == true || $0["failed"] as? Bool == true) && $0["moving"] as? Bool == false }
         }
         XCTAssertTrue(settled, "the thread never showed both images: \(images)")
         let fileImage = try XCTUnwrap(images.first)
