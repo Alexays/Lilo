@@ -48,7 +48,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
 # makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := 5dfa374c71d7e7f7a40e398c3f0069108f1db860
+STITCH_COMMIT := 4e5598fe50827a9ce60eb89d735f8eba6e1e0910
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
@@ -650,8 +650,8 @@ stitch-build:
 	/bin/rm -rf Vendor/StitchEmbed && unzip -q "$$zip" -d Vendor && /bin/rm -f "$$zip" && echo $(STITCH_COMMIT) > $(STITCH_STAMP)
 
 # STITCH_DIR is a Stitch checkout given to this build: a clean one is checked out at STITCH_COMMIT. Each architecture links
-# the V8 archive Stitch's Makefile pins for it (V8_ARCHIVE_SHA256, V8_ARCHIVE_SHA256_X86_64), which must then be in
-# V8_ARCHIVE_DIR; V8_ARCHIVE_SHA256_X86_64 given to this make names one for a commit that pins none. Without a pin, the
+# the V8 and ANGLE archives Stitch's Makefile pins for it (V8_ARCHIVE_SHA256, ANGLE_ARCHIVE_SHA256 and their _X86_64), which must then be in
+# V8_ARCHIVE_DIR and ANGLE_ARCHIVE_DIR; V8_ARCHIVE_SHA256_X86_64 given to this make names one for a commit that pins none. Without a pin, the
 # v8 crate's prebuilt archive, which its build script refuses for x86_64 on Apple silicon (it expects the arm64 checksum). Stitch's `embed` profile unwinds, turning an
 # engine panic into an error code where `release` would abort the app. Each build takes one of Stitch's build slots
 # when STITCH_BUILD_SLOTS names their directory. No sccache: it serves the v8 crate from its cache without hashing the
@@ -685,6 +685,8 @@ stitch-build-source:
 		fi; \
 		rtc=$$(sed -n "s/^WEBRTC_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
 		export STITCH_WEBRTC_ARCHIVE=$${WEBRTC_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/webrtc}/webrtc-$$rtc.tar.gz; \
+		angle=$$(sed -n "s/^ANGLE_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
+		export STITCH_ANGLE_ARCHIVE=$${ANGLE_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/angle}/angle-$$angle.tar.gz; \
 		(cd '$(STITCH_DIR)' && export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) \
 			RUSTC_WRAPPER='$(abspath scripts/stitch-rustc.sh)' \
 			&& $$slot cargo rustc -p stitch-embed --profile embed --locked --features hosted --crate-type staticlib --target $$arch-apple-darwin \
