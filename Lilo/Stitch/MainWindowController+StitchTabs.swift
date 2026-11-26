@@ -113,6 +113,9 @@ extension MainWindowController {
                 guard let self, let spaceId = tabManager.currentSpaceId else { return }
                 context.openWindow(on: spaceId, opening: .urls([url]))
             },
+            // Not offered on Stitch tabs yet.
+            onOpenInSplitView: { _ in },
+            onOpenInLittleWindow: { _ in },
             onTogglePiP: nil,
             onBookmark: { [weak self] in self?.bookmarkCurrentTab(nil) },
             onHideElement: {},

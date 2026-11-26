@@ -163,6 +163,7 @@
 			"passwords": "Parolalar",
 			"agentAccess": "Lilo'yu kullanan ajanlar",
 			"agentClients": "Lilo'yu kullanabilen uygulamalar",
+			"agentActivity": "Etkinlik",
 			"lilo": "Lilo",
 			"tabsWindows": "Sekmeler ve pencereler",
 			"sitePermissions": "Site izinleri",
@@ -207,6 +208,19 @@
 			"more": "{count} tane daha. Listeyi daraltmak için arayın."
 		},
 		"items": {
+			"agentList": {
+				"title": "Ajan listesi",
+				"description": "Soru çubuğunun sunduğu kayıt ajanları ve kendi komutlarınız; kapatılan seçiciden çıkar.",
+				"keywords": "ajanlar acp kayıt özel komut sağlayıcı örnek etkinleştir devre dışı seçici"
+			},
+			"customAgent": {
+				"name": "Ad",
+				"namePlaceholder": "Ajanım",
+				"executable": "Komut",
+				"arguments": "Argümanlar, her satırda bir tane",
+				"environment": "Ortam, her satırda AD=değer",
+				"note": "Komut, Agent Client Protocol'ü standart girdi ve çıktı üzerinden konuşan çalıştırılabilir bir dosyanın tam yoludur."
+			},
 			"appIcon": {
 				"title": "Uygulama simgesi",
 				"description": "Yalnızca Klasik, macOS'in koyu, renk tonlu ve saydam simge stillerine uyar."
@@ -503,6 +517,11 @@
 				"description": "Yerel bir dosya her çağrıyı listeler; yazılan metni ya da sayfa içeriğini asla içermez.",
 				"keywords": "ajan günlük geçmiş denetim eylemler yeniden oynatma"
 			},
+			"agentBackgroundHost": {
+				"title": "Ajanlar için açık kal",
+				"description": "Son pencereyi kapattığınızda Lilo menü çubuğunda kalır, böylece ajanlar onu kullanmaya devam edebilir. Kendi sekmelerinizdeki medya durur.",
+				"keywords": "ajan arka plan menü çubuğu dock pencere kapat"
+			},
 			"agentAlwaysAllowed": {
 				"title": "Her zaman izin verilenler",
 				"description": "Ajanlar bu sitelerde sormadan işlem yapar.",
@@ -511,6 +530,11 @@
 			"agentOther": {
 				"title": "Diğer ajanlar",
 				"description": "Lilo'nun yapılandırmasıyla diğer tüm MCP istemcileri."
+			},
+			"agentActivity": {
+				"title": "Son aracı çağrıları",
+				"description": "Her uygulamanın son çağrıları, en yenisi başta. Bu sayfa açıldığında veya yenilendiğinde okunur.",
+				"keywords": "aracı günlük geçmiş denetim eylemler son çağrılar etkinlik"
 			},
 			"autoplay": {
 				"title": "Otomatik oynatma",
@@ -578,6 +602,13 @@
 				"description": "Claude Code, Codex, Gemini ve diğer ajanlarla kendi aboneliklerinizle bir sekmede konuşun.",
 				"keywords": "ajan yapay zeka ai acp sohbet sor claude codex gemini copilot"
 			},
+			"agentConversationPlacement": {
+				"title": "Konuşma konumu",
+				"description": "Soru çubuğundan başlatılan konuşmanın görüneceği yer.",
+				"keywords": "ajan konuşma sor çubuğu konum mini sekme aç",
+				"mini": "Mini konuşma",
+				"tab": "Tam sekme"
+			},
 			"agentsNotifyDone": {
 				"title": "Bir ajan bitirdiğinde bildir",
 				"description": "Bakmadığınız bir sohbet bittiğinde bildirim.",
@@ -641,21 +672,76 @@
 				"claudeCode": "Claude Code",
 				"claudeDesktop": "Claude Desktop",
 				"codex": "Codex",
-				"cursor": "Cursor"
+				"cursor": "Cursor",
+				"zed": "Zed",
+				"vscode": "VS Code",
+				"opencode": "OpenCode",
+				"gemini": "Gemini CLI"
 			},
-			"connect": "Bağlan",
+			"connect": "Bağlan…",
 			"copy": "Yapılandırmayı kopyala",
 			"clientDescription": "Lilo'yu istemcinin MCP sunucularına ekler.",
 			"revoke": "Kaldır",
+			"repair": "Onar",
+			"moreFor": "{client} için diğer eylemler",
+			"removeFrom": "Lilo'yu {client} uygulamasından kaldır…",
+			"sheet": {
+				"addTitle": "Lilo'yu {client} uygulamasına ekle",
+				"repairTitle": "{client} uygulamasındaki Lilo'yu onar",
+				"removeTitle": "Lilo'yu {client} uygulamasından kaldır",
+				"diff": "Lilo yalnızca bu satırları değiştirecek.",
+				"runs": "Lilo bu komutu çalıştıracak.",
+				"unchanged": "Bu dosyada hiçbir şey değişmiyor.",
+				"addedLine": "Eklendi",
+				"removedLine": "Kaldırıldı",
+				"add": "Lilo'yu ekle",
+				"repair": "Onar",
+				"remove": "Lilo'yu kaldır",
+				"copy": "Kopyala",
+				"copied": "Kopyalandı",
+				"showTitle": "Lilo'nun {client} uygulamasına ekledikleri",
+				"added": "Dosyadaki bu satırlar Lilo'ya ait.",
+				"done": "Bitti"
+			},
 			"status": {
 				"acting": "İşlem yapıyor",
 				"connected": "Bağlı",
-				"allowed": "İzin verildi",
-				"notInstalled": "Yüklü değil",
-				"ready": "Yapılandırıldı"
+				"allowed": "İzin verildi"
 			},
 			"allowedSeen": "İzin verildi, son görülme {time}",
-			"readyLine": "Yapılandırıldı. Lilo ilk bağlantıda size sorar."
+			"foundLine": "Bu Mac'te",
+			"copyOnlyLine": "Bu Mac'te. Ayar dosyasında yorumlar var: Lilo'nun girdisini kopyalayın.",
+			"connectedSeen": "Bağlı, son kullanım {time}",
+			"copyEntry": "Girdiyi Kopyala",
+			"showAdded": "Lilo'nun Eklediklerini Göster…",
+			"revealFile": "Ayar Dosyasını Göster",
+			"footnote": "Bu Mac'te olmayan uygulamalar listelenmez. Lilo bu sayfa açıldığında yeniden bakar.",
+			"permissions": {
+				"act": "Sayfalarda işlem yapar",
+				"actLabel": "{client} sayfalarda nasıl işlem yapar",
+				"ask": "Önce Sor",
+				"sites": "Seçilen Sitelerde",
+				"always": "Her Yerde",
+				"askLine": "Varsayılan olarak her ajan gibi önce sorar.",
+				"sitesLine": "Aşağıdaki sitelerde sormadan, bu listenin altında belirtilen işlemler dışında.",
+				"alwaysLine": "Sormadan, bu listenin altında belirtilen işlemler dışında.",
+				"askingOff": "Sorular, yukarıdaki ayarda tüm aracılar için kapalı.",
+				"sitesTitle": "Siteler",
+				"noSites": "Henüz site yok.",
+				"addSite": "Site Ekle…",
+				"addSiteLabel": "{client} için sormadan eylem yapılabilecek bir site ekle",
+				"removeSite": "{site} sitesini kaldır",
+				"floor": "Oturum açma, ödeme, satın alma, silme, yayımlama ve başka bir siteye veri gönderme her ajan için her zaman sorulur.",
+				"floorOff": "Sorular kapalı: ajanlar hassas işlemler dahil sormadan işlem yapar."
+			}
+		},
+		"agentActivity": {
+			"refresh": "Yenile",
+			"open": "Eylem günlüğünü aç",
+			"off": "Eylem günlüğü kapalı",
+			"offDescription": "Lilo aracı çağrılarını kaydetmiyor. Burada görmek için açın.",
+			"empty": "Henüz kaydedilmiş çağrı yok.",
+			"failed": "Başarısız"
 		},
 		"navGroups": {
 			"tools": "Araçlar"
@@ -771,7 +857,19 @@
 			"sidebar": "Kenar çubuğunda",
 			"floating": "Yüzen pencere"
 		},
-		"terminalImportCaption": "İçe aktarma bir iTerm2 renk ön ayarı (.itermcolors), bir VS Code renk teması (.json) veya bir Ghostty tema dosyası alır."
+		"terminalImportCaption": "İçe aktarma bir iTerm2 renk ön ayarı (.itermcolors), bir VS Code renk teması (.json) veya bir Ghostty tema dosyası alır.",
+		"agentList": {
+			"commands": "Komutlar",
+			"registry": "Kayıt",
+			"add": "Komut Ekle",
+			"menu": "{name} için eylemler",
+			"edit": "Düzenle"
+		},
+		"agentSheet": {
+			"addTitle": "Komut Ekle",
+			"editTitle": "Komutu Düzenle",
+			"add": "Ekle"
+		}
 	},
 	"nav": {
 		"navigationControls": "Gezinme denetimleri",
@@ -2007,6 +2105,8 @@
 		"Command failed": "Komut başarısız oldu",
 		"Command finished": "Komut tamamlandı",
 		"Waiting for your answer": "Yanıtınız bekleniyor",
+		"Open for agents": "Ajanlar için açık",
+		"Show Lilo": "Lilo'yu Göster",
 		"Reply": "Yanıtla",
 		"Send": "Gönder",
 		"%@ failed with exit code %d after %@.": "%@, %d çıkış koduyla %@ sonra başarısız oldu.",
@@ -2090,6 +2190,7 @@
 		"Space": "Alan",
 		"Other Spaces": "Diğer Alanlar",
 		"Copy URL": "URL'yi Kopyala",
+		"Copy All URLs": "Tüm URL'leri Kopyala",
 		"Search or enter address": "Arayın veya adres girin",
 		"Search with %@": "%@ ile ara",
 		"Search Image with %@": "Görseli %@ ile ara",
@@ -2364,6 +2465,8 @@
 		"Open Link in New Tab": "Bağlantıyı Yeni Sekmede Aç",
 		"Open Link in New Window": "Bağlantıyı Yeni Pencerede Aç",
 		"Open Link in New Private Space": "Bağlantıyı Yeni Özel Alanda Aç",
+		"Open Link in Split View": "Bağlantıyı Bölünmüş Görünümde Aç",
+		"Open Link in Little Window": "Bağlantıyı Küçük Pencerede Aç",
 		"Unlock %@": "%@ Kilidini Aç",
 		"Unlock Folder…": "Klasörün Kilidini Aç…",
 		"Lock Folder…": "Klasörü Kilitle…",
@@ -2378,6 +2481,11 @@
 		"Added Lilo to Claude Desktop: quit and reopen Claude to load it": "Lilo, Claude Desktop'a eklendi. Yüklenmesi için Claude'dan çıkıp yeniden açın",
 		"Added Lilo to Cursor": "Lilo, Cursor'a eklendi",
 		"Added Lilo to Codex": "Lilo, Codex'e eklendi",
+		"Added Lilo to Zed": "Lilo, Zed'e eklendi",
+		"Added Lilo to VS Code": "Lilo, VS Code'a eklendi",
+		"Added Lilo to OpenCode": "Lilo, OpenCode'a eklendi",
+		"Added Lilo to Gemini CLI": "Lilo, Gemini CLI'ya eklendi",
+		"Removed Lilo": "Lilo kaldırıldı",
 		"Lilo could not read %@: add this server to it yourself: %@": "Lilo %@ dosyasını okuyamadı. Şu sunucuyu kendiniz ekleyin: %@",
 		"Stop Agents": "Ajanları Durdur",
 		"Delete %@ and its %d tabs?": {"one": "%@ ve içindeki %d sekme silinsin mi?", "other": "%@ ve içindeki %d sekme silinsin mi?"},
@@ -2452,11 +2560,14 @@
 		"%@ did not match its checksum and was not installed.": "%@ sağlama toplamıyla eşleşmedi ve yüklenmedi.",
 		"%@ needs Node.js: install it from nodejs.org, then try again.": "%@ için Node.js gerekli: nodejs.org adresinden yükleyip yeniden deneyin.",
 		"%@ needs uv: install it from astral.sh/uv, then try again.": "%@ için uv gerekli: astral.sh/uv adresinden yükleyip yeniden deneyin.",
+		"%@ must be the full path of an executable file: %@": "%@ çalıştırılabilir bir dosyanın tam yolu olmalı: %@",
+		"%@ has an environment line that is not NAME=value: %@": "%@ için AD=değer biçiminde olmayan bir ortam satırı var: %@",
 		"Choose": "Seç",
 		"New Conversation": "Yeni Sohbet",
 		"Screenshot of %@": "%@ ekran resmi",
 		"Selection from %@": "%@ içinden seçim",
 		"The agent stopped (code %d).": "Ajan durdu (kod %d).",
+		"The agent did not answer in time.": "Ajan zamanında yanıt vermedi.",
 		"This agent is no longer in the ACP registry.": "Bu ajan artık ACP kayıt defterinde değil.",
 		"The agent stopped.": "Ajan durdu.",
 		"The agent is not running.": "Ajan çalışmıyor.",
@@ -2467,7 +2578,8 @@
 		"Show Pages": "Sayfaları göster",
 		"Hide Pages": "Sayfaları gizle",
 		"Close Conversation": "Sohbeti kapat",
-		"Pasted image": "Yapıştırılan görsel"
+		"Pasted image": "Yapıştırılan görsel",
+		"Copied Lilo's entry": "Lilo'nun girdisi kopyalandı"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -2691,9 +2803,14 @@
 			"notice": {
 				"restored": "Dosyalar bu noktaya geri yüklendi",
 				"restoreFailed": "Dosyalar geri yüklenemedi",
-				"signedIn": "Oturum açıldı"
+				"signedIn": "Oturum açıldı",
+				"switched": "{agent} ajanına geçildi",
+				"handoff": "{agent} ajanına geçildi; bu konuşmanın bir özetini alacak"
 			},
 			"moreOptions": "Diğer seçenekler",
+			"switchBusy": "Yanıt bittiğinde kullanılabilir",
+			"switchNote": "Yeni ajan, tüm geçmişi değil bu konuşmanın bir özetini alır.",
+			"openInTab": "Sekmede aç",
 			"signInHint": "Ajanla oturum açın: oturum açtığınızda mesajınız gönderilir.",
 			"branch": "Dal {branch}",
 			"jumpToLatest": "En yeniye git",
@@ -2749,6 +2866,17 @@
 			"registryAgents": "Kayıt",
 			"noMatches": "Eşleşen ajan yok"
 		},
+		"readiness": {
+			"ready": "Hazır",
+			"needsSignIn": "Oturum açılmalı",
+			"unavailable": "Kullanılamıyor",
+			"unverified": "Denetlenemedi",
+			"checking": "Denetleniyor...",
+			"check": "Şimdi denetle",
+			"signIn": "Oturum Aç",
+			"signInWith": "{method} ile oturum aç",
+			"model": "Model"
+		},
 		"row": {
 			"untitled": "Yeni sohbet",
 			"working": "Çalışıyor",
@@ -2769,6 +2897,11 @@
 			"submit": "Yanıtla",
 			"skip": "Atla",
 			"skipped": "Atlandı"
+		},
+		"signInLink": {
+			"open": "Yeni sekmede aç",
+			"decline": "Açma",
+			"opened": "Açıldı"
 		},
 		"badge": {
 			"title": "Ajanlar",

@@ -24,6 +24,7 @@
   import { fade } from "svelte/transition";
   import { conversationActions } from "./conversationActions";
   import { announce } from "../../lib/announce";
+  import { parseHiddenAgents } from "../../lib/agentCommands";
   import type { BridgeSplitPaneFrame } from "../../lib/bridge/protocol";
   import { getFormatLocale, t } from "../../lib/i18n/state.svelte";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
@@ -34,6 +35,7 @@
   import {
     addLocalPrompt,
     getAgent,
+    getAgents,
     getConversationState,
     getConversationSummary,
     getConversationVersion,
@@ -41,10 +43,11 @@
     hideConversation,
     showConversation,
   } from "../../stores/conversations.svelte";
+  import { getSetting } from "../../stores/settings.svelte";
   import { getSplitPanes } from "../../stores/splitPanes.svelte";
   import { getTabsById, tabDisplayTitle } from "../../stores/tabs.svelte";
   import AgentTile from "./AgentTile.svelte";
-  import type { ImageRef, PermissionItem, QuestionItem, ThreadItem, ToolCallItem, UserMessageItem } from "./conversationModel";
+  import type { ImageRef, PermissionItem, QuestionItem, SignInLinkItem, ThreadItem, ToolCallItem, UserMessageItem } from "./conversationModel";
   import Icon from "../ui/Icon.svelte";
   import Lightbox from "./Lightbox.svelte";
   import MenuPicker from "./MenuPicker.svelte";
@@ -53,6 +56,7 @@
   import PromptField from "./PromptField.svelte";
   import QuestionForm from "./QuestionForm.svelte";
   import SignInCard from "./SignInCard.svelte";
+  import SignInLinkCard from "./SignInLinkCard.svelte";
   import ThreadRow, { type TurnSummary } from "./ThreadRow.svelte";
   import { formatDuration, itemSignature } from "./threadView";
   import WorkBlock, { describe } from "./WorkBlock.svelte";
@@ -62,9 +66,12 @@
     tabId: string;
     /** The pane's frame as shares of the content area. */
     frame: Pick<BridgeSplitPaneFrame, "x" | "y" | "width" | "height">;
+    /** Set on a mini card: Esc and its close button call it, as `onexpand` its expand button. */
+    onclose?: () => void;
+    onexpand?: () => void;
   }
 
-  let { tabId, frame }: Props = $props();
+  let { tabId, frame, onclose, onexpand }: Props = $props();
 
   type ItemRow = { kind: "item"; key: string; item: ThreadItem; sig: string; promptIndex: number; canRestore: boolean; turn: TurnSummary | null };
   type WorkRow = { kind: "work"; key: string; calls: ToolCallItem[]; sig: string; promptIndex: number; done: boolean };
@@ -132,6 +139,18 @@
   let readTop = 0;
   // The agent lists its `/` commands once its session opens: asked once per view.
   let commandsRequested = false;
+  // Another agent has other commands: asked again once the conversation changes hands.
+  $effect(() => {
+    void header.agentId;
+    untrack(() => (commandsRequested = false));
+  });
+  // A hidden agent leaves the picker, but the conversation's own stays listed.
+  const switchOptions = $derived.by(() => {
+    const hidden = parseHiddenAgents(getSetting("agentsHidden", "[]"));
+    return getAgents()
+      .filter((agent) => agent.id === header.agentId || !hidden.has(agent.id))
+      .map((agent) => ({ value: agent.id, label: agent.name, detail: agent.description || undefined, agentId: agent.id }));
+  });
   let text = $state(untrack(() => drafts[tabId]?.text ?? ""));
   let attachments = $state.raw<AttachmentDraft[]>(untrack(() => drafts[tabId]?.attachments ?? []));
   onDestroy(() => {
@@ -472,7 +491,17 @@
     }
     return null;
   });
-  const asking = $derived(pending !== null || pendingQuestion !== null);
+  // A URL the agent asks the user to open (a browser sign-in): the link card waits over the composer.
+  const pendingSignInLink = $derived.by((): SignInLinkItem | null => {
+    void version;
+    const items = conversation?.thread.items ?? [];
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      if (item.kind === "signInLink" && item.answer === null) return item;
+    }
+    return null;
+  });
+  const asking = $derived(pending !== null || pendingQuestion !== null || pendingSignInLink !== null);
   // VoiceOver hears what the eye sees change: a turn ending, a question waiting. An error is its own alert.
   let wasBusy = false;
   $effect(() => {
@@ -555,9 +584,17 @@
     conversationActions.answer(tabId, String(permission.requestId), option?.optionId);
     return true;
   }
+
+  /** Esc declines the waiting sign-in link: only its card's button confirms. */
+  function declineSignInLink(): boolean {
+    const link = pendingSignInLink;
+    if (!link) return false;
+    conversationActions.answerQuestion({ tabId, requestId: String(link.requestId), action: "cancel" });
+    return true;
+  }
 </script>
 
-<div class="conversation-root chrome-content-overlay-root">
+<div class="conversation-root chrome-content-overlay-root" class:in-card={!!onclose}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <section
     class="conversation"
@@ -642,6 +679,14 @@
           <span class="ring" class:high={usagePercent >= 80} style:--context-used="{usagePercent}%"></span>
           {usagePercent}%
         </span>
+      {/if}
+      {#if onclose}
+        <button type="button" class="card-control" aria-label={t("agents.conversation.openInTab")} use:tooltip={t("agents.conversation.openInTab")} onclick={onexpand}>
+          <Icon name="external" size={12} />
+        </button>
+        <button type="button" class="card-control" aria-label={t("common.close")} use:tooltip={t("common.close")} onclick={onclose}>
+          <Icon name="close" size={12} />
+        </button>
       {/if}
     </header>
 
@@ -840,6 +885,10 @@
         {#key pendingQuestion.requestId}
           <QuestionForm bind:this={questionForm} {tabId} item={pendingQuestion} agentId={header.agentId} />
         {/key}
+      {:else if pendingSignInLink}
+        {#key pendingSignInLink.requestId}
+          <SignInLinkCard {tabId} item={pendingSignInLink} agentId={header.agentId} />
+        {/key}
       {/if}
       <div class="composer float-surface">
         <PromptField
@@ -858,7 +907,7 @@
           }}
           onsubmit={send}
           onemptyreturn={(always) => attachments.length === 0 && (answerPending(true, always) || (questionForm?.answer("accept") ?? false))}
-          onescape={() => answerPending(false) || (questionForm?.answer("decline") ?? false) || stop()}
+          onescape={() => answerPending(false) || (questionForm?.answer("decline") ?? false) || declineSignInLink() || (onclose ? (onclose(), true) : stop())}
           onemptykey={(key) => questionForm?.pick(key) ?? false}
           onemptyup={() => {
             const items = conversation?.thread.items ?? [];
@@ -879,6 +928,21 @@
             use:tooltip={t("agents.composer.addContext")}
             onclick={() => field?.startMention()}
           ><Icon name="at" size={14} /></button>
+          {#if switchOptions.length > 1}
+            <MenuPicker
+              value={header.agentId}
+              options={switchOptions}
+              ariaLabel={t("agents.ask.agent")}
+              searchPlaceholder={t("agents.ask.searchAgents")}
+              searchEmptyLabel={t("agents.ask.noMatches")}
+              disabledReason={working ? t("agents.conversation.switchBusy") : undefined}
+              note={t("agents.conversation.switchNote")}
+              onchange={(agentId) => conversationActions.switchAgent(tabId, agentId)}
+            >
+              <AgentTile agentId={header.agentId} />
+              <span class="picker-label">{header.agentName}</span>
+            </MenuPicker>
+          {/if}
           {#if header.modes.length > 1}
             <MenuPicker
               value={header.modeId}
@@ -1001,6 +1065,41 @@
       --bg-primary: var(--conversation-bg);
       --float-surface: var(--conversation-surface);
     }
+  }
+
+  /* A card sizes it, not the window's content area. */
+  .conversation-root.in-card {
+    position: absolute;
+    inset: 0;
+    border-radius: 0;
+  }
+
+  .in-card .conversation {
+    border-radius: 0;
+  }
+
+  .card-control {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+  }
+
+  .card-control:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .card-control:focus-visible {
+    outline: var(--focus-outline);
   }
 
   .header {

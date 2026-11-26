@@ -39,8 +39,15 @@ final class SettingsBridgeHandler: BridgeHandler {
         "getTerminalOptions",
         "importTerminalTheme",
         "connectAgentClient",
+        "previewAgentClient",
+        "removeAgentClient",
+        "revealAgentClientConfig",
+        "copyAgentClientEntry",
         "getAgentClients",
         "revokeAgentClient",
+        "setAgentClientPermission",
+        "getAgentActionLog",
+        "openAgentActionLog",
         "getUpdaterStatus",
         "checkForUpdates",
         "installUpdate",
@@ -246,6 +253,50 @@ final class SettingsBridgeHandler: BridgeHandler {
             bridgeRouter?.sendActionCompleted("settingsActionCompleted", action: "connectAgentClient", message: text, level: level)
             await publishAgentClients()
 
+        case "previewAgentClient":
+            if let client = message.string("client").flatMap(AgentClientConfig.Client.init(rawValue:)) {
+                let home = FileManager.default.homeDirectoryForCurrentUser
+                let remove = message.bool("remove")
+                let preview = await Task.detached { AgentClientConfig.preview(client, home: home, remove: remove) }.value
+                bridgeRouter?.send(event: "agentClientPreview", data: [
+                    "client": client.rawValue, "remove": remove, "path": preview.path,
+                    "command": preview.command ?? NSNull(), "snippet": preview.snippet, "blocked": preview.blocked ?? NSNull(),
+                    "lines": preview.lines.map { ["number": $0.number, "removed": $0.removed, "text": $0.text] as [String: Any] }
+                ])
+            }
+
+        case "removeAgentClient":
+            var text = "Removed Lilo".localized
+            var level = "info"
+            if let client = message.string("client").flatMap(AgentClientConfig.Client.init(rawValue:)) {
+                do {
+                    try await AgentClientConfig.remove(client, home: FileManager.default.homeDirectoryForCurrentUser)
+                    // Removing the app also forgets the agents it connected as, and how they act on pages.
+                    for name in (context?.agentControl.allowedClients ?? [:]).keys where AgentClientConfig.Client(clientName: name) == client {
+                        context?.agentControl.revoke(name)
+                    }
+                    context?.agentControl.setClientPermission(client.rawValue, AgentClientPermission())
+                } catch {
+                    text = error.localizedDescription
+                    level = "error"
+                }
+            }
+            bridgeRouter?.sendActionCompleted("settingsActionCompleted", action: "connectAgentClient", message: text, level: level)
+            await publishAgentClients()
+
+        case "revealAgentClientConfig":
+            if let client = message.string("client").flatMap(AgentClientConfig.Client.init(rawValue:)) {
+                let url = FileManager.default.homeDirectoryForCurrentUser.appending(path: client.config.path)
+                NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.fileExists(atPath: url.path) ? url : url.deletingLastPathComponent()])
+            }
+
+        case "copyAgentClientEntry":
+            if let client = message.string("client").flatMap(AgentClientConfig.Client.init(rawValue:)) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(AgentClientConfig.manualSnippet(client), forType: .string)
+                bridgeRouter?.sendActionCompleted("settingsActionCompleted", action: "copyAgentClientEntry", message: "Copied Lilo's entry".localized, level: "info")
+            }
+
         case "getAgentClients":
             await publishAgentClients()
 
@@ -253,6 +304,21 @@ final class SettingsBridgeHandler: BridgeHandler {
             if let name = message.string("name") {
                 context?.agentControl.revoke(name)
                 await publishAgentClients()
+            }
+
+        case "setAgentClientPermission":
+            if let key = message.string("key"), let act = message.string("act").flatMap(AgentClientPermission.Act.init(rawValue:)) {
+                context?.agentControl.setClientPermission(key, AgentClientPermission(act: act, sites: message.payload["sites"] as? [String] ?? []))
+                await publishAgentClients()
+            }
+
+        case "getAgentActionLog":
+            await publishAgentActionLog()
+
+        case "openAgentActionLog":
+            if let directory = context?.agentControl.actionLog.directory {
+                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                NSWorkspace.shared.open(directory)
             }
 
         case "getUpdaterStatus":
@@ -532,13 +598,19 @@ final class SettingsBridgeHandler: BridgeHandler {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let found = await Task.detached {
             let connected = AgentClientConfig.connectedClients(home: home)
-            return AgentClientConfig.Client.all.compactMap { client -> (AgentClientConfig.Client, Bool, URL?)? in
+            let stale = AgentClientConfig.staleClients(home: home)
+            // Only the apps on this Mac or naming Lilo; one whose file Lilo cannot rewrite gets its entry to copy.
+            return AgentClientConfig.Client.all.compactMap { client -> (AgentClientConfig.Client, Bool, Bool, Bool, URL?)? in
                 let app = AgentClientConfig.iconApp(of: client, home: home)
-                return app != nil || connected.contains(client) ? (client, connected.contains(client), app) : nil
+                let configured = connected.contains(client)
+                guard app != nil || configured else { return nil }
+                let copyOnly = !configured && AgentClientConfig.preview(client, home: home).blocked != nil
+                return (client, configured, stale.contains(client), copyOnly, app)
             }
         }.value
-        let clients = found.map { client, configured, app in
-            ["id": client.rawValue, "configured": configured, "icon": app.flatMap(Self.appIconDataURL) ?? NSNull()] as [String: Any]
+        let clients = found.map { client, configured, stale, copyOnly, app in
+            ["id": client.rawValue, "configured": configured, "stale": stale, "copyOnly": copyOnly,
+             "icon": app.flatMap(Self.appIconDataURL) ?? NSNull()] as [String: Any]
         }
         let control = context?.agentControl
         let lastSeen = control?.lastSeen ?? [:]
@@ -546,7 +618,21 @@ final class SettingsBridgeHandler: BridgeHandler {
             ["name": $0, "displayName": AgentControl.displayName($0), "lastSeen": lastSeen[$0] ?? NSNull(),
              "client": AgentClientConfig.Client(clientName: $0)?.rawValue ?? NSNull()] as [String: Any]
         }
-        bridgeRouter?.send(event: "agentClientsLoaded", data: ["clients": clients, "allowed": allowed])
+        let permissions = (control?.clientPermissions ?? [:]).mapValues { ["act": $0.act.rawValue, "sites": $0.sites] as [String: Any] }
+        bridgeRouter?.send(event: "agentClientsLoaded", data: ["clients": clients, "allowed": allowed, "permissions": permissions])
+    }
+
+    /// The latest calls of each client that has a log, read off the main thread when the page asks.
+    private func publishAgentActionLog() async {
+        guard let control = context?.agentControl else { return }
+        let directory = control.actionLog.directory
+        let names = Dictionary(control.allowedClients.keys.map { (AgentActionLog.clientFile($0), AgentControl.displayName($0)) }, uniquingKeysWith: { first, _ in first })
+        let clients = await Task.detached { AgentActionTail.clients(in: directory, names: names) }.value
+        bridgeRouter?.send(event: "agentActionLog", data: ["clients": clients.map { client in
+            ["name": client.name, "calls": client.calls.map { call in
+                ["time": call.time, "tool": call.tool, "host": call.host ?? NSNull(), "ok": call.ok, "code": call.code ?? NSNull()] as [String: Any]
+            }] as [String: Any]
+        }])
     }
 
     private static var appIconDataURLs: [URL: String] = [:]

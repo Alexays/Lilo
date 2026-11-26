@@ -222,6 +222,7 @@ final class MenuIconTests: XCTestCase {
     func testPageLinkAndImageMenus() {
         let builder = ContextMenuBuilder(
             page: { (URL(string: "https://example.com/"), false, false) }, onGo: { _ in }, onOpenInNewTab: { _ in }, onOpenInPrivateSpace: { _ in }, onOpenInNewWindow: { _ in },
+            onOpenInSplitView: { _ in }, onOpenInLittleWindow: { _ in },
             onTogglePiP: {}, onBookmark: {}, onHideElement: {}, onTranslate: {}, onDownload: { _ in }, onSearchWeb: {}, onSearchImage: { _ in }
         )
         let page = NSMenu()

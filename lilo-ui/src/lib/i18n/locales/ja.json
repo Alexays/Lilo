@@ -163,6 +163,7 @@
 			"passwords": "パスワード",
 			"agentAccess": "Lilo を使うエージェント",
 			"agentClients": "Lilo を使えるアプリ",
+			"agentActivity": "アクティビティ",
 			"lilo": "Lilo",
 			"tabsWindows": "タブとウインドウ",
 			"sitePermissions": "サイトのアクセス権",
@@ -207,6 +208,19 @@
 			"more": "ほかに{count}件あります。検索して絞り込んでください。"
 		},
 		"items": {
+			"agentList": {
+				"title": "エージェント一覧",
+				"description": "質問バーが提供するレジストリのエージェントと独自のコマンドです。オフにしたものはピッカーから外れます。",
+				"keywords": "エージェント acp レジストリ カスタム コマンド プロバイダ インスタンス 有効 無効 ピッカー"
+			},
+			"customAgent": {
+				"name": "名前",
+				"namePlaceholder": "マイエージェント",
+				"executable": "コマンド",
+				"arguments": "引数（1行に1つ）",
+				"environment": "環境（1行に NAME=値）",
+				"note": "コマンドは、標準入出力で Agent Client Protocol を話す実行可能ファイルのフルパスです。"
+			},
 			"appIcon": {
 				"title": "アプリアイコン",
 				"description": "macOS のダーク、色合い調整、クリアのアイコンスタイルに対応するのはクラシックのみです。"
@@ -503,6 +517,11 @@
 				"description": "ローカルのファイルに各呼び出しを記録します。入力したテキストやページの内容は含まれません。",
 				"keywords": "エージェント ログ 履歴 監査 操作 再生"
 			},
+			"agentBackgroundHost": {
+				"title": "エージェントのために開いたままにする",
+				"description": "最後のウインドウを閉じてもLiloはメニューバーに残り、エージェントは引き続き使用できます。自分のタブのメディアは停止します。",
+				"keywords": "エージェント バックグラウンド メニューバー Dock ウインドウ 閉じる"
+			},
 			"agentAlwaysAllowed": {
 				"title": "常に許可",
 				"description": "これらのサイトでは、エージェントが確認なしで操作します。",
@@ -511,6 +530,11 @@
 			"agentOther": {
 				"title": "その他のエージェント",
 				"description": "Lilo の構成を使用する、その他の MCP クライアント。"
+			},
+			"agentActivity": {
+				"title": "最近のエージェントの呼び出し",
+				"description": "各アプリの直近の呼び出しを新しい順に表示します。このページを開いたとき、または更新したときに読み込みます。",
+				"keywords": "エージェント ログ 履歴 監査 操作 最近 呼び出し アクティビティ"
 			},
 			"autoplay": {
 				"title": "自動再生",
@@ -578,6 +602,13 @@
 				"description": "Claude Code、Codex、Gemini などのエージェントと、ご自身のサブスクリプションでタブ内で会話できます。",
 				"keywords": "エージェント AI ACP チャット 会話 質問 Claude Codex Gemini Copilot"
 			},
+			"agentConversationPlacement": {
+				"title": "会話の表示場所",
+				"description": "アスクバーから開始した会話の表示場所。",
+				"keywords": "エージェント 会話 質問 バー 表示 ミニ タブ 開く",
+				"mini": "ミニ会話",
+				"tab": "タブ全体"
+			},
 			"agentsNotifyDone": {
 				"title": "エージェントの完了時に通知",
 				"description": "表示していない会話が完了したときに通知します。",
@@ -641,21 +672,76 @@
 				"claudeCode": "Claude Code",
 				"claudeDesktop": "Claude Desktop",
 				"codex": "Codex",
-				"cursor": "Cursor"
+				"cursor": "Cursor",
+				"zed": "Zed",
+				"vscode": "VS Code",
+				"opencode": "OpenCode",
+				"gemini": "Gemini CLI"
 			},
-			"connect": "接続",
+			"connect": "接続…",
 			"copy": "構成をコピー",
 			"clientDescription": "MCP サーバーに Lilo を追加します。",
 			"revoke": "取り除く",
+			"repair": "修復",
+			"moreFor": "{client}のその他の操作",
+			"removeFrom": "{client}から Lilo を削除…",
+			"sheet": {
+				"addTitle": "{client}に Lilo を追加",
+				"repairTitle": "{client}の Lilo を修復",
+				"removeTitle": "{client}から Lilo を削除",
+				"diff": "Lilo はこれらの行だけを変更します。",
+				"runs": "Lilo は次のコマンドを実行します。",
+				"unchanged": "このファイルは変更されません。",
+				"addedLine": "追加",
+				"removedLine": "削除",
+				"add": "Lilo を追加",
+				"repair": "修復",
+				"remove": "Lilo を削除",
+				"copy": "コピー",
+				"copied": "コピーしました",
+				"showTitle": "Liloが{client}に追加した内容",
+				"added": "ファイル内のこれらの行がLiloのものです。",
+				"done": "完了"
+			},
 			"status": {
 				"acting": "操作中",
 				"connected": "接続済み",
-				"allowed": "許可済み",
-				"notInstalled": "未インストール",
-				"ready": "構成済み"
+				"allowed": "許可済み"
 			},
 			"allowedSeen": "許可済み、最終接続 {time}",
-			"readyLine": "設定済み。初回接続時に Lilo が確認します。"
+			"foundLine": "このMac上",
+			"copyOnlyLine": "このMac上。設定ファイルにコメントがあるため、Liloの項目をコピーしてください。",
+			"connectedSeen": "接続済み、最終使用 {time}",
+			"copyEntry": "項目をコピー",
+			"showAdded": "Liloが追加した内容を表示…",
+			"revealFile": "設定ファイルを表示",
+			"footnote": "このMacにないアプリは表示されません。このページを開くたびにLiloが再確認します。",
+			"permissions": {
+				"act": "ページでの操作",
+				"actLabel": "{client}のページでの操作",
+				"ask": "先に確認",
+				"sites": "選択したサイトで",
+				"always": "すべてのサイトで",
+				"askLine": "既定のすべてのエージェントと同じく、先に確認します。",
+				"sitesLine": "下のサイトでは確認せずに操作します。ただし、この一覧の下に記載された操作は除きます。",
+				"alwaysLine": "確認せずに操作します。ただし、この一覧の下に記載された操作は除きます。",
+				"askingOff": "上の設定で、すべてのエージェントの確認がオフになっています。",
+				"sitesTitle": "サイト",
+				"noSites": "サイトはまだありません。",
+				"addSite": "サイトを追加…",
+				"addSiteLabel": "{client}が確認なしで操作できるサイトを追加",
+				"removeSite": "{site}を削除",
+				"floor": "サインイン、支払い、購入、削除、公開、他のサイトへのデータ送信は、どのエージェントでも必ず確認します。",
+				"floorOff": "確認はオフです。エージェントは重要な操作も含め、確認せずに操作します。"
+			}
+		},
+		"agentActivity": {
+			"refresh": "更新",
+			"open": "操作ログを開く",
+			"off": "操作ログはオフです",
+			"offDescription": "Lilo はエージェントの呼び出しを記録していません。オンにするとここに表示されます。",
+			"empty": "記録された呼び出しはまだありません。",
+			"failed": "失敗"
 		},
 		"navGroups": {
 			"tools": "ツール"
@@ -771,7 +857,19 @@
 			"sidebar": "サイドバー内",
 			"floating": "フローティングウインドウ"
 		},
-		"terminalImportCaption": "読み込めるのは iTerm2 のカラープリセット (.itermcolors)、VS Code のカラーテーマ (.json)、Ghostty のテーマファイルです。"
+		"terminalImportCaption": "読み込めるのは iTerm2 のカラープリセット (.itermcolors)、VS Code のカラーテーマ (.json)、Ghostty のテーマファイルです。",
+		"agentList": {
+			"commands": "コマンド",
+			"registry": "レジストリ",
+			"add": "コマンドを追加",
+			"menu": "{name} のアクション",
+			"edit": "編集"
+		},
+		"agentSheet": {
+			"addTitle": "コマンドを追加",
+			"editTitle": "コマンドを編集",
+			"add": "追加"
+		}
 	},
 	"nav": {
 		"navigationControls": "ナビゲーションコントロール",
@@ -2007,6 +2105,8 @@
 		"Command failed": "コマンドが失敗しました",
 		"Command finished": "コマンドが完了しました",
 		"Waiting for your answer": "回答を待っています",
+		"Open for agents": "エージェント用に起動中",
+		"Show Lilo": "Liloを表示",
 		"Reply": "回答",
 		"Send": "送信",
 		"%@ failed with exit code %d after %@.": "%@ が失敗しました（終了コード %d、経過時間 %@）。",
@@ -2090,6 +2190,7 @@
 		"Space": "スペース",
 		"Other Spaces": "ほかのスペース",
 		"Copy URL": "URL をコピー",
+		"Copy All URLs": "すべての URL をコピー",
 		"Search or enter address": "検索またはアドレスを入力",
 		"Search with %@": "%@で検索",
 		"Search Image with %@": "%@で画像を検索",
@@ -2364,6 +2465,8 @@
 		"Open Link in New Tab": "リンクを新規タブで開く",
 		"Open Link in New Window": "リンクを新規ウインドウで開く",
 		"Open Link in New Private Space": "リンクを新規プライベートスペースで開く",
+		"Open Link in Split View": "リンクを分割表示で開く",
+		"Open Link in Little Window": "リンクを小さなウインドウで開く",
 		"Unlock %@": "%@ のロックを解除",
 		"Unlock Folder…": "フォルダのロックを解除…",
 		"Lock Folder…": "フォルダをロック…",
@@ -2378,6 +2481,11 @@
 		"Added Lilo to Claude Desktop: quit and reopen Claude to load it": "Claude Desktop に Lilo を追加しました。Claude を終了して開き直すと読み込まれます",
 		"Added Lilo to Cursor": "Cursor に Lilo を追加しました",
 		"Added Lilo to Codex": "Codex に Lilo を追加しました",
+		"Added Lilo to Zed": "Zed に Lilo を追加しました",
+		"Added Lilo to VS Code": "VS Code に Lilo を追加しました",
+		"Added Lilo to OpenCode": "OpenCode に Lilo を追加しました",
+		"Added Lilo to Gemini CLI": "Gemini CLI に Lilo を追加しました",
+		"Removed Lilo": "Lilo を削除しました",
 		"Lilo could not read %@: add this server to it yourself: %@": "Lilo は %@ を読み取れませんでした。このサーバを手動で追加してください：%@",
 		"Stop Agents": "エージェントを停止",
 		"Delete %@ and its %d tabs?": {"one": "%@ とその%d個のタブを削除しますか？", "other": "%@ とその%d個のタブを削除しますか？"},
@@ -2452,11 +2560,14 @@
 		"%@ did not match its checksum and was not installed.": "%@ はチェックサムが一致しなかったため、インストールされませんでした。",
 		"%@ needs Node.js: install it from nodejs.org, then try again.": "%@ には Node.js が必要です。nodejs.org からインストールしてから、もう一度お試しください。",
 		"%@ needs uv: install it from astral.sh/uv, then try again.": "%@ には uv が必要です。astral.sh/uv からインストールしてから、もう一度お試しください。",
+		"%@ must be the full path of an executable file: %@": "%@ には実行可能ファイルのフルパスが必要です: %@",
+		"%@ has an environment line that is not NAME=value: %@": "%@ に NAME=値 の形ではない環境の行があります: %@",
 		"Choose": "選択",
 		"New Conversation": "新しい会話",
 		"Screenshot of %@": "%@ のスクリーンショット",
 		"Selection from %@": "%@ からの選択範囲",
 		"The agent stopped (code %d).": "エージェントが停止しました（コード %d）。",
+		"The agent did not answer in time.": "エージェントが時間内に応答しませんでした。",
 		"This agent is no longer in the ACP registry.": "このエージェントは ACP レジストリに登録されていません。",
 		"The agent stopped.": "エージェントが停止しました。",
 		"The agent is not running.": "エージェントが実行されていません。",
@@ -2467,7 +2578,8 @@
 		"Show Pages": "ページを表示",
 		"Hide Pages": "ページを隠す",
 		"Close Conversation": "会話を閉じる",
-		"Pasted image": "貼り付けた画像"
+		"Pasted image": "貼り付けた画像",
+		"Copied Lilo's entry": "Liloの項目をコピーしました"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -2691,9 +2803,14 @@
 			"notice": {
 				"restored": "ファイルをこの時点に復元しました",
 				"restoreFailed": "ファイルを復元できませんでした",
-				"signedIn": "サインインしました"
+				"signedIn": "サインインしました",
+				"switched": "{agent} に切り替えました",
+				"handoff": "{agent} に切り替えました。この会話の要約が渡されます"
 			},
 			"moreOptions": "その他のオプション",
+			"switchBusy": "応答が終わると選べます",
+			"switchNote": "新しいエージェントには、会話の全履歴ではなく要約が渡されます。",
+			"openInTab": "タブで開く",
 			"signInHint": "エージェントでサインインしてください。サインインが済むとメッセージが送信されます。",
 			"branch": "ブランチ {branch}",
 			"jumpToLatest": "最新へ移動",
@@ -2749,6 +2866,17 @@
 			"registryAgents": "レジストリ",
 			"noMatches": "一致するエージェントがありません"
 		},
+		"readiness": {
+			"ready": "準備完了",
+			"needsSignIn": "サインインが必要",
+			"unavailable": "利用不可",
+			"unverified": "確認できませんでした",
+			"checking": "確認中...",
+			"check": "今すぐ確認",
+			"signIn": "サインイン",
+			"signInWith": "{method}でサインイン",
+			"model": "モデル"
+		},
 		"row": {
 			"untitled": "新しい会話",
 			"working": "作業中",
@@ -2769,6 +2897,11 @@
 			"submit": "回答",
 			"skip": "スキップ",
 			"skipped": "スキップしました"
+		},
+		"signInLink": {
+			"open": "新しいタブで開く",
+			"decline": "開かない",
+			"opened": "開きました"
 		},
 		"badge": {
 			"title": "エージェント",

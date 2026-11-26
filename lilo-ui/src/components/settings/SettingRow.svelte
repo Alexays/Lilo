@@ -73,6 +73,7 @@
     shortcuts: () => openSettingsSubpage("general", "shortcuts"),
     sites: () => openSettingsSubpage("privacy", "sites"),
     agentSystemPromptText: () => openSettingsSubpage("agents", "agentPrompt"),
+    agentList: () => openSettingsSubpage("agents", "agentList"),
     blockerSites: () => openSettingsSubpage("privacy", "blockerSites"),
     processManager: openProcessManager,
     diagnostics: openDiagnostics,
@@ -321,6 +322,16 @@
         ]}
         ariaLabel={title}
         onchange={(value) => setSetting("externalLinkDefault", value)}
+      />
+    {:else if id === "agentConversationPlacement"}
+      <UiSelect
+        value={getSetting("agentConversationPlacement", "mini")}
+        options={[
+          { value: "mini", label: t("settings.items.agentConversationPlacement.mini") },
+          { value: "tab", label: t("settings.items.agentConversationPlacement.tab") },
+        ]}
+        ariaLabel={title}
+        onchange={(value) => setSetting("agentConversationPlacement", value)}
       />
     {:else if id === "searchEngine"}
       <UiSelect

@@ -184,6 +184,35 @@ export interface BridgeConversationSummary {
 	lastActivity?: number;
 }
 
+/** A model an agent's session offers. */
+export interface BridgeAgentChoice {
+	id: string;
+	name: string;
+	description?: string;
+}
+
+export interface BridgeAgentAuthMethod {
+	id: string;
+	name: string;
+	/** `agent`: the agent signs in itself; `terminal`: Lilo runs a command in a terminal. */
+	type: string;
+	description?: string;
+}
+
+/**
+ * What Lilo last learned of an agent, from a conversation it started or a check. `unverified`: the check
+ * itself failed, the agent may work. No state keeps an agent from being picked.
+ */
+export interface BridgeAgentReadiness {
+	state: "ready" | "needsSignIn" | "unavailable" | "unverified";
+	reason?: string;
+	/** With `modelConfigId`, the session option that sets the model. */
+	models?: BridgeAgentChoice[];
+	modelConfigId?: string;
+	currentModel?: string;
+	authMethods?: BridgeAgentAuthMethod[];
+}
+
 export interface BridgeAgentInfo {
 	id: string;
 	name: string;
@@ -192,6 +221,11 @@ export interface BridgeAgentInfo {
 	icon?: string;
 	/** Offered first: one of Lilo's featured agents. */
 	featured?: boolean;
+	/** One of the user's own commands from Settings rather than a registry entry. */
+	command?: boolean;
+	readiness?: BridgeAgentReadiness;
+	/** A check or a sign-in runs. */
+	checking?: boolean;
 }
 
 export interface BridgeFolderLock {
@@ -862,18 +896,27 @@ export interface BridgeCommandPayloadMap {
 	showChanges: { tabId?: string };
 	importTerminalTheme: EmptyPayload;
 	connectAgentClient: { client: string };
+	/** Asks what Connect (or Remove) would write to the app's configuration: answered with `agentClientPreview`. */
+	previewAgentClient: { client: string; remove: boolean };
+	removeAgentClient: { client: string };
+	revealAgentClientConfig: { client: string };
+	/** Copies Lilo's entry for an app whose settings file Lilo cannot rewrite. */
+	copyAgentClientEntry: { client: string };
 	startConversation: {
 		agentId: string;
 		cwd: string;
 		text: string;
 		attachments: BridgeConversationAttachment[];
 		background: boolean;
+		/** One of the record's models, remembered as the agent's model before its session opens. */
+		model?: string;
 	};
 	sendConversationPrompt: { tabId: string; text: string; attachments: BridgeConversationAttachment[]; interrupt: boolean };
 	cancelConversation: { tabId: string };
 	/** `optionId` absent cancels the request. */
 	answerConversation: { tabId: string; requestId: string; optionId?: string };
-	answerConversationQuestion: { tabId: string; requestId: string; action: "accept" | "decline"; content?: Record<string, string | number | boolean | string[]> };
+	/** `action` answers a form or a URL elicitation; a URL's accept is consent to open the page. */
+	answerConversationQuestion: { tabId: string; requestId: string; action: "accept" | "decline" | "cancel"; content?: Record<string, string | number | boolean | string[]> };
 	setConversationMode: { tabId: string; modeId: string };
 	setConversationConfig: { tabId: string; configId: string; value: string | boolean };
 	/** The chrome shows (or stops showing) a conversation: Lilo replays it, then streams its updates. */
@@ -881,11 +924,17 @@ export interface BridgeCommandPayloadMap {
 	restoreConversation: { tabId: string; checkpoint: number };
 	undoConversationFile: { tabId: string; path: string; checkpoint: number };
 	loadAgentCatalog: { refresh: boolean };
+	/** Starts the agent to check it; answered with `agentReadiness`. */
+	checkAgent: { agentId: string };
+	/** Signs in with one of the methods the agent's record lists, then checks it again. */
+	signInAgent: { agentId: string; methodId: string };
 	loadConversations: EmptyPayload;
 	chooseConversationProject: EmptyPayload;
 	openConversationChanges: { tabId: string };
 	openConversationFile: { tabId: string; path: string; reveal: boolean };
 	authenticateConversation: { tabId: string; methodId: string };
+	/** Hands the conversation to another agent between turns; the thread stays, and the new agent gets a summary of it. */
+	switchConversationAgent: { tabId: string; agentId: string };
 	/** Starts the agent of a conversation whose `/` commands are not known yet: its session lists them. */
 	loadConversationCommands: { tabId: string };
 	/** Types into the agent's sign-in Lilo runs on a hidden terminal: a menu's key, or a line ending with Return. */
@@ -897,7 +946,12 @@ export interface BridgeCommandPayloadMap {
 	/** Opens an HTML or SVG block of the thread as a page beside the conversation. */
 	previewConversationArtifact: { tabId: string; code: string; language: string };
 	getAgentClients: EmptyPayload;
+	/** Asks for each agent's latest calls: answered with `agentActionLog`. */
+	getAgentActionLog: EmptyPayload;
+	/** Reveals the folder of the action log in Finder. */
+	openAgentActionLog: EmptyPayload;
 	revokeAgentClient: { name: string };
+	setAgentClientPermission: { key: string } & BridgeAgentPermission;
 	getAppNames: { ids: string[] };
 	getUpdaterStatus: EmptyPayload;
 	checkForUpdates: EmptyPayload;
@@ -1113,6 +1167,8 @@ export interface BridgeEventPayloadMap {
 	tabGlancePointer: { inside: boolean };
 	// The host gave the glanced tab its view back on its own (tab shown, closed, Space left), or could not glance it.
 	tabGlanceEnded: EmptyPayload;
+	/** A conversation the Ask bar started, to show as a card over the page tab it was asked from. */
+	openConversationCard: { tabId: string; sourceTabId: string };
 	/** A conversation the chrome asked to show: its whole log, then `conversationUpdate` as it grows. */
 	conversationOpened: BridgeConversationOpened;
 	/** Updates of one conversation since the last delivery, oldest first. */
@@ -1120,6 +1176,8 @@ export interface BridgeEventPayloadMap {
 	/** Every conversation of every Space, for the Agents badge and popover. */
 	conversationsChanged: { conversations: BridgeConversationSummary[] };
 	agentCatalog: { agents: BridgeAgentInfo[]; projects: string[]; home: string };
+	/** An agent's check started or ended, or its record changed. */
+	agentReadiness: { agentId: string; checking: boolean; readiness?: BridgeAgentReadiness };
 	conversationProjectChosen: { path: string };
 	/** Paths relative to `cwd`, best match first. */
 	conversationFiles: { cwd: string; query: string; files: string[] };
@@ -1221,6 +1279,8 @@ export interface BridgeEventPayloadMap {
 		moods: Record<string, BridgeAgentMood>;
 	};
 	agentClientsLoaded: BridgeAgentClientsSnapshot;
+	agentClientPreview: BridgeAgentClientPreview;
+	agentActionLog: BridgeAgentActionLog;
 	appNames: { names: Record<string, string> };
 	updaterStatus: BridgeUpdaterStatus;
 	/** The downloaded update waiting for a relaunch; null once dismissed. */
@@ -1366,6 +1426,16 @@ export interface BridgeMeeting {
 	url: string | null;
 }
 
+/** Each agent's latest calls from the action log: what the writer kept, never an argument. */
+export interface BridgeAgentActionLog {
+	/** Most recently active first. `name` is how people know the agent; `calls` run newest first. */
+	clients: {
+		name: string;
+		/** `time` is ISO 8601; `host` the page's host when the call named a tab; `code` the failure's, when it failed. */
+		calls: { time: string; tool: string; host: string | null; ok: boolean; code: string | null }[];
+	}[];
+}
+
 export interface BridgeKeepAwakeState {
 	helperStatus: "unsigned" | "notRegistered" | "requiresApproval" | "enabled" | "notFound";
 }
@@ -1375,13 +1445,38 @@ export interface BridgeRunningApp {
 	name: string;
 }
 
-/** Agent apps installed or naming Lilo in their configuration, and the agents the user let in. */
+/** What Connect or Remove writes to an agent app's configuration, before it does. Native sends only the lines that
+ * change: `number` is the line in the file as it is (`removed`) or as it will be. Claude Code has a `command` instead. */
+export interface BridgeAgentClientPreview {
+	client: string;
+	remove: boolean;
+	/** The file, with the home as `~`. */
+	path: string;
+	command: string | null;
+	lines: { number: number; removed: boolean; text: string }[];
+	/** What to paste by hand: the configuration, empty for a removal. */
+	snippet: string;
+	/** Why Lilo will not write the file; null when it can. */
+	blocked: string | null;
+}
+
+/** The catalog's agent apps, which are installed or name Lilo in their configuration, and the agents the user let in. */
 export interface BridgeAgentClientsSnapshot {
-	/** `icon` is a PNG data URL of the app (Terminal's for a command-line tool), null when it is not installed. */
-	clients: { id: string; configured: boolean; icon: string | null }[];
+	/** The apps on this Mac or naming Lilo. `icon` is a PNG data URL of the app (Terminal's for a command-line tool),
+	 * null when it is not installed. `stale` is a configuration naming a Lilo at another path, which Connect repoints;
+	 * `copyOnly` a settings file Lilo cannot rewrite (comments), whose entry the user copies instead. */
+	clients: { id: string; configured: boolean; stale?: boolean; copyOnly?: boolean; icon: string | null }[];
 	/** `name` is what the agent calls itself; `displayName` is how people know it ("Claude Code"); `client` the
 	 * entry of `clients` it is, null for an agent Lilo has no configuration for. */
 	allowed: { name: string; displayName: string; lastSeen: number | null; client: string | null }[];
+	/** How each agent acts on pages, by `clients` id or by agent `name`; an absent one asks first. */
+	permissions: Record<string, BridgeAgentPermission>;
+}
+
+/** Ask First, On Chosen Sites (`sites`, subdomains included) or Everywhere. Sensitive actions ask whatever this says. */
+export interface BridgeAgentPermission {
+	act: "ask" | "sites" | "always";
+	sites: string[];
 }
 
 export interface BridgeUpdaterStatus {

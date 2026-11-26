@@ -11,6 +11,16 @@ clients it finds. The first time a client connects, Lilo asks you to allow it; t
 tied to the program behind the connection (its code signature, or its path when unsigned), not to
 the name the client announces.
 
+### Connect a harness without opening Lilo
+
+Every supported harness (Claude Code, Claude Desktop, Codex, Cursor, Zed, VS Code, OpenCode and
+Gemini CLI) can be connected from a shell, a script or a dotfiles repository. The documentation
+site lists the command or file entry for each one, with the file it writes and the consent step
+that follows: [Connect snippets](https://docs.getlilo.app/reference/connect-snippets). The page is
+generated from `Lilo/Agent/HarnessDefinition.swift` and `AgentClientConfig.swift`, the source
+Settings uses, and the docs build fails when the snippet code there changes shape. Lilo still asks
+you to allow the harness the first time it connects, whichever way it was set up.
+
 ## What agents can do
 
 Agents work in their own Agents Space, in a throwaway profile wiped after each session, and never
@@ -59,7 +69,14 @@ meanwhile; your other windows, and the site and extension prompts there, are not
 It counts as a refusal when you decline; one nobody answers in 45 seconds is withdrawn, and the agent
 may ask once more; with no window open the agent is told to ask you to open one first.
 
-Sites you always allow are listed in Settings, where you can remove them. Whatever the setting,
+Sites you always allow are listed in Settings, where you can remove them. Each connected app (and each agent
+Lilo has no app for) also has an **Acts on pages** row under it in Settings > Agents: **Ask First**, the default,
+follows the setting above; **On Chosen Sites** lets that agent act without asking on the sites listed under it,
+their subdomains included; **Everywhere** lets it act without asking on any site. Neither ever covers a sensitive
+action, which asks every agent: a control that signs in, pays, buys, orders, deletes or publishes (by its form, a
+password or card field, or by its label, buttons included), a form or request that sends data to another origin, a
+`DELETE` request, or a frame Lilo cannot read. Removing an app or an agent forgets its choice.
+The agent is recognized by the name it gives when it connects. Whatever the setting,
 Lilo always asks before an agent hands a page one of your files (`file_upload`, `upload_image`).
 
 Code an agent runs itself through `javascript_tool`, `run` or `devtools_command` is not covered:
@@ -86,6 +103,17 @@ registry and are checked against its SHA-256 before they run.
 - Each prompt saves the project's files as they were, so "Restore to here" can bring them back, and
   Undo puts back one file. An agent can work on its own copy of the project (a git worktree).
 - An idle agent stops after ten minutes and resumes its session when you come back.
+
+### Your own agents
+
+Settings > Agents > "Agent list" has a switch for every agent: turn one off and the Ask bar's agent picker no longer offers it, while a conversation already started with it keeps working. "Add Command" adds a program of your own as an agent: any harness that speaks ACP over standard input and output, such as `dsh --profile acp` or a wrapper script.
+
+- **Command** is the full path of an executable file (`~/` is expanded). Lilo checks it each time the agent starts and says so in the conversation when it is missing or not executable.
+- **Arguments** are one per line, passed as they are: no shell runs, so no quoting or expansion.
+- **Environment** is one `NAME=value` line per variable, added to the environment Lilo starts agents with (your shell's `PATH` included) and overriding it. Blank lines and lines starting with `#` are skipped. Values are stored in Lilo's settings, not in the Keychain.
+- **Name** is what the picker and the sidebar show; the command's file name when left empty.
+
+Registry agents, sign-in and conversations work the same for a command; Lilo does not give it a terminal.
 
 ## Saved flows
 

@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld } from "./fixtures";
 import { tab } from "../src/stores/testFixtures";
@@ -46,7 +46,7 @@ test("a shortcut conflict moves focus to Replace, and Cancel gives it back to th
 	await expect(keys).toBeFocused();
 });
 
-test("the agent tiles style their secondary buttons like the other agent rows", async ({ page }) => {
+test("the agent rows style their buttons like the other settings rows", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
 	await page.evaluate(() => window.__lilo!.receive({ event: "settingsLoaded", settings: { agentControlEnabled: "true" } }));
@@ -54,10 +54,11 @@ test("the agent tiles style their secondary buttons like the other agent rows", 
 		event: "agentClientsLoaded",
 		clients: [{ id: "claudeCode", configured: true, icon: null }],
 		allowed: [{ name: "claude-code", displayName: "Claude Code", lastSeen: null, client: "claudeCode" }],
+		permissions: {},
 	}));
 	await page.locator(".section-nav-button").filter({ hasText: "Agents" }).click();
 
-	await expect(page.locator(".ui-shell-frame .agent-tile")).toHaveCount(1);
+	await expect(page.locator(".ui-shell-frame .agent-row")).toHaveCount(1);
 	await expect(page.locator(".ui-shell-frame [data-setting-id='agentOther'] .ui-list-row-title")).toHaveCount(1);
 	const backgrounds = await page.locator(".ui-shell-frame .ui-button:not(.primary)").evaluateAll((els) => [...new Set(els.map((el) => getComputedStyle(el).backgroundColor))]);
 	expect(backgrounds).toHaveLength(1);
@@ -426,26 +427,145 @@ test("a search result's highlight clears with Reduce motion on", async ({ page }
 	await expect(row).not.toHaveClass(/setting-flash/, { timeout: 4000 });
 });
 
-test("connecting an agent app shows it working until Lilo answers", async ({ page }) => {
+const PREVIEW = {
+	event: "agentClientPreview",
+	client: "claudeCode",
+	remove: false,
+	path: "~/.cursor/mcp.json",
+	command: null,
+	snippet: "{}",
+	blocked: null,
+	lines: [
+		{ number: 3, removed: true, text: "    }" },
+		{ number: 3, removed: false, text: "    }," },
+		{ number: 4, removed: false, text: '    "lilo": {' },
+		{ number: 5, removed: false, text: '      "command" : "/Applications/Lilo.app/Contents/MacOS/lilo-mcp"' },
+		{ number: 6, removed: false, text: "    }" },
+	],
+};
+
+async function openAgentsSettings(page: Page, clients: unknown[]) {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
 	await page.evaluate(() => window.__lilo!.receive({ event: "settingsLoaded", settings: { agentControlEnabled: "true" } }));
-	await page.evaluate(() => window.__lilo!.receive({
-		event: "agentClientsLoaded",
-		clients: [{ id: "claudeCode", configured: false, icon: null }],
-		allowed: [],
-	}));
+	await page.evaluate((clients) => window.__lilo!.receive({ event: "agentClientsLoaded", clients, allowed: [], permissions: {} }), clients);
 	await page.locator(".section-nav-button").filter({ hasText: "Agents" }).click();
+}
 
-	const connect = page.locator(".agent-tile .ui-button.primary");
-	await connect.click();
-	await expect(connect).toHaveAttribute("aria-busy", "true");
-	await expect(connect).toBeDisabled();
-	await connect.click({ force: true });
+test("Connect shows what it will write, and writes only when confirmed", async ({ page }) => {
+	await openAgentsSettings(page, [{ id: "claudeCode", configured: false, icon: null }]);
+
+	await page.locator(".agent-row").getByRole("button", { name: "Connect…" }).click();
+	expect((await sentCommands(page)).filter((command) => command.action === "previewAgentClient").map((command) => command.payload))
+		.toEqual([{ client: "claudeCode", remove: false }]);
+	await expect(page.locator('[data-modal="agent-config"]')).toHaveCount(0);
+	expect((await sentCommands(page)).filter((command) => command.action === "connectAgentClient")).toHaveLength(0);
+
+	await page.evaluate((preview) => window.__lilo!.receive(preview), PREVIEW);
+	const sheet = page.locator('[data-modal="agent-config"]');
+	await expect(sheet.getByRole("heading")).toHaveText("Add Lilo to Claude Code");
+	await expect(sheet).toContainText("~/.cursor/mcp.json");
+	await expect(sheet.locator(".diff-line.removed")).toHaveCount(1);
+	await expect(sheet.locator(".diff-line:not(.removed)")).toHaveCount(4);
+	await expect(sheet.locator(".diff-line").nth(3)).toContainText('"command" : "/Applications/Lilo.app/Contents/MacOS/lilo-mcp"');
+
+	// Cancel (and Esc) write nothing.
+	await page.keyboard.press("Escape");
+	await expect(sheet).toHaveCount(0);
+	expect((await sentCommands(page)).filter((command) => command.action === "connectAgentClient")).toHaveLength(0);
+
+	await page.locator(".agent-row").getByRole("button", { name: "Connect…" }).click();
+	await page.evaluate((preview) => window.__lilo!.receive(preview), PREVIEW);
+	const write = sheet.getByRole("button", { name: /Add Lilo/ });
+	await write.click();
+	await expect(write).toHaveAttribute("aria-busy", "true");
+	await expect(write).toBeDisabled();
+	await write.click({ force: true });
 	expect((await sentCommands(page)).filter((command) => command.action === "connectAgentClient")).toHaveLength(1);
 
 	await page.evaluate(() => window.__lilo!.receive({ event: "settingsActionCompleted", action: "connectAgentClient", message: "Connected", level: "info" }));
-	await expect(connect).toHaveAttribute("aria-busy", "false");
+	await expect(sheet).toHaveCount(0);
+});
+
+test("the apps on this Mac are one list: Connect, Copy Entry for a file with comments, and a menu once connected", async ({ page }) => {
+	await openAgentsSettings(page, [
+		{ id: "opencode", configured: false, icon: null },
+		{ id: "vscode", configured: false, copyOnly: true, icon: null },
+		{ id: "zed", configured: true, icon: null },
+	]);
+	const tile = (name: string) => page.locator(".agent-row").filter({ has: page.locator(".ui-list-row-title", { hasText: name }) });
+	await expect(tile("OpenCode")).toContainText("On this Mac");
+	await expect(tile("Zed")).toContainText("Connected");
+	await expect(page.locator(".agent-row .ui-button.primary")).toHaveCount(0);
+	await expect(page.getByText("Apps not on this Mac are not listed.")).toBeVisible();
+
+	await tile("VS Code").getByRole("button", { name: "Copy Entry" }).click();
+	expect((await sentCommands(page)).filter((command) => command.action === "copyAgentClientEntry").map((command) => command.payload)).toEqual([{ client: "vscode" }]);
+
+	await tile("Zed").getByRole("button", { name: "More actions for Zed" }).click();
+	await expect(page.getByRole("menuitem")).toHaveText(["Show What Lilo Added…", "Reveal Settings File", "Remove Lilo from Zed…"]);
+	await page.getByRole("menuitem", { name: "Reveal Settings File" }).click();
+	expect((await sentCommands(page)).filter((command) => command.action === "revealAgentClientConfig").map((command) => command.payload)).toEqual([{ client: "zed" }]);
+
+	await tile("Zed").getByRole("button", { name: "More actions for Zed" }).click();
+	await page.getByRole("menuitem", { name: "Show What Lilo Added…" }).click();
+	expect((await sentCommands(page)).filter((command) => command.action === "previewAgentClient").map((command) => command.payload).at(-1)).toEqual({ client: "zed", remove: true });
+	await page.evaluate((preview) => window.__lilo!.receive({ ...preview, client: "zed", remove: true, lines: [
+		{ number: 3, removed: true, text: "    }," }, { number: 4, removed: true, text: '    "lilo": {' }, { number: 3, removed: false, text: "    }" },
+	] }), PREVIEW);
+	const sheet = page.locator('[data-modal="agent-config"]');
+	await expect(sheet.getByRole("heading")).toHaveText("What Lilo Added to Zed");
+	await expect(sheet.locator(".diff-line")).toHaveCount(2);
+	await expect(sheet.getByRole("button")).toHaveText(["Done"]);
+	await sheet.getByRole("button", { name: "Done" }).click();
+	await expect(sheet).toHaveCount(0);
+	expect((await sentCommands(page)).filter((command) => command.action === "removeAgentClient")).toHaveLength(0);
+});
+
+test("Claude Code's preview is the command, and a file Lilo cannot read blocks the write", async ({ page }) => {
+	await openAgentsSettings(page, [{ id: "claudeCode", configured: false, icon: null }]);
+	await page.locator(".agent-row").getByRole("button", { name: "Connect…" }).click();
+	await page.evaluate((preview) => window.__lilo!.receive({ ...preview, command: "claude mcp add --scope user lilo -- /Applications/Lilo.app/Contents/MacOS/lilo-mcp", lines: [], path: "~/.claude.json" }), PREVIEW);
+	const sheet = page.locator('[data-modal="agent-config"]');
+	await expect(sheet.locator(".sheet-code")).toContainText("claude mcp add --scope user lilo --");
+	await expect(sheet.getByRole("button", { name: /Add Lilo/ })).toBeEnabled();
+	await page.keyboard.press("Escape");
+
+	await page.locator(".agent-row").getByRole("button", { name: "Connect…" }).click();
+	await page.evaluate((preview) => window.__lilo!.receive({ ...preview, lines: [], blocked: "Lilo could not read ~/.cursor/mcp.json" }), PREVIEW);
+	await expect(sheet.getByRole("alert")).toContainText("could not read");
+	await expect(sheet.getByRole("button", { name: /Add Lilo/ })).toBeDisabled();
+	await expect(sheet.getByRole("button", { name: "Copy" })).toBeVisible();
+});
+
+test("a configured app can be repaired or removed through the same sheet", async ({ page }) => {
+	await openAgentsSettings(page, [
+		{ id: "claudeCode", configured: true, stale: false, icon: null },
+		{ id: "codex", configured: true, stale: true, icon: null },
+	]);
+	const tile = (name: string) => page.locator(".agent-row").filter({ has: page.locator(".ui-list-row-title", { hasText: name }) });
+
+	await expect(tile("Claude Code").locator("button:not(.ui-more-button)")).toHaveCount(0);
+	await tile("Codex").getByRole("button", { name: "Repair" }).click();
+	await page.evaluate((preview) => window.__lilo!.receive({ ...preview, client: "codex" }), PREVIEW);
+	const sheet = page.locator('[data-modal="agent-config"]');
+	await expect(sheet.getByRole("heading")).toHaveText("Repair Lilo in Codex");
+	await page.keyboard.press("Escape");
+
+	await tile("Claude Code").getByRole("button", { name: "More actions for Claude Code" }).click();
+	await page.getByRole("menuitem", { name: "Remove Lilo from Claude Code…" }).click();
+	expect((await sentCommands(page)).filter((command) => command.action === "previewAgentClient").map((command) => command.payload).at(-1))
+		.toEqual({ client: "claudeCode", remove: true });
+	await page.evaluate((preview) => window.__lilo!.receive({ ...preview, remove: true, lines: preview.lines.slice(2).map((line) => ({ ...line, removed: true })) }), PREVIEW);
+	await expect(sheet.getByRole("heading")).toHaveText("Remove Lilo from Claude Code");
+	await expect(sheet.locator(".diff-line:not(.removed)")).toHaveCount(0);
+	await expect(sheet.getByRole("button", { name: "Copy" })).toHaveCount(0);
+
+	await sheet.getByRole("button", { name: /Remove Lilo/ }).click();
+	expect((await sentCommands(page)).filter((command) => command.action === "removeAgentClient").map((command) => command.payload))
+		.toEqual([{ client: "claudeCode" }]);
+	await page.evaluate(() => window.__lilo!.receive({ event: "settingsActionCompleted", action: "connectAgentClient", message: "Removed Lilo", level: "info" }));
+	await expect(sheet).toHaveCount(0);
 });
 
 test("a settings group's heading is its small caps title alone and keeps its height in search results", async ({ page }) => {
@@ -536,39 +656,102 @@ test("each agent app shows its status line and at most one action", async ({ pag
 		event: "agentClientsLoaded",
 		clients: [
 			{ id: "claudeCode", configured: true, icon },
-			{ id: "cursor", configured: true, icon: null },
 			{ id: "codex", configured: false, icon },
 			{ id: "claudeDesktop", configured: true, icon },
 		],
-		allowed: [{ name: "claude-code", displayName: "Claude Code", lastSeen: null, client: "claudeCode" }],
+		allowed: [
+			{ name: "claude-code", displayName: "Claude Code", lastSeen: null, client: "claudeCode" },
+			{ name: "my-agent", displayName: "My Agent", lastSeen: null, client: null },
+		],
+		permissions: {},
 	}), icon);
 	await page.evaluate(() => window.__lilo!.receive({
 		event: "agentActivity", moods: {}, clients: [{ name: "claude-code", busy: false, actingTabIds: [], spaceIds: [] }], agentsSpaceIds: [], agentsProfileId: "", hiddenAgentsSpaceIds: [],
 	}));
 	await page.locator(".section-nav-button").filter({ hasText: "Agents" }).click();
 
-	const row = (name: string) => page.locator(".agent-tile, [data-setting-id='agentOther']").filter({ has: page.locator(".name, .ui-list-row-title", { hasText: name }) });
+	const row = (name: string) => page.locator(".agent-row, [data-setting-id='agentOther']").filter({ has: page.locator(".ui-list-row-title", { hasText: name }) });
 	const expectRow = async (name: string, status: string | null, buttons: string[]) => {
-		if (status) await expect(row(name).locator(".status")).toHaveText(status);
-		await expect(row(name).getByRole("button")).toHaveText(buttons);
+		if (status) await expect(row(name).locator(".detail")).toHaveText(status);
+		await expect(row(name).locator("button:not(.ui-more-button)")).toHaveText(buttons);
 	};
-	await expectRow("Claude Code", "Connected", ["Remove"]);
-	await expectRow("Cursor", "Not installed", []);
-	await expectRow("Codex", "Adds Lilo to its MCP servers.", ["Connect"]);
-	await expectRow("Claude Desktop", "Configured. Lilo asks you the first time it connects.", []);
+	await expectRow("Claude Code", "Connected", []);
+	await expectRow("Codex", "On this Mac", ["Connect…"]);
+	await expectRow("Claude Desktop", "Connected", []);
+	await expectRow("My Agent", "Allowed", []);
 	await expectRow("Other agents", null, ["Copy Configuration"]);
 	await expect(row("Claude Code")).toHaveAttribute("data-agent-status", "connected");
 
 	await page.evaluate(() => window.__lilo!.receive({
 		event: "agentActivity", moods: {}, clients: [{ name: "claude-code", busy: true, actingTabIds: [], spaceIds: [] }], agentsSpaceIds: [], agentsProfileId: "", hiddenAgentsSpaceIds: [],
 	}));
-	await expectRow("Claude Code", "Acting now", ["Remove"]);
-	await page.evaluate(() => window.__lilo!.receive({ event: "agentActivity", moods: {}, clients: [], agentsSpaceIds: [], agentsProfileId: "", hiddenAgentsSpaceIds: [] }));
-	await expectRow("Claude Code", "Allowed", ["Remove"]);
+	await expectRow("Claude Code", "Acting now", []);
 
-	await row("Claude Code").getByRole("button", { name: "Remove" }).click();
+	await row("My Agent").getByRole("button", { name: "More actions for My Agent" }).click();
+	await page.getByRole("menuitem", { name: "Remove" }).click();
 	const revoked = (await sentCommands(page)).filter((command) => command.action === "revokeAgentClient");
-	expect(revoked.map((command) => command.payload)).toEqual([{ name: "claude-code" }]);
+	expect(revoked.map((command) => command.payload)).toEqual([{ name: "my-agent" }]);
+});
+
+test("a connected app's Acts on pages row asks first, or acts on chosen sites or everywhere", async ({ page }) => {
+	await openAgentsSettings(page, [
+		{ id: "claudeCode", configured: true, icon: null },
+		{ id: "codex", configured: false, icon: null },
+	]);
+	const permissionCommands = async () => (await sentCommands(page)).filter((command) => command.action === "setAgentClientPermission").map((command) => command.payload);
+	const loaded = (permissions: Record<string, unknown>) => page.evaluate((permissions) => window.__lilo!.receive({
+		event: "agentClientsLoaded", clients: [{ id: "claudeCode", configured: true, icon: null }, { id: "codex", configured: false, icon: null }], allowed: [], permissions,
+	}), permissions);
+	const acts = page.locator("[data-agent-permission]");
+	await expect(acts).toHaveCount(1);
+	await expect(acts).toHaveAttribute("data-agent-permission", "claudeCode");
+	await expect(acts).toContainText("Asks first, as every agent does by default.");
+	await expect(page.getByText("Signing in, paying, buying, deleting, publishing and sending data to another site always ask, for every agent.")).toBeVisible();
+	await expect(page.locator(".agent-nested:not([data-agent-permission])")).toHaveCount(0);
+
+	await acts.getByRole("combobox", { name: "How Claude Code acts on pages" }).selectOption("sites");
+	expect((await permissionCommands()).at(-1)).toEqual({ key: "claudeCode", act: "sites", sites: [] });
+	await loaded({ claudeCode: { act: "sites", sites: ["docs.example.org"] } });
+	const sites = page.locator(".agent-nested:not([data-agent-permission])");
+	await expect(sites.locator(".ui-chip")).toHaveText(["docs.example.org"]);
+
+	await sites.getByRole("button", { name: "Add Site…" }).click();
+	const field = sites.getByRole("textbox", { name: "Add a site Claude Code may act on without asking" });
+	await expect(field).toBeFocused();
+	await field.fill("not a site");
+	await field.press("Enter");
+	expect(await permissionCommands()).toHaveLength(1);
+	await sites.getByRole("button", { name: "Add Site…" }).click();
+	await field.fill("https://Shop.Example.com/cart");
+	await field.press("Enter");
+	expect((await permissionCommands()).at(-1)).toEqual({ key: "claudeCode", act: "sites", sites: ["docs.example.org", "shop.example.com"] });
+
+	await sites.getByRole("button", { name: "Remove docs.example.org" }).click();
+	expect((await permissionCommands()).at(-1)).toEqual({ key: "claudeCode", act: "sites", sites: [] });
+
+	await loaded({ claudeCode: { act: "always", sites: [] } });
+	await expect(acts).toContainText("Without asking, except for the actions listed under this list.");
+	await expect(sites).toHaveCount(0);
+
+	await page.evaluate(() => window.__lilo!.receive({ event: "settingsLoaded", settings: { agentControlEnabled: "true", agentAskBeforeActions: "false" } }));
+	await expect(acts).toContainText("Questions are turned off for every agent");
+	await expect(acts.getByRole("combobox", { name: "How Claude Code acts on pages" })).toBeDisabled();
+	await expect(page.getByText("Questions are off: agents act without asking, sensitive actions included.")).toBeVisible();
+	await expect(page.getByText("Signing in, paying, buying, deleting, publishing and sending data to another site always ask, for every agent.")).toHaveCount(0);
+});
+
+test("an agent Lilo has no app for gets its own Acts on pages row, by its name", async ({ page }) => {
+	await bootChrome(page, initialWorld());
+	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
+	await page.evaluate(() => window.__lilo!.receive({ event: "settingsLoaded", settings: { agentControlEnabled: "true" } }));
+	await page.evaluate(() => window.__lilo!.receive({
+		event: "agentClientsLoaded", clients: [], allowed: [{ name: "my-agent", displayName: "My Agent", lastSeen: null, client: null }], permissions: {},
+	}));
+	await page.locator(".section-nav-button").filter({ hasText: "Agents" }).click();
+
+	await page.getByRole("combobox", { name: "How My Agent acts on pages" }).selectOption("always");
+	const sent = (await sentCommands(page)).filter((command) => command.action === "setAgentClientPermission");
+	expect(sent.map((command) => command.payload)).toEqual([{ key: "my-agent", act: "always", sites: [] }]);
 });
 
 test("content blocking nests what it blocks under its switch, then its lists", async ({ page }) => {
@@ -606,4 +789,64 @@ test("seven clicks on the version row unlock Lilo's developer tools, once", asyn
 	await expect(row).toContainText("developer tools are now in the Develop menu");
 	const button = (await row.getByRole("button", { name: "Check now" }).boundingBox())!;
 	expect(button.x, "the button sits beside the text, as on every row").toBeGreaterThan((await row.locator(".ui-list-row-title").boundingBox())!.x + 100);
+});
+
+const ACTIVITY_LOG = {
+	event: "agentActionLog",
+	clients: [
+		{
+			name: "Claude Code",
+			calls: [
+				{ time: "2026-01-02T03:04:09.000Z", tool: "form_input", host: "example.com", ok: false, code: "no_such_ref" },
+				{ time: "2026-01-02T03:04:05.000Z", tool: "navigate", host: "example.org", ok: true, code: null },
+			],
+		},
+		{ name: "Codex", calls: [{ time: "2026-01-02T03:03:00.000Z", tool: "tabs_context_mcp", host: null, ok: true, code: null }] },
+	],
+};
+
+async function openAgentsActivity(page: Page, settings: Record<string, string>) {
+	await bootChrome(page, initialWorld());
+	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
+	await page.evaluate((settings) => window.__lilo!.receive({ event: "settingsLoaded", settings: { agentControlEnabled: "true", ...settings } }), settings);
+	await page.locator(".section-nav-button").filter({ hasText: "Agents" }).click();
+}
+
+test("the activity list asks for the log once when it opens, shows each agent's calls, and Refresh asks again", async ({ page }) => {
+	await openAgentsActivity(page, {});
+	const asked = async () => (await sentCommands(page)).filter((command) => command.action === "getAgentActionLog").length;
+	await expect.poll(asked).toBe(1);
+
+	await page.evaluate((log) => window.__lilo!.receive(log), ACTIVITY_LOG);
+	const activity = page.getByRole("region", { name: "Activity" });
+	const claude = activity.getByRole("group", { name: "Claude Code" });
+	await expect(claude.locator("li")).toHaveCount(2);
+	await expect(claude.locator("li").first()).toContainText("form_input");
+	await expect(claude.locator("li").first()).toContainText("example.com");
+	await expect(claude.locator("li").first().locator(".badge")).toHaveText("Failed");
+	await expect(claude.locator("li").last().locator(".badge")).toHaveCount(0);
+	await expect(activity.getByRole("group", { name: "Codex" }).locator("li")).toHaveCount(1);
+	expect(await asked()).toBe(1);
+
+	await activity.getByRole("button", { name: "Refresh" }).click();
+	await expect.poll(asked).toBe(2);
+	await activity.getByRole("button", { name: "Open Action Log" }).click();
+	expect((await sentCommands(page)).some((command) => command.action === "openAgentActionLog")).toBe(true);
+});
+
+test("an empty log says so, and a log that is off says so without reading anything", async ({ page }) => {
+	await openAgentsActivity(page, {});
+	await page.evaluate(() => window.__lilo!.receive({ event: "agentActionLog", clients: [] }));
+	const activity = page.getByRole("region", { name: "Activity" });
+	await expect(activity).toContainText("No calls recorded yet.");
+
+	await page.evaluate(() => window.__lilo!.receive({ event: "settingsLoaded", settings: { agentControlEnabled: "true", agentActionLog: "false" } }));
+	await expect(activity).toContainText("The action log is off");
+	await expect(activity.getByRole("button", { name: "Refresh" })).toHaveCount(0);
+	await expect(activity.getByRole("button", { name: "Open Action Log" })).toBeVisible();
+	const before = (await sentCommands(page)).filter((command) => command.action === "getAgentActionLog").length;
+
+	await expect(activity.getByRole("button")).toHaveCount(1);
+	await page.evaluate(() => window.__lilo!.receive({ event: "settingsLoaded", settings: { agentControlEnabled: "true", agentActionLog: "true" } }));
+	await expect.poll(async () => (await sentCommands(page)).filter((command) => command.action === "getAgentActionLog").length).toBe(before + 1);
 });

@@ -163,6 +163,7 @@
 			"passwords": "Mots de passe",
 			"agentAccess": "Agents qui utilisent Lilo",
 			"agentClients": "Apps qui peuvent utiliser Lilo",
+			"agentActivity": "Activité",
 			"lilo": "Lilo",
 			"tabsWindows": "Onglets et fenêtres",
 			"sitePermissions": "Autorisations des sites",
@@ -207,6 +208,19 @@
 			"more": "{count} de plus. Utilisez la recherche pour affiner."
 		},
 		"items": {
+			"agentList": {
+				"title": "Liste des agents",
+				"description": "Les agents du registre et vos propres commandes que la barre de question propose ; un agent désactivé quitte le sélecteur.",
+				"keywords": "agents acp registre commande personnalisée fournisseur activer désactiver sélecteur"
+			},
+			"customAgent": {
+				"name": "Nom",
+				"namePlaceholder": "Mon agent",
+				"executable": "Commande",
+				"arguments": "Arguments, un par ligne",
+				"environment": "Environnement, NOM=valeur par ligne",
+				"note": "La commande est le chemin complet d'un fichier exécutable qui parle l'Agent Client Protocol sur l'entrée et la sortie standard."
+			},
 			"appIcon": {
 				"title": "Icône de l'app",
 				"description": "Seule Classique suit les styles d'icône sombre, teinté et transparent de macOS."
@@ -503,6 +517,11 @@
 				"description": "Un fichier local liste chaque appel, jamais le texte saisi ni le contenu des pages.",
 				"keywords": "agent journal historique audit actions rejouer"
 			},
+			"agentBackgroundHost": {
+				"title": "Rester ouvert pour les agents",
+				"description": "Fermer la dernière fenêtre garde Lilo dans la barre des menus, pour que les agents puissent encore s'en servir. Les médias de vos propres onglets s'arrêtent.",
+				"keywords": "agent arrière-plan barre des menus dock fenêtre fermer"
+			},
 			"agentAlwaysAllowed": {
 				"title": "Toujours autorisés",
 				"description": "Les agents y agissent sans demander.",
@@ -511,6 +530,11 @@
 			"agentOther": {
 				"title": "Autres agents",
 				"description": "Tout autre client MCP, avec la configuration de Lilo."
+			},
+			"agentActivity": {
+				"title": "Appels récents des agents",
+				"description": "Les derniers appels de chaque app, du plus récent au plus ancien. Lus à l'ouverture de cette page ou à l'actualisation.",
+				"keywords": "agent journal historique audit actions appels récents activité"
 			},
 			"autoplay": {
 				"title": "Lecture automatique",
@@ -578,6 +602,13 @@
 				"description": "Parlez à Claude Code, Codex, Gemini et d'autres agents dans un onglet, avec vos propres abonnements.",
 				"keywords": "agent ia acp chat conversation demander claude codex gemini copilot"
 			},
+			"agentConversationPlacement": {
+				"title": "Emplacement des conversations",
+				"description": "Où apparaît une conversation lancée depuis la barre Demander.",
+				"keywords": "agent conversation barre demander emplacement mini carte onglet ouvrir",
+				"mini": "Mini conversation",
+				"tab": "Onglet complet"
+			},
 			"agentsNotifyDone": {
 				"title": "Notifier quand un agent a fini",
 				"description": "Une notification quand une conversation que vous ne regardez pas est terminée.",
@@ -641,21 +672,76 @@
 				"claudeCode": "Claude Code",
 				"claudeDesktop": "Claude Desktop",
 				"codex": "Codex",
-				"cursor": "Cursor"
+				"cursor": "Cursor",
+				"zed": "Zed",
+				"vscode": "VS Code",
+				"opencode": "OpenCode",
+				"gemini": "Gemini CLI"
 			},
-			"connect": "Connecter",
+			"connect": "Connecter…",
 			"copy": "Copier la configuration",
 			"clientDescription": "Ajoute Lilo à ses serveurs MCP.",
 			"revoke": "Retirer",
+			"repair": "Réparer",
+			"moreFor": "Autres actions pour {client}",
+			"removeFrom": "Retirer Lilo de {client}…",
+			"sheet": {
+				"addTitle": "Ajouter Lilo à {client}",
+				"repairTitle": "Réparer Lilo dans {client}",
+				"removeTitle": "Retirer Lilo de {client}",
+				"diff": "Lilo modifiera ces lignes et rien d'autre.",
+				"runs": "Lilo exécutera cette commande.",
+				"unchanged": "Rien ne change dans ce fichier.",
+				"addedLine": "Ajoutée",
+				"removedLine": "Supprimée",
+				"add": "Ajouter Lilo",
+				"repair": "Réparer",
+				"remove": "Retirer Lilo",
+				"copy": "Copier",
+				"copied": "Copié",
+				"showTitle": "Ce que Lilo a ajouté à {client}",
+				"added": "Ces lignes du fichier sont celles de Lilo.",
+				"done": "Terminé"
+			},
 			"status": {
 				"acting": "En train d'agir",
 				"connected": "Connecté",
-				"allowed": "Autorisé",
-				"notInstalled": "Non installé",
-				"ready": "Configuré"
+				"allowed": "Autorisé"
 			},
 			"allowedSeen": "Autorisé, vu {time}",
-			"readyLine": "Configuré. Lilo vous demande à sa première connexion."
+			"foundLine": "Sur ce Mac",
+			"copyOnlyLine": "Sur ce Mac. Son fichier de réglages contient des commentaires : copiez l'entrée de Lilo.",
+			"connectedSeen": "Connecté, dernière utilisation {time}",
+			"copyEntry": "Copier l'entrée",
+			"showAdded": "Afficher ce que Lilo a ajouté…",
+			"revealFile": "Afficher le fichier de réglages",
+			"footnote": "Les apps absentes de ce Mac ne sont pas listées. Lilo cherche à nouveau à l'ouverture de cette page.",
+			"permissions": {
+				"act": "Actions sur les pages",
+				"actLabel": "Comment {client} agit sur les pages",
+				"ask": "Demander d'abord",
+				"sites": "Sur les sites choisis",
+				"always": "Partout",
+				"askLine": "Demande d'abord, comme tout agent par défaut.",
+				"sitesLine": "Sans demander sur les sites ci-dessous, sauf pour les actions indiquées sous cette liste.",
+				"alwaysLine": "Sans demander, sauf pour les actions indiquées sous cette liste.",
+				"askingOff": "Les questions sont désactivées pour tous les agents, dans le réglage ci-dessus.",
+				"sitesTitle": "Sites",
+				"noSites": "Aucun site pour l'instant.",
+				"addSite": "Ajouter un site…",
+				"addSiteLabel": "Ajouter un site où {client} peut agir sans demander",
+				"removeSite": "Retirer {site}",
+				"floor": "Se connecter, payer, acheter, supprimer, publier et envoyer des données vers un autre site demandent toujours, pour tout agent.",
+				"floorOff": "Les questions sont désactivées : les agents agissent sans demander, actions sensibles comprises."
+			}
+		},
+		"agentActivity": {
+			"refresh": "Actualiser",
+			"open": "Ouvrir le journal des actions",
+			"off": "Le journal des actions est désactivé",
+			"offDescription": "Lilo n'enregistre pas les appels des agents. Activez-le pour les voir ici.",
+			"empty": "Aucun appel enregistré pour l'instant.",
+			"failed": "Échec"
 		},
 		"navGroups": {
 			"tools": "Outils"
@@ -771,7 +857,19 @@
 			"sidebar": "Dans la barre latérale",
 			"floating": "Fenêtre flottante"
 		},
-		"terminalImportCaption": "L'import accepte un préréglage de couleurs iTerm2 (.itermcolors), un thème de couleurs VS Code (.json) ou un fichier de thème Ghostty."
+		"terminalImportCaption": "L'import accepte un préréglage de couleurs iTerm2 (.itermcolors), un thème de couleurs VS Code (.json) ou un fichier de thème Ghostty.",
+		"agentList": {
+			"commands": "Commandes",
+			"registry": "Registre",
+			"add": "Ajouter une commande",
+			"menu": "Actions pour {name}",
+			"edit": "Modifier"
+		},
+		"agentSheet": {
+			"addTitle": "Ajouter une commande",
+			"editTitle": "Modifier la commande",
+			"add": "Ajouter"
+		}
 	},
 	"nav": {
 		"navigationControls": "Commandes de navigation",
@@ -2007,6 +2105,8 @@
 		"Command failed": "Échec de la commande",
 		"Command finished": "Commande terminée",
 		"Waiting for your answer": "Attend votre réponse",
+		"Open for agents": "Ouvert pour les agents",
+		"Show Lilo": "Afficher Lilo",
 		"Reply": "Répondre",
 		"Send": "Envoyer",
 		"%@ failed with exit code %d after %@.": "%@ a échoué avec le code %d après %@.",
@@ -2090,6 +2190,7 @@
 		"Space": "Espace",
 		"Other Spaces": "Autres espaces",
 		"Copy URL": "Copier l'URL",
+		"Copy All URLs": "Copier toutes les URL",
 		"Search or enter address": "Rechercher ou saisir une adresse",
 		"Search with %@": "Rechercher avec %@",
 		"Search Image with %@": "Rechercher l'image avec %@",
@@ -2364,6 +2465,8 @@
 		"Open Link in New Tab": "Ouvrir le lien dans un nouvel onglet",
 		"Open Link in New Window": "Ouvrir le lien dans une nouvelle fenêtre",
 		"Open Link in New Private Space": "Ouvrir le lien dans un nouvel espace privé",
+		"Open Link in Split View": "Ouvrir le lien en vue partagée",
+		"Open Link in Little Window": "Ouvrir le lien dans une petite fenêtre",
 		"Unlock %@": "Déverrouiller %@",
 		"Unlock Folder…": "Déverrouiller le dossier…",
 		"Lock Folder…": "Verrouiller le dossier…",
@@ -2378,6 +2481,11 @@
 		"Added Lilo to Claude Desktop: quit and reopen Claude to load it": "Lilo a été ajouté à Claude Desktop : quittez et rouvrez Claude pour le charger",
 		"Added Lilo to Cursor": "Lilo a été ajouté à Cursor",
 		"Added Lilo to Codex": "Lilo a été ajouté à Codex",
+		"Added Lilo to Zed": "Lilo a été ajouté à Zed",
+		"Added Lilo to VS Code": "Lilo a été ajouté à VS Code",
+		"Added Lilo to OpenCode": "Lilo a été ajouté à OpenCode",
+		"Added Lilo to Gemini CLI": "Lilo a été ajouté à Gemini CLI",
+		"Removed Lilo": "Lilo a été retiré",
 		"Lilo could not read %@: add this server to it yourself: %@": "Lilo n'a pas pu lire %@ : ajoutez-y ce serveur vous-même : %@",
 		"Stop Agents": "Arrêter les agents",
 		"Delete %@ and its %d tabs?": {"one": "Supprimer %@ et %d onglet ?", "other": "Supprimer %@ et ses %d onglets ?"},
@@ -2452,11 +2560,14 @@
 		"%@ did not match its checksum and was not installed.": "%@ ne correspondait pas à sa somme de contrôle et n'a pas été installé.",
 		"%@ needs Node.js: install it from nodejs.org, then try again.": "%@ a besoin de Node.js : installez-le depuis nodejs.org, puis réessayez.",
 		"%@ needs uv: install it from astral.sh/uv, then try again.": "%@ a besoin de uv : installez-le depuis astral.sh/uv, puis réessayez.",
+		"%@ must be the full path of an executable file: %@": "%@ doit être le chemin complet d'un fichier exécutable : %@",
+		"%@ has an environment line that is not NAME=value: %@": "%@ a une ligne d'environnement qui n'est pas de la forme NOM=valeur : %@",
 		"Choose": "Choisir",
 		"New Conversation": "Nouvelle conversation",
 		"Screenshot of %@": "Capture d'écran de %@",
 		"Selection from %@": "Sélection de %@",
 		"The agent stopped (code %d).": "L'agent s'est arrêté (code %d).",
+		"The agent did not answer in time.": "L'agent n'a pas répondu à temps.",
 		"This agent is no longer in the ACP registry.": "Cet agent n'est plus dans le registre ACP.",
 		"The agent stopped.": "L'agent s'est arrêté.",
 		"The agent is not running.": "L'agent n'est pas lancé.",
@@ -2467,7 +2578,8 @@
 		"Show Pages": "Afficher les pages",
 		"Hide Pages": "Masquer les pages",
 		"Close Conversation": "Fermer la conversation",
-		"Pasted image": "Image collée"
+		"Pasted image": "Image collée",
+		"Copied Lilo's entry": "Entrée de Lilo copiée"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -2683,9 +2795,14 @@
 			"notice": {
 				"restored": "Fichiers restaurés à ce point",
 				"restoreFailed": "Les fichiers n'ont pas pu être restaurés",
-				"signedIn": "Connecté"
+				"signedIn": "Connecté",
+				"switched": "Passé à {agent}",
+				"handoff": "Passé à {agent}, qui reçoit un résumé de cette conversation"
 			},
 			"moreOptions": "Plus d'options",
+			"switchBusy": "Disponible une fois la réponse terminée",
+			"switchNote": "Le nouvel agent reçoit un résumé de cette conversation, pas l'historique complet.",
+			"openInTab": "Ouvrir dans un onglet",
 			"signInHint": "Connectez-vous avec l'agent : votre message part dès que vous êtes connecté.",
 			"branch": "Branche {branch}",
 			"jumpToLatest": "Aller aux derniers messages",
@@ -2741,6 +2858,17 @@
 			"registryAgents": "Registre",
 			"noMatches": "Aucun agent correspondant"
 		},
+		"readiness": {
+			"ready": "Prêt",
+			"needsSignIn": "Connexion requise",
+			"unavailable": "Indisponible",
+			"unverified": "Vérification impossible",
+			"checking": "Vérification...",
+			"check": "Vérifier maintenant",
+			"signIn": "Se connecter",
+			"signInWith": "Se connecter avec {method}",
+			"model": "Modèle"
+		},
 		"row": {
 			"untitled": "Nouvelle conversation",
 			"working": "En cours",
@@ -2761,6 +2889,11 @@
 			"submit": "Répondre",
 			"skip": "Passer",
 			"skipped": "Passée"
+		},
+		"signInLink": {
+			"open": "Ouvrir dans un nouvel onglet",
+			"decline": "Ne pas ouvrir",
+			"opened": "Ouvert"
 		},
 		"badge": {
 			"title": "Agents",

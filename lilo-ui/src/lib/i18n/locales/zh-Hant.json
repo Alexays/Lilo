@@ -163,6 +163,7 @@
 			"passwords": "密碼",
 			"agentAccess": "使用 Lilo 的代理程式",
 			"agentClients": "可使用 Lilo 的 App",
+			"agentActivity": "活動",
 			"lilo": "Lilo",
 			"tabsWindows": "分頁與視窗",
 			"sitePermissions": "網站權限",
@@ -207,6 +208,19 @@
 			"more": "另有 {count} 項。請搜尋以縮小範圍。"
 		},
 		"items": {
+			"agentList": {
+				"title": "代理程式列表",
+				"description": "提問列提供的註冊表代理程式和自訂指令；關閉後將從選擇器中移除。",
+				"keywords": "代理程式 acp 註冊表 自訂 指令 提供者 執行個體 啟用 停用 選擇器"
+			},
+			"customAgent": {
+				"name": "名稱",
+				"namePlaceholder": "我的代理",
+				"executable": "指令",
+				"arguments": "引數，每行一個",
+				"environment": "環境，每行 NAME=值",
+				"note": "指令是可執行檔的完整路徑，該檔案透過標準輸入輸出使用 Agent Client Protocol。"
+			},
 			"appIcon": {
 				"title": "App 圖像",
 				"description": "只有「經典」會配合 macOS 的深色、色調與透明圖像樣式。"
@@ -503,6 +517,11 @@
 				"description": "本機檔案逐條列出每次呼叫,絕不包含輸入的文字或頁面內容。",
 				"keywords": "代理程式 日誌 歷史 稽核 操作 重播"
 			},
+			"agentBackgroundHost": {
+				"title": "為代理程式保持開啟",
+				"description": "關閉最後一個視窗後，Lilo 會留在選單列中，代理程式仍可使用。你自己分頁中的媒體會停止播放。",
+				"keywords": "代理程式 背景 選單列 Dock 視窗 關閉"
+			},
 			"agentAlwaysAllowed": {
 				"title": "一律允許",
 				"description": "代理程式在這些網站上執行動作時不會詢問。",
@@ -511,6 +530,11 @@
 			"agentOther": {
 				"title": "其他代理程式",
 				"description": "使用 Lilo 設定的任何其他 MCP 用戶端。"
+			},
+			"agentActivity": {
+				"title": "最近的代理程式呼叫",
+				"description": "每個 App 最近的呼叫，最新的在前。開啟此頁面或重新整理時讀取。",
+				"keywords": "代理程式 日誌 記錄 稽核 操作 最近 呼叫 活動"
 			},
 			"autoplay": {
 				"title": "自動播放",
@@ -578,6 +602,13 @@
 				"description": "在分頁中與 Claude Code、Codex、Gemini 等代理程式對話，使用你自己的訂閱。",
 				"keywords": "代理程式 AI ACP 聊天 對話 詢問 Claude Codex Gemini Copilot"
 			},
+			"agentConversationPlacement": {
+				"title": "對話位置",
+				"description": "從提問列啟動的對話顯示的位置。",
+				"keywords": "代理程式 對話 詢問列 位置 迷你 分頁 開啟",
+				"mini": "迷你對話",
+				"tab": "完整分頁"
+			},
 			"agentsNotifyDone": {
 				"title": "代理程式完成時通知",
 				"description": "你未在檢視的對話完成時發出通知。",
@@ -641,21 +672,76 @@
 				"claudeCode": "Claude Code",
 				"claudeDesktop": "Claude Desktop",
 				"codex": "Codex",
-				"cursor": "Cursor"
+				"cursor": "Cursor",
+				"zed": "Zed",
+				"vscode": "VS Code",
+				"opencode": "OpenCode",
+				"gemini": "Gemini CLI"
 			},
-			"connect": "連接",
+			"connect": "連接…",
 			"copy": "拷貝設定",
 			"clientDescription": "將 Lilo 加入其 MCP 伺服器。",
 			"revoke": "移除",
+			"repair": "修復",
+			"moreFor": "{client}的更多操作",
+			"removeFrom": "從{client}移除 Lilo…",
+			"sheet": {
+				"addTitle": "將 Lilo 加入{client}",
+				"repairTitle": "修復{client}中的 Lilo",
+				"removeTitle": "從{client}移除 Lilo",
+				"diff": "Lilo 只會更改這些行。",
+				"runs": "Lilo 將執行此指令。",
+				"unchanged": "此檔案不會有任何更改。",
+				"addedLine": "已加入",
+				"removedLine": "已移除",
+				"add": "加入 Lilo",
+				"repair": "修復",
+				"remove": "移除 Lilo",
+				"copy": "拷貝",
+				"copied": "已拷貝",
+				"showTitle": "Lilo 加入 {client} 的內容",
+				"added": "檔案中的這些行屬於 Lilo。",
+				"done": "完成"
+			},
 			"status": {
 				"acting": "正在執行動作",
 				"connected": "已連接",
-				"allowed": "已允許",
-				"notInstalled": "未安裝",
-				"ready": "已設定"
+				"allowed": "已允許"
 			},
 			"allowedSeen": "已允許，上次連線 {time}",
-			"readyLine": "已設定。首次連線時 Lilo 會詢問你。"
+			"foundLine": "在這部 Mac 上",
+			"copyOnlyLine": "在這部 Mac 上。其設定檔含有註解：請拷貝 Lilo 的項目。",
+			"connectedSeen": "已連接，上次使用於{time}",
+			"copyEntry": "拷貝項目",
+			"showAdded": "顯示 Lilo 加入的內容…",
+			"revealFile": "顯示設定檔",
+			"footnote": "未列出不在這部 Mac 上的 App。每次打開此頁面時 Lilo 都會重新尋找。",
+			"permissions": {
+				"act": "在網頁上操作",
+				"actLabel": "{client} 在網頁上的操作方式",
+				"ask": "先詢問",
+				"sites": "在所選網站上",
+				"always": "所有網站",
+				"askLine": "先詢問，與所有代理程式的預設設定相同。",
+				"sitesLine": "在下方網站上無需詢問，但此列表下方列出的操作除外。",
+				"alwaysLine": "無需詢問，但此列表下方列出的操作除外。",
+				"askingOff": "在上方的設定中,所有代理的詢問均已關閉。",
+				"sitesTitle": "網站",
+				"noSites": "尚無網站。",
+				"addSite": "加入網站…",
+				"addSiteLabel": "加入 {client} 無需詢問即可操作的網站",
+				"removeSite": "移除 {site}",
+				"floor": "登入、付款、購買、刪除、發佈以及向其他網站傳送資料時，所有代理程式都會先詢問。",
+				"floorOff": "詢問已關閉：代理程式會直接操作，敏感操作也不例外。"
+			}
+		},
+		"agentActivity": {
+			"refresh": "重新整理",
+			"open": "打開操作日誌",
+			"off": "操作日誌已關閉",
+			"offDescription": "Lilo 沒有記錄代理程式的呼叫。開啟後會顯示在這裡。",
+			"empty": "尚無已記錄的呼叫。",
+			"failed": "失敗"
 		},
 		"navGroups": {
 			"tools": "工具"
@@ -771,7 +857,19 @@
 			"sidebar": "在側邊欄中",
 			"floating": "浮動視窗"
 		},
-		"terminalImportCaption": "可匯入 iTerm2 顏色預設 (.itermcolors)、VS Code 顏色主題 (.json) 或 Ghostty 主題檔案。"
+		"terminalImportCaption": "可匯入 iTerm2 顏色預設 (.itermcolors)、VS Code 顏色主題 (.json) 或 Ghostty 主題檔案。",
+		"agentList": {
+			"commands": "指令",
+			"registry": "註冊表",
+			"add": "新增指令",
+			"menu": "{name} 的操作",
+			"edit": "編輯"
+		},
+		"agentSheet": {
+			"addTitle": "新增指令",
+			"editTitle": "編輯指令",
+			"add": "新增"
+		}
 	},
 	"nav": {
 		"navigationControls": "導覽控制項",
@@ -2007,6 +2105,8 @@
 		"Command failed": "指令失敗",
 		"Command finished": "指令已完成",
 		"Waiting for your answer": "等待你的回應",
+		"Open for agents": "為代理程式保持開啟",
+		"Show Lilo": "顯示 Lilo",
 		"Reply": "回覆",
 		"Send": "傳送",
 		"%@ failed with exit code %d after %@.": "%@ 失敗，結束代碼為 %d，耗時 %@。",
@@ -2090,6 +2190,7 @@
 		"Space": "空間",
 		"Other Spaces": "其他空間",
 		"Copy URL": "拷貝 URL",
+		"Copy All URLs": "複製所有 URL",
 		"Search or enter address": "搜尋或輸入網址",
 		"Search with %@": "使用 %@ 搜尋",
 		"Search Image with %@": "使用 %@ 搜尋圖片",
@@ -2364,6 +2465,8 @@
 		"Open Link in New Tab": "在新分頁中開啟連結",
 		"Open Link in New Window": "在新視窗中開啟連結",
 		"Open Link in New Private Space": "在新私密空間中開啟連結",
+		"Open Link in Split View": "以分割顯示開啟連結",
+		"Open Link in Little Window": "在小視窗中開啟連結",
 		"Unlock %@": "解鎖 %@",
 		"Unlock Folder…": "解鎖資料夾…",
 		"Lock Folder…": "鎖定資料夾…",
@@ -2378,6 +2481,11 @@
 		"Added Lilo to Claude Desktop: quit and reopen Claude to load it": "已將 Lilo 加入 Claude Desktop：結束並重新開啟 Claude 即可載入",
 		"Added Lilo to Cursor": "已將 Lilo 加入 Cursor",
 		"Added Lilo to Codex": "已將 Lilo 加入 Codex",
+		"Added Lilo to Zed": "已將 Lilo 加入 Zed",
+		"Added Lilo to VS Code": "已將 Lilo 加入 VS Code",
+		"Added Lilo to OpenCode": "已將 Lilo 加入 OpenCode",
+		"Added Lilo to Gemini CLI": "已將 Lilo 加入 Gemini CLI",
+		"Removed Lilo": "已移除 Lilo",
 		"Lilo could not read %@: add this server to it yourself: %@": "Lilo 無法讀取 %@：請自行加入此伺服器：%@",
 		"Stop Agents": "停止代理程式",
 		"Delete %@ and its %d tabs?": {"one": "要刪除 %@ 及其 %d 個分頁嗎？", "other": "要刪除 %@ 及其 %d 個分頁嗎？"},
@@ -2452,11 +2560,14 @@
 		"%@ did not match its checksum and was not installed.": "%@ 的檢查碼不符，未安裝。",
 		"%@ needs Node.js: install it from nodejs.org, then try again.": "%@ 需要 Node.js：請從 nodejs.org 安裝，然後再試一次。",
 		"%@ needs uv: install it from astral.sh/uv, then try again.": "%@ 需要 uv：請從 astral.sh/uv 安裝，然後再試一次。",
+		"%@ must be the full path of an executable file: %@": "%@ 必須是可執行檔的完整路徑：%@",
+		"%@ has an environment line that is not NAME=value: %@": "%@ 有一行環境設定不是 NAME=值 的格式：%@",
 		"Choose": "選擇",
 		"New Conversation": "新對話",
 		"Screenshot of %@": "%@ 的截圖",
 		"Selection from %@": "%@ 中的所選內容",
 		"The agent stopped (code %d).": "代理程式已停止（代碼 %d）。",
+		"The agent did not answer in time.": "代理程式未能及時回應。",
 		"This agent is no longer in the ACP registry.": "此代理程式已不在 ACP 登錄檔中。",
 		"The agent stopped.": "代理程式已停止。",
 		"The agent is not running.": "代理程式未在執行。",
@@ -2467,7 +2578,8 @@
 		"Show Pages": "顯示頁面",
 		"Hide Pages": "隱藏頁面",
 		"Close Conversation": "關閉對話",
-		"Pasted image": "貼上的圖片"
+		"Pasted image": "貼上的圖片",
+		"Copied Lilo's entry": "已拷貝 Lilo 的項目"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -2691,9 +2803,14 @@
 			"notice": {
 				"restored": "檔案已回復到此處",
 				"restoreFailed": "無法回復檔案",
-				"signedIn": "已登入"
+				"signedIn": "已登入",
+				"switched": "已切換到 {agent}",
+				"handoff": "已切換到 {agent}，它會收到此對話的摘要"
 			},
 			"moreOptions": "更多選項",
+			"switchBusy": "回覆結束後可用",
+			"switchNote": "新代理程式會收到此對話的摘要，而不是完整歷史。",
+			"openInTab": "在分頁中開啟",
 			"signInHint": "請使用代理程式登入：登入後即傳送你的訊息。",
 			"branch": "分支 {branch}",
 			"jumpToLatest": "跳到最新",
@@ -2749,6 +2866,17 @@
 			"registryAgents": "註冊表",
 			"noMatches": "沒有相符的代理程式"
 		},
+		"readiness": {
+			"ready": "就緒",
+			"needsSignIn": "需要登入",
+			"unavailable": "無法使用",
+			"unverified": "無法檢查",
+			"checking": "正在檢查...",
+			"check": "立即檢查",
+			"signIn": "登入",
+			"signInWith": "使用 {method} 登入",
+			"model": "模型"
+		},
 		"row": {
 			"untitled": "新對話",
 			"working": "工作中",
@@ -2769,6 +2897,11 @@
 			"submit": "回答",
 			"skip": "略過",
 			"skipped": "已略過"
+		},
+		"signInLink": {
+			"open": "在新分頁中開啟",
+			"decline": "不開啟",
+			"opened": "已開啟"
 		},
 		"badge": {
 			"title": "代理程式",

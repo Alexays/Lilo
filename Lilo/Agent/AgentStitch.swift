@@ -594,8 +594,10 @@ enum AgentStitch {
                     target = ["x": point.x / zoom, "y": point.y / zoom]
                 }
             }
-            if let target, let label = try await stitch.page("consequential", target) as? String {
-                allowed = try await control.approve(pressesEnter ? "enter" : "click", label: label, site: site, title: view.title, tabId: tab.id, session: session)
+            if let target, let (label, sensitive) = AgentControl.classified(try await stitch.page("consequential", target)) {
+                allowed = try await control.approve(
+                    pressesEnter ? "enter" : "click", label: label, sensitive: sensitive, site: site, title: view.title, tabId: tab.id, session: session
+                )
             }
         }
         if action == "screenshot" || action == "zoom" { try await AgentDevTools.refuseTextLeaks(tabId: tab.id, control: control) }

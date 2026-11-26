@@ -163,6 +163,7 @@
 			"passwords": "Passwords",
 			"agentAccess": "Agents using Lilo",
 			"agentClients": "Apps that can use Lilo",
+			"agentActivity": "Activity",
 			"lilo": "Lilo",
 			"tabsWindows": "Tabs and windows",
 			"sitePermissions": "Site permissions",
@@ -207,6 +208,19 @@
 			"more": "{count} more. Search to narrow the list."
 		},
 		"items": {
+			"agentList": {
+				"title": "Agent list",
+				"description": "Registry agents and commands of your own that the ask bar offers; turn one off and it leaves the picker.",
+				"keywords": "agents acp registry custom command provider enable disable picker"
+			},
+			"customAgent": {
+				"name": "Name",
+				"namePlaceholder": "My agent",
+				"executable": "Command",
+				"arguments": "Arguments, one per line",
+				"environment": "Environment, NAME=value per line",
+				"note": "The command is the full path of an executable file that speaks the Agent Client Protocol over standard input and output."
+			},
 			"appIcon": {
 				"title": "App icon",
 				"description": "Only Classic follows the macOS dark, tinted and clear icon styles."
@@ -503,6 +517,11 @@
 				"description": "A local file lists each call, never typed text or page content.",
 				"keywords": "agent log history audit actions replay record"
 			},
+			"agentBackgroundHost": {
+				"title": "Stay open for agents",
+				"description": "Closing the last window keeps Lilo in the menu bar, so agents can still use it. Media in your own tabs stops.",
+				"keywords": "agent background menu bar dock window close keep running"
+			},
 			"agentAlwaysAllowed": {
 				"title": "Always allowed",
 				"description": "Agents act on these sites without asking.",
@@ -511,6 +530,11 @@
 			"agentOther": {
 				"title": "Other agents",
 				"description": "Any other MCP client, with Lilo's configuration."
+			},
+			"agentActivity": {
+				"title": "Recent agent calls",
+				"description": "The latest calls each app made, newest first. Read when you open this page or refresh.",
+				"keywords": "agent log history audit actions recent calls activity"
 			},
 			"autoplay": {
 				"title": "Autoplay",
@@ -578,6 +602,13 @@
 				"description": "Talk to Claude Code, Codex, Gemini and other agents in a tab, with your own subscriptions.",
 				"keywords": "agent ai acp chat conversation ask claude codex gemini copilot"
 			},
+			"agentConversationPlacement": {
+				"title": "Conversation placement",
+				"description": "Where a conversation started from the ask bar appears.",
+				"keywords": "agent conversation ask bar mini card tab",
+				"mini": "Mini conversation",
+				"tab": "Full tab"
+			},
 			"agentsNotifyDone": {
 				"title": "Notify when an agent finishes",
 				"description": "A notification when a conversation you are not looking at is done.",
@@ -641,21 +672,76 @@
 				"claudeCode": "Claude Code",
 				"claudeDesktop": "Claude Desktop",
 				"codex": "Codex",
-				"cursor": "Cursor"
+				"cursor": "Cursor",
+				"zed": "Zed",
+				"vscode": "VS Code",
+				"opencode": "OpenCode",
+				"gemini": "Gemini CLI"
 			},
-			"connect": "Connect",
+			"connect": "Connect…",
 			"copy": "Copy Configuration",
 			"clientDescription": "Adds Lilo to its MCP servers.",
 			"revoke": "Remove",
+			"repair": "Repair",
+			"moreFor": "More actions for {client}",
+			"removeFrom": "Remove Lilo from {client}…",
+			"sheet": {
+				"addTitle": "Add Lilo to {client}",
+				"repairTitle": "Repair Lilo in {client}",
+				"removeTitle": "Remove Lilo from {client}",
+				"diff": "Lilo will change these lines and nothing else.",
+				"runs": "Lilo will run this command.",
+				"unchanged": "Nothing in this file changes.",
+				"addedLine": "Added",
+				"removedLine": "Removed",
+				"add": "Add Lilo",
+				"repair": "Repair",
+				"remove": "Remove Lilo",
+				"copy": "Copy",
+				"copied": "Copied",
+				"showTitle": "What Lilo Added to {client}",
+				"added": "These lines of the file are Lilo's.",
+				"done": "Done"
+			},
 			"status": {
 				"acting": "Acting now",
 				"connected": "Connected",
-				"allowed": "Allowed",
-				"notInstalled": "Not installed",
-				"ready": "Configured"
+				"allowed": "Allowed"
 			},
 			"allowedSeen": "Allowed, last seen {time}",
-			"readyLine": "Configured. Lilo asks you the first time it connects."
+			"foundLine": "On this Mac",
+			"copyOnlyLine": "On this Mac. Its settings file has comments: copy Lilo's entry.",
+			"connectedSeen": "Connected, last used {time}",
+			"copyEntry": "Copy Entry",
+			"showAdded": "Show What Lilo Added…",
+			"revealFile": "Reveal Settings File",
+			"footnote": "Apps not on this Mac are not listed. Lilo looks again when this page opens.",
+			"permissions": {
+				"act": "Acts on pages",
+				"actLabel": "How {client} acts on pages",
+				"ask": "Ask First",
+				"sites": "On Chosen Sites",
+				"always": "Everywhere",
+				"askLine": "Asks first, as every agent does by default.",
+				"sitesLine": "Without asking on the sites below, except for the actions listed under this list.",
+				"alwaysLine": "Without asking, except for the actions listed under this list.",
+				"askingOff": "Questions are turned off for every agent, in the setting above.",
+				"sitesTitle": "Sites",
+				"noSites": "No sites yet.",
+				"addSite": "Add Site…",
+				"addSiteLabel": "Add a site {client} may act on without asking",
+				"removeSite": "Remove {site}",
+				"floor": "Signing in, paying, buying, deleting, publishing and sending data to another site always ask, for every agent.",
+				"floorOff": "Questions are off: agents act without asking, sensitive actions included."
+			}
+		},
+		"agentActivity": {
+			"refresh": "Refresh",
+			"open": "Open Action Log",
+			"off": "The action log is off",
+			"offDescription": "Lilo is not recording agent calls. Turn it on to see them here.",
+			"empty": "No calls recorded yet.",
+			"failed": "Failed"
 		},
 		"navGroups": {
 			"tools": "Tools"
@@ -771,7 +857,19 @@
 			"sidebar": "In the sidebar",
 			"floating": "Floating window"
 		},
-		"terminalImportCaption": "Import takes an iTerm2 color preset (.itermcolors), a VS Code color theme (.json) or a Ghostty theme file."
+		"terminalImportCaption": "Import takes an iTerm2 color preset (.itermcolors), a VS Code color theme (.json) or a Ghostty theme file.",
+		"agentList": {
+			"commands": "Commands",
+			"registry": "Registry",
+			"add": "Add Command",
+			"menu": "Actions for {name}",
+			"edit": "Edit"
+		},
+		"agentSheet": {
+			"addTitle": "Add Command",
+			"editTitle": "Edit Command",
+			"add": "Add"
+		}
 	},
 	"nav": {
 		"navigationControls": "Navigation controls",
@@ -2007,6 +2105,8 @@
 		"Command failed": "Command failed",
 		"Command finished": "Command finished",
 		"Waiting for your answer": "Waiting for your answer",
+		"Open for agents": "Open for agents",
+		"Show Lilo": "Show Lilo",
 		"Reply": "Reply",
 		"Send": "Send",
 		"%@ failed with exit code %d after %@.": "%@ failed with exit code %d after %@.",
@@ -2090,6 +2190,7 @@
 		"Space": "Space",
 		"Other Spaces": "Other Spaces",
 		"Copy URL": "Copy URL",
+		"Copy All URLs": "Copy All URLs",
 		"Search or enter address": "Search or enter address",
 		"Search with %@": "Search with %@",
 		"Search Image with %@": "Search Image with %@",
@@ -2364,6 +2465,8 @@
 		"Open Link in New Tab": "Open Link in New Tab",
 		"Open Link in New Window": "Open Link in New Window",
 		"Open Link in New Private Space": "Open Link in New Private Space",
+		"Open Link in Split View": "Open Link in Split View",
+		"Open Link in Little Window": "Open Link in Little Window",
 		"Unlock %@": "Unlock %@",
 		"Unlock Folder…": "Unlock Folder…",
 		"Lock Folder…": "Lock Folder…",
@@ -2378,6 +2481,11 @@
 		"Added Lilo to Claude Desktop: quit and reopen Claude to load it": "Added Lilo to Claude Desktop: quit and reopen Claude to load it",
 		"Added Lilo to Cursor": "Added Lilo to Cursor",
 		"Added Lilo to Codex": "Added Lilo to Codex",
+		"Added Lilo to Zed": "Added Lilo to Zed",
+		"Added Lilo to VS Code": "Added Lilo to VS Code",
+		"Added Lilo to OpenCode": "Added Lilo to OpenCode",
+		"Added Lilo to Gemini CLI": "Added Lilo to Gemini CLI",
+		"Removed Lilo": "Removed Lilo",
 		"Lilo could not read %@: add this server to it yourself: %@": "Lilo could not read %@: add this server to it yourself: %@",
 		"Stop Agents": "Stop Agents",
 		"Delete %@ and its %d tabs?": {"one": "Delete %@ and its %d tab?", "other": "Delete %@ and its %d tabs?"},
@@ -2452,11 +2560,14 @@
 		"%@ did not match its checksum and was not installed.": "%@ did not match its checksum and was not installed.",
 		"%@ needs Node.js: install it from nodejs.org, then try again.": "%@ needs Node.js: install it from nodejs.org, then try again.",
 		"%@ needs uv: install it from astral.sh/uv, then try again.": "%@ needs uv: install it from astral.sh/uv, then try again.",
+		"%@ must be the full path of an executable file: %@": "%@ must be the full path of an executable file: %@",
+		"%@ has an environment line that is not NAME=value: %@": "%@ has an environment line that is not NAME=value: %@",
 		"Choose": "Choose",
 		"New Conversation": "New Conversation",
 		"Screenshot of %@": "Screenshot of %@",
 		"Selection from %@": "Selection from %@",
 		"The agent stopped (code %d).": "The agent stopped (code %d).",
+		"The agent did not answer in time.": "The agent did not answer in time.",
 		"This agent is no longer in the ACP registry.": "This agent is no longer in the ACP registry.",
 		"The agent stopped.": "The agent stopped.",
 		"The agent is not running.": "The agent is not running.",
@@ -2467,7 +2578,8 @@
 		"Show Pages": "Show Pages",
 		"Hide Pages": "Hide Pages",
 		"Close Conversation": "Close Conversation",
-		"Pasted image": "Pasted image"
+		"Pasted image": "Pasted image",
+		"Copied Lilo's entry": "Copied Lilo's entry"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -2683,9 +2795,14 @@
 			"notice": {
 				"restored": "Files restored to this point",
 				"restoreFailed": "The files could not be restored",
-				"signedIn": "Signed in"
+				"signedIn": "Signed in",
+				"switched": "Switched to {agent}",
+				"handoff": "Switched to {agent}, which gets a summary of this conversation"
 			},
 			"moreOptions": "More options",
+			"switchBusy": "Available once this turn ends",
+			"switchNote": "The new agent gets a summary of this conversation, not the full history.",
+			"openInTab": "Open in a tab",
 			"signInHint": "Sign in with the agent: your message is sent once you are signed in.",
 			"branch": "Branch {branch}",
 			"jumpToLatest": "Jump to latest",
@@ -2741,6 +2858,17 @@
 			"registryAgents": "Registry",
 			"noMatches": "No matching agents"
 		},
+		"readiness": {
+			"ready": "Ready",
+			"needsSignIn": "Needs sign-in",
+			"unavailable": "Unavailable",
+			"unverified": "Couldn't check",
+			"checking": "Checking...",
+			"check": "Check Now",
+			"signIn": "Sign In",
+			"signInWith": "Sign in with {method}",
+			"model": "Model"
+		},
 		"row": {
 			"untitled": "New conversation",
 			"working": "Working",
@@ -2761,6 +2889,11 @@
 			"submit": "Answer",
 			"skip": "Skip",
 			"skipped": "Skipped"
+		},
+		"signInLink": {
+			"open": "Open in a new tab",
+			"decline": "Don't open",
+			"opened": "Opened"
 		},
 		"badge": {
 			"title": "Agents",

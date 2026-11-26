@@ -4,7 +4,7 @@ import WebKit
 /// The tools an agent sees, named and shaped like Claude in Chrome's so agents need nothing new.
 @MainActor
 enum AgentTools {
-    static let definitions: [[String: Any]] = tabAndPageDefinitions + AgentInteractionTools.definitions + AgentDevTools.definitions + AgentFlows.definitions
+    static let definitions: [[String: Any]] = tabAndPageDefinitions + AgentInteractionTools.definitions + AgentDevTools.definitions + AgentFlows.definitions + AgentBrowserConfig.definitions
     static let toolNames = Set(definitions.compactMap { $0["name"] as? String })
 
     private static let tabAndPageDefinitions: [[String: Any]] = [
@@ -188,6 +188,7 @@ enum AgentTools {
                 engine.loadURL(url)
             }
             let settled = await waitForLoad(engine, capture: control.captures[tab.id])
+            if control.profilingTabIds.contains(tab.id) { _ = try? await control.inspectors[tab.id]?.script("profileFollows") }
             try Task.checkCancellation()
             var reply = "Navigated to \(engine.currentURL?.absoluteString ?? "") - \(engine.currentTitle ?? "")"
             if !settled {
@@ -288,7 +289,12 @@ enum AgentTools {
             // In one of the user's profiles the request carries their cookies: it may act for them, as a click does.
             if !["GET", "HEAD"].contains(method), !engine.isPrivateBrowsing, session.profileId != nil {
                 let target = URL(string: url, relativeTo: engine.currentURL)?.absoluteString ?? url
-                try await control.approveConsequentialAction("fetch", label: "\(method) \(target)", frame: nil, engine: engine, session: session)
+                // A DELETE, or a request handing the user's data to another origin, asks every agent.
+                let page = engine.currentURL
+                let crossOrigin = URL(string: target).map { ($0.scheme, $0.host(), $0.port) != (page?.scheme, page?.host(), page?.port) } ?? true
+                try await control.approveConsequentialAction(
+                    "fetch", label: "\(method) \(target)", sensitive: crossOrigin || method == "DELETE", frame: nil, engine: engine, session: session
+                )
             }
             var options: [String: Any] = [
                 "url": url, "method": method,
@@ -304,6 +310,7 @@ enum AgentTools {
             if let content = try await AgentInteractionTools.call(name, arguments: arguments, session: session, control: control) { return content }
             if let content = try await AgentDevTools.call(name, arguments: arguments, session: session, control: control) { return content }
             if let content = try await AgentFlows.call(name, arguments: arguments, session: session, control: control) { return content }
+            if let content = try await AgentBrowserConfig.call(name, arguments: arguments, session: session, control: control) { return content }
             throw AgentToolError("Unknown tool: \(name)")
         }
     }

@@ -163,6 +163,7 @@
 			"passwords": "Wachtwoorden",
 			"agentAccess": "Agents die Lilo gebruiken",
 			"agentClients": "Apps die Lilo kunnen gebruiken",
+			"agentActivity": "Activiteit",
 			"lilo": "Lilo",
 			"tabsWindows": "Tabbladen en vensters",
 			"sitePermissions": "Websitebevoegdheden",
@@ -207,6 +208,19 @@
 			"more": "Nog {count}. Zoek om de lijst te verkleinen."
 		},
 		"items": {
+			"agentList": {
+				"title": "Agentenlijst",
+				"description": "Agents uit het register en eigen opdrachten die de vraagbalk aanbiedt; een uitgeschakelde verdwijnt uit de kiezer.",
+				"keywords": "agenten acp register eigen opdracht provider instantie inschakelen uitschakelen kiezer"
+			},
+			"customAgent": {
+				"name": "Naam",
+				"namePlaceholder": "Mijn agent",
+				"executable": "Opdracht",
+				"arguments": "Argumenten, één per regel",
+				"environment": "Omgeving, NAAM=waarde per regel",
+				"note": "De opdracht is het volledige pad van een uitvoerbaar bestand dat het Agent Client Protocol spreekt via standaardinvoer en -uitvoer."
+			},
 			"appIcon": {
 				"title": "Appsymbool",
 				"description": "Alleen Klassiek volgt de donkere, getinte en doorzichtige symboolstijlen van macOS."
@@ -503,6 +517,11 @@
 				"description": "Een lokaal bestand somt elke aanroep op, nooit getypte tekst of pagina-inhoud.",
 				"keywords": "agent logboek geschiedenis audit acties herhalen"
 			},
+			"agentBackgroundHost": {
+				"title": "Open blijven voor agents",
+				"description": "Als je het laatste venster sluit, blijft Lilo in de menubalk zodat agents het nog kunnen gebruiken. Media in je eigen tabbladen stoppen.",
+				"keywords": "agent achtergrond menubalk dock venster sluiten"
+			},
 			"agentAlwaysAllowed": {
 				"title": "Altijd toegestaan",
 				"description": "Agents voeren op deze websites acties uit zonder te vragen.",
@@ -511,6 +530,11 @@
 			"agentOther": {
 				"title": "Andere agents",
 				"description": "Elke andere MCP-client, met de configuratie van Lilo."
+			},
+			"agentActivity": {
+				"title": "Recente agentaanroepen",
+				"description": "De laatste aanroepen van elke app, nieuwste eerst. Gelezen bij het openen van deze pagina of bij verversen.",
+				"keywords": "agent logboek geschiedenis audit acties recente aanroepen activiteit"
 			},
 			"autoplay": {
 				"title": "Automatisch afspelen",
@@ -578,6 +602,13 @@
 				"description": "Praat in een tabblad met Claude Code, Codex, Gemini en andere agents, met je eigen abonnementen.",
 				"keywords": "agent ai acp chat gesprek vragen claude codex gemini copilot"
 			},
+			"agentConversationPlacement": {
+				"title": "Gespreksweergave",
+				"description": "Waar een gesprek verschijnt dat in de vraagbalk is gestart.",
+				"keywords": "agent gesprek vraagbalk weergave mini kaart tab openen",
+				"mini": "Mini-gesprek",
+				"tab": "Volledige tab"
+			},
 			"agentsNotifyDone": {
 				"title": "Melden als een agent klaar is",
 				"description": "Een melding als een gesprek waar je niet naar kijkt klaar is.",
@@ -641,21 +672,76 @@
 				"claudeCode": "Claude Code",
 				"claudeDesktop": "Claude Desktop",
 				"codex": "Codex",
-				"cursor": "Cursor"
+				"cursor": "Cursor",
+				"zed": "Zed",
+				"vscode": "VS Code",
+				"opencode": "OpenCode",
+				"gemini": "Gemini CLI"
 			},
-			"connect": "Verbind",
+			"connect": "Verbind…",
 			"copy": "Kopieer configuratie",
 			"clientDescription": "Voegt Lilo toe aan de MCP-servers.",
 			"revoke": "Verwijder",
+			"repair": "Herstellen",
+			"moreFor": "Meer acties voor {client}",
+			"removeFrom": "Lilo uit {client} verwijderen…",
+			"sheet": {
+				"addTitle": "Lilo aan {client} toevoegen",
+				"repairTitle": "Lilo in {client} herstellen",
+				"removeTitle": "Lilo uit {client} verwijderen",
+				"diff": "Lilo wijzigt deze regels en verder niets.",
+				"runs": "Lilo voert dit commando uit.",
+				"unchanged": "In dit bestand verandert niets.",
+				"addedLine": "Toegevoegd",
+				"removedLine": "Verwijderd",
+				"add": "Lilo toevoegen",
+				"repair": "Herstellen",
+				"remove": "Lilo verwijderen",
+				"copy": "Kopieer",
+				"copied": "Gekopieerd",
+				"showTitle": "Wat Lilo aan {client} heeft toegevoegd",
+				"added": "Deze regels van het bestand zijn van Lilo.",
+				"done": "Gereed"
+			},
 			"status": {
 				"acting": "Nu bezig",
 				"connected": "Verbonden",
-				"allowed": "Toegestaan",
-				"notInstalled": "Niet geïnstalleerd",
-				"ready": "Geconfigureerd"
+				"allowed": "Toegestaan"
 			},
 			"allowedSeen": "Toegestaan, laatst gezien {time}",
-			"readyLine": "Ingesteld. Lilo vraagt het je bij de eerste verbinding."
+			"foundLine": "Op deze Mac",
+			"copyOnlyLine": "Op deze Mac. Het instellingenbestand bevat opmerkingen: kopieer de vermelding van Lilo.",
+			"connectedSeen": "Verbonden, laatst gebruikt {time}",
+			"copyEntry": "Vermelding kopiëren",
+			"showAdded": "Toon wat Lilo heeft toegevoegd…",
+			"revealFile": "Toon instellingenbestand",
+			"footnote": "Apps die niet op deze Mac staan, worden niet getoond. Lilo zoekt opnieuw wanneer deze pagina opent.",
+			"permissions": {
+				"act": "Handelt op pagina's",
+				"actLabel": "Hoe {client} op pagina's handelt",
+				"ask": "Eerst vragen",
+				"sites": "Op gekozen sites",
+				"always": "Overal",
+				"askLine": "Vraagt eerst, zoals elke agent standaard doet.",
+				"sitesLine": "Zonder te vragen op de sites hieronder, behalve voor de acties onder deze lijst.",
+				"alwaysLine": "Zonder te vragen, behalve voor de acties onder deze lijst.",
+				"askingOff": "Vragen staat voor alle agents uit, in de instelling hierboven.",
+				"sitesTitle": "Sites",
+				"noSites": "Nog geen sites.",
+				"addSite": "Site toevoegen…",
+				"addSiteLabel": "Site toevoegen waarop {client} zonder te vragen mag handelen",
+				"removeSite": "{site} verwijderen",
+				"floor": "Inloggen, betalen, kopen, verwijderen, publiceren en gegevens naar een andere site sturen vragen altijd, voor elke agent.",
+				"floorOff": "Vragen staan uit: agents handelen zonder te vragen, ook bij gevoelige acties."
+			}
+		},
+		"agentActivity": {
+			"refresh": "Ververs",
+			"open": "Open actielogboek",
+			"off": "Het actielogboek staat uit",
+			"offDescription": "Lilo legt geen agentaanroepen vast. Zet het aan om ze hier te zien.",
+			"empty": "Nog geen aanroepen vastgelegd.",
+			"failed": "Mislukt"
 		},
 		"navGroups": {
 			"tools": "Hulpmiddelen"
@@ -771,7 +857,19 @@
 			"sidebar": "In de zijbalk",
 			"floating": "Zwevend venster"
 		},
-		"terminalImportCaption": "Importeren neemt een iTerm2-kleurvoorinstelling (.itermcolors), een VS Code-kleurthema (.json) of een Ghostty-themabestand."
+		"terminalImportCaption": "Importeren neemt een iTerm2-kleurvoorinstelling (.itermcolors), een VS Code-kleurthema (.json) of een Ghostty-themabestand.",
+		"agentList": {
+			"commands": "Opdrachten",
+			"registry": "Register",
+			"add": "Opdracht toevoegen",
+			"menu": "Acties voor {name}",
+			"edit": "Bewerk"
+		},
+		"agentSheet": {
+			"addTitle": "Opdracht toevoegen",
+			"editTitle": "Opdracht bewerken",
+			"add": "Voeg toe"
+		}
 	},
 	"nav": {
 		"navigationControls": "Navigatieknoppen",
@@ -2007,6 +2105,8 @@
 		"Command failed": "Commando mislukt",
 		"Command finished": "Commando voltooid",
 		"Waiting for your answer": "Wacht op je antwoord",
+		"Open for agents": "Open voor agents",
+		"Show Lilo": "Toon Lilo",
 		"Reply": "Antwoord",
 		"Send": "Verstuur",
 		"%@ failed with exit code %d after %@.": "%@ is mislukt met afsluitcode %d na %@.",
@@ -2090,6 +2190,7 @@
 		"Space": "Ruimte",
 		"Other Spaces": "Andere ruimtes",
 		"Copy URL": "Kopieer URL",
+		"Copy All URLs": "Kopieer alle URL's",
 		"Search or enter address": "Zoek of voer adres in",
 		"Search with %@": "Zoek met %@",
 		"Search Image with %@": "Zoek afbeelding met %@",
@@ -2364,6 +2465,8 @@
 		"Open Link in New Tab": "Open link in nieuw tabblad",
 		"Open Link in New Window": "Open link in nieuw venster",
 		"Open Link in New Private Space": "Open link in nieuwe privéruimte",
+		"Open Link in Split View": "Open link in gesplitste weergave",
+		"Open Link in Little Window": "Open link in klein venster",
 		"Unlock %@": "Ontgrendel %@",
 		"Unlock Folder…": "Ontgrendel map…",
 		"Lock Folder…": "Vergrendel map…",
@@ -2378,6 +2481,11 @@
 		"Added Lilo to Claude Desktop: quit and reopen Claude to load it": "Lilo toegevoegd aan Claude Desktop: stop en heropen Claude om het te laden",
 		"Added Lilo to Cursor": "Lilo toegevoegd aan Cursor",
 		"Added Lilo to Codex": "Lilo toegevoegd aan Codex",
+		"Added Lilo to Zed": "Lilo toegevoegd aan Zed",
+		"Added Lilo to VS Code": "Lilo toegevoegd aan VS Code",
+		"Added Lilo to OpenCode": "Lilo toegevoegd aan OpenCode",
+		"Added Lilo to Gemini CLI": "Lilo toegevoegd aan Gemini CLI",
+		"Removed Lilo": "Lilo verwijderd",
 		"Lilo could not read %@: add this server to it yourself: %@": "Lilo kon %@ niet lezen: voeg deze server zelf toe: %@",
 		"Stop Agents": "Stop agents",
 		"Delete %@ and its %d tabs?": {"one": "%@ en %d tabblad verwijderen?", "other": "%@ en %d tabbladen verwijderen?"},
@@ -2452,11 +2560,14 @@
 		"%@ did not match its checksum and was not installed.": "%@ kwam niet overeen met de checksum en is niet geïnstalleerd.",
 		"%@ needs Node.js: install it from nodejs.org, then try again.": "%@ heeft Node.js nodig: installeer het via nodejs.org en probeer het opnieuw.",
 		"%@ needs uv: install it from astral.sh/uv, then try again.": "%@ heeft uv nodig: installeer het via astral.sh/uv en probeer het opnieuw.",
+		"%@ must be the full path of an executable file: %@": "%@ moet het volledige pad van een uitvoerbaar bestand zijn: %@",
+		"%@ has an environment line that is not NAME=value: %@": "%@ heeft een omgevingsregel die niet NAAM=waarde is: %@",
 		"Choose": "Kies",
 		"New Conversation": "Nieuw gesprek",
 		"Screenshot of %@": "Schermafbeelding van %@",
 		"Selection from %@": "Selectie uit %@",
 		"The agent stopped (code %d).": "De agent is gestopt (code %d).",
+		"The agent did not answer in time.": "De agent reageerde niet op tijd.",
 		"This agent is no longer in the ACP registry.": "Deze agent staat niet meer in het ACP-register.",
 		"The agent stopped.": "De agent is gestopt.",
 		"The agent is not running.": "De agent draait niet.",
@@ -2467,7 +2578,8 @@
 		"Show Pages": "Pagina's tonen",
 		"Hide Pages": "Pagina's verbergen",
 		"Close Conversation": "Gesprek sluiten",
-		"Pasted image": "Geplakte afbeelding"
+		"Pasted image": "Geplakte afbeelding",
+		"Copied Lilo's entry": "Vermelding van Lilo gekopieerd"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -2691,9 +2803,14 @@
 			"notice": {
 				"restored": "Bestanden hersteld naar dit punt",
 				"restoreFailed": "De bestanden konden niet worden hersteld",
-				"signedIn": "Ingelogd"
+				"signedIn": "Ingelogd",
+				"switched": "Overgeschakeld naar {agent}",
+				"handoff": "Overgeschakeld naar {agent}, die een samenvatting van dit gesprek krijgt"
 			},
 			"moreOptions": "Meer opties",
+			"switchBusy": "Beschikbaar zodra het antwoord klaar is",
+			"switchNote": "De nieuwe agent krijgt een samenvatting van dit gesprek, niet de volledige geschiedenis.",
+			"openInTab": "Openen in tab",
 			"signInHint": "Log in bij de agent: je bericht wordt verstuurd zodra je bent ingelogd.",
 			"branch": "Branch {branch}",
 			"jumpToLatest": "Naar nieuwste",
@@ -2749,6 +2866,17 @@
 			"registryAgents": "Register",
 			"noMatches": "Geen overeenkomende agents"
 		},
+		"readiness": {
+			"ready": "Klaar",
+			"needsSignIn": "Aanmelden vereist",
+			"unavailable": "Niet beschikbaar",
+			"unverified": "Controle mislukt",
+			"checking": "Controleren...",
+			"check": "Nu controleren",
+			"signIn": "Aanmelden",
+			"signInWith": "Aanmelden met {method}",
+			"model": "Model"
+		},
 		"row": {
 			"untitled": "Nieuw gesprek",
 			"working": "Bezig",
@@ -2769,6 +2897,11 @@
 			"submit": "Beantwoorden",
 			"skip": "Overslaan",
 			"skipped": "Overgeslagen"
+		},
+		"signInLink": {
+			"open": "Openen in een nieuw tabblad",
+			"decline": "Niet openen",
+			"opened": "Geopend"
 		},
 		"badge": {
 			"title": "Agents",

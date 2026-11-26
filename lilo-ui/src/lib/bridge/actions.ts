@@ -1,5 +1,6 @@
 import { postMessage as emit, type BridgeCommandPayloadMap } from "./index";
 import type {
+	BridgeAgentPermission,
 	BridgeBrowsingDataKind,
 	BridgeCallAction,
 	BridgeCommandName,
@@ -245,8 +246,15 @@ export const settingsActions = {
 	loadTerminalOptions: emitEmpty("getTerminalOptions"),
 	importTerminalTheme: emitEmpty("importTerminalTheme"),
 	connectAgentClient: (client: string): void => emit("connectAgentClient", { client }),
+	previewAgentClient: (client: string, remove: boolean): void => emit("previewAgentClient", { client, remove }),
+	removeAgentClient: (client: string): void => emit("removeAgentClient", { client }),
+	revealAgentClientConfig: (client: string): void => emit("revealAgentClientConfig", { client }),
+	copyAgentClientEntry: (client: string): void => emit("copyAgentClientEntry", { client }),
 	loadAgentClients: emitEmpty("getAgentClients"),
 	revokeAgentClient: (name: string): void => emit("revokeAgentClient", { name }),
+	setAgentClientPermission: (key: string, permission: BridgeAgentPermission): void => emit("setAgentClientPermission", { key, ...permission }),
+	loadAgentActionLog: emitEmpty("getAgentActionLog"),
+	openAgentActionLog: emitEmpty("openAgentActionLog"),
 	loadUpdaterStatus: emitEmpty("getUpdaterStatus"),
 	checkForUpdates: emitEmpty("checkForUpdates"),
 	installUpdate: emitEmpty("installUpdate"),

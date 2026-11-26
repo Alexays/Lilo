@@ -163,6 +163,7 @@
 			"passwords": "암호",
 			"agentAccess": "Lilo를 사용하는 에이전트",
 			"agentClients": "Lilo를 사용할 수 있는 앱",
+			"agentActivity": "활동",
 			"lilo": "Lilo",
 			"tabsWindows": "탭 및 윈도우",
 			"sitePermissions": "사이트 권한",
@@ -207,6 +208,19 @@
 			"more": "{count}개 더 있습니다. 검색으로 목록을 좁혀 보세요."
 		},
 		"items": {
+			"agentList": {
+				"title": "에이전트 목록",
+				"description": "질문 바가 제공하는 레지스트리 에이전트와 직접 만든 명령입니다. 끈 것은 선택기에서 사라집니다.",
+				"keywords": "에이전트 acp 레지스트리 사용자 지정 명령 제공자 인스턴스 활성화 비활성화 선택기"
+			},
+			"customAgent": {
+				"name": "이름",
+				"namePlaceholder": "내 에이전트",
+				"executable": "명령",
+				"arguments": "인자, 한 줄에 하나",
+				"environment": "환경, 한 줄에 NAME=값",
+				"note": "명령은 표준 입출력으로 Agent Client Protocol을 사용하는 실행 파일의 전체 경로입니다."
+			},
 			"appIcon": {
 				"title": "앱 아이콘",
 				"description": "클래식만 macOS의 다크, 색조 및 투명 아이콘 스타일을 따릅니다."
@@ -503,6 +517,11 @@
 				"description": "로컬 파일에 각 호출이 기록되며, 입력한 텍스트나 페이지 내용은 포함되지 않습니다.",
 				"keywords": "에이전트 로그 기록 감사 작업 재생"
 			},
+			"agentBackgroundHost": {
+				"title": "에이전트를 위해 열어 두기",
+				"description": "마지막 윈도우를 닫아도 Lilo가 메뉴 막대에 남아 에이전트가 계속 사용할 수 있습니다. 내 탭의 미디어는 멈춥니다.",
+				"keywords": "에이전트 백그라운드 메뉴 막대 Dock 윈도우 닫기"
+			},
 			"agentAlwaysAllowed": {
 				"title": "항상 허용",
 				"description": "에이전트가 이 사이트에서는 묻지 않고 작업합니다.",
@@ -511,6 +530,11 @@
 			"agentOther": {
 				"title": "다른 에이전트",
 				"description": "Lilo의 설정을 사용하는 다른 모든 MCP 클라이언트."
+			},
+			"agentActivity": {
+				"title": "최근 에이전트 호출",
+				"description": "각 앱의 최근 호출을 최신순으로 보여 줍니다. 이 페이지를 열거나 새로 고칠 때 읽습니다.",
+				"keywords": "에이전트 로그 기록 감사 동작 최근 호출 활동"
 			},
 			"autoplay": {
 				"title": "자동 재생",
@@ -578,6 +602,13 @@
 				"description": "Claude Code, Codex, Gemini 등 여러 에이전트와 내 구독으로 탭에서 대화합니다.",
 				"keywords": "에이전트 AI ACP 채팅 대화 질문 Claude Codex Gemini Copilot"
 			},
+			"agentConversationPlacement": {
+				"title": "대화 위치",
+				"description": "Ask Bar에서 시작한 대화가 표시되는 위치입니다.",
+				"keywords": "에이전트 대화 질문 막대 위치 미니 탭 열기",
+				"mini": "미니 대화",
+				"tab": "전체 탭"
+			},
 			"agentsNotifyDone": {
 				"title": "에이전트가 끝나면 알림",
 				"description": "보고 있지 않은 대화가 끝나면 알려 줍니다.",
@@ -641,21 +672,76 @@
 				"claudeCode": "Claude Code",
 				"claudeDesktop": "Claude Desktop",
 				"codex": "Codex",
-				"cursor": "Cursor"
+				"cursor": "Cursor",
+				"zed": "Zed",
+				"vscode": "VS Code",
+				"opencode": "OpenCode",
+				"gemini": "Gemini CLI"
 			},
-			"connect": "연결",
+			"connect": "연결…",
 			"copy": "설정 복사",
 			"clientDescription": "이 클라이언트의 MCP 서버에 Lilo를 추가합니다.",
 			"revoke": "제거",
+			"repair": "복구",
+			"moreFor": "{client}에 대한 추가 동작",
+			"removeFrom": "{client}에서 Lilo 제거…",
+			"sheet": {
+				"addTitle": "{client}에 Lilo 추가",
+				"repairTitle": "{client}의 Lilo 복구",
+				"removeTitle": "{client}에서 Lilo 제거",
+				"diff": "Lilo는 이 줄만 변경합니다.",
+				"runs": "Lilo가 이 명령을 실행합니다.",
+				"unchanged": "이 파일은 변경되지 않습니다.",
+				"addedLine": "추가됨",
+				"removedLine": "제거됨",
+				"add": "Lilo 추가",
+				"repair": "복구",
+				"remove": "Lilo 제거",
+				"copy": "복사",
+				"copied": "복사됨",
+				"showTitle": "Lilo가 {client}에 추가한 내용",
+				"added": "파일의 이 줄들이 Lilo의 것입니다.",
+				"done": "완료"
+			},
 			"status": {
 				"acting": "작업 중",
 				"connected": "연결됨",
-				"allowed": "허용됨",
-				"notInstalled": "설치되지 않음",
-				"ready": "설정됨"
+				"allowed": "허용됨"
 			},
 			"allowedSeen": "허용됨, 마지막 접속 {time}",
-			"readyLine": "구성됨. 처음 연결할 때 Lilo가 묻습니다."
+			"foundLine": "이 Mac에 있음",
+			"copyOnlyLine": "이 Mac에 있음. 설정 파일에 주석이 있으니 Lilo 항목을 복사하세요.",
+			"connectedSeen": "연결됨, 마지막 사용 {time}",
+			"copyEntry": "항목 복사",
+			"showAdded": "Lilo가 추가한 내용 보기…",
+			"revealFile": "설정 파일 보기",
+			"footnote": "이 Mac에 없는 앱은 표시되지 않습니다. 이 페이지를 열 때마다 Lilo가 다시 찾습니다.",
+			"permissions": {
+				"act": "페이지에서의 동작",
+				"actLabel": "{client}의 페이지 동작 방식",
+				"ask": "먼저 묻기",
+				"sites": "선택한 사이트에서",
+				"always": "모든 곳에서",
+				"askLine": "기본적으로 모든 에이전트처럼 먼저 묻습니다.",
+				"sitesLine": "아래 사이트에서는 묻지 않고 동작합니다. 단, 이 목록 아래에 적힌 동작은 예외입니다.",
+				"alwaysLine": "묻지 않고 동작합니다. 단, 이 목록 아래에 적힌 동작은 예외입니다.",
+				"askingOff": "위 설정에서 모든 에이전트의 확인이 꺼져 있습니다.",
+				"sitesTitle": "사이트",
+				"noSites": "아직 사이트가 없습니다.",
+				"addSite": "사이트 추가…",
+				"addSiteLabel": "{client}이(가) 묻지 않고 작업할 수 있는 사이트 추가",
+				"removeSite": "{site} 제거",
+				"floor": "로그인, 결제, 구매, 삭제, 게시, 다른 사이트로의 데이터 전송은 모든 에이전트에 대해 항상 묻습니다.",
+				"floorOff": "질문이 꺼져 있습니다. 에이전트는 민감한 동작을 포함해 묻지 않고 동작합니다."
+			}
+		},
+		"agentActivity": {
+			"refresh": "새로 고침",
+			"open": "동작 로그 열기",
+			"off": "동작 로그가 꺼져 있습니다",
+			"offDescription": "Lilo가 에이전트 호출을 기록하지 않습니다. 켜면 여기에 표시됩니다.",
+			"empty": "기록된 호출이 아직 없습니다.",
+			"failed": "실패"
 		},
 		"navGroups": {
 			"tools": "도구"
@@ -771,7 +857,19 @@
 			"sidebar": "사이드바에",
 			"floating": "플로팅 윈도우"
 		},
-		"terminalImportCaption": "iTerm2 색상 프리셋(.itermcolors), VS Code 색상 테마(.json), Ghostty 테마 파일을 가져올 수 있습니다."
+		"terminalImportCaption": "iTerm2 색상 프리셋(.itermcolors), VS Code 색상 테마(.json), Ghostty 테마 파일을 가져올 수 있습니다.",
+		"agentList": {
+			"commands": "명령",
+			"registry": "레지스트리",
+			"add": "명령 추가",
+			"menu": "{name} 동작",
+			"edit": "편집"
+		},
+		"agentSheet": {
+			"addTitle": "명령 추가",
+			"editTitle": "명령 편집",
+			"add": "추가"
+		}
 	},
 	"nav": {
 		"navigationControls": "탐색 제어",
@@ -2007,6 +2105,8 @@
 		"Command failed": "명령 실패",
 		"Command finished": "명령 완료",
 		"Waiting for your answer": "응답 대기 중",
+		"Open for agents": "에이전트용으로 열려 있음",
+		"Show Lilo": "Lilo 보기",
 		"Reply": "응답",
 		"Send": "전송",
 		"%@ failed with exit code %d after %@.": "%@ 명령이 종료 코드 %d로 %@ 후 실패했습니다.",
@@ -2090,6 +2190,7 @@
 		"Space": "스페이스",
 		"Other Spaces": "다른 스페이스",
 		"Copy URL": "URL 복사",
+		"Copy All URLs": "모든 URL 복사",
 		"Search or enter address": "검색 또는 주소 입력",
 		"Search with %@": "%@(으)로 검색",
 		"Search Image with %@": "%@(으)로 이미지 검색",
@@ -2364,6 +2465,8 @@
 		"Open Link in New Tab": "새 탭에서 링크 열기",
 		"Open Link in New Window": "새 윈도우에서 링크 열기",
 		"Open Link in New Private Space": "새 개인정보 보호 스페이스에서 링크 열기",
+		"Open Link in Split View": "분할 보기에서 링크 열기",
+		"Open Link in Little Window": "작은 창에서 링크 열기",
 		"Unlock %@": "%@ 잠금 해제",
 		"Unlock Folder…": "폴더 잠금 해제…",
 		"Lock Folder…": "폴더 잠그기…",
@@ -2378,6 +2481,11 @@
 		"Added Lilo to Claude Desktop: quit and reopen Claude to load it": "Claude Desktop에 Lilo가 추가되었습니다. Claude를 종료하고 다시 열면 로드됩니다",
 		"Added Lilo to Cursor": "Cursor에 Lilo 추가됨",
 		"Added Lilo to Codex": "Codex에 Lilo 추가됨",
+		"Added Lilo to Zed": "Zed에 Lilo 추가됨",
+		"Added Lilo to VS Code": "VS Code에 Lilo 추가됨",
+		"Added Lilo to OpenCode": "OpenCode에 Lilo 추가됨",
+		"Added Lilo to Gemini CLI": "Gemini CLI에 Lilo 추가됨",
+		"Removed Lilo": "Lilo 제거됨",
 		"Lilo could not read %@: add this server to it yourself: %@": "Lilo가 %@ 파일을 읽을 수 없습니다. 다음 서버를 직접 추가하세요: %@",
 		"Stop Agents": "에이전트 중단",
 		"Delete %@ and its %d tabs?": {"one": "%@ 및 탭 %d개를 삭제하겠습니까?", "other": "%@ 및 탭 %d개를 삭제하겠습니까?"},
@@ -2452,11 +2560,14 @@
 		"%@ did not match its checksum and was not installed.": "%@의 체크섬이 일치하지 않아 설치하지 않았습니다.",
 		"%@ needs Node.js: install it from nodejs.org, then try again.": "%@에는 Node.js가 필요합니다. nodejs.org에서 설치한 후 다시 시도하세요.",
 		"%@ needs uv: install it from astral.sh/uv, then try again.": "%@에는 uv가 필요합니다. astral.sh/uv에서 설치한 후 다시 시도하세요.",
+		"%@ must be the full path of an executable file: %@": "%@에는 실행 파일의 전체 경로가 필요합니다: %@",
+		"%@ has an environment line that is not NAME=value: %@": "%@에 NAME=값 형식이 아닌 환경 줄이 있습니다: %@",
 		"Choose": "선택",
 		"New Conversation": "새 대화",
 		"Screenshot of %@": "%@ 스크린샷",
 		"Selection from %@": "%@에서 선택한 내용",
 		"The agent stopped (code %d).": "에이전트가 중지되었습니다(코드 %d).",
+		"The agent did not answer in time.": "에이전트가 제시간에 응답하지 않았습니다.",
 		"This agent is no longer in the ACP registry.": "이 에이전트는 더 이상 ACP 레지스트리에 없습니다.",
 		"The agent stopped.": "에이전트가 중지되었습니다.",
 		"The agent is not running.": "에이전트가 실행 중이 아닙니다.",
@@ -2467,7 +2578,8 @@
 		"Show Pages": "페이지 보기",
 		"Hide Pages": "페이지 숨기기",
 		"Close Conversation": "대화 닫기",
-		"Pasted image": "붙여넣은 이미지"
+		"Pasted image": "붙여넣은 이미지",
+		"Copied Lilo's entry": "Lilo 항목을 복사했습니다"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -2691,9 +2803,14 @@
 			"notice": {
 				"restored": "파일을 이 시점으로 복원함",
 				"restoreFailed": "파일을 복원할 수 없습니다",
-				"signedIn": "로그인됨"
+				"signedIn": "로그인됨",
+				"switched": "{agent}(으)로 전환했습니다",
+				"handoff": "{agent}(으)로 전환했습니다. 이 대화의 요약이 전달됩니다"
 			},
 			"moreOptions": "추가 옵션",
+			"switchBusy": "응답이 끝나면 선택할 수 있습니다",
+			"switchNote": "새 에이전트에는 전체 기록이 아닌 이 대화의 요약이 전달됩니다.",
+			"openInTab": "탭에서 열기",
 			"signInHint": "에이전트로 로그인하세요. 로그인하면 메시지가 전송됩니다.",
 			"branch": "브랜치 {branch}",
 			"jumpToLatest": "최신으로 이동",
@@ -2749,6 +2866,17 @@
 			"registryAgents": "레지스트리",
 			"noMatches": "일치하는 에이전트 없음"
 		},
+		"readiness": {
+			"ready": "준비됨",
+			"needsSignIn": "로그인 필요",
+			"unavailable": "사용할 수 없음",
+			"unverified": "확인하지 못함",
+			"checking": "확인 중...",
+			"check": "지금 확인",
+			"signIn": "로그인",
+			"signInWith": "{method}(으)로 로그인",
+			"model": "모델"
+		},
 		"row": {
 			"untitled": "새 대화",
 			"working": "작업 중",
@@ -2769,6 +2897,11 @@
 			"submit": "답변",
 			"skip": "건너뛰기",
 			"skipped": "건너뜀"
+		},
+		"signInLink": {
+			"open": "새 탭에서 열기",
+			"decline": "열지 않기",
+			"opened": "열림"
 		},
 		"badge": {
 			"title": "에이전트",

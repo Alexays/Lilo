@@ -61,8 +61,18 @@ test("settings under a switch that is off drop out of their group", () => {
   values.agentControlEnabled = "true";
   values.agentsEnabled = "true";
   const shown = sectionGroups("agents", (setting) => !setting.requires || isToggleOn(setting.requires, get));
-  assert.equal(shown.length, 3);
-  assert.deepEqual(shown[0].settings, ["agentsEnabled", "agentsNotifyDone", "agentSystemPrompt", "agentSystemPromptText"]);
+  assert.deepEqual(shown.map((group) => group.groupKey).slice(2), ["settings.groups.agentClients", "settings.groups.agentActivity"]);
+  assert.deepEqual(shown[0].settings, ["agentsEnabled", "agentConversationPlacement", "agentsNotifyDone", "agentSystemPrompt", "agentSystemPromptText", "agentList"]);
+});
+
+test("the background agent host is an agent access switch, off until turned on", () => {
+  const access = sectionGroups("agents").find((group) => group.groupKey === "settings.groups.agentAccess");
+  assert.ok(access?.settings.includes("agentBackgroundHost"));
+  const values: Record<string, string> = {};
+  const get = (key: string, fallback: string) => values[key] ?? fallback;
+  assert.equal(isToggleOn("agentBackgroundHost", get), false);
+  values.agentBackgroundHost = "true";
+  assert.equal(isToggleOn("agentBackgroundHost", get), true);
 });
 
 test("cross-site tracking prevention is a protection switch, on until turned off", () => {

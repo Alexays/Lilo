@@ -34,8 +34,8 @@ enum AgentMCP {
                 if session.isUnanswered { ask(session, control: control) }
                 let text = if session.isRefused {
                     "The user did not allow \(session.clientName) to control Lilo: ask them to allow it, then reconnect the lilo MCP server"
-                } else if control.context?.windows.windows.isEmpty ?? true {
-                    "Lilo has no window to ask the user to allow \(session.clientName) in: ask them to open one, then call the tool again"
+                } else if (control.context?.windows.windows.isEmpty ?? true) || control.backgroundHost.isOn {
+                    "Lilo asked the user in a notification to allow \(session.clientName): ask them to answer it (or to open a Lilo window if its notifications are off), then call the tool again"
                 } else {
                     "Lilo is waiting for the user to allow \(session.clientName): ask them to answer the prompt under Lilo's address bar, then call the tool again"
                 }
@@ -109,7 +109,9 @@ enum AgentMCP {
             let sent = AgentCallSent()
             let work = AgentCallSent.$current.withValue(sent) {
                 Task {
+                    control.callsInFlight += 1
                     defer {
+                        control.callsInFlight -= 1
                         session.tabCalls[callId] = nil
                         control.publishActivity()
                         if let tab { control.sleepWhenIdle(tabNumber: tab) }

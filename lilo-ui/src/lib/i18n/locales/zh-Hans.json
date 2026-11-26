@@ -163,6 +163,7 @@
 			"passwords": "密码",
 			"agentAccess": "使用 Lilo 的智能体",
 			"agentClients": "可使用 Lilo 的应用",
+			"agentActivity": "活动",
 			"lilo": "Lilo",
 			"tabsWindows": "标签页与窗口",
 			"sitePermissions": "网站权限",
@@ -207,6 +208,19 @@
 			"more": "另有 {count} 项。搜索以缩小列表范围。"
 		},
 		"items": {
+			"agentList": {
+				"title": "智能体列表",
+				"description": "提问栏提供的注册表智能体和自定义命令；关闭后将从选择器中移除。",
+				"keywords": "智能体 acp 注册表 自定义 命令 提供方 实例 启用 禁用 选择器"
+			},
+			"customAgent": {
+				"name": "名称",
+				"namePlaceholder": "我的代理",
+				"executable": "命令",
+				"arguments": "参数，每行一个",
+				"environment": "环境，每行 NAME=值",
+				"note": "命令是可执行文件的完整路径，该文件通过标准输入输出使用 Agent Client Protocol。"
+			},
 			"appIcon": {
 				"title": "App 图标",
 				"description": "仅“经典”图标支持 macOS 的深色、色调和透明图标样式。"
@@ -503,6 +517,11 @@
 				"description": "本地文件逐条列出每次调用,绝不包含输入的文字或页面内容。",
 				"keywords": "智能体 日志 历史 审计 操作 回放"
 			},
+			"agentBackgroundHost": {
+				"title": "为智能体保持打开",
+				"description": "关闭最后一个窗口后，Lilo 会留在菜单栏中，智能体仍可使用。你自己标签页中的媒体会停止播放。",
+				"keywords": "智能体 后台 菜单栏 程序坞 窗口 关闭"
+			},
 			"agentAlwaysAllowed": {
 				"title": "始终允许",
 				"description": "智能体在这些网站上操作时无需询问。",
@@ -511,6 +530,11 @@
 			"agentOther": {
 				"title": "其他智能体",
 				"description": "使用 Lilo 配置的其他 MCP 客户端。"
+			},
+			"agentActivity": {
+				"title": "最近的智能体调用",
+				"description": "每个应用最近的调用，最新的在前。打开此页面或刷新时读取。",
+				"keywords": "智能体 日志 历史 审计 操作 最近 调用 活动"
 			},
 			"autoplay": {
 				"title": "自动播放",
@@ -578,6 +602,13 @@
 				"description": "在标签页中与 Claude Code、Codex、Gemini 等智能体对话，使用你自己的订阅。",
 				"keywords": "智能体 AI ACP 聊天 对话 询问 Claude Codex Gemini Copilot"
 			},
+			"agentConversationPlacement": {
+				"title": "会话位置",
+				"description": "从提问栏启动的会话显示的位置。",
+				"keywords": "智能体 会话 询问栏 位置 迷你 标签页 打开",
+				"mini": "迷你会话",
+				"tab": "完整标签页"
+			},
 			"agentsNotifyDone": {
 				"title": "智能体完成时通知",
 				"description": "你未在查看的对话完成时发送通知。",
@@ -641,21 +672,76 @@
 				"claudeCode": "Claude Code",
 				"claudeDesktop": "Claude Desktop",
 				"codex": "Codex",
-				"cursor": "Cursor"
+				"cursor": "Cursor",
+				"zed": "Zed",
+				"vscode": "VS Code",
+				"opencode": "OpenCode",
+				"gemini": "Gemini CLI"
 			},
-			"connect": "连接",
+			"connect": "连接…",
 			"copy": "拷贝配置",
 			"clientDescription": "将 Lilo 添加到其 MCP 服务器。",
 			"revoke": "移除",
+			"repair": "修复",
+			"moreFor": "{client}的更多操作",
+			"removeFrom": "从{client}移除 Lilo…",
+			"sheet": {
+				"addTitle": "将 Lilo 添加到{client}",
+				"repairTitle": "修复{client}中的 Lilo",
+				"removeTitle": "从{client}移除 Lilo",
+				"diff": "Lilo 只会更改这些行。",
+				"runs": "Lilo 将运行此命令。",
+				"unchanged": "此文件不会有任何更改。",
+				"addedLine": "已添加",
+				"removedLine": "已移除",
+				"add": "添加 Lilo",
+				"repair": "修复",
+				"remove": "移除 Lilo",
+				"copy": "拷贝",
+				"copied": "已拷贝",
+				"showTitle": "Lilo 添加到 {client} 的内容",
+				"added": "文件中的这些行属于 Lilo。",
+				"done": "完成"
+			},
 			"status": {
 				"acting": "正在操作",
 				"connected": "已连接",
-				"allowed": "已允许",
-				"notInstalled": "未安装",
-				"ready": "已配置"
+				"allowed": "已允许"
 			},
 			"allowedSeen": "已允许，上次连接 {time}",
-			"readyLine": "已配置。首次连接时 Lilo 会询问你。"
+			"foundLine": "在此 Mac 上",
+			"copyOnlyLine": "在此 Mac 上。其设置文件含有注释：请拷贝 Lilo 的条目。",
+			"connectedSeen": "已连接，上次使用于{time}",
+			"copyEntry": "拷贝条目",
+			"showAdded": "显示 Lilo 添加的内容…",
+			"revealFile": "显示设置文件",
+			"footnote": "未列出不在此 Mac 上的应用。每次打开此页面时 Lilo 都会重新查找。",
+			"permissions": {
+				"act": "在网页上操作",
+				"actLabel": "{client} 在网页上的操作方式",
+				"ask": "先询问",
+				"sites": "在所选网站上",
+				"always": "所有网站",
+				"askLine": "先询问，与所有智能体的默认设置相同。",
+				"sitesLine": "在下方网站上无需询问，但此列表下方列出的操作除外。",
+				"alwaysLine": "无需询问，但此列表下方列出的操作除外。",
+				"askingOff": "在上方的设置中,所有代理的询问均已关闭。",
+				"sitesTitle": "网站",
+				"noSites": "尚无网站。",
+				"addSite": "添加网站…",
+				"addSiteLabel": "添加 {client} 无需询问即可操作的网站",
+				"removeSite": "移除 {site}",
+				"floor": "登录、付款、购买、删除、发布以及向其他网站发送数据时，所有智能体都会先询问。",
+				"floorOff": "询问已关闭：智能体会直接操作，敏感操作也不例外。"
+			}
+		},
+		"agentActivity": {
+			"refresh": "刷新",
+			"open": "打开操作日志",
+			"off": "操作日志已关闭",
+			"offDescription": "Lilo 没有记录智能体的调用。打开后会显示在这里。",
+			"empty": "尚无已记录的调用。",
+			"failed": "失败"
 		},
 		"navGroups": {
 			"tools": "工具"
@@ -771,7 +857,19 @@
 			"sidebar": "在边栏中",
 			"floating": "浮动窗口"
 		},
-		"terminalImportCaption": "可导入 iTerm2 颜色预设 (.itermcolors)、VS Code 颜色主题 (.json) 或 Ghostty 主题文件。"
+		"terminalImportCaption": "可导入 iTerm2 颜色预设 (.itermcolors)、VS Code 颜色主题 (.json) 或 Ghostty 主题文件。",
+		"agentList": {
+			"commands": "命令",
+			"registry": "注册表",
+			"add": "添加命令",
+			"menu": "{name} 的操作",
+			"edit": "编辑"
+		},
+		"agentSheet": {
+			"addTitle": "添加命令",
+			"editTitle": "编辑命令",
+			"add": "添加"
+		}
 	},
 	"nav": {
 		"navigationControls": "导航控制",
@@ -2007,6 +2105,8 @@
 		"Command failed": "命令失败",
 		"Command finished": "命令已完成",
 		"Waiting for your answer": "等待你的答复",
+		"Open for agents": "为智能体保持打开",
+		"Show Lilo": "显示 Lilo",
 		"Reply": "回复",
 		"Send": "发送",
 		"%@ failed with exit code %d after %@.": "%@ 失败，退出码为 %d，用时 %@。",
@@ -2090,6 +2190,7 @@
 		"Space": "空间",
 		"Other Spaces": "其他空间",
 		"Copy URL": "拷贝 URL",
+		"Copy All URLs": "拷贝所有 URL",
 		"Search or enter address": "搜索或输入地址",
 		"Search with %@": "使用 %@ 搜索",
 		"Search Image with %@": "使用 %@ 搜索图片",
@@ -2364,6 +2465,8 @@
 		"Open Link in New Tab": "在新标签页中打开链接",
 		"Open Link in New Window": "在新窗口中打开链接",
 		"Open Link in New Private Space": "在新隐私空间中打开链接",
+		"Open Link in Split View": "在分屏浏览中打开链接",
+		"Open Link in Little Window": "在小窗口中打开链接",
 		"Unlock %@": "解锁“%@”",
 		"Unlock Folder…": "解锁文件夹…",
 		"Lock Folder…": "锁定文件夹…",
@@ -2378,6 +2481,11 @@
 		"Added Lilo to Claude Desktop: quit and reopen Claude to load it": "已将 Lilo 添加到 Claude Desktop：退出并重新打开 Claude 以载入",
 		"Added Lilo to Cursor": "已将 Lilo 添加到 Cursor",
 		"Added Lilo to Codex": "已将 Lilo 添加到 Codex",
+		"Added Lilo to Zed": "已将 Lilo 添加到 Zed",
+		"Added Lilo to VS Code": "已将 Lilo 添加到 VS Code",
+		"Added Lilo to OpenCode": "已将 Lilo 添加到 OpenCode",
+		"Added Lilo to Gemini CLI": "已将 Lilo 添加到 Gemini CLI",
+		"Removed Lilo": "已移除 Lilo",
 		"Lilo could not read %@: add this server to it yourself: %@": "Lilo 无法读取 %@：请自行添加此服务器：%@",
 		"Stop Agents": "停止智能体",
 		"Delete %@ and its %d tabs?": {"one": "删除 %@ 及其 %d 个标签页？", "other": "删除 %@ 及其 %d 个标签页？"},
@@ -2452,11 +2560,14 @@
 		"%@ did not match its checksum and was not installed.": "%@ 的校验和不匹配，未安装。",
 		"%@ needs Node.js: install it from nodejs.org, then try again.": "%@ 需要 Node.js：请从 nodejs.org 安装，然后重试。",
 		"%@ needs uv: install it from astral.sh/uv, then try again.": "%@ 需要 uv：请从 astral.sh/uv 安装，然后重试。",
+		"%@ must be the full path of an executable file: %@": "%@ 必须是可执行文件的完整路径：%@",
+		"%@ has an environment line that is not NAME=value: %@": "%@ 有一行环境设置不是 NAME=值 的形式：%@",
 		"Choose": "选取",
 		"New Conversation": "新建对话",
 		"Screenshot of %@": "%@ 的屏幕快照",
 		"Selection from %@": "%@ 中的所选内容",
 		"The agent stopped (code %d).": "智能体已停止（代码 %d）。",
+		"The agent did not answer in time.": "代理未能及时响应。",
 		"This agent is no longer in the ACP registry.": "此智能体已不在 ACP 注册表中。",
 		"The agent stopped.": "代理已停止。",
 		"The agent is not running.": "代理未在运行。",
@@ -2467,7 +2578,8 @@
 		"Show Pages": "显示页面",
 		"Hide Pages": "隐藏页面",
 		"Close Conversation": "关闭对话",
-		"Pasted image": "粘贴的图片"
+		"Pasted image": "粘贴的图片",
+		"Copied Lilo's entry": "已拷贝 Lilo 的条目"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -2691,9 +2803,14 @@
 			"notice": {
 				"restored": "文件已恢复到此处",
 				"restoreFailed": "无法恢复文件",
-				"signedIn": "已登录"
+				"signedIn": "已登录",
+				"switched": "已切换到 {agent}",
+				"handoff": "已切换到 {agent}，它会收到本对话的摘要"
 			},
 			"moreOptions": "更多选项",
+			"switchBusy": "回复结束后可用",
+			"switchNote": "新智能体会收到本对话的摘要，而不是完整历史。",
+			"openInTab": "在标签页中打开",
 			"signInHint": "请使用智能体登录：登录后即发送你的消息。",
 			"branch": "分支 {branch}",
 			"jumpToLatest": "跳到最新",
@@ -2749,6 +2866,17 @@
 			"registryAgents": "注册表",
 			"noMatches": "没有匹配的智能体"
 		},
+		"readiness": {
+			"ready": "就绪",
+			"needsSignIn": "需要登录",
+			"unavailable": "不可用",
+			"unverified": "无法检查",
+			"checking": "正在检查...",
+			"check": "立即检查",
+			"signIn": "登录",
+			"signInWith": "使用 {method} 登录",
+			"model": "模型"
+		},
 		"row": {
 			"untitled": "新对话",
 			"working": "工作中",
@@ -2769,6 +2897,11 @@
 			"submit": "回答",
 			"skip": "跳过",
 			"skipped": "已跳过"
+		},
+		"signInLink": {
+			"open": "在新标签页中打开",
+			"decline": "不打开",
+			"opened": "已打开"
 		},
 		"badge": {
 			"title": "智能体",

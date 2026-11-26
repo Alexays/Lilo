@@ -1,5 +1,6 @@
 import AppKit
 import Security
+import UserNotifications
 import WebKit
 import os
 
@@ -38,6 +39,7 @@ final class AgentControl {
     var endedTabNumbers: Set<Int> = []
     /// Tabs currently flagged `isAgentControlled`, to clear the ones that left a folder.
     var controlledTabIds: Set<UUID> = []
+    let backgroundHost = AgentBackgroundHost()
     /// Hosts agent tabs of a space no window shows: off screen, transparent, never key, out of
     /// Mission Control, and clickless for the user.
     lazy var parkingWindow: NSWindow = {
@@ -55,6 +57,19 @@ final class AgentControl {
     static var sleepDelay: TimeInterval = 10
     /// Parked tabs put to sleep, woken by the agent's next call on them.
     var sleepingTabIds: Set<UUID> = []
+    /// Agent calls running, across sessions. While any runs, App Nap stays off: a hidden Lilo would stretch
+    /// the call's timers and script round trips. The Mac can still idle-sleep, and nothing is held between calls.
+    var callsInFlight = 0 {
+        didSet {
+            if callsInFlight > 0, napActivity == nil {
+                napActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "An agent call is running")
+            } else if callsInFlight == 0, let napActivity {
+                ProcessInfo.processInfo.endActivity(napActivity)
+                self.napActivity = nil
+            }
+        }
+    }
+    private(set) var napActivity: NSObjectProtocol?
     /// Tabs a `performance` profile records, which never sleep: it spans the calls between its start and its stop.
     var profilingTabIds: Set<UUID> = []
     /// The per-call record of what agents did, in the app's support folder.
@@ -264,6 +279,7 @@ final class AgentControl {
         var clients = allowedClients
         clients[name] = nil
         saveAllowedClients(clients)
+        setClientPermission(AgentClientConfig.Client(clientName: name)?.rawValue ?? name, AgentClientPermission())
         forgetProfileGrants(of: name)
         for session in sessions where session.clientName == name {
             session.connection.close()
@@ -406,14 +422,29 @@ final class AgentControl {
             }
         }
         #endif
-        guard let windows = context?.windows.windows, !windows.isEmpty else { return .unavailable }
+        guard let context else { return .unavailable }
         let requestId = UUID().uuidString
         let request: [String: Any] = [
             "requestId": requestId, "clientName": Self.displayName(name), "executable": executable, "profileName": profileName ?? "",
             "action": action ?? NSNull()
         ]
-        for window in shows(tabId, among: windows) { window.bridgeRouter.send(event: "agentControlRequested", data: request) }
-        if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        let windows = context.windows.windows
+        if windows.isEmpty || backgroundHost.isOn {
+            // Nothing on screen can ask: the question holds in a notification whose tap opens a window at it,
+            // and waits for the user or expires. With notifications off, nothing can ask at all.
+            // The notification names only the agent: a page's labels and titles stay off the lock screen.
+            let content = UNMutableNotificationContent()
+            content.title = Self.displayName(name)
+            content.body = "Waiting for your answer".localized
+            content.sound = .default
+            content.threadIdentifier = "lilo.agent.consent"
+            content.userInfo = ["agentConsentRequestId": requestId]
+            let notification = UNNotificationRequest(identifier: Self.consentNotificationId(requestId), content: content, trigger: nil)
+            guard await Self.postConsentNotification(notification) else { return .unavailable }
+        } else {
+            for window in shows(tabId, among: windows) { window.bridgeRouter.send(event: "agentControlRequested", data: request) }
+            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in self?.answerConsent(requestId, granted: nil) }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { pendingConsentAnswers[requestId] = ($0, request, tabId) }
@@ -437,6 +468,30 @@ final class AgentControl {
         return [holder]
     }
 
+    /// A consent notification's tap: a window shows the question it carried, asked again in its
+    /// drawer. The question stays held: the user answers it, never the notification itself.
+    func revealConsent(requestId: String) {
+        guard let pending = pendingConsentAnswers[requestId], let context else { return }
+        backgroundHost.leave()
+        if context.windows.windows.isEmpty, let spaceId = context.spaceManager?.spaces.first?.id {
+            context.openWindow(on: spaceId, opening: .nothing)
+        }
+        if !ProcessInfo.isRunningUnderXCTest { NSApp.activate() }
+        for router in shows(pending.tabId, among: context.windows.windows).map(\.bridgeRouter) {
+            router.send(event: "agentControlRequested", data: pending.request)
+        }
+    }
+
+    /// Posts the notification of a question no window could show, false when the user turned Lilo's
+    /// notifications off. The one seam the tests replace, as a test run cannot grant notifications.
+    static var postConsentNotification: @MainActor (sending UNNotificationRequest) async -> Bool = { request in
+        let center = UNUserNotificationCenter.current()
+        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return false }
+        return (try? await center.add(request)) != nil
+    }
+
+    static func consentNotificationId(_ requestId: String) -> String { "lilo.agent.consent.\(requestId)" }
+
     static let asksBeforeActionsKey = "agentAskBeforeActions"
     static let alwaysAllowedSitesKey = "agentAlwaysAllowedSites"
 
@@ -446,39 +501,59 @@ final class AgentControl {
             .flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? []
     }
 
-    /// Asks the user before a click or Enter whose target sends, pays, buys, orders, deletes, transfers, publishes
-    /// or signs up, and before a request the page's cookies sign. `target` locates the control for AgentPage.js's
-    /// `consequential`; `kind` is "click", "enter" or "fetch", whose `label` is the request.
+    /// How each agent acts on pages, by app id, or by agent name when no app is known.
+    var clientPermissions: [String: AgentClientPermission] {
+        AgentClientPermission.decode(context?.settingsStore?.get(AgentClientPermission.settingKey))
+    }
+
+    func setClientPermission(_ key: String, _ permission: AgentClientPermission) {
+        var all = clientPermissions
+        all[key] = permission
+        context?.settingsStore?.set(AgentClientPermission.settingKey, value: AgentClientPermission.encode(all))
+    }
+
+    /// Asks the user before a click or Enter whose target signs in, pays, buys, deletes, publishes, sends or signs
+    /// up, and before a request the page's cookies sign. `target` locates the control for AgentPage.js's
+    /// `consequential`; `kind` is "click", "enter" or "fetch", whose `label` is the request and `sensitive` its class.
     /// True when the user was asked and allowed it.
     @discardableResult
     func approveConsequentialAction(
-        _ kind: String, target: [String: Any] = [:], label: String? = nil, frame: WKFrameInfo?, engine: WKWebViewTab, session: AgentSession
+        _ kind: String, target: [String: Any] = [:], label: String? = nil, sensitive: Bool = false,
+        frame: WKFrameInfo?, engine: WKWebViewTab, session: AgentSession
     ) async throws -> Bool {
         let site = engine.currentURL?.host() ?? ""
         guard asksBeforeActions(on: site) else { return false }
-        var found = label
+        var found = label.map { ($0, sensitive) }
         if found == nil {
             let answer = try await AgentTools.page(engine, "consequential", target, in: frame)
-            found = answer as? String
+            found = Self.classified(answer)
             // Focus inside a frame (an embedded payment form): the frame holding the field says what Enter submits.
             if found == nil, (answer as? [String: Any])?["inFrame"] != nil {
                 for (_, subframe) in await AgentTools.subframes(of: engine) {
-                    found = try? await AgentTools.page(engine, "consequential", target, in: subframe) as? String
+                    found = (try? await AgentTools.page(engine, "consequential", target, in: subframe)).flatMap(Self.classified)
                     if found != nil { break }
                 }
             }
         }
-        guard let label = found else { return false }
-        return try await approve(kind, label: label, site: site, title: engine.currentTitle ?? "", tabId: engine.id, session: session)
+        guard let (label, sensitive) = found else { return false }
+        return try await approve(kind, label: label, sensitive: sensitive, site: site, title: engine.currentTitle ?? "", tabId: engine.id, session: session)
     }
 
-    /// Whether consequential actions on `site` wait for the user: not when they turned asking off, or allow the site.
+    /// Whether a consequential action on `site` may wait for the user: not when they turned asking off, or allow the site.
     func asksBeforeActions(on site: String) -> Bool {
-        context?.settingsStore?.get(Self.asksBeforeActionsKey) != "false" && !alwaysAllowedSites.contains { site == $0 || site.hasSuffix("." + $0) }
+        let globalAsks = context?.settingsStore?.get(Self.asksBeforeActionsKey) != "false"
+        return AgentClientPermission.asks(sensitive: true, site: site, globalAsks: globalAsks, globalSites: alwaysAllowedSites, client: nil)
     }
 
-    /// Asks the user about the action `label` names on `site`; true once allowed.
-    func approve(_ kind: String, label: String, site: String, title: String, tabId: UUID, session: AgentSession) async throws -> Bool {
+    /// Asks the user about the action `label` names on `site` unless the agent's own permissions allow it; true once allowed.
+    func approve(
+        _ kind: String, label: String, sensitive: Bool, site: String, title: String, tabId: UUID, session: AgentSession
+    ) async throws -> Bool {
+        let globalAsks = context?.settingsStore?.get(Self.asksBeforeActionsKey) != "false"
+        let client = clientPermissions[AgentClientConfig.Client(clientName: session.clientName)?.rawValue ?? session.clientName]
+        guard AgentClientPermission.asks(
+            sensitive: sensitive, site: site, globalAsks: globalAsks, globalSites: alwaysAllowedSites, client: client
+        ) else { return false }
         let action = ["kind": kind, "label": label, "site": site, "tab": title]
         switch await askAboutAction(action, tabId: tabId, session: session) {
         case .allowed:
@@ -491,6 +566,12 @@ final class AgentControl {
         case .unavailable:
             throw Self.unavailableConsentError
         }
+    }
+
+    /// The label of a control the page classifier flagged, and whether the action is sensitive.
+    static func classified(_ answer: Any?) -> (String, Bool)? {
+        guard let flagged = answer as? [String: Any], let label = flagged["label"] as? String else { return nil }
+        return (label, flagged["sensitive"] as? Bool ?? true)
     }
 
     /// Asks about an action on `engine`'s page in the window holding it, where its agent's conversation row turns amber
@@ -537,7 +618,7 @@ final class AgentControl {
 
     /// `needs_user` for a question no window could show.
     static var unavailableConsentError: AgentToolError {
-        AgentToolError("Lilo has no window to ask the user in: ask them to open one, then call again", code: "needs_user", consent: .unavailable)
+        AgentToolError("Lilo has no window to ask the user in and its notifications are off: ask them to open a Lilo window, then call again", code: "needs_user", consent: .unavailable)
     }
 
     /// The user's answer from a window's drawer, nil when nobody answered: the others drop the same question.
@@ -551,6 +632,7 @@ final class AgentControl {
         for window in context?.windows.windows ?? [] {
             window.bridgeRouter.send(event: "permissionRequestClosed", data: ["requestId": requestId])
         }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.consentNotificationId(requestId)])
         answer.resume(returning: granted.map { $0 ? .allowed : .denied } ?? .expired)
     }
 

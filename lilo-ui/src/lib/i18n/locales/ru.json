@@ -163,6 +163,7 @@
 			"passwords": "Пароли",
 			"agentAccess": "Агенты, использующие Lilo",
 			"agentClients": "Приложения, которые могут использовать Lilo",
+			"agentActivity": "Активность",
 			"lilo": "Lilo",
 			"tabsWindows": "Вкладки и окна",
 			"sitePermissions": "Разрешения сайтов",
@@ -207,6 +208,19 @@
 			"more": "Ещё: {count}. Используйте поиск, чтобы сократить список."
 		},
 		"items": {
+			"agentList": {
+				"title": "Список агентов",
+				"description": "Агенты из реестра и собственные команды, которые предлагает панель вопросов; выключенный покидает выбор.",
+				"keywords": "агенты acp реестр своя команда провайдер экземпляр включить выключить выбор"
+			},
+			"customAgent": {
+				"name": "Название",
+				"namePlaceholder": "Мой агент",
+				"executable": "Команда",
+				"arguments": "Аргументы, по одному в строке",
+				"environment": "Окружение, ИМЯ=значение в строке",
+				"note": "Команда — полный путь к исполняемому файлу, который говорит на Agent Client Protocol через стандартный ввод и вывод."
+			},
 			"appIcon": {
 				"title": "Значок приложения",
 				"description": "Только классический значок поддерживает тёмный, тонированный и прозрачный стили macOS."
@@ -503,6 +517,11 @@
 				"description": "Локальный файл перечисляет каждый вызов, но не введённый текст и не содержимое страниц.",
 				"keywords": "агент журнал история аудит действия воспроизведение"
 			},
+			"agentBackgroundHost": {
+				"title": "Оставаться открытым для агентов",
+				"description": "После закрытия последнего окна Lilo остаётся в строке меню, и агенты могут продолжать им пользоваться. Медиа в ваших вкладках останавливается.",
+				"keywords": "агент фон строка меню dock окно закрыть"
+			},
 			"agentAlwaysAllowed": {
 				"title": "Всегда разрешено",
 				"description": "На этих сайтах агенты действуют без подтверждения.",
@@ -511,6 +530,11 @@
 			"agentOther": {
 				"title": "Другие агенты",
 				"description": "Любой другой MCP-клиент с конфигурацией Lilo."
+			},
+			"agentActivity": {
+				"title": "Недавние вызовы агентов",
+				"description": "Последние вызовы каждого приложения, сначала новые. Читаются при открытии этой страницы или обновлении.",
+				"keywords": "агент журнал история аудит действия недавние вызовы активность"
 			},
 			"autoplay": {
 				"title": "Автовоспроизведение",
@@ -578,6 +602,13 @@
 				"description": "Общайтесь с Claude Code, Codex, Gemini и другими агентами во вкладке, используя свои подписки.",
 				"keywords": "агент ии ai acp чат разговор спросить claude codex gemini copilot"
 			},
+			"agentConversationPlacement": {
+				"title": "Размещение бесед",
+				"description": "Где появляется беседа, начатая в строке запроса.",
+				"keywords": "агент беседа панель вопрос размещение мини вкладка открыть",
+				"mini": "Мини-беседа",
+				"tab": "Отдельная вкладка"
+			},
 			"agentsNotifyDone": {
 				"title": "Уведомлять, когда агент закончит",
 				"description": "Уведомление, когда завершается разговор, который вы сейчас не смотрите.",
@@ -641,21 +672,76 @@
 				"claudeCode": "Claude Code",
 				"claudeDesktop": "Claude Desktop",
 				"codex": "Codex",
-				"cursor": "Cursor"
+				"cursor": "Cursor",
+				"zed": "Zed",
+				"vscode": "VS Code",
+				"opencode": "OpenCode",
+				"gemini": "Gemini CLI"
 			},
-			"connect": "Подключить",
+			"connect": "Подключить…",
 			"copy": "Скопировать конфигурацию",
 			"clientDescription": "Добавляет Lilo к его MCP-серверам.",
 			"revoke": "Убрать",
+			"repair": "Исправить",
+			"moreFor": "Другие действия для {client}",
+			"removeFrom": "Удалить Lilo из {client}…",
+			"sheet": {
+				"addTitle": "Добавить Lilo в {client}",
+				"repairTitle": "Исправить Lilo в {client}",
+				"removeTitle": "Удалить Lilo из {client}",
+				"diff": "Lilo изменит только эти строки.",
+				"runs": "Lilo выполнит эту команду.",
+				"unchanged": "В этом файле ничего не изменится.",
+				"addedLine": "Добавлено",
+				"removedLine": "Удалено",
+				"add": "Добавить Lilo",
+				"repair": "Исправить",
+				"remove": "Удалить Lilo",
+				"copy": "Скопировать",
+				"copied": "Скопировано",
+				"showTitle": "Что Lilo добавил в {client}",
+				"added": "Эти строки файла принадлежат Lilo.",
+				"done": "Готово"
+			},
 			"status": {
 				"acting": "Выполняет действие",
 				"connected": "Подключён",
-				"allowed": "Разрешён",
-				"notInstalled": "Не установлен",
-				"ready": "Настроен"
+				"allowed": "Разрешён"
 			},
 			"allowedSeen": "Разрешён, последний раз {time}",
-			"readyLine": "Настроено. Lilo спросит вас при первом подключении."
+			"foundLine": "На этом Mac",
+			"copyOnlyLine": "На этом Mac. В файле настроек есть комментарии: скопируйте запись Lilo.",
+			"connectedSeen": "Подключено, последнее использование {time}",
+			"copyEntry": "Скопировать запись",
+			"showAdded": "Показать, что добавил Lilo…",
+			"revealFile": "Показать файл настроек",
+			"footnote": "Приложения, которых нет на этом Mac, не показаны. Lilo ищет снова при открытии этой страницы.",
+			"permissions": {
+				"act": "Действия на страницах",
+				"actLabel": "Как {client} действует на страницах",
+				"ask": "Сначала спрашивать",
+				"sites": "На выбранных сайтах",
+				"always": "Везде",
+				"askLine": "Сначала спрашивает, как любой агент по умолчанию.",
+				"sitesLine": "Без вопросов на сайтах ниже, кроме действий, перечисленных под этим списком.",
+				"alwaysLine": "Без вопросов, кроме действий, перечисленных под этим списком.",
+				"askingOff": "Вопросы отключены для всех агентов в настройке выше.",
+				"sitesTitle": "Сайты",
+				"noSites": "Сайтов пока нет.",
+				"addSite": "Добавить сайт…",
+				"addSiteLabel": "Добавить сайт, на котором {client} может действовать без вопросов",
+				"removeSite": "Удалить {site}",
+				"floor": "Вход, оплата, покупка, удаление, публикация и отправка данных на другой сайт всегда требуют вопроса, для любого агента.",
+				"floorOff": "Вопросы отключены: агенты действуют без вопросов, включая чувствительные действия."
+			}
+		},
+		"agentActivity": {
+			"refresh": "Обновить",
+			"open": "Открыть журнал действий",
+			"off": "Журнал действий выключен",
+			"offDescription": "Lilo не записывает вызовы агентов. Включите журнал, чтобы видеть их здесь.",
+			"empty": "Записанных вызовов пока нет.",
+			"failed": "Ошибка"
 		},
 		"navGroups": {
 			"tools": "Инструменты"
@@ -771,7 +857,19 @@
 			"sidebar": "На боковой панели",
 			"floating": "Плавающее окно"
 		},
-		"terminalImportCaption": "Импорт принимает цветовой пресет iTerm2 (.itermcolors), цветовую тему VS Code (.json) или файл темы Ghostty."
+		"terminalImportCaption": "Импорт принимает цветовой пресет iTerm2 (.itermcolors), цветовую тему VS Code (.json) или файл темы Ghostty.",
+		"agentList": {
+			"commands": "Команды",
+			"registry": "Реестр",
+			"add": "Добавить команду",
+			"menu": "Действия для {name}",
+			"edit": "Изменить"
+		},
+		"agentSheet": {
+			"addTitle": "Добавить команду",
+			"editTitle": "Изменить команду",
+			"add": "Добавить"
+		}
 	},
 	"nav": {
 		"navigationControls": "Навигация",
@@ -2007,6 +2105,8 @@
 		"Command failed": "Команда завершилась с ошибкой",
 		"Command finished": "Команда завершена",
 		"Waiting for your answer": "Ожидает вашего ответа",
+		"Open for agents": "Открыт для агентов",
+		"Show Lilo": "Показать Lilo",
 		"Reply": "Ответить",
 		"Send": "Отправить",
 		"%@ failed with exit code %d after %@.": "%@: ошибка с кодом %d через %@.",
@@ -2090,6 +2190,7 @@
 		"Space": "Пространство",
 		"Other Spaces": "Другие пространства",
 		"Copy URL": "Скопировать URL",
+		"Copy All URLs": "Скопировать все URL",
 		"Search or enter address": "Поиск или ввод адреса",
 		"Search with %@": "Искать в %@",
 		"Search Image with %@": "Искать изображение в %@",
@@ -2364,6 +2465,8 @@
 		"Open Link in New Tab": "Открыть ссылку в новой вкладке",
 		"Open Link in New Window": "Открыть ссылку в новом окне",
 		"Open Link in New Private Space": "Открыть ссылку в новом приватном пространстве",
+		"Open Link in Split View": "Открыть ссылку в разделённом виде",
+		"Open Link in Little Window": "Открыть ссылку в мини-окне",
 		"Unlock %@": "Разблокировать %@",
 		"Unlock Folder…": "Разблокировать папку…",
 		"Lock Folder…": "Заблокировать папку…",
@@ -2378,6 +2481,11 @@
 		"Added Lilo to Claude Desktop: quit and reopen Claude to load it": "Lilo добавлен в Claude Desktop: закройте и снова откройте Claude для применения",
 		"Added Lilo to Cursor": "Lilo добавлен в Cursor",
 		"Added Lilo to Codex": "Lilo добавлен в Codex",
+		"Added Lilo to Zed": "Lilo добавлен в Zed",
+		"Added Lilo to VS Code": "Lilo добавлен в VS Code",
+		"Added Lilo to OpenCode": "Lilo добавлен в OpenCode",
+		"Added Lilo to Gemini CLI": "Lilo добавлен в Gemini CLI",
+		"Removed Lilo": "Lilo удалён",
 		"Lilo could not read %@: add this server to it yourself: %@": "Lilo не удалось прочитать %@: добавьте этот сервер вручную: %@",
 		"Stop Agents": "Остановить агентов",
 		"Delete %@ and its %d tabs?": {"one": "Удалить %@ и %d вкладку?", "few": "Удалить %@ и %d вкладки?", "many": "Удалить %@ и %d вкладок?", "other": "Удалить %@ и %d вкладки?"},
@@ -2452,11 +2560,14 @@
 		"%@ did not match its checksum and was not installed.": "%@ не совпал с контрольной суммой и не был установлен.",
 		"%@ needs Node.js: install it from nodejs.org, then try again.": "Для %@ нужен Node.js: установите его с nodejs.org и повторите попытку.",
 		"%@ needs uv: install it from astral.sh/uv, then try again.": "Для %@ нужен uv: установите его с astral.sh/uv и повторите попытку.",
+		"%@ must be the full path of an executable file: %@": "%@ должен быть полным путём к исполняемому файлу: %@",
+		"%@ has an environment line that is not NAME=value: %@": "В %@ есть строка окружения не вида ИМЯ=значение: %@",
 		"Choose": "Выбрать",
 		"New Conversation": "Новый разговор",
 		"Screenshot of %@": "Снимок экрана: %@",
 		"Selection from %@": "Выделение: %@",
 		"The agent stopped (code %d).": "Агент остановился (код %d).",
+		"The agent did not answer in time.": "Агент не ответил вовремя.",
 		"This agent is no longer in the ACP registry.": "Этого агента больше нет в реестре ACP.",
 		"The agent stopped.": "Агент остановился.",
 		"The agent is not running.": "Агент не запущен.",
@@ -2467,7 +2578,8 @@
 		"Show Pages": "Показать страницы",
 		"Hide Pages": "Скрыть страницы",
 		"Close Conversation": "Закрыть разговор",
-		"Pasted image": "Вставленное изображение"
+		"Pasted image": "Вставленное изображение",
+		"Copied Lilo's entry": "Запись Lilo скопирована"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -2691,9 +2803,14 @@
 			"notice": {
 				"restored": "Файлы восстановлены до этого места",
 				"restoreFailed": "Не удалось восстановить файлы",
-				"signedIn": "Вход выполнен"
+				"signedIn": "Вход выполнен",
+				"switched": "Переключено на {agent}",
+				"handoff": "Переключено на {agent}: он получит краткое изложение этого разговора"
 			},
 			"moreOptions": "Другие параметры",
+			"switchBusy": "Доступно после завершения ответа",
+			"switchNote": "Новый агент получит краткое изложение этого разговора, а не всю историю.",
+			"openInTab": "Открыть во вкладке",
 			"signInHint": "Войдите через агента: сообщение отправится, как только вы войдёте.",
 			"branch": "Ветка {branch}",
 			"jumpToLatest": "К последним",
@@ -2749,6 +2866,17 @@
 			"registryAgents": "Реестр",
 			"noMatches": "Нет подходящих агентов"
 		},
+		"readiness": {
+			"ready": "Готов",
+			"needsSignIn": "Требуется вход",
+			"unavailable": "Недоступен",
+			"unverified": "Не удалось проверить",
+			"checking": "Проверка...",
+			"check": "Проверить сейчас",
+			"signIn": "Войти",
+			"signInWith": "Войти через {method}",
+			"model": "Модель"
+		},
 		"row": {
 			"untitled": "Новый разговор",
 			"working": "Работает",
@@ -2769,6 +2897,11 @@
 			"submit": "Ответить",
 			"skip": "Пропустить",
 			"skipped": "Пропущено"
+		},
+		"signInLink": {
+			"open": "Открыть в новой вкладке",
+			"decline": "Не открывать",
+			"opened": "Открыто"
 		},
 		"badge": {
 			"title": "Агенты",

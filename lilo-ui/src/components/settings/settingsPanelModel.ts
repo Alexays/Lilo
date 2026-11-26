@@ -108,14 +108,18 @@ export type SettingId =
   | "checkExtensionUpdates"
   | "passwordManager"
   | "agentsEnabled"
+  | "agentConversationPlacement"
   | "agentsNotifyDone"
   | "agentSystemPrompt"
   | "agentSystemPromptText"
+  | "agentList"
   | "agentControl"
   | "agentAskBeforeActions"
   | "agentActionLog"
+  | "agentBackgroundHost"
   | "agentAlwaysAllowed"
   | "agentOther"
+  | "agentActivity"
   | "processManager"
   | "diagnostics"
   | "designSystem"
@@ -171,6 +175,7 @@ export const SETTING_TOGGLES: Partial<Record<SettingId, { key: string; fallback:
   agentAskBeforeActions: { key: "agentAskBeforeActions", fallback: true },
   agentActionLog: { key: "agentActionLog", fallback: true },
   stitchWebTabs: { key: "stitchWebTabs", fallback: false },
+  agentBackgroundHost: { key: "agentBackgroundHost", fallback: false },
   developMenu: { key: "showDevelopMenu", fallback: true },
 };
 
@@ -243,14 +248,18 @@ export const SETTINGS: SettingModel[] = [
   { id: "checkExtensionUpdates", section: "extensions", groupKey: "settings.groups.updates" },
   { id: "passwordManager", section: "extensions", groupKey: "settings.groups.passwords" },
   { id: "agentsEnabled", section: "agents", groupKey: "settings.groups.agentConversations" },
+  { id: "agentConversationPlacement", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
   { id: "agentsNotifyDone", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
   { id: "agentSystemPrompt", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
   { id: "agentSystemPromptText", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
+  { id: "agentList", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
   { id: "agentControl", section: "agents", groupKey: "settings.groups.agentAccess" },
   { id: "agentAskBeforeActions", section: "agents", groupKey: "settings.groups.agentAccess", requires: "agentControl" },
   { id: "agentActionLog", section: "agents", groupKey: "settings.groups.agentAccess", requires: "agentControl" },
+  { id: "agentBackgroundHost", section: "agents", groupKey: "settings.groups.agentAccess", requires: "agentControl" },
   { id: "agentAlwaysAllowed", section: "agents", groupKey: "settings.groups.agentAccess", requires: "agentControl" },
   { id: "agentOther", section: "agents", groupKey: "settings.groups.agentClients", requires: "agentControl" },
+  { id: "agentActivity", section: "agents", groupKey: "settings.groups.agentActivity", requires: "agentControl" },
   { id: "stitchWebTabs", section: "advanced", groupKey: "settings.groups.webEngine" },
   { id: "developMenu", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "processManager", section: "advanced", groupKey: "settings.groups.tools" },

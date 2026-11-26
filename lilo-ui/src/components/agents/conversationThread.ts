@@ -3,6 +3,7 @@ import {
 	addNotice,
 	addPermissionRequest,
 	addQuestion,
+	addSignInLink,
 	addUserPrompt,
 	applyUpdate,
 	configOptions,
@@ -12,6 +13,7 @@ import {
 	endTurn,
 	resolvePermission,
 	resolveQuestion,
+	resolveSignInLink,
 	type QuestionAnswer,
 	type SessionUpdate,
 	type ToolCallFields,
@@ -106,12 +108,20 @@ export function apply(conversation: OpenConversation, update: BridgeConversation
 		case "lilo_question":
 			addQuestion(thread, String(update.requestId), String(update.message ?? ""), update.requestedSchema, typeof update.toolCallId === "string" ? update.toolCallId : undefined);
 			break;
-		case "lilo_permission_resolved":
-			// A question settles with the form's answer; one the agent dropped settles as cancelled.
-			if (update.answer || thread.items.some((item) => item.kind === "question" && item.requestId === String(update.requestId)))
-				resolveQuestion(thread, String(update.requestId), (update.answer as QuestionAnswer | undefined) ?? { action: "cancel" });
-			else resolvePermission(thread, String(update.requestId), typeof update.optionId === "string" ? update.optionId : "");
+		case "lilo_sign_in_link":
+			addSignInLink(thread, String(update.requestId), String(update.message ?? ""), String(update.host ?? ""), String(update.path ?? ""));
 			break;
+		case "lilo_permission_resolved": {
+			// A question settles with the form's answer; a sign-in link with its consent; one the agent dropped settles as cancelled.
+			const requestId = String(update.requestId);
+			const answer = (update.answer as QuestionAnswer | undefined) ?? { action: "cancel" };
+			if (thread.items.some((item) => item.kind === "signInLink" && item.requestId === requestId))
+				resolveSignInLink(thread, requestId, answer);
+			else if (update.answer || thread.items.some((item) => item.kind === "question" && item.requestId === requestId))
+				resolveQuestion(thread, requestId, answer);
+			else resolvePermission(thread, requestId, typeof update.optionId === "string" ? update.optionId : "");
+			break;
+		}
 		case "lilo_notice":
 			addNotice(thread, String(update.notice ?? ""));
 			if (update.notice === "signedIn") conversation.signingIn = null;
@@ -122,6 +132,7 @@ export function apply(conversation: OpenConversation, update: BridgeConversation
 		case "lilo_error":
 			// A failed turn drops the prompts queued behind it: they no longer wait for anything.
 			for (const item of thread.items) if (item.kind === "user") delete item.queued;
+			conversation.queued = 0;
 			thread.turnStartedAt = null;
 			conversation.error = String(update.message ?? "");
 			conversation.signingIn = null;
@@ -151,6 +162,18 @@ export function apply(conversation: OpenConversation, update: BridgeConversation
 			conversation.error = null;
 			conversation.authMethods = [];
 			conversation.signingIn = null;
+			break;
+		case "lilo_agent":
+			// The agent changed between turns: its pickers and commands come back with its next session.
+			conversation.agentId = String(update.agentId ?? conversation.agentId);
+			conversation.modes = [];
+			thread.modeId = null;
+			thread.configOptions = [];
+			thread.commands = [];
+			conversation.error = null;
+			conversation.authMethods = [];
+			conversation.signingIn = null;
+			addNotice(thread, update.handoff ? "handoff" : "switched", conversation.agentId);
 			break;
 		case "lilo_queued":
 			conversation.queued = Number(update.count ?? 0);

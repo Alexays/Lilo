@@ -93,7 +93,9 @@ with the Node.js version `.nvmrc` pins.
 
 Without signing setup, every build is ad-hoc signed. It runs on the Mac that built it, but macOS
 asks again for camera, microphone and keychain access after each rebuild, and the helper that keeps
-the Mac awake with the lid closed stays off.
+the Mac awake with the lid closed stays off. The hardened runtime is also off in this case: its
+library validation rejects the ad-hoc signed frameworks the bundle embeds, which crashes the app
+in dyld on launch.
 
 To sign with a stable identity (a free Apple ID's Personal Team is enough), copy
 `Makefile.local.example` to `Makefile.local` and set `LILO_DEBUG_TEAM_ID`. The file is git-ignored
@@ -175,6 +177,7 @@ only makes the French reference tables stale, which warns.
 | `make ext-bridge-test` | extension bridge TypeScript tests |
 | `make hooks-test` | commit-message validation and real Git hook/range checks in temporary repositories |
 | `make perf-summary-test` | tests of the performance recording summary and comparison script |
+| `make agent-eval-test` | tests of the fixture agent tasks' server and grading (no browser, no model); `make agent-eval` runs them with Claude Code against the Debug app |
 | `make lint-commit-message` | checks a commit header or PR title read from stdin |
 | `make lint-commits` | checks non-merge commit headers in `BASE..COMMIT_HEAD` (default `origin/main..HEAD`) |
 | `make release-status` | pending release notes, changelog and app version consistency |
