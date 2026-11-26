@@ -1,3 +1,3 @@
 kind: Changed
-body: Web tabs on Stitch open faster, go back and forward without reloading the page, no longer freeze on heavy pages, keep scrolling while a page is busy, lay out multi-column text, draw SVG patterns, masks and markers, support WebGL 2, and use less energy while hidden or still
+body: Web tabs on Stitch open faster, go back and forward without reloading the page, no longer freeze on heavy pages or when a tab is shown again, keep scrolling while a page is busy, lay out multi-column text, draw SVG patterns, masks and markers, support WebGL 2, and use less energy while hidden or still
 time: 2026-11-26T00:58:01.016354+01:00
