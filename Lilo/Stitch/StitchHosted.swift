@@ -170,15 +170,15 @@ private let logger = Logger(liloCategory: "stitch")
         }
     }
 
-    /// A tagged call ended: an extension's load, or the profile's build (tag 0), which failed.
+    /// A tagged call ended: an extension's load, or the profile's build (tag 0).
     private func done(_ event: StitchEvent) {
-        let error = unsafe String(event.error.message)
+        let failed = unsafe event.error.domain != UInt32(STITCH_ERROR_DOMAIN_NONE)
         guard let id = unsafe extensionLoads.removeValue(forKey: event.id) else {
-            if unsafe event.id == 0 { logger.error("stitch profile could not be built: \(error, privacy: .public)") }
+            if unsafe event.id == 0, failed { logger.error("stitch profile could not be built: \(unsafe String(event.error.message), privacy: .public)") }
             return
         }
-        guard unsafe event.error.domain == UInt32(STITCH_ERROR_DOMAIN_NONE) else {
-            logger.error("stitch extension load \(id, privacy: .public): \(error, privacy: .public)")
+        guard !failed else {
+            logger.error("stitch extension load \(id, privacy: .public): \(unsafe String(event.error.message), privacy: .public)")
             extensions[id] = nil
             return
         }

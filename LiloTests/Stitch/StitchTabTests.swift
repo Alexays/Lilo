@@ -222,6 +222,17 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNil(window.tabManager.stitchTabs.view(for: popup.id), "closing the tab ends its page")
     }
 
+    func testABuiltProfileLogsNoError() async throws {
+        let log = try LogStream(category: "stitch")
+        _ = try await log.mark()
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" }
+        XCTAssertTrue(loaded)
+        let logged = try await log.mark()
+        XCTAssertFalse(logged.contains("could not be built"), "a profile built without error logs none, got \(logged)")
+    }
+
     func testAStitchTabShowsItsPagesIconFromTheSharedFaviconCache() async throws {
         let window = try makeWindow(stitch: true)
         for path in ["/icon", "/scripted-icon", "/"] {
