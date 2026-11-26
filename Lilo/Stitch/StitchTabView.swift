@@ -6,7 +6,7 @@ import QuartzCore
 import StitchC
 
 /// A web tab on Stitch: its page runs in a sandboxed helper of its profile's session, Stitch draws it in layers under
-/// this view's, on a display link that runs only while the shown page draws, and the view sends it the user's input.
+/// this view's, on a display link that runs only while the shown page draws, and the view Stitch attaches takes the user's input.
 @MainActor
 final class StitchTabView: NSView {
     let id: UUID
@@ -83,15 +83,6 @@ final class StitchTabView: NSView {
     /// The interface showing this page in one of its elements: it sizes the page, sets its lifecycle, routes its input
     /// and attaches the page to a view of its own.
     private(set) weak var embedder: ChromeView?
-    /// The left button went down with Control, AppKit's secondary click: the page gets the right button until it is up.
-    private var controlClick = false
-    /// While the system's key bindings run for a key down: the key, sent before the first text they give, and the
-    /// editor commands they give, joined by ',', kept across keys so a key allocates nothing.
-    private var pendingKey: NSEvent?
-    private var keyCommands = ""
-    /// The input method's marked text, and its last caret box in this view for when the page gives none.
-    private var markedText = ""
-    private var markedRect = NSRect(x: 0, y: 0, width: 0, height: 20)
     var pasteboard = NSPasteboard.general
     private static let logger = Logger(liloCategory: "stitch-tab")
 
@@ -108,7 +99,6 @@ final class StitchTabView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     private var scale: CGFloat { unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
@@ -370,7 +360,6 @@ final class StitchTabView: NSView {
                 if devTools.highlight.frame != layer.bounds { devTools.highlight.frame = layer.bounds }
             }
         }
-        readWake()
     }
 
     /// A dialog the page's script waits on, or the confirmation to post a form again on a reload or a move through the
@@ -447,36 +436,7 @@ final class StitchTabView: NSView {
         onOpen?(self, url, request, disposition == STITCH_DISPOSITION_BACKGROUND_TAB.rawValue, isUser)
     }
 
-    // MARK: Pointer title and text input
-
-    /// Shows the title of the element under the pointer as the view's tooltip once it changes, and has the input method
-    /// read the focused field's geometry again once it changes.
-    private func readWake() {
-        var wake: StitchWake?
-        run { wake = try page?.wake() }
-        guard let wake, let page else { return }
-        if wake.changed & STITCH_WAKE_CHANGED_TEXT_INPUT != 0 {
-            var state: StitchTextInput?
-            run { try unsafe state = page.textInput() }
-            // The focus left the field: the page ended the composition. A field still focused may lag behind a new one.
-            if !markedText.isEmpty, unsafe state?.editable ?? 0 == 0 {
-                markedText = ""
-                inputContext?.discardMarkedText()
-            }
-            inputContext?.invalidateCharacterCoordinates()
-        }
-        guard wake.title_changed != 0 else { return }
-        var tip = ""
-        run { tip = try page.pointerTitle() }
-        if toolTip ?? "" != tip { toolTip = tip.isEmpty ? nil : tip }
-    }
-
     // MARK: Visibility and size
-
-    // Stitch follows the attached view's size, scale, occlusion and key window itself; these it cannot observe.
-    override func viewDidMoveToWindow() { updateVisibility() }
-    override func viewDidHide() { updateVisibility() }
-    override func viewDidUnhide() { updateVisibility() }
 
     override func viewDidChangeEffectiveAppearance() { layer?.backgroundColor = NSColor.textBackgroundColor.cgColor }
 
@@ -512,7 +472,7 @@ final class StitchTabView: NSView {
         isPreparingEmbed = false
         embedder = nil
         attachPage()
-        updateVisibility()
+        run { try page?.hostChanged() }
     }
 
     /// Attached to this view, the page follows it, an unshown one hidden as a WebKit tab in no window, which an agent
@@ -526,17 +486,11 @@ final class StitchTabView: NSView {
         }
     }
 
-    /// The visibility a page starts with: hidden unless shown, focused while the view has the key window's keyboard
-    /// focus.
+    /// The visibility a page starts with: hidden unless shown, focused while the view or the page's has the key window's
+    /// keyboard focus.
     private func pageVisibility() -> UInt32 {
         guard isShown else { return UInt32(STITCH_VISIBILITY_HIDDEN) }
-        return UInt32(unsafe window?.firstResponder === self && window?.isKeyWindow == true ? STITCH_VISIBILITY_FOCUSED : STITCH_VISIBILITY_VISIBLE)
-    }
-
-    /// The attached page reads this view again.
-    private func updateVisibility() {
-        guard embedder == nil else { return }
-        run { try page?.hostChanged() }
+        return UInt32(unsafe (window?.firstResponder as? NSView)?.isDescendant(of: self) == true && window?.isKeyWindow == true ? STITCH_VISIBILITY_FOCUSED : STITCH_VISIBILITY_VISIBLE)
     }
 
     // MARK: Input
@@ -545,141 +499,6 @@ final class StitchTabView: NSView {
         run { try page?.hostChanged() }
         return true
     }
-
-    override func resignFirstResponder() -> Bool {
-        unmarkText()
-        run { try page?.hostChanged() }
-        return true
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-    }
-
-    override func mouseMoved(with event: NSEvent) { unsafe send(makeInput(STITCH_INPUT_KIND_POINTER_MOVE, event)) }
-    override func mouseExited(with event: NSEvent) { unsafe send(makeInput(STITCH_INPUT_KIND_POINTER_LEAVE, event)) }
-    override func mouseDown(with event: NSEvent) {
-        unsafe window?.makeFirstResponder(self)
-        press(STITCH_INPUT_KIND_POINTER_DOWN, event)
-    }
-    override func mouseDragged(with event: NSEvent) { unsafe send(makeInput(STITCH_INPUT_KIND_POINTER_MOVE, event)) }
-    override func mouseUp(with event: NSEvent) { press(STITCH_INPUT_KIND_POINTER_UP, event) }
-    override func rightMouseDown(with event: NSEvent) { press(STITCH_INPUT_KIND_POINTER_DOWN, event) }
-    override func rightMouseDragged(with event: NSEvent) { unsafe send(makeInput(STITCH_INPUT_KIND_POINTER_MOVE, event)) }
-    override func rightMouseUp(with event: NSEvent) { press(STITCH_INPUT_KIND_POINTER_UP, event) }
-    override func otherMouseDown(with event: NSEvent) { press(STITCH_INPUT_KIND_POINTER_DOWN, event) }
-    override func otherMouseDragged(with event: NSEvent) { unsafe send(makeInput(STITCH_INPUT_KIND_POINTER_MOVE, event)) }
-    override func otherMouseUp(with event: NSEvent) { press(STITCH_INPUT_KIND_POINTER_UP, event) }
-
-    private func press(_ kind: UInt32, _ event: NSEvent) {
-        if kind == STITCH_INPUT_KIND_POINTER_DOWN, event.buttonNumber == 0 { controlClick = event.modifierFlags.contains(.control) }
-        var input = unsafe makeInput(kind, event)
-        // The DOM's `button`: AppKit numbers the right button 1 and the middle 2, the DOM the other way round.
-        let button: UInt32 = switch event.buttonNumber {
-        case 0: controlClick ? 2 : 0
-        case 1: 2
-        case 2: 1
-        default: UInt32(min(event.buttonNumber, 255))
-        }
-        unsafe (input.button, input.click_count) = (button, UInt32(min(event.clickCount, 255)))
-        unsafe send(input)
-        if kind == STITCH_INPUT_KIND_POINTER_UP, event.buttonNumber == 0 { controlClick = false }
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        var input = unsafe makeInput(STITCH_INPUT_KIND_WHEEL, event)
-        // Device pixels, as the DOM's deltaMode 0; AppKit's deltas point the other way, and a notched wheel counts lines.
-        let factor = Float(scale) * (event.hasPreciseScrollingDeltas ? 1 : 40)
-        unsafe (input.dx, input.dy) = (-Float(event.scrollingDeltaX) * factor, -Float(event.scrollingDeltaY) * factor)
-        unsafe input.phase = ChromeView.wheelPhase(event).rawValue
-        // The gestures the page leaves swipe its history over this view, as a WebKit tab's under the system's setting.
-        unsafe (input.swipes, input.swipe_view) = (NSEvent.isSwipeTrackingFromScrollEventsEnabled, Unmanaged.passUnretained(self).toOpaque())
-        unsafe send(input)
-    }
-
-    override func magnify(with event: NSEvent) {
-        var input = unsafe makeInput(STITCH_INPUT_KIND_MAGNIFY, event)
-        let phase = switch event.phase {
-        case .began: STITCH_WHEEL_PHASE_BEGAN
-        case .changed: STITCH_WHEEL_PHASE_CHANGED
-        case .ended, .cancelled: STITCH_WHEEL_PHASE_ENDED
-        default: STITCH_WHEEL_PHASE_UNKNOWN
-        }
-        unsafe (input.dy, input.phase) = (Float(event.magnification), phase.rawValue)
-        unsafe send(input)
-    }
-
-    override func smartMagnify(with event: NSEvent) { unsafe send(makeInput(STITCH_INPUT_KIND_SMART_MAGNIFY, event)) }
-
-    /// The system's key bindings run first: the key down carries the editor commands they give, and the text they type
-    /// goes to the page after it.
-    override func keyDown(with event: NSEvent) {
-        keyCommands.removeAll(keepingCapacity: true)
-        pendingKey = event
-        // As interpretKeyEvents, without its array.
-        _ = inputContext?.handleEvent(event)
-        sendPendingKey()
-    }
-    override func keyUp(with event: NSEvent) { key(event, down: false) }
-
-    /// The engine makes a key composing when a composition is open as it comes, so the key goes before its text.
-    private func sendPendingKey() {
-        guard let event = pendingKey else { return }
-        pendingKey = nil
-        key(event, down: true)
-    }
-
-    private func key(_ event: NSEvent, down: Bool) {
-        var input = unsafe makeInput(down ? STITCH_INPUT_KIND_KEY_DOWN : STITCH_INPUT_KIND_KEY_UP, event)
-        unsafe input.repeat = event.isARepeat
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let typed = flags.contains(.command) || flags.contains(.control) ? event.charactersIgnoringModifiers : event.characters
-        unsafe send(input, key: ChromeView.keyNames[event.keyCode] ?? typed ?? "", code: ChromeView.codes[event.keyCode] ?? "", commands: down ? keyCommands : "")
-    }
-
-    private func makeInput(_ kind: UInt32, _ event: NSEvent?) -> StitchInput {
-        var input = unsafe StitchInput()
-        unsafe (input.kind, input.time_ns) = (kind, event.map { UInt64($0.timestamp * 1_000_000_000) } ?? StitchScriptPage.now)
-        guard let event else { return unsafe input }
-        if event.type != .keyDown, event.type != .keyUp {
-            let point = convert(event.locationInWindow, from: nil)
-            var buttons = NSEvent.pressedMouseButtons
-            switch event.type {
-            case .leftMouseDown, .leftMouseDragged, .rightMouseDown, .rightMouseDragged, .otherMouseDown, .otherMouseDragged:
-                buttons |= 1 << event.buttonNumber
-            case .leftMouseUp, .rightMouseUp, .otherMouseUp: buttons &= ~(1 << event.buttonNumber)
-            default: break
-            }
-            if controlClick, buttons & 1 != 0 { buttons = buttons & ~1 | 2 }
-            unsafe (input.x, input.y, input.buttons) = (Float(point.x), Float(point.y), UInt32(buttons & 0x1F))
-        }
-        unsafe input.modifiers = ChromeView.modifierBits(event.modifierFlags)
-        return unsafe input
-    }
-
-    private func send(_ input: StitchInput, key: String = "", code: String = "", commands: String = "", text: String = "") {
-        run { try unsafe page?.input(input, key: key, code: code, commands: commands, text: text) }
-        readWake()
-    }
-
-    // MARK: Edit menu
-
-    private func edit(_ command: UInt32, text: String = "") {
-        var input = unsafe makeInput(STITCH_INPUT_KIND_EDIT, nil)
-        unsafe input.command = command
-        unsafe send(input, text: text)
-    }
-
-    @objc func copy(_ sender: Any?) { edit(STITCH_EDIT_COMMAND_COPY) }
-    @objc func cut(_ sender: Any?) { edit(STITCH_EDIT_COMMAND_CUT) }
-    @objc func paste(_ sender: Any?) { edit(STITCH_EDIT_COMMAND_PASTE, text: pasteboard.string(forType: .string) ?? "") }
-    @objc func pasteAsPlainText(_ sender: Any?) { paste(sender) }
-    override func selectAll(_ sender: Any?) { edit(STITCH_EDIT_COMMAND_SELECT_ALL) }
-    @objc func undo(_ sender: Any?) { edit(STITCH_EDIT_COMMAND_UNDO) }
-    @objc func redo(_ sender: Any?) { edit(STITCH_EDIT_COMMAND_REDO) }
-    @objc func delete(_ sender: Any?) { edit(STITCH_EDIT_COMMAND_DELETE) }
 
     // MARK: Engine
 
@@ -691,125 +510,5 @@ final class StitchTabView: NSView {
         } catch {
             Self.logger.error("stitch tab call failed: \(String(describing: error), privacy: .public)")
         }
-    }
-}
-
-extension StitchTabView: NSMenuItemValidation {
-    func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        let editing = [#selector(copy(_:)), #selector(cut(_:)), #selector(delete(_:)), #selector(paste(_:)), #selector(pasteAsPlainText(_:)),
-                       #selector(undo(_:)), #selector(redo(_:))]
-        guard let action = item.action, editing.contains(action) else { return page != nil }
-        var state: StitchEditState?
-        run { state = try page?.editState() }
-        guard let state else { return false }
-        switch action {
-        case #selector(copy(_:)): return state.has_selection != 0
-        case #selector(cut(_:)), #selector(delete(_:)): return state.has_selection != 0 && state.editable != 0
-        case #selector(undo(_:)): return state.can_undo != 0
-        case #selector(redo(_:)): return state.can_redo != 0
-        default: return state.editable != 0
-        }
-    }
-}
-
-/// Typed, committed and marked text goes to the page after its key; ranges are UTF-16 units of the focused field's text.
-extension StitchTabView: @MainActor NSTextInputClient {
-    func insertText(_ string: Any, replacementRange: NSRange) {
-        let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
-        sendPendingKey()
-        select(replacementRange)
-        let composing = !markedText.isEmpty
-        markedText = ""
-        if !text.isEmpty {
-            unsafe send(makeInput(STITCH_INPUT_KIND_TEXT, nil), text: text)
-        } else if composing {
-            unsafe send(makeInput(STITCH_INPUT_KIND_MARK_TEXT, nil))
-        }
-    }
-
-    private static let renamedCommands = [
-        "pageDown": "MovePageDown", "pageUp": "MovePageUp", "pageDownAndModifySelection": "MovePageDownAndModifySelection",
-        "pageUpAndModifySelection": "MovePageUpAndModifySelection"
-    ]
-
-    override func doCommand(by selector: Selector) {
-        let name = NSStringFromSelector(selector).dropLast()
-        guard pendingKey != nil, name != "noop", !name.hasPrefix("insert") else { return }
-        if !keyCommands.isEmpty { keyCommands += "," }
-        if name.hasPrefix("page"), let renamed = Self.renamedCommands[String(name)] { keyCommands += renamed } else { keyCommands += name }
-    }
-
-    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        markedText = (string as? NSAttributedString)?.string ?? string as? String ?? ""
-        sendPendingKey()
-        select(replacementRange)
-        var input = unsafe makeInput(STITCH_INPUT_KIND_MARK_TEXT, nil)
-        unsafe (input.start, input.end) = (UInt32(clamping: selectedRange.location), UInt32(clamping: NSMaxRange(selectedRange)))
-        unsafe send(input, text: markedText)
-    }
-
-    /// The input method's replacement range, selected for the text that follows.
-    private func select(_ range: NSRange) {
-        guard range.location != NSNotFound else { return }
-        var input = unsafe makeInput(STITCH_INPUT_KIND_SELECT_TEXT, nil)
-        unsafe (input.start, input.end) = (UInt32(clamping: range.location), UInt32(clamping: NSMaxRange(range)))
-        unsafe send(input)
-    }
-
-    func unmarkText() {
-        guard !markedText.isEmpty else { return }
-        insertText(markedText, replacementRange: NSRange(location: NSNotFound, length: 0))
-        inputContext?.discardMarkedText()
-    }
-
-    private var textInput: StitchTextInput? {
-        var state: StitchTextInput?
-        run { try unsafe state = page?.textInput() }
-        return unsafe state?.editable ?? 0 != 0 ? state : nil
-    }
-
-    func hasMarkedText() -> Bool { !markedText.isEmpty }
-
-    func markedRange() -> NSRange {
-        guard let state = unsafe textInput, unsafe state.marked != 0 else { return NSRange(location: NSNotFound, length: 0) }
-        return unsafe NSRange(location: Int(state.marked_start), length: Int(state.marked_end) - Int(state.marked_start))
-    }
-
-    func selectedRange() -> NSRange {
-        guard let state = unsafe textInput else { return NSRange(location: NSNotFound, length: 0) }
-        return unsafe NSRange(location: Int(state.selected_start), length: Int(state.selected_end) - Int(state.selected_start))
-    }
-
-    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
-        guard let state = unsafe textInput else { return nil }
-        let text = unsafe StitchHostedPage.string(state.text) as NSString
-        let actual = NSIntersectionRange(range, NSRange(location: 0, length: text.length))
-        guard actual.length > 0 else { return nil }
-        unsafe actualRange?.pointee = actual
-        return NSAttributedString(string: text.substring(with: actual))
-    }
-
-    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
-
-    func characterIndex(for point: NSPoint) -> Int {
-        guard let window = unsafe window else { return NSNotFound }
-        let local = convert(window.convertPoint(fromScreen: point), from: nil)
-        let zoom = zoom ?? 1
-        var index: Int?
-        run { index = try page?.textIndex(x: Float(local.x / zoom), y: Float(local.y / zoom)) }
-        return index ?? NSNotFound
-    }
-
-    /// The page's box for the range in CSS pixels at the page's zoom; the last one known when it gives none.
-    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
-        guard let window = unsafe window else { return .zero }
-        var found: (rect: CGRect, end: Int)?
-        run { found = try page?.textRect(start: range.location, end: NSMaxRange(range)) }
-        if let found {
-            let zoom = zoom ?? 1
-            markedRect = NSRect(x: found.rect.minX * zoom, y: found.rect.minY * zoom, width: found.rect.width * zoom, height: found.rect.height * zoom)
-            unsafe actualRange?.pointee = NSRange(location: range.location, length: max(found.end - range.location, 0))
-        }
-        return window.convertToScreen(convert(markedRect, to: nil))
     }
 }

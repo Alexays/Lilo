@@ -667,51 +667,6 @@ struct StitchExtensionLoad: Equatable {
         if status != STITCH_STATUS_GONE, status != STITCH_STATUS_INVALID { try StitchError.check(status) }
     }
 
-    /// The page's wake as its last update left it: a frame wanted, the pointer's title.
-    func wake() throws -> StitchWake {
-        var wake = StitchWake()
-        try StitchError.check(unsafe stitch_page_wake(handle, &wake))
-        return wake
-    }
-
-    func pointerTitle() throws -> String {
-        var title = unsafe StitchText()
-        try StitchError.check(unsafe stitch_page_pointer_title(handle, &title))
-        return unsafe Self.string(title)
-    }
-
-    func editState() throws -> StitchEditState {
-        var state = StitchEditState()
-        try StitchError.check(unsafe stitch_page_edit_state(handle, &state))
-        return state
-    }
-
-    /// The focused text field as the helper last reported it; its `text` is borrowed until the next call on the page.
-    func textInput() throws -> StitchTextInput {
-        var state = unsafe StitchTextInput()
-        try StitchError.check(unsafe stitch_page_text_input(handle, &state))
-        return unsafe state
-    }
-
-    /// The part on its first line of the field's UTF-16 units `start` to `end`, in CSS pixels of the viewport, and
-    /// where that part ends; nil without a focused field showing text.
-    func textRect(start: Int, end: Int) throws -> (rect: CGRect, end: Int)? {
-        var (rect, lineEnd) = (StitchRectF(), UInt32(0))
-        let status = unsafe stitch_page_text_rect(handle, UInt32(clamping: start), UInt32(clamping: end), &rect, &lineEnd)
-        if status == STITCH_STATUS_GONE { return nil }
-        try StitchError.check(status)
-        return (CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height)), Int(lineEnd))
-    }
-
-    /// The field's UTF-16 unit nearest to a point in CSS pixels of the viewport, nil off its marked text.
-    func textIndex(x: Float, y: Float) throws -> Int? {
-        var index = UInt32(0)
-        let status = unsafe stitch_page_text_index(handle, x, y, &index)
-        if status == STITCH_STATUS_GONE { return nil }
-        try StitchError.check(status)
-        return Int(index)
-    }
-
     /// Posts `input` without waiting, `key`, `code`, `commands` and `text` its texts for the call; it allocates nothing
     /// for a pointer, a wheel or a key.
     func input(_ input: StitchInput, key: String = "", code: String = "", commands: String = "", text: String = "") throws {

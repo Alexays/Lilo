@@ -119,6 +119,8 @@ final class StitchTabTests: XCTestCase {
     /// A two-finger swipe right over the view, lifted with a flick, then its momentum until `done`.
     private func swipeBack(_ view: StitchTabView, until done: () -> Bool) async throws -> Bool {
         let window = try XCTUnwrap(view.window)
+        // The view Stitch attaches over the tab's takes its wheels.
+        let content = try XCTUnwrap(view.subviews.first)
         let center = window.convertPoint(toScreen: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil))
         // Phases as CGScrollPhase and CGMomentumScrollPhase number them; a positive delta moves the content right.
         func wheel(phase: Int64 = 0, momentum: Int64 = 0, dx: Int32) {
@@ -129,7 +131,7 @@ final class StitchTabTests: XCTestCase {
             event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(dx))
             event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
-            if let event = NSEvent(cgEvent: event) { view.scrollWheel(with: event) }
+            if let event = NSEvent(cgEvent: event) { content.scrollWheel(with: event) }
         }
         wheel(phase: 1, dx: 0)
         for _ in 0..<3 { wheel(phase: 2, dx: 40) }
@@ -334,17 +336,19 @@ final class StitchTabTests: XCTestCase {
         let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Compose" && window.tabManager.tab(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         let none = NSRange(location: NSNotFound, length: 0)
-        view.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: none)
+        // The view Stitch attaches over the tab's is the input method's client.
+        let input = try XCTUnwrap(view.subviews.first as? NSTextInputClient)
+        input.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: none)
         let marked = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "marked にほ" }
         XCTAssertTrue(marked, "the marked text shows in the field, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
-        XCTAssertTrue(view.hasMarkedText())
-        let reported = await pollUntil { view.markedRange() == NSRange(location: 0, length: 2) }
-        XCTAssertTrue(reported, "the page reports the marked range, got \(view.markedRange())")
-        XCTAssertEqual(view.attributedSubstring(forProposedRange: NSRange(location: 0, length: 2), actualRange: nil)?.string, "にほ")
-        view.insertText("日本", replacementRange: none)
+        XCTAssertTrue(input.hasMarkedText())
+        let reported = await pollUntil { input.markedRange() == NSRange(location: 0, length: 2) }
+        XCTAssertTrue(reported, "the page reports the marked range, got \(input.markedRange())")
+        XCTAssertEqual(input.attributedSubstring(forProposedRange: NSRange(location: 0, length: 2), actualRange: nil)?.string, "にほ")
+        input.insertText("日本", replacementRange: none)
         let committed = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "value 日本" }
         XCTAssertTrue(committed, "the commit replaces the marked text, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
-        XCTAssertFalse(view.hasMarkedText())
+        XCTAssertFalse(input.hasMarkedText())
     }
 
     func testAStitchTabSignsInThroughTheLoginSheet() async throws {
@@ -614,7 +618,7 @@ final class StitchTabTests: XCTestCase {
         let devTools = try XCTUnwrap(view.devTools)
         let frame = try XCTUnwrap(window.contentView?.superview)
         let windowPoint = chrome.convert(point, to: nil)
-        let reached = await pollUntil { view.superview != nil && frame.hitTest(frame.convert(windowPoint, from: nil)) === view }
+        let reached = await pollUntil { view.superview != nil && frame.hitTest(frame.convert(windowPoint, from: nil))?.isDescendant(of: view) == true }
         XCTAssertTrue(reached, "a click on the page under docked DevTools reaches the tab's view, not the interface")
         devTools.close()
         let embeddedAgain = await pollUntil { view.embedder === chrome && chrome.hitTest(chrome.convert(point, to: chrome.superview)) === chrome }

@@ -138,12 +138,14 @@ extension MainWindowController {
             item.identifier = id.map { NSUserInterfaceItemIdentifier($0) }
         }
         let image = pressed.media == UInt32(STITCH_MEDIA_IMAGE.rawValue) ? pressed.sourceURL : nil
+        // The view Stitch attaches over the tab's takes the page's edit commands, focused or not.
+        let editor = view.subviews.first { $0.responds(to: #selector(NSText.paste(_:))) }
         if pressed.isEditable {
-            add("Cut", nil, #selector(StitchTabView.cut(_:)), target: view)
-            add("Copy", .copy, #selector(StitchTabView.copy(_:)), target: view)
-            add("Paste", .paste, #selector(StitchTabView.paste(_:)), target: view)
+            add("Cut", nil, #selector(NSText.cut(_:)), target: editor)
+            add("Copy", .copy, #selector(NSText.copy(_:)), target: editor)
+            add("Paste", .paste, #selector(NSText.paste(_:)), target: editor)
         } else if !pressed.selection.isEmpty {
-            add("Copy", .copy, #selector(StitchTabView.copy(_:)), target: view)
+            add("Copy", .copy, #selector(NSText.copy(_:)), target: editor)
         }
         if !pressed.selection.isEmpty {
             // The builder titles and wires the search item it finds under this identifier.
