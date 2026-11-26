@@ -497,6 +497,28 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoBack, true, "the navigation adds a history entry")
     }
 
+    /// The site drawer's engine card gets a Stitch tab's DOM ready and load times, and its helper's memory and CPU time.
+    func testTheSiteDrawerGetsAStitchTabsLoadTimesMemoryAndCPU() async throws {
+        let window = try makeWindow(stitch: true)
+        var metrics: [String: Any]?
+        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
+            let messages = arguments["messages"] as? [[String: Any]] ?? [arguments["message"] as? [String: Any]].compactMap { $0 }
+            if let message = messages.last(where: { $0["event"] as? String == "pageMetricsLoaded" }) { metrics = message }
+            completion()
+        }
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let loaded = await pollUntil { (view.page?.paint.load ?? 0) > 0 && (view.page?.helperPid ?? 0) > 0 }
+        XCTAssertTrue(loaded)
+        window.sendPageMetrics()
+        let sent = await pollUntil { metrics != nil }
+        XCTAssertTrue(sent)
+        for key in ["domReady", "load", "memoryBytes", "cpuMs"] {
+            XCTAssertNotNil(metrics?[key] as? Double, key)
+        }
+        XCTAssertLessThanOrEqual(metrics?["domReady"] as? Double ?? 0, metrics?["load"] as? Double ?? -1)
+    }
+
     func testAFailedLoadShowsTheErrorPageWithTheNetworkError() async throws {
         let window = try makeWindow(stitch: true)
         // A port a server listened on, and nothing since.

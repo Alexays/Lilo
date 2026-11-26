@@ -446,9 +446,11 @@ struct StitchExtensionLoad: Equatable {
     private(set) var icons: [Icon] = []
     /// The last find's matches and the active one's ordinal from 1.
     private(set) var found = (matches: 0, active: 0)
-    /// When the current document's navigation started, then first presented a frame and a contentful one, on the uptime
-    /// clock; 0 until then.
-    private(set) var paint = (start: UInt64(0), first: UInt64(0), contentful: UInt64(0))
+    /// When the current document's navigation started, then first presented a frame and a contentful one, then fired
+    /// `DOMContentLoaded` and `load`, on the uptime clock; 0 until then.
+    private(set) var paint = (start: UInt64(0), first: UInt64(0), contentful: UInt64(0), domReady: UInt64(0), load: UInt64(0))
+    /// The process of the current document's helper, 0 for none.
+    private(set) var helperPid = 0
     /// The certificate error the document failed on, 0 for none, and the SHA-256 of its leaf.
     private(set) var certificate = (error: Int32(0), leaf: [UInt8]())
     /// The page's tab id as its session's extensions see it, nil until it has one.
@@ -493,7 +495,13 @@ struct StitchExtensionLoad: Equatable {
             }
         }
         if changed & UInt32(STITCH_CHANGED_FIND) != 0 { found = unsafe (Int(update.find_matches), Int(update.find_active)) }
-        if changed & UInt32(STITCH_CHANGED_PAINT) != 0 { paint = unsafe (update.navigation_start_ns, update.first_paint_ns, update.first_contentful_paint_ns) }
+        if changed & UInt32(STITCH_CHANGED_PAINT) != 0 {
+            paint = unsafe (
+                update.navigation_start_ns, update.first_paint_ns, update.first_contentful_paint_ns, update.dom_content_loaded_ns,
+                update.load_event_ns
+            )
+            helperPid = unsafe Int(update.helper_pid)
+        }
         if changed & UInt32(STITCH_CHANGED_SECURITY) != 0 {
             certificate = unsafe (update.certificate.error, withUnsafeBytes(of: update.certificate.leaf_sha256) { unsafe Array($0) })
         }

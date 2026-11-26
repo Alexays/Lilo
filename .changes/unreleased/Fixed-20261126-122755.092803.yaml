@@ -1,0 +1,3 @@
+kind: Fixed
+body: The site drawer of a tab on Stitch shows its DOM ready and load times, memory and CPU time instead of dashes
+time: 2026-11-26T12:27:55.092803+01:00
