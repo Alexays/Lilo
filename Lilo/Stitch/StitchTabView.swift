@@ -287,6 +287,29 @@ final class StitchTabView: NSView {
         devTools?.close()
     }
 
+    private static let notRestoredNames: [(bit: Int32, name: String)] = [
+        (STITCH_NOT_RESTORED_UNLOAD, "unload"), (STITCH_NOT_RESTORED_WORKER, "worker"),
+        (STITCH_NOT_RESTORED_NETWORK_REQUEST, "networkRequest"), (STITCH_NOT_RESTORED_NOT_GET, "notGet"),
+        (STITCH_NOT_RESTORED_MEDIA, "media"), (STITCH_NOT_RESTORED_EXTENSIONS, "extensions"),
+        (STITCH_NOT_RESTORED_NOT_LOADED, "notLoaded"), (STITCH_NOT_RESTORED_CACHE_LIMIT, "cacheLimit"),
+        (STITCH_NOT_RESTORED_TIMEOUT, "timeout"), (STITCH_NOT_RESTORED_COOKIES_CHANGED, "cookiesChanged"),
+        (STITCH_NOT_RESTORED_HELPER_GONE, "helperGone"), (STITCH_NOT_RESTORED_FREEZING, "freezing"),
+        (STITCH_NOT_RESTORED_MEMORY_PRESSURE, "memoryPressure")
+    ]
+
+    /// Why a traversal loaded its page again instead of restoring it from the back/forward cache, a bit the names miss
+    /// as its number. Never the page's URL.
+    private func logNotRestored(_ bits: UInt32) {
+        var rest = bits
+        var names: [String] = []
+        for (bit, name) in Self.notRestoredNames where bits & UInt32(bit) != 0 {
+            names.append(name)
+            rest &= ~UInt32(bit)
+        }
+        if rest != 0 { names.append(String(rest)) }
+        Self.logger.info("bfcache miss reason=\(names.joined(separator: ","), privacy: .public)")
+    }
+
     /// The helper ended: a page on screen loads again once, as a WebKit tab's does when its content process ends; off
     /// screen, or a second time within the restrike window, it is lost.
     private func pageDidEnd(_ page: StitchHostedPage, reason: Int32) {
@@ -327,6 +350,7 @@ final class StitchTabView: NSView {
         let wasLost = isPageLost
         if unsafe update.changed & UInt32(STITCH_CHANGED_ERROR) != 0 {
             if page.hasEnded { unsafe pageDidEnd(page, reason: update.error.code) } else { isPageLost = false }
+            if unsafe update.not_restored != 0, session.identifier.hasPrefix("persistent:") { unsafe logNotRestored(update.not_restored) }
         }
         let next = (
             url: page.url.isEmpty ? url : URL(string: page.url) ?? url, title: page.title, loading: page.isLoading, progress: Double(page.progress),
