@@ -1,6 +1,6 @@
 import AppKit
 import OSLog
-import StitchC
+import Stitch
 import UniformTypeIdentifiers
 import WebKit
 
@@ -49,7 +49,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
 
     init(page: StitchHostedPage, view: NSView, title: String) throws {
         guard let frontend = Self.frontend, FileManager.default.fileExists(atPath: frontend.appendingPathComponent("devtools_app.html").path) else {
-            throw StitchError(status: STITCH_STATUS_UNSUPPORTED, message: "no DevTools front end in the bundle")
+            throw StitchError(status: StitchStatus.unsupported, message: "no DevTools front end in the bundle")
         }
         self.page = page
         self.view = view
@@ -87,7 +87,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         highlight.isHidden = true
         page.highlight = highlight
         // A hosted page's replies and events come with its updates (`received`).
-        try page.openInspector()
+        try page.addInspectorUser()
 
         if isDocked { dock() } else { window.contentView = webView }
         window.title = "DevTools - \(title)"
@@ -124,7 +124,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         guard isOpen else { return }
         isOpen = false
         if isDocked { undock() }
-        page.closeInspector()
+        page.removeInspectorUser()
         highlight.removeFromSuperlayer()
         page.highlight = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "devtools")
@@ -238,7 +238,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     /// Draws the highlight the session asks for: `stitch_inspector_highlight` after each update of the page.
     func updateHighlight() {
         var shown = StitchHighlight()
-        guard unsafe stitch_inspector_highlight(page.handle, &shown) == STITCH_STATUS_OK else { return }
+        guard unsafe stitch_inspector_highlight(page.handle.raw, &shown) == StitchStatus.ok else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }

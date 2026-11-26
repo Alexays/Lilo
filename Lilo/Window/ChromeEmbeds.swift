@@ -1,5 +1,5 @@
 import AppKit
-import StitchC
+import Stitch
 
 /// The tabs the interface page embeds, each in a view over its frame where Stitch draws the tab in layers of its own, on
 /// its own display link: a tab's frame costs the interface nothing. The page lists the tabs it lets the host stack
@@ -56,7 +56,7 @@ import StitchC
 
     /// Places the tabs the page's last draw lists, attaching a newly listed one. Every tab of `tabs`, the page's embedded
     /// ones, is attached in this window: one the page draws itself is out of sight, its frames drawn all the same.
-    func update(page: StitchScriptPage, tabs: [StitchPage: StitchHostedPage], bounds: CGRect, scale: CGFloat) throws {
+    func update(page: StitchPageRef, tabs: [StitchPage: StitchHostedPage], bounds: CGRect, scale: CGFloat) throws {
         let count = try unsafe page.embeds(into: &embeds)
         if stage.frame != bounds { stage.frame = bounds }
         var seen: [StitchPage] = []

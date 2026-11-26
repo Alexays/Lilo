@@ -48,7 +48,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
 # makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := 8b40fb58261ee548ee6c63d74591f9a3fcf6d9b5
+STITCH_COMMIT := 2d8a9b58cbcd641f5c469587ee1d1930c2f57215
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
@@ -635,7 +635,7 @@ devtools-frontend:
 # pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.
 ## Download Stitch's prebuilt universal embedding library (Vendor/StitchEmbed) for the pinned STITCH_COMMIT
 stitch-build:
-	@[ "$$(cat $(STITCH_STAMP) 2>/dev/null)" = "$(STITCH_COMMIT)" ] && [ -f Vendor/StitchEmbed/lib/libstitch_embed.a ] && exit 0; \
+	@[ "$$(cat $(STITCH_STAMP) 2>/dev/null)" = "$(STITCH_COMMIT)" ] && [ -f Vendor/StitchEmbed/lib/libstitch_embed.a ] && [ -f Vendor/StitchEmbed/sdk/swift/Package.swift ] && exit 0; \
 	{ [ "$(STITCH_FROM_SOURCE)" = 1 ] || [ -z "$(STITCH_EMBED_SHA256)" ]; } && exec $(MAKE) --no-print-directory stitch-build-source; \
 	zip=build/StitchEmbed-$(STITCH_COMMIT).zip; mkdir -p build Vendor; \
 	if ! curl -fsSL --retry 2 -o "$$zip" "$(STITCH_EMBED_URL)"; then \
@@ -700,7 +700,7 @@ stitch-build-source:
 			-output "Vendor/StitchEmbed/bin/$${program#*:}"; \
 	done; \
 	/bin/cp -f '$(STITCH_DIR)/crates/stitch-embed/include/stitch.h' Vendor/StitchEmbed/include/; \
-	printf 'module StitchC {\n    header "stitch.h"\n    export *\n}\n' > Vendor/StitchEmbed/include/module.modulemap; \
+	mkdir -p Vendor/StitchEmbed/sdk && /bin/cp -RL '$(STITCH_DIR)/sdk/swift' Vendor/StitchEmbed/sdk/; \
 	/bin/cp -f '$(STITCH_DIR)/LICENSE' '$(STITCH_DIR)/THIRD-PARTY-NOTICES.md' Vendor/StitchEmbed/; \
 	echo $(STITCH_COMMIT) > $(STITCH_STAMP)
 

@@ -1,12 +1,12 @@
 import AppKit
-import StitchC
+import Stitch
 
 /// The chrome page's accessibility tree as AppKit elements, kept from an assistive app's first question to the chrome
 /// view and updated from the engine's change lists; a window no assistive app asks about keeps nothing.
 @MainActor
 final class ChromeAccessibility {
     private unowned let view: ChromeView
-    private let page: StitchScriptPage
+    private let page: StitchPageRef
     private var elements: [StitchNode: ChromeAccessibilityElement] = [:]
     private(set) var root: ChromeAccessibilityElement?
     /// The node holding the page's keyboard focus.
@@ -16,7 +16,7 @@ final class ChromeAccessibility {
 
     var hostView: ChromeView { view }
 
-    init(view: ChromeView, page: StitchScriptPage) {
+    init(view: ChromeView, page: StitchPageRef) {
         self.view = view
         self.page = page
     }
@@ -89,7 +89,7 @@ final class ChromeAccessibility {
             var at = element(handle)
             while let element = at {
                 let role = element.node.role
-                if role == STITCH_AX_ROLE_STATUS || role == STITCH_AX_ROLE_ALERT || role == STITCH_AX_ROLE_LOG {
+                if role == StitchAxRole.status || role == StitchAxRole.alert || role == StitchAxRole.log {
                     if !regions.contains(element.handle) { regions.append(element.handle) }
                     break
                 }
@@ -104,7 +104,7 @@ final class ChromeAccessibility {
             guard spoken[handle] != text else { continue }
             spoken[handle] = text
             guard !text.isEmpty else { continue }
-            let priority: NSAccessibilityPriorityLevel = region.node.role == STITCH_AX_ROLE_ALERT ? .high : .medium
+            let priority: NSAccessibilityPriorityLevel = region.node.role == StitchAxRole.alert ? .high : .medium
             unsafe NSAccessibility.post(element: view.window ?? view, notification: .announcementRequested, userInfo: [
                 .announcement: text, .priority: priority.rawValue
             ])
@@ -112,7 +112,7 @@ final class ChromeAccessibility {
     }
 
     /// The node's border box in the view, in points: CSS pixels, as the page's viewport is the view's size.
-    func viewRect(_ node: StitchScriptPage.AxNode) -> CGRect {
+    func viewRect(_ node: StitchPageRef.AxNode) -> CGRect {
         var rect = node.bounds
         var container = node.container
         // The document's own box hangs off its origin, with the viewport's scroll.
@@ -165,10 +165,10 @@ final class ChromeAccessibility {
 @MainActor
 final class ChromeAccessibilityElement: NSAccessibilityElement {
     let handle: StitchNode
-    var node: StitchScriptPage.AxNode
+    var node: StitchPageRef.AxNode
     private unowned let tree: ChromeAccessibility
 
-    init(_ handle: StitchNode, _ node: StitchScriptPage.AxNode, tree: ChromeAccessibility) {
+    init(_ handle: StitchNode, _ node: StitchPageRef.AxNode, tree: ChromeAccessibility) {
         self.handle = handle
         self.node = node
         self.tree = tree
@@ -190,7 +190,7 @@ final class ChromeAccessibilityElement: NSAccessibilityElement {
 
     /// Appends the text of the static text under this node.
     func collectText(into text: inout String) {
-        if node.role == STITCH_AX_ROLE_STATIC_TEXT, !node.ignored {
+        if node.role == StitchAxRole.staticText, !node.ignored {
             text += node.name
             return
         }
@@ -210,8 +210,8 @@ final class ChromeAccessibilityElement: NSAccessibilityElement {
     }
 
     private var isTextField: Bool {
-        [STITCH_AX_ROLE_TEXT_BOX, STITCH_AX_ROLE_SEARCH_BOX, STITCH_AX_ROLE_SPIN_BUTTON].contains(node.role)
-            || node.role == STITCH_AX_ROLE_COMBO_BOX && has(STITCH_AX_EDITABLE)
+        [StitchAxRole.textBox, StitchAxRole.searchBox, StitchAxRole.spinButton].contains(node.role)
+            || node.role == StitchAxRole.comboBox && has(STITCH_AX_EDITABLE)
     }
 
     // MARK: Role
@@ -220,66 +220,66 @@ final class ChromeAccessibilityElement: NSAccessibilityElement {
     nonisolated override func accessibilitySubrole() -> NSAccessibility.Subrole? { isolated(self) { e in Self.roles(e.node).subrole } }
 
     /// WebKit's roles for the ARIA and HTML roles, so that VoiceOver reads the chrome as it read the WebKit one.
-    private static func roles(_ node: StitchScriptPage.AxNode) -> (role: NSAccessibility.Role, subrole: NSAccessibility.Subrole?) {
+    private static func roles(_ node: StitchPageRef.AxNode) -> (role: NSAccessibility.Role, subrole: NSAccessibility.Subrole?) {
         let group = NSAccessibility.Role.group
         let subrole = { (name: String) in (group, NSAccessibility.Subrole(rawValue: name)) }
         switch node.role {
-        case STITCH_AX_ROLE_ROOT_WEB_AREA: return (NSAccessibility.Role(rawValue: "AXWebArea"), nil)
-        case STITCH_AX_ROLE_STATIC_TEXT: return (.staticText, nil)
-        case STITCH_AX_ROLE_BUTTON: return (.button, nil)
-        case STITCH_AX_ROLE_LINK: return (.link, nil)
-        case STITCH_AX_ROLE_TEXT_BOX: return (node.states & UInt32(STITCH_AX_MULTILINE) != 0 ? .textArea : .textField, nil)
-        case STITCH_AX_ROLE_SEARCH_BOX: return (.textField, .searchField)
-        case STITCH_AX_ROLE_SPIN_BUTTON: return (.incrementor, nil)
-        case STITCH_AX_ROLE_CHECK_BOX: return (.checkBox, nil)
-        case STITCH_AX_ROLE_SWITCH: return (.checkBox, .switch)
-        case STITCH_AX_ROLE_RADIO: return (.radioButton, nil)
-        case STITCH_AX_ROLE_RADIO_GROUP: return (.radioGroup, nil)
-        case STITCH_AX_ROLE_COMBO_BOX: return (node.states & UInt32(STITCH_AX_EDITABLE) != 0 ? .comboBox : .popUpButton, nil)
-        case STITCH_AX_ROLE_LIST_BOX, STITCH_AX_ROLE_LIST: return (.list, .contentList)
-        case STITCH_AX_ROLE_OPTION: return (.staticText, nil)
-        case STITCH_AX_ROLE_HEADING: return (NSAccessibility.Role(rawValue: "AXHeading"), nil)
-        case STITCH_AX_ROLE_IMAGE: return (.image, nil)
-        case STITCH_AX_ROLE_NAVIGATION: return subrole("AXLandmarkNavigation")
-        case STITCH_AX_ROLE_MAIN: return subrole("AXLandmarkMain")
-        case STITCH_AX_ROLE_BANNER: return subrole("AXLandmarkBanner")
-        case STITCH_AX_ROLE_CONTENT_INFO: return subrole("AXLandmarkContentInfo")
-        case STITCH_AX_ROLE_COMPLEMENTARY: return subrole("AXLandmarkComplementary")
-        case STITCH_AX_ROLE_REGION: return subrole("AXLandmarkRegion")
-        case STITCH_AX_ROLE_SEARCH: return subrole("AXLandmarkSearch")
-        case STITCH_AX_ROLE_ARTICLE: return subrole("AXDocumentArticle")
-        case STITCH_AX_ROLE_DOCUMENT: return subrole("AXDocument")
-        case STITCH_AX_ROLE_NOTE: return subrole("AXDocumentNote")
-        case STITCH_AX_ROLE_MATH: return subrole("AXDocumentMath")
-        case STITCH_AX_ROLE_DEFINITION: return subrole("AXDefinition")
-        case STITCH_AX_ROLE_TERM: return subrole("AXTerm")
-        case STITCH_AX_ROLE_TOOLTIP: return subrole("AXUserInterfaceTooltip")
-        case STITCH_AX_ROLE_TOOLBAR: return (.toolbar, nil)
-        case STITCH_AX_ROLE_TAB_LIST: return (.tabGroup, nil)
-        case STITCH_AX_ROLE_TAB: return (.radioButton, NSAccessibility.Subrole(rawValue: "AXTabButton"))
-        case STITCH_AX_ROLE_TAB_PANEL: return subrole("AXTabPanel")
-        case STITCH_AX_ROLE_MENU: return (.menu, nil)
-        case STITCH_AX_ROLE_MENU_BAR: return (.menuBar, nil)
-        case STITCH_AX_ROLE_MENU_ITEM, STITCH_AX_ROLE_MENU_ITEM_CHECK_BOX, STITCH_AX_ROLE_MENU_ITEM_RADIO: return (.menuItem, nil)
-        case STITCH_AX_ROLE_SEPARATOR: return (.splitter, nil)
-        case STITCH_AX_ROLE_DIALOG: return subrole("AXApplicationDialog")
-        case STITCH_AX_ROLE_ALERT_DIALOG: return subrole("AXApplicationAlertDialog")
-        case STITCH_AX_ROLE_STATUS: return subrole("AXApplicationStatus")
-        case STITCH_AX_ROLE_ALERT: return subrole("AXApplicationAlert")
-        case STITCH_AX_ROLE_LOG: return subrole("AXApplicationLog")
-        case STITCH_AX_ROLE_MARQUEE: return subrole("AXApplicationMarquee")
-        case STITCH_AX_ROLE_TIMER: return subrole("AXApplicationTimer")
-        case STITCH_AX_ROLE_APPLICATION: return subrole("AXLandmarkApplication")
-        case STITCH_AX_ROLE_SLIDER: return (.slider, nil)
-        case STITCH_AX_ROLE_PROGRESS_BAR: return (.progressIndicator, nil)
-        case STITCH_AX_ROLE_METER: return (.levelIndicator, nil)
-        case STITCH_AX_ROLE_SCROLL_BAR: return (.scrollBar, nil)
-        case STITCH_AX_ROLE_TREE, STITCH_AX_ROLE_TREE_GRID: return (.outline, nil)
-        case STITCH_AX_ROLE_TREE_ITEM: return (.row, .outlineRow)
-        case STITCH_AX_ROLE_TABLE, STITCH_AX_ROLE_GRID: return (.table, nil)
-        case STITCH_AX_ROLE_ROW: return (.row, nil)
-        case STITCH_AX_ROLE_CELL, STITCH_AX_ROLE_GRID_CELL, STITCH_AX_ROLE_COLUMN_HEADER, STITCH_AX_ROLE_ROW_HEADER: return (.cell, nil)
-        case STITCH_AX_ROLE_DISCLOSURE_TRIANGLE: return (.disclosureTriangle, nil)
+        case StitchAxRole.rootWebArea: return (NSAccessibility.Role(rawValue: "AXWebArea"), nil)
+        case StitchAxRole.staticText: return (.staticText, nil)
+        case StitchAxRole.button: return (.button, nil)
+        case StitchAxRole.link: return (.link, nil)
+        case StitchAxRole.textBox: return (node.states & UInt32(STITCH_AX_MULTILINE) != 0 ? .textArea : .textField, nil)
+        case StitchAxRole.searchBox: return (.textField, .searchField)
+        case StitchAxRole.spinButton: return (.incrementor, nil)
+        case StitchAxRole.checkBox: return (.checkBox, nil)
+        case StitchAxRole.switch: return (.checkBox, .switch)
+        case StitchAxRole.radio: return (.radioButton, nil)
+        case StitchAxRole.radioGroup: return (.radioGroup, nil)
+        case StitchAxRole.comboBox: return (node.states & UInt32(STITCH_AX_EDITABLE) != 0 ? .comboBox : .popUpButton, nil)
+        case StitchAxRole.listBox, StitchAxRole.list: return (.list, .contentList)
+        case StitchAxRole.option: return (.staticText, nil)
+        case StitchAxRole.heading: return (NSAccessibility.Role(rawValue: "AXHeading"), nil)
+        case StitchAxRole.image: return (.image, nil)
+        case StitchAxRole.navigation: return subrole("AXLandmarkNavigation")
+        case StitchAxRole.main: return subrole("AXLandmarkMain")
+        case StitchAxRole.banner: return subrole("AXLandmarkBanner")
+        case StitchAxRole.contentInfo: return subrole("AXLandmarkContentInfo")
+        case StitchAxRole.complementary: return subrole("AXLandmarkComplementary")
+        case StitchAxRole.region: return subrole("AXLandmarkRegion")
+        case StitchAxRole.search: return subrole("AXLandmarkSearch")
+        case StitchAxRole.article: return subrole("AXDocumentArticle")
+        case StitchAxRole.document: return subrole("AXDocument")
+        case StitchAxRole.note: return subrole("AXDocumentNote")
+        case StitchAxRole.math: return subrole("AXDocumentMath")
+        case StitchAxRole.definition: return subrole("AXDefinition")
+        case StitchAxRole.term: return subrole("AXTerm")
+        case StitchAxRole.tooltip: return subrole("AXUserInterfaceTooltip")
+        case StitchAxRole.toolbar: return (.toolbar, nil)
+        case StitchAxRole.tabList: return (.tabGroup, nil)
+        case StitchAxRole.tab: return (.radioButton, NSAccessibility.Subrole(rawValue: "AXTabButton"))
+        case StitchAxRole.tabPanel: return subrole("AXTabPanel")
+        case StitchAxRole.menu: return (.menu, nil)
+        case StitchAxRole.menuBar: return (.menuBar, nil)
+        case StitchAxRole.menuItem, StitchAxRole.menuItemCheckBox, StitchAxRole.menuItemRadio: return (.menuItem, nil)
+        case StitchAxRole.separator: return (.splitter, nil)
+        case StitchAxRole.dialog: return subrole("AXApplicationDialog")
+        case StitchAxRole.alertDialog: return subrole("AXApplicationAlertDialog")
+        case StitchAxRole.status: return subrole("AXApplicationStatus")
+        case StitchAxRole.alert: return subrole("AXApplicationAlert")
+        case StitchAxRole.log: return subrole("AXApplicationLog")
+        case StitchAxRole.marquee: return subrole("AXApplicationMarquee")
+        case StitchAxRole.timer: return subrole("AXApplicationTimer")
+        case StitchAxRole.application: return subrole("AXLandmarkApplication")
+        case StitchAxRole.slider: return (.slider, nil)
+        case StitchAxRole.progressBar: return (.progressIndicator, nil)
+        case StitchAxRole.meter: return (.levelIndicator, nil)
+        case StitchAxRole.scrollBar: return (.scrollBar, nil)
+        case StitchAxRole.tree, StitchAxRole.treeGrid: return (.outline, nil)
+        case StitchAxRole.treeItem: return (.row, .outlineRow)
+        case StitchAxRole.table, StitchAxRole.grid: return (.table, nil)
+        case StitchAxRole.row: return (.row, nil)
+        case StitchAxRole.cell, StitchAxRole.gridCell, StitchAxRole.columnHeader, StitchAxRole.rowHeader: return (.cell, nil)
+        case StitchAxRole.disclosureTriangle: return (.disclosureTriangle, nil)
         default: return (group, nil)
         }
     }
@@ -293,12 +293,12 @@ final class ChromeAccessibilityElement: NSAccessibilityElement {
     private var value: Any? {
         let checked = NSNumber(value: has(STITCH_AX_CHECKED) ? 1 : has(STITCH_AX_MIXED) ? 2 : 0)
         switch node.role {
-        case STITCH_AX_ROLE_CHECK_BOX, STITCH_AX_ROLE_SWITCH, STITCH_AX_ROLE_RADIO: return checked
-        case STITCH_AX_ROLE_TAB: return NSNumber(value: has(STITCH_AX_SELECTED) ? 1 : 0)
-        case STITCH_AX_ROLE_HEADING: return NSNumber(value: node.level)
-        case STITCH_AX_ROLE_STATIC_TEXT, STITCH_AX_ROLE_OPTION: return node.name
-        case STITCH_AX_ROLE_DISCLOSURE_TRIANGLE: return NSNumber(value: has(STITCH_AX_EXPANDED) ? 1 : 0)
-        case STITCH_AX_ROLE_SLIDER, STITCH_AX_ROLE_PROGRESS_BAR, STITCH_AX_ROLE_METER, STITCH_AX_ROLE_SCROLL_BAR:
+        case StitchAxRole.checkBox, StitchAxRole.switch, StitchAxRole.radio: return checked
+        case StitchAxRole.tab: return NSNumber(value: has(STITCH_AX_SELECTED) ? 1 : 0)
+        case StitchAxRole.heading: return NSNumber(value: node.level)
+        case StitchAxRole.staticText, StitchAxRole.option: return node.name
+        case StitchAxRole.disclosureTriangle: return NSNumber(value: has(STITCH_AX_EXPANDED) ? 1 : 0)
+        case StitchAxRole.slider, StitchAxRole.progressBar, StitchAxRole.meter, StitchAxRole.scrollBar:
             return Double(node.value).map { NSNumber(value: $0) }
         default: return isTextField || !node.value.isEmpty ? node.value : nil
         }
@@ -335,8 +335,8 @@ final class ChromeAccessibilityElement: NSAccessibilityElement {
 
     private var rows: [ChromeAccessibilityElement]? {
         switch node.role {
-        case STITCH_AX_ROLE_TREE, STITCH_AX_ROLE_TREE_GRID: descendants(STITCH_AX_ROLE_TREE_ITEM)
-        case STITCH_AX_ROLE_TABLE, STITCH_AX_ROLE_GRID: descendants(STITCH_AX_ROLE_ROW)
+        case StitchAxRole.tree, StitchAxRole.treeGrid: descendants(StitchAxRole.treeItem)
+        case StitchAxRole.table, StitchAxRole.grid: descendants(StitchAxRole.row)
         default: nil
         }
     }
@@ -362,29 +362,29 @@ final class ChromeAccessibilityElement: NSAccessibilityElement {
     nonisolated override func setAccessibilityValue(_ value: Any?) {
         guard let text = value as? String else { return }
         isolated(self) { e in
-            if e.isTextField { _ = e.tree.perform(e, STITCH_AX_SET_VALUE, value: text) }
+            if e.isTextField { _ = e.tree.perform(e, StitchAxAction.setValue, value: text) }
         }
     }
 
     nonisolated override func setAccessibilitySelectedTextRange(_ range: NSRange) {
-        isolated(self) { e in _ = e.tree.perform(e, STITCH_AX_SET_SELECTION, range: range) }
+        isolated(self) { e in _ = e.tree.perform(e, StitchAxAction.setSelection, range: range) }
     }
 
     // MARK: Actions
 
     nonisolated override func setAccessibilityFocused(_ focused: Bool) {
         isolated(self) { e in
-            if focused { _ = e.tree.perform(e, STITCH_AX_FOCUS) }
+            if focused { _ = e.tree.perform(e, StitchAxAction.focus) }
         }
     }
 
     nonisolated override func setAccessibilityExpanded(_ expanded: Bool) {
-        isolated(self) { e in _ = e.tree.perform(e, expanded ? STITCH_AX_EXPAND : STITCH_AX_COLLAPSE) }
+        isolated(self) { e in _ = e.tree.perform(e, expanded ? StitchAxAction.expand : StitchAxAction.collapse) }
     }
 
-    nonisolated override func accessibilityPerformPress() -> Bool { isolated(self) { e in e.tree.perform(e, STITCH_AX_PRESS) } }
-    nonisolated override func accessibilityPerformIncrement() -> Bool { isolated(self) { e in e.tree.perform(e, STITCH_AX_INCREMENT) } }
-    nonisolated override func accessibilityPerformDecrement() -> Bool { isolated(self) { e in e.tree.perform(e, STITCH_AX_DECREMENT) } }
+    nonisolated override func accessibilityPerformPress() -> Bool { isolated(self) { e in e.tree.perform(e, StitchAxAction.press) } }
+    nonisolated override func accessibilityPerformIncrement() -> Bool { isolated(self) { e in e.tree.perform(e, StitchAxAction.increment) } }
+    nonisolated override func accessibilityPerformDecrement() -> Bool { isolated(self) { e in e.tree.perform(e, StitchAxAction.decrement) } }
 
     /// The actions and settable attributes the node takes, and nothing else: VoiceOver offers what this allows.
     nonisolated override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
@@ -392,7 +392,7 @@ final class ChromeAccessibilityElement: NSAccessibilityElement {
             switch selector {
             case #selector(accessibilityPerformPress): e.pressable
             case #selector(accessibilityPerformIncrement), #selector(accessibilityPerformDecrement):
-                e.node.role == STITCH_AX_ROLE_SLIDER || e.node.role == STITCH_AX_ROLE_SPIN_BUTTON
+                e.node.role == StitchAxRole.slider || e.node.role == StitchAxRole.spinButton
             case #selector(setAccessibilityFocused(_:)): e.has(STITCH_AX_FOCUSABLE)
             case #selector(setAccessibilityValue(_:)): e.isTextField && e.has(STITCH_AX_EDITABLE)
             case #selector(setAccessibilitySelectedTextRange(_:)): e.isTextField
@@ -406,9 +406,9 @@ final class ChromeAccessibilityElement: NSAccessibilityElement {
     private var pressable: Bool {
         guard !has(STITCH_AX_DISABLED) else { return false }
         return has(STITCH_AX_FOCUSABLE) || [
-            STITCH_AX_ROLE_BUTTON, STITCH_AX_ROLE_LINK, STITCH_AX_ROLE_CHECK_BOX, STITCH_AX_ROLE_SWITCH, STITCH_AX_ROLE_RADIO,
-            STITCH_AX_ROLE_TAB, STITCH_AX_ROLE_MENU_ITEM, STITCH_AX_ROLE_MENU_ITEM_CHECK_BOX, STITCH_AX_ROLE_MENU_ITEM_RADIO,
-            STITCH_AX_ROLE_OPTION, STITCH_AX_ROLE_TREE_ITEM, STITCH_AX_ROLE_COMBO_BOX, STITCH_AX_ROLE_DISCLOSURE_TRIANGLE
+            StitchAxRole.button, StitchAxRole.link, StitchAxRole.checkBox, StitchAxRole.switch, StitchAxRole.radio,
+            StitchAxRole.tab, StitchAxRole.menuItem, StitchAxRole.menuItemCheckBox, StitchAxRole.menuItemRadio,
+            StitchAxRole.option, StitchAxRole.treeItem, StitchAxRole.comboBox, StitchAxRole.disclosureTriangle
         ].contains(node.role)
     }
 }

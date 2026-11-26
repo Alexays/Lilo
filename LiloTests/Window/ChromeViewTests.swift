@@ -1,4 +1,5 @@
 import IOSurface
+import Stitch
 import XCTest
 @testable import Lilo
 
@@ -737,7 +738,7 @@ final class ChromeViewTests: XCTestCase {
                 clickCount: 0, pressure: 0
             )))
             // The move's cursor comes with the frame or the task due now it waits for, not with a later timer's.
-            _ = await pollUntil { !chrome.isLinkRunning && (chrome.timer == nil || chrome.timerDeadline > StitchScriptPage.now + 50_000_000) }
+            _ = await pollUntil { !chrome.isLinkRunning && (chrome.timer == nil || chrome.timerDeadline > StitchPageRef.now + 50_000_000) }
             return NSCursor.current
         }
 

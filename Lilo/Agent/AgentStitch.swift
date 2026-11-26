@@ -1,5 +1,5 @@
 import AppKit
-import StitchC
+import Stitch
 
 /// An agent's session on a Stitch tab's page: the page's own inspector session, shared with DevTools, opened on the
 /// agent's first use of the tab and closed with its page. Its scripts run in an isolated world of the page, which the
@@ -43,13 +43,13 @@ final class AgentStitchSession {
 
     init(page: StitchHostedPage) throws {
         self.page = page
-        try page.openInspector()
+        try page.addInspectorUser()
     }
 
     func close() {
         guard !isClosed else { return }
         isClosed = true
-        page.closeInspector()
+        page.removeInspectorUser()
         let calls = waiting.values
         waiting = [:]
         for call in calls { call.resume(throwing: AgentToolError("The tab's page went away")) }
@@ -621,7 +621,7 @@ enum AgentStitch {
             reply = "Typed"
         case "insert_text":
             var input = unsafe StitchInput()
-            unsafe (input.kind, input.time_ns) = (STITCH_INPUT_KIND_TEXT, StitchScriptPage.now)
+            unsafe (input.kind, input.time_ns) = (STITCH_INPUT_KIND_TEXT, StitchPageRef.now)
             unsafe send(view, input, text: text)
             reply = "Inserted"
         case "key":
@@ -763,8 +763,8 @@ enum AgentStitch {
 
     private static func pointer(_ kind: UInt32, _ point: CGPoint, modifiers: NSEvent.ModifierFlags) -> StitchInput {
         var input = unsafe StitchInput()
-        unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchScriptPage.now, Float(point.x), Float(point.y))
-        unsafe input.modifiers = ChromeView.modifierBits(modifiers)
+        unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchPageRef.now, Float(point.x), Float(point.y))
+        unsafe input.modifiers = StitchInputMap.modifiers(modifiers).rawValue
         return unsafe input
     }
 
@@ -806,26 +806,26 @@ enum AgentStitch {
         let modifiers = press.modifiers
         let shortcut = modifiers.subtracting(.shift) == .command
             ? editCommands[modifiers.contains(.shift) ? "shift+" + press.ignoringModifiers : press.ignoringModifiers] : nil
-        let types = !modifiers.contains(.command) && !modifiers.contains(.control) && ChromeView.keyNames[press.keyCode] == nil
-        let key = ChromeView.keyNames[press.keyCode] ?? (types ? press.characters : press.ignoringModifiers)
-        let code = ChromeView.codes[press.keyCode] ?? ""
-        let bits = ChromeView.modifierBits(modifiers)
+        let types = !modifiers.contains(.command) && !modifiers.contains(.control) && StitchInputMap.keyNames[press.keyCode] == nil
+        let key = StitchInputMap.keyNames[press.keyCode] ?? (types ? press.characters : press.ignoringModifiers)
+        let code = StitchInputMap.codes[press.keyCode] ?? ""
+        let bits = StitchInputMap.modifiers(modifiers).rawValue
         let command = commands[press.keyCode].map { modifiers.contains(.shift) ? $0.shift : $0.plain } ?? ""
         var down = unsafe StitchInput()
-        unsafe (down.kind, down.time_ns, down.modifiers) = (STITCH_INPUT_KIND_KEY_DOWN, StitchScriptPage.now, bits)
+        unsafe (down.kind, down.time_ns, down.modifiers) = (STITCH_INPUT_KIND_KEY_DOWN, StitchPageRef.now, bits)
         unsafe send(view, down, key: key, code: code, commands: command)
         if types {
             var typed = unsafe StitchInput()
-            unsafe (typed.kind, typed.time_ns, typed.modifiers) = (STITCH_INPUT_KIND_TEXT, StitchScriptPage.now, bits)
+            unsafe (typed.kind, typed.time_ns, typed.modifiers) = (STITCH_INPUT_KIND_TEXT, StitchPageRef.now, bits)
             unsafe send(view, typed, text: press.characters)
         }
         if let shortcut {
             var edit = unsafe StitchInput()
-            unsafe (edit.kind, edit.time_ns, edit.command) = (STITCH_INPUT_KIND_EDIT, StitchScriptPage.now, shortcut)
+            unsafe (edit.kind, edit.time_ns, edit.command) = (STITCH_INPUT_KIND_EDIT, StitchPageRef.now, shortcut)
             unsafe send(view, edit)
         }
         var up = unsafe StitchInput()
-        unsafe (up.kind, up.time_ns, up.modifiers) = (STITCH_INPUT_KIND_KEY_UP, StitchScriptPage.now, bits)
+        unsafe (up.kind, up.time_ns, up.modifiers) = (STITCH_INPUT_KIND_KEY_UP, StitchPageRef.now, bits)
         unsafe send(view, up, key: key, code: code)
     }
 

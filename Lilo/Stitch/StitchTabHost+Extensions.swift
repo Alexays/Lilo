@@ -1,5 +1,5 @@
 import AppKit
-import StitchC
+import Stitch
 import WebKit
 
 /// The extension calls of Stitch tabs that need Lilo's interface, answered by the tab, window and extension commands the
@@ -194,7 +194,7 @@ extension StitchTabHost {
 
     /// Answers `token` with the session's tab id of `tabId` once its page has one; a tab not on Stitch fails it, and so
     /// does one whose page goes first, as the unanswered token then does.
-    private func answerTab(_ tabId: UUID, token: StitchRequest, in session: StitchSessionRef) {
+    private func answerTab(_ tabId: UUID, token: StitchReplyRef, in session: StitchSessionRef) {
         guard let view = views[tabId], view.session === session else {
             return session.failExtensionAsk(token, "The tab does not run on Stitch")
         }
@@ -308,12 +308,12 @@ extension StitchTabHost {
         if pressed.linkURL != nil { contexts.insert("link") }
         if !pressed.selection.isEmpty { contexts = ["all", "selection"] }
         if pressed.isEditable { contexts.insert("editable") }
-        if pressed.media == UInt32(STITCH_MEDIA_IMAGE.rawValue) { contexts.insert("image") }
+        if pressed.media == UInt32(StitchMedia.image.rawValue) { contexts.insert("image") }
         var info: [String: Any] = ["editable": pressed.isEditable, "pageUrl": view.url?.absoluteString ?? ""]
         if let link = pressed.linkURL { info["linkUrl"] = link.absoluteString }
         if let source = pressed.sourceURL { info["srcUrl"] = source.absoluteString }
         if !pressed.selection.isEmpty { info["selectionText"] = pressed.selection }
-        if pressed.media == UInt32(STITCH_MEDIA_IMAGE.rawValue) { info["mediaType"] = "image" }
+        if pressed.media == UInt32(StitchMedia.image.rawValue) { info["mediaType"] = "image" }
         var result: [NSMenuItem] = []
         for (extensionId, items) in session.extensionMenus.sorted(by: { $0.key < $1.key }) {
             let shown = items.filter { item in

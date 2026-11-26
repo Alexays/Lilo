@@ -9,8 +9,8 @@ switch and no second code path: on this branch a replaced surface runs on Stitch
 The chrome (the Svelte UI: sidebar, toolbar, popups, panels) runs in a scripted Stitch page, in the
 app process.
 
-- `Lilo/Stitch/Stitch.swift`: the context and the scripted page over the C API
-  (`Vendor/StitchEmbed`, the universal library `make stitch-build` downloads for the commit pinned in
+- Stitch's Swift SDK (`Vendor/StitchEmbed/sdk/swift`, the package `Stitch`): the context and the scripted
+  page over the C API (`Vendor/StitchEmbed`, the universal library `make stitch-build` downloads for the commit pinned in
   the Makefile, `STITCH_COMMIT`, or `make stitch-build-source` compiles from a Stitch checkout).
 - `Lilo/Window/ChromeView.swift` replaces `OverlayWebView`: an `NSView` that owns the page, draws
   it into a swap chain of three IOSurfaces set as its layer's contents (the engine writes each frame
@@ -62,7 +62,7 @@ app process.
   stops the page with its last frame shown, and the window loads a new one, in a new context after
   a panic, which gets the full initial state as at launch: three times a minute at most, then an
   alert offers one more reload or Quit.
-- The page's V8 heap is limited to 512 MiB (`StitchScriptPage.heapLimit`, seven times a long session's peak):
+- The page's V8 heap is limited to 512 MiB (`StitchContextRef.heapLimit`, seven times a long session's peak):
   a runaway script stops there, long before the 4 GiB pointer cage every window's page shares, and the
   wake's `out_of_memory` makes the view fail the page, which the window loads again as after any failure.
 - Assistive apps read and drive the chrome (`ChromeAccessibility`): the view's accessibility children are

@@ -1,5 +1,5 @@
 import Foundation
-import StitchC
+import Stitch
 
 /// Downloads of web tabs on Stitch: the session's network writes the file, and its progress comes with its profile's updates.
 @MainActor
@@ -24,7 +24,7 @@ final class StitchBackend {
         )
         item.source = "stitch"
         try store?.insert(&item)
-        guard let id = item.id else { return download.request.answer(UInt32(STITCH_DECISION_DENY)) }
+        guard let id = item.id else { return download.request.answer(.deny) }
         unsafe session.saveDownload(download, to: destination.path) { [weak self] progress in unsafe self?.report(progress, for: id) }
         active[id] = (session, download.id)
         flight.begin(id, item)

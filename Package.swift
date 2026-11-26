@@ -8,7 +8,8 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.10.0"),
-        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0")
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0"),
+        .package(path: "Vendor/StitchEmbed/sdk/swift")
     ],
     targets: [
         .executableTarget(
@@ -17,7 +18,7 @@ let package = Package(
                 .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "Sparkle", package: "Sparkle"),
                 "GhosttyVt",
-                "StitchC"
+                .product(name: "Stitch", package: "swift")
             ],
             path: "Lilo",
             exclude: [
@@ -50,20 +51,13 @@ let package = Package(
             ],
             // Mirrors the Xcode target's SWIFT_STRICT_MEMORY_SAFETY and its warning-as-error group.
             swiftSettings: [.unsafeFlags(["-strict-memory-safety", "-Werror", "StrictMemorySafety"])],
-            // Stitch's library (make stitch-build) brings V8, also C++, and needs CoreText and iconv.
-            linkerSettings: [
-                .linkedLibrary("c++"),
-                .unsafeFlags(["-L\(Context.packageDirectory)/Vendor/StitchEmbed/lib"]),
-                .linkedLibrary("stitch_embed"),
-                .linkedFramework("CoreText"),
-                .linkedLibrary("iconv")
-            ]
+            // Stitch's SDK links its library (make stitch-build) and what it needs; the library's directory comes from here.
+            linkerSettings: [.unsafeFlags(["-L\(Context.packageDirectory)/Vendor/StitchEmbed/lib"])]
         ),
         .binaryTarget(name: "GhosttyVt", path: "Vendor/GhosttyVt.xcframework"),
-        .systemLibrary(name: "StitchC", path: "Vendor/StitchEmbed/include"),
         .testTarget(
             name: "LiloTests",
-            dependencies: ["Lilo", "GhosttyVt"],
+            dependencies: ["Lilo", "GhosttyVt", .product(name: "Stitch", package: "swift")],
             path: "LiloTests"
         )
     ]

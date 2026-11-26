@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 import QuartzCore
-import StitchC
+import Stitch
 
 /// `defaults write ~/Library/Preferences/<bundle id> ChromeFrameTrace -bool YES` (the path form: the bare domain can land in an
 /// old container's preferences the app does not read), read at launch: logs the chrome's late frames, those after a gesture
@@ -42,18 +42,18 @@ final class ChromeFrameTrace {
 
     /// The time of each step of a piece of work, in microseconds, for the mark it leaves.
     @MainActor struct Laps {
-        private var last = StitchScriptPage.now
+        private var last = StitchPageRef.now
         private(set) var text = ""
 
         mutating func lap(_ name: String) {
-            let now = StitchScriptPage.now
+            let now = StitchPageRef.now
             text += " \(name) \((now - last) / 1000)"
             last = now
         }
     }
 
     func linkStarted() {
-        linkStart = StitchScriptPage.now
+        linkStart = StitchPageRef.now
     }
 
     func linkStopped() {
@@ -63,28 +63,28 @@ final class ChromeFrameTrace {
     }
 
     func wheel(_ phase: StitchWheelPhase, dx: Float, dy: Float) {
-        let name = [STITCH_WHEEL_PHASE_BEGAN: "began", STITCH_WHEEL_PHASE_CHANGED: "changed", STITCH_WHEEL_PHASE_ENDED: "ended",
-                    STITCH_WHEEL_PHASE_MOMENTUM_BEGAN: "momentum began", STITCH_WHEEL_PHASE_MOMENTUM_CHANGED: "momentum",
-                    STITCH_WHEEL_PHASE_MOMENTUM_ENDED: "momentum ended"][phase] ?? "other"
-        if phase == STITCH_WHEEL_PHASE_BEGAN, self.phase != "began" { mark = "gesture began" }
+        let name = [StitchWheelPhase.began: "began", StitchWheelPhase.changed: "changed", StitchWheelPhase.ended: "ended",
+                    StitchWheelPhase.momentumBegan: "momentum began", StitchWheelPhase.momentumChanged: "momentum",
+                    StitchWheelPhase.momentumEnded: "momentum ended"][phase] ?? "other"
+        if phase == StitchWheelPhase.began, self.phase != "began" { mark = "gesture began" }
         self.phase = name
         wheels.append(dy == 0 ? "\(dx)" : "\(dx),\(dy)")
     }
 
     func marks(_ event: String) { mark = event }
 
-    func input(since start: UInt64) { inputNs += StitchScriptPage.now - start }
+    func input(since start: UInt64) { inputNs += StitchPageRef.now - start }
 
     func hostEvents(_ names: [String], bytes: Int) { events.append("\(names.joined(separator: "+")) \(bytes) B") }
 
     func hostMessage(since start: UInt64) {
-        hostNs += StitchScriptPage.now - start
+        hostNs += StitchPageRef.now - start
         hostCalls += 1
     }
 
     /// After a tick: `start` when its callback began, `drawn` when the draw returned.
     func tick(_ link: CADisplayLink, start: UInt64, drawn: UInt64, presented: Bool, page: StitchPage?) {
-        let end = StitchScriptPage.now
+        let end = StitchPageRef.now
         let period = link.targetTimestamp - link.timestamp
         let callbackLate = Double(start) / 1e9 - link.timestamp
         var first: String?

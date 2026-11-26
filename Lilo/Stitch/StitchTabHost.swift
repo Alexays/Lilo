@@ -1,6 +1,6 @@
 import AppKit
 import OSLog
-import StitchC
+import Stitch
 
 /// The views of web tabs that run on Stitch, keyed by tab id, app-wide like the tabs they serve. Whether a tab runs on
 /// Stitch is decided when its page is made: the setting then, read again for each tab that wakes. It gives each

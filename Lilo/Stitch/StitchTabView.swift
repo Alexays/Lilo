@@ -3,7 +3,7 @@ import CoreImage
 import IOSurface
 import OSLog
 import QuartzCore
-import StitchC
+import Stitch
 
 /// A web tab on Stitch: its page runs in a sandboxed helper of its profile's session, Stitch draws it in layers under
 /// this view's, on a display link that runs only while the shown page draws, and the view Stitch attaches takes the user's input.
@@ -27,9 +27,9 @@ final class StitchTabView: NSView {
     var onChange: ((StitchTabView) -> Void)?
     /// The page asked for `url` in another tab or a window, with the user's activation or not: a page made with `request`
     /// opens it, any answer refuses it.
-    var onOpen: ((StitchTabView, _ url: URL, _ request: StitchRequest, _ inBackground: Bool, _ isUser: Bool) -> Void)?
+    var onOpen: ((StitchTabView, _ url: URL, _ request: StitchReplyRef, _ inBackground: Bool, _ isUser: Bool) -> Void)?
     /// A document of `origin` reads the clipboard: the host answers `request` with its text; without a listener it is refused.
-    var onClipboardRead: ((StitchTabView, StitchRequest, _ origin: String) -> Void)?
+    var onClipboardRead: ((StitchTabView, StitchReplyRef, _ origin: String) -> Void)?
     /// A response the page does not show, or a link it saves, for the host to save.
     var onDownload: ((StitchTabView, StitchHostedPage.Download) -> Void)?
     /// The page's script waits on `dialog` until `answerDialog`; without a listener it is answered dismissed.
@@ -72,7 +72,7 @@ final class StitchTabView: NSView {
     var lastDialogOrigin: String?
     var suppressedDialogOrigin: String?
     /// The dialog the page's script waits on, answered by `answerDialog`.
-    private var dialogRequest: StitchRequest?
+    private var dialogRequest: StitchReplyRef?
 
     /// Shown by the interface while embedded, else while in a window on screen.
     var isShown: Bool {
@@ -112,7 +112,7 @@ final class StitchTabView: NSView {
         if let page {
             dismissModalDialogs()
             var navigated = false
-            run { try page.navigate(to: url.absoluteString); navigated = true }
+            run { try page.load(url.absoluteString); navigated = true }
             if navigated {
                 self.url = url
                 isLoading = true
@@ -140,7 +140,7 @@ final class StitchTabView: NSView {
     }
 
     /// Opens `url` as the new-page `request` of another page asks, with the asking document's request.
-    func open(_ request: StitchRequest, url: URL) {
+    func open(_ request: StitchReplyRef, url: URL) {
         adopt {
             try StitchHostedPage(
                 session: session, url: url.absoluteString, opening: request, width: Int(bounds.width), height: Int(bounds.height), scale: scale,
@@ -200,7 +200,7 @@ final class StitchTabView: NSView {
 
     func stopLoading() {
         dismissModalDialogs()
-        run { try page?.stop() }
+        run { try page?.stopLoading() }
     }
 
     /// Closes the page once its beforeunload handlers let it: false when there is no page to ask, else `onMayClose`
@@ -222,8 +222,10 @@ final class StitchTabView: NSView {
     func find(_ query: String, caseSensitive: Bool, backward: Bool = false) {
         (findQuery, findsCase) = (query, caseSensitive)
         findingQuery = query
-        let flags = (caseSensitive ? UInt32(STITCH_FIND_MATCH_CASE) : 0) | (backward ? UInt32(STITCH_FIND_BACKWARD) : 0)
-        run { try page?.find(query, flags: flags) }
+        var options: StitchViewRef.FindOptions = []
+        if caseSensitive { options.insert(.matchCase) }
+        if backward { options.insert(.backward) }
+        run { try page?.find(query, options: options) }
     }
 
     func findAgain(backward: Bool) {
@@ -267,7 +269,7 @@ final class StitchTabView: NSView {
     }
 
     func answerDialog(accepted: Bool, text: String?) {
-        dialogRequest?.answer(UInt32(accepted ? STITCH_DECISION_ALLOW : STITCH_DECISION_DENY), text: text ?? "")
+        dialogRequest?.answer(accepted ? .allow : .deny, text: text ?? "")
         dialogRequest = nil
     }
 
@@ -282,7 +284,8 @@ final class StitchTabView: NSView {
 
     /// Takes what the page's update told: its state, then the requests and notices it brings, then arms a frame if the
     /// page wants one.
-    private func pageDidUpdate(_ update: StitchUpdate) {
+    private func pageDidUpdate(_ pointer: UnsafePointer<StitchUpdate>) {
+        let update = unsafe pointer.pointee
         guard let page else { return }
         let next = (
             url: page.url.isEmpty ? url : URL(string: page.url) ?? url, title: page.title, loading: page.isLoading, progress: Double(page.progress),
@@ -302,34 +305,34 @@ final class StitchTabView: NSView {
             case UInt32(STITCH_EVENT_NEW_VIEW): unsafe open(event)
             case UInt32(STITCH_EVENT_DIALOG): unsafe dialog(event)
             case UInt32(STITCH_EVENT_PERMISSION):
-                permissions.append(unsafe .init(request: StitchRequest(event.reply), name: StitchHostedPage.string(event.name), origin: StitchHostedPage.string(event.url)))
+                permissions.append(unsafe .init(request: StitchReplyRef(event.reply), name: String(event.name), origin: String(event.url)))
             case UInt32(STITCH_EVENT_DOWNLOAD):
                 let download = unsafe StitchHostedPage.Download(
-                    request: StitchRequest(event.reply), id: event.id, url: StitchHostedPage.string(event.url), name: StitchHostedPage.string(event.name),
+                    request: StitchReplyRef(event.reply), id: event.id, url: String(event.url), name: String(event.name),
                     size: event.total, isUser: event.user_gesture
                 )
                 onDownload?(self, download)
             case UInt32(STITCH_EVENT_CONTEXT_MENU):
-                let (link, source) = unsafe (StitchHostedPage.string(event.url), StitchHostedPage.string(event.src_url))
+                let (link, source) = unsafe (String(event.url), String(event.src_url))
                 let menu = unsafe StitchHostedPage.ContextMenu(
                     point: CGPoint(x: CGFloat(event.x), y: CGFloat(event.y)), media: event.media, isEditable: event.editable,
                     linkURL: link.isEmpty ? nil : URL(string: link), sourceURL: source.isEmpty ? nil : URL(string: source),
-                    selection: StitchHostedPage.string(event.text)
+                    selection: String(event.text)
                 )
                 // The menu tracks the mouse in a loop of its own: never inside the engine's delivery or a frame.
                 if let onContextMenu { DispatchQueue.main.async { [weak self] in if let self { onContextMenu(self, menu) } } }
             case UInt32(STITCH_EVENT_CLIPBOARD_READ):
-                unsafe onClipboardRead?(self, StitchRequest(event.reply), StitchHostedPage.string(event.frame.origin))
+                unsafe onClipboardRead?(self, StitchReplyRef(event.reply), String(event.frame.origin))
             case UInt32(STITCH_EVENT_CLIPBOARD_WRITE):
                 guard unsafe event.user_gesture else {
                     Self.logger.info("refused a page clipboard write without a user gesture")
                     continue
                 }
                 pasteboard.clearContents()
-                pasteboard.setString(unsafe StitchHostedPage.string(event.text), forType: .string)
+                pasteboard.setString(unsafe String(event.text), forType: .string)
             case UInt32(STITCH_EVENT_CLOSE): onMayClose?(self)
             case UInt32(STITCH_EVENT_INSPECTOR):
-                let message = unsafe StitchHostedPage.string(event.data)
+                let message = unsafe String(event.data)
                 // The agent's replies are its own; the events go to both.
                 if agentSession?.received(message) != true { devTools?.received(message) }
             case UInt32(STITCH_EVENT_SNAPSHOT):
@@ -365,8 +368,8 @@ final class StitchTabView: NSView {
     /// A dialog the page's script waits on, or the confirmation to post a form again on a reload or a move through the
     /// history.
     private func dialog(_ event: StitchEvent) {
-        dialogRequest = unsafe StitchRequest(event.reply)
-        let dialog = unsafe StitchHostedPage.Dialog(kind: event.dialog, message: StitchHostedPage.string(event.text), defaultText: StitchHostedPage.string(event.name))
+        dialogRequest = unsafe StitchReplyRef(event.reply)
+        let dialog = unsafe StitchHostedPage.Dialog(kind: event.dialog, message: String(event.text), defaultText: String(event.name))
         if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
     }
 
@@ -428,12 +431,12 @@ final class StitchTabView: NSView {
 
     /// A link or window for another browsing context, opened as a tab where the page asks.
     private func open(_ event: StitchEvent) {
-        let request = unsafe StitchRequest(event.reply)
-        guard let url = unsafe URL(string: StitchHostedPage.string(event.url)) else { return }
+        let request = unsafe StitchReplyRef(event.reply)
+        guard let url = unsafe URL(string: String(event.url)) else { return }
         let (disposition, isUser) = unsafe (event.disposition, event.user_gesture)
-        let opens = [STITCH_DISPOSITION_FOREGROUND_TAB, STITCH_DISPOSITION_BACKGROUND_TAB, STITCH_DISPOSITION_NEW_WINDOW, STITCH_DISPOSITION_POPUP]
+        let opens = [StitchDisposition.foregroundTab, StitchDisposition.backgroundTab, StitchDisposition.newWindow, StitchDisposition.popup]
         guard opens.contains(where: { $0.rawValue == disposition }) else { return }
-        onOpen?(self, url, request, disposition == STITCH_DISPOSITION_BACKGROUND_TAB.rawValue, isUser)
+        onOpen?(self, url, request, disposition == StitchDisposition.backgroundTab.rawValue, isUser)
     }
 
     // MARK: Visibility and size
@@ -468,7 +471,7 @@ final class StitchTabView: NSView {
     func unembed(from chrome: ChromeView, as name: String) {
         guard embedder === chrome else { return }
         // A page drawn ahead is in no element of the interface: it only goes hidden again.
-        if isPreparingEmbed { run { try page?.setVisibility(UInt32(STITCH_VISIBILITY_HIDDEN)) } } else if let page { chrome.unembed(name, tab: page) }
+        if isPreparingEmbed { run { try page?.setVisibility(StitchViewRef.Visibility.hidden) } } else if let page { chrome.unembed(name, tab: page) }
         isPreparingEmbed = false
         embedder = nil
         attachPage()
@@ -482,15 +485,15 @@ final class StitchTabView: NSView {
         // Attached first, so that the hidden state is only kept for the next time the page is attached nowhere.
         run {
             try page.attach(to: self)
-            try page.setVisibility(UInt32(STITCH_VISIBILITY_HIDDEN))
+            try page.setVisibility(StitchViewRef.Visibility.hidden)
         }
     }
 
     /// The visibility a page starts with: hidden unless shown, focused while the view or the page's has the key window's
     /// keyboard focus.
-    private func pageVisibility() -> UInt32 {
-        guard isShown else { return UInt32(STITCH_VISIBILITY_HIDDEN) }
-        return UInt32(unsafe (window?.firstResponder as? NSView)?.isDescendant(of: self) == true && window?.isKeyWindow == true ? STITCH_VISIBILITY_FOCUSED : STITCH_VISIBILITY_VISIBLE)
+    private func pageVisibility() -> StitchViewRef.Visibility {
+        guard isShown else { return .hidden }
+        return unsafe (window?.firstResponder as? NSView)?.isDescendant(of: self) == true && window?.isKeyWindow == true ? .focused : .visible
     }
 
     // MARK: Input

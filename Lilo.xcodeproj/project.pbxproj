@@ -114,6 +114,7 @@
 		29555149B8C5134841E9F8E0 /* ExtensionRegistryFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01838BCE08BCAEA786362E06 /* ExtensionRegistryFixture.swift */; };
 		2A6360E1C866886FC4AA63F6 /* SerialBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F55389E4BB74A48A7D401AF /* SerialBridgeTests.swift */; };
 		2B365F7BE79667D4495926B4 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9B73AA345818CD0EFCCBBE /* EngineHost.swift */; };
+		2B93CF084638B110FA2ACAD8 /* Stitch in Frameworks */ = {isa = PBXBuildFile; productRef = 4D07A3488F22819113AB60E7 /* Stitch */; };
 		2C69DF5F0C6887CE5DBA541F /* NotificationsBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A552C76FFE45FCB22E962E2 /* NotificationsBridgeHandler.swift */; };
 		2CA4BAED18CE02C21DADD363 /* ChromeInteractionZoneStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A37478AFB6EED6CEA14186 /* ChromeInteractionZoneStoreTests.swift */; };
 		2CEB9D11DCC0160386AA8094 /* MainWindowController+TabClosing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 249217E9C1F9A274BAABFE48 /* MainWindowController+TabClosing.swift */; };
@@ -616,7 +617,6 @@
 		CD4F13739CF570D0D286F772 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 061803DBB71433F23DA0BC77 /* InfoPlist.strings */; };
 		CD791D22DFB974BA1EAC96C9 /* AgentControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = F45EC459535117517B583FDE /* AgentControl.swift */; };
 		CDE04B30562B30D9511DF853 /* ExtensionPageNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29F8A3E02FAD20294119950A /* ExtensionPageNavigationTests.swift */; };
-		CE68F9F83A3E38962525B8B4 /* Stitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5166E3AB364435420DBEE369 /* Stitch.swift */; };
 		CEC8881AAF033C2CBF879ABD /* ConversationHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CBC6F848D3DB43F2F3BA92C /* ConversationHandoff.swift */; };
 		CED061D4C61DBFC02926072A /* SettingsBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70D69528864D08E338A2920B /* SettingsBridgeHandler.swift */; };
 		CEE94D0A85A5AAE532FBC5AB /* TabRenameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B4D0EE5722E43A281A69A3A /* TabRenameTests.swift */; };
@@ -988,6 +988,7 @@
 		31225BFF2EAF62103657F932 /* WebSocketBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocketBridgeHandler.swift; sourceTree = "<group>"; };
 		3170C27328CFE61A80381A78 /* BrowserImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserImporter.swift; sourceTree = "<group>"; };
 		317BA0912190910274EE438D /* MainWindowController+Screenshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+Screenshots.swift"; sourceTree = "<group>"; };
+		325ADF87391A69151BE5BA46 /* swift */ = {isa = PBXFileReference; lastKnownFileType = folder; name = swift; path = Vendor/StitchEmbed/sdk/swift; sourceTree = SOURCE_ROOT; };
 		3297016A31B3CA367E235C07 /* CaptureUsageObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureUsageObserver.swift; sourceTree = "<group>"; };
 		336B8F7A4E147ADFBBB81175 /* AgentFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFlowTests.swift; sourceTree = "<group>"; };
 		339032779E0E89C768271912 /* BlockerLayersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockerLayersTests.swift; sourceTree = "<group>"; };
@@ -1088,7 +1089,6 @@
 		50F18350F0E5A5E8CD4A5A6B /* SidePanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidePanelController.swift; sourceTree = "<group>"; };
 		5135E1934C469BB54C50A03D /* SidebarState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarState.swift; sourceTree = "<group>"; };
 		513EBD65646989BED9E5174A /* BrowserChangePresenterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserChangePresenterTests.swift; sourceTree = "<group>"; };
-		5166E3AB364435420DBEE369 /* Stitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stitch.swift; sourceTree = "<group>"; };
 		5248755A3420E7939F617988 /* MainWindowController+StitchTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+StitchTabs.swift"; sourceTree = "<group>"; };
 		525B826141A01CE9CBD3F341 /* TinyHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TinyHTTPServer.swift; sourceTree = "<group>"; };
 		54606608AFEE53B274E62005 /* WebKitFork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebKitFork.swift; sourceTree = "<group>"; };
@@ -1612,6 +1612,7 @@
 			files = (
 				0686B8F23554B02148FBF17F /* GRDB in Frameworks */,
 				A7C3521F1A11BB99EC51F337 /* Sparkle in Frameworks */,
+				2B93CF084638B110FA2ACAD8 /* Stitch in Frameworks */,
 				1F490AAACE5908EA3D543088 /* GhosttyVt.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2850,6 +2851,14 @@
 			path = Vendor;
 			sourceTree = "<group>";
 		};
+		E21DD5D939997E8768872D3B /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				325ADF87391A69151BE5BA46 /* swift */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
 		E58C9A0FEDA70E61069C5800 /* Tabs */ = {
 			isa = PBXGroup;
 			children = (
@@ -2902,7 +2911,6 @@
 			isa = PBXGroup;
 			children = (
 				5248755A3420E7939F617988 /* MainWindowController+StitchTabs.swift */,
-				5166E3AB364435420DBEE369 /* Stitch.swift */,
 				CE69F9B8FC69C4744A361433 /* StitchDevTools.swift */,
 				16EAA093D0CFEE4331AC4D02 /* StitchHosted.swift */,
 				CFF7FBB78E42B7F18B958F29 /* StitchTabHost.swift */,
@@ -2960,6 +2968,7 @@
 				D301D9281A21AA10A470D41B /* LiloMCP */,
 				A1A486096BE3D8A33016206B /* LiloPowerHelper */,
 				5BEB258D9B483850E4D6D1CB /* LiloTests */,
+				E21DD5D939997E8768872D3B /* Packages */,
 				DED1DFC33F1B3D7A57BBB0C0 /* Vendor */,
 				2C82701E9EE30435D6D353BE /* Xcode */,
 				F568A0C6C56A8AF60CC4DD89 /* Frameworks */,
@@ -3071,6 +3080,7 @@
 			packageProductDependencies = (
 				B99882422E6612B227F35C07 /* GRDB */,
 				08E231B1094824DBAC0E1A79 /* Sparkle */,
+				4D07A3488F22819113AB60E7 /* Stitch */,
 			);
 			productName = Lilo;
 			productReference = 1BE31569ACECE79345B4DD13 /* Lilo.app */;
@@ -3158,6 +3168,7 @@
 			packageReferences = (
 				3AA2E79B5D91863472B59EFF /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				85BA4E7D9C600A27DD0CDAFB /* XCRemoteSwiftPackageReference "Sparkle" */,
+				2BC7DC64E15A9F54FFE5D88F /* XCLocalSwiftPackageReference "Vendor/StitchEmbed/sdk/swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 354C64B02E2E734E9164B40F /* Products */;
@@ -3586,7 +3597,6 @@
 				9CA0E1AEC7A7DC585C9F5ACA /* SplitLayout.swift in Sources */,
 				A709BC82F5507A4AF5DF8E39 /* StartupMetrics.swift in Sources */,
 				B40D5C7C968C67A32BA4109C /* StateSyncBridgeHandler.swift in Sources */,
-				CE68F9F83A3E38962525B8B4 /* Stitch.swift in Sources */,
 				D0F9D9EE9238454705ACDCEA /* StitchBackend.swift in Sources */,
 				8770218CB673CA2A49273BB5 /* StitchDevTools.swift in Sources */,
 				3B63F4D51D3A4465FCFDD693 /* StitchHosted.swift in Sources */,
@@ -4114,7 +4124,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;
 				SDKROOT = macosx;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/StitchEmbed/include";
 				SWIFT_STRICT_MEMORY_SAFETY = YES;
 			};
 			name = Debug;
@@ -4178,7 +4187,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;
 				SDKROOT = macosx;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/StitchEmbed/include";
 				SWIFT_STRICT_MEMORY_SAFETY = YES;
 			};
 			name = Release;
@@ -4259,7 +4267,6 @@
 					"@loader_path/../Frameworks",
 				);
 				SDKROOT = macosx;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/StitchEmbed/include";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Lilo.app/Contents/MacOS/Lilo";
 			};
@@ -4278,7 +4285,6 @@
 					"@loader_path/../Frameworks",
 				);
 				SDKROOT = macosx;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/Vendor/StitchEmbed/include";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Lilo.app/Contents/MacOS/Lilo";
 			};
@@ -4352,6 +4358,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		2BC7DC64E15A9F54FFE5D88F /* XCLocalSwiftPackageReference "Vendor/StitchEmbed/sdk/swift" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Vendor/StitchEmbed/sdk/swift;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		3AA2E79B5D91863472B59EFF /* XCRemoteSwiftPackageReference "GRDB.swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -4376,6 +4389,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 85BA4E7D9C600A27DD0CDAFB /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		4D07A3488F22819113AB60E7 /* Stitch */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Stitch;
 		};
 		B99882422E6612B227F35C07 /* GRDB */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -12,6 +12,9 @@ packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     from: 2.10.0
+  # Stitch's Swift SDK, shipped in its embedding library's archive (make stitch-build).
+  Stitch:
+    path: Vendor/StitchEmbed/sdk/swift
 
 targets:
   Lilo:
@@ -32,7 +35,6 @@ targets:
         # libghostty-vt bundles C++ (simdutf, highway). The header room takes the dyld environment of LiloFork.
         # Stitch's embedding library (make stitch-build, MIGRATION.md) brings V8, also C++, and needs CoreText and iconv.
         OTHER_LDFLAGS: $(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv
-        SWIFT_INCLUDE_PATHS: $(inherited) $(SRCROOT)/Vendor/StitchEmbed/include
         # SE-0458: every unsafe construct is marked `unsafe`, and an unmarked one fails the build.
         SWIFT_STRICT_MEMORY_SAFETY: YES
         OTHER_SWIFT_FLAGS: $(inherited) -Werror StrictMemorySafety
@@ -68,6 +70,8 @@ targets:
         product: GRDB
       - package: Sparkle
         product: Sparkle
+      - package: Stitch
+        product: Stitch
       - framework: Vendor/GhosttyVt.xcframework
         embed: false
       - target: LiloPowerHelper
@@ -213,7 +217,6 @@ targets:
       base:
         # Not on the shared xcconfig's Swift 6: the tests are not yet clean under strict concurrency.
         SWIFT_VERSION: "5.0"
-        SWIFT_INCLUDE_PATHS: $(inherited) $(SRCROOT)/Vendor/StitchEmbed/include
         GENERATE_INFOPLIST_FILE: YES
         # Registers the observer that removes the WebKit stores tests leave behind.
         INFOPLIST_KEY_NSPrincipalClass: LiloTestRunCleanup

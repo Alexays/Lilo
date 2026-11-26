@@ -1,5 +1,5 @@
 import IOSurface
-import StitchC
+import Stitch
 import XCTest
 @testable import Lilo
 
@@ -740,7 +740,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             NSApp.sendEvent(event)
             shown.chrome.mouseMoved(with: event)
             // The move's cursor comes with the frame or the task due now it waits for, not with a later timer's.
-            _ = await pollUntil { !shown.chrome.isLinkRunning && (shown.chrome.timer == nil || shown.chrome.timerDeadline > StitchScriptPage.now + 50_000_000) }
+            _ = await pollUntil { !shown.chrome.isLinkRunning && (shown.chrome.timer == nil || shown.chrome.timerDeadline > StitchPageRef.now + 50_000_000) }
             guard shown.chrome.takesPoint(point) else { return (NSCursor.current, .arrow, "content") }
             let hit = try await shown.evaluate(.elementAt, point.x, point.y) as? [Any]
             let css = hit?[1] as? String ?? ""
@@ -851,7 +851,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         defer { shown.close() }
         shown.controller.didCompleteSessionRestore = true
         let failed = try XCTUnwrap(shown.chrome.page).handle
-        XCTAssertEqual(stitch_page_destroy(failed), STITCH_STATUS_OK)
+        XCTAssertEqual(stitch_page_destroy(failed), StitchStatus.ok)
         shown.actions.removeAll()
         shown.chrome.schedule()
         let booted = await pollUntil { shown.actions.contains { $0.action == "initialStateApplied" } }

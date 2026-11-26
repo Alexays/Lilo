@@ -2,7 +2,7 @@ import AppKit
 import IOSurface
 import OSLog
 import QuartzCore
-import StitchC
+import Stitch
 
 /// The browser chrome: Lilo's Svelte bundle running in a Stitch page in this process, drawn into IOSurfaces the layer
 /// shows as they are (no copy). It owns the points the page takes, by the page's own hit test: everywhere else
@@ -19,7 +19,7 @@ final class ChromeView: NSView {
     /// The most recent left-mouse-down: a window drag starts from it.
     private(set) var lastMouseDownEvent: NSEvent?
 
-    private(set) var page: StitchScriptPage? {
+    private(set) var page: StitchPageRef? {
         didSet {
             guard oldValue !== page, let accessibility else { return }
             // An assistive app reading the old page's tree reads the new one's.
@@ -61,7 +61,7 @@ final class ChromeView: NSView {
     /// The page's cursor at its last draw.
     private(set) var cursor = NSCursor.arrow
     /// The modifiers of the last input sent: a navigation the page asks for in response carries none of its own.
-    private var lastModifiers: UInt32 = 0
+    private var lastModifiers: StitchModifiers = []
     /// The page's keyboard focus at the last take: its editable field's box places an input method's window.
     private var focus = StitchFocus()
     /// Set while the view gives up first responder: the blur it sends is the host's, not the page handing focus on.
@@ -84,9 +84,9 @@ final class ChromeView: NSView {
     private var overPage = false
     private weak var contentDrag: NSView?
     /// The operation the page took at the drag's last step, for prepareForDragOperation.
-    private var pageOperation: UInt32 = 0
+    private var pageOperation: StitchPageRef.DragOperations = []
     /// The operations a drag the page started allows, while its session runs.
-    private var pageDragOperations: UInt32?
+    private var pageDragOperations: StitchPageRef.DragOperations?
     /// While a key down's bindings are interpreted: its editor commands, and its text calls, which follow the key down.
     private var keyCommands: [String]?
     private var keyTextCalls: [() -> Void] = []
@@ -154,21 +154,23 @@ final class ChromeView: NSView {
             let target = unsafe Unmanaged<WakeTarget>.fromOpaque(user).takeUnretainedValue()
             DispatchQueue.main.async { MainActor.assumeIsolated { target.view?.schedule() } }
         }
-        let page = try unsafe StitchScriptPage(
-            url: url, scripts: [("lilo-host.js", Self.hostScript), ("lilo-bootstrap.js", bootstrap)], channels: ["lilo"],
+        let page = try unsafe StitchPageRef(
+            context: StitchContextRef.acquire(), source: .url(url),
+            scripts: [("lilo-host.js", Self.hostScript), ("lilo-bootstrap.js", bootstrap)], channels: ["lilo"],
             width: Int(bounds.width), height: Int(bounds.height),
             scale: unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2,
-            waker: waker, wakerUser: unsafe Unmanaged.passUnretained(wakeTarget).toOpaque()
+            languages: [Locale.preferredLanguages.first ?? "en-US"], timeZone: TimeZone.current.identifier,
+            heapLimit: StitchContextRef.heapLimit, waker: waker, wakerUser: unsafe Unmanaged.passUnretained(wakeTarget).toOpaque()
         )
         try page.startClock()
-        try page.setLifecycle(STITCH_LIFECYCLE_HIDDEN)
+        try page.setLifecycle(StitchLifecycle.hidden)
         try page.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled)
         try page.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         try page.setContrast(more: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         self.page = page
         // The new page draws every surface whole, the first frame now.
         presented = presented.map { _ in 0 }
-        if isShown { drawFrame(at: StitchScriptPage.now) }
+        if isShown { drawFrame(at: StitchPageRef.now) }
         registerForDraggedTypes([.fileURL, .URL, .string, .html, NSPasteboard.PasteboardType("NSFilenamesPboardType")])
         systemColorsChanged()
         isShown = false
@@ -186,7 +188,7 @@ final class ChromeView: NSView {
 
     /// Runs `__liloHost.<function>` with `json` as its argument: `receive` for one event, `receiveBatch` for several.
     func deliver(_ function: String, json: Data) {
-        let start = frameTrace == nil ? 0 : StitchScriptPage.now
+        let start = frameTrace == nil ? 0 : StitchPageRef.now
         run { try page?.callGlobal("__liloHost.\(function)", json: json) }
         drain()
         frameTrace?.hostMessage(since: start)
@@ -194,12 +196,12 @@ final class ChromeView: NSView {
 
     /// Takes what the page's script posted: after every call that ran script.
     private func drain() {
-        var messages: [StitchScriptPage.Message] = []
-        var navigations: [StitchScriptPage.Navigation] = []
+        var messages: [Data] = []
+        var navigations: [StitchPageRef.Navigation] = []
         var errors: [String] = []
         var requests: [(id: UInt64, url: String)] = []
         run {
-            messages = try page?.takeMessages() ?? []
+            try unsafe page?.takeMessages { channel, json in if channel == 0, onMessage != nil { unsafe messages.append(Data(json)) } }
             navigations = try page?.takeNavigations() ?? []
             errors = try page?.takeErrors() ?? []
             requests = try page?.takeRequests() ?? []
@@ -207,7 +209,7 @@ final class ChromeView: NSView {
         for request in requests { answer(request) }
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }
         for navigation in navigations { follow(navigation) }
-        if let onMessage { for message in messages where message.channel == 0 { onMessage(message.json) } }
+        if let onMessage { for message in messages { onMessage(message) } }
         var clipboard: [(read: UInt64, text: String, activated: Bool)] = []
         run {
             clipboard = try page?.takeClipboard() ?? []
@@ -230,7 +232,7 @@ final class ChromeView: NSView {
         }
         // The page gave the focus up, Tab past its last element or Shift+Tab past its first: it moves on to the content.
         if focus.changed != 0, focus.focused == 0, !resigning, let window = unsafe window, window.isKeyWindow, window.firstResponder === self {
-            if lastModifiers & UInt32(STITCH_MODIFIER_SHIFT) != 0 { window.selectKeyView(preceding: self) } else { window.selectKeyView(following: self) }
+            if lastModifiers.contains(.shift) { window.selectKeyView(preceding: self) } else { window.selectKeyView(following: self) }
         }
         schedule()
     }
@@ -279,7 +281,7 @@ final class ChromeView: NSView {
         run {
             wake = try page?.wake()
             // The heap limit stopped a script, whose work stays undone: a new page takes this one's place.
-            if wake?.out_of_memory ?? 0 != 0 { throw StitchError(status: STITCH_STATUS_INVALID, message: "the interface's script ran out of memory") }
+            if wake?.out_of_memory ?? 0 != 0 { throw StitchError(status: StitchStatus.invalid, message: "the interface's script ran out of memory") }
         }
         guard let wake, !failed else { return stopFrames() }
         if accessibility != nil, wake.ax_changed != 0 || frames != accessibilityFrames { updateAccessibility() }
@@ -292,7 +294,7 @@ final class ChromeView: NSView {
         }
         // Against the current cursor, not the last one set: AppKit and the views beside reset it on their own.
         if pointerInside, NSCursor.current != cursor { cursor.set() }
-        if wake.kind == STITCH_WAKE_NEXT_FRAME, isShown {
+        if wake.kind == StitchWakeKind.nextFrame, isShown {
             cancelTimer()
             releaseBack?.cancel()
             releaseBack = nil
@@ -300,16 +302,16 @@ final class ChromeView: NSView {
             // Under low power a frame for infinite animations alone comes every second refresh. Otherwise the screen's
             // full rate: on a ProMotion display the system may hold a link of the default range at 60.
             let fastest = Float(unsafe window?.screen?.maximumFramesPerSecond ?? 60)
-            let range = wake.pace == STITCH_PACE_HALF ? CAFrameRateRange(minimum: fastest / 2, maximum: fastest / 2, preferred: fastest / 2)
+            let range = wake.pace == StitchPace.half ? CAFrameRateRange(minimum: fastest / 2, maximum: fastest / 2, preferred: fastest / 2)
                 : fastest > 60 ? CAFrameRateRange(minimum: 80, maximum: fastest, preferred: fastest) : .default
             if let link = frameLink.link, case let shown = link.preferredFrameRateRange,
                (shown.minimum, shown.maximum, shown.preferred) != (range.minimum, range.maximum, range.preferred) {
                 link.preferredFrameRateRange = range
             }
-        } else if wake.kind == STITCH_WAKE_AT {
+        } else if wake.kind == StitchWakeKind.at {
             // A task due before the next refresh leaves a running display link on: the animation's frames go on around it.
             let refresh = UInt64(1_000_000_000 / max(unsafe window?.screen?.maximumFramesPerSecond ?? 60, 1))
-            if wake.at_ns > StitchScriptPage.now + refresh { stopLink() }
+            if wake.at_ns > StitchPageRef.now + refresh { stopLink() }
             armTimer(at: wake.at_ns)
             armBackRelease()
         } else {
@@ -338,7 +340,7 @@ final class ChromeView: NSView {
             timer.resume()
             self.timer = timer
         }
-        timer?.schedule(deadline: DispatchTime(uptimeNanoseconds: max(time, StitchScriptPage.now)), leeway: .milliseconds(2))
+        timer?.schedule(deadline: DispatchTime(uptimeNanoseconds: max(time, StitchPageRef.now)), leeway: .milliseconds(2))
         timerDeadline = time
     }
 
@@ -358,10 +360,10 @@ final class ChromeView: NSView {
 
     /// Whether the frame went undrawn while shown.
     private func tick(_ link: CADisplayLink) -> Bool {
-        let start = frameTrace == nil ? 0 : StitchScriptPage.now, before = frames
+        let start = frameTrace == nil ? 0 : StitchPageRef.now, before = frames
         // The time the frame shows: transitions and animation frames follow the display, not this callback.
         drawFrame(at: UInt64(link.targetTimestamp * 1_000_000_000))
-        let drawn = frameTrace == nil ? 0 : StitchScriptPage.now
+        let drawn = frameTrace == nil ? 0 : StitchPageRef.now
         drain()
         frameTrace?.tick(link, start: start, drawn: drawn, presented: frames != before, page: page?.handle)
         return isShown && frames == before
@@ -418,11 +420,11 @@ final class ChromeView: NSView {
         guard let page else { return false }
         var embeds = false
         run {
-            try page.embed(name, tab: tab)
+            try page.embed(name, view: tab)
             embeds = true
         }
         guard embeds else { return false }
-        embedded = [tab.handle: tab]
+        embedded = [tab.handle.raw: tab]
         embedLayers = embedLayers ?? ChromeEmbeds(host: self)
         // Attached in this window at once: the tab draws its frames, the page's next draw places them.
         updateEmbeds()
@@ -432,7 +434,7 @@ final class ChromeView: NSView {
 
     /// Lets `tab` go from under `name`, if it still shows there.
     func unembed(_ name: String, tab: StitchHostedPage) {
-        guard embedded[tab.handle] === tab, let page else { return }
+        guard embedded[tab.handle.raw] === tab, let page else { return }
         run { try page.unembed(name) }
         embedded = [:]
         embedLayers?.reset()
@@ -457,7 +459,7 @@ final class ChromeView: NSView {
     /// The frame of the view's new size, drawn in the resize callback itself: its contents join the transaction of the
     /// bounds change, whenever AppKit commits it.
     private func drawResizeFrame() {
-        if !defersResizeFrames { drawFrame(at: StitchScriptPage.now) }
+        if !defersResizeFrames { drawFrame(at: StitchPageRef.now) }
         if resizeFramePending { extendShownFrame() }
         drain()
     }
@@ -484,7 +486,7 @@ final class ChromeView: NSView {
 
     /// The tree, started at an assistive app's first question.
     private func askedTree() -> ChromeAccessibility? {
-        accessibilityAsked = StitchScriptPage.now
+        accessibilityAsked = StitchPageRef.now
         if accessibility == nil, let page, !failed {
             accessibility = ChromeAccessibility(view: self, page: page)
             updateAccessibility()
@@ -494,7 +496,7 @@ final class ChromeView: NSView {
 
     private func updateAccessibility() {
         accessibilityFrames = frames
-        let idle = StitchScriptPage.now - accessibilityAsked > 60_000_000_000
+        let idle = StitchPageRef.now - accessibilityAsked > 60_000_000_000
         if idle, !NSWorkspace.shared.isVoiceOverEnabled, !NSWorkspace.shared.isSwitchControlEnabled {
             run { try accessibility?.stop() }
             accessibility = nil
@@ -505,7 +507,7 @@ final class ChromeView: NSView {
 
     /// An assistive app's action on the page, which then draws and reports as after an input.
     func runAccessibilityAction(_ call: () throws -> Void) {
-        accessibilityAsked = StitchScriptPage.now
+        accessibilityAsked = StitchPageRef.now
         run(call)
         drain()
     }
@@ -586,7 +588,7 @@ final class ChromeView: NSView {
         isShown = shown
         if shown {
             run {
-                try page?.setLifecycle(unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE)
+                try page?.setLifecycle(unsafe window?.isKeyWindow == true ? StitchLifecycle.visibleFocused : StitchLifecycle.visible)
                 while !surfaces.isEmpty, surfaces.count < Self.surfaceCount {
                     surfaces.append(try Self.makeSurface(width: surfaces[0].width, height: surfaces[0].height))
                     presented.append(0)
@@ -601,7 +603,7 @@ final class ChromeView: NSView {
             let kept = failed || !surfaces.indices.contains(front) ? [] : [surfaces[front]]
             (surfaces, presented, front) = (kept, kept.map { _ in 0 }, 0)
             if kept.isEmpty { layer?.contents = nil }
-            run { try page?.setLifecycle(STITCH_LIFECYCLE_HIDDEN) }
+            run { try page?.setLifecycle(StitchLifecycle.hidden) }
         }
         schedule()
     }
@@ -645,7 +647,7 @@ final class ChromeView: NSView {
     /// A surface the page draws into. Its memory is committed when first drawn.
     static func makeSurface(width: Int, height: Int) throws -> IOSurface {
         guard let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: 0x4247_5241 /* 'BGRA' */])
-        else { throw StitchError(status: STITCH_STATUS_INVALID, message: "no IOSurface of \(width)x\(height)") }
+        else { throw StitchError(status: StitchStatus.invalid, message: "no IOSurface of \(width)x\(height)") }
         if let sRGB = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList() { IOSurfaceSetValue(surface, kIOSurfaceColorSpace, sRGB) }
         return surface
     }
@@ -704,14 +706,14 @@ final class ChromeView: NSView {
 
     override func becomeFirstResponder() -> Bool {
         guard let window = unsafe window, window.isKeyWindow else { return true }
-        send(makeInput(STITCH_INPUT_WINDOW_FOCUS, nil))
+        send(makeInput(StitchInputKind.windowFocus, nil))
         // Reached by Tab from the content: the page's next Tab focuses its first element, Shift+Tab its last.
         if window.keyViewSelectionDirection != .directSelection {
-            var tab = makeInput(STITCH_INPUT_KEY_DOWN, nil)
+            var tab = makeInput(StitchInputKind.keyDown, nil)
             (tab.key, tab.code, tab.isHost) = ("Tab", "Tab", true)
-            tab.modifiers = window.keyViewSelectionDirection == .selectingPrevious ? UInt32(STITCH_MODIFIER_SHIFT) : 0
+            tab.modifiers = window.keyViewSelectionDirection == .selectingPrevious ? [.shift] : []
             send(tab)
-            tab.kind = STITCH_INPUT_KEY_UP
+            tab.kind = StitchInputKind.keyUp
             send(tab)
         }
         return true
@@ -720,16 +722,16 @@ final class ChromeView: NSView {
     override func resignFirstResponder() -> Bool {
         unmarkText()
         resigning = true
-        send(makeInput(STITCH_INPUT_WINDOW_BLUR, nil))
+        send(makeInput(StitchInputKind.windowBlur, nil))
         resigning = false
         return true
     }
 
     @objc private func windowKeyChanged() {
         // The page shows its focus, caret and active selection only in the key window.
-        if isShown { run { try page?.setLifecycle(unsafe window?.isKeyWindow == true ? STITCH_LIFECYCLE_VISIBLE_FOCUSED : STITCH_LIFECYCLE_VISIBLE) } }
+        if isShown { run { try page?.setLifecycle(unsafe window?.isKeyWindow == true ? StitchLifecycle.visibleFocused : StitchLifecycle.visible) } }
         guard unsafe window?.firstResponder === self else { return schedule() }
-        send(makeInput(unsafe window?.isKeyWindow == true ? STITCH_INPUT_WINDOW_FOCUS : STITCH_INPUT_WINDOW_BLUR, nil))
+        send(makeInput(unsafe window?.isKeyWindow == true ? StitchInputKind.windowFocus : StitchInputKind.windowBlur, nil))
     }
 
     /// Where the page takes the pointer, its cursor, whatever the content under it asked for.
@@ -744,7 +746,7 @@ final class ChromeView: NSView {
                 pointerInside = true
                 cursor.set()
             }
-            send(makeInput(STITCH_INPUT_POINTER_MOVE, event))
+            send(makeInput(StitchInputKind.pointerMove, event))
         } else {
             leave(event)
         }
@@ -755,7 +757,7 @@ final class ChromeView: NSView {
     private func leave(_ event: NSEvent) {
         guard pointerInside else { return }
         pointerInside = false
-        send(makeInput(STITCH_INPUT_POINTER_LEAVE, event))
+        send(makeInput(StitchInputKind.pointerLeave, event))
         handCursorOn(event)
     }
 
@@ -769,11 +771,11 @@ final class ChromeView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         lastMouseDownEvent = event
-        press(STITCH_INPUT_POINTER_DOWN, event)
+        press(StitchInputKind.pointerDown, event)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        send(makeInput(STITCH_INPUT_POINTER_MOVE, event))
+        send(makeInput(StitchInputKind.pointerMove, event))
         var waiting = false
         run { waiting = try page?.wake().drag != 0 }
         if waiting { beginPageDrag(event) }
@@ -781,7 +783,7 @@ final class ChromeView: NSView {
 
     /// Begins the session of the drag the page started, its image taken from the frame shown.
     private func beginPageDrag(_ event: NSEvent) {
-        var taken: StitchScriptPage.DragRequest?
+        var taken: StitchPageRef.DragRequest?
         run { taken = try page?.takeDrag() }
         guard let request = taken else { return }
         let item = NSPasteboardItem()
@@ -818,69 +820,51 @@ final class ChromeView: NSView {
         return NSImage(cgImage: cgImage, size: rect.size)
     }
 
-    override func mouseUp(with event: NSEvent) { press(STITCH_INPUT_POINTER_UP, event) }
-    override func rightMouseDown(with event: NSEvent) { press(STITCH_INPUT_POINTER_DOWN, event) }
-    override func rightMouseDragged(with event: NSEvent) { send(makeInput(STITCH_INPUT_POINTER_MOVE, event)) }
-    override func rightMouseUp(with event: NSEvent) { press(STITCH_INPUT_POINTER_UP, event) }
-    override func otherMouseDown(with event: NSEvent) { press(STITCH_INPUT_POINTER_DOWN, event) }
-    override func otherMouseDragged(with event: NSEvent) { send(makeInput(STITCH_INPUT_POINTER_MOVE, event)) }
-    override func otherMouseUp(with event: NSEvent) { press(STITCH_INPUT_POINTER_UP, event) }
+    override func mouseUp(with event: NSEvent) { press(StitchInputKind.pointerUp, event) }
+    override func rightMouseDown(with event: NSEvent) { press(StitchInputKind.pointerDown, event) }
+    override func rightMouseDragged(with event: NSEvent) { send(makeInput(StitchInputKind.pointerMove, event)) }
+    override func rightMouseUp(with event: NSEvent) { press(StitchInputKind.pointerUp, event) }
+    override func otherMouseDown(with event: NSEvent) { press(StitchInputKind.pointerDown, event) }
+    override func otherMouseDragged(with event: NSEvent) { send(makeInput(StitchInputKind.pointerMove, event)) }
+    override func otherMouseUp(with event: NSEvent) { press(StitchInputKind.pointerUp, event) }
 
     private func press(_ kind: StitchInputKind, _ event: NSEvent) {
-        holdsPress = NSEvent.pressedMouseButtons != 0 && kind == STITCH_INPUT_POINTER_DOWN
-        if kind == STITCH_INPUT_POINTER_DOWN, event.buttonNumber == 0 { controlClick = event.modifierFlags.contains(.control) }
+        holdsPress = NSEvent.pressedMouseButtons != 0 && kind == StitchInputKind.pointerDown
+        if kind == StitchInputKind.pointerDown, event.buttonNumber == 0 { controlClick = event.modifierFlags.contains(.control) }
         var input = makeInput(kind, event)
         // The DOM's `button`: AppKit numbers the right button 1 and the middle 2, the DOM the other way round.
         input.button = controlClick && event.buttonNumber == 0 ? 2 : UInt32([0: 0, 1: 2, 2: 1][event.buttonNumber] ?? min(event.buttonNumber, 255))
         input.clickCount = UInt32(min(event.clickCount, 255))
         send(input)
-        if kind == STITCH_INPUT_POINTER_UP, event.buttonNumber == 0 { controlClick = false }
+        if kind == StitchInputKind.pointerUp, event.buttonNumber == 0 { controlClick = false }
     }
 
     override func scrollWheel(with event: NSEvent) {
-        var input = makeInput(STITCH_INPUT_WHEEL, event)
+        var input = makeInput(StitchInputKind.wheel, event)
         // Device pixels, as the DOM's deltaMode 0; AppKit's deltas point the other way, and a notched wheel counts lines.
         let scale = Float(unsafe window?.backingScaleFactor ?? 2) * (event.hasPreciseScrollingDeltas ? 1 : 40)
         (input.dx, input.dy) = (-Float(event.scrollingDeltaX) * scale, -Float(event.scrollingDeltaY) * scale)
-        input.wheelPhase = Self.wheelPhase(event)
+        input.wheelPhase = StitchInputMap.wheelPhase(event)
         frameTrace?.wheel(input.wheelPhase, dx: input.dx, dy: input.dy)
         // A gesture an embedded tab's page leaves swipes between its pages, as the system setting allows WebKit's.
         send(input, swipingIn: NSEvent.isSwipeTrackingFromScrollEventsEnabled ? self : nil)
     }
 
     /// A trackpad pinch: the tab under the pointer zooms about it, unless its page takes the gesture.
-    override func magnify(with event: NSEvent) { send(Self.magnifyInput(makeInput(STITCH_INPUT_MAGNIFY, event), event)) }
-    override func smartMagnify(with event: NSEvent) { send(makeInput(STITCH_INPUT_SMART_MAGNIFY, event)) }
+    override func magnify(with event: NSEvent) { send(Self.magnifyInput(makeInput(StitchInputKind.magnify, event), event)) }
+    override func smartMagnify(with event: NSEvent) { send(makeInput(StitchInputKind.smartMagnify, event)) }
 
     /// `input` carrying the pinch's change of scale and its place in the gesture.
-    static func magnifyInput(_ input: StitchScriptPage.Input, _ event: NSEvent) -> StitchScriptPage.Input {
+    static func magnifyInput(_ input: StitchPageRef.Input, _ event: NSEvent) -> StitchPageRef.Input {
         var input = input
         input.dy = Float(event.magnification)
         input.wheelPhase = switch event.phase {
-        case .began: STITCH_WHEEL_PHASE_BEGAN
-        case .changed: STITCH_WHEEL_PHASE_CHANGED
-        case .ended, .cancelled: STITCH_WHEEL_PHASE_ENDED
-        default: STITCH_WHEEL_PHASE_UNKNOWN
+        case .began: StitchWheelPhase.began
+        case .changed: StitchWheelPhase.changed
+        case .ended, .cancelled: StitchWheelPhase.ended
+        default: StitchWheelPhase.unknown
         }
         return input
-    }
-
-    /// Where the wheel is in the trackpad gesture: the fingers' phase, then the momentum after them; a mouse wheel has neither.
-    static func wheelPhase(_ event: NSEvent) -> StitchWheelPhase {
-        switch event.momentumPhase {
-        case .began: return STITCH_WHEEL_PHASE_MOMENTUM_BEGAN
-        case .changed: return STITCH_WHEEL_PHASE_MOMENTUM_CHANGED
-        case .ended, .cancelled: return STITCH_WHEEL_PHASE_MOMENTUM_ENDED
-        default: break
-        }
-        switch event.phase {
-        // mayBegin: fingers rest on the trackpad, which stops a running snap as it stops momentum.
-        case .began, .mayBegin: return STITCH_WHEEL_PHASE_BEGAN
-        case .changed: return STITCH_WHEEL_PHASE_CHANGED
-        case .ended, .cancelled: return STITCH_WHEEL_PHASE_ENDED
-        // No gesture: a notched mouse wheel's notch, or a precise device without phases.
-        default: return event.hasPreciseScrollingDeltas ? STITCH_WHEEL_PHASE_UNKNOWN : STITCH_WHEEL_PHASE_NOTCH
-        }
     }
 
     /// The system's key bindings run first: the key down carries the editor commands they give, and the text they type
@@ -898,19 +882,19 @@ final class ChromeView: NSView {
     override func keyUp(with event: NSEvent) { key(event, down: false) }
 
     private func key(_ event: NSEvent, down: Bool, commands: String = "") {
-        var input = makeInput(down ? STITCH_INPUT_KEY_DOWN : STITCH_INPUT_KEY_UP, event)
+        var input = makeInput(down ? StitchInputKind.keyDown : StitchInputKind.keyUp, event)
         input.commands = commands
         input.isRepeat = event.isARepeat
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         // The DOM's `key` is the character typed, or the unmodified one under Command or Control, or the key's name.
         let typed = flags.contains(.command) || flags.contains(.control) ? event.charactersIgnoringModifiers : event.characters
-        input.key = Self.keyNames[event.keyCode] ?? typed ?? ""
-        input.code = Self.codes[event.keyCode] ?? ""
+        input.key = StitchInputMap.keyNames[event.keyCode] ?? typed ?? ""
+        input.code = StitchInputMap.codes[event.keyCode] ?? ""
         send(input)
     }
 
-    private func makeInput(_ kind: StitchInputKind, _ event: NSEvent?) -> StitchScriptPage.Input {
-        var input = StitchScriptPage.Input(kind: kind, timestamp: event.map { UInt64($0.timestamp * 1_000_000_000) } ?? StitchScriptPage.now)
+    private func makeInput(_ kind: StitchInputKind, _ event: NSEvent?) -> StitchPageRef.Input {
+        var input = StitchPageRef.Input(kind: kind, timestamp: event.map { UInt64($0.timestamp * 1_000_000_000) } ?? StitchPageRef.now)
         guard let event else { return input }
         if event.type != .keyDown, event.type != .keyUp {
             let point = convert(event.locationInWindow, from: nil)
@@ -927,20 +911,13 @@ final class ChromeView: NSView {
             if controlClick, buttons & 1 != 0 { buttons = buttons & ~1 | 2 }
             input.buttons = UInt32(buttons & 0x1F)
         }
-        input.modifiers = Self.modifierBits(event.modifierFlags)
+        input.modifiers = StitchInputMap.modifiers(event.modifierFlags)
         return input
     }
 
-    static func modifierBits(_ flags: NSEvent.ModifierFlags) -> UInt32 {
-        (flags.contains(.shift) ? UInt32(STITCH_MODIFIER_SHIFT) : 0)
-            | (flags.contains(.control) ? UInt32(STITCH_MODIFIER_CONTROL) : 0)
-            | (flags.contains(.option) ? UInt32(STITCH_MODIFIER_ALT) : 0)
-            | (flags.contains(.command) ? UInt32(STITCH_MODIFIER_META) : 0)
-    }
-
-    private func send(_ input: StitchScriptPage.Input, swipingIn view: NSView? = nil) {
+    private func send(_ input: StitchPageRef.Input, swipingIn view: NSView? = nil) {
         lastModifiers = input.modifiers
-        let start = frameTrace == nil ? 0 : StitchScriptPage.now
+        let start = frameTrace == nil ? 0 : StitchPageRef.now
         run { try page?.input(input, swipingIn: view) }
         drain()
         frameTrace?.input(since: start)
@@ -963,16 +940,16 @@ final class ChromeView: NSView {
 
     override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         _ = routeDrag(sender, ending: true)
-        return overPage ? pageOperation != 0 : contentDrag?.prepareForDragOperation(sender) ?? false
+        return overPage ? !pageOperation.isEmpty : contentDrag?.prepareForDragOperation(sender) ?? false
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard overPage else { return contentDrag?.performDragOperation(sender) ?? false }
         let (items, files) = Self.dragData(sender.draggingPasteboard, values: true)
-        let done = pageDragStep(STITCH_DRAG_DROP, sender, items: items, files: files)
+        let done = pageDragStep(StitchDragKind.drop, sender, items: items, files: files)
         overPage = false
         chromeDragChanged?(nil)
-        return done != 0
+        return !done.isEmpty
     }
 
     override func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {
@@ -993,9 +970,9 @@ final class ChromeView: NSView {
                 overPage = true
                 chromeDragChanged?(sender)
                 let (items, files) = Self.dragData(sender.draggingPasteboard, values: false)
-                return Self.dragOperation(pageDragStep(STITCH_DRAG_ENTER, sender, items: items, files: files))
+                return Self.dragOperation(pageDragStep(StitchDragKind.enter, sender, items: items, files: files))
             }
-            return ending ? Self.dragOperation(pageOperation) : Self.dragOperation(pageDragStep(STITCH_DRAG_OVER, sender))
+            return ending ? Self.dragOperation(pageOperation) : Self.dragOperation(pageDragStep(StitchDragKind.over, sender))
         }
         if overPage { leavePage(sender) }
         let under = unsafe window?.contentView.flatMap { root in
@@ -1013,19 +990,19 @@ final class ChromeView: NSView {
     }
 
     private func leavePage(_ sender: (any NSDraggingInfo)?) {
-        _ = pageDragStep(STITCH_DRAG_LEAVE, sender)
+        _ = pageDragStep(StitchDragKind.leave, sender)
         overPage = false
         chromeDragChanged?(nil)
     }
 
     private func pageDragStep(_ kind: StitchDragKind, _ sender: (any NSDraggingInfo)?,
-                              items: [StitchScriptPage.DragItem] = [], files: [String] = []) -> UInt32 {
+                              items: [StitchPageRef.DragItem] = [], files: [String] = []) -> StitchPageRef.DragOperations {
         let point = sender.map { convert($0.draggingLocation, from: nil) } ?? .zero
-        let mask = sender.map { Self.stitchOperations($0.draggingSourceOperationMask) } ?? 0
-        var operation: UInt32 = 0
+        let mask = sender.map { Self.stitchOperations($0.draggingSourceOperationMask) } ?? []
+        var operation: StitchPageRef.DragOperations = []
         run {
-            operation = try page?.drag(kind, x: Float(point.x), y: Float(point.y), modifiers: Self.modifierBits(NSEvent.modifierFlags),
-                                       operations: mask, items: items, files: files) ?? 0
+            operation = try page?.drag(kind, x: Float(point.x), y: Float(point.y), modifiers: StitchInputMap.modifiers(NSEvent.modifierFlags),
+                                       operations: mask, items: items, files: files) ?? []
         }
         pageOperation = operation
         drain()
@@ -1034,27 +1011,30 @@ final class ChromeView: NSView {
 
     /// The pasteboard as drag data: the types only at the enter (script reads no data before the drop), the values at
     /// the drop; file paths at both, for `types` to hold "Files".
-    private static func dragData(_ pasteboard: NSPasteboard, values: Bool) -> ([StitchScriptPage.DragItem], [String]) {
+    private static func dragData(_ pasteboard: NSPasteboard, values: Bool) -> ([StitchPageRef.DragItem], [String]) {
         let urls = (pasteboard.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []).map { $0.filePathURL ?? $0 as URL }
         let links = urls.filter { !$0.isFileURL }.map(\.absoluteString)
         let types = pasteboard.types ?? []
-        var items: [StitchScriptPage.DragItem] = []
+        var items: [StitchPageRef.DragItem] = []
         if !links.isEmpty { items.append(.init(type: "text/uri-list", data: values ? links.joined(separator: "\r\n") : "")) }
         if types.contains(.string) { items.append(.init(type: "text/plain", data: values ? pasteboard.string(forType: .string) ?? "" : "")) }
         if types.contains(.html) { items.append(.init(type: "text/html", data: values ? pasteboard.string(forType: .html) ?? "" : "")) }
         return (items, urls.filter(\.isFileURL).map(\.path))
     }
 
-    fileprivate static func stitchOperations(_ mask: NSDragOperation) -> UInt32 {
-        (mask.contains(.copy) ? UInt32(STITCH_DRAG_COPY) : 0) | (mask.contains(.link) ? UInt32(STITCH_DRAG_LINK) : 0)
-            | (mask.contains(.move) || mask.contains(.generic) ? UInt32(STITCH_DRAG_MOVE) : 0)
+    fileprivate static func stitchOperations(_ mask: NSDragOperation) -> StitchPageRef.DragOperations {
+        var operations: StitchPageRef.DragOperations = []
+        if mask.contains(.copy) { operations.insert(.copy) }
+        if mask.contains(.link) { operations.insert(.link) }
+        if mask.contains(.move) || mask.contains(.generic) { operations.insert(.move) }
+        return operations
     }
 
-    private static func dragOperation(_ operation: UInt32) -> NSDragOperation {
+    private static func dragOperation(_ operation: StitchPageRef.DragOperations) -> NSDragOperation {
         switch operation {
-        case UInt32(STITCH_DRAG_COPY): .copy
-        case UInt32(STITCH_DRAG_LINK): .link
-        case UInt32(STITCH_DRAG_MOVE): .move
+        case .copy: .copy
+        case .link: .link
+        case .move: .move
         default: []
         }
     }
@@ -1062,12 +1042,12 @@ final class ChromeView: NSView {
     // MARK: Edit menu
 
     /// The page copies its selection: its write request comes back to `drain`.
-    @objc func copy(_ sender: Any?) { send(makeInput(STITCH_INPUT_COPY, nil)) }
-    @objc func cut(_ sender: Any?) { send(makeInput(STITCH_INPUT_CUT, nil)) }
+    @objc func copy(_ sender: Any?) { send(makeInput(StitchInputKind.copy, nil)) }
+    @objc func cut(_ sender: Any?) { send(makeInput(StitchInputKind.cut, nil)) }
 
     /// The only place the pasteboard is read: the user's paste.
     @objc func paste(_ sender: Any?) {
-        var input = makeInput(STITCH_INPUT_PASTE, nil)
+        var input = makeInput(StitchInputKind.paste, nil)
         input.key = pasteboard.string(forType: .string) ?? ""
         pastedText = input.key
         send(input)
@@ -1076,40 +1056,40 @@ final class ChromeView: NSView {
 
     @objc func pasteAsPlainText(_ sender: Any?) { paste(sender) }
 
-    override func selectAll(_ sender: Any?) { send(makeInput(STITCH_INPUT_SELECT_ALL, nil)) }
+    override func selectAll(_ sender: Any?) { send(makeInput(StitchInputKind.selectAll, nil)) }
     /// The focused field's own steps: the page keeps them, a typed run being one.
-    @objc func undo(_ sender: Any?) { send(makeInput(STITCH_INPUT_UNDO, nil)) }
-    @objc func redo(_ sender: Any?) { send(makeInput(STITCH_INPUT_REDO, nil)) }
-    @objc func delete(_ sender: Any?) { send(makeInput(STITCH_INPUT_DELETE, nil)) }
+    @objc func undo(_ sender: Any?) { send(makeInput(StitchInputKind.undo, nil)) }
+    @objc func redo(_ sender: Any?) { send(makeInput(StitchInputKind.redo, nil)) }
+    @objc func delete(_ sender: Any?) { send(makeInput(StitchInputKind.delete, nil)) }
 
     /// A link the user followed opens in a tab, in the background with Command as the chrome's own links do. The page
     /// itself never leaves Lilo's UI.
-    private func follow(_ navigation: StitchScriptPage.Navigation) {
-        guard navigation.isUser, navigation.kind == STITCH_NAVIGATION_LINK || navigation.kind == STITCH_NAVIGATION_OPEN,
+    private func follow(_ navigation: StitchPageRef.Navigation) {
+        guard navigation.isUser, navigation.kind == StitchNavigationKind.link || navigation.kind == StitchNavigationKind.open,
               let url = URL(string: navigation.url), ["http", "https"].contains(url.scheme?.lowercased()) else {
             return Self.logger.error("refused a chrome page navigation away from Lilo's UI")
         }
-        openURL?(url, lastModifiers & UInt32(STITCH_MODIFIER_META) != 0 && lastModifiers & UInt32(STITCH_MODIFIER_SHIFT) == 0)
+        openURL?(url, lastModifiers.contains(.meta) && !lastModifiers.contains(.shift))
     }
 
     private static func cursor(_ cursor: StitchCursor) -> NSCursor {
         switch cursor {
-        case STITCH_CURSOR_POINTER: .pointingHand
-        case STITCH_CURSOR_TEXT: .iBeam
-        case STITCH_CURSOR_VERTICAL_TEXT: .iBeamCursorForVerticalLayout
-        case STITCH_CURSOR_CROSSHAIR, STITCH_CURSOR_CELL: .crosshair
-        case STITCH_CURSOR_CONTEXT_MENU: .contextualMenu
-        case STITCH_CURSOR_ALIAS: .dragLink
-        case STITCH_CURSOR_COPY: .dragCopy
-        case STITCH_CURSOR_NO_DROP, STITCH_CURSOR_NOT_ALLOWED: .operationNotAllowed
-        case STITCH_CURSOR_GRAB: .openHand
-        case STITCH_CURSOR_GRABBING: .closedHand
-        case STITCH_CURSOR_E_RESIZE, STITCH_CURSOR_W_RESIZE, STITCH_CURSOR_EW_RESIZE, STITCH_CURSOR_COL_RESIZE: .columnResize
-        case STITCH_CURSOR_N_RESIZE, STITCH_CURSOR_S_RESIZE, STITCH_CURSOR_NS_RESIZE, STITCH_CURSOR_ROW_RESIZE: .rowResize
-        case STITCH_CURSOR_NE_RESIZE, STITCH_CURSOR_SW_RESIZE, STITCH_CURSOR_NESW_RESIZE: .frameResize(position: .topRight, directions: .all)
-        case STITCH_CURSOR_NW_RESIZE, STITCH_CURSOR_SE_RESIZE, STITCH_CURSOR_NWSE_RESIZE: .frameResize(position: .topLeft, directions: .all)
-        case STITCH_CURSOR_ZOOM_IN: .zoomIn
-        case STITCH_CURSOR_ZOOM_OUT: .zoomOut
+        case StitchCursor.pointer: .pointingHand
+        case StitchCursor.text: .iBeam
+        case StitchCursor.verticalText: .iBeamCursorForVerticalLayout
+        case StitchCursor.crosshair, StitchCursor.cell: .crosshair
+        case StitchCursor.contextMenu: .contextualMenu
+        case StitchCursor.alias: .dragLink
+        case StitchCursor.copy: .dragCopy
+        case StitchCursor.noDrop, StitchCursor.notAllowed: .operationNotAllowed
+        case StitchCursor.grab: .openHand
+        case StitchCursor.grabbing: .closedHand
+        case StitchCursor.eResize, StitchCursor.wResize, StitchCursor.ewResize, StitchCursor.colResize: .columnResize
+        case StitchCursor.nResize, StitchCursor.sResize, StitchCursor.nsResize, StitchCursor.rowResize: .rowResize
+        case StitchCursor.neResize, StitchCursor.swResize, StitchCursor.neswResize: .frameResize(position: .topRight, directions: .all)
+        case StitchCursor.nwResize, StitchCursor.seResize, StitchCursor.nwseResize: .frameResize(position: .topLeft, directions: .all)
+        case StitchCursor.zoomIn: .zoomIn
+        case StitchCursor.zoomOut: .zoomOut
         // AppKit has no public cursor for none, help, progress, wait, move and all-scroll.
         default: .arrow
         }
@@ -1122,7 +1102,7 @@ final class ChromeView: NSView {
             try call()
         } catch {
             Self.logger.fault("chrome page failed: \(String(describing: error), privacy: .public)")
-            if (error as? StitchError)?.status == STITCH_STATUS_DEAD { StitchContextRef.shared = nil }
+            if (error as? StitchError)?.status == StitchStatus.dead { StitchContextRef.shared = nil }
             failed = true
             stopFrames()
             // Not from inside the failed call's caller, which may still hold the page.
@@ -1166,40 +1146,15 @@ final class ChromeView: NSView {
         }
         schedule()
     }
-
-    /// The DOM `key` of the keys that type no character.
-    static let keyNames: [UInt16: String] = [
-        36: "Enter", 76: "Enter", 48: "Tab", 51: "Backspace", 53: "Escape", 117: "Delete", 115: "Home", 119: "End",
-        116: "PageUp", 121: "PageDown", 123: "ArrowLeft", 124: "ArrowRight", 125: "ArrowDown", 126: "ArrowUp"
-    ]
-
-    /// The DOM `code` of each key of an ANSI keyboard, by macOS virtual key code.
-    static let codes: [UInt16: String] = {
-        var codes: [UInt16: String] = [
-            36: "Enter", 76: "NumpadEnter", 48: "Tab", 49: "Space", 51: "Backspace", 53: "Escape", 117: "Delete", 115: "Home",
-            119: "End", 116: "PageUp", 121: "PageDown", 123: "ArrowLeft", 124: "ArrowRight", 125: "ArrowDown", 126: "ArrowUp",
-            24: "Equal", 27: "Minus", 30: "BracketRight", 33: "BracketLeft", 39: "Quote", 41: "Semicolon", 42: "Backslash",
-            43: "Comma", 44: "Slash", 47: "Period", 50: "Backquote"
-        ]
-        let letters: [(UInt16, Character)] = [
-            (0, "A"), (1, "S"), (2, "D"), (3, "F"), (4, "H"), (5, "G"), (6, "Z"), (7, "X"), (8, "C"), (9, "V"), (11, "B"),
-            (12, "Q"), (13, "W"), (14, "E"), (15, "R"), (16, "Y"), (17, "T"), (31, "O"), (32, "U"), (34, "I"), (35, "P"),
-            (37, "L"), (38, "J"), (40, "K"), (45, "N"), (46, "M")
-        ]
-        for (code, letter) in letters { codes[code] = "Key\(letter)" }
-        let digits: [(UInt16, Int)] = [(29, 0), (18, 1), (19, 2), (20, 3), (21, 4), (23, 5), (22, 6), (26, 7), (28, 8), (25, 9)]
-        for (code, digit) in digits { codes[code] = "Digit\(digit)" }
-        return codes
-    }()
 }
 
 extension ChromeView: NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        let allowed = pageDragOperations ?? 0
+        let allowed = pageDragOperations ?? []
         var mask: NSDragOperation = []
-        if allowed & UInt32(STITCH_DRAG_COPY) != 0 { mask.insert(.copy) }
-        if allowed & UInt32(STITCH_DRAG_LINK) != 0 { mask.insert(.link) }
-        if allowed & UInt32(STITCH_DRAG_MOVE) != 0 { mask.formUnion([.move, .generic]) }
+        if allowed.contains(.copy) { mask.insert(.copy) }
+        if allowed.contains(.link) { mask.insert(.link) }
+        if allowed.contains(.move) { mask.formUnion([.move, .generic]) }
         return mask
     }
 
@@ -1207,7 +1162,7 @@ extension ChromeView: NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         let point = convert(unsafe window?.convertPoint(fromScreen: screenPoint) ?? .zero, from: nil)
         run {
-            _ = try page?.drag(STITCH_DRAG_END, x: Float(point.x), y: Float(point.y), modifiers: 0, operations: Self.stitchOperations(operation))
+            _ = try page?.drag(StitchDragKind.end, x: Float(point.x), y: Float(point.y), modifiers: [], operations: Self.stitchOperations(operation))
         }
         pageDragOperations = nil
         drain()
@@ -1251,7 +1206,7 @@ extension ChromeView: @MainActor NSTextInputClient {
             if ending { run { try page?.markText("", selected: NSRange(location: 0, length: 0)) } }
             return drain()
         }
-        var input = makeInput(STITCH_INPUT_TEXT, nil)
+        var input = makeInput(StitchInputKind.text, nil)
         input.key = text
         send(input)
     }
@@ -1330,5 +1285,40 @@ extension ChromeView: @MainActor NSTextInputClient {
         guard let found else { return .zero }
         unsafe actualRange?.pointee = NSRange(location: range.location, length: max(0, found.lineEnd - range.location))
         return window.convertToScreen(convert(found.rect, to: nil))
+    }
+}
+
+extension StitchContextRef {
+    private static let logger = Logger(liloCategory: "stitch")
+    /// A context that panicked refuses every call: the window's next page makes a new one.
+    static weak var shared: StitchContextRef?
+
+    /// The most a chrome page's V8 heap may hold: about seven times what a long session's interface peaks at, so that a
+    /// runaway script stops long before V8's own limit or the pointer cage the process's pages share, which abort.
+    static let heapLimit: UInt64 = 512 << 20
+
+    /// The context of every chrome page, made with the first and destroyed with the last; JIT on, as the entitlements
+    /// grant com.apple.security.cs.allow-jit.
+    static func acquire() throws -> StitchContextRef {
+        if let shared { return shared }
+        let log: StitchLogFn = { _, level, message, length in
+            guard let message = unsafe message else { return }
+            let text = unsafe String(bytes: UnsafeRawBufferPointer(start: message, count: length), encoding: .utf8) ?? ""
+            if level == .error { StitchContextRef.logger.error("\(text, privacy: .private)") } else { StitchContextRef.logger.info("\(text, privacy: .private)") }
+        }
+        let context = try unsafe StitchContextRef(log: log)
+        shared = context
+        _ = timeZoneObserver
+        return context
+    }
+
+    /// The next page loads see the system's new zone, as `TimeZone.current` then gives it. Kept for the app's life.
+    private static let timeZoneObserver = NotificationCenter.default.addObserver(
+        forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main
+    ) { _ in
+        MainActor.assumeIsolated {
+            NSTimeZone.resetSystemTimeZone()
+            do { try shared?.setTimeZone(TimeZone.current.identifier) } catch { logger.error("stitch time zone: \(error, privacy: .public)") }
+        }
     }
 }

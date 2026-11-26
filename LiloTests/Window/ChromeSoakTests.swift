@@ -1,5 +1,5 @@
 import Darwin
-import StitchC
+import Stitch
 import XCTest
 @testable import Lilo
 
@@ -196,7 +196,7 @@ final class ChromeSoakTests: XCTestCase {
 
     private static func memory(_ chrome: ChromeView) throws -> StitchMemory {
         var memory = StitchMemory()
-        XCTAssertEqual(stitch_page_memory(try XCTUnwrap(chrome.page).handle, &memory), STITCH_STATUS_OK)
+        XCTAssertEqual(stitch_page_memory(try XCTUnwrap(chrome.page).handle, &memory), StitchStatus.ok)
         return memory
     }
 

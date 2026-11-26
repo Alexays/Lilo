@@ -1,5 +1,5 @@
 import AppKit
-import StitchC
+import Stitch
 
 /// Web tabs on Stitch in the window: their page shown like any tab's content, their state in the sidebar and the
 /// address bar, the pages they open as tabs beside them.
@@ -12,10 +12,10 @@ extension MainWindowController {
         view.onDownload = { [weak self] view, download in self?.saveStitchDownload(download, of: view) }
         // As Chrome's clipboard-read permission: the site prompt and its stored decision.
         view.onClipboardRead = { [weak self] view, request, origin in
-            guard let self, let origin = PermissionOriginKey.of(URL(string: origin)) else { return request.answer(UInt32(STITCH_DECISION_DENY)) }
+            guard let self, let origin = PermissionOriginKey.of(URL(string: origin)) else { return request.answer(.deny) }
             requestSitePermission(type: "clipboard", origin: origin, tabId: view.id) { [weak view] granted in
-                guard granted, let text = view?.pasteboard.string(forType: .string) else { return request.answer(UInt32(STITCH_DECISION_DENY)) }
-                request.answer(UInt32(STITCH_DECISION_ALLOW), text: text)
+                guard granted, let text = view?.pasteboard.string(forType: .string) else { return request.answer(.deny) }
+                request.answer(.allow, text: text)
             }
         }
         view.onFind = { [weak self] view, query, matches, active in
@@ -71,7 +71,7 @@ extension MainWindowController {
     /// The page's requests through the prompt and the site decisions of WebKit tabs; camera and microphone of one site
     /// share one prompt, as WebKit asks them.
     private func askStitchPermissions(_ requests: [StitchHostedPage.PermissionRequest], of view: StitchTabView) {
-        var asks: [(requests: [StitchRequest], type: String, origin: String?)] = requests.map {
+        var asks: [(requests: [StitchReplyRef], type: String, origin: String?)] = requests.map {
             ([$0.request], $0.name == "geolocation" ? "location" : $0.name, PermissionOriginKey.of(URL(string: $0.origin)))
         }
         if let camera = asks.firstIndex(where: { $0.type == "camera" }),
@@ -81,11 +81,11 @@ extension MainWindowController {
         }
         for ask in asks {
             guard let origin = ask.origin else {
-                for request in ask.requests { request.answer(UInt32(STITCH_DECISION_DENY)) }
+                for request in ask.requests { request.answer(.deny) }
                 continue
             }
             requestSitePermission(type: ask.type, origin: origin, tabId: view.id) { granted in
-                for request in ask.requests { request.answer(UInt32(granted ? STITCH_DECISION_ALLOW : STITCH_DECISION_DENY)) }
+                for request in ask.requests { request.answer(granted ? .allow : .deny) }
             }
         }
     }
@@ -137,7 +137,7 @@ extension MainWindowController {
             (item.target, item.image, item.representedObject) = (target, icon?.image, object)
             item.identifier = id.map { NSUserInterfaceItemIdentifier($0) }
         }
-        let image = pressed.media == UInt32(STITCH_MEDIA_IMAGE.rawValue) ? pressed.sourceURL : nil
+        let image = pressed.media == UInt32(StitchMedia.image.rawValue) ? pressed.sourceURL : nil
         // The view Stitch attaches over the tab's takes the page's edit commands, focused or not.
         let editor = view.subviews.first { $0.responds(to: #selector(NSText.paste(_:))) }
         if pressed.isEditable {
@@ -219,7 +219,7 @@ extension MainWindowController {
 
     /// Saves the download in the tab's profile, or its private space, as a WebKit tab's.
     private func saveStitchDownload(_ download: StitchHostedPage.Download, of view: StitchTabView) {
-        guard let (store, privateSpaceId) = stitchDownloadStore(of: view) else { return download.request.answer(UInt32(STITCH_DECISION_DENY)) }
+        guard let (store, privateSpaceId) = stitchDownloadStore(of: view) else { return download.request.answer(.deny) }
         Task { await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId) }
     }
 
@@ -368,7 +368,7 @@ extension MainWindowController {
         let offered = icons.map { icon in
             let size = icon.sizes.split(whereSeparator: \.isWhitespace).flatMap { $0.split(separator: "x", omittingEmptySubsequences: true) }
                 .compactMap { Int($0) }.max() ?? 0
-            return WKWebViewTab.LinkIcon(url: icon.url, size: size, isTouchIcon: icon.kind != UInt32(STITCH_ICON_FAVICON.rawValue)) { receiver in
+            return WKWebViewTab.LinkIcon(url: icon.url, size: size, isTouchIcon: icon.kind != UInt32(StitchIconKind.favicon.rawValue)) { receiver in
                 guard let receiver else { return }
                 Task {
                     let loaded = try? await Self.iconSession.data(from: icon.url)
@@ -439,7 +439,7 @@ extension MainWindowController {
 
     /// A link or window of the page for another browsing context: a tab right after the page, in its folder, its page the
     /// one the engine opens with the asking document's request.
-    private func openStitchNavigation(from view: StitchTabView, url: URL, request: StitchRequest, inBackground: Bool, isUser: Bool) {
+    private func openStitchNavigation(from view: StitchTabView, url: URL, request: StitchReplyRef, inBackground: Bool, isUser: Bool) {
         // Without the user's activation only a site allowed pop-ups opens one, as in a WebKit tab; any other is refused and shown.
         if !isUser, PermissionOriginKey.of(view.url).flatMap({ storedPermissionDecision(type: "popups", origin: $0, tabId: view.id) }) != true {
             return updateAndEmit(view.id) { $0.hasBlockedPopup = true }

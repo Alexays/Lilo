@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import StitchC
+import Stitch
 import WebKit
 import os
 

@@ -1,6 +1,6 @@
 import AppKit
 import IOSurface
-import StitchC
+import Stitch
 import os
 import WebKit
 import XCTest
@@ -110,7 +110,7 @@ final class StitchTabTests: XCTestCase {
         let page = try XCTUnwrap(view.page)
         for kind in [STITCH_INPUT_KIND_POINTER_DOWN, STITCH_INPUT_KIND_POINTER_UP] {
             var input = unsafe StitchInput()
-            unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchScriptPage.now, x, y)
+            unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchPageRef.now, x, y)
             unsafe (input.click_count, input.buttons) = (1, kind == STITCH_INPUT_KIND_POINTER_DOWN ? 1 : 0)
             try unsafe page.input(input)
         }
@@ -381,7 +381,7 @@ final class StitchTabTests: XCTestCase {
         let page = try XCTUnwrap(view.page)
         for kind in [STITCH_INPUT_KIND_POINTER_DOWN, STITCH_INPUT_KIND_POINTER_UP] {
             var input = unsafe StitchInput()
-            unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchScriptPage.now, 10, 10)
+            unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchPageRef.now, 10, 10)
             unsafe (input.button, input.buttons, input.click_count) = (2, kind == STITCH_INPUT_KIND_POINTER_DOWN ? 2 : 0, 1)
             try unsafe page.input(input)
         }
@@ -400,7 +400,7 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(loaded)
         let page = try XCTUnwrap(view.page)
         let ping = Array(#"{"id":1,"method":"DOM.enable"}"#.utf8)
-        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_STATUS_OK, "without a session a send is posted and dropped on the engine's thread")
+        XCTAssertEqual(unsafe stitch_inspector_send(page.handle.raw, ping, ping.count), StitchStatus.ok, "without a session a send is posted and dropped on the engine's thread")
         XCTAssertNil(view.devTools)
 
         window.showWebInspector(nil)
@@ -423,7 +423,7 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNil(view.devTools)
         XCTAssertNil(docked.superview)
         XCTAssertEqual(view.frame, slot, "the page gets the tab's frame back")
-        XCTAssertEqual(unsafe stitch_inspector_send(page.handle, ping, ping.count), STITCH_STATUS_OK, "after DevTools a send is posted and dropped on the engine's thread")
+        XCTAssertEqual(unsafe stitch_inspector_send(page.handle.raw, ping, ping.count), StitchStatus.ok, "after DevTools a send is posted and dropped on the engine's thread")
 
         UserDefaults.lilo.set(["currentDockState": "\"undocked\""], forKey: "StitchDevToolsPreferences")
         defer { UserDefaults.lilo.removeObject(forKey: "StitchDevToolsPreferences") }
@@ -703,10 +703,10 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
         let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
         let page = try StitchHostedPage(session: session, url: url("/b").absoluteString, width: 64, height: 48, scale: 1)
-        try page.setVisibility(UInt32(STITCH_VISIBILITY_VISIBLE))
+        try page.setVisibility(StitchViewRef.Visibility.visible)
         var pixel: (UInt8, UInt8, UInt8)?
         unsafe page.onUpdate = { update in
-            for unsafe event in unsafe UnsafeBufferPointer(start: update.events, count: update.event_count) {
+            for unsafe event in unsafe UnsafeBufferPointer(start: update.pointee.events, count: update.pointee.event_count) {
                 guard unsafe event.kind == UInt32(STITCH_EVENT_SNAPSHOT), let pointer = unsafe event.surface else { continue }
                 let surface = unsafe Unmanaged<IOSurface>.fromOpaque(pointer).takeUnretainedValue()
                 unsafe surface.lock(options: .readOnly, seed: nil)
@@ -745,7 +745,7 @@ final class StitchTabTests: XCTestCase {
         let view = StitchTabView(id: UUID(), session: session, frame: NSRect(x: 0, y: 0, width: 200, height: 150))
         defer { view.close() }
         view.load(url("/"))
-        let asked = StitchScriptPage.now
+        let asked = StitchPageRef.now
         XCTAssertNil(view.page, "the page waits for the cookies")
         let made = await pollUntil { (view.page?.paint.start ?? 0) > 0 }
         XCTAssertTrue(made, "the page is made once the cookies are in")
