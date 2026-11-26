@@ -329,7 +329,9 @@ final class TabManager {
             }
             return
         }
-        if ensureStitchView(forTabId: id) == nil {
+        if let view = ensureStitchView(forTabId: id) {
+            view.reloadIfLost()
+        } else {
             if engineHost.engine(for: id)?.isPageLost == true {
                 discardEngines([id])
             }

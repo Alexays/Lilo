@@ -1,0 +1,3 @@
+kind: Fixed
+body: A tab on Stitch whose page process quits reloads its page, or shows the page-lost screen, instead of freezing on its last frame
+time: 2026-11-26T13:51:39.28933+01:00

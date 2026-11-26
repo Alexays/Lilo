@@ -472,7 +472,7 @@ final class WKWebViewTab: NSObject {
     var extensionHost: String?
     private let freezer = CompositeFreezer()
     /// A second content-process death inside this window shows an error page instead of re-reloading.
-    private static let contentTerminationRestrikeWindow: TimeInterval = 5
+    static let contentTerminationRestrikeWindow: TimeInterval = 5
     private var lastContentTerminationAt: Date?
     /// One automatic reattempt per navigation: set when a transient provisional failure is retried,
     /// cleared on commit or on an explicitly requested load.

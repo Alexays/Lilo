@@ -519,6 +519,67 @@ final class StitchTabTests: XCTestCase {
         XCTAssertLessThanOrEqual(metrics?["domReady"] as? Double ?? 0, metrics?["load"] as? Double ?? -1)
     }
 
+    /// A helper that dies on screen reloads its page once; dying again within the restrike window, the page is lost and
+    /// the error page shows instead of its last frame.
+    func testAHelperKilledOnScreenReloadsOnceThenShowsTheLostPage() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = try await makeInterfaceWindow(showing: space.id)
+        defer { controller.window?.orderOut(nil) }
+        let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(context.stitchTabs.view(for: tab.id))
+        let state = { controller.tabManager.tab(for: tab.id) }
+        var pid = 0
+        let loaded = await pollUntil {
+            pid = view.page?.helperPid ?? 0
+            return pid > 0 && view.page?.paint.load ?? 0 > 0
+        }
+        XCTAssertTrue(loaded)
+
+        XCTAssertEqual(kill(pid_t(pid), SIGKILL), 0)
+        let reloaded = await pollUntil { (view.page?.helperPid ?? 0) > 0 && view.page?.helperPid != pid && view.page?.paint.load ?? 0 > 0 }
+        XCTAssertTrue(reloaded, "the page loads again in a new helper")
+        XCTAssertFalse(view.isPageLost)
+        XCTAssertEqual(state()?.hasNavigationError, false)
+
+        XCTAssertEqual(kill(pid_t(try XCTUnwrap(view.page?.helperPid)), SIGKILL), 0)
+        let lost = await pollUntil { view.isPageLost && state()?.hasNavigationError == true }
+        XCTAssertTrue(lost, "a second end shows the lost page")
+        XCTAssertEqual(state()?.navigationErrorCode, NSURLErrorCannotLoadFromNetwork)
+        XCTAssertEqual(state()?.navigationErrorURL, url("/").absoluteString)
+
+        view.reload()
+        let back = await pollUntil { !view.isPageLost && state()?.hasNavigationError == false && view.page?.paint.load ?? 0 > 0 }
+        XCTAssertTrue(back, "Try Again loads the page")
+    }
+
+    /// A helper that dies off screen leaves its page lost, and it loads again once its tab is shown.
+    func testAHelperKilledOffScreenLoadsItsPageAgainWhenShown() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = try await makeInterfaceWindow(showing: space.id)
+        defer { controller.window?.orderOut(nil) }
+        let tabs = try [url("/"), url("/b")].map { try XCTUnwrap(controller.createTabStateFirst(url: $0)) }
+        let view = try XCTUnwrap(context.stitchTabs.view(for: tabs[0].id))
+        var pid = 0
+        let loaded = await pollUntil {
+            pid = view.page?.helperPid ?? 0
+            return pid > 0 && view.window == nil && view.embedder == nil
+        }
+        XCTAssertTrue(loaded)
+
+        XCTAssertEqual(kill(pid_t(pid), SIGKILL), 0)
+        let lost = await pollUntil { view.isPageLost }
+        XCTAssertTrue(lost)
+        XCTAssertEqual(view.page?.helperPid, pid, "no helper starts off screen")
+
+        controller.activateTabStateFirst(id: tabs[0].id)
+        let reloaded = await pollUntil { !view.isPageLost && (view.page?.helperPid ?? 0) > 0 && view.page?.helperPid != pid }
+        XCTAssertTrue(reloaded, "shown, the page loads again in a new helper")
+    }
+
     func testAFailedLoadShowsTheErrorPageWithTheNetworkError() async throws {
         let window = try makeWindow(stitch: true)
         // A port a server listened on, and nothing since.

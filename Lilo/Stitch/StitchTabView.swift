@@ -21,6 +21,11 @@ final class StitchTabView: NSView {
     private(set) var canGoForward = false
     /// Why the helper stopped or the last navigation failed, empty while it shows a page.
     private(set) var failure = ""
+    /// The helper ended off screen, or again within the restrike window: the error page shows instead of its last frame
+    /// until the page loads again.
+    private(set) var isPageLost = false
+    /// When the page last loaded again after its helper ended: a second end within the restrike window leaves it lost.
+    private var lastEndAt: Date?
     /// The tab state last given to the page's extensions, so an unchanged one is not sent again.
     var extensionTab: (window: Int32, index: Int32, opener: Int32, flags: UInt32)?
     /// The URL, title, loading or history changed.
@@ -282,17 +287,53 @@ final class StitchTabView: NSView {
         devTools?.close()
     }
 
+    /// The helper ended: a page on screen loads again once, as a WebKit tab's does when its content process ends; off
+    /// screen, or a second time within the restrike window, it is lost.
+    private func pageDidEnd(_ page: StitchHostedPage, reason: Int32) {
+        dismissModalDialogs()
+        if session.identifier.hasPrefix("persistent:") {
+            let name = switch reason {
+            case STITCH_PROCESS_ERROR_HUNG: "hung"
+            case STITCH_PROCESS_ERROR_REFUSED: "refused"
+            case STITCH_PROCESS_ERROR_OUT_OF_MEMORY: "outOfMemory"
+            case STITCH_PROCESS_ERROR_CRASHED: "crashed"
+            default: "\(reason)"
+            }
+            Self.logger.error("helper ended reason=\(name, privacy: .public) host=\(URL(string: page.url)?.host ?? "nil", privacy: .private)")
+        }
+        let now = Date()
+        // Off screen it waits to be shown: respawning helpers the system killed under memory pressure would keep that pressure up.
+        if unsafe embedder == nil && window == nil
+            || lastEndAt.map({ now.timeIntervalSince($0) < WKWebViewTab.contentTerminationRestrikeWindow }) == true {
+            isPageLost = true
+            return
+        }
+        lastEndAt = now
+        run { try page.reload() }
+    }
+
+    /// Loads a page lost off screen again as it is shown, unless its helper just ended on screen.
+    func reloadIfLost() {
+        guard isPageLost, lastEndAt.map({ Date().timeIntervalSince($0) >= WKWebViewTab.contentTerminationRestrikeWindow }) ?? true else { return }
+        lastEndAt = Date()
+        run { try page?.reload() }
+    }
+
     /// Takes what the page's update told: its state, then the requests and notices it brings, then arms a frame if the
     /// page wants one.
     private func pageDidUpdate(_ pointer: UnsafePointer<StitchUpdate>) {
         let update = unsafe pointer.pointee
         guard let page else { return }
+        let wasLost = isPageLost
+        if unsafe update.changed & UInt32(STITCH_CHANGED_ERROR) != 0 {
+            if page.hasEnded { unsafe pageDidEnd(page, reason: update.error.code) } else { isPageLost = false }
+        }
         let next = (
             url: page.url.isEmpty ? url : URL(string: page.url) ?? url, title: page.title, loading: page.isLoading, progress: Double(page.progress),
             back: page.history.index > 0, forward: page.history.index + 1 < page.history.count, failure: page.failure
         )
         if (next.url, next.title, next.loading, next.progress) != (url, title, isLoading, progress)
-            || (next.back, next.forward, next.failure) != (canGoBack, canGoForward, failure) {
+            || (next.back, next.forward, next.failure) != (canGoBack, canGoForward, failure) || isPageLost != wasLost {
             (url, title, isLoading, progress, canGoBack, canGoForward, failure)
                 = (next.url, next.title, next.loading, next.progress, next.back, next.forward, next.failure)
             onChange?(self)

@@ -403,7 +403,8 @@ extension MainWindowController {
             tab.estimatedProgress = view.isLoading ? view.progress : 1
             tab.canGoBack = view.canGoBack
             tab.canGoForward = view.canGoForward
-            let error = view.isLoading ? nil : Self.stitchNavigationError(view.failure)
+            let lost = (code: NSURLErrorCannotLoadFromNetwork, name: view.failure, url: view.url?.absoluteString ?? "", noCertificate: false)
+            let error = view.isLoading ? nil : view.isPageLost ? lost : Self.stitchNavigationError(view.failure)
             tab.hasNavigationError = error != nil
             tab.navigationErrorCode = error?.code ?? 0
             tab.navigationErrorDomain = error == nil ? "" : "Stitch"
