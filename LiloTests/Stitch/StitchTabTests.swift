@@ -256,6 +256,17 @@ final class StitchTabTests: XCTestCase {
         XCTAssertFalse(logged.contains("127.0.0.1"), "no URL")
     }
 
+    func testAPerformanceRecordingFollowsTheStitchPagesHelper() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let started = await pollUntil { view.page?.helperPid ?? 0 > 0 }
+        XCTAssertTrue(started, "the page reports its helper")
+        let helper = try XCTUnwrap(view.page?.helperPid)
+        let followed = window.context.perfProcesses().filter { $0.pid == Int32(helper) }.map(\.role)
+        XCTAssertEqual(followed, ["Stitch page"])
+    }
+
     func testAStitchTabShowsItsPagesIconFromTheSharedFaviconCache() async throws {
         let window = try makeWindow(stitch: true)
         for path in ["/icon", "/scripted-icon", "/"] {

@@ -31,8 +31,8 @@ extension BrowserContext {
         windows.windows.forEach { $0.bridgeRouter.send(event: "perfRecordingChanged", data: data) }
     }
 
-    /// Every WebKit process Lilo runs, by role. A process serving several roles keeps the first.
-    private func perfProcesses() -> [PerfRecorder.Process] {
+    /// Every WebKit and Stitch process Lilo runs, by role. A process serving several roles keeps the first.
+    func perfProcesses() -> [PerfRecorder.Process] {
         var processes: [PerfRecorder.Process] = []
         var seen: Set<Int> = []
         func add(_ pid: Int?, _ role: String) {
@@ -50,6 +50,20 @@ extension BrowserContext {
         for profile in profileContexts.allContexts {
             for context in profile.extensions.controller.extensionContexts {
                 add(BackgroundSupervisor.backgroundWebView(of: context).flatMap { WebViewPrivateAccessors($0).pid("_webProcessIdentifier") }, "extension")
+            }
+        }
+        // Stitch's engine starts its processes as Lilo's children, each program named for its role.
+        var children = [pid_t](repeating: 0, count: 1024)
+        let count = unsafe proc_listchildpids(getpid(), &children, Int32(children.count * MemoryLayout<pid_t>.stride))
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        for pid in children.prefix(max(Int(count), 0)) where unsafe proc_pidpath(pid, &path, UInt32(path.count)) > 0 {
+            let program = path.withUnsafeBufferPointer { unsafe $0.baseAddress.map { unsafe String(cString: $0) } } ?? ""
+            switch (program as NSString).lastPathComponent {
+            case "Lilo Web Content": add(Int(pid), "Stitch page")
+            case "Lilo GPU": add(Int(pid), "Stitch GPU")
+            case "Lilo Media": add(Int(pid), "Stitch media")
+            case "Lilo WebRTC": add(Int(pid), "Stitch RTC")
+            default: break
             }
         }
         return processes
