@@ -450,12 +450,10 @@ enum AgentStitch {
             _ = try await stitch.call("Profiler.enable")
             _ = try await stitch.call("Profiler.start")
             stitch.isProfiling = true
-            view.agentCalls += 1
             return [.text("Recording the page's JavaScript: act, then stop")]
         case "stop":
             guard stitch.isProfiling else { throw AgentToolError("No profile is recording: start one first") }
             stitch.isProfiling = false
-            view.agentCalls -= 1
             let profile = try await stitch.call("Profiler.stop", timeout: .seconds(60))["profile"] as? [String: Any] ?? [:]
             _ = try? await stitch.call("Profiler.disable")
             let file = try AgentDevTools.save(try JSONSerialization.data(withJSONObject: profile), prefix: "profile", extension: "cpuprofile")

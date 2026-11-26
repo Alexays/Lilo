@@ -121,8 +121,6 @@ enum AgentTools {
         // A tab that runs on Stitch, as the user's tabs of its site do, is driven over its page's own DevTools protocol.
         if arguments["tabId"] != nil, !name.hasPrefix("tabs_"), !name.hasPrefix("flow_"),
            let (tab, view, manager) = try control.stitchTab(arguments["tabId"], session: session) {
-            view.agentCalls += 1
-            defer { view.agentCalls -= 1 }
             return try await AgentStitch.call(name, arguments: arguments, tab: tab, view: view, manager: manager, session: session, control: control)
         }
         switch name {

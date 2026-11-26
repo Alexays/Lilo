@@ -90,19 +90,19 @@ final class AgentStitchTests: AgentToolTestCase {
         XCTAssertEqual(pageLoads.withLock { $0 }, loads)
     }
 
-    func testAnUnshownAgentTabIsVisibleWhileACallRunsOnIt() async throws {
+    func testAnUnshownAgentTabRunsItsScriptWhileHidden() async throws {
         let tab = try await newAgentTab()
         _ = await client.callTool("navigate", ["tabId": tab, "url": "http://127.0.0.1:\(server.port)/"])
         let id = try XCTUnwrap(control.tabNumbers.first { $0.value == tab }?.key)
         let view = try XCTUnwrap(context.stitchTabs.view(for: id), "the agent's tab runs on Stitch")
         XCTAssertNil(unsafe view.window, "the agent's tab is in no window")
 
-        // Visible, the page draws frames: a requestAnimationFrame callback runs within the call.
-        let frame = await client.callTool("javascript_tool", [
+        // Hidden as a WebKit tab in no window, the page still runs its timers: one answers within the call.
+        let timer = await client.callTool("javascript_tool", [
             "tabId": tab, "action": "javascript_exec",
-            "text": "await new Promise(done => requestAnimationFrame(() => done(document.visibilityState)))", "timeout": 10
+            "text": "await new Promise(done => setTimeout(() => done(document.visibilityState), 50))", "timeout": 10
         ])
-        XCTAssertEqual(frame.text, "\"visible\"")
+        XCTAssertEqual(timer.text, "\"hidden\"")
     }
 
     func testWaitForAndPerformanceRunOnTheStitchPage() async throws {
@@ -117,7 +117,7 @@ final class AgentStitchTests: AgentToolTestCase {
             "text": "setTimeout(() => { const spin = performance.now() + 30; while (performance.now() < spin); " +
                 "document.body.append(Object.assign(document.createElement('p'), { id: 'late', textContent: 'Later' })) }, 200)"
         ])
-        // The unshown tab keeps its timers at full rate while the profile records, between calls too.
+        // The unshown tab's timers run between calls while the profile records.
         let waited = await client.callTool("wait_for", ["tabId": tab, "selector": "#late", "timeout": 5])
         XCTAssertFalse(waited.isError, waited.text)
         let stopped = await client.callTool("performance", ["tabId": tab, "action": "stop"])

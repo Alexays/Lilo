@@ -65,13 +65,6 @@ final class StitchTabView: NSView {
     private(set) var devTools: StitchDevTools?
     /// An agent's session on the page, from its first use of the tab until the page goes.
     var agentSession: AgentStitchSession?
-    /// Agent calls running on the page: unshown, it is visible while one runs, as Chrome's tab a DevTools client drives.
-    var agentCalls = 0 {
-        didSet {
-            guard (agentCalls > 0) != (oldValue > 0) else { return }
-            attachPage()
-        }
-    }
     /// The snapshots asked, by tag, answered by the page's STITCH_EVENT_SNAPSHOT.
     private var snapshots: [UInt64: CheckedContinuation<CGImage?, Never>] = [:]
     private var nextSnapshot: UInt64 = 1
@@ -394,6 +387,15 @@ final class StitchTabView: NSView {
         guard let page else { return nil }
         let tag = nextSnapshot
         nextSnapshot += 1
+        // Hidden, a page draws no frame: an unshown one is visible and attached nowhere until its snapshots land.
+        let unshown = embedder == nil && !isShown
+        if unshown {
+            run {
+                try page.show(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: self.scale)
+                try page.attach(to: nil)
+            }
+        }
+        defer { if unshown, snapshots.isEmpty { attachPage() } }
         return await withCheckedContinuation { continuation in
             do {
                 try page.snapshot(scale: Float(scale), tag: tag)
@@ -405,7 +407,6 @@ final class StitchTabView: NSView {
     }
 
     private func endAgentSession() {
-        if agentSession?.isProfiling == true { agentCalls -= 1 }
         agentSession?.close()
         agentSession = nil
         for waiter in snapshots.values { waiter.resume(returning: nil) }
@@ -514,36 +515,27 @@ final class StitchTabView: NSView {
         updateVisibility()
     }
 
-    /// Attached to this view, the page follows it; an unshown page an agent drives is attached nowhere and visible, as
-    /// its state says, until the calls end or the view shows.
+    /// Attached to this view, the page follows it, an unshown one hidden as a WebKit tab in no window, which an agent
+    /// still drives.
     private func attachPage() {
-        guard embedder == nil, let page else { return }
-        if agentCalls > 0, !isShown {
-            guard page.attachedView != nil else { return }
-            run {
-                try page.show(width: Int(bounds.width.rounded(.up)), height: Int(bounds.height.rounded(.up)), scale: scale)
-                try page.attach(to: nil)
-            }
-        } else if page.attachedView !== self {
-            // Attached first, so that the hidden state is only kept for the next time the page is attached nowhere.
-            run {
-                try page.attach(to: self)
-                try page.setVisibility(UInt32(STITCH_VISIBILITY_HIDDEN))
-            }
+        guard embedder == nil, let page, page.attachedView !== self else { return }
+        // Attached first, so that the hidden state is only kept for the next time the page is attached nowhere.
+        run {
+            try page.attach(to: self)
+            try page.setVisibility(UInt32(STITCH_VISIBILITY_HIDDEN))
         }
     }
 
-    /// The visibility a page starts with: hidden unless shown or driven by an agent, focused while the view has the key
-    /// window's keyboard focus.
+    /// The visibility a page starts with: hidden unless shown, focused while the view has the key window's keyboard
+    /// focus.
     private func pageVisibility() -> UInt32 {
-        guard isShown || agentCalls > 0 else { return UInt32(STITCH_VISIBILITY_HIDDEN) }
+        guard isShown else { return UInt32(STITCH_VISIBILITY_HIDDEN) }
         return UInt32(unsafe window?.firstResponder === self && window?.isKeyWindow == true ? STITCH_VISIBILITY_FOCUSED : STITCH_VISIBILITY_VISIBLE)
     }
 
     /// The attached page reads this view again.
     private func updateVisibility() {
         guard embedder == nil else { return }
-        if agentCalls > 0 { attachPage() }
         run { try page?.hostChanged() }
     }
 
