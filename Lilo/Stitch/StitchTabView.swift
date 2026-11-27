@@ -111,9 +111,14 @@ final class StitchTabView: NSView {
 
     /// The URL a page is made for once the session has WebKit's cookies; nil when none waits or the tab closed.
     private var pendingURL: URL?
+    /// When Lilo last asked the tab for a page, on the uptime clock, until a navigation starts after it.
+    private var askedAt: UInt64 = 0
+    /// When Lilo asked for the navigation that started at `start`: what the person waited from.
+    private(set) var asked = (at: UInt64(0), start: UInt64(0))
 
     /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one.
     func load(_ url: URL) {
+        askedAt = StitchPageRef.now
         if let page {
             dismissModalDialogs()
             var navigated = false
@@ -146,6 +151,7 @@ final class StitchTabView: NSView {
 
     /// Opens `url` as the new-page `request` of another page asks, with the asking document's request.
     func open(_ request: StitchReplyRef, url: URL) {
+        askedAt = StitchPageRef.now
         adopt {
             try StitchHostedPage(
                 session: session, url: url.absoluteString, opening: request, width: Int(bounds.width), height: Int(bounds.height), scale: scale,
@@ -361,6 +367,10 @@ final class StitchTabView: NSView {
             (url, title, isLoading, progress, canGoBack, canGoForward, failure)
                 = (next.url, next.title, next.loading, next.progress, next.back, next.forward, next.failure)
             onChange?(self)
+        }
+        if askedAt > 0, page.paint.start >= askedAt {
+            asked = (askedAt, page.paint.start)
+            askedAt = 0
         }
         if unsafe update.changed & UInt32(STITCH_CHANGED_ICONS) != 0, !page.icons.isEmpty { onIcons?(self, page.icons) }
         if unsafe update.changed & UInt32(STITCH_CHANGED_FIND) != 0, !findingQuery.isEmpty { onFind?(self, findingQuery, page.found.matches, page.found.active) }

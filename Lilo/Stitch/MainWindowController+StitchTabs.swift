@@ -270,8 +270,9 @@ extension MainWindowController {
         context.windows.windows.forEach { $0.bridgeRouter.send(event: "settingsLoaded", data: data) }
     }
 
-    /// The active tab's load times in ms from its navigation start, and its content process's memory and CPU time, read
-    /// once for the site drawer. A value the engine does not tell is left out.
+    /// The active tab's load times in ms from the person's action, or from its navigation start for one the page made,
+    /// and its content process's memory and CPU time, read once for the site drawer. A value the engine does not tell is
+    /// left out.
     func sendPageMetrics() {
         guard let tab = tabManager.activeTab else { return }
         let tabId = tab.id.uuidString
@@ -280,19 +281,20 @@ extension MainWindowController {
             if let page = view.page {
                 // 0 is none yet.
                 let paint = page.paint
+                let start = view.asked.start == paint.start ? view.asked.at : paint.start
                 let times = [("firstPaint", paint.first), ("contentfulPaint", paint.contentful), ("domReady", paint.domReady), ("load", paint.load)]
                 for (key, at) in times where paint.start > 0 && at >= paint.start {
-                    data[key] = Double(at - paint.start) / 1_000_000
+                    data[key] = Double(at - start) / 1_000_000
                 }
                 let pid = page.helperPid > 0 ? page.helperPid : nil
-                data["memoryBytes"] = pid.flatMap(ProcessTaskInfoSampler.physicalFootprint(pid:)).map(Double.init)
+                data["memoryBytes"] = pid.flatMap(ProcessTaskInfoSampler.physicalFootprint(pid:)).map { Double($0) }
                 data["cpuMs"] = pid.flatMap(ProcessTaskInfoSampler.taskInfo(pid:)).map { Double(ProcessTaskInfoSampler.cpuNanoseconds($0)) / 1_000_000 }
             }
             return bridgeRouter.send(event: "pageMetricsLoaded", data: data)
         }
         guard let webView = tabManager.engineTab(for: tab.id)?.wkWebView else { return }
         let pid = WebViewPrivateAccessors(webView).pid("_webProcessIdentifier")
-        let memory = pid.flatMap(ProcessTaskInfoSampler.physicalFootprint(pid:)).map(Double.init)
+        let memory = pid.flatMap(ProcessTaskInfoSampler.physicalFootprint(pid:)).map { Double($0) }
         let cpu = pid.flatMap(ProcessTaskInfoSampler.taskInfo(pid:)).map { Double(ProcessTaskInfoSampler.cpuNanoseconds($0)) / 1_000_000 }
         Task { @MainActor [weak self] in
             // The bridge world reads the page's own timeline without leaving a trace the page can see.

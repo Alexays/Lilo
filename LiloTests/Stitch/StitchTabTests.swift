@@ -562,6 +562,12 @@ final class StitchTabTests: XCTestCase {
             XCTAssertNotNil(metrics?[key] as? Double, key)
         }
         XCTAssertLessThanOrEqual(metrics?["domReady"] as? Double ?? 0, metrics?["load"] as? Double ?? -1)
+        XCTAssertGreaterThan(metrics?["memoryBytes"] as? Double ?? 0, 1_000_000, "the helper's footprint in bytes")
+        let paint = try XCTUnwrap(view.page?.paint)
+        XCTAssertGreaterThan(view.asked.at, 0)
+        XCTAssertEqual(view.asked.start, paint.start, "the load Lilo asked for is the page's navigation")
+        XCTAssertEqual(metrics?["load"] as? Double ?? 0, Double(paint.load - view.asked.at) / 1_000_000, accuracy: 0.001,
+                       "the times run from Lilo's ask, not the engine's navigation start")
     }
 
     /// A helper that dies on screen reloads its page once; dying again within the restrike window, the page is lost and

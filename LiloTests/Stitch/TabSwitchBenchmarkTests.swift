@@ -25,7 +25,10 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         browserContext = try await TemporaryBrowserContext()
         server = try await TinyHTTPServer { request in
             let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? ""
-            return ("200 OK", ["Content-Type: text/html"], Data(Self.page(Int(path.dropFirst(2)) ?? 0).utf8))
+            let n = Int(path.dropFirst(2)) ?? 0
+            // `/lN` is a page whose whole viewport is a link opening tab N's page in a new tab.
+            let html = path.hasPrefix("/l") ? "<body style='margin:0'><a href='/t\(n)' target=_blank style='display:block;height:100vh'>open</a>" : Self.page(n)
+            return ("200 OK", ["Content-Type: text/html"], Data(html.utf8))
         }
     }
 
@@ -321,6 +324,179 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         add("new tab, profile's first Stitch tab", cold)
         add("new tab beside a live one", warm)
         add("navigation in a live tab", navigation)
+        try report.write(toFile: out, atomically: true, encoding: .utf8)
+    }
+
+    /// One open in ms from the person's action: Lilo asks Stitch for the page, its navigation starts, its first frame is
+    /// presented, that frame is stacked on screen; -1 when it never came.
+    private struct OpenStages { var asked = -1.0, start = -1.0, frame = -1.0, shown = -1.0 }
+
+    /// Polls tab `n`'s view until its frame is stacked on screen, from `start` on the uptime clock.
+    private func timeOpen(_ controller: MainWindowController, n: Int, from start: UInt64, tab: () -> UUID?) async -> OpenStages {
+        func ms(_ at: UInt64) -> Double { Double(Int64(bitPattern: at &- start)) / 1e6 }
+        var stages = OpenStages()
+        while ms(Self.uptime()) < 15_000 {
+            if let id = tab(), let view = controller.tabManager.stitchTabs.view(for: id), let page = view.page, page.paint.start > start {
+                if view.asked.start == page.paint.start { stages.asked = ms(view.asked.at) }
+                stages.start = ms(page.paint.start)
+                if page.paint.first > 0 { stages.frame = ms(page.paint.first) }
+            }
+            if let stage = controller.chromeView.embedLayers?.stage.layer, Self.stacks(stage, n) {
+                stages.shown = ms(Self.uptime())
+                break
+            }
+            try? await Task.sleep(for: .microseconds(250))
+        }
+        return stages
+    }
+
+    private func add(_ name: String, _ samples: [OpenStages]) {
+        func median(_ key: KeyPath<OpenStages, Double>) -> String {
+            let values = samples.map { $0[keyPath: key] }.filter { $0 >= 0 }.sorted()
+            return values.isEmpty ? "     -" : String(format: "%7.1f", values[values.count / 2])
+        }
+        report += "\(name.padding(toLength: 40, withPad: " ", startingAt: 0)) n=\(samples.count)  asked \(median(\.asked))"
+            + "  nav start \(median(\.start))  first frame \(median(\.frame))  on screen \(median(\.shown)) ms\n"
+        flush()
+    }
+
+    /// A left click at `point` of the chrome view, as the window delivers it.
+    private func click(_ controller: MainWindowController, at point: NSPoint) throws {
+        let chrome = controller.chromeView
+        let window = try XCTUnwrap(controller.window)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: chrome.convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            ))
+            if type == .leftMouseDown { chrome.mouseDown(with: event) } else { chrome.mouseUp(with: event) }
+        }
+    }
+
+    /// The center of the chrome's element named `label`, in the chrome view's points, as an assistive app finds it.
+    private func center(of label: String, in controller: MainWindowController) async -> NSPoint? {
+        func find(_ element: Any) -> NSAccessibilityElement? {
+            guard let element = element as? NSAccessibilityElement else { return nil }
+            if element.accessibilityLabel() == label { return element }
+            for child in element.accessibilityChildren() ?? [] { if let found = find(child) { return found } }
+            return nil
+        }
+        let chrome = controller.chromeView
+        var found: NSAccessibilityElement?
+        _ = await pollUntil(timeout: 5) {
+            found = (chrome.accessibilityChildren() ?? []).lazy.compactMap(find).first
+            return found.map { !$0.accessibilityFrame().isEmpty } == true
+        }
+        guard let frame = found?.accessibilityFrame(), let window = controller.window, !frame.isEmpty else { return nil }
+        return chrome.convert(window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY)), from: nil)
+    }
+
+    /// The helper's footprint as the site drawer reads it, beside what else the kernel tells of it.
+    private func memoryProbe(_ view: StitchTabView?) -> String {
+        guard let pid = view?.page?.helperPid, pid > 0 else { return "no helper pid" }
+        var usage = rusage_info_v6()
+        let status = withUnsafeMutablePointer(to: &usage) {
+            unsafe $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { unsafe proc_pid_rusage(Int32(pid), RUSAGE_INFO_V6, $0) }
+        }
+        let task = ProcessTaskInfoSampler.taskInfo(pid: pid)
+        var name = [CChar](repeating: 0, count: 256)
+        unsafe proc_name(Int32(pid), &name, UInt32(name.count))
+        let child = Self.helperPids().contains(Int32(pid))
+        return "helper \(pid) '\(String(cString: name))' child \(child): rusage \(status) footprint \(usage.ri_phys_footprint)"
+            + " resident \(usage.ri_resident_size) lifetime max \(usage.ri_lifetime_max_phys_footprint), task resident \(task?.pti_resident_size ?? 0)"
+            + " cpu \(task.map { ProcessTaskInfoSampler.cpuNanoseconds($0) / 1_000_000 } ?? 0) ms"
+    }
+
+    /// From the person's action to the page on screen: a click on a pinned tab without a page, in a profile with a live
+    /// Stitch page and in one with none, a click on a link opening a new tab, and a launch restoring its active tab.
+    func testOpenLatencyFromTheUsersAction() async throws {
+        executionTimeAllowance = 600
+        let out = try XCTUnwrap(ProcessInfo.processInfo.environment["LILO_TAB_SWITCH_BENCH"])
+        let (controller, spaceId) = try await makeWindow()
+        defer { controller.window?.orderOut(nil) }
+        let tabs = controller.tabManager.stitchTabs
+        let pinnedN = 50
+        let pinned = try XCTUnwrap(controller.createTabStateFirst(url: url(pinnedN)))
+        try controller.applyBrowserCommand(.setPinned(spaceId: spaceId, tabId: pinned.id, isPinned: true))
+        await waitShown(controller, pinned.id, pinnedN)
+        let other = try XCTUnwrap(controller.createTabStateFirst(url: url(51)))
+        await waitShown(controller, other.id, 51)
+        let point = await center(of: "T\(pinnedN)", in: controller)
+        report += point == nil ? "pinned tab: not found in the chrome's accessibility tree, switched by its bridge message\n" : ""
+        let handler = TabBridgeHandler(tabManager: controller.tabManager, windowController: controller, stateCommandHandler: controller.applyBrowserCommand)
+
+        var warm: [OpenStages] = [], cold: [OpenStages] = [], link: [OpenStages] = []
+        for round in 0..<7 {
+            for coldRun in [false, true] {
+                controller.activateTabStateFirst(id: other.id)
+                await waitShown(controller, other.id, 51)
+                if coldRun {
+                    for id in controller.tabManager.allTabs.map(\.id) { tabs.forget(id) }
+                    let ended = await pollUntil(timeout: 3) { StitchSessionRef.live.isEmpty }
+                    XCTAssertTrue(ended, "a session outlived its pages")
+                } else {
+                    tabs.forget(pinned.id)
+                    // The session's spare helper starts once a page presented.
+                    try await Task.sleep(for: .milliseconds(500))
+                }
+                let start = Self.uptime()
+                if let point {
+                    try click(controller, at: point)
+                } else {
+                    _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": "switchTab", "payload": ["id": pinned.id.uuidString]])))
+                }
+                let stages = await timeOpen(controller, n: pinnedN, from: start) { pinned.id }
+                if coldRun { cold.append(stages) } else { warm.append(stages) }
+                if round == 0, !coldRun { report += memoryProbe(tabs.view(for: pinned.id)) + "\n" }
+            }
+
+            // A link filling the page opens tab n's page in a new tab.
+            let n = 60 + round
+            let opener = try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/l\(n)")!))
+            _ = await pollUntil { tabs.view(for: opener.id)?.page?.paint.first ?? 0 > 0 }
+            try await Task.sleep(for: .milliseconds(500))
+            let before = Set(controller.tabManager.openTabs.map(\.id))
+            let content = controller.chromeView.convert(controller.contentContainerView.bounds, from: controller.contentContainerView)
+            let start = Self.uptime()
+            try click(controller, at: NSPoint(x: content.midX, y: content.midY))
+            link.append(await timeOpen(controller, n: n, from: start) { controller.tabManager.openTabs.first { !before.contains($0.id) }?.id })
+            for tab in controller.tabManager.openTabs where tab.id != pinned.id && tab.id != other.id {
+                controller.closeTabStateFirst(id: tab.id, undoable: false, askingPage: false)
+            }
+        }
+        add("pinned tab click, profile session live", warm)
+        add("pinned tab click, profile's first page", cold)
+        add("link opening a new tab", link)
+
+        // Launch: a tab restored active without a page, the profile's first Stitch page.
+        controller.activateTabStateFirst(id: other.id)
+        await waitShown(controller, other.id, 51)
+        for id in controller.tabManager.allTabs.map(\.id) { tabs.forget(id) }
+        controller.window?.orderOut(nil)
+        try await Task.sleep(for: .milliseconds(300))
+        let context = browserContext.context
+        let start = Self.uptime()
+        let second = MainWindowController(context: context)
+        let window = try XCTUnwrap(second.window)
+        defer { window.orderOut(nil) }
+        window.setFrame(NSRect(x: 0, y: 0, width: 1200, height: 800), display: false)
+        second.setupBridgeEarly()
+        second.setupBridgeLate()
+        try second.chromeView.load(bootstrap: MainWindowController.buildBootstrapScript(
+            sidebarWidth: second.sidebarExpandedWidth, windowBackgroundColor: "", tabLayout: second.shownTabLayout
+        ))
+        second.setupViews()
+        context.windows.add(second)
+        window.level = .statusBar
+        window.orderFrontRegardless()
+        second.switchToSpace(spaceId)
+        let ready = await pollUntil { second.didReceiveChromeReady }
+        XCTAssertTrue(ready)
+        second.sendInitialState()
+        let visual = Double(Self.uptime() - start) / 1e6
+        let restored = await timeOpen(second, n: 51, from: start) { other.id }
+        add("launch restoring the active tab", [restored])
+        report += String(format: "  (its chrome ready %.1f ms after the window was made)\n", visual)
         try report.write(toFile: out, atomically: true, encoding: .utf8)
     }
 
