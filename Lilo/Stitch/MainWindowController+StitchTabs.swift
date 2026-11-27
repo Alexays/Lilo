@@ -284,7 +284,7 @@ extension MainWindowController {
                 let start = view.asked.start == paint.start ? view.asked.at : paint.start
                 let times = [
                     ("firstByte", paint.firstByte), ("downloaded", paint.downloaded), ("firstPaint", paint.first), ("contentfulPaint", paint.contentful),
-                    ("domReady", paint.domReady), ("load", paint.load),
+                    ("domReady", paint.domReady), ("load", paint.load)
                 ]
                 for (key, at) in times where paint.start > 0 && at >= paint.start {
                     data[key] = Double(at - start) / 1_000_000
