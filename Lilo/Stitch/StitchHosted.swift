@@ -454,9 +454,12 @@ struct StitchExtensionLoad: Equatable {
     private(set) var icons: [Icon] = []
     /// The last find's matches and the active one's ordinal from 1.
     private(set) var found = (matches: 0, active: 0)
-    /// When the current document's navigation started, then first presented a frame and a contentful one, then fired
-    /// `DOMContentLoaded` and `load`, on the uptime clock; 0 until then.
-    private(set) var paint = (start: UInt64(0), first: UInt64(0), contentful: UInt64(0), domReady: UInt64(0), load: UInt64(0))
+    /// When the current document's navigation started, then had its response's first and last byte, first presented a
+    /// frame and a contentful one, then fired `DOMContentLoaded` and `load`, on the uptime clock; 0 until then.
+    private(set) var paint = (
+        start: UInt64(0), firstByte: UInt64(0), downloaded: UInt64(0), first: UInt64(0), contentful: UInt64(0), domReady: UInt64(0),
+        load: UInt64(0)
+    )
     /// The process of the current document's helper, 0 for none.
     private(set) var helperPid = 0
     /// The certificate error the document failed on, 0 for none, and the SHA-256 of its leaf.
@@ -505,8 +508,8 @@ struct StitchExtensionLoad: Equatable {
         if changed & UInt32(STITCH_CHANGED_FIND) != 0 { found = unsafe (Int(update.find_matches), Int(update.find_active)) }
         if changed & UInt32(STITCH_CHANGED_PAINT) != 0 {
             paint = unsafe (
-                update.navigation_start_ns, update.first_paint_ns, update.first_contentful_paint_ns, update.dom_content_loaded_ns,
-                update.load_event_ns
+                update.navigation_start_ns, update.response_start_ns, update.response_end_ns, update.first_paint_ns,
+                update.first_contentful_paint_ns, update.dom_content_loaded_ns, update.load_event_ns
             )
             helperPid = unsafe Int(update.helper_pid)
         }

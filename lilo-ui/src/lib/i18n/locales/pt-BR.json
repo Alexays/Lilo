@@ -2701,6 +2701,8 @@
 	"siteDrawer": {
 		"alwaysWebKit": "Sempre usar o WebKit neste site",
 		"reloadInStitch": "Recarregar com o Stitch",
+		"firstByte": "Primeiro byte",
+		"downloaded": "Baixado",
 		"firstPaint": "Primeira pintura",
 		"contentfulPaint": "Conteúdo",
 		"domReady": "DOM pronto",

@@ -2701,6 +2701,8 @@
 	"siteDrawer": {
 		"alwaysWebKit": "此網站一律使用 WebKit",
 		"reloadInStitch": "使用 Stitch 重新載入",
+		"firstByte": "首位元組",
+		"downloaded": "下載完成",
 		"firstPaint": "首次繪製",
 		"contentfulPaint": "內容繪製",
 		"domReady": "DOM 就緒",

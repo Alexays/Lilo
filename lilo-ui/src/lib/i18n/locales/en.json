@@ -2693,6 +2693,8 @@
 	"siteDrawer": {
 		"alwaysWebKit": "Always use WebKit for this site",
 		"reloadInStitch": "Reload in Stitch",
+		"firstByte": "First byte",
+		"downloaded": "Downloaded",
 		"firstPaint": "First paint",
 		"contentfulPaint": "Contentful",
 		"domReady": "DOM ready",

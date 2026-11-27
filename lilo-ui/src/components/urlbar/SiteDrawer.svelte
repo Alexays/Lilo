@@ -85,10 +85,15 @@
   const shown = $derived(metrics?.tabId === tabId ? metrics : null);
   const times = $derived([shown?.firstPaint, shown?.contentfulPaint, shown?.domReady, shown?.load]);
   // The timeline's scale: the latest mark the engine told.
-  const span = $derived(Math.max(0, ...times.map((time) => time ?? 0)));
+  const span = $derived(Math.max(0, shown?.downloaded ?? 0, ...times.map((time) => time ?? 0)));
+  // Up to the first byte the bar is the network's wait, the rest the engine's work.
+  const network = $derived(span > 0 && shown?.firstByte !== undefined ? Math.min(shown.firstByte / span, 1) : 0);
+  const loaded = $derived(span > 0 && shown?.load !== undefined ? shown.load / span : 0);
   const metricRows = $derived.by(() => {
     const time = (value: number | undefined) => (value === undefined ? "-" : milliseconds.format(value));
     return [
+      { key: "firstByte", value: time(shown?.firstByte) },
+      { key: "downloaded", value: time(shown?.downloaded) },
       { key: "firstPaint", value: time(shown?.firstPaint) },
       { key: "contentfulPaint", value: time(shown?.contentfulPaint) },
       { key: "domReady", value: time(shown?.domReady) },
@@ -165,7 +170,10 @@
     <div class="metrics">
       <div class="timeline" aria-hidden="true">
         {#if span > 0}
-          {#if shown?.load !== undefined}<span class="timeline-fill" style:--at={shown.load / span}></span>{/if}
+          {#if network > 0}<span class="timeline-network" class:joined={loaded > network} style:--at={network}></span>{/if}
+          {#if loaded > network}
+            <span class="timeline-fill" class:joined={network > 0} style:--from={network} style:--at={loaded}></span>
+          {/if}
           {#each times as time, index (index)}
             {#if time !== undefined}<span class="timeline-tick" style:--at={time / span}></span>{/if}
           {/each}
@@ -445,6 +453,7 @@
   }
 
   .timeline::before,
+  .timeline-network,
   .timeline-fill {
     content: "";
     position: absolute;
@@ -454,9 +463,25 @@
     background: var(--float-border);
   }
 
-  .timeline-fill {
+  .timeline-network {
     width: calc(var(--at) * 100%);
+    background: color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+
+  .timeline-network.joined {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .timeline-fill {
+    left: calc(var(--from) * 100%);
+    width: calc((var(--at) - var(--from)) * 100%);
     background: var(--accent);
+  }
+
+  .timeline-fill.joined {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
   }
 
   .timeline-tick {

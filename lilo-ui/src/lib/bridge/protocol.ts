@@ -6,6 +6,9 @@ export type EmptyPayload = Record<string, never>;
  * engine does not tell is absent. */
 export interface BridgePageMetrics {
 	tabId: string;
+	/** When the document's response started and ended: before it, the time is the network's. */
+	firstByte?: number;
+	downloaded?: number;
 	firstPaint?: number;
 	contentfulPaint?: number;
 	domReady?: number;

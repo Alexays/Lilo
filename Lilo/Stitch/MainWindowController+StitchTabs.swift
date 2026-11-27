@@ -282,7 +282,10 @@ extension MainWindowController {
                 // 0 is none yet.
                 let paint = page.paint
                 let start = view.asked.start == paint.start ? view.asked.at : paint.start
-                let times = [("firstPaint", paint.first), ("contentfulPaint", paint.contentful), ("domReady", paint.domReady), ("load", paint.load)]
+                let times = [
+                    ("firstByte", paint.firstByte), ("downloaded", paint.downloaded), ("firstPaint", paint.first), ("contentfulPaint", paint.contentful),
+                    ("domReady", paint.domReady), ("load", paint.load),
+                ]
                 for (key, at) in times where paint.start > 0 && at >= paint.start {
                     data[key] = Double(at - start) / 1_000_000
                 }
@@ -312,6 +315,7 @@ extension MainWindowController {
         const paint = name => performance.getEntriesByName(name, 'paint')[0]?.startTime ?? null
         // An event's start is 0 until it fired.
         return {
+          firstByte: navigation?.responseStart || null, downloaded: navigation?.responseEnd || null,
           firstPaint: paint('first-paint'), contentfulPaint: paint('first-contentful-paint'),
           domReady: navigation?.domContentLoadedEventStart || null, load: navigation?.loadEventStart || null
         }

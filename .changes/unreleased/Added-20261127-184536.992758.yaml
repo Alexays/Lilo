@@ -1,0 +1,3 @@
+kind: Added
+body: The site drawer shows a page's first byte and download time, and shades the network's part of its timeline, to tell a slow server from a slow page.
+time: 2026-11-27T18:45:36.992758+01:00
