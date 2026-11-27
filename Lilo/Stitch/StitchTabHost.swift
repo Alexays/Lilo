@@ -21,6 +21,8 @@ final class StitchTabHost {
 
     /// The settings key of the sites whose tabs always run on WebKit.
     static let webKitSitesKey = "stitchWebKitSites"
+    /// The settings key prefix, before a store's identifier, of when its WebKit cookies were last imported (Unix seconds).
+    static let cookiesImportedKey = "stitchCookiesImported."
 
     /// Whether a web tab made now runs on Stitch.
     var isEnabled: Bool { settingsStore?.stitchWebTabs == true && StitchSessionRef.isAvailable }
@@ -73,8 +75,12 @@ final class StitchTabHost {
         let isNew = !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }
         guard let session = try? StitchSessionRef.shared(identifier: dataStore.identifier, directory: directory) else { return nil }
         if isNew {
-            // WebKit reads its cookies in its network process while the filter lists compile here.
-            session.importCookies(from: dataStore.backingStore.httpCookieStore)
+            // WebKit reads its cookies in its network process while the filter lists compile here. A persistent profile
+            // takes only what WebKit created since its last launch: the rest is in its Stitch store already, maybe newer.
+            let importedKey = Self.cookiesImportedKey + dataStore.identifier
+            let since = directory == nil ? nil : settingsStore?.get(importedKey).flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
+            if directory != nil { settingsStore?.set(importedKey, value: String(Date().timeIntervalSince1970)) }
+            session.importCookies(from: dataStore.backingStore.httpCookieStore, since: since)
             configure(session)
             if let extensions { follow(extensions, in: session, isPrivate: !dataStore.identifier.hasPrefix("persistent:")) }
         }

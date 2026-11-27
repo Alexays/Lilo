@@ -1023,6 +1023,32 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(clicked, "action.onClicked runs with the tab, got \(String(describing: badge()))")
     }
 
+    func testACookieAStitchPageSetOutlivesTheNextLaunchsWebKitImport() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-launch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "persistent:\(UUID().uuidString)")
+        let host = try XCTUnwrap(url("/").host)
+        let stale = try XCTUnwrap(HTTPCookie(properties: [.name: "kept", .value: "0", .domain: host, .path: "/", .expires: Date().addingTimeInterval(3600)]))
+        await dataStore.backingStore.httpCookieStore.setCookie(stale)
+        // Each pass is a launch: a new host makes the profile's session and imports WebKit's cookies.
+        for expected in ["kept=0", "kept=1"] {
+            let tabs = StitchTabHost()
+            tabs.settingsStore = browserContext.context.settingsStore
+            tabs.appSupportDirectory = folder.path
+            let id = UUID()
+            do {
+                let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
+                view.load(url("/cookie"))
+                let read = await pollUntil { view.page?.title == expected }
+                XCTAssertTrue(read, "the launch reads \(expected), got \(String(describing: view.page?.title))")
+                view.close()
+            }
+            tabs.forget(id)
+            let ended = await pollUntil { !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier } }
+            XCTAssertTrue(ended, "the session ends with its last tab")
+        }
+    }
+
     func testAProfileSessionKeepsItsCookiesForTheNextOne() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-profile-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

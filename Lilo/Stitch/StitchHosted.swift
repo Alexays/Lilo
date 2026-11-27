@@ -202,13 +202,21 @@ private let logger = Logger(liloCategory: "stitch")
         if cookieWaiters == nil { body() } else { cookieWaiters?.append(body) }
     }
 
-    /// Imports every cookie `store` holds, once, as the cookies of the browser the user leaves: they replace the
-    /// session's of the same name, domain, path and partition, and those only the session has stay.
-    func importCookies(from store: WKHTTPCookieStore) {
+    /// Imports the cookies `store` holds, created after `since` (all of them for nil), as the cookies of the browser the
+    /// user leaves: they replace the session's of the same name, domain, path and partition, and those only the session
+    /// has stay. A cookie WebKit created before the last import is never taken again: it would replace a newer one.
+    func importCookies(from store: WKHTTPCookieStore, since: Date? = nil) {
         guard cookieWaiters == nil else { return }
         cookieWaiters = []
-        store.getAllCookies { [weak self] cookies in
+        store.getAllCookies { [weak self] all in
             guard let self else { return }
+            // WebKit keeps a cookie's creation as CFAbsoluteTime under "Created"; one without it is taken only once.
+            let cookies = since.map { since in
+                all.filter { cookie in
+                    let created = cookie.properties?[HTTPCookiePropertyKey("Created")] as? NSNumber
+                    return created.map { Date(timeIntervalSinceReferenceDate: $0.doubleValue) > since } ?? false
+                }
+            } ?? all
             var texts: [String] = []
             texts.reserveCapacity(cookies.count * 5)
             for cookie in cookies {
