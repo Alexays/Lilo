@@ -53,6 +53,23 @@ extension MainWindowController {
     /// where it gave one; WebKit's capture state covers a page that gave none, or a toggle made past the page.
     func callSummaries() -> [[String: Any]] {
         shownTabs(context.callTabIds).compactMap { tab, spaceId in
+            if let view = context.stitchTabs.view(for: tab.id) {
+                guard let sharing = view.sharing else { return nil }
+                var share: [String: Any] = ["token": Self.stitchShareToken + tab.id.uuidString, "fixed": true]
+                switch sharing.surface {
+                case .monitor: share["surface"] = "monitor"
+                case .window: share["surface"] = "window"
+                case .browser:
+                    guard let shared = tabManager.openTabs.first(where: { context.stitchTabs.view(for: $0.id)?.page?.handle.raw == sharing.key })
+                    else { break }
+                    (share["tabId"], share["title"]) = (shared.id.uuidString, shared.title)
+                }
+                return [
+                    "id": tab.id.uuidString, "spaceId": spaceId.uuidString, "title": tab.title, "faviconDataURL": tab.faviconDataURL ?? "",
+                    "hasMicrophone": false, "microphoneMuted": false, "hasCamera": false, "cameraOff": false,
+                    "microphoneInLilo": false, "cameraInLilo": false, "muted": tab.isMuted, "canHangUp": false, "share": share
+                ]
+            }
             guard let engine = context.browserState.liveEngine(forTab: tab.id) else { return nil }
             let controls = engine.callControls
             var summary: [String: Any] = [
@@ -84,6 +101,9 @@ extension MainWindowController {
             return summary
         }
     }
+
+    /// A Stitch tab's share token: the engine keeps the share, the token names the tab that asked it.
+    static let stitchShareToken = "stitch:"
 
     /// The call ⇧⌘M and the sidebar's call card act on.
     var shownCallTab: Tab? { shownTabs(context.callTabIds).first?.tab }

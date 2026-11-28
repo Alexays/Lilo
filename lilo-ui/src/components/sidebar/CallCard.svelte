@@ -16,7 +16,7 @@
   const activeTab = $derived(getActiveTab());
   // The shown page can take over the share, unless it is the call itself, what is already shared, or a terminal.
   const canShareShown = $derived(
-    !!call?.share?.tabId && !!activeTab?.url && activeTab.kind !== "terminal" && activeTab.id !== call.id && activeTab.id !== call.share.tabId,
+    !!call?.share?.tabId && !call.share.fixed && !!activeTab?.url && activeTab.kind !== "terminal" && activeTab.id !== call.id && activeTab.id !== call.share.tabId,
   );
 </script>
 

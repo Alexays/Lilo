@@ -42,6 +42,14 @@ final class StitchTabView: NSView {
     /// The page asks the user for permissions: the host answers each request; without a listener they are
     /// dismissed.
     var onPermissionRequests: ((StitchTabView, [StitchHostedPage.PermissionRequest]) -> Void)?
+    /// The page's getDisplayMedia from `origin`, answered with `answerDisplayMedia`.
+    var onDisplayMedia: ((StitchTabView, StitchReplyRef, String, StitchDisplayMedia) -> Void)?
+    /// The page lets the tab or window it shares, of that key, take the focus.
+    var onFocusShared: ((StitchTabView, StitchDisplayMedia.Surface, UInt64) -> Void)?
+    /// The page's share ended, from the page, the system or Stop: its indicator goes.
+    var onShareEnded: ((StitchTabView) -> Void)?
+    /// The last source the user let the page share, until that share ends.
+    private(set) var sharing: StitchDisplayMedia.Grant?
     /// The page was made after the tab was shown, once the session had WebKit's cookies: the host shows it again.
     var onLatePage: ((StitchTabView) -> Void)?
     /// A dialog came over the page or the last one went.
@@ -279,6 +287,38 @@ final class StitchTabView: NSView {
         onModalDialogsChange?(self)
     }
 
+    private static func surface(_ value: UInt32) -> StitchDisplayMedia.Surface? {
+        switch value {
+        case UInt32(STITCH_SURFACE_MONITOR): .monitor
+        case UInt32(STITCH_SURFACE_WINDOW): .window
+        case UInt32(STITCH_SURFACE_BROWSER): .browser
+        default: nil
+        }
+    }
+
+    /// Shares `grant` with the page, or refuses it (NotAllowedError) for nil.
+    func answerDisplayMedia(_ request: StitchReplyRef, _ grant: StitchDisplayMedia.Grant?) {
+        guard let reply = request.take() else { return }
+        var answer = unsafe StitchAnswer()
+        unsafe answer.decision = grant == nil ? UInt32(STITCH_DECISION_DENY) : UInt32(STITCH_DECISION_ALLOW)
+        if let grant {
+            let surface = switch grant.surface {
+            case .monitor: UInt32(STITCH_SURFACE_MONITOR)
+            case .window: UInt32(STITCH_SURFACE_WINDOW)
+            case .browser: UInt32(STITCH_SURFACE_BROWSER)
+            }
+            unsafe (answer.key, answer.status) = (grant.key, surface | (grant.audio ? UInt32(STITCH_SURFACE_AUDIO) : 0))
+            sharing = grant
+        }
+        _ = unsafe stitch_reply(reply, &answer)
+    }
+
+    /// Ends every share of the page: the sharing indicator's Stop.
+    func stopSharing() {
+        sharing = nil
+        if let page { _ = stitch_view_stop_sharing(page.handle) }
+    }
+
     func answerDialog(accepted: Bool, text: String?) {
         dialogRequest?.answer(accepted ? .allow : .deny, text: text ?? "")
         dialogRequest = nil
@@ -405,6 +445,22 @@ final class StitchTabView: NSView {
                 }
                 pasteboard.clearContents()
                 pasteboard.setString(unsafe String(event.text), forType: .string)
+            case UInt32(STITCH_EVENT_DISPLAY_MEDIA):
+                let media = unsafe event.media
+                let request = StitchDisplayMedia(
+                    preferredSurface: Self.surface((media & UInt32(STITCH_DISPLAY_SURFACE)) >> UInt32(STITCH_DISPLAY_SURFACE_SHIFT)),
+                    audio: media & UInt32(STITCH_DISPLAY_AUDIO) != 0, selfBrowser: media & UInt32(STITCH_DISPLAY_SELF_BROWSER) != 0,
+                    preferCurrentTab: media & UInt32(STITCH_DISPLAY_PREFER_CURRENT_TAB) != 0,
+                    systemAudio: media & UInt32(STITCH_DISPLAY_SYSTEM_AUDIO) != 0, excludesMonitors: media & UInt32(STITCH_DISPLAY_EXCLUDE_MONITORS) != 0
+                )
+                guard let onDisplayMedia else { continue }
+                unsafe onDisplayMedia(self, StitchReplyRef(event.reply), String(event.url), request)
+            case UInt32(STITCH_EVENT_FOCUS_SHARED):
+                if let surface = unsafe Self.surface(event.media) { unsafe onFocusShared?(self, surface, event.id) }
+            case UInt32(STITCH_EVENT_SHARE_ENDED):
+                guard let shared = sharing, unsafe event.id == shared.key, unsafe Self.surface(event.media) == shared.surface else { continue }
+                sharing = nil
+                onShareEnded?(self)
             case UInt32(STITCH_EVENT_CLOSE): onMayClose?(self)
             case UInt32(STITCH_EVENT_INSPECTOR):
                 let message = unsafe String(event.data)

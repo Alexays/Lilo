@@ -39,6 +39,21 @@ extension MainWindowController {
             showStitchTabView(view, for: tab)
         }
         view.onPermissionRequests = { [weak self] view, requests in self?.askStitchPermissions(requests, of: view) }
+        view.onDisplayMedia = { [weak self] view, request, origin, options in
+            guard let self, let host = URL(string: origin)?.host() else { return view.answerDisplayMedia(request, nil) }
+            Task { [weak self, weak view] in
+                guard let self, let view else { return request.answer(.deny) }
+                view.answerDisplayMedia(request, await pickStitchDisplaySource(options, origin: host, for: view))
+                if view.sharing != nil { context.callTabIds.insert(view.id) }
+                context.mediaActivityChanged()
+            }
+        }
+        view.onFocusShared = { [weak self] _, surface, key in self?.focusStitchShare(surface, key: key) }
+        view.onShareEnded = { [weak self] view in
+            guard let self else { return }
+            context.callTabIds.remove(view.id)
+            context.mediaActivityChanged()
+        }
         view.onMayClose = { [weak self] view in self?.closeTabStateFirst(id: view.id, askingPage: false) }
     }
 
@@ -105,6 +120,21 @@ extension MainWindowController {
             }
         }
         return request.grant(for: choice, tabKey: { tabManager.stitchTabs.view(for: $0)?.page?.handle.raw }, picked: picked)
+    }
+
+    /// Brings forward the tab or window a Stitch page shares, as Chrome does once the page let it take the focus.
+    private func focusStitchShare(_ surface: StitchDisplayMedia.Surface, key: UInt64) {
+        switch surface {
+        case .browser:
+            if let tab = tabManager.openTabs.first(where: { tabManager.stitchTabs.view(for: $0.id)?.page?.handle.raw == key }) {
+                switchToRecentTab(tab.id)
+            }
+        case .window:
+            let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(key)) as? [[CFString: Any]]
+            if let pid = info?.first?[kCGWindowOwnerPID] as? pid_t { NSRunningApplication(processIdentifier: pid)?.activate() }
+        case .monitor:
+            break
+        }
     }
 
     /// The page menu of WebKit tabs at the pressed point: the link's, the image's, the selection's or the text field's

@@ -1583,7 +1583,8 @@ export interface BridgeCallTab {
 	/** The page registered a Media Session hangup handler. */
 	canHangUp: boolean;
 	/** What the call shares through Lilo: a tab (`tabId`, `title`), or a screen or window (`surface`). */
-	share?: { token: string; tabId?: string; title?: string; surface?: "monitor" | "window" };
+	/** `fixed`: the engine runs the share, which another tab cannot take over. */
+	share?: { token: string; tabId?: string; title?: string; surface?: "monitor" | "window"; fixed?: boolean };
 }
 
 /** A started terminal of any window or Space, listed after `>`. Times are milliseconds since 1970, 0 when unset. */

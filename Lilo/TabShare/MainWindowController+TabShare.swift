@@ -43,6 +43,11 @@ extension MainWindowController {
     }
 
     func stopTabShare(token: String) {
+        if token.hasPrefix(Self.stitchShareToken), let id = UUID(uuidString: String(token.dropFirst(Self.stitchShareToken.count))) {
+            context.stitchTabs.view(for: id)?.stopSharing()
+            context.callTabIds.remove(id)
+            return context.mediaActivityChanged()
+        }
         context.windows.windows.forEach { $0.tabShareSessions.stop(token: token) }
     }
 
