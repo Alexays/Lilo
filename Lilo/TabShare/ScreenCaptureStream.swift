@@ -97,8 +97,9 @@ final class ScreenContentPicker: NSObject, SCContentSharingPickerObserver {
     private var previousConfiguration: SCContentSharingPickerConfiguration?
     private var wasActive = false
 
-    /// The display or window the user picked, nil when cancelled; cancelling the task resolves nil.
-    func pick(allowing modes: SCContentSharingPickerMode) async -> SCContentFilter? {
+    /// The display or window the user picked, nil when cancelled; cancelling the task resolves nil. `style` opens the
+    /// picker on its displays or windows.
+    func pick(allowing modes: SCContentSharingPickerMode, style: SCShareableContentStyle = .none) async -> SCContentFilter? {
         guard continuation == nil else { return nil }
         let picker = SCContentSharingPicker.shared
         previousConfiguration = picker.defaultConfiguration
@@ -112,7 +113,7 @@ final class ScreenContentPicker: NSObject, SCContentSharingPickerObserver {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 self.continuation = continuation
-                picker.present()
+                if style == .none { picker.present() } else { picker.present(using: style) }
             }
         } onCancel: {
             Task { @MainActor in self.finish(Pick(filter: nil)) }

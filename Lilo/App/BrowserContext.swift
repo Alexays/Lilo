@@ -47,6 +47,8 @@ final class BrowserContext {
     let terminalHost = TerminalHost()
     let changesHost = ChangesHost()
     let stitchTabs = StitchTabHost()
+    /// The system picker every screen or window share asks, one at a time.
+    let screenPicker = ScreenContentPicker()
     /// Set by the first window: the terminal host is shared, so one observer serves every window.
     var terminalAppearanceObservation: NSKeyValueObservation?
     var terminalActivityPending = false
@@ -221,7 +223,7 @@ final class BrowserContext {
             windows.windows.forEach { $0.tabShareSessions.stop(token: token) }
         }
         let capture = engineFactory.captureHandler
-        let screenPicker = ScreenContentPicker()
+        let screenPicker = screenPicker
         bridge.screenStarter = { requester, wantsAudio, maxSize in
             guard windows.window(for: requester) != nil,
                   let filter = await screenPicker.pick(allowing: [.singleDisplay, .singleWindow]) else { return nil }

@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import Stitch
 
 /// Web tabs on Stitch in the window: their page shown like any tab's content, their state in the sidebar and the
@@ -88,6 +89,22 @@ extension MainWindowController {
                 for request in ask.requests { request.answer(granted ? .allow : .deny) }
             }
         }
+    }
+
+    /// The source a Stitch page's getDisplayMedia shares: a Stitch tab from Lilo's tab picker, else a screen or window
+    /// from the system's, whose pick is the user's consent. Nil when the user cancels either.
+    func pickStitchDisplaySource(_ request: StitchDisplayMedia, origin: String, for view: StitchTabView) async -> StitchDisplayMedia.Grant? {
+        if tabManager.activeTab?.id != view.id { switchToRecentTab(view.id) }
+        let choice = await presentTabSharePicker(origin: origin, requester: view, wantsAudio: request.offersSystemAudio, selfTab: request.selfTab)
+        var picked: (style: SCShareableContentStyle, id: UInt64)?
+        if case .system = choice, let filter = await context.screenPicker.pick(allowing: request.systemModes, style: request.systemStyle) {
+            switch filter.style {
+            case .display: picked = filter.includedDisplays.first.map { (.display, UInt64($0.displayID)) }
+            case .window: picked = filter.includedWindows.first.map { (.window, UInt64($0.windowID)) }
+            default: break
+            }
+        }
+        return request.grant(for: choice, tabKey: { tabManager.stitchTabs.view(for: $0)?.page?.handle.raw }, picked: picked)
     }
 
     /// The page menu of WebKit tabs at the pressed point: the link's, the image's, the selection's or the text field's

@@ -334,6 +334,29 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(window.storedPermissionDecision(type: "microphone", origin: origin, tabId: media.id), false)
     }
 
+    func testAStitchPageSharesAnotherStitchTabFromLilosTabPicker() async throws {
+        let window = try makeWindow(stitch: true)
+        let shared = try XCTUnwrap(window.createTabStateFirst(url: url("/pulse")))
+        let call = try XCTUnwrap(window.createTabStateFirst(url: url("/popup")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: call.id))
+        let loaded = await pollUntil { window.tabManager.stitchTabs.view(for: shared.id)?.page != nil }
+        XCTAssertTrue(loaded)
+        let sharedKey = try XCTUnwrap(window.tabManager.stitchTabs.view(for: shared.id)?.page?.handle.raw)
+        for (request, choice) in [(StitchDisplayMedia(audio: true), TabSharePickerChoice.tab(shared.id)), (StitchDisplayMedia(), .cancel)] {
+            let events = BridgeEventRecorder(window.bridgeRouter)
+            let pick = Task { await window.pickStitchDisplaySource(request, origin: "call.example", for: view) }
+            let shown = await pollUntil { !window.pendingTabSharePickerRequests.isEmpty }
+            XCTAssertTrue(shown)
+            let data = try XCTUnwrap(events.data("tabSharePickerRequested").first)
+            let tabs = try XCTUnwrap(data["shareableTabIds"] as? [String])
+            XCTAssertTrue(tabs.contains(shared.id.uuidString))
+            XCTAssertFalse(tabs.contains(call.id.uuidString), "the calling tab is left out unless the page includes it")
+            window.resolveTabSharePicker(requestId: try XCTUnwrap(data["requestId"] as? String), choice: choice)
+            let grant = await pick.value
+            XCTAssertEqual(grant, choice == .cancel ? nil : .init(surface: .browser, key: sharedKey, audio: true))
+        }
+    }
+
     func testClosingAStitchTabRunsItsBeforeunloadThenCloses() async throws {
         let window = try makeWindow(stitch: true)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/leave")))

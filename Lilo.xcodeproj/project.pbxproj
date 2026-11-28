@@ -565,6 +565,7 @@
 		BA3F767C66ACD31520D70C97 /* TinyCONNECTProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4357F14F5A691B934F290395 /* TinyCONNECTProxy.swift */; };
 		BAA8B0FF2C4947C3AAD5F750 /* CertificateRejectionReasonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEFBD55F4EF1951246FF18C6 /* CertificateRejectionReasonTests.swift */; };
 		BABA4012886AFD636CAB981D /* ExtensionManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EC3C84ED5DAB2601F259A69 /* ExtensionManifest.swift */; };
+		BB733E1F64EB60AEDC996744 /* StitchDisplayMediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F95B2E826FD0C41555A22F0D /* StitchDisplayMediaTests.swift */; };
 		BBEA5F5D9AB9DFA0D9D45F38 /* AgentClientPermissionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AF40A7E8655F237652B309D /* AgentClientPermissionsTests.swift */; };
 		BC3850C5D9FC0550E544E347 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6D3A233DC95A12F65152F801 /* Localizable.strings */; };
 		BC9E621E943975CA1A14A423 /* AgentActionLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 357D35CADAD798B60683A2E9 /* AgentActionLog.swift */; };
@@ -705,6 +706,7 @@
 		E837CCA8046CC41CCBF01CBD /* ChromeUIResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58FBAD6174DA5AF55B278D5A /* ChromeUIResources.swift */; };
 		E9EA13490FED7F68DEA01BD6 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 8DACEAC3F2E761588EF54485 /* Localizable.strings */; };
 		EA19C5B1ADCFA688645314C6 /* LiloMCP in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 4D3E92D28615D688F26381C0 /* LiloMCP */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		EA6F013FE4A17205CE22B68E /* StitchDisplayMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67BEFE706B9625FE21C9CB30 /* StitchDisplayMedia.swift */; };
 		EA7C282C59896731F4756DF3 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = E27A0DA12433A44408AC3DF5 /* InfoPlist.strings */; };
 		EAA2E6885829B55270E9F6BE /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A7094420BC5E708364816BD /* DownloadManager.swift */; };
 		EAE2D8439E5F00188A79A185 /* content-blocker-rules.json in Resources */ = {isa = PBXBuildFile; fileRef = F516B252BF847E97BF5FE50D /* content-blocker-rules.json */; };
@@ -1150,6 +1152,7 @@
 		66D362EDC166C7BA54B345CA /* BridgeProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeProtocol.swift; sourceTree = "<group>"; };
 		6725C3728A5D0991917F01D6 /* ChromeSoakTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeSoakTests.swift; sourceTree = "<group>"; };
 		679CBA4FBF82EC3604570BFB /* RecentTabsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentTabsTests.swift; sourceTree = "<group>"; };
+		67BEFE706B9625FE21C9CB30 /* StitchDisplayMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StitchDisplayMedia.swift; sourceTree = "<group>"; };
 		67E40EDB4E5F12B521F3F99F /* MinimumFontSizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinimumFontSizeTests.swift; sourceTree = "<group>"; };
 		68191F789AD259FECF8EE0B5 /* FilterTablesProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterTablesProbe.swift; sourceTree = "<group>"; };
 		682D3D1F1970F982CF1B53DE /* WKWebViewTabCommitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WKWebViewTabCommitTests.swift; sourceTree = "<group>"; };
@@ -1587,6 +1590,7 @@
 		F84632025FE97FDA22D17283 /* chrome-surface.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "chrome-surface.json"; sourceTree = "<group>"; };
 		F8BCFD2826741F47BAAF2B31 /* PageTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageTranslatorTests.swift; sourceTree = "<group>"; };
 		F952ECD5C9F3ABC473A90FD4 /* AgentTestClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTestClient.swift; sourceTree = "<group>"; };
+		F95B2E826FD0C41555A22F0D /* StitchDisplayMediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StitchDisplayMediaTests.swift; sourceTree = "<group>"; };
 		F99A7333A1D83DE4DE198A1A /* ExtensionUpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionUpdateChecker.swift; sourceTree = "<group>"; };
 		F9A37478AFB6EED6CEA14186 /* ChromeInteractionZoneStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeInteractionZoneStoreTests.swift; sourceTree = "<group>"; };
 		FA1702BA302E414AE132A83C /* TabExtensionAdapterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabExtensionAdapterTests.swift; sourceTree = "<group>"; };
@@ -1841,6 +1845,7 @@
 		388AF95A17629C6D49343FB1 /* Stitch */ = {
 			isa = PBXGroup;
 			children = (
+				F95B2E826FD0C41555A22F0D /* StitchDisplayMediaTests.swift */,
 				C5B1791567BEDE1E49504888 /* StitchTabTests.swift */,
 				2BCAFD44726C57EDDC071C41 /* TabSwitchBenchmarkTests.swift */,
 			);
@@ -2915,6 +2920,7 @@
 			children = (
 				5248755A3420E7939F617988 /* MainWindowController+StitchTabs.swift */,
 				CE69F9B8FC69C4744A361433 /* StitchDevTools.swift */,
+				67BEFE706B9625FE21C9CB30 /* StitchDisplayMedia.swift */,
 				16EAA093D0CFEE4331AC4D02 /* StitchHosted.swift */,
 				CFF7FBB78E42B7F18B958F29 /* StitchTabHost.swift */,
 				C612397AB00B94B487BF9037 /* StitchTabHost+Extensions.swift */,
@@ -3602,6 +3608,7 @@
 				B40D5C7C968C67A32BA4109C /* StateSyncBridgeHandler.swift in Sources */,
 				D0F9D9EE9238454705ACDCEA /* StitchBackend.swift in Sources */,
 				8770218CB673CA2A49273BB5 /* StitchDevTools.swift in Sources */,
+				EA6F013FE4A17205CE22B68E /* StitchDisplayMedia.swift in Sources */,
 				3B63F4D51D3A4465FCFDD693 /* StitchHosted.swift in Sources */,
 				C753CD34655775B821F427DE /* StitchTabHost+Extensions.swift in Sources */,
 				B87A5D89D42A5CC239CEBFFC /* StitchTabHost.swift in Sources */,
@@ -3926,6 +3933,7 @@
 				95584475A73795C7B9EDFEC0 /* StartupBackgroundWorkTests.swift in Sources */,
 				3FE769CAC98DB5F8AD166EC0 /* StartupMetricsExportTests.swift in Sources */,
 				410062A023F652230701D9D0 /* StateSyncBridgeHandlerTests.swift in Sources */,
+				BB733E1F64EB60AEDC996744 /* StitchDisplayMediaTests.swift in Sources */,
 				5C7882BC68B7314BFABBE1C8 /* StitchTabTests.swift in Sources */,
 				A4DBCB00568014220103F4C2 /* SystemLidActionsTests.swift in Sources */,
 				3D16ADF977472CA519777960 /* TabArchiveTests.swift in Sources */,

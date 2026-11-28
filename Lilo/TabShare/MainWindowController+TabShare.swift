@@ -82,17 +82,19 @@ extension MainWindowController {
 
     /// Cancelling the calling task takes the picker off screen and returns `.cancel`.
     func presentTabSharePicker(
-        origin: String, requester: WKWebView?, allowsSystem: Bool = true, wantsAudio: Bool = false, selfTab: String = "exclude"
+        origin: String, requester: NSView?, allowsSystem: Bool = true, wantsAudio: Bool = false, selfTab: String = "exclude"
     ) async -> TabSharePickerChoice {
         let requestId = UUID().uuidString
         // Only tabs `liveEngineForSharing` can resolve: every current-space tab (revived on pick)
         // and the hidden-space tabs whose parked engine is still live.
         // As in Chrome, the requesting tab is left out unless the page asks for it: sharing a call's own
         // tab shows the call back to itself.
-        let requesterTabId = requester.flatMap { context.windows.windowAndEngine(for: $0)?.engine.id }
+        // A Stitch page shares only Stitch tabs: it captures their frames, as the ferry captures WebKit's.
+        let stitchRequester = requester as? StitchTabView
+        let requesterTabId = stitchRequester?.id ?? (requester as? WKWebView).flatMap { context.windows.windowAndEngine(for: $0)?.engine.id }
         let shareableTabIds = Set(tabManager.openTabs.map(\.id)).union(context.browserState.parkedEngineTabIds)
             .filter { id in
-                (id != requesterTabId || selfTab != "exclude")
+                (id != requesterTabId || selfTab != "exclude") && (stitchRequester == nil || tabManager.stitchTabs.view(for: id) != nil)
                     && context.browserState.durableTab(for: id).map { tabManager.protectingFolder(of: $0.tab)?.isLocked != true } ?? true
             }
         // The requesting tab first when preferred, then tabs playing sound, then the most recently shown: what a
@@ -113,9 +115,11 @@ extension MainWindowController {
         ]
         if wantsAudio {
             // Screen sound must leave out Lilo's GPU process, which plays every page and so the call itself.
-            let excludable = requester.map { WebViewPrivateAccessors($0).pid("_gpuProcessIdentifier") != nil } ?? false
+            // A Stitch page's screen sound comes with its Screen Recording grant: no prompt of its own.
+            let system = stitchRequester != nil ? SystemAudioAccess.granted
+                : (requester as? WKWebView).flatMap { WebViewPrivateAccessors($0).pid("_gpuProcessIdentifier") }.map { _ in SystemAudioAccess.current }
             data["audio"] = [
-                "system": excludable ? SystemAudioAccess.current.rawValue : "unsupported",
+                "system": system?.rawValue ?? "unsupported",
                 "systemOn": context.settingsStore?.get(Self.systemAudioSetting) != "false"
             ]
         }
