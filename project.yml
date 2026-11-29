@@ -114,6 +114,9 @@ targets:
         buildPhase:
           copyFiles:
             destination: executables
+      # ICU's data, which Stitch maps from the app's Resources (Contents/MacOS holds only code).
+      - path: Vendor/StitchEmbed/bin/icudtl.dat
+        buildPhase: resources
       # Chromium's DevTools front end, which web tabs on Stitch open (make devtools-frontend).
       - path: Vendor/devtools-frontend
         type: folder
