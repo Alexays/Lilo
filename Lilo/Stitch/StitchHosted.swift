@@ -21,6 +21,8 @@ private let logger = Logger(liloCategory: "stitch")
     var policySites: Set<String> = []
     /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
     var filtersHash = ""
+    /// The filter list reads asked for, and the last one applied: a read that ends after a later one is dropped.
+    var filterReads = (asked: 0, applied: 0)
     /// The extensions loaded, by Lilo's id, as last loaded; Stitch's own id for each, empty while it loads.
     private var extensions: [String: (load: StitchExtensionLoad, stitchId: String)] = [:]
     /// The extensions last asked for, applied again as each load ends.
@@ -193,21 +195,39 @@ private let logger = Logger(liloCategory: "stitch")
         setExtensions(wantedExtensions)
     }
 
-    /// The work waiting for WebKit's cookies to be imported (`importCookies`), nil when none is under way, so a new
-    /// session's first request already carries them.
-    private var cookieWaiters: [() -> Void]?
+    /// What a new session's first page needs and does not have yet (`hold`): its filter lists, WebKit's cookies on a
+    /// first import. The work waiting for them runs once all are in, so that page's first request already has them.
+    private var holds = 0
+    private var holdWaiters: [() -> Void] = []
+    /// WebKit's cookies are being read for an import.
+    private var importingCookies = false
 
-    /// Runs `body` once the cookies being imported are in the session, at once when none are being imported.
-    func afterCookies(_ body: @escaping () -> Void) {
-        if cookieWaiters == nil { body() } else { cookieWaiters?.append(body) }
+    /// Runs `body` once what the session waits for is in, at once when it waits for nothing.
+    func whenReady(_ body: @escaping () -> Void) {
+        if holds == 0 { body() } else { holdWaiters.append(body) }
+    }
+
+    /// The session's pages wait for something until the matching `release`.
+    func hold() { holds += 1 }
+
+    func release() {
+        holds -= 1
+        guard holds == 0 else { return }
+        let waiters = holdWaiters
+        holdWaiters = []
+        waiters.forEach { $0() }
     }
 
     /// Imports the cookies `store` holds, created after `since` (all of them for nil), as the cookies of the browser the
     /// user leaves: they replace the session's of the same name, domain, path and partition, and those only the session
     /// has stay. A cookie WebKit created before the last import is never taken again: it would replace a newer one.
+    /// Only a first import (no `since`) holds the pages: the engine keeps a cookie newer than an imported one, so an
+    /// incremental import may land after pages ran.
     func importCookies(from store: WKHTTPCookieStore, since: Date? = nil) {
-        guard cookieWaiters == nil else { return }
-        cookieWaiters = []
+        guard !importingCookies else { return }
+        importingCookies = true
+        let holding = since == nil
+        if holding { hold() }
         store.getAllCookies { [weak self] all in
             guard let self else { return }
             // WebKit keeps a cookie's creation as CFAbsoluteTime under "Created"; one without it is taken only once.
@@ -247,10 +267,10 @@ private let logger = Logger(liloCategory: "stitch")
                 return unsafe stitch_profile_import_cookies(handle, list, list.count, 0)
             }
             if status != StitchStatus.ok { logger.error("stitch cookie import: status \(status.rawValue)") }
+            importingCookies = false
+            StartupMetrics.markOnce("stitchCookiesImported")
             // The engine takes its calls in order: a page made from now on finds the cookies in.
-            let waiters = cookieWaiters ?? []
-            cookieWaiters = nil
-            waiters.forEach { $0() }
+            if holding { release() }
         }
     }
 

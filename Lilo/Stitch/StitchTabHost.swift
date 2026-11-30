@@ -65,8 +65,9 @@ final class StitchTabHost {
         settingsStore?.set(Self.webKitSitesKey, value: sites.isEmpty ? "" : json)
     }
 
-    /// The tab's Stitch view in the session of `dataStore`, made empty if it has none; nil when Stitch cannot run.
-    func ensureView(for id: UUID, dataStore: WKEngineDataStore, extensions: ProfileExtensionRegistry? = nil) -> StitchTabView? {
+    /// The tab's Stitch view in the session of `dataStore`, made empty if it has none; nil when Stitch cannot run. A new
+    /// session connects to the origin of `url`, the page about to load, while it reads its filter lists.
+    func ensureView(for id: UUID, dataStore: WKEngineDataStore, extensions: ProfileExtensionRegistry? = nil, url: URL? = nil) -> StitchTabView? {
         if let view = views[id] { return view }
         let directory = dataStore.identifier.hasPrefix("persistent:") && !appSupportDirectory.isEmpty
             ? URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
@@ -75,7 +76,8 @@ final class StitchTabHost {
         let isNew = !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }
         guard let session = try? StitchSessionRef.shared(identifier: dataStore.identifier, directory: directory) else { return nil }
         if isNew {
-            // WebKit reads its cookies in its network process while the filter lists compile here. A persistent profile
+            StartupMetrics.markOnce("stitchSessionCreated")
+            // WebKit reads its cookies in its network process while the filter lists are read. A persistent profile
             // takes only what WebKit created since its last launch: the rest is in its Stitch store already, maybe newer.
             let importedKey = Self.cookiesImportedKey + dataStore.identifier
             let since = directory == nil ? nil : settingsStore?.get(importedKey).flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
@@ -85,7 +87,11 @@ final class StitchTabHost {
                 dataStore.cookieChanges?.importStarted()
                 session.importCookies(from: dataStore.backingStore.httpCookieStore, since: since)
             }
-            configure(session)
+            applySettings(to: session)
+            applyPolicies(to: session)
+            // Before the filters: the engine drops a preconnect while they compile.
+            if let url, url.scheme == "https" || url.scheme == "http" { run { try session.preconnect(url.absoluteString) } }
+            applyFilters(to: session, new: true)
             if let extensions { follow(extensions, in: session, isPrivate: !dataStore.identifier.hasPrefix("persistent:")) }
         }
         let view = StitchTabView(id: id, session: session)
@@ -140,23 +146,21 @@ final class StitchTabHost {
         for session in StitchSessionRef.live { applyFilters(to: session) }
     }
 
-    /// Loads the profile's extensions into the session, and again each time one loads or unloads.
+    /// Loads the profile's extensions into the session, and again each time one loads or unloads, once the session is
+    /// ready: those loaded now go ahead of the first page, so their content scripts run in it; one loading later waits
+    /// for the pages asked for meanwhile, which would otherwise queue behind its load on the engine's thread.
     private func follow(_ registry: ProfileExtensionRegistry, in session: StitchSessionRef, isPrivate: Bool) {
         let sync = { [weak session, weak registry] in
-            guard let session, let registry else { return }
-            session.setExtensions(registry.stitchExtensions(private: isPrivate))
+            session?.whenReady { [weak session, weak registry] in
+                guard let session, let registry else { return }
+                session.setExtensions(registry.stitchExtensions(private: isPrivate))
+            }
         }
         serveExtensions(of: registry, in: session)
         sync()
         session.extensionObservers = [Notification.Name.extensionRuntimeLoaded, .extensionDidUnload].map {
             NotificationCenter.default.addObserver(forName: $0, object: registry, queue: .main) { _ in MainActor.assumeIsolated(sync) }
         }
-    }
-
-    private func configure(_ session: StitchSessionRef) {
-        applySettings(to: session)
-        applyPolicies(to: session)
-        applyFilters(to: session, now: true)
     }
 
     private func applySettings(to session: StitchSessionRef) {
@@ -190,10 +194,10 @@ final class StitchTabHost {
         session.policySites = Set(sites.keys)
     }
 
-    /// Lilo's filter lists as last fetched, read from their HTTP cache, then compiled into the session; the user's
-    /// allowed domains as exceptions. Nothing with the blocker off. A new session takes them `now`, before its first
-    /// page loads; a change reads them off the main thread.
-    private func applyFilters(to session: StitchSessionRef, now: Bool = false) {
+    /// Lilo's filter lists as last fetched, read from their HTTP cache off the main thread, then compiled into the
+    /// session; the user's allowed domains as exceptions. Nothing with the blocker off. A `new` session's pages wait for
+    /// them, so its first request is already filtered.
+    private func applyFilters(to session: StitchSessionRef, new: Bool = false) {
         guard let settingsStore else { return }
         let enabled = settingsStore.contentBlockerEnabled
         let sources = FilterListService.sources(for: settingsStore.filterListSelection)
@@ -205,20 +209,24 @@ final class StitchTabHost {
             lists.append(domains.map { "@@||\($0)^" }.joined(separator: "\n"))
             return (lists, WKEngineFactory.stableHash8(lists.joined(separator: "\n")))
         }
-        let apply = { [weak self] (lists: [String], hash: String) in
-            guard hash != session.filtersHash else { return }
-            let signpost = PerfSignposts.energy.beginInterval("stitchFilters")
-            self?.run { try session.setFilters(lists) }
-            PerfSignposts.energy.endInterval("stitchFilters", signpost)
-            session.filtersHash = hash
-        }
-        if now {
-            let (lists, hash) = read()
-            return apply(lists, hash)
-        }
+        session.filterReads.asked += 1
+        let index = session.filterReads.asked
+        if new { session.hold() }
         Task {
-            let (lists, hash) = await Task.detached(priority: .utility, operation: read).value
-            apply(lists, hash)
+            let (lists, hash) = await Task.detached(priority: new ? .userInitiated : .utility, operation: read).value
+            if index > session.filterReads.applied {
+                session.filterReads.applied = index
+                if hash != session.filtersHash {
+                    let signpost = PerfSignposts.energy.beginInterval("stitchFilters")
+                    run { try session.setFilters(lists) }
+                    PerfSignposts.energy.endInterval("stitchFilters", signpost)
+                    session.filtersHash = hash
+                }
+            }
+            if new {
+                StartupMetrics.markOnce("stitchFiltersSet")
+                session.release()
+            }
         }
     }
 

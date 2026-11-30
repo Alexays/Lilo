@@ -98,6 +98,8 @@ final class StitchTabView: NSView {
     private(set) weak var embedder: ChromeView?
     var pasteboard = NSPasteboard.general
     private static let logger = Logger(liloCategory: "stitch-tab")
+    /// The app's first Stitch page loaded: the launch timeline (StartupMetrics) has its marks.
+    private static var firstLoadMarked = false
 
     init(id: UUID, session: StitchSessionRef, frame: NSRect = NSRect(x: 0, y: 0, width: 800, height: 600)) {
         self.id = id
@@ -117,7 +119,7 @@ final class StitchTabView: NSView {
 
     // MARK: Navigation
 
-    /// The URL a page is made for once the session has WebKit's cookies; nil when none waits or the tab closed.
+    /// The URL a page is made for once the session is ready (`whenReady`); nil when none waits or the tab closed.
     private var pendingURL: URL?
     /// When Lilo last asked the tab for a page, on the uptime clock, until a navigation starts after it.
     private var askedAt: UInt64 = 0
@@ -127,6 +129,7 @@ final class StitchTabView: NSView {
     /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one.
     func load(_ url: URL) {
         askedAt = StitchPageRef.now
+        StartupMetrics.markOnce("stitchPageAsked")
         if let page {
             dismissModalDialogs()
             var navigated = false
@@ -140,7 +143,7 @@ final class StitchTabView: NSView {
         }
         pendingURL = url
         var waited = false
-        session.afterCookies { [weak self] in
+        session.whenReady { [weak self] in
             guard let self, let url = pendingURL else { return }
             pendingURL = nil
             adopt {
@@ -178,6 +181,7 @@ final class StitchTabView: NSView {
         dialogRequest = nil
         do {
             page = try make()
+            StartupMetrics.markOnce("stitchPageCreated")
             failure = ""
             page?.tab = self
             unsafe page?.onUpdate = { [weak self] update in unsafe self?.pageDidUpdate(update) }
@@ -411,6 +415,14 @@ final class StitchTabView: NSView {
         if askedAt > 0, page.paint.start >= askedAt {
             asked = (askedAt, page.paint.start)
             askedAt = 0
+        }
+        if !Self.firstLoadMarked, page.paint.firstByte > 0 {
+            let epoch = { (at: UInt64) in Date().timeIntervalSince1970 * 1000 - Double(StitchPageRef.now &- at) / 1_000_000 }
+            StartupMetrics.markOnce("stitchFirstByte", occurredAt: epoch(page.paint.firstByte))
+            if page.paint.load > 0 {
+                StartupMetrics.markOnce("stitchPageLoaded", occurredAt: epoch(page.paint.load))
+                Self.firstLoadMarked = true
+            }
         }
         if unsafe update.changed & UInt32(STITCH_CHANGED_ICONS) != 0, !page.icons.isEmpty { onIcons?(self, page.icons) }
         if unsafe update.changed & UInt32(STITCH_CHANGED_FIND) != 0, !findingQuery.isEmpty { onFind?(self, findingQuery, page.found.matches, page.found.active) }

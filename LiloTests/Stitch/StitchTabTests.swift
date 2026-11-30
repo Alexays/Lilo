@@ -515,6 +515,8 @@ final class StitchTabTests: XCTestCase {
         defer { cache.removeAllCachedResponses() }
         let window = try makeWindow(stitch: true)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/ads")))
+        let session = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id)).session
+        XCTAssertEqual(session.filtersHash, "", "the lists are read off the main thread, the page waiting for them")
         var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Ads" && window.tabManager.tab(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         XCTAssertFalse(requests.withLock { $0.contains("/ad.png") }, "the first page of a new session already blocks")
@@ -899,9 +901,9 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(attached, "the tab's layers never went under its view")
     }
 
-    func testANewPagesNavigationStartsOnceTheSessionHasWebKitsCookies() async throws {
+    func testAFirstImportHoldsANewPageUntilWebKitsCookiesAreIn() async throws {
         let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
-        session.importCookies(from: WKWebsiteDataStore.nonPersistent().httpCookieStore)
+        session.importCookies(from: WKWebsiteDataStore.nonPersistent().httpCookieStore, since: nil)
         let view = StitchTabView(id: UUID(), session: session, frame: NSRect(x: 0, y: 0, width: 200, height: 150))
         defer { view.close() }
         view.load(url("/"))
@@ -910,6 +912,27 @@ final class StitchTabTests: XCTestCase {
         let made = await pollUntil { (view.page?.paint.start ?? 0) > 0 }
         XCTAssertTrue(made, "the page is made once the cookies are in")
         XCTAssertGreaterThan(view.page?.paint.start ?? 0, asked, "the cookie wait is no part of the page's load")
+    }
+
+    func testAnIncrementalImportHoldsNoPage() async throws {
+        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
+        session.importCookies(from: WKWebsiteDataStore.nonPersistent().httpCookieStore, since: Date())
+        let view = StitchTabView(id: UUID(), session: session, frame: NSRect(x: 0, y: 0, width: 200, height: 150))
+        defer { view.close() }
+        view.load(url("/"))
+        XCTAssertNotNil(view.page, "the engine keeps a cookie newer than an imported one: the page is made at once")
+    }
+
+    func testANewSessionConnectsToItsFirstPagesOriginBeforeItsPageIsMade() async throws {
+        let tabs = StitchTabHost()
+        tabs.settingsStore = browserContext.context.settingsStore
+        let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "test-\(UUID().uuidString)")
+        let id = UUID()
+        defer { tabs.forget(id) }
+        _ = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore, url: url("/")))
+        let connected = await pollUntil(timeout: 3) { self.server.connections > 0 }
+        XCTAssertTrue(connected, "the session preconnects to the origin of the page it is made for")
+        XCTAssertTrue(requests.withLock { $0.isEmpty }, "a preconnect sends no request")
     }
 
     func testAStitchSessionStartsWithWebKitsCookies() async throws {

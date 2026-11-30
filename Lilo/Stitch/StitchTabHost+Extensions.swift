@@ -198,7 +198,7 @@ extension StitchTabHost {
         guard let view = views[tabId], view.session === session else {
             return session.failExtensionAsk(token, "The tab does not run on Stitch")
         }
-        session.afterCookies { [weak view] in
+        session.whenReady { [weak view] in
             guard let page = view?.page else { return session.failExtensionAsk(token, "The tab closed") }
             page.withExtensionTabId { session.answerExtensionAsk(token, $0) }
         }
