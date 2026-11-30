@@ -500,6 +500,124 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         try report.write(toFile: out, atomically: true, encoding: .utf8)
     }
 
+    /// A launch restoring its active Stitch tab, the profile's first Stitch page, in ms from the window's creation: the
+    /// chrome's first paint, the tab's view, its navigation start, first byte, load and frame on screen. Each round is a
+    /// relaunch of the profile: its extensions restored anew, its WebKit cookies changed since the last import, its
+    /// `LILO_BENCH_COOKIES` cookies, `LILO_BENCH_EXTENSIONS` extensions and ~8.7 MB of filter lists.
+    func testLaunchRestoringTheActiveStitchTab() async throws {
+        executionTimeAllowance = 600
+        let env = ProcessInfo.processInfo.environment
+        let out = try XCTUnwrap(env["LILO_TAB_SWITCH_BENCH"])
+        let (setup, spaceId) = try await makeWindow()
+        let context = browserContext.context
+        let tabs = setup.tabManager.stitchTabs
+        let profileId = try XCTUnwrap(setup.profileContext?.profileId)
+        let space = try XCTUnwrap(context.spaceManager?.space(with: spaceId))
+        let store = try XCTUnwrap(setup.tabManager.dataStore).backingStore.httpCookieStore
+        for index in 0..<(Int(env["LILO_BENCH_COOKIES"] ?? "") ?? 2000) {
+            await store.setCookie(try XCTUnwrap(HTTPCookie(properties: [
+                .name: "c\(index)", .value: String(repeating: "v", count: 40), .domain: ".site\(index % 300).example.com", .path: "/",
+                .expires: Date(timeIntervalSinceNow: 86_400), .secure: "TRUE",
+            ])))
+        }
+        let cache = try XCTUnwrap(FilterListService.session.configuration.urlCache)
+        let sources = FilterListService.sources(for: try XCTUnwrap(context.settingsStore).filterListSelection)
+        let perList = 8_700_000 / max(sources.count, 1)
+        for (index, source) in sources.enumerated() {
+            var list = "[Adblock Plus 2.0]\n"
+            var rule = 0
+            while list.utf8.count < perList {
+                list += "||tracker\(index)-\(rule).example.net^$third-party\n"
+                rule += 1
+            }
+            let response = try XCTUnwrap(HTTPURLResponse(url: source, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil))
+            cache.storeCachedResponse(CachedURLResponse(response: response, data: Data(list.utf8)), for: URLRequest(url: source))
+        }
+        defer { cache.removeAllCachedResponses() }
+        let registry = try XCTUnwrap(setup.tabManager.extensionRegistry)
+        var folders: [URL] = []
+        defer { folders.forEach { try? FileManager.default.removeItem(at: $0) } }
+        for index in 0..<(Int(env["LILO_BENCH_EXTENSIONS"] ?? "") ?? 5) {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bench-extension-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try """
+            {"manifest_version": 3, "name": "Bench \(index)", "version": "1.0", "permissions": ["storage"],
+             "host_permissions": ["<all_urls>"], "background": {"service_worker": "background.js"},
+             "content_scripts": [{"matches": ["<all_urls>"], "js": ["content.js"]}]}
+            """.write(to: folder.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
+            try "chrome.storage.local.set({seen: Date.now()})".write(to: folder.appendingPathComponent("content.js"), atomically: true, encoding: .utf8)
+            try "chrome.runtime.onInstalled.addListener(() => {})".write(to: folder.appendingPathComponent("background.js"), atomically: true, encoding: .utf8)
+            try await registry.load(from: folder)
+            folders.append(folder)
+        }
+        let n = 70
+        let tab = try XCTUnwrap(setup.createTabStateFirst(url: url(n)))
+        await waitShown(setup, tab.id, n)
+        setup.window?.orderOut(nil)
+
+        struct Launch { var newSession = false, visual = -1.0, view = -1.0, start = -1.0, firstByte = -1.0, load = -1.0, shown = -1.0 }
+        var launches: [Launch] = []
+        for _ in 0..<(Int(env["LILO_BENCH_ROUNDS"] ?? "") ?? 7) {
+            // The last window's fallback activation (a second after its initial state) lands before the next launch.
+            try await Task.sleep(for: .milliseconds(1500))
+            for id in context.browserState.allTabIds() { tabs.forget(id) }
+            // A session running extensions outlives its pages: the launch then finds it live.
+            let ended = await pollUntil(timeout: 3) { StitchSessionRef.live.isEmpty }
+            context.profileContexts.removeContext(for: profileId)
+            // WebKit tabs changed cookies since the last import, as most launches find.
+            await store.setCookie(try XCTUnwrap(HTTPCookie(properties: [.name: "w", .value: UUID().uuidString, .domain: "webkit.example.com", .path: "/"])))
+            try await Task.sleep(for: .milliseconds(500))
+
+            let start = Self.uptime()
+            func ms(_ at: UInt64) -> Double { Double(Int64(bitPattern: at &- start)) / 1e6 }
+            let controller = MainWindowController(context: context)
+            let window = try XCTUnwrap(controller.window)
+            defer { window.orderOut(nil) }
+            window.setFrame(NSRect(x: 0, y: 0, width: 1200, height: 800), display: false)
+            controller.setupBridgeEarly()
+            controller.setupBridgeLate()
+            try controller.chromeView.load(bootstrap: MainWindowController.buildBootstrapScript(
+                sidebarWidth: controller.sidebarExpandedWidth, windowBackgroundColor: "", tabLayout: controller.shownTabLayout
+            ))
+            controller.setupViews()
+            context.windows.add(controller)
+            window.level = .statusBar
+            window.orderFrontRegardless()
+            try controller.restoreSpaceContext(space)
+            controller.finishSessionRestore()
+            var launch = Launch(newSession: ended)
+            while ms(Self.uptime()) < 15_000 {
+                let now = Self.uptime()
+                if launch.visual < 0, controller.didChromeVisualReady { launch.visual = ms(now) }
+                if let view = tabs.view(for: tab.id) {
+                    if launch.view < 0 { launch.view = ms(now) }
+                    if let paint = view.page?.paint, paint.start > start {
+                        launch.start = ms(paint.start)
+                        if paint.firstByte > 0 { launch.firstByte = ms(paint.firstByte) }
+                        if paint.load > 0 { launch.load = ms(paint.load) }
+                    }
+                }
+                if launch.shown < 0, let stage = controller.chromeView.embedLayers?.stage.layer, Self.stacks(stage, n) { launch.shown = ms(Self.uptime()) }
+                if launch.shown >= 0, launch.load >= 0 { break }
+                try? await Task.sleep(for: .microseconds(250))
+            }
+            launches.append(launch)
+            await controller.profileContext?.extensions.restore()
+        }
+        func median(_ key: KeyPath<Launch, Double>) -> String {
+            let values = launches.map { $0[keyPath: key] }.filter { $0 >= 0 }.sorted()
+            return values.isEmpty ? "     -" : String(format: "%7.1f", values[values.count / 2])
+        }
+        report += "launch restoring its active Stitch tab, n=\(launches.count) (median ms from the window's creation): chrome painted \(median(\.visual))"
+            + "  view \(median(\.view))  nav start \(median(\.start))  first byte \(median(\.firstByte))  load \(median(\.load))  on screen \(median(\.shown))\n"
+        for launch in launches {
+            report += String(format: "  painted %7.1f  view %7.1f  start %7.1f  first byte %7.1f  load %7.1f  shown %7.1f%@\n",
+                             launch.visual, launch.view, launch.start, launch.firstByte, launch.load, launch.shown,
+                             launch.newSession ? "" : "  (session still live)")
+        }
+        try report.write(toFile: out, atomically: true, encoding: .utf8)
+    }
+
     /// A second window opening `spaceId` as a launch restores it: timed from the space switch to its active tab's frame.
     private func makeWindowShowing(_ spaceId: UUID) async throws -> (MainWindowController, Sample) {
         let context = browserContext.context
