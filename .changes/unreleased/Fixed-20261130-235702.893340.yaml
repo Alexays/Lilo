@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'The first Stitch page after a launch no longer waits for its cache to be rescanned: Lilo saves the cache''s index when it quits.'
+time: 2026-11-30T23:57:02.89334+01:00

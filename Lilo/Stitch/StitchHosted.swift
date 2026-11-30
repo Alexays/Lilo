@@ -115,7 +115,15 @@ private let logger = Logger(liloCategory: "stitch")
         return true
     }
 
-    /// The process's Stitch thread, which runs every profile and page: made with the first profile, kept for the app's life.
+    /// Destroys the engine at quit, and with it every profile and page: a profile writes its HTTP cache's index only as
+    /// it is destroyed, and without it the next launch scans the whole cache. The engine ends that work at the process's
+    /// exit, bounded, before the exit goes on.
+    static func destroyEngineAtQuit() {
+        guard !live.isEmpty, let engine else { return }
+        _ = stitch_engine_destroy(engine.handle)
+    }
+
+    /// The process's Stitch thread, which runs every profile and page: made with the first profile, kept until quit.
     private static let engine: StitchEngineRef? = {
         let engine: StitchEngineRef
         do {

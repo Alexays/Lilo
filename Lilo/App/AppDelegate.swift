@@ -352,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // After the saves, which read each page's navigation state; early, so what the pages write as they
         // close reaches the network process before it syncs storage at the app's exit.
         browserContext.closePagesBeforeQuit()
+        StitchSessionRef.destroyEngineAtQuit()
         browserContext.writeClosedTerminals()
         browserContext.conversations.stopAll()
         browserContext.writeTabArchive()
