@@ -4,10 +4,13 @@ import WebKit
 final class WKEngineDataStore {
     let backingStore: WKWebsiteDataStore
     let identifier: String
+    /// Whether WebKit's cookies changed since Stitch last imported them, for a persistent profile's store.
+    let cookieChanges: WebKitCookieChanges?
 
-    init(backingStore: WKWebsiteDataStore, identifier: String) {
+    init(backingStore: WKWebsiteDataStore, identifier: String, cookieChanges: WebKitCookieChanges? = nil) {
         self.backingStore = backingStore
         self.identifier = identifier
+        self.cookieChanges = cookieChanges
     }
 
     /// Every type a site keeps in the store. Screen Time's history lives in its own service, which each fetch waits on
@@ -71,5 +74,34 @@ final class WKEngineDataStore {
                 continuation.resume(returning: sizes)
             }
         }
+    }
+}
+
+/// Records, across launches, whether a profile's WebKit cookies changed since Stitch last imported them, so a launch
+/// with nothing new skips the import. Unknown (never recorded) counts as changed.
+@MainActor
+final class WebKitCookieChanges: NSObject, WKHTTPCookieStoreObserver {
+    private let key: String
+    private var changed: Bool
+
+    init(identifier: String, store: WKHTTPCookieStore) {
+        key = "stitchCookiesChanged." + identifier
+        changed = UserDefaults.standard.object(forKey: key) as? Bool ?? true
+        super.init()
+        store.add(self)
+    }
+
+    var hasChanged: Bool { changed }
+
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        guard !changed else { return }
+        changed = true
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// An import is starting: what WebKit changes from now on is new again.
+    func importStarted() {
+        changed = false
+        UserDefaults.standard.set(false, forKey: key)
     }
 }

@@ -79,8 +79,12 @@ final class StitchTabHost {
             // takes only what WebKit created since its last launch: the rest is in its Stitch store already, maybe newer.
             let importedKey = Self.cookiesImportedKey + dataStore.identifier
             let since = directory == nil ? nil : settingsStore?.get(importedKey).flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
-            if directory != nil { settingsStore?.set(importedKey, value: String(Date().timeIntervalSince1970)) }
-            session.importCookies(from: dataStore.backingStore.httpCookieStore, since: since)
+            // With nothing changed in WebKit since that import, its cookies are not read at all.
+            if since == nil || dataStore.cookieChanges?.hasChanged != false {
+                if directory != nil { settingsStore?.set(importedKey, value: String(Date().timeIntervalSince1970)) }
+                dataStore.cookieChanges?.importStarted()
+                session.importCookies(from: dataStore.backingStore.httpCookieStore, since: since)
+            }
             configure(session)
             if let extensions { follow(extensions, in: session, isPrivate: !dataStore.identifier.hasPrefix("persistent:")) }
         }
