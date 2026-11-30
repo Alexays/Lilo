@@ -236,10 +236,12 @@ private let logger = Logger(liloCategory: "stitch")
                     let flags = (cookie.isSecure ? UInt32(STITCH_COOKIE_SECURE) : 0)
                         | (cookie.isHTTPOnly ? UInt32(STITCH_COOKIE_HTTP_ONLY) : 0)
                         | (cookie.domain.hasPrefix(".") ? 0 : UInt32(STITCH_COOKIE_HOST_ONLY))
+                    let created = (cookie.properties?[HTTPCookiePropertyKey("Created")] as? NSNumber)
+                        .map { Date(timeIntervalSinceReferenceDate: $0.doubleValue).timeIntervalSince1970 } ?? 0
                     return unsafe StitchCookie(
                         name: text[index * 5], value: text[index * 5 + 1], domain: text[index * 5 + 2], path: text[index * 5 + 3],
                         partition: text[index * 5 + 4], expiry: cookie.expiresDate?.timeIntervalSince1970 ?? 0,
-                        flags: flags, same_site: UInt32(sameSite)
+                        flags: flags, same_site: UInt32(sameSite), created: created
                     )
                 }
                 return unsafe stitch_profile_import_cookies(handle, list, list.count, 0)
