@@ -84,21 +84,45 @@ private let logger = Logger(liloCategory: "stitch")
     /// Whether this build can run Stitch tabs: the helper is beside the app.
     static var isAvailable: Bool { FileManager.default.isExecutableFile(atPath: programPath("Lilo Web Content")) }
 
-    /// macOS scans a newly installed program on its first run, before its main(): most of a second for the pages' helper,
-    /// which the first page after an install would wait on. Once per installed copy, each program in `directory` runs on
-    /// arguments it refuses, exits at once and pays the scan then. Returns whether it ran them.
-    nonisolated static func warmUpNewPrograms(in directory: URL, defaults: UserDefaults) -> Bool {
-        let names = ["Lilo Web Content", "Lilo Media", "Lilo WebRTC", "Lilo GPU"]
-        // An install or an update writes new files: the helper's file number names the installed copy.
-        let helper = try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent(names[0]).path)
-        guard let copy = helper?[.systemFileNumber] as? Int, defaults.integer(forKey: "stitchProgramsWarmedCopy") != copy else {
-            return false
+    /// Where the engine links its programs: Rust's temporary directory, which is TMPDIR's.
+    nonisolated static let programLinks = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"] ?? "/tmp")
+        .appendingPathComponent("stitch-programs")
+
+    /// The engine starts its programs from hard links in `root`, one directory per program file: a link is new after an
+    /// install, an update or a purge of the temporary directory, and macOS scans a new one on its first run, before its
+    /// main(), most of a second for the pages' helper. Each program in `directory` whose link is missing gets it here, at
+    /// the engine's path, and runs from it once on arguments it refuses, so no page waits on that scan. Returns how many ran.
+    nonisolated static func warmUpNewPrograms(in directory: URL, root: URL = programLinks) -> Int {
+        let files = FileManager.default
+        // The file's device and number, as the engine names a program's links.
+        func identity(_ url: URL) -> String? {
+            var info = stat()
+            guard unsafe stat(url.path, &info) == 0 else { return nil }
+            return String(UInt64(bitPattern: Int64(info.st_dev)), radix: 16) + "-" + String(info.st_ino, radix: 16)
         }
-        defaults.set(copy, forKey: "stitchProgramsWarmedCopy")
+        let links = ["Lilo Web Content", "Lilo Media", "Lilo WebRTC", "Lilo GPU"].compactMap { name -> URL? in
+            let program = directory.appendingPathComponent(name)
+            guard let id = identity(program) else { return nil }
+            // Then the program's path from its innermost app bundle, as the engine keeps it.
+            let parts = program.pathComponents
+            let link = root.appendingPathComponent(id)
+                .appendingPathComponent(parts.lastIndex { $0.hasSuffix(".app") }.map { parts[$0...].joined(separator: "/") } ?? name)
+            guard identity(link) != id else { return nil }
+            // The engine uses the links only in a directory no other user can enter.
+            try? files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            try? files.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if (try? files.linkItem(at: program, to: link)) == nil {
+                // Made by the engine meanwhile, whose page pays the scan; else a link to an earlier file.
+                guard identity(link) != id else { return nil }
+                try? files.removeItem(at: link)
+                guard (try? files.linkItem(at: program, to: link)) != nil else { return nil }
+            }
+            return link
+        }
         let exited = DispatchGroup()
-        let processes = names.compactMap { name -> Process? in
+        let processes = links.compactMap { link -> Process? in
             let process = Process()
-            process.executableURL = directory.appendingPathComponent(name)
+            process.executableURL = link
             process.arguments = ["--version", "--version"]
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
@@ -112,7 +136,7 @@ private let logger = Logger(liloCategory: "stitch")
             return process
         }
         if exited.wait(timeout: .now() + 10) == .timedOut { processes.forEach { $0.terminate() } }
-        return true
+        return processes.count
     }
 
     /// Destroys the engine at quit, and with it every profile and page: a profile writes its HTTP cache's index only as

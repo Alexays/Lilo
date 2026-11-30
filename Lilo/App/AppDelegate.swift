@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Writes the bundle's custom icon: kept off the path to the first window.
         DispatchQueue.main.async { AppIconPreference.applyCachedAtLaunch() }
         if let programs = Bundle.main.executableURL?.deletingLastPathComponent() {
-            DispatchQueue.global(qos: .background).async { _ = StitchSessionRef.warmUpNewPrograms(in: programs, defaults: unsafe .lilo) }
+            DispatchQueue.global(qos: .background).async { _ = StitchSessionRef.warmUpNewPrograms(in: programs) }
         }
 
         flushPendingExternalURLs()

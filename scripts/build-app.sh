@@ -244,13 +244,6 @@ if [ "$INSTALL" = true ]; then
     rm -rf "$INSTALLED"
     mkdir -p "$(dirname "$INSTALLED")"
     ditto "$APP" "$INSTALLED"
-    # macOS scans a newly installed program on its first run (most of a second for the pages' helper): each engine
-    # program runs here once, on arguments it refuses, so the first page never waits on it. alarm bounds a stuck one.
-    for program in "Lilo Web Content" "Lilo Media" "Lilo WebRTC" "Lilo GPU"; do
-        [ -x "$INSTALLED/Contents/MacOS/$program" ] \
-            && perl -e 'alarm 10; exec @ARGV' "$INSTALLED/Contents/MacOS/$program" --version --version >/dev/null 2>&1 &
-    done
-    wait
     "$LSREGISTER" -f "$INSTALLED" >/dev/null 2>&1 || true
     # The export copy under build/ is a throwaway artifact: unregistered so it never competes as an
     # http/https handler (a link clicked in another app would launch that stale copy).
