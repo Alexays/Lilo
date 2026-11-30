@@ -153,20 +153,21 @@ extension MainWindowController {
         registerRestoredConversations()
         scheduleHiddenSpacePreload()
         flushPendingExternalURLs()
-        // The active tab's web view is built once the chrome has applied its state (initialStateApplied):
+        // A WebKit active tab's web view is built once the chrome has applied its state (initialStateApplied):
         // built earlier, its content process launches alongside the chrome's and delays the first paint.
         dispatchChromeInitialStateIfPossible()
-        preconnectRestoredActiveTab()
+        startRestoredActiveTab()
         StartupMetrics.mark(metric)
     }
 
-    /// Opens the restored active tab's connection (DNS, TCP, TLS) while its web view waits for the
-    /// chrome. A bare web view on the tab's data store reaches the same network session, and needs no
-    /// content process to do it.
-    func preconnectRestoredActiveTab() {
-        guard let id = tabManager.activeOpenTabId, tabManager.engineTab(for: id) == nil,
-              let url = tabManager.tab(for: id)?.url, url.scheme == "https" || url.scheme == "http",
-              let store = tabManager.dataStore else { return }
+    /// A restored active tab on Stitch loads its page now, beside the chrome and the extensions: its page runs in its
+    /// own process and the engine's thread, not on this one. A WebKit tab only opens its connection (DNS, TCP, TLS) while
+    /// its web view waits for the chrome: a bare web view on the tab's data store reaches the same network session, and
+    /// needs no content process to do it.
+    func startRestoredActiveTab() {
+        guard let id = tabManager.activeOpenTabId, let tab = tabManager.tab(for: id), tabManager.engineTab(for: id) == nil,
+              tabManager.protectingFolder(of: tab)?.isLocked != true, tabManager.ensureStitchView(forTabId: id) == nil,
+              let url = tab.url, url.scheme == "https" || url.scheme == "http", let store = tabManager.dataStore else { return }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store.backingStore
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -177,8 +178,15 @@ extension MainWindowController {
     }
 
     /// Restores the extensions, then loads the active tab, so their blockers and content scripts apply to its first page.
+    /// A Stitch tab's page started with the restore: it shows without waiting for them, which run in its pages from
+    /// when each loads, as Chrome's late extensions do.
     func restoreExtensionsThenActiveTab() {
         guard let extensions = profileContext?.extensions else { return activateRestoredActiveRuntimeIfNeeded() }
+        if let id = tabManager.activeOpenTabId, tabManager.stitchTabs.view(for: id) != nil {
+            activateRestoredActiveRuntimeIfNeeded()
+            Task { await extensions.restore() }
+            return
+        }
         Task {
             await extensions.restore()
             activateRestoredActiveRuntimeIfNeeded()

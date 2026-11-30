@@ -48,6 +48,22 @@ final class RestoredTabActivationTests: XCTestCase {
         XCTAssertNil(windowController.tabManager.engineTab(for: tabId))
     }
 
+    func testARestoredStitchTabLoadsAtTheRestoreAndShowsWithTheChromesFirstPaint() async throws {
+        browserContext.context.settingsStore?.set("stitchWebTabs", value: "true")
+        let (windowController, tabId) = try makeRestoredController()
+        let tabs = windowController.tabManager.stitchTabs
+        defer { tabs.forget(tabId) }
+
+        windowController.finishSessionRestore()
+
+        let view = try XCTUnwrap(tabs.view(for: tabId), "the page starts beside the chrome and the extensions")
+        XCTAssertEqual(view.url, URL(string: "https://restored.example"))
+        XCTAssertTrue(view.isLoading)
+        XCTAssertNil(view.superview ?? view.embedder, "shown only once the chrome painted")
+        windowController.restoreExtensionsThenActiveTab()
+        XCTAssertNotNil(view.superview ?? view.embedder, "the tab shows without waiting for the extensions")
+    }
+
     func testTheChromeFirstPaintBuildsTheActiveTabOnceTheExtensionsAreRestored() async throws {
         let (windowController, tabId) = try makeRestoredController()
         windowController.finishSessionRestore()
