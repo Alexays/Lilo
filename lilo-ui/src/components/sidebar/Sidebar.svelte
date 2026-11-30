@@ -322,16 +322,16 @@
     min-width: 0;
     scroll-snap-align: start;
     scroll-snap-stop: always;
-    /* A stable layer: one created at the start of each swipe and dropped at its end hitches both ends. */
-    will-change: opacity, filter;
+    /* A stable layer: one created at the start of each swipe and dropped at its end hitches both ends. No filter in
+       it: WebKit can keep painting a row mounted under a blurred layer with the blur after the pane is at rest. */
+    will-change: opacity;
     transition: filter var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
-  /* Opacity eases only at rest: a transition restarted by every swipe frame would trail the finger. */
+  /* Opacity eases only at rest: a transition restarted by every swipe frame would trail the finger. The blur
+     drops at once, so a pane at rest never carries a filter. */
   .resting {
-    transition:
-      opacity var(--motion-duration-fast) linear,
-      filter var(--motion-duration-overlay) var(--motion-ease-spring);
+    transition: opacity var(--motion-duration-fast) linear;
   }
 
   /* A hidden neighbor pane stays mounted: its looping animations would still tick unseen. Only the
