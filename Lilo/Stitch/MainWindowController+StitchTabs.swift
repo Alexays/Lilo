@@ -87,8 +87,17 @@ extension MainWindowController {
     /// The page's requests through the prompt and the site decisions of WebKit tabs; camera and microphone of one site
     /// share one prompt, as WebKit asks them.
     private func askStitchPermissions(_ requests: [StitchHostedPage.PermissionRequest], of view: StitchTabView) {
-        var asks: [(requests: [StitchReplyRef], type: String, origin: String?)] = requests.map {
-            ([$0.request], $0.name == "geolocation" ? "location" : $0.name, PermissionOriginKey.of(URL(string: $0.origin)))
+        var asks: [(requests: [StitchReplyRef], type: String, origin: String?)] = []
+        for request in requests {
+            let type = request.name == "geolocation" ? "location" : request.name
+            // A permissions.query carries no origin: it reads the page's stored decision and never prompts; with none it
+            // is "prompt", as Chrome reports on a first visit, so the page still calls getUserMedia and gets the prompt.
+            guard !request.origin.isEmpty else {
+                let stored = PermissionOriginKey.of(view.url).flatMap { storedPermissionDecision(type: type, origin: $0, tabId: view.id) }
+                request.request.answer(stored.map { $0 ? .allow : .deny } ?? .default)
+                continue
+            }
+            asks.append(([request.request], type, PermissionOriginKey.of(URL(string: request.origin))))
         }
         if let camera = asks.firstIndex(where: { $0.type == "camera" }),
            let microphone = asks.firstIndex(where: { $0.type == "microphone" && $0.origin == asks[camera].origin }) {
