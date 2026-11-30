@@ -84,6 +84,37 @@ private let logger = Logger(liloCategory: "stitch")
     /// Whether this build can run Stitch tabs: the helper is beside the app.
     static var isAvailable: Bool { FileManager.default.isExecutableFile(atPath: programPath("Lilo Web Content")) }
 
+    /// macOS scans a newly installed program on its first run, before its main(): most of a second for the pages' helper,
+    /// which the first page after an install would wait on. Once per installed copy, each program in `directory` runs on
+    /// arguments it refuses, exits at once and pays the scan then. Returns whether it ran them.
+    nonisolated static func warmUpNewPrograms(in directory: URL, defaults: UserDefaults) -> Bool {
+        let names = ["Lilo Web Content", "Lilo Media", "Lilo WebRTC", "Lilo GPU"]
+        // An install or an update writes new files: the helper's file number names the installed copy.
+        let helper = try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent(names[0]).path)
+        guard let copy = helper?[.systemFileNumber] as? Int, defaults.integer(forKey: "stitchProgramsWarmedCopy") != copy else {
+            return false
+        }
+        defaults.set(copy, forKey: "stitchProgramsWarmedCopy")
+        let exited = DispatchGroup()
+        let processes = names.compactMap { name -> Process? in
+            let process = Process()
+            process.executableURL = directory.appendingPathComponent(name)
+            process.arguments = ["--version", "--version"]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            process.qualityOfService = .background
+            exited.enter()
+            process.terminationHandler = { _ in exited.leave() }
+            guard (try? process.run()) != nil else {
+                exited.leave()
+                return nil
+            }
+            return process
+        }
+        if exited.wait(timeout: .now() + 10) == .timedOut { processes.forEach { $0.terminate() } }
+        return true
+    }
+
     /// The process's Stitch thread, which runs every profile and page: made with the first profile, kept for the app's life.
     private static let engine: StitchEngineRef? = {
         let engine: StitchEngineRef
