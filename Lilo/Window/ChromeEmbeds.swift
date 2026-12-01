@@ -25,8 +25,6 @@ import Stitch
         let clip = Layer()
         let view = Layer()
         weak var tab: StitchHostedPage?
-        /// Whether the host stacks the tab's frame here, as the page's last draw listed it.
-        var lifted = false
 
         init(tab: StitchHostedPage) {
             self.tab = tab
@@ -68,10 +66,9 @@ import Stitch
             guard let tab = tabs[id] else { continue }
             seen.append(id)
             let kept = shown(id, tab)
-            // The page lists a tab in one interface only: one shown here is attached here, whoever had it before. Lifted
-            // anew, it is attached again, which shows its frame in the view's bounds even if it draws no new one.
-            if tab.attachedView !== kept.view || !kept.lifted { try? tab.attach(to: kept.view) }
-            kept.lifted = true
+            // The page lists a tab in one interface only: one shown here is attached here, whoever had it before. One the
+            // page drew itself kept presenting its frames in the view, out of sight: lifted anew, it shows the last one.
+            if tab.attachedView !== kept.view { try? tab.attach(to: kept.view) }
             let rounded = round.0 != 0 || round.1 != 0 || round.2 != 0 || round.3 != 0
             // A rounded embed is shown inside its rounded rectangle, with the largest radius its corners take.
             let radius = max(radii.0, radii.1, radii.2, radii.3, radii.4, radii.5, radii.6, radii.7)
@@ -105,7 +102,6 @@ import Stitch
         for (id, tab) in drawn {
             let kept = shown(id, tab)
             if tab.attachedView !== kept.view { try? tab.attach(to: kept.view) }
-            kept.lifted = false
             if kept.group.frame != .zero { kept.group.frame = .zero }
         }
         for tab in Set(shown.keys).subtracting(tabs.keys) { remove(tab) }

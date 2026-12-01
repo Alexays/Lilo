@@ -711,8 +711,9 @@ final class StitchTabTests: XCTestCase {
 
     /// With the interface loaded, the active Stitch tab shows in its page element: the tab is attached to a view over the
     /// content area, rounded as the frame around it, and a click there reaches the tab through the chrome.
-    /// A window on screen showing `spaceId`, whose interface embeds its active Stitch tab.
-    private func makeInterfaceWindow(showing spaceId: UUID) async throws -> MainWindowController {
+    /// A window on screen showing `spaceId`, whose interface embeds its active Stitch tab, with `script` run after its
+    /// bootstrap.
+    private func makeInterfaceWindow(showing spaceId: UUID, script: String = "") async throws -> MainWindowController {
         let context = browserContext.context
         context.settingsStore?.set("stitchWebTabs", value: "true")
         context.settingsStore?.didPromptDefaultBrowser = true
@@ -724,7 +725,7 @@ final class StitchTabTests: XCTestCase {
         let chrome = controller.chromeView
         try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(
             sidebarWidth: controller.sidebarExpandedWidth, windowBackgroundColor: "", tabLayout: controller.shownTabLayout
-        ))
+        ) + script)
         controller.setupViews()
         context.windows.add(controller)
         controller.switchToSpace(spaceId)
@@ -785,6 +786,48 @@ final class StitchTabTests: XCTestCase {
         devTools.close()
         let embeddedAgain = await pollUntil { view.embedder === chrome && chrome.hitTest(chrome.convert(point, to: chrome.superview)) === chrome }
         XCTAssertTrue(embeddedAgain, "closing DevTools gives the page back to the interface")
+    }
+
+    /// An element over the tab, as a tooltip, has the interface draw the tab in its frame until it goes: the tab stays
+    /// attached to its view the whole time, its layers kept.
+    func testAnElementOverTheTabKeepsItAttachedOnceItGoes() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let cover = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                if (message?.event !== "probeCover") return receive(message);
+                const shown = document.querySelector(".probe-cover");
+                if (shown) return shown.remove();
+                const element = document.createElement("div");
+                element.className = "probe-cover";
+                element.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#f00";
+                document.body.append(element);
+              };
+            })();
+            """
+        let controller = try await makeInterfaceWindow(showing: space.id, script: cover)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.orderOut(nil) }
+        let chrome = controller.chromeView
+        let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: tab.id))
+        let group = { chrome.embedLayers?.stage.subviews.first }
+        let layers = { view.page?.attachedView?.layer?.sublayers?.map(ObjectIdentifier.init) ?? [] }
+        let lifted = await pollUntil { view.embedder === chrome && group()?.frame.isEmpty == false && !layers().isEmpty }
+        XCTAssertTrue(lifted, "the tab is stacked over the interface")
+        let attached = layers()
+
+        chrome.deliver("receive", json: Data(#"{"event":"probeCover"}"#.utf8))
+        let drawn = await pollUntil { group()?.frame.isEmpty == true }
+        XCTAssertTrue(drawn, "the interface draws the tab under an element over it")
+        chrome.deliver("receive", json: Data(#"{"event":"probeCover"}"#.utf8))
+        let back = await pollUntil { group()?.frame.isEmpty == false }
+        XCTAssertTrue(back, "the tab is stacked again once the element goes")
+        let replaced = await pollUntil(timeout: 1) { layers() != attached }
+        XCTAssertFalse(replaced, "the tab keeps its view's layers: it is not attached again")
     }
 
     /// A tab's page shows in one window at a time: moved to another window's Space, it leaves the first window, whose
