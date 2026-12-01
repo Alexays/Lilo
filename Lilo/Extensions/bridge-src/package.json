@@ -14,8 +14,8 @@
     "test": "node --test --experimental-strip-types 'src/**/*.test.ts'"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
-    "chrome-types": "0.1.461",
+    "@types/node": "26.6.11",
+    "chrome-types": "0.1.465",
     "esbuild": "0.28.2",
     "typescript": "5.9.3"
   }
