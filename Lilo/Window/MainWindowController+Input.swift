@@ -407,7 +407,7 @@ extension MainWindowController {
 
     func handleMonitoredKeyboardEvent(_ event: NSEvent) -> Bool {
         // Every window's monitor sees every key: a browser window handles its own, and the
-        // active one also those of floating panels (extension popovers, panels). Page popups,
+        // active one also those of floating panels (extension popovers, panels, Little windows). Page popups,
         // the detached inspector, sheets and modal panels keep their keys.
         let target = event.window
         guard target === window
@@ -482,6 +482,14 @@ extension MainWindowController {
         }
         // Without a page, as on a terminal tab, these keys go on to the focused view and the menus.
         if focusedEngineTab == nil, ["history.back", "history.forward", "page.print", "page.save"].contains(id) { return false }
+        // A Little window closes, reloads and addresses its own page; its other shortcuts act on this window.
+        if let little = event.window as? LittlePanel, let action = [
+            "tab.close": #selector(closeCurrentTab(_:)), "window.close": #selector(NSWindow.performClose(_:)),
+            "location.open": #selector(openLocation(_:)), "page.reload": #selector(reloadCurrentPage(_:)),
+            "page.copyURL": #selector(copyCurrentURL(_:))
+        ][id] {
+            return little.tryToPerform(action, with: nil)
+        }
         switch id {
         case "tab.new":
             // A blank tab keeps its existing toggle behavior; a page stays visible under the new-tab bar.
