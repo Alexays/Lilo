@@ -49,10 +49,10 @@ final class LittleWindowTests: XCTestCase {
         ))
     }
 
-    private func commandW(in window: NSWindow) throws -> NSEvent {
+    private func command(_ key: String, _ flags: NSEvent.ModifierFlags = [], keyCode: UInt16, in window: NSWindow) throws -> NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0, windowNumber: window.windowNumber,
-            context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13
+            with: .keyDown, location: .zero, modifierFlags: flags.union(.command), timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode
         ))
     }
 
@@ -108,17 +108,39 @@ final class LittleWindowTests: XCTestCase {
         }
     }
 
-    func testCommandWInALittleWindowClosesItNotATabBehind() async throws {
+    func testCommandWInALittleWindowClosesItNotATabBehind() throws {
         let tab = try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "https://example.com/behind")))
         let little = try openPage()
-        let event = try commandW(in: little.window)
 
-        XCTAssertFalse(controller.handleMonitoredKeyboardEvent(event), "the panel keeps the key its menu answer needs")
-        little.closeCurrentTab(nil)
+        XCTAssertTrue(controller.handleMonitoredKeyboardEvent(try command("w", keyCode: 13, in: little.window)),
+                      "the page never sees the key")
 
         XCTAssertFalse(little.window.isVisible)
         XCTAssertTrue(controller.littleWindows.isEmpty)
         XCTAssertNotNil(controller.tabManager.tab(for: tab.id), "the tab in the browser window behind stays open")
+    }
+
+    func testShiftCommandWInALittleWindowClosesItNotTheBrowserWindow() throws {
+        let little = try openPage()
+
+        XCTAssertTrue(controller.handleMonitoredKeyboardEvent(try command("w", .shift, keyCode: 13, in: little.window)))
+
+        XCTAssertFalse(little.window.isVisible)
+        XCTAssertTrue(controller.littleWindows.isEmpty)
+        XCTAssertTrue(browserContext.context.windows.windows.contains { $0 === controller }, "the browser window stays open")
+    }
+
+    func testABrowserShortcutInALittleWindowStillActsOnTheBrowserWindow() throws {
+        _ = try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "https://example.com/first")))
+        let last = try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "https://example.com/last")))
+        let first = try XCTUnwrap(controller.tabManager.currentTabs.first { !$0.isClosed })
+        controller.activateTabStateFirst(id: last.id)
+        let little = try openPage()
+
+        XCTAssertTrue(controller.handleMonitoredKeyboardEvent(try command("1", keyCode: 18, in: little.window)))
+
+        XCTAssertEqual(controller.tabManager.activeTabId, first.id)
+        XCTAssertTrue(little.window.isVisible)
     }
 
     func testEscapeClosesAPageWindowWhileThePageHasTheKeyboard() throws {
