@@ -582,8 +582,8 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoBack, true, "the navigation adds a history entry")
     }
 
-    /// The site drawer's engine card gets a Stitch tab's response, DOM ready and load times, and its helper's memory and CPU
-    /// time.
+    /// The site drawer's engine card gets a Stitch tab's request, response, DOM ready and load times, and its helper's memory
+    /// and CPU time.
     func testTheSiteDrawerGetsAStitchTabsLoadTimesMemoryAndCPU() async throws {
         let window = try makeWindow(stitch: true)
         var metrics: [String: Any]?
@@ -599,9 +599,12 @@ final class StitchTabTests: XCTestCase {
         window.sendPageMetrics()
         let sent = await pollUntil { metrics != nil }
         XCTAssertTrue(sent)
-        for key in ["firstByte", "downloaded", "domReady", "load", "memoryBytes", "cpuMs"] {
+        for key in ["requestStart", "firstByte", "downloaded", "domReady", "load", "memoryBytes", "cpuMs"] {
             XCTAssertNotNil(metrics?[key] as? Double, key)
         }
+        XCTAssertNil(metrics?["redirectStart"], "no redirect")
+        XCTAssertLessThanOrEqual(metrics?["domainLookupStart"] as? Double ?? 0, metrics?["requestStart"] as? Double ?? -1)
+        XCTAssertLessThanOrEqual(metrics?["requestStart"] as? Double ?? 0, metrics?["firstByte"] as? Double ?? -1)
         XCTAssertLessThanOrEqual(metrics?["firstByte"] as? Double ?? 0, metrics?["downloaded"] as? Double ?? -1)
         XCTAssertLessThanOrEqual(metrics?["downloaded"] as? Double ?? 0, metrics?["load"] as? Double ?? -1)
         XCTAssertLessThanOrEqual(metrics?["domReady"] as? Double ?? 0, metrics?["load"] as? Double ?? -1)

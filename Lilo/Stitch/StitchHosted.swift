@@ -546,6 +546,11 @@ struct StitchExtensionLoad: Equatable {
         start: UInt64(0), firstByte: UInt64(0), downloaded: UInt64(0), first: UInt64(0), contentful: UInt64(0), domReady: UInt64(0),
         load: UInt64(0)
     )
+    /// The current document's fetch before its first byte, on the uptime clock, each 0 when not taken: its redirects, its new
+    /// connection's host lookup start and connect end (0 on a connection reused), then when its request went.
+    private(set) var fetch = (
+        redirectStart: UInt64(0), redirectEnd: UInt64(0), lookupStart: UInt64(0), connectEnd: UInt64(0), requestStart: UInt64(0)
+    )
     /// The process of the current document's helper, 0 for none.
     private(set) var helperPid = 0
     /// The certificate error the document failed on, 0 for none, and the SHA-256 of its leaf.
@@ -596,6 +601,10 @@ struct StitchExtensionLoad: Equatable {
             paint = unsafe (
                 update.navigation_start_ns, update.response_start_ns, update.response_end_ns, update.first_paint_ns,
                 update.first_contentful_paint_ns, update.dom_content_loaded_ns, update.load_event_ns
+            )
+            fetch = unsafe (
+                update.redirect_start_ns, update.redirect_end_ns, update.domain_lookup_start_ns, update.connect_end_ns,
+                update.request_start_ns
             )
             helperPid = unsafe Int(update.helper_pid)
         }

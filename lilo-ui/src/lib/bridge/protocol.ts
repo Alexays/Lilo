@@ -6,7 +6,14 @@ export type EmptyPayload = Record<string, never>;
  * engine does not tell is absent. */
 export interface BridgePageMetrics {
 	tabId: string;
-	/** When the document's response started and ended: before it, the time is the network's. */
+	/** The document's fetch as Navigation Timing names it: its redirects, its new connection's lookup start and connect
+	 * end (equal or absent on a connection reused), then its request. */
+	redirectStart?: number;
+	redirectEnd?: number;
+	domainLookupStart?: number;
+	connectEnd?: number;
+	requestStart?: number;
+	/** When the document's response started and ended. */
 	firstByte?: number;
 	downloaded?: number;
 	firstPaint?: number;

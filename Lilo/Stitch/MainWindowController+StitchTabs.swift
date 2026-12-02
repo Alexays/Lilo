@@ -336,13 +336,16 @@ extension MainWindowController {
             var data: [String: Any] = ["tabId": tabId]
             if let page = view.page {
                 // 0 is none yet.
-                let paint = page.paint
+                let (paint, fetch) = (page.paint, page.fetch)
                 let start = view.asked.start == paint.start ? view.asked.at : paint.start
                 let times = [
-                    ("firstByte", paint.firstByte), ("downloaded", paint.downloaded), ("firstPaint", paint.first), ("contentfulPaint", paint.contentful),
+                    ("redirectStart", fetch.redirectStart), ("redirectEnd", fetch.redirectEnd), ("domainLookupStart", fetch.lookupStart),
+                    ("connectEnd", fetch.connectEnd), ("requestStart", fetch.requestStart), ("firstByte", paint.firstByte),
+                    ("downloaded", paint.downloaded), ("firstPaint", paint.first), ("contentfulPaint", paint.contentful),
                     ("domReady", paint.domReady), ("load", paint.load)
                 ]
-                for (key, at) in times where paint.start > 0 && at >= paint.start {
+                // The request may go before the navigation starts, once the page it left let it go: from Lilo's ask on.
+                for (key, at) in times where paint.start > 0 && at >= start {
                     data[key] = Double(at - start) / 1_000_000
                 }
                 let pid = page.helperPid > 0 ? page.helperPid : nil
@@ -371,6 +374,9 @@ extension MainWindowController {
         const paint = name => performance.getEntriesByName(name, 'paint')[0]?.startTime ?? null
         // An event's start is 0 until it fired.
         return {
+          redirectStart: navigation?.redirectStart || null, redirectEnd: navigation?.redirectEnd || null,
+          domainLookupStart: navigation?.domainLookupStart || null, connectEnd: navigation?.connectEnd || null,
+          requestStart: navigation?.requestStart || null,
           firstByte: navigation?.responseStart || null, downloaded: navigation?.responseEnd || null,
           firstPaint: paint('first-paint'), contentfulPaint: paint('first-contentful-paint'),
           domReady: navigation?.domContentLoadedEventStart || null, load: navigation?.loadEventStart || null

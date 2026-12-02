@@ -1,0 +1,3 @@
+kind: Added
+body: The site drawer splits a page's first byte into the browser's own work, redirects, the connection and the server's answer, to tell where a slow start comes from.
+time: 2026-12-02T08:18:30.088432+01:00
