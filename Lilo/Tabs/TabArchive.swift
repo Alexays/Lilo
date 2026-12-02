@@ -69,6 +69,10 @@ extension BrowserContext {
                 Self.tabArchiveQueue.async {
                     do { try JSONEncoder().encode(entries).write(to: url, options: .atomic) } catch {
                         logger.error("tab archive save failed: \(error.localizedDescription, privacy: .public)")
+                        // The next save writes again instead of taking the disk for up to date.
+                        DispatchQueue.main.async { [weak self] in
+                            if self?.savedTabArchive == entries { self?.savedTabArchive = nil }
+                        }
                     }
                 }
             }

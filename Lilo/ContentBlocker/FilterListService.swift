@@ -618,6 +618,7 @@ final class FilterListService {
         // The tag goes first and comes back after the rules: left beside rules it does not describe, it
         // would name a stale compiled list. The meta timestamp comes last: writing it after a failed
         // rules write would mark a broken cache fresh for the whole refresh interval.
+        var written = false
         loggingPersistenceError("filterCache.write") {
             try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: rulesTagURL)
@@ -628,7 +629,10 @@ final class FilterListService {
             try conversion.extensionRules.write(to: extensionRulesURL, atomically: true, encoding: .utf8)
             try conversion.scriptlets.write(to: scriptletsURL, atomically: true, encoding: .utf8)
             try conversion.procedural.write(to: proceduralURL, atomically: true, encoding: .utf8)
+            written = true
         }
+        // A status written over a failed cache, a full disk say, would mark it fresh until the next refresh.
+        guard written else { return }
         writeStatus(conversion.status, stamp: conversion.stamp)
         writeScripts(conversion.scripts, key: scriptsKey(rulesTag: conversion.rulesTag, stamp: conversion.stamp))
     }

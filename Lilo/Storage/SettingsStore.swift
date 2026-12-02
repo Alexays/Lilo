@@ -43,21 +43,37 @@ final class SettingsStore {
     func set(_ key: String, value: String) {
         if let fallback = Self.defaults[key], value.isEmpty || value == fallback { return remove(key) }
         cache[key] = value
-        dbPool.asyncWrite({ db in
-            try db.execute(sql: "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arguments: [key, value])
-        }, completion: { [weak self] _, result in
-            loggingPersistenceError("settings.set[\(key)]") { try result.get() }
-            if case .failure(let error) = result { Task { @MainActor in self?.writeFailed?(error) } }
-        })
+        write(key)
     }
 
     func remove(_ key: String) {
         cache.removeValue(forKey: key)
+        write(key)
+    }
+
+    /// Keys whose last write failed, a full disk say: written again, from the cache, with the next write.
+    private var unsavedKeys: Set<String> = []
+
+    private func write(_ key: String) {
+        unsavedKeys.insert(key)
+        let rows = unsavedKeys.map { ($0, cache[$0]) }
+        unsavedKeys.removeAll()
         dbPool.asyncWrite({ db in
-            try db.execute(sql: "DELETE FROM settings WHERE key = ?", arguments: [key])
+            for (key, value) in rows {
+                if let value {
+                    try db.execute(sql: "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arguments: [key, value])
+                } else {
+                    try db.execute(sql: "DELETE FROM settings WHERE key = ?", arguments: [key])
+                }
+            }
         }, completion: { [weak self] _, result in
-            loggingPersistenceError("settings.remove[\(key)]") { try result.get() }
-            if case .failure(let error) = result { Task { @MainActor in self?.writeFailed?(error) } }
+            loggingPersistenceError("settings.write[\(key)]") { try result.get() }
+            if case .failure(let error) = result {
+                Task { @MainActor in
+                    self?.unsavedKeys.formUnion(rows.map(\.0))
+                    self?.writeFailed?(error)
+                }
+            }
         })
     }
 

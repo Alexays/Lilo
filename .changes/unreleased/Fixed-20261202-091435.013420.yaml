@@ -1,0 +1,3 @@
+kind: Fixed
+body: Lilo opens and browses on a full disk instead of refusing to launch; the tabs and settings it could not save are saved once there is room again
+time: 2026-12-02T09:14:35.01342+01:00

@@ -433,6 +433,7 @@
 		96119207089261C8033B85BC /* WindowExtensionAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44930133DA180BDD910E2E04 /* WindowExtensionAdapter.swift */; };
 		96C2A036DAA90E38B75FA984 /* HiddenSpaceLifecycleController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAD01093C1E0321DEB0F9FA /* HiddenSpaceLifecycleController.swift */; };
 		96FF9D71AA2CEC3E6DB0C513 /* SpaceBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D97E32A85001CD5CC43C7D9 /* SpaceBridgeHandler.swift */; };
+		9709F440EE4657C89E8F3FD5 /* FullDiskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 792CAC0B355EC717C8DEC70E /* FullDiskTests.swift */; };
 		974D15992241EA89232814A3 /* Logging.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4B8966AB8CBDAEF66631B8A /* Logging.swift */; };
 		9754D6419C11A412CF88C970 /* AgentDevTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02EB8238FA150BE9D1A44A15 /* AgentDevTools.swift */; };
 		980571B97F7BFCD2F19DB67B /* TabManager+StateMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F8E92351BAAC17F0E1EB077 /* TabManager+StateMirror.swift */; };
@@ -443,6 +444,7 @@
 		98F2A17A0448BA44CC771DD0 /* EyeDropperBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08C4E87643CDE09774E04C0B /* EyeDropperBridge.swift */; };
 		994DB91549319A0E11A18579 /* ExtensionFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C793B329A8F03110B6433C9 /* ExtensionFiles.swift */; };
 		995E73D4B0578E881C8C5238 /* DownloadsBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BF04244505A20441EEAE7C5 /* DownloadsBridgeHandler.swift */; };
+		9974CD8399B4FA0028B5AA32 /* FullDiskImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE52446B402E9246CBAC1B7C /* FullDiskImage.swift */; };
 		9A48253F546D9ECEB2DD18BA /* WhatsNewStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ADAD10E0CFB9004CC4E33F9 /* WhatsNewStateTests.swift */; };
 		9AAFFDB7FCAD573ED995E248 /* FeatureFlagsBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1C3FDFB052BFDCE12B8834 /* FeatureFlagsBridgeHandler.swift */; };
 		9AB332BFECE445B61BEF2D0D /* WebViewPrivateAccessors.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC69FC1191B1A8A54A2E9858 /* WebViewPrivateAccessors.swift */; };
@@ -1214,6 +1216,7 @@
 		7903E95332ACF9AF41922079 /* TabModalDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabModalDialog.swift; sourceTree = "<group>"; };
 		7919AA873183AC68E01F67AA /* MainWindowController+WindowChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+WindowChrome.swift"; sourceTree = "<group>"; };
 		792B9177EDFB6A1F310FE9C0 /* BrowserImporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserImporterTests.swift; sourceTree = "<group>"; };
+		792CAC0B355EC717C8DEC70E /* FullDiskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullDiskTests.swift; sourceTree = "<group>"; };
 		79A5723DF4A4CDEF65E81429 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		79F51236521456CD8B541DD7 /* ExtensionStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionStorage.swift; sourceTree = "<group>"; };
 		7A078E5673FAFEBAE71181B5 /* AgentBackgroundHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentBackgroundHost.swift; sourceTree = "<group>"; };
@@ -1567,6 +1570,7 @@
 		ED2AE93E1D8AA6911F61120A /* TopSitesBridgeHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopSitesBridgeHandlerTests.swift; sourceTree = "<group>"; };
 		ED484BEB519DA7C945DECD3E /* PowerHelperServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerHelperServiceTests.swift; sourceTree = "<group>"; };
 		EE2293413C64F43F32F33C8C /* ProgressEmitGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressEmitGateTests.swift; sourceTree = "<group>"; };
+		EE52446B402E9246CBAC1B7C /* FullDiskImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullDiskImage.swift; sourceTree = "<group>"; };
 		EE7166AA46F363A6A230BD96 /* RecentlyClosedStack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentlyClosedStack.swift; sourceTree = "<group>"; };
 		EE8DD9368BC12CAC7A5B7099 /* ReaderMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderMode.swift; sourceTree = "<group>"; };
 		EF4C14BD276448B7DB404808 /* GermanLocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GermanLocalizationTests.swift; sourceTree = "<group>"; };
@@ -2287,6 +2291,7 @@
 				9F35BF930C5354C8F563896E /* BookmarkStoreTests.swift */,
 				5B44038CADFE5A0A3F880B83 /* DatabaseManagerTests.swift */,
 				86AC937AE6AF880326D45CB6 /* FaviconStoreTests.swift */,
+				792CAC0B355EC717C8DEC70E /* FullDiskTests.swift */,
 				CAB2A9409D49A259693667AA /* HistoryStoreTests.swift */,
 				094CE0D7CC0B1E3EF31C3B0D /* InteractionStateStoreTests.swift */,
 				9A2A2A1513222EB74ED41E38 /* OnboardingSettingsTests.swift */,
@@ -2503,6 +2508,7 @@
 				758C964D56746BC82A42145F /* BrowserStateFixtureSupport.swift */,
 				01838BCE08BCAEA786362E06 /* ExtensionRegistryFixture.swift */,
 				68191F789AD259FECF8EE0B5 /* FilterTablesProbe.swift */,
+				EE52446B402E9246CBAC1B7C /* FullDiskImage.swift */,
 				22AD4BA8211AEC8D9AB6672F /* GapCallSupport.swift */,
 				BCD9451EC70341A9EF6226B4 /* LogStream.swift */,
 				5135E1934C469BB54C50A03D /* SidebarState.swift */,
@@ -3822,6 +3828,8 @@
 				C67C2112F35E8163B23058B1 /* FloatingTabPanelControllerTests.swift in Sources */,
 				0F5AB6F06E1B9308169D5699 /* FolderAutoLockTests.swift in Sources */,
 				5C02BBEA6238B2DDF1E1DA59 /* FolderLockKeychainTests.swift in Sources */,
+				9974CD8399B4FA0028B5AA32 /* FullDiskImage.swift in Sources */,
+				9709F440EE4657C89E8F3FD5 /* FullDiskTests.swift in Sources */,
 				1B078B564BDBC1C1E4080A5A /* FullPageSnapshotTests.swift in Sources */,
 				AB22EA9CB2BCA1DA8D0E86EE /* GapCallSupport.swift in Sources */,
 				245492795F640E3D34A269EB /* GapRouterStoreProviderTests.swift in Sources */,

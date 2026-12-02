@@ -47,16 +47,23 @@ final class DatabaseManager: @unchecked Sendable {
     /// Where each database found unreadable at open was moved, until `takeMovedAsideDatabases` reports it.
     private let movedAsideDatabases = OSAllocatedUnfairLock<[String]>(initialState: [])
 
+    /// Space kept allocated in the data folder for a launch on a full disk: SQLite cannot open a WAL database without
+    /// writing its shared memory file, so a database that fails to open frees it, tries again, then takes back what is left.
+    private let reservePath: String
+    private static let reserveSize = 4 << 20
+
     init(appSupportDirectory: String = BuildIdentity.appSupportDirectory) throws {
         self.appSupportDirectory = appSupportDirectory
+        reservePath = (appSupportDirectory as NSString).appendingPathComponent("disk-reserve")
         let globalPath = (appSupportDirectory as NSString).appendingPathComponent("global.db")
         try FileManager.default.createDirectory(
             atPath: (globalPath as NSString).deletingLastPathComponent,
             withIntermediateDirectories: true
         )
-        let (pool, movedAside) = try Self.openPool(path: globalPath) { try Migrations.migrateGlobal($0) }
+        let (pool, movedAside) = try Self.openPool(path: globalPath, reserve: reservePath) { try Migrations.migrateGlobal($0) }
         globalPool = pool
         if let movedAside { movedAsideDatabases.withLock { $0.append(movedAside) } }
+        Self.growReserve(at: reservePath, takingWhatIsLeft: false)
         // A deleted profile's folder whose detached removal a quit interrupted.
         let profiles = (appSupportDirectory as NSString).appendingPathComponent("Profiles")
         for name in (try? FileManager.default.contentsOfDirectory(atPath: profiles)) ?? [] where name.hasPrefix(".deleted-") {
@@ -73,11 +80,36 @@ final class DatabaseManager: @unchecked Sendable {
         }
     }
 
+    /// Grows the reserve to `reserveSize` by allocating blocks, nothing written; a disk without that room leaves it as
+    /// it is until a later launch. `takingWhatIsLeft`, on a full disk, takes all it can in ever smaller pieces.
+    private static func growReserve(at path: String, takingWhatIsLeft: Bool) {
+        let fd = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        var info = stat()
+        guard unsafe fstat(fd, &info) == 0 else { return }
+        var size = info.st_size, length = off_t(reserveSize) - size
+        while length > 0 {
+            var store = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: length, fst_bytesalloc: 0)
+            if unsafe fcntl(fd, F_PREALLOCATE, &store) != -1, ftruncate(fd, size + length) == 0 {
+                size += length
+                length = min(length, off_t(reserveSize) - size)
+            } else if takingWhatIsLeft, length > 16 << 10 {
+                length /= 2
+            } else {
+                break
+            }
+        }
+        if size == 0 { unsafe unlink(path) }
+    }
+
     /// Opens and migrates the database at `path`. A file SQLite reports as corrupt or not a database is
     /// moved aside with its WAL and shared memory files, and a new database takes its place: the app
-    /// keeps launching, and the damaged file stays on disk for the user.
+    /// keeps launching, and the damaged file stays on disk for the user. Any other failure frees the
+    /// disk reserve, when there is one, for a second try.
     private static func openPool(
         path: String,
+        reserve: String,
         migrate: (DatabasePool) throws -> Void
     ) throws -> (pool: DatabasePool, movedAside: String?) {
         func open() throws -> DatabasePool {
@@ -99,6 +131,10 @@ final class DatabaseManager: @unchecked Sendable {
             }
             storageLogger.error("moved an unreadable database aside to \(movedAside, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return (try open(), movedAside)
+        } catch let error where (try? FileManager.default.removeItem(atPath: reserve)) != nil {
+            storageLogger.error("freed the disk reserve after \(error.localizedDescription, privacy: .public)")
+            defer { growReserve(at: reserve, takingWhatIsLeft: true) }
+            return (try open(), nil)
         }
     }
 
@@ -113,7 +149,7 @@ final class DatabaseManager: @unchecked Sendable {
                 withIntermediateDirectories: true
             )
             let existed = FileManager.default.fileExists(atPath: path)
-            let (pool, movedAside) = try Self.openPool(path: path) {
+            let (pool, movedAside) = try Self.openPool(path: path, reserve: reservePath) {
                 try Migrations.migrateProfile($0, legacyGlobal: existed ? self.globalPool : nil)
             }
             if let movedAside { movedAsideDatabases.withLock { $0.append(movedAside) } }

@@ -701,13 +701,15 @@ final class BrowserContext {
 
     /// Non-fatal cousin of `showFatalDatabaseAlert`: shown at most once per `subject` per launch.
     /// "Continue" keeps the current degraded behavior; "Quit" terminates. No automatic repair.
+    /// A full disk shows none: macOS reports it, and each write that failed is logged and tried again.
     func showDegradedDatabaseAlert(
         subject: String,
         message: String,
         informative: String,
         error: Error
     ) {
-        guard notifiedDegradedDatabaseSubjects.insert(subject).inserted else { return }
+        guard (error as? DatabaseError)?.resultCode != .SQLITE_FULL, (error as? CocoaError)?.code != .fileWriteOutOfSpace,
+              notifiedDegradedDatabaseSubjects.insert(subject).inserted else { return }
         Self.logger.error("degraded database (\(subject, privacy: .public)): \(error.localizedDescription, privacy: .public)")
         // A modal alert would block the test runner until it times out.
         guard !ProcessInfo.isRunningUnderXCTest else { return }
