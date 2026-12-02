@@ -49,8 +49,8 @@ final class ACPAgentCatalog {
     private var shellPath: String?
     /// The stored JSON of the user's commands, read at each use so a change in Settings needs no restart.
     var commandsSetting: () -> String? = { nil }
-    /// npm agent folders started or being installed since launch: a running conversation may still use them.
-    private var npmInUse: Set<String> = []
+    /// Agent version folders started or being installed since launch: a running conversation may still use them.
+    private var inUse: Set<String> = []
 
     init(directory: URL) {
         self.directory = directory
@@ -250,16 +250,19 @@ final class ACPAgentCatalog {
         let name = String(package.dropLast(agent.version.count + 1))
         let versions = directory.appending(path: "npm/\(agent.id)")
         let target = versions.appending(path: agent.version)
-        npmInUse.insert(target.path)
-        if let executable = Self.packageCommand(name, in: target) { return executable }
+        inUse.insert(target.path)
+        if let executable = Self.packageCommand(name, in: target) {
+            pruneVersions(in: versions)
+            return executable
+        }
         guard let npm = Self.find("npm", in: path) else {
             throw unsafe LaunchError(message: String(format: "%@ needs Node.js: install it from nodejs.org, then try again.".localized, agent.name))
         }
         // Installed aside then moved in place, so a start running alongside never sees a half-installed tree.
         let staging = versions.appending(path: ".\(UUID().uuidString)")
-        npmInUse.insert(staging.path)
+        inUse.insert(staging.path)
         defer {
-            npmInUse.remove(staging.path)
+            inUse.remove(staging.path)
             try? FileManager.default.removeItem(at: staging)
         }
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -271,17 +274,22 @@ final class ACPAgentCatalog {
         }
         // Another start of the same agent may have finished its install meanwhile.
         if let executable = Self.packageCommand(name, in: target) { return executable }
-        // Also removes what an install cut short by a quit left behind.
-        for old in (try? FileManager.default.contentsOfDirectory(at: versions, includingPropertiesForKeys: nil)) ?? []
-        where !npmInUse.contains(versions.appending(path: old.lastPathComponent).path) {
-            try? FileManager.default.removeItem(at: old)
-        }
+        pruneVersions(in: versions)
         try? FileManager.default.moveItem(at: staging, to: target)
         guard let executable = Self.packageCommand(name, in: target) else {
             throw unsafe LaunchError(message: String(format: "%@ could not be installed.".localized, agent.name))
         }
         Self.logger.info("installed \(agent.id, privacy: .public) \(agent.version, privacy: .public)")
         return executable
+    }
+
+    /// Removes every version of an agent but those started or being installed since launch, and what an
+    /// install cut short by a quit left behind: each version can weigh hundreds of megabytes.
+    private func pruneVersions(in versions: URL) {
+        for old in (try? FileManager.default.contentsOfDirectory(at: versions, includingPropertiesForKeys: nil)) ?? []
+        where !inUse.contains(versions.appending(path: old.lastPathComponent).path) {
+            try? FileManager.default.removeItem(at: old)
+        }
     }
 
     /// The command npx would run for the package `name` installed under `prefix`.
@@ -304,12 +312,17 @@ final class ACPAgentCatalog {
     /// Downloads the agent's archive once per version, checks it against the registry's SHA-256 before
     /// anything is unpacked, and returns its command.
     private func install(_ agent: Agent, archive: URL, cmd: String, sha256: String) async throws -> URL {
-        let target = directory.appending(path: "bin/\(agent.id)/\(agent.version.isEmpty ? sha256 : agent.version)")
+        let versions = directory.appending(path: "bin/\(agent.id)")
+        let target = versions.appending(path: agent.version.isEmpty ? sha256 : agent.version)
         let executable = target.appending(path: cmd).standardizedFileURL
         guard executable.path.hasPrefix(target.standardizedFileURL.path + "/") else {
             throw unsafe LaunchError(message: String(format: "%@ could not be installed.".localized, agent.name))
         }
-        if FileManager.default.isExecutableFile(atPath: executable.path) { return executable }
+        inUse.insert(target.path)
+        if FileManager.default.isExecutableFile(atPath: executable.path) {
+            pruneVersions(in: versions)
+            return executable
+        }
         let (downloaded, response) = try await URLSession.shared.download(from: archive)
         defer { try? FileManager.default.removeItem(at: downloaded) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -329,6 +342,7 @@ final class ACPAgentCatalog {
             try? FileManager.default.removeItem(at: target)
             throw unsafe LaunchError(message: String(format: "%@ could not be installed.".localized, agent.name))
         }
+        pruneVersions(in: versions)
         Self.logger.info("installed \(agent.id, privacy: .public) \(agent.version, privacy: .public)")
         return executable
     }

@@ -62,6 +62,39 @@ final class ACPAgentCatalogTests: XCTestCase {
     }
 
     @MainActor
+    func testStartingAnAgentRemovesItsVersionsNotStartedSinceLaunch() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let versions = directory.appending(path: "bin/goose")
+        func install(_ version: String) throws {
+            try FileManager.default.createDirectory(at: versions.appending(path: version), withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: versions.appending(path: "\(version)/goose").path, contents: Data("#!/bin/sh\n".utf8),
+                                           attributes: [.posixPermissions: 0o755])
+        }
+        func goose(_ version: String) -> ACPAgentCatalog.Agent {
+            ACPAgentCatalog.Agent(id: "goose", name: "goose", description: "", version: version,
+                                  distribution: .binary(archive: URL(string: "https://example.com/goose.tar.gz")!, cmd: "goose", args: [], sha256: "00"))
+        }
+        func left() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: versions.path).sorted() }
+        for version in ["1.0.0", "1.1.0", ".partial"] { try install(version) }
+        let other = directory.appending(path: "bin/other/1.0.0")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let catalog = ACPAgentCatalog(directory: directory)
+
+        let running = try await catalog.launch(goose("1.1.0"))
+        XCTAssertEqual(running.executable.path, versions.appending(path: "1.1.0/goose").standardizedFileURL.path)
+        XCTAssertEqual(try left(), ["1.1.0"])
+
+        // An upgrade keeps the version a conversation started this session may still run; the next launch drops it.
+        try install("1.2.0")
+        _ = try await catalog.launch(goose("1.2.0"))
+        XCTAssertEqual(try left(), ["1.1.0", "1.2.0"])
+        _ = try await ACPAgentCatalog(directory: directory).launch(goose("1.2.0"))
+        XCTAssertEqual(try left(), ["1.2.0"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
+
+    @MainActor
     func testACustomAgentStartsItsCommandWithItsEnvironment() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
