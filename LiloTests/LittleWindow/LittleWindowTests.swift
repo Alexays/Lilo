@@ -49,6 +49,13 @@ final class LittleWindowTests: XCTestCase {
         ))
     }
 
+    private func commandW(in window: NSWindow) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13
+        ))
+    }
+
     func testNewLittleWindowOpensTheStartCardOutsideTheTabList() throws {
         let tabs = controller.tabManager.openTabs.count
 
@@ -99,6 +106,19 @@ final class LittleWindowTests: XCTestCase {
             little.navigate(to: try XCTUnwrap(URL(string: address)))
             XCTAssertEqual(little.mode, .start, address)
         }
+    }
+
+    func testCommandWInALittleWindowClosesItNotATabBehind() async throws {
+        let tab = try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "https://example.com/behind")))
+        let little = try openPage()
+        let event = try commandW(in: little.window)
+
+        XCTAssertFalse(controller.handleMonitoredKeyboardEvent(event), "the panel keeps the key its menu answer needs")
+        little.closeCurrentTab(nil)
+
+        XCTAssertFalse(little.window.isVisible)
+        XCTAssertTrue(controller.littleWindows.isEmpty)
+        XCTAssertNotNil(controller.tabManager.tab(for: tab.id), "the tab in the browser window behind stays open")
     }
 
     func testEscapeClosesAPageWindowWhileThePageHasTheKeyboard() throws {

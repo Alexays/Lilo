@@ -407,12 +407,12 @@ extension MainWindowController {
 
     func handleMonitoredKeyboardEvent(_ event: NSEvent) -> Bool {
         // Every window's monitor sees every key: a browser window handles its own, and the
-        // active one also those of floating panels (extension popovers, panels). Page popups,
-        // the detached inspector, sheets and modal panels keep their keys.
+        // active one also those of floating panels without commands of their own (extension popovers,
+        // panels). Page popups, Little windows, the detached inspector, sheets and modal panels keep theirs.
         let target = event.window
         guard target === window
             || (context.windows.activeWindow === self
-                && (target == nil || (target is NSPanel && !(target is NSSavePanel)
+                && (target == nil || (target is NSPanel && !(target is LittlePanel) && !(target is NSSavePanel)
                     && target?.sheetParent == nil && NSApp.modalWindow == nil)))
         else { return false }
         if isShowingWhatsNew { return false }
