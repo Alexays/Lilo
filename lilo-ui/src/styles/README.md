@@ -80,8 +80,10 @@ Prefer the `components/ui/Ui*` building blocks over hand-rolled controls.
 
 ## Color
 
-Text: `--text-primary`, `--text-secondary` (descriptions), `--text-muted` (placeholders,
-hints). Surfaces: `--bg-primary`, `--bg-secondary`, `--bg-elevated`, hover and active as
+Text, four steps derived in OKLCH and measured in APCA: `--text-primary` (titles, Lc 90),
+`--text-secondary` (body, Lc 75), `--text-muted` (details, placeholders, hints, Lc 60),
+`--text-faint` (inactive glyphs only, Lc 45). The base is a near-neutral grey (C 0.006, H 285)
+and the accent is Lilo's single violet, which `--agents` and `--tile-lilo` share. Surfaces: `--bg-primary`, `--bg-secondary`, `--bg-elevated`, hover and active as
 above. Lines: `--border` around controls, `--separator` between rows. Status:
 `--accent`/`--accent-ink`, `--danger`/`--danger-text`, `--success`/`--success-text`,
 `--warning`, `--attention`. Fixed roles: `--on-color` for text on a saturated fill (white),
@@ -97,15 +99,19 @@ them per Space.
 
 ## Elevation
 
-`--shadow-control` (a toggle knob, the segmented pill), `--shadow-sm` (a raised chip or
-badge), `--shadow-md` (a floating card or menu; `--chrome-floating-shadow` aliases it).
-Panels and popovers use `--chrome-overlay-shadow` and `--float-shadow`, which add the hairline
-and inner highlight their surfaces need.
+Four steps, nothing between them: flat (no shadow), `--elev-1` (a control, a chip, a toggle
+knob, the segmented pill), `--elev-2` (a popover, a menu, a floating card) and `--elev-3` (a
+modal, the command bar). Each is a hairline, a short shadow and a cast shadow, plus a 1px top
+highlight in dark. Only steps 2 and 3 blur what they cover. `--shadow-control` and `--shadow-sm`
+alias step 1, `--shadow-md`, `--float-shadow` and `--chrome-floating-shadow` step 2,
+`--chrome-overlay-shadow` step 3. An inset ring (`inset 0 0 0 1px var(--border)`) is a border,
+not an elevation.
 
 ## Motion
 
 Durations: `--motion-duration-fast` (120ms, hover and press; `--transition-fast` is it with
-`ease`), `-normal` (200ms, appearing content), `-overlay` (220ms), `-slow` (280ms, panels).
+`ease`), `-normal` (200ms, a toast, a switch, appearing content), `-overlay` (220ms, popovers,
+modals, panels and layout morphs).
 A transition takes one of these durations (`tokens.test.ts` checks it); only keyframe
 animations such as spinners keep their own. Easings: `--motion-ease-standard`, `-organic`,
 `-spring`, `-bounce`. Reduce motion and Low Power Mode collapse every animation and transition

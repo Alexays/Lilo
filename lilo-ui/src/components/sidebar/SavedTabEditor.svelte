@@ -113,7 +113,7 @@
     padding: 8px;
     border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--bg-primary) 62%, transparent);
-    box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 12%, transparent);
+    box-shadow: var(--elev-2);
   }
 
   .editor-name {

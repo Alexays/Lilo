@@ -71,7 +71,7 @@
 
   // AgentMascot at rest, as images the tooltip can show; an <img> cannot read --agents, so its value is inlined.
   const mascotIcon = (body: string) => `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22" fill="white" stroke="#795ceb" stroke-width="1.5">${body}<g fill="#795ceb" stroke="none"><ellipse cx="7" cy="10" rx="2" ry="2.5"/><ellipse cx="15" cy="10" rx="2" ry="2.5"/></g></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22" fill="white" stroke="#6a56ee" stroke-width="1.5">${body}<g fill="#6a56ee" stroke="none"><ellipse cx="7" cy="10" rx="2" ry="2.5"/><ellipse cx="15" cy="10" rx="2" ry="2.5"/></g></svg>`,
   )}`;
   const agentMascotIcon = mascotIcon('<circle cx="11" cy="11" r="10.25"/>');
   const agentGhostIcon = mascotIcon('<path d="M3 10.5a8 8 0 0 1 16 0V20l-2.67-1.8-2.67 1.8-2.66-1.8-2.67 1.8-2.66-1.8L3 20Z" stroke-linejoin="round"/>');
@@ -777,7 +777,7 @@
 
   .download-arrow,
   .plus-glyph {
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .bottom-btn:hover .download-arrow {
@@ -806,7 +806,7 @@
     background: color-mix(in srgb, var(--accent) 32%, transparent);
     transform-origin: bottom;
     pointer-events: none;
-    transition: transform var(--motion-duration-slow) ease;
+    transition: transform var(--motion-duration-overlay) ease;
   }
 
   .download-btn-wrap .bottom-btn {
@@ -968,9 +968,7 @@
         var(--accent-tint-18) 0 34%,
         var(--accent-tint-8) 35% 100%
       );
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, white 8%, transparent),
-      0 8px 18px var(--accent-tint-12);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, white 8%, transparent);
     animation: space-dnd-placeholder-breathe 1.2s ease-in-out infinite;
   }
 
@@ -984,9 +982,7 @@
     inset: 4px 2px;
     border-radius: var(--radius-md);
     background: var(--accent-tint-8);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
-      0 6px 14px var(--accent-tint-8);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent);
     opacity: 0;
     transform: scale(0.92);
     transition:
@@ -1006,9 +1002,7 @@
     opacity: 1;
     transform: scale(1.08);
     background: var(--accent-tint-14);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent),
-      0 8px 18px var(--accent-tint-14);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
   }
 
   .space-icon-slot.space-drop-hover .space-icon-btn {

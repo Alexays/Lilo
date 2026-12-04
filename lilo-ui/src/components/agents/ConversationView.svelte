@@ -414,7 +414,7 @@
       const style = getComputedStyle(columnEl);
       glide = {
         easing: style.getPropertyValue("--motion-ease-organic").trim() || "ease-out",
-        duration: parseFloat(style.getPropertyValue("--motion-duration-slow")) || 280,
+        duration: parseFloat(style.getPropertyValue("--motion-duration-overlay")) || 280,
       };
     }
     columnEl.animate([{ transform: `translateY(${shift}px)` }, { transform: "none" }], glide);
@@ -1060,13 +1060,6 @@
     pointer-events: auto;
   }
 
-  @media (prefers-color-scheme: dark) {
-    .conversation {
-      --bg-primary: var(--conversation-bg);
-      --float-surface: var(--conversation-surface);
-    }
-  }
-
   /* A card sizes it, not the window's content area. */
   .conversation-root.in-card {
     position: absolute;
@@ -1285,7 +1278,7 @@
     border-radius: var(--radius-chip);
     background: conic-gradient(var(--accent) 0 var(--context-used), var(--text-primary-tint-12) var(--context-used) 100%);
     mask: radial-gradient(circle, transparent 4px, black 4.5px);
-    transition: --context-used var(--motion-duration-slow) var(--motion-ease-organic);
+    transition: --context-used var(--motion-duration-overlay) var(--motion-ease-organic);
   }
 
   .ring.high {
@@ -1323,7 +1316,7 @@
     height: 13px;
     border-radius: var(--radius-chip);
     background: linear-gradient(to top, var(--accent) 0 var(--plan-used), var(--text-primary-tint-12) var(--plan-used) 100%);
-    transition: --plan-used var(--motion-duration-slow) var(--motion-ease-organic);
+    transition: --plan-used var(--motion-duration-overlay) var(--motion-ease-organic);
   }
 
   .meter.high {

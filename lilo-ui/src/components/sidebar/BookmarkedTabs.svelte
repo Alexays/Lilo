@@ -507,9 +507,7 @@
     overflow: hidden;
     border-color: color-mix(in srgb, var(--bookmark-zone-color) 36%, transparent);
     background: color-mix(in srgb, var(--bookmark-zone-color) 11%, transparent);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, white 8%, transparent),
-      0 6px 14px color-mix(in srgb, var(--bookmark-zone-color) 8%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, white 8%, transparent);
     animation: sidebar-dz-breathe 1.35s ease-in-out infinite;
     transform-origin: center;
     will-change: opacity, transform;

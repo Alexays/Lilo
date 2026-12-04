@@ -219,7 +219,7 @@
       #000 calc(var(--url-reveal-width, 0px) + 12px)
     );
     transition:
-      margin-right var(--motion-duration-slow) var(--motion-ease-spring),
+      margin-right var(--motion-duration-overlay) var(--motion-ease-spring),
       --url-reveal-mask var(--motion-duration-normal) ease;
   }
 
@@ -272,7 +272,7 @@
     color: var(--text-primary);
     font-weight: var(--font-weight-semibold);
     letter-spacing: 0.01em;
-    transition: color var(--motion-duration-slow) ease;
+    transition: color var(--motion-duration-overlay) ease;
   }
 
   /* A long host loses its start, never the registrable domain at its end. */

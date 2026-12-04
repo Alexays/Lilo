@@ -329,8 +329,7 @@
 
   .skeleton-tab-row {
     background: color-mix(in srgb, var(--bg-active) 82%, transparent);
-    box-shadow: 0 10px 18px
-      color-mix(in srgb, var(--text-primary) 8%, transparent);
+    box-shadow: var(--elev-1);
   }
 
   .skeleton-new-tab-row {

@@ -153,9 +153,7 @@
 
   .section-nav-button.active {
     background: var(--bg-active);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--bg-active) 54%, transparent),
-      0 0 12px 0 color-mix(in srgb, var(--bg-active) 72%, transparent);
+    box-shadow: var(--elev-1);
   }
 
   .section-nav-button.dimmed {

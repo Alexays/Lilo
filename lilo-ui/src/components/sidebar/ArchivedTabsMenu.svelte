@@ -286,7 +286,7 @@
     height: 100%;
     background: var(--accent);
     transform-origin: left;
-    transition: transform var(--motion-duration-slow) ease;
+    transition: transform var(--motion-duration-overlay) ease;
   }
 
   .row-progress.paused .row-progress-fill {

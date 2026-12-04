@@ -141,7 +141,7 @@
     border-radius: var(--radius-sm);
     /* Backwards fill only: a held end state would override the hover transform. */
     animation: update-pop 640ms var(--motion-ease-bounce) 120ms backwards;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-bounce);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-bounce);
   }
 
   .update-icon img {

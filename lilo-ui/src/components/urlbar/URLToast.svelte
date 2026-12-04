@@ -288,7 +288,7 @@
     transform: translateY(-50%) translateX(8px) scale(0.94);
     transition:
       opacity var(--motion-duration-normal) ease,
-      transform var(--motion-duration-slow) var(--motion-ease-spring);
+      transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .url-blocker-btn {
@@ -392,7 +392,7 @@
   .lens {
     transform-box: fill-box;
     transform-origin: center;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .url-copy-btn:hover .link-half.end {

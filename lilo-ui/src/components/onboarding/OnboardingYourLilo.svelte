@@ -250,7 +250,7 @@
     box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .2); }
   .win { position: relative; display: grid; gap: 6px; width: 100%; aspect-ratio: 16 / 10; padding: 6px; border-radius: var(--radius-md);
     background: var(--sidebar-bg); box-shadow: 0 16px 40px rgba(10, 5, 40, .4), 0 0 0 .5px rgba(0, 0, 0, .3);
-    transition: background-color var(--motion-duration-slow); }
+    transition: background-color var(--motion-duration-overlay); }
   .win.glass { background: color-mix(in srgb, var(--sidebar-bg) 40%, transparent); backdrop-filter: blur(10px) saturate(1.8);
     box-shadow: 0 16px 40px rgba(10, 5, 40, .35), inset 1px 1px 0 rgba(255, 255, 255, .55); }
   .win.grain { background-image: var(--grain-texture); background-size: 120px; background-blend-mode: overlay; }

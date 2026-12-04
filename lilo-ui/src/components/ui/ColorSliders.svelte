@@ -161,7 +161,7 @@
     border: 3px solid var(--on-color);
     border-radius: 50%;
     background: var(--thumb);
-    box-shadow: 0 1px 5px color-mix(in srgb, black 40%, transparent);
+    box-shadow: var(--elev-1);
     appearance: none;
   }
 

@@ -55,11 +55,11 @@ struct WindowFrameGeometry: Equatable {
 final class WindowFrameView: NSView {
     /// Matches `--chrome-overlay-boundary-radius` (`--radius-md`) in the chrome UI.
     static let contentCornerRadius: CGFloat = 10
-    /// Matches the chrome sidebar slide: `--motion-duration-slow` with `--motion-ease-standard`.
-    static let toggleDuration: TimeInterval = 0.28
+    /// Matches the chrome sidebar slide: `--motion-duration-overlay` with `--motion-ease-standard`.
+    static let toggleDuration: TimeInterval = 0.22
     static let toggleTiming = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.2, 1)
-    /// Matches the chrome sidebar's `background-color var(--motion-duration-slow) var(--motion-ease-spring)` fade.
-    static let colorFadeDuration: TimeInterval = 0.28
+    /// Matches the chrome sidebar's `background-color var(--motion-duration-overlay) var(--motion-ease-spring)` fade.
+    static let colorFadeDuration: TimeInterval = 0.22
     private static let colorFadeTiming = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
 
     private(set) var edges: ContentEdges
@@ -130,7 +130,7 @@ final class WindowFrameView: NSView {
     }
 
     /// Updates the content hole. Non-animated sets are cheap layer-frame writes
-    /// (sidebar live-resize drag); animated runs the 280ms compositor-only curtain sweep.
+    /// (sidebar live-resize drag); animated runs the 220ms compositor-only curtain sweep.
     func setEdges(_ edges: ContentEdges, animated: Bool, completion: (() -> Void)? = nil) {
         self.edges = edges
         applyLayout(animated: animated, completion: completion)

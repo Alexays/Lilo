@@ -86,9 +86,7 @@
   .ui-segmented button.active {
     background: var(--bg-active);
     color: var(--text-primary);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--bg-active) 54%, transparent),
-      var(--shadow-control);
+    box-shadow: var(--elev-1);
   }
 
   .ui-segmented button:disabled {

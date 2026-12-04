@@ -6,8 +6,8 @@ export type RGB = {
 	b: number;
 };
 
-const DEFAULT_LIGHT_SIDEBAR = "#e2daf1";
-const DEFAULT_DARK_SIDEBAR = "#1a1a2e";
+const DEFAULT_LIGHT_SIDEBAR = "#f5f5f7";
+const DEFAULT_DARK_SIDEBAR = "#131316";
 const LIGHT_CANVAS: RGB = { r: 250, g: 247, b: 255 };
 const DARK_CANVAS: RGB = { r: 43, g: 47, b: 60 };
 const DARK_CONTRAST = "#f8f9fd";

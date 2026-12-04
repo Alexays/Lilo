@@ -174,9 +174,9 @@
     /* Over the command bar's page veil, like the page toolbar. */
     z-index: 61;
     transition:
-      transform var(--motion-duration-slow) var(--motion-ease-standard),
-      box-shadow var(--motion-duration-slow) ease,
-      background-color var(--motion-duration-slow) var(--motion-ease-spring);
+      transform var(--motion-duration-overlay) var(--motion-ease-standard),
+      box-shadow var(--motion-duration-overlay) ease,
+      background-color var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   :global(html[data-tab-position='bottom']) .tab-strip-host {
@@ -225,7 +225,7 @@
   /* Lifted by a held press: the strip floats until dropped on an edge. */
   :global(html[data-tabs-lifting]) .tab-strip-host {
     transform: translate(var(--lift-x, 0px), var(--lift-y, 0px)) scale(0.96);
-    transition: box-shadow var(--motion-duration-slow) ease;
+    transition: box-shadow var(--motion-duration-overlay) ease;
     border-radius: var(--radius-lg);
     box-shadow: var(--chrome-overlay-shadow);
     z-index: 72;

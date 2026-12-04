@@ -417,7 +417,7 @@
 
   .search-glyph {
     transform-origin: 7px 7px;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .rail-item:hover .search-glyph {

@@ -47,7 +47,7 @@
 		border-radius: var(--radius-md);
 		background: color-mix(in srgb, var(--bg-primary) 86%, transparent);
 		color: var(--text-secondary);
-		box-shadow: 0 10px 22px var(--text-primary-tint-10);
+		box-shadow: var(--elev-2);
 		font-size: var(--font-size-sm);
 		white-space: nowrap;
 		pointer-events: none;

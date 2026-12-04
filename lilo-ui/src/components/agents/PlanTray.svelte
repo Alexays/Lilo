@@ -153,7 +153,7 @@
     border-radius: var(--radius-chip);
     background: conic-gradient(var(--agents) 0 var(--plan-done), var(--text-primary-tint-12) var(--plan-done) 100%);
     mask: radial-gradient(circle, transparent 3.5px, black 4px);
-    transition: --plan-done var(--motion-duration-slow) var(--motion-ease-organic);
+    transition: --plan-done var(--motion-duration-overlay) var(--motion-ease-organic);
   }
 
   .current {

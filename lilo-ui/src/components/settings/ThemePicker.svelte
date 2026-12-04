@@ -63,10 +63,10 @@
     border-radius: var(--radius-md);
     box-shadow: 0 0 0 1px var(--separator);
     /* Fixed colors: each thumbnail shows its theme, whatever the current one. */
-    --light-sidebar: #e2daf1;
+    --light-sidebar: #f5f5f7;
     --light-page: #ffffff;
     --light-line: #dcd8e6;
-    --dark-sidebar: #1a1a2e;
+    --dark-sidebar: #131316;
     --dark-page: #0f0f1a;
     --dark-line: #2c2a40;
   }

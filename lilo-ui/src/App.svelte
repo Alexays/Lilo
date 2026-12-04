@@ -600,7 +600,7 @@
   /* Lifted by a held press: the tabs float until dropped on an edge. */
   :global(html[data-tabs-lifting]) .sidebar {
     transform: translate(var(--lift-x, 0px), var(--lift-y, 0px)) scale(0.96);
-    transition: box-shadow var(--motion-duration-slow) ease;
+    transition: box-shadow var(--motion-duration-overlay) ease;
     border-radius: var(--radius-lg);
     overflow: hidden;
     box-shadow: var(--chrome-overlay-shadow);
@@ -637,9 +637,9 @@
     flex-direction: column;
     contain: layout style;
     transition:
-      transform var(--motion-duration-slow) var(--motion-ease-standard),
-      box-shadow var(--motion-duration-slow) ease,
-      background-color var(--motion-duration-slow) var(--motion-ease-spring);
+      transform var(--motion-duration-overlay) var(--motion-ease-standard),
+      box-shadow var(--motion-duration-overlay) ease,
+      background-color var(--motion-duration-overlay) var(--motion-ease-spring);
     z-index: 10;
   }
 
@@ -660,8 +660,8 @@
   /* The background follows the finger frame by frame: easing it would make it lag behind. */
   .sidebar.swiping {
     transition:
-      transform var(--motion-duration-slow) var(--motion-ease-standard),
-      box-shadow var(--motion-duration-slow) ease;
+      transform var(--motion-duration-overlay) var(--motion-ease-standard),
+      box-shadow var(--motion-duration-overlay) ease;
   }
 
   /* Painted with --sidebar-bg, which switches only at the midpoint: see-through while the background slides. */

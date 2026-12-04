@@ -2350,7 +2350,7 @@
   .plus-glyph,
   .prompt-chevron,
   .prompt-cursor {
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .new-tab-row:hover:not(:disabled) .plus-glyph {
@@ -2593,7 +2593,7 @@
   .archive-slot {
     transform-box: fill-box;
     transform-origin: center;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .archive-lid {

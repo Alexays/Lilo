@@ -488,9 +488,7 @@
 	.folder-edit-shell.editing {
 		background: color-mix(in srgb, var(--folder-accent) 7%, var(--bg-hover));
 		border-color: color-mix(in srgb, var(--folder-accent) 24%, transparent);
-		box-shadow:
-			inset 0 1px 0 color-mix(in srgb, white 10%, transparent),
-			0 7px 16px color-mix(in srgb, var(--folder-accent) 10%, transparent);
+		box-shadow: inset 0 1px 0 color-mix(in srgb, white 10%, transparent);
 	}
 
 	.folder-row {
@@ -563,7 +561,7 @@
 		transform-origin: 8px 8px;
 		transition:
 			opacity var(--motion-duration-fast) ease,
-			transform var(--motion-duration-slow) var(--motion-ease-spring);
+			transform var(--motion-duration-overlay) var(--motion-ease-spring);
 	}
 
 	.folder-icon .folder-lid {

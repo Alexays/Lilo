@@ -1009,7 +1009,7 @@
   .sound-glyph {
     transform-box: fill-box;
     transform-origin: center;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .sound-glyph.wave {

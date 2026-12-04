@@ -163,19 +163,14 @@
       hsl(var(--favicon-hue) 76% 86%),
       hsl(calc(var(--favicon-hue) + 26) 62% 72%)
     );
-    box-shadow:
-      inset 0 0 0 1px
-        color-mix(in srgb, hsl(var(--favicon-hue) 28% 40%) 12%, white 76%),
-      0 1px 1px color-mix(in srgb, black 8%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, hsl(var(--favicon-hue) 28% 40%) 12%, white 76%);
   }
 
   /* A favicon is drawn for 16 to 20 px: on a list's tile it keeps that size, centered. */
   .site-favicon.tile:not(.is-fallback) {
     padding: calc(var(--favicon-size) * 0.2);
     background: var(--bg-primary);
-    box-shadow:
-      inset 0 0 0 1px var(--separator),
-      0 1px 1px color-mix(in srgb, black 6%, transparent);
+    box-shadow: inset 0 0 0 1px var(--separator);
   }
 
   .site-favicon.has-chip {

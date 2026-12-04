@@ -329,7 +329,7 @@
   .segment {
     flex-basis: 0;
     min-width: 3px;
-    transition: flex-grow var(--motion-duration-slow) ease;
+    transition: flex-grow var(--motion-duration-overlay) ease;
   }
 
   .seg-0 { background: var(--accent); }
@@ -519,7 +519,7 @@
     height: 100%;
     border-radius: inherit;
     background: var(--accent);
-    transition: width var(--motion-duration-slow) ease;
+    transition: width var(--motion-duration-overlay) ease;
   }
 
   .bytes {

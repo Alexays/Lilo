@@ -258,7 +258,7 @@
     transition:
       background var(--motion-duration-normal) var(--motion-ease-organic),
       border-color var(--motion-duration-normal) var(--motion-ease-organic),
-      scale var(--motion-duration-slow) var(--motion-ease-bounce);
+      scale var(--motion-duration-overlay) var(--motion-ease-bounce);
   }
 
   .split-drop-target + .split-drop-target {

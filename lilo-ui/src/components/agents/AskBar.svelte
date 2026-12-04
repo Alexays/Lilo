@@ -288,7 +288,7 @@
     border-radius: var(--radius-lg);
     pointer-events: auto;
     transform-origin: 50% 100%;
-    animation: rise var(--motion-duration-slow) var(--motion-ease-bounce) both;
+    animation: rise var(--motion-duration-overlay) var(--motion-ease-bounce) both;
   }
 
   @keyframes rise {

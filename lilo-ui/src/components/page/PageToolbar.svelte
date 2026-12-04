@@ -107,8 +107,8 @@
     pointer-events: auto;
     /* Its edges slide with the native page (WindowFrameView.toggleDuration). */
     transition:
-      left var(--motion-duration-slow) var(--motion-ease-standard),
-      right var(--motion-duration-slow) var(--motion-ease-standard);
+      left var(--motion-duration-overlay) var(--motion-ease-standard),
+      right var(--motion-duration-overlay) var(--motion-ease-standard);
     /* Over the command bar's page veil: the address drawers hang from here into the page, as they hang beside it from the sidebar. */
     z-index: 61;
   }
@@ -144,8 +144,8 @@
     flex-shrink: 0;
     /* Opens and shuts as the bar slides under the lights or away from them. */
     transition:
-      width var(--motion-duration-slow) var(--motion-ease-standard),
-      margin-right var(--motion-duration-slow) var(--motion-ease-standard);
+      width var(--motion-duration-overlay) var(--motion-ease-standard),
+      margin-right var(--motion-duration-overlay) var(--motion-ease-standard);
   }
 
   /* The flex gap would still reserve room beside an empty spacer. */
@@ -197,8 +197,8 @@
   .address :global(.url-text-shell) {
     padding-left: calc(var(--address-balance, 0px) + var(--url-cluster-width, 0px) + 4px);
     transition:
-      margin-right var(--motion-duration-slow) var(--motion-ease-spring),
-      padding-left var(--motion-duration-slow) var(--motion-ease-spring),
+      margin-right var(--motion-duration-overlay) var(--motion-ease-spring),
+      padding-left var(--motion-duration-overlay) var(--motion-ease-spring),
       --url-reveal-mask var(--motion-duration-normal) ease;
   }
 

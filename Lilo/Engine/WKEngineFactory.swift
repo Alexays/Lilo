@@ -367,7 +367,7 @@ final class WKEngineFactory {
     /// Adaptive background color shown before page content renders (avoids white flash in dark mode).
     private static let underPageBackgroundColor = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 30 / 255, green: 30 / 255, blue: 46 / 255, alpha: 1)  // #1e1e2e
+            ? NSColor(red: 12 / 255, green: 12 / 255, blue: 14 / 255, alpha: 1)  // --bg-primary, #0c0c0e
             : .white
     }
 
