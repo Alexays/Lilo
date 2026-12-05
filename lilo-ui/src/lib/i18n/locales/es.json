@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Buscadores",
 				"description": "Añade, reordena o quita buscadores y sus palabras clave.",
-				"keywords": "personalizado palabra clave atajo url"
+				"keywords": "personalizado palabra clave atajo url",
+				"action": "Gestionar..."
 			},
 			"askDownloadLocation": {
 				"title": "Preguntar dónde guardar cada archivo",
@@ -376,7 +377,7 @@
 				"keywords": "pip vídeo llamada flotante"
 			},
 			"dockCallsInSidebar": {
-				"title": "Mantener las llamadas en la barra lateral",
+				"title": "Las llamadas van",
 				"description": "Una pestaña que usa tu cámara, micrófono o pantalla se acopla en la barra lateral al cambiar de pestaña, en lugar de una ventana flotante.",
 				"keywords": "pip acoplar llamada barra lateral flotante"
 			},
@@ -445,7 +446,8 @@
 				"title": "Borrar datos de navegación",
 				"description": "Historial, cookies, caché y datos de sitios de un periodo determinado.",
 				"keywords": "historial cookies caché eliminar borrar",
-				"action": "Borrar datos de navegación..."
+				"action": "Borrar datos de navegación...",
+				"button": "Borrar..."
 			},
 			"loadUnpacked": {
 				"title": "Cargar una extensión sin empaquetar",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Atajos de teclado",
 				"description": "Cambia cualquier atajo o usa los de Arc como punto de partida.",
-				"keywords": "teclado atajo teclas comando"
+				"keywords": "teclado atajo teclas comando",
+				"action": "Editar..."
 			},
 			"holdToQuit": {
 				"title": "Mantener el atajo de salida para salir",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Se eliminan sus cookies, sesiones, historial y extensiones. Sus espacios permanecen con sus pestañas.",
 			"moveSpaces": "Mover {spaces} a",
 			"moveTarget": "Perfil que recibe sus espacios",
-			"removeNamed": "Quitar {name}"
+			"removeNamed": "Quitar {name}",
+			"agentsRowDetail": "Trabajan en un perfil desechable que se borra tras cada sesión."
 		},
 		"blockerSites": {
 			"emptyTitle": "El bloqueo está activo en todos los sitios",
@@ -802,7 +806,8 @@
 			"moveUp": "Subir",
 			"moveDown": "Bajar",
 			"delete": "Eliminar regla",
-			"emptyPattern": "Una regla necesita un dominio o texto con el que coincidir."
+			"emptyPattern": "Una regla necesita un dominio o texto con el que coincidir.",
+			"hint": "Decide la primera regla que coincida"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Buscar atajos",
@@ -869,7 +874,8 @@
 			"addTitle": "Añadir comando",
 			"editTitle": "Editar comando",
 			"add": "Añadir"
-		}
+		},
+		"downloadsFolderOther": "Otra..."
 	},
 	"nav": {
 		"navigationControls": "Controles de navegación",
@@ -1524,7 +1530,8 @@
 		"modifiedBadge": "Modificado",
 		"title": "Opciones de WebKit",
 		"resetTitle": "Opciones modificadas",
-		"reloadNote": "Recarga una página para que el cambio surta efecto"
+		"reloadNote": "Recarga una página para que el cambio surta efecto",
+		"changedCount": "{count, plural, one{# cambiado} other{# cambiados}}"
 	},
 	"little": {
 		"openIn": "Abrir en {space}",

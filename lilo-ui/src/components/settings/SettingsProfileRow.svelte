@@ -2,12 +2,12 @@
   import { dismissable } from "../../lib/actions/dismissable";
   import { menuKeys } from "../../lib/actions/menuKeys";
   import type { BridgeProfileSnapshot } from "../../lib/bridge/protocol";
-  import { profileActions, spaceActions } from "../../lib/bridge/actions";
+  import { profileActions } from "../../lib/bridge/actions";
   import { getFormatLocale, t } from "../../lib/i18n/state.svelte";
   import { tooltip } from "../../lib/tooltip";
   import { popoverOut } from "../../lib/motion/restingTransitions";
   import { showProfileExtensions } from "../../stores/extensions.svelte";
-  import { closeSettingsShell, openClearBrowsingData, openSettings } from "../../stores/panels.svelte";
+  import { openClearBrowsingData, openSettings } from "../../stores/panels.svelte";
   import { getActiveProfileId } from "../../stores/profiles.svelte";
   import type { SpaceState } from "../../stores/spaces.svelte";
   import UiConfirmModal from "../ui/UiConfirmModal.svelte";
@@ -38,6 +38,12 @@
   const removal = $derived(profileRemoval(profile, users, usage));
   const isActive = $derived(getActiveProfileId() === profile.id);
   const listFormat = $derived(new Intl.ListFormat(getFormatLocale(), { type: "conjunction" }));
+  const detail = $derived(
+    new Intl.ListFormat(getFormatLocale(), { type: "unit" }).format([
+      t("settings.notes.spaces", { count: spaces.length }),
+      ...(extensionCount === undefined ? [] : [t("settings.profiles.extensionCount", { count: extensionCount })]),
+    ]),
+  );
 
   function rename(value: string): void {
     renaming = false;
@@ -70,15 +76,11 @@
     moveTo = (targets.find((candidate) => candidate.isDefault) ?? targets[0])?.id ?? "";
     confirmingRemove = true;
   }
-
-  function goToSpace(id: string): void {
-    spaceActions.switchTo(id);
-    closeSettingsShell();
-  }
 </script>
 
-<article class="profile-card" style:--profile-color={profile.color}>
+<div class="profile-row" style:--profile-color={profile.color}>
   <div class="card-top">
+    <span class="avatar" aria-hidden="true">{Array.from(profile.name)[0]?.toUpperCase()}</span>
     {#if renaming}
       <!-- The field commits on change only: leaving it unchanged, by Enter, Escape or a click
            away, has to close it here. -->
@@ -100,8 +102,10 @@
         <UiTextField value={profile.name} ariaLabel={t("settings.profiles.rename")} oncommit={rename} />
       </span>
     {:else}
-      <span class="profile-dot" aria-hidden="true"></span>
-      <span class="card-name">{profile.name}</span>
+      <span class="card-copy">
+        <span class="card-name">{profile.name}</span>
+        <span class="card-detail">{detail}</span>
+      </span>
     {/if}
     <div class="menu-anchor" data-profile-menu={profile.id}>
       <button
@@ -194,22 +198,7 @@
     </div>
   {/if}
 
-  <div class="chips">
-    {#each spaces as space (space.id)}
-      <button class="chip" use:tooltip={t("settings.profiles.goToSpace", { name: space.name })} onclick={() => goToSpace(space.id)}>
-        <span aria-hidden="true">{space.icon}</span><span class="chip-name">{space.name}</span>
-      </button>
-    {:else}
-      <span class="chip none">{t("settings.profiles.noSpace")}</span>
-    {/each}
-  </div>
-
-  {#if extensionCount !== undefined}
-    <div class="stats">
-      {t("settings.profiles.extensionCount", { count: extensionCount })}
-    </div>
-  {/if}
-</article>
+</div>
 
 <UiConfirmModal
   visible={confirmingRemove}
@@ -237,42 +226,52 @@
 </UiConfirmModal>
 
 <style>
-  .profile-card {
+  .profile-row {
     display: grid;
-    align-content: start;
-    gap: var(--space-12);
-    padding: var(--space-12) 14px 14px;
-    border-radius: var(--radius-box);
-    background: var(--group-box-bg);
-    box-shadow: inset 0 0 0 1px var(--separator);
+    gap: 10px;
+    padding: 11px 14px;
   }
 
-  /* The profile's color, the same dot everywhere it is chosen. */
-  .profile-dot {
+  .avatar {
     flex: none;
-    width: 10px;
-    height: 10px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
     background: var(--profile-color);
-    box-shadow: inset 0 0 0 1px var(--separator);
+    /* Profile colors are pastels: the initial takes a deep shade of the same hue. */
+    color: color-mix(in srgb, var(--profile-color) 30%, black);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
   }
 
   .card-top {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .card-copy {
+    flex: 1;
+    display: grid;
+    gap: 2px;
     min-width: 0;
   }
 
   .card-name {
-    flex: 1;
-    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--text-primary);
     font-size: var(--font-size-md);
-    font-weight: var(--font-weight-medium);
+  }
+
+  .card-detail {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
   }
 
   .rename-field {
@@ -289,13 +288,13 @@
   .more-btn {
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
-    color: var(--text-secondary);
+    color: var(--text-muted);
     cursor: pointer;
   }
 
@@ -332,6 +331,7 @@
 
   .recolor-row {
     display: flex;
+    padding-left: 42px;
     flex-wrap: wrap;
     gap: 6px;
   }
@@ -352,57 +352,6 @@
   .mini-swatch:focus-visible {
     outline: var(--focus-outline);
     outline-offset: 2px;
-  }
-
-  .chips {
-    display: flex;
-    min-width: 0;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    max-width: 100%;
-    padding: var(--space-4) var(--space-10) var(--space-4) var(--space-8);
-    border: 0;
-    border-radius: var(--radius-chip);
-    background: var(--bg-elevated);
-    box-shadow: inset 0 0 0 1px var(--separator);
-    color: var(--text-primary);
-    font-family: inherit;
-    font-size: var(--font-size-sm);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .chip-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  button.chip:hover {
-    background: var(--text-primary-tint-12);
-  }
-
-  button.chip:focus-visible {
-    outline: var(--focus-outline);
-  }
-
-  .chip.none {
-    border: 1px dashed var(--border);
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: default;
-  }
-
-  .stats {
-    color: var(--text-secondary);
-    font-size: var(--font-size-sm);
-    font-variant-numeric: tabular-nums;
   }
 
   .move-row {

@@ -1,7 +1,7 @@
 // The chrome UI in any browser, against the e2e fake host seeded with a sample world (make ui-preview).
 // ?world=default|empty|onboarding|agents (agent conversations, one open), &theme=light|dark (the system's otherwise), &open=settings|commandbar,
 // &tabs=left|right|top|bottom, &address=tabs|page|hidden, &update=1 (a downloaded update waiting for a relaunch),
-// &open=whatsnew|history|downloads|processes|diagnostics|space|newspace.
+// &open=whatsnew|history|downloads|processes|diagnostics|space|newspace, &section= and &subpage= with open=settings.
 import type { Page } from "@playwright/test";
 import { version as appVersion } from "../package.json";
 import { installFakeHost, type FakeHostWorld } from "../e2e/fakeHost";
@@ -298,7 +298,17 @@ if (worldName === "default" || worldName === "agents") {
 if (params.get("update") === "1") lilo.receive({ event: "updateReady", version: "0.3.4" });
 if (worldName === "onboarding") lilo.receive({ event: "onboardingState", show: true, step: 0, usage: "browse", highRefreshDisplay: true });
 const open = params.get("open");
-if (open === "settings") lilo.receive({ event: "openSettings" });
+if (open === "settings") {
+	lilo.receive({ event: "openSettings" });
+	// &section=appearance opens a section, &subpage=engines|shortcuts|sites|extension:<id> one of its pages.
+	const section = params.get("section");
+	const subpage = params.get("subpage");
+	if (section) {
+		const panels = await import("../src/stores/panels.svelte");
+		if (subpage) panels.openSettingsSubpage(section as never, subpage);
+		else panels.setActiveSettingsSection(section as never);
+	}
+}
 if (open === "commandbar") lilo.receive({ event: "toggleCommandBar" });
 if (open === "history") lilo.receive({ event: "openHistory" });
 if (open === "downloads") lilo.receive({ event: "openDownloads" });

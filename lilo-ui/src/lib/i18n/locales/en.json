@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Search engines",
 				"description": "Add, reorder, or remove engines and their keywords.",
-				"keywords": "custom keyword shortcut url"
+				"keywords": "custom keyword shortcut url",
+				"action": "Manage..."
 			},
 			"askDownloadLocation": {
 				"title": "Ask where to save each file",
@@ -376,7 +377,7 @@
 				"keywords": "pip video call floating"
 			},
 			"dockCallsInSidebar": {
-				"title": "Keep calls in the sidebar",
+				"title": "Calls go",
 				"description": "A tab using your camera, mic, or screen docks in the sidebar when you switch away, instead of a floating window.",
 				"keywords": "pip dock call sidebar floating"
 			},
@@ -445,7 +446,8 @@
 				"title": "Clear browsing data",
 				"description": "History, cookies, cache, and site data over a time range.",
 				"keywords": "history cookies cache delete erase",
-				"action": "Clear Browsing Data..."
+				"action": "Clear Browsing Data...",
+				"button": "Clear..."
 			},
 			"loadUnpacked": {
 				"title": "Load an unpacked extension",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Keyboard shortcuts",
 				"description": "Change any shortcut, or start from Arc's.",
-				"keywords": "keyboard shortcut hotkey keys command"
+				"keywords": "keyboard shortcut hotkey keys command",
+				"action": "Edit..."
 			},
 			"holdToQuit": {
 				"title": "Hold the quit shortcut to quit",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Its cookies, sign-ins, history and extensions are deleted. Its Spaces stay, with their tabs.",
 			"moveSpaces": "Move {spaces} to",
 			"moveTarget": "Profile that takes its Spaces",
-			"removeNamed": "Remove {name}"
+			"removeNamed": "Remove {name}",
+			"agentsRowDetail": "Works in a throwaway profile, erased after each session."
 		},
 		"blockerSites": {
 			"emptyTitle": "Blocking runs on every site",
@@ -802,7 +806,8 @@
 			"moveUp": "Move up",
 			"moveDown": "Move down",
 			"delete": "Delete rule",
-			"emptyPattern": "A rule needs a host or text to match."
+			"emptyPattern": "A rule needs a host or text to match.",
+			"hint": "The first matching rule decides"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Search shortcuts",
@@ -869,7 +874,8 @@
 			"addTitle": "Add Command",
 			"editTitle": "Edit Command",
 			"add": "Add"
-		}
+		},
+		"downloadsFolderOther": "Other..."
 	},
 	"nav": {
 		"navigationControls": "Navigation controls",
@@ -1524,7 +1530,8 @@
 		"modifiedBadge": "Modified",
 		"title": "WebKit flags",
 		"resetTitle": "Changed flags",
-		"reloadNote": "Reload a page for a change to take effect"
+		"reloadNote": "Reload a page for a change to take effect",
+		"changedCount": "{count, plural, one{# changed} other{# changed}}"
 	},
 	"little": {
 		"openIn": "Open in {space}",

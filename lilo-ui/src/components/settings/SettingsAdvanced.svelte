@@ -18,12 +18,12 @@
 
 <SettingsGroups section="advanced" />
 
-<UiInsetList title={t("featureFlags.title")}>
-  {#snippet accessory()}{t("featureFlags.reloadNote")}{/snippet}
-  <UiListRow title={t("featureFlags.resetTitle")} description={t("featureFlags.warning")}>
+<UiInsetList title={t("featureFlags.title")} accessory={modifiedCount > 0 ? changed : undefined}>
+  {#snippet changed()}{t("featureFlags.changedCount", { count: modifiedCount })}{/snippet}
+  <UiListRow title={t("featureFlags.resetTitle")} description={t("featureFlags.reloadNote")}>
     {#snippet action()}
-      <UiButton disabled={modifiedCount === 0} onclick={() => featureFlagsActions.resetAll()}>
-        {t("featureFlags.resetAll")}{modifiedCount > 0 ? ` (${modifiedCount})` : ""}
+      <UiButton variant="ghost" disabled={modifiedCount === 0} onclick={() => featureFlagsActions.resetAll()}>
+        {t("featureFlags.resetAll")}
       </UiButton>
     {/snippet}
   </UiListRow>
@@ -39,4 +39,15 @@
       {#each debug as flag (flag.key)}<SettingsFlagRow {flag} />{/each}
     {/if}
   {/if}
+  <p class="flags-warning">{t("featureFlags.warning")}</p>
 </UiInsetList>
+
+<style>
+  .flags-warning {
+    margin: 0;
+    padding: 11px 14px;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.4;
+  }
+</style>

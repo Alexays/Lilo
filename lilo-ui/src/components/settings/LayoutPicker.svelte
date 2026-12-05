@@ -1,85 +1,67 @@
 <script lang="ts">
   import { t } from "../../lib/i18n/state.svelte";
-  import type { AddressPlacement, TabPosition } from "../../lib/bridge";
-  import { getAddressPlacement, getTabPosition, setAddressPlacement, setTabPosition } from "../../stores/tabLayout.svelte";
+  import type { TabPosition } from "../../lib/bridge";
+  import { getAddressPlacement, getTabPosition, setTabPosition } from "../../stores/tabLayout.svelte";
   import { getActiveSpace } from "../../stores/spaces.svelte";
 
-  // Where the tabs go, or where the address goes: each choice drawn as a small window.
-  let { kind = "position", compact = false }: { kind?: "position" | "address"; compact?: boolean } = $props();
-
+  // Where the tabs go, each choice drawn as a small window with the address where it is now.
   const POSITIONS: TabPosition[] = ["left", "right", "top", "bottom"];
-  const ADDRESSES: AddressPlacement[] = ["tabs", "page", "hidden"];
-  const position = $derived(getTabPosition());
+  const selected = $derived(getTabPosition());
   const address = $derived(getAddressPlacement());
-  const options: string[] = $derived(kind === "position" ? POSITIONS : ADDRESSES);
-  const selected: string = $derived(kind === "position" ? position : address);
-
-  function select(option: string): void {
-    if (kind === "position") setTabPosition(option as TabPosition);
-    else setAddressPlacement(option as AddressPlacement);
-  }
 
   function handleKeydown(event: KeyboardEvent): void {
     const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
     if (step === 0) return;
     event.preventDefault();
-    const next = options[(options.indexOf(selected) + step + options.length) % options.length];
-    select(next);
-    (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button")[options.indexOf(next)]?.focus();
+    const next = POSITIONS[(POSITIONS.indexOf(selected) + step + POSITIONS.length) % POSITIONS.length];
+    setTabPosition(next);
+    (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button")[POSITIONS.indexOf(next)]?.focus();
   }
 </script>
 
 <div
-  class="options {kind}"
-  class:compact
+  class="options"
   style:--space-color={getActiveSpace()?.color}
   role="radiogroup"
   tabindex="-1"
-  aria-label={t(kind === "position" ? "settings.items.tabPosition.title" : "settings.items.addressPlacement.title")}
+  aria-label={t("settings.items.tabPosition.title")}
   onkeydown={handleKeydown}
 >
-  {#each options as option (option)}
-    {@const shotPosition = kind === "position" ? option : position}
-    {@const shotAddress = kind === "address" ? option : address}
+  {#each POSITIONS as option (option)}
     <button
       class="option"
       class:on={selected === option}
       role="radio"
       aria-checked={selected === option}
       tabindex={selected === option ? 0 : -1}
-      onclick={() => select(option)}
+      onclick={() => setTabPosition(option)}
     >
-      <span class="shot {shotPosition}" aria-hidden="true">
+      <span class="shot {option}" aria-hidden="true">
         <span class="tabs">
-          {#if shotAddress === "tabs"}<span class="url"></span>{/if}
+          {#if address === "tabs"}<span class="url"></span>{/if}
         </span>
         <span class="page">
-          {#if shotAddress === "page"}<span class="url"></span>{/if}
+          {#if address === "page"}<span class="url"></span>{/if}
         </span>
       </span>
-      {t(kind === "position" ? `settings.tabPosition.${option}` : `settings.addressPlacement.${option}`)}
+      {t(`settings.tabPosition.${option}`)}
     </button>
   {/each}
 </div>
 
 <style>
-  /* Four tracks for both rows, so the address's three windows shrink with the four tab positions. */
   .options {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 96px));
-    gap: 12px;
-    margin-top: 10px;
-  }
-
-  .options.compact {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    margin-top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 20px;
+    padding-top: 16px;
   }
 
   .option {
     display: grid;
-    gap: 6px;
+    justify-items: center;
+    gap: 8px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -97,17 +79,22 @@
   /* A window: the tabs on their edge, the page in the rest. */
   .shot {
     position: relative;
-    aspect-ratio: 16 / 10;
+    width: 96px;
+    height: 60px;
     overflow: hidden;
-    border: 2px solid transparent;
     border-radius: var(--radius-md);
-    box-shadow: 0 0 0 1px var(--separator);
+    box-shadow: inset 0 0 0 1px var(--border);
+    transition: box-shadow var(--motion-duration-fast);
     /* The window as it looks: the active Space's color around the page. */
     background: color-mix(in srgb, var(--space-color, var(--accent)) 16%, var(--bg-hover));
   }
 
+  .option:hover .shot {
+    box-shadow: inset 0 0 0 1px var(--border), 0 0 0 4px var(--bg-hover);
+  }
+
   .option.on .shot {
-    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-ring), 0 0 0 5px var(--accent-tint-14);
   }
 
   .option:focus-visible {
@@ -116,7 +103,7 @@
 
   .option:focus-visible .shot {
     outline: var(--focus-outline);
-    outline-offset: 2px;
+    outline-offset: 6px;
   }
 
   .tabs,
@@ -130,7 +117,7 @@
     background: color-mix(in srgb, var(--text-muted) 55%, transparent);
   }
 
-  .position .option.on .tabs {
+  .option.on .tabs {
     background: var(--space-color, var(--accent));
   }
 
@@ -144,11 +131,6 @@
     border-radius: var(--radius-2xs);
     background: var(--text-muted);
     opacity: 0.7;
-  }
-
-  .address .option.on .url {
-    background: var(--accent);
-    opacity: 1;
   }
 
   /* In the sidebar's top corner, centered in a strip, or at the top of the page. */

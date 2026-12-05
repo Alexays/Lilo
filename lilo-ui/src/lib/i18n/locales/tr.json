@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Arama motorları",
 				"description": "Arama motorlarını ve anahtar sözcüklerini ekleyin, sıralayın veya kaldırın.",
-				"keywords": "özel anahtar sözcük kestirme url"
+				"keywords": "özel anahtar sözcük kestirme url",
+				"action": "Yönet..."
 			},
 			"askDownloadLocation": {
 				"title": "Her dosyanın nereye kaydedileceğini sor",
@@ -376,7 +377,7 @@
 				"keywords": "pip video arama yüzen"
 			},
 			"dockCallsInSidebar": {
-				"title": "Aramaları kenar çubuğunda tut",
+				"title": "Aramalar",
 				"description": "Kamera, mikrofon veya ekranınızı kullanan sekmeden ayrıldığınızda sekme, yüzen pencere yerine kenar çubuğuna yerleşir.",
 				"keywords": "pip yerleştir arama kenar çubuğu yüzen"
 			},
@@ -445,7 +446,8 @@
 				"title": "Tarama verilerini temizle",
 				"description": "Bir zaman aralığındaki geçmiş, çerezler, önbellek ve site verileri.",
 				"keywords": "geçmiş çerez önbellek sil temizle",
-				"action": "Tarama Verilerini Temizle..."
+				"action": "Tarama Verilerini Temizle...",
+				"button": "Temizle..."
 			},
 			"loadUnpacked": {
 				"title": "Paketten çıkarılmış genişletme yükle",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Klavye kestirmeleri",
 				"description": "Herhangi bir kestirmeyi değiştirin veya Arc'ın kestirmeleriyle başlayın.",
-				"keywords": "klavye kestirme kısayol tuş komut"
+				"keywords": "klavye kestirme kısayol tuş komut",
+				"action": "Düzenle..."
 			},
 			"holdToQuit": {
 				"title": "Çıkmak için çıkış kestirmesini basılı tut",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Çerezleri, oturumları, geçmişi ve genişletmeleri silinir. Alanları ve sekmeleri kalır.",
 			"moveSpaces": "{spaces} alanlarının taşınacağı profil",
 			"moveTarget": "Alanlarını devralacak profil",
-			"removeNamed": "{name} profilini kaldır"
+			"removeNamed": "{name} profilini kaldır",
+			"agentsRowDetail": "Her oturumdan sonra silinen geçici bir profilde çalışır."
 		},
 		"blockerSites": {
 			"emptyTitle": "Tüm sitelerde engelleme etkin",
@@ -802,7 +806,8 @@
 			"moveUp": "Yukarı taşı",
 			"moveDown": "Aşağı taşı",
 			"delete": "Kuralı sil",
-			"emptyPattern": "Kuralın eşleşeceği bir sunucu adı veya metin gerekir."
+			"emptyPattern": "Kuralın eşleşeceği bir sunucu adı veya metin gerekir.",
+			"hint": "İlk eşleşen kural karar verir"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Kestirmelerde ara",
@@ -869,7 +874,8 @@
 			"addTitle": "Komut Ekle",
 			"editTitle": "Komutu Düzenle",
 			"add": "Ekle"
-		}
+		},
+		"downloadsFolderOther": "Diğer..."
 	},
 	"nav": {
 		"navigationControls": "Gezinme denetimleri",
@@ -1524,7 +1530,8 @@
 		"modifiedBadge": "Değiştirildi",
 		"title": "WebKit bayrakları",
 		"resetTitle": "Değiştirilen bayraklar",
-		"reloadNote": "Değişikliğin geçerli olması için sayfayı yeniden yükleyin"
+		"reloadNote": "Değişikliğin geçerli olması için sayfayı yeniden yükleyin",
+		"changedCount": "{count} değiştirildi"
 	},
 	"little": {
 		"openIn": "{space} içinde aç",

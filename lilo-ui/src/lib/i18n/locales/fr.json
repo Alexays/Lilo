@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Moteurs de recherche",
 				"description": "Ajouter, réordonner ou retirer des moteurs et leurs mots-clés.",
-				"keywords": "personnalisé mot-clé raccourci url"
+				"keywords": "personnalisé mot-clé raccourci url",
+				"action": "Gérer..."
 			},
 			"askDownloadLocation": {
 				"title": "Demander où enregistrer chaque fichier",
@@ -376,7 +377,7 @@
 				"keywords": "pip vidéo appel flottant"
 			},
 			"dockCallsInSidebar": {
-				"title": "Garder les appels dans la barre latérale",
+				"title": "Les appels vont",
 				"description": "Un onglet qui utilise votre caméra, votre micro ou votre écran se range dans la barre latérale quand vous le quittez, au lieu d'une fenêtre flottante.",
 				"keywords": "pip dock appel barre latérale flottant"
 			},
@@ -445,7 +446,8 @@
 				"title": "Effacer les données de navigation",
 				"description": "Historique, cookies, cache et données des sites, sur une période.",
 				"keywords": "historique cookies cache supprimer",
-				"action": "Effacer les données de navigation..."
+				"action": "Effacer les données de navigation...",
+				"button": "Effacer..."
 			},
 			"loadUnpacked": {
 				"title": "Charger une extension non empaquetée",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Raccourcis clavier",
 				"description": "Modifiez n'importe quel raccourci, ou partez de ceux d'Arc.",
-				"keywords": "clavier raccourci touches commande"
+				"keywords": "clavier raccourci touches commande",
+				"action": "Modifier..."
 			},
 			"holdToQuit": {
 				"title": "Maintenir le raccourci pour quitter",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Ses cookies, connexions, historique et extensions sont supprimés. Ses espaces restent, avec leurs onglets.",
 			"moveSpaces": "Déplacer {spaces} vers",
 			"moveTarget": "Profil qui reprend ses espaces",
-			"removeNamed": "Supprimer {name}"
+			"removeNamed": "Supprimer {name}",
+			"agentsRowDetail": "Travaillent dans un profil jetable, effacé après chaque session."
 		},
 		"blockerSites": {
 			"emptyTitle": "Le blocage s'applique partout",
@@ -802,7 +806,8 @@
 			"moveUp": "Monter",
 			"moveDown": "Descendre",
 			"delete": "Supprimer la règle",
-			"emptyPattern": "Une règle a besoin d'un hôte ou d'un texte à chercher."
+			"emptyPattern": "Une règle a besoin d'un hôte ou d'un texte à chercher.",
+			"hint": "La première règle qui correspond décide"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Rechercher un raccourci",
@@ -869,7 +874,8 @@
 			"addTitle": "Ajouter une commande",
 			"editTitle": "Modifier la commande",
 			"add": "Ajouter"
-		}
+		},
+		"downloadsFolderOther": "Autre..."
 	},
 	"nav": {
 		"navigationControls": "Commandes de navigation",
@@ -1524,7 +1530,8 @@
 		"modifiedBadge": "Modifié",
 		"title": "Indicateurs WebKit",
 		"resetTitle": "Indicateurs modifiés",
-		"reloadNote": "Rechargez une page pour qu'un changement s'applique"
+		"reloadNote": "Rechargez une page pour qu'un changement s'applique",
+		"changedCount": "{count, plural, one{# modifié} other{# modifiés}}"
 	},
 	"little": {
 		"openIn": "Ouvrir dans {space}",

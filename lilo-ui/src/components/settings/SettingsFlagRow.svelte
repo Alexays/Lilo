@@ -9,16 +9,23 @@
   let { flag }: { flag: BridgeFeatureFlagSnapshot } = $props();
 </script>
 
-<!-- The key says which flag it is; the details, when WebKit has some, show on hover. -->
-<div title={flag.details || undefined}>
-  <UiListRow title={flag.name || flag.key} description={flag.name ? flag.key : flag.details || undefined}>
+<!-- The key says which flag it is; its name and details, when WebKit has some, show on hover. -->
+<div class="flag-row" title={[flag.name, flag.details].filter(Boolean).join("\n") || undefined}>
+  <UiListRow title={flag.key}>
     {#snippet action()}
-      {#if flag.modified}<UiBadge tone="accent">{t("featureFlags.modifiedBadge")}</UiBadge>{/if}
+      {#if flag.modified}<UiBadge>{t("featureFlags.modifiedBadge")}</UiBadge>{/if}
       <UiToggle
         checked={flag.enabled}
-        ariaLabel={flag.name}
+        ariaLabel={flag.name || flag.key}
         onchange={(enabled) => featureFlagsActions.setFlag(flag.key, enabled)}
       />
     {/snippet}
   </UiListRow>
 </div>
+
+<style>
+  .flag-row :global(.ui-list-row-title) {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: var(--font-size-sm);
+  }
+</style>

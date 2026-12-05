@@ -11,7 +11,6 @@
   import SettingsGroups from "./SettingsGroups.svelte";
   import SettingsSearchResults from "./SettingsSearchResults.svelte";
   import SettingsSites from "./SettingsSites.svelte";
-  import SettingsBlockerSites from "./SettingsBlockerSites.svelte";
   import SettingsShortcuts from "./SettingsShortcuts.svelte";
   import SettingsTerminal from "./SettingsTerminal.svelte";
 
@@ -62,8 +61,6 @@
           <SearchEngineEditor />
         {:else if subpage === "shortcuts"}
           <SettingsShortcuts />
-        {:else if subpage === "blockerSites"}
-          <SettingsBlockerSites />
         {:else if subpage === "agentPrompt"}
           <SettingsAgentPrompt />
         {:else if subpage === "agentList"}
@@ -88,7 +85,7 @@
   .settings-section-content,
   .settings-section-page {
     display: grid;
-    gap: 22px;
+    gap: 28px;
   }
 
   /* Opacity only: a transform here would trap the confirm sheets' positioning. */
