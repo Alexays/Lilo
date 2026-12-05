@@ -48,8 +48,8 @@ test("at its minimum with the address in the sidebar, the history buttons keep t
 	expect(reload.width).toBe(28);
 
 	const sidebar = (await page.locator(".sidebar-viewport").boundingBox())!;
-	const terminal = (await page.locator(".space-pane").first().locator(".new-terminal-button").boundingBox())!;
-	const agents = page.locator(".space-pane").first().locator(".new-tab-line .agents-button");
+	const terminal = (await page.locator(".space-pane:not(.pane-hidden)").locator(".new-terminal-button").boundingBox())!;
+	const agents = page.locator(".space-pane:not(.pane-hidden)").locator(".new-tab-line .agents-button");
 	const agentsBox = (await agents.boundingBox())!;
 	expect(agentsBox.x).toBeGreaterThanOrEqual(terminal.x + terminal.width);
 	expect(agentsBox.x + agentsBox.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);
@@ -123,7 +123,7 @@ test("the New Tab row keeps its buttons and steps its label down to the detent",
 	for (const [locale, width, label] of [["en", 260, "New Tab"], ["en", 170, "New Tab"], ["en", 150, "New Tab"], ["fr", 203, "Nouvel onglet"], ["fr", 170, "Nouveau"], ["fr", 150, "Nouveau"]] as const) {
 		await bootNarrow(page, "tabs", width);
 		await page.evaluate((locale) => window.__lilo!.receive({ event: "settingsLoaded", settings: { agentsEnabled: "true", locale } }), locale);
-		const line = page.locator(".space-pane").first().locator(".new-tab-line");
+		const line = page.locator(".space-pane:not(.pane-hidden)").locator(".new-tab-line");
 		await expect(line.locator(".new-terminal-button")).toBeVisible();
 		await expect(line.locator(".agents-button")).toBeVisible();
 		const shown = line.locator(".new-tab-label");
@@ -147,7 +147,7 @@ for (const scheme of ["light", "dark"] as const) {
 				const [toggle] = await expectLineFits(page);
 				expect(toggle.left).toBe(81);
 				const sidebar = (await page.locator(".sidebar-viewport").boundingBox())!;
-				const row = await page.locator(".space-pane").first().locator(".new-tab-line button").evaluateAll((buttons) =>
+				const row = await page.locator(".space-pane:not(.pane-hidden)").locator(".new-tab-line button").evaluateAll((buttons) =>
 					buttons.filter((b) => b.getClientRects().length).map((b) => b.getBoundingClientRect().right),
 				);
 				for (const right of row) expect(right).toBeLessThanOrEqual(sidebar.x + sidebar.width - 8);

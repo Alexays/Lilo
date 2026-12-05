@@ -132,7 +132,7 @@ test("Escape dismisses a site's permission request: denied for now, not remember
 	await page.evaluate(() =>
 		window.__lilo!.receive({ event: "permissionRequest", requestId: "req-1", tabId: "tab-alpha", type: "geolocation", origin: "maps.example.com" }),
 	);
-	await expect(page.locator(".url-drawer.open")).toBeVisible();
+	await expect(page.locator(".url-drawer.open .drawer-prompt")).toBeVisible();
 
 	await page.keyboard.press("Escape");
 
