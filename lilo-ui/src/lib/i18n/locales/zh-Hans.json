@@ -1565,9 +1565,9 @@
 		"usePassword": "使用密码"
 	},
 	"pageHang": {
+		"stuck": "已卡住 {seconds} 秒",
 		"title": "{host} 无响应",
 		"message": "你可以等待或重新载入。其他标签页仍可正常使用。",
-		"stuckFor": "已停滞 {seconds} 秒。其他标签页仍可正常使用。",
 		"reload": "重新载入",
 		"wait": "等待",
 		"closeTab": "关闭标签页",
@@ -1595,8 +1595,10 @@
 		"degraded": "无法恢复空间“{name}”的标签页。已保留备份副本。"
 	},
 	"tabShare": {
+		"youreSharing": "正在共享 {title}",
+		"sharedWith": "正在与 {host} 共享",
+		"stop": "停止",
 		"title": "{origin} 想要共享标签页",
-		"pickTab": "选取要共享的标签页",
 		"search": "搜索标签页",
 		"suggested": "建议",
 		"currentSpace": "当前空间",
@@ -1707,6 +1709,8 @@
 		"moveToAnotherSpace": "移至其他空间"
 	},
 	"errorPage": {
+		"riskPrompt": "了解风险？",
+		"details": "详细信息",
 		"serverNotFound": "找不到服务器",
 		"timedOut": "连接超时",
 		"noInternet": "没有互联网连接",
@@ -1890,15 +1894,6 @@
 			},
 			"extensions": "要重新安装的扩展",
 			"run": "导入",
-			"summary": "将导入{list}。",
-			"change": "更改",
-			"item": {
-				"bookmarks": "书签",
-				"tabs": "打开的标签页",
-				"history": "历史记录",
-				"cookies": "网站登录状态",
-				"extensions": "扩展"
-			},
 			"running": "正在导入..."
 		},
 		"passwords": {
@@ -1931,8 +1926,7 @@
 			"dark": "深色",
 			"tabs": "标签页",
 			"color": "颜色",
-			"essentials": "基本设置",
-			"look": "外观"
+			"essentials": "基本设置"
 		},
 		"essentials": {
 			"blocker": "拦截广告和跟踪器",
@@ -1963,9 +1957,7 @@
 		},
 		"arrival": {
 			"title": "欢迎使用 Lilo。",
-			"imported": "你的内容已就位：{list}。",
-			"agents": "你的智能体可以连接到它。",
-			"done": "完成"
+			"agents": "你的智能体可以连接到它。"
 		}
 	},
 	"historyPage": {

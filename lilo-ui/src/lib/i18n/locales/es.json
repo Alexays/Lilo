@@ -1565,9 +1565,9 @@
 		"usePassword": "Usar contraseña"
 	},
 	"pageHang": {
+		"stuck": "Bloqueada desde hace {seconds} s",
 		"title": "{host} no responde",
 		"message": "Puedes esperar o volver a cargarla. Las otras pestañas siguen funcionando.",
-		"stuckFor": "Sin responder desde hace {seconds} s. Las otras pestañas siguen funcionando.",
 		"reload": "Recargar",
 		"wait": "Esperar",
 		"closeTab": "Cerrar pestaña",
@@ -1595,8 +1595,10 @@
 		"degraded": "No se han podido restaurar las pestañas del espacio {name}. Se ha conservado una copia de seguridad."
 	},
 	"tabShare": {
+		"youreSharing": "Estás compartiendo {title}",
+		"sharedWith": "Compartido con {host}",
+		"stop": "Detener",
 		"title": "{origin} quiere compartir una pestaña",
-		"pickTab": "Elige una pestaña para compartir",
 		"search": "Buscar pestañas",
 		"suggested": "Sugeridas",
 		"currentSpace": "Espacio actual",
@@ -1707,6 +1709,8 @@
 		"moveToAnotherSpace": "Mover a otro espacio"
 	},
 	"errorPage": {
+		"riskPrompt": "¿Entiendes el riesgo?",
+		"details": "Detalles",
 		"serverNotFound": "Servidor no encontrado",
 		"timedOut": "Tiempo de conexión agotado",
 		"noInternet": "Sin conexión a internet",
@@ -1890,15 +1894,6 @@
 			},
 			"extensions": "Extensiones para reinstalar",
 			"run": "Importar",
-			"summary": "Importa {list}.",
-			"change": "Cambiar",
-			"item": {
-				"bookmarks": "marcadores",
-				"tabs": "pestañas abiertas",
-				"history": "historial",
-				"cookies": "tus inicios de sesión",
-				"extensions": "extensiones"
-			},
 			"running": "Importando..."
 		},
 		"passwords": {
@@ -1931,8 +1926,7 @@
 			"dark": "Oscuro",
 			"tabs": "Pestañas",
 			"color": "Color",
-			"essentials": "Lo esencial",
-			"look": "Aspecto"
+			"essentials": "Lo esencial"
 		},
 		"essentials": {
 			"blocker": "Bloquear anuncios y rastreadores",
@@ -1963,9 +1957,7 @@
 		},
 		"arrival": {
 			"title": "Te damos la bienvenida a Lilo.",
-			"imported": "Tus cosas están aquí: {list}.",
-			"agents": "Tus agentes pueden conectarse.",
-			"done": "Listo"
+			"agents": "Tus agentes pueden conectarse."
 		}
 	},
 	"historyPage": {

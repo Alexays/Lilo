@@ -1565,9 +1565,9 @@
 		"usePassword": "Gebruik wachtwoord"
 	},
 	"pageHang": {
+		"stuck": "Vastgelopen sinds {seconds} s",
 		"title": "{host} reageert niet",
 		"message": "Je kunt wachten of de pagina opnieuw laden. Je andere tabbladen blijven werken.",
-		"stuckFor": "Al {seconds} s vastgelopen. Je andere tabbladen blijven werken.",
 		"reload": "Herlaad",
 		"wait": "Wacht",
 		"closeTab": "Sluit tabblad",
@@ -1595,8 +1595,10 @@
 		"degraded": "De tabbladen van ruimte {name} konden niet worden hersteld. Er is een reservekopie bewaard."
 	},
 	"tabShare": {
+		"youreSharing": "Je deelt {title}",
+		"sharedWith": "Gedeeld met {host}",
+		"stop": "Stop",
 		"title": "{origin} wil een tabblad delen",
-		"pickTab": "Kies een tabblad om te delen",
 		"noTabs": "Geen geopende tabbladen om te delen",
 		"shareSystem": "Venster of scherm...",
 		"search": "Tabbladen zoeken",
@@ -1707,6 +1709,8 @@
 		"moveToAnotherSpace": "Verplaats naar een andere ruimte"
 	},
 	"errorPage": {
+		"riskPrompt": "Begrijp je het risico?",
+		"details": "Details",
 		"serverNotFound": "Server niet gevonden",
 		"timedOut": "Verbindingstime-out",
 		"noInternet": "Geen internetverbinding",
@@ -1890,15 +1894,6 @@
 			},
 			"extensions": "Opnieuw te installeren extensies",
 			"run": "Importeer",
-			"summary": "Importeert {list}.",
-			"change": "Wijzigen",
-			"item": {
-				"bookmarks": "bladwijzers",
-				"tabs": "open tabbladen",
-				"history": "geschiedenis",
-				"cookies": "je aanmeldingen",
-				"extensions": "extensies"
-			},
 			"running": "Importeren..."
 		},
 		"passwords": {
@@ -1931,8 +1926,7 @@
 			"dark": "Donker",
 			"tabs": "Tabbladen",
 			"color": "Kleur",
-			"essentials": "De basis",
-			"look": "Uiterlijk"
+			"essentials": "De basis"
 		},
 		"essentials": {
 			"blocker": "Blokkeer advertenties en trackers",
@@ -1963,9 +1957,7 @@
 		},
 		"arrival": {
 			"title": "Welkom bij Lilo.",
-			"imported": "Je spullen zijn er: {list}.",
-			"agents": "Je agents kunnen verbinding maken.",
-			"done": "Klaar"
+			"agents": "Je agents kunnen verbinding maken."
 		}
 	},
 	"historyPage": {

@@ -1565,9 +1565,9 @@
 		"usePassword": "Użyj hasła"
 	},
 	"pageHang": {
+		"stuck": "Zawieszona od {seconds} s",
 		"title": "{host} nie odpowiada",
 		"message": "Możesz poczekać lub załadować ją ponownie. Pozostałe karty nadal działają.",
-		"stuckFor": "Brak odpowiedzi od {seconds} s. Pozostałe karty nadal działają.",
 		"reload": "Wczytaj ponownie",
 		"wait": "Poczekaj",
 		"closeTab": "Zamknij kartę",
@@ -1595,8 +1595,10 @@
 		"degraded": "Nie udało się przywrócić kart przestrzeni {name}. Zachowano kopię zapasową."
 	},
 	"tabShare": {
+		"youreSharing": "Udostępniasz {title}",
+		"sharedWith": "Udostępniono dla {host}",
+		"stop": "Zatrzymaj",
 		"title": "{origin} chce udostępnić kartę",
-		"pickTab": "Wybierz kartę do udostępnienia",
 		"noTabs": "Brak otwartych kart do udostępnienia",
 		"shareSystem": "Okno lub ekran...",
 		"search": "Szukaj kart",
@@ -1707,6 +1709,8 @@
 		"moveToAnotherSpace": "Przenieś do innej przestrzeni"
 	},
 	"errorPage": {
+		"riskPrompt": "Rozumiesz ryzyko?",
+		"details": "Szczegóły",
 		"serverNotFound": "Nie znaleziono serwera",
 		"timedOut": "Przekroczono czas połączenia",
 		"noInternet": "Brak połączenia z Internetem",
@@ -1890,15 +1894,6 @@
 			},
 			"extensions": "Rozszerzenia do ponownej instalacji",
 			"run": "Importuj",
-			"summary": "Importuje: {list}.",
-			"change": "Zmień",
-			"item": {
-				"bookmarks": "zakładki",
-				"tabs": "otwarte karty",
-				"history": "historię",
-				"cookies": "Twoje logowania",
-				"extensions": "rozszerzenia"
-			},
 			"running": "Importowanie..."
 		},
 		"passwords": {
@@ -1931,8 +1926,7 @@
 			"dark": "Ciemny",
 			"tabs": "Karty",
 			"color": "Kolor",
-			"essentials": "Podstawy",
-			"look": "Wygląd"
+			"essentials": "Podstawy"
 		},
 		"essentials": {
 			"blocker": "Blokuj reklamy i śledzenie",
@@ -1963,9 +1957,7 @@
 		},
 		"arrival": {
 			"title": "Witaj w Lilo.",
-			"imported": "Twoje rzeczy są tutaj: {list}.",
-			"agents": "Twoi agenci mogą się połączyć.",
-			"done": "Gotowe"
+			"agents": "Twoi agenci mogą się połączyć."
 		}
 	},
 	"historyPage": {

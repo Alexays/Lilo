@@ -11,7 +11,7 @@
     type TabState,
   } from "../../stores/folders.svelte";
   import type { RootItem } from "../../stores/sidebarView";
-  import { getOpenTabs, getTabsById, tabDisplayTitle } from "../../stores/tabs.svelte";
+  import { getActiveTab, getOpenTabs, getTabsById, tabDisplayTitle } from "../../stores/tabs.svelte";
   import {
     getTabShareRequest,
     getTabShareThumbnail,
@@ -21,6 +21,7 @@
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiButton from "../ui/UiButton.svelte";
   import UiModal from "../ui/UiModal.svelte";
+  import { tooltip } from "../../lib/tooltip";
 
   /** Tabs sharing a folder; `path` runs from the root folder down, empty for loose tabs. */
   interface TabGroup {
@@ -48,6 +49,8 @@
   }
 
   const request = $derived(getTabShareRequest());
+  // The page asking is the one on screen: getDisplayMedia needs its click.
+  const asker = $derived(getActiveTab());
   let query = $state("");
   let selectedId = $state<string | null>(null);
   // Other Spaces and collapsed folders open on demand, without touching the sidebar: the current
@@ -307,7 +310,7 @@
   {#if section.space && isAgentsSpace(section.space.id)}
     {#await import("../sidebar/AgentMascot.svelte") then { default: AgentMascot }}<AgentMascot />{/await}
   {:else if section.space?.icon}
-    <span class="tab-share-space-icon" aria-hidden="true">{section.space.icon}</span>
+    <span class="space-icon" aria-hidden="true">{section.space.icon}</span>
   {/if}
   <span>{section.label}</span>
 {/snippet}
@@ -321,6 +324,12 @@
   {/if}
   <span class="name">{group.path.at(-1)}</span>
   <span class="count">{group.total}</span>
+{/snippet}
+
+{#snippet chevron(open: boolean)}
+  <svg class="chevron" class:open width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+    <path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
 {/snippet}
 
 {#snippet card(tab: TabState, placement: string)}
@@ -341,84 +350,78 @@
         <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={24} radius={6} />
       {/if}
       {#if tab.isAudioPlaying}
-        <span class="tab-share-audio" aria-label={t("tabShare.playing")}>
+        <span class="tab-share-audio">
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
             <path d="M2 4.5H3.5L6.5 2V10L3.5 7.5H2V4.5Z" fill="currentColor" />
             <path d="M8 4.5C8.83 5 8.83 7 8 7.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
           </svg>
+          {t("tabShare.playing")}
         </span>
       {/if}
     </span>
-    <span class="tab-share-meta">
+    <span class="caption">
       <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={16} radius={4} />
       <span class="tab-share-card-title">{tabDisplayTitle(tab.title)}</span>
+      {#if placement}<span class="tab-share-placement">{placement}</span>{/if}
     </span>
-    {#if placement}
-      <span class="tab-share-placement">{placement}</span>
-    {/if}
   </button>
 {/snippet}
 
 {#if request}
-  <UiModal zone="tab-share-picker" width={640} scrolls oncancel={() => resolveTabShare("cancel")} ondefault={() => share(selectedId)}>
+  <UiModal zone="tab-share-picker" width={780} scrolls oncancel={() => resolveTabShare("cancel")} ondefault={() => share(selectedId)}>
     {#snippet header(titleId)}
-      <h2 class="tab-share-title" id={titleId}>{t("tabShare.title", { origin: request.origin })}</h2>
-      <p class="tab-share-subtitle">{t("tabShare.pickTab")}</p>
-      <div class="tab-share-tools">
+      <div class="head">
+        {#if asker}<SiteFavicon src={asker.faviconDataURL} title={asker.title} url={asker.url} size={20} radius={4} />{/if}
+        <h2 class="tab-share-title" id={titleId}>{t("tabShare.title", { origin: request.origin })}</h2>
+        <button class="close" type="button" aria-label={t("common.cancel")} use:tooltip={t("common.cancel")} onclick={() => resolveTabShare("cancel")}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+        </button>
+      </div>
+      <div class="bar">
         <label class="tab-share-search">
-          <svg width="14" height="14" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-            <circle cx="5.2" cy="5.2" r="3.7" stroke="currentColor" stroke-width="1.2" />
-            <path d="M8 8l2.6 2.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.75" stroke="currentColor" stroke-width="1.5" />
+            <path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
           </svg>
           <input type="search" placeholder={t("tabShare.search")} aria-label={t("tabShare.search")} bind:value={query} data-autofocus />
         </label>
         {#if request.allowsSystem}
-          <UiButton onclick={() => resolveTabShare("system", undefined, systemAudioOn)}>
-            <span class="tab-share-system">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-                <rect x="1.5" y="2" width="11" height="7.5" rx="1.3" stroke="currentColor" stroke-width="1.2" />
-                <path d="M5 12h4M7 9.5V12" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
-              </svg>
-              {t("tabShare.shareSystem")}
-            </span>
-          </UiButton>
-          {#if audio}
-            <label class="tab-share-sound" class:disabled={systemAudioBlocked}>
-              <input
-                type="checkbox"
-                checked={systemAudioOn}
-                disabled={systemAudioBlocked}
-                aria-describedby={systemAudioNote ? "tab-share-system-note" : undefined}
-                onchange={(event) => (systemAudioChoice = event.currentTarget.checked)}
-              />
-              {t("tabShare.shareAudio")}
-            </label>
-          {/if}
+          <span class="system">
+            {#if audio}
+              <label class="sound" class:disabled={systemAudioBlocked}>
+                <input
+                  type="checkbox"
+                  checked={systemAudioOn}
+                  disabled={systemAudioBlocked}
+                  aria-describedby={systemAudioNote ? "tab-share-system-note" : undefined}
+                  onchange={(event) => (systemAudioChoice = event.currentTarget.checked)}
+                />
+                {t("tabShare.shareAudio")}
+              </label>
+            {/if}
+            <UiButton onclick={() => resolveTabShare("system", undefined, systemAudioOn)}>{t("tabShare.shareSystem")}</UiButton>
+          </span>
         {/if}
       </div>
       {#if systemAudioNote}
-        <p class="tab-share-note" id="tab-share-system-note">{systemAudioNote}</p>
+        <p class="note" id="tab-share-system-note">{systemAudioNote}</p>
       {/if}
     {/snippet}
 
-    <div class="tab-share-list" bind:this={listEl}>
+    <div class="list" bind:this={listEl}>
       {#each sections as section (section.id)}
         {@const open = !section.collapsible || expanded.has(section.id)}
-        <section class="tab-share-section" class:collapsible={section.collapsible}>
+        <section class="tab-share-section">
           {#if section.collapsible}
             <button class="tab-share-group toggle" aria-expanded={open} onclick={() => toggleSection(section.id)}>
-              <svg class="chevron" class:open width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-                <path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
+              {@render chevron(open)}
               {@render sectionLabel(section)}
               <span class="count">{section.groups.reduce((sum, group) => sum + group.tabs.length, 0)}</span>
             </button>
           {:else if section.label}
             <h3 class="tab-share-group">
+              {#if section.space}<span class="tab-share-current-space">{t("tabShare.currentSpace")},</span>{/if}
               {@render sectionLabel(section)}
-              {#if section.space}
-                <span class="tab-share-current-space">{t("tabShare.currentSpace")}</span>
-              {/if}
             </h3>
           {/if}
           {#if open}
@@ -427,9 +430,7 @@
               {#if group.collapsed}
                 <h4 class="tab-share-folder">
                   <button class="toggle" aria-expanded={groupIsOpen} onclick={() => toggleSection(group.id)}>
-                    <svg class="chevron" class:open={groupIsOpen} width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-                      <path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
+                    {@render chevron(groupIsOpen)}
                     {@render folderLabel(group)}
                   </button>
                 </h4>
@@ -448,166 +449,253 @@
           {/if}
         </section>
       {:else}
-        <p class="tab-share-empty">{t(query.trim() ? "tabShare.noMatch" : "tabShare.noTabs")}</p>
+        <p class="empty">{t(query.trim() ? "tabShare.noMatch" : "tabShare.noTabs")}</p>
       {/each}
     </div>
 
-    {#snippet leading()}<span class="tab-share-hint">{t("tabShare.keyHint")}</span>{/snippet}
+    {#snippet leading()}<span class="hint">{t("tabShare.keyHint")}</span>{/snippet}
     {#snippet actions()}
-      <UiButton onclick={() => resolveTabShare("cancel")}>{t("common.cancel")}</UiButton>
+      <UiButton variant="ghost" onclick={() => resolveTabShare("cancel")}>{t("common.cancel")}</UiButton>
       <UiButton variant="primary" disabled={!selectedId} onclick={() => share(selectedId)}>{t("tabShare.share")}</UiButton>
     {/snippet}
   </UiModal>
 {/if}
 
 <style>
-  .tab-share-title {
-    margin: 0;
-    font-size: var(--font-size-modal);
-    font-weight: var(--font-weight-semibold);
-    line-height: 1.3;
-    overflow-wrap: break-word;
-  }
-
-  .tab-share-subtitle {
-    margin: 2px 0 0;
-    font-size: var(--font-size-md);
-    color: var(--text-secondary);
-  }
-
-  .tab-share-tools {
+  .head {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-10);
+    margin: -4px -4px 0 0;
+  }
+
+  .tab-share-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background-color var(--motion-duration-fast), color var(--motion-duration-fast);
+  }
+
+  .close:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .close:active {
+    background: var(--bg-pressed);
+  }
+
+  .close:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 1px;
+  }
+
+  .bar {
+    display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-12);
     margin-top: var(--space-16);
   }
 
   .tab-share-search {
-    flex: 1;
-    min-width: 160px;
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    height: var(--control-height-sm);
-    padding: 0 var(--space-8);
+    width: 220px;
+    max-width: 100%;
+    height: var(--control-height-lg);
+    padding: 0 var(--space-10);
     border-radius: var(--radius-sm);
     background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--separator);
     color: var(--text-muted);
+    transition: box-shadow var(--motion-duration-fast);
+  }
+
+  .tab-share-search:hover {
+    box-shadow: inset 0 0 0 1px var(--border);
   }
 
   .tab-share-search:focus-within {
-    outline: var(--focus-outline);
+    box-shadow: inset 0 0 0 1px var(--accent-ring), 0 0 0 3px var(--accent-tint-14);
   }
 
   .tab-share-search input {
     flex: 1;
     min-width: 0;
+    padding: 0;
     border: none;
     outline: none;
     background: transparent;
     color: var(--text-primary);
+    caret-color: var(--accent-ring);
     font-family: inherit;
     font-size: var(--font-size-md);
   }
 
-  .tab-share-system {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-8);
+  .tab-share-search input::placeholder {
+    color: var(--text-muted);
   }
 
-  .tab-share-list {
+  .system {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    margin-left: auto;
+  }
+
+  .sound {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    font-size: var(--font-size-sm);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .sound.disabled {
+    opacity: var(--disabled-opacity);
+    cursor: default;
+  }
+
+  .sound input {
+    display: grid;
+    place-content: center;
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    border-radius: var(--radius-xs);
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--border);
+    appearance: none;
+    cursor: inherit;
+  }
+
+  .sound input:checked {
+    background: var(--accent);
+    box-shadow: none;
+  }
+
+  .sound input:checked::after {
+    content: "";
+    width: 10px;
+    height: 10px;
+    background: var(--on-color);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2L8 3' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  .sound input:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 1px;
+  }
+
+  .note {
+    margin: var(--space-8) 0 0;
+    font-size: var(--font-size-xs);
+    color: var(--text-muted);
+  }
+
+  /* A fixed height: searching or folding a Space never resizes the modal. */
+  .list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-12);
+    min-height: 420px;
   }
 
   .tab-share-section {
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
-  }
-
-  /* Other Spaces fold into one row each, between separators. */
-  .tab-share-section.collapsible {
-    padding-top: var(--space-8);
-    border-top: 1px solid var(--separator);
   }
 
   .tab-share-group {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
-    margin: 0;
-    padding: 2px 0;
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--text-secondary);
+    gap: var(--space-6);
+    margin: var(--space-16) var(--space-6) var(--space-6);
+    padding: 0;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--text-muted);
+  }
+
+  .tab-share-section:first-child > .tab-share-group {
+    margin-top: var(--space-2);
   }
 
   .tab-share-group.toggle {
+    align-self: flex-start;
     border: none;
+    border-radius: var(--radius-xs);
     background: transparent;
     font-family: inherit;
     text-align: left;
     cursor: pointer;
-    border-radius: var(--radius-xs);
+    transition: color var(--motion-duration-fast);
   }
 
   .tab-share-group.toggle:hover {
     color: var(--text-primary);
   }
 
-  .tab-share-group .count {
+  .count {
     font-weight: var(--font-weight-regular);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .space-icon {
+    font-size: var(--font-size-sm);
   }
 
   .chevron {
-    transition: transform var(--transition-fast);
+    flex: none;
+    transition: transform var(--motion-duration-normal) var(--motion-ease-spring);
   }
 
   .chevron.open {
     transform: rotate(90deg);
   }
 
-  .tab-share-space-icon {
-    font-size: var(--font-size-md);
-    letter-spacing: 0;
-  }
-
-  .tab-share-current-space {
-    font-weight: var(--font-weight-regular);
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
   .tab-share-folder {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-6);
     min-width: 0;
-    margin: var(--space-4) 0 0;
-    padding: 0 2px;
-    font-size: var(--font-size-md);
+    margin: var(--space-8) var(--space-6) var(--space-6);
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
-    color: var(--text-primary);
+    color: var(--text-secondary);
   }
 
   .tab-share-folder svg {
     flex-shrink: 0;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .tab-share-folder .toggle {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-6);
     min-width: 0;
-    margin-left: -2px;
-    padding: 0 2px;
+    padding: 0;
     border: none;
     border-radius: var(--radius-xs);
     background: transparent;
@@ -622,7 +710,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .tab-share-folder .name {
@@ -635,25 +723,13 @@
 
   .tab-share-folder .count {
     flex-shrink: 0;
-    font-weight: var(--font-weight-regular);
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
-  .tab-share-placement {
-    margin-top: -4px;
-    padding: 0 2px 0 22px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--font-size-sm);
-    color: var(--text-secondary);
-  }
-
-  /* Three equal cards a row at the modal's width. */
   .tab-share-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: var(--space-8);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4) var(--space-12);
   }
 
   .tab-share-card {
@@ -661,14 +737,19 @@
     flex-direction: column;
     gap: var(--space-8);
     min-width: 0;
-    padding: 0;
+    padding: var(--space-6);
     border: none;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     background: transparent;
     color: var(--text-primary);
     font-family: inherit;
     text-align: left;
     cursor: pointer;
+    transition: background-color var(--motion-duration-fast);
+  }
+
+  .tab-share-card:hover {
+    background: var(--bg-hover);
   }
 
   .tab-share-card:focus-visible {
@@ -681,21 +762,16 @@
     align-items: center;
     justify-content: center;
     aspect-ratio: 16 / 10;
-    max-width: 100%;
     overflow: hidden;
     border-radius: var(--radius-md);
-    background: var(--bg-hover);
+    background: var(--bg-tertiary);
     box-shadow: inset 0 0 0 1px var(--separator);
-    transition: box-shadow var(--transition-fast);
-  }
-
-  .tab-share-card:hover .tab-share-thumb {
-    box-shadow: inset 0 0 0 1px var(--border);
+    transition: box-shadow var(--motion-duration-fast);
   }
 
   .tab-share-card.selected .tab-share-thumb,
   .tab-share-card:focus-visible .tab-share-thumb {
-    box-shadow: 0 0 0 3px var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-ring), 0 0 0 5px var(--accent-tint-14);
   }
 
   .tab-share-thumb img {
@@ -707,67 +783,60 @@
 
   .tab-share-audio {
     position: absolute;
-    right: 5px;
-    bottom: 5px;
-    display: flex;
-    padding: 3px 5px;
+    right: var(--space-6);
+    bottom: var(--space-6);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    height: 18px;
+    padding: 0 var(--space-6);
     border-radius: var(--radius-chip);
-    background: var(--accent);
-    color: var(--accent-text);
+    background: color-mix(in srgb, black 55%, transparent);
+    color: var(--on-color);
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-medium);
   }
 
-  .tab-share-meta {
+  .caption {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-6);
     min-width: 0;
-    padding: 0 2px;
+    padding: 0 var(--space-2);
   }
 
   .tab-share-card-title {
-    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
   }
 
-  .tab-share-empty {
+  .tab-share-placement {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-size-xs);
+    color: var(--text-muted);
+  }
+
+  .empty {
     margin: 0;
-    padding: var(--space-24) var(--space-12);
-    color: var(--text-secondary);
+    padding: var(--space-32) var(--space-12);
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
     text-align: center;
   }
 
-  .tab-share-hint {
+  .hint {
     flex: 1;
     min-width: 0;
-  }
-
-  .tab-share-sound {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--font-size-md);
-    color: var(--text-primary);
-    cursor: pointer;
-  }
-
-  .tab-share-sound input {
-    margin: 0;
-    accent-color: var(--accent);
-  }
-
-  .tab-share-sound.disabled {
+    font-size: var(--font-size-xs);
     color: var(--text-muted);
-    cursor: default;
-  }
-
-  .tab-share-note {
-    margin: var(--space-8) 0 0;
-    font-size: var(--font-size-sm);
-    color: var(--text-secondary);
   }
 
   @media (prefers-reduced-motion: reduce) {

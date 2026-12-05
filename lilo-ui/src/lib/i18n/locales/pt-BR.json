@@ -1565,9 +1565,9 @@
 		"usePassword": "Usar senha"
 	},
 	"pageHang": {
+		"stuck": "Travada há {seconds} s",
 		"title": "{host} não está respondendo",
 		"message": "Você pode esperar ou recarregar. Suas outras abas continuam funcionando.",
-		"stuckFor": "Sem responder há {seconds} s. Suas outras abas continuam funcionando.",
 		"reload": "Recarregar",
 		"wait": "Aguardar",
 		"closeTab": "Fechar aba",
@@ -1595,8 +1595,10 @@
 		"degraded": "Não foi possível restaurar as abas do espaço {name}. Uma cópia de segurança foi mantida."
 	},
 	"tabShare": {
+		"youreSharing": "Você está compartilhando {title}",
+		"sharedWith": "Compartilhado com {host}",
+		"stop": "Parar",
 		"title": "{origin} quer compartilhar uma aba",
-		"pickTab": "Escolha uma aba para compartilhar",
 		"search": "Buscar abas",
 		"suggested": "Sugeridas",
 		"currentSpace": "Espaço atual",
@@ -1707,6 +1709,8 @@
 		"moveToAnotherSpace": "Mover para outro espaço"
 	},
 	"errorPage": {
+		"riskPrompt": "Entende o risco?",
+		"details": "Detalhes",
 		"serverNotFound": "Servidor não encontrado",
 		"timedOut": "Tempo de conexão esgotado",
 		"noInternet": "Sem conexão com a internet",
@@ -1890,15 +1894,6 @@
 			},
 			"extensions": "Extensões para reinstalar",
 			"run": "Importar",
-			"summary": "Importa {list}.",
-			"change": "Alterar",
-			"item": {
-				"bookmarks": "favoritos",
-				"tabs": "abas abertas",
-				"history": "histórico",
-				"cookies": "seus logins",
-				"extensions": "extensões"
-			},
 			"running": "Importando..."
 		},
 		"passwords": {
@@ -1931,8 +1926,7 @@
 			"dark": "Escuro",
 			"tabs": "Abas",
 			"color": "Cor",
-			"essentials": "O essencial",
-			"look": "Aparência"
+			"essentials": "O essencial"
 		},
 		"essentials": {
 			"blocker": "Bloquear anúncios e rastreadores",
@@ -1963,9 +1957,7 @@
 		},
 		"arrival": {
 			"title": "Boas-vindas ao Lilo.",
-			"imported": "Suas coisas estão aqui: {list}.",
-			"agents": "Seus agentes podem se conectar a ele.",
-			"done": "Concluído"
+			"agents": "Seus agentes podem se conectar a ele."
 		}
 	},
 	"historyPage": {

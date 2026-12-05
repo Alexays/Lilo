@@ -42,29 +42,29 @@
 <svelte:window onkeydowncapture={onKeydown} />
 
 <div class="intro">
-  <div class="mark"><Fleuron size={180} /></div>
-  <span class="wordmark">Lilo</span>
+  <div class="mark"><Fleuron size={132} /></div>
   <h1>{t("onboarding.intro.headline")}</h1>
   <p>{t("onboarding.intro.subline")}</p>
-  <button class="cta" bind:this={cta} onclick={start}>{t("onboarding.intro.start")}</button>
+  <button class="ob-btn primary cta" bind:this={cta} onclick={start}>{t("onboarding.intro.start")}</button>
   <span class="hint">{t("onboarding.intro.hint")}</span>
 </div>
 
 <style>
-  .intro { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .intro { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
   /* Shrinks on a short window so the hint under the button stays on screen. */
-  .mark :global(.fleuron) { width: min(180px, 30vh); height: auto; }
-  .mark :global(.petal) { animation: bloom .9s var(--motion-ease-bounce) both; animation-delay: calc(var(--i) * 110ms + 100ms); }
-  @keyframes bloom { from { opacity: 0; transform: rotate(-35deg) scale(0); } to { opacity: 1; transform: none; } }
-  .wordmark { margin-top: 24px; font-size: var(--font-size-xl); font-weight: var(--font-weight-bold); letter-spacing: -.2px; color: var(--text-secondary); animation: blurin .9s .45s var(--motion-ease-spring) both; }
-  h1 { margin: 6px 0 0; font-size: var(--font-size-display); font-weight: var(--font-weight-bold); letter-spacing: -1.8px; color: var(--text-primary); animation: blurin .9s .55s var(--motion-ease-spring) both; }
-  p { margin: 6px 0 0; font-size: var(--font-size-xl); color: var(--text-secondary); animation: blurin .9s .68s var(--motion-ease-spring) both; }
-  .cta { margin-top: 26px; border: 0; border-radius: var(--radius-chip); padding: 10px 22px; font: var(--font-weight-semibold) var(--font-size-lg)/1 -apple-system, system-ui;
-    background: var(--text-primary); color: var(--bg-primary); cursor: pointer; animation: blurin .9s .85s var(--motion-ease-spring) both; }
-  .hint { margin-top: 14px; font-size: var(--font-size-xs); color: var(--text-muted); animation: blurin .9s 1s var(--motion-ease-spring) both; }
-  @keyframes blurin { from { opacity: 0; transform: translateY(14px); filter: blur(8px); } to { opacity: 1; transform: none; filter: blur(0); } }
+  .mark :global(.fleuron) { width: min(132px, 22vh); height: auto; }
+  .mark { animation: bloom 1.1s var(--motion-ease-spring) both; }
+  @keyframes bloom { from { opacity: 0; transform: scale(.85) rotate(-12deg); } }
+  h1 { margin: 40px 0 0; font-size: var(--font-size-headline); font-weight: var(--font-weight-semibold); letter-spacing: -0.022em; color: var(--text-primary); }
+  p { margin: 10px 0 0; font-size: var(--font-size-modal); color: var(--text-muted); }
+  .cta { margin-top: 32px; }
+  .hint { margin-top: 16px; font-size: var(--font-size-sm); color: var(--text-muted); }
+  /* Each element rises in after the one above it. */
+  h1, p, .cta, .hint { animation: rise var(--motion-duration-overlay) var(--motion-ease-spring) both; }
+  h1 { animation-delay: 360ms; } p { animation-delay: 480ms; } .cta { animation-delay: 600ms; } .hint { animation-delay: 720ms; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
   @media (prefers-reduced-motion: reduce) {
-    .mark :global(.petal), .wordmark, h1, p, .cta, .hint { animation: fade .15s both !important; }
-    @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+    .mark, h1, p, .cta, .hint { animation: fade var(--motion-duration-reduced) both !important; }
+    @keyframes fade { from { opacity: 0; } }
   }
 </style>

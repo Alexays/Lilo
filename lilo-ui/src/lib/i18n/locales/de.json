@@ -1565,9 +1565,9 @@
 		"usePassword": "Passwort verwenden"
 	},
 	"pageHang": {
+		"stuck": "Hängt seit {seconds} s",
 		"title": "{host} reagiert nicht",
 		"message": "Du kannst warten oder die Seite neu laden. Deine anderen Tabs funktionieren weiterhin.",
-		"stuckFor": "Reagiert seit {seconds} s nicht. Deine anderen Tabs funktionieren weiterhin.",
 		"reload": "Neu laden",
 		"wait": "Warten",
 		"closeTab": "Tab schließen",
@@ -1595,8 +1595,10 @@
 		"degraded": "Die Tabs des Spaces {name} konnten nicht wiederhergestellt werden. Eine Sicherungskopie wurde aufbewahrt."
 	},
 	"tabShare": {
+		"youreSharing": "Du teilst {title}",
+		"sharedWith": "Geteilt mit {host}",
+		"stop": "Stoppen",
 		"title": "{origin} möchte einen Tab teilen",
-		"pickTab": "Tab zum Teilen auswählen",
 		"noTabs": "Keine offenen Tabs zum Teilen",
 		"shareSystem": "Fenster oder Bildschirm...",
 		"search": "Tabs durchsuchen",
@@ -1707,6 +1709,8 @@
 		"moveToAnotherSpace": "In anderen Space verschieben"
 	},
 	"errorPage": {
+		"riskPrompt": "Du kennst das Risiko?",
+		"details": "Details",
 		"serverNotFound": "Server nicht gefunden",
 		"timedOut": "Zeitüberschreitung der Verbindung",
 		"noInternet": "Keine Internetverbindung",
@@ -1890,15 +1894,6 @@
 			},
 			"extensions": "Neu zu installierende Erweiterungen",
 			"run": "Importieren",
-			"summary": "Importiert {list}.",
-			"change": "Ändern",
-			"item": {
-				"bookmarks": "Lesezeichen",
-				"tabs": "offene Tabs",
-				"history": "Verlauf",
-				"cookies": "deine Anmeldungen",
-				"extensions": "Erweiterungen"
-			},
 			"running": "Wird importiert..."
 		},
 		"passwords": {
@@ -1931,8 +1926,7 @@
 			"dark": "Dunkel",
 			"tabs": "Tabs",
 			"color": "Farbe",
-			"essentials": "Das Wichtigste",
-			"look": "Aussehen"
+			"essentials": "Das Wichtigste"
 		},
 		"essentials": {
 			"blocker": "Werbung und Tracker blockieren",
@@ -1963,9 +1957,7 @@
 		},
 		"arrival": {
 			"title": "Willkommen bei Lilo.",
-			"imported": "Deine Sachen sind da: {list}.",
-			"agents": "Deine Agenten können sich verbinden.",
-			"done": "Fertig"
+			"agents": "Deine Agenten können sich verbinden."
 		}
 	},
 	"historyPage": {

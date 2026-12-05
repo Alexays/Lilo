@@ -1565,9 +1565,9 @@
 		"usePassword": "パスワードを使用"
 	},
 	"pageHang": {
+		"stuck": "{seconds} 秒間応答なし",
 		"title": "{host}が応答していません",
 		"message": "待つか再読み込みできます。ほかのタブは使えます。",
-		"stuckFor": "{seconds}秒間応答がありません。ほかのタブは使えます。",
 		"reload": "再読み込み",
 		"wait": "待機",
 		"closeTab": "タブを閉じる",
@@ -1595,8 +1595,10 @@
 		"degraded": "スペース「{name}」のタブを復元できませんでした。バックアップは保持されています。"
 	},
 	"tabShare": {
+		"youreSharing": "{title} を共有中",
+		"sharedWith": "{host} と共有中",
+		"stop": "中止",
 		"title": "{origin}がタブの共有を求めています",
-		"pickTab": "共有するタブを選択",
 		"noTabs": "共有できるタブが開いていません",
 		"shareSystem": "ウインドウまたは画面...",
 		"search": "タブを検索",
@@ -1707,6 +1709,8 @@
 		"moveToAnotherSpace": "別のスペースに移動"
 	},
 	"errorPage": {
+		"riskPrompt": "リスクを理解していますか？",
+		"details": "詳細",
 		"serverNotFound": "サーバが見つかりません",
 		"timedOut": "接続がタイムアウトしました",
 		"noInternet": "インターネットに接続されていません",
@@ -1890,15 +1894,6 @@
 			},
 			"extensions": "再インストールする機能拡張",
 			"run": "読み込む",
-			"summary": "{list}を読み込みます。",
-			"change": "変更",
-			"item": {
-				"bookmarks": "ブックマーク",
-				"tabs": "開いているタブ",
-				"history": "履歴",
-				"cookies": "サイトのログイン状態",
-				"extensions": "拡張機能"
-			},
 			"running": "読み込み中..."
 		},
 		"passwords": {
@@ -1931,8 +1926,7 @@
 			"dark": "ダーク",
 			"tabs": "タブ",
 			"color": "カラー",
-			"essentials": "基本設定",
-			"look": "外観"
+			"essentials": "基本設定"
 		},
 		"essentials": {
 			"blocker": "広告とトラッカーをブロック",
@@ -1963,9 +1957,7 @@
 		},
 		"arrival": {
 			"title": "Lilo へようこそ。",
-			"imported": "いつもの環境を引き継ぎました：{list}。",
-			"agents": "エージェントから接続できます。",
-			"done": "完了"
+			"agents": "エージェントから接続できます。"
 		}
 	},
 	"historyPage": {
