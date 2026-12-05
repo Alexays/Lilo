@@ -147,10 +147,15 @@
     flex-direction: column;
     gap: 2px;
     flex-shrink: 0;
-    margin: 0 var(--sidebar-right-pad, 8px) 6px 8px;
-    padding: 4px;
-    border-radius: var(--radius-sm);
-    background: var(--text-primary-tint-10);
+    padding: 2px;
+    animation: live-card-rise var(--motion-duration-normal) var(--motion-ease-spring);
+  }
+
+  @keyframes live-card-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
   }
 
   .call-row {

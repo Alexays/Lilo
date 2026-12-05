@@ -103,7 +103,7 @@ final class SettingsStore {
     }
 
     var sidebarWidth: Double {
-        get { Double(get("sidebarWidth") ?? "260") ?? 260 }
+        get { Double(get("sidebarWidth") ?? "256") ?? 256 }
         set { set("sidebarWidth", value: String(newValue)) }
     }
 

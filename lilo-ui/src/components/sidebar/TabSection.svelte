@@ -462,11 +462,11 @@
   // The window moves in steps of this many pixels, so a scroll frame inside a step re-renders nothing.
   const VIRTUAL_WINDOW_STEP_PX = 160;
   // Mirror the row CSS (32px rows, 2px --sidebar-tab-row-gap, the same gap above a folder's
-  // contents, 32px empty-folder placeholder); the buffer absorbs small drift.
+  // contents, 30px empty-folder placeholder); the buffer absorbs small drift.
   const VIRTUAL_ROW_H = 32;
   const VIRTUAL_FOLDER_TOP_MARGIN = 2;
-  const VIRTUAL_FOLDER_INSET = 4;
-  const VIRTUAL_EMPTY_FOLDER_H = 32;
+  const VIRTUAL_FOLDER_INSET = 6;
+  const VIRTUAL_EMPTY_FOLDER_H = 30;
 
   // How far the list's top sits above the shared scroller's viewport top, floored to a window step.
   let listScrollTop = $state(0);
@@ -520,6 +520,16 @@
       if (folder && !folder.isCollapsed) height += openFolderHeight(child.itemId) - VIRTUAL_ROW_H;
     }
     return height;
+  }
+
+  // The folder's tabs, its subfolders' included.
+  function folderTabCount(folderId: string): number {
+    let count = 0;
+    for (const child of childrenByFolderId.get(folderId) ?? []) {
+      if (child.section !== section) continue;
+      count += child.kind === "folder" ? folderTabCount(child.itemId) : 1;
+    }
+    return count;
   }
 
   // Whether `itemId` sits anywhere inside the folder.
@@ -1261,6 +1271,7 @@
         {level}
         tabStop={folder.id === tabStopId}
         containsActiveTab={folderHolds(folder.id, activeTabId)}
+        tabCount={folder.isCollapsed || folder.isLocked ? 0 : folderTabCount(folder.id)}
         peekTabs={() => children.flatMap((child) => (child.kind === "tab" && tabsById.get(child.id)) || [])}
         onCollapse={(collapsed) =>
           folderActions.setCollapsed(folder.id, collapsed)}
@@ -2057,16 +2068,16 @@
   }
 
   .group-block.stack-open {
-    background: var(--folder-open-bg);
+    background: var(--folder-well);
   }
 
   /* An open stack is one block like an open folder, painted by its head and rows. */
   .stack-block {
-    background: var(--folder-open-bg);
+    background: var(--folder-well);
   }
 
   .stack-block:not(.stack-end) {
-    box-shadow: 0 var(--sidebar-tab-row-gap) 0 var(--folder-open-bg);
+    box-shadow: 0 var(--sidebar-tab-row-gap) 0 var(--folder-well);
   }
 
   .stack-block.stack-head {
@@ -2105,25 +2116,29 @@
     animation: sidebar-dz-placeholder-absorb 230ms var(--motion-ease-spring);
   }
 
-  /* Paint only, no padding: VIRTUAL_ROW_* mirrors the folder's layout height. */
+  /* VIRTUAL_FOLDER_INSET mirrors the open well's vertical padding. */
   .folder-drop-zone {
     border-radius: var(--radius-md);
     transition: background var(--motion-duration-normal) var(--motion-ease-spring);
   }
 
-  /* One tinted block per open root folder, the only mark of what it holds: subfolders inside it show through. */
+  /* An open folder is one continuous well holding its head and rows 3px in: first-level rows sit flush in it, their
+     icons under the folder's. */
   .folder-open-rail > .folder-drop-zone {
-    background: var(--folder-open-bg);
+    background: var(--folder-well);
   }
 
-  /* The tinted block holds its rows 4px in from its edges; the head and first-level rows take the left one themselves. */
-  .folder-open-rail:not(.indented-tab-wrapper) > .folder-drop-zone:not(.pageless) > .folder-contents-shell > .folder-contents-clip > .folder-contents {
-    padding-right: 4px;
-    padding-bottom: 4px;
+  .folder-open-rail:not(.indented-tab-wrapper) > .folder-drop-zone:not(.pageless) {
+    padding: 3px;
+    border-radius: var(--radius-box);
+  }
+
+  /* An open subfolder sits 6px in, in a second, deeper well that ends with the rows around it. */
+  .indented-tab-wrapper.folder-open-rail {
+    padding-left: 6px;
   }
 
   /* A conversation with no page yet is one row, not a block. */
-  .indented-tab-wrapper.folder-open-rail > .folder-drop-zone,
   .folder-open-rail > .folder-drop-zone.pageless {
     background: none;
   }
@@ -2186,30 +2201,20 @@
   }
 
   .folder-empty-placeholder {
-    margin-left: 24px;
-    height: 32px;
+    height: 30px;
     display: flex;
     align-items: center;
-    padding: 0 8px;
+    padding-left: 32px;
     box-sizing: border-box;
     color: var(--text-muted);
     font-size: var(--font-size-sm);
-    border: 1px dashed color-mix(in srgb, var(--folder-accent, var(--text-primary)) 24%, transparent);
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--folder-accent, var(--text-primary)) 5%, transparent);
   }
 
-  /* Children's icons line up under their folder's title: a 16px icon and its 8px gap. */
+  /* A well already marks what it holds: its rows need no indent of their own. */
   .indented-tab-wrapper {
     width: 100%;
     min-width: 0;
-    padding-left: 12px;
     box-sizing: border-box;
-  }
-
-  /* A tinted block already marks what it holds: its own rows sit at its 4px inset instead. */
-  .indented-tab-wrapper.first-level {
-    padding-left: 4px;
   }
 
   .child-tab-wrapper {
@@ -2275,9 +2280,13 @@
     width: calc(100% - 24px);
   }
 
+  /* The trailing buttons line up on the rows' close buttons: their column's center sits 16px in from the right. */
   .new-tab-line {
     display: flex;
     align-items: center;
+    gap: 2px;
+    padding-right: 5px;
+    border-radius: var(--radius-md);
   }
 
   .new-tab-row {
@@ -2314,6 +2323,7 @@
   .new-tab-row:hover,
   .new-terminal-button:hover:not(:disabled) {
     background: var(--bg-hover);
+    color: var(--text-primary);
   }
 
   .new-tab-row:focus-visible,
@@ -2322,12 +2332,9 @@
     outline-offset: -2px;
   }
 
-  /* Centered on the rows' accessory slot: 20px, inset by the row's 8px padding. */
   .new-terminal-button {
-    width: 32px;
-    height: 32px;
-    margin-left: 2px;
-    margin-right: 2px;
+    width: 22px;
+    height: 22px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -2337,7 +2344,7 @@
     background: none;
     color: var(--text-muted);
     cursor: pointer;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-sm);
     transition:
       background var(--transition-fast),
       color var(--transition-fast);
@@ -2369,8 +2376,7 @@
   .new-agents-slot {
     display: flex;
     flex: none;
-    width: 32px;
-    margin-right: 2px;
+    width: 22px;
   }
 
   .new-tab-line.exiting {

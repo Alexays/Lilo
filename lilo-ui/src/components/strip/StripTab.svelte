@@ -127,9 +127,9 @@
 <style>
   .strip-tab {
     position: relative;
-    flex: 0 1 170px;
-    min-width: 32px;
-    height: 32px;
+    flex: 0 1 200px;
+    min-width: 30px;
+    height: 30px;
     display: flex;
     align-items: center;
     border-radius: var(--radius-md);
@@ -139,18 +139,20 @@
 
   /* Only a pill with a title queries its own width; an icon pill keeps its intrinsic width, which the strip's groups size on. */
   .strip-tab:not(.icon-only) {
+    min-width: 112px;
     container-type: inline-size;
   }
 
   .strip-tab:hover {
     background: var(--bg-hover);
+    color: var(--text-primary);
   }
 
   .strip-tab.active {
-    flex: 0 0 260px;
+    flex: 0 0 200px;
     background: var(--sidebar-sel);
     color: var(--text-primary);
-    box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
+    box-shadow: var(--elev-1);
   }
 
   .strip-tab.selected:not(.active) {
@@ -158,7 +160,7 @@
   }
 
   .strip-tab.icon-only {
-    flex: 0 0 32px;
+    flex: 0 0 30px;
   }
 
   .strip-tab-main {
@@ -168,12 +170,12 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 0 8px;
+    padding: 0 6px 0 8px;
     border: 0;
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-sm);
     cursor: default;
   }
 

@@ -717,7 +717,7 @@
     border-radius: var(--radius-md);
     background: var(--sidebar-sel);
     color: var(--text-primary);
-    box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
+    box-shadow: var(--elev-1);
   }
 
   .strip-surface-main {

@@ -178,18 +178,21 @@
 
     <!-- Fixed above the bottom bar: does NOT swipe -->
     <PipDock />
-    {#if meetingCardLoaded}
-      {#await import("./MeetingCard.svelte") then card}
-        <card.default />
-      {/await}
-    {/if}
-    <!-- Loaded with the first call: it costs the chrome's first frame nothing. -->
-    {#if getCallCardTab()}
-      {#await import("./CallCard.svelte") then card}
-        <card.default />
-      {/await}
-    {/if}
-    <MediaCard />
+    <!-- One raised container for the call, media and meeting cards; hidden while none shows. -->
+    <div class="live-cards">
+      <!-- Loaded with the first call: it costs the chrome's first frame nothing. -->
+      {#if getCallCardTab()}
+        {#await import("./CallCard.svelte") then card}
+          <card.default />
+        {/await}
+      {/if}
+      <MediaCard />
+      {#if meetingCardLoaded}
+        {#await import("./MeetingCard.svelte") then card}
+          <card.default />
+        {/await}
+      {/if}
+    </div>
     {#if updateCardLoaded}
       {#await import("./UpdateCard.svelte") then card}
         <card.default />
@@ -336,8 +339,27 @@
 
   /* A hidden neighbor pane stays mounted: its looping animations would still tick unseen. Only the
      looping ones are named (the skeleton pauses itself), so hiding a pane restyles a few nodes, not every row. */
-  .space-pane.pane-hidden :global(:is(.mascot *, .tab-loader span, .hang-icon)) {
+  .space-pane.pane-hidden :global(:is(.mascot *, .ui-spinner)) {
     animation-play-state: paused !important;
+  }
+
+  .live-cards {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    margin: 0 var(--sidebar-right-pad, 8px) 8px 8px;
+    border-radius: var(--radius-md);
+    background: var(--bg-selected);
+    box-shadow: var(--elev-1);
+    overflow: hidden;
+  }
+
+  .live-cards:not(:has(> *)) {
+    display: none;
+  }
+
+  .live-cards > :global(* + *) {
+    box-shadow: inset 0 1px 0 var(--border);
   }
 
   .sidebar-header {
