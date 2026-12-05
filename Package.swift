@@ -52,8 +52,8 @@ let package = Package(
             ],
             // Mirrors the Xcode target's SWIFT_STRICT_MEMORY_SAFETY and its warning-as-error group.
             swiftSettings: [.unsafeFlags(["-strict-memory-safety", "-Werror", "StrictMemorySafety"])],
-            // Stitch's SDK links its library (make stitch-build) and what it needs; the library's directory comes from here.
-            linkerSettings: [.unsafeFlags(["-L\(Context.packageDirectory)/Vendor/StitchEmbed/lib"])]
+            // The engine is in LiloCore (make core-build), not the stitch_embed library Stitch's SDK names.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-ignore_auto_link_library", "-Xlinker", "stitch_embed"])]
         ),
         .binaryTarget(name: "GhosttyVt", path: "Vendor/GhosttyVt.xcframework"),
         .binaryTarget(name: "LiloCore", path: "Vendor/LiloCore.xcframework"),

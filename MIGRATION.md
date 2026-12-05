@@ -10,8 +10,8 @@ The chrome (the Svelte UI: sidebar, toolbar, popups, panels) runs in a scripted 
 app process.
 
 - Stitch's Swift SDK (`Vendor/StitchEmbed/sdk/swift`, the package `Stitch`): the context and the scripted
-  page over the C API (`Vendor/StitchEmbed`, the universal library `make stitch-build` downloads for the commit pinned in
-  the Makefile, `STITCH_COMMIT`, or `make stitch-build-source` compiles from a Stitch checkout).
+  page over the C API, which `make core-build` links with Lilo's Rust from the commit pinned in the Makefile,
+  `STITCH_COMMIT` (`Vendor/StitchEmbed` holds the helper programs, header and SDK `make stitch-build` downloads).
 - `Lilo/Window/ChromeView.swift` replaces `OverlayWebView`: an `NSView` that owns the page, draws
   it into a swap chain of three IOSurfaces set as its layer's contents (the engine writes each frame
   once, the host copies nothing), runs a display link only while the page asks for a frame and one
@@ -174,9 +174,10 @@ Run it alone, one run per test process, alternating with the same test on `main`
 
 ## Build and try
 
-1. `make stitch-build` downloads the library (about 100 MB into `Vendor/StitchEmbed`). Without a
-   published one, it compiles it from `../Stitch` (`STITCH_DIR`), a checkout holding `STITCH_COMMIT`:
-   cargo, both architectures' Rust targets and the V8 archives Stitch's Makefile pins.
+1. `make stitch-build` downloads the helper programs (into `Vendor/StitchEmbed`). Without a
+   published build, it compiles them from `../Stitch` (`STITCH_DIR`), a checkout holding `STITCH_COMMIT`:
+   cargo, both architectures' Rust targets and the V8 archives Stitch's Makefile pins. `make core-build`
+   compiles the engine itself with Lilo's Rust, from the same commit and archives.
 2. `make app` builds the Debug app into `build/debug/export/Lilo.app`, bundle identifier
    `fr.arouillard.lilo.debug`: it keeps its own data, apart from an installed release.
 3. Open that app. Try the sidebar, the toolbar, popups and menus, keys in the command bar, scroll

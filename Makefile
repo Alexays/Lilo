@@ -46,8 +46,8 @@ VT_STAMP := Vendor/.ghostty-sha
 WEBKIT_FORK_URL :=
 WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
-# Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
-# makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
+# Stitch, the engine that draws the interface (MIGRATION.md): its helper programs, C header and Swift SDK, the zip
+# `make stitch-zip` makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
 STITCH_COMMIT := 50b1772f54aa741cacddb3ef473cd8288b781d99
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
@@ -56,19 +56,22 @@ DEVTOOLS_FRONTEND_REVISION := 1751934
 DEVTOOLS_FRONTEND_SHA256 := 8a788d2a61323e58b974b751071d781d358c64e4c6e7f1e54519c51de8cd073a
 DEVTOOLS_FRONTEND_STAMP := Vendor/.devtools-frontend-sha256
 # stitch-build-source's Stitch checkout, and cargo's target directory (empty: the checkout's own target/).
-# Next to the main checkout's folder, so a worktree finds the same Stitch.
+# Next to the main checkout's folder, so a worktree finds the same Stitch. core-build takes a Stitch lane from a
+# [patch."https://github.com/Alexays/Stitch.git"] in the git-ignored .cargo/config.local.toml.
 STITCH_DIR ?= $(abspath $(shell git rev-parse --path-format=absolute --git-common-dir)/../../Stitch)
 STITCH_TARGET_DIR ?=
-# The architectures stitch-build-source compiles: STITCH_ARCHS=aarch64 builds this Mac's alone, in half the time, for a local build.
+# The architectures core-build and stitch-build-source compile: STITCH_ARCHS=aarch64 builds this Mac's alone, in half the time, for a local build.
 STITCH_ARCHS ?= aarch64 x86_64
 # The app's minimum macOS (project.yml): the library's C objects otherwise target the build machine's macOS.
 STITCH_DEPLOYMENT_TARGET := $(shell sed -n 's/^ *macOS: "\(.*\)"$$/\1/p' project.yml)
 # Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
 export STITCH_COMMIT
 STITCH_STAMP := Vendor/.stitch-commit
-# Lilo's Rust stores (make core-build), linked into the app.
+# Lilo's Rust and the engine (make core-build), linked into the app. Every worktree shares the target directory of a
+# STITCH_COMMIT: set CORE_TARGET_DIR in the environment to move it.
 CORE_LIB := Vendor/LiloCore.xcframework/Info.plist
-CORE_SOURCES := Cargo.toml Cargo.lock rust-toolchain.toml $(shell /usr/bin/find crates -type f -not -path '*/examples/*' -not -path '*/tests/*')
+CORE_TARGET_DIR ?= $(HOME)/Library/Caches/lilo/target-lilo-core-$(shell printf %.9s $(STITCH_COMMIT))
+CORE_SOURCES := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml $(wildcard .cargo/config.local.toml) $(shell /usr/bin/find crates -type f -not -path '*/examples/*' -not -path '*/tests/*')
 DMGBUILD_DIR := build/dmgbuild
 # The Bitwarden-compatible server ext-e2e-passwords signs into. It publishes no macOS binary: built from this source
 # tarball (Rust from rustup, the toolchain its rust-toolchain.toml pins), self-contained with SQLite and OpenSSL inside.
@@ -454,7 +457,7 @@ ext-bridge-test: $(BRIDGE_DEPS)
 	@npm --prefix $(BRIDGE_DIR) test
 
 ## Install the most used Chrome Web Store extensions and the MV3 probe in parallel runs, and check they run and what a few do on a page (network; TOP=100 IDS=a,b SHARDS=6)
-ext-smoke: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+ext-smoke: vt-build stitch-build $(CORE_LIB) devtools-frontend $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(TEST_LOCK) node scripts/ext-smoke.mjs --top '$(or $(TOP),100)' --ids '$(IDS)' --shards '$(or $(SHARDS),6)'
 
 ## Unattended ext-smoke of the top 500 (TOP=1000 for every listed one); report in .derived.noindex/ext-smoke/report.txt, non-zero exit on a regression
@@ -466,7 +469,7 @@ ext-smoke-pr:
 	@$(MAKE) --no-print-directory ext-smoke SHARDS=2 IDS="$$(grep -v '^#' LiloTests/Extensions/smoke-sentinels.txt | cut -d' ' -f1 | paste -sd, -)"
 
 ## Sign Bitwarden from the store into a local Vaultwarden, fill and save a login, then relaunch on a changed prelude (store download)
-ext-e2e-passwords: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(VAULTWARDEN)
+ext-e2e-passwords: vt-build stitch-build $(CORE_LIB) devtools-frontend $(BRIDGE_STAMP) $(UI_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(VAULTWARDEN)
 	@security verify-cert -q -c $(VAULTWARDEN_CERT) -p ssl -s 127.0.0.1 >/dev/null 2>&1 \
 		|| { echo "make ext-e2e-passwords: no trusted, unexpired $(VAULTWARDEN_CERT): run make ext-e2e-passwords-trust once." >&2; exit 1; }
 	@NODE_EXTRA_CA_CERTS='$(abspath $(VAULTWARDEN_CERT))' $(TEST_LOCK) node scripts/ext-e2e-passwords.mjs '$(abspath $(VAULTWARDEN))' '$(abspath $(VAULTWARDEN_CERT))'
@@ -521,11 +524,11 @@ app: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_ST
 	@scripts/build-app.sh debug
 
 ## Install the release app to /Applications/Lilo.app, replacing the DMG's copy
-install: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+install: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh release install
 
 ## Install the debug app to ~/Applications/Lilo.app
-install-debug: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+install-debug: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh debug install
 
 ## Run the Debug xcodebuild directly
@@ -592,17 +595,17 @@ agent-eval-test:
 	@python3 -I bench/mcp/fixtures_test.py -q
 
 ## Build the UI bundle and create release artifacts
-release: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
+release: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
 	@scripts/build-app.sh release
 
 ## Build the UI bundle and notarize the release artifacts
-release-notarize: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
+release-notarize: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(if $(WEBKIT_FORK_URL),webkit-fork)
 	@scripts/build-app.sh release notarize
 
 # CI's release path: the UI is built or restored beforehand and the committed bridge bundles are checked
 # against bridge-src on main, so neither needs npm here.
 ## Archive and export the release app from the UI already built (CI)
-release-archive: release-media-stage vt-build stitch-build devtools-frontend $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(if $(WEBKIT_FORK_URL),webkit-fork)
+release-archive: release-media-stage vt-build stitch-build $(CORE_LIB) devtools-frontend $(CHROME_UI_ASSETS) $(NATIVE_STRINGS) $(if $(WEBKIT_FORK_URL),webkit-fork)
 	@scripts/build-app.sh release
 
 # dmgbuild writes the window layout into .DS_Store itself, so no Finder or AppleScript is involved.
@@ -638,29 +641,69 @@ devtools-frontend:
 	/bin/mv -f "$$out/devtools-frontend/front_end" Vendor/devtools-frontend && /bin/rm -rf "$$out" "$$zip"; \
 	echo $(DEVTOOLS_FRONTEND_SHA256) > $(DEVTOOLS_FRONTEND_STAMP)
 
-# Prelinked into one object that exports only lilo_*: StitchEmbed brings its own Rust std, and two in one binary clash.
-## Build lilo-core, Lilo's Rust stores, into Vendor/LiloCore.xcframework (universal, release) when its sources changed
+# Stitch's build inputs for $$arch, read from its source at $$stitch: the V8, WebRTC and ANGLE archives its Makefile pins
+# for it (V8_ARCHIVE_SHA256, WEBRTC_ARCHIVE_SHA256, ANGLE_ARCHIVE_SHA256 and their _X86_64), which must then be in
+# V8_ARCHIVE_DIR, WEBRTC_ARCHIVE_DIR and ANGLE_ARCHIVE_DIR, and ICU's data. V8_ARCHIVE_SHA256_X86_64 given to this make
+# names one for a commit that pins none. Without a pin, the v8 crate's prebuilt archive, which its build script refuses
+# for x86_64 on Apple silicon (it expects the arm64 checksum). The v8 crate publishes no binding for its sandbox on
+# macOS: as Stitch's Makefile does, both CPUs take the one of pointer compression alone, which differs only in what
+# Stitch does not read. No sccache: it serves the v8 crate from its cache without hashing the V8 archive bundled into
+# it, so a changed archive would not be linked.
+STITCH_ENV = v8=$$(sed -n '/^name = "v8"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' "$$stitch/Cargo.lock"); \
+	binding=$$(ls $${CARGO_HOME:-$$HOME/.cargo}/registry/src/*/v8-$$v8/gen/src_binding_ptrcomp_release_aarch64-apple-darwin.rs 2>/dev/null | head -1); \
+	if [ -n "$$binding" ]; then export RUSTY_V8_SRC_BINDING_PATH="$$binding"; \
+	else export RUSTY_V8_SRC_BINDING_URL=https://github.com/denoland/rusty_v8/releases/download/v$$v8/src_binding_ptrcomp_release_aarch64-apple-darwin.rs; fi; \
+	icu=$$(sed -n 's/^ICU_DATA_SHA256 := //p' "$$stitch/Makefile"); \
+	export STITCH_ICU_DATA=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/icudtl-$$icu.dat; \
+	pin=$$(sed -n "s/^V8_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" "$$stitch/Makefile"); \
+	[ $$arch = x86_64 ] && [ -z "$$pin" ] && pin='$(V8_ARCHIVE_SHA256_X86_64)'; \
+	unset RUSTY_V8_ARCHIVE RUSTY_V8_ARCHIVE_SHA256; \
+	if [ -n "$$pin" ]; then \
+		archive=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/librusty_v8-$$pin.a.gz; \
+		[ -f "$$archive" ] || { echo "make: no V8 archive $$archive: run make v8-archive in a Stitch checkout at $(STITCH_COMMIT)." >&2; exit 1; }; \
+		export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$pin"; \
+	fi; \
+	rtc=$$(sed -n "s/^WEBRTC_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" "$$stitch/Makefile"); \
+	export STITCH_WEBRTC_ARCHIVE=$${WEBRTC_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/webrtc}/webrtc-$$rtc.tar.gz; \
+	angle=$$(sed -n "s/^ANGLE_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" "$$stitch/Makefile"); \
+	export STITCH_ANGLE_ARCHIVE=$${ANGLE_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/angle}/angle-$$angle.tar.gz; \
+	export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) RUSTC_WRAPPER='$(abspath scripts/stitch-rustc.sh)'
+
+# Cargo.toml's Stitch rev is STITCH_COMMIT, which the helpers come from; $$stitch is the source cargo builds the engine from.
+CORE_CONFIG := $(if $(wildcard .cargo/config.local.toml),--config .cargo/config.local.toml)
+CORE_STITCH = command -v cargo >/dev/null || { echo "make: Lilo's Rust needs rustup (https://rustup.rs)." >&2; exit 1; }; \
+	[ "$$(grep -o 'rev = "[0-9a-f]*"' Cargo.toml | sort -u)" = 'rev = "$(STITCH_COMMIT)"' ] \
+		|| { echo "make: Cargo.toml's Stitch rev is not STITCH_COMMIT ($(STITCH_COMMIT)): change them together." >&2; exit 1; }; \
+	set -e; export CARGO_TARGET_DIR='$(CORE_TARGET_DIR)'; \
+	stitch=$$(cargo metadata --format-version 1 --locked $(CORE_CONFIG) | grep -o '"manifest_path":"[^"]*/crates/stitch-embed/Cargo.toml"' \
+		| sed 's|^"manifest_path":"||; s|/crates/stitch-embed/Cargo.toml"$$||')
+
+# One cargo link unit, lilo-core and the engine, in Stitch's embed profile: one Rust std, one library exporting stitch_*
+# and lilo_*.
+## Build lilo-core and the engine into Vendor/LiloCore.xcframework (STITCH_ARCHS) when their sources changed
 core-build: $(CORE_LIB)
 
 $(CORE_LIB): $(CORE_SOURCES)
-	@command -v cargo >/dev/null || { echo "make core-build: Lilo's stores are Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
-	MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) cargo build -p lilo-core --release --locked -q --target aarch64-apple-darwin --target x86_64-apple-darwin \
-		&& mkdir -p build/lilo-core && for arch in arm64:aarch64 x86_64:x86_64; do \
-			xcrun ld -r -arch $${arch%%:*} -platform_version macos $(STITCH_DEPLOYMENT_TARGET) $(STITCH_DEPLOYMENT_TARGET) -force_load target/$${arch#*:}-apple-darwin/release/liblilo_core.a -exported_symbol '_lilo_*' -o build/lilo-core/$${arch%%:*}.o \
-			&& xcrun libtool -static -o build/lilo-core/$${arch%%:*}.a build/lilo-core/$${arch%%:*}.o || exit 1; \
-		done && lipo -create build/lilo-core/arm64.a build/lilo-core/x86_64.a -output build/lilo-core/liblilo_core.a \
-		&& /bin/rm -rf Vendor/LiloCore.xcframework \
-		&& xcodebuild -create-xcframework -library build/lilo-core/liblilo_core.a -headers crates/lilo-core/include -output Vendor/LiloCore.xcframework >/dev/null
+	@$(CORE_STITCH); \
+	for arch in $(STITCH_ARCHS); do \
+		($(STITCH_ENV); cargo rustc -p lilo-core --profile embed --locked $(CORE_CONFIG) --crate-type staticlib --target $$arch-apple-darwin); \
+	done; \
+	mkdir -p build/lilo-core; \
+	lipo -create $(foreach arch,$(STITCH_ARCHS),'$(CORE_TARGET_DIR)/$(arch)-apple-darwin/embed/liblilo_core.a') -output build/lilo-core/liblilo_core.a; \
+	/bin/rm -rf Vendor/LiloCore.xcframework; \
+	xcodebuild -create-xcframework -library build/lilo-core/liblilo_core.a -headers crates/lilo-core/include -output Vendor/LiloCore.xcframework >/dev/null
 
 ## Check Lilo's Rust: formatting, clippy with warnings as errors, and tests
 core-test:
-	@cargo fmt --check && cargo clippy --locked --all-targets -q -- -D warnings && cargo test --locked -q
+	@$(CORE_STITCH); arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV); \
+	cargo fmt --check && cargo clippy --locked $(CORE_CONFIG) --all-targets -q -- -D warnings && cargo test --locked $(CORE_CONFIG) -q
 
 # A no-op once the stamp matches STITCH_COMMIT. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
 # pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.
-## Download Stitch's prebuilt universal embedding library (Vendor/StitchEmbed) for the pinned STITCH_COMMIT
+# The archive's library is not linked: core-build builds the engine with Lilo's Rust.
+## Download Stitch's prebuilt helper programs, header and Swift SDK (Vendor/StitchEmbed) for the pinned STITCH_COMMIT
 stitch-build:
-	@[ "$$(cat $(STITCH_STAMP) 2>/dev/null)" = "$(STITCH_COMMIT)" ] && [ -f Vendor/StitchEmbed/lib/libstitch_embed.a ] && [ -f Vendor/StitchEmbed/sdk/swift/Package.swift ] && exit 0; \
+	@[ "$$(cat $(STITCH_STAMP) 2>/dev/null)" = "$(STITCH_COMMIT)" ] && [ -f Vendor/StitchEmbed/sdk/swift/Package.swift ] && exit 0; \
 	{ [ "$(STITCH_FROM_SOURCE)" = 1 ] || [ -z "$(STITCH_EMBED_SHA256)" ]; } && exec $(MAKE) --no-print-directory stitch-build-source; \
 	zip=build/StitchEmbed-$(STITCH_COMMIT).zip; mkdir -p build Vendor; \
 	if ! curl -fsSL --retry 2 -o "$$zip" "$(STITCH_EMBED_URL)"; then \
@@ -672,18 +715,12 @@ stitch-build:
 		echo "make stitch-build: $(STITCH_EMBED_URL) has sha256 $$(shasum -a 256 "$$zip" | cut -d' ' -f1), not STITCH_EMBED_SHA256, building it from source instead." >&2; \
 		/bin/rm -f "$$zip"; exec $(MAKE) --no-print-directory stitch-build-source; \
 	fi; \
-	/bin/rm -rf Vendor/StitchEmbed && unzip -q "$$zip" -d Vendor && /bin/rm -f "$$zip" && echo $(STITCH_COMMIT) > $(STITCH_STAMP)
+	/bin/rm -rf Vendor/StitchEmbed && unzip -q "$$zip" -d Vendor && /bin/rm -rf "$$zip" Vendor/StitchEmbed/lib && echo $(STITCH_COMMIT) > $(STITCH_STAMP)
 
-# STITCH_DIR is a Stitch checkout given to this build: a clean one is checked out at STITCH_COMMIT. Each architecture links
-# the V8 and ANGLE archives Stitch's Makefile pins for it (V8_ARCHIVE_SHA256, ANGLE_ARCHIVE_SHA256 and their _X86_64), which must then be in
-# V8_ARCHIVE_DIR and ANGLE_ARCHIVE_DIR; V8_ARCHIVE_SHA256_X86_64 given to this make names one for a commit that pins none. Without a pin, the
-# v8 crate's prebuilt archive, which its build script refuses for x86_64 on Apple silicon (it expects the arm64 checksum). Stitch's `embed` profile unwinds, turning an
-# engine panic into an error code where `release` would abort the app. Each build takes one of Stitch's build slots
-# when STITCH_BUILD_SLOTS names their directory. No sccache: it serves the v8 crate from its cache without hashing the
-# V8 archive bundled into it, so a changed archive would not be linked. The v8 crate publishes no binding for its sandbox
-# on macOS: as Stitch's Makefile does, both CPUs take the one of pointer compression alone, which differs only in what
-# Stitch does not read. Each program takes the name Activity Monitor shows for its processes: its executable's file name.
-## Build Stitch's universal embedding library from STITCH_DIR at STITCH_COMMIT with cargo, instead of downloading it
+# STITCH_DIR is a Stitch checkout given to this build: a clean one is checked out at STITCH_COMMIT. Each build takes one
+# of Stitch's build slots when STITCH_BUILD_SLOTS names their directory. Each program takes the name Activity Monitor
+# shows for its processes: its executable's file name.
+## Build Stitch's helper programs from STITCH_DIR at STITCH_COMMIT with cargo, instead of downloading them
 stitch-build-source:
 	@command -v cargo >/dev/null || { echo "make stitch-build-source: building Stitch needs Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
 	git -C '$(STITCH_DIR)' cat-file -e '$(STITCH_COMMIT)^{commit}' 2>/dev/null \
@@ -693,35 +730,13 @@ stitch-build-source:
 	set -e; git -C '$(STITCH_DIR)' -c advice.detachedHead=false checkout --quiet --detach $(STITCH_COMMIT); \
 	(cd '$(STITCH_DIR)' && rustup target list --installed | grep -qx x86_64-apple-darwin) \
 		|| { echo "make stitch-build-source: run 'rustup target add aarch64-apple-darwin x86_64-apple-darwin' in $(STITCH_DIR)." >&2; exit 1; }; \
-	target='$(abspath $(or $(STITCH_TARGET_DIR),$(STITCH_DIR)/target))'; \
+	target='$(abspath $(or $(STITCH_TARGET_DIR),$(STITCH_DIR)/target))'; stitch='$(STITCH_DIR)'; \
 	slot=; [ -x '$(STITCH_DIR)/scripts/build-slot.sh' ] && slot=scripts/build-slot.sh; \
-	v8=$$(sed -n '/^name = "v8"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' '$(STITCH_DIR)/Cargo.lock'); \
-	binding=$$(ls $${CARGO_HOME:-$$HOME/.cargo}/registry/src/*/v8-$$v8/gen/src_binding_ptrcomp_release_aarch64-apple-darwin.rs 2>/dev/null | head -1); \
-	if [ -n "$$binding" ]; then export RUSTY_V8_SRC_BINDING_PATH="$$binding"; \
-	else export RUSTY_V8_SRC_BINDING_URL=https://github.com/denoland/rusty_v8/releases/download/v$$v8/src_binding_ptrcomp_release_aarch64-apple-darwin.rs; fi; \
-	icu=$$(sed -n 's/^ICU_DATA_SHA256 := //p' '$(STITCH_DIR)/Makefile'); \
-	export STITCH_ICU_DATA=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/icudtl-$$icu.dat; \
 	for arch in $(STITCH_ARCHS); do \
-		pin=$$(sed -n "s/^V8_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
-		[ $$arch = x86_64 ] && [ -z "$$pin" ] && pin='$(V8_ARCHIVE_SHA256_X86_64)'; \
-		unset RUSTY_V8_ARCHIVE RUSTY_V8_ARCHIVE_SHA256; \
-		if [ -n "$$pin" ]; then \
-			archive=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/librusty_v8-$$pin.a.gz; \
-			[ -f "$$archive" ] || { echo "make stitch-build-source: no V8 archive $$archive: run make v8-archive in $(STITCH_DIR)." >&2; exit 1; }; \
-			export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$pin"; \
-		fi; \
-		rtc=$$(sed -n "s/^WEBRTC_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
-		export STITCH_WEBRTC_ARCHIVE=$${WEBRTC_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/webrtc}/webrtc-$$rtc.tar.gz; \
-		angle=$$(sed -n "s/^ANGLE_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
-		export STITCH_ANGLE_ARCHIVE=$${ANGLE_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/angle}/angle-$$angle.tar.gz; \
-		(cd '$(STITCH_DIR)' && export CARGO_BUILD_JOBS=$${CARGO_BUILD_JOBS:-4} CARGO_TARGET_DIR="$$target" MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) \
-			RUSTC_WRAPPER='$(abspath scripts/stitch-rustc.sh)' \
-			&& $$slot cargo rustc -p stitch-embed --profile embed --locked --features hosted --crate-type staticlib --target $$arch-apple-darwin \
-			&& $$slot cargo build -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu --profile embed --locked --target $$arch-apple-darwin); \
+		(cd "$$stitch"; $(STITCH_ENV); export CARGO_TARGET_DIR="$$target"; \
+			$$slot cargo build -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu --profile embed --locked --target $$arch-apple-darwin); \
 	done; \
-	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/lib Vendor/StitchEmbed/include Vendor/StitchEmbed/bin; \
-	lipo -create $(foreach arch,$(STITCH_ARCHS),"$$target/$(arch)-apple-darwin/embed/libstitch_embed.a") \
-		-output Vendor/StitchEmbed/lib/libstitch_embed.a; \
+	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/include Vendor/StitchEmbed/bin; \
 	for program in 'stitch-helper:Lilo Web Content' 'stitch-media:Lilo Media' 'stitch-rtc:Lilo WebRTC' 'stitch-gpu:Lilo GPU'; do \
 		lipo -create $(foreach arch,$(STITCH_ARCHS),"$$target/$(arch)-apple-darwin/embed/$${program%%:*}") \
 			-output "Vendor/StitchEmbed/bin/$${program#*:}"; \

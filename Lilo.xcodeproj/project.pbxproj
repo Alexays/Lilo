@@ -1627,8 +1627,8 @@
 				0686B8F23554B02148FBF17F /* GRDB in Frameworks */,
 				A7C3521F1A11BB99EC51F337 /* Sparkle in Frameworks */,
 				2B93CF084638B110FA2ACAD8 /* Stitch in Frameworks */,
-				1F490AAACE5908EA3D543088 /* GhosttyVt.xcframework in Frameworks */,
 				46EFA14A8C5721AAC0D51F8B /* LiloCore.xcframework in Frameworks */,
+				1F490AAACE5908EA3D543088 /* GhosttyVt.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4147,7 +4147,7 @@
 				);
 				LILO_APP_NAME = "Lilo Debug";
 				LILO_BUNDLE_ID_SUFFIX = .debug;
-				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv";
+				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -Wl,-ignore_auto_link_library,stitch_embed -framework CoreText -liconv";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;
@@ -4210,7 +4210,7 @@
 					"@executable_path/../Frameworks",
 				);
 				LILO_APP_NAME = Lilo;
-				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv";
+				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -Wl,-ignore_auto_link_library,stitch_embed -framework CoreText -liconv";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;

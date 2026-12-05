@@ -74,3 +74,4 @@ lilo-ui/public/release-media/*
 
 # Cargo
 /target/
+.cargo/config.local.toml

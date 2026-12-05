@@ -1,0 +1,8 @@
+[net]
+# Stitch is a private repository: git's own credentials fetch it.
+git-fetch-with-cli = true
+
+[env]
+# Stitch's own build setting (its .cargo/config.toml), which a dependency's config does not carry: aws-lc seeds its
+# DRBG from the operating system instead of CPU jitter entropy, whose start-up sampling delays the first TLS connection.
+AWS_LC_SYS_NO_JITTER_ENTROPY = "1"

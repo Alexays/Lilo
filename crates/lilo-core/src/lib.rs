@@ -8,6 +8,8 @@ use std::path::Path;
 use std::ptr;
 
 use lilo_store::settings::Settings;
+// Linked for its C interface, which the app calls through the same static library.
+use stitch_embed as _;
 
 #[derive(Debug)]
 pub struct LiloSettings(Settings);

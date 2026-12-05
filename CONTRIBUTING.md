@@ -27,7 +27,7 @@ extensions.
 | Changie | 1.26.0 (downloaded by Make) | release notes and app versioning |
 | SwiftLint, XcodeGen | 0.65.0 and 2.46.0 (downloaded by Make) | `make validate` and `make project-sync` |
 | Zig | 0.16.x (`brew install zig`) | only `make vt-build-source`, which compiles libghostty-vt instead of downloading it |
-| Rust | rustup (`rust-toolchain.toml` pins the version and both macOS targets) | building the app: Lilo's stores in `crates/` (`make core-build`), and `make stitch-build-source`, which compiles Stitch's library from a Stitch checkout instead of downloading it |
+| Rust | rustup (`rust-toolchain.toml` pins the version and both macOS targets) | building the app: Lilo's stores in `crates/` and the Stitch engine, one static library (`make core-build`), and `make stitch-build-source`, which compiles Stitch's helper programs from a Stitch checkout instead of downloading them |
 
 Python 3 comes with Xcode. No Apple Developer account is needed.
 
@@ -46,10 +46,13 @@ open build/debug/export/Lilo.app
 in place. It downloads libghostty-vt, the terminal library, prebuilt for the pinned Ghostty commit
 and checked against the sha256 in the `Makefile`; `make vt-build-source` (or `VT_FROM_SOURCE=1`)
 compiles it with Zig instead, which is also what happens, with a message, when the download is
-not available. Stitch's embedding library, which draws the interface, comes the same way:
-`make stitch-build` downloads it for the pinned `STITCH_COMMIT` and checks it against
-`STITCH_EMBED_SHA256`, and `make stitch-build-source` (or `STITCH_FROM_SOURCE=1`) compiles both
-architectures from a Stitch checkout (`STITCH_DIR`, `../Stitch` by default). `make install-debug`
+not available. Stitch, the engine that draws the interface, is a git dependency of `crates/` at the
+pinned `STITCH_COMMIT`: `make core-build` links it with Lilo's Rust into one library, in a cargo
+target directory every worktree shares (`CORE_TARGET_DIR`), and a git-ignored
+`.cargo/config.local.toml` can `[patch]` it with a local Stitch checkout. Its helper programs come
+like libghostty-vt: `make stitch-build` downloads them and checks them against
+`STITCH_EMBED_SHA256`, and `make stitch-build-source` (or `STITCH_FROM_SOURCE=1`) compiles them
+from a Stitch checkout (`STITCH_DIR`, `../Stitch` by default). `make install-debug`
 installs the Debug build into `~/Applications`, and `make install` a Release build into
 `/Applications`.
 

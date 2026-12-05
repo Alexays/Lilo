@@ -121,7 +121,17 @@ jobs:
       - name: Download libghostty-vt
         run: make vt-build
 
-      # The universal library Stitch publishes for STITCH_COMMIT, checked against STITCH_EMBED_SHA256.
+      # Lilo's Rust and the engine, which make core-build links: one cargo target directory per STITCH_COMMIT.
+      - name: Read the Stitch commit
+        id: stitch
+        run: echo "commit=$(sed -n 's/^STITCH_COMMIT := //p' Makefile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/lilo
+          key: lilo-core-${{ steps.stitch.outputs.commit }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: lilo-core-${{ steps.stitch.outputs.commit }}-
+
+      # The helper programs Stitch publishes for STITCH_COMMIT, checked against STITCH_EMBED_SHA256.
       - name: Download Stitch
         run: make stitch-build
 

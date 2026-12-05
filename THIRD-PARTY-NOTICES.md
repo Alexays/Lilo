@@ -30,9 +30,9 @@ Declared in `project.yml` and `Package.swift`, pinned in `Package.resolved`.
 
 ## Stitch
 
-- Built from the Stitch commit pinned in the `Makefile` (`make stitch-build` downloads that build,
-  `make stitch-build-source` compiles it) (https://github.com/Alexays/Stitch) and linked statically
-  into Lilo: it draws Lilo's interface
+- Built from the Stitch commit pinned in the `Makefile` (https://github.com/Alexays/Stitch): `make core-build`
+  compiles the engine and links it statically into Lilo, where it draws Lilo's interface; `make stitch-build`
+  downloads its helper programs, which `make stitch-build-source` compiles
 - License: Mozilla Public License 2.0; the source of every file of that commit is at the link above
 - Links V8 (BSD-3-Clause) with its components, Stylo (MPL-2.0) and the other crates its own
   `THIRD-PARTY-NOTICES.md` lists, which the download carries next to its `LICENSE`

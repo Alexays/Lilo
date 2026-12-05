@@ -37,7 +37,7 @@ if ioreg -n Root -d1 -a | grep -A1 CGSSessionScreenIsLocked | grep -q '<true/>';
 fi
 
 if $BUILD; then
-    make -C "$ROOT" vt-build ui-build >/dev/null
+    make -C "$ROOT" vt-build ui-build core-build >/dev/null
     # Ad-hoc signed: library validation would reject the embedded Sparkle.framework under the hardened runtime.
     # This Mac's architecture only: a bench measures it alone, and the build takes half the time.
     # Its own bundle id: automation that resolves the app by id never reaches the installed Lilo.

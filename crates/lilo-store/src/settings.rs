@@ -13,6 +13,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::thread::JoinHandle;
 
+use stitch_sdk::{replace_file, sync};
+
 const REMOVED: u32 = u32::MAX;
 /// A log under this many bytes never folds: a few dozen changes cost less appended than rewritten.
 const FOLD_FLOOR: usize = 4096;
@@ -201,7 +203,7 @@ impl Writer {
             self.pending.clear();
         }
         if let Some(bytes) = snapshot {
-            replace_file(&self.snapshot, &bytes)?;
+            replace_file(&self.snapshot, &[&bytes], true)?;
             self.log.set_len(0)?;
             sync(&self.log)?;
             self.snapshot_len = bytes.len();
@@ -247,25 +249,6 @@ fn encode(out: &mut Vec<u8>, key: &str, value: Option<&str>) {
     out.extend_from_slice(&value.map_or(REMOVED, length).to_le_bytes());
     out.extend_from_slice(key.as_bytes());
     out.extend_from_slice(value.unwrap_or_default().as_bytes());
-}
-
-// stitch-sys's replace_file and sync, which stitch-sdk re-exports, once lilo-core links the engine through cargo.
-fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let part = path.with_extension("part");
-    let written = File::create(&part)
-        .and_then(|mut file| {
-            file.write_all(bytes)?;
-            sync(&file)
-        })
-        .and_then(|()| std::fs::rename(&part, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    written
-}
-
-fn sync(file: &File) -> io::Result<()> {
-    file.sync_data()
 }
 
 #[cfg(test)]

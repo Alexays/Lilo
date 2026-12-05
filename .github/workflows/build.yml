@@ -215,6 +215,15 @@ jobs:
             !.derived.noindex/xcode/Logs
           key: deriveddata-debug-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
           restore-keys: deriveddata-debug-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
+      # Lilo's Rust and the engine, which make core-build links: one cargo target directory per STITCH_COMMIT.
+      - name: Read the Stitch commit
+        id: stitch
+        run: echo "commit=$(sed -n 's/^STITCH_COMMIT := //p' Makefile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/lilo
+          key: lilo-core-${{ steps.stitch.outputs.commit }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: lilo-core-${{ steps.stitch.outputs.commit }}-
       - run: make swiftlint
         if: matrix.shard == 1
       # swift-test builds Debug itself.
@@ -293,6 +302,15 @@ jobs:
             !.derived.noindex/build-app/Logs
           key: deriveddata-release-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
           restore-keys: deriveddata-release-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
+      # Lilo's Rust and the engine, which make core-build links: one cargo target directory per STITCH_COMMIT.
+      - name: Read the Stitch commit
+        id: stitch
+        run: echo "commit=$(sed -n 's/^STITCH_COMMIT := //p' Makefile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/lilo
+          key: lilo-core-${{ steps.stitch.outputs.commit }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: lilo-core-${{ steps.stitch.outputs.commit }}-
       - run: make release-archive
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

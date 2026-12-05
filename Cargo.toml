@@ -57,6 +57,32 @@ debug = false
 [profile.dev.package."*"]
 opt-level = 3
 
-[profile.release]
-lto = "thin"
-codegen-units = 16
+# The library make core-build links into the app, Stitch's own: a panic unwinds to the C boundary, which turns it into a status.
+[profile.embed]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+
+# Stitch at the Makefile's STITCH_COMMIT, which make checks every rev below against. A local Stitch checkout
+# replaces it through a [patch] in the git-ignored .cargo/config.local.toml.
+[workspace.dependencies]
+stitch-embed = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe", features = ["hosted"] }
+stitch-sdk = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+
+# Stitch's own patches of its dependencies: cargo applies only the root workspace's.
+[patch.crates-io]
+cssparser = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+glifo = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+harfrust = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+parley = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+parley_engine = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+rayon-core = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+selectors = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+stylo = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+url = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+vello_common = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+vello_cpu = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+web_atoms = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+wgpu = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
+zune-jpeg = { git = "https://github.com/Alexays/Stitch.git", rev = "bc04c92a2d9605b3b8c28f72e430f640aba49cbe" }
