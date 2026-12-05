@@ -48,7 +48,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
 # makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := a84e15e464379ca8e21dc636266004155080311d
+STITCH_COMMIT := 59cae1f3c35666642c48ccca2b17327afe60b71f
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
@@ -699,6 +699,8 @@ stitch-build-source:
 	binding=$$(ls $${CARGO_HOME:-$$HOME/.cargo}/registry/src/*/v8-$$v8/gen/src_binding_ptrcomp_release_aarch64-apple-darwin.rs 2>/dev/null | head -1); \
 	if [ -n "$$binding" ]; then export RUSTY_V8_SRC_BINDING_PATH="$$binding"; \
 	else export RUSTY_V8_SRC_BINDING_URL=https://github.com/denoland/rusty_v8/releases/download/v$$v8/src_binding_ptrcomp_release_aarch64-apple-darwin.rs; fi; \
+	icu=$$(sed -n 's/^ICU_DATA_SHA256 := //p' '$(STITCH_DIR)/Makefile'); \
+	export STITCH_ICU_DATA=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/icudtl-$$icu.dat; \
 	for arch in $(STITCH_ARCHS); do \
 		pin=$$(sed -n "s/^V8_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
 		[ $$arch = x86_64 ] && [ -z "$$pin" ] && pin='$(V8_ARCHIVE_SHA256_X86_64)'; \
