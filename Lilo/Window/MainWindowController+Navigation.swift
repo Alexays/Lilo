@@ -529,12 +529,16 @@ extension MainWindowController: WKWebViewTab.Delegate {
         bridgeRouter.send(latest: "hoveredLinkChanged", data: ["href": href])
     }
 
-    /// `host` is what the content blocker's allowed sites hold; `site`, the registrable domain a repeat is told by.
     func tab(_ tab: WKWebViewTab, didChangeResponsive responsive: Bool) {
-        guard pagePopups[tab.id] == nil, littleWindows[tab.id] == nil else { return }
-        let host = tab.currentURL?.host()?.lowercased() ?? ""
+        sendPageResponsiveness(tabId: tab.id, url: tab.currentURL, responsive: responsive)
+    }
+
+    /// `host` is what the content blocker's allowed sites hold; `site`, the registrable domain a repeat is told by.
+    func sendPageResponsiveness(tabId: UUID, url: URL?, responsive: Bool) {
+        guard pagePopups[tabId] == nil, littleWindows[tabId] == nil else { return }
+        let host = url?.host()?.lowercased() ?? ""
         bridgeRouter.send(event: "pageResponsivenessChanged", data: [
-            "tabId": tab.id.uuidString,
+            "tabId": tabId.uuidString,
             "responsive": responsive,
             "host": host.hasPrefix("www.") ? String(host.dropFirst(4)) : host,
             "site": host.isEmpty ? "" : CookiesBridgeHandler.registrableDomain(of: host)

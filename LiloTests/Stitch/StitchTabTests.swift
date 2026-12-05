@@ -647,6 +647,34 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(back, "Try Again loads the page")
     }
 
+    /// A helper that answers nothing for the engine's 30 s is unresponsive; Reload ends it and loads the page in a new one.
+    func testReloadEndsAnUnresponsiveHelperAndLoadsInANewOne() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = try await makeInterfaceWindow(showing: space.id)
+        defer { controller.window?.orderOut(nil) }
+        let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(context.stitchTabs.view(for: tab.id))
+        var pid = 0
+        let loaded = await pollUntil {
+            pid = view.page?.helperPid ?? 0
+            return pid > 0 && view.page?.paint.load ?? 0 > 0
+        }
+        XCTAssertTrue(loaded)
+
+        XCTAssertEqual(kill(pid_t(pid), SIGSTOP), 0)
+        defer { kill(pid_t(pid), SIGCONT) }
+        try click(view, x: 10, y: 10)
+        let hung = await pollUntil(timeout: 45) { view.isUnresponsive }
+        XCTAssertTrue(hung)
+
+        view.reload()
+        XCTAssertFalse(view.isUnresponsive)
+        let reloaded = await pollUntil { (view.page?.helperPid ?? 0) > 0 && view.page?.helperPid != pid && view.page?.paint.load ?? 0 > 0 }
+        XCTAssertTrue(reloaded, "the page loads again in a new helper")
+    }
+
     /// A helper that dies off screen leaves its page lost, and it loads again once its tab is shown.
     func testAHelperKilledOffScreenLoadsItsPageAgainWhenShown() async throws {
         let context = browserContext.context

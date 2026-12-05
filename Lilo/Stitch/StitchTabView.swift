@@ -24,6 +24,8 @@ final class StitchTabView: NSView {
     /// The helper ended off screen, or again within the restrike window: the error page shows instead of its last frame
     /// until the page loads again.
     private(set) var isPageLost = false
+    /// The helper has not answered for 30 s (the engine's wait): the page's hang card offers to wait or reload.
+    private(set) var isUnresponsive = false
     /// When the page last loaded again after its helper ended: a second end within the restrike window leaves it lost.
     private var lastEndAt: Date?
     /// The tab state last given to the page's extensions, so an unchanged one is not sent again.
@@ -66,6 +68,8 @@ final class StitchTabView: NSView {
     var onIcons: ((StitchTabView, [StitchHostedPage.Icon]) -> Void)?
     /// A find's result: its query, its number of matches and the active one's ordinal from 1.
     var onFind: ((StitchTabView, _ query: String, _ matches: Int, _ active: Int) -> Void)?
+    /// The page stopped or started answering again: true when it answers.
+    var onResponsive: ((StitchTabView, Bool) -> Void)?
     /// The last find's query, kept past the find bar's closing for Find Next.
     private(set) var findQuery = ""
     private var findsCase = false
@@ -184,6 +188,7 @@ final class StitchTabView: NSView {
             page = try make()
             StartupMetrics.markOnce("stitchPageCreated")
             failure = ""
+            isPageLost = false
             page?.tab = self
             unsafe page?.onUpdate = { [weak self] update in unsafe self?.pageDidUpdate(update) }
         } catch {
@@ -217,9 +222,23 @@ final class StitchTabView: NSView {
         run { try page?.go(1) }
     }
 
+    /// A hung page never answers a reload: it ends, and a new page loads its URL.
     func reload() {
         dismissModalDialogs()
-        run { try page?.reload() }
+        if isUnresponsive { endHungPage() }
+        guard let page else { return url.map(load) ?? () }
+        run { try page.reload() }
+    }
+
+    /// Ends the page whose helper stopped answering, and its helper with it: the tab shows as lost until it loads again.
+    private func endHungPage() {
+        endAgentSession()
+        page = nil
+        devTools?.close()
+        isUnresponsive = false
+        isPageLost = true
+        onResponsive?(self, true)
+        onChange?(self)
     }
 
     func stopLoading() {
@@ -389,7 +408,7 @@ final class StitchTabView: NSView {
     func reloadIfLost() {
         guard isPageLost, lastEndAt.map({ Date().timeIntervalSince($0) >= WKWebViewTab.contentTerminationRestrikeWindow }) ?? true else { return }
         lastEndAt = Date()
-        run { try page?.reload() }
+        reload()
     }
 
     /// Takes what the page's update told: its state, then the requests and notices it brings, then arms a frame if the
@@ -401,6 +420,12 @@ final class StitchTabView: NSView {
         if unsafe update.changed & UInt32(STITCH_CHANGED_ERROR) != 0 {
             if page.hasEnded { unsafe pageDidEnd(page, reason: update.error.code) } else { isPageLost = false }
             if unsafe update.not_restored != 0, session.identifier.hasPrefix("persistent:") { unsafe logNotRestored(update.not_restored) }
+            if unsafe update.unresponsive != isUnresponsive {
+                isUnresponsive = unsafe update.unresponsive
+                // Off screen nobody can reload it: a page stuck in a loop would burn a core until its tab closes.
+                if isUnresponsive, unsafe embedder == nil && window == nil { return endHungPage() }
+                onResponsive?(self, !isUnresponsive)
+            }
         }
         let next = (
             url: page.url.isEmpty ? url : URL(string: page.url) ?? url, title: page.title, loading: page.isLoading, progress: Double(page.progress),
