@@ -56,7 +56,8 @@ DEVTOOLS_FRONTEND_REVISION := 1751934
 DEVTOOLS_FRONTEND_SHA256 := 8a788d2a61323e58b974b751071d781d358c64e4c6e7f1e54519c51de8cd073a
 DEVTOOLS_FRONTEND_STAMP := Vendor/.devtools-frontend-sha256
 # stitch-build-source's Stitch checkout, and cargo's target directory (empty: the checkout's own target/).
-STITCH_DIR ?= ../Stitch
+# Next to the main checkout's folder, so a worktree finds the same Stitch.
+STITCH_DIR ?= $(abspath $(shell git rev-parse --path-format=absolute --git-common-dir)/../../Stitch)
 STITCH_TARGET_DIR ?=
 # The app's minimum macOS (project.yml): the library's C objects otherwise target the build machine's macOS.
 STITCH_DEPLOYMENT_TARGET := $(shell sed -n 's/^ *macOS: "\(.*\)"$$/\1/p' project.yml)
