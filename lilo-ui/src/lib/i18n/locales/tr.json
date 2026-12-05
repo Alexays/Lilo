@@ -1533,9 +1533,9 @@
 		"usePassword": "Parola kullan"
 	},
 	"pageHang": {
+		"stuck": "{seconds} sn'dir takılı",
 		"title": "{host} yanıt vermiyor",
 		"message": "Bekleyebilir veya yeniden yükleyebilirsiniz. Diğer sekmeleriniz çalışmaya devam ediyor.",
-		"stuckFor": "{seconds} sn boyunca takıldı. Diğer sekmeleriniz çalışmaya devam ediyor.",
 		"reload": "Yeniden Yükle",
 		"wait": "Bekle",
 		"closeTab": "Sekmeyi Kapat",
@@ -1563,8 +1563,10 @@
 		"degraded": "{name} alanının sekmeleri geri yüklenemedi. Bir yedek kopya saklandı."
 	},
 	"tabShare": {
+		"youreSharing": "{title} paylaşılıyor",
+		"sharedWith": "{host} ile paylaşılıyor",
+		"stop": "Durdur",
 		"title": "{origin} bir sekme paylaşmak istiyor",
-		"pickTab": "Paylaşılacak sekmeyi seçin",
 		"noTabs": "Paylaşılacak açık sekme yok",
 		"shareSystem": "Pencere veya ekran...",
 		"search": "Sekmelerde ara",
@@ -1675,6 +1677,8 @@
 		"moveToAnotherSpace": "Başka alana taşı"
 	},
 	"errorPage": {
+		"riskPrompt": "Riski anlıyor musunuz?",
+		"details": "Ayrıntılar",
 		"serverNotFound": "Sunucu Bulunamadı",
 		"timedOut": "Bağlantı Zaman Aşımına Uğradı",
 		"noInternet": "İnternet Bağlantısı Yok",
@@ -1858,15 +1862,6 @@
 			},
 			"extensions": "Yeniden yüklenecek genişletmeler",
 			"run": "İçe Aktar",
-			"summary": "İçe aktarılacaklar: {list}.",
-			"change": "Değiştir",
-			"item": {
-				"bookmarks": "yer imleri",
-				"tabs": "açık sekmeler",
-				"history": "geçmiş",
-				"cookies": "oturum açma bilgileriniz",
-				"extensions": "uzantılar"
-			},
 			"running": "İçe aktarılıyor..."
 		},
 		"passwords": {
@@ -1899,8 +1894,7 @@
 			"dark": "Koyu",
 			"tabs": "Sekmeler",
 			"color": "Renk",
-			"essentials": "Temel ayarlar",
-			"look": "Görünüm"
+			"essentials": "Temel ayarlar"
 		},
 		"essentials": {
 			"blocker": "Reklamları ve izleyicileri engelle",
@@ -1931,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Lilo'ya hoş geldiniz.",
-			"imported": "Verileriniz burada: {list}.",
-			"agents": "Ajanlarınız bağlanabilir.",
-			"done": "Bitti"
+			"agents": "Ajanlarınız bağlanabilir."
 		}
 	},
 	"historyPage": {

@@ -1533,9 +1533,9 @@
 		"usePassword": "Usa password"
 	},
 	"pageHang": {
+		"stuck": "Bloccata da {seconds} s",
 		"title": "{host} non risponde",
 		"message": "Puoi attendere o ricaricarla. Le altre schede continuano a funzionare.",
-		"stuckFor": "Bloccato da {seconds} s. Le altre schede continuano a funzionare.",
 		"reload": "Ricarica",
 		"wait": "Attendi",
 		"closeTab": "Chiudi scheda",
@@ -1563,8 +1563,10 @@
 		"degraded": "Impossibile ripristinare le schede dello spazio {name}. È stata conservata una copia di backup."
 	},
 	"tabShare": {
+		"youreSharing": "Stai condividendo {title}",
+		"sharedWith": "Condiviso con {host}",
+		"stop": "Interrompi",
 		"title": "{origin} vuole condividere una scheda",
-		"pickTab": "Scegli una scheda da condividere",
 		"noTabs": "Nessuna scheda aperta da condividere",
 		"shareSystem": "Finestra o schermo...",
 		"search": "Cerca schede",
@@ -1675,6 +1677,8 @@
 		"moveToAnotherSpace": "Sposta in un altro spazio"
 	},
 	"errorPage": {
+		"riskPrompt": "Conosci il rischio?",
+		"details": "Dettagli",
 		"serverNotFound": "Server non trovato",
 		"timedOut": "Connessione scaduta",
 		"noInternet": "Nessuna connessione a internet",
@@ -1858,15 +1862,6 @@
 			},
 			"extensions": "Estensioni da reinstallare",
 			"run": "Importa",
-			"summary": "Importa {list}.",
-			"change": "Modifica",
-			"item": {
-				"bookmarks": "preferiti",
-				"tabs": "schede aperte",
-				"history": "cronologia",
-				"cookies": "i tuoi accessi",
-				"extensions": "estensioni"
-			},
 			"running": "Importazione..."
 		},
 		"passwords": {
@@ -1899,8 +1894,7 @@
 			"dark": "Scuro",
 			"tabs": "Pannelli",
 			"color": "Colore",
-			"essentials": "L'essenziale",
-			"look": "Aspetto"
+			"essentials": "L'essenziale"
 		},
 		"essentials": {
 			"blocker": "Blocca pubblicità e tracker",
@@ -1931,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Ti diamo il benvenuto in Lilo.",
-			"imported": "Le tue cose sono qui: {list}.",
-			"agents": "I tuoi agenti possono connettersi.",
-			"done": "Fatto"
+			"agents": "I tuoi agenti possono connettersi."
 		}
 	},
 	"historyPage": {

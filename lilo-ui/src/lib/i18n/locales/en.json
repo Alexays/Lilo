@@ -1533,9 +1533,9 @@
 		"usePassword": "Use password"
 	},
 	"pageHang": {
+		"stuck": "Stuck for {seconds} s",
 		"title": "{host} isn't responding",
 		"message": "You can wait for it or reload it. Your other tabs keep working.",
-		"stuckFor": "Stuck for {seconds} s. Your other tabs keep working.",
 		"reload": "Reload",
 		"wait": "Wait",
 		"closeTab": "Close Tab",
@@ -1563,8 +1563,10 @@
 		"degraded": "Could not restore the tabs of the Space {name}. A backup copy was kept."
 	},
 	"tabShare": {
+		"youreSharing": "You're sharing {title}",
+		"sharedWith": "Shared with {host}",
+		"stop": "Stop",
 		"title": "{origin} wants to share a tab",
-		"pickTab": "Choose a tab to share",
 		"search": "Search tabs",
 		"suggested": "Suggested",
 		"currentSpace": "Current Space",
@@ -1675,6 +1677,8 @@
 		"moveToAnotherSpace": "Move to another Space"
 	},
 	"errorPage": {
+		"riskPrompt": "Understand the risk?",
+		"details": "Details",
 		"serverNotFound": "Server Not Found",
 		"timedOut": "Connection Timed Out",
 		"noInternet": "No Internet Connection",
@@ -1858,15 +1862,6 @@
 			},
 			"extensions": "Extensions to reinstall",
 			"run": "Import",
-			"summary": "Imports {list}.",
-			"change": "Change",
-			"item": {
-				"bookmarks": "bookmarks",
-				"tabs": "open tabs",
-				"history": "history",
-				"cookies": "your sign-ins",
-				"extensions": "extensions"
-			},
 			"running": "Importing..."
 		},
 		"passwords": {
@@ -1899,8 +1894,7 @@
 			"dark": "Dark",
 			"tabs": "Tabs",
 			"color": "Color",
-			"essentials": "Essentials",
-			"look": "Look"
+			"essentials": "Essentials"
 		},
 		"essentials": {
 			"blocker": "Block ads and trackers",
@@ -1931,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Welcome to Lilo.",
-			"imported": "Your things are here: {list}.",
-			"agents": "Your agents can connect to it.",
-			"done": "Done"
+			"agents": "Your agents can connect to it."
 		}
 	},
 	"historyPage": {

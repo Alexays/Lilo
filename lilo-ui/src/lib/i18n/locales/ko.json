@@ -1533,9 +1533,9 @@
 		"usePassword": "암호 사용"
 	},
 	"pageHang": {
+		"stuck": "{seconds}초째 멈춤",
 		"title": "{host} 응답 없음",
 		"message": "기다리거나 새로고침할 수 있습니다. 다른 탭은 계속 사용할 수 있습니다.",
-		"stuckFor": "{seconds}초 동안 응답하지 않습니다. 다른 탭은 계속 사용할 수 있습니다.",
 		"reload": "새로고침",
 		"wait": "기다리기",
 		"closeTab": "탭 닫기",
@@ -1563,8 +1563,10 @@
 		"degraded": "{name} 스페이스의 탭을 복원할 수 없습니다. 백업 사본은 보관했습니다."
 	},
 	"tabShare": {
+		"youreSharing": "{title} 공유 중",
+		"sharedWith": "{host}와 공유 중",
+		"stop": "중단",
 		"title": "{origin}에서 탭을 공유하려고 합니다",
-		"pickTab": "공유할 탭 선택",
 		"noTabs": "공유할 열린 탭 없음",
 		"shareSystem": "윈도우 또는 화면...",
 		"search": "탭 검색",
@@ -1675,6 +1677,8 @@
 		"moveToAnotherSpace": "다른 스페이스로 이동"
 	},
 	"errorPage": {
+		"riskPrompt": "위험을 이해하셨나요?",
+		"details": "세부사항",
 		"serverNotFound": "서버를 찾을 수 없음",
 		"timedOut": "연결 시간 초과",
 		"noInternet": "인터넷 연결 없음",
@@ -1858,15 +1862,6 @@
 			},
 			"extensions": "다시 설치할 확장 프로그램",
 			"run": "가져오기",
-			"summary": "{list}을(를) 가져옵니다.",
-			"change": "변경",
-			"item": {
-				"bookmarks": "북마크",
-				"tabs": "열린 탭",
-				"history": "방문 기록",
-				"cookies": "사이트 로그인 상태",
-				"extensions": "확장 프로그램"
-			},
 			"running": "가져오는 중..."
 		},
 		"passwords": {
@@ -1899,8 +1894,7 @@
 			"dark": "다크",
 			"tabs": "탭",
 			"color": "색상",
-			"essentials": "기본 설정",
-			"look": "모양"
+			"essentials": "기본 설정"
 		},
 		"essentials": {
 			"blocker": "광고 및 추적기 차단",
@@ -1931,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Lilo에 오신 것을 환영합니다.",
-			"imported": "데이터를 가져왔습니다: {list}.",
-			"agents": "이제 에이전트를 연결할 수 있습니다.",
-			"done": "완료"
+			"agents": "이제 에이전트를 연결할 수 있습니다."
 		}
 	},
 	"historyPage": {
