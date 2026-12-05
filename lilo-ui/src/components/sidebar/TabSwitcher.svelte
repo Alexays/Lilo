@@ -57,6 +57,10 @@
 {#if visible}
   <div class="tab-switcher-area" class:sidebar-hidden={!isSidebarVisible()}>
     <div class="tab-switcher float-surface">
+      <div class="tab-switcher-head" aria-hidden="true">
+        <span class="tab-switcher-title">{t("tabSwitcher.title")}</span>
+        <span class="tab-switcher-hint">{t("tabSwitcher.hint")}</span>
+      </div>
       <div
         class="tab-switcher-list"
         role="listbox"
@@ -70,7 +74,7 @@
             type="button"
             role="option"
             id={`tab-switcher-row-${index}`}
-            class="tab-switcher-tile"
+            class="tab-switcher-card"
             class:selected={index === selected}
             aria-selected={index === selected}
             aria-label={t("tabSwitcher.selected", { title: title(tab), detail: detail(tab, index) })}
@@ -84,27 +88,26 @@
             }}
             onclick={() => closeTabSwitcher(index)}
           >
-            {#if tab.kind === "terminal"}
-              <span class="terminal-tile" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 16 16" fill="none">
-                  <path d="m3.5 4.5 3.5 3.5-3.5 3.5" />
-                  <path d="M8.5 11.5h4" />
-                </svg>
-              </span>
-            {:else}
-              <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={44} radius={12} />
-            {/if}
-            <span class="tab-switcher-label" aria-hidden="true">{title(tab)}</span>
+            <span class="tab-switcher-well" aria-hidden="true">
+              {#if tab.kind === "terminal"}
+                <span class="terminal-tile">
+                  <svg width="18" height="18" viewBox="0 0 16 16" fill="none">
+                    <path d="m3.5 4.5 3.5 3.5-3.5 3.5" />
+                    <path d="M8.5 11.5h4" />
+                  </svg>
+                </span>
+              {:else}
+                <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={32} radius={8} />
+              {/if}
+            </span>
+            <span class="tab-switcher-name" aria-hidden="true">
+              {#if tab.kind !== "terminal"}<SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={16} radius={4} />{/if}
+              <span class="tab-switcher-label">{title(tab)}</span>
+            </span>
+            <span class="tab-switcher-detail" aria-hidden="true">{detail(tab, index)}</span>
           </button>
         {/each}
       </div>
-      {#if tabs[selected]}
-        <div class="tab-switcher-selection" aria-hidden="true">
-          <div class="tab-switcher-title">{title(tabs[selected])}</div>
-          <div class="tab-switcher-detail">{detail(tabs[selected], selected)}</div>
-        </div>
-      {/if}
-      <div class="tab-switcher-hint">{t("tabSwitcher.hint")}</div>
     </div>
   </div>
 {/if}
@@ -117,8 +120,10 @@
     display: grid;
     place-items: center;
     padding: 24px;
+    background: var(--backdrop-dim);
     pointer-events: none;
     z-index: var(--z-popover);
+    animation: tab-switcher-fade var(--motion-duration-fast) var(--motion-ease-standard) both;
   }
 
   .tab-switcher-area.sidebar-hidden {
@@ -129,87 +134,104 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    max-width: min(720px, 100%);
-    border-radius: var(--radius-lg);
+    max-width: min(1034px, 100%);
+    padding: 14px;
+    border-radius: var(--radius-xl);
+    box-shadow: var(--elev-3);
     pointer-events: auto;
     overflow: hidden;
-    animation: float-popover-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
+    animation: pop-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
+  }
+
+  .tab-switcher-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 0 4px 12px;
+  }
+
+  .tab-switcher-title {
+    flex: 1;
+    color: var(--text-primary);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .tab-switcher-hint {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
   }
 
   .tab-switcher-list {
     display: flex;
-    gap: 4px;
-    padding: 16px 16px 0;
+    gap: 10px;
     overflow-x: auto;
     scrollbar-width: none;
   }
 
-  .tab-switcher-tile {
+  .tab-switcher-card {
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
     flex: none;
-    width: 96px;
-    padding: 12px 6px 10px;
+    flex-direction: column;
+    width: 192px;
+    padding: 8px;
     border: 0;
     border-radius: var(--radius-box);
     background: transparent;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     font-family: inherit;
-    font-size: var(--font-size-sm);
+    text-align: left;
     cursor: pointer;
+    transition: background var(--motion-duration-fast) var(--motion-ease-standard), box-shadow var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
-  .tab-switcher-tile.selected {
-    background: var(--bg-hover);
-    color: var(--text-primary);
+  .tab-switcher-card.selected {
+    background: var(--accent-tint-14);
+    box-shadow: inset 0 0 0 1.5px var(--accent-ring);
   }
 
-  .tab-switcher-label {
-    max-width: 100%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  /* No page thumbnail reaches the chrome: the site's icon stands in, on the card's well. */
+  .tab-switcher-well {
+    display: grid;
+    place-items: center;
+    width: 176px;
+    height: 108px;
+    border-radius: var(--radius-md);
+    background: var(--bg-tertiary);
+    box-shadow: inset 0 0 0 1px var(--separator);
   }
 
-  .tab-switcher-selection {
-    padding: 12px 24px 16px;
-    text-align: center;
-  }
-
-  .tab-switcher-title,
-  .tab-switcher-detail {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .tab-switcher-title {
-    color: var(--text-primary);
-    font-size: var(--font-size-md);
+  .tab-switcher-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-top: 8px;
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
   }
 
+  .tab-switcher-label,
   .tab-switcher-detail {
-    color: var(--text-muted);
-    font-size: var(--font-size-sm);
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
-  .tab-switcher-hint {
-    padding: 10px 16px;
-    border-top: 1px solid var(--separator);
+  .tab-switcher-detail {
+    margin-top: 2px;
+    padding-left: 22px;
     color: var(--text-muted);
-    font-size: var(--font-size-sm);
-    text-align: center;
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
   }
 
-  /* TabItem's terminal tile, at the tile's size. */
+  /* TabItem's terminal tile, at the well's size. */
   .terminal-tile {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    border-radius: var(--radius-box);
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-sm);
     display: grid;
     place-items: center;
     background: var(--terminal-tile-bg);
@@ -234,7 +256,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .tab-switcher {
-      animation: tab-switcher-fade 150ms ease both !important;
+      animation: tab-switcher-fade var(--motion-duration-reduced) ease both !important;
     }
   }
 

@@ -45,7 +45,7 @@
   {#if iconImage}
     <img class="prompt-image" src={iconImage} alt="" draggable="false" />
   {:else}
-    <span class="prompt-icon"><URLDrawerIcon name={icon} /></span>
+    <span class="prompt-icon" class:error><URLDrawerIcon name={icon} /></span>
   {/if}
   <div class="prompt-message" class:error>{@render children()}</div>
 {#if showActions}
@@ -70,25 +70,29 @@
 <style>
   .drawer-prompt {
     display: grid;
-    grid-template-columns: 32px minmax(0, 1fr);
-    column-gap: 12px;
-    padding: 4px;
+    grid-template-columns: 28px minmax(0, 1fr);
+    column-gap: 10px;
   }
 
   .prompt-icon {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: var(--radius-md);
-    background: var(--accent-tint-12);
-    color: var(--accent-ink);
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+  }
+
+  .prompt-icon.error {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--danger-text);
   }
 
   .prompt-image {
     flex: none;
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     border-radius: var(--radius-sm);
     object-fit: contain;
   }
@@ -96,13 +100,14 @@
   .prompt-message {
     align-self: center;
     min-width: 0;
-    color: var(--text-primary);
-    font-size: var(--font-size-md);
-    line-height: 1.4;
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+    line-height: 1.45;
     overflow-wrap: anywhere;
   }
 
   .prompt-message :global(strong) {
+    color: var(--text-primary);
     font-weight: var(--font-weight-semibold);
   }
 
@@ -114,14 +119,14 @@
     grid-column: 2;
     display: flex;
     justify-content: flex-end;
-    padding-top: 12px;
+    padding-top: 16px;
   }
 
   .prompt-answers {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 8px;
     max-width: 100%;
   }
 

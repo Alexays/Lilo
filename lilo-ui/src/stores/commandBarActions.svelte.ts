@@ -21,9 +21,11 @@ import {
 import { getActiveTab } from "./tabs.svelte";
 import { openLockPanel } from "./folderLock.svelte";
 import { startOnboarding } from "./onboarding.svelte";
+import { openAskBar } from "./conversations.svelte";
 import type { CommandResult } from "./commandBarSearch.svelte";
 
-const ACTION_HANDLERS: Record<CommandActionId, () => void> = {
+// Moving the tab opens a level of the bar itself: the bar's store runs it.
+const ACTION_HANDLERS: Record<Exclude<CommandActionId, "moveActiveTab">, () => void> = {
 	createTab: () => tabActions.create(),
 	closeActiveTab: () => {
 		const activeTab = getActiveTab();
@@ -51,6 +53,7 @@ const ACTION_HANDLERS: Record<CommandActionId, () => void> = {
 	captureArea: () => tabActions.screenshotPage("region"),
 	findInPage: () => tabActions.showFindBar(),
 	toggleReader: () => tabActions.toggleReader(),
+	askAgent: openAskBar,
 	copyPageURL: () => tabActions.copyPageURL(),
 	togglePinActiveTab: () => tabActions.togglePinActive(),
 	duplicateActiveTab: () => tabActions.duplicateActive(),
@@ -90,7 +93,7 @@ export function executeResult(
 	newTab = false,
 ): void {
 	if (result.kind === "action") {
-		ACTION_HANDLERS[result.payload.action as CommandActionId]();
+		ACTION_HANDLERS[result.payload.action as Exclude<CommandActionId, "moveActiveTab">]();
 	} else if (result.kind === "terminal") {
 		terminalActions.run(result.payload.command as string, false);
 	} else if (result.kind === "terminalTab") {
@@ -135,7 +138,7 @@ export function executeResultInNewTab(
 	onFinish: (closeBlankTab?: boolean) => void,
 ): void {
 	if (result.kind === "action") {
-		ACTION_HANDLERS[result.payload.action as CommandActionId]();
+		ACTION_HANDLERS[result.payload.action as Exclude<CommandActionId, "moveActiveTab">]();
 	} else if (result.kind === "terminal") {
 		terminalActions.run(result.payload.command as string, true);
 	} else if (result.kind === "terminalTab") {
@@ -171,7 +174,7 @@ export function executeRawQuery(
 	if (parsed.scope === "archive") return;
 	if (parsed.type === "action") {
 		// A free-form `:` query (no `action` id) matches no known command and is a no-op.
-		if (parsed.action) ACTION_HANDLERS[parsed.action]();
+		if (parsed.action && parsed.action !== "moveActiveTab") ACTION_HANDLERS[parsed.action]();
 	} else if (parsed.scope !== "all") {
 		// Scoped search with no match: fall back to web search. The `action` scope
 		// cannot reach here: parseInput always types it as "action", handled above.
@@ -192,7 +195,7 @@ export function executeRawQueryInNewTab(
 	onFinish: (closeBlankTab?: boolean) => void,
 ): void {
 	if (parsed.type === "action") {
-		if (parsed.action) ACTION_HANDLERS[parsed.action]();
+		if (parsed.action && parsed.action !== "moveActiveTab") ACTION_HANDLERS[parsed.action]();
 		onFinish(false);
 		return;
 	}

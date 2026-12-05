@@ -92,8 +92,8 @@ export interface CommandSectionEntry {
 
 export interface CommandSection {
 	id: CommandSectionID;
+	/** Empty for the typed text's own rows, which need no header. */
 	title: string;
-	subtitle?: string;
 	/** A row of icon tiles, walked with the left and right arrows. */
 	tiles?: boolean;
 	items: CommandSectionEntry[];
@@ -102,7 +102,6 @@ export interface CommandSection {
 interface CommandSectionDraft {
 	id: CommandSectionID;
 	title: string;
-	subtitle?: string;
 	tiles?: boolean;
 	items: CommandResult[];
 	topScore: number;
@@ -127,13 +126,7 @@ type ActionSearchEntry = {
 	words: string;
 };
 
-const EMPTY_STATE_ACTIONS = new Set([
-	"createTab",
-	"createSpace",
-	"openSettings",
-	"openProcessManager",
-	"toggleSidebar",
-]);
+const EMPTY_STATE_ACTIONS = new Set(["moveActiveTab", "askAgent", "copyPageURL"]);
 export const HISTORY_SEARCH_DEBOUNCE_MS = 100;
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -190,27 +183,33 @@ function tabFrecency(tab: TabState): number {
 // The localized name and description match alongside the English keywords; the name leads
 // the haystack so its highlights map onto the title. Rebuilt only when its inputs change.
 let actionIndexCache:
-	| { locale: string; terminalEnabled: boolean; position: string; entries: ActionSearchEntry[] }
+	| { locale: string; terminalEnabled: boolean; agentsEnabled: boolean; position: string; entries: ActionSearchEntry[] }
 	| undefined;
 
 const MOVE_TABS_ACTION = { left: "moveTabsLeft", right: "moveTabsRight", top: "moveTabsTop", bottom: "moveTabsBottom" } as const;
 
 function actionSearchIndex(): ActionSearchEntry[] {
 	const terminalEnabled = getSetting("terminalEnabled", "true") !== "false";
+	const agentsEnabled = getSetting("agentsEnabled", "false") === "true";
 	const locale = getLocale();
 	const position = getTabPosition();
-	if (actionIndexCache?.locale === locale && actionIndexCache.terminalEnabled === terminalEnabled && actionIndexCache.position === position) {
-		return actionIndexCache.entries;
+	const cache = actionIndexCache;
+	if (cache?.locale === locale && cache.terminalEnabled === terminalEnabled && cache.agentsEnabled === agentsEnabled && cache.position === position) {
+		return cache.entries;
 	}
 	// Moving the tabs where they already are is not an action.
-	const entries = COMMAND_ACTIONS.filter((action) => (terminalEnabled || (action.id !== "newTerminal" && action.id !== "nextWaitingTerminal")) && action.id !== MOVE_TABS_ACTION[position]).map((action) => ({
+	const entries = COMMAND_ACTIONS.filter((action) =>
+		(terminalEnabled || (action.id !== "newTerminal" && action.id !== "nextWaitingTerminal")) &&
+		(agentsEnabled || action.id !== "askAgent") &&
+		action.id !== MOVE_TABS_ACTION[position]
+	).map((action) => ({
 		action,
 		searchText: [t(action.nameKey), t(action.descriptionKey), ...action.keywords]
 			.join(" ")
 			.toLowerCase(),
 		words: ` ${[t(action.nameKey), ...action.keywords].join(" ").toLowerCase()}`,
 	}));
-	actionIndexCache = { locale, terminalEnabled, position, entries };
+	actionIndexCache = { locale, terminalEnabled, agentsEnabled, position, entries };
 	return entries;
 }
 
@@ -566,12 +565,12 @@ function makeFallbackResult(
 		return createResult(
 			"go-url",
 			"navigate",
-			t("commandBar.openUrl", { url: parsed.url ?? "" }),
+			parsed.query,
 			{ typed: true },
 			{
-				subtitle: parsed.url,
+				subtitle: t("commandBar.openAddress"),
 				icon: ">",
-				hint: t("commandBar.hintGo"),
+				hint: t("commandBar.hintOpen"),
 				url: parsed.url,
 			},
 		);
@@ -581,10 +580,10 @@ function makeFallbackResult(
 		return createResult(
 			"search-fallback",
 			"search",
-			t("commandBar.searchFor", { query: parsed.query }),
+			parsed.query,
 			{},
 			{
-				subtitle: getSearchEngineLabel(searchEngine),
+				subtitle: t("commandBar.sectionSearchWeb"),
 				icon: "find",
 				hint: t("commandBar.hintSearch"),
 				url: buildSearchURL(parsed.query, searchEngine),
@@ -661,7 +660,7 @@ function autofillResult(query: string, history: CommandResult[], tabs: TabState[
 	return createResult("autofill", "navigate", host, { typed: false, visitCount: visits.get(host) }, {
 		subtitle: origin,
 		icon: ">",
-		hint: t("commandBar.hintGo"),
+		hint: t("commandBar.hintOpen"),
 		url: origin,
 		titleHighlights: Array.from(query, (_, index) => index),
 	});
@@ -688,10 +687,11 @@ function searchSuggestionResults(
 	);
 }
 
+// The tabs last left, most recent first; tabs this window never showed follow in sidebar order.
 function emptyStateTabResults(limit: number): CommandResult[] {
-	const order = activeTabFirstSort();
+	const at = (tab: TabState) => tabActivations.get(tab.id)?.at ?? 0;
 	return [...getInactiveOpenTabs()]
-		.sort((lhs, rhs) => order(lhs, rhs) || tabFrecency(rhs) - tabFrecency(lhs))
+		.sort((lhs, rhs) => at(rhs) - at(lhs))
 		.slice(0, limit)
 		.map((tab) => toTabResult(tab));
 }
@@ -703,11 +703,13 @@ function emptyStateBookmarkResults(limit: number): CommandResult[] {
 		.map((tab) => toBookmarkResult(tab));
 }
 
-function emptyStateActionResults(limit: number): CommandResult[] {
+// Every action for the : scope; the few worth a row before typing otherwise.
+function emptyStateActionResults(all: boolean): CommandResult[] {
 	if (!actionsEnabled) return [];
-	return COMMAND_ACTIONS.filter((action) => EMPTY_STATE_ACTIONS.has(action.id))
-		.slice(0, limit)
-		.map((action) => toActionResult(action));
+	const hasTab = !!getActiveTab();
+	return actionSearchIndex()
+		.filter(({ action }) => all || (EMPTY_STATE_ACTIONS.has(action.id) && (hasTab || action.id !== "moveActiveTab")))
+		.map(({ action }) => toActionResult(action));
 }
 
 function addSection(
@@ -715,11 +717,10 @@ function addSection(
 	id: CommandSectionID,
 	title: string,
 	items: CommandResult[],
-	subtitle?: string,
 	topScore = -Infinity,
 ): void {
 	if (items.length === 0) return;
-	sections.push({ id, title, subtitle, items, topScore });
+	sections.push({ id, title, items, topScore });
 }
 
 function buildEmptySections(
@@ -727,71 +728,23 @@ function buildEmptySections(
 	historyResults: CommandResult[],
 ): CommandSectionDraft[] {
 	const sections: CommandSectionDraft[] = [];
-
-	if (scope === "action") {
-		addSection(
-			sections,
-			"actions",
-			t("commandBar.sectionQuickActions"),
-			emptyStateActionResults(6),
-		);
-		return sections;
+	switch (scope) {
+		case "action":
+			addSection(sections, "actions", t("commandBar.sectionActions"), emptyStateActionResults(true));
+			break;
+		case "tab":
+			addSection(sections, "tabs", t("commandBar.sectionOpenTabs"), emptyStateTabResults(8));
+			break;
+		case "bookmark":
+			addSection(sections, "bookmarks", t("commandBar.sectionBookmarks"), uniqueByURL(emptyStateBookmarkResults(8), new Set()));
+			break;
+		case "history":
+			addSection(sections, "history", t("commandBar.sectionRecentHistory"), [...uniqueByURL(historyResults, new Set(), 8), showAllHistoryResult("")]);
+			break;
+		default:
+			addSection(sections, "tabs", t("commandBar.sectionRecent"), emptyStateTabResults(4));
+			addSection(sections, "actions", t("commandBar.sectionActions"), emptyStateActionResults(false));
 	}
-
-	if (scope === "tab") {
-		addSection(sections, "tabs", t("commandBar.sectionOpenTabs"), emptyStateTabResults(8));
-		return sections;
-	}
-
-	if (scope === "bookmark") {
-		addSection(
-			sections,
-			"bookmarks",
-			t("commandBar.sectionBookmarks"),
-			uniqueByURL(emptyStateBookmarkResults(8), new Set()),
-			t("commandBar.subtitleCurrentSpace"),
-		);
-		return sections;
-	}
-
-	if (scope === "history") {
-		addSection(
-			sections,
-			"history",
-			t("commandBar.sectionRecentHistory"),
-			[...uniqueByURL(historyResults, new Set(), 8), showAllHistoryResult("")],
-			t("commandBar.subtitleLatestVisits"),
-		);
-		return sections;
-	}
-
-	const seenURLs = new Set<string>();
-	const bookmarks = uniqueByURL(emptyStateBookmarkResults(4), seenURLs);
-	if (bookmarks.length > 0) {
-		sections.push({ id: "bookmarks", title: t("commandBar.sectionBookmarks"), subtitle: t("commandBar.subtitleCurrentSpace"), tiles: true, items: bookmarks, topScore: -Infinity });
-	}
-	addSection(
-		sections,
-		"history",
-		t("commandBar.sectionRecentHistory"),
-		uniqueByURL(switchToOpenTabs(historyResults, getInactiveOpenTabs()), seenURLs, 8),
-		t("commandBar.subtitleContinue"),
-	);
-	addSection(
-		sections,
-		"tabs",
-		t("commandBar.sectionOpenTabs"),
-		uniqueByURL(emptyStateTabResults(5), seenURLs),
-		t("commandBar.subtitleCurrentSpace"),
-	);
-	addSection(
-		sections,
-		"actions",
-		t("commandBar.sectionQuickActions"),
-		emptyStateActionResults(2),
-		t("commandBar.subtitleCommonCommands"),
-	);
-
 	return sections;
 }
 
@@ -819,7 +772,7 @@ function frequentSiteResults(history: CommandResult[], limit: number): CommandRe
 // A blank tab's bar, open in place: where the user goes most, and the conversations to get back to.
 function buildBlankTabSections(historyResults: CommandResult[]): CommandSectionDraft[] {
 	const sections: CommandSectionDraft[] = [];
-	const sites = frequentSiteResults(historyResults, 6);
+	const sites = frequentSiteResults(historyResults, 8);
 	if (sites.length > 0) sections.push({ id: "frequent", title: t("commandBar.sectionFrequentSites"), tiles: true, items: sites, topScore: -Infinity });
 	addSection(
 		sections,
@@ -947,7 +900,7 @@ function buildArchiveSections(query: string, archived: BridgeArchivedTab[]): Com
 		}));
 	}
 	const sections: CommandSectionDraft[] = [];
-	addSection(sections, "archived", t("commandBar.sectionArchivedTabs"), results, t("commandBar.subtitleCurrentSpace"));
+	addSection(sections, "archived", t("commandBar.sectionArchivedTabs"), results);
 	return sections;
 }
 
@@ -969,29 +922,13 @@ function buildScopedSections(
 			break;
 		}
 		case "tab":
-			addSection(
-				sections,
-				"tabs",
-				t("commandBar.sectionOpenTabs"),
-				[...uniqueByURL(getOpenTabResults(query, 8).results, seenURLs), ...getLockedFolderResults(query)],
-			);
+			addSection(sections, "tabs", t("commandBar.sectionOpenTabs"), [...uniqueByURL(getOpenTabResults(query, 8).results, seenURLs), ...getLockedFolderResults(query)]);
 			break;
 		case "bookmark":
-			addSection(
-				sections,
-				"bookmarks",
-				t("commandBar.sectionBookmarks"),
-				uniqueByURL(getBookmarkResults(query, 8).results, seenURLs),
-				t("commandBar.subtitleCurrentSpace"),
-			);
+			addSection(sections, "bookmarks", t("commandBar.sectionBookmarks"), uniqueByURL(getBookmarkResults(query, 8).results, seenURLs));
 			break;
 		case "history":
-			addSection(
-				sections,
-				"history",
-				t("commandBar.sectionHistory"),
-				[...uniqueByURL(historyResults, seenURLs, 8), showAllHistoryResult(query)],
-			);
+			addSection(sections, "history", t("commandBar.sectionHistory"), [...uniqueByURL(historyResults, seenURLs, 8), showAllHistoryResult(query)]);
 			break;
 	}
 
@@ -1017,47 +954,35 @@ function buildAllSections(
 		: undefined;
 	if (autofillRow?.url) seenURLs.add(autofillRow.url);
 
-	if (parsed.type === "url" && fallback) {
-		const target = normalizeURLForMatch(parsed.url ?? "");
-		const openMatch = inactiveTabs.find((tab) => tabMatchURL(tab) === target);
-		if (openMatch) {
-			addSection(
-				sections,
-				"switch",
-				t("commandBar.sectionSwitchToTab"),
-				uniqueByURL([toTabResult(openMatch)], seenURLs),
-			);
-		}
-		addSection(
-			sections,
-			"navigate",
-			t("commandBar.sectionGoTo"),
-			autofillRow ? [autofillRow, fallback] : [fallback],
-			t("commandBar.subtitleDirectNavigation"),
-		);
-	} else if (autofillRow) {
-		addSection(sections, "navigate", t("commandBar.sectionGoTo"), [autofillRow]);
-	}
-
 	if (parsed.type === "action") {
 		const { results: tabItems } = getOpenTabResults(parsed.query, 5, -Infinity, inactiveTabs);
 		const { results: bookmarkItems } = getBookmarkResults(parsed.query, 4);
-		addSection(sections, "actions", t("commandBar.sectionActions"), actionResults, t("commandBar.subtitleExactCommand"));
+		addSection(sections, "actions", t("commandBar.sectionActions"), actionResults);
 		addSection(sections, "tabs", t("commandBar.sectionOpenTabs"), uniqueByURL(tabItems, seenURLs));
-		addSection(sections, "bookmarks", t("commandBar.sectionBookmarks"), uniqueByURL(bookmarkItems, seenURLs), t("commandBar.subtitleCurrentSpace"));
+		addSection(sections, "bookmarks", t("commandBar.sectionBookmarks"), uniqueByURL(bookmarkItems, seenURLs));
 		addSection(sections, "history", t("commandBar.sectionHistory"), uniqueByURL(switchToOpenTabs(historyResults, inactiveTabs), seenURLs, 8));
 		return sections;
 	}
 
-	// Local results claim URLs (and the top slot) before the web block: the bar
-	// is a switcher first, a search box second.
+	// The typed text leads, as a search or an address. A site it completes, or a tab already open at the
+	// typed address, goes first: Enter goes there rather than opening the page twice.
+	const lead = autofillRow ? [autofillRow] : [];
+	if (parsed.type === "url") {
+		const target = normalizeURLForMatch(parsed.url);
+		const openMatch = inactiveTabs.find((tab) => tabMatchURL(tab) === target);
+		if (openMatch) lead.push(...uniqueByURL([toTabResult(openMatch)], seenURLs));
+	}
+	if (fallback) lead.push(fallback);
+	addSection(sections, "navigate", "", lead);
+
+	// Local results claim URLs before the engine's suggestions.
 	const { results: tabItems, topScore: tabScore } = getOpenTabResults(parsed.query, 5, 0, inactiveTabs);
 	const { results: bookmarkItems, topScore: bookmarkScore } = getBookmarkResults(parsed.query, 4, 0);
 	const tabResults = uniqueByURL(tabItems, seenURLs);
 	const bookmarkResults = uniqueByURL(bookmarkItems, seenURLs);
 	const historyFiltered = uniqueByURL(switchToOpenTabs(historyResults, inactiveTabs), seenURLs, 8);
 	// Rows the host's full-text search found but the typed text does not match in order (words apart,
-	// reordered) never take the top slot from the web search. Matched rows sort first.
+	// reordered) come after the engine's suggestions. Matched rows sort first.
 	const topHistory = historyFiltered[0];
 	const lowerQuery = parsed.query.toLowerCase();
 	const historyMatches = !!topHistory && !!(
@@ -1067,9 +992,9 @@ function buildAllSections(
 	const localSections: CommandSectionDraft[] = [];
 	const lockedResults = getLockedFolderResults(parsed.query, locked);
 	const { results: spaceItems, topScore: spaceScore } = spaceResults(spaces, parsed.query, [{ kind: "space" }], 3, 0);
-	addSection(localSections, "tabs", t("commandBar.sectionOpenTabs"), [...tabResults, ...lockedResults], undefined, tabScore);
-	addSection(localSections, "spaces", t("commandBar.sectionSpaces"), spaceItems, undefined, spaceScore);
-	addSection(localSections, "bookmarks", t("commandBar.sectionBookmarks"), bookmarkResults, t("commandBar.subtitleCurrentSpace"), bookmarkScore);
+	addSection(localSections, "tabs", t("commandBar.sectionOpenTabs"), [...tabResults, ...lockedResults], tabScore);
+	addSection(localSections, "spaces", t("commandBar.sectionSpaces"), spaceItems, spaceScore);
+	addSection(localSections, "bookmarks", t("commandBar.sectionBookmarks"), bookmarkResults, bookmarkScore);
 	if (historyMatches || parsed.type !== "search") addSection(localSections, "history", t("commandBar.sectionHistory"), historyFiltered);
 	// Stable sort: scored sections by score, unscored (history, -Infinity) keep
 	// their position after them.
@@ -1085,18 +1010,10 @@ function buildAllSections(
 		if (lead >= 0 && lead < historyIndex) localSections.splice(lead, 0, ...localSections.splice(historyIndex, 1));
 	}
 
-	const webSections: CommandSectionDraft[] = [];
-	if (parsed.type === "search" && fallback) {
-		addSection(webSections, "search", t("commandBar.sectionSearchWeb"), [fallback], t("commandBar.subtitleDefaultEngine"));
-		addSection(
-			webSections,
-			"suggestions",
-			t("commandBar.sectionSuggestions"),
-			searchSuggestionResults(parsed.query, searchSuggestions, searchEngine),
-		);
+	sections.push(...localSections);
+	if (parsed.type === "search") {
+		addSection(sections, "suggestions", t("commandBar.sectionSuggestions"), searchSuggestionResults(parsed.query, searchSuggestions, searchEngine));
 	}
-
-	sections.push(...localSections, ...webSections);
 	if (!historyMatches && parsed.type === "search") addSection(sections, "history", t("commandBar.sectionHistory"), historyFiltered);
 
 	addSection(sections, "actions", t("commandBar.sectionActions"), actionResults);
@@ -1149,7 +1066,10 @@ export function computeResults(
 	if (params.moveTabId) {
 		sectionDrafts = [];
 		const { results } = spaceResults(params.spaces ?? [], parsed.query, [{ kind: "moveToSpace" }], 20, -Infinity, params.moveTabId);
-		addSection(sectionDrafts, "spaces", t("commandBar.sectionMoveTab"), results);
+		addSection(sectionDrafts, "spaces", "", results.map((result) => {
+			const count = t("processManager.tabsCount", { count: getOpenTabs(result.payload.spaceId as string).length });
+			return { ...result, subtitle: result.subtitle ? `${count}, ${result.subtitle}` : count };
+		}));
 	} else if (params.omnibox?.active) {
 		// Extension omnibox keyword session: show only the extension's suggestions.
 		sectionDrafts = params.omnibox.results.length
@@ -1184,7 +1104,6 @@ export function computeResults(
 		nextSections.push({
 			id: section.id,
 			title: section.title,
-			subtitle: section.subtitle,
 			tiles: section.tiles,
 			items,
 		});

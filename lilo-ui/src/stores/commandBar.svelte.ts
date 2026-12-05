@@ -92,7 +92,6 @@ let _preloadTimer: ReturnType<typeof setTimeout> | null = null;
 const PRELOAD_MIN_VISITS = 3;
 
 export const isCommandBarOpen = (): boolean => _open;
-export const isNewTabCommandBar = (): boolean => _createOnSubmit;
 export const isCommandBarDocked = (): boolean => _docked;
 export const getQuery = (): string => _query;
 export const getResults = (): CommandResult[] => _results;
@@ -162,7 +161,7 @@ export function dockCommandBar(): void {
 	if (_open) return;
 	openCommandBar();
 	_docked = true;
-	computeResults();
+	scheduleSearchSuggest(_query);
 }
 
 let _allowedKeys: ResultKey[] | undefined;
@@ -180,7 +179,7 @@ function dockOnBlankTab(): void {
 	openCommandBar();
 	_blankTabToCloseOnActivation = deferredClose;
 	_docked = true;
-	computeResults();
+	scheduleSearchSuggest(_query);
 }
 
 function closeTrackedBlankTab(): boolean {
@@ -277,17 +276,6 @@ export function autocompleteSelected(): void {
 	} else if (selected?.url && selected.kind !== "search") {
 		setQuery(selected.url);
 	}
-}
-
-export function setCommandBarScope(scope: CommandScope): void {
-	const parsed = getParsedInput();
-	const nextQuery =
-		scope === "all"
-			? parsed.query
-			: parsed.query
-				? `${scopePrefix(scope)} ${parsed.query}`
-				: scopePrefix(scope);
-	setQuery(nextQuery);
 }
 
 function computeResults(options: { pinSelection?: boolean } = {}): void {
@@ -445,13 +433,14 @@ function scheduleSearchSuggest(query: string): void {
 	}
 
 	const searchesHistory = parsed.scope === "all" || parsed.scope === "history";
-	if (!parsed.query && searchesHistory) {
+	if (!parsed.query) {
 		_pendingHistoryQuery = "";
 		_pendingSuggestionQuery = "";
 		_historyResults = [];
 		_searchSuggestions = [];
-		searchActions.loadRecentHistory();
-	} else if (parsed.query && searchesHistory) {
+		// Before typing, only the history scope and a bar in place (its frequent sites) list visits.
+		if (parsed.scope === "history" || _docked) searchActions.loadRecentHistory();
+	} else if (searchesHistory) {
 		// Stale results stay visible until the new search returns, avoiding an empty flash.
 		_pendingHistoryQuery = parsed.query;
 		_pendingSuggestionQuery = parsed.query;
@@ -621,11 +610,26 @@ export function executeSelectedInNewTab(): void {
 }
 
 export function executeResult(result: CommandResult): void {
-	_executeResult(result, finishExecution, _createOnSubmit);
+	if (!startActiveTabMove(result)) _executeResult(result, finishExecution, _createOnSubmit);
+}
+
+// The move action opens a level of the bar rather than running and closing it.
+function startActiveTabMove(result: CommandResult): boolean {
+	if (result.payload.action !== "moveActiveTab") return false;
+	const activeTab = getActiveTab();
+	if (activeTab) startMoveTab(activeTab.id);
+	return true;
+}
+
+// A level of the bar: the Spaces the tab can go to; leaving it returns to the query it came from.
+function startMoveTab(tabId: string): void {
+	_queryBeforeMove = _query;
+	_moveTabId = tabId;
+	setQuery("");
 }
 
 function executeResultInNewTab(result: CommandResult): void {
-	_executeResultInNewTab(result, finishExecution);
+	if (!startActiveTabMove(result)) _executeResultInNewTab(result, finishExecution);
 }
 
 const WEB_URL = /^https?:\/\//i;
@@ -698,9 +702,7 @@ export function runSelectedResultKey(key: Exclude<ResultKey, "newTab">): boolean
 		if (result.kind === "history") searchActions.deleteHistory(url, _pendingHistoryQuery);
 		else deleteOmniboxSuggestion(result);
 	} else if (key === "move") {
-		_queryBeforeMove = _query;
-		_moveTabId = result.payload.tabId as string;
-		setQuery("");
+		startMoveTab(result.payload.tabId as string);
 	}
 	return true;
 }

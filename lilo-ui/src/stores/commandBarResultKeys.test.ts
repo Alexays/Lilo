@@ -123,7 +123,7 @@ test("Cmd+M on a tab row picks a Space to move it to; Escape goes back to the qu
 	assert.equal(bar.runSelectedResultKey("move"), true);
 	assert.equal(bar.isMovingTab(), true);
 	assert.deepEqual(bar.getResults().map(({ kind, title, subtitle, icon }: Record<string, string>) => ({ kind, title, subtitle, icon })), [
-		{ kind: "moveToSpace", title: "Work", subtitle: "Acme", icon: "💼" },
+		{ kind: "moveToSpace", title: "Work", subtitle: "0 tabs, Acme", icon: "💼" },
 	]);
 	assert.deepEqual(bar.getSelectedResultKeys(), []);
 
@@ -136,6 +136,26 @@ test("Cmd+M on a tab row picks a Space to move it to; Escape goes back to the qu
 	assert.deepEqual(last("moveTabToSpace"), { tabId: "docs", spaceId: "work" });
 	assert.equal(bar.isCommandBarOpen(), false);
 	assert.equal(bar.isMovingTab(), false);
+});
+
+test("the Move Tab action opens the Space level for the current tab, and leaving it keeps the bar open", async () => {
+	const { bar, last } = await withBar();
+	bar.openCommandBar();
+	const move = bar.getResults().find((result: { payload: { action?: string } }) => result.payload.action === "moveActiveTab");
+
+	bar.executeResult(move);
+	assert.equal(bar.isCommandBarOpen(), true);
+	assert.equal(bar.isMovingTab(), true);
+	assert.deepEqual(bar.getResults().map((result: { title: string }) => result.title), ["Work"]);
+
+	bar.cancelMoveTab();
+	assert.equal(bar.isMovingTab(), false);
+	assert.equal(bar.getQuery(), "");
+
+	bar.executeResult(move);
+	bar.executeSelected();
+	assert.deepEqual(last("moveTabToSpace"), { tabId: "active", spaceId: "work" });
+	assert.equal(bar.isCommandBarOpen(), false);
 });
 
 test("Cmd+C copies the selected row's address", async () => {
@@ -264,7 +284,7 @@ test("after a deletion, or Delete over the completion, the typed text stays what
 	bar.setQuery("wiki", false);
 	receive({ event: "historyResults", query: "wiki", results: history });
 	assert.equal(bar.getAutocompleteSuggestion(), "");
-	assert.equal(bar.getSelectedResult()?.kind, "history");
+	assert.equal(bar.getSelectedResult()?.id, "search-fallback");
 
 	bar.setQuery("wik");
 	receive({ event: "historyResults", query: "wik", results: history });

@@ -32,7 +32,7 @@
     inset: 0;
     z-index: 70;
     pointer-events: none;
-    background: var(--chrome-overlay-backdrop-tint);
+    background: var(--backdrop-dim);
     animation: dim-in 180ms ease both;
   }
 

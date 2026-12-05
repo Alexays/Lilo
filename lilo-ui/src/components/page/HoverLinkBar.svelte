@@ -1,8 +1,6 @@
 <script lang="ts">
-  import { fade, fly } from "svelte/transition";
+  import { fade } from "svelte/transition";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
-  import { cubicOut } from "svelte/easing";
-  import { springEase } from "../../lib/motion/spring";
   import { on } from "../../lib/bridge";
   import { getActiveTabId } from "../../stores/tabs.svelte";
   import { getActiveSpaceId } from "../../stores/spaces.svelte";
@@ -52,58 +50,56 @@
 </script>
 
 {#if parts}
-  <div
-    class="hover-link-bar"
-    in:fly={{ y: 6, duration: prefersReducedMotion() ? 0 : 280, delay: 50, easing: springEase }}
-    out:fade={{ duration: prefersReducedMotion() ? 0 : 220, delay: 60, easing: cubicOut }}
-  >
-    <span class="host">{parts.host}</span><span class="rest">{parts.rest}</span>
-    {#if cmdDown}<span class="hint">↗ {t("hoverLinkBar.backgroundTab")}</span>{/if}
+  <div class="hover-link-bar float-surface" transition:fade={{ duration: prefersReducedMotion() ? 150 : 120 }}>
+    <span class="address"><span class="host">{parts.host}</span>{parts.rest}</span>
+    {#if cmdDown}
+      <span class="hint">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M5.5 3.5h7v7M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        {t("hoverLinkBar.backgroundTab")}
+      </span>
+    {/if}
   </div>
 {/if}
 
 <style>
   .hover-link-bar {
     position: fixed;
-    bottom: calc(var(--chrome-content-bottom) + var(--chrome-overlay-edge-gap));
-    left: calc(var(--chrome-content-left-visible) + var(--chrome-overlay-edge-gap));
+    bottom: calc(var(--chrome-content-bottom) + 12px);
+    left: calc(var(--chrome-content-left-visible) + 12px);
     max-width: 60vw;
     display: flex;
-    align-items: baseline;
-    padding: 4px 12px;
-    font-size: var(--font-size-sm);
-    line-height: 1.4;
-    letter-spacing: 0.1px;
-    background: var(--chrome-floating-surface);
-    border: 1px solid var(--chrome-overlay-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--chrome-floating-shadow);
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: var(--radius-chip);
+    box-shadow: var(--elev-2);
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
     white-space: nowrap;
-    overflow: hidden;
     pointer-events: none;
     z-index: 800;
   }
 
-  .host {
-    flex: none;
-    color: var(--text-primary);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .rest {
-    flex: 0 1 auto;
+  .address {
     min-width: 0;
-    color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  .host {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
+  }
+
   .hint {
+    display: inline-flex;
     flex: none;
-    margin-left: 10px;
-    padding-left: 10px;
-    border-left: 1px solid var(--chrome-overlay-border);
-    color: var(--accent);
+    align-items: center;
+    gap: 4px;
+    color: var(--accent-ink);
     font-weight: var(--font-weight-medium);
   }
 </style>

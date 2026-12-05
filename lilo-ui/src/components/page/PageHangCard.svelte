@@ -65,16 +65,16 @@
       {#if hang.repeat}
         <button class="report" type="button" onclick={() => tabActions.reportUnresponsivePage()}>{t("pageHang.report")}</button>
       {:else}
-        <UiButton variant="danger" onclick={() => closeHungTab(tabId)}>{t("pageHang.closeTab")}</UiButton>
+        <UiButton size="md" variant="danger" onclick={() => closeHungTab(tabId)}>{t("pageHang.closeTab")}</UiButton>
       {/if}
     {/snippet}
     {#snippet actions()}
-      <UiButton onclick={() => waitForHungPage(tabId)}>{t("pageHang.wait")}</UiButton>
+      <UiButton size="md" onclick={() => waitForHungPage(tabId)}>{t("pageHang.wait")}</UiButton>
       {#if offerBlockerOff}
-        <UiButton onclick={() => reloadHungPage(tabId)}>{t("pageHang.reload")}</UiButton>
-        <UiButton variant="primary" onclick={() => reloadHungPage(tabId, true)}>{t("pageHang.reloadWithoutBlocker")}</UiButton>
+        <UiButton size="md" onclick={() => reloadHungPage(tabId)}>{t("pageHang.reload")}</UiButton>
+        <UiButton size="md" variant="primary" onclick={() => reloadHungPage(tabId, true)}>{t("pageHang.reloadWithoutBlocker")}</UiButton>
       {:else}
-        <UiButton variant="primary" onclick={() => reloadHungPage(tabId)}>{t("pageHang.reload")}</UiButton>
+        <UiButton size="md" variant="primary" onclick={() => reloadHungPage(tabId)}>{t("pageHang.reload")}</UiButton>
       {/if}
     {/snippet}
   </UiModal>

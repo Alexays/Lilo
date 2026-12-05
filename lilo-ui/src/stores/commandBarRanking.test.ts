@@ -59,9 +59,9 @@ function seed(tabs: BridgeInitialStatePayload["tabs"], treeItems: BridgeInitialS
 	applySidebarFolderInitialState(initial);
 }
 
-// The ranking below the host autofill row, which commandBarResultKeys.test.ts covers.
-function search(input: string, historyResults: CommandResult[] = []) {
-	return computeResults({ parsed: parseInput(input), historyResults, searchSuggestions: [], searchEngine: "google", spaces, autofill: false }, 0);
+// The ranking below the typed text's own row and the host autofill row, which commandBarResultKeys.test.ts covers.
+function search(input: string, historyResults: CommandResult[] = [], searchSuggestions: string[] = []) {
+	return computeResults({ parsed: parseInput(input), historyResults, searchSuggestions, searchEngine: "google", spaces, autofill: false }, 0);
 }
 
 test("history ranks by match plus frecency: a page visited often lately beats a closer match seen once long ago", () => {
@@ -180,7 +180,7 @@ test("a history row for a page open in another tab switches to that tab instead 
 		{ id: "w", title: "GitHub - Alexays/Waybar: Highly customizable bar", url: "https://github.com/Alexays/Waybar/", visitCount: 9, lastVisitedAt: Date.now() },
 	], query);
 
-	const typed = search("customizable", history("customizable")).results[0];
+	const typed = search("customizable", history("customizable")).results[1];
 	assert.deepEqual({ kind: typed?.kind, title: typed?.title, payload: typed?.payload }, {
 		kind: "tab", title: "GitHub - Alexays/Waybar: Highly customizable bar", payload: { tabId: "waybar" },
 	});
@@ -190,19 +190,24 @@ test("a history row for a page open in another tab switches to that tab instead 
 	assert.deepEqual(recent.map((result) => [result.kind, result.payload.tabId]), [["tab", "waybar"]], "listed once, as the open tab");
 });
 
-test("history the typed words match only out of order stays below the web search; a real match stays above", () => {
+test("history the typed words match only out of order stays below the engine's suggestions; a real match stays above", () => {
 	seed([]);
 	const loose = toHistoryResults(
 		[{ id: "c", title: "Flexbox guide", url: "https://css.example/center-div-how-to", visitCount: 3, lastVisitedAt: Date.now() }],
 		"how to center a div",
 	);
-	assert.deepEqual(search("how to center a div", loose).sections.map((section) => section.id), ["search", "history"]);
+	assert.deepEqual(
+		search("how to center a div", loose, ["how to center a div in css"]).sections.map((section) => section.id),
+		["navigate", "suggestions", "history"],
+	);
 
 	const real = toHistoryResults(
 		[{ id: "n", title: "Hacker News", url: "https://news.ycombinator.com/", visitCount: 50, lastVisitedAt: Date.now() }],
 		"news",
 	);
-	assert.equal(search("news", real).results[0]?.title, "Hacker News");
+	const output = search("news", real, ["news today"]);
+	assert.deepEqual(output.sections.map((section) => section.id), ["navigate", "history", "suggestions"]);
+	assert.equal(output.results[1]?.title, "Hacker News");
 });
 
 test("a history site whose address starts with the query beats a tab the query only fuzzy-matches", () => {
@@ -212,13 +217,13 @@ test("a history site whose address starts with the query beats a tab the query o
 	);
 
 	seed([tab("hacks", "home", { title: "Legit hacks", url: "https://hacks.example/" })]);
-	assert.equal(search("gith", github()).results[0]?.title, "GitHub");
+	assert.equal(search("gith", github()).results[1]?.title, "GitHub");
 
 	// A tab the query starts as strongly, by title or by host, keeps the lead.
 	seed([tab("issues", "home", { title: "GitHub issues", url: "https://issues.example/" })]);
-	assert.equal(search("gith", github()).results[0]?.id, "tab-issues");
+	assert.equal(search("gith", github()).results[1]?.id, "tab-issues");
 	seed([tab("waybar", "home", { title: "Alexays/Waybar", url: "https://github.com/Alexays/Waybar" })]);
-	assert.equal(search("gith", github()).results[0]?.id, "tab-waybar");
+	assert.equal(search("gith", github()).results[1]?.id, "tab-waybar");
 });
 
 test("outside the : scope, actions need the query to start a word of their name or keywords", () => {
@@ -252,7 +257,7 @@ test("a scattered match that starts in the middle of a word never lists the tab"
 	);
 	const results = search("maps", maps).results;
 	assert.equal(results.some((result) => result.id === "tab-pulls"), false);
-	assert.equal(results[0]?.title, "Google Maps");
+	assert.equal(results[1]?.title, "Google Maps");
 });
 
 test("a query spanning a tab's title and URL lists it only when each word matches one of them", () => {
