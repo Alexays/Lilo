@@ -41,12 +41,11 @@
     return id;
   });
   const spaces = $derived(getPagedSpaces());
-  // Only the rail floating over the page still hosts the lights' row; docked, they take the toolbar row.
-  const lights = $derived(floating && getTabPosition() === "left" && areTrafficLightsVisible());
+  // On the left the rail holds the lights' row, docked or floating, with the toggle under it.
+  const lights = $derived(getTabPosition() === "left" && areTrafficLightsVisible());
   // The sidebar header's height, so the lights keep their place as the rail becomes the sidebar again.
   const lightsHeight = $derived(getAddressPlacement() === "tabs" || hasPageToolbar() ? 44 : 52);
-  // Where the sidebar header holds the toggle: the page toolbar keeps it otherwise.
-  const showsToggle = $derived(!(getTabPosition() === "left" && hasPageToolbar()) && !isAddressInRightTabs());
+  const showsToggle = $derived(!isAddressInRightTabs());
   let updateOpen = $state(false);
   let updateButton: HTMLButtonElement | undefined = $state();
   let openFolder: { id: string; anchor: HTMLElement } | null = $state(null);
