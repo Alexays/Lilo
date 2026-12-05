@@ -184,12 +184,10 @@ final class ChromeView: NSView {
 
     // MARK: Bridge
 
-    /// Posts `__liloHost.receive` with the event `json`, run at the page's next frame; a nonzero `key` replaces the
-    /// waiting event of that key.
+    /// Posts `__liloHost.receive` with the event `json`, run at the page's next frame (the engine's waker asks it); a
+    /// nonzero `key` replaces the waiting event of that key.
     func deliver(_ json: Data, key: UInt64 = 0) {
         run { try page?.callGlobal("__liloHost.receive", json: json, key: key) }
-        // A posted call wakes nothing: a running link draws it, a hidden page keeps it until shown.
-        if isShown, !frameLink.isRunning { schedule() }
     }
 
     /// Takes what the page's script posted: after every call that ran script.
