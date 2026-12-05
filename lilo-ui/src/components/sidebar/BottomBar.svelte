@@ -736,7 +736,6 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    height: 32px;
     padding: 8px var(--sidebar-right-pad, 8px);
     flex-shrink: 0;
     contain: layout style;
