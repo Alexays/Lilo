@@ -38,7 +38,7 @@
           description={t("settings.sites.permissionUpdated", { origin: permission.origin, time: formatTimestamp(permission.updatedAt, getFormatLocale()) })}
         >
           {#snippet action()}
-            <UiBadge tone={permission.decision === "deny" ? "danger" : "success"}>
+            <UiBadge dot={permission.decision === "deny" ? "off" : "on"}>
               {t(permission.decision === "deny" ? "settings.permissionDeny" : "settings.permissionAllow")}
             </UiBadge>
             <UiButton onclick={() => settingsActions.revokeSitePermission(permission.id)}>{t("settings.revoke")}</UiButton>

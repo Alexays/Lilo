@@ -2,7 +2,7 @@
 // ?world=default|empty|onboarding|agents (agent conversations, one open; "Add checkout tests" waits on a permission,
 // or runs a command with &agent=running), &theme=light|dark (the system's otherwise), &open=settings|commandbar,
 // &tabs=left|right|top|bottom, &address=tabs|page|hidden, &update=1 (a downloaded update waiting for a relaunch),
-// &open=whatsnew|history|downloads|processes|diagnostics|space|newspace.
+// &open=whatsnew|history|downloads|processes|diagnostics|space|newspace|designsystem (&section=controls).
 import type { Page } from "@playwright/test";
 import { version as appVersion } from "../package.json";
 import { installFakeHost, type FakeHostWorld } from "../e2e/fakeHost";
@@ -344,4 +344,12 @@ if (open === "processes") lilo.receive({ event: "openProcessManager" });
 if (open === "diagnostics") lilo.receive({ event: "openDiagnostics" });
 if (open === "space") lilo.receive({ event: "openSpaceEditor" });
 if (open === "newspace") lilo.receive({ event: "openAddSpaceEditor" });
+// The native side opens the gallery from a debug menu the fake host does not route.
+if (open === "designsystem") {
+	void import("../src/stores/panels.svelte").then((panels) => {
+		panels.openDesignSystem();
+		const section = params.get("section");
+		if (section) panels.setActiveDesignSystemSection(section as Parameters<typeof panels.setActiveDesignSystemSection>[0]);
+	});
+}
 if (open === "whatsnew") lilo.receive({ event: "openWhatsNew", version: appVersion, automatic: false });

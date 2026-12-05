@@ -34,7 +34,7 @@
     children,
     actions,
     leading,
-    width = 440,
+    width = 400,
     scrolls = false,
     windowModal = true,
     oncancel,
@@ -120,7 +120,7 @@
     padding: var(--space-24);
     border: 0;
     border-radius: var(--chrome-overlay-boundary-radius);
-    background: var(--dialog-backdrop-tint);
+    background: var(--backdrop-dim);
     color: var(--text-primary);
     overflow: hidden;
     /* The chrome lets clicks through to the page by default: a modal takes them all. */
@@ -149,6 +149,7 @@
     max-height: 100%;
     min-height: 0;
     border-radius: var(--radius-lg);
+    box-shadow: var(--elev-3);
     overflow: hidden;
     animation: ui-modal-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
   }
@@ -161,15 +162,17 @@
     margin: 0;
     font-size: var(--font-size-modal);
     font-weight: var(--font-weight-semibold);
+    letter-spacing: -0.01em;
     line-height: 1.3;
     overflow-wrap: anywhere;
   }
 
   .ui-modal-body {
     min-height: 0;
-    padding: var(--space-12) var(--space-20) 0;
+    padding: var(--space-8) var(--space-20) 0;
+    color: var(--text-secondary);
     font-size: var(--font-size-md);
-    line-height: 1.45;
+    line-height: 1.5;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -219,7 +222,7 @@
   @keyframes ui-modal-in {
     from {
       opacity: 0;
-      transform: scale(0.96);
+      transform: translateY(-6px) scale(0.98);
     }
   }
 

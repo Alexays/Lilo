@@ -1,9 +1,18 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
+  import UiSpinner from "./UiSpinner.svelte";
+  import type { IconName } from "./icons";
 
   interface Props {
-    /** `danger` stands apart as red text; `destructive` is a default button that destroys. */
-    variant?: "primary" | "secondary" | "ghost" | "danger" | "destructive";
+    /** `danger` is tinted red and fills on hover; `danger-text` is plain red text, for Settings and detail pages. */
+    variant?: "primary" | "secondary" | "ghost" | "danger" | "danger-text";
+    /** `md` in modals, sheets and error pages; `sm` everywhere else. */
+    size?: "sm" | "md";
+    /** A 12 px glyph before the label. */
+    icon?: IconName;
+    /** The keys that run it, as a keycap after the label. */
+    shortcut?: string;
     disabled?: boolean;
     /** Waiting on what the click started: a spinner, and no second click. */
     busy?: boolean;
@@ -13,6 +22,9 @@
 
   let {
     variant = "secondary",
+    size = "sm",
+    icon,
+    shortcut,
     disabled = false,
     busy = false,
     onclick,
@@ -21,59 +33,107 @@
 </script>
 
 <button
-  class="ui-button"
-  class:primary={variant === "primary"}
-  class:ghost={variant === "ghost"}
-  class:danger={variant === "danger"}
-  class:destructive={variant === "destructive"}
+  class="ui-button {variant}"
+  class:md={size === "md"}
   class:busy
+  class:overlaid={busy && !icon}
+  class:keyed={!!shortcut}
   type="button"
   disabled={disabled || busy}
   aria-busy={busy}
   {onclick}
 >
-  {#if busy}<span class="ui-button-spinner" aria-hidden="true"></span>{/if}
+  {#if busy && icon}
+    <UiSpinner size={12} />
+  {:else if icon}
+    <Icon name={icon} size={12} />
+  {/if}
   <span class="ui-button-label">{@render children?.()}</span>
+  <!-- Without a leading glyph to take its place, the spinner stacks over the label: the width stays. -->
+  {#if busy && !icon}<span class="ui-button-overlay"><UiSpinner size={12} /></span>{/if}
+  {#if shortcut}<kbd class="keycap sm">{shortcut}</kbd>{/if}
 </button>
 
 <style>
   .ui-button {
-    min-height: var(--control-height-sm);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-6);
+    height: var(--control-height-sm);
+    /* Clipping would let a flex row shrink it under its label: it only ever gives way to max-width. */
+    flex-shrink: 0;
+    max-width: 100%;
+    padding: 0 var(--space-10);
     border: 0;
     border-radius: var(--radius-sm);
     background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--border);
     color: var(--text-primary);
     font-family: inherit;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
-    padding: 0 var(--space-10);
-    /* Clipping would let a flex row shrink it under its label: it only ever gives way to max-width. */
-    flex-shrink: 0;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
     cursor: pointer;
     transition:
       background var(--transition-fast),
-      color var(--transition-fast);
+      color var(--transition-fast),
+      filter var(--transition-fast);
+  }
+
+  .ui-button.md {
+    height: var(--control-height-md);
+    padding: 0 var(--space-12);
+    font-size: var(--font-size-md);
+  }
+
+  .ui-button.keyed {
+    padding-right: var(--space-4);
+  }
+
+  .ui-button-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .ui-button:not(:disabled):hover {
-    background: var(--text-primary-tint-12);
+    background: var(--bg-pressed);
+  }
+
+  .ui-button:not(:disabled):active {
+    background: var(--bg-pressed);
+    box-shadow:
+      inset 0 0 0 1px var(--border),
+      inset 0 1px 2px color-mix(in srgb, black 15%, transparent);
   }
 
   .ui-button.primary {
+    --spinner-track: color-mix(in srgb, white 35%, transparent);
+    --spinner-arc: white;
     background: var(--accent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent), var(--elev-1);
     color: var(--accent-text);
   }
 
   .ui-button.primary:not(:disabled):hover {
-    background: var(--accent-hover);
+    background: var(--accent);
+    filter: brightness(1.08);
+  }
+
+  .ui-button.primary:not(:disabled):active {
+    background: var(--accent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent), var(--elev-1);
+    filter: brightness(0.92);
+  }
+
+  .ui-button:is(.ghost, .danger-text) {
+    background: transparent;
+    box-shadow: none;
   }
 
   .ui-button.ghost {
-    background: transparent;
     color: var(--text-secondary);
   }
 
@@ -82,30 +142,34 @@
     color: var(--text-primary);
   }
 
-  .ui-button.danger {
-    background: color-mix(in srgb, var(--danger) 12%, transparent);
+  .ui-button.danger-text {
     color: var(--danger-text);
   }
 
-  .ui-button.danger:not(:disabled):hover {
-    background: color-mix(in srgb, var(--danger) 18%, transparent);
+  .ui-button.danger-text:not(:disabled):hover {
+    background: var(--bg-hover);
   }
 
-  .ui-button.destructive {
-    background: var(--danger-deep);
+  .ui-button:is(.ghost, .danger-text):not(:disabled):active {
+    background: var(--bg-pressed);
+    box-shadow: none;
+  }
+
+  .ui-button.danger {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    box-shadow: none;
+    color: var(--danger-text);
+  }
+
+  .ui-button.danger:not(:disabled):is(:hover, :active) {
+    --spinner-track: color-mix(in srgb, white 35%, transparent);
+    --spinner-arc: white;
+    background: var(--danger-hover);
+    box-shadow: none;
     color: var(--on-color);
   }
 
-  .ui-button.destructive:not(:disabled):hover {
-    background: color-mix(in srgb, var(--danger-deep) 88%, black);
-  }
-
-  /* Two :not() so it outranks the ghost hover. --bg-active is white on the light theme. */
-  .ui-button:not(.primary, .danger, .destructive):not(:disabled):active {
-    background: color-mix(in srgb, var(--text-primary) 18%, transparent);
-  }
-
-  .ui-button:is(.primary, .danger, .destructive):not(:disabled):active {
+  .ui-button.danger:not(:disabled):active {
     filter: brightness(0.92);
   }
 
@@ -122,33 +186,21 @@
     cursor: default;
   }
 
-  /* The spinner stacks over the label, which keeps the button's width so nothing beside it moves. */
-  .ui-button.busy {
-    display: inline-grid;
+  /* Transparent rather than hidden, the label stays the button's accessible name; it gives way when the spinner shows. */
+  .ui-button.overlaid .ui-button-label {
+    animation: ui-button-label-out 0s 300ms both;
   }
 
-  .ui-button.busy > * {
-    grid-area: 1 / 1;
-  }
-
-  /* Transparent rather than hidden: the label stays the button's accessible name. */
-  .ui-button.busy .ui-button-label {
-    opacity: 0;
-  }
-
-  .ui-button-spinner {
-    place-self: center;
-    width: 0.8em;
-    height: 0.8em;
-    border: 0.15em solid currentColor;
-    border-right-color: transparent;
-    border-radius: 50%;
-    animation: ui-button-spin 0.8s linear infinite;
-  }
-
-  @keyframes ui-button-spin {
+  @keyframes ui-button-label-out {
     to {
-      transform: rotate(360deg);
+      opacity: 0;
     }
+  }
+
+  .ui-button-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
   }
 </style>
