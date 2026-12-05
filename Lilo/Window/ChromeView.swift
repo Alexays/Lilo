@@ -282,7 +282,8 @@ final class ChromeView: NSView {
         guard let wake, !failed else { return stopFrames() }
         // A request can come with no script call of the host's, as a read the engine's own answer started.
         if wake.changed & UInt32(STITCH_WAKE_CHANGED_CLIPBOARD) != 0 { drain() }
-        if accessibility != nil, wake.ax_changed != 0 || frames != accessibilityFrames { updateAccessibility() }
+        // After the frame, or at once when none is due: read before it, the tree would lay the page out ahead of the frame.
+        if accessibility != nil, frames != accessibilityFrames || wake.ax_changed != 0 && wake.kind != StitchWakeKind.nextFrame { updateAccessibility() }
         cursor = Self.cursor(wake.cursor)
         if wake.title_changed != 0 {
             var title = ""
