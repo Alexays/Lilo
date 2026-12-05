@@ -59,7 +59,8 @@
   --sidebar-width: 256px;
   /* Mirrors MainWindowController.sidebarRailWidth. */
   --sidebar-rail-width: 84px;
-  --sidebar-bg: var(--bg-secondary);
+  /* A Space without a color: the grey sidebarTheme.ts derives, mirrored by MainWindowController.defaultSidebarCSSColor. */
+  --sidebar-bg: #eaeaea;
   --sidebar-contrast: #1d1d1f;
   --content-inset: 8px;
 
@@ -219,6 +220,7 @@
   :root {
     --bg-primary: #0c0c0e;
     --bg-secondary: #131316;
+    --sidebar-bg: #222222;
     --bg-tertiary: #222227;
     --bg-hover: rgba(255, 255, 255, 0.06);
     --bg-active: rgba(255, 255, 255, 0.1);

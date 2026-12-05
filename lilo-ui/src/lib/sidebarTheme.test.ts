@@ -58,6 +58,12 @@ test("the light selected row is a lighter shade of the Space color, not white", 
 	}
 });
 
+test("a Space without a color takes the grey the native frame starts with", () => {
+	// MainWindowController.defaultSidebarCSSColor and global.css --sidebar-bg.
+	assert.equal(deriveSidebarThemeVariables(undefined, false)["--sidebar-bg"], "#eaeaea");
+	assert.equal(deriveSidebarThemeVariables(undefined, true)["--sidebar-bg"], "#222222");
+});
+
 test("a gray Space stays gray", () => {
 	for (const dark of [false, true]) assert.ok(oklch(deriveSidebarThemeVariables("#808080", dark)["--sidebar-bg"]).c < 0.002);
 });

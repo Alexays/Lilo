@@ -79,8 +79,8 @@ extension MainWindowController {
 
     // MARK: - Window Chrome Colors
 
-    /// The chrome's `--bg-secondary`, the sidebar of a Space without a color.
-    static var defaultSidebarCSSColor: String { prefersDarkSidebarAppearance() ? "#131316" : "#f5f5f7" }
+    /// The sidebar of a Space without a color: the calm grey `sidebarTheme.ts` derives (`--sidebar-bg` in global.css).
+    static var defaultSidebarCSSColor: String { prefersDarkSidebarAppearance() ? "#222222" : "#eaeaea" }
 
     static func defaultSidebarBackgroundColor() -> NSColor {
         NSColor(cssHex: defaultSidebarCSSColor) ?? .windowBackgroundColor
