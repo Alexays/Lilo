@@ -27,7 +27,7 @@ extensions.
 | Changie | 1.26.0 (downloaded by Make) | release notes and app versioning |
 | SwiftLint, XcodeGen | 0.65.0 and 2.46.0 (downloaded by Make) | `make validate` and `make project-sync` |
 | Zig | 0.16.x (`brew install zig`) | only `make vt-build-source`, which compiles libghostty-vt instead of downloading it |
-| Rust | rustup, with the `aarch64-apple-darwin` and `x86_64-apple-darwin` targets | only `make stitch-build-source`, which compiles Stitch's library from a Stitch checkout instead of downloading it |
+| Rust | rustup (`rust-toolchain.toml` pins the version and both macOS targets) | building the app: Lilo's stores in `crates/` (`make core-build`), and `make stitch-build-source`, which compiles Stitch's library from a Stitch checkout instead of downloading it |
 
 Python 3 comes with Xcode. No Apple Developer account is needed.
 

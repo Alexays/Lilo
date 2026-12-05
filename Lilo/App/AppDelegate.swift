@@ -364,6 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         browserContext.settingsStore?.lastQuitAt = Date()
         // Last write: a quit that dies while saving, or whose tabs were not saved, must still read as unclean on the next launch.
         if savedSpaces { browserContext.settingsStore?.sessionCleanShutdown = true }
+        browserContext.settingsStore?.close()
         browserContext.dbManager?.closeForShutdown()
     }
 

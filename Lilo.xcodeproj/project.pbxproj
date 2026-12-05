@@ -197,6 +197,7 @@
 		45C687DAF80040E33ADDF7DA /* ConversationHost+AgentReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB2665FEE39425256AE0B072 /* ConversationHost+AgentReadiness.swift */; };
 		4634C9C3F1B87AA9D7376C41 /* ChromiumSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 588DBF129A3AEF2628F2FA6C /* ChromiumSessionTests.swift */; };
 		468791E265F6262978E3127A /* TabShareBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C35045AF7887F095CC9BBAF /* TabShareBridgeHandlerTests.swift */; };
+		46EFA14A8C5721AAC0D51F8B /* LiloCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF677B18AA68B310CE79C83D /* LiloCore.xcframework */; };
 		478DF92B2DE96A37675787C7 /* WebstoreInstallHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 192FFA8D4A9C55A709558A7A /* WebstoreInstallHandler.swift */; };
 		47A6D45F5A6403F743D60062 /* TabArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2058C60D712964A86B869B1D /* TabArchive.swift */; };
 		4855D86FA90D04E5D4622F17 /* SpaceSwipeBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35F7C918496C14EC1B260D03 /* SpaceSwipeBenchmarkTests.swift */; };
@@ -810,6 +811,17 @@
 		95383EF8512724869F46FB2B /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
+			files = (
+				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
+				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 6;
 			files = (
@@ -817,17 +829,6 @@
 				B72C14881F0ACAB35A523A42 /* Lilo Media in CopyFiles */,
 				3CFBBA7A5CE93B97E3CBF68E /* Lilo Web Content in CopyFiles */,
 				2359B1FC75563200B5DC3B72 /* Lilo WebRTC in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = Contents/Library/LaunchDaemons;
-			dstSubfolderSpec = 1;
-			files = (
-				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
-				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1383,6 +1384,7 @@
 		AE1DEF333D02A932AD84ED0A /* BridgeRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeRouterTests.swift; sourceTree = "<group>"; };
 		AEBB7A5A6633D26F9EAC4A0E /* TestProfileIds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestProfileIds.swift; sourceTree = "<group>"; };
 		AF174A69E20B976CAC9392BA /* fr.arouillard.lilo.debug.power.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = fr.arouillard.lilo.debug.power.plist; sourceTree = "<group>"; };
+		AF677B18AA68B310CE79C83D /* LiloCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = LiloCore.xcframework; path = Vendor/LiloCore.xcframework; sourceTree = "<group>"; };
 		AF9B73AA345818CD0EFCCBBE /* EngineHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHost.swift; sourceTree = "<group>"; };
 		AFD652B78BA32D43AFE8B58E /* HoldToQuitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoldToQuitTests.swift; sourceTree = "<group>"; };
 		AFFBFB96C3A2AA0F60FC069D /* NativeStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeStrings.swift; sourceTree = "<group>"; };
@@ -1628,6 +1630,7 @@
 				A7C3521F1A11BB99EC51F337 /* Sparkle in Frameworks */,
 				2B93CF084638B110FA2ACAD8 /* Stitch in Frameworks */,
 				1F490AAACE5908EA3D543088 /* GhosttyVt.xcframework in Frameworks */,
+				46EFA14A8C5721AAC0D51F8B /* LiloCore.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3001,6 +3004,7 @@
 			isa = PBXGroup;
 			children = (
 				D1AC3553D2B9508AC971E4C6 /* GhosttyVt.xcframework */,
+				AF677B18AA68B310CE79C83D /* LiloCore.xcframework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";

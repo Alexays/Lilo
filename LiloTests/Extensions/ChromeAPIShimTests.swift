@@ -50,7 +50,7 @@ final class ChromeAPIShimTests: XCTestCase {
     func testSearchEngineMissingFromTheListFallsBackToItsFirstLikeTheOmnibox() throws {
         let database = try TemporaryProfileDatabase(schema: .global)
         defer { database.tearDown() }
-        let settings = SettingsStore(dbPool: database.pool)
+        let settings = database.settingsStore()
         settings.set("searchEngine", value: "bing")
         settings.set("searchEngines", value: #"[{"id":"","name":"Broken","urlTemplate":"https://broken.example/?q=%s"},{"id":"mine","name":"Mine","urlTemplate":"https://search.example/?q=%s"}]"#)
 

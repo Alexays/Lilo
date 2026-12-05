@@ -64,6 +64,9 @@ STITCH_DEPLOYMENT_TARGET := $(shell sed -n 's/^ *macOS: "\(.*\)"$$/\1/p' project
 # Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
 export STITCH_COMMIT
 STITCH_STAMP := Vendor/.stitch-commit
+# Lilo's Rust stores (make core-build), linked into the app.
+CORE_LIB := Vendor/LiloCore.xcframework/Info.plist
+CORE_SOURCES := Cargo.toml Cargo.lock rust-toolchain.toml $(shell /usr/bin/find crates -type f -not -path '*/examples/*' -not -path '*/tests/*')
 DMGBUILD_DIR := build/dmgbuild
 # The Bitwarden-compatible server ext-e2e-passwords signs into. It publishes no macOS binary: built from this source
 # tarball (Rust from rustup, the toolchain its rust-toolchain.toml pins), self-contained with SQLite and OpenSSL inside.
@@ -165,7 +168,7 @@ bootstrap-test:
 ## Run UI, website and docs checks, Swift lint/tests, the app build, bridge and hook checks and release version checks
 validate: $(UI_DEPS) $(BRIDGE_DEPS) $(SITE_DEPS) $(DOCS_DEPS) $(SWIFTLINT) $(CHANGIE)
 	@logs=$$(mktemp -d); names=; pids=; \
-	for group in ui-lint ui-test "site-check site-test" "docs-check docs-test" "hooks-test bootstrap-test perf-summary-test check-summary-test browser-gate-test agent-eval-test ext-bridge-test swiftlint release-status"; do \
+	for group in ui-lint ui-test "site-check site-test" "docs-check docs-test" "core-test hooks-test bootstrap-test perf-summary-test check-summary-test browser-gate-test agent-eval-test ext-bridge-test swiftlint release-status"; do \
 		name=$${group%% *}; names="$$names $$name"; \
 		$(CHECK_SUMMARY) run $$name "$$logs" -- $(MAKE) -k --no-print-directory $$group & pids="$$pids $$!"; \
 	done; \
@@ -343,7 +346,7 @@ e2e-energy:
 	@scripts/energy_idle_check.sh --idle $(or $(IDLE),45) --tabs $(or $(TABS),3) $(if $(filter 0,$(TERMINAL)),--no-terminal)
 
 ## Build the app and its tests for the targets that run them
-test-build: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+test-build: vt-build stitch-build $(CORE_LIB) devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(TEST_CONFIG) build-for-testing -quiet
 
 # RESULT_BUNDLE=path writes an .xcresult bundle (used by CI to upload results on failure).
@@ -511,7 +514,7 @@ public-suffix-list:
 	@node $(BRIDGE_DIR)/scripts/public-suffix-list.mjs
 
 ## Build the debug app bundle under build/debug
-app: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+app: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh debug
 
 ## Install the release app to /Applications/Lilo.app, replacing the DMG's copy
@@ -523,12 +526,12 @@ install-debug: vt-build stitch-build devtools-frontend $(UI_STAMP) $(BRIDGE_STAM
 	@scripts/build-app.sh debug install
 
 ## Run the Debug xcodebuild directly
-xcode-build: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+xcode-build: vt-build stitch-build $(CORE_LIB) devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(XCODEBUILD) -configuration Debug \
 		$(DEBUG_SIGNING) build
 
 ## Run the Release xcodebuild directly
-xcode-build-release: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+xcode-build-release: vt-build stitch-build $(CORE_LIB) devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@$(XCODEBUILD) -configuration Release build
 
 # LILO_AGENT_ALLOW_ALL lets any agent client in without asking, LILO_AGENT_CLICKS=allow|deny answers every
@@ -631,6 +634,24 @@ devtools-frontend:
 	/usr/bin/find "$$out" -path '*/locales/*.json' ! -name en-US.json -delete; \
 	/bin/mv -f "$$out/devtools-frontend/front_end" Vendor/devtools-frontend && /bin/rm -rf "$$out" "$$zip"; \
 	echo $(DEVTOOLS_FRONTEND_SHA256) > $(DEVTOOLS_FRONTEND_STAMP)
+
+# Prelinked into one object that exports only lilo_*: StitchEmbed brings its own Rust std, and two in one binary clash.
+## Build lilo-core, Lilo's Rust stores, into Vendor/LiloCore.xcframework (universal, release) when its sources changed
+core-build: $(CORE_LIB)
+
+$(CORE_LIB): $(CORE_SOURCES)
+	@command -v cargo >/dev/null || { echo "make core-build: Lilo's stores are Rust: install rustup (https://rustup.rs)." >&2; exit 1; }; \
+	MACOSX_DEPLOYMENT_TARGET=$(STITCH_DEPLOYMENT_TARGET) cargo build -p lilo-core --release --locked -q --target aarch64-apple-darwin --target x86_64-apple-darwin \
+		&& mkdir -p build/lilo-core && for arch in arm64:aarch64 x86_64:x86_64; do \
+			xcrun ld -r -arch $${arch%%:*} -platform_version macos $(STITCH_DEPLOYMENT_TARGET) $(STITCH_DEPLOYMENT_TARGET) -force_load target/$${arch#*:}-apple-darwin/release/liblilo_core.a -exported_symbol '_lilo_*' -o build/lilo-core/$${arch%%:*}.o \
+			&& xcrun libtool -static -o build/lilo-core/$${arch%%:*}.a build/lilo-core/$${arch%%:*}.o || exit 1; \
+		done && lipo -create build/lilo-core/arm64.a build/lilo-core/x86_64.a -output build/lilo-core/liblilo_core.a \
+		&& /bin/rm -rf Vendor/LiloCore.xcframework \
+		&& xcodebuild -create-xcframework -library build/lilo-core/liblilo_core.a -headers crates/lilo-core/include -output Vendor/LiloCore.xcframework >/dev/null
+
+## Check Lilo's Rust: formatting, clippy with warnings as errors, and tests
+core-test:
+	@cargo fmt --check && cargo clippy --locked --all-targets -q -- -D warnings && cargo test --locked -q
 
 # A no-op once the stamp matches STITCH_COMMIT. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
 # pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.

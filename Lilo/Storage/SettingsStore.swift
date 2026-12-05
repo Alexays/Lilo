@@ -1,30 +1,78 @@
 import Foundation
 import GRDB
+import LiloCore
 
-/// Simple key-value settings store backed by the global database. Reads are served from an
-/// in-memory mirror loaded once at init (accessors sit on hot paths: per-navigation and
-/// per-tab-activation); writes queue on the pool's writer.
+/// Key-value settings, kept by lilo-core in the app support directory: a read copies the value out under the
+/// store's lock (accessors sit on hot paths: per-navigation and per-tab-activation); a write returns at once and
+/// reaches the disk on the store's own thread.
 @MainActor
-final class SettingsStore {
-    private let dbPool: DatabasePool
-    private var cache: [String: String]
-    /// Set when the initial load failed: every accessor then serves defaults, and the caller must
-    /// surface the degradation instead of letting it pass as a fresh install.
+@safe final class SettingsStore {
+    /// Nil once closed at quit: reads then serve defaults and writes go nowhere.
+    private var settings: OpaquePointer?
+    /// Outlives the store's thread, which close() joins.
+    private let failures = WriteFailures()
+    /// Set when the stored settings could not be read: every accessor then serves defaults for the session, and
+    /// the caller must surface the degradation instead of letting it pass as a fresh install.
     private(set) var initialLoadError: Error?
-    /// Told of each write that failed, on the main actor: the cache then holds a value the disk does not.
-    var writeFailed: ((Error) -> Void)?
+    /// Told of each write that failed, on the main actor: the store retries it with the next write.
+    var writeFailed: ((Error) -> Void)? {
+        get { failures.handler }
+        set { failures.handler = newValue }
+    }
 
-    init(dbPool: DatabasePool) {
-        self.dbPool = dbPool
-        do {
-            cache = try dbPool.read { db in
-                try Row.fetchAll(db, sql: "SELECT key, value FROM settings")
-                    .reduce(into: [:]) { $0[$1["key"]] = $1["value"] }
+    /// Opens the settings kept in `directory`. Their first open moves in the rows of `legacy`'s settings table.
+    init(directory: URL, legacy: DatabasePool?) {
+        var fresh = false
+        var settings = unsafe Self.open(directory, failures, fresh: &fresh, error: &initialLoadError)
+        if fresh, let opened = unsafe settings, let legacy {
+            do {
+                let rows = try legacy.read { try Row.fetchAll($0, sql: "SELECT key, value FROM settings") }
+                for row in rows {
+                    if let key: String = row["key"], let value: String = row["value"] { unsafe Self.write(opened, key: key, value: value) }
+                }
+                unsafe lilo_settings_fold(opened)
+            } catch {
+                // Kept off the real directory, so the next launch tries the move again.
+                unsafe lilo_settings_close(opened)
+                initialLoadError = error
+                unsafe settings = nil
             }
-        } catch {
-            cache = [:]
-            initialLoadError = error
         }
+        if unsafe settings == nil {
+            let scratch = FileManager.default.temporaryDirectory.appending(path: "lilo-settings-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            var unread: Error?
+            unsafe settings = unsafe Self.open(scratch, failures, fresh: &fresh, error: &unread)
+        }
+        unsafe self.settings = unsafe settings
+    }
+
+    isolated deinit {
+        close()
+    }
+
+    /// Writes what is still queued; the store then serves defaults.
+    func close() {
+        guard let settings = unsafe settings else { return }
+        unsafe lilo_settings_close(settings)
+        unsafe self.settings = nil
+    }
+
+    /// Nonisolated: the failure callback runs on the store's thread.
+    private nonisolated static func open(_ directory: URL, _ failures: WriteFailures, fresh: inout Bool, error: inout Error?) -> OpaquePointer? {
+        var code: Int32 = 0
+        var path = directory.path(percentEncoded: false)
+        let context = unsafe Unmanaged.passUnretained(failures).toOpaque()
+        let settings = unsafe path.withUTF8 { path in
+            unsafe lilo_settings_open(path.baseAddress, path.count, { context, code in
+                let failures = unsafe Unmanaged<WriteFailures>.fromOpaque(context!).takeUnretainedValue()
+                // A full disk reads as the rest of the app reports it.
+                let error: Error = code == ENOSPC ? CocoaError(.fileWriteOutOfSpace) : POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+                Task { @MainActor in failures.handler?(error) }
+            }, context, &fresh, &code)
+        }
+        if unsafe settings == nil { error = POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+        return unsafe settings
     }
 
     /// Served while nothing is stored, and never stored themselves, so a newer default reaches everyone who
@@ -35,50 +83,67 @@ final class SettingsStore {
     ]
 
     func get(_ key: String) -> String? {
-        cache[key] ?? Self.defaults[key]
+        stored(key) ?? Self.defaults[key]
     }
 
-    /// The cache answers at once; the row lands on the writer queue, ahead of any later write
-    /// (the shutdown checkpoint included). An empty value for a key with a default restores that default.
+    private func stored(_ key: String) -> String? {
+        guard let settings = unsafe settings else { return nil }
+        var key = key, capacity = 64
+        return unsafe key.withUTF8 { key in
+            while true {
+                var length = -1
+                let value = unsafe String(unsafeUninitializedCapacity: capacity) { buffer in
+                    length = unsafe lilo_settings_get(settings, key.baseAddress, key.count, buffer.baseAddress, capacity)
+                    return length <= capacity ? max(length, 0) : 0
+                }
+                if length < 0 { return nil }
+                if length <= capacity { return value }
+                // Set longer since the first call: read again into a buffer that long.
+                capacity = length
+            }
+        }
+    }
+
+    /// An empty value for a key with a default restores that default.
     func set(_ key: String, value: String) {
         if let fallback = Self.defaults[key], value.isEmpty || value == fallback { return remove(key) }
-        cache[key] = value
-        write(key)
+        unsafe Self.write(settings, key: key, value: value)
     }
 
     func remove(_ key: String) {
-        cache.removeValue(forKey: key)
-        write(key)
+        guard let settings = unsafe settings else { return }
+        var key = key
+        unsafe key.withUTF8 { key in unsafe lilo_settings_remove(settings, key.baseAddress, key.count) }
     }
 
-    /// Keys whose last write failed, a full disk say: written again, from the cache, with the next write.
-    private var unsavedKeys: Set<String> = []
-
-    private func write(_ key: String) {
-        unsavedKeys.insert(key)
-        let rows = unsavedKeys.map { ($0, cache[$0]) }
-        unsavedKeys.removeAll()
-        dbPool.asyncWrite({ db in
-            for (key, value) in rows {
-                if let value {
-                    try db.execute(sql: "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arguments: [key, value])
-                } else {
-                    try db.execute(sql: "DELETE FROM settings WHERE key = ?", arguments: [key])
-                }
+    private static func write(_ settings: OpaquePointer?, key: String, value: String) {
+        guard let settings = unsafe settings else { return }
+        var (key, value) = (key, value)
+        unsafe key.withUTF8 { key in
+            unsafe value.withUTF8 { value in
+                unsafe lilo_settings_set(settings, key.baseAddress, key.count, value.baseAddress, value.count)
             }
-        }, completion: { [weak self] _, result in
-            loggingPersistenceError("settings.write[\(key)]") { try result.get() }
-            if case .failure(let error) = result {
-                Task { @MainActor in
-                    self?.unsavedKeys.formUnion(rows.map(\.0))
-                    self?.writeFailed?(error)
-                }
-            }
-        })
+        }
     }
 
     func allSettings() -> [String: String] {
-        cache.merging(Self.defaults) { stored, _ in stored }
+        var stored: [String: String] = [:]
+        if let settings = unsafe settings {
+            var capacity = 4096
+            while true {
+                var length = 0
+                let json = unsafe [UInt8](unsafeUninitializedCapacity: capacity) { buffer, count in
+                    length = unsafe lilo_settings_all(settings, buffer.baseAddress, capacity)
+                    count = length <= capacity ? length : 0
+                }
+                if length <= capacity {
+                    stored = (try? JSONDecoder().decode([String: String].self, from: Data(json))) ?? [:]
+                    break
+                }
+                capacity = length
+            }
+        }
+        return stored.merging(Self.defaults) { stored, _ in stored }
     }
 
     // MARK: - Typed Helpers
@@ -325,4 +390,10 @@ final class SettingsStore {
             set("featureFlagOverrides", value: json)
         }
     }
+}
+
+/// Where the store's thread reports a failed write: retained by the store for as long as that thread runs.
+@MainActor
+private final class WriteFailures {
+    var handler: ((Error) -> Void)?
 }

@@ -6,7 +6,6 @@ import XCTest
 final class SettingsStoreTests: XCTestCase {
 
     private var database: TemporaryProfileDatabase!
-    private var dbPool: DatabasePool { database.pool }
 
     override func setUpWithError() throws {
         database = try TemporaryProfileDatabase(schema: .global)
@@ -17,21 +16,19 @@ final class SettingsStoreTests: XCTestCase {
         database = nil
     }
 
-    /// Reads are served from the in-memory mirror; the queued write must still land in SQLite so
-    /// a fresh store on the same pool sees the value.
-    func testSetRoundTripsThroughDatabase() throws {
-        let store = SettingsStore(dbPool: dbPool)
+    func testSetRoundTripsThroughTheDisk() throws {
+        let store = database.settingsStore()
         store.set("theme", value: "dark")
         XCTAssertEqual(store.get("theme"), "dark")
 
-        try dbPool.write { _ in } // waits for the queued write
-        let reloaded = SettingsStore(dbPool: dbPool)
+        store.close()
+        let reloaded = database.settingsStore()
         XCTAssertEqual(reloaded.get("theme"), "dark")
         XCTAssertEqual(reloaded.allSettings(), SettingsStore.defaults.merging(["theme": "dark"]) { $1 })
     }
 
     func testADefaultIsServedUntilChangedAndComesBackWhenCleared() throws {
-        let store = SettingsStore(dbPool: dbPool)
+        let store = database.settingsStore()
         XCTAssertEqual(store.get("agentSystemPrompt"), "lilo")
 
         store.set("agentSystemPrompt", value: "agent")
@@ -40,28 +37,42 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.get("agentSystemPromptText"), "Be brief.")
 
         store.set("agentSystemPromptText", value: "")
-        try dbPool.write { _ in }
-        let reloaded = SettingsStore(dbPool: dbPool)
+        store.close()
+        let reloaded = database.settingsStore()
         XCTAssertEqual(reloaded.get("agentSystemPromptText"), ConversationHost.liloSystemPrompt)
         XCTAssertEqual(reloaded.get("agentSystemPrompt"), "agent")
     }
 
     func testGlobalPrivacyControlIsOnUntilTurnedOff() {
-        let store = SettingsStore(dbPool: dbPool)
+        let store = database.settingsStore()
         XCTAssertTrue(store.sendGPC)
 
         store.set("sendGPC", value: "false")
         XCTAssertFalse(store.sendGPC)
     }
 
-    func testRemoveDeletesFromMemoryAndDatabase() throws {
-        let store = SettingsStore(dbPool: dbPool)
+    func testRemoveDeletesFromMemoryAndDisk() throws {
+        let store = database.settingsStore()
         store.set("searchEngine", value: "brave")
         store.remove("searchEngine")
         XCTAssertNil(store.get("searchEngine"))
 
-        try dbPool.write { _ in } // waits for the queued writes
-        let reloaded = SettingsStore(dbPool: dbPool)
-        XCTAssertNil(reloaded.get("searchEngine"))
+        store.close()
+        XCTAssertNil(database.settingsStore().get("searchEngine"))
+    }
+
+    func testTheFirstOpenMovesTheOldSettingsTableInOnce() throws {
+        let long = String(repeating: "é", count: 100)
+        try database.pool.write { db in
+            try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('theme', 'dark'), ('long', ?)", arguments: [long])
+        }
+        let store = database.settingsStore()
+        XCTAssertEqual(store.get("theme"), "dark")
+        XCTAssertEqual(store.get("long"), long, "a value longer than the first read's buffer")
+        store.set("theme", value: "light")
+        store.close()
+
+        try database.pool.write { db in try db.execute(sql: "UPDATE settings SET value = 'old' WHERE key = 'theme'") }
+        XCTAssertEqual(database.settingsStore().get("theme"), "light")
     }
 }

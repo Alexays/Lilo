@@ -110,6 +110,6 @@ final class LifecyclePolicyTests: XCTestCase {
     private func makeSettingsStore() throws -> SettingsStore {
         let database = try TemporaryProfileDatabase(schema: .global)
         self.database = database
-        return SettingsStore(dbPool: database.pool)
+        return database.settingsStore()
     }
 }

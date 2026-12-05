@@ -63,7 +63,7 @@ final class BuildIdentityTests: XCTestCase {
         var installed = false
         let database = try TemporaryProfileDatabase()
         addTeardownBlock { database.tearDown() }
-        let settingsStore = SettingsStore(dbPool: database.pool)
+        let settingsStore = database.settingsStore()
         defer { withExtendedLifetime(settingsStore) {} }
         let sitePermissions = SitePermissionStore(dbPool: database.pool)
         let handler = SettingsBridgeHandler(

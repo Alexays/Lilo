@@ -304,7 +304,7 @@ final class BrowserContext {
             try Self.makeDatabaseBootstrap(appSupportDirectory: appSupportDirectory)
         }
         let dbManager = bootstrap.dbManager, startupSnapshot = bootstrap.startupSnapshot
-        let settingsStore = SettingsStore(dbPool: dbManager.globalPool)
+        let settingsStore = SettingsStore(directory: URL(filePath: appSupportDirectory), legacy: dbManager.globalPool)
         self.dbManager = dbManager
         sessionPersistenceCoordinator = SessionPersistenceCoordinator(
             dbManager: dbManager,

@@ -744,7 +744,7 @@ final class ProfileExtensionRegistryTests: XCTestCase {
     func testFirstUpdateCheckWaitsForTheRestOfTheIntervalSinceTheSavedCheck() async throws {
         let database = try TemporaryProfileDatabase(schema: .global)
         defer { database.tearDown() }
-        let settings = SettingsStore(dbPool: database.pool)
+        let settings = database.settingsStore()
         registry.settingsStore = settings
         let key = ExtensionUpdater.lastCheckKey
         let now = Date(timeIntervalSince1970: 1_000_000_000)
@@ -774,7 +774,7 @@ final class ProfileExtensionRegistryTests: XCTestCase {
     func testSavedUpdateCheckTimeIsShownBeforeTheFirstCheckOfTheLaunch() throws {
         let database = try TemporaryProfileDatabase(schema: .global)
         defer { database.tearDown() }
-        let settings = SettingsStore(dbPool: database.pool)
+        let settings = database.settingsStore()
         registry.settingsStore = settings
         settings.set(ExtensionUpdater.lastCheckKey, value: "1234.5")
 
@@ -790,7 +790,7 @@ final class ProfileExtensionRegistryTests: XCTestCase {
     func testAnUpdateCheckAnotherProfileJustMadeIsNotRepeated() async throws {
         let database = try TemporaryProfileDatabase(schema: .global)
         defer { database.tearDown() }
-        let settings = SettingsStore(dbPool: database.pool)
+        let settings = database.settingsStore()
         registry.settingsStore = settings
         settings.set(ExtensionUpdater.lastCheckKey, value: String(Date().timeIntervalSince1970 - 3600))
         let delays = AsyncStream<Duration>.makeStream()

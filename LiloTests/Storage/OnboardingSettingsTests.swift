@@ -6,16 +6,17 @@ import XCTest
 final class OnboardingSettingsTests: XCTestCase {
     private var path: String!
 
-    override func setUp() { path = NSTemporaryDirectory() + UUID().uuidString + ".db" }
-
-    override func tearDown() {
-        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+    override func setUpWithError() throws {
+        path = NSTemporaryDirectory() + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
     }
 
+    override func tearDown() { try? FileManager.default.removeItem(atPath: path) }
+
     private func makeStore() throws -> SettingsStore {
-        let pool = try DatabasePool(path: path)
+        let pool = try DatabasePool(path: path + "/global.db")
         try Migrations.migrateGlobal(pool)
-        return SettingsStore(dbPool: pool)
+        return SettingsStore(directory: URL(filePath: path), legacy: pool)
     }
 
     func testFreshInstallShowsOnboardingUntilCompleted() throws {
@@ -38,8 +39,8 @@ final class OnboardingSettingsTests: XCTestCase {
     }
 
     func testLoadErrorNeverShowsOnboarding() throws {
-        // No settings table: the initial read fails, as it does when the database cannot be loaded.
-        let store = SettingsStore(dbPool: try DatabasePool(path: path))
+        // No settings table: moving the old settings in fails, as it does when the database cannot be loaded.
+        let store = SettingsStore(directory: URL(filePath: path), legacy: try DatabasePool(path: path + "/global.db"))
         XCTAssertNotNil(store.initialLoadError)
         store.resolveOnboarding(freshInstall: true)
         XCTAssertFalse(store.shouldShowOnboarding)

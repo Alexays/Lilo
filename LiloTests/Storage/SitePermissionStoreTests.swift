@@ -229,7 +229,7 @@ final class SitePermissionStoreTests: XCTestCase {
     func testSettingsTellWhichOriginLostWhichPermission() async throws {
         let settingsDatabase = try TemporaryProfileDatabase(schema: .global)
         addTeardownBlock { settingsDatabase.tearDown() }
-        let settingsStore = SettingsStore(dbPool: settingsDatabase.pool)
+        let settingsStore = settingsDatabase.settingsStore()
         defer { withExtendedLifetime(settingsStore) {} }
         let handler = SettingsBridgeHandler(
             settingsStore: settingsStore, sitePermissionStoreProvider: { [store] in store },

@@ -1,0 +1,4 @@
+module LiloCore {
+    header "lilo_core.h"
+    export *
+}

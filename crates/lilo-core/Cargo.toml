@@ -1,0 +1,16 @@
+[package]
+name = "lilo-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# A static library for the Swift app (make core-build), and a Rust library for its tests.
+[lib]
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+lilo-store = { path = "../lilo-store" }
+
+[lints]
+workspace = true

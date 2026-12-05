@@ -2,8 +2,8 @@ import Foundation
 import GRDB
 @testable import Lilo
 
-/// A migrated GRDB pool at a unique temporary path; `tearDown()` closes it and deletes the
-/// .db/-wal/-shm files.
+/// A migrated GRDB pool at a unique temporary path, and a directory beside it for settings; `tearDown()` closes
+/// the pool and deletes them.
 final class TemporaryProfileDatabase {
     enum Schema {
         case profile
@@ -20,11 +20,17 @@ final class TemporaryProfileDatabase {
         case .profile: try Migrations.migrateProfile(pool)
         case .global: try Migrations.migrateGlobal(pool)
         }
+        try FileManager.default.createDirectory(atPath: path + ".settings", withIntermediateDirectories: true)
+    }
+
+    /// The settings of this directory; a store opened again on it needs the last one closed first.
+    @MainActor func settingsStore() -> SettingsStore {
+        SettingsStore(directory: URL(filePath: path + ".settings"), legacy: pool)
     }
 
     func tearDown() {
         try? pool.close()
-        for suffix in ["", "-wal", "-shm"] {
+        for suffix in ["", "-wal", "-shm", ".settings"] {
             try? FileManager.default.removeItem(atPath: path + suffix)
         }
     }

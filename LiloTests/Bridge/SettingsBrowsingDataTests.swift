@@ -22,7 +22,7 @@ final class SettingsBrowsingDataTests: XCTestCase {
         _ = await pollUntil { webView.url?.host == "a.test" && !webView.isLoading }
         _ = try await webView.evaluateJavaScript("localStorage.setItem('k', 'x'.repeat(200000)); true")
 
-        let settingsStore = SettingsStore(dbPool: database.pool)
+        let settingsStore = database.settingsStore()
         let router = BridgeRouter()
         let recorder = BridgeEventRecorder(router)
         let sitePermissions = SitePermissionStore(dbPool: database.pool)

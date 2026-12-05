@@ -74,6 +74,8 @@ targets:
         product: Stitch
       - framework: Vendor/GhosttyVt.xcframework
         embed: false
+      - framework: Vendor/LiloCore.xcframework
+        embed: false
       - target: LiloPowerHelper
         embed: true
         copy:

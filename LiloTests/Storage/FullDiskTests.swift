@@ -79,14 +79,15 @@ final class FullDiskTests: XCTestCase {
         settings.set("big", value: String(repeating: "x", count: 1 << 20))
         let failed = await pollUntil { !failures.isEmpty }
         XCTAssertTrue(failed)
-        XCTAssertEqual((failures.first as? DatabaseError)?.resultCode, .SQLITE_FULL)
+        XCTAssertEqual((failures.first as? CocoaError)?.code, .fileWriteOutOfSpace)
 
         try disk.free()
         settings.set("small", value: "1")
         XCTAssertTrue(context.saveSpaceStatesBeforeQuit())
-        let rows = try await context.dbManager!.globalPool.write { try Row.fetchAll($0, sql: "SELECT key FROM settings WHERE key IN ('big', 'small')") }
-        XCTAssertEqual(Set(rows.map { $0["key"] as String }), ["big", "small"])
+        settings.close()
         XCTAssertEqual(failures.count, 1)
+        let reopened = SettingsStore(directory: data, legacy: nil)
+        XCTAssertEqual([reopened.get("big")?.count, reopened.get("small")?.count], [1 << 20, 1])
         let integrity = try await context.dbManager!.pool(for: profileId).read { try String.fetchAll($0, sql: "PRAGMA integrity_check") }
         XCTAssertEqual(integrity, ["ok"])
     }
@@ -95,6 +96,7 @@ final class FullDiskTests: XCTestCase {
         for window in context.windows.windows { window.window?.close() }
         for tabId in context.browserState.allTabIds() { context.browserState.liveEngine(forTab: tabId)?.teardown() }
         context.engineFactory.dropWarmPool()
+        context.settingsStore?.close()
         context.dbManager?.closeForShutdown()
     }
 }

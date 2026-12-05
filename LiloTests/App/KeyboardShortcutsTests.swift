@@ -187,11 +187,11 @@ final class KeyboardShortcutsTests: XCTestCase {
     func testASavedOpenFileBindingStillLoads() throws {
         let database = try TemporaryProfileDatabase(schema: .global)
         self.database = database
-        let store = SettingsStore(dbPool: database.pool)
+        let store = database.settingsStore()
         store.set(KeyboardShortcuts.settingsKey, value: #"{"file.open":["⇧⌘o"]}"#)
-        try database.pool.write { _ in } // waits for the queued write
+        store.close()
 
-        KeyboardShortcuts.load(from: SettingsStore(dbPool: database.pool))
+        KeyboardShortcuts.load(from: database.settingsStore())
 
         XCTAssertEqual(KeyboardShortcuts.bindings("file.open"), ["⇧⌘o"])
         XCTAssertEqual(KeyboardShortcuts.owner(of: "⌘o")?.id, "page.openAsTab")
@@ -257,13 +257,13 @@ final class KeyboardShortcutsTests: XCTestCase {
     func testOverridesRoundTripThroughTheSettingsStore() throws {
         let database = try TemporaryProfileDatabase(schema: .global)
         self.database = database
-        let store = SettingsStore(dbPool: database.pool)
+        let store = database.settingsStore()
         KeyboardShortcuts.applyPreset("arc", store: store)
         KeyboardShortcuts.set("tab.close", to: [], store: store)
-        try database.pool.write { _ in } // waits for the queued writes
+        store.close()
         KeyboardShortcuts.applyPreset("lilo", store: nil)
 
-        KeyboardShortcuts.load(from: SettingsStore(dbPool: database.pool))
+        KeyboardShortcuts.load(from: database.settingsStore())
 
         XCTAssertEqual(KeyboardShortcuts.bindings("tab.close"), [])
         XCTAssertEqual(KeyboardShortcuts.bindings("sidebar.toggle"), ["⌘s"])

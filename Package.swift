@@ -18,6 +18,7 @@ let package = Package(
                 .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "Sparkle", package: "Sparkle"),
                 "GhosttyVt",
+                "LiloCore",
                 .product(name: "Stitch", package: "swift")
             ],
             path: "Lilo",
@@ -55,6 +56,7 @@ let package = Package(
             linkerSettings: [.unsafeFlags(["-L\(Context.packageDirectory)/Vendor/StitchEmbed/lib"])]
         ),
         .binaryTarget(name: "GhosttyVt", path: "Vendor/GhosttyVt.xcframework"),
+        .binaryTarget(name: "LiloCore", path: "Vendor/LiloCore.xcframework"),
         .testTarget(
             name: "LiloTests",
             dependencies: ["Lilo", "GhosttyVt", .product(name: "Stitch", package: "swift")],

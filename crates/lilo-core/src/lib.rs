@@ -1,0 +1,227 @@
+//! Lilo's Rust stores behind a C interface, for the Swift app (`include/lilo_core.h`).
+#![allow(unsafe_code, reason = "the C interface")]
+
+use std::ffi::{OsStr, c_int, c_void};
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::ptr;
+
+use lilo_store::settings::Settings;
+
+#[derive(Debug)]
+pub struct LiloSettings(Settings);
+
+/// Told on the store's thread of a write that failed, with its errno (0 when it has none).
+pub type WriteFailed = extern "C" fn(context: *mut c_void, errno: c_int);
+
+struct Context(*mut c_void);
+
+// SAFETY: lilo_settings_open's caller vouches that its context may be used from the store's thread.
+unsafe impl Send for Context {}
+
+impl Context {
+    const fn get(&self) -> *mut c_void {
+        self.0
+    }
+}
+
+/// `length` bytes at `start`, which may be null when `length` is 0.
+///
+/// # Safety
+/// A non-zero `length` names that many readable bytes at `start`, unchanged for `'a`.
+const unsafe fn bytes<'a>(start: *const u8, length: usize) -> &'a [u8] {
+    if length == 0 {
+        return &[];
+    }
+    // SAFETY: the caller's contract.
+    unsafe { std::slice::from_raw_parts(start, length) }
+}
+
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed; `key` names `key_len` readable bytes.
+unsafe fn key<'a>(
+    settings: *const LiloSettings,
+    key: *const u8,
+    key_len: usize,
+) -> Option<(&'a Settings, &'a str)> {
+    // SAFETY: the caller's contract.
+    let settings = unsafe { &(*settings).0 };
+    // SAFETY: the caller's contract.
+    let key = std::str::from_utf8(unsafe { bytes(key, key_len) }).ok()?;
+    Some((settings, key))
+}
+
+/// Copies `value` into `buffer` when it fits, and returns its length either way.
+///
+/// # Safety
+/// `buffer` names `capacity` writable bytes.
+const unsafe fn copy_out(value: &[u8], buffer: *mut u8, capacity: usize) -> usize {
+    if value.len() <= capacity && !value.is_empty() {
+        // SAFETY: the caller's contract, and `value` is no longer than `capacity`.
+        unsafe { ptr::copy_nonoverlapping(value.as_ptr(), buffer, value.len()) };
+    }
+    value.len()
+}
+
+/// Opens the settings kept in the directory `dir` (path bytes), or null with `*error` set to the errno.
+/// `*fresh` tells whether the directory held none.
+///
+/// # Safety
+/// `dir` names `dir_len` readable bytes, `fresh` and `error` are writable, and `context` may be used from
+/// another thread until lilo_settings_close returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_settings_open(
+    dir: *const u8,
+    dir_len: usize,
+    write_failed: WriteFailed,
+    context: *mut c_void,
+    fresh: *mut bool,
+    error: *mut c_int,
+) -> *mut LiloSettings {
+    // SAFETY: the caller's contract.
+    let dir = Path::new(OsStr::from_bytes(unsafe { bytes(dir, dir_len) }));
+    let context = Context(context);
+    match Settings::open(dir, move |failure| {
+        write_failed(context.get(), failure.raw_os_error().unwrap_or(0));
+    }) {
+        Ok((settings, was_fresh)) => {
+            // SAFETY: the caller's contract.
+            unsafe { fresh.write(was_fresh) };
+            Box::into_raw(Box::new(LiloSettings(settings)))
+        }
+        Err(failure) => {
+            // SAFETY: the caller's contract.
+            unsafe { error.write(failure.raw_os_error().unwrap_or(0)) };
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Writes what is still queued, then frees `settings`.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open, is not closed, and no call on it runs or follows.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_settings_close(settings: *mut LiloSettings) {
+    // SAFETY: the caller's contract.
+    drop(unsafe { Box::from_raw(settings) });
+}
+
+/// The length of the value at `key`, copied into `buffer` when it is at most `capacity`; -1 when there is
+/// none. A longer value copies nothing: call again with a buffer that long.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed; `key` names `key_len` readable bytes and
+/// `buffer` `capacity` writable ones.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_settings_get(
+    settings: *const LiloSettings,
+    key: *const u8,
+    key_len: usize,
+    buffer: *mut u8,
+    capacity: usize,
+) -> isize {
+    // SAFETY: the caller's contract.
+    let Some((settings, key)) = (unsafe { self::key(settings, key, key_len) }) else {
+        return -1;
+    };
+    // The copy runs under the store's lock: no value is read past it.
+    settings.get(key, |value| {
+        value.map_or(-1, |value| {
+            // SAFETY: the caller's contract.
+            unsafe { copy_out(value.as_bytes(), buffer, capacity) }.cast_signed()
+        })
+    })
+}
+
+/// Stores `value` at `key`; keys and values are UTF-8, others are dropped. Readers see it at once, the disk
+/// on the store's thread.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed; `key` names `key_len` readable bytes and
+/// `value` `value_len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_settings_set(
+    settings: *const LiloSettings,
+    key: *const u8,
+    key_len: usize,
+    value: *const u8,
+    value_len: usize,
+) {
+    // SAFETY: the caller's contract.
+    let Some((settings, key)) = (unsafe { self::key(settings, key, key_len) }) else {
+        return;
+    };
+    // SAFETY: the caller's contract.
+    if let Ok(value) = std::str::from_utf8(unsafe { bytes(value, value_len) }) {
+        settings.set(key, Some(value));
+    }
+}
+
+/// Removes `key`, as lilo_settings_set stores.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed; `key` names `key_len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_settings_remove(
+    settings: *const LiloSettings,
+    key: *const u8,
+    key_len: usize,
+) {
+    // SAFETY: the caller's contract.
+    if let Some((settings, key)) = unsafe { self::key(settings, key, key_len) } {
+        settings.set(key, None);
+    }
+}
+
+/// Writes every setting as one snapshot: a migration's one write after its sets.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_settings_fold(settings: *const LiloSettings) {
+    // SAFETY: the caller's contract.
+    unsafe { &(*settings).0 }.fold();
+}
+
+/// Every setting as one JSON object of strings: its length, copied into `buffer` when it is at most
+/// `capacity`, as lilo_settings_get does.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed; `buffer` names `capacity` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_settings_all(
+    settings: *const LiloSettings,
+    buffer: *mut u8,
+    capacity: usize,
+) -> usize {
+    let mut json = vec![b'{'];
+    // SAFETY: the caller's contract.
+    unsafe { &(*settings).0 }.each(|key, value| {
+        if json.len() > 1 {
+            json.push(b',');
+        }
+        json_string(&mut json, key);
+        json.push(b':');
+        json_string(&mut json, value);
+    });
+    json.push(b'}');
+    // SAFETY: the caller's contract.
+    unsafe { copy_out(&json, buffer, capacity) }
+}
+
+fn json_string(out: &mut Vec<u8>, text: &str) {
+    out.push(b'"');
+    for byte in text.bytes() {
+        match byte {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            0..0x20 => {
+                let _ = write!(out, "\\u{byte:04x}");
+            }
+            _ => out.push(byte),
+        }
+    }
+    out.push(b'"');
+}

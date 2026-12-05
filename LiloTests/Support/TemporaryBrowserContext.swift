@@ -32,6 +32,7 @@ final class TemporaryBrowserContext {
         context.stitchTabs.views.keys.forEach(context.stitchTabs.forget)
         for profile in context.profileContexts.allContexts { profile.extensions.teardown() }
         context.engineFactory.dropWarmPool()
+        context.settingsStore?.close()
         try? FileManager.default.removeItem(at: directory)
     }
 }

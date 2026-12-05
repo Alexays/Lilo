@@ -56,9 +56,9 @@ final class TabLayoutTests: XCTestCase {
             store.tabLayout.cache()
             XCTAssertEqual(TabLayout.cached, store.tabLayout)
         }
-        let pool = try XCTUnwrap(database?.pool)
-        try pool.write { _ in }
-        XCTAssertEqual(SettingsStore(dbPool: pool).tabLayout, store.tabLayout)
+        let layout = store.tabLayout
+        store.close()
+        XCTAssertEqual(try XCTUnwrap(database).settingsStore().tabLayout, layout)
     }
 
     func testUnknownValuesFallBack() throws {
@@ -77,6 +77,6 @@ final class TabLayoutTests: XCTestCase {
     private func makeSettingsStore() throws -> SettingsStore {
         let database = try TemporaryProfileDatabase(schema: .global)
         self.database = database
-        return SettingsStore(dbPool: database.pool)
+        return database.settingsStore()
     }
 }
