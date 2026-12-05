@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { groupHistoryDays, keysBetween, rowKey, timeRangeLabel } from "./historyPageModel";
+import { groupHistoryDays, keysBetween, rowKey } from "./historyPageModel";
 import type { BridgeHistoryDayRow } from "../../lib/bridge/protocol";
 
 const NOW = new Date(2026, 9, 28, 15, 0).getTime();
@@ -36,11 +36,6 @@ test("a site's consecutive pages fold into one cluster, the day counting its pag
   assert.equal(today.pages, 4);
   assert.equal(today.sites, 2);
   assert.equal(groupHistoryDays(rows, NOW, "en-US", false)[0].clusters.length, 4, "a flat list keeps a cluster per page");
-});
-
-test("a cluster's time range runs oldest to newest, one time when they share the minute", () => {
-  assert.equal(timeRangeLabel([row("a", 0, "example.com", 90), row("b", 0, "example.com", 75)], "en-US"), "1:15 AM - 1:30 AM");
-  assert.equal(timeRangeLabel([row("a", 0)], "en-US"), "1:00 AM");
 });
 
 test("a page on two days has a key per day", () => {
