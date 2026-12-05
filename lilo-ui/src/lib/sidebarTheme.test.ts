@@ -47,6 +47,17 @@ test("a Space's sidebar is a calm shade of its hue, as the reference Spaces", ()
 	}
 });
 
+test("the light selected row is a lighter shade of the Space color, not white", () => {
+	for (const space of ["#8b7cf6", "#4c9aff", "#3fb27f", "#e0a458"]) {
+		const vars = deriveSidebarThemeVariables(space, false);
+		const bg = oklch(vars["--sidebar-bg"]);
+		const selected = oklch(vars["--sidebar-selected"]);
+		assert.ok(selected.l - bg.l >= 0.035, `${space}: lift ${(selected.l - bg.l).toFixed(3)}`);
+		assert.ok(selected.c >= bg.c * 0.6, `${space}: chroma ${selected.c.toFixed(3)}`);
+		assert.notEqual(vars["--sidebar-selected"], "#ffffff");
+	}
+});
+
 test("a gray Space stays gray", () => {
 	for (const dark of [false, true]) assert.ok(oklch(deriveSidebarThemeVariables("#808080", dark)["--sidebar-bg"]).c < 0.002);
 });

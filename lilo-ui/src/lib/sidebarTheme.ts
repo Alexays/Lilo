@@ -22,8 +22,9 @@ const CALM_LIGHT = { lightness: 0.938, factor: 0.11, cap: 0.019 };
 const ELEVATED_FILL = 0.08;
 // The light-text selected surface, this far toward white.
 const SELECTED_LIFT = 0.1;
-// The dark-text selected surface, in percent of white: a lighter shade of the Space color, not a white pill.
-const LIGHT_SELECTED_PERCENT = 55;
+// The dark-text selected surface: the sidebar this much lighter in OKLCH, keeping its tint (a lighter shade, not a white pill).
+const LIGHT_SELECTED_LIFT = 0.04;
+const LIGHT_SELECTED_MAX = 0.988;
 const WHITE: RGB = { r: 255, g: 255, b: 255 };
 const BLACK: RGB = { r: 0, g: 0, b: 0 };
 // global.css --folder-well, as a mix toward white (light) or black (dark).
@@ -228,9 +229,11 @@ export function surfaceVariables(sidebar: RGB, glass = false): Record<string, st
 	const soft = parseHexColor(primary)!;
 	const best = contrastColor === WHITE || contrastColor === BLACK;
 	const sidebarContrast = best ? toHex(contrastColor) : primary;
-	const selectedPercent = darkText ? LIGHT_SELECTED_PERCENT : SELECTED_LIFT * 100;
-	const selectedSolid = mix(sidebar, WHITE, selectedPercent / 100);
-	const selected = `color-mix(in srgb, #ffffff ${selectedPercent}%, transparent)`;
+	const [lightness, a, b] = toOklab(sidebar);
+	const selectedSolid = darkText
+		? fromOklab(Math.min(lightness + LIGHT_SELECTED_LIFT, LIGHT_SELECTED_MAX), a, b)
+		: mix(sidebar, WHITE, SELECTED_LIFT);
+	const selected = darkText ? toHex(selectedSolid) : `color-mix(in srgb, #ffffff ${SELECTED_LIFT * 100}%, transparent)`;
 	const accent = ensureContrast(VIOLET, sidebarHex, FILL_CONTRAST, sidebarContrast);
 	const accentRgb = parseHexColor(accent)!;
 	const label = apcaContrast(WHITE, accentRgb) >= TEXT_CONTRAST ? "#ffffff" : DARK_TEXT[0];

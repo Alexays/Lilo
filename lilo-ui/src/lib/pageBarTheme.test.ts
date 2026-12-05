@@ -19,7 +19,7 @@ test("a page bar takes the page's color unmixed, with text that reads on it", ()
 test("the active tab stands apart from a white page", () => {
 	const style = pageBarStyle("#ffffff");
 	assert.notEqual(variable(style, "--sidebar-selected"), "#ffffff");
-	assert.equal(variable(pageBarStyle("#fde7c8"), "--sidebar-selected"), "color-mix(in srgb, #ffffff 55%, transparent)");
+	assert.equal(variable(pageBarStyle("#fde7c8"), "--sidebar-selected"), variable(pageBarStyle("#fde7c8"), "--sidebar-sel-solid"));
 });
 
 test("stops read off a page's edge theme the bar over their average", () => {
