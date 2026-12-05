@@ -76,11 +76,10 @@ final class SystemLidActionsTests: XCTestCase {
         guard let app = NSWorkspace.shared.runningApplications.first(where: { app in targets.contains { $0.pid == app.processIdentifier } }) else {
             throw XCTSkip("no third-party app is running to freeze")
         }
-        // A direct child: a deeper one can lose its parent and be reparented to launchd mid-read. It can still exit
-        // before the targets read its ancestry: only one that outlives the read counts.
+        // A live app's newest child can exit before the targets read its ancestry: only one that outlives the read counts.
         var spared = false
         for _ in 0..<20 {
-            let agent = AppFreezer.descendants(of: app.processIdentifier).dropFirst().first ?? app.processIdentifier
+            let agent = AppFreezer.descendants(of: app.processIdentifier).last ?? app.processIdentifier
             spared = !AppFreezer.targets(keeping: [], sparing: [agent]).contains { $0.pid == app.processIdentifier }
             if spared || kill(agent, 0) == 0 { break }
         }

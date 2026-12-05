@@ -13,7 +13,12 @@ enum AppFreezer {
         let liloBuilds = "fr.arouillard.lilo."
         let ancestors = Set(([lilo] + agents).flatMap { start in
             sequence(first: start) { pid in
-                SystemPowerBackend.info(pid).map { pid_t($0.pbi_ppid) }.flatMap { $0 > 1 && $0 != pid ? $0 : nil }
+                // The short record: the full one is refused for another user's process, as a terminal's root login.
+                var info = proc_bsdshortinfo()
+                let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+                guard unsafe proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
+                let parent = pid_t(info.pbsi_ppid)
+                return parent > 1 && parent != pid ? parent : nil
             }
         })
         return NSWorkspace.shared.runningApplications
