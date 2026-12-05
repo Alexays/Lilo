@@ -1,8 +1,8 @@
 // The chrome UI in any browser, against the e2e fake host seeded with a sample world (make ui-preview).
 // ?world=default|empty|onboarding|agents (agent conversations, one open), &theme=light|dark (the system's otherwise), &open=settings|commandbar,
 // &tabs=left|right|top|bottom, &address=tabs|page|hidden, &update=1 (a downloaded update waiting for a relaunch),
-// &open=whatsnew|history|downloads|processes|diagnostics|space|newspace|share, &error=<NSURLError code> (the shown tab failed),
-// &hang=1 (the shown page stopped responding), &sharing=1 (a call shares the shown tab).
+// &open=whatsnew|history|downloads|processes|diagnostics|space|newspace|share|designsystem (&section=controls),
+// &error=<NSURLError code> (the shown tab failed), &hang=1 (the shown page stopped responding), &sharing=1 (a call shares the shown tab).
 import type { Page } from "@playwright/test";
 import { version as appVersion } from "../package.json";
 import { installFakeHost, type FakeHostWorld } from "../e2e/fakeHost";
@@ -329,6 +329,14 @@ if (params.get("sharing") === "1") {
 		event: "mediaActivity", tabs: [],
 		calls: [{ id: "tab-chat", spaceId: WORK, title: "Team chat", faviconDataURL: "", hasMicrophone: true, microphoneMuted: false, hasCamera: true, cameraOff: false,
 			microphoneInLilo: false, cameraInLilo: false, muted: false, canHangUp: true, share: { token: "preview", tabId: "tab-runes", title: "Runes · Svelte docs" } }],
+	});
+}
+// The native side opens the gallery from a debug menu the fake host does not route.
+if (open === "designsystem") {
+	void import("../src/stores/panels.svelte").then((panels) => {
+		panels.openDesignSystem();
+		const section = params.get("section");
+		if (section) panels.setActiveDesignSystemSection(section as Parameters<typeof panels.setActiveDesignSystemSection>[0]);
 	});
 }
 if (open === "whatsnew") lilo.receive({ event: "openWhatsNew", version: appVersion, automatic: false });

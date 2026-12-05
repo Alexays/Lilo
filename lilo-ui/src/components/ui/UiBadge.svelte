@@ -1,15 +1,27 @@
+<!-- A status pill. Neutral by default: only `attention` (Lilo asks you something) is colored. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
+  import UiSpinner from "./UiSpinner.svelte";
 
   interface Props {
-    tone?: "neutral" | "success" | "danger" | "accent";
+    tone?: "neutral" | "running" | "done" | "attention";
+    /** A neutral pill's leading dot: `on` (connected, allowed), `active` (acting), `off` (not installed). */
+    dot?: "on" | "active" | "off";
     children?: Snippet;
   }
 
-  let { tone = "neutral", children }: Props = $props();
+  let { tone = "neutral", dot, children }: Props = $props();
 </script>
 
-<span class="ui-badge" class:success={tone === "success"} class:danger={tone === "danger"} class:accent={tone === "accent"}>
+<span class="ui-badge" class:attention={tone === "attention"}>
+  {#if tone === "running"}
+    <UiSpinner size={12} />
+  {:else if tone === "done"}
+    <Icon name="check" size={10} stroke={2} />
+  {:else if tone === "attention" || dot}
+    <span class="dot {dot}" aria-hidden="true"></span>
+  {/if}
   {@render children?.()}
 </span>
 
@@ -17,29 +29,39 @@
   .ui-badge {
     display: inline-flex;
     align-items: center;
-    min-height: 18px;
-    padding: var(--space-2) var(--space-8);
+    gap: var(--space-4);
+    height: 20px;
+    padding: 0 var(--space-8);
     border-radius: var(--radius-chip);
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-    color: var(--text-muted);
+    background: var(--bg-hover);
+    color: var(--text-secondary);
     font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    line-height: 1;
+    font-weight: var(--font-weight-medium);
     white-space: nowrap;
   }
 
-  .ui-badge.success {
-    background: color-mix(in srgb, var(--success) 14%, transparent);
-    color: var(--success-text);
+  .ui-badge.attention {
+    background: color-mix(in srgb, var(--attention) 14%, transparent);
+    color: var(--attention-text);
   }
 
-  .ui-badge.danger {
-    background: color-mix(in srgb, var(--danger-deep) 14%, transparent);
-    color: color-mix(in srgb, var(--danger-deep) 84%, var(--text-primary));
+  .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-chip);
+    background: var(--attention);
   }
 
-  .ui-badge.accent {
-    background: var(--accent-tint-12);
-    color: color-mix(in srgb, var(--accent) 78%, var(--text-primary));
+  .dot.on {
+    background: var(--success-text);
+  }
+
+  .dot.active {
+    background: var(--accent-ring);
+  }
+
+  .dot.off {
+    background: var(--text-muted);
   }
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
 
   interface Props {
     label: string;
@@ -18,9 +19,7 @@
   {@render icon?.()}
   {label}
   <button class="ui-chip-remove" type="button" aria-label={removeLabel} onclick={onremove}>
-    <svg width="8" height="8" viewBox="0 0 8 8" fill="none" aria-hidden="true">
-      <path d="M1 1l6 6M7 1L1 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-    </svg>
+    <Icon name="close" size={10} />
   </button>
 </span>
 
@@ -46,18 +45,23 @@
     height: 16px;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-xs);
+    border-radius: var(--radius-sm);
     background: none;
     color: var(--text-muted);
     cursor: pointer;
   }
 
   .ui-chip-remove:hover {
-    background: var(--bg-active);
+    background: var(--bg-hover);
     color: var(--text-primary);
+  }
+
+  .ui-chip-remove:active {
+    background: var(--bg-pressed);
   }
 
   .ui-chip-remove:focus-visible {
     outline: var(--focus-outline);
+    outline-offset: 1px;
   }
 </style>
