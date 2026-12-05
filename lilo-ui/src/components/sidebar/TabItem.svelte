@@ -1101,15 +1101,12 @@
     background: var(--attention);
   }
 
-  .hang-timer {
-    color: var(--attention-text);
-  }
-
+  /* Detail of the selected row: the amber badge on the icon is the signal, the time stays neutral. */
   .hang-timer {
     flex: none;
     font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
     font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
   }
 
   .terminal-hint {
