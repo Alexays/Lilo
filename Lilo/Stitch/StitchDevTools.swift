@@ -203,10 +203,11 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     /// A reply or event of the session, given to the front end in one batch after the call that brought it.
     func received(_ message: String) {
         if message.hasPrefix("{\"id\":") {
-            let reply = (try? JSONSerialization.jsonObject(with: Data(message.utf8))) as? [String: Any]
-            let id = reply?["id"] as? Int
+            // The id only, read off the front: a reply such as a whole document's runs to megabytes, too long to parse here.
+            let id = Int(String(decoding: message.utf8.dropFirst(6).prefix { $0 >= 0x30 && $0 <= 0x39 }, as: UTF8.self))
             if id == Self.ownCall {
                 // The element Inspect Element pressed, which the front end then shows as Chrome's does.
+                let reply = (try? JSONSerialization.jsonObject(with: Data(message.utf8))) as? [String: Any]
                 let result = reply?["result"] as? [String: Any]
                 if let node = result?["backendNodeId"] as? Int {
                     inbox.append("{\"method\":\"Overlay.inspectNodeRequested\",\"params\":{\"backendNodeId\":\(node)}}")
