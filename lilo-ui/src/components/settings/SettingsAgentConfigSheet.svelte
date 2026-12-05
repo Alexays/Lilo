@@ -73,7 +73,7 @@
       <UiButton variant="primary" onclick={closeAgentPreview}>{t("settings.agents.sheet.done")}</UiButton>
     {:else}
       <UiButton onclick={closeAgentPreview}>{t("common.cancel")}</UiButton>
-      <UiButton variant={preview.remove ? "destructive" : "primary"} {busy} disabled={!canWrite} onclick={confirm}>
+      <UiButton variant={preview.remove ? "danger" : "primary"} {busy} disabled={!canWrite} onclick={confirm}>
         {t(`settings.agents.sheet.${kind}`)} <kbd>⌘↩</kbd>
       </UiButton>
     {/if}

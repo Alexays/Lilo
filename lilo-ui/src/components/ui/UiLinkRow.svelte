@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
   import UiListRow from "./UiListRow.svelte";
 
   interface Props {
@@ -21,9 +22,7 @@
   <UiListRow {title} {description} {icon}>
     {#snippet action()}
       {#if count > 0}<span class="ui-link-row-count">{count}</span>{/if}
-      <svg class="ui-link-row-chevron" class:open={expanded} width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-        <path d="m4.5 2.5 3.5 3.5-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
+      <span class="ui-link-row-chevron" class:open={expanded}><Icon name="chevronRight" size={12} /></span>
     {/snippet}
   </UiListRow>
 </button>
@@ -47,6 +46,10 @@
     background: var(--bg-hover);
   }
 
+  .ui-link-row:active {
+    background: var(--bg-pressed);
+  }
+
   .ui-link-row:focus-visible {
     outline: var(--focus-outline);
     outline-offset: -2px;
@@ -59,8 +62,9 @@
   }
 
   .ui-link-row-chevron {
+    display: grid;
     color: var(--text-muted);
-    transition: transform var(--transition-fast);
+    transition: transform var(--motion-duration-normal) var(--motion-ease-spring);
   }
 
   .ui-link-row-chevron.open {

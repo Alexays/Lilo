@@ -3,16 +3,15 @@
   import { springEase } from "../../lib/motion/spring";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { t } from "../../lib/i18n/state.svelte";
+  import UiIconButton from "./UiIconButton.svelte";
   import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
 
   interface Props {
     active: boolean;
     ariaLabel: string;
-    eyebrow?: string;
     title: string;
-    description?: string;
-    /** A short count or note at the right of the title. */
+    /** A short line under the title: a count, how changes apply. */
     note?: string;
     /** The screen's commands, at the header's end. */
     actions?: Snippet;
@@ -26,9 +25,7 @@
   let {
     active,
     ariaLabel,
-    eyebrow,
     title,
-    description,
     note,
     actions,
     onback,
@@ -44,7 +41,7 @@
     options: { direction: "in" | "out" | "both" },
   ) {
     return {
-      duration: prefersReducedMotion() ? 1 : options.direction === "in" ? 280 : 130,
+      duration: prefersReducedMotion() ? 1 : options.direction === "in" ? 220 : 120,
       // Settles in on the spring; leaves without one, an exit should not bounce.
       easing: options.direction === "in" ? springEase : cubicOut,
       css: (t: number, u: number) => `
@@ -69,23 +66,12 @@
     <div class="ui-shell-frame-scroll">
       <header class="ui-shell-frame-header">
         {#if onback}
-          <button
-            class="ui-shell-frame-back"
-            type="button"
-            aria-label={t("common.back")}
-            onclick={onback}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-              <path d="M8.5 3 4.5 7l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </button>
+          <span class="ui-shell-frame-back"><UiIconButton label={t("common.back")} icon="chevronLeft" onclick={onback} /></span>
         {/if}
         <div class="ui-shell-frame-copy">
-          {#if eyebrow}<p class="ui-shell-frame-eyebrow">{eyebrow}</p>{/if}
           <h2 class="ui-shell-frame-title">{title}</h2>
-          {#if description}<p class="ui-shell-frame-description">{description}</p>{/if}
+          {#if note}<p class="ui-shell-frame-note">{note}</p>{/if}
         </div>
-        {#if note}<p class="ui-shell-frame-note">{note}</p>{/if}
         {#if actions}<div class="ui-shell-frame-actions">{@render actions()}</div>{/if}
       </header>
 
@@ -114,7 +100,7 @@
   /* The card clips the column at its own corners: one shape, a hairline between nav and content. */
   .ui-shell-frame.with-nav {
     display: grid;
-    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-columns: 256px minmax(0, 1fr);
   }
 
   .ui-shell-frame.with-nav.nav-compact {
@@ -126,7 +112,7 @@
     flex-direction: column;
     min-height: 0;
     /* Its first control lines up with the page title. */
-    padding-top: calc(2 * var(--space-24));
+    padding-top: 28px;
     background: color-mix(in srgb, var(--bg-secondary) 35%, transparent);
     box-shadow: inset -1px 0 var(--separator);
   }
@@ -136,29 +122,17 @@
     display: none;
   }
 
-  .with-nav .ui-shell-frame-scroll {
-    padding: 0 var(--space-32) var(--space-32);
-  }
-
-  .with-nav .ui-shell-frame-header {
-    padding-top: var(--space-24);
-  }
-
-  .with-nav .ui-shell-frame-header,
-  .with-nav .ui-shell-frame-main {
-    max-width: 760px;
-    margin-inline: auto;
-  }
-
   .ui-shell-frame-scroll {
     height: 100%;
     overflow-y: auto;
-    padding: 0 40px 40px;
+    padding: 0 40px 56px;
   }
 
   .ui-shell-frame-header,
   .ui-shell-frame-main {
     width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
   }
 
   .ui-shell-frame-header {
@@ -166,10 +140,11 @@
     top: 0;
     z-index: 2;
     display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 12px;
-    padding: 28px 0 8px;
+    align-items: flex-start;
+    gap: var(--space-10);
+    min-height: 28px;
+    margin-bottom: var(--space-16);
+    padding: 28px 0 0;
     background: var(--shell-bg);
   }
 
@@ -178,48 +153,22 @@
     content: "";
     position: absolute;
     inset: 100% 0 auto;
-    height: 14px;
+    height: var(--space-16);
     background: linear-gradient(var(--shell-bg), transparent);
     pointer-events: none;
   }
 
   .ui-shell-frame-back {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
     margin-left: -6px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-
-  .ui-shell-frame-back:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .ui-shell-frame-back:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
   }
 
   .ui-shell-frame-copy {
+    flex: 1;
     display: grid;
-    gap: 4px;
+    gap: var(--space-4);
     min-width: 0;
-  }
-
-  .ui-shell-frame-eyebrow {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    min-height: 28px;
+    align-content: center;
   }
 
   .ui-shell-frame-title {
@@ -228,44 +177,32 @@
     overflow-wrap: anywhere;
     color: var(--text-primary);
     font-size: var(--font-size-2xl);
-    line-height: 1.2;
     font-weight: var(--font-weight-semibold);
+    letter-spacing: -0.015em;
+    line-height: 1.2;
   }
 
   .ui-shell-frame-note {
-    flex: none;
-    max-width: 50%;
-    margin: 0 0 0 auto;
+    margin: 0;
     color: var(--text-muted);
     font-size: var(--font-size-sm);
-    text-align: right;
   }
 
   .ui-shell-frame-actions {
     flex: none;
     display: flex;
-    margin-left: auto;
-  }
-
-  .ui-shell-frame-note + .ui-shell-frame-actions {
-    margin-left: 4px;
-  }
-
-  .ui-shell-frame-description {
-    margin: 0;
-    max-width: 58ch;
-    color: var(--text-muted);
-    font-size: var(--font-size-md);
-    line-height: 1.45;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: 28px;
   }
 
   @media (max-width: 720px) {
     .ui-shell-frame-scroll {
-      padding: 0 18px 30px;
+      padding: 0 var(--space-20) var(--space-32);
     }
 
     .ui-shell-frame-header {
-      padding-top: 20px;
+      padding-top: var(--space-20);
     }
   }
 
