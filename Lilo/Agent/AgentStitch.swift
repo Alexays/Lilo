@@ -587,9 +587,9 @@ enum AgentStitch {
             } else if ["left_click", "double_click", "triple_click"].contains(action) {
                 if let ref = arguments["ref"] as? String {
                     target = ["ref": ref]
-                } else if let point = AgentInteractionTools.coordinate(arguments["coordinate"]) {
-                    let zoom = try await zoom(view, stitch)
-                    target = ["x": point.x / zoom, "y": point.y / zoom]
+                } else if AgentInteractionTools.coordinate(arguments["coordinate"]) != nil {
+                    let point = try await point(of: arguments, zoom: zoom(view, stitch), stitch)
+                    target = ["x": point.x, "y": point.y]
                 }
             }
             if let target, let (label, sensitive) = AgentControl.classified(try await stitch.page("consequential", target)) {
@@ -607,22 +607,26 @@ enum AgentStitch {
         var reply: String
         switch action {
         case "left_click", "right_click", "double_click", "triple_click":
-            let point = try await point(of: arguments, view: view, stitch)
-            let hit = await hitAt(point, view: view, stitch)
-            let clicks = ["double_click": 2, "triple_click": 3][action] ?? 1
-            click(view, at: point, right: action == "right_click", clicks: clicks, modifiers: modifiers)
-            reply = "\(action == "right_click" ? "Right-clicked" : "Clicked") \(hit)at (\(Int(point.x)), \(Int(point.y)))"
+            let zoom = try await zoom(view, stitch)
+            let point = try await point(of: arguments, zoom: zoom, stitch)
+            let hit = await hitAt(point, stitch)
+            let (button, held) = action == "right_click" ? ("right", 1 << 1) : ("left", 1)
+            try await mouse(stitch, "mouseMoved", point, modifiers: modifiers)
+            for count in 1...(["double_click": 2, "triple_click": 3][action] ?? 1) {
+                try await mouse(stitch, "mousePressed", point, button: button, buttons: held, clicks: count, modifiers: modifiers)
+                try await mouse(stitch, "mouseReleased", point, button: button, clicks: count, modifiers: modifiers)
+            }
+            reply = "\(action == "right_click" ? "Right-clicked" : "Clicked") \(hit)at \(shown(point, zoom))"
         case "hover":
-            let point = try await point(of: arguments, view: view, stitch)
-            unsafe send(view, pointer(STITCH_INPUT_KIND_POINTER_MOVE, point, modifiers: modifiers))
-            reply = "Hovered \(await hitAt(point, view: view, stitch))at (\(Int(point.x)), \(Int(point.y)))"
+            let zoom = try await zoom(view, stitch)
+            let point = try await point(of: arguments, zoom: zoom, stitch)
+            try await mouse(stitch, "mouseMoved", point, modifiers: modifiers)
+            reply = "Hovered \(await hitAt(point, stitch))at \(shown(point, zoom))"
         case "type":
             for character in text { typeKey(view, String(character), modifiers: []) }
             reply = "Typed"
         case "insert_text":
-            var input = unsafe StitchInput()
-            unsafe (input.kind, input.time_ns) = (STITCH_INPUT_KIND_TEXT, StitchPageRef.now)
-            unsafe send(view, input, text: text)
+            _ = try await stitch.call("Input.insertText", ["text": text])
             reply = "Inserted"
         case "key":
             guard !text.isEmpty else { throw AgentToolError("text holds the keys to press") }
@@ -637,7 +641,8 @@ enum AgentStitch {
             try await Task.sleep(for: .seconds(min(max(AgentInteractionTools.number(arguments["duration"]) ?? 1, 0), 10)))
             reply = "Waited"
         case "scroll":
-            let point = (try? await self.point(of: arguments, view: view, stitch)) ?? CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+            let zoom = try await zoom(view, stitch)
+            let point = (try? await self.point(of: arguments, zoom: zoom, stitch)) ?? CGPoint(x: view.bounds.midX / zoom, y: view.bounds.midY / zoom)
             let distance = CGFloat(min(max(AgentInteractionTools.number(arguments["scroll_amount"]) ?? 3, -100), 100) * 100)
             let (dx, dy): (CGFloat, CGFloat) = switch arguments["scroll_direction"] as? String ?? "down" {
             case "up": (0, -distance)
@@ -645,31 +650,25 @@ enum AgentStitch {
             case "right": (distance, 0)
             default: (0, distance)
             }
-            var input = unsafe pointer(STITCH_INPUT_KIND_WHEEL, point, modifiers: modifiers)
-            // Device pixels, as the DOM's deltaMode 0.
-            let scale = Float(unsafe view.window?.backingScaleFactor ?? 2)
-            unsafe (input.dx, input.dy) = (Float(dx) * scale, Float(dy) * scale)
-            unsafe send(view, input)
-            try? await Task.sleep(for: .milliseconds(150))
-            let zoom = try await zoom(view, stitch)
+            try await mouse(stitch, "mouseWheel", point, modifiers: modifiers, delta: (dx, dy))
             reply = "Scrolled \(arguments["scroll_direction"] as? String ?? "down"), now at "
-                + (try await stitch.page("scrollState", ["x": point.x / zoom, "y": point.y / zoom]) as? String ?? "")
+                + (try await stitch.page("scrollState", ["x": point.x, "y": point.y]) as? String ?? "")
         case "left_click_drag":
-            guard let start = AgentInteractionTools.coordinate(arguments["start_coordinate"]) else { throw AgentToolError("start_coordinate is required") }
-            let end = try await point(of: arguments, view: view, stitch)
-            unsafe send(view, pointer(STITCH_INPUT_KIND_POINTER_MOVE, start, modifiers: modifiers))
-            unsafe send(view, press(STITCH_INPUT_KIND_POINTER_DOWN, start, button: 0, buttons: 1, clicks: 1, modifiers: modifiers))
+            let zoom = try await zoom(view, stitch)
+            guard let from = AgentInteractionTools.coordinate(arguments["start_coordinate"]) else { throw AgentToolError("start_coordinate is required") }
+            let start = CGPoint(x: from.x / zoom, y: from.y / zoom)
+            let end = try await point(of: arguments, zoom: zoom, stitch)
+            try await mouse(stitch, "mouseMoved", start, modifiers: modifiers)
+            try await mouse(stitch, "mousePressed", start, button: "left", buttons: 1, clicks: 1, modifiers: modifiers)
             for step in 1...10 {
                 let t = CGFloat(step) / 10
-                var move = unsafe pointer(STITCH_INPUT_KIND_POINTER_MOVE, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t), modifiers: modifiers)
-                unsafe move.buttons = 1
-                unsafe send(view, move)
-                _ = try? await stitch.page("frame")
+                let at = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+                try await mouse(stitch, "mouseMoved", at, buttons: 1, modifiers: modifiers)
             }
-            unsafe send(view, press(STITCH_INPUT_KIND_POINTER_UP, end, button: 0, buttons: 0, clicks: 1, modifiers: modifiers))
-            reply = "Dragged from (\(Int(start.x)), \(Int(start.y))) to (\(Int(end.x)), \(Int(end.y)))"
+            try await mouse(stitch, "mouseReleased", end, button: "left", clicks: 1, modifiers: modifiers)
+            reply = "Dragged from \(shown(start, zoom)) to \(shown(end, zoom))"
         case "scroll_to":
-            _ = try await point(of: arguments, view: view, stitch)
+            _ = try await point(of: arguments, zoom: 1, stitch)
             reply = "Scrolled \(arguments["ref"] as? String ?? "") into view"
         case "screenshot":
             return try await screenshot(arguments, view: view)
@@ -738,51 +737,43 @@ enum AgentStitch {
         return width > 0 ? view.bounds.width / width : 1
     }
 
-    /// `coordinate`, or the center of `ref` once scrolled into view, in points of the view.
-    private static func point(of arguments: [String: Any], view: StitchTabView, _ stitch: AgentStitchSession) async throws -> CGPoint {
+    /// The center of `ref` once scrolled into view, or `coordinate` in points of the view, in CSS pixels of the viewport.
+    private static func point(of arguments: [String: Any], zoom: CGFloat, _ stitch: AgentStitchSession) async throws -> CGPoint {
         if let ref = arguments["ref"] as? String {
             guard let box = try await stitch.page("rect", ["ref": ref]) as? [String: Any],
                   let x = AgentInteractionTools.number(box["x"]), let y = AgentInteractionTools.number(box["y"]) else { throw AgentToolError("No element \(ref)") }
-            let zoom = try await zoom(view, stitch)
-            return CGPoint(x: x * zoom, y: y * zoom)
+            return CGPoint(x: x, y: y)
         }
         guard let point = AgentInteractionTools.coordinate(arguments["coordinate"]) else { throw AgentToolError("coordinate or ref is required") }
-        return point
+        return CGPoint(x: point.x / zoom, y: point.y / zoom)
     }
 
-    private static func hitAt(_ point: CGPoint, view: StitchTabView, _ stitch: AgentStitchSession) async -> String {
-        guard let zoom = try? await zoom(view, stitch) else { return "" }
-        return ((try? await stitch.page("hitAt", ["x": point.x / zoom, "y": point.y / zoom])) as? String).map { $0 + " " } ?? ""
+    /// A point in CSS pixels as the agent's coordinates give it, in points of the view.
+    private static func shown(_ point: CGPoint, _ zoom: CGFloat) -> String { "(\(Int(point.x * zoom)), \(Int(point.y * zoom)))" }
+
+    private static func hitAt(_ point: CGPoint, _ stitch: AgentStitchSession) async -> String {
+        ((try? await stitch.page("hitAt", ["x": point.x, "y": point.y])) as? String).map { $0 + " " } ?? ""
     }
 
     // MARK: Input, as the user's: trusted, with their activation
 
+    /// A mouse event at `point` in CSS pixels of the viewport, answered once the page handled it. The protocol's modifier
+    /// bits are Alt, Control, Meta and Shift, low to high.
+    private static func mouse(
+        _ stitch: AgentStitchSession, _ type: String, _ point: CGPoint, button: String = "none", buttons: Int = 0, clicks: Int = 0,
+        modifiers: NSEvent.ModifierFlags, delta: (x: CGFloat, y: CGFloat) = (0, 0)
+    ) async throws {
+        _ = try await stitch.call("Input.dispatchMouseEvent", [
+            "type": type, "x": point.x, "y": point.y, "button": button, "buttons": buttons, "clickCount": clicks,
+            "modifiers": [NSEvent.ModifierFlags.option, .control, .command, .shift].enumerated().reduce(0) { bits, flag in
+                modifiers.contains(flag.element) ? bits | 1 << flag.offset : bits
+            },
+            "deltaX": delta.x, "deltaY": delta.y
+        ])
+    }
+
     private static func send(_ view: StitchTabView, _ input: StitchInput, key: String = "", code: String = "", commands: String = "", text: String = "") {
         do { try unsafe view.page?.input(input, key: key, code: code, commands: commands, text: text) } catch {}
-    }
-
-    private static func pointer(_ kind: UInt32, _ point: CGPoint, modifiers: NSEvent.ModifierFlags) -> StitchInput {
-        var input = unsafe StitchInput()
-        unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchPageRef.now, Float(point.x), Float(point.y))
-        unsafe input.modifiers = StitchInputMap.modifiers(modifiers).rawValue
-        return unsafe input
-    }
-
-    private static func press(
-        _ kind: UInt32, _ point: CGPoint, button: UInt32, buttons: UInt32, clicks: Int, modifiers: NSEvent.ModifierFlags
-    ) -> StitchInput {
-        var input = unsafe pointer(kind, point, modifiers: modifiers)
-        unsafe (input.button, input.buttons, input.click_count) = (button, buttons, UInt32(clicks))
-        return unsafe input
-    }
-
-    private static func click(_ view: StitchTabView, at point: CGPoint, right: Bool, clicks: Int, modifiers: NSEvent.ModifierFlags) {
-        let (button, buttons): (UInt32, UInt32) = right ? (2, 2) : (0, 1)
-        unsafe send(view, pointer(STITCH_INPUT_KIND_POINTER_MOVE, point, modifiers: modifiers))
-        for count in 1...clicks {
-            unsafe send(view, press(STITCH_INPUT_KIND_POINTER_DOWN, point, button: button, buttons: buttons, clicks: count, modifiers: modifiers))
-            unsafe send(view, press(STITCH_INPUT_KIND_POINTER_UP, point, button: button, buttons: 0, clicks: count, modifiers: modifiers))
-        }
     }
 
     /// The editor commands macOS's key bindings give the keys that type nothing, by key code, as the page's key down

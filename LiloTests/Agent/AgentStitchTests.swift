@@ -13,7 +13,7 @@ final class AgentStitchTests: AgentToolTestCase {
         <title>Agent page</title>
         <input aria-label="Name"><button onclick="console.log('clicked', typeof agentMark); \
         fetch('/data').then(r => r.text()).then(t => document.title = 'got ' + t)">Go</button>
-        <script>var pageSecret = 1</script>
+        <script>var pageSecret = 1</script><div style="height: 3000px"></div>
         """
 
     override func setUp() async throws {
@@ -73,6 +73,12 @@ final class AgentStitchTests: AgentToolTestCase {
         _ = await client.callTool("computer", ["tabId": tab, "action": "key", "text": "Backspace"])
         let value = await client.callTool("javascript_tool", ["tabId": tab, "action": "javascript_exec", "text": "document.querySelector('input').value"])
         XCTAssertEqual(value.text, "\"h\"")
+
+        // An input call answers once the page handled it: the wheel has scrolled by then.
+        let scrolled = await client.callTool("computer", ["tabId": tab, "action": "scroll", "coordinate": [100, 100]])
+        XCTAssertFalse(scrolled.isError, scrolled.text)
+        let offset = await client.callTool("javascript_tool", ["tabId": tab, "action": "javascript_exec", "text": "scrollY > 0"])
+        XCTAssertEqual(offset.text, "true", scrolled.text)
 
         // The engine draws the unshown tab for its screenshot, at one pixel per point.
         let shot = await client.callTool("computer", ["tabId": tab, "action": "screenshot"])
