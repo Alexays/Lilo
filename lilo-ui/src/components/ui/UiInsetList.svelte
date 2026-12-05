@@ -36,17 +36,15 @@
     align-items: baseline;
     gap: var(--space-12);
     min-height: 16px;
-    padding-inline: 4px;
+    padding-inline: var(--space-4);
   }
 
   .ui-inset-list-title {
     flex: 1;
     margin: 0;
     color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
   }
 
   .ui-inset-list-accessory {
