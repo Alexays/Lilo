@@ -10,11 +10,11 @@
   import { shellBarColor } from "../../stores/theme.svelte";
   import { createFrameScheduler } from "../../lib/motion/frameScheduler";
 
-  let { row = false, accent }: { row?: boolean; accent: string } = $props();
+  let { row = false }: { row?: boolean } = $props();
 
   // Read apart from the tab, whose every progress tick would otherwise derive the style again.
   const pageColor = $derived(shellBarColor() ?? getActiveTab()?.pageColor);
-  const style = $derived(pageBarStyle(pageColor, accent));
+  const style = $derived(pageBarStyle(pageColor));
   // With the tabs at the bottom and no address here, the bar names the page as a title bar does.
   const title = $derived(getTabPosition() === "bottom" && !isAddressInPageToolbar() ? getActiveTab()?.title ?? "" : null);
 

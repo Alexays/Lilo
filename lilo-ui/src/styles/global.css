@@ -409,6 +409,7 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
     --bg-tertiary: var(--sidebar-elevated);
     --bg-hover: var(--sidebar-hover);
     --bg-active: var(--sidebar-active);
+    --bg-pressed: var(--sidebar-active);
     --bg-selected: var(--sidebar-selected);
     --bg-elevated: var(--sidebar-elevated);
     --border: var(--sidebar-border);

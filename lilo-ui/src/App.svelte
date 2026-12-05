@@ -418,7 +418,7 @@
   {#if isPageToolbarShown()}
     <!-- Loaded on demand: the default left layout's first paint carries none of it. -->
     {#await import("./components/page/PageToolbar.svelte") then toolbar}
-      <toolbar.default row={getTabPosition() === "top" && isSidebarVisible()} accent={themeSidebarColor} />
+      <toolbar.default row={getTabPosition() === "top" && isSidebarVisible()} />
     {/await}
   {:else if !isSidebarShown()}
     <!-- With no bar left to show it, a page's load shows in the inset above it. -->
@@ -434,7 +434,6 @@
     <!-- Loaded on demand: the default left layout's first paint carries none of it. -->
     {#await import("./components/strip/StripHost.svelte") then host}
       <host.default
-        accent={themeSidebarColor}
         onenter={cancelSidebarOverlayHide}
         onleave={scheduleSidebarOverlayHide}
       />

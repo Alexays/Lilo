@@ -2057,16 +2057,16 @@
   }
 
   .group-block.stack-open {
-    background: var(--folder-open-bg);
+    background: var(--folder-well);
   }
 
   /* An open stack is one block like an open folder, painted by its head and rows. */
   .stack-block {
-    background: var(--folder-open-bg);
+    background: var(--folder-well);
   }
 
   .stack-block:not(.stack-end) {
-    box-shadow: 0 var(--sidebar-tab-row-gap) 0 var(--folder-open-bg);
+    box-shadow: 0 var(--sidebar-tab-row-gap) 0 var(--folder-well);
   }
 
   .stack-block.stack-head {
@@ -2113,7 +2113,7 @@
 
   /* One tinted block per open root folder, the only mark of what it holds: subfolders inside it show through. */
   .folder-open-rail > .folder-drop-zone {
-    background: var(--folder-open-bg);
+    background: var(--folder-well);
   }
 
   /* The tinted block holds its rows 4px in from its edges; the head and first-level rows take the left one themselves. */

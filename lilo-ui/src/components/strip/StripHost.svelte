@@ -8,7 +8,7 @@
   import { pageBarStyle } from "../../lib/pageBarTheme";
   import { shellBarColor } from "../../stores/theme.svelte";
 
-  let { accent, onenter, onleave }: { accent: string; onenter: () => void; onleave: () => void } = $props();
+  let { onenter, onleave }: { onenter: () => void; onleave: () => void } = $props();
 
   // On top the strip takes the bar's color, as the page toolbar does; read apart from the tab, as there. The bottom
   // one sits on the window's surface: the page's bottom edge is whatever scrolls by.
@@ -16,7 +16,7 @@
   const pageColor = $derived(onTop ? shellBarColor() ?? getActiveTab()?.pageColor : undefined);
   // A system screen covers the page: the bottom strip paints the Space's own color.
   const coversPage = $derived(getPageShell() !== null && !onTop);
-  const style = $derived(coversPage ? undefined : pageBarStyle(pageColor, accent));
+  const style = $derived(coversPage ? undefined : pageBarStyle(pageColor));
 
   // System screens are not among them: in a strip each is a page of its own, its navigation inside. Nor is the Space
   // editor: it drops from the strip's Space button, over the page it repaints.
