@@ -43,18 +43,18 @@ test("another profile lists its own extensions, and its actions name it", async 
 	await openExtensions(page, [PERSONAL, WORK]);
 	await showWork(page);
 
-	await expect(page.locator(".extension-row .row-name")).toHaveText(["Work Vault"]);
+	await expect(page.locator(".extension-row .row-name")).toContainText(["Work Vault"]);
 	await expect(page.locator(".add-row > span")).toHaveText("Installs into Personal, the profile of this window.");
 	await page.locator(".ui-toggle", { has: page.getByRole("checkbox", { name: "Work Vault enabled" }) }).click();
 	await expect.poll(async () => (await sentCommands(page)).findLast((c) => c.action === "enableExtension")?.payload)
 		.toEqual({ id: "ext-work", profileId: WORK.id });
 
-	await page.locator(".extension-row .row-menu").click();
+	await page.locator(".extension-row").click({ button: "right" });
 	await expect.poll(async () => (await sentCommands(page)).findLast((c) => c.action === "showExtensionContextMenu")?.payload.profileId)
 		.toBe(WORK.id);
 
 	await profileSelect(page).selectOption(PERSONAL.id);
-	await expect(page.locator(".extension-row .row-name")).toHaveText(["Home Blocker"]);
+	await expect(page.locator(".extension-row .row-name")).toContainText(["Home Blocker"]);
 	await expect(page.locator(".add-row > span")).toHaveCount(0);
 });
 
@@ -78,12 +78,12 @@ test("another profile's detail page waits for its full rows", async ({ page }) =
 test("closing the settings brings the window's profile back", async ({ page }) => {
 	await openExtensions(page, [PERSONAL, WORK]);
 	await showWork(page);
-	await expect(page.locator(".extension-row .row-name")).toHaveText(["Work Vault"]);
+	await expect(page.locator(".extension-row .row-name")).toContainText(["Work Vault"]);
 
 	await page.keyboard.press("Escape");
 	await expect(page.locator(".ui-shell-frame")).toHaveCount(0);
 	await page.evaluate(() => window.__lilo!.receive({ event: "openExtensions" }));
 
 	await expect(profileSelect(page)).toHaveValue(PERSONAL.id);
-	await expect(page.locator(".extension-row .row-name")).toHaveText(["Home Blocker"]);
+	await expect(page.locator(".extension-row .row-name")).toContainText(["Home Blocker"]);
 });

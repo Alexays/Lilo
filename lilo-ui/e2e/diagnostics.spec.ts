@@ -30,7 +30,7 @@ test.describe("in French", () => {
 			window.__lilo!.receive({ event: "startupMetricsLoaded", summary: { bootDurationMilliseconds: 412 }, marks: [], traces: [] }),
 		);
 
-		const total = page.locator(".boot-total");
+		const total = page.locator(".tile-value").first();
 		await expect(total).toHaveText("412 ms");
 		const lines = await total.evaluate((el) => {
 			const range = document.createRange();

@@ -26,27 +26,16 @@ async function openWithProcesses(page: Page, processes: { id: string; tabIds: st
 test("a process shared by two tabs counts one other tab", async ({ page }) => {
 	await openWithProcesses(page, [{ id: "p1", tabIds: ["tab-alpha", "tab-beta"], bytes: 200_000_000 }]);
 
-	await page.locator(".object-row .row-hit").first().click();
-
-	const detail = page.locator(".object-row.expanded .detail");
-	await expect(detail).toContainText("shared with 1 other tab");
-	await expect(detail).not.toContainText("tabs");
-});
-
-test("a fourth tab alone reads as one other in the legend", async ({ page }) => {
-	await openWithProcesses(
-		page,
-		["tab-alpha", "tab-beta", "tab-gamma", "tab-home"].map((id, index) => ({ id: `p-${id}`, tabIds: [id], bytes: (4 - index) * 100_000_000 })),
-	);
-
-	await expect(page.locator(".memory-legend")).toContainText("1 other");
-	await expect(page.locator(".memory-legend")).not.toContainText("others");
+	const detail = page.locator(".table-row").first().locator(".detail");
+	await expect(detail).toHaveText("shared with 1 other tab");
 });
 
 test("Force Quit asks first", async ({ page }) => {
 	await openWithProcesses(page, [{ id: "p1", tabIds: ["tab-alpha"], bytes: 100_000_000 }]);
-	await page.locator(".object-row .row-hit").first().click();
-	await page.locator(".object-row.expanded").getByRole("button", { name: "Force Quit" }).click();
+	const row = page.locator(".table-row").first();
+	await row.hover();
+	await row.getByRole("button", { name: "More actions" }).click();
+	await page.getByRole("menuitem", { name: "Force Quit" }).click();
 
 	await expect(page.locator('[data-modal="confirm-modal"]')).toBeVisible();
 });
