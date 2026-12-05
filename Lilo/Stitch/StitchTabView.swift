@@ -344,7 +344,7 @@ final class StitchTabView: NSView {
         (STITCH_NOT_RESTORED_MEDIA, "media"), (STITCH_NOT_RESTORED_EXTENSIONS, "extensions"),
         (STITCH_NOT_RESTORED_NOT_LOADED, "notLoaded"), (STITCH_NOT_RESTORED_CACHE_LIMIT, "cacheLimit"),
         (STITCH_NOT_RESTORED_TIMEOUT, "timeout"), (STITCH_NOT_RESTORED_COOKIES_CHANGED, "cookiesChanged"),
-        (STITCH_NOT_RESTORED_HELPER_GONE, "helperGone"), (STITCH_NOT_RESTORED_FREEZING, "freezing"),
+        (STITCH_NOT_RESTORED_HELPER_GONE, "helperGone"), (STITCH_NOT_RESTORED_TIMEOUT_PUTTING_IN_CACHE, "timeoutPuttingInCache"),
         (STITCH_NOT_RESTORED_MEMORY_PRESSURE, "memoryPressure")
     ]
 
@@ -367,7 +367,6 @@ final class StitchTabView: NSView {
         dismissModalDialogs()
         if session.identifier.hasPrefix("persistent:") {
             let name = switch reason {
-            case STITCH_PROCESS_ERROR_HUNG: "hung"
             case STITCH_PROCESS_ERROR_REFUSED: "refused"
             case STITCH_PROCESS_ERROR_OUT_OF_MEMORY: "outOfMemory"
             case STITCH_PROCESS_ERROR_CRASHED: "crashed"

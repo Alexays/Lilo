@@ -37,6 +37,11 @@ final class StitchTabTests: XCTestCase {
                     .trimmingCharacters(in: .whitespaces) ?? ""
                 return ("200 OK", ["Content-Type: text/html"], Data("<title>cookies: \(cookie)</title>".utf8))
             }
+            if path == "/uncached" {
+                let html = "<title>Uncached</title><script>onpagehide = () => document.cookie = 'left=' + Math.random()</script>"
+                    + "<a href='/b' style='display:block;height:100vh'>next</a>"
+                return ("200 OK", ["Content-Type: text/html", "Cache-Control: no-store"], Data(html.utf8))
+            }
             if path == "/red.png" || path == "/favicon.ico" { return ("200 OK", ["Content-Type: image/png"], Self.redPNG) }
             if path == "/ad.png" || path == "/tracker.png" { return ("200 OK", ["Content-Type: image/png"], Data()) }
             let html = if path == "/dialogs" {
@@ -59,8 +64,6 @@ final class StitchTabTests: XCTestCase {
                 "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
                 "<title>Leave</title><script>onbeforeunload = event => event.preventDefault()</script>"
-            } else if path == "/unload" {
-                "<title>Unload</title><script>onunload = () => {}</script><a href='/b' style='display:block;height:100vh'>next</a>"
             } else if path == "/extension" {
                 "<title>Plain</title><img src='/tracker.png'>"
             } else if path == "/ads" {
@@ -250,9 +253,9 @@ final class StitchTabTests: XCTestCase {
     /// A traversal that loads its page again logs why the back/forward cache did not keep it, and never the page's URL.
     func testATraversalNotRestoredFromTheBackForwardCacheLogsWhy() async throws {
         let window = try makeWindow(stitch: true)
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/unload")))
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/uncached")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
-        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Unload" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Uncached" && window.tabManager.tab(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         try click(view, x: 10, y: 10)
         loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Second" }
@@ -261,10 +264,10 @@ final class StitchTabTests: XCTestCase {
         _ = try await log.mark()
 
         view.goBack()
-        loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Unload" }
+        loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Uncached" }
         XCTAssertTrue(loaded)
         let logged = try await log.mark()
-        XCTAssertTrue(logged.contains("bfcache miss reason=unload"), "an unload handler keeps the page out of the cache, got \(logged)")
+        XCTAssertTrue(logged.contains("bfcache miss reason=cookiesChanged"), "a no-store page whose cookies changed as it left is not kept, got \(logged)")
         XCTAssertFalse(logged.contains("127.0.0.1"), "no URL")
     }
 
