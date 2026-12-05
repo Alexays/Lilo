@@ -48,7 +48,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its universal C embedding library, the zip `make stitch-zip`
 # makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := 5f634dc22944cea37d91d4ded9e40ea04e7c088c
+STITCH_COMMIT := b2fa1914ac1fcba7e555fc61d79d3aa6f5c63eaa
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
@@ -59,6 +59,8 @@ DEVTOOLS_FRONTEND_STAMP := Vendor/.devtools-frontend-sha256
 # Next to the main checkout's folder, so a worktree finds the same Stitch.
 STITCH_DIR ?= $(abspath $(shell git rev-parse --path-format=absolute --git-common-dir)/../../Stitch)
 STITCH_TARGET_DIR ?=
+# The architectures stitch-build-source compiles: STITCH_ARCHS=aarch64 builds this Mac's alone, in half the time, for a local build.
+STITCH_ARCHS ?= aarch64 x86_64
 # The app's minimum macOS (project.yml): the library's C objects otherwise target the build machine's macOS.
 STITCH_DEPLOYMENT_TARGET := $(shell sed -n 's/^ *macOS: "\(.*\)"$$/\1/p' project.yml)
 # Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
@@ -696,7 +698,7 @@ stitch-build-source:
 	binding=$$(ls $${CARGO_HOME:-$$HOME/.cargo}/registry/src/*/v8-$$v8/gen/src_binding_ptrcomp_release_aarch64-apple-darwin.rs 2>/dev/null | head -1); \
 	if [ -n "$$binding" ]; then export RUSTY_V8_SRC_BINDING_PATH="$$binding"; \
 	else export RUSTY_V8_SRC_BINDING_URL=https://github.com/denoland/rusty_v8/releases/download/v$$v8/src_binding_ptrcomp_release_aarch64-apple-darwin.rs; fi; \
-	for arch in aarch64 x86_64; do \
+	for arch in $(STITCH_ARCHS); do \
 		pin=$$(sed -n "s/^V8_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" '$(STITCH_DIR)/Makefile'); \
 		[ $$arch = x86_64 ] && [ -z "$$pin" ] && pin='$(V8_ARCHIVE_SHA256_X86_64)'; \
 		unset RUSTY_V8_ARCHIVE RUSTY_V8_ARCHIVE_SHA256; \
@@ -715,12 +717,13 @@ stitch-build-source:
 			&& $$slot cargo build -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu --profile embed --locked --target $$arch-apple-darwin); \
 	done; \
 	/bin/rm -rf Vendor/StitchEmbed; mkdir -p Vendor/StitchEmbed/lib Vendor/StitchEmbed/include Vendor/StitchEmbed/bin; \
-	lipo -create "$$target/aarch64-apple-darwin/embed/libstitch_embed.a" "$$target/x86_64-apple-darwin/embed/libstitch_embed.a" \
+	lipo -create $(foreach arch,$(STITCH_ARCHS),"$$target/$(arch)-apple-darwin/embed/libstitch_embed.a") \
 		-output Vendor/StitchEmbed/lib/libstitch_embed.a; \
 	for program in 'stitch-helper:Lilo Web Content' 'stitch-media:Lilo Media' 'stitch-rtc:Lilo WebRTC' 'stitch-gpu:Lilo GPU'; do \
-		lipo -create "$$target/aarch64-apple-darwin/embed/$${program%%:*}" "$$target/x86_64-apple-darwin/embed/$${program%%:*}" \
+		lipo -create $(foreach arch,$(STITCH_ARCHS),"$$target/$(arch)-apple-darwin/embed/$${program%%:*}") \
 			-output "Vendor/StitchEmbed/bin/$${program#*:}"; \
 	done; \
+	/bin/cp -f "$$target/$(firstword $(STITCH_ARCHS))-apple-darwin/embed/icudtl.dat" Vendor/StitchEmbed/bin/; \
 	/bin/cp -f '$(STITCH_DIR)/crates/stitch-embed/include/stitch.h' Vendor/StitchEmbed/include/; \
 	mkdir -p Vendor/StitchEmbed/sdk && /bin/cp -RL '$(STITCH_DIR)/sdk/swift' Vendor/StitchEmbed/sdk/; \
 	/bin/cp -f '$(STITCH_DIR)/LICENSE' '$(STITCH_DIR)/THIRD-PARTY-NOTICES.md' Vendor/StitchEmbed/; \
