@@ -34,11 +34,14 @@ pub struct Page<'a> {
 
 /// Lowercased runs of alphanumeric characters: what a query term is matched against, as a prefix.
 fn tokens(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).map(str::to_lowercase)
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_lowercase)
 }
 
 fn len32(n: usize) -> io::Result<u32> {
-    u32::try_from(n).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "history index over 4 GiB"))
+    u32::try_from(n)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "history index over 4 GiB"))
 }
 
 /// Writes the index of `pages` to `path`, replacing it.
@@ -90,7 +93,9 @@ pub fn write(path: &Path, pages: &[PageInput]) -> io::Result<()> {
     out.write_all(&token_records)?;
     out.write_all(&postings)?;
     out.write_all(&strings)?;
-    out.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all()?;
+    out.into_inner()
+        .map_err(io::IntoInnerError::into_error)?
+        .sync_all()?;
     std::fs::rename(tmp, path)
 }
 
@@ -122,12 +127,20 @@ impl History {
             return Err(invalid());
         }
         let (pages, tokens, postings) = (usize_at(&map, 4), usize_at(&map, 8), usize_at(&map, 12));
-        let strings_len = usize::try_from(u64::from_le_bytes(map[16..24].try_into().expect("8 bytes"))).map_err(|_| invalid())?;
+        let strings_len =
+            usize::try_from(u64::from_le_bytes(map[16..24].try_into().expect("8 bytes")))
+                .map_err(|_| invalid())?;
         let strings = HEADER + pages * PAGE + tokens * TOKEN + postings * 4;
         if map.len() != strings + strings_len {
             return Err(invalid());
         }
-        Ok(Self { map, pages, tokens, postings: HEADER + pages * PAGE + tokens * TOKEN, strings })
+        Ok(Self {
+            map,
+            pages,
+            tokens,
+            postings: HEADER + pages * PAGE + tokens * TOKEN,
+            strings,
+        })
     }
 
     pub const fn len(&self) -> usize {
@@ -150,7 +163,11 @@ impl History {
             url: self.str_at(record),
             title: self.str_at(record + 8),
             visit_count: u32_at(&self.map, record + 16),
-            last_visited_ms: i64::from_le_bytes(self.map[record + 24..record + 32].try_into().expect("8 bytes")),
+            last_visited_ms: i64::from_le_bytes(
+                self.map[record + 24..record + 32]
+                    .try_into()
+                    .expect("8 bytes"),
+            ),
         }
     }
 
@@ -163,13 +180,20 @@ impl History {
         let (mut low, mut high) = (0, self.tokens);
         while low < high {
             let mid = usize::midpoint(low, high);
-            if self.token(mid) < term { low = mid + 1 } else { high = mid }
+            if self.token(mid) < term {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
         }
         let mut pages = Vec::new();
         let mut index = low;
         while index < self.tokens && self.token(index).starts_with(term) {
             let record = HEADER + self.pages * PAGE + index * TOKEN;
-            let (start, end) = (usize_at(&self.map, record + 8), usize_at(&self.map, record + 12));
+            let (start, end) = (
+                usize_at(&self.map, record + 8),
+                usize_at(&self.map, record + 12),
+            );
             pages.extend((start..end).map(|p| u32_at(&self.map, self.postings + p * 4)));
             index += 1;
         }
@@ -188,7 +212,10 @@ impl History {
             let pages = self.matches(&term);
             hits = Some(match hits {
                 None => pages,
-                Some(previous) => previous.into_iter().filter(|p| pages.binary_search(p).is_ok()).collect(),
+                Some(previous) => previous
+                    .into_iter()
+                    .filter(|p| pages.binary_search(p).is_ok())
+                    .collect(),
             });
         }
         let mut ranked: Vec<(f64, u32)> = hits
@@ -206,7 +233,10 @@ impl History {
             ranked.truncate(limit);
         }
         ranked.sort_unstable_by(by_rank);
-        ranked.into_iter().map(|(_, p)| self.page(p as usize)).collect()
+        ranked
+            .into_iter()
+            .map(|(_, p)| self.page(p as usize))
+            .collect()
     }
 }
 
@@ -215,7 +245,12 @@ mod tests {
     use super::*;
 
     fn page(url: &str, title: &str, visit_count: u32, last_visited_ms: i64) -> PageInput {
-        PageInput { url: url.into(), title: title.into(), visit_count, last_visited_ms }
+        PageInput {
+            url: url.into(),
+            title: title.into(),
+            visit_count,
+            last_visited_ms,
+        }
     }
 
     #[test]
@@ -224,17 +259,41 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("history.idx");
         let week = 7 * 86_400_000;
-        write(&path, &[
-            page("https://example.com/rust/book", "The Rust Book", 10, 10 * week),
-            page("https://example.org/rusty", "Rusty hinges", 50, 0),
-            page("https://example.net/go", "Go tour", 100, 10 * week),
-        ])
+        write(
+            &path,
+            &[
+                page(
+                    "https://example.com/rust/book",
+                    "The Rust Book",
+                    10,
+                    10 * week,
+                ),
+                page("https://example.org/rusty", "Rusty hinges", 50, 0),
+                page("https://example.net/go", "Go tour", 100, 10 * week),
+            ],
+        )
         .unwrap();
         let history = History::open(&path).unwrap();
-        let urls = |q: &str| history.search(q, 10, 10 * week).iter().map(|p| p.url).collect::<Vec<_>>();
-        assert_eq!(urls("rust"), ["https://example.com/rust/book", "https://example.org/rusty"]);
+        let urls = |q: &str| {
+            history
+                .search(q, 10, 10 * week)
+                .iter()
+                .map(|p| p.url)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            urls("rust"),
+            ["https://example.com/rust/book", "https://example.org/rusty"]
+        );
         assert_eq!(urls("RUST book"), ["https://example.com/rust/book"]);
-        assert_eq!(urls("example"), ["https://example.net/go", "https://example.com/rust/book", "https://example.org/rusty"]);
+        assert_eq!(
+            urls("example"),
+            [
+                "https://example.net/go",
+                "https://example.com/rust/book",
+                "https://example.org/rusty"
+            ]
+        );
         assert!(urls("python").is_empty());
         assert_eq!(history.search("example", 1, 10 * week).len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
