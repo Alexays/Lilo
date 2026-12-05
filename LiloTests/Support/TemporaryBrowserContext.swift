@@ -29,6 +29,7 @@ final class TemporaryBrowserContext {
     func tearDown() {
         for window in context.windows.windows { window.window?.close() }
         for tabId in context.browserState.allTabIds() { context.browserState.liveEngine(forTab: tabId)?.teardown() }
+        context.stitchTabs.views.keys.forEach(context.stitchTabs.forget)
         for profile in context.profileContexts.allContexts { profile.extensions.teardown() }
         context.engineFactory.dropWarmPool()
         try? FileManager.default.removeItem(at: directory)
