@@ -807,7 +807,8 @@
   }
 
   .download-track {
-    fill: var(--border);
+    fill: currentColor;
+    opacity: 0.3;
   }
 
   .download-progress {
