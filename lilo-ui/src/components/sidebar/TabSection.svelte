@@ -1793,7 +1793,6 @@
           {#if !dragActive && !pinnedDividerHidden}
             <button
               class="divider-action search-tabs"
-              disabled={!interactive}
               use:tooltip={{ text: t("tabSection.searchTabs") }}
               aria-label={t("tabSection.searchTabs")}
               onclick={() => openCommandBar("@")}
@@ -2399,10 +2398,10 @@
     text-overflow: ellipsis;
   }
 
-  /* Inset by the rows' 8px padding: from the favicon column to the close buttons' edge. */
+  /* From the favicon column (the rows' 8px padding) to the close column (TabItem's .tab-actions at 6px). */
   .pinned-tab-divider {
     height: 0.5px;
-    margin: 0 8px;
+    margin: 0 6px 0 8px;
     background: var(--separator);
     border-radius: var(--radius-chip);
     opacity: 0.9;
