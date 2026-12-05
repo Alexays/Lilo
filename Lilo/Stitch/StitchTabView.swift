@@ -68,6 +68,8 @@ final class StitchTabView: NSView {
     var onIcons: ((StitchTabView, [StitchHostedPage.Icon]) -> Void)?
     /// A find's result: its query, its number of matches and the active one's ordinal from 1.
     var onFind: ((StitchTabView, _ query: String, _ matches: Int, _ active: Int) -> Void)?
+    /// The colors along the top edge of the page's frames, which the bar continues: hex stops joined by commas.
+    var onPageColor: ((StitchTabView, String) -> Void)?
     /// The page stopped or started answering again: true when it answers.
     var onResponsive: ((StitchTabView, Bool) -> Void)?
     /// The last find's query, kept past the find bar's closing for Find Next.
@@ -425,6 +427,13 @@ final class StitchTabView: NSView {
                 // Off screen nobody can reload it: a page stuck in a loop would burn a core until its tab closes.
                 if isUnresponsive, unsafe embedder == nil && window == nil { return endHungPage() }
                 onResponsive?(self, !isUnresponsive)
+            }
+        }
+        if unsafe update.changed & UInt32(STITCH_CHANGED_TOP_EDGE) != 0, unsafe update.top_edge_count > 0 {
+            let stops = unsafe withUnsafeBytes(of: update.top_edge) { unsafe Array($0.bindMemory(to: UInt32.self).prefix(Int(update.top_edge_count))) }
+            // A translucent edge would show the frame through the bar: only an opaque one counts.
+            if stops.allSatisfy({ $0 & 0xff == 0xff }) {
+                onPageColor?(self, stops.map { unsafe String(format: "#%06x", $0 >> 8) }.joined(separator: ","))
             }
         }
         let next = (

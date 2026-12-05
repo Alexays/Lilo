@@ -360,8 +360,12 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func tab(_ tab: WKWebViewTab, didUpdatePageColor color: String?) {
-        updateAndEmit(tab.id) { t in t.pageColor = color }
-        if tab.id == tabManager.activeOpenTabId { syncPageBar() }
+        setPageColor(color, ofTab: tab.id)
+    }
+
+    func setPageColor(_ color: String?, ofTab id: UUID) {
+        updateAndEmit(id) { t in t.pageColor = color }
+        if id == tabManager.activeOpenTabId { syncPageBar() }
         profileContext?.sessionPersistence?.scheduleSave()
     }
 

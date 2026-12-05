@@ -7,6 +7,7 @@ import Stitch
 extension MainWindowController {
     func bindStitchView(_ view: StitchTabView) {
         view.onChange = { [weak self] view in self?.stitchViewDidChange(view) }
+        view.onPageColor = { [weak self] view, color in self?.setPageColor(color, ofTab: view.id) }
         view.onResponsive = { [weak self] view, responsive in self?.sendPageResponsiveness(tabId: view.id, url: view.url, responsive: responsive) }
         view.onOpen = { [weak self] view, url, request, inBackground, isUser in
             self?.openStitchNavigation(from: view, url: url, request: request, inBackground: inBackground, isUser: isUser)

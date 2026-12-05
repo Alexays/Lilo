@@ -60,6 +60,8 @@ final class StitchTabTests: XCTestCase {
             } else if path == "/compose" {
                 "<title>Compose</title><input id=field><script>field.focus(); field.oninput = () => document.title = 'marked ' + field.value"
                     + "; field.addEventListener('compositionend', () => document.title = 'value ' + field.value)</script>"
+            } else if path == "/edge" {
+                "<title>Edge</title><body style='margin:0;background:#336699'>"
             } else if path == "/find" {
                 "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
@@ -645,6 +647,18 @@ final class StitchTabTests: XCTestCase {
         view.reload()
         let back = await pollUntil { !view.isPageLost && state()?.hasNavigationError == false && view.page?.paint.load ?? 0 > 0 }
         XCTAssertTrue(back, "Try Again loads the page")
+    }
+
+    /// The bar continues the top edge of the page's frames, as it does a WebKit tab's.
+    func testAStitchTabsBarTakesItsPagesTopEdgeColor() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = try await makeInterfaceWindow(showing: space.id)
+        defer { controller.window?.orderOut(nil) }
+        let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/edge")))
+        let colored = await pollUntil { controller.tabManager.tab(for: tab.id)?.pageColor == "#336699" }
+        XCTAssertTrue(colored, "got \(controller.tabManager.tab(for: tab.id)?.pageColor ?? "nil")")
     }
 
     /// A helper that answers nothing for the engine's 30 s is unresponsive; Reload ends it and loads the page in a new one.
