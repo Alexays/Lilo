@@ -46,7 +46,8 @@ test("a second close replaces the current toast", async ({ page }) => {
 	await expect(toast).toContainText(/Beta Mail/);
 });
 
-test("keyboard focus pauses the countdown ring along with the timer", async ({ page }) => {
+test("keyboard focus pauses the countdown, and leaving resumes it", async ({ page }) => {
+	await page.clock.install();
 	await bootChrome(page, initialWorld());
 
 	await page.evaluate(
@@ -55,8 +56,12 @@ test("keyboard focus pauses the countdown ring along with the timer", async ({ p
 	);
 	const toast = page.locator(".undo-toast");
 	await toast.getByRole("button").focus();
+	await page.clock.runFor(10_000);
+	await expect(toast).toBeVisible();
 
-	await expect(toast.locator(".undo-ring .remaining")).toHaveCSS("animation-play-state", "paused");
+	await toast.getByRole("button").blur();
+	await page.clock.runFor(10_000);
+	await expect(toast).toHaveCount(0);
 });
 
 test("the toast docks in the sidebar, and over the page once the sidebar is hidden", async ({ page }) => {

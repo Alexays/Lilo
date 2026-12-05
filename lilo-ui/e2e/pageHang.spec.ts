@@ -25,12 +25,14 @@ test("a hung active tab shows the card and a sidebar counter, both gone once it 
 	await expect(page.locator('[data-tab-id="tab-alpha"] .hang-timer')).toHaveCount(0);
 });
 
-test("a background tab hanging shows only in the sidebar", async ({ page }) => {
+test("a background tab hanging shows only in the sidebar, as its row's attention dot", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 
 	await responsiveness(page, "tab-beta", false);
 
-	await expect(page.locator('[data-tab-id="tab-beta"] .hang-timer')).toBeVisible();
+	// One signal per row: the counter is the chosen row's detail.
+	await expect(page.locator('[data-tab-id="tab-beta"] .attention-pip')).toBeVisible();
+	await expect(page.locator('[data-tab-id="tab-beta"] .hang-timer')).toHaveCount(0);
 	await expect(page.locator('[data-modal="page-hang-card"]')).toHaveCount(0);
 });
 
