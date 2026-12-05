@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Motori di ricerca",
 				"description": "Aggiungi, riordina o rimuovi i motori e le relative parole chiave.",
-				"keywords": "personalizzato parola chiave abbreviazione url"
+				"keywords": "personalizzato parola chiave abbreviazione url",
+				"action": "Gestisci..."
 			},
 			"askDownloadLocation": {
 				"title": "Chiedi dove salvare ogni file",
@@ -376,7 +377,7 @@
 				"keywords": "pip video chiamata mobile"
 			},
 			"dockCallsInSidebar": {
-				"title": "Mantieni le chiamate nella barra laterale",
+				"title": "Le chiamate vanno",
 				"description": "Una scheda che usa fotocamera, microfono o schermo si aggancia alla barra laterale quando passi altrove, invece di aprire una finestra mobile.",
 				"keywords": "pip aggancia chiamata barra laterale mobile"
 			},
@@ -445,7 +446,8 @@
 				"title": "Cancella dati di navigazione",
 				"description": "Cronologia, cookie, cache e dati dei siti in un intervallo di tempo.",
 				"keywords": "cronologia cookie cache elimina cancella",
-				"action": "Cancella dati di navigazione..."
+				"action": "Cancella dati di navigazione...",
+				"button": "Cancella..."
 			},
 			"loadUnpacked": {
 				"title": "Carica un'estensione non pacchettizzata",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Abbreviazioni da tastiera",
 				"description": "Modifica qualsiasi abbreviazione o parti da quelle di Arc.",
-				"keywords": "tastiera abbreviazione tasti comando"
+				"keywords": "tastiera abbreviazione tasti comando",
+				"action": "Modifica..."
 			},
 			"holdToQuit": {
 				"title": "Tieni premuta l'abbreviazione per uscire",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "I suoi cookie, accessi, cronologia ed estensioni verranno eliminati. Gli spazi e le relative schede restano.",
 			"moveSpaces": "Sposta {spaces} in",
 			"moveTarget": "Profilo che riceve gli spazi",
-			"removeNamed": "Rimuovi {name}"
+			"removeNamed": "Rimuovi {name}",
+			"agentsRowDetail": "Lavorano in un profilo usa e getta, cancellato dopo ogni sessione."
 		},
 		"blockerSites": {
 			"emptyTitle": "Il blocco è attivo su tutti i siti",
@@ -802,7 +806,8 @@
 			"moveUp": "Sposta su",
 			"moveDown": "Sposta giù",
 			"delete": "Elimina regola",
-			"emptyPattern": "Una regola richiede un host o un testo da cercare."
+			"emptyPattern": "Una regola richiede un host o un testo da cercare.",
+			"hint": "Decide la prima regola corrispondente"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Cerca abbreviazioni",
@@ -869,7 +874,8 @@
 			"addTitle": "Aggiungi comando",
 			"editTitle": "Modifica comando",
 			"add": "Aggiungi"
-		}
+		},
+		"downloadsFolderOther": "Altra..."
 	},
 	"nav": {
 		"navigationControls": "Controlli di navigazione",
@@ -1486,7 +1492,8 @@
 		"modifiedBadge": "Modificata",
 		"title": "Opzioni WebKit",
 		"resetTitle": "Opzioni modificate",
-		"reloadNote": "Ricarica una pagina perché la modifica abbia effetto"
+		"reloadNote": "Ricarica una pagina perché la modifica abbia effetto",
+		"changedCount": "{count, plural, one{# modificato} other{# modificati}}"
 	},
 	"little": {
 		"openIn": "Apri in {space}",

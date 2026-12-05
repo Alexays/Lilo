@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Buscadores",
 				"description": "Adicione, reordene ou remova buscadores e suas palavras-chave.",
-				"keywords": "personalizado palavra-chave atalho url"
+				"keywords": "personalizado palavra-chave atalho url",
+				"action": "Gerenciar..."
 			},
 			"askDownloadLocation": {
 				"title": "Perguntar onde salvar cada arquivo",
@@ -376,7 +377,7 @@
 				"keywords": "pip vídeo chamada flutuante"
 			},
 			"dockCallsInSidebar": {
-				"title": "Manter chamadas na barra lateral",
+				"title": "As chamadas vão",
 				"description": "Uma aba que usa sua câmera, microfone ou tela fica na barra lateral quando você sai dela, em vez de uma janela flutuante.",
 				"keywords": "pip acoplar chamada barra lateral flutuante"
 			},
@@ -445,7 +446,8 @@
 				"title": "Limpar dados de navegação",
 				"description": "Histórico, cookies, cache e dados de sites em um período.",
 				"keywords": "histórico cookies cache apagar excluir",
-				"action": "Limpar dados de navegação..."
+				"action": "Limpar dados de navegação...",
+				"button": "Limpar..."
 			},
 			"loadUnpacked": {
 				"title": "Carregar uma extensão descompactada",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Atalhos de teclado",
 				"description": "Altere qualquer atalho ou comece com os do Arc.",
-				"keywords": "teclado atalho tecla teclas comando"
+				"keywords": "teclado atalho tecla teclas comando",
+				"action": "Editar..."
 			},
 			"holdToQuit": {
 				"title": "Manter o atalho de encerrar pressionado para encerrar",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Seus cookies, sessões, histórico e extensões serão apagados. Seus espaços e abas serão mantidos.",
 			"moveSpaces": "Mover {spaces} para",
 			"moveTarget": "Perfil que recebe seus espaços",
-			"removeNamed": "Remover {name}"
+			"removeNamed": "Remover {name}",
+			"agentsRowDetail": "Trabalham em um perfil descartável, apagado após cada sessão."
 		},
 		"blockerSites": {
 			"emptyTitle": "O bloqueio está ativo em todos os sites",
@@ -802,7 +806,8 @@
 			"moveUp": "Mover para cima",
 			"moveDown": "Mover para baixo",
 			"delete": "Apagar regra",
-			"emptyPattern": "Uma regra precisa de um domínio ou texto para comparar."
+			"emptyPattern": "Uma regra precisa de um domínio ou texto para comparar.",
+			"hint": "A primeira regra que corresponder decide"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Buscar atalhos",
@@ -869,7 +874,8 @@
 			"addTitle": "Adicionar comando",
 			"editTitle": "Editar comando",
 			"add": "Adicionar"
-		}
+		},
+		"downloadsFolderOther": "Outra..."
 	},
 	"nav": {
 		"navigationControls": "Controles de navegação",
@@ -1486,7 +1492,8 @@
 		"modifiedBadge": "Modificado",
 		"title": "Recursos do WebKit",
 		"resetTitle": "Recursos alterados",
-		"reloadNote": "Recarregue uma página para a mudança valer"
+		"reloadNote": "Recarregue uma página para a mudança valer",
+		"changedCount": "{count, plural, one{# alterada} other{# alteradas}}"
 	},
 	"little": {
 		"openIn": "Abrir em {space}",

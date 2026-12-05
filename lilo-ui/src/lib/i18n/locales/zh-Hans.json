@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "搜索引擎",
 				"description": "添加、排序或移除搜索引擎及其关键词。",
-				"keywords": "自定 关键词 快捷键 URL"
+				"keywords": "自定 关键词 快捷键 URL",
+				"action": "管理..."
 			},
 			"askDownloadLocation": {
 				"title": "询问每个文件的存储位置",
@@ -376,7 +377,7 @@
 				"keywords": "画中画 视频 通话 悬浮"
 			},
 			"dockCallsInSidebar": {
-				"title": "将通话保留在侧边栏",
+				"title": "通话显示在",
 				"description": "切换离开使用摄像头、麦克风或屏幕的标签页时，它会停靠在侧边栏中，而不是悬浮窗口。",
 				"keywords": "画中画 停靠 通话 侧边栏 悬浮"
 			},
@@ -445,7 +446,8 @@
 				"title": "清除浏览数据",
 				"description": "清除指定时间范围内的历史记录、Cookie、缓存和网站数据。",
 				"keywords": "历史记录 Cookie 缓存 删除 抹掉",
-				"action": "清除浏览数据..."
+				"action": "清除浏览数据...",
+				"button": "清除..."
 			},
 			"loadUnpacked": {
 				"title": "载入解压缩的扩展",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "键盘快捷键",
 				"description": "更改任意快捷键，或使用 Arc 的预置。",
-				"keywords": "键盘 快捷键 热键 按键 命令"
+				"keywords": "键盘 快捷键 热键 按键 命令",
+				"action": "编辑..."
 			},
 			"holdToQuit": {
 				"title": "按住退出快捷键以退出",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "其 Cookie、登录信息、历史记录和扩展将被删除。其空间及标签页会保留。",
 			"moveSpaces": "将 {spaces} 移至",
 			"moveTarget": "接收其空间的个人资料",
-			"removeNamed": "移除“{name}”"
+			"removeNamed": "移除“{name}”",
+			"agentsRowDetail": "在用后即弃的描述文件中工作，每次会话后清除。"
 		},
 		"blockerSites": {
 			"emptyTitle": "所有网站均启用拦截",
@@ -802,7 +806,8 @@
 			"moveUp": "上移",
 			"moveDown": "下移",
 			"delete": "删除规则",
-			"emptyPattern": "规则需要一个主机名或要匹配的文字。"
+			"emptyPattern": "规则需要一个主机名或要匹配的文字。",
+			"hint": "由第一条匹配的规则决定"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "搜索快捷键",
@@ -869,7 +874,8 @@
 			"addTitle": "添加命令",
 			"editTitle": "编辑命令",
 			"add": "添加"
-		}
+		},
+		"downloadsFolderOther": "其他..."
 	},
 	"nav": {
 		"navigationControls": "导航控制",
@@ -1486,7 +1492,8 @@
 		"modifiedBadge": "已修改",
 		"title": "WebKit 开关",
 		"resetTitle": "已更改的开关",
-		"reloadNote": "重新载入页面以使更改生效"
+		"reloadNote": "重新载入页面以使更改生效",
+		"changedCount": "{count, plural, other{已更改 # 项}}"
 	},
 	"little": {
 		"openIn": "在 {space} 中打开",

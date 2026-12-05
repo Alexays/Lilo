@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Zoekmachines",
 				"description": "Voeg zoekmachines en trefwoorden toe, wijzig de volgorde of verwijder ze.",
-				"keywords": "aangepast trefwoord sneltoets url"
+				"keywords": "aangepast trefwoord sneltoets url",
+				"action": "Beheren..."
 			},
 			"askDownloadLocation": {
 				"title": "Vraag waar elk bestand moet worden bewaard",
@@ -376,7 +377,7 @@
 				"keywords": "pip video gesprek zwevend"
 			},
 			"dockCallsInSidebar": {
-				"title": "Houd gesprekken in de navigatiekolom",
+				"title": "Gesprekken gaan",
 				"description": "Een tabblad dat je camera, microfoon of scherm gebruikt, wordt in de navigatiekolom vastgezet wanneer je ergens anders heen gaat, in plaats van in een zwevend venster.",
 				"keywords": "pip vastzetten gesprek navigatiekolom zwevend"
 			},
@@ -445,7 +446,8 @@
 				"title": "Wis browsegegevens",
 				"description": "Geschiedenis, cookies, cache en websitegegevens over een periode.",
 				"keywords": "geschiedenis cookies cache verwijder wis",
-				"action": "Browsegegevens wissen..."
+				"action": "Browsegegevens wissen...",
+				"button": "Wissen..."
 			},
 			"loadUnpacked": {
 				"title": "Laad een uitgepakte extensie",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Sneltoetsen",
 				"description": "Wijzig elke sneltoets of begin met die van Arc.",
-				"keywords": "toetsenbord sneltoets toetsen command"
+				"keywords": "toetsenbord sneltoets toetsen command",
+				"action": "Wijzigen..."
 			},
 			"holdToQuit": {
 				"title": "Houd de stopsneltoets ingedrukt om te stoppen",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "De cookies, aanmeldingen, geschiedenis en extensies worden verwijderd. De ruimtes en tabbladen blijven bestaan.",
 			"moveSpaces": "Verplaats {spaces} naar",
 			"moveTarget": "Profiel dat de ruimtes overneemt",
-			"removeNamed": "Verwijder {name}"
+			"removeNamed": "Verwijder {name}",
+			"agentsRowDetail": "Werken in een wegwerpprofiel dat na elke sessie wordt gewist."
 		},
 		"blockerSites": {
 			"emptyTitle": "Blokkering is op elke website actief",
@@ -802,7 +806,8 @@
 			"moveUp": "Verplaats omhoog",
 			"moveDown": "Verplaats omlaag",
 			"delete": "Verwijder regel",
-			"emptyPattern": "Een regel heeft een host of tekst nodig om te vergelijken."
+			"emptyPattern": "Een regel heeft een host of tekst nodig om te vergelijken.",
+			"hint": "De eerste regel die overeenkomt beslist"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Zoek sneltoetsen",
@@ -869,7 +874,8 @@
 			"addTitle": "Opdracht toevoegen",
 			"editTitle": "Opdracht bewerken",
 			"add": "Voeg toe"
-		}
+		},
+		"downloadsFolderOther": "Andere..."
 	},
 	"nav": {
 		"navigationControls": "Navigatieknoppen",
@@ -1486,7 +1492,8 @@
 		"modifiedBadge": "Gewijzigd",
 		"title": "WebKit-vlaggen",
 		"resetTitle": "Gewijzigde vlaggen",
-		"reloadNote": "Herlaad een pagina om een wijziging toe te passen"
+		"reloadNote": "Herlaad een pagina om een wijziging toe te passen",
+		"changedCount": "{count, plural, other{# gewijzigd}}"
 	},
 	"little": {
 		"openIn": "Openen in {space}",

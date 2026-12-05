@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "搜尋引擎",
 				"description": "加入、重新排序或移除搜尋引擎及其關鍵字。",
-				"keywords": "自訂 關鍵字 快速鍵 url"
+				"keywords": "自訂 關鍵字 快速鍵 url",
+				"action": "管理..."
 			},
 			"askDownloadLocation": {
 				"title": "詢問每個檔案的儲存位置",
@@ -376,7 +377,7 @@
 				"keywords": "pip 影片 通話 浮動"
 			},
 			"dockCallsInSidebar": {
-				"title": "將通話保留在側邊欄",
+				"title": "通話顯示於",
 				"description": "切換至其他分頁時，正在使用相機、麥克風或螢幕的分頁會停駐在側邊欄，而不顯示浮動視窗。",
 				"keywords": "pip 停駐 通話 側邊欄 浮動"
 			},
@@ -445,7 +446,8 @@
 				"title": "清除瀏覽資料",
 				"description": "清除指定期間的歷史記錄、Cookie、快取與網站資料。",
 				"keywords": "歷史記錄 cookie 快取 刪除 清除",
-				"action": "清除瀏覽資料..."
+				"action": "清除瀏覽資料...",
+				"button": "清除..."
 			},
 			"loadUnpacked": {
 				"title": "載入未封裝的延伸功能",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "鍵盤快速鍵",
 				"description": "更改任何快速鍵，或從 Arc 的配置開始。",
-				"keywords": "鍵盤 快速鍵 按鍵 command"
+				"keywords": "鍵盤 快速鍵 按鍵 command",
+				"action": "編輯..."
 			},
 			"holdToQuit": {
 				"title": "按住結束快速鍵以結束",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "其 Cookie、登入狀態、歷史記錄與延伸功能都會刪除。空間與其中的分頁會保留。",
 			"moveSpaces": "將 {spaces} 移至",
 			"moveTarget": "接收其空間的個人檔案",
-			"removeNamed": "移除 {name}"
+			"removeNamed": "移除 {name}",
+			"agentsRowDetail": "在用後即丟的設定檔中工作，每次工作階段後清除。"
 		},
 		"blockerSites": {
 			"emptyTitle": "所有網站均啟用阻擋",
@@ -802,7 +806,8 @@
 			"moveUp": "上移",
 			"moveDown": "下移",
 			"delete": "刪除規則",
-			"emptyPattern": "規則需要可比對的主機名稱或文字。"
+			"emptyPattern": "規則需要可比對的主機名稱或文字。",
+			"hint": "由第一條符合的規則決定"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "搜尋快速鍵",
@@ -869,7 +874,8 @@
 			"addTitle": "新增指令",
 			"editTitle": "編輯指令",
 			"add": "新增"
-		}
+		},
+		"downloadsFolderOther": "其他..."
 	},
 	"nav": {
 		"navigationControls": "導覽控制項",
@@ -1486,7 +1492,8 @@
 		"modifiedBadge": "已修改",
 		"title": "WebKit 旗標",
 		"resetTitle": "已更改的旗標",
-		"reloadNote": "重新載入頁面以套用變更"
+		"reloadNote": "重新載入頁面以套用變更",
+		"changedCount": "{count, plural, other{已變更 # 項}}"
 	},
 	"little": {
 		"openIn": "在 {space} 中開啟",

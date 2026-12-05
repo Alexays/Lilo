@@ -1,203 +1,215 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import { t } from "../../lib/i18n/state.svelte";
-  import {
-    BUILTIN_SEARCH_ENGINES,
-    moveSearchEngine,
-    parseSearchEngines,
-    type SearchEngine,
-  } from "../../lib/searchEngineModel";
+  import { moveSearchEngine, parseSearchEngines, type SearchEngine } from "../../lib/searchEngineModel";
   import { getSetting, setSetting } from "../../stores/settings.svelte";
+  import SettingRow from "./SettingRow.svelte";
+  import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiBadge from "../ui/UiBadge.svelte";
   import UiButton from "../ui/UiButton.svelte";
+  import UiInsetList from "../ui/UiInsetList.svelte";
+  import UiMoreMenu from "../ui/UiMoreMenu.svelte";
   import UiTextField from "../ui/UiTextField.svelte";
 
-  const enginesJson = $derived(getSetting("searchEngines", "") || undefined);
+  const engines = $derived(parseSearchEngines(getSetting("searchEngines", "")));
   const defaultId = $derived(getSetting("searchEngine", "google"));
 
-  const seed = BUILTIN_SEARCH_ENGINES.map((engine) => ({ ...engine }));
-  let engines = $state<SearchEngine[]>(seed);
-  let lastSerialized = JSON.stringify(seed);
-  let confirmRemoveId = $state<string | null>(null);
-
-  // Drafts stay in the editor until they have a name and a template with the query slot.
-  const validEngines = $derived(
-    engines.filter((engine) => engine.name.trim() && engine.urlTemplate.includes("%s")),
+  // The engine in the form: a new one (not yet in the list) or a copy of the one being edited.
+  let draft = $state<SearchEngine | null>(null);
+  let tried = $state(false);
+  const editing = $derived(draft !== null && engines.some((engine) => engine.id === draft?.id));
+  const error = $derived(
+    !draft || !tried
+      ? ""
+      : !draft.name.trim()
+        ? t("settings.engineNameRequired")
+        : !draft.urlTemplate.includes("%s")
+          ? t("settings.engineTemplateInvalid")
+          : "",
   );
 
-  // Re-seed only when the incoming JSON differs from the last write, so the editor's own edits
-  // (same round-trip JSON) don't reset fields mid-typing.
-  $effect(() => {
-    if (enginesJson !== undefined && enginesJson !== lastSerialized) {
-      engines = parseSearchEngines(enginesJson);
-      lastSerialized = JSON.stringify(engines);
-    }
-  });
-
-  // Typing only edits the drafts: a field persists when its edit is done, and leaving the page or the window persists the rest.
-  function persist() {
-    const json = JSON.stringify(validEngines);
-    if (json === lastSerialized) return;
-    lastSerialized = json;
-    setSetting("searchEngines", json);
+  function save(next: SearchEngine[]): void {
+    setSetting("searchEngines", JSON.stringify(next));
   }
 
-  onDestroy(persist);
-
-  function edit(id: string, patch: Partial<SearchEngine>) {
-    engines = engines.map((engine) => (engine.id === id ? { ...engine, ...patch } : engine));
+  function remove(id: string): void {
+    const next = engines.filter((engine) => engine.id !== id);
+    if (defaultId === id && next[0]) setSetting("searchEngine", next[0].id);
+    save(next);
   }
 
-  function move(index: number, direction: -1 | 1) {
-    engines = moveSearchEngine(engines, index, direction);
-    persist();
+  function commit(): void {
+    tried = true;
+    if (!draft || !draft.name.trim() || !draft.urlTemplate.includes("%s")) return;
+    const engine = { ...draft, name: draft.name.trim(), keyword: draft.keyword.trim() };
+    save(editing ? engines.map((existing) => (existing.id === engine.id ? engine : existing)) : [...engines, engine]);
+    draft = null;
   }
 
-  function remove(id: string) {
-    confirmRemoveId = null;
-    if (engines.length <= 1) return;
-    engines = engines.filter((engine) => engine.id !== id);
-    if (defaultId === id && validEngines[0]) setSetting("searchEngine", validEngines[0].id);
-    persist();
-  }
-
-  function add() {
-    const id = `engine-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    engines = [...engines, { id, name: "", urlTemplate: "https://", keyword: "" }];
+  function open(engine: SearchEngine | null): void {
+    tried = false;
+    draft = engine
+      ? { ...engine }
+      : { id: `engine-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: "", urlTemplate: "https://", keyword: "" };
   }
 </script>
 
-<!-- WebKit keeps the field focused when the web view loses focus or the window goes, so no change event fires then. -->
-<svelte:window onblur={persist} onpagehide={persist} />
-
-<div class="engine-editor">
-  {#each engines as engine, index (engine.id)}
-    <div class="engine-row">
-      <div class="engine-fields">
-        <UiTextField
-          value={engine.name}
-          ariaLabel={t("settings.engineName")}
-          placeholder={t("settings.engineName")}
-          onchange={(value) => edit(engine.id, { name: value })}
-          oncommit={persist}
-        />
-        <UiTextField
-          value={engine.urlTemplate}
-          type="url"
-          ariaLabel={t("settings.engineUrlTemplate")}
-          placeholder="https://example.com/search?q=%s"
-          onchange={(value) => edit(engine.id, { urlTemplate: value })}
-          oncommit={persist}
-        />
-        <UiTextField
-          value={engine.keyword}
-          ariaLabel={t("settings.engineKeyword")}
-          placeholder={t("settings.engineKeyword")}
-          onchange={(value) => edit(engine.id, { keyword: value })}
-          oncommit={persist}
-        />
-        {#if !engine.name.trim()}
-          <p class="engine-error" role="alert">{t("settings.engineNameRequired")}</p>
-        {:else if !engine.urlTemplate.includes("%s")}
-          <p class="engine-error" role="alert">{t("settings.engineTemplateInvalid")}</p>
-        {/if}
-      </div>
-      <div class="engine-actions">
-        {#if confirmRemoveId === engine.id}
-          <span class="engine-remove-prompt">{t("settings.engineRemoveConfirm")}</span>
-          <UiButton variant="danger" onclick={() => remove(engine.id)}>{t("common.remove")}</UiButton>
-          <UiButton onclick={() => (confirmRemoveId = null)}>{t("common.cancel")}</UiButton>
-        {:else}
-          <!-- Both stay laid out, one hidden, so the slot is as wide on every row and the columns line up. -->
-          <span class="engine-default">
-            <span class:hidden={engine.id !== defaultId}><UiBadge>{t("settings.engineDefault")}</UiBadge></span>
-            <span class:hidden={engine.id === defaultId}>
-              <UiButton
-                disabled={!validEngines.includes(engine)}
-                onclick={() => setSetting("searchEngine", engine.id)}>{t("settings.engineSetDefault")}</UiButton>
-            </span>
-          </span>
-          <UiButton variant="ghost" disabled={index === 0} onclick={() => move(index, -1)}>
-            <svg viewBox="0 0 12 12" role="img" aria-label={t("settings.engineMoveUp")}><path d="m3 7.5 3-3 3 3" /></svg>
-          </UiButton>
-          <UiButton variant="ghost" disabled={index === engines.length - 1} onclick={() => move(index, 1)}>
-            <svg viewBox="0 0 12 12" role="img" aria-label={t("settings.engineMoveDown")}><path d="m3 4.5 3 3 3-3" /></svg>
-          </UiButton>
-          <UiButton variant="ghost" disabled={engines.length <= 1} onclick={() => (confirmRemoveId = engine.id)}>
-            <svg viewBox="0 0 12 12" role="img" aria-label={t("settings.engineRemove")}><path d="m3.5 3.5 5 5M8.5 3.5l-5 5" /></svg>
-          </UiButton>
-        {/if}
+{#snippet form()}
+  {#if draft}
+    <div class="add-form">
+      <label class="field grow">
+        <span>{t("settings.engineName")}</span>
+        <UiTextField value={draft.name} onchange={(value) => draft && (draft.name = value)} />
+      </label>
+      <label class="field">
+        <span>{t("settings.engineKeyword")}</span>
+        <UiTextField value={draft.keyword} onchange={(value) => draft && (draft.keyword = value)} />
+      </label>
+      <label class="field full">
+        <span>{t("settings.engineUrlTemplate")}</span>
+        <UiTextField value={draft.urlTemplate} type="url" placeholder="https://example.com/search?q=%s" onchange={(value) => draft && (draft.urlTemplate = value)} />
+      </label>
+      {#if error}<p class="form-error" role="alert">{error}</p>{/if}
+      <div class="form-actions">
+        <UiButton variant="ghost" onclick={() => (draft = null)}>{t("common.cancel")}</UiButton>
+        <UiButton variant="primary" onclick={commit}>{editing ? t("common.save") : t("settings.linkRules.save")}</UiButton>
       </div>
     </div>
+  {/if}
+{/snippet}
+
+<UiInsetList title={t("settings.groups.search")}>
+  {#each engines as engine, index (engine.id)}
+    {#if editing && draft?.id === engine.id}
+      {@render form()}
+    {:else}
+      <div class="engine-row">
+        <SiteFavicon url={engine.urlTemplate.replace("%s", "")} title={engine.name} size={20} tile />
+        <span class="engine-copy">
+          <span class="engine-name">
+            {engine.name}
+            {#if engine.keyword}<kbd class="keycap engine-keyword">{engine.keyword}</kbd>{/if}
+          </span>
+          <span class="engine-url">{engine.urlTemplate.replace(/^https?:\/\//, "")}</span>
+        </span>
+        {#if engine.id === defaultId}
+          <UiBadge>{t("settings.engineDefault")}</UiBadge>
+        {:else}
+          <span class="hover-action">
+            <UiButton variant="ghost" onclick={() => setSetting("searchEngine", engine.id)}>{t("settings.engineSetDefault")}</UiButton>
+          </span>
+        {/if}
+        <UiMoreMenu
+          label={engine.name}
+          items={[
+            { label: t("settings.spaces.edit"), onclick: () => open(engine) },
+            { label: t("settings.engineMoveUp"), disabled: index === 0, onclick: () => save(moveSearchEngine(engines, index, -1)) },
+            { label: t("settings.engineMoveDown"), disabled: index === engines.length - 1, onclick: () => save(moveSearchEngine(engines, index, 1)) },
+            { label: t("settings.engineRemove"), danger: true, disabled: engines.length <= 1, onclick: () => remove(engine.id) },
+          ]}
+        />
+      </div>
+    {/if}
   {/each}
-  <div class="engine-add">
-    <UiButton onclick={add}>{t("settings.engineAdd")}</UiButton>
+  {#if draft && !editing}{@render form()}{/if}
+</UiInsetList>
+
+{#if !draft}
+  <div class="add-engine">
+    <UiButton variant="ghost" icon="plus" onclick={() => open(null)}>{t("settings.engineAdd")}</UiButton>
   </div>
-</div>
+{/if}
+
+<UiInsetList title={t("settings.items.searchSuggestions.title")}>
+  <SettingRow id="searchSuggestions" />
+</UiInsetList>
 
 <style>
-  .engine-editor {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  /* The actions drop under the fields rather than squeezing them on a narrow window. */
   .engine-row {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
-    padding: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--bg-primary) 96%, transparent);
+    padding: 9px 10px 9px 14px;
   }
-  .engine-fields {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    flex: 1 1 200px;
+
+  .engine-copy {
+    flex: 1;
+    display: grid;
+    gap: 2px;
     min-width: 0;
+    margin-left: 6px;
   }
-  .engine-actions {
-    margin-left: auto;
+
+  .engine-name {
     display: flex;
     align-items: center;
-    gap: 2px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    gap: 6px;
+    color: var(--text-primary);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
   }
-  .engine-default {
-    display: grid;
-    margin-right: 6px;
+
+  .engine-keyword {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
   }
-  .engine-default > * {
-    grid-area: 1 / 1;
-    display: flex;
-    justify-content: flex-end;
-  }
-  .engine-default .hidden {
-    visibility: hidden;
-  }
-  .engine-actions svg {
-    width: 12px;
-    height: 12px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .engine-error {
-    margin: 0;
+
+  .engine-url {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
     font-size: var(--font-size-xs);
-    color: var(--danger-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .engine-remove-prompt {
-    font-size: var(--font-size-sm);
-    color: var(--text-secondary);
+
+  .hover-action {
+    opacity: 0;
+    transition: opacity var(--motion-duration-fast);
   }
-  .engine-add {
+
+  .engine-row:hover .hover-action,
+  .engine-row:focus-within .hover-action {
+    opacity: 1;
+  }
+
+  .add-engine {
+    margin-top: -18px;
+  }
+
+  .add-form {
     display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px;
+    background: var(--bg-hover);
+  }
+
+  .field {
+    display: grid;
+    gap: 4px;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .field.grow {
+    flex: 1 1 200px;
+  }
+
+  .field.full {
+    flex-basis: 100%;
+  }
+
+  .form-error {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--danger-text);
+    font-size: var(--font-size-sm);
+  }
+
+  .form-actions {
+    display: flex;
+    flex-basis: 100%;
+    justify-content: flex-end;
+    gap: 8px;
   }
 </style>

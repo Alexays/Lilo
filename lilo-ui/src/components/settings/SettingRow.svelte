@@ -1,6 +1,8 @@
 <script lang="ts">
+  import type { AddressPlacement } from "../../lib/bridge";
+  import { getAddressPlacement, setAddressPlacement } from "../../stores/tabLayout.svelte";
   import LayoutPicker from "./LayoutPicker.svelte";
-  import { extensionActions, profileActions, settingsActions } from "../../lib/bridge/actions";
+  import { extensionActions, settingsActions } from "../../lib/bridge/actions";
   import { isAgentsSpace } from "../../stores/agents.svelte";
   import { getFormatLocale, getLocale, setLocale, t } from "../../lib/i18n/state.svelte";
   import { isSupportedLocale, SUPPORTED_LOCALES } from "../../lib/i18n/translate";
@@ -42,18 +44,20 @@
     parseBlockerSites,
     SETTING_TOGGLES,
     type SettingId,
+    type SettingsGlyph,
     settingDescriptionKey,
     settingTitleKey,
   } from "./settingsPanelModel";
   import AgentPromptPicker from "./AgentPromptPicker.svelte";
   import AppIconPicker from "./AppIconPicker.svelte";
-  import CallDockPicker from "./CallDockPicker.svelte";
-  import PageScalePicker from "./PageScalePicker.svelte";
+  import SettingsIcon from "./SettingsIcon.svelte";
   import SettingsLinkRules from "./SettingsLinkRules.svelte";
+  import SiteFavicon from "../ui/SiteFavicon.svelte";
   import ThemePicker from "./ThemePicker.svelte";
   import UiBadge from "../ui/UiBadge.svelte";
   import UiButton from "../ui/UiButton.svelte";
-  import UiChip from "../ui/UiChip.svelte";
+  import UiCheckbox from "../ui/UiCheckbox.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import UiLinkRow from "../ui/UiLinkRow.svelte";
   import UiListRow from "../ui/UiListRow.svelte";
   import UiSegmented from "../ui/UiSegmented.svelte";
@@ -69,25 +73,31 @@
 
   // Rows that open a page.
   const LINKS: Partial<Record<SettingId, () => void>> = {
-    searchEngines: () => openSettingsSubpage("general", "engines"),
-    shortcuts: () => openSettingsSubpage("general", "shortcuts"),
     sites: () => openSettingsSubpage("privacy", "sites"),
     agentSystemPromptText: () => openSettingsSubpage("agents", "agentPrompt"),
     agentList: () => openSettingsSubpage("agents", "agentList"),
-    blockerSites: () => openSettingsSubpage("privacy", "blockerSites"),
-    processManager: openProcessManager,
-    diagnostics: openDiagnostics,
-    designSystem: openDesignSystem,
   };
 
-  // Default answer to a site asking for a permission, by setting.
-  const PERMISSION_DEFAULTS: Partial<Record<SettingId, string>> = {
-    permissionNotifications: "permissionDefault.notifications",
-    permissionMedia: "permissionDefault.media",
-    permissionLocation: "permissionDefault.location",
+  // Rows whose button opens a page or a screen.
+  const OPENERS: Partial<Record<SettingId, { labelKey: string; open: () => void }>> = {
+    searchEngines: { labelKey: "settings.items.searchEngines.action", open: () => openSettingsSubpage("general", "engines") },
+    shortcuts: { labelKey: "settings.items.shortcuts.action", open: () => openSettingsSubpage("general", "shortcuts") },
+    processManager: { labelKey: "common.open", open: openProcessManager },
+    diagnostics: { labelKey: "common.open", open: openDiagnostics },
+    designSystem: { labelKey: "common.open", open: openDesignSystem },
   };
 
+  // Default answer to a site asking for a permission, by setting, and the glyph its row shows.
+  const PERMISSION_DEFAULTS: Partial<Record<SettingId, { key: string; glyph: SettingsGlyph }>> = {
+    permissionNotifications: { key: "permissionDefault.notifications", glyph: "bell" },
+    permissionMedia: { key: "permissionDefault.media", glyph: "camera" },
+    permissionLocation: { key: "permissionDefault.location", glyph: "location" },
+  };
+
+  const ZOOM_LEVELS = ["0.75", "0.9", "1.0", "1.1", "1.25", "1.5"];
+  const MINIMUM_FONT_SIZES = ["0", "9", "12", "14", "16", "18", "24"];
   const LIFECYCLE_PRESETS = ["conservative", "balanced", "aggressive"];
+  const ADDRESS_PLACEMENTS: AddressPlacement[] = ["tabs", "page", "hidden"];
 
   // Seven clicks on the version row unlock the Develop menu's tools for Lilo itself, as Android's build number does.
   let versionClicks = $state(0);
@@ -96,31 +106,23 @@
     settingsActions.unlockDeveloperTools();
   }
 
-  // Remounts the new-profile field once a profile is created, which empties it.
-  let profileFieldKey = $state(0);
-
   const toggle = $derived(SETTING_TOGGLES[id]);
   // The Halloween version of the chosen icon: what the seasonal switch turns on.
   const seasonalPreview = $derived(
     id === "seasonalAppIcon" ? getAppIcons().find((icon) => icon.id === getSetting("appIcon", "classic"))?.seasonalDataURL : undefined,
   );
   const link = $derived(LINKS[id]);
-  const permissionKey = $derived(PERMISSION_DEFAULTS[id]);
+  const opener = $derived(OPENERS[id]);
+  const permission = $derived(PERMISSION_DEFAULTS[id]);
   const blockerStatus = $derived(getContentBlockerStatus());
-  const lifecyclePreset = $derived(getSetting("lifecyclePreset", "balanced"));
   const deviceSetup = $derived(getDeviceSetup());
   const updater = $derived(getUpdaterStatus());
   const updateCheck = $derived(getExtensionUpdateCheck());
   const blockerSites = $derived(id === "blockerSites" ? parseBlockerSites(getSetting("contentBlockerAllowlist", "")) : []);
   const siteCount = $derived(id === "sites" ? buildSites(getSitePermissions(), getWebsiteData(), getZoomLevels(), getHiddenElements()).length : 0);
   const alwaysAllowed = $derived(id === "agentAlwaysAllowed" ? parseBlockerSites(getSetting("agentAlwaysAllowedSites", "")) : []);
-  const count = $derived(
-    id === "sites"
-      ? siteCount
-      : id === "blockerSites"
-        ? blockerSites.length
-        : id === "searchEngines" ? parseSearchEngines(getSetting("searchEngines", "")).length : 0,
-  );
+  const downloadsFolder = $derived(getSetting("downloadsFolder", ""));
+  const percentFormat = $derived(new Intl.NumberFormat(getFormatLocale(), { style: "percent" }));
 
   // The passwords row names the manager the user already has, by its own short name rather than its store title.
   const passwordManagers = $derived(
@@ -138,7 +140,6 @@
     return t(settingTitleKey(id));
   });
   const description = $derived.by(() => {
-    if (id === "lifecyclePreset") return t(`settings.lifecycle.${lifecyclePreset}Desc`);
     if (passwordManagers.length > 0) return new Intl.ListFormat(getFormatLocale(), { type: "conjunction" }).format(passwordManagers);
     if (id === "appUpdates") {
       if (versionClicks >= 7) return t("settings.items.appUpdates.developerTools");
@@ -185,29 +186,63 @@
   }
 </script>
 
-{#snippet objectIcon()}
-  {#if id === "newSpace"}
-    <span class="object-tile" aria-hidden="true">
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 2.5v9M2.5 7h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
-    </span>
-  {:else if id === "deviceSetup"}
-    <span class="object-tile" aria-hidden="true">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="1.8" y="2.6" width="12.4" height="8.4" rx="1.4" /><path d="M8 11v2.4M5.4 13.4h5.2" />
-      </svg>
-    </span>
-  {/if}
+{#snippet tile(glyph: SettingsGlyph)}
+  <span class="glyph" aria-hidden="true"><SettingsIcon name={glyph} /></span>
 {/snippet}
 
 {#if id === "externalLinkRules"}
-  <SettingsLinkRules {title} {description} />
-{:else if id === "clearData"}
-  <!-- Destructive: red text, last in its box, aligned with the labels. -->
-  <button class="destructive" type="button" onclick={openClearBrowsingData}>
-    {t("settings.items.clearData.action")}
-  </button>
+  <SettingsLinkRules />
+{:else if id === "theme"}
+  <div class="picker-row"><ThemePicker /></div>
+{:else if id === "lifecyclePreset"}
+  <!-- One radio row per preset, its description under it. -->
+  {#each LIFECYCLE_PRESETS as preset (preset)}
+    <label class="choice-row">
+      <UiCheckbox
+        type="radio"
+        name="lifecyclePreset"
+        value={preset}
+        checked={getSetting("lifecyclePreset", "balanced") === preset}
+        onchange={() => setSetting("lifecyclePreset", preset)}
+      />
+      <span class="choice-copy">
+        <span class="choice-title">{t(`settings.lifecycle.${preset}`)}</span>
+        <span class="choice-description">{t(`settings.lifecycle.${preset}Desc`)}</span>
+      </span>
+    </label>
+  {/each}
+{:else if id === "blockerSites"}
+  {#each blockerSites as host (host)}
+    <UiListRow title={host}>
+      {#snippet icon()}<SiteFavicon url={`https://${host}`} title={host} size={20} tile />{/snippet}
+      {#snippet action()}
+        <UiButton variant="ghost" onclick={() => settingsActions.toggleBlockerAllowlist(host)}>{t("settings.blockerSites.resume")}</UiButton>
+      {/snippet}
+    </UiListRow>
+  {:else}
+    <UiListRow {title} {description} />
+  {/each}
+{:else if id === "agentAlwaysAllowed"}
+  <UiListRow {title} {description} />
+  {#each alwaysAllowed as host (host)}
+    <UiListRow title={host}>
+      {#snippet icon()}<SiteFavicon url={`https://${host}`} title={host} size={20} tile />{/snippet}
+      {#snippet action()}
+        <UiIconButton
+          size={22}
+          icon="close"
+          label={t("settings.items.agentAlwaysAllowed.remove", { host })}
+          onclick={() => setSetting("agentAlwaysAllowedSites", JSON.stringify(alwaysAllowed.filter((entry) => entry !== host)))}
+        />
+      {/snippet}
+    </UiListRow>
+  {/each}
+{:else if id === "newSpace"}
+  <div class="add-row">
+    <UiButton variant="ghost" icon="plus" onclick={openAddEditor}>{title}</UiButton>
+  </div>
 {:else if link}
-  <UiLinkRow {title} {description} {count} onclick={link} />
+  <UiLinkRow {title} {description} count={siteCount} onclick={link} />
 {:else if id === "appUpdates"}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div onclick={clickVersion}>
@@ -218,84 +253,51 @@
     </UiListRow>
   </div>
 {:else}
-<UiListRow {title} {description} icon={id === "newSpace" || id === "deviceSetup" ? objectIcon : undefined}>
+<UiListRow {title} {description} icon={permission ? permissionIcon : undefined}>
   {#if id === "appIcon"}
     <AppIconPicker />
-  {:else if id === "theme"}
-    <ThemePicker />
   {:else if id === "tabPosition"}
     <LayoutPicker />
-  {:else if id === "addressPlacement"}
-    <LayoutPicker kind="address" />
-  {:else if id === "defaultZoom"}
-    <PageScalePicker kind="zoom" />
-  {:else if id === "minimumFontSize"}
-    <PageScalePicker kind="font" />
-  {:else if id === "dockCallsInSidebar"}
-    <CallDockPicker />
-  {:else if id === "blockerAllowedDomains"}
-    <UiTextField
-      value={getSetting("contentBlockerAllowedDomains", "")}
-      placeholder={t("settings.items.blockerAllowedDomains.placeholder")}
-      ariaLabel={title}
-      oncommit={(value) => setSetting("contentBlockerAllowedDomains", value.trim())}
-    />
-  {:else if id === "agentSystemPrompt"}
-    <AgentPromptPicker />
-  {:else if id === "agentAlwaysAllowed"}
-    <span class="chips">
-      {#each alwaysAllowed as host (host)}
-        <UiChip
-          label={host}
-          removeLabel={t("settings.items.agentAlwaysAllowed.remove", { host })}
-          onremove={() => setSetting("agentAlwaysAllowedSites", JSON.stringify(alwaysAllowed.filter((entry) => entry !== host)))}
-        />
-      {/each}
-    </span>
-  {:else if id === "newProfile"}
-    {#key profileFieldKey}
-      <UiTextField
-        placeholder={t("settings.items.newProfile.placeholder")}
-        ariaLabel={title}
-        oncommit={(value) => {
-          if (!value.trim()) return;
-          profileActions.create(value.trim());
-          profileFieldKey += 1;
-        }}
-      />
-    {/key}
   {/if}
   {#snippet action()}
     {#if id === "littleWindowHotKey" && shortcutKeys("littleWindow.new")}
       <kbd class="keycap" aria-hidden="true">{shortcutKeys("littleWindow.new")}</kbd>
     {:else if id === "seasonalAppIcon" && seasonalPreview}
       <img class="seasonal-preview" src={seasonalPreview} alt="" width="28" height="28" />
-    {:else if id === "appIcon"}
-      <span class="current-choice">{t(`settings.appIcons.${getSetting("appIcon", "classic")}`)}</span>
     {/if}
-    {#if toggle && id !== "dockCallsInSidebar"}
+    {#if id === "dockCallsInSidebar"}
+      <UiSegmented
+        value={getSetting("dockCallsInSidebar", "true")}
+        options={[
+          { value: "true", label: t("settings.callDock.sidebar") },
+          { value: "false", label: t("settings.callDock.floating") },
+        ]}
+        ariaLabel={title}
+        onchange={(value) => setSetting("dockCallsInSidebar", value)}
+      />
+    {:else if toggle}
       <UiToggle
         ariaLabel={title}
         checked={getSetting(toggle.key, String(toggle.fallback)) === "true"}
         onchange={(checked) => setSetting(toggle.key, checked ? "true" : "false")}
       />
-    {:else if permissionKey}
+    {:else if permission}
       <UiSelect
-        value={getSetting(permissionKey, "ask")}
+        value={getSetting(permission.key, "ask")}
         options={[
           { value: "ask", label: t("settings.permissionDefaults.ask") },
           { value: "block", label: t("settings.permissionDefaults.block") },
         ]}
         ariaLabel={title}
-        onchange={(value) => setSetting(permissionKey, value)}
+        onchange={(value) => setSetting(permission.key, value)}
       />
+    {:else if opener}
+      <UiButton onclick={opener.open}>{t(opener.labelKey)}</UiButton>
     {:else if id === "defaultBrowser"}
       {#if getDefaultBrowserStatus().isDefault}
         <UiBadge dot="on">{t("settings.defaultBrowserActive")}</UiBadge>
       {:else}
-        <UiButton variant="primary" onclick={() => settingsActions.setDefaultBrowser()}>
-          {t("urlBar.defaultBrowserSet")}
-        </UiButton>
+        <UiButton onclick={() => settingsActions.setDefaultBrowser()}>{t("urlBar.defaultBrowserSet")}</UiButton>
       {/if}
     {:else if id === "importBrowsers"}
       <UiButton onclick={() => { closeSettingsShell(); startOnboarding("import"); }}>{t("settings.importBrowsersAction")}</UiButton>
@@ -309,6 +311,30 @@
         options={SUPPORTED_LOCALES.map((entry) => ({ value: entry.code, label: entry.label }))}
         ariaLabel={title}
         onchange={changeLocale}
+      />
+    {:else if id === "addressPlacement"}
+      <UiSegmented
+        value={getAddressPlacement()}
+        options={ADDRESS_PLACEMENTS.map((placement) => ({ value: placement, label: t(`settings.addressPlacement.${placement}`) }))}
+        ariaLabel={title}
+        onchange={(value) => setAddressPlacement(value as AddressPlacement)}
+      />
+    {:else if id === "defaultZoom"}
+      <UiSelect
+        value={getSetting("defaultZoom", "1.0")}
+        options={ZOOM_LEVELS.map((level) => ({ value: level, label: percentFormat.format(Number(level)) }))}
+        ariaLabel={title}
+        onchange={(value) => setSetting("defaultZoom", value)}
+      />
+    {:else if id === "minimumFontSize"}
+      <UiSelect
+        value={getSetting("minimumFontSize", "0")}
+        options={MINIMUM_FONT_SIZES.map((size) => ({
+          value: size,
+          label: size === "0" ? t("settings.items.minimumFontSize.none") : t("settings.items.minimumFontSize.points", { size }),
+        }))}
+        ariaLabel={title}
+        onchange={(value) => setSetting("minimumFontSize", value)}
       />
     {:else if id === "externalLinkDefault"}
       <UiSelect
@@ -333,6 +359,8 @@
         ariaLabel={title}
         onchange={(value) => setSetting("agentConversationPlacement", value)}
       />
+    {:else if id === "agentSystemPrompt"}
+      <AgentPromptPicker />
     {:else if id === "searchEngine"}
       <UiSelect
         value={getSetting("searchEngine", "google")}
@@ -341,13 +369,22 @@
         onchange={(value) => setSetting("searchEngine", value)}
       />
     {:else if id === "downloadsFolder"}
-      <UiButton onclick={() => settingsActions.chooseDownloadsFolder()}>
-        {formatDownloadsFolderLabel(getSetting("downloadsFolder", ""), t("settings.downloadsFolderFallback"))}
-      </UiButton>
+      <!-- The folder in use, and Other... to pick another, as macOS folder menus do. -->
+      <UiSelect
+        value="current"
+        options={[
+          { value: "current", label: formatDownloadsFolderLabel(downloadsFolder, t("settings.downloadsFolderFallback")) },
+          { value: "other", label: t("settings.downloadsFolderOther") },
+        ]}
+        ariaLabel={title}
+        onchange={(value) => {
+          if (value === "other") settingsActions.chooseDownloadsFolder();
+        }}
+      />
     {:else if id === "autoplay"}
       <UiSegmented
         value={getSetting("autoplayPolicy", "audio")}
-        options={["audio", "all", "none"].map((policy) => ({ value: policy, label: t(`settings.autoplay.${policy}`) }))}
+        options={["none", "audio", "all"].map((policy) => ({ value: policy, label: t(`settings.autoplay.${policy}`) }))}
         ariaLabel={title}
         onchange={(value) => setSetting("autoplayPolicy", value)}
       />
@@ -365,87 +402,95 @@
         ariaLabel={title}
         onchange={(value) => setSetting("folderAutoLockMinutes", value)}
       />
-    {:else if id === "lifecyclePreset"}
-      <UiSegmented
-        value={lifecyclePreset}
-        options={LIFECYCLE_PRESETS.map((preset) => ({ value: preset, label: t(`settings.lifecycle.${preset}`) }))}
-        ariaLabel={title}
-        onchange={(value) => setSetting("lifecyclePreset", value)}
-      />
-    {:else if id === "newSpace"}
-      <UiButton onclick={openAddEditor}>{t("settings.items.newSpace.action")}</UiButton>
+    {:else if id === "blockerAllowedDomains"}
+      <span class="mono-field">
+        <UiTextField
+          value={getSetting("contentBlockerAllowedDomains", "")}
+          placeholder={t("settings.items.blockerAllowedDomains.placeholder")}
+          ariaLabel={title}
+          oncommit={(value) => setSetting("contentBlockerAllowedDomains", value.trim())}
+        />
+      </span>
     {:else if id === "filterLists"}
       <UiButton busy={blockerStatus?.updating} onclick={() => settingsActions.updateFilterLists()}>
         {t("settings.filterLists.update")}
       </UiButton>
+    {:else if id === "clearData"}
+      <UiButton variant="danger-text" onclick={openClearBrowsingData}>{t("settings.items.clearData.button")}</UiButton>
     {:else if id === "checkExtensionUpdates"}
       <UiButton disabled={updateCheck.checking} onclick={checkExtensionUpdates}>{t("settings.extensionUpdates.checkNow")}</UiButton>
     {:else if id === "loadUnpacked"}
       <UiButton onclick={() => extensionActions.loadUnpacked()}>{t("extensions.loadUnpacked")}</UiButton>
     {:else if id === "deviceSetup"}
-      <UiButton onclick={() => settingsActions.forgetDeviceSetup()}>{t("settings.devices.forget")}</UiButton>
+      <UiButton variant="ghost" onclick={() => settingsActions.forgetDeviceSetup()}>{t("settings.devices.forget")}</UiButton>
     {/if}
   {/snippet}
 </UiListRow>
 {/if}
 
+{#snippet permissionIcon()}{@render tile(permission!.glyph)}{/snippet}
+
 <style>
-  .object-tile {
+  .glyph {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: var(--radius-md);
-    background: var(--bg-elevated);
-    box-shadow: inset 0 0 0 1px var(--separator);
-    color: var(--text-secondary);
+    width: 16px;
+    height: 16px;
+    color: var(--text-muted);
   }
 
-  .keycap {
-    margin-right: var(--space-4);
+  .glyph :global(.settings-icon-svg) {
+    width: 16px;
+    height: 16px;
+  }
+
+  .picker-row {
+    padding: 16px 14px 14px;
+  }
+
+  .add-row {
+    display: flex;
+    padding: 6px 8px;
   }
 
   .seasonal-preview {
     border-radius: var(--radius-sm);
   }
 
-  /* On the title's line, above the icon grid. */
-  :global(.ui-list-row-action:has(> .current-choice)) {
-    align-self: flex-start;
+  .mono-field {
+    width: 220px;
   }
 
-  .current-choice {
-    color: var(--text-secondary);
-    font-size: var(--font-size-md);
+  .mono-field :global(.ui-text-field) {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: var(--font-size-xs);
   }
 
-  .destructive {
-    display: block;
-    width: 100%;
+  .choice-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
     padding: 11px 14px;
-    border: 0;
-    background: transparent;
-    color: var(--danger-text);
-    font-family: inherit;
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-medium);
-    text-align: left;
     cursor: pointer;
   }
 
-  .destructive:hover {
-    background: var(--bg-hover);
+  .choice-row :global(.ui-checkbox) {
+    margin-top: 2px;
   }
 
-  .destructive:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: -2px;
+  .choice-copy {
+    display: grid;
+    gap: 2px;
   }
 
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-6);
-    margin-top: var(--space-6);
+  .choice-title {
+    color: var(--text-primary);
+    font-size: var(--font-size-md);
+  }
+
+  .choice-description {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.4;
   }
 </style>

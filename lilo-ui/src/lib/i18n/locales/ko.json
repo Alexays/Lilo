@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "검색 엔진",
 				"description": "검색 엔진과 키워드를 추가하거나 순서를 변경하고 제거합니다.",
-				"keywords": "사용자 지정 키워드 단축키 url"
+				"keywords": "사용자 지정 키워드 단축키 url",
+				"action": "관리..."
 			},
 			"askDownloadLocation": {
 				"title": "각 파일을 저장할 위치 묻기",
@@ -376,7 +377,7 @@
 				"keywords": "pip 비디오 통화 플로팅"
 			},
 			"dockCallsInSidebar": {
-				"title": "통화를 사이드바에 유지",
+				"title": "통화 표시 위치",
 				"description": "카메라, 마이크 또는 화면을 사용하는 탭을 벗어나면 플로팅 윈도우 대신 사이드바에 표시합니다.",
 				"keywords": "pip 고정 통화 사이드바 플로팅"
 			},
@@ -445,7 +446,8 @@
 				"title": "인터넷 사용 기록 지우기",
 				"description": "선택한 기간의 방문 기록, 쿠키, 캐시, 사이트 데이터.",
 				"keywords": "방문 기록 쿠키 캐시 삭제 지우기",
-				"action": "방문 기록 데이터 지우기..."
+				"action": "방문 기록 데이터 지우기...",
+				"button": "지우기..."
 			},
 			"loadUnpacked": {
 				"title": "압축 해제된 확장 프로그램 로드",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "키보드 단축키",
 				"description": "모든 단축키를 변경하거나 Arc의 단축키로 시작할 수 있습니다.",
-				"keywords": "키보드 단축키 키 명령"
+				"keywords": "키보드 단축키 키 명령",
+				"action": "편집..."
 			},
 			"holdToQuit": {
 				"title": "종료 단축키를 길게 눌러 종료",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "이 프로필의 쿠키, 로그인, 방문 기록, 확장 프로그램이 삭제됩니다. 스페이스와 탭은 유지됩니다.",
 			"moveSpaces": "{spaces} 이동 위치",
 			"moveTarget": "스페이스를 받을 프로필",
-			"removeNamed": "{name} 제거"
+			"removeNamed": "{name} 제거",
+			"agentsRowDetail": "세션마다 지워지는 일회용 프로필에서 작업합니다."
 		},
 		"blockerSites": {
 			"emptyTitle": "모든 사이트에서 차단 중",
@@ -802,7 +806,8 @@
 			"moveUp": "위로 이동",
 			"moveDown": "아래로 이동",
 			"delete": "규칙 삭제",
-			"emptyPattern": "규칙에는 일치시킬 호스트나 텍스트가 필요합니다."
+			"emptyPattern": "규칙에는 일치시킬 호스트나 텍스트가 필요합니다.",
+			"hint": "처음 일치하는 규칙이 적용됩니다"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "단축키 검색",
@@ -869,7 +874,8 @@
 			"addTitle": "명령 추가",
 			"editTitle": "명령 편집",
 			"add": "추가"
-		}
+		},
+		"downloadsFolderOther": "기타..."
 	},
 	"nav": {
 		"navigationControls": "탐색 제어",
@@ -1486,7 +1492,8 @@
 		"modifiedBadge": "변경됨",
 		"title": "WebKit 플래그",
 		"resetTitle": "변경된 플래그",
-		"reloadNote": "변경 사항을 적용하려면 페이지를 새로 고치세요"
+		"reloadNote": "변경 사항을 적용하려면 페이지를 새로 고치세요",
+		"changedCount": "{count, plural, other{#개 변경됨}}"
 	},
 	"little": {
 		"openIn": "{space}에서 열기",

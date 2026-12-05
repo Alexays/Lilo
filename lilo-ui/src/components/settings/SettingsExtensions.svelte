@@ -13,15 +13,16 @@
   } from "../../stores/extensions.svelte";
   import { closeSettingsShell, closeSettingsSubpage, openSettingsSubpage } from "../../stores/panels.svelte";
   import { getActiveProfileId, getProfileById, getProfiles } from "../../stores/profiles.svelte";
+  import UiButton from "../ui/UiButton.svelte";
   import UiConfirmModal from "../ui/UiConfirmModal.svelte";
   import UiInsetList from "../ui/UiInsetList.svelte";
   import UiListRow from "../ui/UiListRow.svelte";
   import UiSelect from "../ui/UiSelect.svelte";
   import ExtensionDetail from "../extensions/ExtensionDetail.svelte";
   import { takePendingExtensionRemoval } from "../extensions/ExtensionIcons.svelte";
-  import ExtensionList from "../extensions/ExtensionList.svelte";
+  import ExtensionRow from "../extensions/ExtensionRow.svelte";
   import ExtensionSpinner from "../extensions/ExtensionSpinner.svelte";
-  import { resolveDisplayName } from "../extensions/extensionPanelModel";
+  import { filterExtensions, resolveDisplayName } from "../extensions/extensionPanelModel";
   import SettingsGroups from "./SettingsGroups.svelte";
 
   let { subpage }: { subpage: string | null } = $props();
@@ -72,39 +73,34 @@
     <div class="detail-loading"><ExtensionSpinner /></div>
   {/if}
 {:else}
-  {#if profiles.length > 1}
-    <UiInsetList>
-      <UiListRow title={t("extensions.profileTitle")} description={t("extensions.profileHint")}>
-        {#snippet action()}
-          <span class="profile-dot" style:background={shownProfile?.color} aria-hidden="true"></span>
-          <UiSelect
-            value={shownProfile?.id ?? ""}
-            options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
-            ariaLabel={t("extensions.profileTitle")}
-            onchange={showProfileExtensions}
-          />
-        {/snippet}
-      </UiListRow>
-    </UiInsetList>
-  {/if}
-  <UiInsetList title={t("extensions.installed")} boxed={false}>
-    {#snippet accessory()}
-      <span class="add-row">
-        <!-- The store installs into the profile of the window it opens in. -->
-        {#if otherProfileId}
-          <span>{t("extensions.addInstallsIn", { profile: getProfileById(getActiveProfileId())?.name ?? "" })}</span>
-        {/if}
-        <button class="add-button" type="button" onclick={addExtensions}>{t("extensions.addExtensions")}</button>
-      </span>
-    {/snippet}
-    {#if extensions}
-      <ExtensionList
-        {extensions}
-        onopen={(id) => openSettingsSubpage("extensions", `extension:${id}`)}
-        onmenu={(id, anchor) =>
-          extensionActions.showContextMenu(id, anchor.x, anchor.y, anchor.width, anchor.height, undefined, otherProfileId || undefined)}
+  {#snippet profilePicker()}
+    <UiSelect
+      value={shownProfile?.id ?? ""}
+      options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
+      ariaLabel={t("extensions.profileTitle")}
+      onchange={showProfileExtensions}
+    />
+  {/snippet}
+  <UiInsetList title={t("extensions.installed")} accessory={profiles.length > 1 ? profilePicker : undefined}>
+    {#each filterExtensions(extensions ?? [], "") as extension (extension.id)}
+      <ExtensionRow
+        {extension}
+        onopen={() => openSettingsSubpage("extensions", `extension:${extension.id}`)}
+        onmenu={(anchor) =>
+          extensionActions.showContextMenu(extension.id, anchor.x, anchor.y, anchor.width, anchor.height, undefined, otherProfileId || undefined)}
       />
-    {/if}
+    {:else}
+      {#if extensions}<UiListRow title={t("extensions.emptyTitle")} />{/if}
+    {/each}
+    <div class="add-row">
+      <UiButton variant="ghost" icon="plus" onclick={addExtensions}>
+        {t("extensions.addExtensions")}
+      </UiButton>
+      <!-- The store installs into the profile of the window it opens in. -->
+      {#if otherProfileId}
+        <span class="add-note">{t("extensions.addInstallsIn", { profile: getProfileById(getActiveProfileId())?.name ?? "" })}</span>
+      {/if}
+    </div>
   </UiInsetList>
   <SettingsGroups section="extensions" />
 {/if}
@@ -121,36 +117,14 @@
 <style>
   .add-row {
     display: flex;
-    align-items: baseline;
-    gap: var(--space-12);
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
   }
 
-  /* The list's main action: a text button at the end of its header. */
-  .add-button {
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-xs);
-    background: none;
-    color: var(--accent-ink);
-    font-family: inherit;
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-medium);
-    cursor: pointer;
-  }
-
-  .add-button:hover {
-    text-decoration: underline;
-  }
-
-  .add-button:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 2px;
-  }
-
-  .profile-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
+  .add-note {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
   }
 
   .detail-loading {

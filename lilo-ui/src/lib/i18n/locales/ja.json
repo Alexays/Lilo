@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "検索エンジン",
 				"description": "検索エンジンとキーワードを追加、並べ替え、削除します。",
-				"keywords": "カスタム キーワード ショートカット URL"
+				"keywords": "カスタム キーワード ショートカット URL",
+				"action": "管理..."
 			},
 			"askDownloadLocation": {
 				"title": "ファイルごとに保存先を確認",
@@ -376,7 +377,7 @@
 				"keywords": "PiP ビデオ 通話 フローティング"
 			},
 			"dockCallsInSidebar": {
-				"title": "通話をサイドバーに表示",
+				"title": "通話の表示先",
 				"description": "カメラ、マイク、画面を使用中のタブから離れると、フローティングウインドウではなくサイドバーに表示します。",
 				"keywords": "PiP ドッキング 通話 サイドバー フローティング"
 			},
@@ -445,7 +446,8 @@
 				"title": "閲覧データを消去",
 				"description": "指定した期間の履歴、Cookie、キャッシュ、サイトデータ。",
 				"keywords": "履歴 Cookie キャッシュ 削除 消去",
-				"action": "閲覧データを消去..."
+				"action": "閲覧データを消去...",
+				"button": "消去..."
 			},
 			"loadUnpacked": {
 				"title": "パッケージ化されていない機能拡張を読み込む",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "キーボードショートカット",
 				"description": "すべてのショートカットを変更でき、Arc の設定から始めることもできます。",
-				"keywords": "キーボード ショートカット ホットキー キー コマンド"
+				"keywords": "キーボード ショートカット ホットキー キー コマンド",
+				"action": "編集..."
 			},
 			"holdToQuit": {
 				"title": "終了ショートカットを長押しで終了",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Cookie、サインイン、履歴、機能拡張が削除されます。スペースとそのタブは残ります。",
 			"moveSpaces": "{spaces}の移動先",
 			"moveTarget": "スペースの移動先プロファイル",
-			"removeNamed": "{name}を取り除く"
+			"removeNamed": "{name}を取り除く",
+			"agentsRowDetail": "使い捨てのプロファイルで動作し、セッションごとに消去されます。"
 		},
 		"blockerSites": {
 			"emptyTitle": "すべてのサイトでブロック中",
@@ -802,7 +806,8 @@
 			"moveUp": "上に移動",
 			"moveDown": "下に移動",
 			"delete": "ルールを削除",
-			"emptyPattern": "一致させるホストまたはテキストが必要です。"
+			"emptyPattern": "一致させるホストまたはテキストが必要です。",
+			"hint": "最初に一致したルールが適用されます"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "ショートカットを検索",
@@ -869,7 +874,8 @@
 			"addTitle": "コマンドを追加",
 			"editTitle": "コマンドを編集",
 			"add": "追加"
-		}
+		},
+		"downloadsFolderOther": "その他..."
 	},
 	"nav": {
 		"navigationControls": "ナビゲーションコントロール",
@@ -1486,7 +1492,8 @@
 		"modifiedBadge": "変更済み",
 		"title": "WebKit のフラグ",
 		"resetTitle": "変更したフラグ",
-		"reloadNote": "変更を反映するにはページを再読み込みしてください"
+		"reloadNote": "変更を反映するにはページを再読み込みしてください",
+		"changedCount": "{count, plural, other{# 件変更}}"
 	},
 	"little": {
 		"openIn": "{space}で開く",

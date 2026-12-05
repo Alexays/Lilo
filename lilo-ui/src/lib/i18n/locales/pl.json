@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Wyszukiwarki",
 				"description": "Dodawaj, zmieniaj kolejność i usuwaj wyszukiwarki oraz ich słowa kluczowe.",
-				"keywords": "własne słowo kluczowe skrót URL"
+				"keywords": "własne słowo kluczowe skrót URL",
+				"action": "Zarządzaj..."
 			},
 			"askDownloadLocation": {
 				"title": "Pytaj o miejsce zachowania każdego pliku",
@@ -376,7 +377,7 @@
 				"keywords": "PiP wideo rozmowa pływające"
 			},
 			"dockCallsInSidebar": {
-				"title": "Rozmowy w pasku bocznym",
+				"title": "Połączenia trafiają",
 				"description": "Karta korzystająca z kamery, mikrofonu lub ekranu po opuszczeniu trafia do paska bocznego zamiast do pływającego okna.",
 				"keywords": "PiP zadokuj rozmowa pasek boczny pływające"
 			},
@@ -445,7 +446,8 @@
 				"title": "Wyczyść dane przeglądania",
 				"description": "Historia, pliki cookie, pamięć podręczna i dane witryn z wybranego okresu.",
 				"keywords": "historia pliki cookie pamięć podręczna usuń wyczyść",
-				"action": "Wyczyść dane przeglądania..."
+				"action": "Wyczyść dane przeglądania...",
+				"button": "Wyczyść..."
 			},
 			"loadUnpacked": {
 				"title": "Wczytaj rozpakowane rozszerzenie",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Skróty klawiszowe",
 				"description": "Zmień dowolny skrót lub zacznij od ustawień Arc.",
-				"keywords": "klawiatura skrót klawisz polecenie"
+				"keywords": "klawiatura skrót klawisz polecenie",
+				"action": "Edytuj..."
 			},
 			"holdToQuit": {
 				"title": "Przytrzymaj skrót zakończenia, aby zakończyć",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Jego pliki cookie, logowania, historia i rozszerzenia zostaną usunięte. Przestrzenie i ich karty pozostaną.",
 			"moveSpaces": "Przenieś {spaces} do",
 			"moveTarget": "Profil przejmujący przestrzenie",
-			"removeNamed": "Usuń {name}"
+			"removeNamed": "Usuń {name}",
+			"agentsRowDetail": "Pracują w jednorazowym profilu, czyszczonym po każdej sesji."
 		},
 		"blockerSites": {
 			"emptyTitle": "Blokowanie działa na każdej witrynie",
@@ -802,7 +806,8 @@
 			"moveUp": "Przenieś w górę",
 			"moveDown": "Przenieś w dół",
 			"delete": "Usuń regułę",
-			"emptyPattern": "Reguła wymaga hosta lub tekstu do dopasowania."
+			"emptyPattern": "Reguła wymaga hosta lub tekstu do dopasowania.",
+			"hint": "Decyduje pierwsza pasująca reguła"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Szukaj skrótów",
@@ -869,7 +874,8 @@
 			"addTitle": "Dodaj polecenie",
 			"editTitle": "Edytuj polecenie",
 			"add": "Dodaj"
-		}
+		},
+		"downloadsFolderOther": "Inny..."
 	},
 	"nav": {
 		"navigationControls": "Przyciski nawigacji",
@@ -1486,7 +1492,8 @@
 		"modifiedBadge": "Zmieniono",
 		"title": "Flagi WebKit",
 		"resetTitle": "Zmienione flagi",
-		"reloadNote": "Odśwież stronę, aby zmiana zadziałała"
+		"reloadNote": "Odśwież stronę, aby zmiana zadziałała",
+		"changedCount": "{count, plural, other{Zmienione: #}}"
 	},
 	"little": {
 		"openIn": "Otwórz w: {space}",

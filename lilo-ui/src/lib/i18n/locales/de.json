@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Suchmaschinen",
 				"description": "Suchmaschinen und ihre Schlüsselwörter hinzufügen, neu anordnen oder entfernen.",
-				"keywords": "benutzerdefiniert schlüsselwort kurzbefehl url"
+				"keywords": "benutzerdefiniert schlüsselwort kurzbefehl url",
+				"action": "Verwalten..."
 			},
 			"askDownloadLocation": {
 				"title": "Bei jeder Datei nach dem Speicherort fragen",
@@ -376,7 +377,7 @@
 				"keywords": "pip video anruf schwebend"
 			},
 			"dockCallsInSidebar": {
-				"title": "Anrufe in der Seitenleiste behalten",
+				"title": "Anrufe gehen",
 				"description": "Ein Tab, der Kamera, Mikrofon oder Bildschirm nutzt, wird beim Verlassen in der Seitenleiste statt in einem schwebenden Fenster angezeigt.",
 				"keywords": "pip andocken anruf seitenleiste schwebend"
 			},
@@ -445,7 +446,8 @@
 				"title": "Browserdaten löschen",
 				"description": "Verlauf, Cookies, Cache und Websitedaten für einen Zeitraum.",
 				"keywords": "verlauf cookies cache löschen entfernen",
-				"action": "Browserdaten löschen ..."
+				"action": "Browserdaten löschen ...",
+				"button": "Löschen..."
 			},
 			"loadUnpacked": {
 				"title": "Entpackte Erweiterung laden",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Tastaturkurzbefehle",
 				"description": "Jeden Kurzbefehl ändern oder die von Arc übernehmen.",
-				"keywords": "tastatur kurzbefehl tastenkombination tasten befehl"
+				"keywords": "tastatur kurzbefehl tastenkombination tasten befehl",
+				"action": "Bearbeiten..."
 			},
 			"holdToQuit": {
 				"title": "Zum Beenden den Kurzbefehl gedrückt halten",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Cookies, Anmeldungen, Verlauf und Erweiterungen dieses Profils werden gelöscht. Seine Spaces und Tabs bleiben erhalten.",
 			"moveSpaces": "{spaces} verschieben nach",
 			"moveTarget": "Profil, das die Spaces übernimmt",
-			"removeNamed": "{name} entfernen"
+			"removeNamed": "{name} entfernen",
+			"agentsRowDetail": "Arbeiten in einem Wegwerfprofil, das nach jeder Sitzung gelöscht wird."
 		},
 		"blockerSites": {
 			"emptyTitle": "Blockierung ist auf jeder Website aktiv",
@@ -802,7 +806,8 @@
 			"moveUp": "Nach oben bewegen",
 			"moveDown": "Nach unten bewegen",
 			"delete": "Regel löschen",
-			"emptyPattern": "Eine Regel benötigt einen Host oder einen Text zum Abgleichen."
+			"emptyPattern": "Eine Regel benötigt einen Host oder einen Text zum Abgleichen.",
+			"hint": "Die erste passende Regel entscheidet"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Kurzbefehle durchsuchen",
@@ -869,7 +874,8 @@
 			"addTitle": "Befehl hinzufügen",
 			"editTitle": "Befehl bearbeiten",
 			"add": "Hinzufügen"
-		}
+		},
+		"downloadsFolderOther": "Andere..."
 	},
 	"nav": {
 		"navigationControls": "Navigationssteuerung",
@@ -1486,7 +1492,8 @@
 		"modifiedBadge": "Geändert",
 		"title": "WebKit-Funktionsschalter",
 		"resetTitle": "Geänderte Schalter",
-		"reloadNote": "Lade eine Seite neu, damit eine Änderung wirkt"
+		"reloadNote": "Lade eine Seite neu, damit eine Änderung wirkt",
+		"changedCount": "{count, plural, other{# geändert}}"
 	},
 	"little": {
 		"openIn": "In {space} öffnen",

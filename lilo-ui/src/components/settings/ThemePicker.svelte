@@ -31,15 +31,16 @@
 
 <style>
   .themes {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 120px));
-    gap: 12px;
-    margin-top: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 20px;
   }
 
   .theme {
     display: grid;
-    gap: 6px;
+    justify-items: center;
+    gap: 8px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -57,11 +58,12 @@
   .shot {
     display: grid;
     grid-template-columns: 30% 1fr;
-    aspect-ratio: 16 / 10;
+    width: 120px;
+    height: 76px;
     overflow: hidden;
-    border: 2px solid transparent;
     border-radius: var(--radius-md);
-    box-shadow: 0 0 0 1px var(--separator);
+    box-shadow: inset 0 0 0 1px var(--border);
+    transition: box-shadow var(--motion-duration-fast);
     /* Fixed colors: each thumbnail shows its theme, whatever the current one. */
     --light-sidebar: #f5f5f7;
     --light-page: #ffffff;
@@ -71,8 +73,12 @@
     --dark-line: #2c2a40;
   }
 
+  .theme:hover .shot {
+    box-shadow: inset 0 0 0 1px var(--border), 0 0 0 4px var(--bg-hover);
+  }
+
   .theme.on .shot {
-    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-ring), 0 0 0 5px var(--accent-tint-14);
   }
 
   .theme:focus-visible {
@@ -81,7 +87,7 @@
 
   .theme:focus-visible .shot {
     outline: var(--focus-outline);
-    outline-offset: 2px;
+    outline-offset: 6px;
   }
 
   .page {
