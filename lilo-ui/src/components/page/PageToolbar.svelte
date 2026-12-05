@@ -129,13 +129,10 @@
     padding-top: 0;
   }
 
-  /* The sidebar header spreads its controls; the toolbar keeps them together on the left, in the capsule the
-     tab strip gives its tools. */
+  /* The sidebar header spreads its controls; the toolbar keeps them together at the page's left. */
   .page-toolbar > :global(.nav-controls) {
     flex: none;
     gap: 2px;
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
   /* Matches the sidebar header's reserve for the traffic lights. */
@@ -160,7 +157,7 @@
     top: calc(var(--content-inset) + (var(--page-toolbar-height) - var(--content-inset) - 32px) / 2);
     left: 50%;
     transform: translateX(-50%);
-    width: min(480px, 100% - 2 * 180px);
+    width: min(680px, 100% - 2 * 180px);
   }
 
   .row .address {
