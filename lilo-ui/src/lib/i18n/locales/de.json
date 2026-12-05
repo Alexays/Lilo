@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Suchmaschinen",
 				"description": "Suchmaschinen und ihre Schlüsselwörter hinzufügen, neu anordnen oder entfernen.",
-				"keywords": "benutzerdefiniert schlüsselwort kurzbefehl url"
+				"keywords": "benutzerdefiniert schlüsselwort kurzbefehl url",
+				"action": "Verwalten..."
 			},
 			"askDownloadLocation": {
 				"title": "Bei jeder Datei nach dem Speicherort fragen",
@@ -376,7 +377,7 @@
 				"keywords": "pip video anruf schwebend"
 			},
 			"dockCallsInSidebar": {
-				"title": "Anrufe in der Seitenleiste behalten",
+				"title": "Anrufe gehen",
 				"description": "Ein Tab, der Kamera, Mikrofon oder Bildschirm nutzt, wird beim Verlassen in der Seitenleiste statt in einem schwebenden Fenster angezeigt.",
 				"keywords": "pip andocken anruf seitenleiste schwebend"
 			},
@@ -445,7 +446,8 @@
 				"title": "Browserdaten löschen",
 				"description": "Verlauf, Cookies, Cache und Websitedaten für einen Zeitraum.",
 				"keywords": "verlauf cookies cache löschen entfernen",
-				"action": "Browserdaten löschen ..."
+				"action": "Browserdaten löschen ...",
+				"button": "Löschen..."
 			},
 			"loadUnpacked": {
 				"title": "Entpackte Erweiterung laden",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Tastaturkurzbefehle",
 				"description": "Jeden Kurzbefehl ändern oder die von Arc übernehmen.",
-				"keywords": "tastatur kurzbefehl tastenkombination tasten befehl"
+				"keywords": "tastatur kurzbefehl tastenkombination tasten befehl",
+				"action": "Bearbeiten..."
 			},
 			"holdToQuit": {
 				"title": "Zum Beenden den Kurzbefehl gedrückt halten",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Cookies, Anmeldungen, Verlauf und Erweiterungen dieses Profils werden gelöscht. Seine Spaces und Tabs bleiben erhalten.",
 			"moveSpaces": "{spaces} verschieben nach",
 			"moveTarget": "Profil, das die Spaces übernimmt",
-			"removeNamed": "{name} entfernen"
+			"removeNamed": "{name} entfernen",
+			"agentsRowDetail": "Arbeiten in einem Wegwerfprofil, das nach jeder Sitzung gelöscht wird."
 		},
 		"blockerSites": {
 			"emptyTitle": "Blockierung ist auf jeder Website aktiv",
@@ -802,7 +806,8 @@
 			"moveUp": "Nach oben bewegen",
 			"moveDown": "Nach unten bewegen",
 			"delete": "Regel löschen",
-			"emptyPattern": "Eine Regel benötigt einen Host oder einen Text zum Abgleichen."
+			"emptyPattern": "Eine Regel benötigt einen Host oder einen Text zum Abgleichen.",
+			"hint": "Die erste passende Regel entscheidet"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Kurzbefehle durchsuchen",
@@ -869,7 +874,8 @@
 			"addTitle": "Befehl hinzufügen",
 			"editTitle": "Befehl bearbeiten",
 			"add": "Hinzufügen"
-		}
+		},
+		"downloadsFolderOther": "Andere..."
 	},
 	"nav": {
 		"navigationControls": "Navigationssteuerung",
@@ -1261,22 +1267,13 @@
 		"installed": "Installiert"
 	},
 	"commandBar": {
-		"hintPeek": "Vorschau",
-		"hintCopyLink": "Link kopieren",
-		"hintCloseTab": "Tab schließen",
 		"hintMove": "Verschieben",
 		"sectionSpaces": "Spaces",
 		"switchToSpace": "Zu {name} wechseln",
 		"moveTabToSpace": "Tab nach {name} verschieben",
-		"sectionMoveTab": "Tab in Space verschieben",
-		"placeholderMove": "In welchen Space soll der Tab verschoben werden?",
-		"scopeAll": "Alle",
+		"placeholderMove": "Space auswählen",
 		"inputLabel": "Suchen oder Adresse eingeben",
 		"resultsLabel": "Vorschläge",
-		"scopeActions": "Aktionen",
-		"scopeTerminal": "Terminal",
-		"placeholderTerminal": "Shell-Befehl ausführen",
-		"emptyTitleTerminal": "Terminal",
 		"emptySubtitleTerminal": "Gib einen Befehl ein. Die Eingabetaste führt ihn in einem neuen Terminal-Tab aus.",
 		"sectionTerminal": "Terminal",
 		"sectionTerminals": "Terminals",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "Aus deinem Shell-Verlauf",
 		"terminalProgram": "Programm",
 		"hintRun": "Ausführen",
-		"hintSplit": "Teilen",
-		"splitFull": "Geteilte Ansicht ist voll ({count} Bereiche)",
-		"scopeTabs": "Tabs",
-		"scopeBookmarks": "Lesezeichen",
-		"scopeHistory": "Verlauf",
-		"scopeArchive": "Archiviert",
-		"placeholderArchive": "Archivierte Tabs durchsuchen...",
-		"emptyTitleArchive": "Archiv",
-		"emptySubtitleArchive": "Nicht angeheftete Tabs landen nach längerer Inaktivität oder beim Leeren hier.",
 		"sectionArchivedTabs": "Archivierte Tabs",
 		"archivedAgo": "Archiviert {when}",
 		"showAllHistory": "Alle Ergebnisse im Verlauf anzeigen",
 		"clearArchive": "Archiv leeren",
-		"placeholderAction": "Aktionen suchen",
-		"placeholderTab": "Offene Tabs durchsuchen...",
-		"placeholderBookmark": "Lesezeichen in diesem Space durchsuchen...",
-		"placeholderHistory": "Verlauf durchsuchen...",
-		"placeholderAll": "Tabs, Verlauf, Lesezeichen, Aktionen suchen oder URL eingeben...",
+		"placeholderAll": "Suchen, Adresse eingeben oder > Befehl",
 		"emptyTitleNoMatches": "Keine Treffer",
-		"emptyTitleAction": "Schnellaktionen",
-		"emptyTitleTab": "Offene Tabs",
-		"emptyTitleBookmark": "Lesezeichen",
-		"emptyTitleHistory": "Letzter Verlauf",
-		"emptyTitleAll": "Beginne mit der Eingabe",
-		"emptySubtitleNoMatches": "Versuche eine andere Suchanfrage oder erweitere den Suchbereich.",
-		"emptySubtitleAction": "Verwende : für Aktionen.",
-		"emptySubtitleTab": "Verwende @ zum Wechseln von Tabs.",
-		"emptySubtitleBookmark": "Verwende # für Lesezeichen in diesem Space.",
-		"emptySubtitleHistory": "Verwende / für den Verlauf.",
-		"emptySubtitleAll": "Verwende : > @ # / < zur Auswahl des Suchbereichs.",
-		"hintNewTab": "Neuer Tab",
-		"hintComplete": "Vervollständigen",
-		"sectionQuickActions": "Schnellaktionen",
 		"sectionActions": "Aktionen",
+		"sectionRecent": "Zuletzt verwendet",
 		"sectionOpenTabs": "Offene Tabs",
 		"sectionBookmarks": "Lesezeichen",
 		"sectionRecentHistory": "Letzter Verlauf",
 		"sectionFrequentSites": "Häufig besuchte Websites",
 		"sectionRecentConversations": "Letzte Unterhaltungen",
 		"sectionHistory": "Verlauf",
-		"sectionSwitchToTab": "Zum Tab wechseln",
-		"sectionGoTo": "Gehe zu",
 		"sectionSearchWeb": "Im Web suchen",
 		"sectionSuggestions": "Vorschläge",
-		"subtitleCurrentSpace": "Aktueller Space",
-		"subtitleLatestVisits": "Letzte Besuche",
-		"subtitleContinue": "Dort weitermachen, wo du aufgehört hast",
-		"subtitleCommonCommands": "Häufige Browserbefehle",
-		"subtitleDirectNavigation": "Direkt öffnen",
-		"subtitleExactCommand": "Genau passender Befehl",
-		"subtitleDefaultEngine": "Standardsuchmaschine",
 		"hintSwitch": "Wechseln",
 		"agentWaiting": "Wartet auf dich: {request}",
 		"agentWorking": "Arbeitet",
 		"hintOpen": "Öffnen",
-		"hintGo": "Los",
+		"openAddress": "Adresse öffnen",
+		"moveTab": "Tab verschieben",
 		"hintSearch": "Suchen",
-		"openUrl": "{url} öffnen",
-		"searchFor": "Nach „{query}“ suchen",
 		"actions": {
 			"createTab": "Neuer Tab",
 			"createTabDesc": "Einen neuen Browser-Tab öffnen",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "Die aktuelle Seite als reinen Text anzeigen oder zur Seite zurückkehren",
 			"copyPageURL": "Seiten-URL kopieren",
 			"copyPageURLDesc": "Die Adresse der aktuellen Seite kopieren",
+			"moveActiveTab": "Tab in Space verschieben",
+			"moveActiveTabDesc": "Den aktuellen Tab in einen anderen Space verschieben",
+			"askAgent": "Einen Agenten fragen",
+			"askAgentDesc": "Ein Gespräch mit einem Agenten beginnen",
 			"togglePinActiveTab": "Tab anheften oder lösen",
 			"togglePinActiveTabDesc": "Den aktuellen Tab anheften oder einen angehefteten Tab lösen",
 			"duplicateActiveTab": "Tab duplizieren",
@@ -1449,6 +1414,7 @@
 		"recordSession": "Sitzung aufzeichnen",
 		"stopRecording": "Aufzeichnung stoppen",
 		"refresh": "Aktualisieren",
+		"openLog": "Protokoll öffnen",
 		"bootLabel": "bis die Oberfläche bereit ist",
 		"launchedAt": "Gestartet am {date}",
 		"slowestHint": "Der langsamste Schritt ist hervorgehoben.",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "Speichernutzung",
 		"tabsCount": "{count, plural, one{# Tab} other{# Tabs}}",
 		"cpu": "CPU {value}",
-		"others": "{count, plural, one{# weiterer} other{# weitere}}",
+		"columnTab": "Tab",
+		"columnProcess": "Prozess",
+		"columnMemory": "Speicher",
+		"columnCPU": "CPU",
 		"reclaim": "{count, plural, one{# ausgeblendeter Tab belegt {size}} other{# ausgeblendete Tabs belegen {size}}}",
 		"reclaimNoSize": "{count, plural, one{# ausgeblendeter Tab ist noch geladen} other{# ausgeblendete Tabs sind noch geladen}}",
 		"sleep": "In Ruhezustand versetzen",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{mit # anderem Tab geteilt} other{mit # anderen Tabs geteilt}}",
 		"pid": "PID {pid}",
 		"focus": "Anzeigen",
-		"details": "Details anzeigen",
 		"reload": "Neu laden",
 		"terminate": "Sofort beenden",
 		"untitledTab": "Ohne Titel",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "Geändert",
 		"title": "WebKit-Funktionsschalter",
 		"resetTitle": "Geänderte Schalter",
-		"reloadNote": "Lade eine Seite neu, damit eine Änderung wirkt"
+		"reloadNote": "Lade eine Seite neu, damit eine Änderung wirkt",
+		"changedCount": "{count, plural, other{# geändert}}"
 	},
 	"little": {
 		"openIn": "In {space} öffnen",
@@ -1532,7 +1501,6 @@
 		"copyLink": "Link kopieren",
 		"linkCopied": "Link kopiert",
 		"placeholder": "Suchen oder URL eingeben...",
-		"emptyTitle": "Im Web suchen oder URL eingeben",
 		"emptySubtitle": "Mit / durchsuchst du besuchte Seiten."
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "Passwort verwenden"
 	},
 	"pageHang": {
+		"stuck": "Hängt seit {seconds} s",
 		"title": "{host} reagiert nicht",
 		"message": "Du kannst warten oder die Seite neu laden. Deine anderen Tabs funktionieren weiterhin.",
-		"stuckFor": "Reagiert seit {seconds} s nicht. Deine anderen Tabs funktionieren weiterhin.",
 		"reload": "Neu laden",
 		"wait": "Warten",
 		"closeTab": "Tab schließen",
@@ -1595,8 +1563,10 @@
 		"degraded": "Die Tabs des Spaces {name} konnten nicht wiederhergestellt werden. Eine Sicherungskopie wurde aufbewahrt."
 	},
 	"tabShare": {
+		"youreSharing": "Du teilst {title}",
+		"sharedWith": "Geteilt mit {host}",
+		"stop": "Stoppen",
 		"title": "{origin} möchte einen Tab teilen",
-		"pickTab": "Tab zum Teilen auswählen",
 		"noTabs": "Keine offenen Tabs zum Teilen",
 		"shareSystem": "Fenster oder Bildschirm...",
 		"search": "Tabs durchsuchen",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "In anderen Space verschieben"
 	},
 	"errorPage": {
+		"riskPrompt": "Du kennst das Risiko?",
+		"details": "Details",
 		"serverNotFound": "Server nicht gefunden",
 		"timedOut": "Zeitüberschreitung der Verbindung",
 		"noInternet": "Keine Internetverbindung",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "Neu zu installierende Erweiterungen",
 			"run": "Importieren",
-			"summary": "Importiert {list}.",
-			"change": "Ändern",
-			"item": {
-				"bookmarks": "Lesezeichen",
-				"tabs": "offene Tabs",
-				"history": "Verlauf",
-				"cookies": "deine Anmeldungen",
-				"extensions": "Erweiterungen"
-			},
 			"running": "Wird importiert..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "Dunkel",
 			"tabs": "Tabs",
 			"color": "Farbe",
-			"essentials": "Das Wichtigste",
-			"look": "Aussehen"
+			"essentials": "Das Wichtigste"
 		},
 		"essentials": {
 			"blocker": "Werbung und Tracker blockieren",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Willkommen bei Lilo.",
-			"imported": "Deine Sachen sind da: {list}.",
-			"agents": "Deine Agenten können sich verbinden.",
-			"done": "Fertig"
+			"agents": "Deine Agenten können sich verbinden."
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "Aus Terminals",
 		"searchResults": "Suchergebnisse",
 		"dayPages": "{count, plural, one{# Seite} other{# Seiten}}",
+		"morePages": "{count, plural, one{# weitere Seite} other{# weitere Seiten}}",
 		"daySites": "{count, plural, one{# Website} other{# Websites}}",
 		"openInNewTab": "In neuem Tab öffnen",
 		"selected": "{count, plural, one{# ausgewählt} other{# ausgewählt}}",
@@ -2795,6 +2756,8 @@
 			"restore": "Wiederherstellen",
 			"undo": "Widerrufen",
 			"undone": "Rückgängig gemacht",
+			"showChanges": "Änderungen anzeigen",
+			"hideChanges": "Ausblenden",
 			"moreLines": "{count, plural, one{# weitere Zeile} other{# weitere Zeilen}}",
 			"plan": "Plan",
 			"planProgress": "{done}/{total}",

@@ -164,7 +164,7 @@
   .strip-folder.active,
   .strip-split.active {
     background: var(--sidebar-sel);
-    box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
+    box-shadow: var(--elev-1);
   }
 
   .strip-folder.drop-target {

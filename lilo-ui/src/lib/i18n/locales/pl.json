@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Wyszukiwarki",
 				"description": "Dodawaj, zmieniaj kolejność i usuwaj wyszukiwarki oraz ich słowa kluczowe.",
-				"keywords": "własne słowo kluczowe skrót URL"
+				"keywords": "własne słowo kluczowe skrót URL",
+				"action": "Zarządzaj..."
 			},
 			"askDownloadLocation": {
 				"title": "Pytaj o miejsce zachowania każdego pliku",
@@ -376,7 +377,7 @@
 				"keywords": "PiP wideo rozmowa pływające"
 			},
 			"dockCallsInSidebar": {
-				"title": "Rozmowy w pasku bocznym",
+				"title": "Połączenia trafiają",
 				"description": "Karta korzystająca z kamery, mikrofonu lub ekranu po opuszczeniu trafia do paska bocznego zamiast do pływającego okna.",
 				"keywords": "PiP zadokuj rozmowa pasek boczny pływające"
 			},
@@ -445,7 +446,8 @@
 				"title": "Wyczyść dane przeglądania",
 				"description": "Historia, pliki cookie, pamięć podręczna i dane witryn z wybranego okresu.",
 				"keywords": "historia pliki cookie pamięć podręczna usuń wyczyść",
-				"action": "Wyczyść dane przeglądania..."
+				"action": "Wyczyść dane przeglądania...",
+				"button": "Wyczyść..."
 			},
 			"loadUnpacked": {
 				"title": "Wczytaj rozpakowane rozszerzenie",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Skróty klawiszowe",
 				"description": "Zmień dowolny skrót lub zacznij od ustawień Arc.",
-				"keywords": "klawiatura skrót klawisz polecenie"
+				"keywords": "klawiatura skrót klawisz polecenie",
+				"action": "Edytuj..."
 			},
 			"holdToQuit": {
 				"title": "Przytrzymaj skrót zakończenia, aby zakończyć",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Jego pliki cookie, logowania, historia i rozszerzenia zostaną usunięte. Przestrzenie i ich karty pozostaną.",
 			"moveSpaces": "Przenieś {spaces} do",
 			"moveTarget": "Profil przejmujący przestrzenie",
-			"removeNamed": "Usuń {name}"
+			"removeNamed": "Usuń {name}",
+			"agentsRowDetail": "Pracują w jednorazowym profilu, czyszczonym po każdej sesji."
 		},
 		"blockerSites": {
 			"emptyTitle": "Blokowanie działa na każdej witrynie",
@@ -802,7 +806,8 @@
 			"moveUp": "Przenieś w górę",
 			"moveDown": "Przenieś w dół",
 			"delete": "Usuń regułę",
-			"emptyPattern": "Reguła wymaga hosta lub tekstu do dopasowania."
+			"emptyPattern": "Reguła wymaga hosta lub tekstu do dopasowania.",
+			"hint": "Decyduje pierwsza pasująca reguła"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Szukaj skrótów",
@@ -869,7 +874,8 @@
 			"addTitle": "Dodaj polecenie",
 			"editTitle": "Edytuj polecenie",
 			"add": "Dodaj"
-		}
+		},
+		"downloadsFolderOther": "Inny..."
 	},
 	"nav": {
 		"navigationControls": "Przyciski nawigacji",
@@ -1261,22 +1267,13 @@
 		"installed": "Zainstalowane"
 	},
 	"commandBar": {
-		"hintPeek": "Podgląd",
-		"hintCopyLink": "Kopiuj łącze",
-		"hintCloseTab": "Zamknij kartę",
 		"hintMove": "Przenieś",
 		"sectionSpaces": "Przestrzenie",
 		"switchToSpace": "Przełącz na {name}",
 		"moveTabToSpace": "Przenieś kartę do {name}",
-		"sectionMoveTab": "Przenieś kartę do przestrzeni",
-		"placeholderMove": "Do której przestrzeni przenieść kartę?",
-		"scopeAll": "Wszystko",
+		"placeholderMove": "Wybierz przestrzeń",
 		"inputLabel": "Szukaj lub wpisz adres",
 		"resultsLabel": "Podpowiedzi",
-		"scopeActions": "Czynności",
-		"scopeTerminal": "Terminal",
-		"placeholderTerminal": "Uruchom polecenie powłoki",
-		"emptyTitleTerminal": "Terminal",
 		"emptySubtitleTerminal": "Wpisz polecenie. Enter uruchomi je w nowej karcie terminala.",
 		"sectionTerminal": "Terminal",
 		"sectionTerminals": "Terminale",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "Z historii powłoki",
 		"terminalProgram": "Program",
 		"hintRun": "Uruchom",
-		"hintSplit": "Podziel",
-		"splitFull": "Widok podzielony jest pełny (panele: {count})",
-		"scopeTabs": "Karty",
-		"scopeBookmarks": "Zakładki",
-		"scopeHistory": "Historia",
-		"scopeArchive": "Zarchiwizowane",
-		"placeholderArchive": "Szukaj w zarchiwizowanych kartach...",
-		"emptyTitleArchive": "Archiwum",
-		"emptySubtitleArchive": "Trafiają tu nieprzypięte karty pozostawione bezczynnie lub wyczyszczone.",
 		"sectionArchivedTabs": "Zarchiwizowane karty",
 		"archivedAgo": "Zarchiwizowano {when}",
 		"showAllHistory": "Pokaż wszystkie wyniki w historii",
 		"clearArchive": "Wyczyść archiwum",
-		"placeholderAction": "Szukaj czynności",
-		"placeholderTab": "Szukaj w otwartych kartach...",
-		"placeholderBookmark": "Szukaj zakładek w tej przestrzeni...",
-		"placeholderHistory": "Szukaj w historii...",
-		"placeholderAll": "Szukaj kart, historii, zakładek, czynności lub wpisz URL...",
+		"placeholderAll": "Szukaj, wpisz adres lub > polecenie",
 		"emptyTitleNoMatches": "Brak dopasowań",
-		"emptyTitleAction": "Szybkie czynności",
-		"emptyTitleTab": "Otwarte karty",
-		"emptyTitleBookmark": "Zakładki",
-		"emptyTitleHistory": "Ostatnia historia",
-		"emptyTitleAll": "Zacznij pisać",
-		"emptySubtitleNoMatches": "Spróbuj innego zapytania lub rozszerz zakres.",
-		"emptySubtitleAction": "Użyj : dla czynności.",
-		"emptySubtitleTab": "Użyj @, aby przełączać karty.",
-		"emptySubtitleBookmark": "Użyj # dla zakładek w tej przestrzeni.",
-		"emptySubtitleHistory": "Użyj / dla historii.",
-		"emptySubtitleAll": "Użyj : > @ # / <, aby określić zakres.",
-		"hintNewTab": "Nowa karta",
-		"hintComplete": "Uzupełnij",
-		"sectionQuickActions": "Szybkie czynności",
 		"sectionActions": "Czynności",
+		"sectionRecent": "Ostatnie",
 		"sectionOpenTabs": "Otwarte karty",
 		"sectionBookmarks": "Zakładki",
 		"sectionRecentHistory": "Ostatnia historia",
 		"sectionFrequentSites": "Częste witryny",
 		"sectionRecentConversations": "Ostatnie rozmowy",
 		"sectionHistory": "Historia",
-		"sectionSwitchToTab": "Przełącz na kartę",
-		"sectionGoTo": "Przejdź do",
 		"sectionSearchWeb": "Szukaj w sieci",
 		"sectionSuggestions": "Podpowiedzi",
-		"subtitleCurrentSpace": "Bieżąca przestrzeń",
-		"subtitleLatestVisits": "Ostatnie wizyty",
-		"subtitleContinue": "Kontynuuj od miejsca zakończenia",
-		"subtitleCommonCommands": "Typowe polecenia przeglądarki",
-		"subtitleDirectNavigation": "Bezpośrednia nawigacja",
-		"subtitleExactCommand": "Dokładne dopasowanie polecenia",
-		"subtitleDefaultEngine": "Domyślna wyszukiwarka",
 		"hintSwitch": "Przełącz",
 		"agentWaiting": "Czeka na Ciebie: {request}",
 		"agentWorking": "Pracuje",
 		"hintOpen": "Otwórz",
-		"hintGo": "Przejdź",
+		"openAddress": "Otwórz adres",
+		"moveTab": "Przenieś kartę",
 		"hintSearch": "Szukaj",
-		"openUrl": "Otwórz {url}",
-		"searchFor": "Szukaj „{query}”",
 		"actions": {
 			"createTab": "Nowa karta",
 			"createTabDesc": "Otwórz nową kartę przeglądania",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "Pokaż bieżącą stronę jako sam tekst lub wróć do strony",
 			"copyPageURL": "Kopiuj URL strony",
 			"copyPageURLDesc": "Kopiuj adres bieżącej strony",
+			"moveActiveTab": "Przenieś kartę do przestrzeni",
+			"moveActiveTabDesc": "Przenieś bieżącą kartę do innej przestrzeni",
+			"askAgent": "Zapytaj agenta",
+			"askAgentDesc": "Rozpocznij rozmowę z agentem",
 			"togglePinActiveTab": "Przypnij lub odepnij kartę",
 			"togglePinActiveTabDesc": "Przypnij bieżącą kartę lub odepnij ją, jeśli jest przypięta",
 			"duplicateActiveTab": "Powiel kartę",
@@ -1449,6 +1414,7 @@
 		"recordSession": "Nagraj sesję",
 		"stopRecording": "Zatrzymaj nagrywanie",
 		"refresh": "Odśwież",
+		"openLog": "Otwórz dziennik",
 		"bootLabel": "do gotowości interfejsu",
 		"launchedAt": "Uruchomiono {date}",
 		"slowestHint": "Najwolniejszy etap jest wyróżniony.",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "Użycie pamięci",
 		"tabsCount": "{count, plural, one{# karta} few{# karty} many{# kart} other{# karty}}",
 		"cpu": "CPU {value}",
-		"others": "{count, plural, one{# inny} few{# inne} many{# innych} other{# innego}}",
+		"columnTab": "Karta",
+		"columnProcess": "Proces",
+		"columnMemory": "Pamięć",
+		"columnCPU": "CPU",
 		"reclaim": "{count, plural, one{# ukryta karta używa {size}} few{# ukryte karty używają {size}} many{# ukrytych kart używa {size}} other{# ukrytej karty używa {size}}}",
 		"reclaimNoSize": "{count, plural, one{# ukryta karta nadal jest w pamięci} few{# ukryte karty nadal są w pamięci} many{# ukrytych kart nadal jest w pamięci} other{# ukrytej karty nadal jest w pamięci}}",
 		"sleep": "Uśpij",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{współdzielony z # inną kartą} few{współdzielony z # innymi kartami} many{współdzielony z # innymi kartami} other{inne karty we wspólnym procesie: #}}",
 		"pid": "PID {pid}",
 		"focus": "Pokaż",
-		"details": "Pokaż szczegóły",
 		"reload": "Wczytaj ponownie",
 		"terminate": "Wymuś koniec",
 		"untitledTab": "Bez tytułu",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "Zmieniono",
 		"title": "Flagi WebKit",
 		"resetTitle": "Zmienione flagi",
-		"reloadNote": "Odśwież stronę, aby zmiana zadziałała"
+		"reloadNote": "Odśwież stronę, aby zmiana zadziałała",
+		"changedCount": "{count, plural, other{Zmienione: #}}"
 	},
 	"little": {
 		"openIn": "Otwórz w: {space}",
@@ -1532,7 +1501,6 @@
 		"copyLink": "Kopiuj link",
 		"linkCopied": "Skopiowano link",
 		"placeholder": "Szukaj lub wpisz adres URL...",
-		"emptyTitle": "Szukaj w sieci lub wpisz adres URL",
 		"emptySubtitle": "Wpisz /, aby przeszukać odwiedzone strony."
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "Użyj hasła"
 	},
 	"pageHang": {
+		"stuck": "Zawieszona od {seconds} s",
 		"title": "{host} nie odpowiada",
 		"message": "Możesz poczekać lub załadować ją ponownie. Pozostałe karty nadal działają.",
-		"stuckFor": "Brak odpowiedzi od {seconds} s. Pozostałe karty nadal działają.",
 		"reload": "Wczytaj ponownie",
 		"wait": "Poczekaj",
 		"closeTab": "Zamknij kartę",
@@ -1595,8 +1563,10 @@
 		"degraded": "Nie udało się przywrócić kart przestrzeni {name}. Zachowano kopię zapasową."
 	},
 	"tabShare": {
+		"youreSharing": "Udostępniasz {title}",
+		"sharedWith": "Udostępniono dla {host}",
+		"stop": "Zatrzymaj",
 		"title": "{origin} chce udostępnić kartę",
-		"pickTab": "Wybierz kartę do udostępnienia",
 		"noTabs": "Brak otwartych kart do udostępnienia",
 		"shareSystem": "Okno lub ekran...",
 		"search": "Szukaj kart",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "Przenieś do innej przestrzeni"
 	},
 	"errorPage": {
+		"riskPrompt": "Rozumiesz ryzyko?",
+		"details": "Szczegóły",
 		"serverNotFound": "Nie znaleziono serwera",
 		"timedOut": "Przekroczono czas połączenia",
 		"noInternet": "Brak połączenia z Internetem",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "Rozszerzenia do ponownej instalacji",
 			"run": "Importuj",
-			"summary": "Importuje: {list}.",
-			"change": "Zmień",
-			"item": {
-				"bookmarks": "zakładki",
-				"tabs": "otwarte karty",
-				"history": "historię",
-				"cookies": "Twoje logowania",
-				"extensions": "rozszerzenia"
-			},
 			"running": "Importowanie..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "Ciemny",
 			"tabs": "Karty",
 			"color": "Kolor",
-			"essentials": "Podstawy",
-			"look": "Wygląd"
+			"essentials": "Podstawy"
 		},
 		"essentials": {
 			"blocker": "Blokuj reklamy i śledzenie",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Witaj w Lilo.",
-			"imported": "Twoje rzeczy są tutaj: {list}.",
-			"agents": "Twoi agenci mogą się połączyć.",
-			"done": "Gotowe"
+			"agents": "Twoi agenci mogą się połączyć."
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "Z terminali",
 		"searchResults": "Wyniki wyszukiwania",
 		"dayPages": "{count, plural, one{# strona} few{# strony} many{# stron} other{# strony}}",
+		"morePages": "{count, plural, one{# kolejna strona} few{# kolejne strony} many{# kolejnych stron} other{# kolejnej strony}}",
 		"daySites": "{count, plural, one{# witryna} few{# witryny} many{# witryn} other{# witryny}}",
 		"openInNewTab": "Otwórz w nowej karcie",
 		"selected": "{count, plural, one{Zaznaczono: #} few{Zaznaczono: #} many{Zaznaczono: #} other{Zaznaczono: #}}",
@@ -2795,6 +2756,8 @@
 			"restore": "Przywróć",
 			"undo": "Cofnij",
 			"undone": "Cofnięto",
+			"showChanges": "Pokaż zmiany",
+			"hideChanges": "Ukryj",
 			"moreLines": "{count, plural, one{# linia więcej} few{# linie więcej} many{# linii więcej} other{# linii więcej}}",
 			"plan": "Plan",
 			"planProgress": "{done}/{total}",

@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Moteurs de recherche",
 				"description": "Ajouter, réordonner ou retirer des moteurs et leurs mots-clés.",
-				"keywords": "personnalisé mot-clé raccourci url"
+				"keywords": "personnalisé mot-clé raccourci url",
+				"action": "Gérer..."
 			},
 			"askDownloadLocation": {
 				"title": "Demander où enregistrer chaque fichier",
@@ -376,7 +377,7 @@
 				"keywords": "pip vidéo appel flottant"
 			},
 			"dockCallsInSidebar": {
-				"title": "Garder les appels dans la barre latérale",
+				"title": "Les appels vont",
 				"description": "Un onglet qui utilise votre caméra, votre micro ou votre écran se range dans la barre latérale quand vous le quittez, au lieu d'une fenêtre flottante.",
 				"keywords": "pip dock appel barre latérale flottant"
 			},
@@ -445,7 +446,8 @@
 				"title": "Effacer les données de navigation",
 				"description": "Historique, cookies, cache et données des sites, sur une période.",
 				"keywords": "historique cookies cache supprimer",
-				"action": "Effacer les données de navigation..."
+				"action": "Effacer les données de navigation...",
+				"button": "Effacer..."
 			},
 			"loadUnpacked": {
 				"title": "Charger une extension non empaquetée",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Raccourcis clavier",
 				"description": "Modifiez n'importe quel raccourci, ou partez de ceux d'Arc.",
-				"keywords": "clavier raccourci touches commande"
+				"keywords": "clavier raccourci touches commande",
+				"action": "Modifier..."
 			},
 			"holdToQuit": {
 				"title": "Maintenir le raccourci pour quitter",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Ses cookies, connexions, historique et extensions sont supprimés. Ses espaces restent, avec leurs onglets.",
 			"moveSpaces": "Déplacer {spaces} vers",
 			"moveTarget": "Profil qui reprend ses espaces",
-			"removeNamed": "Supprimer {name}"
+			"removeNamed": "Supprimer {name}",
+			"agentsRowDetail": "Travaillent dans un profil jetable, effacé après chaque session."
 		},
 		"blockerSites": {
 			"emptyTitle": "Le blocage s'applique partout",
@@ -802,7 +806,8 @@
 			"moveUp": "Monter",
 			"moveDown": "Descendre",
 			"delete": "Supprimer la règle",
-			"emptyPattern": "Une règle a besoin d'un hôte ou d'un texte à chercher."
+			"emptyPattern": "Une règle a besoin d'un hôte ou d'un texte à chercher.",
+			"hint": "La première règle qui correspond décide"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Rechercher un raccourci",
@@ -869,7 +874,8 @@
 			"addTitle": "Ajouter une commande",
 			"editTitle": "Modifier la commande",
 			"add": "Ajouter"
-		}
+		},
+		"downloadsFolderOther": "Autre..."
 	},
 	"nav": {
 		"navigationControls": "Commandes de navigation",
@@ -1261,22 +1267,13 @@
 		"installed": "Installées"
 	},
 	"commandBar": {
-		"hintPeek": "Aperçu",
-		"hintCopyLink": "Copier le lien",
-		"hintCloseTab": "Fermer l'onglet",
 		"hintMove": "Déplacer",
 		"sectionSpaces": "Espaces",
 		"switchToSpace": "Aller dans {name}",
 		"moveTabToSpace": "Déplacer l'onglet vers {name}",
-		"sectionMoveTab": "Déplacer l'onglet vers un espace",
-		"placeholderMove": "Vers quel espace déplacer l'onglet ?",
-		"scopeAll": "Tout",
+		"placeholderMove": "Choisir un espace",
 		"inputLabel": "Rechercher ou saisir une adresse",
 		"resultsLabel": "Suggestions",
-		"scopeActions": "Actions",
-		"scopeTerminal": "Terminal",
-		"placeholderTerminal": "Lancer une commande shell",
-		"emptyTitleTerminal": "Terminal",
 		"emptySubtitleTerminal": "Tapez une commande, Entrée la lance dans un nouvel onglet terminal.",
 		"sectionTerminal": "Terminal",
 		"sectionTerminals": "Terminaux",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "Depuis l'historique du shell",
 		"terminalProgram": "Programme",
 		"hintRun": "Exécuter",
-		"hintSplit": "Côte à côte",
-		"splitFull": "Vue partagée pleine ({count} volets)",
-		"scopeTabs": "Onglets",
-		"scopeBookmarks": "Favoris",
-		"scopeHistory": "Historique",
-		"scopeArchive": "Archivés",
-		"placeholderArchive": "Rechercher dans les onglets archivés...",
-		"emptyTitleArchive": "Archives",
-		"emptySubtitleArchive": "Les onglets non épinglés inactifs, ou rangés, arrivent ici.",
 		"sectionArchivedTabs": "Onglets archivés",
 		"archivedAgo": "Archivé {when}",
 		"showAllHistory": "Afficher tous les résultats dans l'historique",
 		"clearArchive": "Vider les archives",
-		"placeholderAction": "Rechercher une action",
-		"placeholderTab": "Rechercher dans les onglets ouverts...",
-		"placeholderBookmark": "Rechercher des favoris dans cet espace...",
-		"placeholderHistory": "Rechercher dans l'historique...",
-		"placeholderAll": "Rechercher onglets, historique, favoris, actions, ou saisir une URL...",
+		"placeholderAll": "Rechercher, saisir une adresse ou > commande",
 		"emptyTitleNoMatches": "Aucun résultat",
-		"emptyTitleAction": "Actions rapides",
-		"emptyTitleTab": "Onglets ouverts",
-		"emptyTitleBookmark": "Favoris",
-		"emptyTitleHistory": "Historique récent",
-		"emptyTitleAll": "Commencez à taper",
-		"emptySubtitleNoMatches": "Essayez une autre requête ou élargissez la portée.",
-		"emptySubtitleAction": "Utilisez : pour les actions.",
-		"emptySubtitleTab": "Utilisez @ pour changer d'onglet.",
-		"emptySubtitleBookmark": "Utilisez # pour les favoris de cet espace.",
-		"emptySubtitleHistory": "Utilisez / pour l'historique.",
-		"emptySubtitleAll": "Utilisez : > @ # / < pour cibler.",
-		"hintNewTab": "Nouvel onglet",
-		"hintComplete": "Compléter",
-		"sectionQuickActions": "Actions rapides",
 		"sectionActions": "Actions",
+		"sectionRecent": "Récents",
 		"sectionOpenTabs": "Onglets ouverts",
 		"sectionBookmarks": "Favoris",
 		"sectionRecentHistory": "Historique récent",
 		"sectionFrequentSites": "Sites fréquents",
 		"sectionRecentConversations": "Conversations récentes",
 		"sectionHistory": "Historique",
-		"sectionSwitchToTab": "Basculer vers l'onglet",
-		"sectionGoTo": "Aller à",
 		"sectionSearchWeb": "Rechercher sur le Web",
 		"sectionSuggestions": "Suggestions",
-		"subtitleCurrentSpace": "Espace actuel",
-		"subtitleLatestVisits": "Dernières visites",
-		"subtitleContinue": "Reprenez où vous en étiez",
-		"subtitleCommonCommands": "Commandes courantes du navigateur",
-		"subtitleDirectNavigation": "Navigation directe",
-		"subtitleExactCommand": "Commande correspondante",
-		"subtitleDefaultEngine": "Moteur de recherche par défaut",
 		"hintSwitch": "Basculer",
 		"agentWaiting": "Vous attend : {request}",
 		"agentWorking": "En cours",
 		"hintOpen": "Ouvrir",
-		"hintGo": "Aller",
+		"openAddress": "Ouvrir l'adresse",
+		"moveTab": "Déplacer l'onglet",
 		"hintSearch": "Rechercher",
-		"openUrl": "Ouvrir {url}",
-		"searchFor": "Rechercher « {query} »",
 		"actions": {
 			"createTab": "Nouvel onglet",
 			"createTabDesc": "Ouvrir un nouvel onglet",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "Afficher la page actuelle en texte seul, ou revenir à la page",
 			"copyPageURL": "Copier l'URL de la page",
 			"copyPageURLDesc": "Copier l'adresse de la page actuelle",
+			"moveActiveTab": "Déplacer l'onglet vers un espace",
+			"moveActiveTabDesc": "Envoyer l'onglet actuel vers un autre espace",
+			"askAgent": "Demander à un agent",
+			"askAgentDesc": "Commencer une conversation avec un agent",
 			"togglePinActiveTab": "Épingler ou désépingler l'onglet",
 			"togglePinActiveTabDesc": "Épingler l'onglet actuel, ou le désépingler s'il l'est",
 			"duplicateActiveTab": "Dupliquer l'onglet",
@@ -1449,6 +1414,7 @@
 		"recordSession": "Enregistrer une session",
 		"stopRecording": "Arrêter l'enregistrement",
 		"refresh": "Actualiser",
+		"openLog": "Ouvrir le journal",
 		"bootLabel": "jusqu'à l'interface prête",
 		"launchedAt": "Lancement du {date}",
 		"slowestHint": "L'étape la plus longue est mise en évidence.",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "Utilisation de la mémoire",
 		"tabsCount": "{count, plural, one{# onglet} other{# onglets}}",
 		"cpu": "CPU {value}",
-		"others": "{count, plural, one{# autre} other{# autres}}",
+		"columnTab": "Onglet",
+		"columnProcess": "Processus",
+		"columnMemory": "Mémoire",
+		"columnCPU": "CPU",
 		"reclaim": "{count, plural, one{# onglet caché occupe {size}} other{# onglets cachés occupent {size}}}",
 		"reclaimNoSize": "{count, plural, one{# onglet caché est encore chargé} other{# onglets cachés sont encore chargés}}",
 		"sleep": "Mettre en veille",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{partagé avec # autre onglet} other{partagé avec # autres onglets}}",
 		"pid": "PID {pid}",
 		"focus": "Afficher",
-		"details": "Afficher les détails",
 		"reload": "Recharger",
 		"terminate": "Forcer à quitter",
 		"untitledTab": "Sans titre",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "Modifié",
 		"title": "Indicateurs WebKit",
 		"resetTitle": "Indicateurs modifiés",
-		"reloadNote": "Rechargez une page pour qu'un changement s'applique"
+		"reloadNote": "Rechargez une page pour qu'un changement s'applique",
+		"changedCount": "{count, plural, one{# modifié} other{# modifiés}}"
 	},
 	"little": {
 		"openIn": "Ouvrir dans {space}",
@@ -1532,7 +1501,6 @@
 		"copyLink": "Copier le lien",
 		"linkCopied": "Lien copié",
 		"placeholder": "Rechercher ou saisir une URL...",
-		"emptyTitle": "Recherchez sur le web ou saisissez une URL",
 		"emptySubtitle": "Tapez / pour chercher dans les pages visitées."
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "Utiliser le mot de passe"
 	},
 	"pageHang": {
+		"stuck": "Bloquée depuis {seconds} s",
 		"title": "{host} ne répond plus",
 		"message": "Vous pouvez attendre ou la recharger. Vos autres onglets fonctionnent normalement.",
-		"stuckFor": "La page est bloquée depuis {seconds} s. Vos autres onglets fonctionnent normalement.",
 		"reload": "Recharger",
 		"wait": "Attendre",
 		"closeTab": "Fermer l'onglet",
@@ -1595,8 +1563,10 @@
 		"degraded": "Impossible de restaurer les onglets de l'espace {name}. Une copie de sauvegarde a été conservée."
 	},
 	"tabShare": {
+		"youreSharing": "Vous partagez {title}",
+		"sharedWith": "Partagé avec {host}",
+		"stop": "Arrêter",
 		"title": "{origin} veut partager un onglet",
-		"pickTab": "Choisissez un onglet à partager",
 		"search": "Rechercher un onglet",
 		"suggested": "Suggérés",
 		"currentSpace": "Espace actuel",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "Déplacer vers un autre espace"
 	},
 	"errorPage": {
+		"riskPrompt": "Vous comprenez le risque ?",
+		"details": "Détails",
 		"serverNotFound": "Serveur introuvable",
 		"timedOut": "Délai de connexion dépassé",
 		"noInternet": "Aucune connexion Internet",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "Extensions à réinstaller",
 			"run": "Importer",
-			"summary": "Importe {list}.",
-			"change": "Modifier",
-			"item": {
-				"bookmarks": "les favoris",
-				"tabs": "les onglets ouverts",
-				"history": "l'historique",
-				"cookies": "vos connexions",
-				"extensions": "les extensions"
-			},
 			"running": "Import en cours..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "Sombre",
 			"tabs": "Onglets",
 			"color": "Couleur",
-			"essentials": "L'essentiel",
-			"look": "Apparence"
+			"essentials": "L'essentiel"
 		},
 		"essentials": {
 			"blocker": "Bloquer les pubs et les pisteurs",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Bienvenue dans Lilo.",
-			"imported": "Vos affaires sont là : {list}.",
-			"agents": "Vos agents peuvent s'y connecter.",
-			"done": "OK"
+			"agents": "Vos agents peuvent s'y connecter."
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "Depuis les terminaux",
 		"searchResults": "Résultats de recherche",
 		"dayPages": "{count, plural, one{# page} other{# pages}}",
+		"morePages": "{count, plural, one{# autre page} other{# autres pages}}",
 		"daySites": "{count, plural, one{# site} other{# sites}}",
 		"openInNewTab": "Ouvrir dans un nouvel onglet",
 		"selected": "{count, plural, one{# page sélectionnée} other{# pages sélectionnées}}",
@@ -2787,6 +2748,8 @@
 			"restore": "Restaurer",
 			"undo": "Annuler",
 			"undone": "Annulé",
+			"showChanges": "Afficher les modifications",
+			"hideChanges": "Masquer",
 			"moreLines": "{count, plural, one{# ligne de plus} other{# lignes de plus}}",
 			"plan": "Plan",
 			"planProgress": "{done}/{total}",

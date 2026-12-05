@@ -6,7 +6,6 @@
 <script lang="ts">
   import { fade, slide } from "svelte/transition";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
-  import { tooltip } from "../../lib/tooltip";
   import { shortcutKeys } from "../../stores/shortcutKeys.svelte";
   import { t } from "../../lib/i18n/state.svelte";
   import { isSidebarRail, isSidebarVisible } from "../../stores/ui.svelte";
@@ -18,7 +17,6 @@
     resumeUndoToast,
     undoTabClose,
     undoToastSubject,
-    UNDO_TOAST_DURATION_MS,
   } from "../../stores/undoToast.svelte";
 
   // Mounted twice, in the sidebar and over the page: only the instance matching the layout shows.
@@ -31,7 +29,7 @@
 </script>
 
 {#snippet card(seq: number)}
-  <!-- Keyed so a replacement comes in again and its ring restarts from full. -->
+  <!-- Keyed so a replacement comes in again. -->
   {#key seq}
     {#if toast}
       <div
@@ -39,7 +37,6 @@
         class:docked
         class:message
         role="group"
-        style={`--undo-duration: ${UNDO_TOAST_DURATION_MS}ms`}
         onmouseenter={pauseUndoToast}
         onmouseleave={resumeUndoToast}
         onfocusin={pauseUndoToast}
@@ -49,18 +46,11 @@
         {#if message}
           <span class="undo-subject">{toast.label}</span>
         {:else}
-          <svg class="undo-ring" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-            <circle class="track" cx="8" cy="8" r="6.5" />
-            <circle class="remaining" cx="8" cy="8" r="6.5" />
-          </svg>
+          {@const keys = toast.archivedIds || toast.undo ? "" : shortcutKeys("tab.reopenClosed")}
           <span class="undo-subject">{undoToastSubject(toast)}</span>
-          <button
-            class="undo-action"
-            type="button"
-            use:tooltip={{ text: undoToastSubject(toast), shortcut: toast.archivedIds || toast.undo ? undefined : shortcutKeys("tab.reopenClosed") }}
-            onclick={undoTabClose}
-          >
+          <button class="undo-action" type="button" onclick={undoTabClose}>
             {t(toast.undo ? "undoToast.undo" : "undoToast.reopen")}
+            {#if keys && !docked}<kbd class="keycap sm" aria-hidden="true">{keys}</kbd>{/if}
           </button>
         {/if}
       </div>
@@ -88,7 +78,7 @@
     position: fixed;
     left: var(--chrome-content-left-visible);
     right: var(--chrome-content-right);
-    bottom: calc(var(--chrome-content-bottom) + 24px);
+    bottom: calc(var(--chrome-content-bottom) + 20px);
     /* One cell: a replacement rises in over the one fading out. */
     display: grid;
     justify-items: center;
@@ -111,21 +101,20 @@
     padding: 0 var(--sidebar-right-pad, 8px) 0 8px;
   }
 
-  /* Inverted from the floating cards, as macOS draws a passing notice. */
   .undo-toast {
     grid-area: 1 / 1;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 4px;
     min-width: 0;
-    max-width: 560px;
-    height: 40px;
+    height: 36px;
     padding: 0 6px 0 14px;
     border-radius: var(--radius-chip);
-    background: var(--float-text);
-    color: var(--float-surface);
-    box-shadow: var(--float-shadow);
+    background: var(--float-surface);
+    color: var(--float-text);
+    box-shadow: var(--elev-2);
     font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
     pointer-events: auto;
     animation: undo-rise var(--motion-duration-normal) var(--motion-ease-spring) both;
   }
@@ -142,6 +131,7 @@
     color: var(--text-primary);
     box-shadow: none;
     font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-regular);
   }
 
   @keyframes undo-rise {
@@ -154,6 +144,8 @@
   .undo-subject {
     flex: 1;
     min-width: 0;
+    max-width: 340px;
+    margin-right: 6px;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -162,8 +154,17 @@
   /* A message is a sentence or a path to read whole: it wraps rather than being cut. */
   .undo-toast.message {
     height: auto;
-    min-height: 40px;
-    padding: 10px 14px;
+    min-height: 36px;
+    padding: 8px 14px;
+  }
+
+  .undo-toast.message .undo-subject {
+    max-width: 420px;
+    margin-right: 0;
+  }
+
+  .docked .undo-subject {
+    max-width: none;
   }
 
   .undo-toast.docked.message {
@@ -178,84 +179,40 @@
 
   .undo-action {
     flex: none;
-    height: 28px;
-    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 26px;
+    padding: 0 10px;
     border: 0;
     border-radius: var(--radius-chip);
-    background: color-mix(in srgb, var(--float-surface) 18%, transparent);
-    color: inherit;
+    background: transparent;
+    color: var(--accent-ink);
     font-family: inherit;
     font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-medium);
     cursor: pointer;
+    transition: background var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
   .undo-action:hover {
-    background: color-mix(in srgb, var(--float-surface) 28%, transparent);
+    background: var(--bg-hover);
   }
 
   .undo-action:focus-visible {
-    outline: 2px solid var(--float-surface);
+    outline: var(--focus-outline);
     outline-offset: 1px;
   }
 
   .docked .undo-action {
-    height: 26px;
-    padding: 0 10px;
     border-radius: var(--radius-sm);
-    background: transparent;
+    color: var(--text-primary);
     font-size: var(--font-size-sm);
-  }
-
-  .docked .undo-action:hover {
-    background: var(--bg-hover);
-  }
-
-  .docked .undo-action:focus-visible {
-    outline: var(--focus-outline);
-  }
-
-  /* Drains clockwise from 12 o'clock. */
-  .undo-ring {
-    flex: none;
-    transform: rotate(-90deg);
-  }
-
-  .docked .undo-ring {
-    color: var(--text-secondary);
-  }
-
-  .undo-ring circle {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-  }
-
-  .undo-ring .track {
-    opacity: 0.25;
-  }
-
-  .undo-ring .remaining {
-    stroke-linecap: round;
-    stroke-dasharray: 40.85;
-    animation: undo-countdown var(--undo-duration) linear forwards;
-  }
-
-  /* Mirrors the store's hover and focus pause so the ring and the timer never disagree. */
-  .undo-toast:hover .remaining,
-  .undo-toast:focus-within .remaining {
-    animation-play-state: paused;
-  }
-
-  @keyframes undo-countdown {
-    to {
-      stroke-dashoffset: 40.85;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .undo-toast {
-      animation: undo-fade 150ms ease both !important;
+      animation: undo-fade var(--motion-duration-reduced) ease both !important;
     }
   }
 

@@ -233,7 +233,7 @@
   }
 
   .stack-card:hover {
-    background: color-mix(in srgb, var(--text-primary) 5%, var(--float-surface));
+    background: color-mix(in srgb, var(--text-primary) 5%, var(--bg-elevated));
   }
 
   .card-main {
@@ -296,16 +296,16 @@
     height: 4px;
     margin-block: 2px;
     overflow: hidden;
-    border-radius: var(--radius-chip);
-    background: var(--bg-hover);
+    border-radius: var(--radius-2xs);
+    background: var(--bg-pressed);
   }
 
   .card-progress-fill {
     display: block;
     height: 100%;
-    background: var(--accent);
+    background: var(--accent-ring);
     transform-origin: left;
-    transition: transform var(--motion-duration-slow) ease;
+    transition: transform var(--motion-duration-overlay) ease;
   }
 
   .card-progress.paused .card-progress-fill {
@@ -328,11 +328,15 @@
     border: 0;
     border-radius: var(--radius-sm);
     background: none;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .card-action:hover {
-    background: var(--bg-active);
+    background: var(--bg-hover);
     color: var(--text-primary);
+  }
+
+  .card-action:active {
+    background: var(--bg-pressed);
   }
 </style>

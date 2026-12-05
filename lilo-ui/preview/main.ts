@@ -1,7 +1,10 @@
 // The chrome UI in any browser, against the e2e fake host seeded with a sample world (make ui-preview).
-// ?world=default|empty|onboarding|agents (agent conversations, one open), &theme=light|dark (the system's otherwise), &open=settings|commandbar,
+// ?world=default|empty|onboarding|agents (agent conversations, one open; "Add checkout tests" waits on a permission,
+// or runs a command with &agent=running), &theme=light|dark (the system's otherwise), &open=settings|commandbar,
 // &tabs=left|right|top|bottom, &address=tabs|page|hidden, &update=1 (a downloaded update waiting for a relaunch),
-// &open=whatsnew|history|downloads|processes|diagnostics|space|newspace.
+// &open=whatsnew|history|downloads|processes|diagnostics|space|newspace|share|designsystem (&section=controls),
+// &open=settings&section=appearance&subpage=engines|shortcuts|sites|extension:<id>,
+// &error=<NSURLError code> (the shown tab failed), &hang=1 (the shown page stopped responding), &sharing=1 (a call shares the shown tab).
 import type { Page } from "@playwright/test";
 import { version as appVersion } from "../package.json";
 import { installFakeHost, type FakeHostWorld } from "../e2e/fakeHost";
@@ -142,6 +145,38 @@ function agentLog(): Record<string, unknown>[] {
 	];
 }
 
+// A turn under way: a plan, an edit, then a permission to run the tests (or, with &agent=running, the run itself).
+function busyLog(): Record<string, unknown>[] {
+	const [session] = agentLog();
+	const step = (content: string, status: string) => ({ content, status, priority: "medium" });
+	return [
+		session,
+		{ sessionUpdate: "lilo_user", text: "Add tests for the checkout flow, then run them." },
+		{ sessionUpdate: "lilo_checkpoint", index: 0 },
+		{ sessionUpdate: "plan", entries: [step("Read the checkout module", "completed"), step("Write checkout.test.ts", "completed"), step("Run npm test -- checkout", "in_progress"), step("Summarize and suggest next steps", "pending")] },
+		{ sessionUpdate: "tool_call", toolCallId: "b1", kind: "read", title: "Read src/checkout/cart.ts", status: "completed", locations: [{ path: "/Users/me/Projects/acme/src/checkout/cart.ts" }] },
+		{ sessionUpdate: "tool_call", toolCallId: "b2", kind: "edit", title: "Edit src/checkout/cart.test.ts", status: "completed", content: [{ type: "diff", path: "/Users/me/Projects/acme/src/checkout/cart.test.ts",
+			oldText: "import { cart } from \"./cart\"\n",
+			newText: "import { cart } from \"./cart\"\n\ntest(\"totals include tax\", () => {\n  expect(cart([{ price: 10 }]).total).toBe(11)\n})\n" }] },
+		{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "The cart had no test for its total. I added one; running the checkout suite now." } },
+		...(params.get("agent") === "running"
+			? []
+			: [{ sessionUpdate: "lilo_permission", requestId: "r1", toolCall: { toolCallId: "b3", kind: "execute", title: "npm test -- checkout", rawInput: { command: "npm test -- checkout" } },
+				options: [{ optionId: "a", name: "Allow", kind: "allow_once" }, { optionId: "b", name: "Always allow", kind: "allow_always" }, { optionId: "c", name: "Deny", kind: "reject_once" }, { optionId: "d", name: "Never allow", kind: "reject_always" }] }]),
+	];
+}
+
+// The test run's output, a line at a time, as an agent's terminal sends it.
+function streamCommand(): void {
+	if (params.get("agent") !== "running") return;
+	const lines = [" PASS  src/checkout/cart.test.ts", "  cart", "    ok totals include tax", "    ok rounds to the cent", " PASS  src/checkout/pay.test.ts", "", "Tests: 4 passed, 4 total"];
+	const send = (update: Record<string, unknown>) => window.__lilo?.receive({ event: "conversationUpdate", tabId: "tab-conv-tests", updates: [update] });
+	send({ sessionUpdate: "tool_call", toolCallId: "b3", kind: "execute", title: "npm test -- checkout", status: "in_progress", rawInput: { command: "npm test -- checkout" } });
+	lines.forEach((_, index) =>
+		setTimeout(() => send({ sessionUpdate: "tool_call_update", toolCallId: "b3", status: "in_progress", content: [{ type: "content", content: { type: "text", text: lines.slice(0, index + 1).join("\n") } }] }), 600 * (index + 1)),
+	);
+}
+
 // A first launch: one Space with one blank tab.
 function emptyWorld(): FakeHostWorld {
 	return {
@@ -203,7 +238,12 @@ const replies: Record<string, (payload: Record<string, unknown>) => Record<strin
 		const needle = String(query).toLowerCase();
 		return { event: "conversationFiles", cwd, query, files: files.filter((file) => file.toLowerCase().includes(needle)) };
 	},
-	showConversation: () => ({ event: "conversationOpened", tabId: "tab-conv-login", agentId: "claude-acp", cwd: "/Users/me/Projects/acme", state: "idle", updates: agentLog(), checkpoints: [true] }),
+	showConversation: ({ tabId, visible }) =>
+		visible === false
+			? { event: "conversationHidden" }
+			: tabId === "tab-conv-tests"
+			? (setTimeout(streamCommand, 400), { event: "conversationOpened", tabId, agentId: "claude-acp", cwd: "/Users/me/Projects/acme", state: "busy", updates: busyLog(), checkpoints: [true] })
+			: { event: "conversationOpened", tabId: "tab-conv-login", agentId: "claude-acp", cwd: "/Users/me/Projects/acme", state: "idle", updates: agentLog(), checkpoints: [true] },
 	scanImportSources: () => ({
 		event: "importSourcesLoaded",
 		sources: [
@@ -243,6 +283,15 @@ const page = { addInitScript: async <T>(script: (arg: T) => void, arg: T) => scr
 const world = worldName === "default" ? defaultWorld() : worldName === "agents" ? agentsWorld() : emptyWorld();
 const tabs = params.get("tabs");
 if (tabs === "left" || tabs === "right" || tabs === "top" || tabs === "bottom") world.tabPosition = tabs;
+const errorCode = Number(params.get("error"));
+if (errorCode && worldName === "default") {
+	const failed = world.tabsBySpace![WORK]!.find((t) => t.id === "tab-runes")!;
+	Object.assign(failed, {
+		hasNavigationError: true, navigationErrorCode: errorCode, navigationErrorURL: "https://atlas.example.com/roadmap",
+		navigationErrorDomain: errorCode === 104 || errorCode === 102 ? "WebKitErrorDomain" : "NSURLErrorDomain", navigationErrorDescription: "",
+		canGoBack: true,
+	});
+}
 const address = params.get("address");
 if (address === "tabs" || address === "page" || address === "hidden") world.addressPlacement = address;
 await installFakeHost(page as unknown as Page, world);
@@ -298,7 +347,16 @@ if (worldName === "default" || worldName === "agents") {
 if (params.get("update") === "1") lilo.receive({ event: "updateReady", version: "0.3.4" });
 if (worldName === "onboarding") lilo.receive({ event: "onboardingState", show: true, step: 0, usage: "browse", highRefreshDisplay: true });
 const open = params.get("open");
-if (open === "settings") lilo.receive({ event: "openSettings" });
+if (open === "settings") {
+	lilo.receive({ event: "openSettings" });
+	const section = params.get("section");
+	const subpage = params.get("subpage");
+	if (section) {
+		const panels = await import("../src/stores/panels.svelte");
+		if (subpage) panels.openSettingsSubpage(section as never, subpage);
+		else panels.setActiveSettingsSection(section as never);
+	}
+}
 if (open === "commandbar") lilo.receive({ event: "toggleCommandBar" });
 if (open === "history") lilo.receive({ event: "openHistory" });
 if (open === "downloads") lilo.receive({ event: "openDownloads" });
@@ -306,4 +364,27 @@ if (open === "processes") lilo.receive({ event: "openProcessManager" });
 if (open === "diagnostics") lilo.receive({ event: "openDiagnostics" });
 if (open === "space") lilo.receive({ event: "openSpaceEditor" });
 if (open === "newspace") lilo.receive({ event: "openAddSpaceEditor" });
+if (open === "share") {
+	lilo.receive({
+		event: "tabSharePickerRequested", requestId: "preview", origin: "meet.example.com", allowsSystem: true,
+		shareableTabIds: world.tabsBySpace![WORK]!.map((t) => t.id), suggestedTabIds: ["tab-tokens", "tab-board", "tab-container"],
+		audio: { system: "undetermined", systemOn: false },
+	});
+}
+if (params.get("hang") === "1") lilo.receive({ event: "pageResponsivenessChanged", tabId: "tab-runes", responsive: false, host: "svelte.dev", site: "svelte.dev" });
+if (params.get("sharing") === "1") {
+	lilo.receive({
+		event: "mediaActivity", tabs: [],
+		calls: [{ id: "tab-chat", spaceId: WORK, title: "Team chat", faviconDataURL: "", hasMicrophone: true, microphoneMuted: false, hasCamera: true, cameraOff: false,
+			microphoneInLilo: false, cameraInLilo: false, muted: false, canHangUp: true, share: { token: "preview", tabId: "tab-runes", title: "Runes · Svelte docs" } }],
+	});
+}
+// The native side opens the gallery from a debug menu the fake host does not route.
+if (open === "designsystem") {
+	void import("../src/stores/panels.svelte").then((panels) => {
+		panels.openDesignSystem();
+		const section = params.get("section");
+		if (section) panels.setActiveDesignSystemSection(section as Parameters<typeof panels.setActiveDesignSystemSection>[0]);
+	});
+}
 if (open === "whatsnew") lilo.receive({ event: "openWhatsNew", version: appVersion, automatic: false });

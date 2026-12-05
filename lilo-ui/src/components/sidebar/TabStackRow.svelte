@@ -109,7 +109,7 @@
   /* The active row's look, as the face is the page on screen. */
   .stack-row.face {
     background: var(--sidebar-sel);
-    box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
+    box-shadow: var(--elev-1);
   }
 
   /* The next card's edge, peeking out under the face. */

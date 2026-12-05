@@ -42,7 +42,6 @@
   aria-haspopup="menu"
   aria-expanded={open}
   aria-label={t("bottomBar.spaces")}
-  style:--space-color={active?.color}
   onclick={() => (open = !open)}
 >
   {#if activeIsAgents}
@@ -86,31 +85,32 @@
   /* The toolbar buttons' size, as it sits among them. */
   .space-chip {
     flex: none;
-    height: 28px;
+    height: 30px;
     max-width: 180px;
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 0 10px;
+    gap: 6px;
+    padding: 0 8px;
     border: 0;
-    border-radius: var(--radius-sm);
-    /* The Space's own color, as its bottom bar icon glows with it. */
-    background: color-mix(in srgb, var(--space-color, var(--accent)) 18%, transparent);
+    border-radius: var(--radius-md);
+    background: var(--bg-selected);
+    box-shadow: var(--elev-1);
     color: var(--text-primary);
     font: inherit;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
+    transition: background var(--motion-duration-fast);
   }
 
   .space-chip.icon-only {
-    width: 28px;
+    width: 30px;
     justify-content: center;
     padding: 0;
   }
 
   .space-chip:hover,
   .space-chip[aria-expanded="true"] {
-    background: color-mix(in srgb, var(--space-color, var(--accent)) 28%, transparent);
+    background: color-mix(in srgb, var(--bg-selected), var(--text-primary) 4%);
   }
 
   .name,

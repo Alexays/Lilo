@@ -11,7 +11,6 @@
   import SettingsGroups from "./SettingsGroups.svelte";
   import SettingsSearchResults from "./SettingsSearchResults.svelte";
   import SettingsSites from "./SettingsSites.svelte";
-  import SettingsBlockerSites from "./SettingsBlockerSites.svelte";
   import SettingsShortcuts from "./SettingsShortcuts.svelte";
   import SettingsTerminal from "./SettingsTerminal.svelte";
 
@@ -46,7 +45,7 @@
   });
 </script>
 
-<div class="settings-section-content" bind:this={container}>
+<div class="settings-section-content" class:subpage={subpage !== null} bind:this={container}>
   {#if status}
     <div class="status-banner" class:status-error={status.level === "error"} role="status">
       {status.message}
@@ -62,8 +61,6 @@
           <SearchEngineEditor />
         {:else if subpage === "shortcuts"}
           <SettingsShortcuts />
-        {:else if subpage === "blockerSites"}
-          <SettingsBlockerSites />
         {:else if subpage === "agentPrompt"}
           <SettingsAgentPrompt />
         {:else if subpage === "agentList"}
@@ -88,7 +85,16 @@
   .settings-section-content,
   .settings-section-page {
     display: grid;
-    gap: 22px;
+    gap: 28px;
+  }
+
+  /* Under the title, which the frame's wider column holds: aligned on its left edge. */
+  .settings-section-content {
+    max-width: 640px;
+  }
+
+  .settings-section-content.subpage {
+    max-width: 680px;
   }
 
   /* Opacity only: a transform here would trap the confirm sheets' positioning. */

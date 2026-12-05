@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Search engines",
 				"description": "Add, reorder, or remove engines and their keywords.",
-				"keywords": "custom keyword shortcut url"
+				"keywords": "custom keyword shortcut url",
+				"action": "Manage..."
 			},
 			"askDownloadLocation": {
 				"title": "Ask where to save each file",
@@ -376,7 +377,7 @@
 				"keywords": "pip video call floating"
 			},
 			"dockCallsInSidebar": {
-				"title": "Keep calls in the sidebar",
+				"title": "Calls go",
 				"description": "A tab using your camera, mic, or screen docks in the sidebar when you switch away, instead of a floating window.",
 				"keywords": "pip dock call sidebar floating"
 			},
@@ -445,7 +446,8 @@
 				"title": "Clear browsing data",
 				"description": "History, cookies, cache, and site data over a time range.",
 				"keywords": "history cookies cache delete erase",
-				"action": "Clear Browsing Data..."
+				"action": "Clear Browsing Data...",
+				"button": "Clear..."
 			},
 			"loadUnpacked": {
 				"title": "Load an unpacked extension",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Keyboard shortcuts",
 				"description": "Change any shortcut, or start from Arc's.",
-				"keywords": "keyboard shortcut hotkey keys command"
+				"keywords": "keyboard shortcut hotkey keys command",
+				"action": "Edit..."
 			},
 			"holdToQuit": {
 				"title": "Hold the quit shortcut to quit",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Its cookies, sign-ins, history and extensions are deleted. Its Spaces stay, with their tabs.",
 			"moveSpaces": "Move {spaces} to",
 			"moveTarget": "Profile that takes its Spaces",
-			"removeNamed": "Remove {name}"
+			"removeNamed": "Remove {name}",
+			"agentsRowDetail": "Works in a throwaway profile, erased after each session."
 		},
 		"blockerSites": {
 			"emptyTitle": "Blocking runs on every site",
@@ -802,7 +806,8 @@
 			"moveUp": "Move up",
 			"moveDown": "Move down",
 			"delete": "Delete rule",
-			"emptyPattern": "A rule needs a host or text to match."
+			"emptyPattern": "A rule needs a host or text to match.",
+			"hint": "The first matching rule decides"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Search shortcuts",
@@ -869,7 +874,8 @@
 			"addTitle": "Add Command",
 			"editTitle": "Edit Command",
 			"add": "Add"
-		}
+		},
+		"downloadsFolderOther": "Other..."
 	},
 	"nav": {
 		"navigationControls": "Navigation controls",
@@ -1261,22 +1267,13 @@
 		"installed": "Installed"
 	},
 	"commandBar": {
-		"hintPeek": "Peek",
-		"hintCopyLink": "Copy Link",
-		"hintCloseTab": "Close Tab",
 		"hintMove": "Move",
 		"sectionSpaces": "Spaces",
 		"switchToSpace": "Switch to {name}",
 		"moveTabToSpace": "Move Tab to {name}",
-		"sectionMoveTab": "Move Tab to Space",
-		"placeholderMove": "Move the tab to which Space?",
-		"scopeAll": "All",
+		"placeholderMove": "Choose a Space",
 		"inputLabel": "Search or enter address",
 		"resultsLabel": "Suggestions",
-		"scopeActions": "Actions",
-		"scopeTerminal": "Terminal",
-		"placeholderTerminal": "Run a shell command",
-		"emptyTitleTerminal": "Terminal",
 		"emptySubtitleTerminal": "Type a command, Enter runs it in a new terminal tab.",
 		"sectionTerminal": "Terminal",
 		"sectionTerminals": "Terminals",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "From your shell history",
 		"terminalProgram": "Program",
 		"hintRun": "Run",
-		"hintSplit": "Split",
-		"splitFull": "Split view is full ({count} panes)",
-		"scopeTabs": "Tabs",
-		"scopeBookmarks": "Bookmarks",
-		"scopeHistory": "History",
-		"scopeArchive": "Archived",
-		"placeholderArchive": "Search archived tabs...",
-		"emptyTitleArchive": "Archive",
-		"emptySubtitleArchive": "Unpinned tabs left idle, or cleared, land here.",
 		"sectionArchivedTabs": "Archived Tabs",
 		"archivedAgo": "Archived {when}",
 		"showAllHistory": "Show All Results in History",
 		"clearArchive": "Clear Archive",
-		"placeholderAction": "Search actions",
-		"placeholderTab": "Search open tabs...",
-		"placeholderBookmark": "Search bookmarks in this Space...",
-		"placeholderHistory": "Search history...",
-		"placeholderAll": "Search tabs, history, bookmarks, actions, or enter URL...",
+		"placeholderAll": "Search, enter an address or > command",
 		"emptyTitleNoMatches": "No matches",
-		"emptyTitleAction": "Quick actions",
-		"emptyTitleTab": "Open tabs",
-		"emptyTitleBookmark": "Bookmarks",
-		"emptyTitleHistory": "Recent history",
-		"emptyTitleAll": "Start typing",
-		"emptySubtitleNoMatches": "Try another query or widen the scope.",
-		"emptySubtitleAction": "Use : for actions.",
-		"emptySubtitleTab": "Use @ to switch tabs.",
-		"emptySubtitleBookmark": "Use # for bookmarks in this Space.",
-		"emptySubtitleHistory": "Use / for history.",
-		"emptySubtitleAll": "Use : > @ # / < to scope.",
-		"hintNewTab": "New Tab",
-		"hintComplete": "Complete",
-		"sectionQuickActions": "Quick Actions",
 		"sectionActions": "Actions",
+		"sectionRecent": "Recent",
 		"sectionOpenTabs": "Open Tabs",
 		"sectionBookmarks": "Bookmarks",
 		"sectionRecentHistory": "Recent History",
 		"sectionFrequentSites": "Frequent Sites",
 		"sectionRecentConversations": "Recent Conversations",
 		"sectionHistory": "History",
-		"sectionSwitchToTab": "Switch to Tab",
-		"sectionGoTo": "Go To",
 		"sectionSearchWeb": "Search the Web",
 		"sectionSuggestions": "Suggestions",
-		"subtitleCurrentSpace": "Current Space",
-		"subtitleLatestVisits": "Latest visits",
-		"subtitleContinue": "Continue where you left off",
-		"subtitleCommonCommands": "Common browser commands",
-		"subtitleDirectNavigation": "Direct navigation",
-		"subtitleExactCommand": "Exact command match",
-		"subtitleDefaultEngine": "Default search engine",
 		"hintSwitch": "Switch",
 		"agentWaiting": "Waiting for you: {request}",
 		"agentWorking": "Working",
 		"hintOpen": "Open",
-		"hintGo": "Go",
+		"openAddress": "Open Address",
+		"moveTab": "Move Tab",
 		"hintSearch": "Search",
-		"openUrl": "Open {url}",
-		"searchFor": "Search \"{query}\"",
 		"actions": {
 			"createTab": "New Tab",
 			"createTabDesc": "Open a fresh browsing tab",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "Show the current page as plain text, or go back to the page",
 			"copyPageURL": "Copy Page URL",
 			"copyPageURLDesc": "Copy the address of the current page",
+			"moveActiveTab": "Move Tab to Space",
+			"moveActiveTabDesc": "Send the current tab to another Space",
+			"askAgent": "Ask an Agent",
+			"askAgentDesc": "Start a conversation with an agent",
 			"togglePinActiveTab": "Pin or Unpin Tab",
 			"togglePinActiveTabDesc": "Pin the current tab, or unpin it when it is pinned",
 			"duplicateActiveTab": "Duplicate Tab",
@@ -1449,6 +1414,7 @@
 		"recordSession": "Record Session",
 		"stopRecording": "Stop Recording",
 		"refresh": "Refresh",
+		"openLog": "Open Log",
 		"bootLabel": "until the interface is ready",
 		"launchedAt": "Launched {date}",
 		"slowestHint": "The slowest step is highlighted.",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "Memory use",
 		"tabsCount": "{count, plural, one{# tab} other{# tabs}}",
 		"cpu": "CPU {value}",
-		"others": "{count, plural, one{# other} other{# others}}",
+		"columnTab": "Tab",
+		"columnProcess": "Process",
+		"columnMemory": "Memory",
+		"columnCPU": "CPU",
 		"reclaim": "{count, plural, one{# hidden tab uses {size}} other{# hidden tabs use {size}}}",
 		"reclaimNoSize": "{count, plural, one{# hidden tab is still loaded} other{# hidden tabs are still loaded}}",
 		"sleep": "Put to Sleep",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{shared with # other tab} other{shared with # other tabs}}",
 		"pid": "PID {pid}",
 		"focus": "Show",
-		"details": "Show details",
 		"reload": "Reload",
 		"terminate": "Force Quit",
 		"untitledTab": "Untitled",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "Modified",
 		"title": "WebKit flags",
 		"resetTitle": "Changed flags",
-		"reloadNote": "Reload a page for a change to take effect"
+		"reloadNote": "Reload a page for a change to take effect",
+		"changedCount": "{count, plural, one{# changed} other{# changed}}"
 	},
 	"little": {
 		"openIn": "Open in {space}",
@@ -1532,7 +1501,6 @@
 		"copyLink": "Copy link",
 		"linkCopied": "Link copied",
 		"placeholder": "Search or enter URL...",
-		"emptyTitle": "Search the web or enter a URL",
 		"emptySubtitle": "Type / to search the pages you visited."
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "Use password"
 	},
 	"pageHang": {
+		"stuck": "Stuck for {seconds} s",
 		"title": "{host} isn't responding",
 		"message": "You can wait for it or reload it. Your other tabs keep working.",
-		"stuckFor": "Stuck for {seconds} s. Your other tabs keep working.",
 		"reload": "Reload",
 		"wait": "Wait",
 		"closeTab": "Close Tab",
@@ -1595,8 +1563,10 @@
 		"degraded": "Could not restore the tabs of the Space {name}. A backup copy was kept."
 	},
 	"tabShare": {
+		"youreSharing": "You're sharing {title}",
+		"sharedWith": "Shared with {host}",
+		"stop": "Stop",
 		"title": "{origin} wants to share a tab",
-		"pickTab": "Choose a tab to share",
 		"search": "Search tabs",
 		"suggested": "Suggested",
 		"currentSpace": "Current Space",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "Move to another Space"
 	},
 	"errorPage": {
+		"riskPrompt": "Understand the risk?",
+		"details": "Details",
 		"serverNotFound": "Server Not Found",
 		"timedOut": "Connection Timed Out",
 		"noInternet": "No Internet Connection",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "Extensions to reinstall",
 			"run": "Import",
-			"summary": "Imports {list}.",
-			"change": "Change",
-			"item": {
-				"bookmarks": "bookmarks",
-				"tabs": "open tabs",
-				"history": "history",
-				"cookies": "your sign-ins",
-				"extensions": "extensions"
-			},
 			"running": "Importing..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "Dark",
 			"tabs": "Tabs",
 			"color": "Color",
-			"essentials": "Essentials",
-			"look": "Look"
+			"essentials": "Essentials"
 		},
 		"essentials": {
 			"blocker": "Block ads and trackers",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Welcome to Lilo.",
-			"imported": "Your things are here: {list}.",
-			"agents": "Your agents can connect to it.",
-			"done": "Done"
+			"agents": "Your agents can connect to it."
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "From Terminals",
 		"searchResults": "Search Results",
 		"dayPages": "{count, plural, one{# page} other{# pages}}",
+		"morePages": "{count, plural, one{# more page} other{# more pages}}",
 		"daySites": "{count, plural, one{# site} other{# sites}}",
 		"openInNewTab": "Open in New Tab",
 		"selected": "{count, plural, one{# selected} other{# selected}}",
@@ -2787,6 +2748,8 @@
 			"restore": "Restore",
 			"undo": "Undo",
 			"undone": "Undone",
+			"showChanges": "Show Changes",
+			"hideChanges": "Hide",
 			"moreLines": "{count, plural, one{# more line} other{# more lines}}",
 			"plan": "Plan",
 			"planProgress": "{done}/{total}",

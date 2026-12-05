@@ -1,5 +1,6 @@
 <script lang="ts">
   import UiButton from "../ui/UiButton.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import UiToggle from "../ui/UiToggle.svelte";
   import ExtensionSpinner from "./ExtensionSpinner.svelte";
   import {
@@ -41,10 +42,11 @@
   const degraded = $derived(isExtensionDegraded(extension));
   const failed = $derived(extension.runtimeStatus === "failed");
   const updating = $derived(isExtensionUpdating(extension.id));
+  // The update waiting, else what the extension does, else what it runs as.
   const metaLine = $derived(
     failed
       ? extension.error || t("extensions.failedTitle")
-      : [`v${extension.version}`, ...extensionCapabilities(extension).map((c) => t(META_LABEL_KEYS[c]))].join(" · "),
+      : extension.description || extensionCapabilities(extension).map((c) => t(META_LABEL_KEYS[c])).join(" · "),
   );
   // What waits on the user, set apart in the accent color after the meta line.
   const updateLine = $derived(
@@ -58,7 +60,15 @@
   );
 </script>
 
-<div class="extension-row" class:disabled={!extension.isEnabled && !failed}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="extension-row"
+  class:disabled={!extension.isEnabled && !failed}
+  oncontextmenu={(event) => {
+    event.preventDefault();
+    onmenu(new DOMRect(event.clientX, event.clientY, 0, 0));
+  }}
+>
   <button
     class="row-main"
     type="button"
@@ -83,8 +93,8 @@
       {displayInitial(extension)}
     </span>
     <span class="row-copy">
-      <span class="row-name">{name}</span>
-      <span class="row-meta" class:failed title={updateLine ? `${metaLine} · ${updateLine}` : metaLine}>{metaLine}{#if updateLine} · <span class="row-update">{updateLine}</span>{/if}</span>
+      <span class="row-name">{name} <span class="row-version">{extension.version}</span></span>
+      <span class="row-meta" class:failed title={updateLine || metaLine}>{updateLine || metaLine}</span>
     </span>
   </button>
 
@@ -121,7 +131,7 @@
     <UiButton disabled={pending} onclick={() => enableExtension(extension.id, extension.profileId)}>{t("extensions.retry")}</UiButton>
   {:else}
     {#if extension.declinedUpdate || extension.availableUpdate}
-      <UiButton disabled={updating} onclick={() => updateExtension(extension.id, extension.profileId)}>
+      <UiButton variant="primary" disabled={updating} onclick={() => updateExtension(extension.id, extension.profileId)}>
         {extension.declinedUpdate ? t("extensions.review") : t("extensions.update")}
       </UiButton>
     {/if}
@@ -134,18 +144,8 @@
     />
   {/if}
 
-  <button
-    class="row-menu"
-    type="button"
-    aria-label={t("extensions.menuButtonLabel", { name })}
-    onclick={(event) => onmenu(event.currentTarget.getBoundingClientRect())}
-  >
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
-      <circle cx="2.5" cy="7" r="1.3" />
-      <circle cx="7" cy="7" r="1.3" />
-      <circle cx="11.5" cy="7" r="1.3" />
-    </svg>
-  </button>
+  <!-- The pointer's way in; keyboards and screen readers open the details through the row's main button. -->
+  <UiIconButton size={24} icon="chevronRight" label={t("extensions.openDetailsLabel", { name })} tabindex={-1} aria-hidden="true" onclick={onopen} />
 </div>
 
 <style>
@@ -178,16 +178,16 @@
 
   .row-icon {
     position: relative;
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     border-radius: var(--radius-sm);
-    background: var(--accent);
-    color: var(--accent-text);
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: var(--font-size-lg);
-    font-weight: var(--font-weight-bold);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
     flex-shrink: 0;
     overflow: hidden;
   }
@@ -214,23 +214,24 @@
 
   .row-name {
     font-size: var(--font-size-md);
-    font-weight: var(--font-weight-medium);
     color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  .row-version {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
   .row-meta {
     font-size: var(--font-size-sm);
-    color: var(--text-secondary);
+    color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .row-update {
-    color: var(--accent-ink);
   }
 
   .row-meta.failed {
@@ -264,29 +265,10 @@
     background: color-mix(in srgb, var(--danger-deep) 10%, transparent);
   }
 
-  .row-menu {
-    flex-shrink: 0;
-    width: 24px;
-    height: 24px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    background: none;
-    border: none;
-    border-radius: var(--radius-sm);
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-
   .row-main:focus-visible,
-  .row-menu:focus-visible,
   .row-error:focus-visible {
     outline: var(--focus-outline);
     outline-offset: 1px;
   }
 
-  .row-menu:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
 </style>

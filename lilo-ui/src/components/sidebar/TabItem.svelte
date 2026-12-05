@@ -10,7 +10,8 @@
   import { tooltipSide } from "../../stores/tabLayout.svelte";
   import { untrack } from "svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
-  import TabLoader from "./TabLoader.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import { strippedTitle } from "./tabSectionModel";
   import { tabActions } from "../../lib/bridge/actions";
   import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
@@ -218,6 +219,8 @@
     ].filter(Boolean).join(", "),
   );
 
+  // One signal per row: capture first, then sound, then unread.
+  const hasSound = $derived((tab.isAudioPlaying || tab.isMuted) && !isCapturing);
   const isTerminal = $derived(tab.kind === "terminal");
   const isChanges = $derived(tab.kind === "changes");
   const unread = $derived(titleUnread(tab.title ?? "", tab.isPinned || tab.isBookmarked));
@@ -326,7 +329,7 @@
     isBlankTab(tab) && !tab.isPinned && !tab.isBookmarked && getOpenTabs(tab.spaceId).length === 1 &&
       !getSpaceById(tab.spaceId)?.isPrivate && !isAgentsSpace(tab.spaceId ?? ""),
   );
-  const isCloseVisible = $derived((isHovered || isActive) && !isKeptBlankTab);
+  const isCloseVisible = $derived(isHovered && !isKeptBlankTab);
 
   // Read only while hovered, like the memory line: a running command's elapsed time is taken then.
   const terminalStatusDetail = $derived.by((): string => {
@@ -565,15 +568,9 @@
           {/if}
         </span>
       </div>
-    {:else if hangSeconds !== null}
-      <div class="tab-icon-inner" in:iconMorph out:iconMorph>
-        <svg class="hang-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M7 3h10M7 21h10M8 3v4l4 5-4 5v4M16 3v4l-4 5 4 5v4"/>
-        </svg>
-      </div>
     {:else if tab.isLoading}
       <div class="tab-icon-inner" in:iconMorph out:iconMorph>
-        <TabLoader />
+        <UiSpinner />
       </div>
     {:else if isEmptyNewTab}
       <div class="tab-icon-inner" in:iconMorph out:iconMorph>
@@ -592,22 +589,13 @@
       </div>
     {/if}
     <!-- One corner mark at a time: the orange dot for a page or an agent's action waiting on you, else what the tab captures. -->
-    {#if agentActing || (awaitingInput && !isTerminal && tab.kind !== "agent")}
+    {#if agentActing || hangSeconds !== null || (awaitingInput && !isTerminal && tab.kind !== "agent")}
       <span class="attention-pip" aria-hidden="true" in:pipPop out:pipPop={{ leaving: true }}></span>
-    {:else if isCapturing}
-      <span
-        class="capture-pip"
-        class:live={isCaptureLive}
-        aria-hidden="true"
-        use:tooltip={{ text: captureLabel, placement: tooltipSide() }}
-        in:pipPop
-        out:pipPop={{ leaving: true }}
-      ></span>
     {/if}
   </div>
 
   <!-- The close button floats over the end of this box, which fades under it: nothing reflows. -->
-  <div class="tab-body" class:under-close={interactive && isCloseVisible && !isRenaming} class:with-sound={tab.isAudioPlaying || tab.isMuted}>
+  <div class="tab-body" class:under-close={interactive && isCloseVisible && !isRenaming} class:with-sound={hasSound}>
     {#if isRenaming}
       <input
         bind:this={renameInput}
@@ -633,18 +621,37 @@
         </span>
       {/if}
     {/if}
-    {#if terminalHint}
+    {#if terminalHint && isActive}
       <span class="terminal-hint">{terminalHint}</span>
     {/if}
-    {#if hangSeconds !== null}
+    {#if hangSeconds !== null && isActive}
       <span class="hang-timer">{hangRepeat ? t("tabItem.hangAgain") : t("tabItem.hangSeconds", { seconds: String(hangSeconds) })}</span>
     {/if}
-    {#if hasUnreadOutput || (hasPageUnread && !pageUnreadCount)}
+    {#if isCapturing}
+      <span class="capture-icon" class:live={isCaptureLive} class:shared={tab.isScreenSharing} aria-hidden="true" use:tooltip={{ text: captureLabel, placement: tooltipSide() }}>
+        {#if tab.isScreenSharing}
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="12" height="8.5" rx="1.5"/>
+            <path d="M5.5 13.5h5"/>
+          </svg>
+        {:else if tab.isCameraActive}
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+            <rect x="1.2" y="3.2" width="6.4" height="5.6" rx="1.2"/>
+            <path d="M7.8 5.2 10.8 3.8v4.4L7.8 6.8z"/>
+          </svg>
+        {:else}
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
+            <rect x="4.2" y="1" width="3.6" height="6" rx="1.8"/>
+            <path d="M2.6 5.2C2.6 7 4.1 8.4 6 8.4S9.4 7 9.4 5.2M6 8.4v2"/>
+          </svg>
+        {/if}
+      </span>
+    {:else if !hasSound && (hasUnreadOutput || (hasPageUnread && !pageUnreadCount))}
       <span class="unread-dot" aria-hidden="true"></span>
-    {:else if pageUnreadCount}
+    {:else if !hasSound && pageUnreadCount}
       <span class="unread-count" aria-hidden="true">{unreadBadgeText(pageUnreadCount)}</span>
     {/if}
-    {#if tab.isAudioPlaying || tab.isMuted}
+    {#if hasSound}
       <button
         type="button"
         class="sound-button"
@@ -685,10 +692,10 @@
   {/if}
   <div class="tab-actions" inert={actionsInert || undefined}>
     {#if interactive}
-      <button
-        class="action-btn close-btn"
-        class:visible={isCloseVisible}
-        aria-label={closeButtonLabel}
+      <UiIconButton
+        size={20}
+        class="close-btn {isCloseVisible ? 'visible' : ''}"
+        label={closeButtonLabel}
         aria-hidden={!isCloseVisible}
         tabindex={isCloseVisible ? 0 : -1}
         onclick={closeTab}
@@ -713,7 +720,7 @@
             />
           </svg>
         {/if}
-      </button>
+      </UiIconButton>
     {/if}
   </div>
 </div>
@@ -725,7 +732,7 @@
     gap: 8px;
     width: 100%;
     min-width: 0;
-    padding: 0 8px;
+    padding: 0 6px 0 8px;
     height: 32px;
     box-sizing: border-box;
     border-radius: var(--radius-md);
@@ -749,6 +756,11 @@
 
   .tab-item:hover {
     background: var(--bg-hover);
+    --row-text: var(--text-primary);
+  }
+
+  .tab-item:active {
+    background: var(--bg-pressed);
   }
 
   .tab-item:focus-visible {
@@ -760,7 +772,8 @@
      identical to `.selection-ghost` so landing is seamless. */
   .tab-item.active:not(.travel-hold) {
     background: var(--sidebar-sel);
-    box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
+    box-shadow: var(--elev-1);
+    --row-text: var(--text-primary);
   }
 
   /* A selected row away from the active tab wears the same surface, a little quieter. */
@@ -782,15 +795,14 @@
     color: var(--text-primary);
   }
 
-  /* A sleeping tab keeps full-strength text: italic and a greyed icon say it sleeps, not a fade. */
+  /* A sleeping tab dims its title and icon: no moon, no italic. */
   .tab-item.closed .tab-title {
-    color: var(--text-primary);
-    font-style: italic;
+    color: var(--text-muted);
+    font-weight: var(--font-weight-regular);
   }
 
-  /* A favicon greys itself out: a glyph on transparency sleeps as a silhouette instead. */
-  .tab-item.closed .tab-icon:not(:has(.site-favicon)) {
-    filter: grayscale(1);
+  .tab-item.closed .tab-icon {
+    filter: saturate(0);
     opacity: 0.55;
   }
 
@@ -831,8 +843,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
     line-height: 1.3;
-    color: var(--text-primary);
+    color: var(--row-text, var(--text-secondary));
+    transition: color var(--motion-duration-fast);
   }
 
   .away-title {
@@ -912,7 +926,7 @@
   .tab-actions {
     position: absolute;
     top: 0;
-    right: 8px;
+    right: 6px;
     bottom: 0;
     display: flex;
     align-items: center;
@@ -924,35 +938,19 @@
     opacity: 0.45;
   }
 
-  /* Base .action-btn recipe is global (styles/utilities.css). */
-  .action-btn {
-    font-size: var(--font-size-xs);
-  }
-
-  /* No surface at rest, and a surface on hover that reads above the row's own hover paint:
-     --bg-hover there would land on itself and stay invisible. */
-  .close-btn {
-    background: transparent;
-    color: var(--text-muted);
+  .tab-actions :global(.close-btn) {
     transition:
       background var(--transition-fast),
       color var(--transition-fast),
-      opacity var(--transition-fast),
-      transform var(--transition-fast);
+      opacity var(--transition-fast);
   }
 
-  .close-btn:hover {
-    background: var(--text-primary-tint-12);
-    color: var(--text-primary);
+  .tab-actions :global(.close-btn:hover) {
+    background: var(--bg-pressed);
   }
 
-  .close-btn:active {
-    background: color-mix(in srgb, var(--text-primary) 18%, transparent);
-  }
-
-  .close-btn:not(.visible) {
+  .tab-actions :global(.close-btn:not(.visible)) {
     opacity: 0;
-    transform: scale(0.8);
     pointer-events: none;
   }
 
@@ -967,19 +965,19 @@
   }
 
   /* Capture is reported, not operated: the toggles live on the call card. */
-  .capture-pip {
-    position: absolute;
-    right: -3px;
-    bottom: -3px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--text-muted);
-    box-shadow: 0 0 0 2px var(--sidebar-bg);
+  .capture-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: var(--text-muted);
   }
 
-  .capture-pip.live {
-    background: var(--danger-vivid);
+  .capture-icon.live {
+    color: var(--success-text);
+  }
+
+  .capture-icon.shared {
+    color: var(--accent-ring);
   }
 
   /* The accessory slot: the close button covers it on hover, through the body's fade. */
@@ -1009,14 +1007,14 @@
   .sound-glyph {
     transform-box: fill-box;
     transform-origin: center;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .sound-glyph.wave {
     transform-origin: left center;
   }
 
-  .close-btn:hover .close-glyph,
+  .tab-actions :global(.close-btn:hover .close-glyph),
   .sound-button:hover .sound-glyph {
     transform: rotate(90deg);
   }
@@ -1027,13 +1025,6 @@
 
   .sound-button:focus-visible {
     outline: var(--focus-outline);
-  }
-
-  /* A pointer target well past the glyph, still inside the favicon's corner. */
-  .capture-pip::before {
-    content: "";
-    position: absolute;
-    inset: -5px;
   }
 
   /* A dark tile stands in for the favicon: terminals read apart from pages at a glance, in both
@@ -1070,8 +1061,8 @@
     position: absolute;
     right: -3px;
     bottom: -3px;
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: var(--attention);
     box-shadow: 0 0 0 2px var(--sidebar-bg);
@@ -1089,8 +1080,8 @@
     position: absolute;
     right: -3px;
     bottom: -3px;
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     box-shadow: 0 0 0 2px var(--sidebar-bg);
     transition: background var(--motion-duration-normal) ease;
@@ -1099,7 +1090,7 @@
   /* Lightened so it reads on any space's sidebar colour. Still, never looping: an agent's spinner
      keeps a terminal busy for hours, and a looping animation runs WebKit's display link all along. */
   .terminal-pip[data-state="busy"] {
-    background: color-mix(in srgb, var(--accent) 55%, white);
+    background: var(--text-secondary);
   }
 
   .terminal-pip[data-state="failed"] {
@@ -1110,38 +1101,12 @@
     background: var(--attention);
   }
 
-  /* The attention amber, pulled toward the text color so it reads on light and dark sidebars. */
-  .hang-icon,
-  /* The text color: any tint of it falls under AA on a mid-tone Space; the hang icon carries the state. */
-  .hang-timer {
-    color: var(--text-primary);
-  }
-
-  .hang-icon {
-    /* A flip every 2 s, then rest: a page stuck for minutes must not keep the display link running. */
-    animation: hang-flip 2s ease-in-out 15 forwards;
-  }
-
-  @keyframes hang-flip {
-    0%, 70% {
-      transform: rotate(0deg);
-    }
-    100% {
-      transform: rotate(180deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hang-icon {
-      animation: none;
-    }
-  }
-
+  /* The selected row's detail: neutral, as the amber badge is the signal, and primary to read on the selection. */
   .hang-timer {
     flex: none;
     font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
     font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
   }
 
   .terminal-hint {
@@ -1150,7 +1115,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--font-size-sm);
+    font-family: ui-monospace, monospace;
+    font-size: var(--font-size-xs);
     color: var(--text-muted);
   }
 
@@ -1176,7 +1142,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--text-secondary);
   }
 
   .unread-count {
@@ -1186,10 +1152,10 @@
     padding: 0 4px;
     box-sizing: border-box;
     border-radius: var(--radius-chip);
-    background: var(--accent);
-    color: var(--accent-text);
+    background: var(--text-primary);
+    color: var(--sidebar-bg);
     font-size: var(--font-size-2xs);
-    font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-bold);
     font-variant-numeric: tabular-nums;
     font-feature-settings: "case";
     line-height: 14px;

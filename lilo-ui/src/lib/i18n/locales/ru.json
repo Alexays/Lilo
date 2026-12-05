@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Поисковики",
 				"description": "Добавляйте, переставляйте и убирайте поисковики и их ключевые слова.",
-				"keywords": "свой ключевое слово сочетание url"
+				"keywords": "свой ключевое слово сочетание url",
+				"action": "Управление..."
 			},
 			"askDownloadLocation": {
 				"title": "Спрашивать, куда сохранить файл",
@@ -376,7 +377,7 @@
 				"keywords": "pip видео звонок плавающее"
 			},
 			"dockCallsInSidebar": {
-				"title": "Звонки в боковой панели",
+				"title": "Звонки",
 				"description": "Если вкладка использует камеру, микрофон или демонстрацию экрана, при переключении она закрепляется в боковой панели вместо плавающего окна.",
 				"keywords": "pip звонок боковая панель плавающее окно"
 			},
@@ -445,7 +446,8 @@
 				"title": "Очистить данные браузера",
 				"description": "История, cookie, кэш и данные сайтов за выбранный период.",
 				"keywords": "история cookie кэш удалить очистить",
-				"action": "Очистить данные браузера..."
+				"action": "Очистить данные браузера...",
+				"button": "Очистить..."
 			},
 			"loadUnpacked": {
 				"title": "Загрузить распакованное расширение",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Сочетания клавиш",
 				"description": "Измените любое сочетание или начните с сочетаний Arc.",
-				"keywords": "клавиатура сочетание клавиши команда"
+				"keywords": "клавиатура сочетание клавиши команда",
+				"action": "Изменить..."
 			},
 			"holdToQuit": {
 				"title": "Удерживайте сочетание выхода для выхода",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Cookie, учётные записи, история и расширения профиля будут удалены. Его пространства и вкладки останутся.",
 			"moveSpaces": "Переместить {spaces} в",
 			"moveTarget": "Профиль для переноса пространств",
-			"removeNamed": "Удалить {name}"
+			"removeNamed": "Удалить {name}",
+			"agentsRowDetail": "Работают в одноразовом профиле, который стирается после каждого сеанса."
 		},
 		"blockerSites": {
 			"emptyTitle": "Блокировка работает на всех сайтах",
@@ -802,7 +806,8 @@
 			"moveUp": "Выше",
 			"moveDown": "Ниже",
 			"delete": "Удалить правило",
-			"emptyPattern": "Укажите домен или текст для сопоставления."
+			"emptyPattern": "Укажите домен или текст для сопоставления.",
+			"hint": "Решает первое подходящее правило"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Поиск сочетаний",
@@ -869,7 +874,8 @@
 			"addTitle": "Добавить команду",
 			"editTitle": "Изменить команду",
 			"add": "Добавить"
-		}
+		},
+		"downloadsFolderOther": "Другая..."
 	},
 	"nav": {
 		"navigationControls": "Навигация",
@@ -1261,22 +1267,13 @@
 		"installed": "Установленные"
 	},
 	"commandBar": {
-		"hintPeek": "Быстрый просмотр",
-		"hintCopyLink": "Скопировать ссылку",
-		"hintCloseTab": "Закрыть вкладку",
 		"hintMove": "Переместить",
 		"sectionSpaces": "Пространства",
 		"switchToSpace": "Перейти в {name}",
 		"moveTabToSpace": "Переместить вкладку в {name}",
-		"sectionMoveTab": "Переместить вкладку в пространство",
-		"placeholderMove": "В какое пространство переместить вкладку?",
-		"scopeAll": "Всё",
+		"placeholderMove": "Выберите пространство",
 		"inputLabel": "Поиск или ввод адреса",
 		"resultsLabel": "Подсказки",
-		"scopeActions": "Действия",
-		"scopeTerminal": "Терминал",
-		"placeholderTerminal": "Выполнить команду оболочки",
-		"emptyTitleTerminal": "Терминал",
 		"emptySubtitleTerminal": "Введите команду. Enter запустит её в новой вкладке терминала.",
 		"sectionTerminal": "Терминал",
 		"sectionTerminals": "Терминалы",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "Из истории оболочки",
 		"terminalProgram": "Программа",
 		"hintRun": "Запустить",
-		"hintSplit": "Разделить",
-		"splitFull": "Разделённый вид заполнен (панелей: {count})",
-		"scopeTabs": "Вкладки",
-		"scopeBookmarks": "Закладки",
-		"scopeHistory": "История",
-		"scopeArchive": "В архиве",
-		"placeholderArchive": "Поиск в архиве вкладок...",
-		"emptyTitleArchive": "Архив",
-		"emptySubtitleArchive": "Сюда попадают неактивные незакреплённые вкладки и вкладки после очистки.",
 		"sectionArchivedTabs": "Архив вкладок",
 		"archivedAgo": "В архиве с {when}",
 		"showAllHistory": "Все результаты в истории",
 		"clearArchive": "Очистить архив",
-		"placeholderAction": "Поиск действий",
-		"placeholderTab": "Поиск открытых вкладок...",
-		"placeholderBookmark": "Поиск закладок в этом пространстве...",
-		"placeholderHistory": "Поиск в истории...",
-		"placeholderAll": "Поиск вкладок, истории, закладок, действий или ввод URL...",
+		"placeholderAll": "Поиск, адрес или > команда",
 		"emptyTitleNoMatches": "Нет совпадений",
-		"emptyTitleAction": "Быстрые действия",
-		"emptyTitleTab": "Открытые вкладки",
-		"emptyTitleBookmark": "Закладки",
-		"emptyTitleHistory": "Недавняя история",
-		"emptyTitleAll": "Начните вводить",
-		"emptySubtitleNoMatches": "Попробуйте другой запрос или расширьте область поиска.",
-		"emptySubtitleAction": "Используйте : для действий.",
-		"emptySubtitleTab": "Используйте @ для перехода между вкладками.",
-		"emptySubtitleBookmark": "Используйте # для закладок этого пространства.",
-		"emptySubtitleHistory": "Используйте / для истории.",
-		"emptySubtitleAll": "Используйте : > @ # / < для выбора области поиска.",
-		"hintNewTab": "Новая вкладка",
-		"hintComplete": "Дополнить",
-		"sectionQuickActions": "Быстрые действия",
 		"sectionActions": "Действия",
+		"sectionRecent": "Недавние",
 		"sectionOpenTabs": "Открытые вкладки",
 		"sectionBookmarks": "Закладки",
 		"sectionRecentHistory": "Недавняя история",
 		"sectionFrequentSites": "Часто посещаемые сайты",
 		"sectionRecentConversations": "Недавние беседы",
 		"sectionHistory": "История",
-		"sectionSwitchToTab": "Перейти к вкладке",
-		"sectionGoTo": "Перейти",
 		"sectionSearchWeb": "Поиск в интернете",
 		"sectionSuggestions": "Подсказки",
-		"subtitleCurrentSpace": "Текущее пространство",
-		"subtitleLatestVisits": "Последние посещения",
-		"subtitleContinue": "Продолжите с того же места",
-		"subtitleCommonCommands": "Основные команды браузера",
-		"subtitleDirectNavigation": "Прямой переход",
-		"subtitleExactCommand": "Точное совпадение команды",
-		"subtitleDefaultEngine": "Поисковик по умолчанию",
 		"hintSwitch": "Перейти",
 		"agentWaiting": "Ждёт вас: {request}",
 		"agentWorking": "Работает",
 		"hintOpen": "Открыть",
-		"hintGo": "Перейти",
+		"openAddress": "Открыть адрес",
+		"moveTab": "Переместить вкладку",
 		"hintSearch": "Найти",
-		"openUrl": "Открыть {url}",
-		"searchFor": "Найти «{query}»",
 		"actions": {
 			"createTab": "Новая вкладка",
 			"createTabDesc": "Открыть новую вкладку браузера",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "Показать текущую страницу как текст или вернуться к странице",
 			"copyPageURL": "Скопировать URL страницы",
 			"copyPageURLDesc": "Скопировать адрес текущей страницы",
+			"moveActiveTab": "Переместить вкладку в пространство",
+			"moveActiveTabDesc": "Переместить текущую вкладку в другое пространство",
+			"askAgent": "Спросить агента",
+			"askAgentDesc": "Начать разговор с агентом",
 			"togglePinActiveTab": "Закрепить или открепить вкладку",
 			"togglePinActiveTabDesc": "Закрепить текущую вкладку или открепить, если она закреплена",
 			"duplicateActiveTab": "Дублировать вкладку",
@@ -1449,6 +1414,7 @@
 		"recordSession": "Записать сеанс",
 		"stopRecording": "Остановить запись",
 		"refresh": "Обновить",
+		"openLog": "Открыть журнал",
 		"bootLabel": "до готовности интерфейса",
 		"launchedAt": "Запущен {date}",
 		"slowestHint": "Самый медленный этап выделен.",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "Использование памяти",
 		"tabsCount": "{count, plural, one{# вкладка} few{# вкладки} many{# вкладок} other{# вкладки}}",
 		"cpu": "ЦП {value}",
-		"others": "{count, plural, one{Ещё #} few{Ещё #} many{Ещё #} other{Ещё #}}",
+		"columnTab": "Вкладка",
+		"columnProcess": "Процесс",
+		"columnMemory": "Память",
+		"columnCPU": "ЦП",
 		"reclaim": "{count, plural, one{# скрытая вкладка использует {size}} few{# скрытые вкладки используют {size}} many{# скрытых вкладок используют {size}} other{# скрытой вкладки использует {size}}}",
 		"reclaimNoSize": "{count, plural, one{В памяти остаётся # скрытая вкладка} few{В памяти остаются # скрытые вкладки} many{В памяти остаются # скрытых вкладок} other{В памяти остаётся # скрытой вкладки}}",
 		"sleep": "Выгрузить",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{общий процесс; других вкладок: #} few{общий процесс; других вкладок: #} many{общий процесс; других вкладок: #} other{общий процесс; других вкладок: #}}",
 		"pid": "PID {pid}",
 		"focus": "Показать",
-		"details": "Показать подробности",
 		"reload": "Перезагрузить",
 		"terminate": "Завершить принудительно",
 		"untitledTab": "Без названия",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "Изменено",
 		"title": "Флаги WebKit",
 		"resetTitle": "Изменённые флаги",
-		"reloadNote": "Перезагрузите страницу, чтобы изменение вступило в силу"
+		"reloadNote": "Перезагрузите страницу, чтобы изменение вступило в силу",
+		"changedCount": "{count, plural, other{Изменено: #}}"
 	},
 	"little": {
 		"openIn": "Открыть в {space}",
@@ -1532,7 +1501,6 @@
 		"copyLink": "Скопировать ссылку",
 		"linkCopied": "Ссылка скопирована",
 		"placeholder": "Поиск или адрес...",
-		"emptyTitle": "Найдите в интернете или введите адрес",
 		"emptySubtitle": "Введите /, чтобы искать по посещённым страницам."
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "Использовать пароль"
 	},
 	"pageHang": {
+		"stuck": "Не отвечает {seconds} с",
 		"title": "{host} не отвечает",
 		"message": "Можно подождать или перезагрузить страницу. Остальные вкладки продолжают работать.",
-		"stuckFor": "Нет ответа {seconds} с. Остальные вкладки продолжают работать.",
 		"reload": "Перезагрузить",
 		"wait": "Подождать",
 		"closeTab": "Закрыть вкладку",
@@ -1595,8 +1563,10 @@
 		"degraded": "Не удалось восстановить вкладки пространства {name}. Резервная копия сохранена."
 	},
 	"tabShare": {
+		"youreSharing": "Вы показываете {title}",
+		"sharedWith": "Показывается в {host}",
+		"stop": "Остановить",
 		"title": "{origin} запрашивает демонстрацию вкладки",
-		"pickTab": "Выберите вкладку для демонстрации",
 		"search": "Поиск вкладок",
 		"suggested": "Рекомендуемые",
 		"currentSpace": "Текущее пространство",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "Переместить в другое пространство"
 	},
 	"errorPage": {
+		"riskPrompt": "Понимаете риск?",
+		"details": "Сведения",
 		"serverNotFound": "Сервер не найден",
 		"timedOut": "Время ожидания соединения истекло",
 		"noInternet": "Нет подключения к интернету",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "Расширения для переустановки",
 			"run": "Импортировать",
-			"summary": "Импортирует: {list}.",
-			"change": "Изменить",
-			"item": {
-				"bookmarks": "закладки",
-				"tabs": "открытые вкладки",
-				"history": "историю",
-				"cookies": "ваши входы на сайты",
-				"extensions": "расширения"
-			},
 			"running": "Импорт..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "Тёмная",
 			"tabs": "Вкладки",
 			"color": "Цвет",
-			"essentials": "Главное",
-			"look": "Внешний вид"
+			"essentials": "Главное"
 		},
 		"essentials": {
 			"blocker": "Блокировать рекламу и трекеры",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Добро пожаловать в Lilo.",
-			"imported": "Ваши данные уже здесь: {list}.",
-			"agents": "Ваши агенты могут подключаться к Lilo.",
-			"done": "Готово"
+			"agents": "Ваши агенты могут подключаться к Lilo."
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "Из терминалов",
 		"searchResults": "Результаты поиска",
 		"dayPages": "{count, plural, one{# страница} few{# страницы} many{# страниц} other{# страницы}}",
+		"morePages": "{count, plural, one{ещё # страница} few{ещё # страницы} many{ещё # страниц} other{ещё # страницы}}",
 		"daySites": "{count, plural, one{# сайт} few{# сайта} many{# сайтов} other{# сайта}}",
 		"openInNewTab": "Открыть в новой вкладке",
 		"selected": "{count, plural, one{Выбрано: #} few{Выбрано: #} many{Выбрано: #} other{Выбрано: #}}",
@@ -2795,6 +2756,8 @@
 			"restore": "Восстановить",
 			"undo": "Отменить",
 			"undone": "Отменено",
+			"showChanges": "Показать изменения",
+			"hideChanges": "Скрыть",
 			"moreLines": "{count, plural, one{Ещё # строка} few{Ещё # строки} many{Ещё # строк} other{Ещё # строки}}",
 			"plan": "План",
 			"planProgress": "{done}/{total}",

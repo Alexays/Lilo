@@ -158,31 +158,19 @@
     gap: 8px;
     padding: 8px;
     border-radius: var(--radius-lg);
-    /* The deep, soft lift of the macOS screenshot thumbnail, over a hairline edge. */
-    box-shadow:
-      0 0 0 0.5px var(--float-border),
-      0 18px 40px -12px color-mix(in srgb, black 38%, transparent),
-      0 4px 12px color-mix(in srgb, black 12%, transparent);
+    box-shadow: var(--elev-2);
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
     transition:
-      transform var(--motion-duration-slow) var(--motion-ease-spring),
-      opacity var(--motion-duration-slow) var(--motion-ease-spring);
+      transform var(--motion-duration-overlay) var(--motion-ease-spring),
+      opacity var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .capture-card.swiping {
     transition: none;
   }
 
-  @media (prefers-color-scheme: dark) {
-    .capture-card {
-      box-shadow:
-        0 0 0 0.5px var(--float-border),
-        0 18px 44px -10px color-mix(in srgb, black 60%, transparent),
-        0 4px 12px color-mix(in srgb, black 30%, transparent);
-    }
-  }
 
   @media (prefers-reduced-motion: reduce) {
     .capture-card {
@@ -269,7 +257,7 @@
 
   /* Darker, so the label only gains contrast. */
   .action.primary:hover {
-    background: color-mix(in srgb, var(--edit-fill, var(--accent)) 88%, black);
+    background: color-mix(in srgb, var(--edit-fill, var(--accent)) 88%, var(--on-pastel));
   }
 
   .action.dismiss {

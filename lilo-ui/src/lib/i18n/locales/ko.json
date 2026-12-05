@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "검색 엔진",
 				"description": "검색 엔진과 키워드를 추가하거나 순서를 변경하고 제거합니다.",
-				"keywords": "사용자 지정 키워드 단축키 url"
+				"keywords": "사용자 지정 키워드 단축키 url",
+				"action": "관리..."
 			},
 			"askDownloadLocation": {
 				"title": "각 파일을 저장할 위치 묻기",
@@ -376,7 +377,7 @@
 				"keywords": "pip 비디오 통화 플로팅"
 			},
 			"dockCallsInSidebar": {
-				"title": "통화를 사이드바에 유지",
+				"title": "통화 표시 위치",
 				"description": "카메라, 마이크 또는 화면을 사용하는 탭을 벗어나면 플로팅 윈도우 대신 사이드바에 표시합니다.",
 				"keywords": "pip 고정 통화 사이드바 플로팅"
 			},
@@ -445,7 +446,8 @@
 				"title": "인터넷 사용 기록 지우기",
 				"description": "선택한 기간의 방문 기록, 쿠키, 캐시, 사이트 데이터.",
 				"keywords": "방문 기록 쿠키 캐시 삭제 지우기",
-				"action": "방문 기록 데이터 지우기..."
+				"action": "방문 기록 데이터 지우기...",
+				"button": "지우기..."
 			},
 			"loadUnpacked": {
 				"title": "압축 해제된 확장 프로그램 로드",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "키보드 단축키",
 				"description": "모든 단축키를 변경하거나 Arc의 단축키로 시작할 수 있습니다.",
-				"keywords": "키보드 단축키 키 명령"
+				"keywords": "키보드 단축키 키 명령",
+				"action": "편집..."
 			},
 			"holdToQuit": {
 				"title": "종료 단축키를 길게 눌러 종료",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "이 프로필의 쿠키, 로그인, 방문 기록, 확장 프로그램이 삭제됩니다. 스페이스와 탭은 유지됩니다.",
 			"moveSpaces": "{spaces} 이동 위치",
 			"moveTarget": "스페이스를 받을 프로필",
-			"removeNamed": "{name} 제거"
+			"removeNamed": "{name} 제거",
+			"agentsRowDetail": "세션마다 지워지는 일회용 프로필에서 작업합니다."
 		},
 		"blockerSites": {
 			"emptyTitle": "모든 사이트에서 차단 중",
@@ -802,7 +806,8 @@
 			"moveUp": "위로 이동",
 			"moveDown": "아래로 이동",
 			"delete": "규칙 삭제",
-			"emptyPattern": "규칙에는 일치시킬 호스트나 텍스트가 필요합니다."
+			"emptyPattern": "규칙에는 일치시킬 호스트나 텍스트가 필요합니다.",
+			"hint": "처음 일치하는 규칙이 적용됩니다"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "단축키 검색",
@@ -869,7 +874,8 @@
 			"addTitle": "명령 추가",
 			"editTitle": "명령 편집",
 			"add": "추가"
-		}
+		},
+		"downloadsFolderOther": "기타..."
 	},
 	"nav": {
 		"navigationControls": "탐색 제어",
@@ -1261,22 +1267,13 @@
 		"installed": "설치됨"
 	},
 	"commandBar": {
-		"hintPeek": "미리보기",
-		"hintCopyLink": "링크 복사",
-		"hintCloseTab": "탭 닫기",
 		"hintMove": "이동",
 		"sectionSpaces": "스페이스",
 		"switchToSpace": "{name}(으)로 전환",
 		"moveTabToSpace": "탭을 {name}(으)로 이동",
-		"sectionMoveTab": "탭을 스페이스로 이동",
-		"placeholderMove": "탭을 어느 스페이스로 이동하겠습니까?",
-		"scopeAll": "전체",
+		"placeholderMove": "스페이스 선택",
 		"inputLabel": "검색 또는 주소 입력",
 		"resultsLabel": "제안",
-		"scopeActions": "동작",
-		"scopeTerminal": "터미널",
-		"placeholderTerminal": "셸 명령 실행",
-		"emptyTitleTerminal": "터미널",
 		"emptySubtitleTerminal": "명령을 입력하고 Enter를 누르면 새 터미널 탭에서 실행됩니다.",
 		"sectionTerminal": "터미널",
 		"sectionTerminals": "터미널",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "셸 기록에서 가져옴",
 		"terminalProgram": "프로그램",
 		"hintRun": "실행",
-		"hintSplit": "분할",
-		"splitFull": "분할 보기가 가득 찼습니다(패널: {count})",
-		"scopeTabs": "탭",
-		"scopeBookmarks": "책갈피",
-		"scopeHistory": "방문 기록",
-		"scopeArchive": "보관됨",
-		"placeholderArchive": "보관된 탭 검색...",
-		"emptyTitleArchive": "보관함",
-		"emptySubtitleArchive": "사용하지 않거나 지운 고정되지 않은 탭이 여기에 보관됩니다.",
 		"sectionArchivedTabs": "보관된 탭",
 		"archivedAgo": "보관한 시간: {when}",
 		"showAllHistory": "방문 기록에서 모든 결과 보기",
 		"clearArchive": "보관함 비우기",
-		"placeholderAction": "동작 검색",
-		"placeholderTab": "열린 탭 검색...",
-		"placeholderBookmark": "이 스페이스의 책갈피 검색...",
-		"placeholderHistory": "방문 기록 검색...",
-		"placeholderAll": "탭, 방문 기록, 책갈피, 동작 검색 또는 URL 입력...",
+		"placeholderAll": "검색, 주소 입력 또는 > 명령",
 		"emptyTitleNoMatches": "일치 항목 없음",
-		"emptyTitleAction": "빠른 동작",
-		"emptyTitleTab": "열린 탭",
-		"emptyTitleBookmark": "책갈피",
-		"emptyTitleHistory": "최근 방문 기록",
-		"emptyTitleAll": "입력 시작",
-		"emptySubtitleNoMatches": "다른 검색어를 사용하거나 검색 범위를 넓혀 보세요.",
-		"emptySubtitleAction": ": 기호로 동작을 검색하세요.",
-		"emptySubtitleTab": "@ 기호로 탭을 전환하세요.",
-		"emptySubtitleBookmark": "# 기호로 이 스페이스의 책갈피를 검색하세요.",
-		"emptySubtitleHistory": "/ 기호로 방문 기록을 검색하세요.",
-		"emptySubtitleAll": ": > @ # / < 기호로 범위를 선택하세요.",
-		"hintNewTab": "새 탭",
-		"hintComplete": "완성",
-		"sectionQuickActions": "빠른 동작",
 		"sectionActions": "동작",
+		"sectionRecent": "최근",
 		"sectionOpenTabs": "열린 탭",
 		"sectionBookmarks": "책갈피",
 		"sectionRecentHistory": "최근 방문 기록",
 		"sectionFrequentSites": "자주 방문한 사이트",
 		"sectionRecentConversations": "최근 대화",
 		"sectionHistory": "방문 기록",
-		"sectionSwitchToTab": "탭으로 전환",
-		"sectionGoTo": "이동",
 		"sectionSearchWeb": "웹 검색",
 		"sectionSuggestions": "제안",
-		"subtitleCurrentSpace": "현재 스페이스",
-		"subtitleLatestVisits": "최근 방문",
-		"subtitleContinue": "이어서 작업하기",
-		"subtitleCommonCommands": "자주 쓰는 브라우저 명령",
-		"subtitleDirectNavigation": "바로 이동",
-		"subtitleExactCommand": "정확히 일치하는 명령",
-		"subtitleDefaultEngine": "기본 검색 엔진",
 		"hintSwitch": "전환",
 		"agentWaiting": "확인 필요: {request}",
 		"agentWorking": "작업 중",
 		"hintOpen": "열기",
-		"hintGo": "이동",
+		"openAddress": "주소 열기",
+		"moveTab": "탭 이동",
 		"hintSearch": "검색",
-		"openUrl": "{url} 열기",
-		"searchFor": "‘{query}’ 검색",
 		"actions": {
 			"createTab": "새 탭",
 			"createTabDesc": "새 브라우저 탭 열기",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "현재 페이지를 일반 텍스트로 표시하거나 원래 페이지로 돌아가기",
 			"copyPageURL": "페이지 URL 복사",
 			"copyPageURLDesc": "현재 페이지의 주소 복사",
+			"moveActiveTab": "탭을 스페이스로 이동",
+			"moveActiveTabDesc": "현재 탭을 다른 스페이스로 이동",
+			"askAgent": "에이전트에게 묻기",
+			"askAgentDesc": "에이전트와 대화 시작",
 			"togglePinActiveTab": "탭 고정 또는 고정 해제",
 			"togglePinActiveTabDesc": "현재 탭을 고정하거나 고정된 탭을 해제",
 			"duplicateActiveTab": "탭 복제",
@@ -1449,6 +1414,7 @@
 		"recordSession": "세션 기록",
 		"stopRecording": "기록 중단",
 		"refresh": "새로고침",
+		"openLog": "로그 열기",
 		"bootLabel": "인터페이스가 준비될 때까지",
 		"launchedAt": "실행 시각: {date}",
 		"slowestHint": "가장 오래 걸린 단계가 강조 표시됩니다.",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "메모리 사용량",
 		"tabsCount": "{count, plural, one{탭 #개} other{탭 #개}}",
 		"cpu": "CPU {value}",
-		"others": "{count, plural, one{기타 #개} other{기타 #개}}",
+		"columnTab": "탭",
+		"columnProcess": "프로세스",
+		"columnMemory": "메모리",
+		"columnCPU": "CPU",
 		"reclaim": "{count, plural, one{숨겨진 탭 #개가 {size} 사용 중} other{숨겨진 탭 #개가 {size} 사용 중}}",
 		"reclaimNoSize": "{count, plural, one{숨겨진 탭 #개가 아직 로드되어 있음} other{숨겨진 탭 #개가 아직 로드되어 있음}}",
 		"sleep": "잠자기로 전환",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{다른 탭 #개와 공유} other{다른 탭 #개와 공유}}",
 		"pid": "PID {pid}",
 		"focus": "보기",
-		"details": "세부 정보 보기",
 		"reload": "새로고침",
 		"terminate": "강제 종료",
 		"untitledTab": "제목 없음",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "변경됨",
 		"title": "WebKit 플래그",
 		"resetTitle": "변경된 플래그",
-		"reloadNote": "변경 사항을 적용하려면 페이지를 새로 고치세요"
+		"reloadNote": "변경 사항을 적용하려면 페이지를 새로 고치세요",
+		"changedCount": "{count, plural, other{#개 변경됨}}"
 	},
 	"little": {
 		"openIn": "{space}에서 열기",
@@ -1532,7 +1501,6 @@
 		"copyLink": "링크 복사",
 		"linkCopied": "링크를 복사했습니다",
 		"placeholder": "검색하거나 URL 입력...",
-		"emptyTitle": "웹을 검색하거나 URL을 입력하세요",
 		"emptySubtitle": "/ 를 입력하면 방문한 페이지를 검색합니다."
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "암호 사용"
 	},
 	"pageHang": {
+		"stuck": "{seconds}초째 멈춤",
 		"title": "{host} 응답 없음",
 		"message": "기다리거나 새로고침할 수 있습니다. 다른 탭은 계속 사용할 수 있습니다.",
-		"stuckFor": "{seconds}초 동안 응답하지 않습니다. 다른 탭은 계속 사용할 수 있습니다.",
 		"reload": "새로고침",
 		"wait": "기다리기",
 		"closeTab": "탭 닫기",
@@ -1595,8 +1563,10 @@
 		"degraded": "{name} 스페이스의 탭을 복원할 수 없습니다. 백업 사본은 보관했습니다."
 	},
 	"tabShare": {
+		"youreSharing": "{title} 공유 중",
+		"sharedWith": "{host}와 공유 중",
+		"stop": "중단",
 		"title": "{origin}에서 탭을 공유하려고 합니다",
-		"pickTab": "공유할 탭 선택",
 		"noTabs": "공유할 열린 탭 없음",
 		"shareSystem": "윈도우 또는 화면...",
 		"search": "탭 검색",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "다른 스페이스로 이동"
 	},
 	"errorPage": {
+		"riskPrompt": "위험을 이해하셨나요?",
+		"details": "세부사항",
 		"serverNotFound": "서버를 찾을 수 없음",
 		"timedOut": "연결 시간 초과",
 		"noInternet": "인터넷 연결 없음",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "다시 설치할 확장 프로그램",
 			"run": "가져오기",
-			"summary": "{list}을(를) 가져옵니다.",
-			"change": "변경",
-			"item": {
-				"bookmarks": "북마크",
-				"tabs": "열린 탭",
-				"history": "방문 기록",
-				"cookies": "사이트 로그인 상태",
-				"extensions": "확장 프로그램"
-			},
 			"running": "가져오는 중..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "다크",
 			"tabs": "탭",
 			"color": "색상",
-			"essentials": "기본 설정",
-			"look": "모양"
+			"essentials": "기본 설정"
 		},
 		"essentials": {
 			"blocker": "광고 및 추적기 차단",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Lilo에 오신 것을 환영합니다.",
-			"imported": "데이터를 가져왔습니다: {list}.",
-			"agents": "이제 에이전트를 연결할 수 있습니다.",
-			"done": "완료"
+			"agents": "이제 에이전트를 연결할 수 있습니다."
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "터미널에서",
 		"searchResults": "검색 결과",
 		"dayPages": "{count, plural, one{#개 페이지} other{#개 페이지}}",
+		"morePages": "{count, plural, one{#개 페이지 더 보기} other{#개 페이지 더 보기}}",
 		"daySites": "{count, plural, one{#개 사이트} other{#개 사이트}}",
 		"openInNewTab": "새 탭에서 열기",
 		"selected": "{count, plural, one{#개 선택됨} other{#개 선택됨}}",
@@ -2795,6 +2756,8 @@
 			"restore": "복원",
 			"undo": "실행 취소",
 			"undone": "취소됨",
+			"showChanges": "변경사항 보기",
+			"hideChanges": "숨기기",
 			"moreLines": "{count, plural, one{#줄 더} other{#줄 더}}",
 			"plan": "계획",
 			"planProgress": "{done}/{total}",

@@ -1,7 +1,5 @@
 // Agent conversations as split panes: the conversation draws in the chrome overlay over the frame
-// the host reports, and registers its pane as a `conversation-<tabId>` zone the host's router turns
-// back into pane presses (click-to-focus). The sidebar's conversation row stays clickable at
-// every sidebar width.
+// the host reports. The sidebar's conversation row stays clickable at every sidebar width.
 import { expect, test, type Page } from "@playwright/test";
 import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld, SPACE_1 } from "./fixtures";
@@ -71,18 +69,6 @@ function agentTab(id: string, spaceId: string) {
 	return tab(id, spaceId, { title: "Summarize", url: "", kind: "agent", agentId: "codex-acp" } as never);
 }
 
-async function reportedZones(page: Page): Promise<Record<string, { x: number; y: number; width: number; height: number }>> {
-	const commands = await sentCommands(page);
-	const zones: Record<string, { x: number; y: number; width: number; height: number }> = {};
-	for (const command of commands) {
-		if (command.action !== "registerInteractiveZones") continue;
-		for (const zone of (command.payload as { zones: { id: string; x: number; y: number; width: number; height: number }[] }).zones) {
-			zones[zone.id] = { x: zone.x, y: zone.y, width: zone.width, height: zone.height };
-		}
-	}
-	return zones;
-}
-
 test("a web tab split with an agent tab draws the conversation over its own half", async ({ page }) => {
 	const world = splitWorld();
 	world.tabsBySpace[SPACE_1].push(agentTab("tab-agent", SPACE_1));
@@ -115,12 +101,6 @@ test("a web tab split with an agent tab draws the conversation over its own half
 	expect(box.y).toBeCloseTo(root.y, 0);
 	expect(box.width).toBeCloseTo(root.width / 2, 0);
 	expect(box.height).toBeCloseTo(root.height, 0);
-
-	// The zone id carries the tab id: the host resolves pane presses back through it.
-	const zone = (await reportedZones(page))["conversation-tab-agent"];
-	expect(zone).toBeDefined();
-	expect(zone.x).toBeCloseTo(box.x, 0);
-	expect(zone.width).toBeCloseTo(box.width, 0);
 });
 
 test("a split of two agent tabs draws both conversations", async ({ page }) => {
@@ -158,10 +138,6 @@ test("a split of two agent tabs draws both conversations", async ({ page }) => {
 	const [left, right] = [await conversations.nth(0).boundingBox(), await conversations.nth(1).boundingBox()];
 	expect(left!.x).toBeLessThan(right!.x);
 	expect(left!.width).toBeCloseTo(right!.width, 0);
-
-	const zones = await reportedZones(page);
-	expect(zones["conversation-tab-agent-a"]).toBeDefined();
-	expect(zones["conversation-tab-agent-b"]).toBeDefined();
 });
 
 test("the sidebar's conversation row works at its default and narrow widths", async ({ page }) => {

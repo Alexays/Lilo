@@ -80,10 +80,11 @@ function processes(spaceId: string) {
 
 function startupMetrics() {
 	const launched = at(0, 9, 2) / 1000;
-	const mark = (id: string, event: string, totalMilliseconds: number) => ({ id, event, timestamp: launched + totalMilliseconds / 1000, totalMilliseconds });
+	const mark = (id: string, event: string, totalMilliseconds: number, deltaMilliseconds: number) =>
+		({ id, event, timestamp: launched + totalMilliseconds / 1000, totalMilliseconds, deltaMilliseconds });
 	return {
 		summary: { bootDurationMilliseconds: 840 },
-		marks: [mark("m1", "launch", 120), mark("m2", "windowShown", 300), mark("m3", "chromeReady", 540), mark("m4", "firstPaint", 840)],
+		marks: [mark("m1", "launch", 120, 120), mark("m2", "windowShown", 300, 180), mark("m3", "chromeReady", 540, 240), mark("m4", "firstPaint", 840, 300)],
 		traces: [],
 		lifecycleDiagnostics: {
 			trackedSpaceCount: 3, activeSpaceEngineCount: 5, hiddenSpaceEngineCount: 2, totalLiveEngineCount: 7, restoringTabCount: 0,

@@ -57,24 +57,6 @@ test("Escape on the intro skips it, as its hint says, and leaves the setup to re
 	await expect(page.locator(".pill")).toBeVisible();
 });
 
-test.describe("in dark mode", () => {
-	test.use({ colorScheme: "dark" });
-
-	test("the usage previews draw the window in the dark sidebar's own color", async ({ page }) => {
-		await bootOnboarding(page, 1);
-		const frame = await page.locator(".pv").first().evaluate((el) => getComputedStyle(el).backgroundColor);
-		const sidebar = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--sidebar-bg").trim());
-		expect(frame).toBe(await page.evaluate((color) => {
-			const probe = document.createElement("span");
-			probe.style.color = color;
-			document.body.appendChild(probe);
-			const value = getComputedStyle(probe).color;
-			probe.remove();
-			return value;
-		}, sidebar));
-	});
-});
-
 const extensions = Array.from({ length: 18 }, (_, i) => ({ id: `ext-${i}`, name: `Extension ${i + 1}` }));
 const chromeSource = {
 	id: "chrome", name: "Chrome", family: "chromium", iconDataURL: "", needsFullDiskAccess: false,
@@ -83,14 +65,6 @@ const chromeSource = {
 		{ id: "Profile 2", name: "Travail", kinds: ["bookmarks"], extensions: [] },
 	],
 };
-
-const importedEverything = [
-	{ sourceId: "chrome", profileId: "Profile 1", kind: "bookmarks", imported: 1 },
-	{ sourceId: "chrome", profileId: "Profile 1", kind: "tabs", imported: 3 },
-	{ sourceId: "chrome", profileId: "Profile 1", kind: "history", imported: 2 },
-	{ sourceId: "chrome", profileId: "Profile 1", kind: "cookies", imported: 40 },
-	{ sourceId: "chrome", profileId: "Profile 1", kind: "extensions", imported: 1 },
-];
 
 test("a browser Lilo may not read is one button that opens Full Disk Access, with nothing else to read", async ({ page }) => {
 	await bootOnboarding(page, 2);
@@ -144,10 +118,8 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 640
 			await bootOnboarding(page, 2);
 			await receive(page, { event: "importSourcesLoaded", sources: [chromeSource] });
 			const screen = page.locator(".onb");
-			await screen.getByRole("button", { name: "Change" }).click();
 			await screen.getByRole("checkbox", { name: "Travail" }).check();
 			await expect(screen.getByRole("checkbox", { name: "Extension 18" })).toBeAttached();
-			await screen.getByRole("button", { name: "Choose" }).click();
 
 			await expect(screen.locator("h2")).toBeInViewport({ ratio: 1 });
 			await expect(screen.locator(".ob-foot .ob-btn.primary")).toBeInViewport({ ratio: 1 });
@@ -155,9 +127,8 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 640
 			await expect.poll(() => body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 
 			// The keyboard reaches the last password manager, which scrolls into view above the fixed buttons.
+			await screen.getByRole("button", { name: /Your passwords/ }).click();
 			const last = screen.getByRole("button", { name: "Add KeePassXC" });
-			// The list slides open first: focus scrolls to where the button ends up.
-			await expect.poll(() => screen.locator(".managers").evaluate((el) => el.getAnimations().length)).toBe(0);
 			await last.focus();
 			await expect(last).toBeInViewport({ ratio: 1 });
 			await expect(screen.locator(".ob-foot .ob-btn.primary")).toBeInViewport({ ratio: 1 });
@@ -169,7 +140,7 @@ test("finishing the onboarding leaves the default-browser invite closed", async 
 	await bootOnboarding(page, 3);
 	await receive(page, { event: "defaultBrowserStatusLoaded", isDefault: false, shouldInvite: true });
 	await page.locator(".onb .ob-foot .ob-btn.primary").click();
-	await page.locator(".toast button").click();
+	await page.locator(".tip-close").click();
 
 	await expect(page.locator(".toast")).toHaveCount(0);
 	await expect(page.locator(".url-drawer")).toHaveCount(0);
@@ -220,23 +191,6 @@ test.describe("in French", () => {
 
 		const spaced = (text: string | null) => (text ?? "").replace(/\s/g, " ");
 		expect(spaced(await page.locator(".note.done").textContent())).toContain("12 345 pages d'historique");
-		await page.locator(".onb .ob-foot .ob-btn.primary").click();
-		await receive(page, { event: "onboardingState", show: true, step: 3, usage: "browse" });
-		await page.locator(".onb .ob-foot .ob-btn.primary").click();
-		expect(spaced(await page.locator(".toast span").textContent())).toContain("12 345 pages");
-	});
-
-	test("the arrival names what came over, each count in its own plural", async ({ page }) => {
-		await bootOnboarding(page, 2);
-		await receive(page, { event: "importSourcesLoaded", sources: [chromeSource] });
-		await page.locator(".onb .ob-foot .ob-btn.primary").click();
-		await receive(page, { event: "importFinished", summary: importedEverything });
-		await receive(page, { event: "onboardingState", show: true, step: 3, usage: "browse" });
-		await page.locator(".onb .ob-foot .ob-btn.primary").click();
-
-		const text = "Bienvenue dans Lilo. Vos affaires sont là : 1 favori, 3 onglets ouverts, 2 pages d'historique et 1 extension.";
-		await expect(page.locator(".toast span")).toHaveText(text);
-		await expect(page.locator(".live-announcer")).toHaveText(text);
 	});
 
 	test("the intro names the Return key as a French Mac does", async ({ page }) => {
@@ -278,26 +232,26 @@ test.describe("at the window's minimum size", () => {
 	test("the buttons stay at the foot of the window, under a body that scrolls", async ({ page }) => {
 		await bootOnboarding(page, 2);
 		const screen = page.locator(".onb");
-		await expect(screen.getByRole("heading", { name: "Your passwords" })).toBeAttached();
+		await expect(screen.getByRole("button", { name: /Your passwords/ })).toBeAttached();
 		await expect(screen.locator(".ob-foot .ob-btn").last()).toBeInViewport({ ratio: 1 });
 		await expect(screen.locator(".ob-foot .ob-btn").first()).toBeInViewport({ ratio: 1 });
 	});
 
-	test("the arrival toast takes the width it has before wrapping", async ({ page }) => {
+	test("the arrival toast shows its whole text on one line", async ({ page }) => {
 		await bootOnboarding(page, 4, "develop");
 		await receive(page, { event: "settingsLoaded", settings: { agentControlEnabled: "true" } });
 		await page.locator(".onb .ob-foot .ob-btn.primary").click();
 
-		const text = page.locator(".toast span");
-		const lineHeight = await text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize) * 1.3);
-		expect((await text.boundingBox())!.height).toBeLessThanOrEqual(2 * lineHeight);
+		const toast = page.locator(".toast");
+		await expect(toast).toBeVisible();
+		expect(await toast.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 	});
 
 	test("the arrival toast stays inside the window", async ({ page }) => {
 		await bootOnboarding(page, 4, "develop");
 		await page.locator(".onb .ob-foot .ob-btn.primary").click();
 		const toast = page.locator(".toast");
-		await expect(toast.getByRole("button")).toBeInViewport({ ratio: 1 });
+		await expect(page.locator(".tip-close")).toBeInViewport({ ratio: 1 });
 		const box = (await toast.boundingBox())!;
 		expect(box.x + box.width).toBeLessThanOrEqual(600);
 	});
@@ -449,28 +403,11 @@ test("a failed import names its cause when it is known", async ({ page }) => {
 	await expect(note).toContainText("(History).");
 });
 
-test("the arrival sums up the import, sign-ins aside, and speaks the same words", async ({ page }) => {
+test("the password managers read as one grouped list: a manager per row, each description on one line", async ({ page }) => {
 	await bootOnboarding(page, 2);
-	await receive(page, { event: "importSourcesLoaded", sources: [chromeSource] });
-	await page.locator(".onb .ob-foot .ob-btn.primary").click();
-	await receive(page, { event: "importFinished", summary: [
-		...importedEverything,
-		{ sourceId: "chrome", profileId: "Profile 2", kind: "bookmarks", imported: 1233 },
-		{ sourceId: "chrome", profileId: "Profile 2", kind: "extensions", imported: 0, error: "other" },
-	] });
-	await receive(page, { event: "onboardingState", show: true, step: 3, usage: "browse" });
-	await page.locator(".onb .ob-foot .ob-btn.primary").click();
-
-	const text = "Welcome to Lilo. Your things are here: 1,234 bookmarks, 3 open tabs, 2 pages of history, and 1 extension.";
-	await expect(page.locator(".toast span")).toHaveText(text);
-	await expect(page.locator(".live-announcer")).toHaveText(text);
-});
-
-test("the password managers read as two grouped lists: a manager per row, each description on one line", async ({ page }) => {
-	await bootOnboarding(page, 2);
-	await page.getByRole("button", { name: "Choose" }).click();
-	const groups = page.locator(".managers .ob-group");
-	await expect(groups).toHaveCount(2);
+	await page.getByRole("button", { name: /Your passwords/ }).click();
+	const groups = page.locator(".ob-group.managers");
+	await expect(groups).toHaveCount(1);
 	await expect(groups.locator(".ob-row")).toHaveCount(7);
 	for (const group of await groups.all()) {
 		const boxes = await group.locator(".ob-row").evaluateAll((rows) => rows.map((row) => {
@@ -490,32 +427,17 @@ test("the password managers read as two grouped lists: a manager per row, each d
 test("each password manager shows its own icon, and its initial when the icon fails to load", async ({ page }) => {
 	await page.route("**/password-managers/nngceckbapebfimnlniiiahkandclblb.png", (route) => route.abort());
 	await bootOnboarding(page, 2);
-	await page.getByRole("button", { name: "Choose" }).click();
+	await page.getByRole("button", { name: /Your passwords/ }).click();
 	const rows = page.locator(".managers .ob-row");
 	await expect(rows).toHaveCount(7);
 	const bitwarden = rows.filter({ hasText: "Bitwarden" });
-	await expect(bitwarden.locator(".glyph")).toHaveText("B");
+	await expect(bitwarden.locator(".ob-tile > span")).toHaveText("B");
 	await expect(bitwarden.locator("img")).toHaveCount(0);
 
 	const others = rows.filter({ hasNotText: "Bitwarden" });
-	await expect(others.locator(".glyph")).toHaveCount(0);
-	await expect.poll(() => others.locator("img.logo").evaluateAll((images) => images.map((image) => (image as HTMLImageElement).naturalWidth)))
+	await expect(others.locator(".ob-tile > span")).toHaveCount(0);
+	await expect.poll(() => others.locator(".ob-tile img").evaluateAll((images) => images.map((image) => (image as HTMLImageElement).naturalWidth)))
 		.toEqual(Array(6).fill(60));
-});
-
-test("Your Lilo turns the full refresh rate off and on", async ({ page }) => {
-	await bootOnboarding(page, 3);
-	const row = page.locator(".ob-row").filter({ hasText: "Smoother scrolling" });
-	await expect(row.getByRole("checkbox")).toBeChecked();
-	await row.locator(".ui-toggle").click();
-	await expect(row.getByRole("checkbox")).not.toBeChecked();
-	expect((await sentCommands(page)).some((command) => command.action === "setSetting" && command.payload.key === "fullRefreshRate" && command.payload.value === "false")).toBe(true);
-});
-
-test("Your Lilo leaves out the refresh rate without a display above 60 Hz", async ({ page }) => {
-	await bootOnboarding(page, 3, "browse", false);
-	await expect(page.locator(".ob-row").filter({ hasText: "Open links in Lilo" })).toBeVisible();
-	await expect(page.locator(".ob-row").filter({ hasText: "Smoother scrolling" })).toHaveCount(0);
 });
 
 test("the essentials show one primary action: Use Lilo stays secondary to the screen's own button", async ({ page }) => {
@@ -564,8 +486,7 @@ test.describe("in French at the window's minimum size", () => {
 		await bootOnboarding(page, 2);
 		await receive(page, { event: "importSourcesLoaded", sources: [chromeSource, lockedSafari] });
 		const screen = page.locator(".onb");
-		await screen.getByRole("button", { name: "Modifier" }).click();
-		const chip = screen.getByRole("button", { name: "Historique" });
+		const chip = screen.getByRole("checkbox", { name: "Historique" });
 		await chip.scrollIntoViewIfNeeded();
 		await expect(chip).toBeInViewport({ ratio: 1 });
 		await expect(screen.getByRole("button", { name: /Safari.*Autoriser l'accès/ })).toBeVisible();
@@ -585,10 +506,9 @@ test("Your Lilo moves the real window and draws the chosen edge in its preview",
 	await expect(screen.locator(".win")).toHaveClass(/tabs-top/);
 });
 
-test("Your Lilo lays its look out as settings rows, the address among them moving the real window", async ({ page }) => {
+test("Your Lilo lays its look out as segmented controls, the address among them moving the real window", async ({ page }) => {
 	await bootOnboarding(page, 3);
 	const screen = page.locator(".onb");
-	await expect(screen.getByRole("heading", { name: "Look" })).toBeVisible();
 	for (const name of ["Tabs", "Address", "Theme", "Material"]) {
 		await expect(screen.getByRole("radiogroup", { name })).toBeVisible();
 	}
@@ -631,22 +551,19 @@ test("the preview paints the window in the sidebar's own derived color, with the
 test("after the onboarding, a tip shows once, the first time the person meets what it is about", async ({ page }) => {
 	await bootOnboarding(page, 3);
 	await page.locator(".onb .ob-foot .ob-btn.primary").click();
-	await page.locator(".toast button").click();
+	await page.locator(".tip-close").click();
 	const agentsSpace = { event: "agentActivity", clients: [], agentsSpaceIds: ["space-agents"], agentsProfileId: "", hiddenAgentsSpaceIds: [], isolatedSpaceIds: [], moods: {} };
 	await receive(page, agentsSpace);
 
 	await expect(page.locator(".tip")).toHaveText("Your agents open their tabs in the Agents Space.");
 	const seen = (await sentCommands(page)).filter((c) => c.action === "setSetting" && c.payload.key === "seenTips").map((c) => c.payload.value);
-	expect(seen.at(-1)).toBe("agents");
+	expect(seen.at(-1)).toBe("search,agents");
 });
 
-test("what the import takes reads as one sentence, its options open on Change", async ({ page }) => {
+test("what the import takes shows as checkboxes, every kind checked", async ({ page }) => {
 	await bootOnboarding(page, 2);
 	await receive(page, { event: "importSourcesLoaded", sources: [chromeSource] });
-	const screen = page.locator(".onb");
-	await expect(screen.locator(".summary")).toContainText("Imports bookmarks, open tabs, history, your sign-ins, and 18 extensions.");
-	await expect(screen.locator(".chip")).toHaveCount(0);
-
-	await screen.getByRole("button", { name: "Change" }).click();
-	await expect(screen.locator(".chip")).toHaveCount(5);
+	const kinds = page.locator(".onb").getByRole("group", { name: "What to import" }).getByRole("checkbox");
+	await expect(kinds).toHaveCount(5);
+	for (const kind of await kinds.all()) await expect(kind).toBeChecked();
 });

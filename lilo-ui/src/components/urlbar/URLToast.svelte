@@ -179,7 +179,7 @@
       {#if screenshotMenuOpen}
         <div
           id={screenshotMenuId}
-          class="screenshot-menu screenshot-menu-portal float-surface float-popover"
+          class="screenshot-menu screenshot-menu-portal float-surface menu"
           out:popoverOut
           role="menu"
           tabindex="-1"
@@ -203,7 +203,7 @@
             returnFocus: screenshotBtnEl ?? undefined,
           })}
         >
-          <button class="float-row screenshot-menu-item" role="menuitem" onclick={() => pickMode("full")}>
+          <button class="menu-item" role="menuitem" onclick={() => pickMode("full")}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
               <rect x="2.5" y="1.5" width="11" height="13" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
               <line x1="5" y1="5" x2="11" y2="5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
@@ -212,7 +212,7 @@
             </svg>
             {t("urlToast.fullPage")}
           </button>
-          <button class="float-row screenshot-menu-item" role="menuitem" onclick={() => pickMode("viewport")}>
+          <button class="menu-item" role="menuitem" onclick={() => pickMode("viewport")}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
               <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
               <path d="M1.5 6h13" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
@@ -221,8 +221,8 @@
             </svg>
             {t("urlToast.visibleArea")}
           </button>
-          <div class="screenshot-menu-separator"></div>
-          <button class="float-row screenshot-menu-item" role="menuitem" onclick={() => pickMode("region")}>
+          <div class="menu-separator"></div>
+          <button class="menu-item" role="menuitem" onclick={() => pickMode("region")}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
               <path d="M3 6V3.5A1 1 0 0 1 4 2.5h2M10 2.5h2A1 1 0 0 1 13 3.5V6M13 10v2.5A1 1 0 0 1 12 13.5H10M6 13.5H4A1 1 0 0 1 3 12.5V10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
             </svg>
@@ -288,7 +288,7 @@
     transform: translateY(-50%) translateX(8px) scale(0.94);
     transition:
       opacity var(--motion-duration-normal) ease,
-      transform var(--motion-duration-slow) var(--motion-ease-spring);
+      transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .url-blocker-btn {
@@ -392,7 +392,7 @@
   .lens {
     transform-box: fill-box;
     transform-origin: center;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .url-copy-btn:hover .link-half.end {
@@ -454,21 +454,14 @@
 
   .screenshot-menu {
     position: fixed;
-    min-width: 168px;
+    width: 180px;
+    margin-top: 6px;
     z-index: var(--z-popover);
-    gap: 2px;
     transform-origin: 100% 0;
   }
 
-  .screenshot-menu-item svg {
+  .screenshot-menu svg {
     flex: none;
-    color: var(--text-secondary);
-  }
-
-  .screenshot-menu-separator {
-    height: 1px;
-    background: var(--separator);
-    margin: 2px 8px;
   }
 
   @keyframes url-copy-button-pop {

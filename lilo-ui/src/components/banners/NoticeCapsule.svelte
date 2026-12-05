@@ -11,6 +11,7 @@
     getExtensionDebuggers,
   } from "../../stores/banners.svelte";
   import Icon from "../ui/Icon.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import UiButton from "../ui/UiButton.svelte";
 
   interface Notice {
@@ -62,9 +63,7 @@
 
 {#snippet close(notice: Notice)}
   {#if !notice.action}
-    <button class="notice-close" type="button" aria-label={t("common.close")} onclick={() => dismiss(notice)}>
-      <Icon name="close" size={14} />
-    </button>
+    <UiIconButton icon="close" size={24} label={t("common.close")} onclick={() => dismiss(notice)} />
   {/if}
 {/snippet}
 
@@ -125,30 +124,24 @@
     display: flex;
     flex-direction: column;
     max-width: 640px;
-    border-radius: var(--radius-chip);
+    border-radius: var(--radius-lg);
     color: var(--text-primary);
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-sm);
     /* The chrome lets clicks through to the page by default; the capsule takes its own. */
     pointer-events: auto;
-    animation: float-popover-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
+    animation: pop-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
   }
 
   .notice-capsule.open {
     min-width: min(480px, 100%);
-    border-radius: var(--radius-lg);
   }
 
   .notice-row {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     min-height: 40px;
-    padding: 4px 8px 4px 16px;
-  }
-
-  .notice-capsule.open .notice-row {
-    min-height: 44px;
-    padding: 8px 12px 8px 16px;
+    padding: 6px 6px 6px 14px;
   }
 
   .notice-row + .notice-row {
@@ -165,15 +158,17 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 24px;
-    padding: 0 10px;
+    height: 22px;
+    padding: 0 8px;
     border: 0;
     border-radius: var(--radius-chip);
     background: var(--bg-hover);
     color: var(--text-secondary);
     font-family: inherit;
     font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
     cursor: pointer;
+    transition: color var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
   .notice-capsule.open .notice-more {
@@ -189,33 +184,14 @@
     color: var(--text-primary);
   }
 
-  .notice-close {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-chip);
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-
-  .notice-close:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .notice-more:focus-visible,
-  .notice-close:focus-visible {
+  .notice-more:focus-visible {
     outline: var(--focus-outline);
+    outline-offset: 1px;
   }
 
   @media (prefers-reduced-motion: reduce) {
     .notice-capsule {
-      animation: notice-fade 150ms ease both !important;
+      animation: notice-fade var(--motion-duration-reduced) ease both !important;
     }
   }
 

@@ -111,6 +111,18 @@
   });
 </script>
 
+{#snippet header()}
+  <div class="tab-preview-header" class:has-favicon={!!preview!.favicon}>
+    <div class="tab-preview-title-row">
+      {#if preview!.favicon}
+        <img class="tab-preview-favicon" src={preview!.favicon} alt="" draggable="false" />
+      {/if}
+      <span class="tab-preview-title">{preview!.title}</span>
+    </div>
+    {#if displayURL}<span class="tab-preview-url">{displayURL}</span>{/if}
+  </div>
+{/snippet}
+
 {#if preview}
   <div
     class="tab-preview-card float-surface"
@@ -119,7 +131,6 @@
     class:glance
     class:grows-left={growsLeft}
     class:grows-up={growsUp}
-    class:resizing={!!dragSize}
     style={`left: ${placement.left}px; top: ${placement.top}px;${glance ? ` width: ${glanceSize.width}px; height: ${glanceSize.height}px;` : ""}`}
     bind:clientHeight={cardHeight}
     bind:clientWidth={cardWidth}
@@ -150,21 +161,8 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="tab-glance-resize xy" onpointerdown={(e) => startResize(e, { x: true, y: true })}></div>
     {:else}
-    <div class="tab-preview-header" class:has-favicon={!!preview.favicon}>
-      <div class="tab-preview-title-row">
-        {#if preview.favicon}
-          <img class="tab-preview-favicon" src={preview.favicon} alt="" draggable="false" />
-        {/if}
-        <span class="tab-preview-title">{preview.title}</span>
-      </div>
-      {#if displayURL || usage}
-        <div class="tab-preview-meta">
-          {#if displayURL}<span class="tab-preview-url">{displayURL}</span>{/if}
-          {#if usage}<span class="tab-preview-memory">{usage}</span>{/if}
-        </div>
-      {/if}
-    </div>
     {#if terminal}
+      {@render header()}
       {@const screen = answerable ? terminal.question : terminal.lines.join("\n")}
       {#if screen}
         <pre class="tab-preview-screen">{screen}</pre>
@@ -181,6 +179,10 @@
       {/if}
     {:else}
       <img class="tab-preview-image" src={preview.image} alt="" draggable="false" />
+      {@render header()}
+    {/if}
+    {#if usage}
+      <div class="tab-preview-footer"><span class="tab-preview-memory">{usage}</span></div>
     {/if}
     {/if}
   </div>
@@ -189,16 +191,16 @@
 <style>
   .tab-preview-card {
     position: fixed;
-    width: 260px;
-    padding: 10px;
+    width: 280px;
+    padding: 12px;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    border-radius: var(--float-radius-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--elev-2);
     pointer-events: none;
     z-index: var(--z-card);
-    animation: tab-preview-in 160ms var(--motion-ease-spring) both;
+    animation: tab-preview-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
   }
 
   .tab-preview-card.terminal {
@@ -212,8 +214,13 @@
   .tab-preview-header {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
     min-width: 0;
+    margin-top: 10px;
+  }
+
+  .tab-preview-card > .tab-preview-header:first-child {
+    margin-top: 0;
   }
 
   .tab-preview-title-row {
@@ -225,8 +232,8 @@
 
   .tab-preview-favicon {
     flex: none;
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     margin-top: 1px;
     border-radius: var(--radius-xs);
     object-fit: cover;
@@ -236,50 +243,51 @@
      title wraps in full instead of being clipped. */
   .tab-preview-title {
     min-width: 0;
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
     line-height: 1.35;
     overflow-wrap: anywhere;
-  }
-
-  /* The address gives way first: the memory stays whole. */
-  .tab-preview-meta {
-    display: flex;
-    gap: 4px;
-    min-width: 0;
-    font-size: var(--font-size-xs);
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-
-  .has-favicon .tab-preview-meta {
-    padding-left: 22px;
   }
 
   .tab-preview-url {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+
+  .has-favicon .tab-preview-url {
+    padding-left: 24px;
+  }
+
+  .tab-preview-footer {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--separator);
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
   }
 
   .tab-preview-memory {
-    flex: none;
     font-variant-numeric: tabular-nums;
-  }
-
-  .tab-preview-url + .tab-preview-memory::before {
-    content: "\00B7  ";
   }
 
   .tab-preview-image {
     width: 100%;
-    height: auto;
-    border-radius: var(--radius-sm);
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: var(--radius-md);
+    background: var(--bg-primary);
+    box-shadow: inset 0 0 0 1px var(--border);
     display: block;
   }
 
   .tab-preview-screen {
-    margin: 0;
+    margin: 10px 0 0;
     padding: 8px;
     border-radius: var(--radius-sm);
     background: var(--bg-hover);
@@ -294,6 +302,7 @@
   .tab-preview-choices {
     display: grid;
     gap: 2px;
+    margin-top: 6px;
   }
 
   .tab-preview-choices button {
@@ -455,15 +464,10 @@
     cursor: nwse-resize;
   }
 
-  /* A drag follows the pointer, never the entrance animation. */
-  .tab-preview-card.resizing {
-    animation: none;
-  }
-
   @keyframes tab-preview-in {
     from {
       opacity: 0;
-      transform: translateX(-4px);
+      transform: translateX(-6px) scale(0.98);
     }
   }
 

@@ -35,7 +35,7 @@ extension MainWindowController {
         let activate = activate && tabManager.currentSpaceId == spaceId
         let source = activate && context.settingsStore?.get("agentConversationPlacement") != "tab"
             ? tabManager.activeTab.flatMap { $0.kind == .agent || $0.spaceId != spaceId ? nil : $0 } : nil
-        let folder = TabFolder(spaceId: spaceId, name: "New Conversation".localized, color: "#795ceb", isCollapsed: true)
+        let folder = TabFolder(spaceId: spaceId, name: "New Conversation".localized, color: "#6a56ee", isCollapsed: true)
         let tab = Tab(title: "New Conversation".localized, spaceId: spaceId, kind: .agent, cwd: directory, agentId: agentId)
         do {
             try applyBrowserCommand(.createFolder(spaceId: spaceId, folder: folder, section: .unpinned))
@@ -169,7 +169,7 @@ extension MainWindowController {
         let tab = Tab(stored, spaceId: spaceId, groupId: nil)
         let folder = TabFolder(
             id: folderId.flatMap { tabManager.folder(id: $0) == nil ? $0 : nil } ?? UUID(),
-            spaceId: spaceId, name: tab.title, color: "#795ceb", isCollapsed: true
+            spaceId: spaceId, name: tab.title, color: "#6a56ee", isCollapsed: true
         )
         do {
             try applyBrowserCommand(.createFolder(spaceId: spaceId, folder: folder, section: .unpinned))

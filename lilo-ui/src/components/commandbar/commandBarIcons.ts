@@ -53,6 +53,8 @@ export const LINE_ICONS: Record<string, string> = {
   link: "M6.75 9.25l2.5-2.5M7.5 4.75l1-1a2.47 2.47 0 0 1 3.5 3.5l-1 1M8.5 11.25l-1 1a2.47 2.47 0 0 1-3.5-3.5l1-1",
   pin: "M6 2.5h4M6.75 2.5v4L4.5 9h7L9.25 6.5v-4M8 9v4.5",
   duplicate: "M5.5 5.5h8v8h-8zM2.5 10.5v-8h8",
+  agent: "M2.5 3h11v7.5H7.25L4.5 13v-2.5h-2z",
+  spaceMove: "M2.5 3h11v10h-11zM5 8h5.5M8.5 6l2 2-2 2",
   crop: "M4.5 1.5v10h10M1.5 4.5h10v10",
 };
 

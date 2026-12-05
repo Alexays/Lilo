@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "検索エンジン",
 				"description": "検索エンジンとキーワードを追加、並べ替え、削除します。",
-				"keywords": "カスタム キーワード ショートカット URL"
+				"keywords": "カスタム キーワード ショートカット URL",
+				"action": "管理..."
 			},
 			"askDownloadLocation": {
 				"title": "ファイルごとに保存先を確認",
@@ -376,7 +377,7 @@
 				"keywords": "PiP ビデオ 通話 フローティング"
 			},
 			"dockCallsInSidebar": {
-				"title": "通話をサイドバーに表示",
+				"title": "通話の表示先",
 				"description": "カメラ、マイク、画面を使用中のタブから離れると、フローティングウインドウではなくサイドバーに表示します。",
 				"keywords": "PiP ドッキング 通話 サイドバー フローティング"
 			},
@@ -445,7 +446,8 @@
 				"title": "閲覧データを消去",
 				"description": "指定した期間の履歴、Cookie、キャッシュ、サイトデータ。",
 				"keywords": "履歴 Cookie キャッシュ 削除 消去",
-				"action": "閲覧データを消去..."
+				"action": "閲覧データを消去...",
+				"button": "消去..."
 			},
 			"loadUnpacked": {
 				"title": "パッケージ化されていない機能拡張を読み込む",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "キーボードショートカット",
 				"description": "すべてのショートカットを変更でき、Arc の設定から始めることもできます。",
-				"keywords": "キーボード ショートカット ホットキー キー コマンド"
+				"keywords": "キーボード ショートカット ホットキー キー コマンド",
+				"action": "編集..."
 			},
 			"holdToQuit": {
 				"title": "終了ショートカットを長押しで終了",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Cookie、サインイン、履歴、機能拡張が削除されます。スペースとそのタブは残ります。",
 			"moveSpaces": "{spaces}の移動先",
 			"moveTarget": "スペースの移動先プロファイル",
-			"removeNamed": "{name}を取り除く"
+			"removeNamed": "{name}を取り除く",
+			"agentsRowDetail": "使い捨てのプロファイルで動作し、セッションごとに消去されます。"
 		},
 		"blockerSites": {
 			"emptyTitle": "すべてのサイトでブロック中",
@@ -802,7 +806,8 @@
 			"moveUp": "上に移動",
 			"moveDown": "下に移動",
 			"delete": "ルールを削除",
-			"emptyPattern": "一致させるホストまたはテキストが必要です。"
+			"emptyPattern": "一致させるホストまたはテキストが必要です。",
+			"hint": "最初に一致したルールが適用されます"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "ショートカットを検索",
@@ -869,7 +874,8 @@
 			"addTitle": "コマンドを追加",
 			"editTitle": "コマンドを編集",
 			"add": "追加"
-		}
+		},
+		"downloadsFolderOther": "その他..."
 	},
 	"nav": {
 		"navigationControls": "ナビゲーションコントロール",
@@ -1261,22 +1267,13 @@
 		"installed": "インストール済み"
 	},
 	"commandBar": {
-		"hintPeek": "プレビュー",
-		"hintCopyLink": "リンクをコピー",
-		"hintCloseTab": "タブを閉じる",
 		"hintMove": "移動",
 		"sectionSpaces": "スペース",
 		"switchToSpace": "{name}に切り替える",
 		"moveTabToSpace": "タブを{name}に移動",
-		"sectionMoveTab": "タブをスペースに移動",
-		"placeholderMove": "タブをどのスペースに移動しますか？",
-		"scopeAll": "すべて",
+		"placeholderMove": "スペースを選択",
 		"inputLabel": "検索またはアドレスを入力",
 		"resultsLabel": "候補",
-		"scopeActions": "アクション",
-		"scopeTerminal": "ターミナル",
-		"placeholderTerminal": "シェルコマンドを実行",
-		"emptyTitleTerminal": "ターミナル",
 		"emptySubtitleTerminal": "コマンドを入力して Enter を押すと、新しいターミナルタブで実行します。",
 		"sectionTerminal": "ターミナル",
 		"sectionTerminals": "ターミナル",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "シェルの履歴から",
 		"terminalProgram": "プログラム",
 		"hintRun": "実行",
-		"hintSplit": "分割",
-		"splitFull": "分割表示はいっぱいです（{count} ペイン）",
-		"scopeTabs": "タブ",
-		"scopeBookmarks": "ブックマーク",
-		"scopeHistory": "履歴",
-		"scopeArchive": "アーカイブ済み",
-		"placeholderArchive": "アーカイブしたタブを検索...",
-		"emptyTitleArchive": "アーカイブ",
-		"emptySubtitleArchive": "固定されていないタブを使わずに置いたり消去したりすると、ここに移動します。",
 		"sectionArchivedTabs": "アーカイブしたタブ",
 		"archivedAgo": "アーカイブした時刻：{when}",
 		"showAllHistory": "すべての結果を履歴で表示",
 		"clearArchive": "アーカイブを消去",
-		"placeholderAction": "アクションを検索",
-		"placeholderTab": "開いているタブを検索...",
-		"placeholderBookmark": "このスペースのブックマークを検索...",
-		"placeholderHistory": "履歴を検索...",
-		"placeholderAll": "タブ、履歴、ブックマーク、アクションを検索、または URL を入力...",
+		"placeholderAll": "検索、アドレスを入力、または > コマンド",
 		"emptyTitleNoMatches": "一致なし",
-		"emptyTitleAction": "クイックアクション",
-		"emptyTitleTab": "開いているタブ",
-		"emptyTitleBookmark": "ブックマーク",
-		"emptyTitleHistory": "最近の履歴",
-		"emptyTitleAll": "入力を始めてください",
-		"emptySubtitleNoMatches": "別の検索語句を使うか、検索範囲を広げてください。",
-		"emptySubtitleAction": ": でアクションを検索。",
-		"emptySubtitleTab": "@ でタブを切り替え。",
-		"emptySubtitleBookmark": "# でこのスペースのブックマークを検索。",
-		"emptySubtitleHistory": "/ で履歴を検索。",
-		"emptySubtitleAll": ": > @ # / < で検索範囲を指定。",
-		"hintNewTab": "新規タブ",
-		"hintComplete": "補完",
-		"sectionQuickActions": "クイックアクション",
 		"sectionActions": "アクション",
+		"sectionRecent": "最近",
 		"sectionOpenTabs": "開いているタブ",
 		"sectionBookmarks": "ブックマーク",
 		"sectionRecentHistory": "最近の履歴",
 		"sectionFrequentSites": "よく見るサイト",
 		"sectionRecentConversations": "最近の会話",
 		"sectionHistory": "履歴",
-		"sectionSwitchToTab": "タブに切り替える",
-		"sectionGoTo": "移動",
 		"sectionSearchWeb": "Web を検索",
 		"sectionSuggestions": "候補",
-		"subtitleCurrentSpace": "現在のスペース",
-		"subtitleLatestVisits": "最近のアクセス",
-		"subtitleContinue": "前回の続きから",
-		"subtitleCommonCommands": "よく使うブラウザのコマンド",
-		"subtitleDirectNavigation": "直接アクセス",
-		"subtitleExactCommand": "コマンドが完全に一致",
-		"subtitleDefaultEngine": "デフォルトの検索エンジン",
 		"hintSwitch": "切り替える",
 		"agentWaiting": "対応待ち：{request}",
 		"agentWorking": "作業中",
 		"hintOpen": "開く",
-		"hintGo": "移動",
+		"openAddress": "アドレスを開く",
+		"moveTab": "タブを移動",
 		"hintSearch": "検索",
-		"openUrl": "{url}を開く",
-		"searchFor": "「{query}」を検索",
 		"actions": {
 			"createTab": "新規タブ",
 			"createTabDesc": "新しい閲覧タブを開く",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "現在のページをテキスト中心で表示するか、元の表示に戻す",
 			"copyPageURL": "ページの URL をコピー",
 			"copyPageURLDesc": "現在のページのアドレスをコピーする",
+			"moveActiveTab": "タブをスペースに移動",
+			"moveActiveTabDesc": "現在のタブを別のスペースに移動",
+			"askAgent": "エージェントに質問",
+			"askAgentDesc": "エージェントとの会話を始める",
 			"togglePinActiveTab": "タブを固定または固定解除",
 			"togglePinActiveTabDesc": "現在のタブを固定するか、固定済みの場合は解除する",
 			"duplicateActiveTab": "タブを複製",
@@ -1449,6 +1414,7 @@
 		"recordSession": "セッションを記録",
 		"stopRecording": "記録を停止",
 		"refresh": "更新",
+		"openLog": "ログを開く",
 		"bootLabel": "インターフェイスの準備完了まで",
 		"launchedAt": "起動：{date}",
 		"slowestHint": "最も時間がかかった処理を強調表示しています。",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "メモリ使用量",
 		"tabsCount": "{count, plural, one{#個のタブ} other{#個のタブ}}",
 		"cpu": "CPU {value}",
-		"others": "{count, plural, one{その他#件} other{その他#件}}",
+		"columnTab": "タブ",
+		"columnProcess": "プロセス",
+		"columnMemory": "メモリ",
+		"columnCPU": "CPU",
 		"reclaim": "{count, plural, one{非表示の#個のタブが{size}を使用中} other{非表示の#個のタブが{size}を使用中}}",
 		"reclaimNoSize": "{count, plural, one{非表示の#個のタブが読み込まれたままです} other{非表示の#個のタブが読み込まれたままです}}",
 		"sleep": "スリープさせる",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{ほかの#個のタブと共有} other{ほかの#個のタブと共有}}",
 		"pid": "PID {pid}",
 		"focus": "表示",
-		"details": "詳細を表示",
 		"reload": "再読み込み",
 		"terminate": "強制終了",
 		"untitledTab": "名称未設定",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "変更済み",
 		"title": "WebKit のフラグ",
 		"resetTitle": "変更したフラグ",
-		"reloadNote": "変更を反映するにはページを再読み込みしてください"
+		"reloadNote": "変更を反映するにはページを再読み込みしてください",
+		"changedCount": "{count, plural, other{# 件変更}}"
 	},
 	"little": {
 		"openIn": "{space}で開く",
@@ -1532,7 +1501,6 @@
 		"copyLink": "リンクをコピー",
 		"linkCopied": "リンクをコピーしました",
 		"placeholder": "検索または URL を入力...",
-		"emptyTitle": "Web を検索、または URL を入力",
 		"emptySubtitle": "/ を入力すると、閲覧したページを検索できます。"
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "パスワードを使用"
 	},
 	"pageHang": {
+		"stuck": "{seconds} 秒間応答なし",
 		"title": "{host}が応答していません",
 		"message": "待つか再読み込みできます。ほかのタブは使えます。",
-		"stuckFor": "{seconds}秒間応答がありません。ほかのタブは使えます。",
 		"reload": "再読み込み",
 		"wait": "待機",
 		"closeTab": "タブを閉じる",
@@ -1595,8 +1563,10 @@
 		"degraded": "スペース「{name}」のタブを復元できませんでした。バックアップは保持されています。"
 	},
 	"tabShare": {
+		"youreSharing": "{title} を共有中",
+		"sharedWith": "{host} と共有中",
+		"stop": "中止",
 		"title": "{origin}がタブの共有を求めています",
-		"pickTab": "共有するタブを選択",
 		"noTabs": "共有できるタブが開いていません",
 		"shareSystem": "ウインドウまたは画面...",
 		"search": "タブを検索",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "別のスペースに移動"
 	},
 	"errorPage": {
+		"riskPrompt": "リスクを理解していますか？",
+		"details": "詳細",
 		"serverNotFound": "サーバが見つかりません",
 		"timedOut": "接続がタイムアウトしました",
 		"noInternet": "インターネットに接続されていません",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "再インストールする機能拡張",
 			"run": "読み込む",
-			"summary": "{list}を読み込みます。",
-			"change": "変更",
-			"item": {
-				"bookmarks": "ブックマーク",
-				"tabs": "開いているタブ",
-				"history": "履歴",
-				"cookies": "サイトのログイン状態",
-				"extensions": "拡張機能"
-			},
 			"running": "読み込み中..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "ダーク",
 			"tabs": "タブ",
 			"color": "カラー",
-			"essentials": "基本設定",
-			"look": "外観"
+			"essentials": "基本設定"
 		},
 		"essentials": {
 			"blocker": "広告とトラッカーをブロック",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Lilo へようこそ。",
-			"imported": "いつもの環境を引き継ぎました：{list}。",
-			"agents": "エージェントから接続できます。",
-			"done": "完了"
+			"agents": "エージェントから接続できます。"
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "ターミナルから",
 		"searchResults": "検索結果",
 		"dayPages": "{count, plural, one{#ページ} other{#ページ}}",
+		"morePages": "{count, plural, one{ほか#ページ} other{ほか#ページ}}",
 		"daySites": "{count, plural, one{#サイト} other{#サイト}}",
 		"openInNewTab": "新規タブで開く",
 		"selected": "{count, plural, one{#件選択中} other{#件選択中}}",
@@ -2795,6 +2756,8 @@
 			"restore": "復元",
 			"undo": "取り消す",
 			"undone": "取り消しました",
+			"showChanges": "変更を表示",
+			"hideChanges": "隠す",
 			"moreLines": "{count, plural, one{さらに # 行} other{さらに # 行}}",
 			"plan": "プラン",
 			"planProgress": "{done}/{total}",

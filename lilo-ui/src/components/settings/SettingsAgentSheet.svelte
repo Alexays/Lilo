@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { t } from "../../lib/i18n/state.svelte";
   import type { AgentCommand } from "../../lib/agentCommands";
   import SettingsCustomAgent from "./SettingsCustomAgent.svelte";
@@ -14,12 +15,15 @@
 
   let { editing, onsave, oncancel }: Props = $props();
 
-  let values = $state({
-    name: editing?.name ?? "",
-    executable: editing?.executable ?? "",
-    arguments: editing?.arguments ?? "",
-    environment: editing?.environment ?? "",
-  });
+  // A draft seeded once from the command being edited.
+  let values = $state(
+    untrack(() => ({
+      name: editing?.name ?? "",
+      executable: editing?.executable ?? "",
+      arguments: editing?.arguments ?? "",
+      environment: editing?.environment ?? "",
+    })),
+  );
 
   function save(): void {
     if (!values.executable.trim()) return;
@@ -37,8 +41,8 @@
   <SettingsCustomAgent bind:values />
 
   {#snippet actions()}
-    <UiButton onclick={oncancel}>{t("common.cancel")}</UiButton>
-    <UiButton variant="primary" disabled={!values.executable.trim()} onclick={save}>
+    <UiButton size="md" onclick={oncancel}>{t("common.cancel")}</UiButton>
+    <UiButton size="md" variant="primary" disabled={!values.executable.trim()} onclick={save}>
       {editing ? t("common.save") : t("settings.agentSheet.add")}
     </UiButton>
   {/snippet}

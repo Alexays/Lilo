@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Buscadores",
 				"description": "Añade, reordena o quita buscadores y sus palabras clave.",
-				"keywords": "personalizado palabra clave atajo url"
+				"keywords": "personalizado palabra clave atajo url",
+				"action": "Gestionar..."
 			},
 			"askDownloadLocation": {
 				"title": "Preguntar dónde guardar cada archivo",
@@ -376,7 +377,7 @@
 				"keywords": "pip vídeo llamada flotante"
 			},
 			"dockCallsInSidebar": {
-				"title": "Mantener las llamadas en la barra lateral",
+				"title": "Las llamadas van",
 				"description": "Una pestaña que usa tu cámara, micrófono o pantalla se acopla en la barra lateral al cambiar de pestaña, en lugar de una ventana flotante.",
 				"keywords": "pip acoplar llamada barra lateral flotante"
 			},
@@ -445,7 +446,8 @@
 				"title": "Borrar datos de navegación",
 				"description": "Historial, cookies, caché y datos de sitios de un periodo determinado.",
 				"keywords": "historial cookies caché eliminar borrar",
-				"action": "Borrar datos de navegación..."
+				"action": "Borrar datos de navegación...",
+				"button": "Borrar..."
 			},
 			"loadUnpacked": {
 				"title": "Cargar una extensión sin empaquetar",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Atajos de teclado",
 				"description": "Cambia cualquier atajo o usa los de Arc como punto de partida.",
-				"keywords": "teclado atajo teclas comando"
+				"keywords": "teclado atajo teclas comando",
+				"action": "Editar..."
 			},
 			"holdToQuit": {
 				"title": "Mantener el atajo de salida para salir",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "Se eliminan sus cookies, sesiones, historial y extensiones. Sus espacios permanecen con sus pestañas.",
 			"moveSpaces": "Mover {spaces} a",
 			"moveTarget": "Perfil que recibe sus espacios",
-			"removeNamed": "Quitar {name}"
+			"removeNamed": "Quitar {name}",
+			"agentsRowDetail": "Trabajan en un perfil desechable que se borra tras cada sesión."
 		},
 		"blockerSites": {
 			"emptyTitle": "El bloqueo está activo en todos los sitios",
@@ -802,7 +806,8 @@
 			"moveUp": "Subir",
 			"moveDown": "Bajar",
 			"delete": "Eliminar regla",
-			"emptyPattern": "Una regla necesita un dominio o texto con el que coincidir."
+			"emptyPattern": "Una regla necesita un dominio o texto con el que coincidir.",
+			"hint": "Decide la primera regla que coincida"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Buscar atajos",
@@ -869,7 +874,8 @@
 			"addTitle": "Añadir comando",
 			"editTitle": "Editar comando",
 			"add": "Añadir"
-		}
+		},
+		"downloadsFolderOther": "Otra..."
 	},
 	"nav": {
 		"navigationControls": "Controles de navegación",
@@ -1261,22 +1267,13 @@
 		"installed": "Instaladas"
 	},
 	"commandBar": {
-		"hintPeek": "Vista previa",
-		"hintCopyLink": "Copiar enlace",
-		"hintCloseTab": "Cerrar pestaña",
 		"hintMove": "Mover",
 		"sectionSpaces": "Espacios",
 		"switchToSpace": "Cambiar a {name}",
 		"moveTabToSpace": "Mover pestaña a {name}",
-		"sectionMoveTab": "Mover pestaña a un Espacio",
-		"placeholderMove": "¿A qué Espacio quieres mover la pestaña?",
-		"scopeAll": "Todo",
+		"placeholderMove": "Elige un Espacio",
 		"inputLabel": "Buscar o introducir dirección",
 		"resultsLabel": "Sugerencias",
-		"scopeActions": "Acciones",
-		"scopeTerminal": "Terminal",
-		"placeholderTerminal": "Ejecutar un comando de shell",
-		"emptyTitleTerminal": "Terminal",
 		"emptySubtitleTerminal": "Escribe un comando y pulsa Intro para ejecutarlo en una nueva pestaña de terminal.",
 		"sectionTerminal": "Terminal",
 		"sectionTerminals": "Terminales",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "De tu historial del shell",
 		"terminalProgram": "Programa",
 		"hintRun": "Ejecutar",
-		"hintSplit": "Dividir",
-		"splitFull": "La vista dividida está llena ({count} paneles)",
-		"scopeTabs": "Pestañas",
-		"scopeBookmarks": "Marcadores",
-		"scopeHistory": "Historial",
-		"scopeArchive": "Archivadas",
-		"placeholderArchive": "Buscar pestañas archivadas...",
-		"emptyTitleArchive": "Archivo",
-		"emptySubtitleArchive": "Aquí aparecen las pestañas sin fijar que quedan inactivas o se borran de la lista.",
 		"sectionArchivedTabs": "Pestañas archivadas",
 		"archivedAgo": "Archivada {when}",
 		"showAllHistory": "Ver todos los resultados en el historial",
 		"clearArchive": "Vaciar archivo",
-		"placeholderAction": "Buscar acciones",
-		"placeholderTab": "Buscar pestañas abiertas...",
-		"placeholderBookmark": "Buscar marcadores en este espacio...",
-		"placeholderHistory": "Buscar en el historial...",
-		"placeholderAll": "Buscar pestañas, historial, marcadores, acciones o introducir URL...",
+		"placeholderAll": "Busca, escribe una dirección o > comando",
 		"emptyTitleNoMatches": "Sin coincidencias",
-		"emptyTitleAction": "Acciones rápidas",
-		"emptyTitleTab": "Pestañas abiertas",
-		"emptyTitleBookmark": "Marcadores",
-		"emptyTitleHistory": "Historial reciente",
-		"emptyTitleAll": "Empieza a escribir",
-		"emptySubtitleNoMatches": "Prueba otra búsqueda o amplía el ámbito.",
-		"emptySubtitleAction": "Usa : para las acciones.",
-		"emptySubtitleTab": "Usa @ para cambiar de pestaña.",
-		"emptySubtitleBookmark": "Usa # para los marcadores de este espacio.",
-		"emptySubtitleHistory": "Usa / para el historial.",
-		"emptySubtitleAll": "Usa : > @ # / < para limitar la búsqueda.",
-		"hintNewTab": "Nueva pestaña",
-		"hintComplete": "Completar",
-		"sectionQuickActions": "Acciones rápidas",
 		"sectionActions": "Acciones",
+		"sectionRecent": "Recientes",
 		"sectionOpenTabs": "Pestañas abiertas",
 		"sectionBookmarks": "Marcadores",
 		"sectionRecentHistory": "Historial reciente",
 		"sectionFrequentSites": "Sitios frecuentes",
 		"sectionRecentConversations": "Conversaciones recientes",
 		"sectionHistory": "Historial",
-		"sectionSwitchToTab": "Cambiar a la pestaña",
-		"sectionGoTo": "Ir a",
 		"sectionSearchWeb": "Buscar en la web",
 		"sectionSuggestions": "Sugerencias",
-		"subtitleCurrentSpace": "Espacio actual",
-		"subtitleLatestVisits": "Últimas visitas",
-		"subtitleContinue": "Continúa donde lo dejaste",
-		"subtitleCommonCommands": "Comandos habituales del navegador",
-		"subtitleDirectNavigation": "Navegación directa",
-		"subtitleExactCommand": "Coincidencia exacta de comando",
-		"subtitleDefaultEngine": "Buscador predeterminado",
 		"hintSwitch": "Cambiar",
 		"agentWaiting": "Te espera: {request}",
 		"agentWorking": "Trabajando",
 		"hintOpen": "Abrir",
-		"hintGo": "Ir",
+		"openAddress": "Abrir dirección",
+		"moveTab": "Mover pestaña",
 		"hintSearch": "Buscar",
-		"openUrl": "Abrir {url}",
-		"searchFor": "Buscar «{query}»",
 		"actions": {
 			"createTab": "Nueva pestaña",
 			"createTabDesc": "Abrir una nueva pestaña de navegación",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "Mostrar la página actual como texto o volver a la página",
 			"copyPageURL": "Copiar URL de la página",
 			"copyPageURLDesc": "Copiar la dirección de la página actual",
+			"moveActiveTab": "Mover pestaña a un Espacio",
+			"moveActiveTabDesc": "Envía la pestaña actual a otro Espacio",
+			"askAgent": "Preguntar a un agente",
+			"askAgentDesc": "Empieza una conversación con un agente",
 			"togglePinActiveTab": "Fijar o desfijar pestaña",
 			"togglePinActiveTabDesc": "Fijar la pestaña actual o desfijarla si está fijada",
 			"duplicateActiveTab": "Duplicar pestaña",
@@ -1449,6 +1414,7 @@
 		"recordSession": "Grabar sesión",
 		"stopRecording": "Detener grabación",
 		"refresh": "Actualizar",
+		"openLog": "Abrir registro",
 		"bootLabel": "hasta que la interfaz está lista",
 		"launchedAt": "Iniciado {date}",
 		"slowestHint": "Se resalta el paso más lento.",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "Uso de memoria",
 		"tabsCount": "{count, plural, one{# pestaña} other{# pestañas}}",
 		"cpu": "CPU {value}",
-		"others": "{count, plural, one{# otro} other{# otros}}",
+		"columnTab": "Pestaña",
+		"columnProcess": "Proceso",
+		"columnMemory": "Memoria",
+		"columnCPU": "CPU",
 		"reclaim": "{count, plural, one{# pestaña oculta usa {size}} other{# pestañas ocultas usan {size}}}",
 		"reclaimNoSize": "{count, plural, one{# pestaña oculta sigue cargada} other{# pestañas ocultas siguen cargadas}}",
 		"sleep": "Poner en reposo",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{compartido con # pestaña más} other{compartido con # pestañas más}}",
 		"pid": "PID {pid}",
 		"focus": "Mostrar",
-		"details": "Mostrar detalles",
 		"reload": "Recargar",
 		"terminate": "Forzar salida",
 		"untitledTab": "Sin título",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "Modificado",
 		"title": "Opciones de WebKit",
 		"resetTitle": "Opciones modificadas",
-		"reloadNote": "Recarga una página para que el cambio surta efecto"
+		"reloadNote": "Recarga una página para que el cambio surta efecto",
+		"changedCount": "{count, plural, one{# cambiado} other{# cambiados}}"
 	},
 	"little": {
 		"openIn": "Abrir en {space}",
@@ -1532,7 +1501,6 @@
 		"copyLink": "Copiar enlace",
 		"linkCopied": "Enlace copiado",
 		"placeholder": "Busca o introduce una URL...",
-		"emptyTitle": "Busca en la web o introduce una URL",
 		"emptySubtitle": "Escribe / para buscar en las páginas que visitaste."
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "Usar contraseña"
 	},
 	"pageHang": {
+		"stuck": "Bloqueada desde hace {seconds} s",
 		"title": "{host} no responde",
 		"message": "Puedes esperar o volver a cargarla. Las otras pestañas siguen funcionando.",
-		"stuckFor": "Sin responder desde hace {seconds} s. Las otras pestañas siguen funcionando.",
 		"reload": "Recargar",
 		"wait": "Esperar",
 		"closeTab": "Cerrar pestaña",
@@ -1595,8 +1563,10 @@
 		"degraded": "No se han podido restaurar las pestañas del espacio {name}. Se ha conservado una copia de seguridad."
 	},
 	"tabShare": {
+		"youreSharing": "Estás compartiendo {title}",
+		"sharedWith": "Compartido con {host}",
+		"stop": "Detener",
 		"title": "{origin} quiere compartir una pestaña",
-		"pickTab": "Elige una pestaña para compartir",
 		"search": "Buscar pestañas",
 		"suggested": "Sugeridas",
 		"currentSpace": "Espacio actual",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "Mover a otro espacio"
 	},
 	"errorPage": {
+		"riskPrompt": "¿Entiendes el riesgo?",
+		"details": "Detalles",
 		"serverNotFound": "Servidor no encontrado",
 		"timedOut": "Tiempo de conexión agotado",
 		"noInternet": "Sin conexión a internet",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "Extensiones para reinstalar",
 			"run": "Importar",
-			"summary": "Importa {list}.",
-			"change": "Cambiar",
-			"item": {
-				"bookmarks": "marcadores",
-				"tabs": "pestañas abiertas",
-				"history": "historial",
-				"cookies": "tus inicios de sesión",
-				"extensions": "extensiones"
-			},
 			"running": "Importando..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "Oscuro",
 			"tabs": "Pestañas",
 			"color": "Color",
-			"essentials": "Lo esencial",
-			"look": "Aspecto"
+			"essentials": "Lo esencial"
 		},
 		"essentials": {
 			"blocker": "Bloquear anuncios y rastreadores",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Te damos la bienvenida a Lilo.",
-			"imported": "Tus cosas están aquí: {list}.",
-			"agents": "Tus agentes pueden conectarse.",
-			"done": "Listo"
+			"agents": "Tus agentes pueden conectarse."
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "Desde terminales",
 		"searchResults": "Resultados de búsqueda",
 		"dayPages": "{count, plural, one{# página} other{# páginas}}",
+		"morePages": "{count, plural, one{# página más} other{# páginas más}}",
 		"daySites": "{count, plural, one{# sitio} other{# sitios}}",
 		"openInNewTab": "Abrir en una pestaña nueva",
 		"selected": "{count, plural, one{# seleccionada} other{# seleccionadas}}",
@@ -2795,6 +2756,8 @@
 			"restore": "Restaurar",
 			"undo": "Deshacer",
 			"undone": "Deshecho",
+			"showChanges": "Mostrar cambios",
+			"hideChanges": "Ocultar",
 			"moreLines": "{count, plural, one{# línea más} other{# líneas más}}",
 			"plan": "Plan",
 			"planProgress": "{done}/{total}",

@@ -43,8 +43,8 @@ test("groups a section's settings in display order", () => {
     { groupKey: "settings.groups.lilo", settings: ["appUpdates", "autoUpdate", "shortcuts", "holdToQuit"] },
   ]);
   assert.deepEqual(sectionGroups("media"), [
-    { groupKey: "settings.groups.playback", settings: ["autoPictureInPicture", "autoplay"] },
-    { groupKey: "settings.groups.calls", settings: ["dockCallsInSidebar", "autoDevices", "deviceSetup"] },
+    { groupKey: "settings.groups.playback", settings: ["autoPictureInPicture", "dockCallsInSidebar", "autoplay"] },
+    { groupKey: "settings.groups.calls", settings: ["autoDevices", "deviceSetup"] },
   ]);
   assert.deepEqual(sectionGroups("terminal"), []);
 });

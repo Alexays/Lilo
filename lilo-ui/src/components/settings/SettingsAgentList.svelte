@@ -64,7 +64,7 @@
     return command.name || command.executable.split("/").filter(Boolean).at(-1) || command.id;
   }
 
-  const TONES = { ready: "success", needsSignIn: "accent", unavailable: "danger", unverified: "neutral" } as const;
+  const BADGES = { ready: { dot: "on" }, needsSignIn: { tone: "attention" }, unavailable: { dot: "off" }, unverified: {} } as const;
 
   // The methods Lilo can run: one that is neither `agent` nor `terminal` is left out.
   function signInMethods(agent: BridgeAgentInfo) {
@@ -93,7 +93,7 @@
   {:else if agent?.readiness}
     {@const state = agent.readiness.state}
     <span class="status-line">
-      <UiBadge tone={TONES[state]}>{t(`agents.readiness.${state}`)}</UiBadge>
+      <UiBadge {...BADGES[state]}>{t(`agents.readiness.${state}`)}</UiBadge>
       {#if state === "unavailable" || state === "unverified"}{agent.readiness.reason}{/if}
     </span>
   {/if}

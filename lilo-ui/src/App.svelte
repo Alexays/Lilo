@@ -8,6 +8,10 @@
   import {
     deriveSidebarThemeVariables,
     interpolateHexColors,
+    fromOklab,
+    parseHexColor,
+    toHex,
+    toOklab,
   } from "./lib/sidebarTheme";
   import { isBridgeReady, on } from "./lib/bridge";
   import { onChromeInitialStateReady } from "./stores/init";
@@ -99,20 +103,19 @@
   const swipeBackground = $derived.by(() => {
     if (!swipe || swipe.leadingColor === swipe.trailingColor || editorState().open) return null;
     const dark = colorSchemeQuery.matches;
-    return interpolateHexColors(
-      sidebarBackground(swipe.leadingColor, dark),
-      sidebarBackground(swipe.trailingColor, dark),
-      swipe.progress,
-    );
+    const from = sidebarBackground(swipe.leadingColor, dark);
+    const to = sidebarBackground(swipe.trailingColor, dark);
+    const p = Math.max(0, Math.min(1, swipe.progress));
+    return toHex(fromOklab(from[0] + (to[0] - from[0]) * p, from[1] + (to[1] - from[1]) * p, from[2] + (to[2] - from[2]) * p));
   });
-  // A swipe asks for the same two Spaces on every frame: their derived backgrounds are kept.
-  let sidebarBackgrounds: Record<string, string> = {};
-  function sidebarBackground(color: string, dark: boolean): string {
+  // A swipe asks for the same two Spaces on every frame: their derived backgrounds are kept, in OKLab, where they mix.
+  let sidebarBackgrounds: Record<string, [number, number, number]> = {};
+  function sidebarBackground(color: string, dark: boolean): [number, number, number] {
     const key = `${dark}${color}`;
     let background = sidebarBackgrounds[key];
     if (background === undefined) {
       if (Object.keys(sidebarBackgrounds).length > 16) sidebarBackgrounds = {};
-      background = deriveSidebarThemeVariables(color, dark)["--sidebar-bg"];
+      background = toOklab(parseHexColor(deriveSidebarThemeVariables(color, dark)["--sidebar-bg"])!);
       sidebarBackgrounds[key] = background;
     }
     return background;
@@ -126,7 +129,7 @@
   const sidebarMinWidth = $derived(getTabPosition() === "left" && !isAddressVisible() ? 215 : NARROW_SIDEBAR_WIDTH);
   // Finder's detent: a drag under this width folds the sidebar to its icon rail, and back past it unfolds it.
   const SIDEBAR_RAIL_THRESHOLD = 150;
-  const SIDEBAR_RAIL_WIDTH = 40;
+  const SIDEBAR_RAIL_WIDTH = 84;
   const SIDEBAR_MAX_WIDTH = 480;
 
   // What the resize handle reports to VoiceOver, read from the stylesheet when it takes focus.
@@ -142,7 +145,7 @@
     handleWidth = sidebarMinWidth;
     chromeActions.sidebarResized(sidebarMinWidth);
   });
-  let pendingSidebarWidth = 260;
+  let pendingSidebarWidth = 256;
 
   // A Space switch replaces the whole sidebar at once, whatever started it: VoiceOver says where it landed.
   let announcedSpaceId = "";
@@ -262,7 +265,7 @@
     const startX = e.clientX;
     const startWidth =
       parseInt(getComputedStyle(root).getPropertyValue("--sidebar-width")) ||
-      260;
+      256;
     // The rail keeps --sidebar-width at the width it unfolds to.
     const startRail = railShown;
 
@@ -418,7 +421,7 @@
   {#if isPageToolbarShown()}
     <!-- Loaded on demand: the default left layout's first paint carries none of it. -->
     {#await import("./components/page/PageToolbar.svelte") then toolbar}
-      <toolbar.default row={getTabPosition() === "top" && isSidebarVisible()} accent={themeSidebarColor} />
+      <toolbar.default row={getTabPosition() === "top" && isSidebarVisible()} />
     {/await}
   {:else if !isSidebarShown()}
     <!-- With no bar left to show it, a page's load shows in the inset above it. -->
@@ -434,7 +437,6 @@
     <!-- Loaded on demand: the default left layout's first paint carries none of it. -->
     {#await import("./components/strip/StripHost.svelte") then host}
       <host.default
-        accent={themeSidebarColor}
         onenter={cancelSidebarOverlayHide}
         onleave={scheduleSidebarOverlayHide}
       />
@@ -470,7 +472,7 @@
         aria-valuemax={SIDEBAR_MAX_WIDTH}
         aria-valuenow={handleWidth || undefined}
         tabindex="0"
-        onfocus={() => (handleWidth = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width")) || 260)}
+        onfocus={() => (handleWidth = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width")) || 256)}
         onmousedown={startResize}
         onkeydown={resizeWithKeys}
       ></div>
@@ -600,7 +602,7 @@
   /* Lifted by a held press: the tabs float until dropped on an edge. */
   :global(html[data-tabs-lifting]) .sidebar {
     transform: translate(var(--lift-x, 0px), var(--lift-y, 0px)) scale(0.96);
-    transition: box-shadow var(--motion-duration-slow) ease;
+    transition: box-shadow var(--motion-duration-overlay) ease;
     border-radius: var(--radius-lg);
     overflow: hidden;
     box-shadow: var(--chrome-overlay-shadow);
@@ -637,9 +639,9 @@
     flex-direction: column;
     contain: layout style;
     transition:
-      transform var(--motion-duration-slow) var(--motion-ease-standard),
-      box-shadow var(--motion-duration-slow) ease,
-      background-color var(--motion-duration-slow) var(--motion-ease-spring);
+      transform var(--motion-duration-overlay) var(--motion-ease-standard),
+      box-shadow var(--motion-duration-overlay) ease,
+      background-color var(--motion-duration-overlay) var(--motion-ease-spring);
     z-index: 10;
   }
 
@@ -660,8 +662,8 @@
   /* The background follows the finger frame by frame: easing it would make it lag behind. */
   .sidebar.swiping {
     transition:
-      transform var(--motion-duration-slow) var(--motion-ease-standard),
-      box-shadow var(--motion-duration-slow) ease;
+      transform var(--motion-duration-overlay) var(--motion-ease-standard),
+      box-shadow var(--motion-duration-overlay) ease;
   }
 
   /* Painted with --sidebar-bg, which switches only at the midpoint: see-through while the background slides. */
@@ -685,7 +687,7 @@
 
   /* Off-screen, not removed: looping spinners and pips would keep the compositor busy.
      Same list as html.window-unfocused in global.css. */
-  .sidebar:is(.sidebar-hidden, .rail-folded) :global(.tab-loader span),
+  .sidebar:is(.sidebar-hidden, .rail-folded) :global(.ui-spinner),
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.url-progress-fill),
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.url-progress-fill::after),
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.skeleton-shimmer),

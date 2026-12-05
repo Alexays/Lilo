@@ -5,7 +5,7 @@
   import { springEase } from "../../lib/motion/spring";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
-  import TabLoader from "./TabLoader.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
   import {
     dndItem,
     dndZone,
@@ -375,7 +375,7 @@
               >
                 <div class="bookmark-icon-inner">
                   {#if bookmark.isLoading}
-                    <TabLoader />
+                    <UiSpinner />
                   {:else}
                     <SiteFavicon
                       src={bookmark.faviconDataURL}
@@ -507,9 +507,7 @@
     overflow: hidden;
     border-color: color-mix(in srgb, var(--bookmark-zone-color) 36%, transparent);
     background: color-mix(in srgb, var(--bookmark-zone-color) 11%, transparent);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, white 8%, transparent),
-      0 6px 14px color-mix(in srgb, var(--bookmark-zone-color) 8%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, white 8%, transparent);
     animation: sidebar-dz-breathe 1.35s ease-in-out infinite;
     transform-origin: center;
     will-change: opacity, transform;
@@ -571,7 +569,7 @@
     border: none;
     border-radius: var(--radius-md);
     background: var(--sidebar-sel);
-    box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
+    box-shadow: var(--elev-1);
     color: var(--text-primary);
     cursor: pointer;
     display: flex;

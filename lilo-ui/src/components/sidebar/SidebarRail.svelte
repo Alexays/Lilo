@@ -41,12 +41,11 @@
     return id;
   });
   const spaces = $derived(getPagedSpaces());
-  // Only the rail floating over the page still hosts the lights' row; docked, they take the toolbar row.
-  const lights = $derived(floating && getTabPosition() === "left" && areTrafficLightsVisible());
+  // On the left the rail holds the lights' row, docked or floating, with the toggle under it.
+  const lights = $derived(getTabPosition() === "left" && areTrafficLightsVisible());
   // The sidebar header's height, so the lights keep their place as the rail becomes the sidebar again.
   const lightsHeight = $derived(getAddressPlacement() === "tabs" || hasPageToolbar() ? 44 : 52);
-  // Where the sidebar header holds the toggle: the page toolbar keeps it otherwise.
-  const showsToggle = $derived(!(getTabPosition() === "left" && hasPageToolbar()) && !isAddressInRightTabs());
+  const showsToggle = $derived(!isAddressInRightTabs());
   let updateOpen = $state(false);
   let updateButton: HTMLButtonElement | undefined = $state();
   let openFolder: { id: string; anchor: HTMLElement } | null = $state(null);
@@ -373,7 +372,7 @@
 
   .separator {
     flex: none;
-    width: 24px;
+    width: 56px;
     height: 1px;
     margin: 8px 0;
     background: var(--separator);
@@ -386,7 +385,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     overflow-y: auto;
     scrollbar-width: none;
   }
@@ -398,8 +397,8 @@
   .rail-item {
     position: relative;
     flex: none;
-    width: 30px;
-    height: 30px;
+    width: 56px;
+    height: 32px;
     padding: 0;
     border: 0;
     border-radius: var(--radius-md);
@@ -417,7 +416,7 @@
 
   .search-glyph {
     transform-origin: 7px 7px;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .rail-item:hover .search-glyph {
@@ -432,7 +431,7 @@
   .rail-item.active {
     background: var(--sidebar-sel);
     color: var(--text-primary);
-    box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
+    box-shadow: var(--elev-1);
   }
 
   .icon {

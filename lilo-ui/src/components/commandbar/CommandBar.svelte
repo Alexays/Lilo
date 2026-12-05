@@ -3,7 +3,7 @@
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { createFrameScheduler } from "../../lib/motion/frameScheduler";
   import { t } from "../../lib/i18n/state.svelte";
-  import { formatShortcut, parseInput, scopePrefix, setTopLevelDomains, type CommandScope } from "../../lib/inputParser";
+  import { formatShortcut, setTopLevelDomains } from "../../lib/inputParser";
   import { TOP_LEVEL_DOMAINS } from "../../lib/topLevelDomains.gen";
   import { fade } from "svelte/transition";
   import {
@@ -23,19 +23,14 @@
     getResults,
     getSections,
     getSelectedIndex,
-    getSelectedResult,
-    getSelectedResultKeys,
     getStoredFavicons,
     cancelMoveTab,
     isCommandBarDocked,
     isCommandBarOpen,
-    isNewTabCommandBar,
     isMovingTab,
     runSelectedResultKey,
-    type ResultKey,
     selectNext,
     selectPrev,
-    setCommandBarScope,
     setQuery,
     setSelectedIndex,
   } from "../../stores/commandBar.svelte";
@@ -44,53 +39,19 @@
   import { isSidebarVisible } from "../../stores/ui.svelte";
   import { isDesignSystemShellOpen, isHistoryShellOpen, isSettingsShellOpen } from "../../stores/panels.svelte";
   import { getOnboarding } from "../../stores/onboarding.svelte";
-  import { getSetting } from "../../stores/settings.svelte";
-  import { getSplitPanes } from "../../stores/splitPanes.svelte";
   import { getTabs } from "../../stores/tabs.svelte";
-  import { MAX_SPLIT_PANES } from "../../lib/bridge/protocol";
   import type { CommandResult } from "../../stores/commandBarSearch.svelte";
   import { buildTabFaviconLookup, LINE_ICONS, resolveResultIcon } from "./commandBarIcons";
 
   setTopLevelDomains(TOP_LEVEL_DOMAINS);
 
   interface Props {
-    /** Escape on a bar in place (docked), once there is no scope or move left to leave: a window that is only the bar closes with it. */
+    /** Escape on a bar in place (docked), once there is no level left to leave: a window that is only the bar closes with it. */
     onEscape?: () => void;
-    /** The scope chips offered; all of them by default. */
-    scopes?: CommandScope[];
-    /** What the field and the empty list say before anything is typed, for a bar that does not search tabs and actions. */
-    copy?: { placeholder: string; emptyTitle: string; emptySubtitle: string };
+    /** What the field and the empty list say, for a bar that does not search tabs and actions. */
+    copy?: { placeholder: string; empty: string };
   }
-  let { onEscape, scopes, copy }: Props = $props();
-
-  const SCOPE_HINTS: Array<{
-    prefix: string;
-    labelKey: string;
-    scope: CommandScope;
-  }> = [
-    { prefix: "", labelKey: "commandBar.scopeAll", scope: "all" },
-    { prefix: ":", labelKey: "commandBar.scopeActions", scope: "action" },
-    { prefix: ">", labelKey: "commandBar.scopeTerminal", scope: "terminal" },
-    { prefix: "@", labelKey: "commandBar.scopeTabs", scope: "tab" },
-    { prefix: "#", labelKey: "commandBar.scopeBookmarks", scope: "bookmark" },
-    { prefix: "/", labelKey: "commandBar.scopeHistory", scope: "history" },
-    { prefix: "<", labelKey: "commandBar.scopeArchive", scope: "archive" },
-  ];
-  const scopeHints = $derived(
-    SCOPE_HINTS.filter((hint) => scopes ? scopes.includes(hint.scope) : hint.scope !== "terminal" || getSetting("terminalEnabled", "true") !== "false").map(
-      (hint) => ({ ...hint, label: t(hint.labelKey) }),
-    ),
-  );
-
-  const RESULT_KEY_HINTS: Record<ResultKey, { keys: string; labelKey: string }> = {
-    newTab: { keys: "Cmd+Enter", labelKey: "commandBar.hintNewTab" },
-    split: { keys: "Opt+Enter", labelKey: "commandBar.hintSplit" },
-    peek: { keys: "Shift+Enter", labelKey: "commandBar.hintPeek" },
-    copy: { keys: "Cmd+C", labelKey: "commandBar.hintCopyLink" },
-    close: { keys: "Cmd+Backspace", labelKey: "commandBar.hintCloseTab" },
-    remove: { keys: "Cmd+Backspace", labelKey: "common.remove" },
-    move: { keys: "Cmd+M", labelKey: "commandBar.hintMove" },
-  };
+  let { onEscape, copy }: Props = $props();
 
   type Segment = { text: string; highlighted: boolean };
 
@@ -121,34 +82,10 @@
     commandBarOpen &&
       !(docked && (isSettingsShellOpen() || isHistoryShellOpen() || isDesignSystemShellOpen() || getOnboarding().visible)),
   );
-  const activeScope = $derived(getActiveScope());
   const query = $derived(getQuery());
-  // A typed scope prefix shows as a token before the field; the query keeps it.
-  const tokenPrefix = $derived(
-    activeScope !== "all" && !isMovingTab() && query.trimStart().startsWith(scopePrefix(activeScope)) ? scopePrefix(activeScope) : "",
-  );
-  const fieldText = $derived(tokenPrefix ? query.trimStart().slice(tokenPrefix.length).trimStart() : query);
-  const tokenLabel = $derived(tokenPrefix ? SCOPE_HINTS.find((hint) => hint.scope === activeScope)?.labelKey : undefined);
-  // What was typed past the scope prefix: a bare prefix is an empty scope, not a search.
-  const scopedQuery = $derived(parseInput(query, activeScope).query.trim());
   const results = $derived(getResults());
   const sections = $derived(getSections());
-  const canSearchWeb = $derived(
-    scopedQuery.trim().length > 0 && ["tab", "bookmark", "history"].includes(activeScope) &&
-      results.every((result) => result.kind === "showAllHistory"),
-  );
   const selectedIndex = $derived(getSelectedIndex());
-  const selectedResult = $derived(getSelectedResult());
-  const selectedKeys = $derived(getSelectedResultKeys());
-  // The displayed split takes no more panes: its hint says so instead of offering the shortcut.
-  const splitFull = $derived(getSplitPanes().length >= MAX_SPLIT_PANES);
-  const primaryActionLabel = $derived.by(() => {
-    const result = selectedResult;
-    const opensURL = result?.url && ["navigate", "search", "history", "bookmark"].includes(result.kind) &&
-      !(result.kind === "bookmark" && typeof result.payload.tabId === "string");
-    if (opensURL) return isNewTabCommandBar() ? t("historyPage.openInNewTab") : t("common.open");
-    return result?.hint || t("common.open");
-  });
   const movingTab = $derived(isMovingTab());
   const tileSection = $derived(sections.find((section) => section.tiles));
   const firstTile = $derived(tileSection?.items[0]?.index ?? -1);
@@ -169,6 +106,12 @@
     if (!inputEl) return;
     caretAtEnd = inputEl.selectionStart === inputEl.value.length && inputEl.selectionStart === inputEl.selectionEnd;
   }
+  // Nothing to list before typing says nothing; a query, a level or a shell command that finds nothing says so.
+  const emptyMessage = $derived.by(() => {
+    if (getActiveScope() === "terminal") return t("commandBar.emptySubtitleTerminal");
+    if (query.trim() || movingTab) return t("commandBar.emptyTitleNoMatches");
+    return copy?.empty ?? "";
+  });
   // Built once per open: tracking the tabs would rebuild it on every favicon or title update.
   const tabFavicons = $derived.by(() => {
     void shown;
@@ -370,9 +313,6 @@
     else executeResult(result);
   }
 
-  const SCOPE_PREFIX_CHARS = new Set(SCOPE_HINTS.map((hint) => hint.prefix).filter(Boolean));
-  const escapeLeavesScope = $derived(query.length > 0 && SCOPE_PREFIX_CHARS.has(query[0]!));
-
   function handleKeydown(e: KeyboardEvent) {
     // IME confirmation can report keyCode 229 even after composition ends.
     if (e.isComposing || e.keyCode === 229) return;
@@ -385,8 +325,6 @@
         e.preventDefault();
         if (movingTab) {
           cancelMoveTab();
-        } else if (escapeLeavesScope) {
-          setCommandBarScope("all");
         } else if (!docked) {
           closeCommandBar();
           postMessage("focusPage");
@@ -394,7 +332,7 @@
           onEscape?.();
         }
         break;
-      // The strip of chips counts as one row for the up and down arrows; the side arrows walk it.
+      // The strip of tiles counts as one row for the up and down arrows; the side arrows walk it.
       case "ArrowDown":
         e.preventDefault();
         if (inTiles(selectedIndex)) setSelectedIndex(lastTile);
@@ -425,7 +363,6 @@
       case "Enter": {
         e.preventDefault();
         if ((e.altKey && runSelectedResultKey("split")) || (e.shiftKey && runSelectedResultKey("peek"))) break;
-        // The ghost text only ever names what the selected top row opens, so Enter runs the row.
         if (results.length === 0) {
           if (e.metaKey) executeRawQueryInNewTab();
           else executeRawQuery();
@@ -447,10 +384,10 @@
         break;
       case "Backspace":
       case "Delete":
-        // Backspace before the field's text takes the scope token away and keeps the text.
-        if (e.key === "Backspace" && tokenPrefix && !e.metaKey && inputEl?.selectionStart === 0 && inputEl.selectionEnd === 0) {
+        // Backspace in an empty field goes up a level, as Escape does.
+        if (e.key === "Backspace" && movingTab && !query && !e.metaKey) {
           e.preventDefault();
-          setCommandBarScope("all");
+          cancelMoveTab();
           break;
         }
         if (!e.metaKey && completionShown) {
@@ -478,78 +415,10 @@
     }
   }
 
-  // An address reads without its scheme, its highlights shifted along.
-  function detail(result: CommandResult): { text: string; highlights?: number[] } {
+  // An address reads without its scheme.
+  function detail(result: CommandResult): string {
     const text = result.subtitle ?? "";
-    const scheme = result.url && text === result.url ? (/^https?:\/\//i.exec(text)?.[0].length ?? 0) : 0;
-    if (!scheme) return { text, highlights: result.subtitleHighlights };
-    return { text: text.slice(scheme), highlights: result.subtitleHighlights?.map((i) => i - scheme).filter((i) => i >= 0) };
-  }
-
-  function placeholder(): string {
-    if (movingTab) return t("commandBar.placeholderMove");
-    switch (activeScope) {
-      case "action":
-        return t("commandBar.placeholderAction");
-      case "terminal":
-        return t("commandBar.placeholderTerminal");
-      case "tab":
-        return t("commandBar.placeholderTab");
-      case "bookmark":
-        return t("commandBar.placeholderBookmark");
-      case "history":
-        return t("commandBar.placeholderHistory");
-      case "archive":
-        return t("commandBar.placeholderArchive");
-      case "all":
-        return copy?.placeholder ?? t("commandBar.placeholderAll");
-    }
-  }
-
-  function emptyStateTitle(): string {
-    if (scopedQuery) {
-      return t("commandBar.emptyTitleNoMatches");
-    }
-
-    switch (activeScope) {
-      case "action":
-        return t("commandBar.emptyTitleAction");
-      case "terminal":
-        return t("commandBar.emptyTitleTerminal");
-      case "tab":
-        return t("commandBar.emptyTitleTab");
-      case "bookmark":
-        return t("commandBar.emptyTitleBookmark");
-      case "history":
-        return t("commandBar.emptyTitleHistory");
-      case "archive":
-        return t("commandBar.emptyTitleArchive");
-      case "all":
-        return copy?.emptyTitle ?? t("commandBar.emptyTitleAll");
-    }
-  }
-
-  function emptyStateSubtitle(): string {
-    if (scopedQuery) {
-      return t("commandBar.emptySubtitleNoMatches");
-    }
-
-    switch (activeScope) {
-      case "action":
-        return t("commandBar.emptySubtitleAction");
-      case "terminal":
-        return t("commandBar.emptySubtitleTerminal");
-      case "tab":
-        return t("commandBar.emptySubtitleTab");
-      case "bookmark":
-        return t("commandBar.emptySubtitleBookmark");
-      case "history":
-        return t("commandBar.emptySubtitleHistory");
-      case "archive":
-        return t("commandBar.emptySubtitleArchive");
-      case "all":
-        return copy?.emptySubtitle ?? t("commandBar.emptySubtitleAll");
-    }
+    return result.url && text === result.url ? text.replace(/^https?:\/\//i, "") : text;
   }
 </script>
 
@@ -585,9 +454,10 @@
       />
     </span>
   {:else if iconSpec.type === "line"}
-    <span class="result-icon" class:result-icon-terminal={result.kind === "terminalTab" || result.kind === "closedTerminal"}>
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d={result.kind === "terminalTab" || result.kind === "closedTerminal" ? LINE_ICONS.prompt : iconSpec.path} stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+    {@const terminal = result.kind === "terminal" || result.kind === "terminalTab" || result.kind === "closedTerminal"}
+    <span class="result-icon" class:result-icon-terminal={terminal}>
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d={terminal ? LINE_ICONS.prompt : iconSpec.path} stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
       {#if result.payload.waiting}<span class="result-icon-dot" aria-hidden="true"></span>{/if}
     </span>
@@ -612,115 +482,97 @@
       class="command-bar float-surface"
     >
       <div bind:this={commandBarContentEl} class="command-bar-content">
-        <div class="command-bar-header">
-          <div class="command-bar-input-row">
+        <div class="command-bar-input-row">
+          {#if movingTab}
+            <button
+              type="button"
+              class="command-bar-crumb"
+              onmousedown={(e) => e.preventDefault()}
+              onclick={cancelMoveTab}
+            >
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M10 3.5 5.5 8l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              {t("commandBar.moveTab")}
+            </button>
+          {:else}
             <svg class="command-bar-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <circle cx="7" cy="7" r="4.75" stroke="currentColor" stroke-width="1.5" />
               <path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
             </svg>
-            {#if tokenLabel}
-              <span class="scope-token">{t(tokenLabel)}</span>
+          {/if}
+          <div class="command-bar-input-wrap">
+            {#if autocompleteSuffix && caretAtEnd}
+              <div class="command-bar-autocomplete" aria-hidden="true">
+                <span class="command-bar-autocomplete-query">{query}</span
+                ><span>{autocompleteSuffix}</span>
+              </div>
             {/if}
-            <div class="command-bar-input-wrap">
-              {#if autocompleteSuffix && caretAtEnd}
-                <div class="command-bar-autocomplete" aria-hidden="true">
-                  <span class="command-bar-autocomplete-query">{fieldText}</span
-                  ><span>{autocompleteSuffix}</span>
-                </div>
-              {/if}
-              <input
-                bind:this={inputEl}
-                class="command-bar-input"
-                type="text"
-                placeholder={placeholder()}
-                spellcheck="false"
-                autocomplete="off"
-                role="combobox"
-                aria-label={tokenLabel ? `${t("commandBar.inputLabel")}, ${t(tokenLabel)}` : t("commandBar.inputLabel")}
-                aria-expanded={sections.length > 0}
-                aria-autocomplete="list"
-                aria-controls="cb-results"
-                aria-activedescendant={results.length > 0 ? `cb-result-${selectedIndex}` : undefined}
-                value={fieldText}
-                oninput={(e) => {
-                  const field = e.target as HTMLInputElement;
-                  // A prefix typed first takes over from the token, as a press on its chip would.
-                  const ownPrefix = SCOPE_HINTS.some((hint) => hint.prefix && field.value.startsWith(hint.prefix));
-                  const typed = tokenPrefix && !ownPrefix ? (field.value ? `${tokenPrefix} ${field.value}` : tokenPrefix) : field.value;
-                  setQuery(typed, !(e instanceof InputEvent && e.inputType.startsWith("delete")));
-                  // A prefix just typed becomes the token: the field drops it, which the value binding would not see.
-                  if (field.value !== fieldText) field.value = fieldText;
-                  trackCaret();
-                }}
-                onkeyup={trackCaret}
-                onpointerup={trackCaret}
-                onselect={trackCaret}
-              />
-            </div>
-            {#if autocompleteSuggestion && caretAtEnd}
-              <span class="key-hint"><span>{t("commandBar.hintComplete")}</span><kbd class="keycap">tab</kbd></span>
-            {/if}
-          </div>
-
-          <div class="command-bar-scopes" id="cb-scopes">
-            {#each scopeHints as hint (hint.scope)}
-              <button
-                type="button"
-                class:selected={!movingTab && hint.scope === activeScope}
-                class="scope-hint"
-                disabled={movingTab}
-                onmousedown={(e) => e.preventDefault()}
-                onclick={() => setCommandBarScope(hint.scope)}
-              >
-                <span class="scope-hint-label">{hint.label}</span>
-                {#if hint.prefix}
-                  <span class="scope-hint-prefix" aria-hidden="true">{hint.prefix}</span>
-                {/if}
-              </button>
-            {/each}
+            <input
+              bind:this={inputEl}
+              class="command-bar-input"
+              type="text"
+              placeholder={movingTab ? t("commandBar.placeholderMove") : (copy?.placeholder ?? t("commandBar.placeholderAll"))}
+              spellcheck="false"
+              autocomplete="off"
+              role="combobox"
+              aria-label={movingTab ? t("commandBar.placeholderMove") : t("commandBar.inputLabel")}
+              aria-expanded={sections.length > 0}
+              aria-autocomplete="list"
+              aria-controls="cb-results"
+              aria-activedescendant={results.length > 0 ? `cb-result-${selectedIndex}` : undefined}
+              value={query}
+              oninput={(e) => {
+                setQuery((e.target as HTMLInputElement).value, !(e instanceof InputEvent && e.inputType.startsWith("delete")));
+                trackCaret();
+              }}
+              onkeyup={trackCaret}
+              onpointerup={trackCaret}
+              onselect={trackCaret}
+            />
           </div>
         </div>
 
-        <div class="command-bar-results-area">
         {#if sections.length > 0}
           <div class="command-bar-results" id="cb-results" role="listbox" aria-label={t("commandBar.resultsLabel")}>
             {#each sections as section (section.id)}
-              <div class="command-bar-section" role="group" aria-label={section.title}>
-                <div class="command-bar-section-header" aria-hidden="true">
-                  <span class="command-bar-section-title">{section.title}</span>
-                  {#if section.subtitle}<span class="command-bar-section-subtitle">{section.subtitle}</span>{/if}
-                </div>
+              <div class="command-bar-section" role="group" aria-label={section.title || undefined}>
+                {#if section.title}
+                  <div class="command-bar-section-header" aria-hidden="true">{section.title}</div>
+                {/if}
 
-                <div class={section.tiles ? "command-bar-strip" : "command-bar-section-results"}>
+                <div class:command-bar-tiles={section.tiles}>
                   {#each section.items as entry (entry.result.id)}
+                    {@const result = entry.result}
+                    {@const selected = entry.index === selectedIndex}
                     <div
                       id={`cb-result-${entry.index}`}
-                      class={section.tiles ? "command-bar-chip" : "command-bar-result"}
-                      class:selected={entry.index === selectedIndex}
+                      class={section.tiles ? "command-bar-tile" : "command-bar-result"}
+                      class:selected
                       role="option"
                       tabindex="-1"
-                      aria-selected={entry.index === selectedIndex}
-                      onmousedown={(e) => runClickedRow(e, entry.index, entry.result)}
+                      aria-selected={selected}
+                      onmousedown={(e) => runClickedRow(e, entry.index, result)}
                       onmousemove={(e) => selectUnderPointer(e, entry.index)}
                     >
-                      {@render resultIcon(entry.result)}
+                      {@render resultIcon(result)}
                       {#if section.tiles}
-                        <span class="chip-title">{entry.result.title}</span>
+                        <span class="tile-title">{result.title}</span>
                       {:else}
-                        {@const subtitle = detail(entry.result)}
-                        <div class="result-main">
-                          <span class="result-title" title={entry.result.title}>{@render highlightedText(entry.result.title, entry.result.titleHighlights)}</span>
-                          {#if subtitle.text}
-                            <span class="result-subtitle" title={subtitle.text}>{@render highlightedText(subtitle.text, subtitle.highlights)}</span>
-                          {/if}
-                        </div>
-
-                        {#if entry.result.helper}
-                          {#if entry.result.kind === "action"}
-                            <kbd class="keycap result-shortcut">{entry.result.helper}</kbd>
-                          {:else}
-                            <span class="result-helper">{entry.result.helper}</span>
-                          {/if}
+                        {@const subtitle = detail(result)}
+                        <span class="result-main">
+                          <span class="result-title" class:matched={!!result.titleHighlights?.length} title={result.title}>{@render highlightedText(result.title, result.titleHighlights)}</span>
+                          {#if subtitle}<span class="result-detail" title={subtitle}>{subtitle}</span>{/if}
+                        </span>
+                        <!-- An action keeps its shortcut when chosen; any other row says what Enter does there. -->
+                        {#if selected && result.kind !== "action" && result.hint}
+                          <span class="result-enter">{result.hint}<kbd class="keycap sm">{formatShortcut("Enter")}</kbd></span>
+                        {:else if result.payload.action === "moveActiveTab"}
+                          <svg class="result-chevron" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                          </svg>
+                        {:else if result.helper}
+                          <span class="result-helper">{result.helper}</span>
                         {/if}
                       {/if}
                     </div>
@@ -729,86 +581,55 @@
               </div>
             {/each}
           </div>
-        {:else}
-          <div class="command-bar-empty">
-            <p class="command-bar-empty-title">{emptyStateTitle()}</p>
-            <p class="command-bar-empty-subtitle">{emptyStateSubtitle()}</p>
-          </div>
+        {:else if emptyMessage}
+          <p class="command-bar-empty">{emptyMessage}</p>
         {/if}
-
-        {#if canSearchWeb}
-          <div class="command-bar-search-fallback">
-            <button type="button" class="scope-hint web-search-button" onclick={executeRawQuery}>
-              {t("commandBar.sectionSearchWeb")}
-            </button>
-          </div>
-        {/if}
-        </div>
-
-        <div class="command-bar-footer" id="cb-hints" aria-hidden="true">
-          <span class="footer-hints">
-            <span class="key-hint key-hint-default"><span>{primaryActionLabel}</span><kbd class="keycap">{formatShortcut("Enter")}</kbd></span>
-            {#each selectedKeys as key (key)}
-              {@const isSplitHint = key === "split" || (key === "newTab" && activeScope === "terminal")}
-              <span class="key-hint">
-                {#if isSplitHint && splitFull}
-                  <span>{t("commandBar.splitFull", { count: MAX_SPLIT_PANES })}</span>
-                {:else}
-                  <span>{t(isSplitHint ? "commandBar.hintSplit" : RESULT_KEY_HINTS[key].labelKey)}</span><kbd class="keycap">{formatShortcut(RESULT_KEY_HINTS[key].keys)}</kbd>
-                {/if}
-              </span>
-            {/each}
-          </span>
-          {#if !docked || movingTab || escapeLeavesScope || onEscape}
-            <span class="key-hint"><span>{t(movingTab || escapeLeavesScope ? "common.back" : "common.close")}</span><kbd class="keycap">esc</kbd></span>
-          {/if}
-        </div>
       </div>
     </div>
   </div>
 {/if}
 
 <style>
-  /* A quiet tint distinguishes the floating bar while the current page remains visible. */
   .command-bar-backdrop {
     position: fixed;
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 64px 16px 16px;
+    padding: 88px 16px 16px;
     z-index: 60;
     pointer-events: auto;
   }
 
   .command-bar-backdrop:not(.docked) {
-    background: color-mix(in srgb, var(--chrome-overlay-backdrop-tint) 50%, transparent);
+    background: var(--backdrop-dim);
+    animation: command-bar-scrim-in var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
   .command-bar-backdrop.docked {
-    padding-top: clamp(40px, 13vh, 104px);
+    padding-top: clamp(40px, 22vh, 180px);
   }
 
   .command-bar {
-    width: min(600px, 100%);
+    width: min(640px, 100%);
     max-height: 100%;
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
+    box-shadow: var(--elev-3);
     overflow: hidden;
     display: flex;
     flex-direction: column;
     transform-origin: 50% 0;
     animation: command-bar-in var(--motion-duration-overlay) var(--motion-ease-spring);
-    transition: height var(--motion-duration-normal) var(--motion-ease-organic);
+    transition: height var(--motion-duration-normal) var(--motion-ease-spring);
     contain: layout style;
   }
 
   /* Part of the page rather than over it: a quiet edge, no shadow to lift it. */
   .docked .command-bar {
     max-height: calc(100% - 40px);
-    box-shadow: 0 0 0 1px var(--float-border);
+    box-shadow: inset 0 0 0 1px var(--border);
     animation: none;
   }
 
-  .command-bar-results-area { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
   .command-bar-content {
     container: command-bar / inline-size;
     display: flex;
@@ -817,28 +638,53 @@
     min-height: 0;
   }
 
-  .command-bar-header {
-    flex: none;
-    border-bottom: 1px solid var(--separator);
-  }
-
   .command-bar-input-row {
     display: flex;
+    flex: none;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     height: 52px;
     padding: 0 16px;
   }
 
   .command-bar-icon {
     flex: none;
+    color: var(--text-muted);
+  }
+
+  .command-bar-crumb {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px 0 6px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--border);
     color: var(--text-secondary);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color var(--motion-duration-fast) var(--motion-ease-standard);
+  }
+
+  .command-bar-crumb:hover {
+    color: var(--text-primary);
+  }
+
+  .command-bar-crumb:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 1px;
   }
 
   .command-bar-input,
   .command-bar-autocomplete {
     font: inherit;
-    font-size: var(--font-size-modal);
+    font-size: var(--font-size-xl);
     letter-spacing: 0;
     line-height: 24px;
   }
@@ -851,6 +697,7 @@
     border: none;
     background: transparent;
     color: var(--text-primary);
+    caret-color: var(--accent-ring);
     outline: none;
   }
 
@@ -878,150 +725,58 @@
     color: transparent;
   }
 
-  .command-bar-scopes {
-    display: flex;
-    /* A narrow bar wraps the chips: clipped, the last scopes could not be clicked. */
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 0 12px 10px;
-  }
-
-  .scope-hint,
-  .scope-token {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    height: 22px;
-    padding: 0 8px;
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-sm);
-    line-height: 1;
-  }
-
-  .scope-hint {
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition: background var(--transition-fast), color var(--transition-fast);
-    -webkit-appearance: none;
-    appearance: none;
-  }
-
-  .scope-hint:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  /* The Space picker of a tab move has no scope. */
-  .scope-hint:disabled {
-    cursor: default;
-    opacity: var(--disabled-opacity);
-  }
-
-  .scope-hint.selected,
-  .scope-token {
-    background: var(--accent-tint-14);
-    color: var(--accent-ink);
-  }
-
-  .scope-hint:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: -2px;
-  }
-
-  /* One slot for every prefix, so the labels line up whatever the glyph. */
-  .scope-hint-prefix {
-    display: inline-block;
-    width: 1em;
-    color: var(--text-muted);
-    font-size: var(--font-size-sm);
-    text-align: center;
-  }
-
-  .scope-hint.selected .scope-hint-prefix {
-    color: inherit;
-  }
-
-  .command-bar-results { scrollbar-gutter: stable; }
-
-  .command-bar-results::-webkit-scrollbar { width: 8px; background: transparent; }
-
-  .command-bar-results::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--text-secondary) 32%, transparent);
-    border: 2px solid transparent;
-    border-radius: var(--radius-chip);
-    background-clip: padding-box;
-  }
-
-  .command-bar-results::-webkit-scrollbar-thumb:hover {
-    background-color: color-mix(in srgb, var(--text-secondary) 55%, transparent);
-  }
-
   .command-bar-results {
-    overflow-x: hidden;
     flex: 1 1 auto;
     min-height: 0;
+    max-height: 344px;
+    overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 8px 8px;
+    padding: 4px 6px 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  .docked .command-bar-results {
+    max-height: none;
   }
 
   .command-bar-section-header {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 14px 8px 6px;
-  }
-
-  .command-bar-section:first-child .command-bar-section-header {
-    padding-top: 12px;
-  }
-
-  .command-bar-section-title {
-    color: var(--text-secondary);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
-  .command-bar-section-subtitle {
+    padding: 10px 10px 4px;
     color: var(--text-muted);
     font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
   }
 
   .command-bar-result {
-    display: grid;
-    /* The helper shows whole while the title keeps its room, then gives way first. */
-    grid-template-columns: 24px minmax(min(160px, 50%), 1fr) minmax(0, max-content);
+    display: flex;
     align-items: center;
-    gap: 12px;
-    height: 40px;
-    padding: 0 8px;
-    border-radius: var(--radius-md);
+    gap: 10px;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-md);
     cursor: pointer;
   }
 
   .command-bar-result.selected,
-  .command-bar-chip.selected {
+  .command-bar-tile.selected {
     background: var(--bg-hover);
   }
 
   .result-icon {
     position: relative;
     display: grid;
+    flex: none;
     place-items: center;
-    width: 24px;
-    height: 24px;
-    border-radius: var(--radius-sm);
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-xs);
     background: var(--bg-hover);
-    color: var(--text-primary);
+    color: var(--text-secondary);
   }
 
   .result-icon-glyph {
-    font-size: var(--font-size-lg);
+    font-size: var(--font-size-sm);
   }
 
   .result-icon-terminal {
@@ -1034,12 +789,12 @@
   .result-icon-site {
     background: hsl(var(--site-hue) 62% 90%);
     color: hsl(var(--site-hue) 45% 28%);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-bold);
   }
 
   .result-icon-site:has(> img:not([hidden])) {
-    background: var(--bg-hover);
+    background: transparent;
   }
 
   /* The letter waits for a failed load: a favicon with transparent parts would show it through. */
@@ -1059,44 +814,22 @@
     border-radius: var(--radius-xs);
   }
 
-  /* Your action is awaited: the orange dot on the icon, as on its tab row. */
+  /* Your answer is awaited: the amber dot on the icon, as on its tab row. */
   .result-icon-dot {
     position: absolute;
     top: -2px;
     right: -2px;
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: var(--attention);
     box-shadow: 0 0 0 2px var(--float-surface);
   }
 
-  /* The address follows the title on its line, and gives way to it. */
-  .command-bar-search-fallback { flex: none; padding: 8px 16px 16px; text-align: center; }
-  .web-search-button { height: auto; min-height: 28px; max-width: 100%; padding: 4px 12px; white-space: normal; background: var(--accent); color: var(--accent-text); cursor: pointer; }
-  .web-search-button:hover { background: var(--accent-hover); }
-
+  /* The helper gives way first, down to nothing, before the title narrows past 160. */
   .result-main {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .result-title {
-    flex: none;
-    max-width: 70%;
-  }
-
-  .result-subtitle {
     flex: 1;
-  }
-
-  .result-title,
-  .result-subtitle,
-  .result-helper,
-  .chip-title {
-    min-width: 0;
+    min-width: min(160px, 50%);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1104,129 +837,123 @@
 
   .result-title {
     color: var(--text-primary);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-medium);
-    line-height: max(18px, 1.3em);
   }
 
-  .result-subtitle,
-  .result-helper {
+  .result-title.matched {
     color: var(--text-secondary);
-    font-size: var(--font-size-sm);
-    line-height: max(16px, 1.3em);
   }
 
   .result-hl {
     background: transparent;
-    color: var(--accent-ink);
+    color: var(--text-primary);
     font-weight: var(--font-weight-semibold);
   }
 
-  .command-bar-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+  .result-detail {
+    margin-left: 8px;
+    color: var(--text-muted);
   }
 
-  .command-bar-chip {
-    display: flex;
+  .command-bar-result.selected .result-detail {
+    color: var(--text-primary);
+  }
+
+  .result-helper,
+  .result-enter {
+    flex: none;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .result-helper {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .result-enter {
+    max-width: 40%;
+    display: inline-flex;
     align-items: center;
+    gap: 6px;
+    animation: command-bar-fade-in var(--motion-duration-fast) var(--motion-ease-standard);
+  }
+
+  .result-chevron {
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  /* A bar in place opens on the sites gone back to most, as a grid of tiles. */
+  .command-bar-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    padding: 4px 4px 8px;
+  }
+
+  .command-bar-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
     gap: 8px;
-    max-width: 180px;
-    height: 32px;
-    padding: 0 10px 0 8px;
+    min-width: 0;
+    height: 76px;
+    padding: 0 8px;
     border-radius: var(--radius-md);
     cursor: pointer;
   }
 
-  .command-bar-chip .result-icon {
-    flex: none;
-    width: 20px;
-    height: 20px;
+  .command-bar-tile .result-icon {
+    width: 24px;
+    height: 24px;
     border-radius: var(--radius-xs);
     font-size: var(--font-size-xs);
   }
 
-  .chip-title {
-    color: var(--text-primary);
-    font-size: var(--font-size-md);
-  }
-
-  .command-bar-empty {
-    display: grid;
-    gap: 4px;
-    padding: 24px 16px;
-    text-align: center;
-  }
-
-  .command-bar-empty-title {
-    margin: 0;
-    color: var(--text-primary);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-medium);
-  }
-
-  .command-bar-empty-subtitle {
-    max-width: 40ch;
-    margin: 0 auto;
-    color: var(--text-secondary);
-    font-size: var(--font-size-sm);
-  }
-
-  .command-bar-footer {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 16px;
-    height: 36px;
-    padding: 0 16px;
-    border-top: 1px solid var(--separator);
-  }
-
-  /* A hint that does not fit wraps onto a hidden second line: it drops whole, and Esc keeps its place. */
-  .footer-hints {
-    display: flex;
-    flex: 1;
-    flex-wrap: wrap;
-    gap: 0 16px;
-    height: 20px;
-    min-width: 0;
+  .tile-title {
+    max-width: 100%;
     overflow: hidden;
-  }
-
-  .key-hint {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
     color: var(--text-secondary);
     font-size: var(--font-size-sm);
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .key-hint-default {
-    color: var(--text-primary);
+  .command-bar-empty {
+    margin: 0;
+    padding: 20px 16px;
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: var(--font-size-md);
   }
 
   @container command-bar (max-width: 440px) {
-    .command-bar-result {
-      height: auto;
-      min-height: 48px;
-      padding-block: 6px;
-      gap: 8px;
-      grid-template-columns: 24px minmax(0, 1fr) minmax(0, 32%);
+    .result-detail,
+    .result-helper {
+      display: none;
     }
-    .result-main { flex-direction: column; align-items: stretch; gap: 0; }
-    .result-title { max-width: 100%; }
-    .scope-token { max-width: 32%; overflow: hidden; white-space: nowrap; }
-    .command-bar-input-row { gap: 8px; }
   }
-
 
   @keyframes command-bar-in {
     from {
       opacity: 0;
-      transform: scale(0.96);
+      transform: translateY(-6px) scale(0.98);
+    }
+  }
+
+  @keyframes command-bar-scrim-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes command-bar-fade-in {
+    from {
+      opacity: 0;
     }
   }
 
@@ -1241,23 +968,12 @@
     .command-bar-backdrop {
       padding: 12px 8px 8px;
     }
-
-    .command-bar-footer,
-    .result-helper {
-      display: none;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .command-bar {
-      animation: command-bar-fade 150ms ease !important;
+      animation: command-bar-fade-in var(--motion-duration-reduced) ease !important;
       transition: none;
-    }
-
-    @keyframes command-bar-fade {
-      from {
-        opacity: 0;
-      }
     }
   }
 </style>

@@ -110,6 +110,15 @@
     <circle cx="10" cy="10" r="7" />
     <ellipse cx="10" cy="10" rx="3" ry="7" />
     <path d="M3 10h14" />
+  {:else if name === "bell"}
+    <path d="M5.4 13.6V9.2a4.6 4.6 0 0 1 9.2 0v4.4l1.2 1.4H4.2Z" />
+    <path d="M8.4 17h3.2" />
+  {:else if name === "camera"}
+    <rect x="2.6" y="5.4" width="10.6" height="9.2" rx="2" />
+    <path d="m13.2 8.6 4.2-2.4v7.6l-4.2-2.4" />
+  {:else if name === "location"}
+    <path d="M10 17.4s5.4-5 5.4-9.2a5.4 5.4 0 0 0-10.8 0c0 4.2 5.4 9.2 5.4 9.2Z" />
+    <circle cx="10" cy="8.2" r="1.9" />
   {/if}
 </svg>
 

@@ -6,6 +6,9 @@
   import { progress } from "../../lib/downloadFormat";
   import { isActiveDownload } from "../../stores/downloads.svelte";
   import { downloadDrag } from "./downloadDrag";
+  import { eraseDownload } from "../../stores/downloadsPage.svelte";
+  import UiButton from "../ui/UiButton.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import DownloadVisual from "./DownloadVisual.svelte";
   import {
     canOpen,
@@ -72,7 +75,7 @@
       if (openable) downloadActions.startDrag(download.id);
     }}
   >
-    <DownloadVisual {download} size={40} />
+    <DownloadVisual {download} size={32} />
   </button>
 
   <button
@@ -104,55 +107,56 @@
     {/if}
   </button>
 
-  {#if action}
-    <button
-      class="row-button row-action"
-      type="button"
-      aria-label={t(INLINE_LABEL_KEYS[action])}
-      use:tooltip={t(INLINE_LABEL_KEYS[action])}
-      onclick={runInlineAction}
-    >
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        {#if action === "pause"}
-          <path d="M5.5 3.5v9M10.5 3.5v9" />
-        {:else if action === "resume"}
-          <path d="M5 3.2v9.6L12.5 8z" />
-        {:else}
-          <path d="M13 8a5 5 0 1 1-1.6-3.7" /><path d="M13 2.5v3h-3" />
-        {/if}
+  <span class="row-hover">
+    {#if openable}
+      <UiIconButton
+        size={24}
+        icon="search"
+        label={t("downloadsPanel.showInFinder")}
+        onclick={(event) => {
+          event.stopPropagation();
+          downloadActions.showInFinder(download.id);
+        }}
+      />
+    {/if}
+    <UiIconButton size={24} label={t("downloadsPanel.moreActions")} onclick={handleMenuClick}>
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+        <circle cx="2.5" cy="7" r="1.3" />
+        <circle cx="7" cy="7" r="1.3" />
+        <circle cx="11.5" cy="7" r="1.3" />
       </svg>
-    </button>
-  {/if}
+    </UiIconButton>
+    <UiIconButton
+      size={24}
+      icon="close"
+      label={isActive ? t("common.cancel") : t("common.remove")}
+      onclick={(event) => {
+        event.stopPropagation();
+        if (isActive) downloadActions.cancel(download.id);
+        else eraseDownload(download);
+      }}
+    />
+  </span>
 
-  <button
-    class="row-button row-menu"
-    type="button"
-    aria-label={t("downloadsPanel.moreActions")}
-    onclick={handleMenuClick}
-  >
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
-      <circle cx="2.5" cy="7" r="1.3" />
-      <circle cx="7" cy="7" r="1.3" />
-      <circle cx="11.5" cy="7" r="1.3" />
-    </svg>
-  </button>
+  {#if action}
+    <span class="row-action">
+      <UiButton onclick={runInlineAction}>{t(INLINE_LABEL_KEYS[action])}</UiButton>
+    </span>
+  {/if}
 </div>
 
 <style>
-  /* An object row: 40 px file icon, name, one detail line, the accessories on the right. Its hover
-     reaches past the content edge so the icon lines up with the page title. */
+  /* An object row: the file's icon, name, one detail line, a text action on the right; the rest shows on hover. */
   .download-row {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 14px;
-    min-height: 56px;
-    margin-inline: -12px;
-    padding: 8px 12px;
+    gap: 12px;
+    padding: 8px 10px;
     border-radius: var(--radius-md);
     outline: none;
     cursor: default;
-    transition: background var(--motion-duration-fast) ease;
+    transition: background var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
   .download-row:hover,
@@ -165,9 +169,12 @@
     outline-offset: -2px;
   }
 
-  .download-row.missing .file-icon,
-  .download-row.missing .row-name {
+  .download-row.missing .file-icon {
     opacity: 0.5;
+  }
+
+  .download-row.missing .row-name {
+    color: var(--text-muted);
   }
 
   .file-icon {
@@ -175,8 +182,8 @@
     z-index: 1;
     display: grid;
     place-items: center;
-    width: 40px;
-    height: 40px;
+    width: 32px;
+    height: 38px;
     border: 0;
     background: none;
     padding: 0;
@@ -239,57 +246,47 @@
     color: var(--danger-text);
   }
 
-  .row-button {
+  .row-hover,
+  .row-action {
     position: relative;
     z-index: 1;
-    flex-shrink: 0;
-    width: var(--control-height-sm);
-    height: var(--control-height-sm);
-    display: grid;
-    place-items: center;
-    padding: 0;
-    background: none;
-    border: none;
-    border-radius: var(--radius-sm);
-    color: var(--text-secondary);
-    cursor: pointer;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
   }
 
-  .row-button:hover {
-    background: var(--bg-active);
-    color: var(--text-primary);
+  .row-hover {
+    opacity: 0;
+    transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
-  .row-button:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
-  }
-
-  .download-row.error .row-action {
-    color: var(--danger-text);
+  .download-row:hover .row-hover,
+  .download-row:focus-within .row-hover {
+    opacity: 1;
   }
 
   .row-progress {
     display: block;
-    width: min(100%, 420px);
+    width: 100%;
     height: 4px;
-    margin-top: 4px;
-    border-radius: var(--radius-chip);
+    margin-top: 6px;
+    border-radius: var(--radius-2xs);
     overflow: hidden;
-    background: var(--text-primary-tint-10);
+    background: var(--bg-pressed);
   }
 
   .row-progress-fill {
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: var(--accent);
+    background: var(--accent-ring);
     /* Sliding a full-width fill under the clipping track keeps its rounded end undistorted. */
-    transition: transform var(--motion-duration-normal) ease;
+    transition: transform var(--motion-duration-normal) var(--motion-ease-standard);
   }
 
   .row-progress.paused .row-progress-fill {
-    background: color-mix(in srgb, var(--text-muted) 72%, transparent);
+    background: var(--text-muted);
   }
 
   @media (prefers-reduced-motion: reduce) {

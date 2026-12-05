@@ -7,7 +7,7 @@ import { getActiveTab } from "./tabs.svelte";
 
 export const FOLDER_COLORS = ["#5b7cff", "#5fd79a", "#ffcc57", "#ff8a5b", "#f06aa6", "#9b7cff", "#4ecdc4", "#8a9ba8"];
 
-let context = $state({ sidebarBg: "#e2daf1", prefersDark: false, shellBg: "#fefefe" });
+let context = $state({ sidebarBg: "#f5f5f7", prefersDark: false, shellBg: "#fefefe" });
 // Per folder color for the current theme; a theme change starts it over.
 let cache = new Map<string, string>();
 
@@ -21,22 +21,21 @@ export function setThemeContext(sidebarBg: string, prefersDark: boolean, shellBg
  * screen gives none beside a vertical sidebar, whose layout keeps the page's. */
 export function shellBarColor(): string | undefined {
 	if (getPageShell()) return isVerticalLayout() ? undefined : context.shellBg;
-	// The conversation's background: `--bg-primary`, `--conversation-bg` in dark (global.css).
-	return getActiveTab()?.kind === "agent" ? (context.prefersDark ? "#1c1c1e" : "#ffffff") : undefined;
+	// The conversation's background: `--bg-primary` (global.css).
+	return getActiveTab()?.kind === "agent" ? (context.prefersDark ? "#0c0c0e" : "#ffffff") : undefined;
 }
 
 export function themeSidebarBackground(): string {
 	return context.sidebarBg;
 }
 
-/** The inline style giving a folder row its guarded color and open block. */
+/** The inline style giving a folder row its guarded color. */
 export function folderColorStyle(color: string | undefined): string {
-	const { sidebarBg, prefersDark } = context;
+	const { sidebarBg } = context;
 	const key = color ?? "";
 	const cached = cache.get(key);
 	if (cached) return cached;
-	const vars = deriveFolderColorVariables(key, sidebarBg, prefersDark);
-	const style = `--folder-accent: ${vars["--folder-accent"]}; --folder-open-bg: ${vars["--folder-open-bg"]};`;
+	const style = `--folder-accent: ${deriveFolderColorVariables(key, sidebarBg)["--folder-accent"]};`;
 	cache.set(key, style);
 	return style;
 }

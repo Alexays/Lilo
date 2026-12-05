@@ -6,11 +6,7 @@ export type RGB = {
 	b: number;
 };
 
-const DEFAULT_LIGHT_SIDEBAR = "#e2daf1";
-const DEFAULT_DARK_SIDEBAR = "#1a1a2e";
-const LIGHT_CANVAS: RGB = { r: 250, g: 247, b: 255 };
-const DARK_CANVAS: RGB = { r: 43, g: 47, b: 60 };
-const DARK_CONTRAST = "#f8f9fd";
+const DEFAULT_SIDEBAR: RGB = { r: 128, g: 128, b: 128 };
 const LIGHT_CONTRAST_RGB: RGB = { r: 0x1d, g: 0x1d, b: 0x1f };
 const DARK_CONTRAST_RGB: RGB = { r: 0xf8, g: 0xf9, b: 0xfd };
 // APCA lightness contrast (Lc): fluent text, and icons or states.
@@ -18,26 +14,28 @@ export const TEXT_CONTRAST = 60;
 // Secondary text under the system's Increase contrast.
 export const MORE_TEXT_CONTRAST = 75;
 export const ICON_CONTRAST = 45;
-// Light text on the dark sidebar's lifted rows, above TEXT_CONTRAST so a dark sidebar stays deep, not merely legible.
-const DARK_ROW_CONTRAST = 75;
-// The dark sidebar's lifted rows, this far toward the text color, which its darkening keeps legible.
-const DARK_SELECTED_LIFT = 0.2;
+// APCA's floor for a large non-text fill to stand apart from its surface.
+const FILL_CONTRAST = 15;
+// The calm sidebar, in OKLCH: a fixed lightness, the Space's hue, a fraction of its chroma under a cap.
+const CALM_DARK = { lightness: 0.25, factor: 0.2, cap: 0.038 };
+const CALM_LIGHT = { lightness: 0.938, factor: 0.11, cap: 0.019 };
 const ELEVATED_FILL = 0.08;
-// The light-text selected surface, this far toward the text color.
-const SELECTED_LIFT = 0.14;
-const DARK_ACTIVE_LIFT = 0.28;
-const ACTIVE_TAB_TINT = 0.18;
-// The accent's least OKLCH chroma, unless the Space is a gray (under GRAY_CHROMA).
-const ACCENT_CHROMA = 0.1;
-const GRAY_CHROMA = 0.02;
-// The least OKLCH chroma a darkened dark sidebar keeps (the Space's own when lower), so its hue stays visible.
-const DARK_TINT_CHROMA = 0.06;
-// How much of an open folder's block shows over the sidebar.
-const FOLDER_OPEN_LAYER = 0.25;
+// The light-text selected surface, this far toward white.
+const SELECTED_LIFT = 0.1;
+// The dark-text selected surface: the sidebar this much lighter in OKLCH, keeping its tint (a lighter shade, not a white pill).
+const LIGHT_SELECTED_LIFT = 0.04;
+const LIGHT_SELECTED_MAX = 0.988;
 const WHITE: RGB = { r: 255, g: 255, b: 255 };
 const BLACK: RGB = { r: 0, g: 0, b: 0 };
-const LIGHT_DANGER = "#d96a74";
-const DARK_DANGER = "#ff8d96";
+// global.css --folder-well, as a mix toward white (light) or black (dark).
+const FOLDER_WELL_LIGHT = 0.38;
+const FOLDER_WELL_DARK = 0.17;
+const VIOLET = "#6a56ee";
+// The neutral text steps (global.css --text-primary, -secondary, -muted) for light and dark text.
+const LIGHT_TEXT = ["#ededf0", "#b6b6be", "#8c8c96"];
+const DARK_TEXT = ["#18181b", "#3f3f46", "#62626c"];
+const LIGHT_DANGER = "#b91c1c";
+const DARK_DANGER = "#fca5a5";
 
 function expandHex(hex: string): string {
 	if (hex.length !== 3) {
@@ -170,42 +168,22 @@ export function ensureContrast(foreground: string, background: string, minimum: 
 	return fallback;
 }
 
+/** The calm sidebar for a Space color: its hue at a fixed lightness, its chroma scaled down under a cap. NSColor+CSSHex mirrors it. */
+export function calmSidebarColor(source: RGB, prefersDark: boolean): RGB {
+	const { lightness, factor, cap } = prefersDark ? CALM_DARK : CALM_LIGHT;
+	const [, a, b] = toOklab(source);
+	const chroma = Math.hypot(a, b);
+	const scale = chroma === 0 ? 0 : Math.min(factor * chroma, cap) / chroma;
+	return fromOklab(lightness, a * scale, b * scale);
+}
+
 export function deriveSidebarThemeVariables(
 	input: string | undefined,
 	prefersDark: boolean,
 	glass = false,
 ): Record<string, string> {
-	const fallback = prefersDark ? DEFAULT_DARK_SIDEBAR : DEFAULT_LIGHT_SIDEBAR;
-	const fallbackColor = parseHexColor(fallback) ?? LIGHT_CANVAS;
-	const accentSource = parseHexColor(input ?? "") ?? fallbackColor;
-	if (!prefersDark) return surfaceVariables(accentSource, accentSource, false, glass);
-	const tinted = mix(accentSource, DARK_CANVAS, 0.58);
-	const darkAccent = toHex(mix(accentSource, WHITE, 0.18));
-	let sidebar = tinted;
-	// Darken a too-light dark background in OKLCH, keeping the Space's hue, until primary text clears DARK_ROW_CONTRAST
-	// on a lifted row and on that row tinted by the lightened Space color. NSColor+CSSHex mirrors it.
-	const textFails = (candidate: RGB): boolean => {
-		const accent = parseHexColor(ensureContrast(darkAccent, toHex(candidate), ICON_CONTRAST, DARK_CONTRAST)) ?? WHITE;
-		const selected = mix(candidate, DARK_CONTRAST_RGB, DARK_SELECTED_LIFT);
-		const activeTab = {
-			r: selected.r + (accent.r - selected.r) * ACTIVE_TAB_TINT,
-			g: selected.g + (accent.g - selected.g) * ACTIVE_TAB_TINT,
-			b: selected.b + (accent.b - selected.b) * ACTIVE_TAB_TINT,
-		};
-		return (
-			apcaContrast(DARK_CONTRAST_RGB, activeTab) < DARK_ROW_CONTRAST ||
-			apcaContrast(DARK_CONTRAST_RGB, mix(candidate, DARK_CONTRAST_RGB, DARK_ACTIVE_LIFT)) < DARK_ROW_CONTRAST
-		);
-	};
-	if (textFails(sidebar)) {
-		const [lightness, a, b] = toOklab(accentSource);
-		const [, ta, tb] = toOklab(tinted);
-		const scale = Math.min(1, Math.max(DARK_TINT_CHROMA, Math.hypot(ta, tb)) / Math.hypot(a, b));
-		for (let step = 1; step <= 100 && textFails(sidebar); step += 1) {
-			sidebar = fromOklab(lightness - step / 100, a * scale, b * scale);
-		}
-	}
-	return surfaceVariables(sidebar, accentSource, prefersDark, glass);
+	const sidebar = calmSidebarColor(parseHexColor(input ?? "") ?? DEFAULT_SIDEBAR, prefersDark);
+	return surfaceVariables(sidebar, glass);
 }
 
 // APCA 0.0.98G luminance: WCAG 2's ratio favors dark text on saturated mid tones (a medium blue or red) that read
@@ -238,115 +216,71 @@ function textColor(color: RGB): RGB {
 }
 
 /**
- * The Space's own hue, its chroma raised to `ACCENT_CHROMA` (a gray stays gray), darkened, or lightened toward white when
- * no darker shade can, until it clears the icon threshold on the sidebar and on the selected surface, and its label,
- * white or `#1d1d1f`, the text one. Lightening fades the chroma with it: a clipped sRGB channel would turn the hue.
+ * Every sidebar variable over `sidebar`: neutral text of the polarity that reads on it, guarded to its threshold, and
+ * Lilo's violet as the accent. On `glass`, the opaque fills keep their color at 70%, so the glass shows through them
+ * while their text keeps about the contrast it has on the solid fill. Hover, pressed, separators and the selected surface
+ * are translucent layers, so they hold on glass as they are.
  */
-function spaceAccent(source: RGB, sidebar: RGB, selected: RGB, fallback: RGB): { accent: RGB; label: RGB } {
-	const [lightness, a, b] = toOklab(source);
-	const chroma = Math.hypot(a, b);
-	const scale = chroma < GRAY_CHROMA ? 1 : Math.max(chroma, ACCENT_CHROMA) / chroma;
-	for (const direction of [-1, 1]) {
-		for (let step = 0; step <= 100; step += 1) {
-			const shifted = lightness + (direction * step) / 100;
-			const fit = direction < 0 ? 1 : Math.max(0, Math.min(1, (1 - shifted) / (1 - lightness)));
-			const accent = fromOklab(shifted, a * scale * fit, b * scale * fit);
-			const label = apcaContrast(WHITE, accent) >= apcaContrast(LIGHT_CONTRAST_RGB, accent) ? WHITE : LIGHT_CONTRAST_RGB;
-			if (
-				apcaContrast(accent, sidebar) >= ICON_CONTRAST &&
-				apcaContrast(accent, selected) >= ICON_CONTRAST &&
-				apcaContrast(label, accent) >= TEXT_CONTRAST
-			) {
-				return { accent, label };
-			}
-		}
-	}
-	return { accent: fallback, label: textColor(fallback) };
-}
-
-/**
- * Every sidebar variable over `sidebar`, its accent drawn from `accentSource`. On `glass`, the opaque fills keep their
- * color at 70%, so the glass shows through them while their text keeps about the contrast it has on the solid fill.
- * Hover, pressed, separators and the selected surface are translucent layers, so they hold on glass as they are.
- */
-export function surfaceVariables(sidebar: RGB, accentSource: RGB, prefersDark: boolean, glass = false): Record<string, string> {
+export function surfaceVariables(sidebar: RGB, glass = false): Record<string, string> {
 	const sidebarHex = toHex(sidebar);
 	const contrastColor = textColor(sidebar);
-	const sidebarContrast = toHex(contrastColor);
 	const darkText = apcaLuminance(contrastColor) < 0.5;
-	// One selected surface for the selected row, the pinned tiles, the current Space and the update card: a lighter
-	// shade of the sidebar, white over it under dark text, the text color over it under light text.
-	const selectedLayer = darkText ? "#ffffff 40%" : `${sidebarContrast} ${SELECTED_LIFT * 100}%`;
-	const selectedSolid = darkText ? mix(sidebar, WHITE, 0.4) : mix(sidebar, contrastColor, SELECTED_LIFT);
-	const { accent, label } = spaceAccent(accentSource, sidebar, selectedSolid, contrastColor);
-	const accentHex = toHex(accent);
-	const accentHover = ensureContrast(
-		toHex(mix(accent, contrastColor, prefersDark ? 0.1 : 0.16)),
-		sidebarHex,
-		ICON_CONTRAST,
-		sidebarContrast,
-	);
-	const dangerSource =
-		parseHexColor(prefersDark ? DARK_DANGER : LIGHT_DANGER) ?? contrastColor;
-	const danger = toHex(
-		mix(dangerSource, contrastColor, prefersDark ? 0.06 : 0.1),
-	);
+	const [primary, secondaryStep, mutedStep] = darkText ? DARK_TEXT : LIGHT_TEXT;
+	const soft = parseHexColor(primary)!;
+	const best = contrastColor === WHITE || contrastColor === BLACK;
+	const sidebarContrast = best ? toHex(contrastColor) : primary;
+	const [lightness, a, b] = toOklab(sidebar);
+	const selectedSolid = darkText
+		? fromOklab(Math.min(lightness + LIGHT_SELECTED_LIFT, LIGHT_SELECTED_MAX), a, b)
+		: mix(sidebar, WHITE, SELECTED_LIFT);
+	const selected = darkText ? toHex(selectedSolid) : `color-mix(in srgb, #ffffff ${SELECTED_LIFT * 100}%, transparent)`;
+	const accent = ensureContrast(VIOLET, sidebarHex, FILL_CONTRAST, sidebarContrast);
+	const accentRgb = parseHexColor(accent)!;
+	const label = apcaContrast(WHITE, accentRgb) >= TEXT_CONTRAST ? "#ffffff" : DARK_TEXT[0];
 	const fill = (amount: number): string =>
-		glass ? `color-mix(in srgb, ${tone(sidebar, contrastColor, amount)} 70%, transparent)` : tone(sidebar, contrastColor, amount);
-	const layer = (percent: number): string => `color-mix(in srgb, ${sidebarContrast} ${percent}%, transparent)`;
-	// Secondary text also sits on quiet fields (the address), a hover layer darker or lighter than the sidebar.
-	const quietField = tone(sidebar, contrastColor, prefersDark ? 0.08 : 0.06);
-	const secondary = ensureContrast(tone(sidebar, contrastColor, 0.76), quietField, TEXT_CONTRAST, sidebarContrast);
-	const muted = ensureContrast(tone(sidebar, contrastColor, 0.58), sidebarHex, TEXT_CONTRAST, sidebarContrast);
+		glass ? `color-mix(in srgb, ${tone(sidebar, soft, amount)} 70%, transparent)` : tone(sidebar, soft, amount);
+	const layer = (percent: number): string => `color-mix(in srgb, ${darkText ? "#000000" : "#ffffff"} ${percent}%, transparent)`;
+	const secondary = ensureContrast(secondaryStep, sidebarHex, TEXT_CONTRAST, sidebarContrast);
+	const muted = ensureContrast(mutedStep, sidebarHex, ICON_CONTRAST, sidebarContrast);
 
 	return {
 		"--sidebar-bg": sidebarHex,
 		"--sidebar-contrast": sidebarContrast,
 		"--sidebar-secondary": secondary,
 		"--sidebar-muted": muted,
-		"--sidebar-secondary-more": ensureContrast(secondary, quietField, MORE_TEXT_CONTRAST, sidebarContrast),
+		"--sidebar-secondary-more": ensureContrast(secondary, sidebarHex, MORE_TEXT_CONTRAST, sidebarContrast),
 		"--sidebar-muted-more": ensureContrast(muted, sidebarHex, MORE_TEXT_CONTRAST, sidebarContrast),
-		"--sidebar-panel": fill(prefersDark ? 0.12 : 0.05),
-		"--sidebar-subtle": fill(prefersDark ? 0.08 : 0.03),
-		"--sidebar-hover": layer(prefersDark ? 8 : 6),
-		"--sidebar-active": layer(prefersDark ? 12 : 10),
-		"--sidebar-selected": prefersDark
-			? fill(DARK_SELECTED_LIFT)
-			: glass ? "color-mix(in srgb, #ffffff 70%, transparent)" : "#ffffff",
-		"--sidebar-sel": `color-mix(in srgb, ${selectedLayer}, transparent)`,
+		"--sidebar-panel": fill(darkText ? 0.05 : 0.12),
+		"--sidebar-subtle": fill(darkText ? 0.03 : 0.08),
+		// A light sidebar's hover darkens less than its selected row lightens: the selection stays the stronger.
+		"--sidebar-hover": layer(darkText ? 3 : 6),
+		"--sidebar-active": layer(darkText ? 7 : 8.5),
+		"--sidebar-selected": selected,
+		"--sidebar-sel": selected,
 		"--sidebar-sel-solid": toHex(selectedSolid),
-		"--sidebar-sel-ring": layer(6),
-		"--sidebar-elevated": fill(prefersDark ? 0.16 : ELEVATED_FILL),
-		"--sidebar-border": tone(sidebar, contrastColor, prefersDark ? 0.24 : 0.14),
-		"--sidebar-separator": layer(prefersDark ? 14 : 12),
-		"--sidebar-accent": accentHex,
-		"--sidebar-accent-hover": accentHover,
-		"--sidebar-accent-text": toHex(label),
-		"--sidebar-danger": ensureContrast(danger, sidebarHex, TEXT_CONTRAST, sidebarContrast),
-		"--sidebar-shadow": prefersDark
-			? "rgba(9, 12, 18, 0.28)"
-			: "rgba(52, 63, 98, 0.14)",
+		"--sidebar-sel-ring": `color-mix(in srgb, ${sidebarContrast} 6%, transparent)`,
+		"--sidebar-elevated": fill(darkText ? ELEVATED_FILL : 0.16),
+		"--sidebar-border": `color-mix(in srgb, ${darkText ? "#000000" : "#ffffff"} 8%, transparent)`,
+		"--sidebar-separator": layer(6),
+		"--sidebar-accent": accent,
+		"--sidebar-accent-hover": toHex(mix(accentRgb, contrastColor, 0.1)),
+		"--sidebar-accent-text": label,
+		"--sidebar-danger": ensureContrast(darkText ? LIGHT_DANGER : DARK_DANGER, sidebarHex, TEXT_CONTRAST, sidebarContrast),
+		"--sidebar-shadow": darkText ? "rgba(0, 0, 0, 0.08)" : "rgba(0, 0, 0, 0.32)",
 	};
 }
 
-/**
- * A folder's open block, a layer of its hue taken away from the sidebar's text so text keeps its contrast on it, and
- * its color guarded to the icon threshold on the sidebar and on that block (the sidebar's text color when it cannot be).
- */
+/** The folder's color, guarded to the icon threshold on the sidebar and on its open well (the sidebar's text color when it cannot be). */
 export function deriveFolderColorVariables(
 	folderColor: string,
 	sidebarBg: string,
-	prefersDark: boolean,
-): { "--folder-accent": string; "--folder-open-bg": string } {
-	const sidebar = parseHexColor(sidebarBg) ?? (prefersDark ? DARK_CANVAS : LIGHT_CANVAS);
-	const folder = parseHexColor(folderColor) ?? sidebar;
+): { "--folder-accent": string } {
+	const sidebar = parseHexColor(sidebarBg) ?? DEFAULT_SIDEBAR;
 	const text = textColor(sidebar);
-	const [, a, b] = toOklab(folder);
-	const layer = fromOklab(apcaLuminance(text) < 0.5 ? 0.97 : 0.2, a, b);
-	const open = toHex(mix(sidebar, layer, FOLDER_OPEN_LAYER));
+	const darkText = apcaLuminance(text) < 0.5;
+	const well = toHex(mix(sidebar, darkText ? WHITE : BLACK, darkText ? FOLDER_WELL_LIGHT : FOLDER_WELL_DARK));
 	const textHex = toHex(text);
 	return {
-		"--folder-accent": ensureContrast(ensureContrast(toHex(folder), open, ICON_CONTRAST, textHex), sidebarBg, ICON_CONTRAST, textHex),
-		"--folder-open-bg": `color-mix(in srgb, ${toHex(layer)} ${FOLDER_OPEN_LAYER * 100}%, transparent)`,
+		"--folder-accent": ensureContrast(ensureContrast(folderColor, well, ICON_CONTRAST, textHex), sidebarBg, ICON_CONTRAST, textHex),
 	};
 }

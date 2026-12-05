@@ -138,7 +138,7 @@ export interface SettingModel {
 export type SettingsGlyph =
   | SettingsSectionId
   | "halfCircle" | "page" | "stack" | "clock" | "grid" | "globe" | "arrowOutOfBox" | "folder" | "play"
-  | "tray" | "moon" | "chip" | "stopwatch" | "list" | "record" | "copy" | "refresh";
+  | "tray" | "moon" | "chip" | "stopwatch" | "list" | "record" | "copy" | "refresh" | "bell" | "camera" | "location";
 
 /** Boolean settings: stored key and the value an unset key means. */
 export const SETTING_TOGGLES: Partial<Record<SettingId, { key: string; fallback: boolean }>> = {
@@ -199,8 +199,8 @@ export const SETTINGS: SettingModel[] = [
   { id: "downloadsFolder", section: "general", groupKey: "settings.groups.downloads" },
   { id: "askDownloadLocation", section: "general", groupKey: "settings.groups.downloads" },
   { id: "autoPictureInPicture", section: "media", groupKey: "settings.groups.playback" },
+  { id: "dockCallsInSidebar", section: "media", groupKey: "settings.groups.playback", requires: "autoPictureInPicture" },
   { id: "autoplay", section: "media", groupKey: "settings.groups.playback" },
-  { id: "dockCallsInSidebar", section: "media", groupKey: "settings.groups.calls", requires: "autoPictureInPicture" },
   { id: "autoDevices", section: "media", groupKey: "settings.groups.calls" },
   { id: "deviceSetup", section: "media", groupKey: "settings.groups.calls", requires: "autoDevices" },
   { id: "appUpdates", section: "general", groupKey: "settings.groups.lilo" },
@@ -218,7 +218,7 @@ export const SETTINGS: SettingModel[] = [
   { id: "fullRefreshRate", section: "appearance", groupKey: "settings.groups.pages" },
   { id: "newSpace", section: "tabs", groupKey: "settings.groups.spaces" },
   { id: "newProfile", section: "tabs", groupKey: "settings.groups.profiles" },
-  { id: "lifecyclePreset", section: "tabs", groupKey: "settings.groups.tabsWindows" },
+  { id: "lifecyclePreset", section: "tabs", groupKey: "settings.items.lifecyclePreset.title" },
   { id: "singleWindow", section: "tabs", groupKey: "settings.groups.tabsWindows" },
   { id: "emptyWindowOnLaunch", section: "tabs", groupKey: "settings.groups.tabsWindows" },
   { id: "littleWindowHotKey", section: "tabs", groupKey: "settings.groups.tabsWindows" },
@@ -260,13 +260,13 @@ export const SETTINGS: SettingModel[] = [
   { id: "agentAlwaysAllowed", section: "agents", groupKey: "settings.groups.agentAccess", requires: "agentControl" },
   { id: "agentOther", section: "agents", groupKey: "settings.groups.agentClients", requires: "agentControl" },
   { id: "agentActivity", section: "agents", groupKey: "settings.groups.agentActivity", requires: "agentControl" },
-  { id: "stitchWebTabs", section: "advanced", groupKey: "settings.groups.webEngine" },
   { id: "developMenu", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "processManager", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "diagnostics", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "designSystem", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "loadUnpacked", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "replayOnboarding", section: "advanced", groupKey: "settings.groups.tools" },
+  { id: "stitchWebTabs", section: "advanced", groupKey: "settings.groups.webEngine" },
 ];
 
 export function settingTitleKey(id: SettingId): string {

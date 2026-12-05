@@ -125,7 +125,7 @@ export function setUsage(usage: OnboardingUsage): void {
 }
 
 export function goBack(): void {
-	setStep(Math.max(state.step - 1, 1));
+	setStep(Math.max(state.step - 1, 0));
 }
 
 /** A link opened from another app while the intro shows: reveal the page behind the card. */
@@ -138,8 +138,8 @@ export function finishOnboarding(): void {
 	importActions.close();
 	if (state.mode === "full") {
 		onboardingActions.complete();
-		// Its tips come later, in context, each the first time the person does what it is about.
-		setSetting("seenTips", "");
+		// Its tips come later, in context, each the first time the person does what it is about; the arrival gave the search one.
+		setSetting("seenTips", "search");
 		// Completion marks the invite as prompted: hidden here, it never shows once the card is gone.
 		hideDefaultBrowserInvite();
 		// Native holds the blank tab's command bar while the onboarding shows.

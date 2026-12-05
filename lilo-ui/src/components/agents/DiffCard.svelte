@@ -5,7 +5,6 @@
   import { MOTION } from "../../lib/motion/timings";
   import { t } from "../../lib/i18n/state.svelte";
   import type { FileDiff } from "./conversationModel";
-  import Icon from "../ui/Icon.svelte";
   import { lineDiff, type DiffLine } from "./threadView";
 
   interface Props {
@@ -38,31 +37,27 @@
 
 <div class="diff-card">
   <div class="diff-head">
+    <span class="diff-path" title={path}><span class="dir">{relative.slice(0, slash + 1)}</span><span class="name">{relative.slice(slash + 1)}</span></span>
+    <span class="counts"><span class="count-added">+{added}</span> <span class="count-removed">-{removed}</span></span>
+    <span class="spacer"></span>
+    {#if undone}
+      <span class="diff-state" in:fade={{ duration: prefersReducedMotion() ? 0 : MOTION.itemEnterMs }}>{t("agents.conversation.undone")}</span>
+    {:else}
+      <button type="button" class="diff-button undo" onclick={() => conversationActions.undoFile(tabId, path, checkpoint)}>
+        {t("agents.conversation.undo")}
+      </button>
+    {/if}
     <button
       type="button"
-      class="diff-toggle"
+      class="diff-button"
       aria-expanded={expanded}
-      title={path}
       onclick={() => {
         expanded = !expanded;
         opened = true;
       }}
     >
-      <span class="file-icon"><Icon name="pen" size={14} /></span>
-      <span class="label">
-        <span class="verb">{t("agents.work.verb.edit")}</span>
-        <span class="diff-path"><span class="dir">{relative.slice(0, slash + 1)}</span><span class="name">{relative.slice(slash + 1)}</span></span>
-      </span>
-      <span class="counts"><span class="count-added">+{added}</span><span class="count-removed">-{removed}</span></span>
-      <span class="chevron" class:open={expanded}><Icon name="chevronRight" size={10} /></span>
+      {expanded ? t("agents.conversation.hideChanges") : t("agents.conversation.showChanges")}
     </button>
-    {#if undone}
-      <span class="diff-state" in:fade={{ duration: prefersReducedMotion() ? 0 : MOTION.itemEnterMs }}>{t("agents.conversation.undone")}</span>
-    {:else}
-      <button type="button" class="diff-button" onclick={() => conversationActions.undoFile(tabId, path, checkpoint)}>
-        {t("agents.conversation.undo")}
-      </button>
-    {/if}
   </div>
   <div class="diff-body" class:open={expanded} inert={!expanded}>
     <div class="diff-clip">
@@ -80,92 +75,26 @@
 <style>
   .diff-card {
     min-width: 0;
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+    box-shadow: inset 0 0 0 1px var(--border);
+    overflow: hidden;
   }
 
-  /* Lines up with the other call rows, which bleed into the gutter by the same amount. */
   .diff-head {
     display: flex;
     align-items: center;
-    gap: var(--space-4);
-    margin-left: calc(-1 * var(--space-6));
-  }
-
-  /* Sized as the tool rows around it, so their icons and labels line up. */
-  .diff-toggle {
-    display: flex;
-    align-items: center;
     gap: var(--space-8);
-    min-width: 0;
-    flex: 1;
-    height: 26px;
-    padding: 0 var(--space-6);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--text-primary);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .diff-toggle:hover {
-    background: var(--bg-hover);
-  }
-
-  .diff-toggle:focus-visible,
-  .diff-button:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: -2px;
-  }
-
-  .chevron {
-    flex: none;
-    display: inline-flex;
-    color: var(--text-muted);
-    opacity: 0;
-    transition:
-      transform var(--motion-duration-normal) var(--motion-ease-spring),
-      opacity var(--motion-duration-fast) ease;
-  }
-
-  .diff-toggle:hover .chevron,
-  .diff-toggle:focus-visible .chevron,
-  .chevron.open {
-    opacity: 1;
-  }
-
-  .chevron.open {
-    transform: rotate(90deg);
-  }
-
-  .file-icon {
-    flex: none;
-    display: inline-flex;
-    color: var(--text-muted);
-  }
-
-  .label {
-    display: flex;
-    gap: var(--space-4);
-    min-width: 0;
-  }
-
-  .verb {
-    flex: none;
-    color: var(--text-secondary);
-  }
-
-  .counts {
-    display: flex;
-    flex: none;
-    gap: var(--space-6);
+    height: 36px;
+    padding: 0 var(--space-8) 0 var(--space-12);
   }
 
   .diff-path {
     display: flex;
     min-width: 0;
     white-space: nowrap;
+    color: var(--text-primary);
+    font: var(--font-size-sm) ui-monospace, "SF Mono", Menlo, monospace;
   }
 
   /* The folders give way first, so a long path keeps its filename. */
@@ -183,38 +112,43 @@
 
   .name {
     flex-shrink: 0.01;
-    font-weight: var(--font-weight-medium);
+  }
+
+  .counts {
+    flex: none;
+    font: var(--font-size-xs) ui-monospace, "SF Mono", Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
   }
 
   .count-added {
-    color: color-mix(in srgb, var(--diff-added) 70%, var(--text-primary));
-    font-variant-numeric: tabular-nums;
+    color: var(--success-text);
   }
 
   .count-removed {
-    color: color-mix(in srgb, var(--diff-removed) 70%, var(--text-primary));
-    font-variant-numeric: tabular-nums;
+    color: var(--danger-text);
   }
 
-  /* Out of the way until the row is pointed at or focused, but still reachable by Tab. */
+  .spacer {
+    flex: 1;
+  }
+
   .diff-button {
     flex: none;
-    height: var(--control-height-sm);
+    height: 22px;
     padding: 0 var(--space-8);
     border: 0;
     border-radius: var(--radius-sm);
     background: none;
     color: var(--text-secondary);
     font: inherit;
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
     cursor: pointer;
-    opacity: 0;
-    transition: opacity var(--motion-duration-fast) ease;
-  }
-
-  .diff-head:hover .diff-button,
-  .diff-button:focus-visible {
-    opacity: 1;
+    transition:
+      background var(--motion-duration-fast),
+      color var(--motion-duration-fast),
+      opacity var(--motion-duration-fast);
   }
 
   .diff-button:hover {
@@ -222,32 +156,48 @@
     color: var(--text-primary);
   }
 
+  .diff-button:active {
+    background: var(--bg-pressed);
+  }
+
+  .diff-button:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: -2px;
+  }
+
+  /* Out of the way until the card is pointed at or focused, but still reachable by Tab. */
+  .diff-button.undo {
+    opacity: 0;
+  }
+
+  .diff-head:hover .undo,
+  .undo:focus-visible {
+    opacity: 1;
+  }
+
   .diff-state {
     flex: none;
-    padding-right: var(--space-4);
     color: var(--text-muted);
     font-size: var(--font-size-xs);
   }
 
-  /* Closed, it takes no room: the row below sits as close as between two tool rows. */
+  /* Closed, it takes no room: the card is its header alone. */
   .diff-body {
     display: grid;
-    border: 0 solid transparent;
-    border-radius: var(--radius-md);
     grid-template-rows: 0fr;
     opacity: 0;
     transition:
-      grid-template-rows var(--motion-duration-fast) var(--motion-ease-spring),
+      grid-template-rows var(--motion-duration-fast) var(--motion-ease-standard),
       opacity var(--motion-duration-fast) ease;
   }
 
   .diff-body.open {
-    margin-top: var(--space-2);
-    border-width: 1px;
-    border-color: var(--border);
+    border-top: 1px solid var(--separator);
     grid-template-rows: 1fr;
     opacity: 1;
-    transition-duration: var(--motion-duration-overlay), var(--motion-duration-normal);
+    transition:
+      grid-template-rows var(--motion-duration-normal) var(--motion-ease-spring),
+      opacity var(--motion-duration-normal) ease;
   }
 
   .diff-clip {
@@ -260,7 +210,7 @@
     padding: var(--space-6) 0;
     max-height: 420px;
     overflow: auto;
-    font: var(--font-size-sm)/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+    font: var(--font-size-sm) / 20px ui-monospace, "SF Mono", Menlo, monospace;
     user-select: text;
   }
 
@@ -273,23 +223,28 @@
   .line {
     display: block;
     padding: 0 var(--space-12) 0 0;
+    color: var(--text-muted);
     white-space: pre;
   }
 
   .line.added {
-    background: color-mix(in srgb, var(--diff-added) 13%, transparent);
+    background: color-mix(in srgb, var(--success-text) 8%, transparent);
+    color: var(--success-text);
   }
 
   .line.removed {
-    background: color-mix(in srgb, var(--diff-removed) 13%, transparent);
+    background: color-mix(in srgb, var(--danger-text) 8%, transparent);
+    color: var(--danger-text);
   }
 
   .line-number {
     display: inline-block;
-    width: 40px;
-    padding-right: var(--space-8);
+    width: 36px;
+    padding-right: var(--space-10);
+    box-sizing: border-box;
     text-align: right;
     color: var(--text-muted);
+    opacity: 0.7;
     user-select: none;
   }
 

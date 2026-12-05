@@ -126,11 +126,11 @@ final class ContentContainerView: NSView {
 final class MainWindowController: NSWindowController {
     nonisolated static let logger = Logger(liloCategory: "MainWindowController")
 
-    static let defaultSidebarWidth: CGFloat = 260
+    static let defaultSidebarWidth: CGFloat = 256
     /// Down to the rail's detent: the chrome folds a narrower sidebar to the rail.
     static let sidebarWidthRange: ClosedRange<CGFloat> = 150...480
     /// The icon rail's width, the content inset aside: its icons' column.
-    static let sidebarRailWidth: CGFloat = 40
+    static let sidebarRailWidth: CGFloat = 84
     static let contentInset: CGFloat = 8
     /// Matches the 320px of `--sidebar-fitted-width` in the chrome UI's global.css.
     static let minimumContentWidth: CGFloat = 320
@@ -139,7 +139,7 @@ final class MainWindowController: NSWindowController {
     static let topStripHeight: CGFloat = 44
     static let pageToolbarHeight: CGFloat = 44
     /// With the tabs at the bottom and no address over the page, the lights sit 15pt in, as in the corner.
-    static let compactToolbarHeight: CGFloat = 36
+    static let compactToolbarHeight: CGFloat = 44
     /// Bounds main-thread archive encoding at switch and quit, and the disk footprint.
     static let maxPersistedInteractionStatesPerSpace = 10
 

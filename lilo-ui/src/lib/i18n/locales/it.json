@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "Motori di ricerca",
 				"description": "Aggiungi, riordina o rimuovi i motori e le relative parole chiave.",
-				"keywords": "personalizzato parola chiave abbreviazione url"
+				"keywords": "personalizzato parola chiave abbreviazione url",
+				"action": "Gestisci..."
 			},
 			"askDownloadLocation": {
 				"title": "Chiedi dove salvare ogni file",
@@ -376,7 +377,7 @@
 				"keywords": "pip video chiamata mobile"
 			},
 			"dockCallsInSidebar": {
-				"title": "Mantieni le chiamate nella barra laterale",
+				"title": "Le chiamate vanno",
 				"description": "Una scheda che usa fotocamera, microfono o schermo si aggancia alla barra laterale quando passi altrove, invece di aprire una finestra mobile.",
 				"keywords": "pip aggancia chiamata barra laterale mobile"
 			},
@@ -445,7 +446,8 @@
 				"title": "Cancella dati di navigazione",
 				"description": "Cronologia, cookie, cache e dati dei siti in un intervallo di tempo.",
 				"keywords": "cronologia cookie cache elimina cancella",
-				"action": "Cancella dati di navigazione..."
+				"action": "Cancella dati di navigazione...",
+				"button": "Cancella..."
 			},
 			"loadUnpacked": {
 				"title": "Carica un'estensione non pacchettizzata",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "Abbreviazioni da tastiera",
 				"description": "Modifica qualsiasi abbreviazione o parti da quelle di Arc.",
-				"keywords": "tastiera abbreviazione tasti comando"
+				"keywords": "tastiera abbreviazione tasti comando",
+				"action": "Modifica..."
 			},
 			"holdToQuit": {
 				"title": "Tieni premuta l'abbreviazione per uscire",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "I suoi cookie, accessi, cronologia ed estensioni verranno eliminati. Gli spazi e le relative schede restano.",
 			"moveSpaces": "Sposta {spaces} in",
 			"moveTarget": "Profilo che riceve gli spazi",
-			"removeNamed": "Rimuovi {name}"
+			"removeNamed": "Rimuovi {name}",
+			"agentsRowDetail": "Lavorano in un profilo usa e getta, cancellato dopo ogni sessione."
 		},
 		"blockerSites": {
 			"emptyTitle": "Il blocco è attivo su tutti i siti",
@@ -802,7 +806,8 @@
 			"moveUp": "Sposta su",
 			"moveDown": "Sposta giù",
 			"delete": "Elimina regola",
-			"emptyPattern": "Una regola richiede un host o un testo da cercare."
+			"emptyPattern": "Una regola richiede un host o un testo da cercare.",
+			"hint": "Decide la prima regola corrispondente"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "Cerca abbreviazioni",
@@ -869,7 +874,8 @@
 			"addTitle": "Aggiungi comando",
 			"editTitle": "Modifica comando",
 			"add": "Aggiungi"
-		}
+		},
+		"downloadsFolderOther": "Altra..."
 	},
 	"nav": {
 		"navigationControls": "Controlli di navigazione",
@@ -1261,22 +1267,13 @@
 		"installed": "Installate"
 	},
 	"commandBar": {
-		"hintPeek": "Anteprima",
-		"hintCopyLink": "Copia link",
-		"hintCloseTab": "Chiudi scheda",
 		"hintMove": "Sposta",
 		"sectionSpaces": "Spazi",
 		"switchToSpace": "Passa a {name}",
 		"moveTabToSpace": "Sposta scheda in {name}",
-		"sectionMoveTab": "Sposta scheda in uno spazio",
-		"placeholderMove": "In quale spazio vuoi spostare la scheda?",
-		"scopeAll": "Tutto",
+		"placeholderMove": "Scegli uno spazio",
 		"inputLabel": "Cerca o inserisci un indirizzo",
 		"resultsLabel": "Suggerimenti",
-		"scopeActions": "Azioni",
-		"scopeTerminal": "Terminale",
-		"placeholderTerminal": "Esegui un comando shell",
-		"emptyTitleTerminal": "Terminale",
 		"emptySubtitleTerminal": "Digita un comando, Invio lo esegue in una nuova scheda del terminale.",
 		"sectionTerminal": "Terminale",
 		"sectionTerminals": "Terminali",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "Dalla cronologia della shell",
 		"terminalProgram": "Programma",
 		"hintRun": "Esegui",
-		"hintSplit": "Dividi",
-		"splitFull": "Vista divisa piena ({count} riquadri)",
-		"scopeTabs": "Schede",
-		"scopeBookmarks": "Segnalibri",
-		"scopeHistory": "Cronologia",
-		"scopeArchive": "Archiviate",
-		"placeholderArchive": "Cerca nelle schede archiviate...",
-		"emptyTitleArchive": "Archivio",
-		"emptySubtitleArchive": "Le schede non fissate inattive o rimosse finiscono qui.",
 		"sectionArchivedTabs": "Schede archiviate",
 		"archivedAgo": "Archiviata {when}",
 		"showAllHistory": "Mostra tutti i risultati nella cronologia",
 		"clearArchive": "Svuota archivio",
-		"placeholderAction": "Cerca azioni",
-		"placeholderTab": "Cerca nelle schede aperte...",
-		"placeholderBookmark": "Cerca nei segnalibri di questo spazio...",
-		"placeholderHistory": "Cerca nella cronologia...",
-		"placeholderAll": "Cerca schede, cronologia, segnalibri, azioni o inserisci un URL...",
+		"placeholderAll": "Cerca, inserisci un indirizzo o > comando",
 		"emptyTitleNoMatches": "Nessuna corrispondenza",
-		"emptyTitleAction": "Azioni rapide",
-		"emptyTitleTab": "Schede aperte",
-		"emptyTitleBookmark": "Segnalibri",
-		"emptyTitleHistory": "Cronologia recente",
-		"emptyTitleAll": "Inizia a scrivere",
-		"emptySubtitleNoMatches": "Prova un'altra ricerca o amplia l'ambito.",
-		"emptySubtitleAction": "Usa : per le azioni.",
-		"emptySubtitleTab": "Usa @ per cambiare scheda.",
-		"emptySubtitleBookmark": "Usa # per i segnalibri di questo spazio.",
-		"emptySubtitleHistory": "Usa / per la cronologia.",
-		"emptySubtitleAll": "Usa : > @ # / < per scegliere l'ambito.",
-		"hintNewTab": "Nuova scheda",
-		"hintComplete": "Completa",
-		"sectionQuickActions": "Azioni rapide",
 		"sectionActions": "Azioni",
+		"sectionRecent": "Recenti",
 		"sectionOpenTabs": "Schede aperte",
 		"sectionBookmarks": "Segnalibri",
 		"sectionRecentHistory": "Cronologia recente",
 		"sectionFrequentSites": "Siti frequenti",
 		"sectionRecentConversations": "Conversazioni recenti",
 		"sectionHistory": "Cronologia",
-		"sectionSwitchToTab": "Passa alla scheda",
-		"sectionGoTo": "Vai a",
 		"sectionSearchWeb": "Cerca sul web",
 		"sectionSuggestions": "Suggerimenti",
-		"subtitleCurrentSpace": "Spazio attuale",
-		"subtitleLatestVisits": "Ultime visite",
-		"subtitleContinue": "Riprendi da dove avevi interrotto",
-		"subtitleCommonCommands": "Comandi comuni del browser",
-		"subtitleDirectNavigation": "Navigazione diretta",
-		"subtitleExactCommand": "Corrispondenza esatta del comando",
-		"subtitleDefaultEngine": "Motore di ricerca predefinito",
 		"hintSwitch": "Passa",
 		"agentWaiting": "Ti aspetta: {request}",
 		"agentWorking": "Al lavoro",
 		"hintOpen": "Apri",
-		"hintGo": "Vai",
+		"openAddress": "Apri indirizzo",
+		"moveTab": "Sposta scheda",
 		"hintSearch": "Cerca",
-		"openUrl": "Apri {url}",
-		"searchFor": "Cerca \"{query}\"",
 		"actions": {
 			"createTab": "Nuova scheda",
 			"createTabDesc": "Apri una nuova scheda di navigazione",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "Mostra la pagina attuale come solo testo o torna alla pagina",
 			"copyPageURL": "Copia URL della pagina",
 			"copyPageURLDesc": "Copia l'indirizzo della pagina attuale",
+			"moveActiveTab": "Sposta scheda in uno spazio",
+			"moveActiveTabDesc": "Sposta la scheda attuale in un altro spazio",
+			"askAgent": "Chiedi a un agente",
+			"askAgentDesc": "Avvia una conversazione con un agente",
 			"togglePinActiveTab": "Fissa o libera scheda",
 			"togglePinActiveTabDesc": "Fissa la scheda attuale o liberala se è già fissata",
 			"duplicateActiveTab": "Duplica scheda",
@@ -1449,6 +1414,7 @@
 		"recordSession": "Registra sessione",
 		"stopRecording": "Interrompi registrazione",
 		"refresh": "Aggiorna",
+		"openLog": "Apri registro",
 		"bootLabel": "prima che l'interfaccia sia pronta",
 		"launchedAt": "Avviato il {date}",
 		"slowestHint": "La fase più lenta è evidenziata.",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "Uso della memoria",
 		"tabsCount": "{count, plural, one{# scheda} other{# schede}}",
 		"cpu": "CPU {value}",
-		"others": "{count, plural, one{# altro} other{# altri}}",
+		"columnTab": "Scheda",
+		"columnProcess": "Processo",
+		"columnMemory": "Memoria",
+		"columnCPU": "CPU",
 		"reclaim": "{count, plural, one{# scheda nascosta usa {size}} other{# schede nascoste usano {size}}}",
 		"reclaimNoSize": "{count, plural, one{# scheda nascosta è ancora caricata} other{# schede nascoste sono ancora caricate}}",
 		"sleep": "Metti in stop",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{condiviso con # altra scheda} other{condiviso con # altre schede}}",
 		"pid": "PID {pid}",
 		"focus": "Mostra",
-		"details": "Mostra dettagli",
 		"reload": "Ricarica",
 		"terminate": "Uscita forzata",
 		"untitledTab": "Senza titolo",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "Modificata",
 		"title": "Opzioni WebKit",
 		"resetTitle": "Opzioni modificate",
-		"reloadNote": "Ricarica una pagina perché la modifica abbia effetto"
+		"reloadNote": "Ricarica una pagina perché la modifica abbia effetto",
+		"changedCount": "{count, plural, one{# modificato} other{# modificati}}"
 	},
 	"little": {
 		"openIn": "Apri in {space}",
@@ -1532,7 +1501,6 @@
 		"copyLink": "Copia link",
 		"linkCopied": "Link copiato",
 		"placeholder": "Cerca o inserisci un URL...",
-		"emptyTitle": "Cerca sul web o inserisci un URL",
 		"emptySubtitle": "Scrivi / per cercare tra le pagine visitate."
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "Usa password"
 	},
 	"pageHang": {
+		"stuck": "Bloccata da {seconds} s",
 		"title": "{host} non risponde",
 		"message": "Puoi attendere o ricaricarla. Le altre schede continuano a funzionare.",
-		"stuckFor": "Bloccato da {seconds} s. Le altre schede continuano a funzionare.",
 		"reload": "Ricarica",
 		"wait": "Attendi",
 		"closeTab": "Chiudi scheda",
@@ -1595,8 +1563,10 @@
 		"degraded": "Impossibile ripristinare le schede dello spazio {name}. È stata conservata una copia di backup."
 	},
 	"tabShare": {
+		"youreSharing": "Stai condividendo {title}",
+		"sharedWith": "Condiviso con {host}",
+		"stop": "Interrompi",
 		"title": "{origin} vuole condividere una scheda",
-		"pickTab": "Scegli una scheda da condividere",
 		"noTabs": "Nessuna scheda aperta da condividere",
 		"shareSystem": "Finestra o schermo...",
 		"search": "Cerca schede",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "Sposta in un altro spazio"
 	},
 	"errorPage": {
+		"riskPrompt": "Conosci il rischio?",
+		"details": "Dettagli",
 		"serverNotFound": "Server non trovato",
 		"timedOut": "Connessione scaduta",
 		"noInternet": "Nessuna connessione a internet",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "Estensioni da reinstallare",
 			"run": "Importa",
-			"summary": "Importa {list}.",
-			"change": "Modifica",
-			"item": {
-				"bookmarks": "preferiti",
-				"tabs": "schede aperte",
-				"history": "cronologia",
-				"cookies": "i tuoi accessi",
-				"extensions": "estensioni"
-			},
 			"running": "Importazione..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "Scuro",
 			"tabs": "Pannelli",
 			"color": "Colore",
-			"essentials": "L'essenziale",
-			"look": "Aspetto"
+			"essentials": "L'essenziale"
 		},
 		"essentials": {
 			"blocker": "Blocca pubblicità e tracker",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "Ti diamo il benvenuto in Lilo.",
-			"imported": "Le tue cose sono qui: {list}.",
-			"agents": "I tuoi agenti possono connettersi.",
-			"done": "Fatto"
+			"agents": "I tuoi agenti possono connettersi."
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "Dai terminali",
 		"searchResults": "Risultati della ricerca",
 		"dayPages": "{count, plural, one{# pagina} other{# pagine}}",
+		"morePages": "{count, plural, one{# altra pagina} other{# altre pagine}}",
 		"daySites": "{count, plural, one{# sito} other{# siti}}",
 		"openInNewTab": "Apri in un nuovo pannello",
 		"selected": "{count, plural, one{# selezionata} other{# selezionate}}",
@@ -2795,6 +2756,8 @@
 			"restore": "Ripristina",
 			"undo": "Annulla",
 			"undone": "Annullato",
+			"showChanges": "Mostra modifiche",
+			"hideChanges": "Nascondi",
 			"moreLines": "{count, plural, one{# riga in più} other{# righe in più}}",
 			"plan": "Piano",
 			"planProgress": "{done}/{total}",

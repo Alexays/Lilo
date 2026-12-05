@@ -18,8 +18,8 @@ theme previews, the always-dark screenshot surfaces) are allowlisted there by na
 | --- | --- | --- |
 | `--font-size-3xs` | 9px | Counters on an icon badge |
 | `--font-size-2xs` | 10px | Text inside thumbnails only |
-| `--font-size-xs` | 11px | Section headers, counts, keycaps, tooltips |
-| `--font-size-sm` | 12px | Details, buttons, selects, segmented controls, menus |
+| `--font-size-xs` | 11px | Counts, keycaps, pills |
+| `--font-size-sm` | 12px | Details, buttons, selects, segmented controls, tooltips, section headers |
 | `--font-size-md` | 13px | Body text, row titles, fields, popover titles (the macOS body size) |
 | `--font-size-lg` | 14px | Emphasized rows |
 | `--font-size-body-lg` | 15px | Onboarding body |
@@ -63,25 +63,27 @@ leaves with `popoverOut` (`lib/motion/restingTransitions.ts`), a fast fade.
 popover buttons), `--control-height-md` (28px: header icon buttons, navigation and popover rows),
 `--control-height-lg` (32px: `UiTextField`, `UiSearchField`, plain list rows). Buttons, selects
 and segmented controls share `--radius-sm` and `--font-size-sm`. A shortcut is the global
-`.keycap` class in `utilities.css`; a tooltip's keycap is 16px high to fit its line. Icons are 12px
+`.keycap` class in `utilities.css`, `.keycap.sm` (16px) in tooltips, buttons and toasts. Menus are
+`.float-surface.menu` with `.menu-item` rows. Icons are 12px
 (in rows and buttons), 14px (row icons) or 16px (panel headers and toolbars), drawn with a
 stroke of about 1.5px on screen.
 
 States share one recipe:
 
-- hover `--bg-hover`, pressed `--bg-active`; a filled neutral button hovers to
-  `--text-primary-tint-12` and presses to an 18% `--text-primary` mix, a primary one
-  hovers to `--accent-hover`
+- hover `--bg-hover`, pressed `--bg-pressed`; a secondary button hovers and presses to
+  `--bg-pressed`, a primary one brightens on hover and darkens on press
 - disabled `opacity: var(--disabled-opacity)` and `cursor: default`
 - focus `outline: var(--focus-outline)` with `outline-offset: 1px`, or `-2px` on a box that
-  clips its painting; text fields show the ring too, not an accent border
+  clips its painting; text fields instead take an `--accent-ring` border and a tinted halo
 
 Prefer the `components/ui/Ui*` building blocks over hand-rolled controls.
 
 ## Color
 
-Text: `--text-primary`, `--text-secondary` (descriptions), `--text-muted` (placeholders,
-hints). Surfaces: `--bg-primary`, `--bg-secondary`, `--bg-elevated`, hover and active as
+Text, four steps: `--text-primary` (titles), `--text-secondary` (body),
+`--text-muted` (details, placeholders, hints), `--text-faint` (inactive glyphs only, never
+reading text); [DESIGN_SYSTEM.md](../../../docs/DESIGN_SYSTEM.md) gives each one's contrast. The base is a near-neutral grey (C 0.006, H 285)
+and the accent is Lilo's single violet, which `--agents` and `--tile-lilo` share. Surfaces: `--bg-primary`, `--bg-secondary`, `--bg-elevated`, hover and active as
 above. Lines: `--border` around controls, `--separator` between rows. Status:
 `--accent`/`--accent-ink`, `--danger`/`--danger-text`, `--success`/`--success-text`,
 `--warning`, `--attention`. Fixed roles: `--on-color` for text on a saturated fill (white),
@@ -97,15 +99,19 @@ them per Space.
 
 ## Elevation
 
-`--shadow-control` (a toggle knob, the segmented pill), `--shadow-sm` (a raised chip or
-badge), `--shadow-md` (a floating card or menu; `--chrome-floating-shadow` aliases it).
-Panels and popovers use `--chrome-overlay-shadow` and `--float-shadow`, which add the hairline
-and inner highlight their surfaces need.
+Four steps, nothing between them: flat (no shadow), `--elev-1` (a control, a chip, a toggle
+knob, the segmented pill), `--elev-2` (a popover, a menu, a floating card) and `--elev-3` (a
+modal, the command bar). Each is a hairline, a short shadow and a cast shadow, plus a 1px top
+highlight in dark. Only steps 2 and 3 blur what they cover. `--shadow-control` and `--shadow-sm`
+alias step 1, `--shadow-md`, `--float-shadow` and `--chrome-floating-shadow` step 2,
+`--chrome-overlay-shadow` step 3. An inset ring (`inset 0 0 0 1px var(--border)`) is a border,
+not an elevation.
 
 ## Motion
 
 Durations: `--motion-duration-fast` (120ms, hover and press; `--transition-fast` is it with
-`ease`), `-normal` (200ms, appearing content), `-overlay` (220ms), `-slow` (280ms, panels).
+`ease`), `-normal` (200ms, a toast, a switch, appearing content), `-overlay` (220ms, popovers,
+modals, panels and layout morphs).
 A transition takes one of these durations (`tokens.test.ts` checks it); only keyframe
 animations such as spinners keep their own. Easings: `--motion-ease-standard`, `-organic`,
 `-spring`, `-bounce`. Reduce motion and Low Power Mode collapse every animation and transition

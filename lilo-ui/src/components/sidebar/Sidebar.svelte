@@ -58,13 +58,10 @@
   function getPaneStyle(index: number): string {
     const distance = Math.abs(index - visualIndex);
     if (pagerAtRest) {
-      return distance > 0.5 ? "visibility: hidden; opacity: 0.12;" : "opacity: 1;";
+      return distance > 0.5 ? "visibility: hidden; opacity: 0.5;" : "opacity: 1;";
     }
-    const proximity = Math.max(0, 1 - distance);
-    // Mid-swipe the opacity follows the finger frame by frame. The blur moves in three steps, so its
-    // style, and its transition, change three times a swipe rather than every frame.
-    const blur = Math.round(((1 - proximity) * 4.5) / 1.5) * 1.5;
-    return `opacity: ${(0.12 + proximity * 0.88).toFixed(3)};${blur > 0 ? ` filter: blur(${blur}px);` : ""}`;
+    // Mid-swipe the opacity follows the finger frame by frame, down to half.
+    return `opacity: ${(1 - Math.min(1, distance) * 0.5).toFixed(3)};`;
   }
 
   $effect(() => {
@@ -178,18 +175,21 @@
 
     <!-- Fixed above the bottom bar: does NOT swipe -->
     <PipDock />
-    {#if meetingCardLoaded}
-      {#await import("./MeetingCard.svelte") then card}
-        <card.default />
-      {/await}
-    {/if}
-    <!-- Loaded with the first call: it costs the chrome's first frame nothing. -->
-    {#if getCallCardTab()}
-      {#await import("./CallCard.svelte") then card}
-        <card.default />
-      {/await}
-    {/if}
-    <MediaCard />
+    <!-- One raised container for the call, media and meeting cards; hidden while none shows. -->
+    <div class="live-cards">
+      <!-- Loaded with the first call: it costs the chrome's first frame nothing. -->
+      {#if getCallCardTab()}
+        {#await import("./CallCard.svelte") then card}
+          <card.default />
+        {/await}
+      {/if}
+      <MediaCard />
+      {#if meetingCardLoaded}
+        {#await import("./MeetingCard.svelte") then card}
+          <card.default />
+        {/await}
+      {/if}
+    </div>
     {#if updateCardLoaded}
       {#await import("./UpdateCard.svelte") then card}
         <card.default />
@@ -323,21 +323,37 @@
     scroll-snap-align: start;
     scroll-snap-stop: always;
     /* A stable layer: one created at the start of each swipe and dropped at its end hitches both ends. */
-    will-change: opacity, filter;
-    transition: filter var(--motion-duration-overlay) var(--motion-ease-spring);
+    will-change: opacity;
   }
 
   /* Opacity eases only at rest: a transition restarted by every swipe frame would trail the finger. */
   .resting {
-    transition:
-      opacity var(--motion-duration-fast) linear,
-      filter var(--motion-duration-overlay) var(--motion-ease-spring);
+    transition: opacity var(--motion-duration-fast) linear;
   }
 
   /* A hidden neighbor pane stays mounted: its looping animations would still tick unseen. Only the
      looping ones are named (the skeleton pauses itself), so hiding a pane restyles a few nodes, not every row. */
-  .space-pane.pane-hidden :global(:is(.mascot *, .tab-loader span, .hang-icon)) {
+  .space-pane.pane-hidden :global(:is(.mascot *, .ui-spinner)) {
     animation-play-state: paused !important;
+  }
+
+  .live-cards {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    margin: 0 var(--sidebar-right-pad, 8px) 8px 8px;
+    border-radius: var(--radius-md);
+    background: var(--bg-selected);
+    box-shadow: var(--elev-1);
+    overflow: hidden;
+  }
+
+  .live-cards:not(:has(> *)) {
+    display: none;
+  }
+
+  .live-cards > :global(* + *) {
+    box-shadow: inset 0 1px 0 var(--border);
   }
 
   .sidebar-header {

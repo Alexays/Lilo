@@ -11,11 +11,14 @@ const reportedBackground = async (page: Page) =>
 test("the shared tints mix the sidebar's own palette on a dark Space", async ({ page }) => {
 	const world = initialWorld();
 	world.spaces[0].color = "#20242e";
-	// Dark, so the sidebar's text color differs from the document's and the tint checks below mean something.
 	await page.emulateMedia({ colorScheme: "dark" });
 	await bootChrome(page, world);
 
 	const colors = await page.evaluate(() => {
+		// The calm sidebar's text matches the document's: a palette of its own makes the tint checks below mean something.
+		const sidebar = document.querySelector<HTMLElement>(".sidebar")!;
+		sidebar.style.setProperty("--sidebar-contrast", "#f0c0a0");
+		sidebar.style.setProperty("--sidebar-accent", "#20a060");
 		const probe = document.createElement("div");
 		const read = (value: string) => {
 			probe.style.color = value;
@@ -23,9 +26,11 @@ test("the shared tints mix the sidebar's own palette on a dark Space", async ({ 
 		};
 		document.body.append(probe);
 		const rootText = read("var(--text-primary)");
+		const rootAccentMixed = read("color-mix(in srgb, var(--accent) 12%, transparent)");
 		document.querySelector(".sidebar-layout")!.append(probe);
 		const result = {
 			rootText,
+			rootAccentMixed,
 			sidebarText: read("var(--text-primary)"),
 			tint: read("var(--text-primary-tint-10)"),
 			mixed: read("color-mix(in srgb, var(--text-primary) 10%, transparent)"),
@@ -37,6 +42,7 @@ test("the shared tints mix the sidebar's own palette on a dark Space", async ({ 
 	});
 
 	expect(colors.sidebarText).not.toBe(colors.rootText);
+	expect(colors.accentMixed).not.toBe(colors.rootAccentMixed);
 	expect(colors.tint).toBe(colors.mixed);
 	expect(colors.accentTint).toBe(colors.accentMixed);
 });

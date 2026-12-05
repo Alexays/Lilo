@@ -68,7 +68,6 @@
 <style>
   .meeting-dock {
     flex-shrink: 0;
-    margin: 0 var(--sidebar-right-pad, 8px) 6px 8px;
   }
 
   /* A tab strip opens it in a popover, whose padding keeps room for the close button. */
@@ -81,17 +80,23 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 52px;
+    min-height: 48px;
     box-sizing: border-box;
-    padding: 8px 10px;
-    border-radius: var(--radius-md);
-    background: var(--text-primary-tint-10);
+    padding: 8px 8px 8px 10px;
     color: var(--text-primary);
+    animation: live-card-rise var(--motion-duration-normal) var(--motion-ease-spring);
+  }
+
+  @keyframes live-card-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
   }
 
   .meeting-icon {
     flex-shrink: 0;
-    color: var(--accent-ink);
+    color: var(--text-secondary);
   }
 
   .meeting-text {
@@ -103,7 +108,7 @@
 
   .meeting-title {
     overflow: hidden;
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -111,29 +116,30 @@
 
   .meeting-when {
     overflow: hidden;
-    color: var(--text-secondary);
-    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
   .meeting-join {
     flex-shrink: 0;
-    height: var(--control-height-md);
-    padding: 0 12px;
+    height: var(--control-height-sm);
+    padding: 0 10px;
     border: none;
-    border-radius: var(--radius-chip);
-    background: var(--accent);
-    color: var(--accent-text);
+    border-radius: var(--radius-sm);
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text-primary);
     font-family: inherit;
     font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-medium);
     cursor: pointer;
     transition: background var(--transition-fast);
   }
 
   .meeting-join:hover {
-    background: var(--accent-hover);
+    background: var(--bg-pressed);
   }
 
   .meeting-join:focus-visible {
@@ -143,16 +149,17 @@
 
   .meeting-close {
     position: absolute;
-    top: -6px;
-    right: -6px;
+    top: 4px;
+    right: 4px;
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
     padding: 0;
-    border: 1px solid var(--border);
+    border: none;
     border-radius: 50%;
-    background: var(--bg-elevated);
+    background: var(--bg-tertiary);
+    box-shadow: var(--elev-1);
     color: var(--text-secondary);
     opacity: 0;
     cursor: pointer;

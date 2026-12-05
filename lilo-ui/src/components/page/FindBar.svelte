@@ -250,8 +250,7 @@
       aria-pressed={caseSensitive}
       use:tooltip={{ text: t("findBar.matchCase"), placement: "bottom" }}>Aa</button
     >
-    <div class="find-steps">
-      <button
+    <button
         class="find-btn step-up"
         onclick={previous}
         disabled={!canNavigate}
@@ -269,7 +268,6 @@
       >
         <Icon name="chevronDown" size={12} />
       </button>
-    </div>
     <button
       class="find-btn close-btn"
       onclick={dismiss}
@@ -284,45 +282,50 @@
 <style>
   .find-bar {
     position: fixed;
-    top: calc(var(--chrome-content-top) + var(--chrome-overlay-edge-gap));
-    right: calc(var(--chrome-content-right) + var(--chrome-overlay-edge-gap));
-    max-width: calc(100vw - var(--chrome-content-left-visible) - var(--chrome-content-right) - 2 * var(--chrome-overlay-edge-gap));
+    top: calc(var(--chrome-content-top) + 12px);
+    right: calc(var(--chrome-content-right) + 12px);
+    width: 360px;
+    max-width: calc(100vw - var(--chrome-content-left-visible) - var(--chrome-content-right) - 24px);
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px;
-    border-radius: var(--radius-lg);
+    gap: 2px;
+    padding: 4px;
+    border-radius: var(--radius-box);
     pointer-events: auto;
     z-index: 1000;
-    animation: find-bar-in var(--motion-duration-overlay) var(--motion-ease-spring);
-    transform-origin: 100% 0;
+    animation: pop-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
   }
 
   .find-bar.sidebar-hidden {
-    max-width: calc(100vw - var(--chrome-content-left-hidden) - var(--chrome-content-right) - 2 * var(--chrome-overlay-edge-gap));
+    max-width: calc(100vw - var(--chrome-content-left-hidden) - var(--chrome-content-right) - 24px);
   }
 
   /* Only the field gives way in a narrow window. */
   .find-field {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: 6px;
-    width: 240px;
     min-width: 0;
-    height: 28px;
-    padding: 0 8px;
+    height: var(--control-height-lg);
+    margin-right: 2px;
+    padding: 0 10px 0 8px;
     border-radius: var(--radius-sm);
     background: var(--bg-hover);
   }
 
   .find-field:focus-within {
     outline: var(--focus-outline);
-    outline-offset: 1px;
+    outline-offset: -1px;
+  }
+
+  .find-field.not-found {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-text) 45%, transparent);
   }
 
   .find-icon {
     flex: none;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .find-input {
@@ -332,6 +335,7 @@
     border: none;
     background: transparent;
     color: var(--text-primary);
+    caret-color: var(--accent-ring);
     font-size: var(--font-size-md);
     outline: none;
   }
@@ -343,14 +347,14 @@
   .find-status {
     flex: none;
     color: var(--text-muted);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-xs);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
-  /* Darkened toward the text: the danger color alone falls short of AA on the field's tint. */
   .find-status.not-found {
-    color: color-mix(in srgb, var(--danger-text) 75%, var(--text-primary));
+    color: var(--danger-text);
+    font-weight: var(--font-weight-medium);
   }
 
   /* Out of the row, not out of the accessibility tree: a hidden live region announces nothing. */
@@ -358,62 +362,36 @@
     position: absolute;
   }
 
-  .find-steps {
-    display: flex;
-    flex: none;
-    border-radius: var(--radius-sm);
-    background: var(--bg-hover);
-  }
-
   .find-btn {
-    display: flex;
+    display: grid;
     flex: none;
-    align-items: center;
-    justify-content: center;
+    place-items: center;
     width: 24px;
     height: 24px;
     padding: 0;
     border: none;
     border-radius: var(--radius-sm);
     background: none;
-    color: var(--text-primary);
-    font-size: var(--font-size-sm);
+    color: var(--text-secondary);
+    font-size: var(--font-size-xs);
     cursor: pointer;
-  }
-
-  .find-steps .find-btn {
-    width: 28px;
+    transition: background var(--motion-duration-fast) var(--motion-ease-standard), color var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
   .find-btn:hover:not(:disabled) {
     background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .find-btn:active:not(:disabled),
+  .find-btn.active {
+    background: var(--bg-pressed);
+    color: var(--text-primary);
   }
 
   .find-btn:focus-visible {
     outline: var(--focus-outline);
     outline-offset: -1px;
-  }
-
-  .find-btn.active {
-    background: var(--accent-tint-14);
-    color: var(--accent-ink);
-  }
-
-  .find-steps :global(.icon),
-  .close-btn :global(.icon) {
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
-  }
-
-  .step-up:hover:not(:disabled) :global(.icon) {
-    transform: translateY(-1.5px);
-  }
-
-  .step-down:hover:not(:disabled) :global(.icon) {
-    transform: translateY(1.5px);
-  }
-
-  .close-btn:hover :global(.icon) {
-    transform: rotate(90deg);
   }
 
   .find-btn:disabled {
@@ -422,26 +400,18 @@
   }
 
   .case-btn {
-    width: 28px;
-    font-weight: var(--font-weight-medium);
+    font-weight: var(--font-weight-semibold);
   }
 
-  @keyframes find-bar-in {
+  @keyframes find-bar-fade {
     from {
       opacity: 0;
-      transform: scale(0.96);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .find-bar {
-      animation: find-bar-fade 150ms ease !important;
-    }
-
-    @keyframes find-bar-fade {
-      from {
-        opacity: 0;
-      }
+      animation: find-bar-fade var(--motion-duration-reduced) ease both !important;
     }
   }
 </style>

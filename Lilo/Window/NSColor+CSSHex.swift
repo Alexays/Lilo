@@ -58,22 +58,11 @@ extension NSColor {
     /// in the same 8-bit steps so the window frame and the first frame match the page.
     func sidebarBackgroundColor(prefersDark: Bool) -> NSColor {
         guard let srgbColor else { return self }
-        let source = SidebarRGB(srgbColor)
-        guard prefersDark else { return source.color }
-        let tinted = source.mixed(with: .darkCanvas, ratio: 0.58)
-        var sidebar = tinted
-        let accent = source.mixed(with: .white, ratio: 0.18)
-        if sidebar.failsDarkRowContrast(accent: accent) {
-            let (lightness, a, b) = source.oklab
-            let (_, ta, tb) = tinted.oklab
-            let scale = min(1, max(0.06, hypot(ta, tb)) / hypot(a, b))
-            var step = 1
-            while step <= 100 && sidebar.failsDarkRowContrast(accent: accent) {
-                sidebar = SidebarRGB(oklabLightness: lightness - Double(step) / 100, a: a * scale, b: b * scale)
-                step += 1
-            }
-        }
-        return sidebar.color
+        let (lightness, factor, cap) = prefersDark ? (0.25, 0.2, 0.038) : (0.938, 0.11, 0.019)
+        let (_, a, b) = SidebarRGB(srgbColor).oklab
+        let chroma = hypot(a, b)
+        let scale = chroma == 0 ? 0 : min(factor * chroma, cap) / chroma
+        return SidebarRGB(oklabLightness: lightness, a: a * scale, b: b * scale).color
     }
 
     /// Light text reads better on it, as the sidebar's text on the same color.
@@ -98,22 +87,11 @@ extension NSColor {
     }
 }
 
-/// sidebarTheme.ts's RGB: 0 to 255 channels, every mix rounded to the next 8-bit value like the page's.
+/// sidebarTheme.ts's RGB: 0 to 255 channels, rounded to 8-bit values like the page's.
 private struct SidebarRGB {
     var r: Double
     var g: Double
     var b: Double
-
-    static let darkCanvas = SidebarRGB(r: 43, g: 47, b: 60)
-    static let darkText = SidebarRGB(r: 0xf8, g: 0xf9, b: 0xfd)
-    static let white = SidebarRGB(r: 255, g: 255, b: 255)
-    static let black = SidebarRGB(r: 0, g: 0, b: 0)
-
-    init(r: Double, g: Double, b: Double) {
-        self.r = r
-        self.g = g
-        self.b = b
-    }
 
     init(_ color: NSColor) {
         r = (color.redComponent * 255).rounded()
@@ -144,18 +122,6 @@ private struct SidebarRGB {
         (r, g, b)
     }
 
-    func mixed(with target: SidebarRGB, ratio: Double) -> SidebarRGB {
-        blended(with: target, ratio: ratio).rounded
-    }
-
-    private func blended(with target: SidebarRGB, ratio: Double) -> SidebarRGB {
-        SidebarRGB(r: r + (target.r - r) * ratio, g: g + (target.g - g) * ratio, b: b + (target.b - b) * ratio)
-    }
-
-    private var rounded: SidebarRGB {
-        SidebarRGB(r: r.rounded(), g: g.rounded(), b: b.rounded())
-    }
-
     private static func linearized(_ channel: Double) -> Double {
         let value = channel / 255
         return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
@@ -172,32 +138,5 @@ private struct SidebarRGB {
             1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
             0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
         )
-    }
-
-    /// APCA Lc of this color as text on `background`.
-    private func contrast(on background: SidebarRGB) -> Double {
-        apcaContrast(text: channels, background: background.channels)
-    }
-
-    /// `ensureContrast` at the icon threshold (Lc 45), as the page guards the accent on the sidebar.
-    private func iconContrasted(on background: SidebarRGB) -> SidebarRGB {
-        if contrast(on: background) >= 45 { return self }
-        let target: SidebarRGB = Self.black.contrast(on: background) >= Self.white.contrast(on: background) ? .black : .white
-        var step = 0.05
-        while step <= 1.0001 {
-            let candidate = mixed(with: target, ratio: step)
-            if candidate.contrast(on: background) >= 45 { return candidate }
-            step += 0.05
-        }
-        return .darkText
-    }
-
-    /// The pull-back test of `deriveSidebarThemeVariables` on a dark sidebar: light text under its `DARK_ROW_CONTRAST`
-    /// (Lc 75) on a lifted row, or on that row tinted by the lightened Space color.
-    func failsDarkRowContrast(accent: SidebarRGB) -> Bool {
-        let selected = mixed(with: .darkText, ratio: 0.2)
-        let activeTab = selected.blended(with: accent.iconContrasted(on: self), ratio: 0.18)
-        return Self.darkText.contrast(on: activeTab) < 75
-            || Self.darkText.contrast(on: mixed(with: .darkText, ratio: 0.28)) < 75
     }
 }

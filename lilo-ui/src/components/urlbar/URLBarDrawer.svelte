@@ -132,27 +132,27 @@
     box-sizing: border-box;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    padding: 12px;
+    padding: 16px;
     border-radius: var(--radius-lg);
     opacity: 0;
-    transform: scale(0.96);
+    transform: translateY(-6px) scale(0.98);
     transform-origin: var(--arrow-inset) 0;
     transition:
-      opacity var(--motion-duration-fast) ease,
-      transform var(--motion-duration-fast) ease;
+      opacity var(--motion-duration-fast) var(--motion-ease-standard),
+      transform var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
   .url-drawer.wide {
     right: auto;
-    width: max(360px, calc(100% - 16px));
-    padding: 16px 20px 12px;
+    width: max(330px, calc(100% - 16px));
+    padding: 14px 14px 10px;
   }
 
   .url-drawer.open {
     opacity: 1;
     transform: none;
     transition:
-      opacity var(--motion-duration-overlay) ease-out,
+      opacity var(--motion-duration-overlay) var(--motion-ease-spring),
       transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
@@ -166,7 +166,7 @@
     height: 12px;
     border-top-left-radius: var(--radius-2xs);
     background: inherit;
-    box-shadow: -1px -1px 0 0 var(--float-border);
+    box-shadow: -1px -1px 0 0 var(--border);
     transform: rotate(45deg);
   }
 
@@ -197,6 +197,7 @@
   :global(.tab-strip.bottom) .url-drawer {
     top: auto;
     bottom: calc(100% + 6px);
+    transform: translateY(6px) scale(0.98);
     transform-origin: var(--arrow-inset) 100%;
   }
 
@@ -211,13 +212,11 @@
   .extension-request {
     position: fixed;
     z-index: var(--z-popover);
-    padding: 14px 12px 10px;
+    padding: 16px;
     border-radius: var(--radius-lg);
-    background: var(--float-surface);
-    box-shadow: var(--float-shadow);
     pointer-events: auto;
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(-6px) scale(0.98);
     transform-origin: var(--arrow-x) 0;
     transition:
       opacity var(--motion-duration-fast) ease,
@@ -239,7 +238,7 @@
     height: 12px;
     border-radius: var(--radius-2xs) 0 0;
     background: inherit;
-    box-shadow: -1px -1px 0 var(--float-border);
+    box-shadow: -1px -1px 0 var(--border);
     transform: rotate(45deg);
   }
 

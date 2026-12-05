@@ -29,28 +29,33 @@ final class WindowChromeColorTests: XCTestCase {
     /// Expected values are `--sidebar-bg` from deriveSidebarThemeVariables in lilo-ui/src/lib/sidebarTheme.ts.
     func testTheFrameColorMatchesThePageSidebarForEverySpaceColor() {
         let expected: [(space: String, light: String, dark: String)] = [
-            ("#000000", "#000000", "#191b23"),
-            ("#20242e", "#20242e", "#262a36"),
-            ("#ffffff", "#ffffff", "#292929"),
-            ("#fff4cc", "#fff4cc", "#332a05"),
-            ("#e2daf1", "#e2daf1", "#342d3f"),
-            ("#44dd77", "#44dd77", "#04431c"),
-            ("#aaee11", "#aaee11", "#1f3a00"),
-            ("#ff0000", "#ff0000", "#841b23"),
-            ("#0040ff", "#0040ff", "#19368e"),
-            ("#4a90d9", "#4a90d9", "#1d3f62"),
-            ("#ff00ff", "#ff00ff", "#7f077f"),
-            ("#f0a8c8", "#f0a8c8", "#522d3e"),
-            ("#c3a5ea", "#c3a5ea", "#423355"),
-            ("#f4bb8c", "#f4bb8c", "#4c2e13"),
-            ("#9bd3b4", "#9bd3b4", "#133f2a"),
-            ("#8fd5cf", "#8fd5cf", "#003e3a"),
+            ("#000000", "#eaeaea", "#222222"),
+            ("#20242e", "#eaeaec", "#212224"),
+            ("#ffffff", "#eaeaea", "#222222"),
+            ("#fff4cc", "#eceae6", "#23221c"),
+            ("#e2daf1", "#ebeaec", "#222124"),
+            ("#44dd77", "#e2eee4", "#132718"),
+            ("#aaee11", "#e7ede0", "#1c2511"),
+            ("#ff0000", "#f7e6e3", "#321a17"),
+            ("#0040ff", "#e4ebf8", "#182134"),
+            ("#4a90d9", "#e4ebf4", "#18232e"),
+            ("#ff00ff", "#f2e6f1", "#2c1b2b"),
+            ("#f0a8c8", "#f0e8eb", "#291e23"),
+            ("#c3a5ea", "#ece9f1", "#241f2a"),
+            ("#f4bb8c", "#f0e9e4", "#282019"),
+            ("#9bd3b4", "#e6ece9", "#1c241f"),
+            ("#8fd5cf", "#e5eceb", "#1a2423"),
         ]
         for (space, light, dark) in expected {
             let color = NSColor(cssHex: space)!
             XCTAssertEqual(color.sidebarBackgroundColor(prefersDark: false).cssHexString, light, "\(space) light")
             XCTAssertEqual(color.sidebarBackgroundColor(prefersDark: true).cssHexString, dark, "\(space) dark")
         }
+    }
+
+    func testTheDefaultFrameColorIsTheDerivedGrey() {
+        let derived = NSColor(cssHex: "#808080")!.sidebarBackgroundColor(prefersDark: MainWindowController.prefersDarkSidebarAppearance())
+        XCTAssertEqual(MainWindowController.defaultSidebarCSSColor, derived.cssHexString)
     }
 
     func testANewColorReachesEveryPaneOfTheSplit() throws {

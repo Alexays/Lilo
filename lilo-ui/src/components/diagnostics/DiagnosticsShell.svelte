@@ -6,14 +6,20 @@
   import UiButton from "../ui/UiButton.svelte";
   import UiInsetList from "../ui/UiInsetList.svelte";
   import UiListRow from "../ui/UiListRow.svelte";
-  import UiSearchField from "../ui/UiSearchField.svelte";
   import UiSegmented from "../ui/UiSegmented.svelte";
   import UiShellFrame from "../ui/UiShellFrame.svelte";
   import DiagnosticsNav from "./DiagnosticsNav.svelte";
   import { resolveDisplayName } from "../extensions/extensionPanelModel";
   import { filterLog, formatEventName, logEntries, startupWaterfall, type LogFilter } from "./diagnosticsPanelModel";
-  import { closePageShell, getDiagnosticsSection, isDiagnosticsVisible, openProcessManager } from "../../stores/panels.svelte";
   import {
+    closePageShell,
+    getDiagnosticsSection,
+    isDiagnosticsVisible,
+    openProcessManager,
+    setDiagnosticsSection,
+  } from "../../stores/panels.svelte";
+  import {
+    getDiagnosticsLogQuery,
     getDiagnosticsStatus,
     getExtensionDiagnostics,
     getLifecycleDiagnostics,
@@ -41,7 +47,7 @@
   const lifecycle = $derived(getLifecycleDiagnostics());
 
   let logFilter = $state<LogFilter>("all");
-  let logQuery = $state("");
+  const logQuery = $derived(getDiagnosticsLogQuery());
 
   const extensions = $derived(getExtensions());
   const timeFormat = $derived(new Intl.DateTimeFormat(getFormatLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
@@ -74,11 +80,8 @@
     { label: t("diagnostics.hiddenSpacesRetaining"), value: lifecycle?.hiddenSpacesWithNormalRetainedEngines },
   ]);
 
-  const note = $derived.by(() => {
-    if (section === "startup") return marks.length > 0 ? t("diagnostics.launchedAt", { date: dateTimeFormat.format(marks[0]!.timestamp * 1000) }) : "";
-    if (section === "log") return errorCount > 0 ? t("diagnostics.errorCount", { count: errorCount }) : "";
-    return "";
-  });
+  const note = $derived(section === "log" && errorCount > 0 ? t("diagnostics.errorCount", { count: errorCount }) : "");
+  const endMs = $derived(marks.reduce((end, mark) => Math.max(end, mark.totalMilliseconds), 0));
 
   $effect(() => {
     if (open) loadDiagnostics();
@@ -114,35 +117,70 @@
   {note}
   nav={isVerticalLayout() ? undefined : diagnosticsNav}
 >
+  {#snippet actions()}
+    <UiButton variant="ghost" onclick={loadDiagnostics}>{t("diagnostics.refresh")}</UiButton>
+    <UiButton onclick={() => settingsActions.copyDiagnosticsReport()}>{t("diagnostics.copyReport")}</UiButton>
+  {/snippet}
   <div class="diagnostics">
     <StatusBanner bind:status={getDiagnosticsStatus, setDiagnosticsStatus} />
 
     {#if section === "startup"}
-      <p class="boot">
-        <span class="boot-total">{formatMilliseconds(bootMs)}</span>
-        <span class="boot-label">{t("diagnostics.bootLabel")}</span>
-      </p>
+      <div class="tiles">
+        <div class="tile">
+          <span class="tile-value">{formatMilliseconds(bootMs)}</span>
+          <span class="tile-label">{t("diagnostics.bootLabel")}</span>
+        </div>
+        <div class="tile">
+          <span class="tile-value">{lifecycle?.totalLiveEngineCount ?? "--"}</span>
+          <span class="tile-label">{t("diagnostics.liveWebViews")}</span>
+        </div>
+        <div class="tile">
+          <span class="tile-value">{lifecycle?.discardedOpenTabCount ?? "--"}</span>
+          <span class="tile-label">{t("diagnostics.sleepingTabs")}</span>
+        </div>
+        <div class="tile" class:error={errorCount > 0}>
+          <span class="tile-value">{errorCount}</span>
+          <span class="tile-label">{t("diagnostics.filterErrors")}</span>
+          {#if errorCount > 0}
+            <button class="tile-link" type="button" onclick={() => setDiagnosticsSection("log")}>{t("diagnostics.openLog")}</button>
+          {/if}
+        </div>
+      </div>
 
       {#if waterfall.length === 0}
         <p class="empty-text">{t("diagnostics.noStartupMetrics")}</p>
       {:else}
-        <div>
-          <UiInsetList>
-            {#each waterfall as row, index (row.id)}
-              <div class="waterfall-row" class:slowest={row.slowest} use:tooltip={`${row.event} · ${formatMilliseconds(row.totalMs)}`}>
-                <span class="waterfall-name">{formatEventName(row.event)}</span>
-                <span class="waterfall-track" aria-hidden="true">
-                  <span class="waterfall-bar" style:left="{row.startPct}%" style:width="max(2px, {row.widthPct}%)"></span>
-                </span>
-                <span class="waterfall-value">
-                  {index === 0 ? formatMilliseconds(row.totalMs) : `+${formatMilliseconds(row.deltaMs)}`}
-                </span>
-              </div>
-            {/each}
-          </UiInsetList>
-          <p class="hint">{t("diagnostics.slowestHint")}</p>
-        </div>
+        <section class="waterfall">
+          <header class="group-header">
+            {t("diagnostics.launchedAt", { date: dateTimeFormat.format(marks[0]!.timestamp * 1000) })}
+            <span class="group-hint">{t("diagnostics.slowestHint")}</span>
+          </header>
+          <div class="waterfall-axis" aria-hidden="true">
+            <span></span>
+            <span class="waterfall-ticks">
+              {#each [0, 0.25, 0.5, 0.75, 1] as step (step)}<span>{Math.round(endMs * step)} ms</span>{/each}
+            </span>
+            <span></span>
+          </div>
+          {#each waterfall as row, index (row.id)}
+            <div class="waterfall-row" class:slowest={row.slowest} use:tooltip={`${row.event} · ${formatMilliseconds(row.totalMs)}`}>
+              <span class="waterfall-name">{formatEventName(row.event)}</span>
+              <span class="waterfall-track" aria-hidden="true">
+                <span class="waterfall-bar" style:left="{row.startPct}%" style:width="max(2px, {row.widthPct}%)"></span>
+              </span>
+              <span class="waterfall-value">{formatMilliseconds(index === 0 ? row.totalMs : row.deltaMs)}</span>
+            </div>
+          {/each}
+        </section>
       {/if}
+
+      <UiInsetList>
+        <UiListRow title={t("processManager.title")} description={t("diagnostics.processManagerDescription")}>
+          {#snippet action()}
+            <UiButton onclick={openProcessManager}>{t("common.open")}</UiButton>
+          {/snippet}
+        </UiListRow>
+      </UiInsetList>
     {:else if section === "memory"}
       <UiInsetList>
         {#each memoryRows as row (row.label)}
@@ -166,20 +204,13 @@
       </UiInsetList>
     {:else}
       <div class="log-toolbar">
-        <div class="log-search">
-          <UiSearchField
-            placeholder={t("diagnostics.searchPlaceholder")}
-            ariaLabel={t("diagnostics.searchPlaceholder")}
-            value={logQuery}
-            onchange={(value) => (logQuery = value)}
-          />
-        </div>
         <UiSegmented
           value={logFilter}
           options={filterOptions}
           ariaLabel={t("diagnostics.filterAriaLabel")}
           onchange={(value) => (logFilter = value as LogFilter)}
         />
+        <span class="log-spacer"></span>
         <UiButton onclick={() => settingsActions.copyExtensionDiagnostics()}>{t("common.copy")}</UiButton>
         <UiButton onclick={() => settingsActions.clearExtensionDiagnostics()}>{t("common.clear")}</UiButton>
       </div>
@@ -216,24 +247,85 @@
 <style>
   .diagnostics {
     display: grid;
-    gap: 22px;
+    gap: 24px;
   }
 
-  .boot {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-8);
-    margin: 0;
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: var(--space-12);
   }
 
-  .boot-total {
-    font-size: var(--font-size-2xl);
+  .tile {
+    display: grid;
+    align-content: start;
+    gap: var(--space-4);
+    padding: 14px;
+    border-radius: var(--radius-box);
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--separator);
+  }
+
+  .tile.error {
+    background: color-mix(in srgb, var(--danger) 8%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 25%, transparent);
+  }
+
+  .tile-value {
+    font-size: var(--font-size-3xl);
     font-weight: var(--font-weight-semibold);
+    letter-spacing: -0.02em;
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
-  .boot-label,
+  .tile.error .tile-value {
+    color: var(--danger-text);
+  }
+
+  .tile-label {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+  }
+
+  .tile-link {
+    justify-self: start;
+    margin-top: var(--space-4);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: none;
+    color: var(--accent-ink);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+  }
+
+  .tile-link:hover {
+    text-decoration: underline;
+  }
+
+  .tile-link:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 1px;
+  }
+
+  .group-header {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-8);
+    padding: 0 0 4px;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .group-hint {
+    font-weight: var(--font-weight-regular);
+  }
+
   .muted {
     color: var(--text-muted);
     font-size: var(--font-size-sm);
@@ -252,12 +344,30 @@
     font-size: var(--font-size-md);
   }
 
+  /* Label, bar and duration columns, shared by the axis. */
+  .waterfall-axis,
   .waterfall-row {
     display: grid;
-    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr) 72px;
+    grid-template-columns: 190px minmax(0, 1fr) 52px;
     align-items: center;
-    gap: var(--space-24);
-    padding: 11px 14px;
+    gap: var(--space-12);
+  }
+
+  .waterfall-axis {
+    height: 24px;
+    border-bottom: 1px solid var(--separator);
+    color: var(--text-muted);
+    font-size: var(--font-size-2xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .waterfall-ticks {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .waterfall-row {
+    height: 30px;
     font-size: var(--font-size-md);
   }
 
@@ -265,26 +375,31 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: var(--font-weight-medium);
+    color: var(--text-secondary);
   }
 
+  .slowest .waterfall-name {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  /* A grid line every quarter, behind the bars. */
   .waterfall-track {
     position: relative;
-    height: 8px;
-    border-radius: var(--radius-chip);
-    background: var(--text-primary-tint-10);
+    height: 100%;
+    background: linear-gradient(to right, var(--separator) 1px, transparent 1px) 0 0 / 25% 100%;
   }
 
   .waterfall-bar {
     position: absolute;
-    top: 0;
-    height: 100%;
-    border-radius: inherit;
-    background: color-mix(in srgb, var(--accent) 40%, var(--bg-primary));
+    top: 10px;
+    height: 10px;
+    border-radius: var(--radius-2xs);
+    background: color-mix(in srgb, var(--text-muted) 55%, transparent);
   }
 
   .slowest .waterfall-bar {
-    background: var(--accent);
+    background: var(--accent-ring);
   }
 
   .waterfall-value {
@@ -292,11 +407,6 @@
     font-variant-numeric: tabular-nums;
     text-align: right;
     white-space: nowrap;
-  }
-
-  .slowest .waterfall-value {
-    color: var(--text-primary);
-    font-weight: var(--font-weight-semibold);
   }
 
   .memory-row {
@@ -325,9 +435,8 @@
     gap: var(--space-8);
   }
 
-  .log-search {
-    flex: 1 1 200px;
-    min-width: 0;
+  .log-spacer {
+    flex: 1;
   }
 
   .log-entry {

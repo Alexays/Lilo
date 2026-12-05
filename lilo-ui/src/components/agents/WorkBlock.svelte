@@ -139,6 +139,7 @@
   import Markdown from "./Markdown.svelte";
   import MascotGlyph from "./MascotGlyph.svelte";
   import ThreadImage from "./ThreadImage.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
   import { formatDuration } from "./threadView";
 
   interface Props {
@@ -218,7 +219,7 @@
         category === "browser" && site ? t("agents.work.summary.browserOn", { count, site }) : t(`agents.work.summary.${category}`, { count }),
       ),
     );
-    return { text: text.charAt(0).toUpperCase() + text.slice(1), added, removed, images, categories: [...counts.keys()] };
+    return { text: text.charAt(0).toUpperCase() + text.slice(1), added, removed, images };
   });
 
   // One row per file, at its first edit in the list: Undo puts back the whole file, not one edit.
@@ -252,6 +253,16 @@
   const running = $derived(views.some((view) => view.call.status === "in_progress" || view.call.status === "pending"));
   const enter = $derived(live && !done && !prefersReducedMotion() ? MOTION.itemEnterMs : 0);
 
+  // A running command's clock: written in place once a second, never a re-render.
+  function elapsed(since: number) {
+    return (el: HTMLElement) => {
+      const tick = () => (el.textContent = formatDuration(Date.now() - since));
+      tick();
+      const timer = setInterval(tick, 1000);
+      return () => clearInterval(timer);
+    };
+  }
+
   // What a folded sub-agent row says: its latest step while it works, then the first line of its report.
   function subagentLine(call: ToolCallItem): string {
     if (call.status !== "in_progress" && call.status !== "pending") {
@@ -267,7 +278,7 @@
 {#snippet status(call: ToolCallItem)}
   <span class="status" class:worded={call.stopped}>
     {#if call.status === "in_progress"}
-      <span class="spinner" role="img" aria-label={t("agents.tool.status.in_progress")} out:fade={{ duration: enter && MOTION.itemExitMs }}></span>
+      <span class="spinner-slot" role="img" aria-label={t("agents.tool.status.in_progress")} out:fade={{ duration: enter && MOTION.itemExitMs }}><UiSpinner size={12} /></span>
     {:else if call.status === "pending"}
       <span class="spinner pending" role="img" aria-label={t("agents.tool.status.pending")} out:fade={{ duration: enter && MOTION.itemExitMs }}></span>
     {:else if call.stopped}
@@ -293,7 +304,8 @@
     : ""}
   <!-- An edit to files that already have their row draws nothing. -->
   {#if !call.diffs.length || view.subagent || edits.has(call.toolCallId) || call.images.length}
-  <div class="call" in:restingFly={{ duration: enter, easing: cubicOut, x: 0, y: 4 }}>
+  {@const runningCommand = view.command && call.status === "in_progress"}
+  <div class="call" class:running-command={runningCommand} in:restingFly={{ duration: enter, easing: cubicOut, x: 0, y: 4 }}>
     {#if view.subagent}
       {@const shown = toggled.has(call.toolCallId)}
       {@const line = subagentLine(call)}
@@ -343,8 +355,8 @@
       <!-- A command too long or tall for its row opens to show it whole, output or not. -->
       {@const longCommand = view.command && (view.target.length > 48 || view.target.includes("\n"))}
       {@const expandable = output || longCommand || view.script !== "" || (!view.command && call.locations.length > 0)}
-      <!-- A failed command opens on its output; a click flips whichever way it starts. -->
-      {@const showOutput = expandable && toggled.has(call.toolCallId) !== (view.command && call.status === "failed" && !call.stopped)}
+      <!-- A running or failed command opens on its output; a click flips whichever way it starts. -->
+      {@const showOutput = expandable && toggled.has(call.toolCallId) !== (runningCommand || (view.command && call.status === "failed" && !call.stopped))}
       <button
         type="button"
         class="call-row"
@@ -375,7 +387,10 @@
         {#if view.command && call.exitCode !== null && call.exitCode !== 0}
           <span class="exit">{t("agents.work.exit", { code: call.exitCode })}</span>
         {/if}
-        {#if duration}<span class="duration">{duration}</span>{/if}
+        {#if runningCommand && call.startedAt !== null}
+          <span class="duration" {@attach elapsed(call.startedAt)}></span>
+          <span class="stop-hint">{t("agents.status.stopHint")}</span>
+        {:else if duration}<span class="duration">{duration}</span>{/if}
         {@render status(call)}
       </button>
       {#if showOutput && (output || !view.command)}
@@ -390,10 +405,16 @@
           {#if view.script}<pre class="output script">{view.script}</pre>{/if}
           {#if output}
             <!-- Blank lines at the top of what shows say nothing: the box starts on the first line of text. -->
-            <pre class="output" class:failed={call.status === "failed" && !call.stopped}>{(all
-                ? text.slice(0, MAX_OUTPUT)
-                : lines.slice(-OUTPUT_TAIL).join("\n")
-              ).replace(/^\s*\n/, "")}</pre>
+            {#if runningCommand}
+              <!-- Keyed by line number: only a line that arrives rises in. -->
+              {@const first = Math.max(0, lines.length - OUTPUT_TAIL)}
+              <pre class="output">{#each lines.slice(first) as line, index (first + index)}<span class="output-line" class:live={enter > 0}>{line}</span>{/each}</pre>
+            {:else}
+              <pre class="output" class:failed={call.status === "failed" && !call.stopped}>{(all
+                  ? text.slice(0, MAX_OUTPUT)
+                  : lines.slice(-OUTPUT_TAIL).join("\n")
+                ).replace(/^\s*\n/, "")}</pre>
+            {/if}
             {#if lines.length > OUTPUT_TAIL}
               <button
                 type="button"
@@ -428,13 +449,7 @@
       opened = true;
     }}
   >
-    <span class="chevron" class:open><Icon name="chevronRight" size={10} /></span>
-    <!-- What kind of work, readable at a glance before the words. -->
-    <span class="kinds" aria-hidden="true">
-      {#each summary.categories.slice(0, 4) as category (category)}
-        {#if category === "browser"}<MascotGlyph />{:else}<Icon name={category === "tool" ? "wrench" : category === "agent" ? "bot" : KIND_ICONS[category as ToolKind]} size={12} />{/if}
-      {/each}
-    </span>
+    <span class="chevron" class:open><Icon name="chevronRight" size={11} /></span>
     <span class="work-summary">{summary.text}</span>
     {#if summary.added || summary.removed}
       <span class="count-added">+{summary.added}</span>
@@ -449,7 +464,7 @@
       <span class="failed" role="img" aria-label={t("agents.tool.status.failed")}><Icon name="alert" size={12} /></span>
     {/if}
     {#if running && !open}
-      <span class="spinner" aria-hidden="true"></span>
+      <UiSpinner size={12} />
     {/if}
   </button>
   <div class="expand" class:open inert={!open}>
@@ -486,31 +501,21 @@
   .work-head {
     align-self: flex-start;
     max-width: 100%;
-    height: var(--control-height-sm);
-    padding: 0 var(--space-8) 0 var(--space-6);
-    margin-left: calc(-1 * var(--space-6));
+    height: var(--control-height-md);
+    padding: 0 var(--space-8);
+    margin-left: calc(-1 * var(--space-8));
     border-radius: var(--radius-sm);
-    color: var(--text-secondary);
+    color: var(--text-muted);
     font-size: var(--font-size-sm);
     cursor: pointer;
-    gap: var(--space-6);
+    transition:
+      background var(--motion-duration-fast),
+      color var(--motion-duration-fast);
   }
 
   .work-head:hover {
     background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .kinds {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
-    color: var(--text-muted);
-  }
-
-  .kinds :global(.mascot-glyph) {
-    width: 12px;
-    height: 12px;
+    color: var(--text-secondary);
   }
 
   .work-summary {
@@ -538,7 +543,7 @@
   }
 
   .count-added {
-    color: color-mix(in srgb, var(--diff-added) 70%, var(--text-primary));
+    color: var(--success-text);
   }
 
   .image-count {
@@ -559,7 +564,7 @@
   }
 
   .count-removed {
-    color: color-mix(in srgb, var(--diff-removed) 70%, var(--text-primary));
+    color: var(--danger-text);
   }
 
   .expand {
@@ -814,27 +819,17 @@
     }
   }
 
-  .spinner {
-    flex: none;
+  .spinner-slot {
+    display: inline-flex;
+  }
+
+  /* Queued, not running: a still ring. */
+  .spinner.pending {
     width: 12px;
     height: 12px;
     box-sizing: border-box;
     border-radius: var(--radius-chip);
-    border: 1.5px solid var(--text-primary-tint-12);
-    border-top-color: var(--agents);
-    border-right-color: var(--agents);
-    animation: spin 0.9s linear infinite;
-  }
-
-  .spinner.pending {
-    animation: none;
-    border-color: var(--text-primary-tint-12);
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
+    border: 1.5px solid var(--border);
   }
 
   .detail {

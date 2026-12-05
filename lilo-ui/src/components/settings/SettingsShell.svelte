@@ -35,7 +35,6 @@
     if (subpage === "engines") return t(settingTitleKey("searchEngines"));
     if (subpage === "shortcuts") return t(settingTitleKey("shortcuts"));
     if (subpage === "sites") return t(settingTitleKey("sites"));
-    if (subpage === "blockerSites") return t(settingTitleKey("blockerSites"));
     if (subpage === "agentPrompt") return t(settingTitleKey("agentSystemPromptText"));
     if (subpage === "agentList") return t(settingTitleKey("agentList"));
     if (subpage?.startsWith("site:")) return subpage.slice("site:".length);

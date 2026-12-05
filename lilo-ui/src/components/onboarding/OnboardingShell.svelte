@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { fade } from "svelte/transition";
   import OnboardingIntro from "./OnboardingIntro.svelte";
   import OnboardingImport from "./OnboardingImport.svelte";
   import OnboardingYourLilo from "./OnboardingYourLilo.svelte";
@@ -11,23 +12,18 @@
   import { t } from "../../lib/i18n/state.svelte";
   import { getSetting } from "../../stores/settings.svelte";
   import { getActiveTab } from "../../stores/tabs.svelte";
+  import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import {
-    collapseOnboarding, expandOnboarding, finishOnboarding, getOnboarding, importedSummary, noteExternalNavigation,
+    collapseOnboarding, expandOnboarding, finishOnboarding, getOnboarding, noteExternalNavigation,
   } from "../../stores/onboarding.svelte";
 
   const onboarding = getOnboarding();
   const steps = $derived(onboardingSteps(onboarding.usage));
   const step = $derived(steps[onboarding.step]);
-  // One dot per screen, the welcome included; the arrival is a toast.
-  const screens = $derived(steps.slice(0, -1));
+  // One dot per question on the sheet: the welcome is the window, the arrival a toast.
+  const screens = $derived(steps.slice(1, -1));
   const agentsWelcome = $derived(onboarding.usage !== "browse" && getSetting("agentControlEnabled", "false") === "true");
-  // Sign-ins are not something a person counts: the welcome names the rest.
-  const imported = $derived(importedSummary(["bookmarks", "tabs", "history", "extensions"]));
-  const arrivalText = $derived([
-    t("onboarding.arrival.title"),
-    imported ? t("onboarding.arrival.imported", { list: imported }) : "",
-    agentsWelcome ? t("onboarding.arrival.agents") : "",
-  ].filter(Boolean).join(" "));
+  const arrivalText = $derived([t("onboarding.arrival.title"), agentsWelcome ? t("onboarding.arrival.agents") : ""].filter(Boolean).join(" "));
   const title = $derived(step === "intro" ? t("onboarding.intro.headline")
     : onboarding.mode === "passwords" ? t("onboarding.passwords.title") : t(`onboarding.${step}.title`));
 
@@ -87,7 +83,7 @@
     if (event.detail > 1) event.stopPropagation();
   }
 
-  // The arrival only shows the toast, which nothing focuses: it is spoken, and closes on its own.
+  // The arrival shows a toast and a tip, which nothing focuses: it is spoken, and closes on its own.
   $effect(() => {
     if (step !== "arrival") return;
     announce(untrack(() => arrivalText));
@@ -100,108 +96,156 @@
 
 {#if onboarding.visible}
   {#if step === "arrival"}
-    <div class="toast">
-      <span>{arrivalText}</span>
-      <button onclick={finishOnboarding}>{t("onboarding.arrival.done")}</button>
+    <div class="tip" role="note">
+      <span class="tip-dot" aria-hidden="true"></span>
+      <span>{t("onboarding.tips.search")}</span>
+      <button class="tip-close" aria-label={t("common.close")} onclick={finishOnboarding}>
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+      </button>
     </div>
+    <div class="toast" aria-hidden="true">{arrivalText}</div>
   {:else if onboarding.collapsed}
     <button class="pill" onclick={expandOnboarding}>{t("onboarding.resume")}</button>
+  {:else if step === "intro"}
+    <div class="onb welcome" role="dialog" aria-modal="true" aria-label={title}>
+      <OnboardingIntro />
+    </div>
   {:else}
-    <div class="onb" role="dialog" aria-modal="true" aria-label={title} onclickcapture={ignoreRepeatClick}>
-      {#if step !== "intro"}
-        {#if onboarding.mode === "full"}
-          <div class="dots" aria-hidden="true">
-            {#each screens as screen, i (screen)}
-              <b class:on={screen === step} class:done={i < onboarding.step}></b>
-            {/each}
-          </div>
-        {/if}
-        <button class="close" aria-label={t("onboarding.later")} onclick={later}>
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
-        </button>
-      {/if}
-      {#key step}
-        <div class="screen step-{step}" {@attach keepFocusInScreen}>
-          {#if step === "intro"}<OnboardingIntro />
-          {:else if step === "usage"}<OnboardingUsage />
-          {:else if step === "import"}<OnboardingImport />
-          {:else if step === "yourLilo"}<OnboardingYourLilo />
-          {:else if step === "agents"}<OnboardingAgents />{/if}
+    <div class="onb backdrop" role="dialog" aria-modal="true" aria-label={title} onclickcapture={ignoreRepeatClick}>
+      <div class="sheet" class:wide={step === "yourLilo"}>
+        <div class="top">
+          {#if onboarding.mode === "full"}
+            <div class="dots" aria-hidden="true">
+              {#each screens as screen (screen)}
+                <b class:on={screen === step} class:done={steps.indexOf(screen) < onboarding.step}></b>
+              {/each}
+            </div>
+          {/if}
+          <button class="close" aria-label={t("onboarding.later")} onclick={later}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+          </button>
         </div>
-      {/key}
+        {#key step}
+          <div class="screen" in:fade={{ duration: prefersReducedMotion() ? 150 : 200 }} {@attach keepFocusInScreen}>
+            {#if step === "usage"}<OnboardingUsage />
+            {:else if step === "import"}<OnboardingImport />
+            {:else if step === "yourLilo"}<OnboardingYourLilo />
+            {:else if step === "agents"}<OnboardingAgents />{/if}
+          </div>
+        {/key}
+      </div>
     </div>
   {/if}
 {/if}
 
 <style>
-  /* One container from the welcome to the last question, over the whole window: the traffic lights stay on it. */
-  .onb { position: fixed; inset: 0; z-index: 10050; pointer-events: auto; container-type: inline-size;
-    background: radial-gradient(90% 80% at 50% 38%, #fff 0, #f3edff 45%, #e2daf1 100%) #f3edff; }
+  .onb { position: fixed; inset: 0; z-index: 10050; pointer-events: auto; }
+  /* The welcome is the whole window, lit from behind the mark. */
+  .onb.welcome { background: radial-gradient(ellipse 60% 55% at 50% 42%, color-mix(in srgb, var(--accent) 16%, transparent), transparent) var(--bg-primary); }
   @media (prefers-color-scheme: dark) {
-    .onb { background: radial-gradient(70% 60% at 50% 38%, #2c2459 0, #16132b 50%, #0f0f1a 100%) #16132b; }
+    .onb.welcome { background: radial-gradient(ellipse 60% 55% at 50% 42%, color-mix(in srgb, var(--accent) 22%, transparent), transparent) var(--bg-primary); }
   }
-  .dots { position: absolute; top: 24px; left: 50%; translate: -50% 0; display: flex; gap: 6px; }
-  .dots b { height: 5px; width: 5px; border-radius: var(--radius-chip); background: var(--text-primary-tint-12); transition: width var(--motion-duration-slow) var(--motion-ease-spring), background-color var(--motion-duration-slow); }
-  .dots b.on { width: 24px; background: var(--accent); }
-  .dots b.done { background: color-mix(in srgb, var(--accent) 45%, transparent); }
-  .close { position: absolute; z-index: 1; top: 14px; right: 16px; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm);
-    background: transparent; color: var(--text-secondary); cursor: pointer; }
-  .close:hover { background: var(--bg-hover); color: var(--text-primary); }
-  .close:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
+  .onb.backdrop { background: var(--backdrop-dim); animation: fade-in var(--motion-duration-overlay) var(--motion-ease-spring) both; }
 
-  /* A question: its title, a body that scrolls on a short window, and the buttons at the foot of the window. */
-  .screen { --column: 960px; position: absolute; inset: 0; display: flex; flex-direction: column; padding: 72px max(40px, calc((100% - var(--column)) / 2)) 28px;
-    animation: screen-in .45s var(--motion-ease-spring) both; }
-  .screen.step-intro { padding: 0; animation: none; }
-  .screen.step-agents { --column: 640px; }
-  @keyframes screen-in { from { opacity: 0; transform: translateX(18px); } }
-  :where(.onb) :global(.ob-head) { flex: none; margin-bottom: 28px; }
-  :where(.onb) :global(h2) { margin: 0; font-size: var(--font-size-headline); font-weight: var(--font-weight-semibold); letter-spacing: -0.4px; color: var(--text-primary); }
-  :where(.onb) :global(.ob-sub) { max-width: 720px; margin: 8px 0 0; font-size: var(--font-size-body-lg); line-height: 1.45; color: var(--text-secondary); }
-  :where(.onb) :global(.ob-body) { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: -8px -8px 0; padding: 8px; }
-  :where(.onb) :global(.ob-foot) { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 16px; }
+  /* The sheet keeps its top edge and center across steps: it only grows downward, and widens for Your Lilo. */
+  .sheet { --top: max(24px, calc(50% - 340px)); position: absolute; top: var(--top); left: 50%; translate: -50% 0;
+    display: flex; flex-direction: column; width: min(600px, calc(100% - 48px)); max-height: min(720px, calc(100% - var(--top) - 24px));
+    border-radius: var(--radius-xl); background: var(--bg-elevated); box-shadow: var(--elev-3); overflow: hidden;
+    transition: width var(--motion-duration-overlay) var(--motion-ease-spring);
+    animation: sheet-in var(--motion-duration-overlay) var(--motion-ease-spring) both; }
+  .sheet.wide { width: min(720px, calc(100% - 48px)); }
+  .top { flex: none; display: flex; align-items: center; height: 48px; padding: 0 12px 0 24px; }
+  .dots { display: flex; gap: 6px; }
+  .dots b { width: 6px; height: 6px; border-radius: var(--radius-chip); background: var(--border);
+    transition: width var(--motion-duration-normal) var(--motion-ease-spring), background-color var(--motion-duration-normal); }
+  .dots b.done { background: var(--text-muted); }
+  .dots b.on { width: 18px; background: var(--accent-ring); }
+  .close { width: 28px; height: 28px; margin-left: auto; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: var(--text-muted); cursor: pointer; transition: background-color var(--motion-duration-fast), color var(--motion-duration-fast); }
+  .close:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .close:active { background: var(--bg-pressed); }
+  .close:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
+  .screen { display: flex; flex-direction: column; min-height: 0; }
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes sheet-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+
+  /* What every step shares: a body that scrolls on a short window, then the buttons. */
+  :where(.onb) :global(.ob-head) { flex: none; padding: 8px 40px 0; }
+  :where(.onb) :global(.ob-body) { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 40px 8px; }
+  :where(.onb) :global(.ob-head h2) { margin: 0; font-size: var(--font-size-3xl); font-weight: var(--font-weight-semibold); letter-spacing: -0.02em; line-height: 1.2; color: var(--text-primary); }
+  :where(.onb) :global(.ob-sub) { max-width: 470px; margin: 8px 0 0; font-size: var(--font-size-md); line-height: 1.5; color: var(--text-muted); }
+  :where(.onb) :global(.ob-foot) { flex: none; display: flex; align-items: center; gap: 8px; padding: 16px 20px 20px 24px; }
   :where(.onb) :global(.ob-foot > :first-child) { margin-right: auto; }
 
   /* Section headers and grouped boxes, as in Settings. */
-  :where(.onb) :global(.ob-section) { margin: 0 0 8px 2px; font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); }
-  :where(.onb) :global(.ob-group) { border-radius: var(--radius-box); background: var(--onb-surface); box-shadow: 0 0 0 .5px var(--onb-edge); overflow: hidden; }
-  :where(.onb) :global(.ob-row) { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 11px 14px; color: var(--text-primary); }
+  :where(.onb) :global(.ob-section) { margin: 24px 4px 8px; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--text-muted); }
+  :where(.onb) :global(.ob-group) { border-radius: var(--radius-box); background: var(--group-box-bg); box-shadow: inset 0 0 0 1px var(--separator); overflow: hidden; }
+  :where(.onb) :global(.ob-row) { display: flex; align-items: center; gap: 14px; min-height: 28px; padding: 11px 14px; color: var(--text-primary); }
   :where(.onb) :global(.ob-row + .ob-row) { box-shadow: inset 0 1px 0 var(--separator); }
-  :where(.onb) :global(.ob-text) { flex: 1; min-width: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-medium); }
-  :where(.onb) :global(.ob-text small) { display: block; margin-top: 2px; font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); color: var(--text-secondary); }
-  :where(.onb) :global(.ob-done) { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--success-text); }
-  :where(.onb) :global(.ob-done::before) { content: ""; width: 10px; height: 10px; background: currentColor;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+  :where(.onb) :global(.ob-text) { flex: 1; min-width: 0; font-size: var(--font-size-md); line-height: 1.35; }
+  :where(.onb) :global(.ob-text small) { display: block; margin-top: 2px; font-size: var(--font-size-sm); line-height: 1.4; color: var(--text-secondary); }
+  :where(.onb) :global(.ob-tile) { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--radius-sm);
+    background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--separator); color: var(--text-secondary); }
+  :where(.onb) :global(.ob-tile img) { width: 100%; height: 100%; border-radius: inherit; }
 
-  :where(.onb) :global(.ob-btn) { display: inline-flex; align-items: center; gap: 8px; height: var(--control-height-sm); padding: 0 12px; border: 0; border-radius: var(--radius-sm); white-space: nowrap;
-    font: var(--font-weight-medium) var(--font-size-md)/1 -apple-system, system-ui; cursor: pointer;
-    background: var(--onb-surface-strong); box-shadow: 0 0 0 .5px var(--onb-edge), 0 .5px 1px var(--onb-edge); color: var(--text-primary); }
+  /* An option row: a choice card with a radio or check at its end. */
+  :where(.onb) :global(.ob-option) { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 0; border-radius: var(--radius-box);
+    background: transparent; box-shadow: inset 0 0 0 1px var(--border); color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
+    transition: background-color var(--motion-duration-fast), box-shadow var(--motion-duration-fast); }
+  :where(.onb) :global(.ob-option:hover:not(:disabled)) { background: var(--bg-hover); }
+  :where(.onb) :global(.ob-option.on) { background: var(--accent-tint-14); box-shadow: inset 0 0 0 1.5px var(--accent-ring); }
+  :where(.onb) :global(.ob-option:disabled) { cursor: default; }
+  :where(.onb) :global(.ob-option:focus-visible) { outline: var(--focus-outline); outline-offset: 1px; }
+  :where(.onb) :global(.ob-option .ob-text) { font-weight: var(--font-weight-semibold); }
+  :where(.onb) :global(.ob-option .ob-text small) { font-weight: var(--font-weight-regular); }
+  /* The radio (or check) an option row ends with. */
+  :where(.onb) :global(.ob-mark) { width: 14px; height: 14px; flex: none; display: grid; place-items: center; border-radius: var(--radius-chip);
+    background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--border); }
+  :where(.onb) :global(.ob-mark.square) { border-radius: var(--radius-xs); }
+  :where(.onb) :global(.on > .ob-mark) { background: var(--accent); box-shadow: none; }
+  :where(.onb) :global(.on > .ob-mark:not(.square)::after) { content: ""; width: 6px; height: 6px; border-radius: var(--radius-chip); background: var(--on-color); }
+  :where(.onb) :global(.on > .ob-mark.square::after) { content: ""; width: 10px; height: 10px; background: var(--on-color);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2L8 3' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+  /* Buttons at the md size of sheets: primary, secondary (the default), ghost. */
+  :where(.onb, .welcome) :global(.ob-btn) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--control-height-md); padding: 0 12px;
+    border: 0; border-radius: var(--radius-sm); white-space: nowrap; font: inherit; font-size: var(--font-size-md); font-weight: var(--font-weight-medium); cursor: pointer;
+    background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-primary);
+    transition: background-color var(--motion-duration-fast), color var(--motion-duration-fast), filter var(--motion-duration-fast); }
+  :where(.onb) :global(.ob-btn.sm) { height: var(--control-height-sm); padding: 0 10px; font-size: var(--font-size-sm); }
+  :where(.onb) :global(.ob-btn:hover:not(:disabled)) { background: var(--bg-pressed); }
   :where(.onb) :global(.ob-btn:disabled) { opacity: var(--disabled-opacity); cursor: default; }
-  :where(.onb) :global(.ob-btn.primary) { padding: 0 10px 0 16px; background: var(--accent); box-shadow: none; color: var(--accent-text); }
-  :where(.onb) :global(.ob-btn.primary:hover:not(:disabled)) { background: var(--accent-hover); }
-  /* The Return keycap: Return runs it from anywhere on the screen. */
-  :where(.onb) :global(.ob-btn.primary::after) { content: ""; width: 11px; height: 11px; background: currentColor; opacity: .75;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M10 2v3.5A1.5 1.5 0 0 1 8.5 7H2.5M4.5 5 2.5 7l2 2' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+  :where(.onb) :global(.ob-btn.primary) { background: var(--accent); color: var(--accent-text);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent), var(--elev-1); }
+  :where(.onb) :global(.ob-btn.primary:hover:not(:disabled)) { background: var(--accent); filter: brightness(1.08); }
+  :where(.onb) :global(.ob-btn.primary:active:not(:disabled)) { filter: brightness(.92); }
   :where(.onb) :global(.ob-btn.ghost) { background: transparent; box-shadow: none; color: var(--text-secondary); }
   :where(.onb) :global(.ob-btn.ghost:hover:not(:disabled)) { background: var(--bg-hover); color: var(--text-primary); }
+  :where(.onb) :global(.ob-btn.ghost:active:not(:disabled)) { background: var(--bg-pressed); }
   :where(.onb) :global(.ob-btn:focus-visible) { outline: var(--focus-outline); outline-offset: 1px; }
 
-  .onb { --onb-surface: color-mix(in srgb, var(--bg-elevated) 62%, transparent); --onb-surface-strong: var(--bg-elevated); --onb-edge: var(--text-primary-tint-12); }
-  :global(html.reduced-transparency) .onb { --onb-surface: var(--bg-elevated); }
-  @media (prefers-contrast: more) { .onb { --onb-surface: var(--bg-elevated); --onb-edge: var(--text-secondary); } }
-
-  .pill, .toast { position: fixed; z-index: 55; pointer-events: auto; bottom: 24px; right: 24px; border-radius: var(--radius-lg); padding: 10px 16px;
-    background: var(--chrome-overlay-surface-strong); border: 1px solid var(--chrome-overlay-border); box-shadow: var(--chrome-overlay-shadow);
-    color: var(--text-primary); font-size: var(--font-size-md); }
-  .pill { cursor: pointer; }
+  .pill, .toast, .tip { position: fixed; z-index: 55; pointer-events: auto; background: var(--bg-elevated); box-shadow: var(--elev-2); color: var(--text-primary); }
+  .pill { bottom: 20px; right: 20px; height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-chip); font: inherit; font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium); cursor: pointer; animation: rise var(--motion-duration-normal) var(--motion-ease-spring) both; }
+  .pill:hover { background: color-mix(in srgb, var(--text-primary) 4%, var(--bg-elevated)); }
+  .pill:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
   /* Centered by its insets, not a translate: a left edge at the center would leave it half the width to wrap in. */
-  .toast { left: calc(var(--chrome-content-left-visible) + 16px); right: 16px; width: fit-content; margin-inline: auto;
-    display: flex; gap: 12px; align-items: center; animation: toast-in .6s var(--motion-ease-bounce) both; }
-  .toast button { flex: none; white-space: nowrap; border: 0; border-radius: var(--radius-chip); padding: 6px 14px; background: var(--text-primary); color: var(--bg-primary); cursor: pointer; }
-  @keyframes toast-in { from { opacity: 0; transform: translateY(24px); } }
+  .toast { bottom: calc(var(--chrome-content-bottom) + 20px); left: calc(var(--chrome-content-left-visible) + 16px); right: calc(var(--chrome-content-right) + 16px);
+    width: fit-content; max-width: 480px; margin-inline: auto; display: flex; align-items: center; height: 36px; padding: 0 14px; border-radius: var(--radius-chip);
+    font-size: var(--font-size-md); font-weight: var(--font-weight-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    pointer-events: none; animation: rise var(--motion-duration-normal) var(--motion-ease-spring) both; }
+  /* Beside the address field, where the command bar opens. */
+  .tip { top: calc(var(--chrome-content-top) + 12px); left: calc(var(--chrome-content-left-visible) + 12px); max-width: 320px; display: flex; align-items: center; gap: 8px;
+    padding: 10px 8px 10px 12px; border-radius: var(--radius-box); font-size: var(--font-size-sm); line-height: 1.4;
+    animation: rise var(--motion-duration-normal) var(--motion-ease-spring) both; }
+  .tip-dot { flex: none; width: 6px; height: 6px; border-radius: var(--radius-chip); background: var(--accent-ring); }
+  .tip-close { flex: none; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: var(--text-muted); cursor: pointer; }
+  .tip-close:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .tip-close:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
   @media (prefers-reduced-motion: reduce) {
-    .screen { animation: fade .15s both !important; }
-    .toast, .dots b { animation: none; transition: none; }
-    @keyframes fade { from { opacity: 0; } }
+    .onb.backdrop, .sheet, .pill, .toast, .tip { animation: fade-in var(--motion-duration-reduced) linear both !important; }
+    .sheet, .dots b { transition: none; }
   }
 </style>

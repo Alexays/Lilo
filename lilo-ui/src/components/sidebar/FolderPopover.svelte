@@ -104,7 +104,8 @@
     if (!hovered && !popover?.contains(event.relatedTarget as Node | null)) onleave();
   }
 
-  // Up and Down walk the field and the rows; Return in the field opens the first match.
+  // Up and Down walk the field and the rows; Return in the field opens the first match. Caught on the way
+  // down, before the search field takes Escape and blurs, so the focus still goes back to the row.
   function handleKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -143,7 +144,7 @@
     onleave();
   }}
   onfocusout={handleFocusOut}
-  onkeydown={handleKeydown}
+  onkeydowncapture={handleKeydown}
   {@attach dismissable({ onDismiss: onclose, returnFocus: anchor })}
 >
   <UiSearchField value={query} onchange={(value) => (query = value)} placeholder={t("tabFolder.searchFolder", { name })} ariaLabel={t("tabFolder.searchFolder", { name })} />
@@ -168,7 +169,13 @@
     z-index: var(--z-popover);
     max-height: 60vh;
     box-sizing: border-box;
+    border-radius: var(--radius-box);
+    box-shadow: var(--elev-2);
     pointer-events: auto;
+  }
+
+  .folder-popover > :global(:first-child) {
+    margin: 2px 2px 6px;
   }
 
   .list {
@@ -182,12 +189,13 @@
     flex: none;
     min-height: 40px;
     gap: 10px;
+    border-radius: calc(var(--radius-box) - 6px);
   }
 
   .text {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     min-width: 0;
   }
 
@@ -205,7 +213,8 @@
 
   .empty {
     margin: 0;
-    padding: 10px 8px;
+    padding: 16px 0;
+    text-align: center;
     font-size: var(--font-size-sm);
     color: var(--text-muted);
   }

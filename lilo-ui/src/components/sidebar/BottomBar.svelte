@@ -71,7 +71,7 @@
 
   // AgentMascot at rest, as images the tooltip can show; an <img> cannot read --agents, so its value is inlined.
   const mascotIcon = (body: string) => `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22" fill="white" stroke="#795ceb" stroke-width="1.5">${body}<g fill="#795ceb" stroke="none"><ellipse cx="7" cy="10" rx="2" ry="2.5"/><ellipse cx="15" cy="10" rx="2" ry="2.5"/></g></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22" fill="white" stroke="#6a56ee" stroke-width="1.5">${body}<g fill="#6a56ee" stroke="none"><ellipse cx="7" cy="10" rx="2" ry="2.5"/><ellipse cx="15" cy="10" rx="2" ry="2.5"/></g></svg>`,
   )}`;
   const agentMascotIcon = mascotIcon('<circle cx="11" cy="11" r="10.25"/>');
   const agentGhostIcon = mascotIcon('<path d="M3 10.5a8 8 0 0 1 16 0V20l-2.67-1.8-2.67 1.8-2.66-1.8-2.67 1.8-2.66-1.8L3 20Z" stroke-linejoin="round"/>');
@@ -94,6 +94,7 @@
   const activeDownloadCount = $derived(activeDownloads.length);
 
   const downloadProgress = $derived(aggregateDownloadProgress(activeDownloads));
+  const downloadsPaused = $derived(activeDownloads.every((download) => download.state === "paused"));
   const unseenDownloads = $derived(getUnseenDownloads());
 
   const recentDownloads = $derived(getRecentDownloads());
@@ -483,7 +484,7 @@
   // The tiles, the name's padding and the bar's own inset come off; too little left and the tile stays an icon.
   const labelRoom = $derived.by(() => {
     if (getSetting("hideSpaceNames", "false") === "true") return 0;
-    const room = Math.min(96, iconsWrapWidth - spaceZoneItems.length * 34 - 16);
+    const room = Math.min(96, iconsWrapWidth - spaceZoneItems.length * 30 - 16);
     return room < 32 ? 0 : room;
   });
 
@@ -555,52 +556,59 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="bottom-bar" oncontextmenu={showNativeSidebarContextMenu}>
-  <!-- Two slots one button wide frame the tiles: the left one (downloads and archived tabs) stays reserved when empty,
-       so the tiles stay centered and never shift as it comes and goes. -->
+  <!-- Two slots one button wide frame the tiles, so they stay centered. -->
   <div class="bottom-side">
-    {#if showDownloads || recentArchived.length > 0}
-      <div class="download-btn-wrap">
-        <button
-          bind:this={slotButton}
-          class="bottom-btn"
-          class:active-indicator={isDownloadsVisible()}
-          use:tooltip={t("bottomBar.library")}
-          aria-label={activeDownloadCount > 0
-            ? t("bottomBar.downloadsActiveCount", { count: activeDownloadCount })
-            : t("bottomBar.library")}
-          aria-expanded={menuOpen}
-          onclick={() => (menuOpen = !menuOpen)}
-        >
-          {#if activeDownloadCount > 0}
-            <!-- Static between progress ticks: a looping fill would keep WebKit's display link up. -->
-            <span
-              class="download-fill"
-              style={`transform: scaleY(${downloadProgress >= 0 ? downloadProgress : 0.25})`}
-              aria-hidden="true"
-            ></span>
-          {/if}
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path class="download-arrow" d="M8 1.75v6.5M5.5 5.75 8 8.25l2.5-2.5" />
-            <path d="M1.75 9.5h3.1l.9 1.75h4.5l.9-1.75h3.1M1.75 9.5v2.75a2 2 0 0 0 2 2h8.5a2 2 0 0 0 2-2V9.5" />
-          </svg>
-        </button>
-        {#if unseenDownloads}
-          <span class="download-dot" class:failed={unseenDownloads === "failed"} aria-hidden="true"></span>
-        {/if}
-        <!-- Loaded on first open: the menu costs the chrome's first frame nothing. -->
-        {#if menuOpen && slotButton}
-          {#await import("./ArchivedTabsMenu.svelte") then menu}
-            <menu.default
-              anchor={slotButton}
-              label={t("bottomBar.library")}
-              tabs={recentArchived}
-              downloads={showDownloads ? [...getDownloads(), ...recentDownloads] : null}
-              onclose={() => (menuOpen = false)}
+    <!-- Always there: its menu also holds the archived tabs. -->
+    <div class="download-btn-wrap">
+      <button
+        bind:this={slotButton}
+        class="bottom-btn"
+        class:active-indicator={isDownloadsVisible()}
+        class:failed={unseenDownloads === "failed"}
+        class:done={unseenDownloads === "done"}
+        use:tooltip={t("bottomBar.library")}
+        aria-label={activeDownloadCount > 0
+          ? t("bottomBar.downloadsActiveCount", { count: activeDownloadCount })
+          : t("bottomBar.library")}
+        aria-expanded={menuOpen}
+        onclick={() => (menuOpen = !menuOpen)}
+      >
+        {#if activeDownloadCount > 0}
+          <!-- The arrow's bottom stroke fills with the running downloads' progress; static between ticks. -->
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2v7M5 6.25 8 9.25l3-3" />
+            <rect class="download-track" x="3" y="11.25" width="10" height="1.5" rx="0.75" stroke="none" />
+            <rect
+              class="download-progress"
+              class:paused={downloadsPaused}
+              x="3"
+              y="11.25"
+              width="10"
+              height="1.5"
+              rx="0.75"
+              stroke="none"
+              style:transform="scaleX({downloadProgress >= 0 ? downloadProgress : 0.25})"
             />
-          {/await}
+          </svg>
+        {:else}
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 9.25h3l1 1.75h4l1-1.75h3M2 9.25 3.6 4.1A1.5 1.5 0 0 1 5 3h6a1.5 1.5 0 0 1 1.4 1.1L14 9.25v2.75a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12z" />
+          </svg>
         {/if}
-      </div>
-    {/if}
+      </button>
+      <!-- Loaded on first open: the menu costs the chrome's first frame nothing. -->
+      {#if menuOpen && slotButton}
+        {#await import("./ArchivedTabsMenu.svelte") then menu}
+          <menu.default
+            anchor={slotButton}
+            label={t("bottomBar.library")}
+            tabs={recentArchived}
+            downloads={showDownloads ? [...getDownloads(), ...recentDownloads] : null}
+            onclose={() => (menuOpen = false)}
+          />
+        {/await}
+      {/if}
+    </div>
   </div>
 
   <div
@@ -702,10 +710,8 @@
   </div>
 
   <div class="bottom-side end">
-    <!-- Shown for good while it is the only way to learn Spaces exist; past one, the bar reveals it on hover. -->
     <button
       class="bottom-btn"
-      class:reveal-on-hover={spaceBaseItems.length > 1}
       use:tooltip={t("bottomBar.newSpace")}
       aria-label={t("bottomBar.newSpace")}
       onclick={() => openAddEditor()}
@@ -729,7 +735,7 @@
     overflow: visible;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     padding: 8px var(--sidebar-right-pad, 8px);
     flex-shrink: 0;
     contain: layout style;
@@ -753,15 +759,6 @@
       opacity var(--transition-fast);
   }
 
-  .bottom-btn.reveal-on-hover {
-    opacity: 0;
-  }
-
-  .bottom-bar:hover .bottom-btn.reveal-on-hover,
-  .bottom-btn.reveal-on-hover:focus-visible {
-    opacity: 1;
-  }
-
   .bottom-side {
     flex: 0 0 28px;
     width: 28px;
@@ -775,13 +772,8 @@
     color: var(--text-primary);
   }
 
-  .download-arrow,
   .plus-glyph {
-    transition: transform var(--motion-duration-slow) var(--motion-ease-spring);
-  }
-
-  .bottom-btn:hover .download-arrow {
-    transform: translateY(1.5px);
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .bottom-btn:hover .plus-glyph {
@@ -789,7 +781,22 @@
   }
 
   .bottom-btn.active-indicator {
-    color: var(--accent);
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+
+  .bottom-btn.failed {
+    color: var(--danger-text);
+  }
+
+  .bottom-btn.done svg {
+    animation: download-done 500ms var(--motion-ease-bounce);
+  }
+
+  @keyframes download-done {
+    40% {
+      transform: translateY(2px);
+    }
   }
 
   .download-btn-wrap {
@@ -799,46 +806,20 @@
     flex-shrink: 0;
   }
 
-  /* Rises behind the icon as the running downloads arrive. */
-  .download-fill {
-    position: absolute;
-    inset: 0;
-    background: color-mix(in srgb, var(--accent) 32%, transparent);
-    transform-origin: bottom;
-    pointer-events: none;
-    transition: transform var(--motion-duration-slow) ease;
+  .download-track {
+    fill: currentColor;
+    opacity: 0.3;
   }
 
-  .download-btn-wrap .bottom-btn {
-    position: relative;
-    overflow: hidden;
+  .download-progress {
+    fill: var(--text-primary);
+    transform-box: fill-box;
+    transform-origin: left;
+    transition: transform var(--motion-duration-overlay) var(--motion-ease-standard);
   }
 
-  .download-btn-wrap .bottom-btn svg {
-    position: relative;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .download-fill {
-      transition: none;
-    }
-  }
-
-  /* Ended since the downloads were last looked at: blue when all went well, red when one failed. */
-  .download-dot {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0 2px var(--sidebar-bg);
-    pointer-events: none;
-  }
-
-  .download-dot.failed {
-    background: var(--danger);
+  .download-progress.paused {
+    fill: var(--text-muted);
   }
 
   .space-icons {
@@ -850,8 +831,7 @@
     overflow: visible;
     z-index: 24;
     width: fit-content;
-    padding: 4px;
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-md);
     isolation: isolate;
     transition:
       transform var(--motion-duration-normal) var(--motion-ease-spring);
@@ -936,11 +916,9 @@
     align-items: center;
     justify-content: center;
     flex: none;
-    min-width: 32px;
-    /* The margin an icon tile has around it, kept by the open one so the tiles stay evenly spaced. */
-    padding-inline: 2px;
+    min-width: 28px;
     box-sizing: border-box;
-    min-height: 36px;
+    min-height: 32px;
   }
 
   .space-item-slot {
@@ -950,7 +928,7 @@
     flex: none;
     min-width: 28px;
     box-sizing: border-box;
-    min-height: 36px;
+    min-height: 32px;
     flex-shrink: 0;
     position: relative;
   }
@@ -968,9 +946,7 @@
         var(--accent-tint-18) 0 34%,
         var(--accent-tint-8) 35% 100%
       );
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, white 8%, transparent),
-      0 8px 18px var(--accent-tint-12);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, white 8%, transparent);
     animation: space-dnd-placeholder-breathe 1.2s ease-in-out infinite;
   }
 
@@ -984,9 +960,7 @@
     inset: 4px 2px;
     border-radius: var(--radius-md);
     background: var(--accent-tint-8);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
-      0 6px 14px var(--accent-tint-8);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent);
     opacity: 0;
     transform: scale(0.92);
     transition:
@@ -1004,16 +978,14 @@
 
   .space-icon-slot.space-drop-hover .space-slot-drop-guide {
     opacity: 1;
-    transform: scale(1.08);
+    transform: scale(1);
     background: var(--accent-tint-14);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent),
-      0 8px 18px var(--accent-tint-14);
+    box-shadow: inset 0 0 0 1.5px var(--accent-ring);
   }
 
   .space-icon-slot.space-drop-hover .space-icon-btn {
     opacity: 1 !important;
-    transform: translateY(-1px) scale(1.08);
+    color: var(--text-primary);
   }
 
   .space-icon-slot.space-drop-absorbing .space-icon-btn {
@@ -1085,7 +1057,7 @@
   .space-icon-btn {
     min-width: 28px;
     height: 28px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     border: none;
     background: none;
     cursor: pointer;
@@ -1108,6 +1080,7 @@
     flex: none;
     width: 28px;
     height: 28px;
+    font-size: var(--font-size-lg);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1148,7 +1121,7 @@
   /* The current Space sits on the sidebar's selected surface. */
   .space-icon-btn::before {
     background: var(--sidebar-sel);
-    box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
+    box-shadow: var(--elev-1);
     opacity: var(--space-icon-active-opacity, 0);
     transition: opacity var(--motion-duration-normal) var(--motion-ease-spring);
     z-index: -1;

@@ -29,14 +29,9 @@ test("the start view is the command bar in place, focused, with no tab, Space or
 	await expect(page.locator(".little-bar")).toHaveCount(0);
 	// Nothing about tabs or actions: the bar has none here.
 	await expect(page.locator(".command-bar-input")).toHaveAttribute("placeholder", "Search or enter URL...");
-	await expect(page.locator(".command-bar-section-title", { hasText: "Quick actions" })).toHaveCount(0);
+	await expect(page.locator(".command-bar-section-header", { hasText: "Actions" })).toHaveCount(0);
 	await page.locator(".command-bar-input").fill(":settings");
-	await expect(page.locator(".command-bar-section-title", { hasText: "Actions" })).toHaveCount(0);
-	// Chips for what a window without tabs can search: everything and history.
-	// The chips row in the default layout, the scope menu in the compact one.
-	const picker = page.locator(".scope-picker");
-	if (await picker.count()) await picker.click();
-	await expect(page.locator(".scope-hint .scope-hint-label, .scope-menu .scope-label")).toHaveText(["All", "History"]);
+	await expect(page.locator(".command-bar-section-header", { hasText: "Actions" })).toHaveCount(0);
 });
 
 test("Escape and the close button close the start view", async ({ page }) => {
@@ -48,18 +43,6 @@ test("Escape and the close button close the start view", async ({ page }) => {
 
 	await page.getByRole("button", { name: "Close" }).click();
 	await expect.poll(async () => (await sentCommands(page)).filter((c) => c.action === "littleClose").length).toBe(2);
-});
-
-test("Escape leaves a typed scope before it closes the window", async ({ page }) => {
-	await bootLittle(page);
-	const input = page.locator(".command-bar-input");
-	await input.fill("/example");
-
-	await input.press("Escape");
-
-	expect((await sentCommands(page)).some((c) => c.action === "littleClose")).toBe(false);
-	await input.press("Escape");
-	await expect.poll(async () => (await sentCommands(page)).some((c) => c.action === "littleClose")).toBe(true);
 });
 
 test("Enter on an address navigates the window's page", async ({ page }) => {

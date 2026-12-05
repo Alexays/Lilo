@@ -72,7 +72,7 @@ test("the close button floats over the title without reflowing it", async ({
 	expect(close.x + close.width).toBeLessThanOrEqual(idle.x + idle.width + 0.5);
 });
 
-test("a tab's capture shows on its favicon, its sound in the accessory slot, which mutes it", async ({
+test("a tab's capture or else its sound takes the accessory slot, and the sound mutes it", async ({
 	page,
 }) => {
 	const world = initialWorld();
@@ -85,9 +85,11 @@ test("a tab's capture shows on its favicon, its sound in the accessory slot, whi
 
 	const beta = page.locator('.tab-list [data-tab-id="tab-beta"]');
 	const gamma = page.locator('.tab-list [data-tab-id="tab-gamma"]');
-	await expect(gamma.locator(".capture-pip.live")).toHaveCount(1);
-	await expect(beta.locator(".capture-pip")).toHaveCount(0);
-	await expect(gamma.locator(".sound-button")).toHaveCount(1);
+	// One signal per row: the live microphone wins over the sound.
+	await expect(gamma.locator(".capture-icon.live")).toHaveCount(1);
+	await expect(gamma.locator(".sound-button")).toHaveCount(0);
+	await expect(beta.locator(".capture-icon")).toHaveCount(0);
+	await expect(beta.locator(".sound-button")).toHaveCount(1);
 
 	// On hover the close button takes the slot and the sound steps aside, still there to mute.
 	await beta.hover();
@@ -165,6 +167,7 @@ test("a Space's lone Changes tab is not taken for a blank one", async ({ page })
 	await bootChrome(page, world);
 	const row = page.locator(".space-pane").nth(0).locator('[data-tab-id="tab-changes"]');
 
+	await row.hover();
 	await expect(row.locator(".close-btn")).toHaveClass(/visible/);
 	await row.click();
 	await expect(page.locator(".command-bar-input")).toHaveCount(0);

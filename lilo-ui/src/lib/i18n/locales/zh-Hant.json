@@ -270,7 +270,8 @@
 			"searchEngines": {
 				"title": "搜尋引擎",
 				"description": "加入、重新排序或移除搜尋引擎及其關鍵字。",
-				"keywords": "自訂 關鍵字 快速鍵 url"
+				"keywords": "自訂 關鍵字 快速鍵 url",
+				"action": "管理..."
 			},
 			"askDownloadLocation": {
 				"title": "詢問每個檔案的儲存位置",
@@ -376,7 +377,7 @@
 				"keywords": "pip 影片 通話 浮動"
 			},
 			"dockCallsInSidebar": {
-				"title": "將通話保留在側邊欄",
+				"title": "通話顯示於",
 				"description": "切換至其他分頁時，正在使用相機、麥克風或螢幕的分頁會停駐在側邊欄，而不顯示浮動視窗。",
 				"keywords": "pip 停駐 通話 側邊欄 浮動"
 			},
@@ -445,7 +446,8 @@
 				"title": "清除瀏覽資料",
 				"description": "清除指定期間的歷史記錄、Cookie、快取與網站資料。",
 				"keywords": "歷史記錄 cookie 快取 刪除 清除",
-				"action": "清除瀏覽資料..."
+				"action": "清除瀏覽資料...",
+				"button": "清除..."
 			},
 			"loadUnpacked": {
 				"title": "載入未封裝的延伸功能",
@@ -559,7 +561,8 @@
 			"shortcuts": {
 				"title": "鍵盤快速鍵",
 				"description": "更改任何快速鍵，或從 Arc 的配置開始。",
-				"keywords": "鍵盤 快速鍵 按鍵 command"
+				"keywords": "鍵盤 快速鍵 按鍵 command",
+				"action": "編輯..."
 			},
 			"holdToQuit": {
 				"title": "按住結束快速鍵以結束",
@@ -777,7 +780,8 @@
 			"deleteMessageSpaces": "其 Cookie、登入狀態、歷史記錄與延伸功能都會刪除。空間與其中的分頁會保留。",
 			"moveSpaces": "將 {spaces} 移至",
 			"moveTarget": "接收其空間的個人檔案",
-			"removeNamed": "移除 {name}"
+			"removeNamed": "移除 {name}",
+			"agentsRowDetail": "在用後即丟的設定檔中工作，每次工作階段後清除。"
 		},
 		"blockerSites": {
 			"emptyTitle": "所有網站均啟用阻擋",
@@ -802,7 +806,8 @@
 			"moveUp": "上移",
 			"moveDown": "下移",
 			"delete": "刪除規則",
-			"emptyPattern": "規則需要可比對的主機名稱或文字。"
+			"emptyPattern": "規則需要可比對的主機名稱或文字。",
+			"hint": "由第一條符合的規則決定"
 		},
 		"shortcuts": {
 			"searchPlaceholder": "搜尋快速鍵",
@@ -869,7 +874,8 @@
 			"addTitle": "新增指令",
 			"editTitle": "編輯指令",
 			"add": "新增"
-		}
+		},
+		"downloadsFolderOther": "其他..."
 	},
 	"nav": {
 		"navigationControls": "導覽控制項",
@@ -1261,22 +1267,13 @@
 		"installed": "已安裝"
 	},
 	"commandBar": {
-		"hintPeek": "預覽",
-		"hintCopyLink": "拷貝連結",
-		"hintCloseTab": "關閉分頁",
 		"hintMove": "移動",
 		"sectionSpaces": "空間",
 		"switchToSpace": "切換至 {name}",
 		"moveTabToSpace": "將分頁移至 {name}",
-		"sectionMoveTab": "將分頁移至空間",
-		"placeholderMove": "要將分頁移至哪個空間？",
-		"scopeAll": "全部",
+		"placeholderMove": "選擇空間",
 		"inputLabel": "搜尋或輸入網址",
 		"resultsLabel": "建議",
-		"scopeActions": "動作",
-		"scopeTerminal": "終端機",
-		"placeholderTerminal": "執行 shell 指令",
-		"emptyTitleTerminal": "終端機",
 		"emptySubtitleTerminal": "輸入指令後，按 Enter 即可在新的終端機分頁中執行。",
 		"sectionTerminal": "終端機",
 		"sectionTerminals": "終端機",
@@ -1291,65 +1288,29 @@
 		"terminalFromHistory": "來自 shell 歷史記錄",
 		"terminalProgram": "程式",
 		"hintRun": "執行",
-		"hintSplit": "分割",
-		"splitFull": "分割顯示已滿（{count} 個窗格）",
-		"scopeTabs": "分頁",
-		"scopeBookmarks": "書籤",
-		"scopeHistory": "歷史記錄",
-		"scopeArchive": "已封存",
-		"placeholderArchive": "搜尋已封存分頁...",
-		"emptyTitleArchive": "封存",
-		"emptySubtitleArchive": "閒置或已清除的未釘選分頁會移至此處。",
 		"sectionArchivedTabs": "已封存分頁",
 		"archivedAgo": "封存於 {when}",
 		"showAllHistory": "在瀏覽記錄中顯示所有結果",
 		"clearArchive": "清除封存",
-		"placeholderAction": "搜尋動作",
-		"placeholderTab": "搜尋已開啟分頁...",
-		"placeholderBookmark": "搜尋此空間的書籤...",
-		"placeholderHistory": "搜尋歷史記錄...",
-		"placeholderAll": "搜尋分頁、歷史記錄、書籤、動作，或輸入 URL...",
+		"placeholderAll": "搜尋、輸入位址或 > 指令",
 		"emptyTitleNoMatches": "沒有符合項目",
-		"emptyTitleAction": "快速動作",
-		"emptyTitleTab": "已開啟分頁",
-		"emptyTitleBookmark": "書籤",
-		"emptyTitleHistory": "最近的歷史記錄",
-		"emptyTitleAll": "開始輸入",
-		"emptySubtitleNoMatches": "試試其他搜尋內容，或擴大範圍。",
-		"emptySubtitleAction": "使用 : 搜尋動作。",
-		"emptySubtitleTab": "使用 @ 切換分頁。",
-		"emptySubtitleBookmark": "使用 # 搜尋此空間的書籤。",
-		"emptySubtitleHistory": "使用 / 搜尋歷史記錄。",
-		"emptySubtitleAll": "使用 : > @ # / < 選擇範圍。",
-		"hintNewTab": "新增分頁",
-		"hintComplete": "完成輸入",
-		"sectionQuickActions": "快速動作",
 		"sectionActions": "動作",
+		"sectionRecent": "最近",
 		"sectionOpenTabs": "已開啟分頁",
 		"sectionBookmarks": "書籤",
 		"sectionRecentHistory": "最近的歷史記錄",
 		"sectionFrequentSites": "常用網站",
 		"sectionRecentConversations": "最近的對話",
 		"sectionHistory": "歷史記錄",
-		"sectionSwitchToTab": "切換至分頁",
-		"sectionGoTo": "前往",
 		"sectionSearchWeb": "搜尋網頁",
 		"sectionSuggestions": "建議",
-		"subtitleCurrentSpace": "目前空間",
-		"subtitleLatestVisits": "最近造訪",
-		"subtitleContinue": "從上次中斷處繼續",
-		"subtitleCommonCommands": "常用瀏覽器指令",
-		"subtitleDirectNavigation": "直接前往",
-		"subtitleExactCommand": "完全符合的指令",
-		"subtitleDefaultEngine": "預設搜尋引擎",
 		"hintSwitch": "切換",
 		"agentWaiting": "等你處理：{request}",
 		"agentWorking": "工作中",
 		"hintOpen": "開啟",
-		"hintGo": "前往",
+		"openAddress": "打開位址",
+		"moveTab": "移動分頁",
 		"hintSearch": "搜尋",
-		"openUrl": "開啟 {url}",
-		"searchFor": "搜尋「{query}」",
 		"actions": {
 			"createTab": "新增分頁",
 			"createTabDesc": "開啟新的瀏覽分頁",
@@ -1399,6 +1360,10 @@
 			"toggleReaderDesc": "將目前網頁顯示為純文字，或返回網頁",
 			"copyPageURL": "拷貝網頁 URL",
 			"copyPageURLDesc": "拷貝目前網頁的網址",
+			"moveActiveTab": "將分頁移至空間",
+			"moveActiveTabDesc": "將目前分頁移至另一個空間",
+			"askAgent": "詢問代理程式",
+			"askAgentDesc": "與代理程式開始對話",
 			"togglePinActiveTab": "釘選或取消釘選分頁",
 			"togglePinActiveTabDesc": "釘選目前分頁，或取消已釘選分頁的釘選",
 			"duplicateActiveTab": "複製分頁",
@@ -1449,6 +1414,7 @@
 		"recordSession": "錄製工作階段",
 		"stopRecording": "停止錄製",
 		"refresh": "重新整理",
+		"openLog": "打開記錄",
 		"bootLabel": "介面就緒前的時間",
 		"launchedAt": "啟動於 {date}",
 		"slowestHint": "最慢的步驟會醒目顯示。",
@@ -1488,7 +1454,10 @@
 		"memoryAriaLabel": "記憶體用量",
 		"tabsCount": "{count, plural, one{# 個分頁} other{# 個分頁}}",
 		"cpu": "CPU {value}",
-		"others": "{count, plural, one{其他 # 項} other{其他 # 項}}",
+		"columnTab": "分頁",
+		"columnProcess": "處理程序",
+		"columnMemory": "記憶體",
+		"columnCPU": "CPU",
 		"reclaim": "{count, plural, one{# 個隱藏分頁使用 {size}} other{# 個隱藏分頁使用 {size}}}",
 		"reclaimNoSize": "{count, plural, one{# 個隱藏分頁仍處於載入狀態} other{# 個隱藏分頁仍處於載入狀態}}",
 		"sleep": "進入睡眠",
@@ -1503,7 +1472,6 @@
 		"sharedWith": "{count, plural, one{與其他 # 個分頁共用} other{與其他 # 個分頁共用}}",
 		"pid": "PID {pid}",
 		"focus": "顯示",
-		"details": "顯示詳細資訊",
 		"reload": "重新載入",
 		"terminate": "強制結束",
 		"untitledTab": "未命名",
@@ -1524,7 +1492,8 @@
 		"modifiedBadge": "已修改",
 		"title": "WebKit 旗標",
 		"resetTitle": "已更改的旗標",
-		"reloadNote": "重新載入頁面以套用變更"
+		"reloadNote": "重新載入頁面以套用變更",
+		"changedCount": "{count, plural, other{已變更 # 項}}"
 	},
 	"little": {
 		"openIn": "在 {space} 中開啟",
@@ -1532,7 +1501,6 @@
 		"copyLink": "拷貝連結",
 		"linkCopied": "連結已拷貝",
 		"placeholder": "搜尋或輸入網址...",
-		"emptyTitle": "搜尋網頁或輸入網址",
 		"emptySubtitle": "輸入 / 可搜尋你造訪過的頁面。"
 	},
 	"urlToast": {
@@ -1565,9 +1533,9 @@
 		"usePassword": "使用密碼"
 	},
 	"pageHang": {
+		"stuck": "已卡住 {seconds} 秒",
 		"title": "{host} 沒有回應",
 		"message": "你可以等待或重新載入。其他分頁仍可正常運作。",
-		"stuckFor": "已停滯 {seconds} 秒。其他分頁仍可正常運作。",
 		"reload": "重新載入",
 		"wait": "等待",
 		"closeTab": "關閉分頁",
@@ -1595,8 +1563,10 @@
 		"degraded": "無法回復空間 {name} 的分頁。已保留備份。"
 	},
 	"tabShare": {
+		"youreSharing": "正在共享 {title}",
+		"sharedWith": "正在與 {host} 共享",
+		"stop": "停止",
 		"title": "{origin} 想要分享分頁",
-		"pickTab": "選擇要分享的分頁",
 		"noTabs": "沒有可分享的已開啟分頁",
 		"shareSystem": "視窗或螢幕...",
 		"search": "搜尋分頁",
@@ -1707,6 +1677,8 @@
 		"moveToAnotherSpace": "移至其他空間"
 	},
 	"errorPage": {
+		"riskPrompt": "了解風險？",
+		"details": "詳細資訊",
 		"serverNotFound": "找不到伺服器",
 		"timedOut": "連線逾時",
 		"noInternet": "未連接網際網路",
@@ -1890,15 +1862,6 @@
 			},
 			"extensions": "要重新安裝的延伸功能",
 			"run": "匯入",
-			"summary": "將匯入{list}。",
-			"change": "變更",
-			"item": {
-				"bookmarks": "書籤",
-				"tabs": "開啟的分頁",
-				"history": "瀏覽記錄",
-				"cookies": "網站登入狀態",
-				"extensions": "擴充功能"
-			},
 			"running": "正在匯入..."
 		},
 		"passwords": {
@@ -1931,8 +1894,7 @@
 			"dark": "深色",
 			"tabs": "標籤頁",
 			"color": "顏色",
-			"essentials": "基本設定",
-			"look": "外觀"
+			"essentials": "基本設定"
 		},
 		"essentials": {
 			"blocker": "阻擋廣告與追蹤器",
@@ -1963,9 +1925,7 @@
 		},
 		"arrival": {
 			"title": "歡迎使用 Lilo。",
-			"imported": "你的東西都在這裡了：{list}。",
-			"agents": "你的代理程式可以連接了。",
-			"done": "完成"
+			"agents": "你的代理程式可以連接了。"
 		}
 	},
 	"historyPage": {
@@ -1982,6 +1942,7 @@
 		"sectionTerminals": "來自終端機",
 		"searchResults": "搜尋結果",
 		"dayPages": "{count, plural, one{# 個網頁} other{# 個網頁}}",
+		"morePages": "{count, plural, one{另外 # 個網頁} other{另外 # 個網頁}}",
 		"daySites": "{count, plural, one{# 個網站} other{# 個網站}}",
 		"openInNewTab": "在新分頁中開啟",
 		"selected": "{count, plural, one{已選取 # 項} other{已選取 # 項}}",
@@ -2795,6 +2756,8 @@
 			"restore": "回復",
 			"undo": "還原",
 			"undone": "已還原",
+			"showChanges": "顯示變更",
+			"hideChanges": "隱藏",
 			"moreLines": "{count, plural, one{還有 # 行} other{還有 # 行}}",
 			"plan": "計畫",
 			"planProgress": "{done}/{total}",

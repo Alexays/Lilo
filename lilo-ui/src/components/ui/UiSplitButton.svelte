@@ -6,6 +6,7 @@
   import { menuKeys } from "../../lib/actions/menuKeys";
   import { portal } from "../../lib/actions/portal";
   import { popoverOut } from "../../lib/motion/restingTransitions";
+  import Icon from "./Icon.svelte";
 
   interface Props {
     /** Names the chevron to VoiceOver ("More ways to answer"). */
@@ -13,11 +14,13 @@
     /** A variant's shortcut shows at the row's end, as a menu item's does. */
     variants: { label: string; shortcut?: string; onclick: () => void }[];
     disabled?: boolean;
+    /** `md` in modals and sheets, as `UiButton`. */
+    size?: "sm" | "md";
     onclick: () => void;
     children: Snippet;
   }
 
-  let { menuLabel, variants, disabled = false, onclick, children }: Props = $props();
+  let { menuLabel, variants, disabled = false, size = "sm", onclick, children }: Props = $props();
 
   const menuId = $props.id();
   const MARGIN = 8;
@@ -35,7 +38,7 @@
         right: Math.max(MARGIN, window.innerWidth - rect.right),
         top: rect.bottom + 4,
         bottom: window.innerHeight - rect.top + 4,
-        up: rect.bottom + 120 > window.innerHeight,
+        up: rect.bottom + 4 + 12 + variants.length * 26 > window.innerHeight - MARGIN,
       };
     }
     open = !open;
@@ -55,7 +58,7 @@
   }
 </script>
 
-<div class="ui-split-button" class:open bind:this={root}>
+<div class="ui-split-button" class:md={size === "md"} class:open bind:this={root}>
   <button type="button" class="main" {disabled} {onclick}>{@render children()}</button>
   <button
     type="button"
@@ -72,16 +75,14 @@
       toggle();
     }}
   >
-    <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
-      <path d="M1 2.75l3 3 3-3" stroke="currentColor" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
+    <Icon name="chevronDown" size={10} stroke={2} />
   </button>
 </div>
 
 {#if open}
   <div
     id={menuId}
-    class="ui-split-menu float-surface float-popover"
+    class="ui-split-menu float-surface menu"
     out:popoverOut
     class:up={position.up}
     role="menu"
@@ -99,42 +100,40 @@
     {#each variants as variant (variant.label)}
       <button
         type="button"
-        class="float-row"
+        class="menu-item"
         role="menuitem"
         onclick={(event) => {
           event.stopPropagation();
           open = false;
           variant.onclick();
         }}
-      >{variant.label}{#if variant.shortcut}<span class="shortcut" aria-hidden="true">{variant.shortcut}</span>{/if}</button>
+      >{variant.label}{#if variant.shortcut}<span class="menu-shortcut" aria-hidden="true">{variant.shortcut}</span>{/if}</button>
     {/each}
   </div>
 {/if}
 
 <style>
-  .shortcut {
-    margin-left: auto;
-    padding-left: var(--space-16);
-    color: var(--text-muted);
-  }
-
+  /* Two primary segments a hairline apart: the surface shows through, no divider is drawn. */
   .ui-split-button {
     display: inline-flex;
     flex: none;
+    gap: 1px;
     max-width: 100%;
     height: var(--control-height-sm);
-    border-radius: var(--radius-sm);
-    background: var(--accent);
-    color: var(--accent-text);
+  }
+
+  .ui-split-button.md {
+    height: var(--control-height-md);
   }
 
   .ui-split-button button {
     border: 0;
-    background: transparent;
-    color: inherit;
+    background: var(--accent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent), var(--elev-1);
+    color: var(--accent-text);
     font-family: inherit;
     cursor: pointer;
-    transition: background var(--transition-fast);
+    transition: filter var(--transition-fast);
   }
 
   .main {
@@ -151,19 +150,26 @@
     text-overflow: ellipsis;
   }
 
+  .md .main {
+    padding: 0 var(--space-12);
+    font-size: var(--font-size-md);
+  }
+
   .chevron {
     flex: none;
     display: grid;
     place-items: center;
-    width: 20px;
-    padding: 0;
+    padding: 0 var(--space-6);
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--accent-text) 30%, transparent);
   }
 
-  .ui-split-button button:not(:disabled):hover,
+  .ui-split-button button:not(:disabled):hover {
+    filter: brightness(1.08);
+  }
+
+  .ui-split-button button:not(:disabled):active,
   .ui-split-button.open .chevron {
-    background: var(--accent-hover);
+    filter: brightness(0.92);
   }
 
   .ui-split-button button:focus-visible {
@@ -179,17 +185,6 @@
   .ui-split-menu {
     position: fixed;
     z-index: var(--z-popover);
-    min-width: 160px;
-    max-width: 280px;
     transform-origin: top right;
-  }
-
-  .ui-split-menu.up {
-    transform-origin: bottom right;
-  }
-
-  .ui-split-menu .float-row {
-    font-size: var(--font-size-sm);
-    white-space: nowrap;
   }
 </style>

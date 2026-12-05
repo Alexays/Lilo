@@ -8,7 +8,7 @@
   import { pageBarStyle } from "../../lib/pageBarTheme";
   import { shellBarColor } from "../../stores/theme.svelte";
 
-  let { accent, onenter, onleave }: { accent: string; onenter: () => void; onleave: () => void } = $props();
+  let { onenter, onleave }: { onenter: () => void; onleave: () => void } = $props();
 
   // On top the strip takes the bar's color, as the page toolbar does; read apart from the tab, as there. The bottom
   // one sits on the window's surface: the page's bottom edge is whatever scrolls by.
@@ -16,7 +16,7 @@
   const pageColor = $derived(onTop ? shellBarColor() ?? getActiveTab()?.pageColor : undefined);
   // A system screen covers the page: the bottom strip paints the Space's own color.
   const coversPage = $derived(getPageShell() !== null && !onTop);
-  const style = $derived(coversPage ? undefined : pageBarStyle(pageColor, accent));
+  const style = $derived(coversPage ? undefined : pageBarStyle(pageColor));
 
   // System screens are not among them: in a strip each is a page of its own, its navigation inside. Nor is the Space
   // editor: it drops from the strip's Space button, over the page it repaints.
@@ -174,9 +174,9 @@
     /* Over the command bar's page veil, like the page toolbar. */
     z-index: 61;
     transition:
-      transform var(--motion-duration-slow) var(--motion-ease-standard),
-      box-shadow var(--motion-duration-slow) ease,
-      background-color var(--motion-duration-slow) var(--motion-ease-spring);
+      transform var(--motion-duration-overlay) var(--motion-ease-standard),
+      box-shadow var(--motion-duration-overlay) ease,
+      background-color var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   :global(html[data-tab-position='bottom']) .tab-strip-host {
@@ -225,7 +225,7 @@
   /* Lifted by a held press: the strip floats until dropped on an edge. */
   :global(html[data-tabs-lifting]) .tab-strip-host {
     transform: translate(var(--lift-x, 0px), var(--lift-y, 0px)) scale(0.96);
-    transition: box-shadow var(--motion-duration-slow) ease;
+    transition: box-shadow var(--motion-duration-overlay) ease;
     border-radius: var(--radius-lg);
     box-shadow: var(--chrome-overlay-shadow);
     z-index: 72;

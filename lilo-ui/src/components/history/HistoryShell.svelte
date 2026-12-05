@@ -7,10 +7,12 @@
   import { getFormatLocale, t } from "../../lib/i18n/state.svelte";
   import { hostOf } from "../../lib/url";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
+  import UiButton from "../ui/UiButton.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import UiShellFrame from "../ui/UiShellFrame.svelte";
   import UiConfirmModal from "../ui/UiConfirmModal.svelte";
   import HistoryNav from "./HistoryNav.svelte";
-  import { groupHistoryDays, rowKey, timeLabel, timeRangeLabel, type HistoryCluster } from "./historyPageModel";
+  import { groupHistoryDays, rowKey, timeLabel, type HistoryCluster } from "./historyPageModel";
   import { isHistoryShellOpen } from "../../stores/panels.svelte";
   import { isVerticalLayout } from "../../stores/tabLayout.svelte";
   import { getTabs } from "../../stores/tabs.svelte";
@@ -58,6 +60,8 @@
     });
   });
   const expanded = new SvelteSet<string>();
+  // One time column for every row: as wide as the locale's longest time, 12:59 PM in a 12 hour clock.
+  const timeWidth = $derived(timeLabel(new Date(2000, 0, 1, 12, 59).getTime(), getFormatLocale()).length);
 
   let siteToDelete = $state<string | null>(null);
   // The list is one Tab stop: the item last focused while it is still shown, else the first.
@@ -152,8 +156,7 @@
 
   function clusterClick(event: MouseEvent, cluster: HistoryCluster): void {
     if (selecting || event.shiftKey) toggleHistoryRows(clusterKeys(cluster));
-    else if (expanded.has(cluster.key)) expanded.delete(cluster.key);
-    else expanded.add(cluster.key);
+    else openHistoryRow(cluster.rows[0], event.metaKey);
   }
 
   function showMenu(event: MouseEvent, row: BridgeHistoryDayRow): void {
@@ -201,7 +204,7 @@
     }
   }
 
-  function clusterKeydown(event: KeyboardEvent, cluster: HistoryCluster, open: boolean): void {
+  function clusterKeydown(event: KeyboardEvent, cluster: HistoryCluster): void {
     if (event.key === "ArrowRight") {
       event.preventDefault();
       expanded.add(cluster.key);
@@ -209,7 +212,7 @@
       event.preventDefault();
       expanded.delete(cluster.key);
     } else {
-      itemKeydown(event, clusterKeys(cluster), () => (open ? expanded.delete(cluster.key) : expanded.add(cluster.key)));
+      itemKeydown(event, clusterKeys(cluster), (background) => openHistoryRow(cluster.rows[0], background));
     }
   }
 
@@ -234,7 +237,7 @@
 {#snippet leading(row: BridgeHistoryDayRow, keys: string[])}
   {@const checked = keys.every((key) => selection.has(key))}
   <span class="lead" class:checked>
-    <span class="lead-icon"><SiteFavicon src={favicon(row)} title={row.title} url={row.url} size={32} radius={8} tile /></span>
+    <span class="lead-icon"><SiteFavicon src={favicon(row)} title={row.title} url={row.url} size={16} /></span>
     <button
       class="check"
       class:on={checked}
@@ -252,40 +255,34 @@
   </span>
 {/snippet}
 
-{#snippet trailing(time: string, keys: string[], row: BridgeHistoryDayRow | null)}
-  {#if row && row.visits > 1}
-    <span class="visits" title={t("historyPage.visits", { count: row.visits })}>{row.visits}×</span>
-  {/if}
-  <span class="time">{time}</span>
+{#snippet actions(keys: string[], row: BridgeHistoryDayRow)}
   <span class="actions">
-    {#if row}
-      <button
-        class="act"
-        type="button"
-        tabindex="-1"
-        aria-label={t("historyPage.openInNewTab")}
-        title={t("historyPage.openInNewTab")}
-        onclick={(event) => {
-          event.stopPropagation();
-          openHistoryRow(row, true);
-        }}
-      >
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg>
-      </button>
-    {/if}
-    <button
-      class="act"
-      type="button"
-      tabindex="-1"
-      aria-label={t("historyPage.delete")}
-      title={t("historyPage.delete")}
+    <UiIconButton
+      size={24}
+      icon="plus"
+      tabindex={-1}
+      label={t("historyPage.openInNewTab")}
+      onclick={(event) => {
+        event.stopPropagation();
+        openHistoryRow(row, true);
+      }}
+    />
+    <UiIconButton
+      size={24}
+      icon="trash"
+      tabindex={-1}
+      label={t("historyPage.delete")}
       onclick={(event) => {
         event.stopPropagation();
         deleteHistoryRows(new Set(keys));
       }}
-    >
-      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
-    </button>
+    />
+  </span>
+{/snippet}
+
+{#snippet time(row: BridgeHistoryDayRow)}
+  <span class="time" title={row.visits > 1 ? t("historyPage.visits", { count: row.visits }) : undefined}>
+    {timeLabel(row.lastVisitAt, getFormatLocale())}
   </span>
 {/snippet}
 
@@ -306,12 +303,11 @@
     oncontextmenu={(event) => showMenu(event, row)}
     onkeydown={(event) => itemKeydown(event, [key], (background) => openHistoryRow(row, background))}
   >
-    {#if !nested}{@render leading(row, [key])}{/if}
-    <span class="label">
-      <span class="title">{row.title || row.url}</span>
-      {#if !nested}<span class="host">{row.host}</span>{/if}
-    </span>
-    {@render trailing(timeLabel(row.lastVisitAt, getFormatLocale()), [key], row)}
+    {@render time(row)}
+    {#if nested}<span class="lead"></span>{:else}{@render leading(row, [key])}{/if}
+    <span class="title">{row.title || row.url}</span>
+    {#if !nested}<span class="host">{row.host}</span>{/if}
+    {@render actions([key], row)}
   </div>
 {/snippet}
 
@@ -322,7 +318,7 @@
   note={rows.length > 0 ? t("historyPage.cmdClickNote") : undefined}
   nav={isVerticalLayout() ? undefined : historyNav}
 >
-  <div>
+  <div style:--time-width="{timeWidth}ch">
     {#if isHistoryLoaded() && rows.length === 0 && !hasMoreHistory()}
       <div class="empty">
         {#if filter.query.trim() || filter.period !== "all" || filter.host !== undefined || filter.openedFrom !== undefined}
@@ -348,14 +344,12 @@
           <section class="day" role="group" aria-labelledby="history-day-{day.dayStart}">
             <header class="day-header" id="history-day-{day.dayStart}" aria-hidden="true">
               <h3 class="day-title">{day.labelKey ? t(day.labelKey) : day.weekday}</h3>
-              <span class="day-date">{day.date}</span>
-              <span class="day-count">
-                {bySite && day.sites > 1
-                  ? new Intl.ListFormat(getFormatLocale(), { type: "unit" }).format([
-                      t("historyPage.dayPages", { count: day.pages }),
-                      t("historyPage.daySites", { count: day.sites }),
-                    ])
-                  : t("historyPage.dayPages", { count: day.pages })}
+              <span class="day-hint">
+                {new Intl.ListFormat(getFormatLocale(), { type: "unit" }).format([
+                  day.date,
+                  t("historyPage.dayPages", { count: day.pages }),
+                  ...(bySite && day.sites > 1 ? [t("historyPage.daySites", { count: day.sites })] : []),
+                ])}
               </span>
             </header>
             <div class="rows">
@@ -366,6 +360,7 @@
                   {@const keys = clusterKeys(cluster)}
                   {@const open = expanded.has(cluster.key)}
                   {@const checked = keys.every((key) => selection.has(key))}
+                  {@const latest = cluster.rows[0]}
                   <div class="cluster" class:open>
                     <div
                       class="row site"
@@ -379,20 +374,32 @@
                       tabindex={`site:${cluster.key}` === tabStop ? 0 : -1}
                       data-nav="site:{cluster.key}"
                       onclick={(event) => clusterClick(event, cluster)}
-                      onkeydown={(event) => clusterKeydown(event, cluster, open)}
+                      oncontextmenu={(event) => showMenu(event, latest)}
+                      onkeydown={(event) => clusterKeydown(event, cluster)}
                     >
-                      {@render leading(cluster.rows[0], keys)}
-                      <span class="label">
-                        <span class="title site-name">{cluster.host}</span>
-                        <span class="host">{cluster.rows[0].title}</span>
-                      </span>
-                      <span class="badge">{t("historyPage.dayPages", { count: cluster.rows.length })}</span>
-                      <svg class="chevron" width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 2 3 3-3 3" /></svg>
-                      {@render trailing(timeRangeLabel(cluster.rows, getFormatLocale()), keys, null)}
+                      {@render time(latest)}
+                      {@render leading(latest, keys)}
+                      <span class="title">{latest.title || latest.url}</span>
+                      <span class="host">{cluster.host}</span>
+                      <button
+                        class="more"
+                        type="button"
+                        tabindex="-1"
+                        aria-hidden="true"
+                        onclick={(event) => {
+                          event.stopPropagation();
+                          if (open) expanded.delete(cluster.key);
+                          else expanded.add(cluster.key);
+                        }}
+                      >
+                        <svg class="chevron" width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 2 3 3-3 3" /></svg>
+                        {t("historyPage.morePages", { count: cluster.rows.length - 1 })}
+                      </button>
+                      {@render actions(keys, latest)}
                     </div>
                     {#if open}
                       <div class="nested-rows" role="group">
-                        {#each cluster.rows as row (rowKey(row))}{@render pageRow(row, true)}{/each}
+                        {#each cluster.rows.slice(1) as row (rowKey(row))}{@render pageRow(row, true)}{/each}
                       </div>
                     {/if}
                   </div>
@@ -408,11 +415,9 @@
     {#if selecting}
       <div class="selection-bar" role="toolbar" aria-label={t("historyPage.selected", { count: selection.size })}>
         <span class="selection-count">{t("historyPage.selected", { count: selection.size })}</span>
-        <button class="pill" type="button" onclick={openSelectedHistory}>{t("historyPage.openInNewTabs")}</button>
-        <button class="pill danger" type="button" onclick={() => deleteHistoryRows(selection)}>{t("historyPage.delete")}</button>
-        <button class="pill quiet" type="button" aria-label={t("historyPage.clearSelection")} title={t("historyPage.clearSelection")} onclick={clearHistorySelection}>
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m2 2 6 6M8 2 2 8" /></svg>
-        </button>
+        <UiButton onclick={openSelectedHistory}>{t("historyPage.openInNewTabs")}</UiButton>
+        <UiButton variant="danger" onclick={() => deleteHistoryRows(selection)}>{t("historyPage.delete")}</UiButton>
+        <UiIconButton size={24} icon="close" label={t("historyPage.clearSelection")} onclick={clearHistorySelection} />
       </div>
     {/if}
   </div>
@@ -429,61 +434,45 @@
 
 <style>
   .day {
-    /* Days out of view skip layout and paint; the estimate (a header and about ten 52px rows) is replaced by
+    /* Days out of view skip layout and paint; the estimate (a header and about fifteen 34px rows) is replaced by
        the real height once a day has rendered, so the scrollbar settles instead of jumping. */
     content-visibility: auto;
     contain-intrinsic-size: auto 560px;
-    /* That containment clips paint: the padding leaves room for the rows' hover past the content edge. */
-    margin-inline: -12px;
-    padding-inline: 12px;
-  }
-
-  .day + .day {
-    margin-top: 22px;
   }
 
   .day-header {
     display: flex;
     align-items: baseline;
     gap: var(--space-8);
-    margin: 0 4px var(--space-8);
+    padding: 16px 10px 4px;
     color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: var(--font-size-sm);
+  }
+
+  .day:first-child .day-header {
+    padding-top: 0;
   }
 
   .day-title {
     margin: 0;
     font-size: inherit;
-    font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-medium);
   }
 
-  .day-date {
-    color: color-mix(in srgb, var(--text-muted) 80%, transparent);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .day-count {
-    margin-left: auto;
-    font-size: var(--font-size-sm);
-    letter-spacing: 0;
-    text-transform: none;
+  .day-hint {
     font-variant-numeric: tabular-nums;
   }
 
-  /* One object, one row: a 32 px visual, the name, one detail line, the accessory on the right. The hover
-     reaches past the content edge so the visual lines up with the page title. */
   .row {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
-    min-height: 52px;
-    margin-inline: -12px;
-    padding: 8px 12px;
+    gap: 10px;
+    height: 34px;
+    padding: 0 10px;
     border-radius: var(--radius-md);
     cursor: default;
     outline: none;
+    transition: background var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
   .row:hover {
@@ -496,17 +485,25 @@
   }
 
   .row.checked {
-    background: var(--accent-tint-18);
+    background: var(--accent-tint-22);
+  }
+
+  .time {
+    flex: none;
+    width: max(40px, var(--time-width));
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .lead {
     position: relative;
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
-    margin-right: 6px;
-    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    flex: none;
   }
 
   .lead-icon {
@@ -516,12 +513,12 @@
   /* The checkbox takes the favicon's place on hover and while selecting, as in Chrome's history. */
   .check {
     position: absolute;
-    inset: 6px;
+    inset: 1px;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-primary) 40%, transparent);
+    border-radius: var(--radius-xs);
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--border);
     opacity: 0;
   }
 
@@ -538,15 +535,8 @@
   }
 
   .check.on {
-    background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.3 6.8 11 12 5.5' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat;
+    background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.3 6.8 11 12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
     box-shadow: none;
-  }
-
-  .label {
-    display: grid;
-    gap: 2px;
-    flex: 1;
-    min-width: 0;
   }
 
   .title,
@@ -558,105 +548,72 @@
   }
 
   .title {
+    flex: 0 1 auto;
     font-size: var(--font-size-md);
     font-weight: var(--font-weight-medium);
   }
 
   .host {
+    flex: 0 2 auto;
     color: var(--text-muted);
     font-size: var(--font-size-sm);
   }
 
-  .visits {
-    flex-shrink: 0;
-    min-width: 40px;
-    color: var(--text-muted);
-    font-size: var(--font-size-sm);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-  }
-
-  .badge {
-    flex-shrink: 0;
-    padding: var(--space-2) var(--space-8);
-    border-radius: var(--radius-chip);
-    background: var(--text-primary-tint-10);
+  .row.checked .host,
+  .row.checked .time {
     color: var(--text-secondary);
-    font-size: var(--font-size-sm);
+  }
+
+  .more {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 8px 0 6px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
     font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .more:hover {
+    background: var(--bg-pressed);
+    color: var(--text-primary);
   }
 
   .chevron {
-    flex-shrink: 0;
-    margin-inline: var(--space-4);
-    color: var(--text-secondary);
-    transition: transform var(--transition-fast);
+    transition: transform var(--motion-duration-normal) var(--motion-ease-spring);
   }
 
   .cluster.open .chevron {
     transform: rotate(90deg);
   }
 
-  .time {
-    flex-shrink: 0;
-    min-width: 72px;
-    color: var(--text-muted);
-    font-size: var(--font-size-md);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    white-space: nowrap;
-  }
-
-  /* Hover trades the visits and time for the row's actions; they keep a width so nothing shifts. */
   .actions {
-    display: none;
-    flex-shrink: 0;
-    justify-content: flex-end;
-    gap: var(--space-4);
-    min-width: 72px;
-  }
-
-  .row:hover:not(.selecting) :is(.time, .visits) {
-    display: none;
+    flex: none;
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+    opacity: 0;
+    transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
   .row:hover:not(.selecting) .actions {
-    display: flex;
-  }
-
-  .act {
-    display: grid;
-    place-items: center;
-    width: var(--control-height-sm);
-    height: var(--control-height-sm);
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-
-  .act:hover {
-    background: var(--bg-active);
-    color: var(--text-primary);
-  }
-
-  /* A site's pages hang under its name, on a guide line where the visual's column ends. */
-  .nested-rows {
-    margin: 0 0 var(--space-4) 46px;
-    padding-left: 0;
-    border-left: 1px solid var(--separator);
+    opacity: 1;
   }
 
   .row.nested {
-    min-height: 32px;
-    margin-left: 0;
-    padding-block: 4px;
-    padding-left: var(--space-16);
+    height: 30px;
   }
 
   .row.nested .title {
+    color: var(--text-secondary);
     font-weight: var(--font-weight-regular);
   }
 
@@ -664,60 +621,41 @@
     height: 1px;
   }
 
+  /* Floats over the page card's bottom edge, whatever the list's length. */
   .selection-bar {
-    position: sticky;
-    bottom: var(--space-20);
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
     z-index: 2;
     display: flex;
     align-items: center;
     gap: var(--space-6);
-    width: fit-content;
-    margin: var(--space-8) auto 0;
-    padding: var(--space-6) var(--space-6) var(--space-6) var(--space-16);
-    border-radius: var(--radius-chip);
+    height: 40px;
+    padding: 0 6px 0 14px;
+    translate: -50% 0;
+    animation: selection-rise var(--motion-duration-normal) var(--motion-ease-spring) both;
+    border-radius: var(--radius-box);
     /* Opaque rather than blurred: a backdrop blur over the list repaints on every scroll frame. */
     background: var(--bg-elevated);
-    box-shadow: var(--float-shadow);
+    box-shadow: var(--elev-3);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
     white-space: nowrap;
+  }
+
+  @keyframes selection-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
   }
 
   .selection-count {
     margin-right: var(--space-6);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
+    font-variant-numeric: tabular-nums;
   }
 
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    height: var(--control-height-md);
-    padding: 0 var(--space-12);
-    border: 0;
-    border-radius: var(--radius-chip);
-    background: var(--text-primary-tint-10);
-    color: var(--text-primary);
-    font: inherit;
-    font-size: var(--font-size-md);
-    cursor: pointer;
-  }
-
-  .pill:hover {
-    background: var(--text-primary-tint-12);
-  }
-
-  .pill.danger {
-    background: color-mix(in srgb, var(--danger) 16%, transparent);
-    color: var(--danger-text);
-  }
-
-  .pill.quiet {
-    padding: 0 var(--space-10);
-    background: transparent;
-    color: var(--text-secondary);
-  }
-
-  .pill:focus-visible,
-  .act:focus-visible {
+  .more:focus-visible {
     outline: var(--focus-outline);
     outline-offset: 1px;
   }
@@ -742,5 +680,11 @@
   .empty-copy {
     color: var(--text-muted);
     font-size: var(--font-size-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chevron {
+      transition: none;
+    }
   }
 </style>

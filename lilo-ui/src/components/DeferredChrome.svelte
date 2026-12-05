@@ -16,6 +16,7 @@
   import CaptureCard from "./screenshot/CaptureCard.svelte";
   import DownloadStack from "./downloads/DownloadStack.svelte";
   import TabSharePicker from "./page/TabSharePicker.svelte";
+  import ShareStatus from "./page/ShareStatus.svelte";
   import TabPreviewCard from "./sidebar/TabPreviewCard.svelte";
   import TabSwitcher from "./sidebar/TabSwitcher.svelte";
   import SidebarLinkDrop from "./sidebar/SidebarLinkDrop.svelte";
@@ -106,6 +107,7 @@
 <FindBar />
 <HoverLinkBar />
 <TabSharePicker />
+<ShareStatus />
 <AgentConnectModal />
 {#if isClearBrowsingDataOpen()}
   {#await import("./settings/SettingsBrowsingData.svelte") then sheet}

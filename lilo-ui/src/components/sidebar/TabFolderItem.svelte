@@ -6,6 +6,8 @@
 	import { closeLockPanel, getLockPanel, openLockPanel } from "../../stores/folderLock.svelte";
 	import { FOLDER_COLORS, folderColorStyle } from "../../stores/theme.svelte";
 	import { FOLDER_TONE } from "../../lib/colorSliders";
+	import UiCheckbox from "../ui/UiCheckbox.svelte";
+	import UiIconButton from "../ui/UiIconButton.svelte";
 	import { closeFolderPeek, getFolderPeek, hoverFolderPeek, leaveFolderPeek, openFolderPeek } from "../../stores/folderPeek.svelte";
 	import { isSidebarDragActive } from "../../stores/sidebarDnd.svelte";
 	import type { TabState } from "../../stores/tabs.svelte";
@@ -28,6 +30,8 @@
 		containsActiveTab?: boolean;
 		/** The folder's tabs, read only when its popover opens; without it the row opens none. */
 		peekTabs?: () => TabState[];
+		/** Shown on an open folder: its tabs, its subfolders' included. */
+		tabCount?: number;
 	}
 
 	let {
@@ -44,6 +48,7 @@
 		tabStop = true,
 		containsActiveTab = false,
 		peekTabs,
+		tabCount = 0,
 	}: Props = $props();
 
 	// A closed folder shows its tabs beside the sidebar; an open one already shows them in the list.
@@ -281,46 +286,9 @@
 			}
 		}}
 	>
-		<div
-			class="folder-icon folder-icon-contrast"
-			class:folder-icon--open={!folder.isCollapsed}
-			aria-hidden="true"
-		>
-			<svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-				<g>
-					<g class="folder-back">
-						<path
-							class="folder-back-fill"
-							d="M2.65 6.05C2.65 5.38 3.16 4.88 3.83 4.88H6.7L7.98 6.08H14.16C14.82 6.08 15.32 6.59 15.32 7.25V12.42C15.32 13.09 14.82 13.6 14.16 13.6H3.83C3.16 13.6 2.65 13.09 2.65 12.42V6.05Z"
-						/>
-					</g>
-					<g class="folder-lid">
-						<path
-							class="folder-lid-fill"
-							d="M2.65 6.72C2.65 6.08 3.13 5.6 3.77 5.6H6.7L7.98 4.38C8.18 4.18 8.46 4.08 8.74 4.08H12.18C12.73 4.08 13.16 4.51 13.16 5.06V5.6H14.2C14.84 5.6 15.32 6.08 15.32 6.72V7.88H2.65V6.72Z"
-						/>
-						<path
-							class="folder-icon-outline"
-							d="M2.65 6.72C2.65 6.08 3.13 5.6 3.77 5.6H6.7L7.98 4.38C8.18 4.18 8.46 4.08 8.74 4.08H12.18C12.73 4.08 13.16 4.51 13.16 5.06V5.6H14.2C14.84 5.6 15.32 6.08 15.32 6.72V7.18"
-						/>
-					</g>
-					<g class="folder-file">
-						<rect class="folder-file-fill" x="4.9" y="4.6" width="3.6" height="3.1" rx="0.7" />
-						<rect class="folder-file-fill" x="9.4" y="3.7" width="3.6" height="5" rx="0.7" />
-					</g>
-					<g class="folder-front">
-						<path
-							class="folder-front-fill"
-							d="M2.65 6.5H15.35V12.42C15.35 13.1 14.84 13.62 14.16 13.62H3.84C3.16 13.62 2.65 13.1 2.65 12.42V6.5Z"
-						/>
-						<path
-							class="folder-icon-outline"
-							d="M2.65 6.5H15.35V12.42C15.35 13.1 14.84 13.62 14.16 13.62H3.84C3.16 13.62 2.65 13.1 2.65 12.42V6.5Z"
-						/>
-					</g>
-				</g>
-			</svg>
-		</div>
+		<svg class="folder-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+			<path d="M1.75 4.25c0-.83.67-1.5 1.5-1.5h2.7c.4 0 .78.16 1.06.44l1 1.06h4.74c.83 0 1.5.67 1.5 1.5v6c0 .83-.67 1.5-1.5 1.5H3.25c-.83 0-1.5-.67-1.5-1.5z" />
+		</svg>
 
 		{#if isRenaming}
 			<input
@@ -336,25 +304,28 @@
 			<span class="folder-title">{folder.name}</span>
 		{/if}
 
+		{#if tabCount && !isRenaming}
+			<span class="folder-count">{tabCount}</span>
+		{/if}
 		{#if folder.isLocked}
-			<svg class="lock-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" role="img" aria-label={t("tabFolder.locked")}>
+			<svg class="lock-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" role="img" aria-label={t("tabFolder.locked")}>
 				<rect x="3" y="7" width="10" height="7" rx="1.8" stroke="currentColor" stroke-width="1.4" />
 				<path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
 			</svg>
 		{:else if folder.lock}
-			<button class="action-btn relock-btn" aria-label={t("tabFolder.lockNow")} onmousedown={(e) => e.preventDefault()} onclick={(e) => { e.stopPropagation(); folderActions.lock(folder.id); }}>
+			<UiIconButton size={22} class="relock-btn" label={t("tabFolder.lockNow")} onmousedown={(e: MouseEvent) => e.preventDefault()} onclick={(e: MouseEvent) => { e.stopPropagation(); folderActions.lock(folder.id); }}>
 				<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
 					<rect x="3" y="7" width="10" height="7" rx="1.8" stroke="currentColor" stroke-width="1.4" />
 					<path d="M5.5 7V5.2a2.5 2.5 0 0 1 4.9-.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
 				</svg>
-			</button>
+			</UiIconButton>
 		{/if}
 
 		<!-- WebKit buttons do not take focus on click: without this, mousedown blurs the
 		     rename input with relatedTarget null and the editor commits before the click. -->
 		{#if !folder.isLocked}
 		<div class="folder-actions">
-			<button class="action-btn" aria-label={isRenaming ? t("tabFolder.saveFolder") : t("tabFolder.editFolder")} onmousedown={(e) => e.preventDefault()} onclick={handlePrimaryAction}>
+			<UiIconButton size={20} label={isRenaming ? t("tabFolder.saveFolder") : t("tabFolder.editFolder")} onmousedown={(e: MouseEvent) => e.preventDefault()} onclick={handlePrimaryAction}>
 				<!-- Drawn on the tab close icon's 10px grid and 1.5 stroke, so the row's buttons match. -->
 				{#if isRenaming}
 					<svg width="10" height="10" viewBox="0 0 10 10" fill="none">
@@ -365,13 +336,18 @@
 						<path d="M6.6 1.9L8.1 3.4L3.4 8.1H1.9V6.6L6.6 1.9Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
 					</svg>
 				{/if}
-			</button>
-			<button class="action-btn delete-btn" aria-label={t("tabFolder.deleteFolder")} onmousedown={(e) => e.preventDefault()} onclick={(e) => { e.stopPropagation(); onDelete?.(); }}>
+			</UiIconButton>
+			<UiIconButton size={20} class="delete-btn" label={t("tabFolder.deleteFolder")} onmousedown={(e: MouseEvent) => e.preventDefault()} onclick={(e: MouseEvent) => { e.stopPropagation(); onDelete?.(); }}>
 				<svg width="10" height="10" viewBox="0 0 10 10" fill="none">
 					<path d="M1.5 2.6H8.5M4 2.6V1.5H6V2.6M2.7 2.6L3.2 8.5H6.8L7.3 2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
 				</svg>
-			</button>
+			</UiIconButton>
 		</div>
+		{/if}
+		{#if !folder.isLocked && !folder.isSplit}
+			<svg class="folder-chevron" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+				<path d="m6 3.5 4.5 4.5L6 12.5" />
+			</svg>
 		{/if}
 	</div>
 
@@ -401,7 +377,7 @@
 					</div>
 					{#if folder.lock?.biometricsAvailable}
 						<label class="lock-check edit-lock-check">
-							<input type="checkbox" checked={folder.lock.allowsBiometrics || enablingBiometrics} onchange={handleBiometricsToggle} />
+							<UiCheckbox checked={folder.lock.allowsBiometrics || enablingBiometrics} onchange={handleBiometricsToggle} />
 							{t("tabFolder.allowTouchId")}
 						</label>
 						{#if enablingBiometrics}
@@ -435,7 +411,12 @@
 				<form class="folder-lock-form" onsubmit={(e) => { e.preventDefault(); submitPanel(); }}>
 					{#if shownPanel.kind === "unlock"}
 						{#if folder.lock?.allowsBiometrics}
-							<button type="button" class="lock-primary" onclick={() => folderActions.unlockWith(folder.id, "biometrics")}>{t("tabFolder.unlockTouchId")}</button>
+							<button type="button" class="lock-unlock" aria-label={t("tabFolder.unlockTouchId")} onclick={() => folderActions.unlockWith(folder.id, "biometrics")}>
+								<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true">
+									<path d="M4.2 3.6A5.6 5.6 0 0 1 13.6 8v1.2M2.4 6.4A5.6 5.6 0 0 0 2.4 8v2.4M5.2 13.4A10 10 0 0 0 5.6 8a2.4 2.4 0 0 1 4.8 0c0 1.8-.2 3.6-.8 5.2M8 8c0 2.2-.4 4.2-1.2 6M12.6 11.6c-.2.8-.4 1.6-.8 2.4" />
+								</svg>
+								{t("tabFolder.unlock")}
+							</button>
 						{/if}
 						<div class="lock-field-row">
 							<input bind:this={passwordInput} bind:value={password} type="password" class="lock-input" placeholder={t(folder.lock?.allowsBiometrics ? "tabFolder.passwordPlaceholder" : "tabFolder.password")} aria-label={t("tabFolder.password")} onkeydown={handlePanelKeydown} />
@@ -455,7 +436,7 @@
 						<label class="lock-label" for={`lock-confirm-${folder.id}`}>{t("tabFolder.confirmPassword")}</label>
 						<input id={`lock-confirm-${folder.id}`} bind:value={confirmation} type="password" class="lock-input" onkeydown={handlePanelKeydown} />
 						{#if shownPanel.biometricsAvailable}
-							<label class="lock-check"><input type="checkbox" bind:checked={allowsBiometrics} /> {t("tabFolder.allowTouchId")}</label>
+							<label class="lock-check"><UiCheckbox checked={allowsBiometrics} onchange={(e: Event) => (allowsBiometrics = (e.currentTarget as HTMLInputElement).checked)} /> {t("tabFolder.allowTouchId")}</label>
 						{/if}
 						<p class="lock-hint">{t(allowsBiometrics && shownPanel.biometricsAvailable ? "tabFolder.forgotHint" : "tabFolder.noRecoveryHint")}</p>
 						<div class="lock-buttons">
@@ -470,11 +451,11 @@
 </div>
 
 <style>
-	/* The edit border takes no row height, so a folder spaces like a tab. */
+	/* The edit border takes no room, so a folder spaces like a tab and its icon sits on the tab icons' column. */
 	.folder-edit-shell {
 		position: relative;
-		margin-block: -1px;
-		width: 100%;
+		margin: -1px;
+		width: calc(100% + 2px);
 		min-width: 0;
 		border: 1px solid transparent;
 		border-radius: var(--radius-md);
@@ -488,9 +469,7 @@
 	.folder-edit-shell.editing {
 		background: color-mix(in srgb, var(--folder-accent) 7%, var(--bg-hover));
 		border-color: color-mix(in srgb, var(--folder-accent) 24%, transparent);
-		box-shadow:
-			inset 0 1px 0 color-mix(in srgb, white 10%, transparent),
-			0 7px 16px color-mix(in srgb, var(--folder-accent) 10%, transparent);
+		box-shadow: inset 0 1px 0 color-mix(in srgb, white 10%, transparent);
 	}
 
 	.folder-row {
@@ -500,7 +479,7 @@
 		width: 100%;
 		min-width: 0;
 		height: 32px;
-		padding: 0 8px;
+		padding: 0 6px 0 8px;
 		box-sizing: border-box;
 		border-radius: var(--radius-md);
 		cursor: pointer;
@@ -515,6 +494,11 @@
 	/* The tab rows' hover recipe (TabItem). */
 	.folder-row:hover {
 		background: var(--bg-hover);
+		--row-text: var(--text-primary);
+	}
+
+	.folder-row:active {
+		background: var(--bg-pressed);
 	}
 
 	.folder-row:focus-visible {
@@ -524,99 +508,41 @@
 
 	/* The folder holding the active tab: a faint persistent wash in its own colour, well under the
 	   active tab's own fill, so a collapsed folder still shows where you are. */
-	.folder-row.contains-active {
+	.folder-row.contains-active.collapsed {
 		background: color-mix(in srgb, var(--folder-accent) 11%, transparent);
 	}
 
-	.folder-row.contains-active .folder-title {
-		font-weight: var(--font-weight-medium);
-	}
-
-	/* A favicon's 16px box, pulled back over the shell's 1px border: the 18px glyph overflows it
-	   evenly, so it centers on the favicon column and the title starts where a tab's does. */
 	.folder-icon {
-		width: 16px;
-		height: 18px;
-		margin-left: -1px;
-		flex-shrink: 0;
-		display: flex;
-		align-items: center;
-		justify-content: center;
+		flex: none;
 		color: var(--folder-accent);
 	}
 
-	.folder-icon svg {
-		overflow: visible;
+	.folder-icon path {
+		fill: color-mix(in srgb, currentColor 22%, transparent);
+		stroke: currentColor;
+		stroke-width: 1.3;
 	}
 
-	.folder-icon .folder-back,
-	.folder-icon .folder-file,
-	.folder-icon .folder-lid,
-	.folder-icon .folder-front {
-		transform-box: fill-box;
-		backface-visibility: hidden;
+	.folder-count {
+		flex: none;
+		font-size: var(--font-size-xs);
+		font-variant-numeric: tabular-nums;
+		color: var(--text-muted);
 	}
 
-	.folder-icon .folder-file {
-		opacity: 0;
-		transform: translateY(1px) scale(0.9);
-		transform-origin: 8px 8px;
-		transition:
-			opacity var(--motion-duration-fast) ease,
-			transform var(--motion-duration-slow) var(--motion-ease-spring);
-	}
-
-	.folder-icon .folder-lid {
-		transition: opacity var(--motion-duration-normal) ease;
-	}
-
-	.folder-icon.folder-icon--open .folder-lid {
-		opacity: 0.96;
-	}
-
-	.folder-icon.folder-icon--open .folder-back {
-		opacity: 0.48;
-	}
-
-	.folder-icon.folder-icon--open .folder-file {
-		opacity: 1;
-		transform: translateY(-2.7px) scale(1);
-	}
-
-	.folder-icon-contrast {
-		filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--bg-primary) 45%, transparent));
-	}
-
-	.folder-back-fill {
-		fill: color-mix(in srgb, var(--folder-accent) 42%, var(--bg-hover) 28%);
-	}
-
-	.folder-file-fill {
-		fill: color-mix(in srgb, white 72%, var(--folder-accent) 28%);
-		opacity: 0.9;
-	}
-
-	/* Near-white papers vanish on a light sidebar. */
-	@media (prefers-color-scheme: light) {
-		.folder-file-fill {
-			fill: color-mix(in srgb, white 20%, var(--folder-accent) 80%);
-		}
-	}
-
-	.folder-lid-fill {
-		fill: color-mix(in srgb, var(--folder-accent) 74%, white 18%);
-	}
-
-	.folder-front-fill {
-		fill: color-mix(in srgb, var(--folder-accent) 86%, var(--text-primary) 10%);
-	}
-
-	.folder-icon-outline {
-		fill: none;
-		stroke: color-mix(in srgb, white 78%, var(--folder-accent) 22%);
-		stroke-width: 1.2;
+	.folder-chevron {
+		flex: none;
+		margin-right: 2px;
+		color: var(--text-muted);
+		stroke: currentColor;
+		stroke-width: 1.8;
 		stroke-linecap: round;
 		stroke-linejoin: round;
+		transition: transform var(--motion-duration-normal) var(--motion-ease-spring);
+	}
+
+	.folder-row:not(.collapsed) .folder-chevron {
+		transform: rotate(90deg);
 	}
 
 	.folder-title {
@@ -626,12 +552,9 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: var(--font-size-md);
+		font-weight: var(--font-weight-medium);
 		line-height: 1.3;
-		color: var(--text-primary);
-	}
-
-	.folder-title:hover {
-		color: color-mix(in srgb, var(--text-primary) 88%, var(--folder-accent) 12%);
+		color: var(--row-text, var(--text-secondary));
 	}
 
 	.folder-title-input {
@@ -681,7 +604,7 @@
 	}
 
 	/* Scale in like the tab close button. */
-	.folder-actions .action-btn {
+	.folder-actions :global(.ui-icon-button) {
 		transform: scale(0.8);
 		transition:
 			background var(--transition-fast),
@@ -689,14 +612,14 @@
 			transform var(--transition-fast);
 	}
 
-	.folder-row:hover .folder-actions .action-btn,
-	.folder-row:focus-visible .folder-actions .action-btn,
-	.folder-actions:focus-within .action-btn {
+	.folder-row:hover .folder-actions :global(.ui-icon-button),
+	.folder-row:focus-visible .folder-actions :global(.ui-icon-button),
+	.folder-actions:focus-within :global(.ui-icon-button) {
 		transform: none;
 	}
 
-	/* Base .action-btn recipe is global (styles/utilities.css), and it carries a surface at rest.
-	   The row already paints its own, so drop it and only answer the pointer. */
+	/* The lock form's buttons. Base .action-btn recipe is global (styles/utilities.css), and it carries a surface at
+	   rest: the form already paints its own, so drop it and only answer the pointer. */
 	.action-btn {
 		flex-shrink: 0;
 		width: 20px;
@@ -714,9 +637,8 @@
 		background: color-mix(in srgb, var(--text-primary) 18%, transparent);
 	}
 
-	/* Same specificity as the rules above, so this has to stay after them to win. */
-	.delete-btn:hover {
-		background: var(--danger);
+	.folder-actions :global(.delete-btn:hover) {
+		background: var(--danger-hover);
 		color: var(--on-color);
 	}
 
@@ -763,16 +685,37 @@
 		color: var(--text-muted);
 	}
 
-	.relock-btn {
-		flex-shrink: 0;
-		color: var(--text-secondary);
+	.folder-row:not(:hover, :focus-within) :global(.relock-btn) {
+		opacity: 0;
 	}
 
 	.folder-lock-form {
 		display: flex;
 		flex-direction: column;
+		gap: 8px;
+		padding: 6px 6px 4px;
+	}
+
+	.lock-unlock {
+		display: flex;
+		align-items: center;
+		justify-content: center;
 		gap: 6px;
-		padding: 6px;
+		height: 28px;
+		border: none;
+		border-radius: var(--radius-sm);
+		background: var(--accent-tint-14);
+		color: var(--accent-ink);
+		font: inherit;
+		font-size: var(--font-size-sm);
+		font-weight: var(--font-weight-medium);
+		white-space: nowrap;
+		cursor: pointer;
+		transition: background var(--motion-duration-fast);
+	}
+
+	.lock-unlock:hover {
+		background: var(--accent-tint-22);
 	}
 
 	.lock-field-row {
@@ -782,7 +725,7 @@
 	}
 
 	.lock-input {
-		height: 28px;
+		height: 32px;
 		box-sizing: border-box;
 		padding: 0 10px;
 		border: 1px solid var(--border);
@@ -813,7 +756,7 @@
 		padding: 0 14px;
 		border: none;
 		border-radius: var(--radius-sm);
-		background: var(--folder-accent);
+		background: var(--accent);
 		color: var(--accent-text);
 		font-size: var(--font-size-sm);
 		font-weight: var(--font-weight-semibold);
@@ -850,11 +793,9 @@
 	}
 
 	.lock-label {
-		font-size: var(--font-size-xs);
-		font-weight: var(--font-weight-semibold);
+		font-size: var(--font-size-sm);
+		font-weight: var(--font-weight-medium);
 		color: var(--text-muted);
-		text-transform: uppercase;
-		letter-spacing: 0.5px;
 	}
 
 	.lock-hint {
@@ -868,10 +809,6 @@
 		gap: 6px;
 		font-size: var(--font-size-sm);
 		color: var(--text-primary);
-	}
-
-	.lock-check input {
-		accent-color: var(--folder-accent);
 	}
 
 	.edit-lock-check {
@@ -900,12 +837,6 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.folder-icon .folder-file,
-		.folder-icon .folder-lid {
-			transition: none;
-			transform: none;
-		}
-
 		.folder-edit-shell,
 		.folder-edit-extension {
 			transition: none;

@@ -294,7 +294,9 @@
     vertical-align: top;
   }
 
-  th {
+  th,
+  strong {
+    color: var(--text-primary);
     font-weight: var(--font-weight-semibold);
   }
 
@@ -309,10 +311,10 @@
   .markdown {
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
+    gap: var(--space-10);
     font-size: var(--font-size-md);
-    line-height: 1.55;
-    color: var(--text-primary);
+    line-height: 1.65;
+    color: var(--text-secondary);
     overflow-wrap: anywhere;
     user-select: text;
   }
@@ -365,6 +367,7 @@
   }
 
   .heading {
+    color: var(--text-primary);
     font-weight: var(--font-weight-semibold);
     line-height: 1.35;
   }
@@ -420,6 +423,7 @@
 
   code {
     font: var(--font-size-sm) ui-monospace, "SF Mono", Menlo, monospace;
+    color: var(--text-primary);
     padding: 1px var(--space-4);
     border-radius: var(--radius-xs);
     background: var(--text-primary-tint-10);

@@ -2,7 +2,7 @@
 <script lang="ts">
   import { t } from "../../lib/i18n/state.svelte";
   import { announce } from "../../lib/announce";
-  import Icon from "../ui/Icon.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
 
   let { status = $bindable() }: { status: { level: string; message: string } | null } = $props();
 
@@ -17,9 +17,7 @@
 {#if status}
   <div class="status-banner" class:status-error={status.level === "error"}>
     <span>{status.message}</span>
-    <button class="status-close" type="button" aria-label={t("common.close")} onclick={() => (status = null)}>
-      <Icon name="close" size={14} />
-    </button>
+    <UiIconButton icon="close" size={20} label={t("common.close")} onclick={() => (status = null)} />
   </div>
 {/if}
 
@@ -28,33 +26,18 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
+    min-height: 40px;
+    padding: 6px 6px 6px 14px;
     border-radius: var(--radius-md);
-    background: var(--sidebar-active);
-    padding: 8px 10px;
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--separator);
     font-size: var(--font-size-sm);
   }
 
   .status-banner.status-error {
-    color: var(--sidebar-danger);
-    background: color-mix(in srgb, var(--sidebar-danger) 12%, transparent);
-  }
-
-  .status-close {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: none;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: inherit;
-    cursor: pointer;
-  }
-
-  .status-close:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
+    color: var(--danger-text);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-text) 35%, transparent);
   }
 </style>

@@ -598,7 +598,7 @@ final class PopupProgressBar: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        fill.backgroundColor = NSColor(cssHex: "#5865f2")?.cgColor
+        fill.backgroundColor = NSColor(cssHex: "#6a56ee")?.cgColor
         layer?.addSublayer(fill)
         isHidden = true
     }

@@ -528,7 +528,7 @@
     overflow: hidden;
     background: var(--sidebar-bg);
     /* The sidebar's own fade, which the native frame around the page follows. */
-    transition: background var(--motion-duration-slow) var(--motion-ease-spring);
+    transition: background var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   /* The panel stands in for the sidebar, so it is made of the same material. */
@@ -604,11 +604,9 @@
   }
 
   .field-label {
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
     color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
   }
 
   .manage-link {
@@ -832,12 +830,12 @@
   }
 
   .space-emoji-btn.active {
-    box-shadow: 0 10px 20px var(--accent-tint-14);
+    box-shadow: var(--elev-2);
   }
 
   .space-emoji-btn:hover {
     transform: translateY(-1px);
-    box-shadow: 0 8px 18px var(--accent-tint-12);
+    box-shadow: var(--elev-2);
   }
 
   .space-emoji-glyph {
@@ -872,8 +870,7 @@
     border-radius: var(--radius-xl);
     border: 1px solid var(--border);
     background: color-mix(in srgb, var(--bg-primary) 92%, white 8%);
-    box-shadow: 0 18px 36px
-      color-mix(in srgb, var(--text-primary) 16%, transparent);
+    box-shadow: var(--elev-3);
     z-index: 12;
     backdrop-filter: blur(var(--chrome-floating-blur));
   }

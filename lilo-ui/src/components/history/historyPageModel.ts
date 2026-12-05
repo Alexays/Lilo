@@ -90,13 +90,6 @@ export function timeLabel(ms: number, locale: string): string {
   return format.format(ms);
 }
 
-/** A cluster's span, oldest to newest visit; one time when they share the minute. */
-export function timeRangeLabel(rows: BridgeHistoryDayRow[], locale: string): string {
-  const newest = timeLabel(rows[0].lastVisitAt, locale);
-  const oldest = timeLabel(rows[rows.length - 1].lastVisitAt, locale);
-  return newest === oldest ? newest : `${oldest} - ${newest}`;
-}
-
 /** The keys from `fromKey` to `toKey`, both included, in list order; just `toKey` when `fromKey` is not listed. */
 export function keysBetween(rows: BridgeHistoryDayRow[], fromKey: string, toKey: string): string[] {
   const keys = rows.map(rowKey);

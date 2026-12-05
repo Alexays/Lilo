@@ -197,7 +197,7 @@ test("all-scope search: a tab in a subfolder of a locked folder stays hidden too
 	resetTabs();
 });
 
-test("all-scope empty state: history, tabs, bookmarks, then two quick actions", () => {
+test("all-scope empty state: the recent tabs but the current one, then moving the tab and copying its link", () => {
 	resetTabs();
 
 	const output = computeResults(
@@ -210,15 +210,13 @@ test("all-scope empty state: history, tabs, bookmarks, then two quick actions", 
 		0,
 	);
 
-	assert.deepEqual(
-		output.sections.map((s) => s.id),
-		["history", "tabs", "actions"],
-	);
-	const actions = output.sections.find((s) => s.id === "actions");
-	assert.ok((actions?.items.length ?? 0) <= 2, "at most two quick actions");
+	assert.deepEqual(output.sections.map((s) => s.id), ["tabs", "actions"]);
+	assert.deepEqual(output.sections[0]?.items.map((entry) => entry.result.title), ["Ash Speed Test", "Docs"]);
+	// Asking an agent needs agents turned on.
+	assert.deepEqual(output.sections[1]?.items.map((entry) => entry.result.payload.action), ["moveActiveTab", "copyPageURL"]);
 });
 
-test("all-scope search: local sections precede the web block when something matches", () => {
+test("all-scope search: the typed text leads as a web search, then the matching tabs, then the engine's suggestions", () => {
 	resetTabs();
 	const output = computeResults(
 		{
@@ -226,35 +224,21 @@ test("all-scope search: local sections precede the web block when something matc
 			historyResults: [],
 			searchSuggestions: ["ash tray", "ash ketchum"],
 			searchEngine: "google",
+			// The open tab's host would otherwise complete "ash" and lead.
+			autofill: false,
 		},
 		0,
 	);
 
-	const ids = output.sections.map((s) => s.id);
-	assert.ok(ids.indexOf("tabs") < ids.indexOf("search"), `tabs before search, got ${ids}`);
-	assert.ok(ids.indexOf("search") < ids.indexOf("suggestions"), `search before suggestions, got ${ids}`);
-	// Enter lands on the local match, not the web fallback.
-	assert.equal(output.results[0]?.kind, "tab");
-	assert.equal(output.results[0]?.title, "Ash Speed Test");
+	assert.deepEqual(output.sections.map((s) => s.id), ["navigate", "tabs", "suggestions"]);
+	// The typed text's own row has no header.
+	assert.equal(output.sections[0]?.title, "");
+	assert.equal(output.results[0]?.id, "search-fallback");
+	assert.equal(output.results[0]?.title, "ash");
+	assert.equal(output.results[1]?.title, "Ash Speed Test");
 });
 
-test("all-scope search: web block stays first when nothing local matches", () => {
-	resetTabs();
-	const output = computeResults(
-		{
-			parsed: parseInput("zzzz nothing"),
-			historyResults: [],
-			searchSuggestions: [],
-			searchEngine: "google",
-		},
-		0,
-	);
-
-	assert.equal(output.sections[0]?.id, "search");
-	assert.equal(output.results[0]?.kind, "search");
-});
-
-test("all-scope search: history section ranks after scored locals, before web", () => {
+test("all-scope search: history section ranks after scored locals, before the suggestions", () => {
 	resetTabs();
 	const output = computeResults(
 		{
@@ -262,13 +246,12 @@ test("all-scope search: history section ranks after scored locals, before web", 
 			historyResults: [historyResult("h1", "Ash history", "https://history.example/ash")],
 			searchSuggestions: [],
 			searchEngine: "google",
+			autofill: false,
 		},
 		0,
 	);
 
-	const ids = output.sections.map((s) => s.id);
-	assert.ok(ids.indexOf("tabs") < ids.indexOf("history"), `tabs before history, got ${ids}`);
-	assert.ok(ids.indexOf("history") < ids.indexOf("search"), `history before web, got ${ids}`);
+	assert.deepEqual(output.sections.map((s) => s.id), ["navigate", "tabs", "history"]);
 });
 
 test("all-scope search: a URL claimed by a tab no longer appears in history", () => {
@@ -348,8 +331,7 @@ test("an empty > lists recent commands and nothing to run", () => {
 test("all scope search query includes engine suggestions after the raw search", () => {
 	resetTabs();
 
-	// No local match for this query, so the web block leads and the
-	// fallback/suggestions adjacency is observable at the top.
+	// No local match for this query: the suggestions follow the raw search directly.
 	const output = computeResults(
 		{
 			parsed: parseInput("plumbing tips"),
@@ -360,7 +342,7 @@ test("all scope search query includes engine suggestions after the raw search", 
 		0,
 	);
 
-	assert.equal(output.sections[0]?.id, "search");
+	assert.equal(output.sections[0]?.id, "navigate");
 	assert.equal(output.results[0]?.id, "search-fallback");
 	assert.equal(output.results[1]?.id, "search-suggestion-0");
 	assert.equal(output.results[1]?.title, "plumbing tips online");
@@ -401,7 +383,7 @@ test("known : command resolves to its deterministic action first", () => {
 	assert.equal(output.results[0]?.kind, "action");
 });
 
-test("url query matching an open tab offers Switch to Tab first", () => {
+test("url query matching an open tab offers the tab first, then opening the address", () => {
 	resetTabs();
 	const output = computeResults(
 		{
@@ -413,14 +395,13 @@ test("url query matching an open tab offers Switch to Tab first", () => {
 		0,
 	);
 
-	assert.equal(output.sections[0]?.id, "switch");
+	assert.equal(output.sections[0]?.id, "navigate");
 	assert.equal(output.results[0]?.kind, "tab");
 	assert.equal(output.results[0]?.title, "Ash Speed Test");
-	// Go To stays available right after.
-	assert.equal(output.sections[1]?.id, "navigate");
+	assert.equal(output.results[1]?.id, "go-url");
 });
 
-test("url query with no matching open tab keeps Go To first", () => {
+test("url query with no matching open tab opens the address first", () => {
 	resetTabs();
 	const output = computeResults(
 		{
@@ -535,8 +516,8 @@ test("all-scope search: flat order is pinned across fuzzy scores and score ties"
 	);
 
 	assert.deepEqual(
-		output.results.map((result) => result.id).slice(0, 4),
-		["tab-doc-best", "tab-doc-pinned", "tab-doc-late", "h-doc"],
+		output.results.map((result) => result.id).slice(0, 5),
+		["search-fallback", "tab-doc-best", "tab-doc-pinned", "tab-doc-late", "h-doc"],
 	);
 });
 
@@ -563,13 +544,13 @@ test("all-scope search: an exact title match survives a long url and highlights 
 	);
 
 	const docs = search("docs");
-	assert.equal(docs.results[0]?.id, "tab-planning");
-	assert.deepEqual(docs.results[0]?.titleHighlights, [21, 22, 23, 24]);
+	assert.equal(docs.results[1]?.id, "tab-planning");
+	assert.deepEqual(docs.results[1]?.titleHighlights, [21, 22, 23, 24]);
 
 	const inbox = search("inbox");
-	assert.equal(inbox.results[0]?.id, "tab-gmail");
-	assert.deepEqual(inbox.results[0]?.titleHighlights, [8, 9, 10, 11, 12]);
-	assert.deepEqual(inbox.results[0]?.subtitleHighlights, []);
+	assert.equal(inbox.results[1]?.id, "tab-gmail");
+	assert.deepEqual(inbox.results[1]?.titleHighlights, [8, 9, 10, 11, 12]);
+	assert.deepEqual(inbox.results[1]?.subtitleHighlights, []);
 	resetTabs();
 });
 

@@ -1,20 +1,22 @@
 :root {
-  /* Arc-inspired light theme */
+  /* A near-neutral base (OKLCH C 0.006, H 285), Lilo's one violet and four text steps;
+     Increase contrast raises them. docs/DESIGN_SYSTEM.md lists each step's measured contrast. */
   --bg-primary: #ffffff;
-  --bg-secondary: #e2daf1;
-  --bg-tertiary: #d4cbe6;
-  --bg-hover: rgba(0, 0, 0, 0.06);
+  --bg-secondary: #f5f5f7;
+  --bg-tertiary: #ededf0;
+  --bg-hover: rgba(0, 0, 0, 0.05);
   --bg-active: #ffffff;
   --bg-selected: #ffffff;
   --bg-elevated: #ffffff;
 
-  --text-primary: #1d1d1f;
-  /* No lighter: secondary text keeps AA on a hover-gray tile and on a profile's color wash. */
-  --text-secondary: #69696e;
-  --text-muted: #76767c;
+  --text-primary: #18181b;
+  --text-secondary: #3f3f46;
+  --text-muted: #62626c;
+  /* Inactive text and glyphs only: Lc 45 is below what reading text needs. */
+  --text-faint: #a1a1aa;
 
-  --accent: #5865f2;
-  --accent-hover: #4752c4;
+  --accent: #6a56ee;
+  --accent-hover: #5a45e0;
   --accent-text: #ffffff;
   /* Accent-colored text on the app's surfaces; --accent itself is too light for small text. */
   --accent-ink: color-mix(in srgb, var(--accent) 70%, var(--text-primary));
@@ -27,14 +29,16 @@
   --group-box-bg: rgba(0, 0, 0, 0.035);
 
   --danger: #ef4444;
-  --danger-text: #a11f15;
+  --danger-text: #b91c1c;
+  --danger-hover: #dc2626;
   /* The light theme's danger text in both themes: the base the error surfaces tint from. */
   --danger-deep: #b42318;
   /* A program or page waiting on the user. */
-  --attention: #ffb547;
+  --attention: #ff9f0a;
+  --attention-text: #9a5800;
   --success: #15803d;
   --success-text: #166534;
-  --agents: #795ceb;
+  --agents: #6a56ee;
 
   /* Semantic sidebar-section colors: pinned (drop zones, divider gate) and bookmarks. */
   --color-pin: #5fd79a;
@@ -42,12 +46,21 @@
 
   /* Keyboard focus ring: use with `outline-offset: -2px` on rows that clip their painting
      (overflow: hidden / contain: paint) so the ring stays inside the box. */
-  --focus-outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  /* Violet strokes and thin indicators: focus ring, caret, spinner arc, insertion and load bars. */
+  --accent-ring: #6e5bef;
+  --focus-outline: 2px solid color-mix(in srgb, var(--accent-ring) 65%, transparent);
+  /* Pressed state of a transparent control or row. */
+  --bg-pressed: rgba(0, 0, 0, 0.07);
+  /* The one scrim under a modal, the command bar, the switcher and sheets. */
+  --backdrop-dim: rgba(24, 24, 40, 0.16);
+  /* An open folder's or stack's well. */
+  --folder-well: rgba(255, 255, 255, 0.38);
 
-  --sidebar-width: 260px;
+  --sidebar-width: 256px;
   /* Mirrors MainWindowController.sidebarRailWidth. */
-  --sidebar-rail-width: 40px;
-  --sidebar-bg: var(--bg-secondary);
+  --sidebar-rail-width: 84px;
+  /* A Space without a color: the grey sidebarTheme.ts derives, mirrored by MainWindowController.defaultSidebarCSSColor. */
+  --sidebar-bg: #eaeaea;
   --sidebar-contrast: #1d1d1f;
   --content-inset: 8px;
 
@@ -100,10 +113,14 @@
   --control-height-lg: 32px;
   --disabled-opacity: 0.45;
 
-  /* Elevation, lowest first: a control's knob or pill, a raised chip, a floating card. */
-  --shadow-control: 0 1px 3px rgba(0, 0, 0, 0.14);
-  --shadow-sm: 0 2px 8px rgba(10, 15, 28, 0.16);
-  --shadow-md: 0 10px 24px rgba(10, 15, 28, 0.12);
+  /* Elevation, four steps: flat (none), a control or chip, a popover or menu, a modal or the
+     command bar. A hairline, a short shadow, a cast shadow; in dark, a 1px highlight on top. */
+  --elev-1: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.06);
+  --elev-2: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --elev-3: 0 0 0 1px rgba(0, 0, 0, 0.07), 0 24px 60px rgba(0, 0, 0, 0.16), 0 6px 16px rgba(0, 0, 0, 0.08);
+  --shadow-control: var(--elev-1);
+  --shadow-sm: var(--elev-1);
+  --shadow-md: var(--elev-2);
 
   /* Fixed colors with one role each, the same in both themes. */
   --on-color: #ffffff;
@@ -126,12 +143,11 @@
   --tile-purple: #af52de;
   --tile-orange: #ff9500;
   --tile-teal: #30b0c7;
-  --tile-lilo: #7c5dee;
+  --tile-lilo: #6a56ee;
 
   --motion-duration-fast: 120ms;
   --transition-fast: var(--motion-duration-fast) ease;
   --motion-duration-normal: 200ms;
-  --motion-duration-slow: 280ms;
   --motion-duration-overlay: 220ms;
   --motion-duration-reduced: 150ms;
   --motion-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
@@ -165,12 +181,11 @@
   --chrome-overlay-boundary-radius: var(--radius-md);
   --chrome-overlay-panel-radius: var(--radius-xl);
   --chrome-overlay-backdrop-tint: rgba(12, 16, 24, 0.08);
-  --dialog-backdrop-tint: rgba(12, 16, 24, 0.12);
   --chrome-overlay-backdrop-blur: 7px;
   --chrome-overlay-surface: color-mix(in srgb, var(--bg-elevated) 92%, rgba(255, 255, 255, 0.74));
   --chrome-overlay-surface-strong: color-mix(in srgb, var(--bg-elevated) 96%, rgba(255, 255, 255, 0.9));
   --chrome-overlay-border: color-mix(in srgb, var(--border) 88%, rgba(255, 255, 255, 0.14));
-  --chrome-overlay-shadow: 0 16px 40px rgba(10, 15, 28, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  --chrome-overlay-shadow: var(--elev-3);
   --chrome-floating-surface: color-mix(in srgb, var(--bg-elevated) 94%, rgba(255, 255, 255, 0.78));
   --chrome-floating-shadow: var(--shadow-md);
   /* Global backdrop-blur cap. Every translucent overlay derives from this token or
@@ -192,7 +207,7 @@
   --float-pressed: color-mix(in srgb, var(--text-primary) 12%, transparent);
   --float-border: color-mix(in srgb, var(--text-primary) 10%, transparent);
   --float-separator: var(--separator);
-  --float-shadow: 0 0 0 1px var(--float-border), 0 10px 28px rgba(10, 15, 28, 0.14), 0 2px 6px rgba(10, 15, 28, 0.08);
+  --float-shadow: var(--elev-2);
   --float-radius-tip: var(--radius-sm);
   --float-radius-card: var(--radius-md);
   --float-radius-popover: var(--radius-lg);
@@ -203,19 +218,26 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg-primary: #0f0f1a;
-    --bg-secondary: #1a1a2e;
-    --bg-tertiary: #16213e;
-    --bg-hover: rgba(255, 255, 255, 0.08);
-    --bg-active: rgba(255, 255, 255, 0.12);
-    --bg-selected: rgba(255, 255, 255, 0.12);
-    --bg-elevated: #1e1e2e;
+    --bg-primary: #0c0c0e;
+    --bg-secondary: #131316;
+    --sidebar-bg: #222222;
+    --bg-tertiary: #222227;
+    --bg-hover: rgba(255, 255, 255, 0.06);
+    --bg-active: rgba(255, 255, 255, 0.1);
+    --bg-selected: rgba(255, 255, 255, 0.1);
+    --bg-elevated: #1a1a1e;
 
-    --text-primary: #e8e8ee;
-    --text-secondary: #c1c1cc;
-    --text-muted: #b9b9c8;
+    --text-primary: #ededf0;
+    --text-secondary: #b6b6be;
+    --text-muted: #8c8c96;
+    --text-faint: #5c5c66;
 
-    --danger-text: #fbaaaa;
+    --danger-text: #fca5a5;
+    --attention-text: #ffb547;
+    --accent-ring: #8b7cf6;
+    --bg-pressed: rgba(255, 255, 255, 0.085);
+    --backdrop-dim: rgba(0, 0, 0, 0.42);
+    --folder-well: rgba(0, 0, 0, 0.17);
     --code-keyword: #fc5fa3;
     --code-string: #fc6a5d;
     --code-number: #d0bf69;
@@ -227,7 +249,7 @@
 
     --border: rgba(255, 255, 255, 0.08);
     --separator: rgba(255, 255, 255, 0.06);
-    --group-box-bg: rgba(255, 255, 255, 0.05);
+    --group-box-bg: rgba(255, 255, 255, 0.04);
 
     --sidebar-contrast: #f7f8fc;
     --tile-blue: #0a84ff;
@@ -235,18 +257,12 @@
     --tile-orange: #ff9f0a;
     --tile-teal: #40c8e0;
     --chrome-overlay-backdrop-tint: rgba(2, 6, 18, 0.16);
-    --dialog-backdrop-tint: rgba(2, 6, 18, 0.36);
-    --chrome-overlay-surface: color-mix(in srgb, var(--bg-elevated) 92%, rgba(30, 30, 46, 0.9));
-    --chrome-overlay-surface-strong: color-mix(in srgb, var(--bg-elevated) 96%, rgba(30, 30, 46, 0.96));
-    --chrome-overlay-shadow: 0 18px 42px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    --chrome-floating-surface: color-mix(in srgb, var(--bg-elevated) 94%, rgba(30, 30, 46, 0.94));
-    --float-shadow: 0 0 0 1px var(--float-border), 0 12px 32px rgba(0, 0, 0, 0.32), 0 2px 6px rgba(0, 0, 0, 0.16);
-    --shadow-control: 0 1px 3px rgba(0, 0, 0, 0.3);
-    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
-    --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.24);
-    /* The page and its floating fields in a conversation: the system's neutral greys, not the chrome's night blue. */
-    --conversation-bg: #1c1c1e;
-    --conversation-surface: #2c2c2e;
+    --chrome-overlay-surface: color-mix(in srgb, var(--bg-elevated) 92%, rgba(26, 26, 30, 0.9));
+    --chrome-overlay-surface-strong: color-mix(in srgb, var(--bg-elevated) 96%, rgba(26, 26, 30, 0.96));
+    --chrome-floating-surface: color-mix(in srgb, var(--bg-elevated) 94%, rgba(26, 26, 30, 0.94));
+    --elev-1: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --elev-2: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 4px 12px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --elev-3: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 24px 60px rgba(0, 0, 0, 0.55), 0 6px 16px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
 }
 
@@ -316,12 +332,6 @@ html[data-tab-position='bottom'] {
   --tabs-bottom: var(--top-strip-height);
 }
 
-/* With no address over the page, its bar holds only the lights and the history: a title bar's height,
-   as MainWindowController.compactToolbarHeight. */
-html[data-tab-position='bottom']:not([data-address='page']) {
-  --page-toolbar-height: 36px;
-}
-
 /* Changing edge: only the tabs and the page toolbar move; the rest of the chrome swaps in place. */
 /* The real sidebar only: a second element with this name (a theme preview's) cancels the morph. */
 #chrome-root > .sidebar,
@@ -340,7 +350,7 @@ html[data-tab-position='bottom']:not([data-address='page']) {
 
 ::view-transition-group(tabs),
 ::view-transition-group(page-toolbar) {
-  animation-duration: var(--motion-duration-slow);
+  animation-duration: var(--motion-duration-overlay);
   animation-timing-function: var(--motion-ease-standard);
 }
 
@@ -392,7 +402,8 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
     --bg-secondary: var(--sidebar-subtle);
     --bg-tertiary: var(--sidebar-elevated);
     --bg-hover: var(--sidebar-hover);
-    --bg-active: var(--sidebar-active);
+    --bg-pressed: var(--sidebar-active);
+    --bg-active: var(--bg-pressed);
     --bg-selected: var(--sidebar-selected);
     --bg-elevated: var(--sidebar-elevated);
     --border: var(--sidebar-border);
@@ -403,8 +414,6 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
     /* Mixed again here: inherited from :root, they would keep the app's default accent. */
     --accent-ink: color-mix(in srgb, var(--sidebar-accent) 70%, var(--sidebar-contrast));
     --accent-tint-14: color-mix(in srgb, var(--sidebar-accent) 14%, transparent);
-    /* Opaque: the translucent :root ring all but vanishes on the Space color. */
-    --focus-outline: 2px solid var(--accent);
     --danger: var(--sidebar-danger);
     --sidebar-right-pad: 8px;
 }
@@ -427,7 +436,6 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   --accent-hover: var(--sidebar-accent-hover);
   --accent-text: var(--sidebar-accent-text);
   --accent-ink: var(--float-accent-ink);
-  --focus-outline: 2px solid var(--accent);
 }
 
 /* Every tip, card and popover. Resets the palette the sidebar tints, since it floats above it. */
@@ -436,7 +444,8 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   --text-secondary: var(--float-text-secondary);
   --text-muted: var(--float-text-muted);
   --bg-hover: var(--float-hover);
-  --bg-active: var(--float-pressed);
+  --bg-active: var(--bg-pressed);
+  --bg-pressed: var(--float-pressed);
   --border: var(--float-border);
   --separator: var(--float-separator);
   background: var(--float-surface);
@@ -444,20 +453,14 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   color: var(--text-primary);
 }
 
+/* Opens from its anchor with the pop motion of utilities.css; `--pop-y: 6px` when it opens upward. */
 .float-popover {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
   padding: 6px;
   border-radius: var(--float-radius-popover);
-  animation: float-popover-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
-}
-
-@keyframes float-popover-in {
-  from {
-    opacity: 0;
-    scale: 0.96;
-  }
+  animation: pop-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
 }
 
 .float-popover-head {
@@ -465,7 +468,7 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding: 6px 8px 4px;
+  padding: 6px 8px 8px;
 }
 
 .float-popover-title {
@@ -477,16 +480,16 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
 .float-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  min-height: var(--control-height-md);
+  min-height: var(--control-height-lg);
   padding: 0 var(--space-8);
   border: 0;
   border-radius: calc(var(--float-radius-popover) - 6px);
   background: transparent;
   color: inherit;
   font-family: inherit;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
   text-align: left;
   cursor: pointer;
 }
@@ -498,29 +501,24 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
 }
 
 .float-row:active {
-  background: var(--bg-active);
+  background: var(--bg-pressed);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .float-popover {
-    animation: none;
+    animation: pop-fade var(--motion-duration-reduced) linear both !important;
   }
 }
 
 .sidebar-dnd-preview,
 .space-dnd-preview {
-  --sidebar-dnd-preview-bg: color-mix(
-    in srgb,
-    var(--bg-active) 88%,
-    var(--bg-hover)
-  );
-  opacity: 0.96;
+  --sidebar-dnd-preview-bg: var(--bg-elevated);
   filter: none;
   transform-origin: top left;
 }
 
 #dnd-action-dragged-el {
-  animation: dnd-preview-lift var(--motion-duration-slow) var(--motion-ease-bounce) both;
+  animation: dnd-preview-lift var(--motion-duration-overlay) var(--motion-ease-bounce) both;
   outline: none !important;
   transition: none !important;
   contain: layout style paint;
@@ -533,7 +531,7 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
     scale: 1;
   }
   to {
-    scale: 1.03;
+    scale: 1.02;
   }
 }
 
@@ -582,19 +580,9 @@ html.sidebar-dnd-active
   opacity: 1 !important;
   transform: none !important;
   filter: none !important;
-  background: color-mix(
-    in srgb,
-    var(--tab-glow, var(--folder-accent, var(--accent))) 7%,
-    var(--sidebar-dnd-preview-bg)
-  ) !important;
-  box-shadow:
-    inset 0 0 0 1px
-      color-mix(
-        in srgb,
-        var(--tab-glow, var(--folder-accent, var(--accent))) 16%,
-        transparent
-      ),
-    0 8px 18px color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
+  color: var(--text-primary) !important;
+  background: var(--sidebar-dnd-preview-bg) !important;
+  box-shadow: var(--elev-2) !important;
 }
 
 .sidebar-dnd-preview .tab-actions,
@@ -644,8 +632,9 @@ html.reduced-transparency * {
   :root {
     --border: rgba(0, 0, 0, 0.3);
     --separator: rgba(0, 0, 0, 0.24);
-    --text-secondary: #33334a;
-    --text-muted: #3f3f55;
+    --text-secondary: #27272c;
+    --text-muted: #3f3f46;
+    --text-faint: #62626c;
     --focus-outline: 2px solid var(--accent);
     /* Apple's accessible variants in both themes. */
     --tile-blue: #0040dd;
@@ -660,8 +649,9 @@ html.reduced-transparency * {
   :root {
     --border: rgba(255, 255, 255, 0.32);
     --separator: rgba(255, 255, 255, 0.26);
-    --text-secondary: #d6d6e4;
-    --text-muted: #c4c4d8;
+    --text-secondary: #d4d4da;
+    --text-muted: #b6b6be;
+    --text-faint: #8c8c96;
   }
 }
 
@@ -670,7 +660,7 @@ html.reduced-transparency * {
    watching: pause them in place so they resume where they left off on refocus.
    Transitions are unaffected by animation-play-state, which is intended. Listed rather than
    `*` so a focus change restyles only the looping elements, not the whole document. */
-html.window-unfocused .tab-loader span,
+html.window-unfocused .ui-spinner,
 html.window-unfocused .url-progress-fill,
 html.window-unfocused .url-progress-fill::after,
 html.window-unfocused .skeleton-shimmer,

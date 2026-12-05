@@ -17,7 +17,7 @@ function defaultAddress(position: TabPosition): AddressPlacement {
 
 let applied = false;
 let latestApply = 0;
-// Well past the morph's own length (--motion-duration-slow).
+// Well past the morph's own length (--motion-duration-overlay).
 const MORPH_DEADLINE_MS = 1000;
 
 function apply(position: TabPosition, address: AddressPlacement): void {

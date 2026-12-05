@@ -4,6 +4,9 @@
     placeholder?: string;
     ariaLabel?: string;
     type?: "text" | "email" | "password" | "url";
+    disabled?: boolean;
+    /** The value is refused: a red ring until it changes. */
+    error?: boolean;
     onchange?: (value: string) => void;
     /** Fires once the edit is done: on Enter or when the field loses focus. */
     oncommit?: (value: string) => void;
@@ -14,6 +17,8 @@
     placeholder = "",
     ariaLabel,
     type = "text",
+    disabled = false,
+    error = false,
     onchange,
     oncommit,
   }: Props = $props();
@@ -29,6 +34,9 @@
   {type}
   bind:value
   {placeholder}
+  {disabled}
+  class:error
+  aria-invalid={error || undefined}
   aria-label={ariaLabel}
   oninput={handleInput}
   onchange={() => oncommit?.(value)}
@@ -38,22 +46,42 @@
   .ui-text-field {
     width: 100%;
     height: var(--control-height-lg);
-    min-height: var(--control-height-lg);
     box-sizing: border-box;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--text-primary-tint-12);
-    background: color-mix(in srgb, var(--bg-primary) 92%, transparent);
+    padding: 0 var(--space-10);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--separator);
     color: var(--text-primary);
+    caret-color: var(--accent-ring);
+    font-family: inherit;
     font-size: var(--font-size-md);
-    padding: var(--space-6) var(--space-10);
+    transition: box-shadow var(--transition-fast);
   }
 
   .ui-text-field::placeholder {
     color: var(--text-muted);
   }
 
+  .ui-text-field:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  /* A field shows focus by its accent ring and halo, not the outline. */
   .ui-text-field:focus {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
+    outline: none;
+    box-shadow:
+      inset 0 0 0 1px var(--accent-ring),
+      0 0 0 3px var(--accent-tint-14);
+  }
+
+  .ui-text-field.error {
+    box-shadow:
+      inset 0 0 0 1px var(--danger-text),
+      0 0 0 3px color-mix(in srgb, var(--danger-text) 18%, transparent);
+  }
+
+  .ui-text-field:disabled {
+    opacity: var(--disabled-opacity);
   }
 </style>

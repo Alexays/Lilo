@@ -54,7 +54,7 @@
     overflow: hidden;
     border-radius: var(--radius-lg);
     background: var(--bg-primary);
-    box-shadow: 0 0 0 1px var(--separator), 0 1px 3px var(--text-primary-tint-12);
+    box-shadow: var(--elev-1);
   }
 
   .document:focus-within {

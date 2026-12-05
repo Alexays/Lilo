@@ -135,8 +135,13 @@ test("the pinned list and an open folder window their rows too", async ({ page }
 		.poll(() =>
 			container.evaluate((el) => {
 				const rect = el.getBoundingClientRect();
-				const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-				return !!hit?.closest("[data-tab-id^='tab-f']");
+				const middle = rect.top + rect.height / 2;
+				// Widened by the row gap, so the middle falling between two rows still finds one.
+				const gap = parseFloat(getComputedStyle(el).getPropertyValue("--sidebar-tab-row-gap")) || 0;
+				return [...el.querySelectorAll("[data-tab-id^='tab-f']")].some((row) => {
+					const box = row.getBoundingClientRect();
+					return box.height > 0 && box.top - gap <= middle && middle <= box.bottom + gap;
+				});
 			}),
 		)
 		.toBe(true);

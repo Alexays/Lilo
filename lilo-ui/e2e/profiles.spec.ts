@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld } from "./fixtures";
-import { apcaContrast, TEXT_CONTRAST } from "../src/lib/sidebarTheme";
+import { apcaContrast, ICON_CONTRAST, TEXT_CONTRAST } from "../src/lib/sidebarTheme";
 
 async function openProfiles(page: Page, spaceName: string): Promise<void> {
 	const world = initialWorld();
@@ -17,7 +17,7 @@ async function openProfiles(page: Page, spaceName: string): Promise<void> {
 
 test("Rename opens the name ready to type, and Escape leaves it as it was", async ({ page }) => {
 	await openProfiles(page, "Work");
-	const card = page.locator(".profile-card").nth(1);
+	const card = page.locator(".profile-row").nth(1);
 
 	await card.locator(".more-btn").click();
 	await card.getByRole("menuitem", { name: "Rename" }).click();
@@ -38,7 +38,7 @@ test("Rename opens the name ready to type, and Escape leaves it as it was", asyn
 
 async function openColors(page: Page): Promise<Locator> {
 	await openProfiles(page, "Work");
-	const card = page.locator(".profile-card").nth(1);
+	const card = page.locator(".profile-row").nth(1);
 	await card.locator(".more-btn").click();
 	await card.getByRole("menuitem", { name: "Change color" }).click();
 	await expect(card.locator(".mini-swatch:focus")).toHaveCount(1);
@@ -92,8 +92,8 @@ test("choosing Change color again closes the swatches without changing the color
 
 const lc = ([[r, g, b], [br, bg, bb]]: number[][]) => apcaContrast({ r, g, b }, { r: br, g: bg, b: bb });
 
-/** Each card's background and the APCA Lc of its name and Space chip text on it. */
-const cardColors = async (page: Page) => (await page.locator(".profile-card").evaluateAll((cards) => {
+/** Each row's avatar fill and the APCA Lc of its name on the list and of its initial on the avatar. */
+const rowColors = async (page: Page) => (await page.locator(".profile-row").evaluateAll((rows) => {
 	const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
 	// Paints the colors over each other (translucent ones blend) and reads the result back.
 	const paint = (...colors: string[]) => {
@@ -104,54 +104,39 @@ const cardColors = async (page: Page) => (await page.locator(".profile-card").ev
 		}
 		return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)];
 	};
-	const page = getComputedStyle(document.documentElement).getPropertyValue("--bg-primary");
-	return cards.map((card) => {
-		const background = getComputedStyle(card).backgroundColor;
-		const name = card.querySelector(".card-name")!;
-		const chip = card.querySelector(".chip")!;
-		const surface = paint(page, background);
-		const chipSurface = paint(page, background, getComputedStyle(chip).backgroundColor);
+	// The backgrounds an element sits on, outermost first, over the page color.
+	const layers = (element: Element) => {
+		const colors: string[] = [];
+		for (let node: Element | null = element; node; node = node.parentElement) colors.unshift(getComputedStyle(node).backgroundColor);
+		return [getComputedStyle(document.documentElement).getPropertyValue("--bg-primary"), ...colors];
+	};
+	return rows.map((row) => {
+		const name = row.querySelector(".card-name")!;
+		const avatar = row.querySelector(".avatar")!;
 		return {
-			background: paint(background).join(","),
-			page: paint(page).join(","),
-			dot: getComputedStyle(card.querySelector(".profile-dot")!).backgroundColor,
-			name: [paint(getComputedStyle(name).color), surface],
-			chip: [paint(getComputedStyle(chip).color), chipSurface],
+			avatar: getComputedStyle(avatar).backgroundColor,
+			name: [paint(getComputedStyle(name).color), paint(...layers(name))],
+			initial: [paint(getComputedStyle(avatar).color), paint(...layers(avatar))],
 		};
 	});
-})).map(({ name, chip, ...card }) => ({ ...card, nameContrast: lc(name), chipContrast: lc(chip) }));
+})).map(({ name, initial, ...row }) => ({ ...row, nameContrast: lc(name), initialContrast: lc(initial) }));
 
 for (const colorScheme of ["light", "dark"] as const) {
-	test(`a profile card shows its color as a dot, with readable text, in ${colorScheme} mode`, async ({ page }) => {
+	test(`a profile row shows its color as an avatar, with readable text, in ${colorScheme} mode`, async ({ page }) => {
 		await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
 		await openProfiles(page, "Work");
-		const cards = page.locator(".profile-card");
-		await expect(cards).toHaveCount(2);
-		await expect(cards.first().locator(".card-name")).toHaveText("Personal");
-		// No initials tile: the card's only text up top is the profile's name.
-		await expect(cards.first().locator(".card-top")).toHaveText("Personal");
+		const rows = page.locator(".profile-row");
+		await expect(rows).toHaveCount(2);
+		await expect(rows.first().locator(".card-name")).toHaveText("Personal");
+		await expect(rows.first().locator(".avatar")).toHaveText("P");
 		await page.waitForTimeout(300);
 
-		const [personal, work] = await cardColors(page);
-		expect(personal.background).not.toBe(personal.page);
-		expect(work.dot).not.toBe(personal.dot);
-		for (const card of [personal, work]) {
-			expect(card.nameContrast).toBeGreaterThanOrEqual(TEXT_CONTRAST);
-			expect(card.chipContrast).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+		const [personal, work] = await rowColors(page);
+		expect(work.avatar).not.toBe(personal.avatar);
+		for (const row of [personal, work]) {
+			expect(row.nameContrast).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			// The initial is a hidden glyph beside the name it repeats, held to the icon target.
+			expect(row.initialContrast).toBeGreaterThanOrEqual(ICON_CONTRAST);
 		}
 	});
 }
-
-test("a long Space name in a profile card ends in an ellipsis inside the card", async ({ page }) => {
-	await openProfiles(page, "A Space with a remarkably long name that never seems to end at all");
-	const card = page.locator(".profile-card").first();
-	const chip = card.locator(".chip").first();
-	await expect(chip).toBeVisible();
-
-	const cardBox = (await card.boundingBox())!;
-	const chipBox = (await chip.boundingBox())!;
-	expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width - 14);
-	const name = chip.locator(".chip-name");
-	await expect(name).toHaveCSS("text-overflow", "ellipsis");
-	expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-});

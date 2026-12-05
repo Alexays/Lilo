@@ -31,6 +31,8 @@ export type CommandActionId =
 	| "findInPage"
 	| "toggleReader"
 	| "copyPageURL"
+	| "moveActiveTab"
+	| "askAgent"
 	| "togglePinActiveTab"
 	| "duplicateActiveTab"
 	| "showDownloads"
@@ -297,6 +299,21 @@ export const COMMAND_ACTIONS = [
 		icon: "reader",
 		keywords: ["reader", "reader view", "reader mode", "read", "lecteur"],
 		shortcutId: "page.reader",
+	},
+	{
+		id: "moveActiveTab",
+		nameKey: "commandBar.actions.moveActiveTab",
+		descriptionKey: "commandBar.actions.moveActiveTabDesc",
+		icon: "spaceMove",
+		keywords: ["move tab", "move to space", "send tab", "déplacer l'onglet"],
+	},
+	{
+		id: "askAgent",
+		nameKey: "commandBar.actions.askAgent",
+		descriptionKey: "commandBar.actions.askAgentDesc",
+		icon: "agent",
+		keywords: ["ask", "agent", "ai", "assistant", "chat", "demander"],
+		shortcutId: "agents.ask",
 	},
 	{
 		id: "copyPageURL",
