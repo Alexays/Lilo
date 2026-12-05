@@ -57,6 +57,7 @@
       <UiSearchField
         value={query}
         placeholder={t("settings.searchPlaceholder")}
+        shortcut="⌘F"
         ariaLabel={t("settings.searchPlaceholder")}
         onchange={setSettingsQuery}
       />

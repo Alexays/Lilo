@@ -1,5 +1,6 @@
 <script lang="ts">
   import UiButton from "../ui/UiButton.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import UiToggle from "../ui/UiToggle.svelte";
   import ExtensionSpinner from "./ExtensionSpinner.svelte";
   import {
@@ -20,7 +21,6 @@
     type ExtensionCapability,
   } from "./extensionPanelModel";
   import { t } from "../../lib/i18n/state.svelte";
-  import { tooltip } from "../../lib/tooltip";
 
   interface Props {
     extension: ExtensionState;
@@ -144,17 +144,7 @@
     />
   {/if}
 
-  <button
-    class="row-menu"
-    type="button"
-    aria-label={t("extensions.openDetailsLabel", { name })}
-    use:tooltip={t("extensions.openDetailsLabel", { name })}
-    onclick={onopen}
-  >
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-      <path d="m4.5 2.5 3.5 3.5-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  </button>
+  <UiIconButton size={24} icon="chevronRight" label={t("extensions.openDetailsLabel", { name })} onclick={onopen} />
 </div>
 
 <style>
@@ -274,29 +264,10 @@
     background: color-mix(in srgb, var(--danger-deep) 10%, transparent);
   }
 
-  .row-menu {
-    flex-shrink: 0;
-    width: 24px;
-    height: 24px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    background: none;
-    border: none;
-    border-radius: var(--radius-sm);
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-
   .row-main:focus-visible,
-  .row-menu:focus-visible,
   .row-error:focus-visible {
     outline: var(--focus-outline);
     outline-offset: 1px;
   }
 
-  .row-menu:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
 </style>

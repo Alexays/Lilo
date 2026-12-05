@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { AddressPlacement } from "../../lib/bridge";
-  import { tooltip } from "../../lib/tooltip";
   import { getAddressPlacement, setAddressPlacement } from "../../stores/tabLayout.svelte";
   import LayoutPicker from "./LayoutPicker.svelte";
   import { extensionActions, settingsActions } from "../../lib/bridge/actions";
@@ -57,6 +56,8 @@
   import ThemePicker from "./ThemePicker.svelte";
   import UiBadge from "../ui/UiBadge.svelte";
   import UiButton from "../ui/UiButton.svelte";
+  import UiCheckbox from "../ui/UiCheckbox.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import UiLinkRow from "../ui/UiLinkRow.svelte";
   import UiListRow from "../ui/UiListRow.svelte";
   import UiSegmented from "../ui/UiSegmented.svelte";
@@ -189,10 +190,6 @@
   <span class="glyph" aria-hidden="true"><SettingsIcon name={glyph} /></span>
 {/snippet}
 
-{#snippet plus()}
-  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
-{/snippet}
-
 {#if id === "externalLinkRules"}
   <SettingsLinkRules />
 {:else if id === "theme"}
@@ -201,7 +198,7 @@
   <!-- One radio row per preset, its description under it. -->
   {#each LIFECYCLE_PRESETS as preset (preset)}
     <label class="choice-row">
-      <input
+      <UiCheckbox
         type="radio"
         name="lifecyclePreset"
         value={preset}
@@ -231,21 +228,18 @@
     <UiListRow title={host}>
       {#snippet icon()}<SiteFavicon url={`https://${host}`} title={host} size={20} tile />{/snippet}
       {#snippet action()}
-        <button
-          class="remove"
-          type="button"
-          aria-label={t("settings.items.agentAlwaysAllowed.remove", { host })}
-          use:tooltip={t("settings.items.agentAlwaysAllowed.remove", { host })}
+        <UiIconButton
+          size={22}
+          icon="close"
+          label={t("settings.items.agentAlwaysAllowed.remove", { host })}
           onclick={() => setSetting("agentAlwaysAllowedSites", JSON.stringify(alwaysAllowed.filter((entry) => entry !== host)))}
-        >
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="m2.5 2.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
-        </button>
+        />
       {/snippet}
     </UiListRow>
   {/each}
 {:else if id === "newSpace"}
   <div class="add-row">
-    <UiButton variant="ghost" onclick={openAddEditor}>{@render plus()}{title}</UiButton>
+    <UiButton variant="ghost" icon="plus" onclick={openAddEditor}>{title}</UiButton>
   </div>
 {:else if link}
   <UiLinkRow {title} {description} count={siteCount} onclick={link} />
@@ -422,7 +416,7 @@
         {t("settings.filterLists.update")}
       </UiButton>
     {:else if id === "clearData"}
-      <UiButton variant="danger" onclick={openClearBrowsingData}>{t("settings.items.clearData.button")}</UiButton>
+      <UiButton variant="danger-text" onclick={openClearBrowsingData}>{t("settings.items.clearData.button")}</UiButton>
     {:else if id === "checkExtensionUpdates"}
       <UiButton disabled={updateCheck.checking} onclick={checkExtensionUpdates}>{t("settings.extensionUpdates.checkNow")}</UiButton>
     {:else if id === "loadUnpacked"}
@@ -459,12 +453,6 @@
     padding: 6px 8px;
   }
 
-  .add-row :global(.ui-button-label) {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
   .seasonal-preview {
     border-radius: var(--radius-sm);
   }
@@ -478,30 +466,6 @@
     font-size: var(--font-size-xs);
   }
 
-  .remove {
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: background var(--motion-duration-fast), color var(--motion-duration-fast);
-  }
-
-  .remove:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .remove:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
-  }
-
   .choice-row {
     display: flex;
     align-items: flex-start;
@@ -510,17 +474,8 @@
     cursor: pointer;
   }
 
-  .choice-row input {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    margin: 2px 0 0;
-    accent-color: var(--accent);
-  }
-
-  .choice-row input:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
+  .choice-row :global(.ui-checkbox) {
+    margin-top: 2px;
   }
 
   .choice-copy {

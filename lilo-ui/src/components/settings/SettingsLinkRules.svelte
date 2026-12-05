@@ -1,12 +1,12 @@
 <script lang="ts">
   import { t } from "../../lib/i18n/state.svelte";
-  import { tooltip } from "../../lib/tooltip";
   import { isAgentsSpace } from "../../stores/agents.svelte";
   import { getSetting, setSetting } from "../../stores/settings.svelte";
   import { getSpaces } from "../../stores/spaces.svelte";
   import { type LinkRule, parseLinkRules } from "./settingsPanelModel";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiButton from "../ui/UiButton.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import UiSelect from "../ui/UiSelect.svelte";
   import UiTextField from "../ui/UiTextField.svelte";
 
@@ -47,14 +47,6 @@
   }
 </script>
 
-{#snippet iconButton(label: string, path: string, onclick: () => void, disabled = false)}
-  <button class="icon-button" type="button" aria-label={label} use:tooltip={label} {disabled} {onclick}>
-    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
-      <path d={path} stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  </button>
-{/snippet}
-
 {#each rules as rule, index (index)}
   <div class="rule" data-rule-index={index}>
     <SiteFavicon url={rule.match === "host" ? `https://${rule.pattern}` : ""} title={rule.pattern} size={20} tile />
@@ -63,8 +55,8 @@
       <span class="rule-pattern">{rule.pattern}</span>
     </span>
     <span class="rule-order">
-      {@render iconButton(t("settings.linkRules.moveUp"), "m2.5 6 2.5-2.5L7.5 6", () => move(index, -1), index === 0)}
-      {@render iconButton(t("settings.linkRules.moveDown"), "m2.5 4 2.5 2.5L7.5 4", () => move(index, 1), index === rules.length - 1)}
+      <UiIconButton size={22} icon="chevronUp" label={t("settings.linkRules.moveUp")} disabled={index === 0} onclick={() => move(index, -1)} />
+      <UiIconButton size={22} icon="chevronDown" label={t("settings.linkRules.moveDown")} disabled={index === rules.length - 1} onclick={() => move(index, 1)} />
     </span>
     <UiSelect
       value={rule.destination}
@@ -74,7 +66,7 @@
       ariaLabel={t("settings.linkRules.destination")}
       onchange={(value) => save(rules.map((existing, position) => (position === index ? { ...existing, destination: value } : existing)))}
     />
-    {@render iconButton(t("settings.linkRules.delete"), "m2.5 2.5 5 5m0-5-5 5", () => save(rules.filter((_, position) => position !== index)))}
+    <UiIconButton size={22} icon="close" label={t("settings.linkRules.delete")} onclick={() => save(rules.filter((_, position) => position !== index))} />
   </div>
 {/each}
 
@@ -106,12 +98,12 @@
   <div class="add-row">
     <UiButton
       variant="ghost"
+      icon="plus"
       onclick={() => {
         draftEmpty = false;
         draft = { match: "host", pattern: "", destination: destinations[0]?.value ?? "little" };
       }}
     >
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
       {t("settings.linkRules.add")}
     </UiButton>
   </div>
@@ -157,44 +149,9 @@
     opacity: 1;
   }
 
-  .icon-button {
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: background var(--motion-duration-fast), color var(--motion-duration-fast);
-  }
-
-  .icon-button:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .icon-button:disabled {
-    opacity: var(--disabled-opacity);
-    cursor: default;
-  }
-
-  .icon-button:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
-  }
-
   .add-row {
     display: flex;
     padding: 6px 8px;
-  }
-
-  .add-row :global(.ui-button-label) {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
   }
 
   .add-form {

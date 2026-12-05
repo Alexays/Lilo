@@ -18,8 +18,8 @@
 
 <SettingsGroups section="advanced" />
 
+{#snippet changed()}{t("featureFlags.changedCount", { count: modifiedCount })}{/snippet}
 <UiInsetList title={t("featureFlags.title")} accessory={modifiedCount > 0 ? changed : undefined}>
-  {#snippet changed()}{t("featureFlags.changedCount", { count: modifiedCount })}{/snippet}
   <UiListRow title={t("featureFlags.resetTitle")} description={t("featureFlags.reloadNote")}>
     {#snippet action()}
       <UiButton variant="ghost" disabled={modifiedCount === 0} onclick={() => featureFlagsActions.resetAll()}>

@@ -1531,7 +1531,7 @@
 		"title": "Прапорці WebKit",
 		"resetTitle": "Змінені прапорці",
 		"reloadNote": "Перезавантажте сторінку, щоб зміна набула чинності",
-		"changedCount": "Змінено: {count}"
+		"changedCount": "{count, plural, other{Змінено: #}}"
 	},
 	"little": {
 		"openIn": "Відкрити в {space}",

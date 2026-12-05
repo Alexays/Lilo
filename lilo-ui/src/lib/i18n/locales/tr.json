@@ -1531,7 +1531,7 @@
 		"title": "WebKit bayrakları",
 		"resetTitle": "Değiştirilen bayraklar",
 		"reloadNote": "Değişikliğin geçerli olması için sayfayı yeniden yükleyin",
-		"changedCount": "{count} değiştirildi"
+		"changedCount": "{count, plural, other{# değiştirildi}}"
 	},
 	"little": {
 		"openIn": "{space} içinde aç",

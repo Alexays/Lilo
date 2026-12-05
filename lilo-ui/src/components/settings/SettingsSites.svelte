@@ -81,7 +81,7 @@
         description={listFormat.format(site.dataKinds.map((kind) => t(`settings.websiteDataKinds.${kind}`)))}
       >
         {#snippet action()}
-          <UiButton variant="danger" onclick={() => settingsActions.removeWebsiteData(dataName)}>{t("common.clear")}</UiButton>
+          <UiButton variant="danger-text" onclick={() => settingsActions.removeWebsiteData(dataName)}>{t("common.clear")}</UiButton>
         {/snippet}
       </UiListRow>
     </UiInsetList>

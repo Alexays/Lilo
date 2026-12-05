@@ -23,14 +23,12 @@
   } from "../../stores/extensions.svelte";
   import {
     displayInitial,
-    extensionCapabilities,
     formatShortcut,
     isExtensionDegraded,
     normalizeSiteHost,
     permissionChips,
     resolveDisplayName,
     shortcutFromKeyEvent,
-    type ExtensionCapability,
   } from "./extensionPanelModel";
   import { t } from "../../lib/i18n/state.svelte";
 
@@ -41,14 +39,7 @@
 
   let { extension, onremove }: Props = $props();
 
-  const DETAIL_LABEL_KEYS: Record<ExtensionCapability, string> = {
-    popup: "extensions.capabilityPopup",
-    background: "extensions.capabilityBackground",
-    content: "extensions.capabilityContent",
-  };
-
   const name = $derived(resolveDisplayName(extension));
-  const capabilities = $derived(extensionCapabilities(extension));
   const permissions = $derived(permissionChips(extension));
   const pending = $derived(isExtensionPending(extension.id));
   const errored = $derived(hasExtensionError(extension.id));
@@ -126,16 +117,18 @@
       {/if}
       {displayInitial(extension)}
     </span>
-    {#if extension.description || capabilities.length > 0}
-      <div class="detail-about">
-        {#if extension.description}<p class="detail-description">{extension.description}</p>{/if}
-        {#if capabilities.length > 0}
-          <span class="detail-chips">
-            {#each capabilities as capability (capability)}<span class="detail-chip">{t(DETAIL_LABEL_KEYS[capability])}</span>{/each}
-          </span>
-        {/if}
-      </div>
-    {/if}
+    <div class="detail-about">
+      <p class="detail-name">{name} <span class="detail-version">{extension.version}</span></p>
+      {#if extension.description}<p class="detail-description">{extension.description}</p>{/if}
+    </div>
+    <span class="detail-enabled">{t("extensions.detailEnabled")}</span>
+    {#if pending}<ExtensionSpinner />{/if}
+    <UiToggle
+      checked={extension.isEnabled}
+      disabled={pending}
+      ariaLabel={t("extensions.enabledToggleLabel", { name })}
+      onchange={(checked) => (checked ? enableExtension(extension.id, extension.profileId) : disableExtension(extension.id, extension.profileId))}
+    />
   </div>
 
   {#if degraded}
@@ -151,7 +144,7 @@
   {/if}
 
   {#if extension.declinedUpdate || extension.availableUpdate}
-    <div class="detail-notice" role="status">
+    <div class="detail-notice detail-update" role="status">
       <span class="detail-notice-text">
         {extension.declinedUpdate
           ? t("extensions.updateNeedsPermissions", { version: extension.declinedUpdate })
@@ -160,7 +153,7 @@
       {#if updating}
         <ExtensionSpinner />
       {/if}
-      <UiButton disabled={updating} onclick={() => updateExtension(extension.id, extension.profileId)}>
+      <UiButton variant="primary" disabled={updating} onclick={() => updateExtension(extension.id, extension.profileId)}>
         {extension.declinedUpdate ? t("extensions.review") : t("extensions.update")}
       </UiButton>
     </div>
@@ -178,19 +171,6 @@
   {/if}
 
   <UiInsetList>
-    <UiListRow title={t("extensions.detailEnabled")} description={`v${extension.version} · ${extension.id}`}>
-      {#snippet action()}
-        {#if pending}
-          <ExtensionSpinner />
-        {/if}
-        <UiToggle
-          checked={extension.isEnabled}
-          disabled={pending}
-          ariaLabel={t("extensions.enabledToggleLabel", { name })}
-          onchange={(checked) => (checked ? enableExtension(extension.id, extension.profileId) : disableExtension(extension.id, extension.profileId))}
-        />
-      {/snippet}
-    </UiListRow>
     {#if extension.isUnpacked && extension.isEnabled}
       <UiListRow title={t("extensions.reloadTitle")} description={t("extensions.reloadHint")}>
         {#snippet action()}
@@ -342,7 +322,7 @@
 
   <!-- Destructive and last, as red text under a separator; its confirmation follows. -->
   <div class="detail-remove">
-    <button type="button" disabled={pending} onclick={onremove}>{t("extensions.removeExtension")}</button>
+    <UiButton variant="danger-text" disabled={pending} onclick={onremove}>{t("extensions.removeExtension")}</UiButton>
   </div>
 </div>
 
@@ -354,23 +334,46 @@
 
   .detail-head {
     display: flex;
-    align-items: flex-start;
-    gap: 16px;
+    align-items: center;
+    gap: 14px;
+    padding: 14px;
+    border-radius: var(--radius-box);
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--separator);
   }
 
   .detail-about {
+    flex: 1;
     display: grid;
-    gap: 8px;
+    gap: 2px;
     min-width: 0;
-    padding-top: 2px;
+  }
+
+  .detail-name {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .detail-version,
+  .detail-enabled {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-regular);
+    font-variant-numeric: tabular-nums;
   }
 
   .detail-description {
     margin: 0;
-    color: var(--text-primary);
-    font-size: var(--font-size-md);
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
     line-height: 1.4;
     overflow-wrap: anywhere;
+  }
+
+  .detail-update {
+    background: var(--accent-tint-14);
   }
 
   .detail-icon {
@@ -381,14 +384,14 @@
     width: 44px;
     height: 44px;
     overflow: hidden;
-    border-radius: var(--radius-md);
-    background: var(--accent);
-    color: var(--accent-text);
+    border-radius: var(--radius-box);
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
   }
 
-  /* The accent tile backs only the initial: a loaded logo sits on the row as it is. */
+  /* The tile backs only the initial: a loaded logo sits on the row as it is. */
   .detail-icon:has(> img:not([hidden])) {
     background: transparent;
     color: transparent;
@@ -430,34 +433,7 @@
   }
 
   .detail-remove {
-    padding-top: 14px;
-    border-top: 1px solid var(--separator);
-  }
-
-  .detail-remove button {
-    padding: 2px 4px;
-    margin-left: 10px;
-    border: 0;
-    border-radius: var(--radius-xs);
-    background: none;
-    color: var(--danger-text);
-    font-family: inherit;
-    font-size: var(--font-size-md);
-    cursor: pointer;
-  }
-
-  .detail-remove button:hover:not(:disabled) {
-    text-decoration: underline;
-  }
-
-  .detail-remove button:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-
-  .detail-remove button:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
+    margin-left: 4px;
   }
 
   .detail-chip-remove {

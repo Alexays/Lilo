@@ -1531,7 +1531,7 @@
 		"title": "WebKit のフラグ",
 		"resetTitle": "変更したフラグ",
 		"reloadNote": "変更を反映するにはページを再読み込みしてください",
-		"changedCount": "{count} 件変更"
+		"changedCount": "{count, plural, other{# 件変更}}"
 	},
 	"little": {
 		"openIn": "{space}で開く",

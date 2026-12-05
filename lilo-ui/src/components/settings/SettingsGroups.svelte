@@ -47,8 +47,8 @@
   {:else if group.groupKey === "settings.groups.agentActivity"}
     <SettingsAgentActivity title={t(group.groupKey)} />
   {:else}
+    {#snippet hint()}{t(HINTS[group.groupKey])}{/snippet}
     <UiInsetList title={t(group.groupKey)} accessory={HINTS[group.groupKey] ? hint : undefined}>
-      {#snippet hint()}{t(HINTS[group.groupKey])}{/snippet}
       {#if group.groupKey === "settings.groups.spaces"}
         <!-- The Agents space is Lilo's, for agents: like the profiles page, the list leaves it out. -->
         {#each getSpaces().filter((space) => !isAgentsSpace(space.id)) as space (space.id)}<SettingsSpaceRow {space} />{/each}

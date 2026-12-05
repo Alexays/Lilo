@@ -10,6 +10,7 @@
   import { getBrowsingDataSizes, getWebsiteData } from "../../stores/settings.svelte";
   import { BROWSING_DATA_KINDS } from "./settingsPanelModel";
   import UiButton from "../ui/UiButton.svelte";
+  import UiCheckbox from "../ui/UiCheckbox.svelte";
   import UiInsetList from "../ui/UiInsetList.svelte";
   import { closeClearBrowsingData, openHistoryPage } from "../../stores/panels.svelte";
   import UiListRow from "../ui/UiListRow.svelte";
@@ -92,8 +93,7 @@
       <label class="browsing-data-kind" class:implied>
         <UiListRow title={t(`settings.clearData.kinds.${kind}`)} description={hints[kind]}>
           {#snippet icon()}
-            <input
-              type="checkbox"
+            <UiCheckbox
               checked={cleared.includes(kind)}
               disabled={implied}
               onchange={(event) => toggle(kind, event.currentTarget.checked)}
@@ -133,11 +133,11 @@
   </p>
 
   {#snippet leading()}
-    <UiButton onclick={() => { closeClearBrowsingData(); openHistoryPage(); }}>{t("settings.manageHistory")}</UiButton>
+    <UiButton size="md" onclick={() => { closeClearBrowsingData(); openHistoryPage(); }}>{t("settings.manageHistory")}</UiButton>
   {/snippet}
   {#snippet actions()}
-    <UiButton onclick={closeClearBrowsingData}>{t("common.cancel")}</UiButton>
-    <UiButton variant="danger" busy={clearing} disabled={selected.length === 0} onclick={clear}>{t("common.clear")}</UiButton>
+    <UiButton size="md" onclick={closeClearBrowsingData}>{t("common.cancel")}</UiButton>
+    <UiButton size="md" variant="danger" busy={clearing} disabled={selected.length === 0} onclick={clear}>{t("common.clear")}</UiButton>
   {/snippet}
 </UiModal>
 
@@ -180,11 +180,6 @@
 
   .browsing-data-kind.implied {
     cursor: default;
-  }
-
-  .browsing-data-kind input {
-    margin: 0;
-    accent-color: var(--accent);
   }
 
   .browsing-data-dot {

@@ -73,15 +73,15 @@
     <div class="detail-loading"><ExtensionSpinner /></div>
   {/if}
 {:else}
+  {#snippet profilePicker()}
+    <UiSelect
+      value={shownProfile?.id ?? ""}
+      options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
+      ariaLabel={t("extensions.profileTitle")}
+      onchange={showProfileExtensions}
+    />
+  {/snippet}
   <UiInsetList title={t("extensions.installed")} accessory={profiles.length > 1 ? profilePicker : undefined}>
-    {#snippet profilePicker()}
-      <UiSelect
-        value={shownProfile?.id ?? ""}
-        options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
-        ariaLabel={t("extensions.profileTitle")}
-        onchange={showProfileExtensions}
-      />
-    {/snippet}
     {#each filterExtensions(extensions ?? [], "") as extension (extension.id)}
       <ExtensionRow
         {extension}
@@ -93,8 +93,7 @@
       {#if extensions}<UiListRow title={t("extensions.emptyTitle")} />{/if}
     {/each}
     <div class="add-row">
-      <UiButton variant="ghost" onclick={addExtensions}>
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+      <UiButton variant="ghost" icon="plus" onclick={addExtensions}>
         {t("extensions.addExtensions")}
       </UiButton>
       <!-- The store installs into the profile of the window it opens in. -->
@@ -121,12 +120,6 @@
     align-items: center;
     gap: 8px;
     padding: 6px 8px;
-  }
-
-  .add-row :global(.ui-button-label) {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
   }
 
   .add-note {

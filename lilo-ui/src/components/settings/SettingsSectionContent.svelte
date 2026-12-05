@@ -45,7 +45,7 @@
   });
 </script>
 
-<div class="settings-section-content" bind:this={container}>
+<div class="settings-section-content" class:subpage={subpage !== null} bind:this={container}>
   {#if status}
     <div class="status-banner" class:status-error={status.level === "error"} role="status">
       {status.message}
@@ -86,6 +86,15 @@
   .settings-section-page {
     display: grid;
     gap: 28px;
+  }
+
+  /* Under the title, which the frame's wider column holds: aligned on its left edge. */
+  .settings-section-content {
+    max-width: 640px;
+  }
+
+  .settings-section-content.subpage {
+    max-width: 680px;
   }
 
   /* Opacity only: a transform here would trap the confirm sheets' positioning. */

@@ -1531,7 +1531,7 @@
 		"title": "Флаги WebKit",
 		"resetTitle": "Изменённые флаги",
 		"reloadNote": "Перезагрузите страницу, чтобы изменение вступило в силу",
-		"changedCount": "Изменено: {count}"
+		"changedCount": "{count, plural, other{Изменено: #}}"
 	},
 	"little": {
 		"openIn": "Открыть в {space}",

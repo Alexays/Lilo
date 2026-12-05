@@ -1531,7 +1531,7 @@
 		"title": "WebKit 开关",
 		"resetTitle": "已更改的开关",
 		"reloadNote": "重新载入页面以使更改生效",
-		"changedCount": "已更改 {count} 项"
+		"changedCount": "{count, plural, other{已更改 # 项}}"
 	},
 	"little": {
 		"openIn": "在 {space} 中打开",

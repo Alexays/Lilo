@@ -1531,7 +1531,7 @@
 		"title": "Flagi WebKit",
 		"resetTitle": "Zmienione flagi",
 		"reloadNote": "Odśwież stronę, aby zmiana zadziałała",
-		"changedCount": "Zmienione: {count}"
+		"changedCount": "{count, plural, other{Zmienione: #}}"
 	},
 	"little": {
 		"openIn": "Otwórz w: {space}",

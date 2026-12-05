@@ -1531,7 +1531,7 @@
 		"title": "WebKit-vlaggen",
 		"resetTitle": "Gewijzigde vlaggen",
 		"reloadNote": "Herlaad een pagina om een wijziging toe te passen",
-		"changedCount": "{count} gewijzigd"
+		"changedCount": "{count, plural, other{# gewijzigd}}"
 	},
 	"little": {
 		"openIn": "Openen in {space}",

@@ -1531,7 +1531,7 @@
 		"title": "WebKit-Funktionsschalter",
 		"resetTitle": "Geänderte Schalter",
 		"reloadNote": "Lade eine Seite neu, damit eine Änderung wirkt",
-		"changedCount": "{count} geändert"
+		"changedCount": "{count, plural, other{# geändert}}"
 	},
 	"little": {
 		"openIn": "In {space} öffnen",

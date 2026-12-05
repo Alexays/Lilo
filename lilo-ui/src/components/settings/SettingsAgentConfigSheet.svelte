@@ -64,16 +64,16 @@
 
   {#snippet leading()}
     {#if preview.snippet && !preview.remove && !shows}
-      <UiButton variant="ghost" onclick={copy}>{copied ? t("settings.agents.sheet.copied") : t("settings.agents.sheet.copy")}</UiButton>
+      <UiButton size="md" variant="ghost" onclick={copy}>{copied ? t("settings.agents.sheet.copied") : t("settings.agents.sheet.copy")}</UiButton>
     {/if}
   {/snippet}
 
   {#snippet actions()}
     {#if shows}
-      <UiButton variant="primary" onclick={closeAgentPreview}>{t("settings.agents.sheet.done")}</UiButton>
+      <UiButton size="md" variant="primary" onclick={closeAgentPreview}>{t("settings.agents.sheet.done")}</UiButton>
     {:else}
-      <UiButton onclick={closeAgentPreview}>{t("common.cancel")}</UiButton>
-      <UiButton variant={preview.remove ? "danger" : "primary"} {busy} disabled={!canWrite} onclick={confirm}>
+      <UiButton size="md" onclick={closeAgentPreview}>{t("common.cancel")}</UiButton>
+      <UiButton size="md" variant={preview.remove ? "danger" : "primary"} {busy} disabled={!canWrite} onclick={confirm}>
         {t(`settings.agents.sheet.${kind}`)} <kbd>⌘↩</kbd>
       </UiButton>
     {/if}

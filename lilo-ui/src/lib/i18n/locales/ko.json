@@ -1531,7 +1531,7 @@
 		"title": "WebKit 플래그",
 		"resetTitle": "변경된 플래그",
 		"reloadNote": "변경 사항을 적용하려면 페이지를 새로 고치세요",
-		"changedCount": "{count}개 변경됨"
+		"changedCount": "{count, plural, other{#개 변경됨}}"
 	},
 	"little": {
 		"openIn": "{space}에서 열기",
