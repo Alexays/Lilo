@@ -282,6 +282,8 @@ final class ChromeView: NSView {
             if wake?.out_of_memory ?? 0 != 0 { throw StitchError(status: StitchStatus.invalid, message: "the interface's script ran out of memory") }
         }
         guard let wake, !failed else { return stopFrames() }
+        // A request can come with no script call of the host's, as a read the engine's own answer started.
+        if wake.changed & UInt32(STITCH_WAKE_CHANGED_CLIPBOARD) != 0 { drain() }
         if accessibility != nil, wake.ax_changed != 0 || frames != accessibilityFrames { updateAccessibility() }
         cursor = Self.cursor(wake.cursor)
         if wake.title_changed != 0 {
