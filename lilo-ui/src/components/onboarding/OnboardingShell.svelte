@@ -170,7 +170,8 @@
   @keyframes sheet-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
 
   /* What every step shares: a body that scrolls on a short window, then the buttons. */
-  :where(.onb) :global(.ob-body) { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 40px 8px; }
+  :where(.onb) :global(.ob-head) { flex: none; padding: 8px 40px 0; }
+  :where(.onb) :global(.ob-body) { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 40px 8px; }
   :where(.onb) :global(.ob-head h2) { margin: 0; font-size: var(--font-size-3xl); font-weight: var(--font-weight-semibold); letter-spacing: -0.02em; line-height: 1.2; color: var(--text-primary); }
   :where(.onb) :global(.ob-sub) { max-width: 470px; margin: 8px 0 0; font-size: var(--font-size-md); line-height: 1.5; color: var(--text-muted); }
   :where(.onb) :global(.ob-foot) { flex: none; display: flex; align-items: center; gap: 8px; padding: 16px 20px 20px 24px; }
@@ -182,7 +183,7 @@
   :where(.onb) :global(.ob-row) { display: flex; align-items: center; gap: 14px; min-height: 28px; padding: 11px 14px; color: var(--text-primary); }
   :where(.onb) :global(.ob-row + .ob-row) { box-shadow: inset 0 1px 0 var(--separator); }
   :where(.onb) :global(.ob-text) { flex: 1; min-width: 0; font-size: var(--font-size-md); line-height: 1.35; }
-  :where(.onb) :global(.ob-text small) { display: block; margin-top: 2px; font-size: var(--font-size-sm); line-height: 1.4; color: var(--text-muted); }
+  :where(.onb) :global(.ob-text small) { display: block; margin-top: 2px; font-size: var(--font-size-sm); line-height: 1.4; color: var(--text-secondary); }
   :where(.onb) :global(.ob-tile) { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--radius-sm);
     background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--separator); color: var(--text-secondary); }
   :where(.onb) :global(.ob-tile img) { width: 100%; height: 100%; border-radius: inherit; }

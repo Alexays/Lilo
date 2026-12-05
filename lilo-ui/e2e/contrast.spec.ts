@@ -388,9 +388,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 				],
 			});
 			await expect.poll(() => textContrast(page, ".src.locked .allow"), { message: "Allow access" }).toBeGreaterThanOrEqual(TEXT_CONTRAST);
-			await expect.poll(() => textContrast(page, ".summary .link"), { message: "Change" }).toBeGreaterThanOrEqual(TEXT_CONTRAST);
-			await page.locator(".summary .link").click();
-			await expect.poll(() => textContrast(page, ".chip.on"), { message: "kind chip" }).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			await expect.poll(() => textContrast(page, ".check"), { message: "kind checkbox" }).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 
 			await page.locator(".onb .ob-foot .ob-btn.primary").click();
 			await receive({ event: "importProgress", sourceId: "chrome", profileId: "Default", kind: "history", done: 0, total: 0 });
@@ -402,14 +400,14 @@ for (const colorScheme of ["light", "dark"] as const) {
 			await receive({ event: "defaultBrowserStatusLoaded", isDefault: true, shouldInvite: false });
 			await receive({ event: "onboardingState", show: true, step: 3, usage: "browse" });
 			// Polled: the screen fades in.
-			await expect.poll(() => textContrast(page, ".ob-done"), { message: "default browser done" }).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			await expect.poll(() => textContrast(page, ".onb .ui-badge"), { message: "default browser done" }).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 		});
 
 		test("a password manager not ready yet still reads", async ({ page }) => {
 			await bootChrome(page, initialWorld());
 			await page.evaluate(() => window.__lilo!.receive({ event: "onboardingState", show: true, step: 2, usage: "browse" }));
-			await page.getByRole("button", { name: "Choose" }).click();
-			for (const selector of [".ob-row.soon .ob-text", ".ob-row.soon .ob-text small", ".ob-row.soon .soon-label"]) {
+			await page.getByRole("button", { name: /Your passwords/ }).click();
+			for (const selector of [".ob-row.soon .ob-text", ".ob-row.soon .ob-text small", ".ob-row.soon .ui-badge"]) {
 				await expect.poll(() => textContrast(page, selector), { message: selector }).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 			}
 		});

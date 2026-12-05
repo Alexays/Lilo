@@ -25,12 +25,11 @@
   }
 </script>
 
+<div class="ob-head">
+  <h2>{t("onboarding.usage.title")}</h2>
+  <p class="ob-sub">{t("onboarding.usage.subtitle")}</p>
+</div>
 <div class="ob-body">
-  <div class="ob-head">
-    <h2>{t("onboarding.usage.title")}</h2>
-    <p class="ob-sub">{t("onboarding.usage.subtitle")}</p>
-  </div>
-
   <div class="usages" role="radiogroup" tabindex="-1" aria-label={t("onboarding.usage.title")} onkeydown={handleKeydown}>
     {#each USAGES as usage (usage)}
       <button class="ob-option" class:on={onboarding.usage === usage} role="radio" aria-checked={onboarding.usage === usage}

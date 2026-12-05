@@ -22,12 +22,11 @@
   <SettingsAgentConfigSheet {preview} repair={false} />
 {/if}
 
+<div class="ob-head">
+  <h2>{t("onboarding.agents.title")}</h2>
+  <p class="ob-sub">{t("onboarding.agents.subtitle")}</p>
+</div>
 <div class="ob-body">
-  <div class="ob-head">
-    <h2>{t("onboarding.agents.title")}</h2>
-    <p class="ob-sub">{t("onboarding.agents.subtitle")}</p>
-  </div>
-
   <div class="ob-group first">
     <div class="ob-row">
       <span class="ob-text title">{t("onboarding.agents.allow")}</span>

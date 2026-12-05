@@ -107,11 +107,11 @@
 {/snippet}
 
 {#if passwords}
+  <div class="ob-head">
+    <h2>{t("onboarding.passwords.title")}</h2>
+    <p class="ob-sub">{t("onboarding.passwords.subtitle")}</p>
+  </div>
   <div class="ob-body">
-    <div class="ob-head">
-      <h2>{t("onboarding.passwords.title")}</h2>
-      <p class="ob-sub">{t("onboarding.passwords.subtitle")}</p>
-    </div>
     <div class="ob-group managers" role="list">
       {#each PASSWORD_MANAGERS as manager (manager.id)}
         <div class="ob-row" class:soon={manager.soon} role="listitem">
@@ -141,11 +141,11 @@
     {/if}
   </div>
 {:else}
+  <div class="ob-head">
+    <h2>{t("onboarding.import.title")}</h2>
+    <p class="ob-sub">{t("onboarding.import.subtitle")}</p>
+  </div>
   <div class="ob-body">
-    <div class="ob-head">
-      <h2>{t("onboarding.import.title")}</h2>
-      <p class="ob-sub">{t("onboarding.import.subtitle")}</p>
-    </div>
     {#if importState.sources === null}
       <p class="note">{t("onboarding.import.scanning")}</p>
     {:else if sources.length === 0}
@@ -155,7 +155,7 @@
         {#each sources as source (source.id)}
           {@const on = chosenSources.includes(source)}
           {#if source.needsFullDiskAccess}
-            <button class="ob-option src" disabled={importState.running || finished} onclick={() => importActions.openFullDiskAccessSettings()}>
+            <button class="ob-option src locked" disabled={importState.running || finished} onclick={() => importActions.openFullDiskAccessSettings()}>
               {@render logo(source)}
               <span class="ob-text">{source.name}<small class="allow">{t("onboarding.import.allow")}</small></span>
             </button>

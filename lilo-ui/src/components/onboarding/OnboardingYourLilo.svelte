@@ -6,7 +6,7 @@
   import { t } from "../../lib/i18n/state.svelte";
   import "../../lib/i18n/settingsCatalog";
   import { settingsActions, spaceActions } from "../../lib/bridge/actions";
-  import type { TabPosition } from "../../lib/bridge/protocol";
+  import type { AddressPlacement, SpaceMaterial, TabPosition } from "../../lib/bridge/protocol";
   import { PASTEL_COLOR_NAMES, PASTEL_COLORS } from "../settings/profilesModel";
   import { deriveSidebarThemeVariables } from "../../lib/sidebarTheme";
   import { effectiveSpaceColor } from "../../lib/spaceColor";
@@ -14,7 +14,7 @@
   import { getOnboarding, goBack, goNext } from "../../stores/onboarding.svelte";
   import { getActiveSpace } from "../../stores/spaces.svelte";
   import { getDayPart, getWallpaperColor, watchWallpaperColor } from "../../stores/spaceColor.svelte";
-  import { getTabPosition, setTabPosition } from "../../stores/tabLayout.svelte";
+  import { getAddressPlacement, getTabPosition, setAddressPlacement, setTabPosition } from "../../stores/tabLayout.svelte";
   import { getActiveTab } from "../../stores/tabs.svelte";
   import { onboardingSteps } from "./onboardingModel";
 
@@ -27,15 +27,18 @@
   const SWATCHES = PASTEL_COLORS.slice(0, 5);
 
   // The preview derives its colors as the sidebar does, from the color the Space's mode makes of its own.
+  const mode = $derived(space?.colorMode ?? "fixed");
+  const material = $derived(space?.material ?? "solid");
   const windowStyle = $derived.by(() => {
-    const color = effectiveSpaceColor(space?.colorMode ?? "fixed", space?.color ?? "", {
+    const color = effectiveSpaceColor(mode, space?.color ?? "", {
       dayPart: getDayPart(),
       pageColor: getActiveTab()?.faviconDominantColor,
       wallpaperColor: getWallpaperColor(),
     });
-    return Object.entries(deriveSidebarThemeVariables(color, dark.current, false)).map(([name, value]) => `${name}: ${value}`).join("; ");
+    return Object.entries(deriveSidebarThemeVariables(color, dark.current, material === "glass")).map(([name, value]) => `${name}: ${value}`).join("; ");
   });
   const position = $derived(getTabPosition());
+  const address = $derived(getAddressPlacement());
   const vertical = $derived(position === "left" || position === "right");
 
   // The Wallpaper color source needs its color.
@@ -43,14 +46,15 @@
 
   const THEMES = ["system", "light", "dark"] as const;
   const POSITIONS: TabPosition[] = ["left", "right", "top", "bottom"];
+  const ADDRESSES: AddressPlacement[] = ["tabs", "page", "hidden"];
+  const MATERIALS: SpaceMaterial[] = ["solid", "glass", "grain"];
 </script>
 
+<div class="ob-head">
+  <h2>{t("onboarding.yourLilo.title")}</h2>
+  <p class="ob-sub">{t("onboarding.yourLilo.subtitle")}</p>
+</div>
 <div class="ob-body">
-  <div class="ob-head">
-    <h2>{t("onboarding.yourLilo.title")}</h2>
-    <p class="ob-sub">{t("onboarding.yourLilo.subtitle")}</p>
-  </div>
-
   <div class="layout">
     <div class="controls">
       <div class="control">
@@ -65,26 +69,39 @@
           options={POSITIONS.map((value) => ({ value, label: t(`settings.tabPosition.${value}`) }))}
           onchange={(value) => setTabPosition(value as TabPosition)} />
       </div>
+      <div class="control">
+        <span class="label">{t("settings.items.addressPlacement.title")}</span>
+        <UiSegmented value={address} ariaLabel={t("settings.items.addressPlacement.title")}
+          options={ADDRESSES.map((value) => ({ value, label: t(`settings.addressPlacement.${value}`) }))}
+          onchange={(value) => setAddressPlacement(value as AddressPlacement)} />
+      </div>
       {#if space}
         <div class="control">
           <span class="label" id="onboarding-color-label">{t("onboarding.yourLilo.color")}</span>
           <div class="swatches" role="radiogroup" aria-labelledby="onboarding-color-label">
             {#each SWATCHES as color, i (color)}
-              {@const on = space.colorMode !== "page" && space.colorMode !== "wallpaper" && space.color === color}
+              {@const on = mode !== "page" && mode !== "wallpaper" && space.color === color}
               <button class="swatch" class:on role="radio" aria-checked={on} style:--swatch={color}
                 aria-label={t(`spaceEditor.colorName.${PASTEL_COLOR_NAMES[i]}`)}
-                onclick={() => spaceActions.update({ id: space.id, color, colorMode: space.colorMode === "time" ? "time" : "fixed" })}></button>
+                onclick={() => spaceActions.update({ id: space.id, color, colorMode: mode === "time" ? "time" : "fixed" })}></button>
             {/each}
           </div>
+        </div>
+        <div class="control">
+          <span class="label">{t("spaceEditor.materialLabel")}</span>
+          <UiSegmented value={material} ariaLabel={t("spaceEditor.materialLabel")}
+            options={MATERIALS.map((value) => ({ value, label: t(`spaceEditor.material.${value}`) }))}
+            onchange={(value) => spaceActions.update({ id: space.id, material: value as SpaceMaterial })} />
         </div>
       {/if}
     </div>
 
     <!-- The window as it will look; the real one behind the sheet follows too. -->
     <div class="well" aria-hidden="true">
-      <div class="win tabs-{position}" style={windowStyle}>
+      <div class="win {material} tabs-{position}" style={windowStyle}>
         <span class="lights"><i></i><i></i><i></i></span>
         <div class="tabs">
+          {#if address === "tabs"}<b class="url"></b>{/if}
           {#if vertical}
             {#each [62, 48, 72, 54, 66] as width, i (i)}
               <span class="row" class:sel={i === 1}><i></i><b style:width="{width}%"></b></span>
@@ -95,7 +112,7 @@
             {/each}
           {/if}
         </div>
-        <div class="page"><b class="title"></b><b></b><b style:width="80%"></b><b style:width="60%"></b></div>
+        <div class="page">{#if address === "page"}<b class="addr"></b>{/if}<b class="title"></b><b></b><b style:width="80%"></b><b style:width="60%"></b></div>
       </div>
     </div>
   </div>
@@ -107,6 +124,14 @@
       <UiToggle checked={getSetting("contentBlockerEnabled", "true") === "true"} ariaLabel={t("onboarding.essentials.blocker")}
         onchange={(checked) => setSetting("contentBlockerEnabled", checked ? "true" : "false")} />
     </div>
+    <!-- The time of day changes a chosen color only: Lilo's picks bring their own. -->
+    {#if space && (mode === "fixed" || mode === "time")}
+      <div class="ob-row">
+        <span class="ob-text">{t("spaceEditor.followDay")}<small>{t("spaceEditor.followDayHint")}</small></span>
+        <UiToggle checked={mode === "time"} ariaLabel={t("spaceEditor.followDay")}
+          onchange={(on) => spaceActions.update({ id: space.id, colorMode: on ? "time" : "fixed" })} />
+      </div>
+    {/if}
     <div class="ob-row">
       <span class="ob-text">{t("onboarding.essentials.default")}<small>{t("onboarding.essentials.defaultDesc")}</small></span>
       {#if isDefault}
@@ -138,6 +163,11 @@
   /* A miniature of the window: the sidebar in the Space's color, the page inset in it. */
   .win { position: relative; display: grid; gap: 4px; width: 268px; height: 168px; padding: 4px; border-radius: var(--radius-md);
     background: var(--sidebar-bg); box-shadow: var(--elev-1); transition: background-color var(--motion-duration-normal); }
+  .win.glass { background: color-mix(in srgb, var(--sidebar-bg) 55%, transparent); }
+  .win.grain { background-image: var(--grain-texture); background-size: 120px; background-blend-mode: overlay; }
+  .tabs b.url { flex: none; height: 8px; margin-bottom: 4px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--sidebar-contrast) 12%, transparent); }
+  .win.tabs-top .tabs b.url, .win.tabs-bottom .tabs b.url { width: 30%; margin: 0; }
+  .page b.addr { height: 8px; margin-bottom: 4px; border-radius: var(--radius-xs); background: rgba(0, 0, 0, .05); }
   .win.tabs-left { grid-template: "tabs page" 1fr / 26% 1fr; padding-left: 0; }
   .win.tabs-right { grid-template: "page tabs" 1fr / 1fr 26%; padding-top: 16px; padding-right: 0; }
   .win.tabs-top { grid-template: "tabs" 14px "page" 1fr / 1fr; }
