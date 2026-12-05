@@ -110,7 +110,7 @@
         {:else}
           <!-- Both stay laid out, one hidden, so the slot is as wide on every row and the columns line up. -->
           <span class="engine-default">
-            <span class:hidden={engine.id !== defaultId}><UiBadge tone="accent">{t("settings.engineDefault")}</UiBadge></span>
+            <span class:hidden={engine.id !== defaultId}><UiBadge>{t("settings.engineDefault")}</UiBadge></span>
             <span class:hidden={engine.id === defaultId}>
               <UiButton
                 disabled={!validEngines.includes(engine)}

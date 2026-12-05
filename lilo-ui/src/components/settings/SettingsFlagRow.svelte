@@ -13,7 +13,7 @@
 <div title={flag.details || undefined}>
   <UiListRow title={flag.name || flag.key} description={flag.name ? flag.key : flag.details || undefined}>
     {#snippet action()}
-      {#if flag.modified}<UiBadge tone="accent">{t("featureFlags.modifiedBadge")}</UiBadge>{/if}
+      {#if flag.modified}<UiBadge>{t("featureFlags.modifiedBadge")}</UiBadge>{/if}
       <UiToggle
         checked={flag.enabled}
         ariaLabel={flag.name}

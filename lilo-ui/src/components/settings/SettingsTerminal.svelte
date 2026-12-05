@@ -198,7 +198,7 @@
         description={keepAwake.helperStatus === "enabled" ? undefined : t(`settings.terminalLidStatus.${keepAwake.helperStatus}`)}
       >
         {#snippet action()}
-          <UiBadge tone={keepAwake.helperStatus === "enabled" ? "success" : keepAwake.helperStatus === "notFound" ? "danger" : "neutral"}>
+          <UiBadge tone={keepAwake.helperStatus === "requiresApproval" ? "attention" : "neutral"} dot={keepAwake.helperStatus === "enabled" ? "on" : keepAwake.helperStatus === "notFound" ? "off" : undefined}>
             {t(`settings.terminalLidBadge.${keepAwake.helperStatus}`)}
           </UiBadge>
           {#if keepAwake.helperStatus === "requiresApproval"}
