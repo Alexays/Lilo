@@ -2795,6 +2795,8 @@
 			"restore": "Ripristina",
 			"undo": "Annulla",
 			"undone": "Annullato",
+			"showChanges": "Mostra modifiche",
+			"hideChanges": "Nascondi",
 			"moreLines": "{count, plural, one{# riga in più} other{# righe in più}}",
 			"plan": "Piano",
 			"planProgress": "{done}/{total}",

@@ -2795,6 +2795,8 @@
 			"restore": "回復",
 			"undo": "還原",
 			"undone": "已還原",
+			"showChanges": "顯示變更",
+			"hideChanges": "隱藏",
 			"moreLines": "{count, plural, one{還有 # 行} other{還有 # 行}}",
 			"plan": "計畫",
 			"planProgress": "{done}/{total}",

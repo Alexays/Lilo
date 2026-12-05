@@ -2,7 +2,7 @@
      you to its conversation. Mounted on the body, so it may run past a narrow sidebar over the page. -->
 <script lang="ts">
   import "../../lib/i18n/agentsCatalog";
-  import AgentTile from "./AgentTile.svelte";
+  import MascotGlyph from "./MascotGlyph.svelte";
   import PermissionButtons from "./PermissionButtons.svelte";
   import { dismissable } from "../../lib/actions/dismissable";
   import { portal } from "../../lib/actions/portal";
@@ -125,7 +125,7 @@
               }}
             >
               <span class="icon">
-                <AgentTile agentId={summary.agentId} />
+                <MascotGlyph mood={summary.permission ? "waiting" : section.key === "running" ? "working" : "idle"} />
                 {#if summary.permission}<span class="dot" aria-hidden="true"></span>{/if}
               </span>
               <span class="text">
@@ -141,9 +141,6 @@
               </span>
               {#if otherSpace}<span class="space" aria-hidden="true">{summary.spaceName}</span>{/if}
               {#if section.key === "done" && summary.lastActivity}<span class="age" aria-hidden="true">{age(summary.lastActivity)}</span>{/if}
-              {#if section.key === "running"}
-                <span class="spinner" aria-hidden="true"></span>
-              {/if}
             </button>
             {#if summary.permission && !summary.permission.question}
               <div class="answers">
@@ -166,7 +163,9 @@
   .popover {
     position: fixed;
     z-index: var(--z-popover);
-    padding: var(--space-8);
+    gap: 0;
+    padding: var(--space-6);
+    border-radius: var(--radius-lg);
     transform-origin: calc(100% - 12px) 0;
   }
 
@@ -177,33 +176,35 @@
   .head {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 4px 0 8px;
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-8) var(--space-8);
   }
 
   .head .float-popover-title {
     flex: 1;
   }
 
-  /* The panel's main action, a text button on the right of its title. */
+  /* The one secondary button of the panel, at the right of its title. */
   .new {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-6);
     height: var(--control-height-sm);
-    padding: 0 var(--space-6);
+    padding: 0 var(--space-10);
     border: 0;
     border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--accent-ink, var(--accent));
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text-primary);
     font-family: inherit;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
     cursor: pointer;
+    transition: background var(--motion-duration-fast);
   }
 
   .new:hover {
-    background: var(--bg-hover);
+    background: var(--bg-pressed);
   }
 
   .new:focus-visible {
@@ -226,22 +227,20 @@
   .section {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-2);
   }
 
   .section-label {
-    padding: 14px 8px 4px;
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    padding: var(--space-10) var(--space-8) var(--space-4);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
     color: var(--text-muted);
   }
 
   /* Rows follow the popover in, 20ms apart; the cap keeps a long list from trailing. */
   .item {
-    border-radius: var(--radius-md);
-    animation: agents-popover-row-in var(--motion-duration-normal) var(--motion-ease-organic) both;
+    border-radius: calc(var(--radius-lg) - 6px);
+    animation: agents-popover-row-in var(--motion-duration-normal) var(--motion-ease-spring) both;
     animation-delay: calc(40ms + var(--stagger) * 20ms);
   }
 
@@ -252,15 +251,13 @@
     }
   }
 
-  .item.waiting {
-    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-  }
-
   .item .float-row {
     align-items: flex-start;
-    gap: 10px;
-    padding-block: 8px;
-    border-radius: var(--radius-md);
+    gap: var(--space-10);
+    min-height: 32px;
+    padding-block: var(--space-8);
+    border-radius: calc(var(--radius-lg) - 6px);
+    font-size: var(--font-size-md);
   }
 
   .icon {
@@ -274,8 +271,8 @@
     position: absolute;
     right: -3px;
     bottom: -3px;
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: var(--attention);
     box-shadow: 0 0 0 2px var(--float-surface);
@@ -286,11 +283,10 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: var(--space-2);
   }
 
   .name {
-    font-size: var(--font-size-md);
     font-weight: var(--font-weight-medium);
     overflow: hidden;
     white-space: nowrap;
@@ -299,38 +295,48 @@
 
   .detail {
     font-size: var(--font-size-sm);
-    color: var(--text-secondary);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .detail.command {
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  }
-
-  .detail.finished {
-    color: var(--accent-ink, var(--accent));
-  }
-
-  .detail.error {
-    color: var(--danger-text);
-  }
-
-  .space,
-  .age {
-    flex: none;
-    max-width: 30%;
-    margin-top: 1px;
-    font-size: var(--font-size-sm);
     color: var(--text-muted);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
+  .detail.command {
+    color: var(--text-secondary);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  .detail.finished {
+    color: var(--text-secondary);
+  }
+
+  .detail.error {
+    color: var(--danger-text);
+  }
+
+  .space {
+    flex: none;
+    max-width: 30%;
+    height: 20px;
+    padding: 0 var(--space-8);
+    border-radius: var(--radius-chip);
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    line-height: 20px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
   .age {
+    flex: none;
+    margin-top: 1px;
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .answers {
@@ -338,7 +344,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-8);
-    padding: 0 8px 8px 34px;
+    padding: 0 var(--space-8) var(--space-8) 34px;
   }
 
   .more {
@@ -351,28 +357,7 @@
     font-size: var(--font-size-xs);
   }
 
-  /* About 30 s of turns, then a still arc: a turn left running must not keep the display link up. */
-  .spinner {
-    flex: none;
-    width: 12px;
-    height: 12px;
-    margin-top: 3px;
-    box-sizing: border-box;
-    border-radius: 50%;
-    border: 1.5px solid var(--text-primary-tint-12);
-    border-top-color: var(--agents);
-    border-right-color: var(--agents);
-    animation: agents-popover-spin 0.9s linear 33 forwards;
-  }
-
-  @keyframes agents-popover-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .spinner,
     .item {
       animation: none;
     }
@@ -385,7 +370,7 @@
 
   .empty {
     margin: 0;
-    padding: 12px 8px 8px;
+    padding: var(--space-12) var(--space-8) var(--space-8);
     font-size: var(--font-size-md);
     color: var(--text-secondary);
   }

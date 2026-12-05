@@ -2795,6 +2795,8 @@
 			"restore": "복원",
 			"undo": "실행 취소",
 			"undone": "취소됨",
+			"showChanges": "변경사항 보기",
+			"hideChanges": "숨기기",
 			"moreLines": "{count, plural, one{#줄 더} other{#줄 더}}",
 			"plan": "계획",
 			"planProgress": "{done}/{total}",
