@@ -58,13 +58,10 @@
   function getPaneStyle(index: number): string {
     const distance = Math.abs(index - visualIndex);
     if (pagerAtRest) {
-      return distance > 0.5 ? "visibility: hidden; opacity: 0.12;" : "opacity: 1;";
+      return distance > 0.5 ? "visibility: hidden; opacity: 0.5;" : "opacity: 1;";
     }
-    const proximity = Math.max(0, 1 - distance);
-    // Mid-swipe the opacity follows the finger frame by frame. The blur moves in three steps, so its
-    // style, and its transition, change three times a swipe rather than every frame.
-    const blur = Math.round(((1 - proximity) * 4.5) / 1.5) * 1.5;
-    return `opacity: ${(0.12 + proximity * 0.88).toFixed(3)};${blur > 0 ? ` filter: blur(${blur}px);` : ""}`;
+    // Mid-swipe the opacity follows the finger frame by frame, down to half.
+    return `opacity: ${(1 - Math.min(1, distance) * 0.5).toFixed(3)};`;
   }
 
   $effect(() => {
@@ -326,15 +323,12 @@
     scroll-snap-align: start;
     scroll-snap-stop: always;
     /* A stable layer: one created at the start of each swipe and dropped at its end hitches both ends. */
-    will-change: opacity, filter;
-    transition: filter var(--motion-duration-overlay) var(--motion-ease-spring);
+    will-change: opacity;
   }
 
   /* Opacity eases only at rest: a transition restarted by every swipe frame would trail the finger. */
   .resting {
-    transition:
-      opacity var(--motion-duration-fast) linear,
-      filter var(--motion-duration-overlay) var(--motion-ease-spring);
+    transition: opacity var(--motion-duration-fast) linear;
   }
 
   /* A hidden neighbor pane stays mounted: its looping animations would still tick unseen. Only the

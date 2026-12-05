@@ -59,7 +59,8 @@
   --sidebar-width: 256px;
   /* Mirrors MainWindowController.sidebarRailWidth. */
   --sidebar-rail-width: 84px;
-  --sidebar-bg: var(--bg-secondary);
+  /* A Space without a color: the grey sidebarTheme.ts derives, mirrored by MainWindowController.defaultSidebarCSSColor. */
+  --sidebar-bg: #eaeaea;
   --sidebar-contrast: #1d1d1f;
   --content-inset: 8px;
 
@@ -219,6 +220,7 @@
   :root {
     --bg-primary: #0c0c0e;
     --bg-secondary: #131316;
+    --sidebar-bg: #222222;
     --bg-tertiary: #222227;
     --bg-hover: rgba(255, 255, 255, 0.06);
     --bg-active: rgba(255, 255, 255, 0.1);
@@ -510,12 +512,7 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
 
 .sidebar-dnd-preview,
 .space-dnd-preview {
-  --sidebar-dnd-preview-bg: color-mix(
-    in srgb,
-    var(--bg-active) 88%,
-    var(--bg-hover)
-  );
-  opacity: 0.96;
+  --sidebar-dnd-preview-bg: var(--bg-elevated);
   filter: none;
   transform-origin: top left;
 }
@@ -534,7 +531,7 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
     scale: 1;
   }
   to {
-    scale: 1.03;
+    scale: 1.02;
   }
 }
 
@@ -583,19 +580,9 @@ html.sidebar-dnd-active
   opacity: 1 !important;
   transform: none !important;
   filter: none !important;
-  background: color-mix(
-    in srgb,
-    var(--tab-glow, var(--folder-accent, var(--accent))) 7%,
-    var(--sidebar-dnd-preview-bg)
-  ) !important;
-  box-shadow:
-    inset 0 0 0 1px
-      color-mix(
-        in srgb,
-        var(--tab-glow, var(--folder-accent, var(--accent))) 16%,
-        transparent
-      ),
-    0 8px 18px color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
+  color: var(--text-primary) !important;
+  background: var(--sidebar-dnd-preview-bg) !important;
+  box-shadow: var(--elev-2) !important;
 }
 
 .sidebar-dnd-preview .tab-actions,

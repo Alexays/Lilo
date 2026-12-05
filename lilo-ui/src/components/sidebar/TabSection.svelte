@@ -2150,8 +2150,9 @@
 
   /* A collapsed folder shows no placeholder, so its header carries the drop feedback. */
   .folder-header-drop.drop-into {
-    background: color-mix(in srgb, var(--folder-accent) 16%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--folder-accent) 45%, transparent);
+    color: var(--text-primary);
+    background: var(--accent-tint-14);
+    box-shadow: inset 0 0 0 1.5px var(--accent-ring);
   }
 
   .folder-contents-shell {
@@ -2250,29 +2251,24 @@
     visibility: hidden;
   }
 
+  /* The dragged row's slot stays open, marked by the insertion bar. */
   .sidebar-dnd-placeholder {
+    position: relative;
     height: 32px;
     width: 100%;
-    box-sizing: border-box;
-    border: 1px solid color-mix(in srgb, var(--text-primary) 18%, transparent);
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, white 7%, transparent);
     pointer-events: none;
-    transform-origin: center;
-    will-change: opacity, transform;
   }
 
-  .sidebar-dnd-placeholder[data-variant="pinned"] {
-    border-color: color-mix(in srgb, var(--color-pin) 42%, transparent);
-    background: color-mix(in srgb, var(--color-pin) 12%, transparent);
-    animation: sidebar-dz-placeholder-breathe 1.35s ease-in-out infinite;
-  }
-
-  .pinned-transfer-target .pinned-tab-slot[data-is-dnd-shadow-item-hint="true"] > .sidebar-dnd-placeholder {
-    animation:
-      pinned-transfer-placeholder-enter 190ms var(--motion-ease-spring),
-      sidebar-dz-placeholder-breathe 1.35s ease-in-out 190ms infinite;
+  .sidebar-dnd-placeholder::before {
+    content: "";
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: calc(50% - 1px);
+    height: 2px;
+    border-radius: var(--radius-2xs);
+    background: var(--accent-ring);
+    box-shadow: 0 0 0 2px var(--sidebar-bg);
   }
 
   .sidebar-dnd-placeholder.folder {
@@ -2460,26 +2456,13 @@
     }
   }
 
-  @keyframes pinned-transfer-placeholder-enter {
-    from {
-      opacity: 0.36;
-      transform: translateY(5px) scale(0.985);
-    }
-
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .pinned-list.drag-active.is-empty,
     .sidebar-dnd-placeholder,
     .pinned-tab-slot.recent-drop .sidebar-dnd-placeholder,
     .tab-drop-slot.recent-drop .sidebar-dnd-placeholder,
     .child-tab-wrapper.recent-drop .sidebar-dnd-placeholder,
-    .pinned-tab-divider.pinned-transfer-gate,
-    .pinned-transfer-target .pinned-tab-slot[data-is-dnd-shadow-item-hint="true"] > .sidebar-dnd-placeholder {
+    .pinned-tab-divider.pinned-transfer-gate {
       animation: none;
     }
   }

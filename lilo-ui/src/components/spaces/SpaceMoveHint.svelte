@@ -35,40 +35,22 @@
 		z-index: 28;
 		display: flex;
 		align-items: center;
-		justify-content: center;
 		gap: 8px;
 		height: 28px;
 		width: max-content;
-		min-width: min(150px, calc(100% - 16px));
 		max-width: calc(100% - 16px);
 		box-sizing: border-box;
-		padding: 0 10px;
-		border: 1px solid color-mix(in srgb, var(--space-move-hint-accent) 22%, transparent);
-		border-radius: var(--radius-md);
-		background: color-mix(in srgb, var(--bg-primary) 86%, transparent);
-		color: var(--text-secondary);
+		padding: 0 12px;
+		border-radius: var(--radius-chip);
+		background: var(--bg-elevated);
+		color: var(--text-primary);
 		box-shadow: var(--elev-2);
 		font-size: var(--font-size-sm);
 		white-space: nowrap;
 		pointer-events: none;
-		backdrop-filter: blur(var(--chrome-floating-blur));
 		transform: translateX(-50%);
-		transform-origin: 50% calc(100% + 8px);
-		animation: space-move-hint-in 320ms var(--motion-ease-bounce);
-		--space-move-hint-accent: var(--accent);
-	}
-
-	.space-move-hint::after {
-		content: "";
-		position: absolute;
-		left: 50%;
-		bottom: -5px;
-		width: 9px;
-		height: 9px;
-		background: inherit;
-		border-right: 1px solid color-mix(in srgb, var(--space-move-hint-accent) 22%, transparent);
-		border-bottom: 1px solid color-mix(in srgb, var(--space-move-hint-accent) 22%, transparent);
-		transform: translateX(-50%) rotate(45deg);
+		animation: space-move-hint-rise var(--motion-duration-normal) var(--motion-ease-spring);
+		--space-move-hint-accent: var(--text-muted);
 	}
 
 	.space-move-hint > span:last-child {
@@ -78,22 +60,29 @@
 	}
 
 	.space-move-hint-dot {
+		flex: none;
 		width: 6px;
 		height: 6px;
 		border-radius: var(--radius-chip);
 		background: var(--space-move-hint-accent);
-		box-shadow: 0 0 0 4px color-mix(in srgb, var(--space-move-hint-accent) 16%, transparent);
 	}
 
-	@keyframes space-move-hint-in {
+	@keyframes space-move-hint-rise {
 		from {
 			opacity: 0;
-			transform: translateX(-50%) translateY(7px) scale(0.94);
+			transform: translateX(-50%) translateY(8px);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.space-move-hint {
+			animation-name: space-move-hint-fade;
 		}
 
-		to {
-			opacity: 1;
-			transform: translateX(-50%) translateY(0) scale(1);
+		@keyframes space-move-hint-fade {
+			from {
+				opacity: 0;
+			}
 		}
 	}
 </style>

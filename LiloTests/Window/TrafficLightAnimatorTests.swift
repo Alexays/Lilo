@@ -80,23 +80,16 @@ final class TrafficLightAnimatorTests: XCTestCase {
         }
     }
 
-    func testTheRailMovesTheLightsOntoTheToolbarRowPastItsColumn() throws {
+    func testTheRailKeepsTheLightsWhereTheSidebarHoldsThem() throws {
         let controller = MainWindowController(context: browserContext.context)
-        let layout = TabLayout(position: .left, address: .page)
-
-        controller.sidebarVisible = false
-        let hidden = try closeButtonFrame(controller, layout: layout)
-
         controller.sidebarVisible = true
-        controller.sidebarRail = true
-        XCTAssertTrue(controller.areTrafficLightsVisible(), "the page toolbar still holds them")
-        let rail = try closeButtonFrame(controller, layout: layout)
-        XCTAssertEqual(rail.minX, MainWindowController.sidebarRailWidth + MainWindowController.contentInset + MainWindowController.trafficLightsInset,
-                       "past the rail's column, as far in as they sit over the sidebar")
-        XCTAssertEqual(rail.midY, hidden.midY, "the toolbar row, not the rail")
-
-        controller.tabLayout = .default
-        XCTAssertFalse(controller.areTrafficLightsVisible(), "no toolbar row holds them, as with the sidebar hidden")
+        for layout in [TabLayout.default, TabLayout(position: .left, address: .page)] {
+            controller.sidebarRail = false
+            let sidebar = try closeButtonFrame(controller, layout: layout)
+            controller.sidebarRail = true
+            XCTAssertTrue(controller.areTrafficLightsVisible())
+            XCTAssertEqual(try closeButtonFrame(controller, layout: layout), sidebar, "over the rail's column, as over the sidebar")
+        }
     }
 
     func testTheLightsKeepTheirPlaceOverTheSidebarDownToItsNarrowest() throws {

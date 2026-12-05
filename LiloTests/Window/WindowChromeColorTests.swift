@@ -53,6 +53,11 @@ final class WindowChromeColorTests: XCTestCase {
         }
     }
 
+    func testTheDefaultFrameColorIsTheDerivedGrey() {
+        let derived = NSColor(cssHex: "#808080")!.sidebarBackgroundColor(prefersDark: MainWindowController.prefersDarkSidebarAppearance())
+        XCTAssertEqual(MainWindowController.defaultSidebarCSSColor, derived.cssHexString)
+    }
+
     func testANewColorReachesEveryPaneOfTheSplit() throws {
         let context = browserContext.context
         let space = try context.spaceManager!.createSpace(name: "S", profileId: try context.profileManager!.createProfile(name: "P").id)

@@ -6,7 +6,7 @@ import { tabActions } from "../lib/bridge/actions";
 import type { BridgeTerminalPrompt } from "../lib/bridge/protocol";
 import { getSetting } from "./settings.svelte";
 
-const TAB_PREVIEW_HOVER_DELAY_MS = 450;
+const TAB_PREVIEW_HOVER_DELAY_MS = 520;
 // A pointer resting this long on a tab wakes it, if it sleeps, ahead of the click; a sweep down the list crosses a row faster.
 const TAB_WARM_HOVER_DELAY_MS = 300;
 const TAB_PREVIEW_CACHE_TTL_MS = 30_000;

@@ -8,6 +8,10 @@
   import {
     deriveSidebarThemeVariables,
     interpolateHexColors,
+    fromOklab,
+    parseHexColor,
+    toHex,
+    toOklab,
   } from "./lib/sidebarTheme";
   import { isBridgeReady, on } from "./lib/bridge";
   import { onChromeInitialStateReady } from "./stores/init";
@@ -99,20 +103,19 @@
   const swipeBackground = $derived.by(() => {
     if (!swipe || swipe.leadingColor === swipe.trailingColor || editorState().open) return null;
     const dark = colorSchemeQuery.matches;
-    return interpolateHexColors(
-      sidebarBackground(swipe.leadingColor, dark),
-      sidebarBackground(swipe.trailingColor, dark),
-      swipe.progress,
-    );
+    const from = sidebarBackground(swipe.leadingColor, dark);
+    const to = sidebarBackground(swipe.trailingColor, dark);
+    const p = Math.max(0, Math.min(1, swipe.progress));
+    return toHex(fromOklab(from[0] + (to[0] - from[0]) * p, from[1] + (to[1] - from[1]) * p, from[2] + (to[2] - from[2]) * p));
   });
-  // A swipe asks for the same two Spaces on every frame: their derived backgrounds are kept.
-  let sidebarBackgrounds: Record<string, string> = {};
-  function sidebarBackground(color: string, dark: boolean): string {
+  // A swipe asks for the same two Spaces on every frame: their derived backgrounds are kept, in OKLab, where they mix.
+  let sidebarBackgrounds: Record<string, [number, number, number]> = {};
+  function sidebarBackground(color: string, dark: boolean): [number, number, number] {
     const key = `${dark}${color}`;
     let background = sidebarBackgrounds[key];
     if (background === undefined) {
       if (Object.keys(sidebarBackgrounds).length > 16) sidebarBackgrounds = {};
-      background = deriveSidebarThemeVariables(color, dark)["--sidebar-bg"];
+      background = toOklab(parseHexColor(deriveSidebarThemeVariables(color, dark)["--sidebar-bg"])!);
       sidebarBackgrounds[key] = background;
     }
     return background;

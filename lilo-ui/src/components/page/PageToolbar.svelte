@@ -22,7 +22,9 @@
 
   // The traffic lights sit top-left of the window: room for them when the toolbar starts there, and
   // past the docked rail, whose column they clear onto this row.
-  const besideTrafficLights = $derived(!row && areTrafficLightsVisible() && (getTabPosition() !== "left" || !isSidebarVisible() || isSidebarRail()));
+  const besideTrafficLights = $derived(!row && areTrafficLightsVisible() && (getTabPosition() !== "left" || !isSidebarVisible()));
+  // The rail holds the lights and the toggle: the toolbar keeps the history.
+  const railHoldsToggle = $derived(getTabPosition() === "left" && isSidebarVisible() && isSidebarRail());
 
   // The address text centers on its field: the room its trailing buttons take on the right (capture,
   // pinned extensions) is mirrored on the left, measured since that cluster grows and shrinks.
@@ -83,7 +85,7 @@
        the tabs, or beside the left sidebar, it holds their toggle too. Over a bottom strip, the history
        stays with the address: without one here, it goes down to the strip. -->
   {#if !row && !(navigationInStrip && isSidebarVisible())}
-    <NavControls show={!isSidebarVisible() || getTabPosition() === "left" ? "all" : isAddressInRightTabs() ? "toggle" : "history"} />
+    <NavControls show={railHoldsToggle ? "history" : !isSidebarVisible() || getTabPosition() === "left" ? "all" : isAddressInRightTabs() ? "toggle" : "history"} />
   {/if}
   {#if isAddressInPageToolbar()}
     <div class="address" bind:this={addressEl}><URLDisplay /></div>
@@ -129,13 +131,10 @@
     padding-top: 0;
   }
 
-  /* The sidebar header spreads its controls; the toolbar keeps them together on the left, in the capsule the
-     tab strip gives its tools. */
+  /* The sidebar header spreads its controls; the toolbar keeps them together at the page's left. */
   .page-toolbar > :global(.nav-controls) {
     flex: none;
     gap: 2px;
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
 
   /* Matches the sidebar header's reserve for the traffic lights. */
@@ -160,7 +159,7 @@
     top: calc(var(--content-inset) + (var(--page-toolbar-height) - var(--content-inset) - 32px) / 2);
     left: 50%;
     transform: translateX(-50%);
-    width: min(480px, 100% - 2 * 180px);
+    width: min(680px, 100% - 2 * 180px);
   }
 
   .row .address {

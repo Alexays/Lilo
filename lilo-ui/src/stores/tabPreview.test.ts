@@ -28,7 +28,7 @@ test("hover requests a preview after the delay; leaving first cancels it", async
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview(target("tab-a"), anchor);
-		mock.timers.tick(449);
+		mock.timers.tick(519);
 		assert.equal(previewRequests(posted).length, 0, "no request before the delay");
 		mock.timers.tick(1);
 		assert.deepEqual(previewRequests(posted).at(-1)?.payload, { tabId: "tab-a" });
@@ -67,12 +67,12 @@ test("only one request is in flight; the next hover waits for the reply", async 
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview(target("tab-a"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.equal(previewRequests(posted).length, 1);
 
 		store.clearTabPreview();
 		store.hoverTabPreview(target("tab-b"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.equal(previewRequests(posted).length, 1, "tab-b waits for tab-a's reply");
 
 		receive({ event: "tabPreviewReady", tabId: "tab-a", image: "data:image/jpeg;base64,AAA" });
@@ -95,12 +95,12 @@ test("a request whose reply never arrives stops blocking later hovers", async ()
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview(target("tab-a"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.equal(previewRequests(posted).length, 1);
 
 		store.clearTabPreview();
 		store.hoverTabPreview(target("tab-b"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.equal(previewRequests(posted).length, 1, "tab-b waits while tab-a's request is fresh");
 
 		// The held hover's refresh ticks retry once tab-a's request has expired.
@@ -119,7 +119,7 @@ test("re-hovering within the TTL reuses the cache; expiry and URL change re-requ
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview(target("tab-a"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		receive({ event: "tabPreviewReady", tabId: "tab-a", image: "data:image/jpeg;base64,AAA" });
 		store.clearTabPreview();
 
@@ -127,7 +127,7 @@ test("re-hovering within the TTL reuses the cache; expiry and URL change re-requ
 		// background refresh (stale-while-revalidate) whose reply swaps the visible image.
 		mock.timers.tick(10_000);
 		store.hoverTabPreview(target("tab-a"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.equal(store.getTabPreview()?.image, "data:image/jpeg;base64,AAA");
 		assert.equal(previewRequests(posted).length, 2);
 		receive({ event: "tabPreviewReady", tabId: "tab-a", image: "data:image/jpeg;base64,AA2" });
@@ -136,7 +136,7 @@ test("re-hovering within the TTL reuses the cache; expiry and URL change re-requ
 
 		// The tab navigated: the cached entry is stale even within the TTL.
 		store.hoverTabPreview(target("tab-a", "https://example.com/elsewhere"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.equal(previewRequests(posted).length, 3);
 		receive({ event: "tabPreviewReady", tabId: "tab-a", image: "data:image/jpeg;base64,BBB" });
 		store.clearTabPreview();
@@ -144,7 +144,7 @@ test("re-hovering within the TTL reuses the cache; expiry and URL change re-requ
 		// Past the TTL: re-request.
 		mock.timers.tick(31_000);
 		store.hoverTabPreview(target("tab-a", "https://example.com/elsewhere"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.equal(previewRequests(posted).length, 4);
 	} finally {
 		mock.timers.reset();
@@ -159,7 +159,7 @@ test("a held hover refreshes after the first cadence, then backs off", async () 
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview(target("tab-a"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		receive({ event: "tabPreviewReady", tabId: "tab-a", image: "data:image/jpeg;base64,AAA" });
 		assert.equal(previewRequests(posted).length, 1);
 
@@ -182,14 +182,14 @@ test("an absent image is cached as 'no preview': nothing shows and no re-request
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview(target("tab-a"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		receive({ event: "tabPreviewReady", tabId: "tab-a" });
 		assert.equal(store.getTabPreview(), null);
 		assert.equal(previewRequests(posted).length, 1);
 
 		store.clearTabPreview();
 		store.hoverTabPreview(target("tab-a"), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.equal(previewRequests(posted).length, 1, "the miss is cached for the TTL");
 	} finally {
 		mock.timers.reset();
@@ -204,7 +204,7 @@ test("a terminal waiting on a menu shows it and stays up while the pointer cross
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview(target("term", ""), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		const menu = {
 			lines: ["Do you want to proceed?", "1. Yes", "2. No"],
 			question: "Do you want to proceed?",
@@ -235,7 +235,7 @@ test("a terminal with nothing to answer hides as soon as the pointer leaves its 
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview(target("term", ""), anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		receive({ event: "tabPreviewReady", tabId: "term", lines: ["$ make", "Build complete"], question: "", choices: [] });
 		assert.deepEqual(store.getTabPreview()?.terminal?.lines, ["$ make", "Build complete"]);
 
@@ -280,7 +280,7 @@ test("a glance shows the live page once, stays up while the pointer is on the pa
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview({ ...target("mail"), glance: true }, anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.deepEqual(glances(), ["showTabGlance"]);
 		assert.equal(store.getTabPreview()?.glance, true);
 		mock.timers.tick(10_000);
@@ -311,7 +311,7 @@ test("a glance the host ends closes the card without asking it back", async () =
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview({ ...target("mail"), glance: true }, anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		receive({ event: "tabGlanceEnded" });
 		assert.equal(store.getTabPreview(), null);
 		assert.equal(posted.filter((m) => m.action === "hideTabGlance").length, 0);
@@ -329,7 +329,7 @@ test("with glance turned off, a saved tab gets the snapshot card", async () => {
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview({ ...target("mail"), glance: true }, anchor);
-		mock.timers.tick(450);
+		mock.timers.tick(520);
 		assert.equal(posted.filter((m) => m.action === "showTabGlance").length, 0);
 		assert.deepEqual(previewRequests(posted).at(-1)?.payload, { tabId: "mail" });
 	} finally {

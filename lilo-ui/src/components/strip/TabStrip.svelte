@@ -526,8 +526,8 @@
     height: calc(var(--top-strip-height) - var(--content-inset));
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 0 10px 0 12px;
+    gap: 4px;
+    padding: 0 8px;
     box-sizing: border-box;
     min-width: 0;
   }
@@ -537,19 +537,23 @@
     flex: none;
   }
 
-  /* The Space, the tools and the tabs are three groups, the same 12px apart. */
-  .tab-strip > :global(.space-chip),
-  .tools {
-    margin-right: 6px;
-  }
-
-  /* The buttons' own height, so a hovered one fills the capsule's ends. */
   .tools {
     flex: none;
     display: flex;
     align-items: center;
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    padding: 2px;
+    border-radius: var(--radius-md);
+    background: var(--bg-hover);
+  }
+
+  .tools :global(.nav-controls) {
+    gap: 0;
+  }
+
+  .tools :global(.nav-btn) {
+    width: 26px;
+    height: 26px;
+    border-radius: calc(var(--radius-md) - 2px);
   }
 
   .tools-separator {
@@ -559,9 +563,9 @@
     background: var(--separator);
   }
 
-  /* The Space stands 14px from the lights, as the toggle does in the sidebar header. */
+  /* The Space pill stands 10px after the lights (x 15, 52 wide). */
   .lights-spacer {
-    width: 67px;
+    width: 69px;
     flex: none;
   }
 
@@ -577,12 +581,12 @@
   }
 
   .divider {
-    width: 0.5px;
-    height: 18px;
+    width: 1px;
+    height: 16px;
     margin: 0 4px;
     flex: none;
     border-radius: var(--radius-chip);
-    background: var(--separator);
+    background: var(--border);
     transition: background-color var(--motion-duration-fast) ease, width var(--motion-duration-fast) var(--motion-ease-spring);
   }
 
