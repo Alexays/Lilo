@@ -44,7 +44,7 @@ test("the switcher lists recent tabs, previous one selected, with their Space an
 	await expect(options.nth(1)).toHaveAccessibleName(/Play · 2 min ago$/);
 	await expect(options.nth(2)).toHaveAccessibleName(/Work · 3 h ago$/);
 	await expect(options.nth(3)).toHaveAccessibleName(/^lilo, Work · terminal$/);
-	await expect(page.locator(".tab-switcher-detail")).toHaveText("Play · 2 min ago");
+	await expect(options.nth(1).locator(".tab-switcher-detail")).toHaveText("Play · 2 min ago");
 	await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
 	await expect(page.locator(".tab-switcher-live")).toHaveText("Zeta Chat, Play · 2 min ago");
 	await expect(page.getByText("Release Control to open")).toBeVisible();
@@ -127,8 +127,7 @@ test("a panel opening under a resting pointer keeps the keyboard's selection", a
 
 test("Settings sets the order Control-Tab walks tabs in", async ({ page }) => {
 	await bootChrome(page, initialWorld());
-	await send(page, { event: "openSettings" });
-	await page.locator(".ui-link-row").filter({ hasText: "Keyboard shortcuts" }).click();
+	await send(page, { event: "openShortcuts" });
 	await send(page, { event: "shortcutsLoaded", groups: [], controlTabOrder: "recent" });
 
 	const order = page.getByRole("radiogroup", { name: "Control-Tab switches tabs in" });
