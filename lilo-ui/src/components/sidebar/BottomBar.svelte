@@ -710,10 +710,8 @@
   </div>
 
   <div class="bottom-side end">
-    <!-- Shown for good while it is the only way to learn Spaces exist; past one, the bar reveals it on hover. -->
     <button
       class="bottom-btn"
-      class:reveal-on-hover={spaceBaseItems.length > 1}
       use:tooltip={t("bottomBar.newSpace")}
       aria-label={t("bottomBar.newSpace")}
       onclick={() => openAddEditor()}
@@ -760,15 +758,6 @@
       background var(--transition-fast),
       color var(--transition-fast),
       opacity var(--transition-fast);
-  }
-
-  .bottom-btn.reveal-on-hover {
-    opacity: 0;
-  }
-
-  .bottom-bar:hover .bottom-btn.reveal-on-hover,
-  .bottom-btn.reveal-on-hover:focus-visible {
-    opacity: 1;
   }
 
   .bottom-side {
@@ -989,14 +978,14 @@
 
   .space-icon-slot.space-drop-hover .space-slot-drop-guide {
     opacity: 1;
-    transform: scale(1.08);
+    transform: scale(1);
     background: var(--accent-tint-14);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--accent-ring);
   }
 
   .space-icon-slot.space-drop-hover .space-icon-btn {
     opacity: 1 !important;
-    transform: translateY(-1px) scale(1.08);
+    color: var(--text-primary);
   }
 
   .space-icon-slot.space-drop-absorbing .space-icon-btn {
