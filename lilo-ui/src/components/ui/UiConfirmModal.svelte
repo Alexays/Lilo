@@ -38,8 +38,8 @@
       {@render children?.()}
     {/if}
     {#snippet actions()}
-      <UiButton onclick={cancelAction}>{cancelLabel}</UiButton>
-      <UiButton variant="destructive" disabled={confirmDisabled} onclick={confirmAction}>{confirmLabel}</UiButton>
+      <UiButton size="md" onclick={cancelAction}>{cancelLabel}</UiButton>
+      <UiButton size="md" variant="danger" disabled={confirmDisabled} onclick={confirmAction}>{confirmLabel}</UiButton>
     {/snippet}
   </UiModal>
 {/if}

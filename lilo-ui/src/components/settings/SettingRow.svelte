@@ -291,7 +291,7 @@
       />
     {:else if id === "defaultBrowser"}
       {#if getDefaultBrowserStatus().isDefault}
-        <UiBadge tone="success">{t("settings.defaultBrowserActive")}</UiBadge>
+        <UiBadge dot="on">{t("settings.defaultBrowserActive")}</UiBadge>
       {:else}
         <UiButton variant="primary" onclick={() => settingsActions.setDefaultBrowser()}>
           {t("urlBar.defaultBrowserSet")}

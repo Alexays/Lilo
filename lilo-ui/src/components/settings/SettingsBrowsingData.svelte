@@ -137,7 +137,7 @@
   {/snippet}
   {#snippet actions()}
     <UiButton onclick={closeClearBrowsingData}>{t("common.cancel")}</UiButton>
-    <UiButton variant="destructive" busy={clearing} disabled={selected.length === 0} onclick={clear}>{t("common.clear")}</UiButton>
+    <UiButton variant="danger" busy={clearing} disabled={selected.length === 0} onclick={clear}>{t("common.clear")}</UiButton>
   {/snippet}
 </UiModal>
 

@@ -30,14 +30,14 @@
   height: 100%;
 }
 
-/* Tab/folder row action button, shared by TabItem and TabFolderItem. Global on purpose:
-   the dnd-preview clone renders outside the owning component (cf global.css preview rules). */
+/* Tab/folder row action button, shared by TabItem and TabFolderItem: `UiIconButton` at 20. Global on
+   purpose: the dnd-preview clone renders outside the owning component (cf global.css preview rules). */
 .action-btn {
   width: 20px;
   height: 20px;
   border: none;
-  background: var(--text-primary-tint-10);
-  color: var(--text-secondary);
+  background: transparent;
+  color: var(--text-muted);
   cursor: pointer;
   border-radius: var(--radius-sm);
   display: flex;
@@ -55,7 +55,7 @@
 }
 
 .action-btn:active {
-  background: var(--bg-active);
+  background: var(--bg-pressed);
 }
 
 .action-btn:focus-visible {
@@ -85,7 +85,7 @@
 }
 
 .hdr-ctl:active:not(:disabled) {
-  background: var(--bg-active);
+  background: var(--bg-pressed);
 }
 
 .hdr-ctl:focus-visible {
@@ -116,6 +116,115 @@
   line-height: 20px;
   text-align: center;
   white-space: nowrap;
+}
+
+/* In tooltips, buttons, toasts and hints. */
+.keycap.sm {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-4);
+  font-size: var(--font-size-2xs);
+  line-height: 16px;
+}
+
+/* A menu (more menu, split menu, context menu): under its trigger, or above it with `.up`. Its rows
+   are `.menu-item`; `.float-row` stays for popover rows that hold their own buttons. */
+.menu {
+  --pop-y: -6px;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  max-width: 280px;
+  padding: 6px;
+  border-radius: var(--radius-box);
+  animation: pop-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
+}
+
+.menu.up {
+  --pop-y: 6px;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--pop-y, -6px);
+    scale: 0.98;
+  }
+}
+
+@keyframes pop-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu {
+    animation: pop-fade var(--motion-duration-reduced) linear both !important;
+  }
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: 26px;
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-md);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* The pointer leads while it is over the menu: one highlighted row, never two. */
+.menu-item:not(:disabled):hover,
+.menu:not(:hover) .menu-item:focus-visible {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.menu-item:focus-visible {
+  outline: none;
+}
+
+.menu-shortcut {
+  margin-left: auto;
+  padding-left: var(--space-16);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.menu-item:not(:disabled):hover .menu-shortcut,
+.menu:not(:hover) .menu-item:focus-visible .menu-shortcut {
+  color: color-mix(in srgb, var(--accent-text) 75%, transparent);
+}
+
+.menu-item.danger {
+  color: var(--danger-text);
+}
+
+.menu-item.danger:not(:disabled):hover,
+.menu:not(:hover) .menu-item.danger:focus-visible {
+  background: var(--danger-hover);
+  color: var(--on-color);
+}
+
+.menu-item:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
+.menu-separator {
+  flex: none;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--separator);
 }
 
 /* Sidebar drop-zone animations, shared by the pinned and bookmarked empty states. */

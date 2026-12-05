@@ -19,7 +19,7 @@ type TooltipParams = string | {
 
 let injected = false;
 
-const DEFAULT_DELAY_MS = 400;
+const DEFAULT_DELAY_MS = 600;
 // Once a tip hides, the next one within this window shows at once: scanning a row of icons
 // reads like macOS instead of waiting on each one.
 const WARM_WINDOW_MS = 600;
@@ -98,25 +98,32 @@ function inject() {
   z-index: var(--z-tip);
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 2px;
-  padding: 4px 8px;
-  border-radius: var(--float-radius-tip);
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
   background: var(--float-surface);
-  box-shadow: var(--float-shadow);
+  box-shadow: var(--elev-2);
   color: var(--float-text);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
   font-family: inherit;
   line-height: 1.35;
+  white-space: nowrap;
   pointer-events: none;
   /* Its own width, not the room left before the window's edge: the boundary check moves it back in. */
   width: max-content;
-  max-width: 280px;
+  max-width: 320px;
   transform: translateX(-50%) translateY(calc(-100% - 6px));
-  animation: lilo-tt-in 120ms cubic-bezier(.22,1,.36,1) both;
+  animation: lilo-tt-in var(--motion-duration-fast) var(--motion-ease-standard) both;
+}
+.lilo-tooltip.lilo-tooltip-keyed {
+  padding-right: 4px;
 }
 .lilo-tooltip.lilo-tooltip-rich {
-  padding: 6px 9px;
+  padding: 6px 8px;
 }
 .lilo-tooltip.lilo-tooltip-right {
   transform: translateY(-50%);
@@ -136,7 +143,7 @@ function inject() {
 .lilo-tooltip-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 .lilo-tooltip-icon {
   width: 14px;
@@ -156,25 +163,12 @@ function inject() {
   line-height: 1;
 }
 .lilo-tooltip-title {
-  white-space: normal;
-  word-break: break-word;
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .lilo-tooltip-rich .lilo-tooltip-title {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-}
-.lilo-tooltip-shortcut {
-  flex-shrink: 0;
-  margin-left: 2px;
-  padding: 0 5px;
-  border-radius: var(--radius-xs);
-  background: var(--float-hover);
-  color: var(--float-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  font-weight: var(--font-weight-medium);
 }
 .lilo-tooltip-meta {
   display: flex;
@@ -189,7 +183,7 @@ function inject() {
   min-width: 0;
 }
 .lilo-tooltip-row:has(.lilo-tooltip-icon, .lilo-tooltip-text-icon) + .lilo-tooltip-meta {
-  padding-left: 21px;
+  padding-left: 20px;
 }
 .lilo-tooltip-subtitle {
   min-width: 0;
@@ -204,7 +198,7 @@ function inject() {
   content: "\\00B7  ";
 }
 .lilo-tooltip.lilo-tooltip-leaving {
-  animation: lilo-tt-out 100ms cubic-bezier(.4,0,.2,1) forwards;
+  animation: lilo-tt-out var(--motion-duration-fast) var(--motion-ease-standard) forwards;
 }
 .lilo-tooltip.lilo-tooltip-right.lilo-tooltip-leaving {
   animation-name: lilo-tt-right-out;
@@ -216,19 +210,19 @@ function inject() {
   animation-name: lilo-tt-bottom-out;
 }
 @keyframes lilo-tt-in {
-  from { opacity:0; transform:translateX(-50%) translateY(calc(-100% - 3px)); }
+  from { opacity:0; transform:translateX(-50%) translateY(calc(-100% - 4px)); }
 }
 @keyframes lilo-tt-right-in {
-  from { opacity:0; transform:translateY(-50%) translateX(-3px); }
+  from { opacity:0; transform:translateY(-50%) translateX(-2px); }
 }
 @keyframes lilo-tt-left-in {
-  from { opacity:0; transform:translateX(-100%) translateY(-50%) translateX(3px); }
+  from { opacity:0; transform:translateX(-100%) translateY(-50%) translateX(2px); }
 }
 @keyframes lilo-tt-bottom-in {
-  from { opacity:0; transform:translateX(-50%) translateY(3px); }
+  from { opacity:0; transform:translateX(-50%) translateY(4px); }
 }
 @keyframes lilo-tt-out {
-  to { opacity:0; transform:translateX(-50%) translateY(calc(-100% - 4px)); }
+  to { opacity:0; transform:translateX(-50%) translateY(calc(-100% - 6px)); }
 }
 @keyframes lilo-tt-right-out {
   to { opacity:0; transform:translateY(-50%) translateX(-2px); }
@@ -237,7 +231,7 @@ function inject() {
   to { opacity:0; transform:translateX(-100%) translateY(-50%) translateX(2px); }
 }
 @keyframes lilo-tt-bottom-out {
-  to { opacity:0; transform:translateX(-50%) translateY(4px); }
+  to { opacity:0; transform:translateX(-50%) translateY(6px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .lilo-tooltip, .lilo-tooltip.lilo-tooltip-leaving { animation: none; }
@@ -254,7 +248,7 @@ export function tooltip(node: HTMLElement, params: TooltipParams) {
 	let iconText = "";
 	let shortcut = "";
 	let delay = DEFAULT_DELAY_MS;
-	let placement: TooltipPlacement = "top";
+	let placement: TooltipPlacement = "bottom";
 	let disabled = false;
 	let anchor = "";
 	readParams(params);
@@ -283,7 +277,7 @@ export function tooltip(node: HTMLElement, params: TooltipParams) {
 		iconText = o.iconText ?? "";
 		shortcut = o.shortcut ?? "";
 		delay = o.delay ?? DEFAULT_DELAY_MS;
-		placement = o.placement ?? "top";
+		placement = o.placement ?? "bottom";
 		disabled = o.disabled ?? false;
 		anchor = o.anchor ?? "";
 	}
@@ -305,7 +299,7 @@ export function tooltip(node: HTMLElement, params: TooltipParams) {
 	}
 
 	function classForPlacement(p: TooltipPlacement = resolvedPlacement): string {
-		const base = subtitle || memory ? "lilo-tooltip lilo-tooltip-rich" : "lilo-tooltip";
+		const base = subtitle || memory ? "lilo-tooltip lilo-tooltip-rich" : shortcut ? "lilo-tooltip lilo-tooltip-keyed" : "lilo-tooltip";
 		return p === "right"
 			? `${base} lilo-tooltip-right`
 			: p === "left"
@@ -337,7 +331,7 @@ export function tooltip(node: HTMLElement, params: TooltipParams) {
 		rowEl.appendChild(titleEl);
 		if (shortcut) {
 			const shortcutEl = document.createElement("span");
-			shortcutEl.className = "lilo-tooltip-shortcut";
+			shortcutEl.className = "lilo-tooltip-shortcut keycap sm";
 			shortcutEl.textContent = shortcut;
 			rowEl.appendChild(shortcutEl);
 		}
@@ -382,6 +376,8 @@ export function tooltip(node: HTMLElement, params: TooltipParams) {
 			if (top < TOP_INSET || covered) {
 				resolvedPlacement = "bottom";
 			}
+		} else if (placement === "bottom" && rect.bottom + el.getBoundingClientRect().height + 6 > window.innerHeight - MARGIN) {
+			resolvedPlacement = "top";
 		}
 		const cls = classForPlacement();
 		const current = el.className.replace(/\s*lilo-tooltip-(leaving|instant)/g, "");
@@ -490,7 +486,7 @@ export function tooltip(node: HTMLElement, params: TooltipParams) {
 	};
 	node.addEventListener("mouseenter", enter);
 	node.addEventListener("mouseleave", leave);
-	node.addEventListener("click", leave);
+	node.addEventListener("pointerdown", controller.cancelAndHide);
 	node.addEventListener("dragstart", leave);
 	ensureGlobalTooltipListeners();
 	tooltipGlobalHandlers.add(globalHandlers);
@@ -522,7 +518,7 @@ export function tooltip(node: HTMLElement, params: TooltipParams) {
 			tooltipGlobalHandlers.delete(globalHandlers);
 			node.removeEventListener("mouseenter", enter);
 			node.removeEventListener("mouseleave", leave);
-			node.removeEventListener("click", leave);
+			node.removeEventListener("pointerdown", controller.cancelAndHide);
 			node.removeEventListener("dragstart", leave);
 			if (timer) clearTimeout(timer);
 			hideImmediately();

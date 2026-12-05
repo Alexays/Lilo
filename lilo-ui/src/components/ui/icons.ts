@@ -21,6 +21,7 @@ export const ICONS = {
   chevronRight: "M6 3.5L10.5 8 6 12.5",
   chevronLeft: "M10 3.5L5.5 8 10 12.5",
   chevronUp: "M3.5 10L8 5.5 12.5 10",
+  chevronUpDown: "M5 6.5l3-3 3 3M5 9.5l3 3 3-3",
   chevronDown: "M3.5 6L8 10.5 12.5 6",
   close: "M4 4l8 8M12 4l-8 8",
   plus: "M8 3v10M3 8h10",
