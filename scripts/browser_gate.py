@@ -3,13 +3,17 @@
 
     browser_gate.py check RUN_DIR BASELINE   exit 1 when a metric is over its value by more than its tolerance
     browser_gate.py accept RUN_DIR BASELINE  lower each value the run beat (the ratchet; a raise is a hand edit)
-    browser_gate.py quiet                    exit 1 when the Mac is too busy for its numbers to compare
+    browser_gate.py hold COMMAND...          run COMMAND in a quiet window: every build token of $STITCH_BUILD_SLOTS
+                                             held, then the load fallen; exit 1 when it never falls
 
 RUN_DIR holds startup.txt (bench_startup.sh's output) and tab-switch.txt (make tab-switch-bench's report).
 """
+import fcntl
 import os
 import re
+import subprocess
 import sys
+import time
 
 TAB_ROWS = {"live background tab": "tab.live", "hidden past trim": "tab.hidden", "discarded tab": "tab.discarded",
             "launch, 20 tabs": "tab.launch20"}
@@ -73,14 +77,31 @@ def accept(path, rows, metrics):
             file.write(f"{name}\t{min(value, run):g}\t{tolerance:g}\t{unit}\n")
 
 
-def main(argv):
-    if argv[1:] == ["quiet"]:
-        # Builds elsewhere on the Mac move startup by a fifth and wakeups by double: such a run measures them, not Lilo.
-        load, cores = os.getloadavg()[0], os.cpu_count() or 1
-        if load > cores / 8:
-            print(f"browser-gate: load average {load:.1f} on {cores} cores; run it on a quiet Mac", file=sys.stderr)
+def hold(command):
+    # Each lane build holds one token while it runs: taking them all lets running builds finish their jobs and
+    # starts no new one. The kernel frees them when this process ends, however it ends.
+    slots = os.environ.get("STITCH_BUILD_SLOTS")
+    tokens = sorted(os.listdir(f"{slots}/tokens"), key=int) if slots else []
+    held = [open(f"{slots}/tokens/{name}", "rb") for name in tokens]
+    for file in held:
+        fcntl.flock(file, fcntl.LOCK_EX)
+    start, cores = time.time(), os.cpu_count() or 1
+    # Builds move startup by a fifth and wakeups by double: a run beside them measures them, not Lilo.
+    while (load := os.getloadavg()[0]) > cores / 8:
+        if time.time() - start > 600:
+            print(f"browser-gate: load average still {load:.1f} on {cores} cores after 10 min", file=sys.stderr)
             return 1
-        return 0
+        time.sleep(5)
+    began = time.strftime("%H:%M:%S")
+    status = subprocess.call(command)
+    print(f"browser-gate: window {began} to {time.strftime('%H:%M:%S')}, {len(held)} tokens held, load {load:.1f}",
+          file=sys.stderr)
+    return status
+
+
+def main(argv):
+    if argv[1:2] == ["hold"] and argv[2:]:
+        return hold(argv[2:])
     if len(argv) != 4 or argv[1] not in ("check", "accept"):
         print(__doc__.strip(), file=sys.stderr)
         return 2

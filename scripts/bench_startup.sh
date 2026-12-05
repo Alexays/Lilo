@@ -1,6 +1,6 @@
 #!/bin/bash
 # Median startup marks of a Release Lilo on a throwaway home, onboarding pending then completed. Usage:
-# bench_startup.sh [runs=10] [--no-build] [--app PATH] [--tabs N] [--url URL] [--all] [--out DIR] [--variant NAME:[app=PATH] [VAR=value]...]
+# bench_startup.sh [runs=10] [--no-build | --build-only] [--app PATH] [--tabs N] [--url URL] [--all] [--out DIR] [--variant NAME:[app=PATH] [VAR=value]...]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -8,6 +8,7 @@ DERIVED="$ROOT/.derived.noindex/bench"
 APP="$DERIVED/Build/Products/Release/Lilo.app"
 RUNS=10
 BUILD=true
+BUILD_ONLY=false
 TABS=0
 URL=""
 ALL=false
@@ -16,6 +17,7 @@ VARIANTS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-build) BUILD=false ;;
+        --build-only) BUILD_ONLY=true ;;
         --app) APP="$2"; BUILD=false; shift ;;
         --tabs) TABS="$2"; shift ;;
         --url) URL="$2"; shift ;;
@@ -43,6 +45,7 @@ if $BUILD; then
         -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
         LILO_BUNDLE_ID_SUFFIX=.bench ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= ENABLE_HARDENED_RUNTIME=NO build >/dev/null
 fi
+! $BUILD_ONLY || exit 0
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/lilo-bench.XXXXXX")"
 SERVER_PID=""

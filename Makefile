@@ -806,10 +806,11 @@ perf-compare:
 perf-summary-test:
 	@python3 scripts/perf_summary_test.py -q
 
-## Gate the browser's speed and memory against scripts/browser_gate.tsv: startup, idle, tab switch, background pages (about 10 min, screen unlocked; RUNS=5)
-browser-gate:
-	@python3 scripts/browser_gate.py quiet && mkdir -p build/browser-gate && scripts/bench_startup.sh $(or $(RUNS),5) > build/browser-gate/startup.txt \
-		&& scripts/energy_idle_check.sh --no-build && $(MAKE) --no-print-directory tab-switch-bench OUT=build/browser-gate/tab-switch.txt >/dev/null \
+## Gate the browser's speed and memory against scripts/browser_gate.tsv: startup, idle, tab switch, background pages (about 10 min, screen unlocked; RUNS=5; measured with every build token of STITCH_BUILD_SLOTS held)
+browser-gate: test-build
+	@scripts/bench_startup.sh --build-only && mkdir -p build/browser-gate && python3 scripts/browser_gate.py hold sh -c \
+		'scripts/bench_startup.sh $(or $(RUNS),5) --no-build > build/browser-gate/startup.txt && scripts/energy_idle_check.sh --no-build \
+		&& $(MAKE) --no-print-directory tab-switch-bench OUT=build/browser-gate/tab-switch.txt >/dev/null' \
 		&& python3 scripts/browser_gate.py check build/browser-gate scripts/browser_gate.tsv
 
 ## Lower the gate's baseline to what the last make browser-gate run beat
