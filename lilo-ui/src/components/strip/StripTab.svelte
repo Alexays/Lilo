@@ -139,7 +139,6 @@
 
   /* Only a pill with a title queries its own width; an icon pill keeps its intrinsic width, which the strip's groups size on. */
   .strip-tab:not(.icon-only) {
-    min-width: 112px;
     container-type: inline-size;
   }
 

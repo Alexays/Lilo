@@ -123,7 +123,7 @@
   let spaceChipWidth = 0;
   // Today's inactive pills fold to their icon once their titles would go under FOLD_MIN_WIDTH.
   let folded = $state(false);
-  const FOLD_MIN_WIDTH = 96;
+  const FOLD_MIN_WIDTH = 112;
   const FOLDED_WIDTH = 32;
   const FOLDABLE = ".today-list > .strip-slot:not(.active, .icon-only):not(:has(> .strip-folder, > .strip-split, > .strip-conversation.active))";
 
@@ -638,7 +638,7 @@
   .strip-slot {
     display: flex;
     flex: 0 1 170px;
-    min-width: 96px;
+    min-width: 112px;
   }
 
   /* FOLDABLE in the script: an inactive tab or conversation pill, folded to its icon. */
