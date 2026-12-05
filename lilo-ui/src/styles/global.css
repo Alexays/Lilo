@@ -56,9 +56,9 @@
   /* An open folder's or stack's well. */
   --folder-well: rgba(255, 255, 255, 0.38);
 
-  --sidebar-width: 260px;
+  --sidebar-width: 256px;
   /* Mirrors MainWindowController.sidebarRailWidth. */
-  --sidebar-rail-width: 40px;
+  --sidebar-rail-width: 84px;
   --sidebar-bg: var(--bg-secondary);
   --sidebar-contrast: #1d1d1f;
   --content-inset: 8px;
@@ -330,12 +330,6 @@ html[data-tab-position='bottom'] {
   --tabs-left: var(--content-inset);
   --tabs-top: var(--page-toolbar-height);
   --tabs-bottom: var(--top-strip-height);
-}
-
-/* With no address over the page, its bar holds only the lights and the history: a title bar's height,
-   as MainWindowController.compactToolbarHeight. */
-html[data-tab-position='bottom']:not([data-address='page']) {
-  --page-toolbar-height: 36px;
 }
 
 /* Changing edge: only the tabs and the page toolbar move; the rest of the chrome swaps in place. */

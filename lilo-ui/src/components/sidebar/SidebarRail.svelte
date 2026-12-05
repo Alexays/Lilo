@@ -373,7 +373,7 @@
 
   .separator {
     flex: none;
-    width: 24px;
+    width: 56px;
     height: 1px;
     margin: 8px 0;
     background: var(--separator);
@@ -386,7 +386,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     overflow-y: auto;
     scrollbar-width: none;
   }
@@ -398,8 +398,8 @@
   .rail-item {
     position: relative;
     flex: none;
-    width: 30px;
-    height: 30px;
+    width: 56px;
+    height: 32px;
     padding: 0;
     border: 0;
     border-radius: var(--radius-md);
@@ -432,7 +432,7 @@
   .rail-item.active {
     background: var(--sidebar-sel);
     color: var(--text-primary);
-    box-shadow: inset 0 0 0 0.5px var(--sidebar-sel-ring);
+    box-shadow: var(--elev-1);
   }
 
   .icon {

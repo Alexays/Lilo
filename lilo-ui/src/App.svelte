@@ -126,7 +126,7 @@
   const sidebarMinWidth = $derived(getTabPosition() === "left" && !isAddressVisible() ? 215 : NARROW_SIDEBAR_WIDTH);
   // Finder's detent: a drag under this width folds the sidebar to its icon rail, and back past it unfolds it.
   const SIDEBAR_RAIL_THRESHOLD = 150;
-  const SIDEBAR_RAIL_WIDTH = 40;
+  const SIDEBAR_RAIL_WIDTH = 84;
   const SIDEBAR_MAX_WIDTH = 480;
 
   // What the resize handle reports to VoiceOver, read from the stylesheet when it takes focus.
@@ -142,7 +142,7 @@
     handleWidth = sidebarMinWidth;
     chromeActions.sidebarResized(sidebarMinWidth);
   });
-  let pendingSidebarWidth = 260;
+  let pendingSidebarWidth = 256;
 
   // A Space switch replaces the whole sidebar at once, whatever started it: VoiceOver says where it landed.
   let announcedSpaceId = "";
@@ -262,7 +262,7 @@
     const startX = e.clientX;
     const startWidth =
       parseInt(getComputedStyle(root).getPropertyValue("--sidebar-width")) ||
-      260;
+      256;
     // The rail keeps --sidebar-width at the width it unfolds to.
     const startRail = railShown;
 
@@ -469,7 +469,7 @@
         aria-valuemax={SIDEBAR_MAX_WIDTH}
         aria-valuenow={handleWidth || undefined}
         tabindex="0"
-        onfocus={() => (handleWidth = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width")) || 260)}
+        onfocus={() => (handleWidth = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width")) || 256)}
         onmousedown={startResize}
         onkeydown={resizeWithKeys}
       ></div>
