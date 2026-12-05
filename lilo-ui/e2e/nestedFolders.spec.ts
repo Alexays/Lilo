@@ -250,9 +250,8 @@ test("five levels fit a 200 px sidebar: each nests deeper, titles ellipsize, not
 		await expect(row).toBeVisible();
 		lefts.push((await row.boundingBox())!.x);
 	}
-	// The root's tinted block marks its first level, which sits at the block's 4px inset; deeper levels indent.
-	expect(lefts[1] - lefts[0]).toBeCloseTo(4, 0);
-	for (let level = 2; level < 5; level++) expect(lefts[level] - lefts[level - 1]).toBeCloseTo(12, 0);
+	// Each subfolder sits 6px in, in a deeper well.
+	for (let level = 1; level < 5; level++) expect(lefts[level] - lefts[level - 1]).toBeCloseTo(6, 0);
 
 	const sidebarRight = await page.locator(".sidebar").evaluate((el) => el.getBoundingClientRect().right);
 	const overflow = await pane(page).evaluate((root, right) => {

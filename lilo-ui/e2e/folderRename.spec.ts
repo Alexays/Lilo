@@ -12,7 +12,7 @@ const FOLDER = {
 };
 
 // The fake host has no folder model, so the folder is pushed as a plain state snapshot.
-async function bootWithFolder(page: Page) {
+async function bootWithFolder(page: Page, children: string[] = []) {
 	const world = initialWorld();
 	await bootChrome(page, world);
 	await page.evaluate(
@@ -28,7 +28,8 @@ async function bootWithFolder(page: Page) {
 			tabs: world.tabsBySpace[SPACE_1],
 			folders: [FOLDER],
 			treeItems: [
-				...world.treeItemsBySpace[SPACE_1],
+				...world.treeItemsBySpace[SPACE_1].map((item) =>
+					children.includes(item.itemId) ? { ...item, parentFolderId: FOLDER.id } : item),
 				treeItem(FOLDER.id, SPACE_1, 5, "unpinned", "folder"),
 			],
 		},
@@ -41,8 +42,8 @@ test("a folder name accepts spaces while renaming", async ({ page }) => {
 
 	await page.locator(".folder-row").hover();
 	// A click on the button still scaling in retries with other scroll alignments, which snap the pager to the next Space.
-	await expect(page.locator(".folder-row .action-btn").first()).toHaveCSS("transform", "none");
-	await page.locator(".folder-row .action-btn").first().click();
+	await expect(page.locator(".folder-row").getByRole("button", { name: "Edit folder" })).toHaveCSS("transform", "none");
+	await page.locator(".folder-row").getByRole("button", { name: "Edit folder" }).click();
 	const input = page.locator(".folder-title-input");
 	await expect(input).toBeFocused();
 
@@ -54,18 +55,21 @@ test("a folder name accepts spaces while renaming", async ({ page }) => {
 	await expect(page.locator(".folder-row")).not.toHaveClass(/collapsed/);
 });
 
-test("a folder's title lines up with the tab titles", async ({ page }) => {
-	await bootWithFolder(page);
+// An open folder's well groups its rows, so its first-level tabs sit flush: icons and titles in the header's columns.
+test("a folder's title lines up with its tabs' titles", async ({ page }) => {
+	await bootWithFolder(page, ["tab-gamma"]);
+	const child = '[data-dnd-item-id="folder-docs"] [data-tab-id="tab-gamma"]';
+	await page.locator(child).waitFor();
 
 	const folderTitle = (await page.locator(".folder-title").boundingBox())!;
-	const tabTitle = (await page.locator('.tab-list > [data-dnd-item-id="tab-beta"] .tab-title').boundingBox())!;
+	const tabTitle = (await page.locator(`${child} .tab-title`).boundingBox())!;
 	expect(folderTitle.x).toBeCloseTo(tabTitle.x, 0);
 
 	const center = async (selector: string) => {
 		const box = (await page.locator(selector).first().boundingBox())!;
 		return box.x + box.width / 2;
 	};
-	expect(await center(".folder-icon svg")).toBeCloseTo(await center('.tab-list > [data-dnd-item-id="tab-beta"] .tab-icon'), 0);
+	expect(await center(".folder-icon")).toBeCloseTo(await center(`${child} .tab-icon`), 0);
 });
 
 test("a folder's buttons are the size of a tab row's buttons", async ({ page }) => {
@@ -75,7 +79,7 @@ test("a folder's buttons are the size of a tab row's buttons", async ({ page }) 
 	const close = (await page.locator('[data-tab-id="tab-alpha"] .close-btn').boundingBox())!;
 	await page.locator(".folder-row").hover();
 	await expect(page.locator(".folder-actions")).toHaveCSS("opacity", "1");
-	const edit = (await page.locator(".folder-row .action-btn").first().boundingBox())!;
+	const edit = (await page.locator(".folder-row").getByRole("button", { name: "Edit folder" }).boundingBox())!;
 	expect([edit.width, edit.height]).toEqual([close.width, close.height]);
 
 	const glyph = (selector: string) => page.locator(selector).first().evaluate((svg) => ({
@@ -83,7 +87,7 @@ test("a folder's buttons are the size of a tab row's buttons", async ({ page }) 
 		strokes: [...new Set([...svg.querySelectorAll("[stroke-width]")].map((path) => path.getAttribute("stroke-width")))],
 	}));
 	const closeGlyph = await glyph('[data-tab-id="tab-alpha"] .close-btn svg');
-	expect(await glyph(".folder-row .action-btn svg")).toEqual(closeGlyph);
+	expect(await glyph(".folder-actions .ui-icon-button:first-child svg")).toEqual(closeGlyph);
 	expect(await glyph(".folder-row .delete-btn svg")).toEqual(closeGlyph);
 });
 
@@ -92,7 +96,7 @@ test("a folder's buttons stay shown while the keyboard is on them", async ({ pag
 	await page.locator(".folder-row").focus();
 
 	await page.keyboard.press("Tab");
-	const edit = page.locator(".folder-row .action-btn").first();
+	const edit = page.locator(".folder-row").getByRole("button", { name: "Edit folder" });
 	await expect(edit).toBeFocused();
 	await expect(page.locator(".folder-actions")).toHaveCSS("opacity", "1");
 	expect((await edit.boundingBox())!.width).toBeGreaterThan(0);

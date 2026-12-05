@@ -104,7 +104,8 @@
     if (!hovered && !popover?.contains(event.relatedTarget as Node | null)) onleave();
   }
 
-  // Up and Down walk the field and the rows; Return in the field opens the first match.
+  // Up and Down walk the field and the rows; Return in the field opens the first match. Caught on the way
+  // down, before the search field takes Escape and blurs, so the focus still goes back to the row.
   function handleKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -143,7 +144,7 @@
     onleave();
   }}
   onfocusout={handleFocusOut}
-  onkeydown={handleKeydown}
+  onkeydowncapture={handleKeydown}
   {@attach dismissable({ onDismiss: onclose, returnFocus: anchor })}
 >
   <UiSearchField value={query} onchange={(value) => (query = value)} placeholder={t("tabFolder.searchFolder", { name })} ariaLabel={t("tabFolder.searchFolder", { name })} />
