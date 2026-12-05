@@ -664,7 +664,7 @@ enum AgentStitch {
                 var move = unsafe pointer(STITCH_INPUT_KIND_POINTER_MOVE, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t), modifiers: modifiers)
                 unsafe move.buttons = 1
                 unsafe send(view, move)
-                try? await Task.sleep(for: .milliseconds(16))
+                _ = try? await stitch.page("frame")
             }
             unsafe send(view, press(STITCH_INPUT_KIND_POINTER_UP, end, button: 0, buttons: 0, clicks: 1, modifiers: modifiers))
             reply = "Dragged from (\(Int(start.x)), \(Int(start.y))) to (\(Int(end.x)), \(Int(end.y)))"

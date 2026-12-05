@@ -59,11 +59,12 @@ enum AgentInput {
             } else {
                 send(mouse(.leftMouseDragged, webView, point), to: webView)
                 // The page's dragstart handler runs in its process: the drag pasteboard changing is the news.
-                // A user's drag elsewhere during these 160 ms would read the same; rare, and only this drag is affected.
+                // A user's drag elsewhere during these ten frames would read the same; rare, and only this drag is affected.
                 if pasteboard.changeCount != before { drag.begin(at: point) }
             }
             AgentCursorView.show(in: webView, at: point)
-            try? await Task.sleep(for: .milliseconds(16))
+            _ = try? await webView.callAsyncJavaScript(
+                "await new Promise(done => { requestAnimationFrame(() => done()); setTimeout(done, 100) })", arguments: [:], in: nil, contentWorld: world)
         }
         if drag.started {
             // WebKit answers a drag update with what the page decided at the one before: the last one is heard first.

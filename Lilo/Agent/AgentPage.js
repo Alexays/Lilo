@@ -699,9 +699,11 @@
     return { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height, ...viewport }
   }
   const captureRestore = ({ x, y }) => instantScroll(x, y)
+  // The page's next frame paces synthetic input at the screen's rate; the timeout covers a page that is not painted.
+  const frame = () => new Promise(done => { requestAnimationFrame(() => done()); setTimeout(done, 100) })
 
   window.__liloAgent = {
     prefix: () => prefix, readPage, find, hitAt, focusedField, waitFor, text, setValue, rect, scrollState, scrollBy, dropFile, act, locate, resolveTarget, focusedSecret,
-    request, consequential, captureScroll, captureBox, captureRestore, snapshot, delta
+    request, consequential, captureScroll, captureBox, captureRestore, snapshot, delta, frame
   }
 })()

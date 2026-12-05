@@ -119,7 +119,8 @@ enum AppIconPreference {
         tile.contentView = view
         tile.display()
         let start = CACurrentMediaTime()
-        swapTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { _ in
+        // The Dock is on the main screen: the swap draws at that screen's rate.
+        swapTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 1)), repeats: true) { _ in
             MainActor.assumeIsolated {
                 let tile = NSApp.dockTile
                 let progress = (CACurrentMediaTime() - start) / DockIconSwapView.duration
