@@ -8,7 +8,7 @@ The redesign's tokens, components and screens, with exact metrics. Board copy is
 - [DESIGN.md](DESIGN.md) keeps the cross-screen rules (landmarks, surface families, button order, copy). Where the two differ, this document wins.
 - Tokens only. Colors, radii, font sizes, durations and shadows are always tokens (`lilo-ui/src/styles/global.css`, `utilities.css`); `styles/tokens.test.ts` enforces most of it. Spacing uses `--space-*` where a step exists, px otherwise. Heights with no token are written in px and listed here.
 - Every value is in CSS px. "Snap" means a board value that is off the scale and takes the token named instead.
-- A token marked "to add" in section 2.4 does not exist yet: the integrator adds it to `global.css` before an area uses it. Until then, do not inline its value.
+- The tokens of section 2.4 exist in `global.css`; the "(to add)" marks in the tables name new ones.
 - Restyle what exists. A board element Lilo lacks is built only if small and clearly intended; otherwise it is in "Not built yet" (section 16).
 
 ## 1. Principles
@@ -86,7 +86,7 @@ Rules:
 
 ### 2.4 Tokens to add or change
 
-The integrator adds these to `global.css` (light in `:root`, dark in the dark block). Areas do not edit `global.css`.
+The color tokens below are in `global.css`. The widths and the `sidebarTheme.ts` changes belong to the Window and sidebar area. Areas do not otherwise edit `global.css`; removing a replaced token once unused is part of the area that last uses it.
 
 | Token | Dark | Light | Its one role |
 |---|---|---|---|

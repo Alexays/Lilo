@@ -29,11 +29,13 @@
   --group-box-bg: rgba(0, 0, 0, 0.035);
 
   --danger: #ef4444;
-  --danger-text: #a11f15;
+  --danger-text: #b91c1c;
+  --danger-hover: #dc2626;
   /* The light theme's danger text in both themes: the base the error surfaces tint from. */
   --danger-deep: #b42318;
   /* A program or page waiting on the user. */
-  --attention: #ffb547;
+  --attention: #ff9f0a;
+  --attention-text: #9a5800;
   --success: #15803d;
   --success-text: #166534;
   --agents: #6a56ee;
@@ -44,7 +46,15 @@
 
   /* Keyboard focus ring: use with `outline-offset: -2px` on rows that clip their painting
      (overflow: hidden / contain: paint) so the ring stays inside the box. */
-  --focus-outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  /* Violet strokes and thin indicators: focus ring, caret, spinner arc, insertion and load bars. */
+  --accent-ring: #6e5bef;
+  --focus-outline: 2px solid color-mix(in srgb, var(--accent-ring) 65%, transparent);
+  /* Pressed state of a transparent control or row. */
+  --bg-pressed: rgba(0, 0, 0, 0.07);
+  /* The one scrim under a modal, the command bar, the switcher and sheets. */
+  --backdrop-dim: rgba(24, 24, 40, 0.16);
+  /* An open folder's or stack's well. */
+  --folder-well: rgba(255, 255, 255, 0.38);
 
   --sidebar-width: 260px;
   /* Mirrors MainWindowController.sidebarRailWidth. */
@@ -221,7 +231,12 @@
     --text-muted: #8c8c96;
     --text-faint: #5c5c66;
 
-    --danger-text: #fbaaaa;
+    --danger-text: #f87171;
+    --attention-text: #ffb547;
+    --accent-ring: #8b7cf6;
+    --bg-pressed: rgba(255, 255, 255, 0.085);
+    --backdrop-dim: rgba(0, 0, 0, 0.42);
+    --folder-well: rgba(0, 0, 0, 0.17);
     --code-keyword: #fc5fa3;
     --code-string: #fc6a5d;
     --code-number: #d0bf69;
@@ -404,8 +419,6 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
     /* Mixed again here: inherited from :root, they would keep the app's default accent. */
     --accent-ink: color-mix(in srgb, var(--sidebar-accent) 70%, var(--sidebar-contrast));
     --accent-tint-14: color-mix(in srgb, var(--sidebar-accent) 14%, transparent);
-    /* Opaque: the translucent :root ring all but vanishes on the Space color. */
-    --focus-outline: 2px solid var(--accent);
     --danger: var(--sidebar-danger);
     --sidebar-right-pad: 8px;
 }
@@ -428,7 +441,6 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   --accent-hover: var(--sidebar-accent-hover);
   --accent-text: var(--sidebar-accent-text);
   --accent-ink: var(--float-accent-ink);
-  --focus-outline: 2px solid var(--accent);
 }
 
 /* Every tip, card and popover. Resets the palette the sidebar tints, since it floats above it. */
