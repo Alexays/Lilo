@@ -104,12 +104,10 @@ test("the onboarding's Your Lilo screen sets the current Space's color and mater
 	await page.getByRole("radiogroup", { name: "Material" }).getByRole("radio", { name: "Glass" }).click();
 	await expect.poll(() => lastCommand(page, "updateSpace")).toEqual({ id: "space-home", material: "glass" });
 
-	// The sliders sit under the Color row, the color named under its label.
-	await expect(source(page, "Pick")).toHaveAttribute("aria-checked", "true");
-	await expect(page.locator(".ob-text small").first()).toHaveText("Custom color");
-
-	// The color is the user's here too, sent at once.
-	await hue(page).fill("30");
-	await expect.poll(() => lastCommand(page, "updateSpace")).toMatchObject({ id: "space-home", color: expect.any(String) });
+	// A swatch sets the color at once and keeps the time of day following it.
+	const coral = source(page, "Coral");
+	await expect(coral).toHaveAttribute("aria-checked", "false");
+	await coral.click();
+	await expect.poll(() => lastCommand(page, "updateSpace")).toMatchObject({ id: "space-home", color: expect.any(String), colorMode: "time" });
 	expect((await lastCommand(page, "updateSpace"))?.color).not.toBe("#5865f2");
 });

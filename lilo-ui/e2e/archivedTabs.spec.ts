@@ -7,7 +7,7 @@ for (const position of ["left", "right", "top", "bottom"] as const) {
 		await page.setViewportSize({ width: 1000, height: 600 });
 		const strip = position === "top" || position === "bottom";
 		await bootChrome(page, { ...initialWorld(), sidebarWidth: 200, tabPosition: position }, strip ? ".tab-strip" : undefined);
-		await page.evaluate(() => window.__lilo!.receive({
+		const sendArchived = () => page.evaluate(() => window.__lilo!.receive({
 			event: "archivedTabs",
 			tabs: Array.from({ length: 26 }, (_, index) => ({
 				id: `archived-${index}`,
@@ -17,6 +17,7 @@ for (const position of ["left", "right", "top", "bottom"] as const) {
 			})),
 			favicons: {},
 		}));
+		await sendArchived();
 
 		const button = page.getByRole("button", { name: strip ? "26 recently archived tabs" : "Downloads and archived tabs" });
 		await button.click();
@@ -39,8 +40,10 @@ for (const position of ["left", "right", "top", "bottom"] as const) {
 		await button.click();
 		await menu.getByRole("menuitem", { name: "Show all archived tabs" }).click();
 		await expect(menu).toHaveCount(0);
-		await expect(page.locator(".scope-token")).toHaveText("Archived");
-		await expect(page.locator(".command-bar-input")).toHaveValue("");
+		await expect(page.locator(".command-bar-input")).toHaveValue("<");
+		await expect.poll(async () => (await sentCommands(page)).some((command) => command.action === "loadArchivedTabs")).toBe(true);
+		await sendArchived();
+		await expect(page.getByRole("option", { name: /Archived page 1\b/ })).toBeVisible();
 	});
 }
 

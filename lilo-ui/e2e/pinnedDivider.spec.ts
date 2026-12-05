@@ -120,7 +120,7 @@ test("the divider's sort and group button opens the tab list menu for its Space"
 	expect(menu?.payload.spaceId).toBe(SPACE_1);
 });
 
-test("the divider's search button opens the command bar in the Tabs scope", async ({ page }) => {
+test("the divider's search button opens the command bar on the tabs prefix", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.locator('.tab-list [data-tab-id="tab-alpha"]').hover();
 	const search = page.getByRole("button", { name: "Search tabs" });
@@ -128,5 +128,5 @@ test("the divider's search button opens the command bar in the Tabs scope", asyn
 	await search.click();
 
 	await expect(page.locator(".command-bar")).toBeVisible();
-	await expect(page.locator(".scope-token")).toHaveText("Tabs");
+	await expect(page.locator(".command-bar-input")).toHaveValue("@");
 });
