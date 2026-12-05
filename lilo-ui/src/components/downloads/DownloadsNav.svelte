@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { t } from "../../lib/i18n/state.svelte";
+  import { downloadActions } from "../../lib/bridge/actions";
   import SectionNavPanel from "../ui/SectionNavPanel.svelte";
   import UiSearchField from "../ui/UiSearchField.svelte";
   import { closePageShell, isDownloadsVisible } from "../../stores/panels.svelte";
@@ -23,6 +24,10 @@
       id: "views",
       sections: [{ id: "all", label: t("downloadsPanel.allDownloads"), icon: "tray" as const, count: getPageDownloads().length }],
     },
+    {
+      id: "folder",
+      sections: [{ id: "folder", label: t("downloadsPanel.showFolder"), icon: "folder" as const }],
+    },
   ]);
 
 </script>
@@ -32,7 +37,7 @@
   ariaLabel={t("downloadsPanel.navLabel")}
   {groups}
   activeId={getDownloadsQuery().trim() ? null : "all"}
-  onSelect={() => setDownloadsQuery("")}
+  onSelect={(id) => (id === "folder" ? downloadActions.showFolder() : setDownloadsQuery(""))}
   onclose={closePageShell}
   {compact}
 >

@@ -15,7 +15,6 @@
   import { acknowledgeWhatsNew, type WhatsNewRequest } from "../../stores/whatsNew.svelte";
   import UiButton from "../ui/UiButton.svelte";
   import UiModal from "../ui/UiModal.svelte";
-  import Fleuron from "../onboarding/Fleuron.svelte";
   import ReleaseMedia from "./ReleaseMedia.svelte";
   import WhatsNewArt from "./WhatsNewArt.svelte";
 
@@ -50,66 +49,61 @@
 
 {#snippet visual(highlight: ReleaseEditorialCopy["highlights"][number])}
   {#if highlight.media}
-    <div class="release-visual"><ReleaseMedia media={highlight.media} label={highlight.title} /></div>
+    <div class="release-visual film"><ReleaseMedia media={highlight.media} label={highlight.title} /></div>
   {:else if highlight.illustration}
     <div class="release-visual"><WhatsNewArt kind={highlight.illustration} /></div>
   {/if}
 {/snippet}
 
 {#if shown}
-  <UiModal zone="whats-new" width={720} scrolls oncancel={onclose} ondefault={onclose} onbackdrop={onclose}>
+  <UiModal zone="whats-new" width={680} oncancel={onclose} ondefault={onclose} onbackdrop={onclose}>
     {#snippet children(titleId)}
-      <header class="release-header">
-        <div class="release-icon reveal"><Fleuron size={40} /></div>
-        <p class="release-meta reveal" style:--i={1}>
-          <span class="release-version">{t("whatsNew.version", { version: request.version })}</span>{#if date}<span class="release-dot" aria-hidden="true">·</span>{date}{/if}
-        </p>
-        <h2 id={titleId} class="reveal" style:--i={1}>{editorial?.headline ?? t("whatsNew.title")}</h2>
-        <p class="release-intro reveal" style:--i={2}>{editorial?.description ?? t("whatsNew.description")}</p>
-      </header>
-
-      {#if editorial}
-        {@const [hero, ...rest] = editorial.highlights}
-        <article class="release-highlight release-hero reveal" class:drawn={!hero.media && hero.illustration} style:--i={3}>
-          {@render visual(hero)}
-          <h3>{hero.title}</h3>
-          <p>{hero.description}</p>
-        </article>
-        {#if rest.length}
-          <div class="release-highlights">
-            {#each rest as highlight, index (index)}
-              <article class="release-highlight reveal" style:--i={4 + index}>
-                {@render visual(highlight)}
-                <h3>{highlight.title}</h3>
-                <p>{highlight.description}</p>
-              </article>
-            {/each}
-          </div>
+      <div class="release">
+        {#if editorial && (editorial.highlights[0].media || editorial.highlights[0].illustration)}
+          <div class="release-hero">{@render visual(editorial.highlights[0])}</div>
         {/if}
-      {/if}
+        <div class="release-body">
+          <p class="release-meta">
+            <span class="release-version">{t("whatsNew.version", { version: request.version })}</span>{#if date}<span class="release-dot" aria-hidden="true">·</span>{date}{/if}
+          </p>
+          <h2 id={titleId}>{editorial?.headline ?? t("whatsNew.title")}</h2>
+          <p class="release-intro">{editorial?.description ?? t("whatsNew.description")}</p>
 
-      {#if count}
-        <details class="release-notes reveal" style:--i={editorial ? 6 : 3} open={!editorial}>
-          <summary>
-            {t("whatsNew.allChanges")} <span class="release-count">· {t("whatsNew.changes", { count })}</span>
-            <svg class="release-chevron" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 6.5 5 3 8.5" /></svg>
-          </summary>
-          <p class="release-source">{t("whatsNew.originalNotes")}</p>
-          {#each groups as group, index (index)}
-            <section class="release-group">
-              <h3>
-                <span class="release-badge {group.kind}" aria-hidden="true">
-                  <svg viewBox="0 0 12 12"><path d={KIND_ICONS[group.kind]} /></svg>
-                </span>
-                {t(`whatsNew.kinds.${group.kind}`)}
-              </h3>
-              <ul>{#each group.entries as entry, entryIndex (entryIndex)}<li>{entry}</li>{/each}</ul>
-            </section>
-          {/each}
-        </details>
-      {:else}
-        <p class="release-unavailable">{t("whatsNew.unavailable")}</p>
-      {/if}
+          {#if editorial}
+            <div class="release-highlights">
+              {#each editorial.highlights as highlight, index (index)}
+                <article class="release-highlight">
+                  <h3>{highlight.title}</h3>
+                  <p>{highlight.description}</p>
+                </article>
+              {/each}
+            </div>
+          {/if}
+
+          {#if count}
+            <details class="release-notes" open={!editorial}>
+              <summary>
+                <svg class="release-chevron" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5l-3 3" /></svg>
+                {t("whatsNew.allChanges")} <span class="release-count">{t("whatsNew.changes", { count })}</span>
+              </summary>
+              <p class="release-source">{t("whatsNew.originalNotes")}</p>
+              {#each groups as group, index (index)}
+                <section class="release-group">
+                  <h3>
+                    <span class="release-badge {group.kind}" aria-hidden="true">
+                      <svg viewBox="0 0 12 12"><path d={KIND_ICONS[group.kind]} /></svg>
+                    </span>
+                    {t(`whatsNew.kinds.${group.kind}`)}
+                  </h3>
+                  <ul>{#each group.entries as entry, entryIndex (entryIndex)}<li>{entry}</li>{/each}</ul>
+                </section>
+              {/each}
+            </details>
+          {:else}
+            <p class="release-unavailable">{t("whatsNew.unavailable")}</p>
+          {/if}
+        </div>
+      </div>
     {/snippet}
     {#snippet leading()}<span class="release-reopen">{t("whatsNew.reopen")}</span>{/snippet}
     {#snippet actions()}<UiButton variant="primary" onclick={onclose}>{t("whatsNew.continue")}</UiButton>{/snippet}
@@ -117,50 +111,43 @@
 {/if}
 
 <style>
-  .release-header { text-align: center; padding-top: var(--space-8); }
-  .release-icon { display: grid; place-items: center; width: 64px; height: 64px; margin: 0 auto var(--space-12); border-radius: var(--radius-xl); background: var(--bg-elevated); box-shadow: var(--shadow-sm), 0 0 0 0.5px var(--separator); }
-  .release-meta { margin: 0; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
-  .release-version { color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
+  /* Full bleed inside the modal body, whose own padding it cancels. */
+  .release { margin: calc(-1 * var(--space-20)) calc(-1 * var(--space-20)) 0; }
+  .release-hero { display: grid; place-items: center; height: 200px; padding: var(--space-16); background: var(--bg-secondary); box-shadow: inset 0 -1px 0 var(--separator); }
+  .release-visual { position: relative; height: 100%; aspect-ratio: 128 / 90; overflow: hidden; border-radius: var(--radius-md); }
+  .release-visual.film { aspect-ratio: 16 / 9; background: var(--bg-hover); }
+  .release-visual.film::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--separator); pointer-events: none; }
+  .release-body { padding: var(--space-24) 28px var(--space-8); }
+  .release-meta { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+  .release-version { color: var(--accent-ink); font-weight: var(--font-weight-medium); }
   .release-dot { margin: 0 var(--space-6); }
-  h2 { margin: var(--space-6) 0; font-size: var(--font-size-headline); line-height: 1.15; font-weight: var(--font-weight-bold); letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
-  .release-intro { max-width: 30em; margin: 0 auto; color: var(--text-secondary); font-size: var(--font-size-body-lg); line-height: 1.45; text-wrap: balance; }
+  h2 { margin: var(--space-6) 0 var(--space-6); font-size: var(--font-size-3xl); line-height: 1.2; font-weight: var(--font-weight-semibold); letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
+  .release-intro { margin: 0; color: var(--text-muted); font-size: var(--font-size-md); line-height: 1.5; text-wrap: pretty; }
 
-  .release-visual { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-box); background: var(--bg-hover); }
-  .release-visual::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 0.5px var(--separator); pointer-events: none; }
-  .release-hero { margin-top: var(--space-24); }
-  .release-hero .release-visual { border-radius: var(--radius-lg); }
-  .release-hero h3 { margin: var(--space-16) 0 var(--space-4); font-size: var(--font-size-modal); letter-spacing: -0.01em; }
-  .release-hero p { max-width: 36em; font-size: var(--font-size-md); }
-  /* A drawing is a small sketch: beside the text at the size the other highlights give it, films keep the full width. */
-  .release-hero.drawn { display: grid; grid-template-columns: 240px 1fr; grid-template-rows: 1fr auto auto 1fr; column-gap: var(--space-24); }
-  .release-hero.drawn .release-visual { grid-row: 1 / -1; }
-  .release-hero.drawn h3 { grid-row: 2; margin-top: 0; }
-  .release-hero.drawn p { grid-row: 3; }
-  .release-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-24); margin-top: var(--space-24); }
-  .release-highlight h3 { margin: var(--space-12) 0 var(--space-2); }
-  .release-highlight p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: 1.5; }
+  .release-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-12); margin-top: var(--space-16); }
+  .release-highlight { padding: 14px; border-radius: var(--radius-box); background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--separator); }
+  .release-highlight h3 { margin: 0 0 var(--space-4); }
+  .release-highlight p { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); line-height: 1.45; }
   h3 { margin: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); line-height: 1.3; }
 
-  .release-notes { margin-top: var(--space-24); border-top: 0.5px solid var(--separator); }
-  summary { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-12) 0 var(--space-4); cursor: pointer; font-weight: var(--font-weight-semibold); list-style: none; border-radius: var(--radius-xs); }
+  .release-notes { margin-top: var(--space-16); }
+  summary { display: inline-flex; align-items: center; gap: var(--space-6); padding: var(--space-4) 0; color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); cursor: pointer; list-style: none; border-radius: var(--radius-xs); }
+  summary:hover { color: var(--text-primary); }
   summary::-webkit-details-marker { display: none; }
   summary:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
-  .release-count { color: var(--text-secondary); font-weight: var(--font-weight-regular); }
-  .release-chevron { width: 10px; height: 10px; margin-left: auto; fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--motion-duration-normal) var(--motion-ease-standard); }
+  .release-count { color: var(--text-muted); font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
+  .release-chevron { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--motion-duration-normal) var(--motion-ease-spring); }
   .release-notes[open] .release-chevron { transform: rotate(90deg); }
-  .release-source { margin: 0 0 var(--space-4); color: var(--text-secondary); font-size: var(--font-size-sm); }
+  .release-source { margin: var(--space-4) 0; color: var(--text-muted); font-size: var(--font-size-sm); }
   .release-group h3 { display: flex; align-items: center; gap: var(--space-8); margin: var(--space-16) 0 var(--space-8); color: var(--text-secondary); font-size: var(--font-size-sm); }
-  .release-badge { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-text); }
-  .release-badge.Fixed { background: var(--success); color: var(--on-color); }
-  .release-badge.Breaking { background: var(--danger-deep); color: var(--on-color); }
+  .release-badge { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text-secondary); }
+  .release-badge.Breaking { color: var(--danger-text); }
   .release-badge svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-  ul { margin: 0; padding: 0; list-style: none; border-radius: var(--radius-md); background: var(--bg-hover); }
-  li { padding: var(--space-8) var(--space-12); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
-  li + li { border-top: 0.5px solid var(--separator); }
-  .release-unavailable { margin: var(--space-16) 0 0; color: var(--text-secondary); text-align: center; }
-  .release-reopen { flex: 1; min-width: 120px; line-height: 1.4; }
+  ul { margin: 0; padding: 0; list-style: none; border-radius: var(--radius-box); background: var(--group-box-bg); box-shadow: inset 0 0 0 1px var(--separator); }
+  li { padding: 11px 14px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+  li + li { border-top: 1px solid var(--separator); }
+  .release-unavailable { margin: var(--space-16) 0 0; color: var(--text-muted); }
+  .release-reopen { flex: 1; min-width: 120px; padding-left: var(--space-8); color: var(--text-muted); font-size: var(--font-size-sm); line-height: 1.4; }
 
-  .reveal { animation: release-rise 520ms var(--motion-ease-organic) both; animation-delay: calc(80ms + var(--i, 0) * 60ms); }
-  @keyframes release-rise { from { opacity: 0; transform: translateY(10px); } }
-  @media (prefers-reduced-motion: reduce) { .reveal { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .release-chevron { transition: none; } }
 </style>

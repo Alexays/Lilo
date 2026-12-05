@@ -12,7 +12,7 @@
     eyebrow?: string;
     title: string;
     description?: string;
-    /** A short count or note at the right of the title. */
+    /** A short count or note right after the title. */
     note?: string;
     /** The screen's commands, at the header's end. */
     actions?: Snippet;
@@ -137,28 +137,22 @@
   }
 
   .with-nav .ui-shell-frame-scroll {
-    padding: 0 var(--space-32) var(--space-32);
+    padding: 0 var(--space-32) 56px;
   }
 
-  .with-nav .ui-shell-frame-header {
-    padding-top: var(--space-24);
-  }
-
-  .with-nav .ui-shell-frame-header,
-  .with-nav .ui-shell-frame-main {
-    max-width: 760px;
-    margin-inline: auto;
-  }
 
   .ui-shell-frame-scroll {
     height: 100%;
     overflow-y: auto;
-    padding: 0 40px 40px;
+    padding: 0 40px 56px;
   }
 
+  /* A screen narrower than a page list (a Settings section) sets its own column width. */
   .ui-shell-frame-header,
   .ui-shell-frame-main {
     width: 100%;
+    max-width: var(--shell-column-width, 760px);
+    margin-inline: auto;
   }
 
   .ui-shell-frame-header {
@@ -167,8 +161,9 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin-bottom: 12px;
+    gap: 10px;
+    min-height: 28px;
+    margin-bottom: 8px;
     padding: 28px 0 8px;
     background: var(--shell-bg);
   }
@@ -230,25 +225,25 @@
     font-size: var(--font-size-2xl);
     line-height: 1.2;
     font-weight: var(--font-weight-semibold);
+    letter-spacing: -0.015em;
   }
 
   .ui-shell-frame-note {
-    flex: none;
-    max-width: 50%;
-    margin: 0 0 0 auto;
+    min-width: 0;
+    margin: 4px 0 0;
+    overflow: hidden;
     color: var(--text-muted);
     font-size: var(--font-size-sm);
-    text-align: right;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .ui-shell-frame-actions {
     flex: none;
     display: flex;
+    gap: var(--space-8);
     margin-left: auto;
-  }
-
-  .ui-shell-frame-note + .ui-shell-frame-actions {
-    margin-left: 4px;
   }
 
   .ui-shell-frame-description {

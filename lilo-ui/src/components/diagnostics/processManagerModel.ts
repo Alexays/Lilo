@@ -14,13 +14,6 @@ interface TabUsage {
 	unresponsive: boolean;
 }
 
-interface MemorySegment {
-	/** Tab id, or "others" / "system". */
-	id: string;
-	label: string | null;
-	bytes: number;
-}
-
 interface ProcessOverview {
 	totalBytes: number;
 	cpuPercent: number;
@@ -29,12 +22,9 @@ interface ProcessOverview {
 	/** Network, GPU, model, provisional and tab-less content processes. */
 	system: BridgeProcessInfo[];
 	systemBytes: number;
-	segments: MemorySegment[];
 	reclaimableTabCount: number;
 	reclaimableBytes: number;
 }
-
-const NAMED_SEGMENTS = 3;
 
 function isHiddenAndIdle(tab: BridgeProcessTabInfo): boolean {
 	return (
@@ -79,21 +69,12 @@ export function processOverview(snapshot: BridgeProcessSnapshot | null): Process
 	tabs.sort((a, b) => Number(b.unresponsive) - Number(a.unresponsive) || b.bytes - a.bytes);
 	system.sort((a, b) => (b.metrics?.residentSizeBytes ?? 0) - (a.metrics?.residentSizeBytes ?? 0));
 
-	const byMemory = tabs.toSorted((a, b) => b.bytes - a.bytes);
-	const segments: MemorySegment[] = byMemory
-		.slice(0, NAMED_SEGMENTS)
-		.map((usage) => ({ id: usage.tab.id, label: usage.tab.title, bytes: usage.bytes }));
-	const othersBytes = byMemory.slice(NAMED_SEGMENTS).reduce((sum, usage) => sum + usage.bytes, 0);
-	if (othersBytes > 0) segments.push({ id: "others", label: null, bytes: othersBytes });
-	if (systemBytes > 0) segments.push({ id: "system", label: null, bytes: systemBytes });
-
 	return {
 		totalBytes,
 		cpuPercent,
 		tabs,
 		system,
 		systemBytes,
-		segments,
 		reclaimableTabCount,
 		reclaimableBytes,
 	};
