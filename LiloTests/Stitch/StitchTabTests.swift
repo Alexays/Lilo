@@ -214,17 +214,14 @@ final class StitchTabTests: XCTestCase {
         // The interface's view of the tabs, patch by patch: an active tab without a URL is a blank one, under the command bar.
         var shownURLs: [String: String] = [:]
         var activatedBlank: [String] = []
-        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
-            let messages = arguments["messages"] as? [[String: Any]] ?? (arguments["message"] as? [String: Any]).map { [$0] } ?? []
-            for message in messages where message["event"] as? String == "browserStatePatch" {
-                for operation in message["operations"] as? [[String: Any]] ?? [] {
-                    let tabs = operation["upsertTabs"] as? [[String: Any]] ?? (operation["tab"] as? [String: Any]).map { [$0] } ?? []
-                    for tab in tabs { if let id = tab["id"] as? String, let url = tab["url"] as? String { shownURLs[id] = url } }
-                    if let active = operation["activeTabId"] as? String, let id = UUID(uuidString: active), !before.contains(id),
-                       shownURLs[active, default: ""].isEmpty { activatedBlank.append(active) }
-                }
+        window.bridgeRouter.javaScriptSink = { message, _ in
+            guard message["event"] as? String == "browserStatePatch" else { return }
+            for operation in message["operations"] as? [[String: Any]] ?? [] {
+                let tabs = operation["upsertTabs"] as? [[String: Any]] ?? (operation["tab"] as? [String: Any]).map { [$0] } ?? []
+                for tab in tabs { if let id = tab["id"] as? String, let url = tab["url"] as? String { shownURLs[id] = url } }
+                if let active = operation["activeTabId"] as? String, let id = UUID(uuidString: active), !before.contains(id),
+                   shownURLs[active, default: ""].isEmpty { activatedBlank.append(active) }
             }
-            completion()
         }
         try click(view, x: 10, y: Float(view.bounds.height) * 0.75)
         let opened = await pollUntil { window.tabManager.openTabs.contains { !before.contains($0.id) && $0.title == "Popup" } }
@@ -387,10 +384,8 @@ final class StitchTabTests: XCTestCase {
     func testTheFindBarCountsAndStepsThroughAStitchTabsMatches() async throws {
         let window = try makeWindow(stitch: true)
         var results: [[String: Any]] = []
-        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
-            let messages = arguments["messages"] as? [[String: Any]] ?? [arguments["message"] as? [String: Any]].compactMap { $0 }
-            results += messages.filter { $0["event"] as? String == "findInPageResult" }
-            completion()
+        window.bridgeRouter.javaScriptSink = { message, _ in
+            if message["event"] as? String == "findInPageResult" { results.append(message) }
         }
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/find")))
         let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Find" && window.tabManager.tab(for: tab.id)?.isLoading == false }
@@ -587,10 +582,8 @@ final class StitchTabTests: XCTestCase {
     func testTheSiteDrawerGetsAStitchTabsLoadTimesMemoryAndCPU() async throws {
         let window = try makeWindow(stitch: true)
         var metrics: [String: Any]?
-        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
-            let messages = arguments["messages"] as? [[String: Any]] ?? [arguments["message"] as? [String: Any]].compactMap { $0 }
-            if let message = messages.last(where: { $0["event"] as? String == "pageMetricsLoaded" }) { metrics = message }
-            completion()
+        window.bridgeRouter.javaScriptSink = { message, _ in
+            if message["event"] as? String == "pageMetricsLoaded" { metrics = message }
         }
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
@@ -838,10 +831,10 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(lifted, "the tab is stacked over the interface")
         let attached = layers()
 
-        chrome.deliver("receive", json: Data(#"{"event":"probeCover"}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probeCover"}"#.utf8))
         let drawn = await pollUntil { group()?.frame.isEmpty == true }
         XCTAssertTrue(drawn, "the interface draws the tab under an element over it")
-        chrome.deliver("receive", json: Data(#"{"event":"probeCover"}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probeCover"}"#.utf8))
         let back = await pollUntil { group()?.frame.isEmpty == false }
         XCTAssertTrue(back, "the tab is stacked again once the element goes")
         let replaced = await pollUntil(timeout: 1) { layers() != attached }

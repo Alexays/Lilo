@@ -22,13 +22,9 @@ final class ImportScaleTests: XCTestCase {
         profileId = try context.profileManager!.createProfile(name: "P").id
         activeSpaceId = try context.spaceManager!.createSpace(name: "Start", profileId: profileId).id
         window = makeTestWindow(context, showing: activeSpaceId)
-        window.bridgeRouter.javaScriptSink = { [unowned self] _, arguments, completion in
-            let messages = arguments["messages"] as? [[String: Any]] ?? (arguments["message"] as? [String: Any]).map { [$0] } ?? []
-            for message in messages {
-                let bytes = (try? JSONSerialization.data(withJSONObject: message).count) ?? 0
-                bridgeEvents.append((message["event"] as? String ?? "", DispatchTime.now().uptimeNanoseconds, bytes))
-            }
-            completion()
+        window.bridgeRouter.javaScriptSink = { [unowned self] message, _ in
+            let bytes = (try? JSONSerialization.data(withJSONObject: message).count) ?? 0
+            bridgeEvents.append((message["event"] as? String ?? "", DispatchTime.now().uptimeNanoseconds, bytes))
         }
         // The window's debounced saves (its frame, its Space's tabs) land seconds later, in an import's count if left.
         context.saveWindowsNow()
@@ -227,7 +223,7 @@ final class ImportScaleTests: XCTestCase {
         // The live Space takes its share through its session save, two seconds later: made now, it counts as this run's.
         window.profileContext?.sessionPersistence?.saveNow()
         try? await browserContext.context.dbManager!.pool(for: profileId).barrierWriteWithoutTransaction { _ in }
-        // Lets the bridge flush what the last turn queued.
+        // Lets the main-queue work the last turn queued run.
         try? await Task.sleep(nanoseconds: 50_000_000)
         ticker.invalidate()
         sampling.withLock { $0 = false }

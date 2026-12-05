@@ -7,11 +7,11 @@ async function openProfiles(page: Page, spaceName: string): Promise<void> {
 	const world = initialWorld();
 	world.spaces[0].name = spaceName;
 	await bootChrome(page, world);
-	await page.evaluate(() => window.__lilo!.receiveBatch([
+	await page.evaluate(() => [
 		{ event: "profileCreated", id: "profile-1", name: "Personal", isDefault: true, color: "#f1a7a5" },
 		{ event: "profileCreated", id: "profile-2", name: "Work", isDefault: false, color: "#b39df4" },
 		{ event: "openSettings" },
-	]));
+	].forEach((message) => window.__lilo!.receive(message)));
 	await page.locator(".section-nav-button").filter({ hasText: "Tabs and spaces" }).click();
 }
 

@@ -58,7 +58,7 @@ test("a new private space behind the hidden Agents space tints the sidebar and t
 	await expect.poll(() => reportedBackground(page)).toBe(await sidebarBackground(page));
 	const workBackground = await sidebarBackground(page);
 
-	await page.evaluate(() => window.__lilo!.receiveBatch([
+	await page.evaluate(() => [
 		{ event: "spaceCreated", id: "private", name: "Private", icon: "P", color: "#3f4656", profileId: "profile-1", isPrivate: true, sortOrder: 3 },
 		{
 			event: "browserStateChanged",
@@ -66,7 +66,7 @@ test("a new private space behind the hidden Agents space tints the sidebar and t
 			profileId: "profile-1",
 			states: [{ spaceId: "private", activeTabId: "", tabs: [], folders: [], treeItems: [] }],
 		},
-	]));
+	].forEach((message) => window.__lilo!.receive(message)));
 
 	await expect.poll(() => sidebarBackground(page)).not.toBe(workBackground);
 	await expect.poll(() => reportedBackground(page)).toBe(await sidebarBackground(page));

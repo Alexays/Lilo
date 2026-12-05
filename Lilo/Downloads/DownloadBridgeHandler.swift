@@ -35,7 +35,7 @@ final class DownloadBridgeHandler: BridgeHandler {
         observerToken = downloadManager.addObserver { [weak bridgeRouter, weak downloadManager] item in
             guard let store = storeProvider(), item.profileId == store.profileId else { return }
             let data = downloadManager?.augmentedBridgeData(for: item) ?? item.bridgeData
-            bridgeRouter?.send(event: "downloadUpdated", data: data)
+            bridgeRouter?.send(latest: "downloadUpdated", id: item.id.map(String.init) ?? "", data: data)
         }
     }
 

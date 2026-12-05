@@ -526,7 +526,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
     func sendHoveredLink(_ href: String) {
         guard href != lastHoveredLinkHref else { return }
         lastHoveredLinkHref = href
-        bridgeRouter.send(event: "hoveredLinkChanged", data: ["href": href])
+        bridgeRouter.send(latest: "hoveredLinkChanged", data: ["href": href])
     }
 
     /// `host` is what the content blocker's allowed sites hold; `site`, the registrable domain a repeat is told by.
@@ -548,7 +548,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
 
     func tab(_ tab: WKWebViewTab, didUpdateTrackersBlocked count: Int) {
         guard tabManager.activeEngineTab === tab else { return }  // badge tracks the active tab only
-        bridgeRouter.send(event: "trackersBlockedChanged", data: ["count": count])
+        bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": count])
     }
 
     func tab(_ tab: WKWebViewTab, storedPermissionDecisionFor type: String, origin: String) -> Bool? {

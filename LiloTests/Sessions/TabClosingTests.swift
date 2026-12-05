@@ -116,7 +116,7 @@ final class TabClosingTests: XCTestCase {
         _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": "unpinTab", "payload": ["id": removed.id.uuidString]])))
 
         XCTAssertNil(window.tabManager.tab(for: removed.id))
-        // An async test holds the main queue: yield until the router's flush delivers the toast.
+        // An async test holds the main queue: yield until the handler's task sends the toast.
         _ = await pollUntil { events.events.contains { $0.name == "tabClosedUndoable" } }
         XCTAssertEqual(events.data("tabClosedUndoable").last?["title"] as? String, "Board", "the toast names the tab by its own name")
 

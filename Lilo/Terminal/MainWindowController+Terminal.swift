@@ -588,7 +588,7 @@ extension BrowserContext {
                 let unchanged = sentTerminalActivity[key]?.isEqual(bridged) == true
                 PerfSignposts.energy.emitEvent("terminalActivity", "\(unchanged ? "skipped" : "sent")")
                 guard !unchanged else { continue }
-                router.send(event: "terminalActivity", data: ["terminals": terminals])
+                router.send(latest: "terminalActivity", data: ["terminals": terminals])
             }
             sentTerminalActivity = sent
         }

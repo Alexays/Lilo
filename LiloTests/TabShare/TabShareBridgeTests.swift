@@ -103,10 +103,8 @@ final class TabShareBridgeTests: XCTestCase {
         let window = makeTestWindow(context, showing: space.id)
         defer { window.window?.close() }
         var requests: [[String: Any]] = []
-        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
-            let messages = arguments["messages"] as? [[String: Any]] ?? [arguments["message"] as? [String: Any]].compactMap { $0 }
-            requests += messages.filter { $0["event"] as? String == "tabSharePickerRequested" }
-            completion()
+        window.bridgeRouter.javaScriptSink = { message, _ in
+            if message["event"] as? String == "tabSharePickerRequested" { requests.append(message) }
         }
         let other = try XCTUnwrap(window.createTabStateFirst(url: nil))
         let caller = try XCTUnwrap(window.createTabStateFirst(url: nil))

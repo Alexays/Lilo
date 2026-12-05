@@ -103,7 +103,7 @@ final class ChromeUIResourcesTests: XCTestCase {
         window.orderFrontRegardless()
         let booted = await pollUntil { mounted }
         XCTAssertTrue(booted, "the bundle never mounted")
-        chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: ["event": "probeImage", "url": url]))
+        chrome.deliver(try JSONSerialization.data(withJSONObject: ["event": "probeImage", "url": url]))
         let answered = await pollUntil { loaded != nil }
         XCTAssertTrue(answered, "the image neither loaded nor failed")
         guard loaded == true else { return (false, false) }

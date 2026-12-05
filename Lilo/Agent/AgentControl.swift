@@ -246,7 +246,7 @@ final class AgentControl {
             guard payload != sentActivity else { return }
             sentActivity = payload
             for window in context.windows.windows {
-                window.bridgeRouter.send(event: "agentActivity", data: activity)
+                window.bridgeRouter.send(latest: "agentActivity", data: activity)
             }
         }
     }

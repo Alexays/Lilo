@@ -75,9 +75,9 @@ app process.
   or log whose text changed. It stops at the next update a minute after the last question while
   VoiceOver and Switch Control are off: a window no assistive app asks about keeps nothing.
 - The bridge keeps its protocol and payloads. The page posts on `webkit.messageHandlers.lilo` as it
-  did; the host calls `__liloHost.receive` and `__liloHost.receiveBatch`, a document-start script
-  that hands them to `window.__lilo` or queues them in `__liloBootstrapEvents` until the bundle
-  loads. The chrome reports zones (`registerInteractiveZones`) only where the host needs a rect or
+  did; the host posts each event as a call of `__liloHost.receive`, run at the page's next frame, a
+  document-start script that hands it to `window.__lilo` or queues it in `__liloBootstrapEvents`
+  until the bundle loads. The chrome reports zones (`registerInteractiveZones`) only where the host needs a rect or
   a state: the PiP dock's and the glance's slots, which native views fill, and the find bar.
 - The page loads `lilo-chrome://ui/index.html` with the host as its loader
   (`stitch_page_load_script_url`): `ChromeView` takes the page's requests and answers them from

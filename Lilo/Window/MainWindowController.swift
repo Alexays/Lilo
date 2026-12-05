@@ -409,7 +409,7 @@ final class MainWindowController: NSWindowController {
         }
         sentTabPatches[id, default: [:]].merge(tabPayload) { $1 }
         let event = BrowserChangePresenter.tabUpdatedEvent(tabPayload: patch, spaceId: spaceId)
-        bridgeRouter.send(event: event.name, data: event.data)
+        send(event)
     }
 
     /// Discards every engine but the visible tab, split panes, and tabs the lifecycle protects
@@ -508,6 +508,26 @@ final class MainWindowController: NSWindowController {
     weak var searchHandler: SearchBridgeHandler?
     weak var historyPageHandler: HistoryPageBridgeHandler?
 
+    /// A patch is a stream of its space: a hidden window skips it and, once shown, sends the space's full state.
+    private func send(_ event: BrowserChangePresenter.Event) {
+        guard event.name == "browserStatePatch", let id = event.data["changedSpaceId"] as? String else {
+            return bridgeRouter.send(event: event.name, data: event.data)
+        }
+        bridgeRouter.send(stream: event.name, id: id, data: event.data) { [weak self] in self?.resyncBrowserState(UUID(uuidString: id)) }
+    }
+
+    /// Sends the full state of `spaceId`, or of the active space when it is nil or not loaded, favicons included: the
+    /// chrome lost what it held of it.
+    func resyncBrowserState(_ spaceId: UUID?) {
+        guard let resolvedSpaceId = StateSyncBridgeHandler.resolvedSpaceId(
+            requested: spaceId,
+            isCached: { [weak self] id in self?.context.browserState.space(id: id) != nil },
+            activeSpaceId: tabManager.currentSpaceId
+        ) else { return }
+        chromeFaviconSyncedSpaceIds.remove(resolvedSpaceId)
+        emitSpaceBrowserChange(spaceId: resolvedSpaceId)
+    }
+
     func emitBrowserChange(_ changes: BrowserChangeSet) {
         guard let event = BrowserChangePresenter.event(
             for: changes,
@@ -533,7 +553,7 @@ final class MainWindowController: NSWindowController {
                 for id in operation["removedTabIds"] as? [String] ?? [] { sentTabPatches[id] = nil }
             }
         }
-        bridgeRouter.send(event: event.name, data: event.data)
+        send(event)
     }
 
     /// A state mutation reaches every window showing a changed space; the others keep their own
@@ -777,7 +797,7 @@ extension MainWindowController: TabManager.Delegate {
             contentContainerView.subviews.forEach { $0.removeFromSuperview() }
             updateDisplayedTabs([])
             showContentPlaceholder(for: tab.id, lockedFolderId: folder.id)
-            bridgeRouter.send(event: "trackersBlockedChanged", data: ["count": 0])
+            bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": 0])
             publishActiveTab()
             return
         }
@@ -804,7 +824,7 @@ extension MainWindowController: TabManager.Delegate {
             default: showChangesTabView(for: tab)
             }
             // Nothing a page left on screen may outlive it: tracker count, Handoff.
-            bridgeRouter.send(event: "trackersBlockedChanged", data: ["count": 0])
+            bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": 0])
             publishActiveTab()
             if let spaceId = tab.spaceId { scheduleActiveTabPersist(id, spaceId: spaceId) }
             profileContext?.sessionPersistence?.scheduleSave()
@@ -813,7 +833,7 @@ extension MainWindowController: TabManager.Delegate {
             if !announcedByCommand, let spaceId = tab.spaceId ?? manager.currentSpaceId {
                 let event = BrowserChangePresenter.activationSidebarEvent(tab: tab, spaceId: spaceId)
                 sentTabPatches[tab.id.uuidString] = nil
-                bridgeRouter.send(event: event.name, data: event.data)
+                send(event)
             }
             return
         }
@@ -833,7 +853,7 @@ extension MainWindowController: TabManager.Delegate {
         if tab.url == nil { focusChrome() } else { focusContent(engine.view) }
         // WKDownload resume needs a live web view to host it; keep it on the active tab.
         context.downloadManager.webView = engine.wkWebView
-        bridgeRouter.send(event: "trackersBlockedChanged", data: ["count": engine.trackersBlocked])
+        bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": engine.trackersBlocked])
 
         if let spaceId = tab.spaceId { scheduleActiveTabPersist(id, spaceId: spaceId) }
         profileContext?.sessionPersistence?.scheduleSave()
@@ -849,7 +869,7 @@ extension MainWindowController: TabManager.Delegate {
         if !announcedByCommand, let spaceId = tab.spaceId ?? manager.currentSpaceId {
             let event = BrowserChangePresenter.activationSidebarEvent(tab: tab, spaceId: spaceId)
             sentTabPatches[tab.id.uuidString] = nil
-            bridgeRouter.send(event: event.name, data: event.data)
+            send(event)
         } else if tab.isLoading {
             // A background load's progress never reached the chrome, and the command's diff does not carry it.
             enqueueVisibleTabUpdate(tab)
@@ -1038,7 +1058,7 @@ extension MainWindowController: NSWindowDelegate {
         guard let window else { return }
         let isVisible = window.occlusionState.contains(.visible)
         // A window loaded before its setup (an extension's windows.create) can hear this before it has a router.
-        bridgeRouter.isSilenced = !isVisible
+        bridgeRouter.isHidden = !isVisible
         context.windowVisibilityChanged()
         if isVisible { context.agentControl.backgroundHost.leave() }
     }

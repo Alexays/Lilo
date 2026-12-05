@@ -8,13 +8,19 @@ final class ChromeViewEditingTests: XCTestCase {
     private final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
 
     /// The chrome bundle in a key window, with a text field the probe adds and focuses.
-    private struct Field {
+    @MainActor private struct Field {
         let window: NSWindow
         let chrome: ChromeView
         let pasteboard: NSPasteboard
         /// The field's value, selection, focus and the editing events the page saw, in order.
         let state: () async throws -> [String: Any]
-        let deliver: ([String: Any]) throws -> Void
+        let post: ([String: Any]) throws -> Void
+
+        /// Posts `message` and returns once the page ran it: a posted call runs at the next frame, after input sent now.
+        func deliver(_ message: [String: Any]) async throws {
+            try post(message)
+            _ = try await state()
+        }
 
         func log() async throws -> [String] { try await state()["log"] as? [String] ?? [] }
         func value() async throws -> String? { try await state()["value"] as? String }
@@ -120,7 +126,7 @@ final class ChromeViewEditingTests: XCTestCase {
         // Script reaches the clipboard only in a shown, focused page; the window server reports the window shown later.
         let shown = await pollUntil { chrome.isShown }
         XCTAssertTrue(shown)
-        let deliver = { (message: [String: Any]) throws in chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: message)) }
+        let deliver = { (message: [String: Any]) throws in chrome.deliver(try JSONSerialization.data(withJSONObject: message)) }
         let state = { () async throws -> [String: Any] in
             let count = states.count
             try deliver(["event": "probeState"])
@@ -130,7 +136,7 @@ final class ChromeViewEditingTests: XCTestCase {
         try deliver(["event": "probeField"])
         let focused = await pollUntil { (try? await state())?["focused"] as? Bool == true }
         XCTAssertTrue(focused, "the probe's field has no focus")
-        return Field(window: window, chrome: chrome, pasteboard: pasteboard, state: state, deliver: deliver)
+        return Field(window: window, chrome: chrome, pasteboard: pasteboard, state: state, post: deliver)
     }
 
     private func key(_ window: NSWindow, _ characters: String, unmodified: String, _ keyCode: UInt16) throws {
@@ -246,7 +252,7 @@ final class ChromeViewEditingTests: XCTestCase {
     /// Text an input method sends after the keys, not that of the key down before it: a canceled key does not drop it.
     func testLateTextAfterACanceledKeyTypes() async throws {
         let field = try await field()
-        try field.deliver(["event": "probeCancelKey", "key": "x"])
+        try await field.deliver(["event": "probeCancelKey", "key": "x"])
         try key(field.window, "x", unmodified: "x", 7)
         let canceled = try await field.value()
         XCTAssertEqual(canceled, "", "the canceled key typed")
@@ -482,7 +488,7 @@ final class ChromeViewEditingTests: XCTestCase {
     func testTitleUnderThePointerIsTheTooltip() async throws {
         let field = try await field()
         let chrome = field.chrome
-        try field.deliver(["event": "probeTitled"])
+        try await field.deliver(["event": "probeTitled"])
         _ = try await field.state()
         func move(_ x: CGFloat, _ y: CGFloat) throws {
             chrome.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(
@@ -502,7 +508,7 @@ final class ChromeViewEditingTests: XCTestCase {
     /// AccentColor is the system's accent as the view's appearance resolves it, not Chrome's fixed blue.
     func testAccentColorIsTheSystems() async throws {
         let field = try await field()
-        try field.deliver(["event": "probeAccent"])
+        try await field.deliver(["event": "probeAccent"])
         var expected = ""
         field.chrome.effectiveAppearance.performAsCurrentDrawingAppearance {
             let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB)
@@ -551,7 +557,7 @@ final class ChromeViewEditingTests: XCTestCase {
         let content = Content(frame: chrome.frame)
         content.registerForDraggedTypes([.URL, .string])
         try XCTUnwrap(field.window.contentView).addSubview(content, positioned: .below, relativeTo: chrome)
-        try field.deliver(["event": "probeDropZone"])
+        try await field.deliver(["event": "probeDropZone"])
         _ = try await field.state()
         let pasteboard = field.pasteboard
         pasteboard.clearContents()
@@ -606,8 +612,8 @@ final class ChromeViewEditingTests: XCTestCase {
         let pasteboard = field.pasteboard
         pasteboard.clearContents()
         pasteboard.setString("secret", forType: .string)
-        try field.deliver(["event": "probeWrite", "text": "unasked"])
-        try field.deliver(["event": "probeRead"])
+        try await field.deliver(["event": "probeWrite", "text": "unasked"])
+        try await field.deliver(["event": "probeRead"])
         let refused = await pollUntil { (try? await field.log())?.contains("readError:NotAllowedError") == true }
         let seen = try await field.log()
         XCTAssertTrue(refused, "a script read was not refused: \(seen)")
@@ -625,7 +631,7 @@ final class ChromeViewEditingTests: XCTestCase {
         let pasteboard = field.pasteboard
         let point = field.chrome.convert(NSPoint(x: 60, y: 30), to: nil)
         for (delay, text) in [(-1, "sync"), (0, "microtask"), (300, "timer")] {
-            try field.deliver(["event": "probeWriteOn", "type": "click", "delay": delay, "text": text])
+            try await field.deliver(["event": "probeWriteOn", "type": "click", "delay": delay, "text": text])
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 field.window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
                     with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -636,7 +642,7 @@ final class ChromeViewEditingTests: XCTestCase {
             let log = try await field.log()
             XCTAssertTrue(written, "a click's \(text) write did not land: \(log)")
         }
-        try field.deliver(["event": "probeWriteOn", "type": "keydown", "delay": -1, "text": "command c"])
+        try await field.deliver(["event": "probeWriteOn", "type": "keydown", "delay": -1, "text": "command c"])
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             field.window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: [.command], timestamp: ProcessInfo.processInfo.systemUptime,

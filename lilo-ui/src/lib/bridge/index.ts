@@ -37,7 +37,6 @@ interface LiloMessageHandler {
 
 interface LiloBridgeReceiver {
   receive(msg: DispatchableBridgePayload): void;
-  receiveBatch(msgs: DispatchableBridgePayload[]): void;
 }
 
 declare global {
@@ -147,12 +146,6 @@ function getEventName(data: DispatchableBridgePayload): string | undefined {
 window.__lilo = {
   receive(msg: DispatchableBridgePayload) {
     dispatch(msg);
-    rethrowHandlerFailure();
-  },
-  receiveBatch(msgs: DispatchableBridgePayload[]) {
-    for (const msg of msgs) {
-      dispatch(msg);
-    }
     rethrowHandlerFailure();
   },
 };

@@ -5,10 +5,10 @@ import { tab } from "../src/stores/testFixtures";
 
 test("a profile's color swatches are named, not read out as hex codes", async ({ page }) => {
 	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receiveBatch([
+	await page.evaluate(() => [
 		{ event: "profileCreated", id: "profile-1", name: "Personal", isDefault: true, color: "#f1a7a5" },
 		{ event: "openSettings" },
-	]));
+	].forEach((message) => window.__lilo!.receive(message)));
 	await page.locator(".section-nav-button").filter({ hasText: "Tabs and spaces" }).click();
 
 	await page.getByRole("button", { name: "Personal actions" }).click();

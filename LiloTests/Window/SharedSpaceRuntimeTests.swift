@@ -582,16 +582,12 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         // Not in the tab manager: no engine emits patches of its own for it.
         var tab = Tab(url: URL(string: "https://a.example"), spaceId: spaceS.id)
         var patches: [[String: Any]] = []
-        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
-            let messages = arguments["messages"] as? [[String: Any]] ?? (arguments["message"] as? [String: Any]).map { [$0] } ?? []
-            for message in messages {
-                for operation in message["operations"] as? [[String: Any]] ?? [] where operation["kind"] as? String == "tabUpdated" {
-                    if let payload = operation["tab"] as? [String: Any], payload["id"] as? String == tab.id.uuidString { patches.append(payload) }
-                }
+        window.bridgeRouter.javaScriptSink = { message, _ in
+            for operation in message["operations"] as? [[String: Any]] ?? [] where operation["kind"] as? String == "tabUpdated" {
+                if let payload = operation["tab"] as? [String: Any], payload["id"] as? String == tab.id.uuidString { patches.append(payload) }
             }
-            completion()
         }
-        // Patches ship on the bridge's coalescing flush: each emit waits for the patch it sends.
+        // Each emit waits for the patch it sends.
         func emit(shipping count: Int) async {
             window.emitVisibleTabUpdate(tab, spaceId: spaceS.id)
             _ = await pollUntil(timeout: 5) { patches.count >= count }
@@ -625,16 +621,12 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         window.tab(engine, didUpdateLoading: true)
         window.switchToSpace(spaceT.id)
         var patches: [(spaceId: String?, tab: [String: Any])] = []
-        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
-            let messages = arguments["messages"] as? [[String: Any]] ?? (arguments["message"] as? [String: Any]).map { [$0] } ?? []
-            for message in messages {
-                for operation in message["operations"] as? [[String: Any]] ?? [] where operation["kind"] as? String == "tabUpdated" {
-                    if let payload = operation["tab"] as? [String: Any], payload["id"] as? String == tab.id.uuidString {
-                        patches.append((operation["spaceId"] as? String, payload))
-                    }
+        window.bridgeRouter.javaScriptSink = { message, _ in
+            for operation in message["operations"] as? [[String: Any]] ?? [] where operation["kind"] as? String == "tabUpdated" {
+                if let payload = operation["tab"] as? [String: Any], payload["id"] as? String == tab.id.uuidString {
+                    patches.append((operation["spaceId"] as? String, payload))
                 }
             }
-            completion()
         }
 
         window.tab(engine, didUpdateLoading: false)

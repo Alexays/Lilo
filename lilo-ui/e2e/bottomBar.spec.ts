@@ -31,7 +31,7 @@ test("an acting agent glows behind its Space and a waiting terminal is the bar's
 	const world = initialWorld();
 	await bootChrome(page, world);
 	// The Agents space borrows profile-1, so it keeps that profile's tint.
-	await page.evaluate(([spaceId]) => window.__lilo!.receiveBatch([
+	await page.evaluate(([spaceId]) => [
 		{ event: "profileCreated", id: "profile-1", name: "Personal", isDefault: true, color: "#f1a7a5" },
 		{ event: "profileCreated", id: "profile-2", name: "Work", isDefault: false, color: "#b39df4" },
 		{
@@ -41,7 +41,7 @@ test("an acting agent glows behind its Space and a waiting terminal is the bar's
 			agentsProfileId: "agents-profile",
 			hiddenAgentsSpaceIds: [],
 		},
-	]), [SPACE_2]);
+	].forEach((message) => window.__lilo!.receive(message)), [SPACE_2]);
 	await expect(tile(page, SPACE_2)).toHaveAttribute("data-activity", "agent");
 	await expect(tile(page, SPACE_2)).toHaveClass(/tinted/);
 	await expect(page.locator(".space-attention-dot")).toHaveCount(0);

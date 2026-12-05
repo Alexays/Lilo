@@ -170,7 +170,7 @@ test("New Folder in a folder starts renaming the subfolder the host created", as
 	await page.evaluate(({ world, spaceId, item }) => {
 		const folders = [...world.foldersBySpace![spaceId], { id: "folder-new", spaceId, name: "New Folder", color: "#d97a2b", isCollapsed: false }];
 		const items = world.treeItemsBySpace[spaceId].map((entry) => entry.sortOrder >= 5 ? { ...entry, sortOrder: entry.sortOrder + 1 } : entry);
-		window.__lilo!.receiveBatch([
+		[
 			{
 				event: "browserStateChanged",
 				changedSpaceId: spaceId,
@@ -178,7 +178,7 @@ test("New Folder in a folder starts renaming the subfolder the host created", as
 				states: [{ spaceId, activeTabId: "tab-alpha", tabs: world.tabsBySpace[spaceId], folders, treeItems: [...items, item] }],
 			},
 			{ event: "editTabFolder", id: "folder-new" },
-		]);
+		].forEach((message) => window.__lilo!.receive(message));
 	}, { world, spaceId: SPACE_1, item: treeItem("folder-new", SPACE_1, 5, "unpinned", "folder", "folder-acme") });
 
 	const input = pane(page).locator(`${item("folder-acme")} ${item("folder-new")} .folder-title-input`);

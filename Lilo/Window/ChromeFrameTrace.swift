@@ -31,11 +31,9 @@ final class ChromeFrameTrace {
     private var mark: String?
     private var phase = "none"
     private var inputNs: UInt64 = 0
-    private var hostNs: UInt64 = 0
-    private var hostCalls = 0
     /// The wheels since the last presented frame and their deltas, in device pixels as the page gets them.
     private var wheels: [String] = []
-    /// The bridge events of those host messages, with each message's size.
+    /// The bridge events posted since the last presented frame, with their sizes.
     private var events: [String] = []
     /// Ticks since the last presented frame that presented nothing: the page had no change, or no surface was free.
     private var emptyTicks = 0
@@ -75,12 +73,7 @@ final class ChromeFrameTrace {
 
     func input(since start: UInt64) { inputNs += StitchPageRef.now - start }
 
-    func hostEvents(_ names: [String], bytes: Int) { events.append("\(names.joined(separator: "+")) \(bytes) B") }
-
-    func hostMessage(since start: UInt64) {
-        hostNs += StitchPageRef.now - start
-        hostCalls += 1
-    }
+    func hostEvent(_ name: String, bytes: Int) { events.append("\(name) \(bytes) B") }
 
     /// After a tick: `start` when its callback began, `drawn` when the draw returned.
     func tick(_ link: CADisplayLink, start: UInt64, drawn: UInt64, presented: Bool, page: StitchPage?) {
@@ -92,7 +85,7 @@ final class ChromeFrameTrace {
             first = "display link started, first callback \(ms(start - linkStart)) ms after"
             self.linkStart = nil
         }
-        defer { if presented { lastPresented = link.targetTimestamp; mark = nil; inputNs = 0; hostNs = 0; hostCalls = 0; events = []; wheels = []; emptyTicks = 0 } }
+        defer { if presented { lastPresented = link.targetTimestamp; mark = nil; inputNs = 0; events = []; wheels = []; emptyTicks = 0 } }
         guard presented else { emptyTicks += 1; return }
         let interval = lastPresented.map { link.targetTimestamp - $0 }
         let late = interval.map { $0 > period * 1.5 } ?? false
@@ -101,7 +94,7 @@ final class ChromeFrameTrace {
         if let page { _ = unsafe stitch_page_stats(page, &stats) }
         var line = "frame interval \(interval.map { ms($0) } ?? "-") ms, period \(ms(period)) ms"
         line += ", \(emptyTicks) empty ticks before, callback \(ms(callbackLate)) ms after its vsync"
-        line += ", input \(ms(inputNs)) host messages \(hostCalls) in \(ms(hostNs)) draw \(ms(drawn - start)) drain \(ms(end - drawn)) ms"
+        line += ", input \(ms(inputNs)) draw \(ms(drawn - start)) drain \(ms(end - drawn)) ms"
         line += " (style \(stats.draw_style_us) layout \(stats.draw_layout_us) paint \(stats.draw_paint_us) render \(stats.draw_render_us) us"
         line += ", restyled \(stats.elements_restyled), damaged \(stats.damaged_pixels / 1000)k px"
         line += ", layers \(stats.layers) bands \(stats.layer_bands_drawn) refusal \(stats.layer_refusal))"

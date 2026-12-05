@@ -116,10 +116,8 @@ final class ChromeView: NSView {
     /// the bundle reads `__liloBootstrapEvents` at boot.
     static let hostScript = """
     (() => {
-      const queue = (messages) => { (window.__liloBootstrapEvents ||= []).push(...messages); };
       window.__liloHost = {
-        receive(message) { if (window.__lilo?.receive) window.__lilo.receive(message); else queue([message]); },
-        receiveBatch(messages) { if (window.__lilo?.receiveBatch) window.__lilo.receiveBatch(messages); else queue(messages); },
+        receive(message) { if (window.__lilo?.receive) window.__lilo.receive(message); else (window.__liloBootstrapEvents ||= []).push(message); },
       };
     })();
     """
@@ -186,12 +184,12 @@ final class ChromeView: NSView {
 
     // MARK: Bridge
 
-    /// Runs `__liloHost.<function>` with `json` as its argument: `receive` for one event, `receiveBatch` for several.
-    func deliver(_ function: String, json: Data) {
-        let start = frameTrace == nil ? 0 : StitchPageRef.now
-        run { try page?.callGlobal("__liloHost.\(function)", json: json) }
-        drain()
-        frameTrace?.hostMessage(since: start)
+    /// Posts `__liloHost.receive` with the event `json`, run at the page's next frame; a nonzero `key` replaces the
+    /// waiting event of that key.
+    func deliver(_ json: Data, key: UInt64 = 0) {
+        run { try page?.callGlobal("__liloHost.receive", json: json, key: key) }
+        // A posted call wakes nothing: a running link draws it, a hidden page keeps it until shown.
+        if isShown, !frameLink.isRunning { schedule() }
     }
 
     /// Takes what the page's script posted: after every call that ran script.

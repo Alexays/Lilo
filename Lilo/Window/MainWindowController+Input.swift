@@ -454,7 +454,7 @@ extension MainWindowController {
             let down = event.modifierFlags.contains(.command)
             if down != lastCommandKeyDown {
                 lastCommandKeyDown = down
-                bridgeRouter.send(event: "commandKeyChanged", data: ["down": down])
+                bridgeRouter.send(latest: "commandKeyChanged", data: ["down": down])
             }
         }
         if event.type == .keyDown, let id = recordingShortcutId {

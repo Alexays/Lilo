@@ -125,10 +125,10 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertEqual(settled.edge, Int(controller.sidebarExpandedWidth), accuracy: 12)
     }
 
-    /// Events cross intact and in order through `__liloHost`, one by one or batched.
+    /// Events cross intact and in order through `__liloHost`.
     func testRouterEventsReachTheBridgeIntactInOrder() async throws {
-        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
-        defer { chrome.close() }
+        let (window, chrome) = try shownChrome()
+        defer { chrome.close(); window.orderOut(nil) }
         var actions: [(action: String, payload: [String: Any])] = []
         chrome.onMessage = { json in
             guard let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any], let action = message["action"] as? String else { return }
@@ -147,7 +147,6 @@ final class ChromeViewTests: XCTestCase {
                 set(value) {
                   bridge = {
                     receive(message) { post(message); value.receive(message); },
-                    receiveBatch(messages) { messages.forEach(post); value.receiveBatch(messages); },
                   };
                 },
               });
@@ -174,8 +173,8 @@ final class ChromeViewTests: XCTestCase {
     /// The bundle boots under its own policy: every script and stylesheet it links loads, nothing fails, and the policy
     /// holds (code from strings is refused).
     func testInterfaceBootsUnderItsOwnPolicy() async throws {
-        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
-        defer { chrome.close() }
+        let (window, chrome) = try shownChrome()
+        defer { chrome.close(); window.orderOut(nil) }
         var mounted = false
         var report: [String: Any]?
         chrome.onMessage = { json in
@@ -206,7 +205,7 @@ final class ChromeViewTests: XCTestCase {
         let booted = await pollUntil { mounted }
         // A policy refusing the bundle's own script reports nothing: a stale embed (`make ui-build`) shows only as this.
         XCTAssertTrue(booted, "the bundle never mounted under its policy: its entry script or stylesheet was refused or failed")
-        chrome.deliver("receive", json: Data(#"{"event":"probePolicy"}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probePolicy"}"#.utf8))
         let answered = await pollUntil { report != nil }
         XCTAssertTrue(answered)
         XCTAssertEqual(report?["policy"] as? Bool, true, "the bundle carries no policy")
@@ -228,24 +227,20 @@ final class ChromeViewTests: XCTestCase {
             if message["action"] as? String == "probeSize" { size = (message["payload"] as? [String: Any])?["size"] as? String }
             if (message["payload"] as? [String: Any])?["event"] as? String == "chromeMounted" { mounted = true }
         }
+        // A hidden page runs no host call: its own timer measures.
         let probe = """
             (() => {
-              const host = window.__liloHost, receive = host.receive;
-              host.receive = (message) => {
-                if (message?.event !== "probeSize") return receive(message);
-                webkit.messageHandlers.lilo.postMessage({ action: "probeSize", payload: { size: document.body.clientWidth + "x" + innerHeight } });
-              };
+              setInterval(() => webkit.messageHandlers.lilo.postMessage({ action: "probeSize",
+                payload: { size: document.body ? document.body.clientWidth + "x" + innerHeight : "" } }), 20);
             })();
             """
         try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
         let booted = await pollUntil { mounted }
         XCTAssertTrue(booted, "the bundle never mounted")
         chrome.setFrameSize(NSSize(width: 800, height: 500))
-        chrome.deliver("receive", json: Data(#"{"event":"probeSize"}"#.utf8))
-        let answered = await pollUntil { size != nil }
-        XCTAssertTrue(answered)
+        let measured = await pollUntil { size == "800x500" }
+        XCTAssertTrue(measured, "the page measured \(size ?? "nothing")")
         XCTAssertFalse(chrome.isShown)
-        XCTAssertEqual(size, "800x500")
     }
 
     /// A shown view without a size draws nothing, then draws as soon as it gets one.
@@ -271,10 +266,10 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(drawn, "a view given a size drew no frame")
     }
 
-    /// Calls that leave the page's next task where it was keep its timer, which still fires.
-    func testCallsKeepThePendingTimer() async throws {
-        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
-        defer { chrome.close() }
+    /// Calls that land between a page's timer and its deadline leave it to fire.
+    func testCallsLeaveThePagesTimerToFire() async throws {
+        let (window, chrome) = try shownChrome()
+        defer { chrome.close(); window.orderOut(nil) }
         var mounted = false
         var fired = false
         chrome.onMessage = { json in
@@ -295,12 +290,10 @@ final class ChromeViewTests: XCTestCase {
         try chrome.load(bootstrap: MainWindowController.buildBootstrapScript(sidebarWidth: 260, windowBackgroundColor: "", tabLayout: .default) + probe)
         let booted = await pollUntil { mounted }
         XCTAssertTrue(booted, "the bundle never mounted")
-        chrome.deliver("receive", json: Data(#"{"event":"probeTimer"}"#.utf8))
-        let timer = try XCTUnwrap(chrome.timer)
-        for _ in 0..<20 { chrome.deliver("receive", json: Data(#"{"event":"probeNoop"}"#.utf8)) }
-        XCTAssertTrue(chrome.timer === timer, "a call made another timer for the same task")
+        chrome.deliver(Data(#"{"event":"probeTimer"}"#.utf8))
+        for _ in 0..<20 { chrome.deliver(Data(#"{"event":"probeNoop"}"#.utf8)) }
         let ran = await pollUntil(timeout: 5) { fired }
-        XCTAssertTrue(ran, "the kept timer never ran the task")
+        XCTAssertTrue(ran, "the page's timer never ran its task")
     }
 
     /// A click on a tab row, typing in the command bar and a scroll of the tab list, sent through the window as AppKit
@@ -363,7 +356,7 @@ final class ChromeViewTests: XCTestCase {
         func inspect(_ selector: String) async throws -> [String: Any] {
             actions.removeAll { $0.action == "probeRect" }
             let json = try JSONSerialization.data(withJSONObject: ["event": "probeRect", "selector": selector])
-            chrome.deliver("receive", json: json)
+            chrome.deliver(json)
             _ = await pollUntil { actions.contains { $0.action == "probeRect" } }
             return try XCTUnwrap(actions.last { $0.action == "probeRect" }?.payload)
         }
@@ -486,7 +479,7 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(booted, "the bundle never mounted")
         func ask(_ event: String) async -> [String: Any]? {
             state = nil
-            chrome.deliver("receive", json: Data(#"{"event":"\#(event)"}"#.utf8))
+            chrome.deliver(Data(#"{"event":"\#(event)"}"#.utf8))
             _ = await pollUntil { state != nil }
             return state
         }
@@ -556,7 +549,7 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(booted, "the bundle never mounted")
         func ask(_ event: String) async -> [String: Any]? {
             state = nil
-            chrome.deliver("receive", json: Data(#"{"event":"\#(event)"}"#.utf8))
+            chrome.deliver(Data(#"{"event":"\#(event)"}"#.utf8))
             _ = await pollUntil { state != nil }
             return state
         }
@@ -640,7 +633,7 @@ final class ChromeViewTests: XCTestCase {
 
         window.selectKeyView(following: content)
         XCTAssertTrue(window.firstResponder === chrome, "Tab from the content does not reach the page")
-        chrome.deliver("receive", json: Data(#"{"event":"probeFocus"}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probeFocus"}"#.utf8))
         let first = await pollUntil { focused != nil }
         XCTAssertTrue(first)
         XCTAssertNotEqual(focused, "BODY", "the page focuses no element when the focus comes back")
@@ -650,8 +643,8 @@ final class ChromeViewTests: XCTestCase {
     }
     /// The address shows "Copied" once the host reports the page URL copied, as Edit > Copy Page URL does.
     func testCopiedPageURLShowsItsFeedback() async throws {
-        let chrome = ChromeView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
-        defer { chrome.close() }
+        let (window, chrome) = try shownChrome()
+        defer { chrome.close(); window.orderOut(nil) }
         var feedback: [String: Any]?
         var mounted = false
         chrome.onMessage = { json in
@@ -675,11 +668,11 @@ final class ChromeViewTests: XCTestCase {
         let booted = await pollUntil { mounted }
         XCTAssertTrue(booted, "the bundle never mounted")
 
-        chrome.deliver("receive", json: Data(#"{"event":"urlCopied"}"#.utf8))
+        chrome.deliver(Data(#"{"event":"urlCopied"}"#.utf8))
         var shown = false
         for _ in 0..<20 where !shown {
             feedback = nil
-            chrome.deliver("receive", json: Data(#"{"event":"probeFeedback"}"#.utf8))
+            chrome.deliver(Data(#"{"event":"probeFeedback"}"#.utf8))
             _ = await pollUntil { feedback != nil }
             shown = (feedback?["width"] as? Double ?? 0) > 0 && (feedback?["opacity"] as? Double ?? 0) > 0.5
             if !shown { try await Task.sleep(nanoseconds: 50_000_000) }
@@ -841,19 +834,19 @@ final class ChromeViewTests: XCTestCase {
             NotificationCenter.default.post(name: key ? NSWindow.didBecomeKeyNotification : NSWindow.didResignKeyNotification, object: window)
         }
 
-        chrome.deliver("receive", json: Data(#"{"event":"probeField","select":false}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probeField","select":false}"#.utf8))
         let outlined = await pollUntil { count(outline, red) > 100 }
         XCTAssertTrue(outlined, "the focused field shows no focus outline in the key window")
         let caret = await caretShows()
         XCTAssertTrue(caret, "the focused field shows no caret in the key window")
-        chrome.deliver("receive", json: Data(#"{"event":"probeField","select":true}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probeField","select":true}"#.utf8))
         let selected = await pollUntil { count(field, tinted) > 2000 }
         XCTAssertTrue(selected, "the selection is not in the active color in the key window: \(count(field, tinted)) tinted pixels")
 
         setKey(false)
         let dimmed = await pollUntil { count(outline, red) == 0 && count(field, tinted) == 0 && count(field, grey) > 2000 }
         XCTAssertTrue(dimmed, "out of the key window: \(count(outline, red)) outline, \(count(field, tinted)) tinted, \(count(field, grey)) grey pixels")
-        chrome.deliver("receive", json: Data(#"{"event":"probeField","select":false}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probeField","select":false}"#.utf8))
         _ = await pollUntil { !chrome.isLinkRunning }
         let hiddenCaret = await caretShows()
         XCTAssertFalse(hiddenCaret, "the caret blinks out of the key window")
@@ -861,6 +854,19 @@ final class ChromeViewTests: XCTestCase {
         setKey(true)
         let back = await pollUntil { count(outline, red) > 100 }
         XCTAssertTrue(back, "the focus outline does not come back with the key window")
+    }
+
+    /// An 800 by 500 chrome in a shown, transparent window that never takes focus: a hidden page keeps the host's calls.
+    private func shownChrome() throws -> (window: NSWindow, chrome: ChromeView) {
+        let frame = NSRect(x: 0, y: 0, width: 800, height: 500)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        let chrome = ChromeView(frame: frame)
+        try XCTUnwrap(window.contentView).addSubview(chrome)
+        window.orderFrontRegardless()
+        return (window, chrome)
     }
 
     /// A booted chrome in a shown, transparent window that never takes focus, whose `probeFade` message adds a red
@@ -913,7 +919,7 @@ final class ChromeViewTests: XCTestCase {
     func testScreenChangeMidFadeEndsOpaqueAndStaysIdle() async throws {
         let (window, chrome) = try await fadingChrome(duration: 300)
         defer { chrome.close(); window.orderOut(nil) }
-        chrome.deliver("receive", json: Data(#"{"event":"probeFade"}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probeFade"}"#.utf8))
         try await Task.sleep(for: .milliseconds(60))
         NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: window)
         NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
@@ -937,7 +943,7 @@ final class ChromeViewTests: XCTestCase {
         let held = chrome.surfaces
         for surface in held { surface.incrementUseCount() }
         defer { for surface in held { surface.decrementUseCount() } }
-        chrome.deliver("receive", json: Data(#"{"event":"probeFade"}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probeFade"}"#.utf8))
         let frames = chrome.frames
         let drawn = await pollUntil(timeout: 1) { chrome.frames > frames }
         XCTAssertTrue(drawn, "no frame drawn while every surface is in use, link \(chrome.isLinkRunning), surfaces \(chrome.surfaces.count)")
@@ -947,7 +953,7 @@ final class ChromeViewTests: XCTestCase {
     func testWatchdogReplacesADisplayLinkThatStopsTicking() async throws {
         let (window, chrome) = try await fadingChrome(duration: 2000)
         defer { chrome.close(); window.orderOut(nil) }
-        chrome.deliver("receive", json: Data(#"{"event":"probeFade"}"#.utf8))
+        chrome.deliver(Data(#"{"event":"probeFade"}"#.utf8))
         let running = await pollUntil(timeout: 1) { chrome.isLinkRunning }
         XCTAssertTrue(running, "the fade never started the display link")
         let dead = try XCTUnwrap(chrome.frameLink.link)

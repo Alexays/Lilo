@@ -25,7 +25,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         func evaluate(_ probe: Probe, _ arguments: Any...) async throws -> Any? {
             actions.removeAll { $0.action == "probeEval" }
             let message: [String: Any] = ["event": "probeEval", "probe": "\(probe)", "arguments": arguments]
-            chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: message))
+            chrome.deliver(try JSONSerialization.data(withJSONObject: message))
             _ = await pollUntil { self.actions.contains { $0.action == "probeEval" } }
             return actions.last { $0.action == "probeEval" }?.payload["value"]
         }
@@ -309,11 +309,10 @@ final class ChromeWindowFeatureTests: XCTestCase {
         }
         let probe = """
             (() => {
-              const host = window.__liloHost, receive = host.receive, receiveBatch = host.receiveBatch;
+              const host = window.__liloHost, receive = host.receive;
               const note = (message) => webkit.messageHandlers.lilo.postMessage({ action: "probeEvent",
                 payload: { event: message?.event ?? "", hide: message?.settings?.hideSpaceNames ?? null } });
               host.receive = (message) => { note(message); receive(message); };
-              host.receiveBatch = (messages) => { messages.forEach(note); receiveBatch(messages); };
             })();
             """
         try controller.chromeView.load(bootstrap: MainWindowController.buildBootstrapScript(
@@ -329,6 +328,8 @@ final class ChromeWindowFeatureTests: XCTestCase {
         controller.switchToSpace(space.id)
         _ = controller.createTabStateFirst(url: URL(string: "about:blank"))
         controller.sendInitialState()
+        // A hidden page holds the host's events, in order, until it shows.
+        controller.window?.orderFrontRegardless()
         let applied = await pollUntil { events.contains { $0.event == "initialState" } }
         XCTAssertTrue(applied, "the chrome never got its initial state")
         let first = events.firstIndex { $0.event == "initialState" } ?? 0
@@ -876,7 +877,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let stopped = try XCTUnwrap(shown.chrome.page).handle
         shown.actions.removeAll()
         let message: [String: Any] = ["event": "probeEval", "probe": "\(Probe.exhaustHeap)", "arguments": []]
-        shown.chrome.deliver("receive", json: try JSONSerialization.data(withJSONObject: message))
+        shown.chrome.deliver(try JSONSerialization.data(withJSONObject: message))
         let booted = await pollUntil { shown.actions.contains { $0.action == "initialStateApplied" } }
         XCTAssertTrue(booted, "no new page applied the window's state")
         XCTAssertNotEqual(shown.chrome.page?.handle, stopped)

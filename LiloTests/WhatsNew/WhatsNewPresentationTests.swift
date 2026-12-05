@@ -36,7 +36,7 @@ final class WhatsNewPresentationTests: XCTestCase {
         controller.chromeView.frame = root.bounds
         root.addSubview(controller.chromeView)
         controller.contentContainerView = content
-        controller.bridgeRouter.javaScriptSink = { _, _, completion in completion() }
+        controller.bridgeRouter.javaScriptSink = { _, _ in }
         XCTAssertTrue(window.makeFirstResponder(field))
         // The host has dispatched a request; the JS mount acknowledgment reaches the real native views.
         controller.whatsNewRequested = true

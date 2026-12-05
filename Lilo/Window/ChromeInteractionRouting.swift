@@ -267,7 +267,7 @@ final class ChromeInputController {
         guard !overChrome else { return controller.splitPanes.activatePaneForChromePress(atWindowPoint: event.locationInWindow) }
         _ = controller.splitPanes.view(for: event)
         controller.tabManager.activeEngineTab?.logUserInteraction()
-        controller.bridgeRouter.send(event: "contentInteraction", data: ["isMouseDown": true])
+        controller.bridgeRouter.send(latest: "contentInteraction", data: ["isMouseDown": true])
     }
 }
 
@@ -306,13 +306,13 @@ extension MainWindowController {
         if let stitch = contentView as? StitchTabView, stitch.embedder != nil {
             if focusOwner != .chrome { window?.makeFirstResponder(chromeView) }
             chromeView.focusEmbedded("page")
-            bridgeRouter.send(event: "contentInteraction", data: ["isMouseDown": true])
+            bridgeRouter.send(latest: "contentInteraction", data: ["isMouseDown": true])
             return
         }
         if focusOwner != .content {
             window?.makeFirstResponder(contentView)
         }
-        bridgeRouter.send(event: "contentInteraction", data: ["isMouseDown": true])
+        bridgeRouter.send(latest: "contentInteraction", data: ["isMouseDown": true])
     }
 
     /// Hands the keyboard back to what the content area shows (a shown peek, the terminal or the page)

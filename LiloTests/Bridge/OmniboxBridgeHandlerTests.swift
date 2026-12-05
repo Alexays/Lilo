@@ -19,12 +19,8 @@ final class OmniboxBridgeHandlerTests: XCTestCase {
         router = BridgeRouter()
         emitted = []
         forwarded = []
-        router.javaScriptSink = { [weak self] _, arguments, completion in
-            if let message = arguments["message"] as? [String: Any],
-               message["event"] as? String == "omniboxSuggestions" {
-                self?.forwarded.append(message)
-            }
-            completion()
+        router.javaScriptSink = { [weak self] message, _ in
+            if message["event"] as? String == "omniboxSuggestions" { self?.forwarded.append(message) }
         }
         handler = OmniboxBridgeHandler(
             resolveKeywordOwner: { keyword in keyword == "kw" ? "ext1" : nil },
@@ -54,7 +50,7 @@ final class OmniboxBridgeHandlerTests: XCTestCase {
         return result
     }
 
-    /// Raw bridge sends ship at the end of the main-loop turn: a main-queue hop runs after that flush.
+    /// Lets the main-queue work of this turn run: a main-queue hop runs after it.
     private func shipBridgeSends() async {
         await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
     }
@@ -150,12 +146,8 @@ final class OmniboxBridgeHandlerTests: XCTestCase {
     func test_relayRoutesEachReplyToTheWindowThatAsked() async {
         let otherRouter = BridgeRouter()
         var otherForwarded: [[String: Any]] = []
-        otherRouter.javaScriptSink = { _, arguments, completion in
-            if let message = arguments["message"] as? [String: Any],
-               message["event"] as? String == "omniboxSuggestions" {
-                otherForwarded.append(message)
-            }
-            completion()
+        otherRouter.javaScriptSink = { message, _ in
+            if message["event"] as? String == "omniboxSuggestions" { otherForwarded.append(message) }
         }
         let otherHandler = OmniboxBridgeHandler(
             resolveKeywordOwner: { $0 == "kw" ? "ext1" : nil },

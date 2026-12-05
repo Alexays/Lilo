@@ -439,7 +439,6 @@
 		9754D6419C11A412CF88C970 /* AgentDevTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02EB8238FA150BE9D1A44A15 /* AgentDevTools.swift */; };
 		980571B97F7BFCD2F19DB67B /* TabManager+StateMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F8E92351BAAC17F0E1EB077 /* TabManager+StateMirror.swift */; };
 		98311506A29E7723584BF9B2 /* WKEngineFactoryWarmHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D4AC96189C4E3704464B180 /* WKEngineFactoryWarmHistoryTests.swift */; };
-		984013432175DC5857C4082E /* BridgeEventCoalescerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D0D72D3B4482E29CD68F32 /* BridgeEventCoalescerTests.swift */; };
 		98ACAECB0CC04BEA779E3ECE /* FilterListServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74003A2B490526EB4362581C /* FilterListServiceTests.swift */; };
 		98DFE6A65911C687B0589B99 /* RestoredTabActivationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 947CC450B0D91201DCD69180 /* RestoredTabActivationTests.swift */; };
 		98F2A17A0448BA44CC771DD0 /* EyeDropperBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08C4E87643CDE09774E04C0B /* EyeDropperBridge.swift */; };
@@ -811,17 +810,6 @@
 		95383EF8512724869F46FB2B /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Library/LaunchDaemons;
-			dstSubfolderSpec = 1;
-			files = (
-				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
-				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 6;
 			files = (
@@ -829,6 +817,17 @@
 				B72C14881F0ACAB35A523A42 /* Lilo Media in CopyFiles */,
 				3CFBBA7A5CE93B97E3CBF68E /* Lilo Web Content in CopyFiles */,
 				2359B1FC75563200B5DC3B72 /* Lilo WebRTC in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
+			files = (
+				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
+				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1411,7 +1410,6 @@
 		B6CF8BC122165D6C530F812A /* ChromeMasquerade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeMasquerade.swift; sourceTree = "<group>"; };
 		B7179F5D93FCC4DC7B23730D /* ApplicationsMover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsMover.swift; sourceTree = "<group>"; };
 		B71BAB8475AC387E93B89428 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = pl.lproj/Localizable.strings; sourceTree = "<group>"; };
-		B7D0D72D3B4482E29CD68F32 /* BridgeEventCoalescerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeEventCoalescerTests.swift; sourceTree = "<group>"; };
 		B88ACB1E8D3A57A3ED0F5B0D /* OffscreenBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OffscreenBridgeHandler.swift; sourceTree = "<group>"; };
 		B9F909EF3668D9F6FE65691B /* VTTerminalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VTTerminalTests.swift; sourceTree = "<group>"; };
 		BA02ED9ACD82E5C2465268E2 /* PageSignalBridgesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageSignalBridgesTests.swift; sourceTree = "<group>"; };
@@ -2831,7 +2829,6 @@
 		D8245A131E96BE5281E00D57 /* Bridge */ = {
 			isa = PBXGroup;
 			children = (
-				B7D0D72D3B4482E29CD68F32 /* BridgeEventCoalescerTests.swift */,
 				AE1DEF333D02A932AD84ED0A /* BridgeRouterTests.swift */,
 				66CC09193C8693894A47E81F /* ChromeBootstrapScriptTests.swift */,
 				345E2E453A02DAC2E7C9C5CC /* ChromeUIResourcesTests.swift */,
@@ -3743,7 +3740,6 @@
 				B20C5881D0256E977B861949 /* BlankTabLoadingTests.swift in Sources */,
 				E0F3214D71BE29635ED9E1A5 /* BlockerLayersTests.swift in Sources */,
 				426D225A383C496DD464122B /* BookmarkStoreTests.swift in Sources */,
-				984013432175DC5857C4082E /* BridgeEventCoalescerTests.swift in Sources */,
 				70D08C1CCA01AB0B13F6614B /* BridgeEventRecorder.swift in Sources */,
 				70F4AD3EC63069401C8691CA /* BridgeRouterTests.swift in Sources */,
 				596BD6D17A8A47F277ACA5CD /* BrowserChangePresenterTests.swift in Sources */,

@@ -99,14 +99,12 @@ final class BlankTabLoadingTests: XCTestCase {
     func testDiscardingALoadingTabTellsTheInterfaceItStopped() throws {
         let window = try makeWindow()
         var shownLoading: [String: Bool] = [:]
-        window.bridgeRouter.javaScriptSink = { _, arguments, completion in
-            let messages = arguments["messages"] as? [[String: Any]] ?? [arguments["message"] as? [String: Any]].compactMap { $0 }
-            for operation in messages.flatMap({ $0["operations"] as? [[String: Any]] ?? [] }) {
+        window.bridgeRouter.javaScriptSink = { message, _ in
+            for operation in message["operations"] as? [[String: Any]] ?? [] {
                 for tab in [operation["tab"] as? [String: Any]].compactMap({ $0 }) + (operation["upsertTabs"] as? [[String: Any]] ?? []) {
                     if let id = tab["id"] as? String, let loading = tab["isLoading"] as? Bool { shownLoading[id] = loading }
                 }
             }
-            completion()
         }
         window.createTabStateFirst(url: nil)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:9/"), activate: false))

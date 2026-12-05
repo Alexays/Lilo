@@ -348,7 +348,11 @@ final class ConversationHost {
     private func broadcast(_ conversation: Conversation, _ update: [String: Any]) {
         guard let windows = context?.windows.windows else { return }
         for window in windows where shown[ObjectIdentifier(window)]?.contains(conversation.tabId) == true {
-            window.bridgeRouter.send(event: "conversationUpdate", data: ["tabId": conversation.tabId.uuidString, "updates": [update]])
+            let tabId = conversation.tabId.uuidString
+            window.bridgeRouter.send(stream: "conversationUpdate", id: tabId, data: ["tabId": tabId, "updates": [update]]) { [weak self, weak window] in
+                guard let self, let window, let conversation = conversations[conversation.tabId] else { return }
+                window.bridgeRouter.send(event: "conversationOpened", data: openedPayload(conversation))
+            }
         }
     }
 

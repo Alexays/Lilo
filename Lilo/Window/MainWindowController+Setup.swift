@@ -679,18 +679,7 @@ extension MainWindowController {
         )
         bridgeRouter.register(handler: screenshotHandler)
 
-        bridgeRouter.register(handler: StateSyncBridgeHandler { [weak self] spaceId in
-            guard let self else { return }
-            guard let resolvedSpaceId = StateSyncBridgeHandler.resolvedSpaceId(
-                requested: spaceId,
-                isCached: { [weak self] id in self?.context.browserState.space(id: id) != nil },
-                activeSpaceId: self.tabManager.currentSpaceId
-            ) else { return }
-            // A resync request means the chrome lost this space's state (fresh reload or a lost
-            // delivery), so the response must ship favicons again.
-            self.chromeFaviconSyncedSpaceIds.remove(resolvedSpaceId)
-            self.emitSpaceBrowserChange(spaceId: resolvedSpaceId)
-        })
+        bridgeRouter.register(handler: StateSyncBridgeHandler { [weak self] spaceId in self?.resyncBrowserState(spaceId) })
         bridgeRouter.handlersReady()
     }
 
@@ -728,7 +717,6 @@ extension MainWindowController {
         whatsNewUIReady = false
         didReceiveChromeReady = false
         hasDispatchedChromeInitialState = false
-        bridgeRouter.resetInFlightCall()
         do {
             try chromeView.reload(bootstrap: Self.buildBootstrapScript(
                 sidebarWidth: sidebarExpandedWidth, windowBackgroundColor: storedWindowBackgroundColor ?? "", tabLayout: shownTabLayout

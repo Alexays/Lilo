@@ -139,12 +139,16 @@ extension MainWindowController {
             changed.append(delta)
         }
         sentExtensionRows = sent
-        bridgeRouter.send(event: "extensionsChanged", data: [
+        let data: [String: Any] = [
             "ids": ids,
             "extensions": changed,
             "updateCheck": registry?.updater.status ?? [:],
             "downloadUiEnabled": registry?.downloadUiDisabledBy.isEmpty ?? true
-        ])
+        ]
+        bridgeRouter.send(stream: "extensionsChanged", data: data) { [weak self] in
+            self?.sentExtensionRows = [:]
+            self?.sendExtensionsChangedEvent()
+        }
     }
 
     // MARK: - Extension Context Menu

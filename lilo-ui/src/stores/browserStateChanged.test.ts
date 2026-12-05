@@ -367,7 +367,7 @@ test("native browserStateChanged without a pending transition aligns the pager",
 	assert.equal(pagerElement.scrollLeft, 320);
 });
 
-test("a space created and shown in one batch gets the pager once its page is laid out", async () => {
+test("a space created and shown in one frame gets the pager once its page is laid out", async () => {
 	stubBridgeWindow();
 	const frames: FrameRequestCallback[] = [];
 	(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = (
@@ -433,17 +433,14 @@ test("a space created and shown in one batch gets the pager once its page is lai
 	setSpacePagerElement(pagerElement as unknown as HTMLDivElement);
 	frames.splice(0);
 
-	const receive = (globalThis as { window: { __lilo: { receiveBatch(msgs: unknown[]): void } } })
-		.window.__lilo.receiveBatch;
-	receive([
-		{ event: "spaceCreated", ...space("private", 2, true) },
-		{
-			event: "browserStateChanged",
-			changedSpaceId: "private",
-			profileId: "profile",
-			states: [{ spaceId: "private", activeTabId: "", tabs: [], folders: [], treeItems: [] }],
-		},
-	]);
+	const { receive } = (globalThis as { window: { __lilo: { receive(msg: unknown): void } } }).window.__lilo;
+	receive({ event: "spaceCreated", ...space("private", 2, true) });
+	receive({
+		event: "browserStateChanged",
+		changedSpaceId: "private",
+		profileId: "profile",
+		states: [{ spaceId: "private", activeTabId: "", tabs: [], folders: [], treeItems: [] }],
+	});
 	// The page laid out widens the slider.
 	laidOutPages = 3;
 	for (const callback of resized) callback();

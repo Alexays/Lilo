@@ -11,25 +11,23 @@ final class BridgeRouter: NSObject {
     private(set) var handlers: [String: any BridgeHandler] = [:]
     /// The chrome page's view, whose `lilo` channel is the only way in: the page has no frames and loads nothing remote.
     weak var chrome: ChromeView?
-    private var coalescer = BridgeEventCoalescer()
-    private var coalescedEventFlushScheduled = false
-    /// Raw events waiting for the end of the main-loop turn, behind the coalesced events drained
-    /// before them: everything one turn sends ships in a single chrome call.
-    private var outbox: [(event: String, data: [String: Any])] = []
-    private var turnFlushScheduled = false
     private var lastSeq = 0
-    /// The call a test sink has not completed yet: at most one is in flight, and what waits ships as one batch after it.
-    /// The chrome page completes each call at once.
-    private var inFlightCallId: Int?
-    private var lastCallId = 0
+    /// The engine key of each latest-value event: a call with a key replaces the waiting call of that key.
+    private var keys: [String: UInt64] = [:]
+    /// The resync of each stream that skipped an event while the window was hidden, by stream.
+    private var skippedStreams: [String: @MainActor () -> Void] = [:]
     /// What the chrome asked before its handler was registered: its boot requests (the settings first) run ahead of the
     /// handlers the window registers once its database is open, and reach them then. Nil once every handler is in.
     private var waitingMessages: [BridgeMessage]? = []
 
-    /// While silenced the coalescing flush is suppressed and events ship in one batch on unsilence. Raw events still ship at the end of
-    /// the turn (or when the call in flight completes): they are rare and must keep their position in the stream.
-    var isSilenced = false {
-        didSet { if oldValue && !isSilenced { flushPendingCoalescedEvents() } }
+    /// While the window is hidden, streams post nothing; once shown, each that skipped an event resyncs once.
+    var isHidden = false {
+        didSet {
+            guard oldValue, !isHidden, !skippedStreams.isEmpty else { return }
+            let resyncs = skippedStreams
+            skippedStreams = [:]
+            for resync in resyncs.values { resync() }
+        }
     }
 
     /// Registers a handler for its declared actions. A handler shared with the gap router declares
@@ -74,362 +72,58 @@ final class BridgeRouter: NSObject {
 
     // MARK: - Swift to Svelte
 
-    /// Sends an event to the Svelte UI: coalescable events wait for the 16 ms flush, the rest ship
-    /// at the end of the current main-loop turn.
+    /// Sends a one-off event: the chrome runs it at its next frame, after the events sent before it, and a hidden page keeps
+    /// it until it shows.
     func send(event: String, data: [String: Any] = [:]) {
-        if coalescer.add(event: event, data: data) {
-            scheduleCoalescedEventFlush()
+        post(event: event, data: data, key: 0)
+    }
+
+    /// Sends the latest value of `event`, a whole state (of the entity `id`, when several live at once): it replaces the
+    /// value still waiting for the chrome's next frame.
+    func send(latest event: String, id: String = "", data: [String: Any]) {
+        let name = "\(event)/\(id)"
+        let key = keys[name] ?? {
+            let key = UInt64(keys.count + 1)
+            keys[name] = key
+            return key
+        }()
+        post(event: event, data: data, key: key)
+    }
+
+    /// Sends an event of a stream, which emits again on each change of its state (of the entity `id`): a hidden window
+    /// posts none, and once shown `resync` sends the state the skipped ones carried, once per stream.
+    func send(stream event: String, id: String = "", data: [String: Any], resync: @escaping @MainActor () -> Void) {
+        guard !isHidden else {
+            skippedStreams["\(event)/\(id)"] = resync
             return
         }
-        // Strict ordering: a raw event (full state, structural patch) must not overtake patches
-        // still sitting in the 16 ms window, or the late flush would resurrect pre-event state.
-        outbox += coalescer.drain()
-        outbox.append((event, data))
-        guard !turnFlushScheduled else { return }
-        turnFlushScheduled = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            MainActor.assumeIsolated {
-                self.turnFlushScheduled = false
-                self.flushOutbox()
-            }
-        }
-    }
-
-    /// Forgets the call in flight, which a reloaded chrome page never completes, and ships what
-    /// waited behind it. The reloaded page restarts its `stateSeq` tracking from the initial state.
-    func resetInFlightCall() {
-        inFlightCallId = nil
-        flushOutbox()
-    }
-
-    /// Ships the outbox unless a call is in flight. Coalesced events move into it only then, so
-    /// they keep merging while they wait; an occluded window keeps holding them.
-    private func flushOutbox() {
-        guard inFlightCallId == nil else { return }
-        if !isSilenced { outbox += coalescer.drain() }
-        shipOutbox()
-    }
-
-    /// Stamps and ships the outbox in one JS call; wire order == stamp order.
-    private func shipOutbox() {
-        guard !outbox.isEmpty else { return }
-        if outbox.count == 1 {
-            let pair = outbox[0]
-            outbox.removeAll(keepingCapacity: true)
-            dispatch(wireMessage(event: pair.event, data: pair.data))
-            return
-        }
-        // A sidebar patch can carry its space's whole tree: of the patches that waited together, the newest whole tree of each
-        // space supersedes every older tree and tree delta of that space.
-        var spacesWithNewerTree = Set<String>()
-        for index in outbox.indices.reversed() where outbox[index].event == "browserStatePatch" {
-            guard var operations = outbox[index].data["operations"] as? [[String: Any]] else { continue }
-            var superseded = false
-            for operation in operations.indices.reversed() {
-                guard let spaceId = operations[operation]["spaceId"] as? String else { continue }
-                if spacesWithNewerTree.contains(spaceId) {
-                    for key in ["treeItems", "upsertTreeItems", "removedTreeItemIds"] where operations[operation][key] != nil {
-                        operations[operation][key] = nil
-                        superseded = true
-                    }
-                } else if operations[operation]["treeItems"] != nil {
-                    spacesWithNewerTree.insert(spaceId)
-                }
-            }
-            if superseded { outbox[index].data["operations"] = operations }
-        }
-        var stamped: [[String: Any]] = []
-        stamped.reserveCapacity(outbox.count)
-        for pair in outbox { stamped.append(wireMessage(event: pair.event, data: pair.data)) }
-        outbox.removeAll(keepingCapacity: true)
-        logPayloadSize(stamped)
-        callChrome("receiveBatch", arguments: ["messages": stamped])
+        post(event: event, data: data, key: 0)
     }
 
     /// State-sync events the UI sequences to detect a lost message (gap) and request a resync.
     private static let sequencedEvents: Set<String> = ["browserStatePatch", "browserStateChanged"]
 
-    /// The wire form of `data`: `event` set, plus the next monotonic `stateSeq` for sequenced events
-    /// (other events consume no seq). Runs at wire time (post-coalescer) so the counter matches the
-    /// actual wire order exactly.
-    private func wireMessage(event: String, data: [String: Any]) -> [String: Any] {
+    private func post(event: String, data: [String: Any], key: UInt64) {
         var message = data
         message["event"] = event
+        // Keyed events are never sequenced: a replaced one leaves no gap.
         if Self.sequencedEvents.contains(event) {
             lastSeq += 1
             message["stateSeq"] = lastSeq
         }
-        return message
-    }
-
-    /// Dispatches a pre-stamped message directly to the chrome without consuming a seq number.
-    private func dispatch(_ message: [String: Any]) {
-        logPayloadSize([message])
-        callChrome("receive", arguments: ["message": message])
-    }
-
-    /// Events shipped to the chrome, with their size in bytes only while Instruments records the
-    /// "bridge" category: sizing serializes every message, which would skew a recorded session.
-    private func logPayloadSize(_ messages: [[String: Any]]) {
-        guard PerfSignposts.bridge.isEnabled else { return }
-        let events = messages.compactMap { $0["event"] as? String }.joined(separator: "+")
-        guard PerfSignposts.bridge.signposter.isEnabled, JSONSerialization.isValidJSONObject(messages) else {
-            return PerfSignposts.bridge.emitEvent("send", events)
-        }
-        let bytes = (try? JSONSerialization.data(withJSONObject: messages))?.count ?? 0
-        PerfSignposts.bridge.emitEvent("send", "\(events): \(bytes) bytes")
-    }
-
-    /// Test seam: when set, receives every outgoing chrome call instead of the chrome page, so wire order and stamped
-    /// payloads are observable without a page. `function` is the `__liloHost` function the page would run; the sink
-    /// calls `completion` when the call would complete.
-    var javaScriptSink: (@MainActor (_ function: String, _ arguments: [String: Any], _ completion: @escaping @MainActor () -> Void) -> Void)?
-
-    /// Runs `__liloHost.<function>` on the chrome page with the one value of `arguments`, as JSON. The page takes it as a
-    /// task of its own, in this process: nothing can starve it, so the call completes at once.
-    private func callChrome(_ function: String, arguments: [String: Any]) {
-        if let javaScriptSink {
-            lastCallId += 1
-            let callId = lastCallId
-            inFlightCallId = callId
-            javaScriptSink(function, arguments) { [weak self] in self?.completeCall(callId) }
-            return
-        }
-        guard let chrome, let value = arguments.values.first else { return }
+        if let javaScriptSink { return javaScriptSink(message, key) }
+        guard let chrome else { return }
         // The page takes JSON only: a non-finite number cannot cross.
-        guard JSONSerialization.isValidJSONObject([value]), let json = try? JSONSerialization.data(withJSONObject: value) else {
-            return Self.logger.fault("\(function, privacy: .public): an event is not JSON and is dropped")
+        guard JSONSerialization.isValidJSONObject(message), let json = try? JSONSerialization.data(withJSONObject: message) else {
+            return Self.logger.fault("\(event, privacy: .public): an event is not JSON and is dropped")
         }
-        if let trace = chrome.frameTrace {
-            let messages = value as? [[String: Any]] ?? [value as? [String: Any] ?? [:]]
-            trace.hostEvents(messages.compactMap { $0["event"] as? String }, bytes: json.count)
-        }
-        chrome.deliver(function, json: json)
+        if PerfSignposts.bridge.isEnabled { PerfSignposts.bridge.emitEvent("send", "\(event): \(json.count) bytes") }
+        chrome.frameTrace?.hostEvent(event, bytes: json.count)
+        chrome.deliver(json, key: key)
     }
 
-    private func completeCall(_ callId: Int) {
-        // A call forgotten by resetInFlightCall must not release the one that replaced it.
-        guard inFlightCallId == callId else { return }
-        inFlightCallId = nil
-        // Coalesced events alone keep their 16 ms window: shipping them now would cost a call per round trip under a
-        // steady stream.
-        if !outbox.isEmpty {
-            flushOutbox()
-        } else if !coalescer.pendingByEvent.isEmpty {
-            scheduleCoalescedEventFlush()
-        }
-    }
-
-    private func scheduleCoalescedEventFlush() {
-        guard !coalescedEventFlushScheduled, !isSilenced, inFlightCallId == nil else { return }
-        coalescedEventFlushScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [weak self] in
-            guard let self else { return }
-            MainActor.assumeIsolated {
-                // A flush scheduled before the window occluded must not ship to the invisible
-                // window: hold the events; the isSilenced didSet flushes them on unsilence.
-                if self.isSilenced {
-                    self.coalescedEventFlushScheduled = false
-                    return
-                }
-                self.flushPendingCoalescedEvents()
-            }
-        }
-    }
-
-    private func flushPendingCoalescedEvents() {
-        coalescedEventFlushScheduled = false
-        flushOutbox()
-    }
-}
-
-/// Pure, testable accumulator for the 16 ms Swift-to-Svelte event-coalescing window. Holds no WebKit
-/// or timer state: `BridgeRouter` owns the flush timer and JS dispatch and delegates the merge/key
-/// decisions here so they can be unit-tested in isolation.
-struct BridgeEventCoalescer {
-    /// Events coalesced inside the flush window: `browserStatePatch` keyed per tab, `downloadUpdated` per download, `conversationUpdate`
-    /// per conversation with its `updates` appended in order, the rest singletons whose latest value is all that matters. A burst must not
-    /// pay one IPC per event, each force-flushing the pending patches.
-    static let coalescedEvents: Set<String> = [
-        "browserStatePatch", "trackersBlockedChanged", "downloadUpdated", "extensionsChanged", "contentInteraction",
-        "hoveredLinkChanged", "commandKeyChanged", "terminalActivity", "agentActivity", "conversationUpdate"
-    ]
-
-    /// Coalesced events with one buffered slot each: `trackersBlockedChanged` carries only the
-    /// active tab's count, and `extensionsChanged` rows merge by id (see mergeExtensionRows).
-    private static let singletonEvents: Set<String> = [
-        "trackersBlockedChanged", "extensionsChanged", "contentInteraction", "hoveredLinkChanged",
-        "commandKeyChanged", "terminalActivity", "agentActivity"
-    ]
-
-    /// Events whose payload is a full snapshot of one entity: a newer one replaces the buffered one
-    /// wholesale. Key-merging them would keep stale optional keys, so a finished download would
-    /// inherit the last tick's speed and eta.
-    static let snapshotEvents: Set<String> = ["downloadUpdated"]
-
-    /// Patch operation kinds that change sidebar structure; never buffered (see coalescingTabId).
-    static let structuralOperationKinds: Set<String> = ["sidebarChanged"]
-
-    private(set) var pendingByEvent: [String: [String: [String: Any]]] = [:]
-
-    /// Accumulates `data` for a per-tab coalescing event and returns true; returns false when the
-    /// event isn't coalescable and should be sent raw immediately.
-    mutating func add(event: String, data: [String: Any]) -> Bool {
-        guard let tabId = Self.coalescingTabId(for: event, data: data) else { return false }
-        if event == "conversationUpdate" {
-            // Taken out of the buffer first so the append grows a uniquely referenced array in place.
-            var updates = pendingByEvent[event]?.removeValue(forKey: tabId)?["updates"] as? [Any] ?? []
-            updates += data["updates"] as? [Any] ?? []
-            pendingByEvent[event, default: [:]][tabId] = ["tabId": tabId, "updates": updates]
-            return true
-        }
-        pendingByEvent[event, default: [:]][tabId] = Self.snapshotEvents.contains(event)
-            ? data
-            : pendingByEvent[event]?[tabId].map { Self.merge($0, data) } ?? data
-        return true
-    }
-
-    /// Returns and clears every pending coalesced (event, data) pair. Buffered `browserStatePatch`
-    /// payloads of one space ship as a single patch: the UI applies a patch's `tabUpdated`
-    /// operations in one write per space, and the patch takes one `stateSeq`.
-    mutating func drain() -> [(event: String, data: [String: Any])] {
-        guard !pendingByEvent.isEmpty else { return [] }
-        var result: [(event: String, data: [String: Any])] = []
-        result.reserveCapacity(pendingByEvent.values.reduce(0) { $0 + $1.count })
-        for (event, byTab) in pendingByEvent {
-            guard event == "browserStatePatch", byTab.count > 1 else {
-                for data in byTab.values { result.append((event: event, data: data)) }
-                continue
-            }
-            var patchBySpace: [String: (index: Int, operations: [[String: Any]])] = [:]
-            for data in byTab.values {
-                guard let spaceId = data["changedSpaceId"] as? String,
-                      let operations = data["operations"] as? [[String: Any]] else {
-                    result.append((event: event, data: data))
-                    continue
-                }
-                if patchBySpace[spaceId] == nil {
-                    patchBySpace[spaceId] = (result.count, operations)
-                    result.append((event: event, data: data))
-                } else {
-                    patchBySpace[spaceId]?.operations += operations
-                }
-            }
-            for patch in patchBySpace.values where patch.operations.count > 1 {
-                result[patch.index].data["operations"] = patch.operations
-            }
-        }
-        pendingByEvent.removeAll(keepingCapacity: true)
-        return result
-    }
-
-    /// Last-write-wins on every key except `operations`: concatenated, then consecutive `tabUpdated` ops for the same space and tab are
-    /// key-merged into one, bounding held state during long occlusions.
-    static func merge(_ existing: [String: Any], _ next: [String: Any]) -> [String: Any] {
-        var merged = existing
-        for (key, value) in next {
-            if key == "operations",
-               let existingOperations = merged[key] as? [[String: Any]],
-               let nextOperations = value as? [[String: Any]] {
-                merged[key] = collapseOperations(existingOperations + nextOperations)
-            } else if key == "extensions",
-                      let existingRows = merged[key] as? [[String: Any]],
-                      let nextRows = value as? [[String: Any]] {
-                merged[key] = mergeExtensionRows(existingRows, nextRows)
-            } else {
-                merged[key] = value
-            }
-        }
-        return merged
-    }
-
-    /// `extensionsChanged` deltas: a newer row replaces the buffered one with the same id, keeping the
-    /// buffered icon when the newer row leaves it out as unchanged.
-    static func mergeExtensionRows(_ existing: [[String: Any]], _ next: [[String: Any]]) -> [[String: Any]] {
-        var existingById: [String: [String: Any]] = [:]
-        for row in existing { if let id = row["id"] as? String { existingById[id] = row } }
-        var merged: [[String: Any]] = []
-        merged.reserveCapacity(existing.count + next.count)
-        for var row in next {
-            if let id = row["id"] as? String, let buffered = existingById.removeValue(forKey: id), row["iconDataURL"] == nil {
-                row["iconDataURL"] = buffered["iconDataURL"]
-            }
-            merged.append(row)
-        }
-        merged += existing.filter { ($0["id"] as? String).map { existingById[$0] != nil } ?? false }
-        return merged
-    }
-
-    /// Walks `ops` and merges each `tabUpdated` into the previous when both share the same
-    /// `spaceId` and `tab.id`. All other kinds, and `tabUpdated` ops for different tabs/spaces,
-    /// are left in place. Order is preserved.
-    static func collapseOperations(_ ops: [[String: Any]]) -> [[String: Any]] {
-        var result: [[String: Any]] = []
-        for op in ops {
-            if let last = result.last,
-               op["kind"] as? String == "tabUpdated",
-               last["kind"] as? String == "tabUpdated",
-               let opSpace = op["spaceId"] as? String,
-               let lastSpace = last["spaceId"] as? String,
-               opSpace == lastSpace,
-               let opTab = op["tab"] as? [String: Any],
-               let lastTab = last["tab"] as? [String: Any],
-               let opTabId = opTab["id"] as? String,
-               let lastTabId = lastTab["id"] as? String,
-               opTabId == lastTabId {
-                // Key-merge: last-wins on every tab field; preserve other op keys with last-wins too.
-                var mergedOp = last
-                for (k, v) in op where k != "tab" { mergedOp[k] = v }
-                var mergedTab = lastTab
-                for (k, v) in opTab { mergedTab[k] = v }
-                mergedOp["tab"] = mergedTab
-                result[result.count - 1] = mergedOp
-            } else {
-                result.append(op)
-            }
-        }
-        return result
-    }
-
-    /// The coalescing key: the explicit `id`/`tabId`, or the single tab a `browserStatePatch` touches. Nil (zero or several tabs) sends
-    /// the event raw rather than risk merging it into the wrong buffer.
-    static func coalescingTabId(for event: String, data: [String: Any]) -> String? {
-        guard coalescedEvents.contains(event) else { return nil }
-        if singletonEvents.contains(event) { return event }
-        // bridgeData carries the row id as Int64. Numeric ids never collide with the string tab
-        // ids sharing this map.
-        if event == "downloadUpdated" {
-            return (data["id"] as? Int64).map(String.init)
-        }
-        // Structural patches (create/close) must keep their exact position in the event stream:
-        // merging them into a buffered per-tab slot could reorder them against runtime updates.
-        if let operations = data["operations"] as? [[String: Any]],
-           operations.contains(where: { structuralOperationKinds.contains(($0["kind"] as? String) ?? "") }) {
-            return nil
-        }
-        if let id = nonEmptyId((data["id"] as? String) ?? (data["tabId"] as? String)) {
-            return id
-        }
-        guard event == "browserStatePatch",
-              let operations = data["operations"] as? [[String: Any]] else { return nil }
-        // Zero-allocation linear scan: track the first tab id; return nil on a second distinct one.
-        var singleTabId: String?
-        for operation in operations {
-            guard let tab = operation["tab"] as? [String: Any],
-                  let tabId = nonEmptyId(tab["id"] as? String) else { continue }
-            if singleTabId == nil {
-                singleTabId = tabId
-            } else if singleTabId != tabId {
-                return nil
-            }
-        }
-        return singleTabId
-    }
-
-    private static func nonEmptyId(_ id: String?) -> String? {
-        id?.isEmpty == false ? id : nil
-    }
+    /// Test seam: when set, receives every event with its engine key instead of the chrome page.
+    var javaScriptSink: (@MainActor (_ message: [String: Any], _ key: UInt64) -> Void)?
 }
 
 extension BridgeRouter {

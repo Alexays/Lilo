@@ -300,16 +300,4 @@ final class BrowserChangePresenterTests: XCTestCase {
         let upserts = try XCTUnwrap(operation["upsertTabs"] as? [[String: Any]])
         XCTAssertEqual(upserts.compactMap { $0["id"] as? String }, [tab.id.uuidString])
     }
-
-    func testStructuralOperationsAreNeverCoalesced() {
-        let structural: [String: Any] = [
-            "operations": [["kind": "sidebarChanged", "spaceId": "s", "activeTabId": "x"]]
-        ]
-        XCTAssertNil(BridgeEventCoalescer.coalescingTabId(for: "browserStatePatch", data: structural))
-
-        let runtime: [String: Any] = [
-            "operations": [["kind": "tabUpdated", "tab": ["id": "x"]]]
-        ]
-        XCTAssertEqual(BridgeEventCoalescer.coalescingTabId(for: "browserStatePatch", data: runtime), "x")
-    }
 }

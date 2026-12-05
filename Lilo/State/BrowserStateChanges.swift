@@ -157,7 +157,7 @@ enum BrowserChangePresenter {
         return patchEvent(spaceId: change.spaceId, operation: operation)
     }
 
-    /// `changedSpaceId` lets the router merge the buffered patches of one space.
+    /// `changedSpaceId` names the space whose full state a hidden window sends once shown.
     private static func patchEvent(spaceId: UUID, operation: [String: Any]) -> Event {
         Event(name: "browserStatePatch", data: ["changedSpaceId": spaceId.uuidString, "operations": [operation]])
     }
