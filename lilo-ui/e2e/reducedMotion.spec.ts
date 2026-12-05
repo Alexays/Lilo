@@ -2,10 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { bootChrome } from "./fakeHost";
 import { initialWorld, SPACE_1 } from "./fixtures";
 
-// Script-driven animations (Svelte transitions, FLIP moves) that would still take time on screen.
+// Script-driven animations (Svelte transitions, FLIP moves) that would still take time on screen. A spinner loops
+// forever and keeps turning under Reduce motion: it is information, not motion to drop.
 function runningAnimations(page: Page): Promise<string[]> {
 	return page.evaluate(() => document.getAnimations()
 		.filter((animation) => Number(animation.effect?.getComputedTiming().duration ?? 0) > 1)
+		.filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
 		.map((animation) => {
 			const target = (animation.effect as KeyframeEffect | null)?.target;
 			return `${target?.className ?? "?"} ${animation.effect?.getComputedTiming().duration}ms`;
@@ -23,7 +25,7 @@ test("a tab starting to load swaps its icon without motion", async ({ page }) =>
 		event: "browserStatePatch",
 		operations: [{ kind: "tabUpdated", spaceId: tab.spaceId, tab: { ...tab, isLoading: true } }],
 	}), alpha);
-	await expect(page.locator('[data-tab-id="tab-alpha"] .tab-loader')).toBeVisible();
+	await expect(page.locator('[data-tab-id="tab-alpha"] .ui-spinner')).toBeVisible();
 
 	expect(await runningAnimations(page)).toEqual([]);
 });

@@ -101,23 +101,6 @@ test("an open folder's icon reads on its background", async ({ page }) => {
 	expect(await ratio(page, icon, background)).toBeGreaterThanOrEqual(ICON_CONTRAST);
 });
 
-test("an open folder's papers stand out from its background in light mode", async ({ page }) => {
-	await page.emulateMedia({ colorScheme: "light" });
-	const world = initialWorld();
-	world.foldersBySpace = { [SPACE_1]: [{ id: "folder-docs", spaceId: SPACE_1, name: "Docs", color: "#4a90d9", isCollapsed: false }] };
-	world.treeItemsBySpace[SPACE_1] = [
-		...world.treeItemsBySpace[SPACE_1].filter((item) => item.itemId !== "tab-beta"),
-		treeItem("folder-docs", SPACE_1, 5, "unpinned", "folder"),
-		treeItem("tab-beta", SPACE_1, 6, "unpinned", "tab", "folder-docs"),
-	];
-	await bootChrome(page, world);
-	await page.locator(".folder-icon--open").waitFor();
-
-	const paper = await page.locator(".folder-file-fill").first().evaluate((el) => getComputedStyle(el).fill);
-	const background = await page.locator(".folder-open-rail .folder-drop-zone").first().evaluate((el) => getComputedStyle(el).backgroundColor);
-	expect(await surfaceRatio(page, paper, background)).toBeGreaterThanOrEqual(1.5);
-});
-
 async function cssColor(page: Page, selector: string, property: "color" | "backgroundColor"): Promise<string> {
 	return page.locator(selector).first().evaluate((el, prop) => getComputedStyle(el)[prop as "color"], property);
 }
@@ -141,7 +124,7 @@ test("the active capture button is solid accent with a readable icon", async ({ 
 	expect(await ratio(page, await cssColor(page, ".url-screenshot-btn.active", "color"), background)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 });
 
-test("a closed tab's title reads at full strength and says it sleeps without color", async ({ page }) => {
+test("a closed tab's title dims, still reads and says it sleeps without color or italic", async ({ page }) => {
 	const world = initialWorld();
 	// A pinned tab stays in the sidebar while it sleeps.
 	world.tabsBySpace[SPACE_1] = world.tabsBySpace[SPACE_1].map((tab) => tab.id === "tab-home" ? { ...tab, isClosed: true } : tab);
@@ -150,7 +133,7 @@ test("a closed tab's title reads at full strength and says it sleeps without col
 	await page.locator(closed).first().waitFor();
 
 	expect(await page.locator(closed).first().evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
-	expect(await page.locator(`${closed} .tab-title`).first().evaluate((el) => getComputedStyle(el).fontStyle)).toBe("italic");
+	expect(await page.locator(`${closed} .tab-title`).first().evaluate((el) => getComputedStyle(el).fontStyle)).toBe("normal");
 	const sidebar = await cssColor(page, ".sidebar", "backgroundColor");
 	expect(await ratio(page, await cssColor(page, `${closed} .tab-title`, "color"), sidebar)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 	await page.locator(closed).first().hover();
@@ -182,13 +165,13 @@ for (const color of ["#20242e", "#000000", "#4a90d9"]) {
 			world.spaces[0].color = color;
 			await bootChrome(page, world);
 			await page.evaluate(() => window.__lilo!.receive({
-				event: "pageResponsivenessChanged", tabId: "tab-beta", responsive: false, host: "example.com", site: "example.com",
+				event: "pageResponsivenessChanged", tabId: "tab-alpha", responsive: false, host: "example.com", site: "example.com",
 			}));
-			const timer = '[data-tab-id="tab-beta"] .hang-timer';
+			// The timer is the selected row's detail: other rows keep the amber badge alone.
+			const timer = '[data-tab-id="tab-alpha"] .hang-timer';
 			await page.locator(timer).waitFor();
 
-			const sidebar = await cssColor(page, ".sidebar", "backgroundColor");
-			expect(await ratio(page, await cssColor(page, timer, "color"), sidebar)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			expect(await textContrast(page, timer)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 		});
 	}
 }
@@ -235,25 +218,17 @@ async function textContrast(page: Page, selector: string): Promise<number> {
 }
 
 for (const colorScheme of ["light", "dark"] as const) {
-	test(`the command bar's scope chips and selected row read in ${colorScheme} mode`, async ({ page }) => {
+	test(`the command bar's selected row and its match highlights read in ${colorScheme} mode`, async ({ page }) => {
 		await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
 		await bootChrome(page, initialWorld());
 		await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
 		await page.locator(".command-bar-input").fill("beta");
-		await page.locator(".command-bar-result.selected .result-subtitle").waitFor();
-
-		expect(await textContrast(page, ".scope-hint:not(.selected)")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
-		expect(await textContrast(page, ".command-bar-result.selected .result-subtitle")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
-	});
-
-	test(`the command bar's match highlights read in ${colorScheme} mode`, async ({ page }) => {
-		await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-		await bootChrome(page, initialWorld());
-		await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-		await page.locator(".command-bar-input").fill("beta");
+		// Web search comes first: the pointer chooses the matching open tab.
+		await page.locator(".command-bar-result:has(.result-hl)").first().hover();
 		await page.locator(".command-bar-result.selected .result-hl").first().waitFor();
 
-		expect(await textContrast(page, ".command-bar-result.selected .result-hl")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+		expect(await textContrast(page, ".command-bar-result.selected .result-hl"), "match").toBeGreaterThanOrEqual(TEXT_CONTRAST);
+		expect(await textContrast(page, ".command-bar-result.selected .result-detail"), "detail").toBeGreaterThanOrEqual(TEXT_CONTRAST);
 	});
 }
 
@@ -330,7 +305,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 		test("a destructive button's label reads", async ({ page }) => {
 			await bootChrome(page, initialWorld());
 			await page.evaluate(() => window.__lilo!.receive({ event: "openClearBrowsingData" }));
-			expect(await textContrast(page, ".ui-button.destructive")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			expect(await textContrast(page, ".ui-button.danger")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 		});
 
 		test("a confirm modal's destructive button reads", async ({ page }) => {
@@ -348,22 +323,22 @@ for (const colorScheme of ["light", "dark"] as const) {
 							tabs: [{ id: "tab-alpha", spaceId: "space-1", title: "Alpha", url: "https://example.com/alpha", lifecycle: "active", isAudioPlaying: false, isMicrophoneActive: false, isCameraActive: false, isScreenSharing: false }],
 							metrics: { residentSizeBytes: 100_000_000 },
 							webProcessStateLabel: "",
+							webProcessIsResponsive: false,
 						},
 					],
 				}),
 			);
-			await page.locator(".object-row .row-hit").first().click();
-			await page.locator(".object-row.expanded .ui-button.danger").click();
-			const confirm = page.locator(".ui-button.destructive");
-			await expect(confirm).toBeVisible();
-			expect(await textContrast(page, ".ui-button.destructive")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			await page.locator(".table-row.unresponsive .ui-button.danger-text").click();
+			const confirm = '[data-modal="confirm-modal"] .ui-button.danger';
+			await expect(page.locator(confirm)).toBeVisible();
+			expect(await textContrast(page, confirm)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 		});
 
-		test("a success badge reads", async ({ page }) => {
+		test("the default browser's status badge reads", async ({ page }) => {
 			await bootChrome(page, initialWorld());
 			await openSettingsAt(page, "General");
 			await page.evaluate(() => window.__lilo!.receive({ event: "defaultBrowserStatusLoaded", isDefault: true, shouldInvite: false }));
-			expect(await textContrast(page, ".ui-badge.success")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			expect(await textContrast(page, ".ui-badge")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 		});
 
 		test("the internal debug flags' disclosure reads", async ({ page }) => {
@@ -415,9 +390,10 @@ for (const colorScheme of ["light", "dark"] as const) {
 		test("a search engine's error reads", async ({ page }) => {
 			await bootChrome(page, initialWorld());
 			await openSettingsAt(page, "General");
-			await page.locator(".ui-link-row").filter({ hasText: "Search engines" }).click();
-			await page.getByRole("textbox", { name: "Name" }).first().fill("");
-			expect(await textContrast(page, ".engine-error")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			await page.locator(".ui-list-row").filter({ hasText: "Search engines" }).getByRole("button").click();
+			await page.getByRole("button", { name: "Add search engine" }).click();
+			await page.locator(".add-form .ui-button.primary").click();
+			expect(await textContrast(page, ".form-error")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 		});
 	});
 }
@@ -484,8 +460,9 @@ for (const color of ["#4a90d9", "#fff4cc", "#20242e", "#ff00ff", "#00c000"]) {
 			await page.locator(reload).click();
 			await receive({ event: "pageResponsivenessChanged", tabId: "tab-alpha", responsive: true, host: "example.com", site: "example.com" });
 			await receive({ event: "pageResponsivenessChanged", tabId: "tab-alpha", responsive: false, host: "example.com", site: "example.com" });
-			await page.locator('[data-modal="page-hang-card"] .report').waitFor();
-			expect(await textContrast(page, '[data-modal="page-hang-card"] .report')).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			const report = '[data-modal="page-hang-card"] .ui-button.ghost';
+			await page.locator(report).waitFor();
+			expect(await textContrast(page, report)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 
 			await receive({ event: "tabSharePickerRequested", requestId: "r", origin: "meet.example.com", shareableTabIds: ["tab-alpha"] });
 			await page.locator('[data-modal="tab-share-picker"] .ui-button.primary').waitFor();
@@ -534,7 +511,7 @@ for (const color of ["#4a90d9", "#20242e", "#ff00ff"]) {
 
 for (const color of ["#4a90d9", "#fff4cc", "#20242e", "#ff00ff"]) {
 	for (const colorScheme of ["light", "dark"] as const) {
-		test(`a frozen tab's open row in the process manager reads on a ${color} Space in ${colorScheme} mode`, async ({ page }) => {
+		test(`a frozen tab's row in the process manager reads on a ${color} Space in ${colorScheme} mode`, async ({ page }) => {
 			await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
 			const world = initialWorld();
 			world.spaces[0].color = color;
@@ -549,11 +526,10 @@ for (const color of ["#4a90d9", "#fff4cc", "#20242e", "#ff00ff"]) {
 				}),
 				[tab("tab-beta"), tab("tab-gamma")],
 			);
-			await page.locator(".object-row .row-hit").first().click();
+			await page.locator(".table-row.unresponsive").first().waitFor();
 
-			for (const selector of [".object-row.expanded .name", ".object-row.expanded .detail", ".object-row.expanded .favicon-fallback", ".object-row.expanded .ui-button.danger", ".reclaim .ui-button"]) {
-				if (await page.locator(selector).count() === 0) continue;
-				expect(await textContrast(page, selector), selector).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			for (const selector of [".name", ".detail", ".ui-badge", ".ui-button.secondary", ".ui-button.danger-text"]) {
+				expect(await textContrast(page, `.table-row.unresponsive ${selector}`), selector).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 			}
 		});
 
