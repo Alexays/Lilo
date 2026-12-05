@@ -451,11 +451,11 @@
 </div>
 
 <style>
-	/* The edit border takes no row height, so a folder spaces like a tab. */
+	/* The edit border takes no room, so a folder spaces like a tab and its icon sits on the tab icons' column. */
 	.folder-edit-shell {
 		position: relative;
-		margin-block: -1px;
-		width: 100%;
+		margin: -1px;
+		width: calc(100% + 2px);
 		min-width: 0;
 		border: 1px solid transparent;
 		border-radius: var(--radius-md);
