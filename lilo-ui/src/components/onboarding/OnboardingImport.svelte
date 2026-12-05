@@ -1,10 +1,12 @@
 <script lang="ts">
+  import UiBadge from "../ui/UiBadge.svelte";
   import { untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import { t } from "../../lib/i18n/state.svelte";
   import { announce } from "../../lib/announce";
   import { importActions } from "../../lib/bridge/actions";
   import type { ImportSourceInfo } from "../../lib/bridge/protocol";
+  import UiCheckbox from "../ui/UiCheckbox.svelte";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { IMPORT_KINDS, importStatus, PASSWORD_MANAGERS, profileKey, toggleSource } from "./onboardingModel";
   import { getExtensions, getInstallOutcome, installStoreExtension, isExtensionInstalling } from "../../stores/extensions.svelte";
@@ -116,9 +118,9 @@
           {@render managerIcon(manager.id, manager.name)}
           <span class="ob-text name">{manager.name}<small>{getInstallOutcome(manager.id) === "failed" ? t("onboarding.passwords.failed") : t(`onboarding.passwords.managers.${manager.key}`)}</small></span>
           {#if manager.soon}
-            <span class="ob-pill">{t("onboarding.passwords.soon")}</span>
+            <UiBadge>{t("onboarding.passwords.soon")}</UiBadge>
           {:else if installed.has(manager.id)}
-            <span class="ob-pill ok">{t("onboarding.passwords.added")}</span>
+            <UiBadge dot="on">{t("onboarding.passwords.added")}</UiBadge>
           {:else}
             <button class="ob-btn sm" aria-label={t("onboarding.passwords.addNamed", { name: manager.name })}
               disabled={isExtensionInstalling(manager.id)} onclick={() => installStoreExtension(manager.id)}>
@@ -188,9 +190,9 @@
         <div class="checklist" role="group" aria-labelledby="onboarding-kinds">
           {#each IMPORT_KINDS as kind (kind)}
             {@const on = choices.kinds.includes(kind)}
-            <button class="check" class:on role="checkbox" aria-checked={on} onclick={() => setImportChoices({ ...choices, kinds: toggle(choices.kinds, kind) })}>
-              <span class="ob-mark square" aria-hidden="true"></span>{t(`onboarding.import.kind.${kind}`)}
-            </button>
+            <label class="check"><UiCheckbox checked={on} onchange={() => setImportChoices({ ...choices, kinds: toggle(choices.kinds, kind) })} />
+              {t(`onboarding.import.kind.${kind}`)}
+            </label>
           {/each}
         </div>
         {#if asksKeychain}<p class="notice" transition:slide={{ duration: motion }}>{t("onboarding.import.keychainNote")}</p>{/if}
@@ -201,9 +203,9 @@
               {#each source.profiles as profile (profile.id)}
                 {@const key = profileKey(source.id, profile.id)}
                 {@const on = choices.profiles.includes(key)}
-                <button class="check" class:on role="checkbox" aria-checked={on} onclick={() => setImportChoices({ ...choices, profiles: toggle(choices.profiles, key) })}>
-                  <span class="ob-mark square" aria-hidden="true"></span>{profile.name}
-                </button>
+                <label class="check"><UiCheckbox checked={on} onchange={() => setImportChoices({ ...choices, profiles: toggle(choices.profiles, key) })} />
+                  {profile.name}
+                </label>
               {/each}
             </div>
           {/if}
@@ -213,9 +215,9 @@
           <div class="checklist" role="group" aria-label={t("onboarding.import.extensions")}>
             {#each chosenExtensions as ext (ext.id)}
               {@const on = choices.extensionIds.includes(ext.id)}
-              <button class="check" class:on role="checkbox" aria-checked={on} onclick={() => setImportChoices({ ...choices, extensionIds: toggle(choices.extensionIds, ext.id) })}>
-                <span class="ob-mark square" aria-hidden="true"></span>{ext.name}
-              </button>
+              <label class="check"><UiCheckbox checked={on} onchange={() => setImportChoices({ ...choices, extensionIds: toggle(choices.extensionIds, ext.id) })} />
+                {ext.name}
+              </label>
             {/each}
           </div>
         {/if}
@@ -262,8 +264,7 @@
     background: transparent; color: var(--text-primary); font: inherit; font-size: var(--font-size-md); text-align: left; cursor: pointer;
     transition: background-color var(--motion-duration-fast); }
   .check:hover { background: var(--bg-hover); }
-  .check:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
-  .notice { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-hover); font-size: var(--font-size-sm); color: var(--text-muted); }
+    .notice { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-hover); font-size: var(--font-size-sm); color: var(--text-muted); }
 
   .progress { margin-top: 20px; }
   .note { margin: 16px 0 0; font-size: var(--font-size-md); color: var(--text-muted); }

@@ -186,10 +186,6 @@
   :where(.onb) :global(.ob-tile) { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--radius-sm);
     background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--separator); color: var(--text-secondary); }
   :where(.onb) :global(.ob-tile img) { width: 100%; height: 100%; border-radius: inherit; }
-  /* A status pill: "Added", "Connected", "Done". */
-  :where(.onb) :global(.ob-pill) { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: var(--radius-chip);
-    background: var(--bg-hover); color: var(--text-secondary); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); white-space: nowrap; }
-  :where(.onb) :global(.ob-pill.ok::before) { content: ""; width: 6px; height: 6px; border-radius: var(--radius-chip); background: var(--success-text); }
 
   /* An option row: a choice card with a radio or check at its end. */
   :where(.onb) :global(.ob-option) { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 0; border-radius: var(--radius-box);

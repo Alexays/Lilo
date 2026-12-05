@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiBadge from "../ui/UiBadge.svelte";
   import SettingsIcon from "../settings/SettingsIcon.svelte";
   import SettingsAgentConfigSheet from "../settings/SettingsAgentConfigSheet.svelte";
   import UiToggle from "../ui/UiToggle.svelte";
@@ -44,7 +45,7 @@
           <span class="ob-tile">{#if client.icon}<img src={client.icon} alt="" width="28" height="28" />{:else}<SettingsIcon name="agents" />{/if}</span>
           <span class="ob-text">{name}{#if !client.configured}<small>{t("settings.agents.clientDescription")}</small>{/if}</span>
           {#if client.configured}
-            <span class="ob-pill ok">{t("settings.agents.status.connected")}</span>
+            <UiBadge dot="on">{t("settings.agents.status.connected")}</UiBadge>
           {:else}
             {@const busy = isConnectingAgentClient(client.id)}
             <button class="ob-btn sm" disabled={busy} aria-busy={busy}
@@ -58,7 +59,7 @@
         <span class="ob-tile"><SettingsIcon name="grid" /></span>
         <span class="ob-text">{t("settings.items.agentOther.title")}<small>{t("settings.items.agentOther.description")}</small></span>
         {#if otherCopied}
-          <span class="ob-pill ok">{t("onboarding.agents.copied")}</span>
+          <UiBadge dot="on">{t("onboarding.agents.copied")}</UiBadge>
         {:else}
           <button class="ob-btn sm ghost" onclick={() => { settingsActions.connectAgentClient("other"); otherCopied = true; }}>
             {t("settings.agents.copy")}

@@ -21,7 +21,8 @@
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiButton from "../ui/UiButton.svelte";
   import UiModal from "../ui/UiModal.svelte";
-  import { tooltip } from "../../lib/tooltip";
+  import UiCheckbox from "../ui/UiCheckbox.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
 
   /** Tabs sharing a folder; `path` runs from the root folder down, empty for loose tabs. */
   interface TabGroup {
@@ -373,9 +374,7 @@
       <div class="head">
         {#if asker}<SiteFavicon src={asker.faviconDataURL} title={asker.title} url={asker.url} size={20} radius={4} />{/if}
         <h2 class="tab-share-title" id={titleId}>{t("tabShare.title", { origin: request.origin })}</h2>
-        <button class="close" type="button" aria-label={t("common.cancel")} use:tooltip={t("common.cancel")} onclick={() => resolveTabShare("cancel")}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
-        </button>
+        <UiIconButton icon="close" label={t("common.cancel")} onclick={() => resolveTabShare("cancel")} />
       </div>
       <div class="bar">
         <label class="tab-share-search">
@@ -389,8 +388,7 @@
           <span class="system">
             {#if audio}
               <label class="sound" class:disabled={systemAudioBlocked}>
-                <input
-                  type="checkbox"
+                <UiCheckbox
                   checked={systemAudioOn}
                   disabled={systemAudioBlocked}
                   aria-describedby={systemAudioNote ? "tab-share-system-note" : undefined}
@@ -399,7 +397,7 @@
                 {t("tabShare.shareAudio")}
               </label>
             {/if}
-            <UiButton onclick={() => resolveTabShare("system", undefined, systemAudioOn)}>{t("tabShare.shareSystem")}</UiButton>
+            <UiButton size="md" onclick={() => resolveTabShare("system", undefined, systemAudioOn)}>{t("tabShare.shareSystem")}</UiButton>
           </span>
         {/if}
       </div>
@@ -455,8 +453,8 @@
 
     {#snippet leading()}<span class="hint">{t("tabShare.keyHint")}</span>{/snippet}
     {#snippet actions()}
-      <UiButton variant="ghost" onclick={() => resolveTabShare("cancel")}>{t("common.cancel")}</UiButton>
-      <UiButton variant="primary" disabled={!selectedId} onclick={() => share(selectedId)}>{t("tabShare.share")}</UiButton>
+      <UiButton variant="ghost" size="md" onclick={() => resolveTabShare("cancel")}>{t("common.cancel")}</UiButton>
+      <UiButton variant="primary" size="md" disabled={!selectedId} onclick={() => share(selectedId)}>{t("tabShare.share")}</UiButton>
     {/snippet}
   </UiModal>
 {/if}
@@ -479,34 +477,9 @@
     overflow-wrap: anywhere;
   }
 
-  .close {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: background-color var(--motion-duration-fast), color var(--motion-duration-fast);
-  }
 
-  .close:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
 
-  .close:active {
-    background: var(--bg-pressed);
-  }
 
-  .close:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
-  }
 
   .bar {
     display: flex;
@@ -577,36 +550,9 @@
     cursor: default;
   }
 
-  .sound input {
-    display: grid;
-    place-content: center;
-    width: 14px;
-    height: 14px;
-    margin: 0;
-    border-radius: var(--radius-xs);
-    background: var(--bg-hover);
-    box-shadow: inset 0 0 0 1px var(--border);
-    appearance: none;
-    cursor: inherit;
-  }
 
-  .sound input:checked {
-    background: var(--accent);
-    box-shadow: none;
-  }
 
-  .sound input:checked::after {
-    content: "";
-    width: 10px;
-    height: 10px;
-    background: var(--on-color);
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2L8 3' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  }
 
-  .sound input:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
-  }
 
   .note {
     margin: var(--space-8) 0 0;

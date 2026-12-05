@@ -129,7 +129,7 @@
       {/if}
       <div class="actions">
         {#each actions as action, i (action)}
-          <UiButton variant={i === actions.length - 1 ? "primary" : "secondary"} onclick={() => run(action)}>{t(LABELS[action])}</UiButton>
+          <UiButton size="md" variant={i === actions.length - 1 ? "primary" : "secondary"} onclick={() => run(action)}>{t(LABELS[action])}</UiButton>
         {/each}
       </div>
       <div class="footer">

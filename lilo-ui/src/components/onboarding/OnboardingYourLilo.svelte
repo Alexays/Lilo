@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiBadge from "../ui/UiBadge.svelte";
   import { MediaQuery } from "svelte/reactivity";
   import UiSegmented from "../ui/UiSegmented.svelte";
   import UiToggle from "../ui/UiToggle.svelte";
@@ -109,7 +110,7 @@
     <div class="ob-row">
       <span class="ob-text">{t("onboarding.essentials.default")}<small>{t("onboarding.essentials.defaultDesc")}</small></span>
       {#if isDefault}
-        <span class="ob-pill ok">{t("onboarding.essentials.defaultDone")}</span>
+        <UiBadge dot="on">{t("onboarding.essentials.defaultDone")}</UiBadge>
       {:else}
         <button class="ob-btn sm" onclick={() => settingsActions.setDefaultBrowser()}>{t("onboarding.essentials.defaultSet")}</button>
       {/if}

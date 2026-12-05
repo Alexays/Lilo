@@ -2,6 +2,7 @@
      page answers again. Native blurs the frozen page underneath. -->
 <script lang="ts">
     import UiButton from "../ui/UiButton.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
   import UiModal from "../ui/UiModal.svelte";
   import { tabActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
@@ -61,30 +62,27 @@
       <p class="message">{message}</p>
       {#if counter}
         <p class="counter">
-          <svg class="spinner" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-            <circle cx="6" cy="6" r="4.75" stroke="var(--border)" stroke-width="1.5" />
-            <circle cx="6" cy="6" r="4.75" stroke="var(--accent-ring)" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="8.4 29.8" />
-          </svg>
+          <UiSpinner size={12} />
           {counter}
         </p>
       {/if}
     {/snippet}
     {#snippet leading()}
       {#if hang.repeat}
-        <UiButton variant="ghost" onclick={() => tabActions.reportUnresponsivePage()}>{t("pageHang.report")}</UiButton>
+        <UiButton size="md" variant="ghost" onclick={() => tabActions.reportUnresponsivePage()}>{t("pageHang.report")}</UiButton>
       {:else}
-        <UiButton variant="danger" onclick={() => closeHungTab(tabId)}>{t("pageHang.closeTab")}</UiButton>
+        <UiButton size="md" variant="danger" onclick={() => closeHungTab(tabId)}>{t("pageHang.closeTab")}</UiButton>
       {/if}
     {/snippet}
     {#snippet actions()}
       {#if !hang.repeat}
-        <UiButton onclick={() => waitForHungPage(tabId)}>{t("pageHang.wait")}</UiButton>
+        <UiButton size="md" onclick={() => waitForHungPage(tabId)}>{t("pageHang.wait")}</UiButton>
       {/if}
       {#if offerBlockerOff}
-        <UiButton onclick={() => reloadHungPage(tabId)}>{t("pageHang.reload")}</UiButton>
-        <UiButton variant="primary" onclick={() => reloadHungPage(tabId, true)}>{t("pageHang.reloadWithoutBlocker")}</UiButton>
+        <UiButton size="md" onclick={() => reloadHungPage(tabId)}>{t("pageHang.reload")}</UiButton>
+        <UiButton size="md" variant="primary" onclick={() => reloadHungPage(tabId, true)}>{t("pageHang.reloadWithoutBlocker")}</UiButton>
       {:else}
-        <UiButton variant="primary" onclick={() => reloadHungPage(tabId)}>{t("pageHang.reload")}</UiButton>
+        <UiButton size="md" variant="primary" onclick={() => reloadHungPage(tabId)}>{t("pageHang.reload")}</UiButton>
       {/if}
     {/snippet}
   </UiModal>
@@ -132,22 +130,5 @@
     font-size: var(--font-size-xs);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
-  }
-
-  .spinner {
-    animation: hang-spin 900ms linear infinite;
-  }
-
-  @keyframes hang-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  /* A spinner keeps turning under Reduce motion: it says the page is still being watched. */
-  @media (prefers-reduced-motion: reduce) {
-    .spinner {
-      animation: hang-spin 900ms linear infinite !important;
-    }
   }
 </style>
