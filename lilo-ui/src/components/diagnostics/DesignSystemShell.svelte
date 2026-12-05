@@ -7,6 +7,16 @@
   import UiShellFrame from "../ui/UiShellFrame.svelte";
   import UiToggle from "../ui/UiToggle.svelte";
   import UiConfirmModal from "../ui/UiConfirmModal.svelte";
+  import UiCheckbox from "../ui/UiCheckbox.svelte";
+  import UiChip from "../ui/UiChip.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
+  import UiLinkRow from "../ui/UiLinkRow.svelte";
+  import UiMoreMenu from "../ui/UiMoreMenu.svelte";
+  import UiSegmented from "../ui/UiSegmented.svelte";
+  import UiSelect from "../ui/UiSelect.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
+  import UiSplitButton from "../ui/UiSplitButton.svelte";
+  import UiTextField from "../ui/UiTextField.svelte";
   import PanelHeader from "../ui/PanelHeader.svelte";
   import TabFolderItem from "../sidebar/TabFolderItem.svelte";
   import TabItem from "../sidebar/TabItem.svelte";
@@ -26,7 +36,7 @@
     ["Primary", "var(--bg-primary)"],
     ["Sidebar", "var(--sidebar-bg)"],
     ["Hover", "var(--bg-hover)"],
-    ["Active", "var(--bg-active)"],
+    ["Pressed", "var(--bg-pressed)"],
     ["Accent", "var(--accent)"],
     ["Text", "var(--text-primary)"],
   ];
@@ -94,6 +104,10 @@
 
   let demoFolderCollapsed = $state(false);
   let demoConfirmOpen = $state(false);
+  let demoToggle = $state(true);
+  let demoSegment = $state("light");
+  let demoSelect = $state("week");
+  let demoSearch = $state("");
 
   const demoFolder = $derived({
     id: "demo-folder",
@@ -127,9 +141,8 @@
 <UiShellFrame
   active={shellOpen}
   ariaLabel="Design system"
-  eyebrow="Design System"
   title={sectionMeta.title}
-  description={sectionMeta.description}
+  note={sectionMeta.description}
 >
     <div class="design-system-main">
         {#if activeSection === "foundations"}
@@ -284,49 +297,126 @@
           </UiInsetList>
         {:else if activeSection === "controls"}
           <section class="component-grid" aria-label="Control examples">
-            <article class="component-card">
-              <div class="component-card-header">
-                <span>Buttons</span>
-                <UiBadge>UiButton</UiBadge>
-              </div>
+            <article class="component-card wide">
+              <div class="component-card-header"><span>Buttons</span><UiBadge>UiButton</UiBadge></div>
               <div class="control-demo">
                 <UiButton variant="primary">Primary</UiButton>
-                <UiButton variant="secondary">Secondary</UiButton>
+                <UiButton>Secondary</UiButton>
+                <UiButton variant="ghost">Ghost</UiButton>
                 <UiButton variant="danger">Danger</UiButton>
+                <UiButton variant="danger-text">Danger Text</UiButton>
+                <UiButton disabled>Disabled</UiButton>
+              </div>
+              <div class="control-demo">
+                <UiButton size="md" variant="primary">Medium</UiButton>
+                <UiButton size="md">Cancel</UiButton>
+                <UiButton icon="plus" variant="ghost">Add Rule</UiButton>
+                <UiButton shortcut="⌘J">New</UiButton>
+                <UiButton busy icon="arrowDown">Downloading</UiButton>
+                <UiButton busy variant="primary">Saving</UiButton>
               </div>
             </article>
 
             <article class="component-card">
-              <div class="component-card-header">
-                <span>Signals</span>
-                <UiBadge>UiBadge</UiBadge>
-              </div>
+              <div class="component-card-header"><span>Icon buttons</span><UiBadge>UiIconButton</UiBadge></div>
               <div class="control-demo inline">
-                <UiBadge tone="accent">Popup</UiBadge>
-                <UiBadge>Content</UiBadge>
-                <UiToggle checked ariaLabel="Demo toggle" />
+                <UiIconButton icon="plus" label="New Tab" shortcut="⌘T" />
+                <UiIconButton size={24} icon="copy" label="Copy" />
+                <UiIconButton size={22} icon="search" label="Search" />
+                <UiIconButton size={20} icon="close" label="Close Tab" />
+                <UiIconButton icon="sliders" label="Options" aria-expanded={true} />
+                <UiIconButton size={24} icon="close" label="Hang Up" tone="danger" />
+                <UiIconButton icon="eye" label="Camera Off" tone="off" />
+                <UiIconButton icon="trash" label="Delete" disabled />
               </div>
             </article>
 
+            <article class="component-card">
+              <div class="component-card-header"><span>Menus</span><UiBadge>UiSplitButton</UiBadge></div>
+              <div class="control-demo inline">
+                <UiSplitButton menuLabel="More ways to answer" variants={[{ label: "Always Allow", shortcut: "⌥⌘↩" }, { label: "Never Allow" }].map((variant) => ({ ...variant, onclick: () => undefined }))} onclick={() => undefined}>Allow</UiSplitButton>
+                <UiMoreMenu
+                  label="More"
+                  items={[
+                    { label: "Rename", onclick: () => undefined },
+                    { label: "Duplicate", shortcut: "⌘D", onclick: () => undefined },
+                    { label: "Archive", disabled: true, onclick: () => undefined },
+                    { label: "Delete", danger: true, onclick: () => undefined },
+                  ]}
+                />
+              </div>
+            </article>
+
+            <article class="component-card">
+              <div class="component-card-header"><span>Fields</span><UiBadge>UiTextField</UiBadge></div>
+              <div class="field-demo">
+                <UiTextField placeholder="Name" ariaLabel="Name" />
+                <UiTextField value="not a url" error ariaLabel="Address" />
+                <UiSearchField value={demoSearch} shortcut="⌘F" onchange={(value) => (demoSearch = value)} />
+                <span class="control-demo inline">
+                  <UiSelect value={demoSelect} ariaLabel="Range" options={[{ value: "hour", label: "Last Hour" }, { value: "week", label: "Last Week" }, { value: "all", label: "All Time" }]} onchange={(value) => (demoSelect = value)} />
+                  <UiSelect value="off" disabled ariaLabel="Disabled" options={[{ value: "off", label: "Disabled" }]} />
+                </span>
+              </div>
+            </article>
+
+            <article class="component-card">
+              <div class="component-card-header"><span>Choices</span><UiBadge>UiCheckbox</UiBadge></div>
+              <div class="field-demo">
+                <span class="control-demo inline">
+                  <UiToggle checked={demoToggle} ariaLabel="Demo toggle" onchange={(checked) => (demoToggle = checked)} />
+                  <UiToggle ariaLabel="Off toggle" />
+                  <UiToggle checked disabled ariaLabel="Disabled toggle" />
+                </span>
+                <span class="control-demo inline">
+                  <label class="choice"><UiCheckbox checked /> Cookies</label>
+                  <label class="choice"><UiCheckbox /> Cache</label>
+                  <label class="choice"><UiCheckbox indeterminate /> Some</label>
+                  <label class="choice"><UiCheckbox type="radio" name="demo-radio" checked /> One</label>
+                  <label class="choice"><UiCheckbox type="radio" name="demo-radio" /> Two</label>
+                </span>
+                <UiSegmented value={demoSegment} ariaLabel="Theme" options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "auto", label: "Automatic" }]} onchange={(value) => (demoSegment = value)} />
+              </div>
+            </article>
+
+            <article class="component-card">
+              <div class="component-card-header"><span>Signals</span><UiBadge>UiBadge</UiBadge></div>
+              <div class="control-demo inline">
+                <UiBadge>Engine</UiBadge>
+                <UiBadge dot="on">Connected</UiBadge>
+                <UiBadge dot="active">Acting</UiBadge>
+                <UiBadge dot="off">Not Installed</UiBadge>
+                <UiBadge tone="running">Running</UiBadge>
+                <UiBadge tone="done">Done</UiBadge>
+                <UiBadge tone="attention">Waiting for You</UiBadge>
+              </div>
+              <div class="control-demo inline">
+                <UiChip label="example.com" removeLabel="Remove example.com" onremove={() => undefined} />
+                <kbd class="keycap">⌘</kbd><kbd class="keycap">K</kbd>
+                <kbd class="keycap sm">⇧⌘T</kbd>
+                <UiSpinner size={12} />
+                <UiSpinner />
+                <UiSpinner size={24} />
+              </div>
+            </article>
           </section>
 
-          <UiInsetList title="Controls">
-            <UiListRow title="Button" description="Primary for commit, secondary for standard actions, danger for destructive actions.">
-              {#snippet action()}
-                <UiButton>Action</UiButton>
-              {/snippet}
-            </UiListRow>
-            <UiListRow title="Toggle" description="Use for binary settings that apply immediately.">
+          <UiInsetList title="Grouped List">
+            {#snippet accessory()}Drag to Reorder{/snippet}
+            <UiListRow title="Toggle" description="Binary settings that apply right away.">
               {#snippet action()}
                 <UiToggle checked ariaLabel="Demo toggle" />
               {/snippet}
             </UiListRow>
-            <UiListRow title="Badges" description="Use badges for metadata, not commands.">
+            <UiListRow title="Default Browser">
               {#snippet action()}
-                <span class="badge-row">
-                  <UiBadge tone="accent">Popup</UiBadge>
-                  <UiBadge>Content</UiBadge>
-                </span>
+                <UiBadge dot="on">Default</UiBadge>
+              {/snippet}
+            </UiListRow>
+            <UiLinkRow title="Site Settings" description="Permissions and data for each site." count={12} onclick={() => undefined} />
+            <UiListRow title="Website Data">
+              {#snippet action()}
+                <UiButton variant="danger-text">Remove All</UiButton>
               {/snippet}
             </UiListRow>
           </UiInsetList>
@@ -343,7 +433,7 @@
                   <strong>Ad Guard</strong>
                   <span>Blocks trackers and page overlays</span>
                   <div class="extension-pattern-badges">
-                    <UiBadge tone="accent">Popup</UiBadge>
+                    <UiBadge>Popup</UiBadge>
                     <UiBadge>Content</UiBadge>
                     <UiBadge>Background</UiBadge>
                   </div>
@@ -404,9 +494,9 @@
     gap: 12px;
     min-width: 0;
     padding: 14px;
-    border-radius: var(--radius-xl);
-    background: color-mix(in srgb, var(--accent) 5%, var(--bg-primary));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent);
+    border-radius: var(--radius-box);
+    background: var(--group-box-bg);
+    box-shadow: inset 0 0 0 1px var(--separator);
   }
 
   .component-card.wide {
@@ -535,6 +625,19 @@
 
   .control-demo.inline {
     justify-content: flex-start;
+  }
+
+  .field-demo {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+  }
+
+  .choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--font-size-md);
   }
 
   .extension-pattern-card {
@@ -671,12 +774,5 @@
 
   .layout-content {
     background: color-mix(in srgb, var(--bg-primary) 82%, transparent);
-  }
-
-  .badge-row {
-    display: flex;
-    gap: 4px;
-    justify-content: flex-end;
-    flex-wrap: wrap;
   }
 </style>

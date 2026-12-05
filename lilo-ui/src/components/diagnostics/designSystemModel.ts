@@ -36,7 +36,7 @@ const SECTIONS: DesignSystemSectionModel[] = [
     id: "controls",
     group: "System",
     title: "Controls",
-    description: "Buttons, toggles, badges, selects, and destructive actions.",
+    description: "Buttons, fields, choices, menus, badges and spinners.",
   },
   {
     id: "patterns",

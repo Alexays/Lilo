@@ -38,7 +38,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-8) var(--space-12);
+    gap: var(--space-8) var(--space-16);
     padding: 11px 14px;
   }
 
@@ -46,16 +46,19 @@
     flex: none;
     display: grid;
     place-items: center;
-    min-width: 18px;
-    margin-right: 2px;
+    min-width: 20px;
+    /* 14 from the text, inside the row's 16 gap. */
+    margin-right: -2px;
     color: var(--text-secondary);
   }
 
   .ui-list-row-copy {
     flex: 1 1 160px;
     display: grid;
+    align-content: center;
     gap: 2px;
     min-width: 0;
+    min-height: 28px;
   }
 
   .ui-list-row-title {
@@ -63,13 +66,13 @@
     overflow-wrap: anywhere;
     color: var(--text-primary);
     font-size: var(--font-size-md);
-    font-weight: var(--font-weight-medium);
+    line-height: 1.35;
   }
 
   .ui-list-row-description {
     min-width: 0;
     overflow-wrap: anywhere;
-    color: var(--text-secondary);
+    color: var(--text-muted);
     font-size: var(--font-size-sm);
     line-height: 1.4;
   }
