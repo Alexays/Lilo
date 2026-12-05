@@ -6,7 +6,7 @@
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { tooltip } from "../../lib/tooltip";
   import { getReadyUpdate, isRestartingForUpdate, restartForUpdate } from "../../stores/settings.svelte";
-  import TabLoader from "./TabLoader.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
 
   const version = $derived(getReadyUpdate());
   const restarting = $derived(isRestartingForUpdate());
@@ -26,7 +26,7 @@
           <span class="update-sub">{t(restarting ? "updateCard.restarting" : "updateCard.ready")}</span>
         </span>
         {#if restarting}
-          <TabLoader />
+          <UiSpinner />
         {:else}
           <span class="update-go">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

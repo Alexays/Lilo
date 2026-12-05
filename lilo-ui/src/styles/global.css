@@ -408,8 +408,8 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
     --bg-secondary: var(--sidebar-subtle);
     --bg-tertiary: var(--sidebar-elevated);
     --bg-hover: var(--sidebar-hover);
-    --bg-active: var(--sidebar-active);
     --bg-pressed: var(--sidebar-active);
+    --bg-active: var(--bg-pressed);
     --bg-selected: var(--sidebar-selected);
     --bg-elevated: var(--sidebar-elevated);
     --border: var(--sidebar-border);
@@ -686,7 +686,7 @@ html.reduced-transparency * {
    watching: pause them in place so they resume where they left off on refocus.
    Transitions are unaffected by animation-play-state, which is intended. Listed rather than
    `*` so a focus change restyles only the looping elements, not the whole document. */
-html.window-unfocused .tab-loader span,
+html.window-unfocused .ui-spinner,
 html.window-unfocused .url-progress-fill,
 html.window-unfocused .url-progress-fill::after,
 html.window-unfocused .skeleton-shimmer,

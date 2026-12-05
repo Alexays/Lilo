@@ -336,7 +336,7 @@
 
   /* A hidden neighbor pane stays mounted: its looping animations would still tick unseen. Only the
      looping ones are named (the skeleton pauses itself), so hiding a pane restyles a few nodes, not every row. */
-  .space-pane.pane-hidden :global(:is(.mascot *, .tab-loader span, .hang-icon)) {
+  .space-pane.pane-hidden :global(:is(.mascot *, .ui-spinner)) {
     animation-play-state: paused !important;
   }
 

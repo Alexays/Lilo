@@ -6,6 +6,8 @@
 	import { closeLockPanel, getLockPanel, openLockPanel } from "../../stores/folderLock.svelte";
 	import { FOLDER_COLORS, folderColorStyle } from "../../stores/theme.svelte";
 	import { FOLDER_TONE } from "../../lib/colorSliders";
+	import UiCheckbox from "../ui/UiCheckbox.svelte";
+	import UiIconButton from "../ui/UiIconButton.svelte";
 	import { closeFolderPeek, getFolderPeek, hoverFolderPeek, leaveFolderPeek, openFolderPeek } from "../../stores/folderPeek.svelte";
 	import { isSidebarDragActive } from "../../stores/sidebarDnd.svelte";
 	import type { TabState } from "../../stores/tabs.svelte";
@@ -311,19 +313,19 @@
 				<path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
 			</svg>
 		{:else if folder.lock}
-			<button class="action-btn relock-btn" aria-label={t("tabFolder.lockNow")} onmousedown={(e) => e.preventDefault()} onclick={(e) => { e.stopPropagation(); folderActions.lock(folder.id); }}>
+			<UiIconButton size={22} class="relock-btn" label={t("tabFolder.lockNow")} onmousedown={(e: MouseEvent) => e.preventDefault()} onclick={(e: MouseEvent) => { e.stopPropagation(); folderActions.lock(folder.id); }}>
 				<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
 					<rect x="3" y="7" width="10" height="7" rx="1.8" stroke="currentColor" stroke-width="1.4" />
 					<path d="M5.5 7V5.2a2.5 2.5 0 0 1 4.9-.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
 				</svg>
-			</button>
+			</UiIconButton>
 		{/if}
 
 		<!-- WebKit buttons do not take focus on click: without this, mousedown blurs the
 		     rename input with relatedTarget null and the editor commits before the click. -->
 		{#if !folder.isLocked}
 		<div class="folder-actions">
-			<button class="action-btn" aria-label={isRenaming ? t("tabFolder.saveFolder") : t("tabFolder.editFolder")} onmousedown={(e) => e.preventDefault()} onclick={handlePrimaryAction}>
+			<UiIconButton size={20} label={isRenaming ? t("tabFolder.saveFolder") : t("tabFolder.editFolder")} onmousedown={(e: MouseEvent) => e.preventDefault()} onclick={handlePrimaryAction}>
 				<!-- Drawn on the tab close icon's 10px grid and 1.5 stroke, so the row's buttons match. -->
 				{#if isRenaming}
 					<svg width="10" height="10" viewBox="0 0 10 10" fill="none">
@@ -334,12 +336,12 @@
 						<path d="M6.6 1.9L8.1 3.4L3.4 8.1H1.9V6.6L6.6 1.9Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
 					</svg>
 				{/if}
-			</button>
-			<button class="action-btn delete-btn" aria-label={t("tabFolder.deleteFolder")} onmousedown={(e) => e.preventDefault()} onclick={(e) => { e.stopPropagation(); onDelete?.(); }}>
+			</UiIconButton>
+			<UiIconButton size={20} class="delete-btn" label={t("tabFolder.deleteFolder")} onmousedown={(e: MouseEvent) => e.preventDefault()} onclick={(e: MouseEvent) => { e.stopPropagation(); onDelete?.(); }}>
 				<svg width="10" height="10" viewBox="0 0 10 10" fill="none">
 					<path d="M1.5 2.6H8.5M4 2.6V1.5H6V2.6M2.7 2.6L3.2 8.5H6.8L7.3 2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
 				</svg>
-			</button>
+			</UiIconButton>
 		</div>
 		{/if}
 		{#if !folder.isLocked && !folder.isSplit}
@@ -375,7 +377,7 @@
 					</div>
 					{#if folder.lock?.biometricsAvailable}
 						<label class="lock-check edit-lock-check">
-							<input type="checkbox" checked={folder.lock.allowsBiometrics || enablingBiometrics} onchange={handleBiometricsToggle} />
+							<UiCheckbox checked={folder.lock.allowsBiometrics || enablingBiometrics} onchange={handleBiometricsToggle} />
 							{t("tabFolder.allowTouchId")}
 						</label>
 						{#if enablingBiometrics}
@@ -434,7 +436,7 @@
 						<label class="lock-label" for={`lock-confirm-${folder.id}`}>{t("tabFolder.confirmPassword")}</label>
 						<input id={`lock-confirm-${folder.id}`} bind:value={confirmation} type="password" class="lock-input" onkeydown={handlePanelKeydown} />
 						{#if shownPanel.biometricsAvailable}
-							<label class="lock-check"><input type="checkbox" bind:checked={allowsBiometrics} /> {t("tabFolder.allowTouchId")}</label>
+							<label class="lock-check"><UiCheckbox checked={allowsBiometrics} onchange={(e: Event) => (allowsBiometrics = (e.currentTarget as HTMLInputElement).checked)} /> {t("tabFolder.allowTouchId")}</label>
 						{/if}
 						<p class="lock-hint">{t(allowsBiometrics && shownPanel.biometricsAvailable ? "tabFolder.forgotHint" : "tabFolder.noRecoveryHint")}</p>
 						<div class="lock-buttons">
@@ -602,7 +604,7 @@
 	}
 
 	/* Scale in like the tab close button. */
-	.folder-actions .action-btn {
+	.folder-actions :global(.ui-icon-button) {
 		transform: scale(0.8);
 		transition:
 			background var(--transition-fast),
@@ -610,14 +612,14 @@
 			transform var(--transition-fast);
 	}
 
-	.folder-row:hover .folder-actions .action-btn,
-	.folder-row:focus-visible .folder-actions .action-btn,
-	.folder-actions:focus-within .action-btn {
+	.folder-row:hover .folder-actions :global(.ui-icon-button),
+	.folder-row:focus-visible .folder-actions :global(.ui-icon-button),
+	.folder-actions:focus-within :global(.ui-icon-button) {
 		transform: none;
 	}
 
-	/* Base .action-btn recipe is global (styles/utilities.css), and it carries a surface at rest.
-	   The row already paints its own, so drop it and only answer the pointer. */
+	/* The lock form's buttons. Base .action-btn recipe is global (styles/utilities.css), and it carries a surface at
+	   rest: the form already paints its own, so drop it and only answer the pointer. */
 	.action-btn {
 		flex-shrink: 0;
 		width: 20px;
@@ -635,9 +637,8 @@
 		background: color-mix(in srgb, var(--text-primary) 18%, transparent);
 	}
 
-	/* Same specificity as the rules above, so this has to stay after them to win. */
-	.delete-btn:hover {
-		background: var(--danger);
+	.folder-actions :global(.delete-btn:hover) {
+		background: var(--danger-hover);
 		color: var(--on-color);
 	}
 
@@ -684,9 +685,8 @@
 		color: var(--text-muted);
 	}
 
-	.relock-btn {
-		flex-shrink: 0;
-		color: var(--text-secondary);
+	.folder-row:not(:hover, :focus-within) :global(.relock-btn) {
+		opacity: 0;
 	}
 
 	.folder-lock-form {
@@ -809,10 +809,6 @@
 		gap: 6px;
 		font-size: var(--font-size-sm);
 		color: var(--text-primary);
-	}
-
-	.lock-check input {
-		accent-color: var(--folder-accent);
 	}
 
 	.edit-lock-check {

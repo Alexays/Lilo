@@ -10,7 +10,8 @@
   import { tooltipSide } from "../../stores/tabLayout.svelte";
   import { untrack } from "svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
-  import TabLoader from "./TabLoader.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import { strippedTitle } from "./tabSectionModel";
   import { tabActions } from "../../lib/bridge/actions";
   import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
@@ -569,7 +570,7 @@
       </div>
     {:else if tab.isLoading}
       <div class="tab-icon-inner" in:iconMorph out:iconMorph>
-        <TabLoader />
+        <UiSpinner />
       </div>
     {:else if isEmptyNewTab}
       <div class="tab-icon-inner" in:iconMorph out:iconMorph>
@@ -691,10 +692,10 @@
   {/if}
   <div class="tab-actions" inert={actionsInert || undefined}>
     {#if interactive}
-      <button
-        class="action-btn close-btn"
-        class:visible={isCloseVisible}
-        aria-label={closeButtonLabel}
+      <UiIconButton
+        size={20}
+        class="close-btn {isCloseVisible ? 'visible' : ''}"
+        label={closeButtonLabel}
         aria-hidden={!isCloseVisible}
         tabindex={isCloseVisible ? 0 : -1}
         onclick={closeTab}
@@ -719,7 +720,7 @@
             />
           </svg>
         {/if}
-      </button>
+      </UiIconButton>
     {/if}
   </div>
 </div>
@@ -937,32 +938,19 @@
     opacity: 0.45;
   }
 
-  /* Base .action-btn recipe is global (styles/utilities.css). */
-  .action-btn {
-    font-size: var(--font-size-xs);
-  }
-
-  /* No surface at rest, and a surface on hover that reads above the row's own hover paint:
-     --bg-hover there would land on itself and stay invisible. */
-  .close-btn {
-    background: transparent;
-    color: var(--text-muted);
+  .tab-actions :global(.close-btn) {
     transition:
       background var(--transition-fast),
       color var(--transition-fast),
-      opacity var(--transition-fast),
-      transform var(--transition-fast);
+      opacity var(--transition-fast);
   }
 
-  .close-btn:hover,
-  .close-btn:active {
+  .tab-actions :global(.close-btn:hover) {
     background: var(--bg-pressed);
-    color: var(--text-primary);
   }
 
-  .close-btn:not(.visible) {
+  .tab-actions :global(.close-btn:not(.visible)) {
     opacity: 0;
-    transform: scale(0.8);
     pointer-events: none;
   }
 
@@ -1026,7 +1014,7 @@
     transform-origin: left center;
   }
 
-  .close-btn:hover .close-glyph,
+  .tab-actions :global(.close-btn:hover .close-glyph),
   .sound-button:hover .sound-glyph {
     transform: rotate(90deg);
   }

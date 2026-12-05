@@ -684,7 +684,7 @@
 
   /* Off-screen, not removed: looping spinners and pips would keep the compositor busy.
      Same list as html.window-unfocused in global.css. */
-  .sidebar:is(.sidebar-hidden, .rail-folded) :global(.tab-loader span),
+  .sidebar:is(.sidebar-hidden, .rail-folded) :global(.ui-spinner),
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.url-progress-fill),
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.url-progress-fill::after),
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.skeleton-shimmer),

@@ -5,7 +5,7 @@
   import { springEase } from "../../lib/motion/spring";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
-  import TabLoader from "./TabLoader.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
   import {
     dndItem,
     dndZone,
@@ -375,7 +375,7 @@
               >
                 <div class="bookmark-icon-inner">
                   {#if bookmark.isLoading}
-                    <TabLoader />
+                    <UiSpinner />
                   {:else}
                     <SiteFavicon
                       src={bookmark.faviconDataURL}
