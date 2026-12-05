@@ -19,7 +19,7 @@
   }
 </script>
 
-<label class="ui-toggle">
+<label class="ui-toggle" class:disabled>
   <input
     type="checkbox"
     bind:checked
@@ -51,8 +51,11 @@
     position: absolute;
     inset: 0;
     border-radius: var(--radius-chip);
-    background: var(--text-primary-tint-12);
-    transition: background var(--transition-fast);
+    background: var(--bg-pressed);
+    box-shadow: inset 0 0 0 1px var(--separator);
+    transition:
+      background var(--motion-duration-normal) var(--motion-ease-spring),
+      box-shadow var(--motion-duration-normal) var(--motion-ease-spring);
   }
 
   .ui-toggle-track::after {
@@ -63,13 +66,14 @@
     width: 15px;
     height: 15px;
     border-radius: var(--radius-chip);
-    background: white;
-    box-shadow: var(--shadow-control);
-    transition: transform var(--motion-duration-fast) var(--motion-ease-spring);
+    background: var(--on-color);
+    box-shadow: var(--elev-1);
+    transition: transform var(--motion-duration-normal) var(--motion-ease-spring);
   }
 
   .ui-toggle input:checked + .ui-toggle-track {
     background: var(--accent);
+    box-shadow: none;
   }
 
   .ui-toggle input:checked + .ui-toggle-track::after {
@@ -79,6 +83,10 @@
   .ui-toggle input:focus-visible + .ui-toggle-track {
     outline: var(--focus-outline);
     outline-offset: 1px;
+  }
+
+  .ui-toggle.disabled {
+    cursor: default;
   }
 
   .ui-toggle input:disabled + .ui-toggle-track {
