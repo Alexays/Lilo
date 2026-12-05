@@ -37,10 +37,11 @@ fi
 if $BUILD; then
     make -C "$ROOT" vt-build ui-build >/dev/null
     # Ad-hoc signed: library validation would reject the embedded Sparkle.framework under the hardened runtime.
+    # This Mac's architecture only: a bench measures it alone, and the build takes half the time.
     # Its own bundle id: automation that resolves the app by id never reaches the installed Lilo.
     xcodebuild -project "$ROOT/Lilo.xcodeproj" -scheme Lilo -configuration Release \
         -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
-        LILO_BUNDLE_ID_SUFFIX=.bench CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= ENABLE_HARDENED_RUNTIME=NO build >/dev/null
+        LILO_BUNDLE_ID_SUFFIX=.bench ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= ENABLE_HARDENED_RUNTIME=NO build >/dev/null
 fi
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/lilo-bench.XXXXXX")"
