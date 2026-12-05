@@ -1,5 +1,7 @@
 # Consistency rules
 
+[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) holds the redesign's exact tokens, components and screens, and wins where it differs from this file.
+
 The rules every Lilo screen follows, whatever the tab layout or appearance. They make the design bar in [AGENTS.md](../AGENTS.md) (Apple and Arc) concrete: a screen that breaks one is not done. The tokens named here live in `lilo-ui/src/styles/`.
 
 ## Fixed landmarks

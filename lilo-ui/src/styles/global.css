@@ -1,6 +1,6 @@
 :root {
-  /* Derived in OKLCH from three inputs: a neutral base (C 0.006, H 285), Lilo's violet and the
-     contrast, which Increase contrast raises. Text steps aim at APCA Lc 90, 75, 60 and 45. */
+  /* A near-neutral base (OKLCH C 0.006, H 285), Lilo's one violet and four text steps;
+     Increase contrast raises them. docs/DESIGN_SYSTEM.md lists each step's measured contrast. */
   --bg-primary: #ffffff;
   --bg-secondary: #f5f5f7;
   --bg-tertiary: #ededf0;

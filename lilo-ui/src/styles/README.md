@@ -80,9 +80,9 @@ Prefer the `components/ui/Ui*` building blocks over hand-rolled controls.
 
 ## Color
 
-Text, four steps derived in OKLCH and measured in APCA: `--text-primary` (titles, Lc 90),
-`--text-secondary` (body, Lc 75), `--text-muted` (details, placeholders, hints, Lc 60),
-`--text-faint` (inactive glyphs only, Lc 45). The base is a near-neutral grey (C 0.006, H 285)
+Text, four steps: `--text-primary` (titles), `--text-secondary` (body),
+`--text-muted` (details, placeholders, hints), `--text-faint` (inactive glyphs only, never
+reading text); [DESIGN_SYSTEM.md](../../../docs/DESIGN_SYSTEM.md) gives each one's contrast. The base is a near-neutral grey (C 0.006, H 285)
 and the accent is Lilo's single violet, which `--agents` and `--tile-lilo` share. Surfaces: `--bg-primary`, `--bg-secondary`, `--bg-elevated`, hover and active as
 above. Lines: `--border` around controls, `--separator` between rows. Status:
 `--accent`/`--accent-ink`, `--danger`/`--danger-text`, `--success`/`--success-text`,
