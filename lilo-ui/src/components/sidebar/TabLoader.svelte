@@ -1,53 +1,54 @@
 <style>
+  /* Nothing for the first 300 ms: a fast load never flashes a spinner. */
   .tab-loader {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
+    display: block;
     width: 16px;
     height: 16px;
     contain: strict;
+    opacity: 0;
+    animation: tab-loader-show var(--motion-duration-fast) 300ms forwards;
   }
 
-  .tab-loader span {
-    width: 3px;
-    height: 3px;
-    border-radius: 50%;
-    /* Pull heavily toward text-primary so contrast is always guaranteed.
-       With glow: branded tint. Without glow: near full text-primary. */
-    background: color-mix(
-      in srgb,
-      var(--tab-glow, var(--text-primary)) 45%,
-      var(--text-primary)
-    );
-    /* About 30 s of waves, then hold the resting frame: a load that never finishes must not
-       keep WebKit's display link running forever. */
-    animation: tab-loader-wave 1.1s ease-in-out 27 forwards;
-    flex-shrink: 0;
+  .tab-loader circle {
+    fill: none;
+    stroke-width: 1.75;
   }
 
-  .tab-loader span:nth-child(2) {
-    animation-delay: 0.18s;
+  .track {
+    stroke: var(--border);
   }
 
-  .tab-loader span:nth-child(3) {
-    animation-delay: 0.36s;
+  /* About 30 s of turns, then rest: a load that never finishes must not keep WebKit's display link running. */
+  .arc {
+    stroke: var(--accent-ring);
+    stroke-linecap: round;
+    stroke-dasharray: 11 39.3;
+    transform-origin: center;
+    animation: tab-loader-spin 900ms linear 34;
   }
 
-  @keyframes tab-loader-wave {
-    0%, 80%, 100% {
-      transform: scaleY(0.6);
-      opacity: 0.55;
-    }
-    40% {
-      transform: scaleY(1.5);
+  @keyframes tab-loader-show {
+    to {
       opacity: 1;
+    }
+  }
+
+  @keyframes tab-loader-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* A spinner keeps turning under Reduce motion: it is the state, not decoration. */
+  @media (prefers-reduced-motion: reduce) {
+    .arc {
+      animation-duration: 900ms !important;
+      animation-iteration-count: 34 !important;
     }
   }
 </style>
 
-<div class="tab-loader" aria-hidden="true">
-  <span></span>
-  <span></span>
-  <span></span>
-</div>
+<svg class="tab-loader" viewBox="0 0 16 16" aria-hidden="true">
+  <circle class="track" cx="8" cy="8" r="6.25" />
+  <circle class="arc" cx="8" cy="8" r="6.25" />
+</svg>

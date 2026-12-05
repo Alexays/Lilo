@@ -112,10 +112,11 @@
     outline-offset: 1px;
   }
 
+  /* The New Tab row's 22px icon button: no ring, no dot, the waiting row carries the signal. */
   .agents-button.row {
-    width: 32px;
-    height: 32px;
-    border-radius: var(--radius-md);
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-sm);
     color: var(--text-muted);
     transition:
       background var(--transition-fast),
@@ -130,9 +131,8 @@
     outline-offset: -2px;
   }
 
-  .row .dot {
-    top: 7px;
-    right: 7px;
+  .row :is(.dot, .ring) {
+    display: none;
   }
 
   .ring {
