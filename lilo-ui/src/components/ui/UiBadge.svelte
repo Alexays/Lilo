@@ -34,7 +34,7 @@
     padding: 0 var(--space-8);
     border-radius: var(--radius-chip);
     background: var(--bg-hover);
-    color: var(--text-secondary);
+    color: var(--text-primary);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
     white-space: nowrap;

@@ -1101,12 +1101,12 @@
     background: var(--attention);
   }
 
-  /* Detail of the selected row: the amber badge on the icon is the signal, the time stays neutral. */
+  /* The selected row's detail: neutral, as the amber badge is the signal, and primary to read on the selection. */
   .hang-timer {
     flex: none;
     font-size: var(--font-size-xs);
     font-variant-numeric: tabular-nums;
-    color: var(--text-muted);
+    color: var(--text-primary);
   }
 
   .terminal-hint {

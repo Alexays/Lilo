@@ -481,7 +481,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     font-size: var(--font-size-sm);
     pointer-events: none;
   }

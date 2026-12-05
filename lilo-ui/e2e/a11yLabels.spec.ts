@@ -109,7 +109,7 @@ test("an empty search field's hidden clear button takes no focus", async ({ page
 
 	await page.keyboard.press("Tab");
 
-	await expect(field.locator(".ui-search-field-clear")).not.toBeFocused();
+	await expect.poll(() => field.evaluate((el) => el.contains(document.activeElement))).toBe(false);
 });
 
 test("settings name every control, in every section and subpage", async ({ page }) => {
