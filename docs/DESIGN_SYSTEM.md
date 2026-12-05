@@ -52,7 +52,7 @@ Text takes four steps whose values are the boards'. "Measured" is APCA-W3 0.0.98
 | Amber fill, dots | `--attention` (revalue) | #FF9F0A | #FF9F0A | | |
 | Amber words | `--attention-text` (to add) | #FFB547 | #9A5800 | 60 | 71 / 77 |
 | Red fill, failure dots | `--danger` | #EF4444 | #EF4444 | | |
-| Red words and icons | `--danger-text` (revalue) | #F87171 | #B91C1C | 60 | 49 / 80 |
+| Red words and icons | `--danger-text` (revalue) | #FCA5A5 | #B91C1C | 60 | 66 / 80 |
 | Danger button hover fill | `--danger-hover` (to add) | #DC2626 | #DC2626 | | white on it: 77 |
 | Green words, icons, diff additions | `--success-text` | #4ADE80 | #166534 | 60 | |
 | Text on a saturated fill | `--on-color` | #FFFFFF | #FFFFFF | | |
@@ -63,7 +63,6 @@ Rules:
 
 - Tints are `color-mix(in srgb, var(--token) N%, transparent)`; `utilities.css` names the common ones. A white sheen is `color-mix(in srgb, white N%, transparent)`.
 - Floating surfaces (`.float-surface`) reset text and layers to the app palette; the sidebar (`.tabs-surface`) maps them to its Space palette (section 6.13). Both must also map `--bg-pressed` (to `--float-pressed` and `--sidebar-active`).
-- `--danger-text` dark (#F87171) passes WCAG AA on `--bg-primary` (6.9:1) but measures Lc 49; use it at 12 px and up, weight 500 for text under 13 px.
 - The board's yellow "page blocked" (#FACC15), red #F04438 and green #34C759 are gone: amber, `--danger` and `--success-text` replace them.
 
 ### 2.2 Accent discipline
@@ -92,7 +91,7 @@ The color tokens below are in `global.css`. The widths and the `sidebarTheme.ts`
 |---|---|---|---|
 | `--accent-ring` (add) | #8B7CF6 | #6E5BEF | Violet strokes and thin indicators: focus ring, caret, spinner arc, insertion bar, load bar, progress fills, the selected ring of a card |
 | `--focus-outline` (change) | `2px solid color-mix(in srgb, var(--accent-ring) 65%, transparent)` | same | The focus ring, everywhere, including the sidebar and floats (drop their opaque override) |
-| `--danger-text` (revalue) | #F87171 | #B91C1C | Red words and icons: danger buttons, failures, diff removals |
+| `--danger-text` (revalue) | #FCA5A5 | #B91C1C | Red words and icons: danger buttons, failures, diff removals |
 | `--danger-hover` (add) | #DC2626 | #DC2626 | Danger button and danger menu item fill on hover and press |
 | `--attention` (revalue) | #FF9F0A | #FF9F0A | Amber fills: dots, badges, tinted tiles and rows |
 | `--attention-text` (add) | #FFB547 | #9A5800 | Amber words: the "Waiting for You" pill, conflict and warning text |
@@ -102,7 +101,7 @@ The color tokens below are in `global.css`. The widths and the `sidebarTheme.ts`
 | `--sidebar-width` (change) | 256px | 256px | Default sidebar width (was 260) |
 | `--sidebar-rail-width` (change) | 84px | 84px | The compact rail (was 76); `MainWindowController.sidebarRailWidth` changes with it |
 
-`sidebarTheme.ts` changes (no new names): `--sidebar-selected` white 10% dark, white 55% light; `--sidebar-hover` and `--sidebar-active` match `--bg-hover` and `--bg-pressed`; `--sidebar-accent` is Lilo's violet on every Space (contrast-guarded), never the Space hue (section 6.13).
+`sidebarTheme.ts` changes (no new names): `--sidebar-selected` white 10% dark, white 55% light; `--sidebar-hover` and `--sidebar-active` match `--bg-hover` and `--bg-pressed`, except a light sidebar's hover at black 3% so the selected row stays the stronger; `--sidebar-accent` is Lilo's violet on every Space (contrast-guarded), never the Space hue (section 6.13).
 
 ### 2.5 Elevation
 
@@ -345,12 +344,12 @@ Focus ring, disabled `--disabled-opacity`. The label is the hit target. Onboardi
 ### 3.9 Segmented control (`UiSegmented`)
 
 - Track: height 24, padding 2, radius `--radius-sm`, `--bg-hover`, ring `inset 0 0 0 1px var(--separator)`, no gap.
-- Segment: height 20, padding 0 10, radius `--radius-xs`, 12/500 `--text-muted`. Hover `--text-primary`.
+- Segment: height 20, padding 0 10, radius `--radius-xs`, 12/500 `--text-secondary`. Hover `--text-primary`.
 - Selected: `--bg-elevated`, `--elev-1`, `--text-primary`. The thumb moves on `--motion-duration-normal` spring.
 - Labels in Title Case; an icon per segment (12 px, gap 6) when it chooses a visual.
 - Arrow keys move the selection; the group is one tab stop.
 
-`UiSegmented` must change: add the ring, remove the 2 px gap, weight 500, unselected `--text-muted`, selected `--bg-elevated` + `--elev-1` (not `--bg-active`).
+`UiSegmented` must change: add the ring, remove the 2 px gap, weight 500, unselected `--text-secondary` (`--text-muted` is under Lc 60 in dark), selected `--bg-elevated` + `--elev-1` (not `--bg-active`).
 
 ### 3.10 Filter chip
 
@@ -364,7 +363,7 @@ Status pill (`UiBadge`): height 20, padding 0 8, radius `--radius-chip`, 11/500,
 
 | Tone | Background | Text | Leading |
 |---|---|---|---|
-| neutral | `--bg-hover` | `--text-secondary` | none, or a 6 px dot (`--success-text` Connected, Allowed, default browser; `--accent-ring` Acting; `--text-muted` Not installed) |
+| neutral | `--bg-hover` | `--text-primary` | none, or a 6 px dot (`--success-text` Connected, Allowed, default browser; `--accent-ring` Acting; `--text-muted` Not installed) |
 | running | `--bg-hover` | `--text-secondary` | 12 px spinner |
 | done | `--bg-hover` | `--text-secondary` | 10 px check, stroke 2 |
 | attention | `color-mix(--attention 14%)` | `--attention-text` | 6 px `--attention` dot |

@@ -35,7 +35,7 @@ const VIOLET = "#6a56ee";
 const LIGHT_TEXT = ["#ededf0", "#b6b6be", "#8c8c96"];
 const DARK_TEXT = ["#18181b", "#3f3f46", "#62626c"];
 const LIGHT_DANGER = "#b91c1c";
-const DARK_DANGER = "#f87171";
+const DARK_DANGER = "#fca5a5";
 
 function expandHex(hex: string): string {
 	if (hex.length !== 3) {
@@ -252,7 +252,8 @@ export function surfaceVariables(sidebar: RGB, glass = false): Record<string, st
 		"--sidebar-muted-more": ensureContrast(muted, sidebarHex, MORE_TEXT_CONTRAST, sidebarContrast),
 		"--sidebar-panel": fill(darkText ? 0.05 : 0.12),
 		"--sidebar-subtle": fill(darkText ? 0.03 : 0.08),
-		"--sidebar-hover": layer(darkText ? 5 : 6),
+		// A light sidebar's hover darkens less than its selected row lightens: the selection stays the stronger.
+		"--sidebar-hover": layer(darkText ? 3 : 6),
 		"--sidebar-active": layer(darkText ? 7 : 8.5),
 		"--sidebar-selected": selected,
 		"--sidebar-sel": selected,

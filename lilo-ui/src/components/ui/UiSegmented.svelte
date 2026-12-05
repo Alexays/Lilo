@@ -118,7 +118,7 @@
     border: 0;
     border-radius: var(--radius-xs);
     background: transparent;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     font-family: inherit;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);

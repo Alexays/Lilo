@@ -853,6 +853,10 @@
     color: var(--text-muted);
   }
 
+  .command-bar-result.selected .result-detail {
+    color: var(--text-primary);
+  }
+
   .result-helper,
   .result-enter {
     flex: none;
