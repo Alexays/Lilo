@@ -566,7 +566,7 @@
                         </span>
                         <!-- An action keeps its shortcut when chosen; any other row says what Enter does there. -->
                         {#if selected && result.kind !== "action" && result.hint}
-                          <span class="result-enter">{result.hint}<kbd class="keycap">{formatShortcut("Enter")}</kbd></span>
+                          <span class="result-enter">{result.hint}<kbd class="keycap sm">{formatShortcut("Enter")}</kbd></span>
                         {:else if result.payload.action === "moveActiveTab"}
                           <svg class="result-chevron" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                             <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -826,9 +826,10 @@
     box-shadow: 0 0 0 2px var(--float-surface);
   }
 
+  /* The helper gives way first, down to nothing, before the title narrows past 160. */
   .result-main {
     flex: 1;
-    min-width: 0;
+    min-width: min(160px, 50%);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -856,7 +857,6 @@
   .result-helper,
   .result-enter {
     flex: none;
-    max-width: 40%;
     overflow: hidden;
     color: var(--text-muted);
     font-size: var(--font-size-sm);
@@ -864,18 +864,17 @@
     white-space: nowrap;
   }
 
+  .result-helper {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
   .result-enter {
+    max-width: 40%;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     animation: command-bar-fade-in var(--motion-duration-fast) var(--motion-ease-standard);
-  }
-
-  .result-enter .keycap {
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    font-size: var(--font-size-2xs);
   }
 
   .result-chevron {
