@@ -25,6 +25,7 @@ let _startupTraces = $state.raw<BridgeStartupTraceSnapshot[]>([]);
 let _lifecycle = $state.raw<BridgeTabLifecycleDiagnostics | null>(null);
 let _status = $state<BridgeSettingsActionStatusPayload | null>(null);
 let _recordingStartedAt = $state<number | null>(null);
+let _logQuery = $state("");
 let _listening = false;
 
 export const getExtensionDiagnostics = (): BridgeExtensionDiagnosticSnapshot[] => _extensionDiagnostics;
@@ -37,6 +38,11 @@ export const getDiagnosticsStatus = (): BridgeSettingsActionStatusPayload | null
 
 export function setDiagnosticsStatus(status: BridgeSettingsActionStatusPayload | null): void {
 	_status = status;
+}
+
+export const getDiagnosticsLogQuery = (): string => _logQuery;
+export function setDiagnosticsLogQuery(query: string): void {
+	_logQuery = query;
 }
 
 /** Asks for fresh data; listens from the first open on. */

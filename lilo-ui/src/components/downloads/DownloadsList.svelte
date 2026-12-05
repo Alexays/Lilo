@@ -91,17 +91,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .download-group + .download-group {
-    margin-top: 22px;
+  .download-group-title {
+    padding: 16px 10px 4px;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
   }
 
-  .download-group-title {
-    margin-bottom: var(--space-8);
-    padding-inline: 4px;
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+  .download-group:first-child .download-group-title {
+    padding-top: 0;
   }
 </style>

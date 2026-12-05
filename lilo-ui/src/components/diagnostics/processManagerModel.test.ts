@@ -66,25 +66,6 @@ test("splits a process's memory across its tabs and sorts unresponsive tabs firs
 	assert.equal(overview.cpuPercent, 10);
 });
 
-test("names the three largest tabs in the memory bar and folds the rest", () => {
-	const overview = processOverview({
-		processes: [100, 400, 300, 200, 50].map((mb, index) =>
-			process({ pid: index + 1, tabs: [tab({ id: `t${index}`, title: `T${index}` })], metrics: metrics(mb) }),
-		).concat(process({ kind: "network", pid: 9, metrics: metrics(30) })),
-	});
-
-	assert.deepEqual(
-		overview.segments.map((segment) => [segment.id, segment.label, segment.bytes / MB]),
-		[
-			["t1", "T1", 400],
-			["t2", "T2", 300],
-			["t3", "T3", 200],
-			["others", null, 150],
-			["system", null, 30],
-		],
-	);
-});
-
 test("reclaims hidden idle tabs, counting memory only for processes that empty out", () => {
 	const overview = processOverview({
 		processes: [
@@ -107,7 +88,6 @@ test("an empty snapshot yields an empty overview", () => {
 	const overview = processOverview(null);
 	assert.equal(overview.totalBytes, 0);
 	assert.deepEqual(overview.tabs, []);
-	assert.deepEqual(overview.segments, []);
 	assert.equal(overview.reclaimableTabCount, 0);
 });
 

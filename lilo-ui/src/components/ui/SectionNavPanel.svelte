@@ -10,6 +10,8 @@
     icon?: ComponentProps<typeof SettingsIcon>["name"];
     /** Search hits or items in this section, or a running timer; shown at the row's end. */
     count?: number | string;
+    /** Counts failures: the count turns red. */
+    countDanger?: boolean;
     dimmed?: boolean;
     disabled?: boolean;
   }
@@ -71,7 +73,7 @@
             {/if}
             <span class="section-nav-label">{section.label}</span>
             {#if section.count}
-              <span class="section-nav-count">{section.count}</span>
+              <span class="section-nav-count" class:danger={section.countDanger}>{section.count}</span>
             {/if}
           </button>
         {/each}
@@ -86,7 +88,7 @@
   }
 
   .section-nav-toolbar {
-    padding: 0 var(--sidebar-right-pad, 8px) 8px 8px;
+    padding: 0 var(--sidebar-right-pad, 8px) 10px 8px;
   }
 
   /* minmax(0, ...) so a long label ellipsizes instead of widening every row past the panel. */
@@ -96,64 +98,63 @@
     align-content: start;
     min-height: 0;
     overflow-y: auto;
-    padding: 4px var(--sidebar-right-pad, 8px) 14px 8px;
+    padding: 0 var(--sidebar-right-pad, 8px) 8px 8px;
   }
 
   .section-nav-group {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    gap: 1px;
   }
 
-  /* The sidebar's space label. */
   .section-nav-group-label {
-    padding: 12px 6px 6px;
+    padding: 14px 8px 4px;
     color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
-  .section-nav-group-label:first-child {
-    padding-top: 4px;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
   }
 
   .section-nav-separator {
     height: 1px;
-    margin: 8px 10px;
+    margin: 8px;
     background: var(--separator);
   }
 
-  /* Rows are sidebar tab rows: same height, radius, hover, and active pill. */
   .section-nav-button {
     display: flex;
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 28px;
+    height: 30px;
     padding: 0 8px;
     border: 0;
     border-radius: var(--radius-md);
     background: transparent;
-    color: var(--text-primary);
+    color: var(--text-secondary);
     font-family: inherit;
     font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
     text-align: left;
     cursor: pointer;
     transition:
-      background var(--transition-fast),
-      box-shadow var(--transition-fast),
-      color var(--transition-fast);
+      background var(--motion-duration-fast) var(--motion-ease-standard),
+      box-shadow var(--motion-duration-fast) var(--motion-ease-standard),
+      color var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
   .section-nav-button:hover {
     background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .section-nav-button:active {
+    background: var(--bg-pressed);
   }
 
   .section-nav-button.active {
-    background: var(--bg-active);
+    background: var(--bg-selected);
     box-shadow: var(--elev-1);
+    color: var(--text-primary);
   }
 
   .section-nav-button.dimmed {
@@ -161,7 +162,7 @@
   }
 
   .section-nav-button:disabled {
-    opacity: 0.45;
+    opacity: var(--disabled-opacity);
     cursor: default;
   }
 
@@ -180,11 +181,12 @@
     place-items: center;
     width: 16px;
     height: 16px;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
-  .section-nav-button.dimmed .section-nav-icon {
-    color: var(--text-muted);
+  .section-nav-button:hover .section-nav-icon,
+  .section-nav-button.active .section-nav-icon {
+    color: var(--text-primary);
   }
 
   .section-nav-label {
@@ -199,7 +201,12 @@
     flex: none;
     color: var(--text-muted);
     font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     font-variant-numeric: tabular-nums;
+  }
+
+  .section-nav-count.danger {
+    color: var(--danger-text);
   }
 
   .compact .section-nav {

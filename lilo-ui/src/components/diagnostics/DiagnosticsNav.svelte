@@ -9,7 +9,13 @@
     setDiagnosticsSection,
     type DiagnosticsSectionId,
   } from "../../stores/panels.svelte";
-  import { getExtensionDiagnostics, getRecordingStartedAt, loadDiagnostics } from "../../stores/diagnostics.svelte";
+  import {
+    getDiagnosticsLogQuery,
+    getExtensionDiagnostics,
+    getRecordingStartedAt,
+    setDiagnosticsLogQuery,
+  } from "../../stores/diagnostics.svelte";
+  import UiSearchField from "../ui/UiSearchField.svelte";
 
   let { compact = false }: { compact?: boolean } = $props();
 
@@ -38,7 +44,7 @@
       sections: [
         { id: "startup", label: t("diagnostics.tabStartup"), icon: "stopwatch" as const },
         { id: "memory", label: t("diagnostics.tabMemory"), icon: "chip" as const },
-        { id: "log", label: t("diagnostics.tabLog"), icon: "list" as const, count: errorCount },
+        { id: "log", label: t("diagnostics.tabLog"), icon: "list" as const, count: errorCount, countDanger: true },
       ],
     },
     {
@@ -50,16 +56,12 @@
           icon: "record" as const,
           count: elapsed,
         },
-        { id: "copy", label: t("diagnostics.copyReport"), icon: "copy" as const },
-        { id: "refresh", label: t("diagnostics.refresh"), icon: "refresh" as const },
       ],
     },
   ]);
 
   function select(id: string): void {
     if (id === "record") settingsActions.togglePerfRecording();
-    else if (id === "copy") settingsActions.copyDiagnosticsReport();
-    else if (id === "refresh") loadDiagnostics();
     else setDiagnosticsSection(id as DiagnosticsSectionId);
   }
 </script>
@@ -72,4 +74,16 @@
   onSelect={select}
   onclose={closePageShell}
   {compact}
-/>
+>
+  {#snippet toolbar()}
+    <UiSearchField
+      value={getDiagnosticsLogQuery()}
+      placeholder={t("diagnostics.searchPlaceholder")}
+      ariaLabel={t("diagnostics.searchPlaceholder")}
+      onchange={(query) => {
+        setDiagnosticsLogQuery(query);
+        if (query.trim()) setDiagnosticsSection("log");
+      }}
+    />
+  {/snippet}
+</SectionNavPanel>
