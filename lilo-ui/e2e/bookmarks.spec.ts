@@ -127,7 +127,14 @@ test("the pinned favorites band lets a glass or grain Space's material through",
 	await page.evaluate(() => {
 		document.documentElement.dataset.material = "solid";
 	});
-	await expect(favorites).toHaveCSS("background-color", "rgb(74, 144, 217)");
+	const sidebarBackground = await page.evaluate(() => {
+		const probe = document.body.appendChild(document.createElement("div"));
+		probe.style.backgroundColor = "var(--sidebar-bg)";
+		const color = getComputedStyle(probe).backgroundColor;
+		probe.remove();
+		return color;
+	});
+	await expect(favorites).toHaveCSS("background-color", sidebarBackground);
 });
 
 test("a grid too tall to pin scrolls away with the tabs, and the tab list keeps its room", async ({ page }) => {
