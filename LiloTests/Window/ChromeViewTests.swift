@@ -926,6 +926,9 @@ final class ChromeViewTests: XCTestCase {
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: NSWorkspace.shared)
         let opaque = await pollUntil(timeout: 3) { !chrome.isLinkRunning && red(chrome) }
         XCTAssertTrue(opaque, "the fade never ended opaque after a screen change, link \(chrome.isLinkRunning), frames \(chrome.frames)")
+        // Idle counted past the first change's delayed second read: how many frames the fade took depends on vsync under load.
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertTrue(red(chrome))
         let frames = chrome.frames
         NotificationCenter.default.post(name: NSWindow.didChangeScreenNotification, object: window)
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: NSWorkspace.shared)
