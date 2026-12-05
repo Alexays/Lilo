@@ -1,5 +1,6 @@
 // The chrome UI in any browser, against the e2e fake host seeded with a sample world (make ui-preview).
-// ?world=default|empty|onboarding|agents (agent conversations, one open), &theme=light|dark (the system's otherwise), &open=settings|commandbar,
+// ?world=default|empty|onboarding|agents (agent conversations, one open; "Add checkout tests" waits on a permission,
+// or runs a command with &agent=running), &theme=light|dark (the system's otherwise), &open=settings|commandbar,
 // &tabs=left|right|top|bottom, &address=tabs|page|hidden, &update=1 (a downloaded update waiting for a relaunch),
 // &open=whatsnew|history|downloads|processes|diagnostics|space|newspace|designsystem (&section=controls).
 import type { Page } from "@playwright/test";
@@ -142,6 +143,38 @@ function agentLog(): Record<string, unknown>[] {
 	];
 }
 
+// A turn under way: a plan, an edit, then a permission to run the tests (or, with &agent=running, the run itself).
+function busyLog(): Record<string, unknown>[] {
+	const [session] = agentLog();
+	const step = (content: string, status: string) => ({ content, status, priority: "medium" });
+	return [
+		session,
+		{ sessionUpdate: "lilo_user", text: "Add tests for the checkout flow, then run them." },
+		{ sessionUpdate: "lilo_checkpoint", index: 0 },
+		{ sessionUpdate: "plan", entries: [step("Read the checkout module", "completed"), step("Write checkout.test.ts", "completed"), step("Run npm test -- checkout", "in_progress"), step("Summarize and suggest next steps", "pending")] },
+		{ sessionUpdate: "tool_call", toolCallId: "b1", kind: "read", title: "Read src/checkout/cart.ts", status: "completed", locations: [{ path: "/Users/me/Projects/acme/src/checkout/cart.ts" }] },
+		{ sessionUpdate: "tool_call", toolCallId: "b2", kind: "edit", title: "Edit src/checkout/cart.test.ts", status: "completed", content: [{ type: "diff", path: "/Users/me/Projects/acme/src/checkout/cart.test.ts",
+			oldText: "import { cart } from \"./cart\"\n",
+			newText: "import { cart } from \"./cart\"\n\ntest(\"totals include tax\", () => {\n  expect(cart([{ price: 10 }]).total).toBe(11)\n})\n" }] },
+		{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "The cart had no test for its total. I added one; running the checkout suite now." } },
+		...(params.get("agent") === "running"
+			? []
+			: [{ sessionUpdate: "lilo_permission", requestId: "r1", toolCall: { toolCallId: "b3", kind: "execute", title: "npm test -- checkout", rawInput: { command: "npm test -- checkout" } },
+				options: [{ optionId: "a", name: "Allow", kind: "allow_once" }, { optionId: "b", name: "Always allow", kind: "allow_always" }, { optionId: "c", name: "Deny", kind: "reject_once" }, { optionId: "d", name: "Never allow", kind: "reject_always" }] }]),
+	];
+}
+
+// The test run's output, a line at a time, as an agent's terminal sends it.
+function streamCommand(): void {
+	if (params.get("agent") !== "running") return;
+	const lines = [" PASS  src/checkout/cart.test.ts", "  cart", "    ok totals include tax", "    ok rounds to the cent", " PASS  src/checkout/pay.test.ts", "", "Tests: 4 passed, 4 total"];
+	const send = (update: Record<string, unknown>) => window.__lilo?.receive({ event: "conversationUpdate", tabId: "tab-conv-tests", updates: [update] });
+	send({ sessionUpdate: "tool_call", toolCallId: "b3", kind: "execute", title: "npm test -- checkout", status: "in_progress", rawInput: { command: "npm test -- checkout" } });
+	lines.forEach((_, index) =>
+		setTimeout(() => send({ sessionUpdate: "tool_call_update", toolCallId: "b3", status: "in_progress", content: [{ type: "content", content: { type: "text", text: lines.slice(0, index + 1).join("\n") } }] }), 600 * (index + 1)),
+	);
+}
+
 // A first launch: one Space with one blank tab.
 function emptyWorld(): FakeHostWorld {
 	return {
@@ -203,7 +236,12 @@ const replies: Record<string, (payload: Record<string, unknown>) => Record<strin
 		const needle = String(query).toLowerCase();
 		return { event: "conversationFiles", cwd, query, files: files.filter((file) => file.toLowerCase().includes(needle)) };
 	},
-	showConversation: () => ({ event: "conversationOpened", tabId: "tab-conv-login", agentId: "claude-acp", cwd: "/Users/me/Projects/acme", state: "idle", updates: agentLog(), checkpoints: [true] }),
+	showConversation: ({ tabId, visible }) =>
+		visible === false
+			? { event: "conversationHidden" }
+			: tabId === "tab-conv-tests"
+			? (setTimeout(streamCommand, 400), { event: "conversationOpened", tabId, agentId: "claude-acp", cwd: "/Users/me/Projects/acme", state: "busy", updates: busyLog(), checkpoints: [true] })
+			: { event: "conversationOpened", tabId: "tab-conv-login", agentId: "claude-acp", cwd: "/Users/me/Projects/acme", state: "idle", updates: agentLog(), checkpoints: [true] },
 	scanImportSources: () => ({
 		event: "importSourcesLoaded",
 		sources: [

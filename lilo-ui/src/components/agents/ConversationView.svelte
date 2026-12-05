@@ -49,7 +49,10 @@
   import AgentTile from "./AgentTile.svelte";
   import type { ImageRef, PermissionItem, QuestionItem, SignInLinkItem, ThreadItem, ToolCallItem, UserMessageItem } from "./conversationModel";
   import Icon from "../ui/Icon.svelte";
+  import UiBadge from "../ui/UiBadge.svelte";
+  import UiButton from "../ui/UiButton.svelte";
   import Lightbox from "./Lightbox.svelte";
+  import MascotGlyph from "./MascotGlyph.svelte";
   import MenuPicker from "./MenuPicker.svelte";
   import PermissionButtons from "./PermissionButtons.svelte";
   import PlanTray from "./PlanTray.svelte";
@@ -82,7 +85,7 @@
   const PAGE = 200;
   const PIN_SLACK = 40;
   // The thread's top padding, and the room it keeps above the floating composer.
-  const PAD_TOP = 24;
+  const PAD_TOP = 28;
   const DOCK_GAP = 32;
 
   $effect(() => {
@@ -96,6 +99,11 @@
       else delete readingPositions[id];
       hideConversation(id);
     };
+  });
+
+  // The registry names the agents: asked for once the view opens with nothing to show.
+  $effect(() => {
+    if (untrack(() => getAgents().length) === 0) conversationActions.loadCatalog(false);
   });
 
   const version = $derived(getConversationVersion());
@@ -328,6 +336,10 @@
       signingIn: conversation?.signingIn ?? null,
       commands: thread?.commands ?? [],
     };
+  });
+  const modelName = $derived.by(() => {
+    const config = header.configs.find((option) => option.category === "model");
+    return config?.options.find((option) => option.value === config.currentValue)?.name ?? "";
   });
   const usagePercent = $derived(header.usage ? Math.min(100, Math.round((header.usage.used / header.usage.size) * 100)) : 0);
   // Below half the context, compacting saves little and Claude refuses a short thread.
@@ -608,39 +620,17 @@
     }}
   >
     <header class="header">
-      <AgentTile agentId={header.agentId} />
-      <h1 class="title">{header.title}</h1>
-      {#if header.project}
-        <span class="meta" use:tooltip={header.cwd}>
-          <Icon name="folder" size={12} />
-          <span class="meta-text">{header.project}</span>
-        </span>
-      {/if}
-      {#if header.branch}
-        <span class="meta" use:tooltip={t("agents.conversation.branch", { branch: header.branch })}>
-          <Icon name="branch" size={12} />
-          <span class="meta-text">{header.branch}</span>
-        </span>
-      {/if}
-      {#if tab?.diffAdded || tab?.diffRemoved}
-        <!-- Git's view of the project, so edits made through the shell count too. -->
-        <button
-          type="button"
-          class="meta changes"
-          aria-label={t("tabItem.showChanges", { added: tab.diffAdded ?? 0, removed: tab.diffRemoved ?? 0 })}
-          use:tooltip={t("agents.turn.review")}
-          onclick={() => conversationActions.openChanges(tabId)}
-        >
-          <Icon name="fileDiff" size={12} />
-          {#if tab.diffAdded}<span class="count-added">+{tab.diffAdded}</span>{/if}
-          {#if tab.diffRemoved}<span class="count-removed">-{tab.diffRemoved}</span>{/if}
-        </button>
+      <MascotGlyph size={20} mood={asking ? "waiting" : working ? "working" : "idle"} />
+      <h1 class="title" use:tooltip={header.cwd}>{header.title}</h1>
+      {#if asking}
+        <UiBadge tone="attention">{t("agents.status.waiting")}</UiBadge>
+      {:else if working}
+        <UiBadge tone="running">{t("agents.badge.running")}</UiBadge>
+      {:else if conversation && turns.length > 0 && !header.error}
+        <UiBadge tone="done">{t("agents.badge.done")}</UiBadge>
       {/if}
       {#if header.ownCopy}
-        <span class="meta" use:tooltip={t("agents.conversation.ownCopyHint")}>
-          <Icon name="copy" size={12} />
-          <span class="meta-text">{t("agents.conversation.ownCopy")}</span>
-        </span>
+        <span class="own-copy" use:tooltip={t("agents.conversation.ownCopyHint")}><UiBadge>{t("agents.conversation.ownCopy")}</UiBadge></span>
       {/if}
       <span class="spacer"></span>
       {#if plan}
@@ -680,6 +670,15 @@
           {usagePercent}%
         </span>
       {/if}
+      {#if tab?.diffAdded || tab?.diffRemoved}
+        <!-- Git's view of the project, so edits made through the shell count too. -->
+        <span
+          class="review"
+          use:tooltip={t("tabItem.showChanges", { added: tab.diffAdded ?? 0, removed: tab.diffRemoved ?? 0 })}
+        >
+          <UiButton onclick={() => conversationActions.openChanges(tabId)}>{t("agents.turn.review")}</UiButton>
+        </span>
+      {/if}
       {#if onclose}
         <button type="button" class="card-control" aria-label={t("agents.conversation.openInTab")} use:tooltip={t("agents.conversation.openInTab")} onclick={onexpand}>
           <Icon name="external" size={12} />
@@ -707,7 +706,7 @@
         {/if}
         {#if empty}
           <div class="hero" style:min-height="{reserve}px" in:fade={{ duration: prefersReducedMotion() ? 0 : MOTION.itemEnterMs }}>
-            <span class="hero-tile"><AgentTile agentId={header.agentId} /></span>
+            <MascotGlyph size={40} mood={agentState === "starting" ? "working" : "idle"} />
             <h2 class="hero-name">{header.agentName}</h2>
             {#if header.project}
               <span class="hero-project"><Icon name="folder" size={13} />{header.project}</span>
@@ -736,11 +735,19 @@
         {#each turns as turn, turnIndex (turn.key)}
           {@const queued = turnIndex >= turns.length - header.queued}
           <div class="turn" class:queued>
-            {#each turn.rows as row (row.key)}
+            {#each turn.rows as row, rowIndex (row.key)}
+              {#if rowIndex === 1 && turn.rows[0].kind === "item" && turn.rows[0].item.kind === "user"}
+                <div class="agent-meta">
+                  <MascotGlyph size={14} />
+                  <span class="agent-name">{header.agentName}</span>
+                  {#if modelName}<span>{modelName}</span>{/if}
+                </div>
+              {/if}
               {@const permission = row.kind === "item" && (row.item.kind === "permission" || row.item.kind === "question")}
               {#if !(todoPinned && row.kind === "item" && row.item.kind === "plan")}
               <div
                 class="row"
+                class:streaming={working && turnIndex === turns.length - 1 - header.queued && row === turn.rows.at(-1) && row.kind === "item" && row.item.kind === "agent"}
                 in:restingFly={{
                   duration: live && !prefersReducedMotion() ? MOTION.itemEnterMs + (permission ? 120 : 0) : 0,
                   easing: permission ? springEase : cubicOut,
@@ -791,12 +798,10 @@
             <!-- Where the reply appears, right under the prompt: what the agent is doing reads where the eye is. -->
             {#if working && turnIndex === turns.length - 1 - header.queued && header.signingIn?.screen}
               <SignInCard {tabId} agentId={header.agentId} agentName={header.agentName} screen={header.signingIn.screen} />
-            {:else if working && turnIndex === turns.length - 1 - header.queued}
+            {:else if working && !asking && !step?.startsWith("$ ") && turnIndex === turns.length - 1 - header.queued}
+              <!-- Not while the agent waits or runs a command: the header's pill and the docked or running card say it. -->
               <div class="activity" role="status" in:fade={{ duration: prefersReducedMotion() ? 0 : 120 }}>
-                {#if asking}
-                  <span class="pip" aria-hidden="true"></span>
-                  <span class="status-label">{t("agents.status.waiting")}</span>
-                {:else if header.signingIn}
+                {#if header.signingIn}
                   <span class="dots" aria-hidden="true"><span></span><span></span><span></span></span>
                   <span class="status-label">{t("agents.status.signingIn", { agent: header.agentName })}</span>
                   <span class="status-hint">{t(header.signingIn.terminal ? "agents.status.signingInTerminalHint" : "agents.status.signingInHint")}</span>
@@ -854,9 +859,6 @@
           {t("agents.conversation.jumpToLatest")}
         </button>
       {/if}
-      {#if todoPinned && todo}
-        <PlanTray entries={todo} />
-      {/if}
       {#if pending}
         <!-- The question docks where the eye is, over the composer; Return and Esc answer it from an empty field. -->
         <div
@@ -866,12 +868,8 @@
           in:restingFly={{ duration: prefersReducedMotion() ? 0 : MOTION.itemEnterMs + 120, easing: springEase, x: 0, y: 10 }}
         >
           <div class="question-head">
-            <span class="question-icon">
-              <AgentTile agentId={header.agentId} />
-              <span class="question-dot" aria-hidden="true"></span>
-            </span>
+            <span class="question-dot" aria-hidden="true"></span>
             <span class="question-title">{t("agents.conversation.permissionTitle")}</span>
-            <span class="question-state">{t("agents.status.waiting")}</span>
           </div>
           {#if pendingCommand}
             <div class="question-command">{#if pending.toolCall.kind === "execute"}<span class="prompt-sign" aria-hidden="true">$</span>{/if}{pendingCommand}</div>
@@ -889,6 +887,9 @@
         {#key pendingSignInLink.requestId}
           <SignInLinkCard {tabId} item={pendingSignInLink} agentId={header.agentId} />
         {/key}
+      {/if}
+      {#if todoPinned && todo}
+        <PlanTray entries={todo} />
       {/if}
       <div class="composer float-surface">
         <PromptField
@@ -966,7 +967,7 @@
                     value: option.value,
                     label: option.name,
                     detail: superseded ? undefined : (option.description ?? undefined),
-                    icon: config.category === "mode" ? modeIcon(`${option.value} ${option.name}`) : ("sparkle" as const),
+                    icon: config.category === "mode" ? modeIcon(`${option.value} ${option.name}`) : ("bot" as const),
                     logo: config.category === "model" ? modelLogo(`${option.value} ${option.name}`) : undefined,
                     group: superseded ? t("agents.conversation.olderModels") : undefined,
                   };
@@ -980,7 +981,7 @@
               {#if logo}
                 <svg class="model-logo" viewBox="0 0 24 24" aria-hidden="true" style:color={logo.color}><path d={logo.path} /></svg>
               {:else}
-                <Icon name={config.category === "mode" ? modeIcon(`${config.currentValue} ${current?.name ?? ""}`) : "sparkle"} size={13} />
+                <Icon name={config.category === "mode" ? modeIcon(`${config.currentValue} ${current?.name ?? ""}`) : "bot"} size={13} />
               {/if}
               <span class="picker-label">{config.options.find((option) => option.value === config.currentValue)?.name ?? config.name}</span>
             </MenuPicker>
@@ -1099,15 +1100,15 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: var(--space-8);
-    height: 44px;
-    padding: 0 var(--space-12) 0 var(--space-16);
+    gap: var(--space-10);
+    height: 48px;
+    padding: 0 var(--space-12) 0 var(--space-20);
     border-bottom: 1px solid var(--separator);
     min-width: 0;
   }
 
   .title {
-    margin: 0 var(--space-2) 0 0;
+    margin: 0;
     min-width: 0;
     font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
@@ -1116,63 +1117,22 @@
     white-space: nowrap;
   }
 
-  .meta {
+  /* Boxes for the tooltips they carry. */
+  .review,
+  .own-copy {
     flex: none;
     display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
-    max-width: 180px;
-    margin-left: var(--space-4);
-    color: var(--text-secondary);
-    font-size: var(--font-size-sm);
-    white-space: nowrap;
-  }
-
-  .changes {
-    height: 22px;
-    /* The padding is the hover background's: the content lines up with the other metadata. */
-    margin-left: calc(var(--space-4) - var(--space-6));
-    padding: 0 var(--space-6);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    font: inherit;
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
-  }
-
-  .changes:hover {
-    background: var(--bg-hover);
-  }
-
-  .changes:focus-visible {
-    outline: var(--focus-outline);
-  }
-
-  /* The sidebar's diff colours, pulled toward the text so both read on any Space tint. */
-  .count-added {
-    color: color-mix(in srgb, var(--diff-added) 70%, var(--text-primary));
-  }
-
-  .count-removed {
-    color: color-mix(in srgb, var(--diff-removed) 70%, var(--text-primary));
-  }
-
-  .meta-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .question {
     display: flex;
     flex-direction: column;
-    gap: var(--space-12);
+    gap: var(--space-10);
     width: 100%;
     box-sizing: border-box;
     margin-bottom: var(--space-8);
-    padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16);
-    border-radius: var(--radius-lg);
+    padding: 14px 14px var(--space-12) var(--space-16);
+    border-radius: var(--radius-box);
   }
 
   .question-head {
@@ -1182,21 +1142,12 @@
     min-width: 0;
   }
 
-  .question-icon {
-    position: relative;
-    flex: none;
-    display: grid;
-  }
-
   .question-dot {
-    position: absolute;
-    right: -3px;
-    bottom: -3px;
+    flex: none;
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: var(--attention);
-    box-shadow: 0 0 0 2px var(--float-surface);
   }
 
   .question-title {
@@ -1206,18 +1157,13 @@
     font-weight: var(--font-weight-semibold);
   }
 
-  .question-state {
-    flex: none;
-    color: var(--text-muted);
-    font-size: var(--font-size-sm);
-  }
-
   .question-command {
     max-height: 120px;
     overflow: auto;
-    padding: var(--space-8) var(--space-12);
+    padding: var(--space-8) var(--space-10);
     border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    background: var(--bg-secondary);
+    box-shadow: inset 0 0 0 1px var(--separator);
     font: var(--font-size-sm) / 1.5 ui-monospace, "SF Mono", Menlo, monospace;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -1239,7 +1185,7 @@
   .question-path {
     flex: 1;
     min-width: 0;
-    color: var(--text-secondary);
+    color: var(--text-muted);
     font-size: var(--font-size-sm);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1258,9 +1204,9 @@
     flex: none;
     display: inline-flex;
     align-items: center;
-    gap: var(--space-4);
+    gap: var(--space-6);
     padding: 0 var(--space-4);
-    color: var(--text-secondary);
+    color: var(--text-muted);
     font-size: var(--font-size-sm);
     font-variant-numeric: tabular-nums;
   }
@@ -1276,13 +1222,13 @@
     width: 14px;
     height: 14px;
     border-radius: var(--radius-chip);
-    background: conic-gradient(var(--accent) 0 var(--context-used), var(--text-primary-tint-12) var(--context-used) 100%);
-    mask: radial-gradient(circle, transparent 4px, black 4.5px);
-    transition: --context-used var(--motion-duration-overlay) var(--motion-ease-organic);
+    background: conic-gradient(var(--accent-ring) 0 var(--context-used), var(--border) var(--context-used) 100%);
+    mask: radial-gradient(circle, transparent 5px, black 5.5px);
+    transition: --context-used var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .ring.high {
-    background: conic-gradient(var(--warning) 0 var(--context-used), var(--text-primary-tint-12) var(--context-used) 100%);
+    background: conic-gradient(var(--attention) 0 var(--context-used), var(--border) var(--context-used) 100%);
   }
 
   .gauge.compact {
@@ -1315,12 +1261,12 @@
     width: 6px;
     height: 13px;
     border-radius: var(--radius-chip);
-    background: linear-gradient(to top, var(--accent) 0 var(--plan-used), var(--text-primary-tint-12) var(--plan-used) 100%);
-    transition: --plan-used var(--motion-duration-overlay) var(--motion-ease-organic);
+    background: linear-gradient(to top, var(--accent-ring) 0 var(--plan-used), var(--border) var(--plan-used) 100%);
+    transition: --plan-used var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .meter.high {
-    background: linear-gradient(to top, var(--warning) 0 var(--plan-used), var(--text-primary-tint-12) var(--plan-used) 100%);
+    background: linear-gradient(to top, var(--attention) 0 var(--plan-used), var(--border) var(--plan-used) 100%);
   }
 
   .thread {
@@ -1332,20 +1278,33 @@
   }
 
   .column {
-    max-width: 700px;
+    max-width: 720px;
     margin: 0 auto;
-    padding: 0 var(--space-24);
+    padding: 0 var(--space-32);
     display: flex;
     flex-direction: column;
-    gap: var(--space-12);
+    gap: var(--space-20);
   }
 
   .turn,
   .row {
     display: flex;
     flex-direction: column;
-    gap: var(--space-12);
+    gap: var(--space-10);
     min-width: 0;
+  }
+
+  .agent-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+  }
+
+  .agent-name {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-semibold);
   }
 
   /* Not sent yet: the prompt waits, dimmed, under the turn still running. */
@@ -1383,6 +1342,25 @@
     outline-offset: 1px;
   }
 
+  /* The answer still typing ends on a block caret, which blinks only while it types. */
+  .row.streaming > :global(.markdown > :last-child)::after {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 14px;
+    margin-left: var(--space-2);
+    vertical-align: -2px;
+    border-radius: var(--radius-2xs);
+    background: var(--accent-ring);
+    animation: answer-caret 1s steps(1) infinite;
+  }
+
+  @keyframes answer-caret {
+    50% {
+      opacity: 0;
+    }
+  }
+
   /* A pending question docks over the composer and leaves its row empty. */
   .row:empty {
     display: none;
@@ -1397,17 +1375,8 @@
     text-align: center;
   }
 
-  .hero-tile {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    margin-bottom: var(--space-6);
-  }
-
-  /* The 16px tile drawn at hero size: scaled, so it keeps its exact proportions. */
-  .hero-tile :global(.agent-tile) {
-    transform: scale(2.5);
+  .hero > :global(.mascot-glyph) {
+    margin-bottom: var(--space-10);
   }
 
   .hero-name {
@@ -1526,9 +1495,9 @@
   .dock {
     position: absolute;
     left: 50%;
-    bottom: var(--space-16);
+    bottom: var(--space-20);
     transform: translateX(-50%);
-    width: min(700px, calc(100% - var(--space-32)));
+    width: min(720px, calc(100% - var(--space-24) * 2));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1538,7 +1507,7 @@
   .dock::before {
     content: "";
     position: absolute;
-    inset: calc(-1 * var(--space-32)) calc(-1 * var(--space-32)) calc(-1 * var(--space-16));
+    inset: calc(-1 * var(--space-32)) calc(-1 * var(--space-32)) calc(-1 * var(--space-20));
     z-index: -1;
     background: linear-gradient(transparent, var(--bg-primary) var(--space-32));
     pointer-events: none;
@@ -1608,13 +1577,6 @@
     margin-right: var(--space-6);
   }
 
-  .pip {
-    width: 7px;
-    height: 7px;
-    border-radius: var(--radius-chip);
-    background: var(--attention);
-  }
-
   .dots {
     display: inline-flex;
     gap: var(--space-2);
@@ -1624,7 +1586,7 @@
     width: 4px;
     height: 4px;
     border-radius: var(--radius-chip);
-    background: var(--agents);
+    background: var(--text-muted);
     animation: thinking 1.2s var(--motion-ease-standard) infinite;
   }
 
@@ -1678,16 +1640,17 @@
   .composer {
     width: 100%;
     box-sizing: border-box;
-    padding: var(--space-10) var(--space-8) var(--space-8) var(--space-12);
-    border-radius: var(--radius-lg);
+    padding: var(--space-12) var(--space-12) var(--space-8) 14px;
+    border-radius: var(--radius-xl);
+    background: var(--bg-secondary);
   }
 
   .composer-bar {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-4);
     min-width: 0;
-    margin: var(--space-6) 0 0 calc(-1 * var(--space-6));
+    margin: var(--space-10) 0 0 calc(-1 * var(--space-6));
   }
 
   .picker-label {
@@ -1723,15 +1686,16 @@
     flex: none;
     display: grid;
     place-items: center;
-    width: 26px;
-    height: 26px;
+    width: var(--control-height-md);
+    height: var(--control-height-md);
     border: 0;
-    border-radius: var(--radius-chip);
+    border-radius: var(--radius-sm);
     background: var(--accent);
     color: var(--accent-text);
     cursor: pointer;
     transition:
-      background var(--transition-fast),
+      background var(--motion-duration-fast),
+      color var(--motion-duration-fast),
       transform var(--motion-duration-fast) var(--motion-ease-standard);
   }
 
@@ -1753,8 +1717,10 @@
     opacity: 0.85;
   }
 
+  /* Nothing to send: a quiet well, not a dimmed violet. */
   .send:disabled {
-    opacity: var(--disabled-opacity);
+    background: var(--bg-hover);
+    color: var(--text-muted);
     cursor: default;
   }
 

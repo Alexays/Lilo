@@ -12,7 +12,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
-  import { fade } from "svelte/transition";
   import { conversationActions } from "./conversationActions";
   import { tabActions } from "../../lib/bridge/actions";
   import { copyText } from "../../lib/clipboard";
@@ -23,6 +22,7 @@
   import { tooltip } from "../../lib/tooltip";
   import type { ThreadItem } from "./conversationModel";
   import Icon from "../ui/Icon.svelte";
+  import UiButton from "../ui/UiButton.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import { getAgent } from "../../stores/conversations.svelte";
   import { getOpenTabs } from "../../stores/tabs.svelte";
@@ -201,40 +201,31 @@
     {#if view.stopReason === "cancelled"}
       <span class="turn-meta">{t("agents.turn.stopped")}</span>
     {:else if view.durationMs !== null}
-      <span class="turn-meta">
-        <Icon name="clock" size={12} />
-        {t("agents.turn.workedFor", { duration: formatDuration(view.durationMs) })}
-      </span>
+      <span class="turn-meta">{t("agents.turn.workedFor", { duration: formatDuration(view.durationMs) })}</span>
     {/if}
     {#if turn && turn.files > 0}
       <span class="turn-meta">
-        <Icon name="fileDiff" size={12} />
         {t("agents.turn.files", { count: turn.files })}
         <span class="count-added">+{turn.added}</span>
         <span class="count-removed">-{turn.removed}</span>
       </span>
-      <button type="button" class="turn-button" onclick={() => conversationActions.openChanges(tabId)}>
-        {t("agents.turn.review")}
-      </button>
     {/if}
+    <span class="spacer"></span>
     {#if turn?.finalText}
       <button
         type="button"
-        class="turn-button icon-only"
-        aria-label={copied ? t("agents.turn.copied") : t("agents.turn.copy")}
-        use:tooltip={copied ? t("agents.turn.copied") : t("agents.turn.copy")}
+        class="turn-button"
         onclick={async () => {
           if (!turn || !(await copyText(turn.finalText))) return;
           copied = true;
           setTimeout(() => (copied = false), 1500);
         }}
       >
-        {#key copied}
-          <span class="copy-glyph" in:fade={{ duration: prefersReducedMotion() ? 0 : MOTION.itemExitMs }}>
-            <Icon name={copied ? "check" : "copy"} size={13} />
-          </span>
-        {/key}
+        {copied ? t("agents.turn.copied") : t("agents.turn.copy")}
       </button>
+    {/if}
+    {#if turn && turn.files > 0}
+      <UiButton onclick={() => conversationActions.openChanges(tabId)}>{t("agents.turn.review")}</UiButton>
     {/if}
   </div>
 {:else if view.kind === "plan"}
@@ -333,12 +324,13 @@
 
   .user-message {
     min-width: 0;
-    max-width: 85%;
-    padding: var(--space-10) var(--space-12);
-    border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    max-width: min(520px, 85%);
+    padding: var(--space-10) 14px;
+    border-radius: var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg);
+    background: var(--accent-tint-14);
+    color: var(--text-primary);
     font-size: var(--font-size-md);
-    line-height: 1.5;
+    line-height: 1.55;
     user-select: text;
   }
 
@@ -574,10 +566,12 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-4) var(--space-12);
+    gap: var(--space-4) var(--space-10);
     min-height: var(--control-height-sm);
+    padding-top: var(--space-10);
+    border-top: 1px solid var(--separator);
     color: var(--text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-sm);
   }
 
   .turn-meta {
@@ -588,21 +582,24 @@
   }
 
   .count-added {
-    color: color-mix(in srgb, var(--diff-added) 70%, var(--text-primary));
+    color: var(--success-text);
   }
 
   .count-removed {
-    color: color-mix(in srgb, var(--diff-removed) 70%, var(--text-primary));
+    color: var(--danger-text);
   }
 
   .turn-button {
-    height: 22px;
-    padding: 0 var(--space-6);
-    margin-left: calc(-1 * var(--space-6));
+    height: var(--control-height-sm);
+    padding: 0 var(--space-8);
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
     cursor: pointer;
+    transition:
+      background var(--motion-duration-fast),
+      color var(--motion-duration-fast);
   }
 
   .turn-button:hover {
@@ -610,16 +607,8 @@
     color: var(--text-primary);
   }
 
-  .turn-button.icon-only {
-    display: grid;
-    place-items: center;
-    width: 22px;
-    padding: 0;
-    margin-left: auto;
-  }
-
-  .copy-glyph {
-    display: inline-flex;
+  .spacer {
+    flex: 1;
   }
 
   .permission {

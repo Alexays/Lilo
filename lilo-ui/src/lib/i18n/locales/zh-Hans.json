@@ -2795,6 +2795,8 @@
 			"restore": "恢复",
 			"undo": "撤销",
 			"undone": "已撤销",
+			"showChanges": "显示更改",
+			"hideChanges": "隐藏",
 			"moreLines": "{count, plural, one{还有 # 行} other{还有 # 行}}",
 			"plan": "计划",
 			"planProgress": "{done}/{total}",

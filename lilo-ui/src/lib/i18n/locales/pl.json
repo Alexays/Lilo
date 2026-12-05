@@ -2795,6 +2795,8 @@
 			"restore": "Przywróć",
 			"undo": "Cofnij",
 			"undone": "Cofnięto",
+			"showChanges": "Pokaż zmiany",
+			"hideChanges": "Ukryj",
 			"moreLines": "{count, plural, one{# linia więcej} few{# linie więcej} many{# linii więcej} other{# linii więcej}}",
 			"plan": "Plan",
 			"planProgress": "{done}/{total}",

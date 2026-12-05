@@ -2795,6 +2795,8 @@
 			"restore": "Geri yükle",
 			"undo": "Geri Al",
 			"undone": "Geri alındı",
+			"showChanges": "Değişiklikleri Göster",
+			"hideChanges": "Gizle",
 			"moreLines": "{count, plural, one{# satır daha} other{# satır daha}}",
 			"plan": "Plan",
 			"planProgress": "{done}/{total}",

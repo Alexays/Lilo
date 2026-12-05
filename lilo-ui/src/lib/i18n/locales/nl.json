@@ -2795,6 +2795,8 @@
 			"restore": "Herstel",
 			"undo": "Ongedaan maken",
 			"undone": "Ongedaan gemaakt",
+			"showChanges": "Toon wijzigingen",
+			"hideChanges": "Verbergen",
 			"moreLines": "{count, plural, one{Nog # regel} other{Nog # regels}}",
 			"plan": "Plan",
 			"planProgress": "{done}/{total}",
