@@ -131,7 +131,6 @@
     class:glance
     class:grows-left={growsLeft}
     class:grows-up={growsUp}
-    class:resizing={!!dragSize}
     style={`left: ${placement.left}px; top: ${placement.top}px;${glance ? ` width: ${glanceSize.width}px; height: ${glanceSize.height}px;` : ""}`}
     bind:clientHeight={cardHeight}
     bind:clientWidth={cardWidth}
@@ -463,11 +462,6 @@
 
   .grows-left.grows-up .tab-glance-resize.xy {
     cursor: nwse-resize;
-  }
-
-  /* A drag follows the pointer, never the entrance animation. */
-  .tab-preview-card.resizing {
-    animation: none;
   }
 
   @keyframes tab-preview-in {
