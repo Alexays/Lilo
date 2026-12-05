@@ -3,14 +3,18 @@ import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld } from "./fixtures";
 import { tab } from "../src/stores/testFixtures";
 
-test("a new profile's color swatches are named, not read out as hex codes", async ({ page }) => {
+test("a profile's color swatches are named, not read out as hex codes", async ({ page }) => {
 	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
+	await page.evaluate(() => window.__lilo!.receiveBatch([
+		{ event: "profileCreated", id: "profile-1", name: "Personal", isDefault: true, color: "#f1a7a5" },
+		{ event: "openSettings" },
+	]));
 	await page.locator(".section-nav-button").filter({ hasText: "Tabs and spaces" }).click();
 
-	await page.locator(".add-card").click();
+	await page.getByRole("button", { name: "Personal actions" }).click();
+	await page.getByRole("menuitem", { name: "Change color" }).click();
 
-	const swatches = page.locator(".new-swatch");
+	const swatches = page.locator(".mini-swatch");
 	await expect(swatches.first()).toHaveAttribute("aria-label", "Color 1");
 	await expect(swatches.last()).toHaveAttribute("aria-label", `Color ${await swatches.count()}`);
 });
@@ -18,7 +22,7 @@ test("a new profile's color swatches are named, not read out as hex codes", asyn
 test("the shortcuts' Reset all button shows its whole label beside the search field", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
-	await page.locator(".ui-link-row").filter({ hasText: "Keyboard shortcuts" }).click();
+	await page.locator(".ui-list-row").filter({ hasText: "Keyboard shortcuts" }).getByRole("button", { name: "Edit..." }).click();
 
 	const reset = page.locator(".shortcuts-toolbar .ui-button");
 	await expect(reset).toHaveText("Reset All");
@@ -64,7 +68,7 @@ test("the agent rows style their buttons like the other settings rows", async ({
 	expect(backgrounds).toHaveLength(1);
 });
 
-test("search engines and link rules share their row actions, and engine fields line up", async ({ page }) => {
+test("search engines and link rules draw their rows alike", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
 	await page.evaluate(() => window.__lilo!.receive({
@@ -73,23 +77,17 @@ test("search engines and link rules share their row actions, and engine fields l
 	}));
 	const look = (selector: string) => page.locator(selector).first().evaluate((el) => {
 		const style = getComputedStyle(el);
-		const svg = el.querySelector("svg")?.getBoundingClientRect();
-		return [style.width, style.height, style.borderRadius, style.borderTopWidth, style.backgroundColor, Math.round(svg?.width ?? 0)];
+		const icon = el.firstElementChild!.getBoundingClientRect();
+		return [style.padding, style.gap, Math.round(icon.width)];
 	});
-	const fieldRadius = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).borderRadius);
-	const ruleAction = await look('[data-rule-index="0"] .rule-actions > .ui-button:last-child');
-	const ruleFieldRadius = await fieldRadius('[data-rule-index="0"] input');
+	const rule = await look('[data-rule-index="0"]');
 
-	await page.locator(".ui-link-row").filter({ hasText: "Search engines" }).click();
+	await page.locator(".ui-list-row").filter({ hasText: "Search engines" }).getByRole("button", { name: "Manage..." }).click();
 	await expect(page.locator(".engine-row").first()).toBeVisible();
-	expect(await look(".engine-row .engine-actions > .ui-button:last-child")).toEqual(ruleAction);
-	expect(await fieldRadius(".engine-row input")).toBe(ruleFieldRadius);
-
-	const rights = await page.locator(".engine-row .engine-fields").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
-	expect(new Set(rights).size).toBe(1);
+	expect(await look(".engine-row")).toEqual(rule);
 });
 
-test("the feature flags' warning sits in a row and the debug flags fold behind a row", async ({ page }) => {
+test("the feature flags count their changes in their header and the debug flags fold behind a row", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
 	await page.locator(".section-nav-button").filter({ hasText: "Advanced" }).click();
@@ -99,18 +97,21 @@ test("the feature flags' warning sits in a row and the debug flags fold behind a
 	}));
 
 	const frame = page.locator(".ui-shell-frame");
-	await expect(frame.locator(".ui-list-row").filter({ hasText: "can break sites" }).getByRole("button", { name: "Reset all (1)" })).toBeVisible();
+	const flags = frame.getByRole("region", { name: "WebKit flags" });
+	await expect(flags.locator(".ui-inset-list-accessory")).toHaveText("1 changed");
+	await expect(flags.locator(".ui-list-row").filter({ hasText: "Changed flags" }).getByRole("button", { name: "Reset All" })).toBeEnabled();
+	await expect(flags.getByText("can break sites")).toBeVisible();
 	await expect(frame.locator("details, summary")).toHaveCount(0);
 	const disclosure = frame.locator(".ui-link-row").filter({ hasText: "Internal Debug: 1" });
 	await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-	await expect(frame.getByText("Debug thing")).toHaveCount(0);
+	await expect(frame.getByText("DebugThing", { exact: true })).toHaveCount(0);
 
 	await disclosure.click();
 	await expect(disclosure).toHaveAttribute("aria-expanded", "true");
-	await expect(frame.getByText("Debug thing")).toBeVisible();
+	await expect(frame.getByText("DebugThing", { exact: true })).toBeVisible();
 });
 
-test("an extension's page is built from the settings lists and names the extension once", async ({ page }) => {
+test("an extension's page opens on what it is, then its state, built from the settings lists", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
 	await page.evaluate(() => window.__lilo!.receive({
@@ -127,14 +128,14 @@ test("an extension's page is built from the settings lists and names the extensi
 	const frame = page.locator(".ui-shell-frame");
 	const title = frame.locator(".ui-shell-frame-title");
 	await expect(title).toHaveText("Dark Reader: dark mode for every website");
-	await expect(frame.locator(".ui-shell-frame-main").getByText("Dark Reader: dark mode for every website", { exact: true })).toHaveCount(0);
-	// The header is the only place naming it: a narrow window wraps the name rather than cutting it.
+	// A narrow window wraps the name rather than cutting it.
 	await page.setViewportSize({ width: 600, height: 400 });
 	expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-	await expect(frame.locator(".detail-description")).toHaveText("Dark mode for every website.");
-	await expect(frame.locator(".detail-head .detail-chip")).toHaveText(["Action popup", "Background page", "Content scripts"]);
+	const head = frame.locator(".detail-head");
+	await expect(head.locator(".detail-name")).toHaveText("Dark Reader: dark mode for every website 4.9");
+	await expect(head.locator(".detail-description")).toHaveText("Dark mode for every website.");
+	await expect(head.getByRole("checkbox", { name: "Dark Reader: dark mode for every website enabled" })).toBeChecked();
 	await expect(frame.locator(".ui-inset-list-title")).toContainText(["Site access"]);
-	await expect(frame.locator(".ui-list-row").filter({ hasText: "Enabled" }).getByRole("checkbox")).toBeChecked();
 	await expect(frame.getByRole("textbox", { name: "Site access" })).toHaveClass(/ui-text-field/);
 	await expect(frame.getByRole("button", { name: "Add" })).toHaveClass(/ui-button/);
 	await expect(frame.getByRole("button", { name: "Remove Extension..." })).toBeVisible();
@@ -210,11 +211,13 @@ test.describe("in French at the window's minimum size", () => {
 	test("a search engine's fields show their whole value", async ({ page }) => {
 		await bootChrome(page, initialWorld());
 		await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
-		await page.locator(".ui-link-row").filter({ hasText: "Moteurs de recherche" }).click();
+		await page.locator(".ui-list-row").filter({ hasText: "Moteurs de recherche" }).getByRole("button", { name: "Gérer..." }).click();
+		await page.locator(".engine-row").nth(1).locator("[aria-haspopup='menu']").click();
+		await page.getByRole("menuitem", { name: "Modifier" }).click();
 
-		const fields = page.locator(".engine-row").nth(1).locator("input");
+		const fields = page.locator(".add-form input");
 		await expect(fields.first()).toBeVisible();
-		await expectFieldsShowTheirText(fields.first());
+		await expectFieldsShowTheirText(fields);
 	});
 });
 
@@ -545,7 +548,7 @@ test("a configured app can be repaired or removed through the same sheet", async
 	]);
 	const tile = (name: string) => page.locator(".agent-row").filter({ has: page.locator(".ui-list-row-title", { hasText: name }) });
 
-	await expect(tile("Claude Code").locator("button:not(.ui-more-button)")).toHaveCount(0);
+	await expect(tile("Claude Code").locator("button:not([aria-haspopup])")).toHaveCount(0);
 	await tile("Codex").getByRole("button", { name: "Repair" }).click();
 	await page.evaluate((preview) => window.__lilo!.receive({ ...preview, client: "codex" }), PREVIEW);
 	const sheet = page.locator('[data-modal="agent-config"]');
@@ -568,14 +571,14 @@ test("a configured app can be repaired or removed through the same sheet", async
 	await expect(sheet).toHaveCount(0);
 });
 
-test("a settings group's heading is its small caps title alone and keeps its height in search results", async ({ page }) => {
+test("a settings group's heading is its sentence case title alone and keeps its height in search results", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
 
 	const browser = page.locator(".ui-shell-frame").getByRole("region", { name: "Browser", exact: true });
 	const heading = browser.getByRole("heading", { name: "Browser", exact: true });
 	await expect(heading).toBeVisible();
-	await expect(heading).toHaveCSS("text-transform", "uppercase");
+	await expect(heading).toHaveCSS("text-transform", "none");
 	await expect(page.locator(".ui-shell-frame .ui-inset-list-icon")).toHaveCount(0);
 	const titleHeight = () => page.locator(".ui-shell-frame .ui-inset-list-title").first().evaluate((el) => getComputedStyle(el).height);
 	const inSection = await titleHeight();
@@ -629,7 +632,7 @@ test("a build that cannot run the sleep helper offers no lid mode", async ({ pag
 	await expect(page.getByRole("region", { name: "Lid closed", exact: true })).toHaveCount(0);
 });
 
-test("an always-allowed site's chip removes that site only", async ({ page }) => {
+test("an always-allowed site's row removes that site only", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
 	await page.evaluate(() => window.__lilo!.receive({
@@ -639,10 +642,11 @@ test("an always-allowed site's chip removes that site only", async ({ page }) =>
 	await page.locator(".section-nav-button").filter({ hasText: "Agents" }).click();
 
 	const row = page.locator('[data-setting-id="agentAlwaysAllowed"]');
-	await expect(row.locator(".ui-chip")).toHaveText(["github.com", "docs.google.com"]);
+	const hosts = row.locator(".ui-list-row-title").filter({ hasText: /\.com$/ });
+	await expect(hosts).toHaveText(["github.com", "docs.google.com"]);
 	await row.getByRole("button", { name: "Remove github.com" }).click();
 
-	await expect(row.locator(".ui-chip")).toHaveText(["docs.google.com"]);
+	await expect(hosts).toHaveText(["docs.google.com"]);
 	const sent = (await sentCommands(page)).filter((command) => command.action === "setSetting");
 	expect(sent.at(-1)?.payload).toEqual({ key: "agentAlwaysAllowedSites", value: JSON.stringify(["docs.google.com"]) });
 });
@@ -673,7 +677,7 @@ test("each agent app shows its status line and at most one action", async ({ pag
 	const row = (name: string) => page.locator(".agent-row, [data-setting-id='agentOther']").filter({ has: page.locator(".ui-list-row-title", { hasText: name }) });
 	const expectRow = async (name: string, status: string | null, buttons: string[]) => {
 		if (status) await expect(row(name).locator(".detail")).toHaveText(status);
-		await expect(row(name).locator("button:not(.ui-more-button)")).toHaveText(buttons);
+		await expect(row(name).locator("button:not([aria-haspopup])")).toHaveText(buttons);
 	};
 	await expectRow("Claude Code", "Connected", []);
 	await expectRow("Codex", "On this Mac", ["Connect…"]);
@@ -766,9 +770,9 @@ test("content blocking nests what it blocks under its switch, then its lists", a
 	const titles = frame.locator(".ui-inset-list-title");
 	await expect(titles).toContainText(["Content blocking", "Lists and exceptions", "Site permissions"]);
 	await expect(frame.getByRole("region", { name: "Content blocking" }).locator('[data-setting-id="blockerTrackers"]')).toBeVisible();
-	const sites = frame.locator('[data-setting-id="blockerSites"] .ui-link-row');
-	await expect(sites.locator(".ui-link-row-count")).toHaveText("2");
-	await expect(sites).not.toContainText("lemonde.fr");
+	const sites = frame.locator('[data-setting-id="blockerSites"] .ui-list-row');
+	await expect(sites.locator(".ui-list-row-title")).toHaveText(["lemonde.fr", "bbc.co.uk"]);
+	await expect(sites.getByRole("button", { name: "Block again" })).toHaveCount(2);
 
 	await frame.locator('[data-setting-id="contentBlocker"]').locator(".ui-toggle").click();
 	await expect(frame.locator('[data-setting-id="blockerTrackers"]')).toHaveCount(0);

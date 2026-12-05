@@ -144,7 +144,8 @@
     />
   {/if}
 
-  <UiIconButton size={24} icon="chevronRight" label={t("extensions.openDetailsLabel", { name })} onclick={onopen} />
+  <!-- The pointer's way in; keyboards and screen readers open the details through the row's main button. -->
+  <UiIconButton size={24} icon="chevronRight" label={t("extensions.openDetailsLabel", { name })} tabindex={-1} aria-hidden="true" onclick={onopen} />
 </div>
 
 <style>
