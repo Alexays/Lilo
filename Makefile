@@ -808,7 +808,7 @@ perf-summary-test:
 
 ## Gate the browser's speed and memory against scripts/browser_gate.tsv: startup, idle, tab switch, background pages (about 10 min, screen unlocked; RUNS=5)
 browser-gate:
-	@mkdir -p build/browser-gate && scripts/bench_startup.sh $(or $(RUNS),5) > build/browser-gate/startup.txt \
+	@python3 scripts/browser_gate.py quiet && mkdir -p build/browser-gate && scripts/bench_startup.sh $(or $(RUNS),5) > build/browser-gate/startup.txt \
 		&& scripts/energy_idle_check.sh --no-build && $(MAKE) --no-print-directory tab-switch-bench OUT=build/browser-gate/tab-switch.txt >/dev/null \
 		&& python3 scripts/browser_gate.py check build/browser-gate scripts/browser_gate.tsv
 

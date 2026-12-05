@@ -3,9 +3,11 @@
 
     browser_gate.py check RUN_DIR BASELINE   exit 1 when a metric is over its value by more than its tolerance
     browser_gate.py accept RUN_DIR BASELINE  lower each value the run beat (the ratchet; a raise is a hand edit)
+    browser_gate.py quiet                    exit 1 when the Mac is too busy for its numbers to compare
 
 RUN_DIR holds startup.txt (bench_startup.sh's output) and tab-switch.txt (make tab-switch-bench's report).
 """
+import os
 import re
 import sys
 
@@ -72,6 +74,13 @@ def accept(path, rows, metrics):
 
 
 def main(argv):
+    if argv[1:] == ["quiet"]:
+        # Builds elsewhere on the Mac move startup by a fifth and wakeups by double: such a run measures them, not Lilo.
+        load, cores = os.getloadavg()[0], os.cpu_count() or 1
+        if load > cores / 8:
+            print(f"browser-gate: load average {load:.1f} on {cores} cores; run it on a quiet Mac", file=sys.stderr)
+            return 1
+        return 0
     if len(argv) != 4 or argv[1] not in ("check", "accept"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
