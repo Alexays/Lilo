@@ -160,7 +160,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
             """
         case labelRect = """
             (text) => {
-              const label = [...document.querySelectorAll(".row .label")].find((label) => label.textContent.includes(text));
+              const label = [...document.querySelectorAll(".row .title")].find((label) => label.textContent.includes(text));
               const rect = label?.getBoundingClientRect();
               return rect?.width ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
             }
