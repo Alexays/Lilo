@@ -931,7 +931,13 @@ final class ChromeWindowFeatureTests: XCTestCase {
         XCTAssertTrue(button.accessibilityPerformPress())
         let created = await pollUntil { shown.actions.contains { $0.action == "createTab" } }
         XCTAssertTrue(created, "the press created no tab")
+        // The command bar the new tab opens comes as a host event, a frame after the press: Escape waits for its focus.
+        let opened = await pollUntil { (try? await shown.evaluate(.activeElementRect)) as? [Double] != nil }
+        XCTAssertTrue(opened, "the new tab opened no command bar")
         try shown.key("\u{1b}", 53)
+        // Closing the command bar hands the focus to the tab's content, a frame later.
+        let handedOff = await pollUntil { window.firstResponder !== shown.chrome }
+        XCTAssertTrue(handedOff, "Escape left the focus in the chrome")
 
         // The focused element is the page's focused element, and follows Tab.
         window.makeFirstResponder(shown.chrome)
