@@ -7,8 +7,8 @@
   import { isActiveDownload } from "../../stores/downloads.svelte";
   import { downloadDrag } from "./downloadDrag";
   import { eraseDownload } from "../../stores/downloadsPage.svelte";
-  import Icon from "../ui/Icon.svelte";
   import UiButton from "../ui/UiButton.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import DownloadVisual from "./DownloadVisual.svelte";
   import {
     canOpen,
@@ -109,39 +109,33 @@
 
   <span class="row-hover">
     {#if openable}
-      <button
-        class="row-button"
-        type="button"
-        aria-label={t("downloadsPanel.showInFinder")}
-        use:tooltip={t("downloadsPanel.showInFinder")}
+      <UiIconButton
+        size={24}
+        icon="search"
+        label={t("downloadsPanel.showInFinder")}
         onclick={(event) => {
           event.stopPropagation();
           downloadActions.showInFinder(download.id);
         }}
-      >
-        <Icon name="search" size={14} />
-      </button>
+      />
     {/if}
-    <button class="row-button" type="button" aria-label={t("downloadsPanel.moreActions")} use:tooltip={t("downloadsPanel.moreActions")} onclick={handleMenuClick}>
+    <UiIconButton size={24} label={t("downloadsPanel.moreActions")} onclick={handleMenuClick}>
       <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
         <circle cx="2.5" cy="7" r="1.3" />
         <circle cx="7" cy="7" r="1.3" />
         <circle cx="11.5" cy="7" r="1.3" />
       </svg>
-    </button>
-    <button
-      class="row-button"
-      type="button"
-      aria-label={isActive ? t("common.cancel") : t("common.remove")}
-      use:tooltip={isActive ? t("common.cancel") : t("common.remove")}
+    </UiIconButton>
+    <UiIconButton
+      size={24}
+      icon="close"
+      label={isActive ? t("common.cancel") : t("common.remove")}
       onclick={(event) => {
         event.stopPropagation();
         if (isActive) downloadActions.cancel(download.id);
         else eraseDownload(download);
       }}
-    >
-      <Icon name="close" size={14} />
-    </button>
+    />
   </span>
 
   {#if action}
@@ -270,33 +264,6 @@
   .download-row:hover .row-hover,
   .download-row:focus-within .row-hover {
     opacity: 1;
-  }
-
-  .row-button {
-    width: 24px;
-    height: 24px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    background: none;
-    border: none;
-    border-radius: var(--radius-sm);
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-
-  .row-button:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .row-button:active {
-    background: var(--bg-pressed);
-  }
-
-  .row-button:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
   }
 
   .row-progress {

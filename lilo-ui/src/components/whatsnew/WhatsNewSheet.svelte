@@ -106,7 +106,7 @@
       </div>
     {/snippet}
     {#snippet leading()}<span class="release-reopen">{t("whatsNew.reopen")}</span>{/snippet}
-    {#snippet actions()}<UiButton variant="primary" onclick={onclose}>{t("whatsNew.continue")}</UiButton>{/snippet}
+    {#snippet actions()}<UiButton variant="primary" size="md" onclick={onclose}>{t("whatsNew.continue")}</UiButton>{/snippet}
   </UiModal>
 {/if}
 

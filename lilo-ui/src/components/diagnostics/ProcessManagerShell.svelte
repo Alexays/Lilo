@@ -21,6 +21,7 @@
   import { isVerticalLayout } from "../../stores/tabLayout.svelte";
   import { tabDisplayTitle } from "../../stores/tabs.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
+  import UiBadge from "../ui/UiBadge.svelte";
   import UiButton from "../ui/UiButton.svelte";
   import UiConfirmModal from "../ui/UiConfirmModal.svelte";
   import UiMoreMenu from "../ui/UiMoreMenu.svelte";
@@ -211,11 +212,11 @@
             <SiteFavicon src={sidebarTab?.faviconDataURL} {title} url={usage.tab.url} size={16} />
             <span class="name">{title}</span>
             {#if usage.unresponsive}
-              <span class="pill attention"><span class="dot" aria-hidden="true"></span>{t("processManager.unresponsive")}</span>
+              <UiBadge tone="attention">{t("processManager.unresponsive")}</UiBadge>
             {:else if usage.tab.isAudioPlaying}
-              <span class="pill">{t("processManager.audioPlaying")}</span>
+              <UiBadge>{t("processManager.audioPlaying")}</UiBadge>
             {:else if usage.tab.lifecycle === "frozen"}
-              <span class="pill">{t("processManager.frozen")}</span>
+              <UiBadge>{t("processManager.frozen")}</UiBadge>
             {/if}
             {#if usage.shared}
               <span class="detail">{t("processManager.sharedWith", { count: usage.process.tabs.length - 1 })}</span>
@@ -223,7 +224,7 @@
             {#if usage.unresponsive}
               <span class="inline-actions">
                 <UiButton onclick={() => processManagerActions.reloadTab(usage.tab.id, usage.tab.spaceId)}>{t("processManager.reload")}</UiButton>
-                <UiButton variant="danger" onclick={() => (pendingAction = { kind: "terminate", process: usage.process })}>{t("processManager.terminate")}</UiButton>
+                <UiButton variant="danger-text" onclick={() => (pendingAction = { kind: "terminate", process: usage.process })}>{t("processManager.terminate")}</UiButton>
               </span>
             {:else}
               <span class="hover-actions">
@@ -483,34 +484,6 @@
     color: var(--text-muted);
     font-size: var(--font-size-sm);
     pointer-events: none;
-  }
-
-  .pill {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 20px;
-    padding: 0 8px;
-    border-radius: var(--radius-chip);
-    background: var(--bg-hover);
-    color: var(--text-secondary);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
-    white-space: nowrap;
-    pointer-events: none;
-  }
-
-  .pill.attention {
-    background: color-mix(in srgb, var(--attention) 14%, transparent);
-    color: var(--attention-text);
-  }
-
-  .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--attention);
   }
 
   .hover-actions,

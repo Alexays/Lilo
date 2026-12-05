@@ -6,10 +6,9 @@
   import type { BridgeHistoryDayRow } from "../../lib/bridge/protocol";
   import { getFormatLocale, t } from "../../lib/i18n/state.svelte";
   import { hostOf } from "../../lib/url";
-  import { tooltip } from "../../lib/tooltip";
-  import Icon from "../ui/Icon.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiButton from "../ui/UiButton.svelte";
+  import UiIconButton from "../ui/UiIconButton.svelte";
   import UiShellFrame from "../ui/UiShellFrame.svelte";
   import UiConfirmModal from "../ui/UiConfirmModal.svelte";
   import HistoryNav from "./HistoryNav.svelte";
@@ -258,32 +257,26 @@
 
 {#snippet actions(keys: string[], row: BridgeHistoryDayRow)}
   <span class="actions">
-    <button
-      class="act"
-      type="button"
-      tabindex="-1"
-      aria-label={t("historyPage.openInNewTab")}
-      use:tooltip={t("historyPage.openInNewTab")}
+    <UiIconButton
+      size={24}
+      icon="plus"
+      tabindex={-1}
+      label={t("historyPage.openInNewTab")}
       onclick={(event) => {
         event.stopPropagation();
         openHistoryRow(row, true);
       }}
-    >
-      <Icon name="plus" size={14} />
-    </button>
-    <button
-      class="act"
-      type="button"
-      tabindex="-1"
-      aria-label={t("historyPage.delete")}
-      use:tooltip={t("historyPage.delete")}
+    />
+    <UiIconButton
+      size={24}
+      icon="trash"
+      tabindex={-1}
+      label={t("historyPage.delete")}
       onclick={(event) => {
         event.stopPropagation();
         deleteHistoryRows(new Set(keys));
       }}
-    >
-      <Icon name="trash" size={14} />
-    </button>
+    />
   </span>
 {/snippet}
 
@@ -424,9 +417,7 @@
         <span class="selection-count">{t("historyPage.selected", { count: selection.size })}</span>
         <UiButton onclick={openSelectedHistory}>{t("historyPage.openInNewTabs")}</UiButton>
         <UiButton variant="danger" onclick={() => deleteHistoryRows(selection)}>{t("historyPage.delete")}</UiButton>
-        <button class="act" type="button" aria-label={t("historyPage.clearSelection")} use:tooltip={t("historyPage.clearSelection")} onclick={clearHistorySelection}>
-          <Icon name="close" size={14} />
-        </button>
+        <UiIconButton size={24} icon="close" label={t("historyPage.clearSelection")} onclick={clearHistorySelection} />
       </div>
     {/if}
   </div>
@@ -617,28 +608,6 @@
     opacity: 1;
   }
 
-  .act {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-
-  .act:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .act:active {
-    background: var(--bg-pressed);
-  }
-
   .row.nested {
     height: 30px;
   }
@@ -686,8 +655,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .more:focus-visible,
-  .act:focus-visible {
+  .more:focus-visible {
     outline: var(--focus-outline);
     outline-offset: 1px;
   }
