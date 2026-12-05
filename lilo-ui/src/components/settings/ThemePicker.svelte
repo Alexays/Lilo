@@ -65,11 +65,11 @@
     box-shadow: inset 0 0 0 1px var(--border);
     transition: box-shadow var(--motion-duration-fast);
     /* Fixed colors: each thumbnail shows its theme, whatever the current one. */
-    --light-sidebar: #f5f5f7;
+    --light-sidebar: #eaeaea;
     --light-page: #ffffff;
     --light-line: #dcd8e6;
-    --dark-sidebar: #131316;
-    --dark-page: #0f0f1a;
+    --dark-sidebar: #222222;
+    --dark-page: #0c0c0e;
     --dark-line: #2c2a40;
   }
 
