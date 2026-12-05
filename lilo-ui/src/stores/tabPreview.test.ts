@@ -28,7 +28,7 @@ test("hover requests a preview after the delay; leaving first cancels it", async
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	try {
 		store.hoverTabPreview(target("tab-a"), anchor);
-		mock.timers.tick(449);
+		mock.timers.tick(519);
 		assert.equal(previewRequests(posted).length, 0, "no request before the delay");
 		mock.timers.tick(1);
 		assert.deepEqual(previewRequests(posted).at(-1)?.payload, { tabId: "tab-a" });
