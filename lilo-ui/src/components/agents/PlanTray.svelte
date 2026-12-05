@@ -5,6 +5,7 @@
   import { restingFly } from "../../lib/motion/restingTransitions";
   import { MOTION } from "../../lib/motion/timings";
   import Icon from "../ui/Icon.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
   import type { PlanEntry } from "./conversationModel";
 
   interface Props {
@@ -37,7 +38,7 @@
             {#if entry.status === "completed"}
               <span class="mark done" aria-hidden="true"><Icon name="check" size={8} /></span>
             {:else if entry.status === "in_progress"}
-              <span class="mark spinner" aria-hidden="true"></span>
+              <UiSpinner size={12} />
             {:else}
               <span class="mark todo" aria-hidden="true"></span>
             {/if}
@@ -226,30 +227,10 @@
     animation: plan-check-in var(--motion-duration-normal) var(--motion-ease-spring);
   }
 
-  .mark.spinner {
-    border: 1.5px solid var(--border);
-    border-top-color: var(--accent-ring);
-    animation: plan-spin 0.9s linear infinite;
-  }
-
   @keyframes plan-check-in {
     from {
       opacity: 0;
       transform: scale(0.4);
-    }
-  }
-
-  @keyframes plan-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  /* A spinner keeps turning under Reduce motion: it is the only sign that work goes on. */
-  @media (prefers-reduced-motion: reduce) {
-    .mark.spinner {
-      animation-duration: 0.9s !important;
-      animation-iteration-count: infinite !important;
     }
   }
 

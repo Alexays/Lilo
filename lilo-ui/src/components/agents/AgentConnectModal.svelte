@@ -60,10 +60,10 @@
       {/if}
 
       {#snippet actions()}
-        <UiButton onclick={() => respondToPermissionRequest(request, false)}>
+        <UiButton size="md" onclick={() => respondToPermissionRequest(request, false)}>
           {t("permissionPrompt.dontAllow")} <kbd>Esc</kbd>
         </UiButton>
-        <UiButton variant="primary" onclick={() => respondToPermissionRequest(request, true)}>
+        <UiButton size="md" variant="primary" onclick={() => respondToPermissionRequest(request, true)}>
           {t("permissionPrompt.allow")} <kbd>⌘↩</kbd>
         </UiButton>
       {/snippet}

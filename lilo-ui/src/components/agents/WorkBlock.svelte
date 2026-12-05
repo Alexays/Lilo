@@ -139,6 +139,7 @@
   import Markdown from "./Markdown.svelte";
   import MascotGlyph from "./MascotGlyph.svelte";
   import ThreadImage from "./ThreadImage.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
   import { formatDuration } from "./threadView";
 
   interface Props {
@@ -277,7 +278,7 @@
 {#snippet status(call: ToolCallItem)}
   <span class="status" class:worded={call.stopped}>
     {#if call.status === "in_progress"}
-      <span class="spinner" role="img" aria-label={t("agents.tool.status.in_progress")} out:fade={{ duration: enter && MOTION.itemExitMs }}></span>
+      <span class="spinner-slot" role="img" aria-label={t("agents.tool.status.in_progress")} out:fade={{ duration: enter && MOTION.itemExitMs }}><UiSpinner size={12} /></span>
     {:else if call.status === "pending"}
       <span class="spinner pending" role="img" aria-label={t("agents.tool.status.pending")} out:fade={{ duration: enter && MOTION.itemExitMs }}></span>
     {:else if call.stopped}
@@ -463,7 +464,7 @@
       <span class="failed" role="img" aria-label={t("agents.tool.status.failed")}><Icon name="alert" size={12} /></span>
     {/if}
     {#if running && !open}
-      <span class="spinner" aria-hidden="true"></span>
+      <UiSpinner size={12} />
     {/if}
   </button>
   <div class="expand" class:open inert={!open}>
@@ -818,87 +819,17 @@
     }
   }
 
-  .spinner {
-    flex: none;
+  .spinner-slot {
+    display: inline-flex;
+  }
+
+  /* Queued, not running: a still ring. */
+  .spinner.pending {
     width: 12px;
     height: 12px;
     box-sizing: border-box;
     border-radius: var(--radius-chip);
     border: 1.5px solid var(--border);
-    border-top-color: var(--accent-ring);
-    animation: spin 0.9s linear infinite;
-  }
-
-  .spinner.pending {
-    animation: none;
-    border-color: var(--border);
-  }
-
-  /* A spinner keeps turning under Reduce motion: it is the only sign that work goes on. */
-  @media (prefers-reduced-motion: reduce) {
-    .spinner:not(.pending) {
-      animation-duration: 0.9s !important;
-      animation-iteration-count: infinite !important;
-    }
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  .stop-hint {
-    flex: none;
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-  }
-
-  .running-command {
-    gap: 0;
-    border-radius: var(--radius-md);
-    background: var(--bg-secondary);
-    box-shadow: inset 0 0 0 1px var(--border);
-    overflow: hidden;
-  }
-
-  .running-command .call-row {
-    align-items: center;
-    min-height: 34px;
-    margin: 0;
-    padding: 0 var(--space-10) 0 var(--space-12);
-    padding-block: 0;
-    border-radius: 0;
-    border-bottom: 1px solid var(--separator);
-  }
-
-  .running-command .detail {
-    padding: 0;
-  }
-
-  .running-command .output {
-    max-height: none;
-    padding: var(--space-8) var(--space-12);
-    border: 0;
-    border-radius: 0;
-    background: none;
-    line-height: 1.7;
-  }
-
-  .output-line {
-    display: block;
-    min-height: 1lh;
-  }
-
-  .output-line.live {
-    animation: output-line-in var(--motion-duration-normal) var(--motion-ease-spring);
-  }
-
-  @keyframes output-line-in {
-    from {
-      opacity: 0;
-      transform: translateY(3px);
-    }
   }
 
   .detail {

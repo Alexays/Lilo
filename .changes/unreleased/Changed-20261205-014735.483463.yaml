@@ -1,0 +1,3 @@
+kind: Changed
+body: Agent conversations take a calmer look, with the mascot in place of the provider icons, a running command that streams its output with a timer, a plan that checks itself off and diffs that fold.
+time: 2026-12-05T01:47:35.483463+01:00

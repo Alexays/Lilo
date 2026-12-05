@@ -49,6 +49,7 @@
   import AgentTile from "./AgentTile.svelte";
   import type { ImageRef, PermissionItem, QuestionItem, SignInLinkItem, ThreadItem, ToolCallItem, UserMessageItem } from "./conversationModel";
   import Icon from "../ui/Icon.svelte";
+  import UiBadge from "../ui/UiBadge.svelte";
   import UiButton from "../ui/UiButton.svelte";
   import Lightbox from "./Lightbox.svelte";
   import MascotGlyph from "./MascotGlyph.svelte";
@@ -622,14 +623,14 @@
       <MascotGlyph size={20} mood={asking ? "waiting" : working ? "working" : "idle"} />
       <h1 class="title" use:tooltip={header.cwd}>{header.title}</h1>
       {#if asking}
-        <span class="pill attention"><span class="pill-dot" aria-hidden="true"></span>{t("agents.status.waiting")}</span>
+        <UiBadge tone="attention">{t("agents.status.waiting")}</UiBadge>
       {:else if working}
-        <span class="pill"><span class="spinner" aria-hidden="true"></span>{t("agents.badge.running")}</span>
+        <UiBadge tone="running">{t("agents.badge.running")}</UiBadge>
       {:else if conversation && turns.length > 0 && !header.error}
-        <span class="pill"><Icon name="check" size={10} />{t("agents.badge.done")}</span>
+        <UiBadge tone="done">{t("agents.badge.done")}</UiBadge>
       {/if}
       {#if header.ownCopy}
-        <span class="pill" use:tooltip={t("agents.conversation.ownCopyHint")}>{t("agents.conversation.ownCopy")}</span>
+        <span class="own-copy" use:tooltip={t("agents.conversation.ownCopyHint")}><UiBadge>{t("agents.conversation.ownCopy")}</UiBadge></span>
       {/if}
       <span class="spacer"></span>
       {#if plan}
@@ -1116,59 +1117,11 @@
     white-space: nowrap;
   }
 
-  .pill {
+  /* Boxes for the tooltips they carry. */
+  .review,
+  .own-copy {
     flex: none;
     display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
-    height: 20px;
-    padding: 0 var(--space-8);
-    border-radius: var(--radius-chip);
-    background: var(--bg-hover);
-    color: var(--text-secondary);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
-    white-space: nowrap;
-  }
-
-  .pill.attention {
-    background: color-mix(in srgb, var(--attention) 14%, transparent);
-    color: var(--attention-text);
-  }
-
-  .pill-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--attention);
-  }
-
-  .spinner {
-    width: 12px;
-    height: 12px;
-    box-sizing: border-box;
-    border-radius: 50%;
-    border: 1.5px solid var(--border);
-    border-top-color: var(--accent-ring);
-    animation: conversation-spin 0.9s linear infinite;
-  }
-
-  @keyframes conversation-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  /* A spinner keeps turning under Reduce motion: it is the only sign that work goes on. */
-  @media (prefers-reduced-motion: reduce) {
-    .spinner {
-      animation-duration: 0.9s !important;
-      animation-iteration-count: infinite !important;
-    }
-  }
-
-  .review {
-    display: contents;
   }
 
   .question {
