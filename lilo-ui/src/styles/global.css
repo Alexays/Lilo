@@ -449,7 +449,8 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   --text-secondary: var(--float-text-secondary);
   --text-muted: var(--float-text-muted);
   --bg-hover: var(--float-hover);
-  --bg-active: var(--float-pressed);
+  --bg-active: var(--bg-pressed);
+  --bg-pressed: var(--float-pressed);
   --border: var(--float-border);
   --separator: var(--float-separator);
   background: var(--float-surface);
@@ -457,20 +458,14 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   color: var(--text-primary);
 }
 
+/* Opens from its anchor with the pop motion of utilities.css; `--pop-y: 6px` when it opens upward. */
 .float-popover {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
   padding: 6px;
   border-radius: var(--float-radius-popover);
-  animation: float-popover-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
-}
-
-@keyframes float-popover-in {
-  from {
-    opacity: 0;
-    scale: 0.96;
-  }
+  animation: pop-in var(--motion-duration-overlay) var(--motion-ease-spring) both;
 }
 
 .float-popover-head {
@@ -478,7 +473,7 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding: 6px 8px 4px;
+  padding: 6px 8px 8px;
 }
 
 .float-popover-title {
@@ -490,16 +485,16 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
 .float-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  min-height: var(--control-height-md);
+  min-height: var(--control-height-lg);
   padding: 0 var(--space-8);
   border: 0;
   border-radius: calc(var(--float-radius-popover) - 6px);
   background: transparent;
   color: inherit;
   font-family: inherit;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
   text-align: left;
   cursor: pointer;
 }
@@ -511,12 +506,12 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
 }
 
 .float-row:active {
-  background: var(--bg-active);
+  background: var(--bg-pressed);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .float-popover {
-    animation: none;
+    animation: pop-fade var(--motion-duration-reduced) linear both !important;
   }
 }
 

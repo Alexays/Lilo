@@ -158,7 +158,7 @@
     gap: 8px;
     padding: 8px;
     border-radius: var(--radius-lg);
-    box-shadow: var(--elev-3);
+    box-shadow: var(--elev-2);
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
@@ -257,7 +257,7 @@
 
   /* Darker, so the label only gains contrast. */
   .action.primary:hover {
-    background: color-mix(in srgb, var(--edit-fill, var(--accent)) 88%, black);
+    background: color-mix(in srgb, var(--edit-fill, var(--accent)) 88%, var(--on-pastel));
   }
 
   .action.dismiss {
