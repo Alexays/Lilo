@@ -5,11 +5,12 @@
   import { restingFly } from "../../lib/motion/restingTransitions";
   import { springEase } from "../../lib/motion/spring";
   import { MOTION } from "../../lib/motion/timings";
-  import AgentTile from "./AgentTile.svelte";
+  import MascotGlyph from "./MascotGlyph.svelte";
+  import UiCheckbox from "../ui/UiCheckbox.svelte";
   import { conversationActions } from "./conversationActions";
   import type { QuestionItem } from "./conversationModel";
 
-  let { tabId, item, agentId }: { tabId: string; item: QuestionItem; agentId: string } = $props();
+  let { tabId, item }: { tabId: string; item: QuestionItem; agentId?: string } = $props();
 
   let values = $state<Record<string, string | string[] | boolean>>({});
   // Digits pick from the first list, as the agent numbers its options; a text box keeps them.
@@ -81,7 +82,7 @@
 >
   <div class="head">
     <span class="icon">
-      <AgentTile {agentId} />
+      <MascotGlyph />
       <span class="dot" aria-hidden="true"></span>
     </span>
     <span class="message">{item.message}</span>
@@ -97,9 +98,9 @@
           {@const checked = field.kind === "single" ? values[field.key] === option.value : (values[field.key] as string[] | undefined)?.includes(option.value) === true}
           <label class="option" class:checked>
             {#if field.kind === "single"}
-              <input type="radio" name={field.key} value={option.value} {checked} onchange={() => (values[field.key] = option.value)} />
+              <UiCheckbox type="radio" name={field.key} value={option.value} {checked} onchange={() => (values[field.key] = option.value)} />
             {:else}
-              <input type="checkbox" value={option.value} {checked} onchange={() => toggle(field.key, option.value)} />
+              <UiCheckbox value={option.value} {checked} onchange={() => toggle(field.key, option.value)} />
             {/if}
             <span class="option-text">
               <span class="option-title">{option.title}</span>
@@ -111,7 +112,7 @@
       </fieldset>
     {:else if field.kind === "boolean"}
       <label class="option" class:checked={values[field.key] === true}>
-        <input type="checkbox" checked={values[field.key] === true} onchange={(event) => (values[field.key] = event.currentTarget.checked)} />
+        <UiCheckbox checked={values[field.key] === true} onchange={(event) => (values[field.key] = event.currentTarget.checked)} />
         <span class="option-text"><span class="option-title">{field.title || field.key}</span>{#if field.description}<span class="option-description">{field.description}</span>{/if}</span>
       </label>
     {:else}
@@ -235,15 +236,8 @@
     background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
 
-  .option input {
-    flex: none;
-    margin: 2px 0 0;
-    accent-color: var(--accent);
-  }
-
-  .option input:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 2px;
+  .option :global(.ui-checkbox) {
+    margin-top: 2px;
   }
 
   .option-text {

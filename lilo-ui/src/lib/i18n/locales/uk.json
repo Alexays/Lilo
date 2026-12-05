@@ -2795,6 +2795,8 @@
 			"restore": "Відновити",
 			"undo": "Скасувати",
 			"undone": "Скасовано",
+			"showChanges": "Показати зміни",
+			"hideChanges": "Сховати",
 			"moreLines": "{count, plural, one{Ще # рядок} few{Ще # рядки} many{Ще # рядків} other{Ще # рядка}}",
 			"plan": "План",
 			"planProgress": "{done}/{total}",

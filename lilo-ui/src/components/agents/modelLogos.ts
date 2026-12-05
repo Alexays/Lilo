@@ -50,6 +50,6 @@ export function modeIcon(mode: string): IconName {
   // Before edits: "Ask before edits" asks, it does not accept.
   if (/\bask\b|manual|default/.test(name)) return "shield";
   if (/accept|edit/.test(name)) return "pen";
-  if (/auto/.test(name)) return "sparkle";
+  if (/auto/.test(name)) return "switch";
   return "shield";
 }

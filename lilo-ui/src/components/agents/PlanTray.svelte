@@ -5,6 +5,7 @@
   import { restingFly } from "../../lib/motion/restingTransitions";
   import { MOTION } from "../../lib/motion/timings";
   import Icon from "../ui/Icon.svelte";
+  import UiSpinner from "../ui/UiSpinner.svelte";
   import type { PlanEntry } from "./conversationModel";
 
   interface Props {
@@ -23,28 +24,25 @@
 
 <div class="plan-tray" class:docked in:restingFly={{ duration: prefersReducedMotion() ? 0 : MOTION.itemEnterMs, easing: cubicOut, x: 0, y: 8 }}>
   <button type="button" class="plan-summary" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-    <svg class="chevron" class:open={expanded} width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-      <path d="M3.5 2l3 3-3 3" stroke="currentColor" fill="none" stroke-width="1.4" stroke-linecap="round" />
-    </svg>
-    {#if current}
-      <span class="progress" style:--plan-done="{(done / entries.length) * 100}%" aria-hidden="true"></span>
-    {:else}
-      <span class="finished-mark" aria-hidden="true"><Icon name="check" size={12} /></span>
-    {/if}
-    {#if current}
-      <span class="current">{current.content}</span>
-      <span class="count">{t("agents.conversation.planProgress", { done, total: entries.length })}</span>
-    {:else}
-      <span class="current finished">{t("agents.conversation.planDone", { count: done })}</span>
-    {/if}
+    <span class="chevron" class:open={expanded}><Icon name="chevronRight" size={11} /></span>
+    <span class="plan-title">{t("agents.conversation.plan")}</span>
+    <span class="count">{t("agents.conversation.planProgress", { done, total: entries.length })}</span>
+    <span class="current">{current?.content ?? t("agents.conversation.planDone", { count: done })}</span>
+    <span class="progress" aria-hidden="true"><span class="progress-fill" style:width="{(done / entries.length) * 100}%"></span></span>
   </button>
   <div class="expand" class:open={expanded} inert={!expanded}>
     <div class="expand-clip">
       <ul class="entries">
         {#each entries as entry, index (index)}
           <li class="entry {entry.status}">
-            <span class="box" aria-hidden="true">{#if entry.status === "completed"}<Icon name="check" size={12} />{/if}</span>
-            <span>{entry.content}</span>
+            {#if entry.status === "completed"}
+              <span class="mark done" aria-hidden="true"><Icon name="check" size={8} /></span>
+            {:else if entry.status === "in_progress"}
+              <UiSpinner size={12} />
+            {:else}
+              <span class="mark todo" aria-hidden="true"></span>
+            {/if}
+            <span class="entry-text">{entry.content}</span>
             <span class="visually-hidden">{t(`agents.conversation.planStatus.${entry.status}`)}</span>
           </li>
         {/each}
@@ -55,58 +53,34 @@
 
 <style>
   .plan-tray {
-    --plan-surface: var(--bg-primary);
     box-sizing: border-box;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
     color: var(--text-secondary);
     font-size: var(--font-size-sm);
   }
 
-  /* In the thread, a row like the work around it: no box, the same height, hover and inset. */
+  /* Docked, a tab over the composer's top edge: the composer, drawn after it, covers its bottom 4. */
+  .plan-tray.docked {
+    width: calc(100% - var(--space-24));
+    margin-bottom: calc(-1 * var(--space-4));
+    padding: 0 var(--space-6) var(--space-4);
+    border-radius: var(--radius-box) var(--radius-box) 0 0;
+    background: var(--bg-hover);
+    box-shadow: inset 0 0 0 1px var(--separator);
+  }
+
+  /* In the thread, a row like the work around it: the same height, hover and inset. */
   .plan-tray:not(.docked) {
     align-self: flex-start;
-    max-width: 100%;
-    border: 0;
+    width: min(100%, 420px);
   }
 
   .plan-tray:not(.docked) .plan-summary {
-    width: auto;
-    max-width: 100%;
-    height: var(--control-height-sm);
-    padding: 0 var(--space-8) 0 var(--space-6);
-    margin-left: calc(-1 * var(--space-6));
+    margin-left: calc(-1 * var(--space-8));
     border-radius: var(--radius-sm);
-    color: var(--text-secondary);
-    gap: var(--space-6);
-  }
-
-  .plan-tray:not(.docked) .current {
-    flex: 0 1 auto;
-    color: inherit;
   }
 
   .plan-tray:not(.docked) .plan-summary:hover {
     background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .plan-tray:not(.docked) .entries {
-    padding-left: calc(var(--space-6) + 16px);
-  }
-
-  .finished-mark {
-    flex: none;
-    display: inline-flex;
-    color: var(--text-muted);
-  }
-
-  .plan-tray.docked {
-    --plan-surface: var(--bg-secondary);
-    width: calc(100% - 2 * var(--space-20));
-    border-bottom: 0;
-    border-radius: var(--radius-md) var(--radius-md) 0 0;
-    background: var(--bg-secondary);
   }
 
   .plan-summary {
@@ -115,22 +89,25 @@
     gap: var(--space-8);
     width: 100%;
     min-width: 0;
-    padding: var(--space-6) var(--space-10);
+    height: 32px;
+    padding: 0 var(--space-8);
     border: 0;
-    border-radius: inherit;
     background: none;
     color: inherit;
     font: inherit;
     text-align: start;
+    cursor: pointer;
   }
 
   .plan-summary:focus-visible {
     outline: var(--focus-outline);
     outline-offset: -2px;
+    border-radius: var(--radius-sm);
   }
 
   .chevron {
     flex: none;
+    display: inline-flex;
     color: var(--text-muted);
     transition: transform var(--motion-duration-normal) var(--motion-ease-spring);
   }
@@ -139,41 +116,42 @@
     transform: rotate(90deg);
   }
 
-  @property --plan-done {
-    syntax: "<percentage>";
-    inherits: false;
-    initial-value: 0%;
+  .plan-title {
+    flex: none;
+    color: var(--text-primary);
+    font-weight: var(--font-weight-semibold);
   }
 
-  /* The share of steps done, as the context gauge draws its share. */
-  .progress {
+  .count {
     flex: none;
-    width: 12px;
-    height: 12px;
-    border-radius: var(--radius-chip);
-    background: conic-gradient(var(--agents) 0 var(--plan-done), var(--text-primary-tint-12) var(--plan-done) 100%);
-    mask: radial-gradient(circle, transparent 3.5px, black 4px);
-    transition: --plan-done var(--motion-duration-overlay) var(--motion-ease-organic);
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
   }
 
   .current {
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    color: var(--text-primary);
+    color: var(--text-muted);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .current.finished {
-    color: inherit;
+  .progress {
+    flex: none;
+    width: 64px;
+    height: 4px;
+    border-radius: var(--radius-2xs);
+    background: var(--bg-pressed);
+    overflow: hidden;
   }
 
-  .count {
-    flex: none;
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-variant-numeric: tabular-nums;
+  .progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-2xs);
+    background: var(--accent-ring);
+    transition: width var(--motion-duration-overlay) var(--motion-ease-spring);
   }
 
   .expand {
@@ -181,14 +159,16 @@
     grid-template-rows: 0fr;
     opacity: 0;
     transition:
-      grid-template-rows var(--motion-duration-fast) var(--motion-ease-spring),
+      grid-template-rows var(--motion-duration-fast) var(--motion-ease-standard),
       opacity var(--motion-duration-fast) ease;
   }
 
   .expand.open {
     grid-template-rows: 1fr;
     opacity: 1;
-    transition-duration: var(--motion-duration-overlay), var(--motion-duration-normal);
+    transition:
+      grid-template-rows var(--motion-duration-normal) var(--motion-ease-spring),
+      opacity var(--motion-duration-normal) ease;
   }
 
   .expand-clip {
@@ -197,9 +177,12 @@
   }
 
   .entries {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
     max-height: 180px;
     margin: 0;
-    padding: 0 var(--space-10) var(--space-10) calc(var(--space-10) + 18px);
+    padding: var(--space-2) var(--space-8) var(--space-12) 28px;
     overflow-y: auto;
     list-style: none;
   }
@@ -208,37 +191,47 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    min-height: 24px;
+    transition: color var(--motion-duration-normal);
   }
 
   .entry.in_progress {
     color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
   }
 
   .entry.completed {
     color: var(--text-muted);
   }
 
-  .box {
+  .entry.completed .entry-text {
+    text-decoration: line-through;
+  }
+
+  .mark {
     flex: none;
     display: grid;
     place-items: center;
     width: 12px;
     height: 12px;
     box-sizing: border-box;
-    border-radius: var(--radius-xs);
-    border: 1.5px solid var(--text-muted);
+    border-radius: 50%;
   }
 
-  .entry.in_progress .box {
-    border-color: var(--agents);
-    background: var(--agents);
-    box-shadow: inset 0 0 0 2px var(--plan-surface);
+  .mark.todo {
+    box-shadow: inset 0 0 0 1.5px var(--border);
   }
 
-  .entry.completed .box {
-    border: 0;
-    color: var(--text-secondary);
+  .mark.done {
+    background: var(--accent);
+    color: var(--accent-text);
+    animation: plan-check-in var(--motion-duration-normal) var(--motion-ease-spring);
+  }
+
+  @keyframes plan-check-in {
+    from {
+      opacity: 0;
+      transform: scale(0.4);
+    }
   }
 
   .visually-hidden {

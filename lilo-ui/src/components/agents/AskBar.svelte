@@ -226,7 +226,7 @@
               value: option.id,
               label: option.name,
               detail: option.description,
-              icon: "sparkle" as const,
+              icon: "bot" as const,
               logo: modelLogo(`${option.id} ${option.name}`),
             }))}
             ariaLabel={t("agents.readiness.model")}
@@ -236,7 +236,7 @@
             {#if logo}
               <svg class="model-logo" viewBox="0 0 24 24" aria-hidden="true" style:color={logo.color}><path d={logo.path} /></svg>
             {:else}
-              <Icon name="sparkle" size={13} />
+              <Icon name="bot" size={13} />
             {/if}
             <span class="picker-label">{modelChoice?.name ?? t("agents.readiness.model")}</span>
           </MenuPicker>
@@ -282,19 +282,19 @@
     left: 50%;
     bottom: var(--space-24);
     transform: translateX(-50%);
-    width: min(700px, calc(100% - var(--space-32)));
+    width: min(720px, calc(100% - var(--space-24) * 2));
     box-sizing: border-box;
-    padding: var(--space-10) var(--space-8) var(--space-8) var(--space-12);
-    border-radius: var(--radius-lg);
+    padding: var(--space-12) var(--space-12) var(--space-10);
+    border-radius: var(--radius-xl);
     pointer-events: auto;
     transform-origin: 50% 100%;
-    animation: rise var(--motion-duration-overlay) var(--motion-ease-bounce) both;
+    animation: rise var(--motion-duration-normal) var(--motion-ease-spring) both;
   }
 
   @keyframes rise {
     from {
       opacity: 0;
-      transform: translate(-50%, 10px) scale(0.98);
+      transform: translate(-50%, 8px);
     }
   }
 
@@ -333,8 +333,8 @@
     height: 12px;
     box-sizing: border-box;
     border-radius: 50%;
-    border: 1.5px solid var(--text-primary-tint-12);
-    border-top-color: var(--text-secondary);
+    border: 1.5px solid var(--border);
+    border-top-color: var(--accent-ring);
     animation:
       ask-catalog-appear 1ms 300ms both,
       ask-catalog-spin 0.9s linear 300ms 33 forwards;
@@ -368,8 +368,8 @@
     flex: none;
     display: grid;
     place-items: center;
-    width: 26px;
-    height: 26px;
+    width: var(--control-height-md);
+    height: var(--control-height-md);
     border: 0;
     border-radius: var(--radius-chip);
     background: var(--accent);

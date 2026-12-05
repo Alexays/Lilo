@@ -2795,6 +2795,8 @@
 			"restore": "復元",
 			"undo": "取り消す",
 			"undone": "取り消しました",
+			"showChanges": "変更を表示",
+			"hideChanges": "隠す",
 			"moreLines": "{count, plural, one{さらに # 行} other{さらに # 行}}",
 			"plan": "プラン",
 			"planProgress": "{done}/{total}",

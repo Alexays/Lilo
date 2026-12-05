@@ -2795,6 +2795,8 @@
 			"restore": "Wiederherstellen",
 			"undo": "Widerrufen",
 			"undone": "Rückgängig gemacht",
+			"showChanges": "Änderungen anzeigen",
+			"hideChanges": "Ausblenden",
 			"moreLines": "{count, plural, one{# weitere Zeile} other{# weitere Zeilen}}",
 			"plan": "Plan",
 			"planProgress": "{done}/{total}",
