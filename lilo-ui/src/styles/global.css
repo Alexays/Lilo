@@ -180,7 +180,6 @@
   --chrome-overlay-boundary-radius: var(--radius-md);
   --chrome-overlay-panel-radius: var(--radius-xl);
   --chrome-overlay-backdrop-tint: rgba(12, 16, 24, 0.08);
-  --dialog-backdrop-tint: rgba(12, 16, 24, 0.12);
   --chrome-overlay-backdrop-blur: 7px;
   --chrome-overlay-surface: color-mix(in srgb, var(--bg-elevated) 92%, rgba(255, 255, 255, 0.74));
   --chrome-overlay-surface-strong: color-mix(in srgb, var(--bg-elevated) 96%, rgba(255, 255, 255, 0.9));
@@ -256,7 +255,6 @@
     --tile-orange: #ff9f0a;
     --tile-teal: #40c8e0;
     --chrome-overlay-backdrop-tint: rgba(2, 6, 18, 0.16);
-    --dialog-backdrop-tint: rgba(2, 6, 18, 0.36);
     --chrome-overlay-surface: color-mix(in srgb, var(--bg-elevated) 92%, rgba(26, 26, 30, 0.9));
     --chrome-overlay-surface-strong: color-mix(in srgb, var(--bg-elevated) 96%, rgba(26, 26, 30, 0.96));
     --chrome-floating-surface: color-mix(in srgb, var(--bg-elevated) 94%, rgba(26, 26, 30, 0.94));

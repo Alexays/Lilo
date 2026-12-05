@@ -97,7 +97,7 @@ The color tokens below are in `global.css`. The widths and the `sidebarTheme.ts`
 | `--attention` (revalue) | #FF9F0A | #FF9F0A | Amber fills: dots, badges, tinted tiles and rows |
 | `--attention-text` (add) | #FFB547 | #9A5800 | Amber words: the "Waiting for You" pill, conflict and warning text |
 | `--bg-pressed` (add) | rgba(255,255,255,.085) | rgba(0,0,0,.07) | Pressed state of any transparent control or row; off toggle track; "on" filter chip. Replaces `--bg-active`, which is removed once unused |
-| `--backdrop-dim` (add) | rgba(0,0,0,.42) | rgba(24,24,40,.16) | The one scrim: modals, command bar, switcher, sheets, share picker. Replaces `--dialog-backdrop-tint`; no backdrop blur |
+| `--backdrop-dim` | rgba(0,0,0,.42) | rgba(24,24,40,.16) | The one scrim: modals, command bar, switcher, sheets, share picker. Replaces `--dialog-backdrop-tint`; no backdrop blur |
 | `--folder-well` (add) | rgba(0,0,0,.17) | rgba(255,255,255,.38) | An open folder's or stack's well. Replaces the per-hue `--folder-open-bg` from `deriveFolderColorVariables` |
 | `--sidebar-width` (change) | 256px | 256px | Default sidebar width (was 260) |
 | `--sidebar-rail-width` (change) | 84px | 84px | The compact rail (was 76); `MainWindowController.sidebarRailWidth` changes with it |
