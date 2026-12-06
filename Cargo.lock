@@ -1350,6 +1350,7 @@ dependencies = [
 name = "lilo-store"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "memmap2",
  "stitch-sdk",
 ]

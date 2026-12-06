@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+libc = "0.2"
 memmap2 = "0.9"
 stitch-sdk.workspace = true
 
