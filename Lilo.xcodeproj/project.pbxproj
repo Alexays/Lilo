@@ -1627,8 +1627,8 @@
 				0686B8F23554B02148FBF17F /* GRDB in Frameworks */,
 				A7C3521F1A11BB99EC51F337 /* Sparkle in Frameworks */,
 				2B93CF084638B110FA2ACAD8 /* Stitch in Frameworks */,
-				46EFA14A8C5721AAC0D51F8B /* LiloCore.xcframework in Frameworks */,
 				1F490AAACE5908EA3D543088 /* GhosttyVt.xcframework in Frameworks */,
+				46EFA14A8C5721AAC0D51F8B /* LiloCore.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

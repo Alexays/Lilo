@@ -116,7 +116,7 @@ else
 fi
 
 # libghostty-vt is downloaded prebuilt; only when that is impossible does the build need Zig.
-if [ "$os" = Darwin ] && [ "$(cat "${VT_STAMP:-Vendor/.ghostty-sha}" 2>/dev/null)" != "${GHOSTTY_SHA:-}" ]; then
+if [ "$os" = Darwin ] && [ "$(cat "${VT_STAMP:-Vendor/.ghostty-vt-sha}" 2>/dev/null)" != "${GHOSTTY_SHA:-}" ]; then
     if [ "${VT_FROM_SOURCE:-}" = 1 ]; then
         vt_source="VT_FROM_SOURCE=1 builds libghostty-vt from source"
     elif [ -z "${VT_URL:-}" ] || ! curl -fsSI --max-time 8 "$VT_URL" >/dev/null 2>&1; then

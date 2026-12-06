@@ -40,7 +40,8 @@ GHOSTTY_SHA := 83edd491e3024ae5e50393d62877b8897da1cccd
 VT_URL = https://github.com/Alexays/Lilo/releases/download/ghostty-vt-$(shell printf %.12s $(GHOSTTY_SHA))/GhosttyVt.xcframework.zip
 VT_SHA256 := 33b7d83fcdc8ada0ab3a377bd9f0cb0880ad40401cf12acb9bbde99d7ba606f2
 GHOSTTY_DIR := build/ghostty
-VT_STAMP := Vendor/.ghostty-sha
+# Marks a libghostty-vt whose archive exports only ghostty_* (VT_LOCALIZE).
+VT_STAMP := Vendor/.ghostty-vt-sha
 # Lilo's WebKit fork (docs/WEBKIT_FORK.md): the zip scripts/package-webkit-fork.sh makes, published as a
 # release of Alexays/WebKit. With both empty, releases run on the WebKit of macOS.
 WEBKIT_FORK_URL :=
@@ -759,6 +760,16 @@ stitch-zip: stitch-build-source
 stitch-clean:
 	@/bin/rm -rf Vendor/StitchEmbed $(STITCH_STAMP)
 
+# libghostty-vt bundles simdutf, wuffs and compiler-rt, which the engine in LiloCore also links: prelinked into one
+# object per architecture that exports only ghostty_*, its copies are its own and clash with none, whatever the link order.
+VT_LOCALIZE = lib=$$(ls Vendor/GhosttyVt.xcframework/*/libghostty-vt.a); \
+	for arch in arm64 x86_64; do \
+		xcrun ld -r -arch $$arch -platform_version macos $(STITCH_DEPLOYMENT_TARGET) $(STITCH_DEPLOYMENT_TARGET) -force_load "$$lib" \
+			-exported_symbol '_ghostty_*' -o build/ghostty-vt-$$arch.o \
+			&& xcrun libtool -static -o build/ghostty-vt-$$arch.a build/ghostty-vt-$$arch.o || exit 1; \
+	done; \
+	lipo -create build/ghostty-vt-arm64.a build/ghostty-vt-x86_64.a -output "$$lib" && /bin/rm -f build/ghostty-vt-*
+
 # A no-op once the stamp matches GHOSTTY_SHA. It builds from source when VT_FROM_SOURCE=1, and when
 # the download fails (release not published yet, no network) or does not match VT_SHA256.
 ## Download the prebuilt libghostty-vt (Vendor/GhosttyVt.xcframework) for the pinned Ghostty commit
@@ -775,7 +786,8 @@ vt-build:
 		echo "make vt-build: $(VT_URL) has sha256 $$(shasum -a 256 "$$zip" | cut -d' ' -f1), not VT_SHA256, building it from source instead." >&2; \
 		/bin/rm -f "$$zip"; exec $(MAKE) --no-print-directory vt-build-source; \
 	fi; \
-	/bin/rm -rf Vendor/GhosttyVt.xcframework && unzip -q "$$zip" -d Vendor && /bin/rm -f "$$zip" && echo $(GHOSTTY_SHA) > $(VT_STAMP)
+	/bin/rm -rf Vendor/GhosttyVt.xcframework && unzip -q "$$zip" -d Vendor && /bin/rm -f "$$zip" && { $(VT_LOCALIZE); } \
+		&& echo $(GHOSTTY_SHA) > $(VT_STAMP)
 
 ## Download the pinned WebKit fork into Vendor/WebKitFork, which scripts/build-app.sh then embeds
 webkit-fork:
@@ -803,6 +815,7 @@ vt-build-source:
 	(cd $(GHOSTTY_DIR) && zig build -Demit-lib-vt -Doptimize=ReleaseFast); \
 	/bin/rm -rf Vendor/GhosttyVt.xcframework; \
 	/bin/cp -R $(GHOSTTY_DIR)/zig-out/lib/ghostty-vt.xcframework Vendor/GhosttyVt.xcframework; \
+	$(VT_LOCALIZE); \
 	echo $(GHOSTTY_SHA) > $(VT_STAMP)
 
 # Fixed timestamps and file order, so one build always zips to the same bytes.

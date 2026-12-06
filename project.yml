@@ -73,10 +73,9 @@ targets:
         product: Sparkle
       - package: Stitch
         product: Stitch
-      # Before GhosttyVt: both bundle simdutf, and only the first archive's may load or the link has duplicates.
-      - framework: Vendor/LiloCore.xcframework
-        embed: false
       - framework: Vendor/GhosttyVt.xcframework
+        embed: false
+      - framework: Vendor/LiloCore.xcframework
         embed: false
       - target: LiloPowerHelper
         embed: true
