@@ -2,10 +2,12 @@
 //! number. A change replies `{"changed":{...}}`, with a `result` beside it when the action has one: `spaces` whose tree
 //! changed, `tabs` with the new value of each field changed, `active` per window and space, `closed` when the recently
 //! closed changed, `archive` by space, and `forget`, the tabs gone for good whose saved page state the app drops.
+//! Each window showing a space the change touched also hears its sidebar patch through the change callback.
 
 use std::collections::HashMap;
 use std::io;
 
+use lilo_store::favicons::Favicons;
 use lilo_store::tabs::{
     Archived, Changes, Closed, Field, Folder, Id, ImportedSpace, Insert, Kind, Layout, NewNode,
     Node, Placed, Section, SpaceProps, Tab, Tabs,
@@ -212,7 +214,7 @@ fn tab_fields(out: &mut Vec<u8>, tab: &Tab, section: Section) {
     });
 }
 
-fn write_layout(out: &mut Vec<u8>, layout: &Layout) {
+pub(super) fn write_layout(out: &mut Vec<u8>, layout: &Layout) {
     match layout {
         Layout::Pane(id) => {
             out.extend_from_slice(b"{\"tabId\":");
@@ -517,21 +519,39 @@ fn imported_archive(value: &Value<'_>) -> Option<Archived> {
     })
 }
 
-/// Runs a tabs action; a change ends its reply with what it changed.
+/// Runs a tabs action; a change ends its reply with what it changed, and adds each touched window's sidebar patch to
+/// `sidebars`.
 pub(super) fn run(
     tabs: &mut Tabs,
+    favicons: &mut Favicons,
     action: &str,
     payload: &Value<'_>,
     out: &mut Vec<u8>,
+    sidebars: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
     let now = now_ms();
-    let result = act(tabs, action, payload, out, now);
+    let result = act(tabs, favicons, action, payload, out, now);
     // A failed action's partial changes are kept and logged as made.
     let changes = tabs.finish(now)?;
+    for (window, space) in tabs.shown() {
+        let mut patch = Vec::new();
+        super::sidebar::patch(&mut patch, tabs, favicons, &changes, window, space);
+        if !patch.is_empty() {
+            sidebars.push(patch);
+        }
+    }
     result?;
     if matches!(
         action,
-        "spaces.list" | "tabs.space" | "tabs.subtree" | "closed.list" | "archive.list"
+        "spaces.list"
+            | "tabs.space"
+            | "tabs.subtree"
+            | "tabs.state"
+            | "tabs.get"
+            | "tabs.list"
+            | "windows.show"
+            | "closed.list"
+            | "archive.list"
     ) {
         return Ok(());
     }
@@ -550,6 +570,7 @@ pub(super) fn run(
 
 fn act(
     tabs: &mut Tabs,
+    favicons: &mut Favicons,
     action: &str,
     payload: &Value<'_>,
     out: &mut Vec<u8>,
@@ -557,6 +578,112 @@ fn act(
 ) -> io::Result<()> {
     let tab_id = || required(payload, "tab");
     match action {
+        // `{"window","space"}`: the window shows the space, or none when null; its sidebar hears the changes there.
+        "windows.show" => tabs.show(
+            window(payload).ok_or_else(|| error("missing window"))?,
+            id_of(payload, "space"),
+        ),
+        // The space's whole sidebar as the window shows it, the `browserStateChanged` event; `transitionId` and
+        // `profileId` go in as given.
+        "tabs.state" => {
+            let space = required(payload, "space")?;
+            if tabs.space(space).is_none() {
+                return Err(error(lilo_store::tabs::SPACE_NOT_FOUND));
+            }
+            let extra: Vec<(&str, &str)> = ["transitionId", "profileId"]
+                .into_iter()
+                .filter_map(|key| Some((key, text(payload, key)?)))
+                .collect();
+            super::sidebar::state(
+                out,
+                tabs,
+                favicons,
+                window(payload).unwrap_or(0),
+                space,
+                &extra,
+            );
+        }
+        // One tab: where it is and its fields, or null.
+        "tabs.get" => match tabs.node(tab_id()?).filter(|node| node.tab().is_some()) {
+            Some(item) => {
+                let id = tab_id()?;
+                place(out, id, item.parent, item.section, tabs.index_of(id));
+                out.extend_from_slice(b",\"spaceId\":");
+                write_id(out, item.space);
+                tab_fields(out, item.tab().expect("a tab"), item.section);
+                out.push(b'}');
+            }
+            None => out.extend_from_slice(b"null"),
+        },
+        // The tabs of `space`, or of every space by sort order, in sidebar order: `id` and the `fields` asked for, a
+        // tab field's name or `spaceId`, `parentFolderId`, `section`, `isPinned`, `isBookmarked`. `open` leaves the
+        // closed ones out.
+        "tabs.list" => {
+            let fields: Vec<&str> = payload
+                .get("fields")
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            let open = flag(payload, "open");
+            let spaces = if let Some(space) = id_of(payload, "space") {
+                vec![space]
+            } else {
+                let mut spaces: Vec<_> = tabs
+                    .spaces()
+                    .map(|(id, space)| (space.props.sort_order, id))
+                    .collect();
+                spaces.sort_unstable();
+                spaces.into_iter().map(|(_, id)| id).collect()
+            };
+            out.push(b'[');
+            let mut first = true;
+            for space in spaces {
+                tabs.walk(space, |id, node, _| {
+                    let Some(tab) = node.tab().filter(|tab| !open || !tab.closed()) else {
+                        return;
+                    };
+                    if !first {
+                        out.push(b',');
+                    }
+                    first = false;
+                    out.extend_from_slice(b"{\"id\":");
+                    write_id(out, id);
+                    for &name in &fields {
+                        out.push(b',');
+                        json::string(out, name);
+                        out.push(b':');
+                        match name {
+                            "spaceId" => write_id(out, node.space),
+                            "parentFolderId" => opt_id(out, node.parent),
+                            "section" => json::string(out, node.section.name()),
+                            "isPinned" => {
+                                out.extend_from_slice(if node.section == Section::Pinned {
+                                    b"true"
+                                } else {
+                                    b"false"
+                                });
+                            }
+                            "isBookmarked" => {
+                                out.extend_from_slice(if node.section == Section::Bookmarked {
+                                    b"true"
+                                } else {
+                                    b"false"
+                                });
+                            }
+                            name => match Field::ALL.into_iter().find(|field| field.name() == name)
+                            {
+                                Some(field) => field_value(out, field, tab.get(field)),
+                                None => out.extend_from_slice(b"null"),
+                            },
+                        }
+                    }
+                    out.push(b'}');
+                });
+            }
+            out.push(b']');
+        }
         "spaces.list" => {
             let mut spaces: Vec<_> = tabs.spaces().collect();
             spaces.sort_unstable_by_key(|(id, space)| (space.props.sort_order, *id));
@@ -1094,5 +1221,382 @@ mod tests {
         );
         assert!(call(&core, "spaces.list", "{}").contains(r#""sortOrder":3"#));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    const OTHER: &str = "0A1B2C3D-0000-4000-8000-000000000002";
+    const FOLDER_A: &str = "0A1B2C3D-0000-4000-8000-0000000000F1";
+    const FOLDER_B: &str = "0A1B2C3D-0000-4000-8000-0000000000F2";
+
+    fn tab_id(n: u32) -> String {
+        format!("0A1B2C3D-0000-4000-8000-{n:012X}")
+    }
+
+    /// A space of two folders holding three tabs each, window 7 on it and window 8 on another space; each test reads
+    /// what the change callback heard.
+    fn sidebar_core(
+        name: &str,
+    ) -> (
+        Core,
+        std::path::PathBuf,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        let dir =
+            std::env::temp_dir().join(format!("lilo-core-sidebar-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&heard);
+        let core = Core::open(&dir, move |change| {
+            sink.lock()
+                .unwrap()
+                .push(String::from_utf8(change.to_vec()).unwrap());
+        })
+        .unwrap();
+        for space in [SPACE, OTHER] {
+            call(
+                &core,
+                "spaces.put",
+                &format!(r#"{{"id":"{space}","name":"Work"}}"#),
+            );
+        }
+        for (folder, first) in [(FOLDER_A, 1), (FOLDER_B, 4)] {
+            call(
+                &core,
+                "folders.create",
+                &format!(r#"{{"space":"{SPACE}","folder":{{"id":"{folder}","name":"F"}}}}"#),
+            );
+            for n in first..first + 3 {
+                let id = tab_id(n);
+                call(
+                    &core,
+                    "tabs.create",
+                    &format!(
+                        r#"{{"space":"{SPACE}","tab":{{"id":"{id}","url":"https://site{n}.example.com/","title":"Page {n}"}}}}"#
+                    ),
+                );
+                call(
+                    &core,
+                    "tabs.move",
+                    &format!(
+                        r#"{{"id":"{id}","parentFolderId":"{folder}","section":"unpinned","index":9}}"#
+                    ),
+                );
+            }
+        }
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":7,"space":"{SPACE}"}}"#),
+        );
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":8,"space":"{OTHER}"}}"#),
+        );
+        heard.lock().unwrap().clear();
+        (core, dir, heard)
+    }
+
+    fn take(heard: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
+        std::mem::take(&mut *heard.lock().unwrap())
+    }
+
+    #[test]
+    fn a_full_state_holds_the_sidebar_and_the_icons_the_window_lacks() {
+        let (core, dir, _) = sidebar_core("state");
+        let icon = r#"{"url":"https://site1.example.com/","dataURL":"data:image/png;base64,QQ"}"#;
+        call(&core, "favicons.put", icon);
+        call(
+            &core,
+            "tabs.activate",
+            &format!(r#"{{"window":7,"space":"{SPACE}","tab":"{}"}}"#, tab_id(2)),
+        );
+        let state = call(
+            &core,
+            "tabs.state",
+            &format!(r#"{{"window":7,"space":"{SPACE}","transitionId":"t1"}}"#),
+        );
+        let parsed = json::parse(&state).unwrap();
+        assert_eq!(
+            parsed.get("event").and_then(Value::as_str),
+            Some("browserStateChanged")
+        );
+        assert_eq!(
+            parsed.get("transitionId").and_then(Value::as_str),
+            Some("t1")
+        );
+        let space = &parsed.get("states").and_then(Value::as_array).unwrap()[0];
+        assert_eq!(
+            space.get("activeTabId").and_then(Value::as_str),
+            Some(tab_id(2).as_str())
+        );
+        assert_eq!(
+            space.get("tabs").and_then(Value::as_array).unwrap().len(),
+            6
+        );
+        assert_eq!(
+            space
+                .get("folders")
+                .and_then(Value::as_array)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            space
+                .get("treeItems")
+                .and_then(Value::as_array)
+                .unwrap()
+                .len(),
+            8
+        );
+        assert!(
+            state.contains(&format!(
+                r#"{{"id":"{}","url":"https://site2.example.com/","title":"Page 2","spaceId":"{SPACE}","groupId":"{FOLDER_A}","faviconDominantColor":"","kind":"web"}}"#,
+                tab_id(2)
+            )),
+            "{state}"
+        );
+        assert!(
+            state.ends_with(r#""favicons":{"site1.example.com":"data:image/png;base64,QQ=="}}"#),
+            "{state}"
+        );
+        let again = call(
+            &core,
+            "tabs.state",
+            &format!(r#"{{"window":7,"space":"{SPACE}"}}"#),
+        );
+        assert!(
+            !again.contains("favicons"),
+            "an icon crosses once per window: {again}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_switch_tells_only_the_window_that_switched() {
+        let (core, dir, heard) = sidebar_core("switch");
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":9,"space":"{SPACE}"}}"#),
+        );
+        call(
+            &core,
+            "tabs.activate",
+            &format!(r#"{{"window":7,"space":"{SPACE}","tab":"{}"}}"#, tab_id(3)),
+        );
+        assert_eq!(
+            take(&heard),
+            [format!(
+                r#"{{"window":7,"event":"browserStatePatch","changedSpaceId":"{SPACE}","operations":[{{"kind":"sidebarChanged","spaceId":"{SPACE}","activeTabId":"{}"}}]}}"#,
+                tab_id(3)
+            )]
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_title_change_sends_the_field_with_its_url() {
+        let (core, dir, heard) = sidebar_core("title");
+        call(
+            &core,
+            "tabs.update",
+            &format!(r#"{{"tab":"{}","title":"Renamed"}}"#, tab_id(1)),
+        );
+        assert_eq!(
+            take(&heard),
+            [format!(
+                r#"{{"window":7,"event":"browserStatePatch","changedSpaceId":"{SPACE}","operations":[{{"kind":"tabUpdated","spaceId":"{SPACE}","tab":{{"id":"{}","title":"Renamed","url":"https://site1.example.com/"}}}}]}}"#,
+                tab_id(1)
+            )]
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_move_sends_the_moved_tab_and_only_the_items_whose_place_changed() {
+        let (core, dir, heard) = sidebar_core("move");
+        // The last tab of folder A to the end of folder B: nothing else moves.
+        call(
+            &core,
+            "tabs.move",
+            &format!(
+                r#"{{"id":"{}","parentFolderId":"{FOLDER_B}","section":"unpinned","index":9}}"#,
+                tab_id(3)
+            ),
+        );
+        let heard = take(&heard);
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        let patch = json::parse(&heard[0]).unwrap();
+        let operation = &patch.get("operations").and_then(Value::as_array).unwrap()[0];
+        let upserts = operation
+            .get("upsertTabs")
+            .and_then(Value::as_array)
+            .unwrap();
+        assert_eq!(upserts.len(), 1);
+        assert_eq!(
+            upserts[0].get("groupId").and_then(Value::as_str),
+            Some(FOLDER_B)
+        );
+        let items = operation
+            .get("upsertTreeItems")
+            .and_then(Value::as_array)
+            .unwrap();
+        assert_eq!(items.len(), 1, "{}", heard[0]);
+        assert_eq!(items[0].get("sortOrder").and_then(Value::as_i64), Some(3));
+        assert!(operation.get("removedTreeItemIds").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_move_to_another_space_leaves_one_window_and_enters_the_other() {
+        let (core, dir, heard) = sidebar_core("space");
+        call(
+            &core,
+            "tabs.moveToSpace",
+            &format!(r#"{{"id":"{FOLDER_A}","space":"{OTHER}"}}"#),
+        );
+        let mut heard = take(&heard);
+        heard.sort();
+        assert_eq!(heard.len(), 2, "{heard:?}");
+        let left = json::parse(&heard[0]).unwrap();
+        let left = &left.get("operations").and_then(Value::as_array).unwrap()[0];
+        assert_eq!(
+            left.get("removedTabIds")
+                .and_then(Value::as_array)
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(
+            left.get("removedFolderIds")
+                .and_then(Value::as_array)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            left.get("removedTreeItemIds")
+                .and_then(Value::as_array)
+                .unwrap()
+                .len(),
+            4
+        );
+        let entered = json::parse(&heard[1]).unwrap();
+        assert_eq!(entered.get("window").and_then(Value::as_i64), Some(8));
+        let entered = &entered.get("operations").and_then(Value::as_array).unwrap()[0];
+        assert_eq!(
+            entered
+                .get("upsertTabs")
+                .and_then(Value::as_array)
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(
+            entered
+                .get("upsertFolders")
+                .and_then(Value::as_array)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            entered
+                .get("upsertTreeItems")
+                .and_then(Value::as_array)
+                .unwrap()
+                .len(),
+            4
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_close_removes_the_tab_and_moves_the_window_on() {
+        let (core, dir, heard) = sidebar_core("close");
+        call(
+            &core,
+            "tabs.activate",
+            &format!(r#"{{"window":7,"space":"{SPACE}","tab":"{}"}}"#, tab_id(5)),
+        );
+        take(&heard);
+        call(
+            &core,
+            "tabs.close",
+            &format!(r#"{{"tab":"{}","record":true}}"#, tab_id(5)),
+        );
+        let heard = take(&heard);
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        let patch = json::parse(&heard[0]).unwrap();
+        let operation = &patch.get("operations").and_then(Value::as_array).unwrap()[0];
+        assert_eq!(
+            operation
+                .get("removedTabIds")
+                .and_then(Value::as_array)
+                .unwrap()[0]
+                .as_str(),
+            Some(tab_id(5).as_str())
+        );
+        assert_ne!(
+            operation.get("activeTabId").and_then(Value::as_str),
+            Some(tab_id(5).as_str())
+        );
+        let items = operation
+            .get("upsertTreeItems")
+            .and_then(Value::as_array)
+            .unwrap();
+        assert_eq!(items.len(), 1, "only the tab after it shifts: {}", heard[0]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn queries_reply_with_one_tab_or_the_fields_asked_for() {
+        let (core, dir, heard) = sidebar_core("queries");
+        let one = call(&core, "tabs.get", &format!(r#"{{"tab":"{}"}}"#, tab_id(4)));
+        assert!(
+            one.starts_with(&format!(
+                r#"{{"id":"{}","parentFolderId":"{FOLDER_B}","section":"unpinned","sortOrder":0,"spaceId":"{SPACE}","url":"#,
+                tab_id(4)
+            )),
+            "{one}"
+        );
+        assert_eq!(
+            call(&core, "tabs.get", &format!(r#"{{"tab":"{FOLDER_A}"}}"#)),
+            "null"
+        );
+        let list = call(&core, "tabs.list", r#"{"fields":["url","isPinned"]}"#);
+        assert_eq!(list.matches(r#""isPinned":false"#).count(), 6, "{list}");
+        assert!(
+            list.starts_with(&format!(
+                r#"[{{"id":"{}","url":"https://site1.example.com/","isPinned":false}},"#,
+                tab_id(1)
+            )),
+            "{list}"
+        );
+        assert!(take(&heard).is_empty(), "a query changes nothing");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_pinned_tab_away_from_home_shows_the_homes_title() {
+        let mut tab = Tab::default();
+        tab.set(Field::HomeUrl, Some("https://Example.com:443"));
+        tab.set(Field::HomeTitle, Some(""));
+        tab.set(Field::Url, Some("https://example.com/"));
+        assert_eq!(
+            super::super::sidebar::home_title(&tab, Section::Pinned),
+            None
+        );
+        tab.set(Field::Url, Some("https://example.com/inbox?id=3"));
+        assert_eq!(
+            super::super::sidebar::home_title(&tab, Section::Pinned).as_deref(),
+            Some("Example.com")
+        );
+        assert_eq!(
+            super::super::sidebar::home_title(&tab, Section::Unpinned),
+            None
+        );
     }
 }

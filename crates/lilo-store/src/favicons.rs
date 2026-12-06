@@ -34,6 +34,7 @@ pub enum List {
     HistoryPage,
     HistoryResults,
     ArchivedTabs,
+    Sidebar,
 }
 
 #[derive(Debug)]
@@ -173,7 +174,7 @@ pub struct Favicons {
     oldest: i64,
     bytes: usize,
     /// What each window already holds, by list: keys.
-    sent: HashMap<u64, [HashSet<Box<str>>; 3]>,
+    sent: HashMap<u64, [HashSet<Box<str>>; 4]>,
     path: PathBuf,
     /// Opened by the first write: until then the file may not exist.
     log: Option<File>,

@@ -3,6 +3,7 @@
 
 mod bookmarks;
 mod favicons;
+mod sidebar;
 pub mod tabs;
 
 use std::io::{self, Write as _};
@@ -242,17 +243,29 @@ impl Core {
     pub fn handle(&self, message: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut changed = Vec::new();
+        let mut sidebars = Vec::new();
         let result = match json::parse(message) {
             Ok(message) => {
                 let action = text(&message, "action").unwrap_or_default();
                 let payload = message.get("payload").unwrap_or(&Value::Null);
                 let window = number(message.get("window")).and_then(|n| u64::try_from(n).ok());
-                if ["tabs.", "spaces.", "folders.", "closed.", "archive."]
-                    .iter()
-                    .any(|prefix| action.starts_with(prefix))
+                if [
+                    "tabs.", "spaces.", "folders.", "closed.", "archive.", "windows.",
+                ]
+                .iter()
+                .any(|prefix| action.starts_with(prefix))
                 {
                     let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-                    let result = tabs::run(&mut tabs, action, payload, &mut out);
+                    let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
+                    let result = tabs::run(
+                        &mut tabs,
+                        &mut favicons,
+                        action,
+                        payload,
+                        &mut out,
+                        &mut sidebars,
+                    );
+                    drop(favicons);
                     drop(tabs);
                     result
                 } else if action.starts_with("favicons.") {
@@ -299,6 +312,9 @@ impl Core {
             out.push(b'}');
         } else if !changed.is_empty() {
             (self.changed)(&changed);
+        }
+        for sidebar in &sidebars {
+            (self.changed)(sidebar);
         }
         out
     }

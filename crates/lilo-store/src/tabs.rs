@@ -457,6 +457,22 @@ pub struct Changes {
     pub archive: Vec<Id>,
     /// Tabs gone from the tree, the recently closed and the archive alike: the app drops their saved page state.
     pub forget: Vec<Id>,
+    /// Child lists the action reordered, each with the ids it held before.
+    pub lists: Vec<(Siblings, Vec<Id>)>,
+    /// Nodes that entered a space, created or moved in from another, their subtree with them.
+    pub entered: Vec<Id>,
+    /// Each node that left a space, removed or moved to another, subtree included: its space, id and whether a folder.
+    pub left: Vec<(Id, Id, bool)>,
+    /// Nodes whose whole record changed: a tab moved to another parent or section, a folder's own fields.
+    pub upserted: Vec<Id>,
+}
+
+/// One child list: a folder's, or a section's roots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Siblings {
+    pub space: Id,
+    pub parent: Option<Id>,
+    pub section: Section,
 }
 
 #[derive(Debug)]
@@ -483,6 +499,8 @@ pub struct Tabs {
     compacted_len: u64,
     /// Whether the log exists: an import only fills a store never written.
     written: bool,
+    /// The space each window shows, kept in memory: its sidebar hears the changes there.
+    shown: HashMap<u64, Id>,
 }
 
 fn error(message: &str) -> io::Error {
@@ -786,6 +804,7 @@ impl Tabs {
             torn: false,
             compacted_len: 0,
             written: false,
+            shown: HashMap::new(),
         };
         match std::fs::read(&tabs.path) {
             Ok(bytes) => {
@@ -1019,6 +1038,19 @@ impl Tabs {
         }
     }
 
+    /// Records the space `window` shows, none when it closed: its sidebar hears what changes there.
+    pub fn show(&mut self, window: u64, space: Option<Id>) {
+        match space {
+            Some(space) => self.shown.insert(window, space),
+            None => self.shown.remove(&window),
+        };
+    }
+
+    /// Each window and the space it shows.
+    pub fn shown(&self) -> impl Iterator<Item = (u64, Id)> {
+        self.shown.iter().map(|(&window, &space)| (window, space))
+    }
+
     pub fn recently_closed(&self) -> impl DoubleEndedIterator<Item = &Closed> {
         self.closed.iter()
     }
@@ -1250,6 +1282,7 @@ impl Tabs {
         }) {
             node.parent = None;
         }
+        let old_space = self.nodes.get(&id).map(|old| old.space);
         if let Some(old) = self.nodes.get_mut(&id) {
             if let (Kind::Folder(new), Kind::Folder(old)) = (&mut node.kind, &mut old.kind) {
                 new.children = std::mem::take(&mut old.children);
@@ -1258,10 +1291,21 @@ impl Tabs {
             self.unlink(id);
         }
         let (space, parent, section) = (node.space, node.parent, node.section);
+        let is_folder = node.folder().is_some();
         self.nodes.insert(id, node);
         let index = self.link(id, space, parent, section, index);
         if self.durable(space) {
             put_node(&mut self.records, id, &self.nodes[&id], index);
+        }
+        if !self.replaying {
+            match old_space {
+                Some(old) if old == space => self.changes.upserted.push(id),
+                Some(old) => {
+                    self.changes.left.push((old, id, is_folder));
+                    self.changes.entered.push(id);
+                }
+                None => self.changes.entered.push(id),
+            }
         }
         self.changes.spaces.push(space);
     }
@@ -1275,6 +1319,7 @@ impl Tabs {
             return;
         }
         let old_space = node.space;
+        let old_section = node.section;
         let was_durable = self.durable(old_space);
         self.unlink(id);
         let parent = parent.filter(|parent| {
@@ -1287,9 +1332,20 @@ impl Tabs {
             let node = self.nodes.get_mut(&at).expect("a child is a node");
             node.space = space;
             node.section = section;
+            let is_folder = node.folder().is_some();
             if let Kind::Folder(folder) = &node.kind {
                 subtree.extend_from_slice(&folder.children);
             }
+            if !self.replaying {
+                if old_space != space {
+                    self.changes.left.push((old_space, at, is_folder));
+                } else if at == id || old_section != section {
+                    self.changes.upserted.push(at);
+                }
+            }
+        }
+        if !self.replaying && old_space != space {
+            self.changes.entered.push(id);
         }
         self.nodes.get_mut(&id).expect("checked above").parent = parent;
         let index = self.link(id, space, parent, section, index);
@@ -1393,6 +1449,11 @@ impl Tabs {
             let Some(node) = self.nodes.remove(&id) else {
                 continue;
             };
+            if !self.replaying {
+                self.changes
+                    .left
+                    .push((node.space, id, node.folder().is_some()));
+            }
             match node.kind {
                 Kind::Folder(folder) => stack.extend(folder.children),
                 Kind::Tab(_) => {
@@ -1504,6 +1565,7 @@ impl Tabs {
         section: Section,
         index: usize,
     ) -> usize {
+        self.note_list(space, parent, section);
         let Some(children) = self.container(space, parent, section) else {
             return 0;
         };
@@ -1517,9 +1579,24 @@ impl Tabs {
             return;
         };
         let (space, parent, section) = (node.space, node.parent, node.section);
+        self.note_list(space, parent, section);
         if let Some(children) = self.container(space, parent, section) {
             children.retain(|&child| child != id);
         }
+    }
+
+    /// Keeps what a child list held before the action first changes it.
+    fn note_list(&mut self, space: Id, parent: Option<Id>, section: Section) {
+        let siblings = Siblings {
+            space,
+            parent,
+            section,
+        };
+        if self.replaying || self.changes.lists.iter().any(|(list, _)| *list == siblings) {
+            return;
+        }
+        let before = self.children(space, parent, section).to_vec();
+        self.changes.lists.push((siblings, before));
     }
 
     // MARK: - Actions' building blocks
@@ -1646,6 +1723,9 @@ impl Tabs {
         if logged(folder) != logged(&before) && self.durable(space) {
             let index = self.index_of(id);
             put_node(&mut self.records, id, &self.nodes[&id], index);
+        }
+        if !self.replaying {
+            self.changes.upserted.push(id);
         }
         self.changes.spaces.push(space);
     }
@@ -1855,6 +1935,14 @@ impl Tabs {
         dedup(&mut changes.spaces);
         dedup(&mut changes.archive);
         dedup(&mut changes.tabs);
+        let mut seen = HashSet::new();
+        changes.entered.retain(|&id| seen.insert(id));
+        seen.clear();
+        changes.upserted.retain(|&id| seen.insert(id));
+        let mut seen = HashSet::new();
+        changes
+            .left
+            .retain(|&(space, id, _)| seen.insert((space, id)));
         let mut last = HashMap::new();
         for (window, space, tab) in changes.active.drain(..).rev() {
             last.entry((window, space)).or_insert(tab);
