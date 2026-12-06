@@ -739,6 +739,8 @@ stitch-build-source:
 		|| { echo "make stitch-build-source: run 'rustup target add aarch64-apple-darwin x86_64-apple-darwin' in $(STITCH_DIR)." >&2; exit 1; }; \
 	target='$(abspath $(or $(STITCH_TARGET_DIR),$(STITCH_DIR)/target))'; stitch='$(STITCH_DIR)'; \
 	slot=; [ -x '$(STITCH_DIR)/scripts/build-slot.sh' ] && slot=scripts/build-slot.sh; \
+	icu=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/icudtl-$$(sed -n 's/^ICU_DATA_SHA256 := //p' '$(STITCH_DIR)/Makefile').dat; \
+	[ -f "$$icu" ] || { echo "make stitch-build-source: no ICU data $$icu: run make v8-archive-fetch in $(STITCH_DIR)." >&2; exit 1; }; \
 	for arch in $(STITCH_ARCHS); do \
 		(cd "$$stitch"; $(STITCH_ENV); export CARGO_TARGET_DIR="$$target"; \
 			$$slot cargo build -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu --profile embed --locked --target $$arch-apple-darwin); \
@@ -748,7 +750,7 @@ stitch-build-source:
 		lipo -create $(foreach arch,$(STITCH_ARCHS),"$$target/$(arch)-apple-darwin/embed/$${program%%:*}") \
 			-output "Vendor/StitchEmbed/bin/$${program#*:}"; \
 	done; \
-	/bin/cp -f "$$target/$(firstword $(STITCH_ARCHS))-apple-darwin/embed/icudtl.dat" Vendor/StitchEmbed/bin/; \
+	/bin/cp -f "$$icu" Vendor/StitchEmbed/bin/icudtl.dat; \
 	/bin/cp -f '$(STITCH_DIR)/crates/stitch-embed/include/stitch.h' Vendor/StitchEmbed/include/; \
 	mkdir -p Vendor/StitchEmbed/sdk && /bin/cp -RL '$(STITCH_DIR)/sdk/swift' Vendor/StitchEmbed/sdk/; \
 	/bin/cp -f '$(STITCH_DIR)/LICENSE' '$(STITCH_DIR)/THIRD-PARTY-NOTICES.md' Vendor/StitchEmbed/; \
