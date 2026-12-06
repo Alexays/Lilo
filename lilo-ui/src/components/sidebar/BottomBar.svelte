@@ -483,8 +483,6 @@
     return `opacity: ${opacity.toFixed(3)}; --space-icon-active-opacity: ${activeOpacity.toFixed(3)}; --space-icon-hover-opacity: ${hoverOpacity.toFixed(3)};`;
   }
 
-  // Natural width of each Space's name, capped to the room the bar leaves; the active tile opens to fit it.
-  let labelWidths: Record<string, number> = $state({});
   let iconsWrapWidth = $state(0);
   // The tiles, the name's padding and the bar's own inset come off; too little left and the tile stays an icon.
   const labelRoom = $derived.by(() => {
@@ -493,32 +491,35 @@
     return room < 32 ? 0 : room;
   });
 
-  // A long name steps down to 10px before it ellipsizes, as the address does: more of it stays readable.
+  // A long name steps down to 10px before it ellipsizes, as the address does: more of it stays readable. Measured
+  // on a canvas, not on the label: a mounting label has no width yet, and the tile would open a frame late.
   let labelMeasurer: CanvasRenderingContext2D | null = null;
-  function labelFontSize(name: string): number | undefined {
-    if (labelRoom === 0) return undefined;
+  function labelFit(name: string): { size?: number; width: number } {
+    if (labelRoom === 0) return { width: 0 };
     labelMeasurer ??= document.createElement("canvas").getContext("2d");
-    if (!labelMeasurer) return undefined;
+    if (!labelMeasurer) return { width: 0 };
     const root = getComputedStyle(document.documentElement);
     const base = Number.parseFloat(root.getPropertyValue("--font-size-sm"));
+    let width = 0;
     for (let size = base; size >= 10; size -= 1) {
       labelMeasurer.font = `${root.getPropertyValue("--font-weight-semibold")} ${size}px ${root.fontFamily}`;
-      if (labelMeasurer.measureText(name).width <= labelRoom) return size === base ? undefined : size;
+      width = Math.ceil(labelMeasurer.measureText(name).width);
+      if (width <= labelRoom) return { size: size === base ? undefined : size, width };
     }
-    return 10;
+    return { size: 10, width: labelRoom };
   }
 
-  function getLabelStyle(index: number, spaceId: string): string {
+  function getLabelStyle(index: number, labelWidth: number): string {
     const proximity = Math.max(0, 1 - Math.abs(index - visualIndex));
     if (proximity === 0 || labelRoom === 0) return "width: 0; opacity: 0;";
     // The name fades in late and out early, so a half-open tile never shows half a word.
     const shown = proximity * proximity;
-    return `width: ${(((labelWidths[spaceId] ?? 0) + 8) * proximity).toFixed(2)}px; opacity: ${shown.toFixed(3)}; --label-shift: ${((1 - proximity) * -6).toFixed(2)}px;`;
+    return `width: ${((labelWidth + 8) * proximity).toFixed(2)}px; opacity: ${shown.toFixed(3)}; --label-shift: ${((1 - proximity) * -6).toFixed(2)}px;`;
   }
 </script>
 
 {#snippet spaceIconButton(space: SpaceState, index: number, profile: BridgeProfileSnapshot | undefined)}
-  {@const labelSize = labelFontSize(space.name)}
+  {@const label = labelFit(space.name)}
   <div
     class="space-icon-btn"
     class:dragging={space.id === draggedSpaceId}
@@ -553,8 +554,8 @@
       {/if}
     </span>
     <!-- Opens with the pager's own position, so the name follows a swipe frame by frame. -->
-    <span class="space-label" style={getLabelStyle(index, space.id)} aria-hidden="true">
-      <span class="space-label-text" style:font-size={labelSize ? `${labelSize}px` : undefined} bind:clientWidth={labelWidths[space.id]}>{space.name}</span>
+    <span class="space-label" style={getLabelStyle(index, label.width)} aria-hidden="true">
+      <span class="space-label-text" style:font-size={label.size ? `${label.size}px` : undefined}>{space.name}</span>
     </span>
   </div>
 {/snippet}

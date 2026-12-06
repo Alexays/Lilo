@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'Opening, closing or hovering a folder and opening a window no longer shift the sidebar: the folder''s buttons cover its name''s end, its rows are in place from the first frame, and the active Space''s name shows at once'
+time: 2026-12-07T00:42:18.319509+01:00

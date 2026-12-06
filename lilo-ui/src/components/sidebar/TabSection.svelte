@@ -193,21 +193,21 @@
     return lastStackHosts;
   });
 
-  // How long a folder's rows take to rise in once it opens, their stagger included.
-  const FOLDER_EXPAND_MS = 340;
+  // How long a stack or a tray takes to open or fold.
+  const GROUP_MOTION_MS = 340;
 
   let openStacks = $state<ReadonlySet<string>>(new Set());
   const foldedTraysKey = $derived(`sidebarFoldedTrays.${spaceId}`);
   const foldedTrays = $derived(new Set(getSetting(foldedTraysKey, "").split(",").filter(Boolean)));
 
   // A stack or a tray opens and closes like a folder, its rows in one shell that grows or folds
-  // whole: closing keeps them mounted through the fold, opening has them rise in as a folder's do.
+  // whole: closing keeps them mounted through the fold.
   let groupMotion: { key: string; open: boolean } | null = $state(null);
   let groupMotionTimer: ReturnType<typeof setTimeout> | undefined;
   function startGroupMotion(key: string, open: boolean): void {
     groupMotion = { key, open };
     clearTimeout(groupMotionTimer);
-    groupMotionTimer = setTimeout(() => (groupMotion = null), FOLDER_EXPAND_MS);
+    groupMotionTimer = setTimeout(() => (groupMotion = null), GROUP_MOTION_MS);
   }
   onDestroy(() => clearTimeout(groupMotionTimer));
 
@@ -465,7 +465,6 @@
   // contents, 30px empty-folder placeholder); the buffer absorbs small drift.
   const VIRTUAL_ROW_H = 32;
   const VIRTUAL_FOLDER_TOP_MARGIN = 2;
-  const VIRTUAL_FOLDER_INSET = 6;
   const VIRTUAL_EMPTY_FOLDER_H = 30;
 
   // How far the list's top sits above the shared scroller's viewport top, floored to a window step.
@@ -555,8 +554,7 @@
       if (entry.kind !== "folder") continue;
       const folder = foldersById.get(entry.id);
       if (!folder || folder.splitLayout || folder.isCollapsed || folder.isSplit) continue;
-      const pageless = getConversationTab(entry.id, spaceId) && visibleChildren(entry.id).length === 0;
-      const height = openFolderHeight(entry.id) + (pageless ? 0 : VIRTUAL_FOLDER_INSET);
+      const height = openFolderHeight(entry.id);
       heights.set(entry.id, height);
       if (lastExpandedFolderHeights.get(entry.id) !== height) changed = true;
     }
@@ -733,27 +731,6 @@
     });
   });
 
-  // Child rows only play their entrance animation on a real expand (collapsed to open), not
-  // on initial paint or when they re-enter the virtual window.
-  let expandingFolderIds = $state<ReadonlySet<string>>(new Set());
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- holds setTimeout handles, intentionally non-reactive
-  const folderExpandTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain bookkeeping, intentionally non-reactive
-  const lastCollapsedByFolderId = new Map<string, boolean>();
-
-  function markFolderExpanding(folderId: string): void {
-    clearTimeout(folderExpandTimers.get(folderId));
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable copy reassigned to $state
-    expandingFolderIds = new Set(expandingFolderIds).add(folderId);
-    folderExpandTimers.set(folderId, setTimeout(() => {
-      folderExpandTimers.delete(folderId);
-      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable copy reassigned to $state
-      const next = new Set(expandingFolderIds);
-      next.delete(folderId);
-      expandingFolderIds = next;
-    }, FOLDER_EXPAND_MS));
-  }
-
   $effect(() => {
     const currentFolderIds = new Set(folders.map((folder) => folder.id));
     // Only the folders drive this effect: it writes both id sets, and a read of them here would
@@ -761,10 +738,6 @@
     const mounted = untrack(() => mountedFolderContentIds);
     let nextMountedFolderContentIds = mounted;
     for (const folder of folders) {
-      if (!folder.isCollapsed && lastCollapsedByFolderId.get(folder.id) === true) {
-        untrack(() => markFolderExpanding(folder.id));
-      }
-      lastCollapsedByFolderId.set(folder.id, folder.isCollapsed);
       if (folder.isCollapsed) {
         if (mounted.has(folder.id) && !folderContentUnmountTimers.has(folder.id)) {
           folderContentUnmountTimers.set(folder.id, setTimeout(() => {
@@ -782,9 +755,6 @@
         // eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable copy reassigned to $state
         nextMountedFolderContentIds = new Set(nextMountedFolderContentIds).add(folder.id);
       }
-    }
-    for (const folderId of lastCollapsedByFolderId.keys()) {
-      if (!currentFolderIds.has(folderId)) lastCollapsedByFolderId.delete(folderId);
     }
     for (const folderId of folderItemsCache.keys()) {
       if (!currentFolderIds.has(folderId)) folderItemsCache.delete(folderId);
@@ -810,8 +780,6 @@
     listWindowFrame.cancel();
     for (const timer of folderContentUnmountTimers.values()) clearTimeout(timer);
     folderContentUnmountTimers.clear();
-    for (const timer of folderExpandTimers.values()) clearTimeout(timer);
-    folderExpandTimers.clear();
   });
 
   function removeMountedFolderContent(folderId: string): void {
@@ -1292,7 +1260,6 @@
       class="folder-contents-shell"
       class:open={!folder.isCollapsed}
       class:collapsed={folder.isCollapsed}
-      class:expanding={expandingFolderIds.has(folder.id)}
       aria-hidden={folder.isCollapsed}
       style={`--folder-collapse-duration: ${folderContentUnmountDelayMs}ms;`}
     >
@@ -1306,7 +1273,7 @@
           >
             {#if childRows}
               <!-- Windowed like the root list: no FLIP, rows entering the window must not slide in. -->
-              {#each childRows as row, rowIndex (row.kind === "spacer" ? row.key : sidebarDndKey(row.item))}
+              {#each childRows as row (row.kind === "spacer" ? row.key : sidebarDndKey(row.item))}
                 {#if row.kind === "spacer"}
                   <div class="virtual-spacer" style:height={`${row.height}px`} aria-hidden="true"></div>
                 {:else}
@@ -1315,7 +1282,6 @@
                     class:child-folder={row.item.kind === "folder" && foldersById.has(row.item.id)}
                     class:recent-drop={row.item.id === recentlyDraggedId}
                     role="presentation"
-                    style={`--folder-child-index: ${Math.min(rowIndex, 6)};`}
                     use:dndItem={{
                       item: row.item,
                       zoneId: folderZone(folder.id).id,
@@ -1329,14 +1295,13 @@
                 {/if}
               {/each}
             {:else if children.length > FLIP_MAX_ANIMATED_ITEMS}
-              {#each childZoneEntries as childEntry, childIndex (sidebarDndKey(childEntry))}
+              {#each childZoneEntries as childEntry (sidebarDndKey(childEntry))}
                 <div
                   class="child-tab-wrapper"
                   class:child-folder={childEntry.kind === "folder" && foldersById.has(childEntry.id)}
                   class:recent-drop={childEntry.id === recentlyDraggedId}
                   data-is-dnd-shadow-item-hint={isShadowItem(childEntry)}
                   role="presentation"
-                  style={`--folder-child-index: ${Math.min(childIndex, 6)};`}
                   use:dndItem={{
                     item: childEntry,
                     zoneId: folderZone(folder.id).id,
@@ -1349,7 +1314,7 @@
                 </div>
               {/each}
             {:else}
-              {#each childZoneEntries as childEntry, childIndex (sidebarDndKey(childEntry))}
+              {#each childZoneEntries as childEntry (sidebarDndKey(childEntry))}
                 <div
                   animate:translateFlip={{ duration: prefersReducedMotion() ? 0 : flipDurationForSidebarDndItem(childEntry, { recentlyDraggedId, itemCount: childZoneEntries.length }), easing: springEase }}
                   class="child-tab-wrapper"
@@ -1357,7 +1322,6 @@
                   class:recent-drop={childEntry.id === recentlyDraggedId}
                   data-is-dnd-shadow-item-hint={isShadowItem(childEntry)}
                   role="presentation"
-                  style={`--folder-child-index: ${Math.min(childIndex, 6)};`}
                   use:dndItem={{
                     item: childEntry,
                     zoneId: folderZone(folder.id).id,
@@ -1392,7 +1356,7 @@
     ></div>
   {:else if childFolder}
     <div
-      class="indented-tab-wrapper"
+      class="indented-tab-wrapper subfolder"
       class:first-level={firstLevel}
       class:folder-open-rail={!childFolder.isCollapsed}
       style={folderColorStyle(shownFolderColor(childFolder))}
@@ -1610,14 +1574,13 @@
           class="folder-contents-shell"
           class:open
           class:collapsed={!open}
-          class:expanding={motion?.open}
           aria-hidden={!open}
           style={`--folder-collapse-duration: ${folderContentUnmountDelayMs}ms;`}
         >
           <div class="folder-contents-clip">
             {#if open}
               <div class="folder-contents" role="group">
-                {#each block.rows as row, rowIndex (row.key)}
+                {#each block.rows as row (row.key)}
                   {@const rowEntry = row.entry}
                   {@const rowFolder = rowEntry.kind === "folder" ? foldersById.get(rowEntry.id) : undefined}
                   <div
@@ -1628,7 +1591,7 @@
                     class:recent-drop={rowEntry.id === recentlyDraggedId}
                     class:folder-open-rail={rowEntry.kind === "folder" && !!rowFolder && !rowFolder.isCollapsed && !rowFolder.isSplit}
                     data-is-dnd-shadow-item-hint={isShadowItem(rowEntry)}
-                    style={`--folder-child-index: ${Math.min(rowIndex, 6)};${rowEntry.kind === "folder" ? folderColorStyle(shownFolderColor(rowFolder)) : ""}`}
+                    style={rowEntry.kind === "folder" ? folderColorStyle(shownFolderColor(rowFolder)) : ""}
                     use:dndItem={{
                       item: rowEntry,
                       zoneId: rootZone.id,
@@ -2115,31 +2078,29 @@
     animation: sidebar-dz-placeholder-absorb 230ms var(--motion-ease-spring);
   }
 
-  /* VIRTUAL_FOLDER_INSET mirrors the open well's vertical padding. */
   .folder-drop-zone {
     border-radius: var(--radius-md);
-    transition: background var(--motion-duration-normal) var(--motion-ease-spring);
+    transition:
+      background var(--motion-duration-normal) var(--motion-ease-spring),
+      box-shadow var(--motion-duration-normal) var(--motion-ease-spring);
   }
 
-  /* An open folder is one continuous well holding its head and rows 3px in: first-level rows sit flush in it, their
-     icons under the folder's. */
+  /* An open folder is one continuous well around its head and rows. Its 3px rim is a shadow, not padding: opening
+     moves no row, the head included, and the rows keep the root rows' column. */
   .folder-open-rail > .folder-drop-zone {
     background: var(--folder-well);
+    box-shadow: 0 0 0 3px var(--folder-well);
   }
 
-  .folder-open-rail:not(.indented-tab-wrapper) > .folder-drop-zone:not(.pageless) {
-    padding: 3px;
-    border-radius: var(--radius-box);
-  }
-
-  /* An open subfolder sits 6px in, in a second, deeper well that ends with the rows around it. */
-  .indented-tab-wrapper.folder-open-rail {
+  /* A subfolder sits 6px in, open or not, so opening it moves nothing; open, its well is a second, deeper one. */
+  .indented-tab-wrapper.subfolder {
     padding-left: 6px;
   }
 
   /* A conversation with no page yet is one row, not a block. */
   .folder-open-rail > .folder-drop-zone.pageless {
     background: none;
+    box-shadow: none;
   }
 
   .folder-header-drop {
@@ -2154,22 +2115,20 @@
     box-shadow: inset 0 0 0 1.5px var(--accent-ring);
   }
 
+  /* The rows are in place from the opening's first frame: the clip reveals them as it grows, with no fade. */
   .folder-contents-shell {
     display: grid;
     grid-template-rows: 0fr;
-    opacity: 0;
     transform: translateY(-3px);
     transform-origin: top;
     transition:
       grid-template-rows var(--folder-collapse-duration, 230ms) var(--motion-ease-spring),
-      opacity var(--motion-duration-normal) ease,
       transform var(--folder-collapse-duration, 230ms) var(--motion-ease-spring);
     overflow: hidden;
   }
 
   .folder-contents-shell.open {
     grid-template-rows: 1fr;
-    opacity: 1;
     transform: translateY(0);
   }
 
@@ -2189,11 +2148,6 @@
     padding-top: var(--sidebar-tab-row-gap);
     min-width: 0;
     overflow: hidden;
-  }
-
-  .folder-contents-shell.expanding .child-tab-wrapper {
-    animation: folder-child-rise 300ms var(--motion-ease-bounce) both;
-    animation-delay: calc(var(--folder-child-index, 0) * 16ms);
   }
 
   .folder-contents.drag-active.is-empty {
@@ -2223,25 +2177,10 @@
     min-width: 0;
   }
 
-  @keyframes folder-child-rise {
-    from {
-      opacity: 0;
-      transform: translateY(-4px) scale(0.985);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .folder-contents-shell {
       transition: none;
       transform: none;
-    }
-
-    .folder-contents-shell.expanding .child-tab-wrapper {
-      animation: none;
     }
   }
 

@@ -68,13 +68,17 @@ test("the popover stays up on the way over from the row and closes once the poin
 });
 
 test("the popover follows its row when a tab above it closes", async ({ page }) => {
+	// Held time: the row moving away from the pointer would otherwise close the popover before it is measured.
+	await page.clock.install();
 	await bootChrome(page, popoverWorld(), ".folder-row");
 	const row = folderRow(page, "Shut");
 	await row.hover();
+	await page.clock.runFor(450);
 	await expect(popover(page)).toBeVisible();
 	const before = (await row.boundingBox())!.y;
 
 	await page.evaluate(() => window.webkit!.messageHandlers!.lilo!.postMessage({ action: "closeTab", payload: { id: "tab-home" } }));
+	await page.clock.runFor(1);
 	await expect.poll(async () => (await row.boundingBox())!.y).toBeLessThan(before - 10);
 	await expect.poll(async () => Math.abs((await popover(page).boundingBox())!.y - (await row.boundingBox())!.y)).toBeLessThan(1);
 });

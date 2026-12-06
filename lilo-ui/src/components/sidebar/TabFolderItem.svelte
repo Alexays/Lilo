@@ -255,6 +255,8 @@
 		class="folder-row"
 		class:collapsed={folder.isCollapsed}
 		class:contains-active={containsActiveTab}
+		class:relockable={!!folder.lock && !folder.isLocked}
+		class:chevronless={folder.isSplit}
 		role="treeitem"
 		aria-level={level}
 		aria-selected={false}
@@ -312,19 +314,20 @@
 				<rect x="3" y="7" width="10" height="7" rx="1.8" stroke="currentColor" stroke-width="1.4" />
 				<path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
 			</svg>
-		{:else if folder.lock}
-			<UiIconButton size={22} class="relock-btn" label={t("tabFolder.lockNow")} onmousedown={(e: MouseEvent) => e.preventDefault()} onclick={(e: MouseEvent) => { e.stopPropagation(); folderActions.lock(folder.id); }}>
-				<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-					<rect x="3" y="7" width="10" height="7" rx="1.8" stroke="currentColor" stroke-width="1.4" />
-					<path d="M5.5 7V5.2a2.5 2.5 0 0 1 4.9-.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-				</svg>
-			</UiIconButton>
 		{/if}
 
 		<!-- WebKit buttons do not take focus on click: without this, mousedown blurs the
 		     rename input with relatedTarget null and the editor commits before the click. -->
 		{#if !folder.isLocked}
 		<div class="folder-actions">
+			{#if folder.lock}
+				<UiIconButton size={22} class="relock-btn" label={t("tabFolder.lockNow")} onmousedown={(e: MouseEvent) => e.preventDefault()} onclick={(e: MouseEvent) => { e.stopPropagation(); folderActions.lock(folder.id); }}>
+					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+						<rect x="3" y="7" width="10" height="7" rx="1.8" stroke="currentColor" stroke-width="1.4" />
+						<path d="M5.5 7V5.2a2.5 2.5 0 0 1 4.9-.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+					</svg>
+				</UiIconButton>
+			{/if}
 			<UiIconButton size={20} label={isRenaming ? t("tabFolder.saveFolder") : t("tabFolder.editFolder")} onmousedown={(e: MouseEvent) => e.preventDefault()} onclick={handlePrimaryAction}>
 				<!-- Drawn on the tab close icon's 10px grid and 1.5 stroke, so the row's buttons match. -->
 				{#if isRenaming}
@@ -577,28 +580,49 @@
 		box-shadow: 0 0 0 2px color-mix(in srgb, var(--folder-accent) 18%, transparent);
 	}
 
-	/* Collapsed at rest so the lock button sits at the row's right edge. Packed to the end so the
-	   buttons hold still while the width opens, instead of riding its left edge. */
+	/* Over the title's end, beside the chevron: showing them changes no layout, the title only fades under them. */
+	.folder-row {
+		--folder-actions-width: 44px;
+	}
+
+	.folder-row.relockable {
+		--folder-actions-width: 70px;
+	}
+
 	.folder-actions {
+		position: absolute;
+		inset-block: 0;
+		right: 23px;
 		display: flex;
 		align-items: center;
-		justify-content: flex-end;
 		gap: 4px;
-		flex-shrink: 0;
-		max-width: 0;
-		overflow: hidden;
 		opacity: 0;
 		pointer-events: none;
-		transition:
-			opacity var(--motion-duration-fast) ease,
-			max-width var(--motion-duration-fast) ease;
+		transition: opacity var(--motion-duration-fast) ease;
+	}
+
+	.folder-row.chevronless .folder-actions {
+		right: 6px;
 	}
 
 	.folder-row:hover .folder-actions,
 	.folder-row:focus-visible .folder-actions,
 	.folder-actions:focus-within {
-		/* Room for two square buttons: squeezed, they turn into pills. */
-		max-width: 44px;
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.folder-row:is(:hover, :focus-visible, :focus-within) .folder-title {
+		mask-image: linear-gradient(to left, transparent var(--folder-actions-width), #000 calc(var(--folder-actions-width) + 12px));
+	}
+
+	.folder-row:is(:hover, :focus-visible, :focus-within) .folder-count {
+		opacity: 0;
+	}
+
+	/* The rename field ends where its buttons start. */
+	.folder-edit-shell.editing .folder-actions {
+		position: static;
 		opacity: 1;
 		pointer-events: auto;
 	}
@@ -683,10 +707,6 @@
 	.lock-icon {
 		flex-shrink: 0;
 		color: var(--text-muted);
-	}
-
-	.folder-row:not(:hover, :focus-within) :global(.relock-btn) {
-		opacity: 0;
 	}
 
 	.folder-lock-form {
