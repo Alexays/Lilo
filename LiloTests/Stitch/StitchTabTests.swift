@@ -481,9 +481,6 @@ final class StitchTabTests: XCTestCase {
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
-        let page = try XCTUnwrap(view.page)
-        let ping = Array(#"{"id":1,"method":"DOM.enable"}"#.utf8)
-        XCTAssertEqual(unsafe stitch_inspector_send(page.handle.raw, ping, ping.count), StitchStatus.ok, "without a session a send is posted and dropped on the engine's thread")
         XCTAssertNil(view.devTools)
 
         window.showWebInspector(nil)
@@ -506,7 +503,8 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNil(view.devTools)
         XCTAssertNil(docked.superview)
         XCTAssertEqual(view.frame, slot, "the page gets the tab's frame back")
-        XCTAssertEqual(unsafe stitch_inspector_send(page.handle.raw, ping, ping.count), StitchStatus.ok, "after DevTools a send is posted and dropped on the engine's thread")
+        let ping = Array(#"{"id":1,"method":"DOM.enable"}"#.utf8)
+        XCTAssertEqual(unsafe stitch_inspector_send(devTools.session, ping, ping.count), StitchStatus.gone, "closing DevTools closes its session")
 
         UserDefaults.lilo.set(["currentDockState": "\"undocked\""], forKey: "StitchDevToolsPreferences")
         defer { UserDefaults.lilo.removeObject(forKey: "StitchDevToolsPreferences") }

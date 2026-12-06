@@ -35,8 +35,9 @@ final class StitchTabView: NSView {
     /// The page asked for `url` in another tab or a window, with the user's activation or not: a page made with `request`
     /// opens it, any answer refuses it.
     var onOpen: ((StitchTabView, _ url: URL, _ request: StitchReplyRef, _ inBackground: Bool, _ isUser: Bool) -> Void)?
-    /// A document of `origin` reads the clipboard: the host answers `request` with its text; without a listener it is refused.
-    var onClipboardRead: ((StitchTabView, StitchReplyRef, _ origin: String) -> Void)?
+    /// A document of `origin` reads the clipboard, `plain` for a paste as plain text, `script` for navigator.clipboard
+    /// rather than the user's paste: the host answers `request` with its items; without a listener it is refused.
+    var onClipboardRead: ((StitchTabView, StitchReplyRef, _ origin: String, _ plain: Bool, _ script: Bool) -> Void)?
     /// A response the page does not show, or a link it saves, for the host to save.
     var onDownload: ((StitchTabView, StitchHostedPage.Download) -> Void)?
     /// The page's script waits on `dialog` until `answerDialog`; without a listener it is answered dismissed.
@@ -487,7 +488,7 @@ final class StitchTabView: NSView {
                 // The menu tracks the mouse in a loop of its own: never inside the engine's delivery or a frame.
                 if let onContextMenu { DispatchQueue.main.async { [weak self] in if let self { onContextMenu(self, menu) } } }
             case UInt32(STITCH_EVENT_CLIPBOARD_READ):
-                unsafe onClipboardRead?(self, StitchReplyRef(event.reply), String(event.frame.origin))
+                unsafe onClipboardRead?(self, StitchReplyRef(event.reply), String(event.frame.origin), event.disposition == 1, event.script)
             case UInt32(STITCH_EVENT_CLIPBOARD_WRITE):
                 guard unsafe event.user_gesture else {
                     Self.logger.info("refused a page clipboard write without a user gesture")
@@ -514,8 +515,8 @@ final class StitchTabView: NSView {
             case UInt32(STITCH_EVENT_CLOSE): onMayClose?(self)
             case UInt32(STITCH_EVENT_INSPECTOR):
                 let message = unsafe String(event.data)
-                // The agent's replies are its own; the events go to both.
-                if agentSession?.received(message) != true { devTools?.received(message) }
+                if let agentSession, unsafe event.id == agentSession.session { agentSession.received(message) }
+                if let devTools, unsafe event.id == devTools.session { devTools.received(message) }
             case UInt32(STITCH_EVENT_SNAPSHOT):
                 guard let waiter = unsafe snapshots.removeValue(forKey: event.id) else { continue }
                 // The surface is borrowed for the update: its pixels are copied now.
@@ -695,5 +696,20 @@ final class StitchTabView: NSView {
         } catch {
             Self.logger.error("stitch tab call failed: \(String(describing: error), privacy: .public)")
         }
+    }
+}
+
+extension NSPasteboard {
+    /// What a page's paste or clipboard read gets, by MIME type: the text alone when `plain`. An image the pasteboard
+    /// holds as TIFF alone (a copied screenshot) goes as PNG, the one image type the web reads from the clipboard.
+    func stitchClipboardItems(plain: Bool) -> [(type: String, data: Data)] {
+        var items: [(type: String, data: Data)] = []
+        if let text = string(forType: .string) { items.append(("text/plain", Data(text.utf8))) }
+        guard !plain else { return items }
+        if let html = data(forType: .html) { items.append(("text/html", html)) }
+        if let png = data(forType: .png) ?? data(forType: .tiff).flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }) {
+            items.append(("image/png", png))
+        }
+        return items
     }
 }

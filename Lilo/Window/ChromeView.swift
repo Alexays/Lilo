@@ -70,8 +70,6 @@ final class ChromeView: NSView {
     private var markedText = ""
     /// The pasteboard of the Edit menu's commands and of the page's clipboard requests.
     var pasteboard = NSPasteboard.general
-    /// The text of the user's paste while it is sent: a script's clipboard read then gets it, any other is refused.
-    private var pastedText: String?
     /// A press that began in the chrome is held: Escape belongs to its drag, wherever key focus is.
     private(set) var holdsPress = false
     /// The left button went down with Control, AppKit's secondary click: the page gets the right button until it is up.
@@ -206,14 +204,16 @@ final class ChromeView: NSView {
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }
         for navigation in navigations { follow(navigation) }
         if let onMessage { for message in messages { onMessage(message) } }
-        var clipboard: [(read: UInt64, text: String, activated: Bool)] = []
+        var clipboard: [(read: UInt64, text: String, activated: Bool, plain: Bool, script: Bool)] = []
         run {
             clipboard = try page?.takeClipboard() ?? []
             focus = try page?.takeFocus() ?? focus
         }
         for request in clipboard {
             if request.read != 0 {
-                run { try page?.answerClipboard(read: request.read, text: pastedText) }
+                // Lilo's own interface reads the clipboard for the user's paste alone.
+                let items = request.script ? nil : pasteboard.stitchClipboardItems(plain: request.plain)
+                run { try page?.answerClipboard(read: request.read, items: items) }
             } else if request.activated {
                 pasteboard.clearContents()
                 pasteboard.setString(request.text, forType: .string)
@@ -1049,16 +1049,9 @@ final class ChromeView: NSView {
     @objc func copy(_ sender: Any?) { send(makeInput(StitchInputKind.copy, nil)) }
     @objc func cut(_ sender: Any?) { send(makeInput(StitchInputKind.cut, nil)) }
 
-    /// The only place the pasteboard is read: the user's paste.
-    @objc func paste(_ sender: Any?) {
-        var input = makeInput(StitchInputKind.paste, nil)
-        input.key = pasteboard.string(forType: .string) ?? ""
-        pastedText = input.key
-        send(input)
-        pastedText = nil
-    }
-
-    @objc func pasteAsPlainText(_ sender: Any?) { paste(sender) }
+    /// The user's paste: the page reads the pasteboard through its clipboard request, answered in `drain`.
+    @objc func paste(_ sender: Any?) { send(makeInput(StitchInputKind.paste, nil)) }
+    @objc func pasteAsPlainText(_ sender: Any?) { send(makeInput(StitchInputKind.pasteAndMatchStyle, nil)) }
 
     override func selectAll(_ sender: Any?) { send(makeInput(StitchInputKind.selectAll, nil)) }
     /// The focused field's own steps: the page keeps them, a typed run being one.

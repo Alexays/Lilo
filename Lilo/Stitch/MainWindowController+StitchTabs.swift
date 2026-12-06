@@ -14,11 +14,13 @@ extension MainWindowController {
         }
         view.onDownload = { [weak self] view, download in self?.saveStitchDownload(download, of: view) }
         // As Chrome's clipboard-read permission: the site prompt and its stored decision.
-        view.onClipboardRead = { [weak self] view, request, origin in
+        view.onClipboardRead = { [weak self] view, request, origin, plain, script in
+            // The user's own paste reads without asking; script asks the site's clipboard permission, as Chrome does.
+            guard script else { return request.answerClipboard(items: view.pasteboard.stitchClipboardItems(plain: plain)) }
             guard let self, let origin = PermissionOriginKey.of(URL(string: origin)) else { return request.answer(.deny) }
             requestSitePermission(type: "clipboard", origin: origin, tabId: view.id) { [weak view] granted in
-                guard granted, let text = view?.pasteboard.string(forType: .string) else { return request.answer(.deny) }
-                request.answer(.allow, text: text)
+                guard granted, let view else { return request.answer(.deny) }
+                request.answerClipboard(items: view.pasteboard.stitchClipboardItems(plain: plain))
             }
         }
         view.onFind = { [weak self] view, query, matches, active in

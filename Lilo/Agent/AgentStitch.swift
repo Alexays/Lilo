@@ -6,12 +6,11 @@ import Stitch
 /// page's script never sees; the console and the network come from the session's events.
 @MainActor
 final class AgentStitchSession {
-    /// The agent's call ids, far above the DevTools front end's, under V8's 32-bit limit.
-    static let firstCall = 1 << 30
     /// The requests kept, the oldest dropped first.
     static let maxRequests = 1000
     let page: StitchHostedPage
-    private var nextCall = firstCall
+    let session: StitchInspectorSession
+    private var nextCall = 1
     private var waiting: [Int: CheckedContinuation<[String: Any], Error>] = [:]
     /// The execution context of the agent's world in the current document, made on first use.
     private var world: Int?
@@ -43,13 +42,13 @@ final class AgentStitchSession {
 
     init(page: StitchHostedPage) throws {
         self.page = page
-        try page.addInspectorUser()
+        session = try page.openInspector()
     }
 
     func close() {
         guard !isClosed else { return }
         isClosed = true
-        page.removeInspectorUser()
+        page.closeInspector(session)
         let calls = waiting.values
         waiting = [:]
         for call in calls { call.resume(throwing: AgentToolError("The tab's page went away")) }
@@ -69,17 +68,17 @@ final class AgentStitchSession {
         return try await withCheckedThrowingContinuation { continuation in
             waiting[id] = continuation
             do {
-                try page.sendInspector(message)
+                try page.sendInspector(session, message)
             } catch {
                 waiting.removeValue(forKey: id)?.resume(throwing: AgentToolError("The tab's page could not be reached: \(error)"))
             }
         }
     }
 
-    /// Takes a message of the session: true for a reply to the agent, which is its own; an event is noted and false.
-    func received(_ message: String) -> Bool {
+    /// Takes a message of the agent's session: a reply resumes its call, an event is noted.
+    func received(_ message: String) {
         if message.hasPrefix("{\"id\":") {
-            guard let reply = Self.parse(message), let id = reply["id"] as? Int, id >= Self.firstCall else { return false }
+            guard let reply = Self.parse(message), let id = reply["id"] as? Int else { return }
             let call = waiting.removeValue(forKey: id)
             if let error = reply["error"] as? [String: Any] {
                 call?.resume(throwing: AgentToolError(error["message"] as? String ?? "The page refused the call"))
@@ -88,15 +87,15 @@ final class AgentStitchSession {
                 nonisolated(unsafe) let result = reply["result"] as? [String: Any] ?? [:]
                 unsafe call?.resume(returning: result)
             }
-            return true
+            return
         }
         // The most frequent event, which only says the network is busy.
         if message.contains("\"method\":\"Network.dataReceived\"") {
             lastNetworkActivity = .now
-            return false
+            return
         }
         guard let event = Self.parse(message), let method = event["method"] as? String, let params = event["params"] as? [String: Any] else {
-            return false
+            return
         }
         switch method {
         case "Runtime.consoleAPICalled":
@@ -133,7 +132,6 @@ final class AgentStitchSession {
             }
         default: break
         }
-        return false
     }
 
     private func note(_ level: String, _ text: String) {

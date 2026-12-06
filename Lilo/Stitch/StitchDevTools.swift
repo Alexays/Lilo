@@ -19,6 +19,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     private static let preferencesKey = "StitchDevToolsPreferences"
 
     let page: StitchHostedPage
+    private(set) var session: StitchInspectorSession = 0
     /// The tab's view, which gives its frame to DevTools while docked and gets back the part the front end leaves it.
     private weak var view: NSView?
     let window: NSWindow
@@ -87,7 +88,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         highlight.isHidden = true
         page.highlight = highlight
         // A hosted page's replies and events come with its updates (`received`).
-        try page.addInspectorUser()
+        session = try page.openInspector()
 
         if isDocked { dock() } else { window.contentView = webView }
         window.title = "DevTools - \(title)"
@@ -124,7 +125,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         guard isOpen else { return }
         isOpen = false
         if isDocked { undock() }
-        page.removeInspectorUser()
+        page.closeInspector(session)
         highlight.removeFromSuperlayer()
         page.highlight = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "devtools")
@@ -197,7 +198,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     }
 
     private func send(_ message: String) {
-        do { try page.sendInspector(message) } catch { Self.logger.error("devtools send: \(String(describing: error), privacy: .public)") }
+        do { try page.sendInspector(session, message) } catch { Self.logger.error("devtools send: \(String(describing: error), privacy: .public)") }
     }
 
     /// A reply or event of the session, given to the front end in one batch after the call that brought it.

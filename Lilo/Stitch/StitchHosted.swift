@@ -684,18 +684,4 @@ struct StitchExtensionLoad: Equatable {
         let size: Int64
         let isUser: Bool
     }
-
-    /// The page's inspector session is shared by DevTools and an agent: it opens with the first and closes with the last.
-    private var inspectorUsers = 0
-
-    func addInspectorUser() throws {
-        if inspectorUsers == 0 { try openInspector() }
-        inspectorUsers += 1
-    }
-
-    func removeInspectorUser() {
-        guard inspectorUsers > 0 else { return }
-        inspectorUsers -= 1
-        if inspectorUsers == 0 { closeInspector() }
-    }
 }
