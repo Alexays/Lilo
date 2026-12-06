@@ -1,7 +1,8 @@
 //! The history file: pages, a sorted token index and the visits in one memory-mapped file, so a search reads
 //! only the index entries and pages it touches and the history never has to be resident.
 //!
-//! Layout, little endian: the header, the pages (48 bytes each, newest last visit first), the tokens sorted by
+//! Layout, little endian: the header, the pages (48 bytes each, newest last visit first), their indices sorted by
+//! page id (4 bytes each), the tokens sorted by
 //! text (16 bytes each), the postings (ascending page indices per token), the visits (16 bytes each, oldest
 //! first), the terminal names visits were opened from (8 bytes each), then the strings.
 
@@ -15,7 +16,7 @@ use memmap2::Mmap;
 use stitch_sdk::sync;
 
 const MAGIC: u32 = 0x4c48_4932; // "LHI2"
-/// Magic, page, token, posting, visit and name counts (u32), generation, next page id, strings length (u64).
+/// Magic, page, token, posting, visit and name counts (u32), last log held, next page id, strings length (u64).
 const HEADER: usize = 48;
 const PAGE: usize = 48;
 const TOKEN: usize = 16;
@@ -175,7 +176,7 @@ fn next_pair(run: &mut BufReader<Take<File>>) -> io::Result<Option<(String, u32)
 /// It streams: the sections whose size is known only at the end go to files beside it, appended once complete.
 pub fn write<'a>(
     path: &Path,
-    generation: u64,
+    last_log: u64,
     next_id: u64,
     pages: &'a [PageData],
     visits: &'a [VisitData],
@@ -225,6 +226,12 @@ pub fn write<'a>(
     spill(&mut pairs, &mut runs, &mut bounds)?;
     drop(pairs);
     drop(runs.finish()?);
+    let mut by_id: Vec<u32> = Vec::with_capacity(pages.len().next_power_of_two());
+    by_id.extend(0..len32(pages.len() as u64)?);
+    by_id.sort_unstable_by_key(|&index| pages[index as usize].id);
+    for index in by_id {
+        out.write(&index.to_le_bytes())?;
+    }
 
     let mut readers = Vec::with_capacity(bounds.len());
     let mut heap = BinaryHeap::new();
@@ -290,7 +297,7 @@ pub fn write<'a>(
     ] {
         header.extend_from_slice(&count.to_le_bytes());
     }
-    for word in [generation, next_id, strings_len] {
+    for word in [last_log, next_id, strings_len] {
         header.extend_from_slice(&word.to_le_bytes());
     }
     let mut file = out.finish()?;
@@ -359,7 +366,7 @@ impl Snapshot {
         let (pages, tokens, postings) =
             (u32_at(header, 4), usize_at(header, 8), usize_at(header, 12));
         let (visits, names) = (usize_at(header, 16), usize_at(header, 20));
-        let token_records = HEADER + pages as usize * PAGE;
+        let token_records = HEADER + pages as usize * (PAGE + 4);
         let posting_records = token_records + tokens * TOKEN;
         let visit_records = posting_records + postings * 4;
         let name_records = visit_records + visits * VISIT;
@@ -378,11 +385,6 @@ impl Snapshot {
 
     fn bytes(&self) -> &[u8] {
         self.map.as_deref().unwrap_or(&EMPTY)
-    }
-
-    /// The folds this file holds: every log numbered up to it.
-    pub fn generation(&self) -> u64 {
-        u64_at(self.bytes(), 24)
     }
 
     pub fn next_id(&self) -> u64 {
@@ -424,6 +426,22 @@ impl Snapshot {
             id: u64_at(bytes, record + 32),
             last_visited_ms: u64_at(bytes, record + 40).cast_signed(),
         }
+    }
+
+    /// The index of the page numbered `id`.
+    pub fn by_id(&self, id: u64) -> Option<u32> {
+        let table = HEADER + self.pages as usize * PAGE;
+        let at = |slot: u32| u32_at(self.bytes(), table + slot as usize * 4);
+        let (mut low, mut high) = (0, self.pages);
+        while low < high {
+            let mid = u32::midpoint(low, high);
+            match self.page(at(mid)).id.cmp(&id) {
+                std::cmp::Ordering::Less => low = mid + 1,
+                std::cmp::Ordering::Greater => high = mid,
+                std::cmp::Ordering::Equal => return Some(at(mid)),
+            }
+        }
+        None
     }
 
     pub fn visit(&self, index: usize) -> Visit<'_> {

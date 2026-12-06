@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
 
-use super::snapshot::{self, PageData, Snapshot, VisitData};
+use super::snapshot::{self, Page, PageData, Snapshot, VisitData};
 
 /// Pages kept: nothing else bounds the history over a profile's lifetime.
 pub const MAX_PAGES: usize = 50_000;
@@ -157,14 +157,29 @@ pub struct ImportedPage {
     pub visits: Vec<(i64, Option<String>)>,
 }
 
-/// A history file decoded for editing, then written as the next one.
+fn page_data(page: Page<'_>) -> PageData {
+    PageData {
+        id: page.id,
+        url: page.url.to_owned(),
+        title: page.title.to_owned(),
+        opened_from: page.opened_from.map(str::to_owned),
+        visit_count: page.visit_count,
+        last_visited_ms: page.last_visited_ms,
+    }
+}
+
+/// Runs decoded for editing, then written as one run.
 #[derive(Debug)]
 pub struct Build<'a> {
-    snapshot: &'a Snapshot,
+    /// The runs rewritten, newest first.
+    merged: Vec<&'a Snapshot>,
+    /// The older runs, left as they are, newest first: a page they hold comes in with its state, not its visits.
+    kept: Vec<&'a Snapshot>,
     pages: Vec<PageData>,
     visits: Vec<VisitData>,
     alive: Vec<bool>,
-    /// Pages the snapshot does not hold, by url.
+    by_id: HashMap<u64, u32>,
+    /// Pages the merged runs do not hold, by url.
     added: HashMap<String, u32>,
     next_id: u64,
 }
@@ -172,44 +187,83 @@ pub struct Build<'a> {
 impl<'a> Build<'a> {
     /// Room for `extra` more pages and visits. The system allocator keeps a freed large block resident until a
     /// request fits it, so the vectors of each fold take power-of-two sizes, which repeat, and never grow.
-    pub fn new(snapshot: &'a Snapshot, next_id: u64, extra: usize) -> Self {
-        let mut pages = Vec::with_capacity((snapshot.len() as usize + extra).next_power_of_two());
-        pages.extend((0..snapshot.len()).map(|index| {
-            let page = snapshot.page(index);
-            PageData {
-                id: page.id,
-                url: page.url.to_owned(),
-                title: page.title.to_owned(),
-                opened_from: page.opened_from.map(str::to_owned),
-                visit_count: page.visit_count,
-                last_visited_ms: page.last_visited_ms,
+    pub fn new(
+        merged: Vec<&'a Snapshot>,
+        kept: Vec<&'a Snapshot>,
+        next_id: u64,
+        extra: usize,
+    ) -> Self {
+        let page_count: usize = merged.iter().map(|run| run.len() as usize).sum();
+        let visit_count: usize = merged.iter().map(|run| run.visit_count()).sum();
+        let mut pages = Vec::with_capacity((page_count + extra).next_power_of_two());
+        let mut by_id = HashMap::with_capacity(page_count + extra);
+        // Newest first: a page's newest version, which shadows the older ones, is the one kept.
+        for run in &merged {
+            for index in 0..run.len() {
+                let page = run.page(index);
+                if let std::collections::hash_map::Entry::Vacant(slot) = by_id.entry(page.id) {
+                    slot.insert(pages.len() as u32);
+                    pages.push(page_data(page));
+                }
             }
-        }));
-        let mut visits = Vec::with_capacity((snapshot.visit_count() + extra).next_power_of_two());
-        visits.extend((0..snapshot.visit_count()).map(|index| {
-            let visit = snapshot.visit(index);
-            VisitData {
-                page: visit.page,
-                at_ms: visit.at_ms,
-                opened_from: visit.opened_from.map(str::to_owned),
-            }
-        }));
+        }
+        let mut visits = Vec::with_capacity((visit_count + extra).next_power_of_two());
+        for run in &merged {
+            visits.extend((0..run.visit_count()).map(|index| {
+                let visit = run.visit(index);
+                VisitData {
+                    page: by_id[&run.page(visit.page).id],
+                    at_ms: visit.at_ms,
+                    opened_from: visit.opened_from.map(str::to_owned),
+                }
+            }));
+        }
         let mut alive = Vec::with_capacity(pages.capacity());
         alive.resize(pages.len(), true);
+        let next_id = merged
+            .iter()
+            .chain(&kept)
+            .map(|run| run.next_id())
+            .fold(next_id, u64::max);
         Self {
-            snapshot,
+            merged,
+            kept,
             alive,
             pages,
             visits,
-            added: HashMap::new(),
-            next_id: next_id.max(snapshot.next_id()),
+            by_id,
+            added: HashMap::with_capacity(extra),
+            next_id,
         }
     }
 
-    fn find(&self, url: &str) -> Option<u32> {
-        self.snapshot
-            .find(url)
-            .or_else(|| self.added.get(url).copied())
+    /// The page numbered `id`, taken in from the kept runs if only they hold it.
+    fn find_id(&mut self, id: u64) -> Option<u32> {
+        if let Some(&index) = self.by_id.get(&id) {
+            return Some(index);
+        }
+        let page = self
+            .kept
+            .iter()
+            .find_map(|run| run.by_id(id).map(|index| run.page(index)))?;
+        let index = self.pages.len() as u32;
+        self.added.insert(page.url.to_owned(), index);
+        self.by_id.insert(id, index);
+        self.pages.push(page_data(page));
+        self.alive.push(true);
+        Some(index)
+    }
+
+    fn find(&mut self, url: &str) -> Option<u32> {
+        if let Some(&index) = self.added.get(url) {
+            return Some(index);
+        }
+        let id = self
+            .merged
+            .iter()
+            .chain(&self.kept)
+            .find_map(|run| run.find(url).map(|index| run.page(index).id))?;
+        self.find_id(id)
     }
 
     fn add_page(&mut self, id: u64, url: &str, at_ms: i64) -> u32 {
@@ -224,6 +278,7 @@ impl<'a> Build<'a> {
         });
         self.alive.push(true);
         self.added.insert(url.to_owned(), index);
+        self.by_id.insert(id, index);
         self.next_id = self.next_id.max(id + 1);
         index
     }
@@ -237,9 +292,10 @@ impl<'a> Build<'a> {
                 at_ms,
                 opened_from,
             } => {
-                let index = self
-                    .find(url)
-                    .unwrap_or_else(|| self.add_page(*id, url, *at_ms));
+                let index = match self.find_id(*id) {
+                    Some(index) => index,
+                    None => self.add_page(*id, url, *at_ms),
+                };
                 let page = &mut self.pages[index as usize];
                 page.visit_count += 1;
                 page.last_visited_ms = page.last_visited_ms.max(*at_ms);
@@ -273,9 +329,10 @@ impl<'a> Build<'a> {
         let mut known: HashSet<(u32, i64)> =
             self.visits.iter().map(|v| (v.page, v.at_ms)).collect();
         for imported in pages {
-            let index = self.find(&imported.url).unwrap_or_else(|| {
-                self.add_page(self.next_id, &imported.url, imported.last_visited_ms)
-            });
+            let index = match self.find(&imported.url) {
+                Some(index) => index,
+                None => self.add_page(self.next_id, &imported.url, imported.last_visited_ms),
+            };
             let page = &mut self.pages[index as usize];
             page.visit_count = page.visit_count.max(imported.visit_count.max(1));
             page.last_visited_ms = page.last_visited_ms.max(imported.last_visited_ms);
@@ -357,8 +414,10 @@ impl<'a> Build<'a> {
         urls
     }
 
-    /// Applies the caps, then writes the next history file as `generation`.
-    pub fn write(mut self, path: &Path, generation: u64) -> io::Result<()> {
+    /// Applies the caps when every run is folded, then writes the run holding logs up to `last_log`.
+    pub fn write(mut self, path: &Path, last_log: u64) -> io::Result<()> {
+        // Only a fold of every run applies the caps.
+        let full = self.kept.is_empty();
         let mut lasts: Vec<i64> = Vec::with_capacity(self.pages.capacity());
         lasts.extend(
             self.pages
@@ -367,7 +426,7 @@ impl<'a> Build<'a> {
                 .filter(|(_, alive)| **alive)
                 .map(|(page, _)| page.last_visited_ms),
         );
-        if lasts.len() > MAX_PAGES {
+        if full && lasts.len() > MAX_PAGES {
             let cutoff = *lasts
                 .select_nth_unstable_by(MAX_PAGES - 1, |a, b| b.cmp(a))
                 .1;
@@ -377,7 +436,7 @@ impl<'a> Build<'a> {
         }
         let alive = &mut self.alive;
         self.visits.retain(|visit| alive[visit.page as usize]);
-        if self.visits.len() > MAX_VISITS {
+        if full && self.visits.len() > MAX_VISITS {
             let mut ats: Vec<i64> = Vec::with_capacity(self.visits.capacity());
             ats.extend(self.visits.iter().map(|v| v.at_ms));
             let cutoff = *ats
@@ -424,6 +483,6 @@ impl<'a> Build<'a> {
         // Unstable: a stable sort allocates a buffer of half the journal.
         self.visits
             .sort_unstable_by_key(|visit| (visit.at_ms, visit.page));
-        snapshot::write(path, generation, self.next_id, &pages, &self.visits)
+        snapshot::write(path, last_log, self.next_id, &pages, &self.visits)
     }
 }

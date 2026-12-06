@@ -1,9 +1,10 @@
-//! Browsing history: a memory-mapped file of pages, a token index and visits, plus the changes since it was
-//! written, logged and held in memory. Visits fold into the next file on a background thread once enough pile
-//! up; deletions and imports fold at once. Nothing runs between calls.
+//! Browsing history: memory-mapped runs, each holding pages, a token index and visits, plus the changes since the
+//! newest one, logged and held in memory. Every `FOLD_AT` changes fold on a background thread into a new run, merged
+//! with the newer runs up to twice its size, LSM style: a fold rewrites a tier, never the history. A fold that passes
+//! the caps' slack merges every run and evicts; so do deletions and imports, at once. Nothing runs between calls.
 //!
-//! Log `history-N.log` holds changes after the file of generation N - 1; a file of generation G holds every log
-//! up to G, so opening replays only the logs above it.
+//! Run `history-A-B.run` holds logs A to B, and log `history-N.log` the changes in between. Opening keeps the widest
+//! runs, drops the runs and logs they hold, and replays the logs above them.
 
 mod build;
 mod snapshot;
@@ -21,7 +22,6 @@ pub use build::{ImportedPage, MAX_PAGES, MAX_VISITS};
 pub use snapshot::site_host;
 use snapshot::{Page, Snapshot, tokens};
 
-const FILE: &str = "history";
 /// Changes that start a background fold: every search scans those still in memory.
 const FOLD_AT: usize = 1024;
 const HOUR_MS: i64 = 3_600_000;
@@ -94,38 +94,66 @@ pub struct Sidebar {
     pub terminals: Vec<(String, u32)>,
 }
 
+/// A page of a run, maybe one a newer run or the changes hold a later state of, or of the changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum PageRef {
-    Snapshot(u32),
+    Run(usize, u32),
     Recent(usize),
+}
+
+/// A run file. A page a newer run also holds has its state there, and its visits split between them.
+#[derive(Debug, Clone)]
+struct Run {
+    file: Arc<Snapshot>,
+    first: u64,
+    last: u64,
+    /// The pages a newer run holds.
+    shadowed: Vec<bool>,
+}
+
+/// Marks in `older` the pages `newer` holds.
+fn shadow(older: &mut [Run], newer: &Snapshot) {
+    for index in 0..newer.len() {
+        let id = newer.page(index).id;
+        for run in &mut *older {
+            if let Some(page) = run.file.by_id(id) {
+                run.shadowed[page as usize] = true;
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
 struct RecentPage {
-    snapshot: Option<u32>,
+    /// Whether a run holds the page.
+    stored: bool,
     entry: Entry,
-    tokens: Vec<String>,
+    /// The tokens of its URL and title, space separated.
+    tokens: String,
 }
 
-/// The pages the changes since the file touch, merged with what the file holds of them, and their visits.
+/// The pages the changes since the runs touch, merged with what the runs hold of them, and their visits.
 #[derive(Debug, Default)]
 struct Recent {
     pages: Vec<RecentPage>,
     by_url: HashMap<String, usize>,
-    by_snapshot: HashMap<u32, usize>,
+    by_id: HashMap<u64, usize>,
     /// Oldest first: page, time, terminal.
     visits: Vec<(usize, i64, Option<String>)>,
 }
 
 impl Recent {
-    /// The page `url` names, taken from the file if it holds it; a new page numbered `new_id` otherwise, none without one.
-    fn page(&mut self, snapshot: &Snapshot, url: &str, new_id: Option<u64>) -> Option<usize> {
+    /// The page `url` names, taken from the runs if they hold it; a new page numbered `new_id` otherwise, none without one.
+    fn page(&mut self, runs: &[Run], url: &str, new_id: Option<u64>) -> Option<usize> {
         if let Some(&index) = self.by_url.get(url) {
             return Some(index);
         }
-        let stored = snapshot.find(url);
+        let stored = runs
+            .iter()
+            .rev()
+            .find_map(|run| run.file.find(url).map(|index| run.file.page(index)));
         let entry = match stored {
-            Some(index) => Entry::from(snapshot.page(index)),
+            Some(page) => Entry::from(page),
             None => Entry {
                 id: new_id?,
                 url: url.to_owned(),
@@ -137,15 +165,13 @@ impl Recent {
             },
         };
         let index = self.pages.len();
+        self.by_url.insert(url.to_owned(), index);
+        self.by_id.insert(entry.id, index);
         self.pages.push(RecentPage {
-            snapshot: stored,
-            tokens: tokens(&entry.url).chain(tokens(&entry.title)).collect(),
+            stored: stored.is_some(),
+            tokens: page_tokens(&entry),
             entry,
         });
-        self.by_url.insert(url.to_owned(), index);
-        if let Some(stored) = stored {
-            self.by_snapshot.insert(stored, index);
-        }
         Some(index)
     }
 
@@ -170,27 +196,38 @@ impl Recent {
         };
         if !title.is_empty() && *title != page.entry.title {
             page.entry.title.clone_from(title);
-            page.tokens = tokens(&page.entry.url)
-                .chain(tokens(&page.entry.title))
-                .collect();
+            page.tokens = page_tokens(&page.entry);
         }
     }
 
-    fn replay(&mut self, snapshot: &Snapshot, change: &Change) {
+    fn replay(&mut self, runs: &[Run], change: &Change) {
         let new_id = match change {
             Change::Visit { id, .. } => Some(*id),
             Change::Title { .. } => None,
         };
-        if let Some(index) = self.page(snapshot, change.url(), new_id) {
+        if let Some(index) = self.page(runs, change.url(), new_id) {
             self.apply(index, change);
         }
     }
 }
 
-fn matches_terms(tokens: &[String], terms: &[String]) -> bool {
-    terms
-        .iter()
-        .all(|term| tokens.iter().any(|token| token.starts_with(term.as_str())))
+fn page_tokens(entry: &Entry) -> String {
+    let mut all = String::new();
+    for token in tokens(&entry.url).chain(tokens(&entry.title)) {
+        if !all.is_empty() {
+            all.push(' ');
+        }
+        all.push_str(&token);
+    }
+    all
+}
+
+fn matches_terms(tokens: &str, terms: &[String]) -> bool {
+    terms.iter().all(|term| {
+        tokens
+            .split(' ')
+            .any(|token| token.starts_with(term.as_str()))
+    })
 }
 
 /// Sorts `items` by `order` and keeps the first `limit`, without sorting the rest.
@@ -204,6 +241,10 @@ fn top<T>(items: &mut Vec<T>, limit: usize, order: impl Fn(&T, &T) -> Ordering +
 
 fn log_path(dir: &Path, number: u64) -> PathBuf {
     dir.join(format!("history-{number}.log"))
+}
+
+fn run_path(dir: &Path, first: u64, last: u64) -> PathBuf {
+    dir.join(format!("history-{first}-{last}.run"))
 }
 
 fn open_log(dir: &Path, number: u64) -> io::Result<File> {
@@ -220,26 +261,47 @@ fn remove(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Writes the file of `generation` from `snapshot` as `edit` leaves it, drops the logs it holds, and opens it.
+/// Merges `runs[from..]`, as `edit` leaves them, into one run holding the logs up to `last_log`, drops the runs and
+/// logs it holds, and returns the runs after it. Only a merge of every run applies the caps.
 fn fold<R>(
     dir: &Path,
-    extra: usize,
-    snapshot: &Snapshot,
-    generation: u64,
+    mut runs: Vec<Run>,
+    from: usize,
+    last_log: u64,
     next_id: u64,
+    extra: usize,
     edit: impl FnOnce(&mut Build<'_>) -> R,
-) -> io::Result<(Snapshot, R)> {
+) -> io::Result<(Vec<Run>, R)> {
     #[cfg(test)]
     let _gate = tests::FOLD_GATE
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut build = Build::new(snapshot, next_id, extra);
-    let result = edit(&mut build);
-    build.write(&dir.join(FILE), generation)?;
-    for number in snapshot.generation() + 1..=generation {
+    let folded = runs.last().map_or(0, |run| run.last);
+    let first = runs.get(from).map_or(folded + 1, |run| run.first);
+    let path = run_path(dir, first, last_log);
+    let result = {
+        let merged = runs[from..].iter().rev().map(|run| &*run.file).collect();
+        let kept = runs[..from].iter().rev().map(|run| &*run.file).collect();
+        let mut build = Build::new(merged, kept, next_id, extra);
+        let result = edit(&mut build);
+        build.write(&path, last_log)?;
+        result
+    };
+    for run in runs.drain(from..) {
+        remove(&run_path(dir, run.first, run.last))?;
+    }
+    for number in folded + 1..=last_log {
         remove(&log_path(dir, number))?;
     }
-    Ok((Snapshot::open(&dir.join(FILE))?, result))
+    let file = Snapshot::open(&path)?;
+    shadow(&mut runs, &file);
+    runs.push(Run {
+        shadowed: vec![false; file.len() as usize],
+        file: Arc::new(file),
+        first,
+        last: last_log,
+    });
+    Ok((runs, result))
 }
 
 /// The start of the local day holding `ms`, in the system's time zone.
@@ -258,24 +320,30 @@ pub fn local_day_start(ms: i64) -> i64 {
     if start == -1 { ms } else { start * 1000 }
 }
 
+/// A background fold and the changes it holds.
+type Fold = (JoinHandle<io::Result<Vec<Run>>>, Arc<Vec<Change>>);
+
 #[derive(Debug)]
 pub struct History {
     dir: PathBuf,
-    snapshot: Arc<Snapshot>,
-    /// Every change the file does not hold yet, oldest first, each also in a log.
+    /// Oldest first.
+    runs: Vec<Run>,
+    /// Every change the runs and a running fold do not hold yet, oldest first, each also in a log.
     changes: Vec<Change>,
     recent: Recent,
     log: File,
     log_number: u64,
     next_id: u64,
-    /// The background fold and how many of `changes` it holds.
-    fold: Option<(JoinHandle<io::Result<Snapshot>>, usize)>,
+    fold: Option<Fold>,
+    /// The bytes of each run a fold wrote.
+    #[cfg(test)]
+    written: Vec<u64>,
 }
 
 impl Drop for History {
     fn drop(&mut self) {
         if let Some((thread, _)) = self.fold.take() {
-            // Its file is complete or not written at all; either way the logs still hold its changes.
+            // Its run is complete or not written at all; either way the logs still hold its changes.
             let _ = thread.join();
         }
     }
@@ -283,30 +351,66 @@ impl Drop for History {
 
 impl History {
     pub fn open(dir: &Path) -> io::Result<Self> {
-        let snapshot = Snapshot::open(&dir.join(FILE))?;
-        let generation = snapshot.generation();
         let mut numbers = Vec::new();
+        let mut ranges = Vec::new();
         for entry in std::fs::read_dir(dir)? {
             let name = entry?.file_name();
+            let Some(name) = name.to_str().and_then(|name| name.strip_prefix("history-")) else {
+                continue;
+            };
             if let Some(number) = name
-                .to_str()
-                .and_then(|name| name.strip_prefix("history-"))
-                .and_then(|name| name.strip_suffix(".log"))
+                .strip_suffix(".log")
                 .and_then(|number| number.parse::<u64>().ok())
             {
                 numbers.push(number);
+            } else if let Some(range) = name
+                .strip_suffix(".run")
+                .and_then(|range| range.split_once('-'))
+                .and_then(|(first, last)| {
+                    Some((first.parse::<u64>().ok()?, last.parse::<u64>().ok()?))
+                })
+            {
+                ranges.push(range);
+            } else if [".part", ".runs", ".postings", ".strings"]
+                .iter()
+                .any(|spill| name.ends_with(spill))
+            {
+                // Left by a fold a crash cut short.
+                remove(&dir.join(format!("history-{name}")))?;
             }
         }
+        // A crash between a fold's write and its cleanup leaves the runs it merged inside the one it wrote.
+        ranges.sort_unstable_by_key(|&(first, last)| (first, std::cmp::Reverse(last)));
+        let mut runs: Vec<Run> = Vec::new();
+        for (first, last) in ranges {
+            let path = run_path(dir, first, last);
+            if runs.last().is_some_and(|run| last <= run.last) {
+                remove(&path)?;
+                continue;
+            }
+            let file = Snapshot::open(&path)?;
+            runs.push(Run {
+                shadowed: vec![false; file.len() as usize],
+                file: Arc::new(file),
+                first,
+                last,
+            });
+        }
+        for newer in 1..runs.len() {
+            let (older, newer) = runs.split_at_mut(newer);
+            shadow(older, &newer[0].file);
+        }
+        let folded = runs.last().map_or(0, |run| run.last);
         numbers.sort_unstable();
         let log_number = numbers
             .last()
             .copied()
-            .filter(|&number| number > generation)
-            .unwrap_or(generation + 1);
+            .filter(|&number| number > folded)
+            .unwrap_or(folded + 1);
         let mut changes = Vec::new();
         for number in numbers {
             let path = log_path(dir, number);
-            if number <= generation {
+            if number <= folded {
                 remove(&path)?;
                 continue;
             }
@@ -327,21 +431,29 @@ impl History {
                 Change::Visit { id, .. } => Some(id + 1),
                 Change::Title { .. } => None,
             })
-            .fold(snapshot.next_id().max(1), u64::max);
+            .chain(runs.iter().map(|run| run.file.next_id()))
+            .fold(1, u64::max);
         let mut recent = Recent::default();
         for change in &changes {
-            recent.replay(&snapshot, change);
+            recent.replay(&runs, change);
         }
-        Ok(Self {
+        let mut history = Self {
             log: open_log(dir, log_number)?,
             dir: dir.to_owned(),
-            snapshot: Arc::new(snapshot),
+            runs,
             changes,
             recent,
             log_number,
             next_id,
             fold: None,
-        })
+            #[cfg(test)]
+            written: Vec::new(),
+        };
+        // The logs a burst left would otherwise wait for the next visit, and every search scans them.
+        if history.changes.len() >= FOLD_AT {
+            history.start_fold()?;
+        }
+        Ok(history)
     }
 
     /// Takes in a finished background fold; with `wait`, waits for one still running.
@@ -354,22 +466,41 @@ impl History {
         {
             return Ok(());
         }
-        let Some((thread, folded)) = self.fold.take() else {
+        let Some((thread, batch)) = self.fold.take() else {
             return Ok(());
         };
-        let snapshot = thread
+        match thread
             .join()
-            .map_err(|_| io::Error::other("the history fold panicked"))??;
-        self.install(snapshot, folded);
-        Ok(())
+            .unwrap_or_else(|_| Err(io::Error::other("the history fold panicked")))
+        {
+            Ok(runs) => {
+                self.install(runs);
+                Ok(())
+            }
+            Err(error) => {
+                // The next fold takes them in.
+                let mut changes = Arc::unwrap_or_clone(batch);
+                changes.append(&mut self.changes);
+                self.changes = changes;
+                Err(error)
+            }
+        }
     }
 
-    fn install(&mut self, snapshot: Snapshot, folded: usize) {
-        self.snapshot = Arc::new(snapshot);
-        self.changes.drain(..folded);
+    /// Takes in the runs a fold wrote, which hold every change but `changes`.
+    fn install(&mut self, runs: Vec<Run>) {
+        #[cfg(test)]
+        self.written
+            .extend(runs.last().map(|run| run.file.file_len()));
+        self.runs = runs;
+        // An import numbers the pages it adds.
+        self.next_id = self
+            .runs
+            .last()
+            .map_or(self.next_id, |run| run.file.next_id().max(self.next_id));
         self.recent = Recent::default();
         for change in &self.changes {
-            self.recent.replay(&self.snapshot, change);
+            self.recent.replay(&self.runs, change);
         }
     }
 
@@ -385,54 +516,75 @@ impl History {
         change.encode(&mut record);
         self.changes.push(change);
         self.log.write_all(&record)?;
-        if self.changes.len() < FOLD_AT {
-            return Ok(());
-        }
         // A visit never waits: the changes queued while a fold runs all go to the next one.
         if self.changes.len() < FOLD_AT || self.fold.is_some() {
             return Ok(());
         }
-        let generation = self.rotate()?;
-        let (dir, snapshot, changes) = (
+        self.start_fold()
+    }
+
+    /// Folds the changes on a background thread, merged with the newer runs up to twice the size of what merges into
+    /// them, so a record is rewritten a logarithmic number of times. Only a merge of every run applies the caps, so one
+    /// is forced once the history passes them by a quarter.
+    fn start_fold(&mut self) -> io::Result<()> {
+        let size = |run: &Run| run.file.len() as usize + run.file.visit_count();
+        let mut merged = 2 * self.changes.len();
+        let mut from = self.runs.len();
+        while from > 0 && size(&self.runs[from - 1]) <= 2 * merged {
+            from -= 1;
+            merged += size(&self.runs[from]);
+        }
+        let pages = self
+            .runs
+            .iter()
+            .flat_map(|run| &run.shadowed)
+            .filter(|shadowed| !**shadowed)
+            .count()
+            + self.recent.pages.iter().filter(|page| !page.stored).count();
+        let visits = self
+            .runs
+            .iter()
+            .map(|run| run.file.visit_count())
+            .sum::<usize>()
+            + self.recent.visits.len();
+        if pages > MAX_PAGES + MAX_PAGES / 4 || visits > MAX_VISITS + MAX_VISITS / 4 {
+            from = 0;
+        }
+        let last_log = self.rotate()?;
+        let changes = Arc::new(std::mem::take(&mut self.changes));
+        let (dir, runs, batch, next_id) = (
             self.dir.clone(),
-            Arc::clone(&self.snapshot),
-            self.changes.clone(),
+            self.runs.clone(),
+            Arc::clone(&changes),
+            self.next_id,
         );
-        let next_id = self.next_id;
-        let folded = changes.len();
         let thread = std::thread::Builder::new()
             .name("lilo-history".into())
             .spawn(move || {
-                fold(
-                    &dir,
-                    changes.len(),
-                    &snapshot,
-                    generation,
-                    next_id,
-                    |build| {
-                        for change in &changes {
-                            build.apply(change);
-                        }
-                    },
-                )
-                .map(|(snapshot, ())| snapshot)
+                fold(&dir, runs, from, last_log, next_id, batch.len(), |build| {
+                    for change in batch.iter() {
+                        build.apply(change);
+                    }
+                })
+                .map(|(runs, ())| runs)
             })?;
-        self.fold = Some((thread, folded));
+        self.fold = Some((thread, changes));
         Ok(())
     }
 
-    /// Folds every change, then `edit`, into the next file now.
+    /// Merges every run and change, then `edit`, into one run now.
     fn fold_now<R>(&mut self, edit: impl FnOnce(&mut Build<'_>) -> R) -> io::Result<R> {
         // A background fold that failed left its changes here, which this fold takes in.
         let _ = self.settle(true);
-        let generation = self.rotate()?;
+        let last_log = self.rotate()?;
         let changes = &self.changes;
-        let (snapshot, result) = fold(
+        let (runs, result) = fold(
             &self.dir,
-            changes.len(),
-            &self.snapshot,
-            generation,
+            self.runs.clone(),
+            0,
+            last_log,
             self.next_id,
+            changes.len(),
             |build| {
                 for change in changes {
                     build.apply(change);
@@ -440,8 +592,8 @@ impl History {
                 edit(build)
             },
         )?;
-        let folded = self.changes.len();
-        self.install(snapshot, folded);
+        self.changes.clear();
+        self.install(runs);
         Ok(result)
     }
 
@@ -461,7 +613,7 @@ impl History {
         let _ = self.settle(false);
         let index = self
             .recent
-            .page(&self.snapshot, url, Some(self.next_id))
+            .page(&self.runs, url, Some(self.next_id))
             .expect("a new id makes a page");
         let id = self.recent.pages[index].entry.id;
         if id == self.next_id {
@@ -487,7 +639,7 @@ impl History {
             return Ok(());
         }
         let _ = self.settle(false);
-        let Some(index) = self.recent.page(&self.snapshot, url, None) else {
+        let Some(index) = self.recent.page(&self.runs, url, None) else {
             return Ok(());
         };
         if self.recent.pages[index].entry.title == title {
@@ -506,20 +658,43 @@ impl History {
         self.fold_now(|build| build.import(pages))
     }
 
-    fn overlaid(&self, index: u32) -> bool {
-        !self.recent.by_snapshot.is_empty() && self.recent.by_snapshot.contains_key(&index)
+    /// Whether the page at `index` of `run` is its current state: neither a newer run nor the changes hold it.
+    fn live(&self, run: &Run, index: u32) -> bool {
+        !run.shadowed[index as usize]
+            && (self.recent.by_id.is_empty()
+                || !self.recent.by_id.contains_key(&run.file.page(index).id))
     }
 
-    fn reference(&self, index: u32) -> PageRef {
-        match self.recent.by_snapshot.get(&index) {
-            Some(&recent) => PageRef::Recent(recent),
-            None => PageRef::Snapshot(index),
+    /// The current state of `page`.
+    fn current(&self, page: PageRef) -> PageRef {
+        let PageRef::Run(run, index) = page else {
+            return page;
+        };
+        let shadowed = self.runs[run].shadowed[index as usize];
+        if !shadowed && self.recent.by_id.is_empty() {
+            return page;
         }
+        let id = self.runs[run].file.page(index).id;
+        if let Some(&recent) = self.recent.by_id.get(&id) {
+            return PageRef::Recent(recent);
+        }
+        if !shadowed {
+            return page;
+        }
+        (run + 1..self.runs.len())
+            .rev()
+            .find_map(|newer| {
+                self.runs[newer]
+                    .file
+                    .by_id(id)
+                    .map(|index| PageRef::Run(newer, index))
+            })
+            .unwrap_or(page)
     }
 
     fn view(&self, page: PageRef) -> Page<'_> {
         match page {
-            PageRef::Snapshot(index) => self.snapshot.page(index),
+            PageRef::Run(run, index) => self.runs[run].file.page(index),
             PageRef::Recent(index) => {
                 let entry = &self.recent.pages[index].entry;
                 Page {
@@ -560,19 +735,20 @@ impl History {
         let order = |a: &(f64, i64, PageRef), b: &(f64, i64, PageRef)| {
             b.0.total_cmp(&a.0).then(b.1.cmp(&a.1))
         };
-        let mut ranked: Vec<(f64, i64, PageRef)> = self
-            .snapshot
-            .matching(&terms)
-            .into_iter()
-            .map(|index| rank(self.snapshot.page(index), PageRef::Snapshot(index)))
-            .collect();
-        // Pages changed since the file rank from their merged state below: the best `limit` of the others
-        // are among the best `limit` plus as many as those.
-        top(&mut ranked, limit + self.recent.by_snapshot.len(), order);
-        ranked.retain(|(_, _, page)| match page {
-            PageRef::Snapshot(index) => !self.overlaid(*index),
-            PageRef::Recent(_) => true,
-        });
+        let mut ranked: Vec<(f64, i64, PageRef)> = Vec::new();
+        for (at, run) in self.runs.iter().enumerate() {
+            ranked.extend(
+                run.file
+                    .matching(&terms)
+                    .into_iter()
+                    .filter(|&index| !run.shadowed[index as usize])
+                    .map(|index| rank(run.file.page(index), PageRef::Run(at, index))),
+            );
+        }
+        // Pages the changes hold rank from their merged state below: the best `limit` of the others are among the
+        // best `limit` plus as many as those.
+        top(&mut ranked, limit + self.recent.pages.len(), order);
+        ranked.retain(|(_, _, page)| !self.recent.by_id.contains_key(&self.view(*page).id));
         for (index, page) in self.recent.pages.iter().enumerate() {
             if matches_terms(&page.tokens, &terms) {
                 ranked.push(rank(
@@ -591,11 +767,15 @@ impl History {
     /// The most recently visited pages, newest first.
     pub fn recent_entries(&mut self, limit: usize) -> Vec<Entry> {
         let _ = self.settle(false);
-        let mut entries: Vec<Entry> = (0..self.snapshot.len())
-            .filter(|&index| !self.overlaid(index))
-            .take(limit)
-            .map(|index| self.snapshot.page(index).into())
-            .collect();
+        let mut entries: Vec<Entry> = Vec::new();
+        for run in &self.runs {
+            entries.extend(
+                (0..run.file.len())
+                    .filter(|&index| self.live(run, index))
+                    .take(limit)
+                    .map(|index| run.file.page(index).into()),
+            );
+        }
         entries.extend(self.recent.pages.iter().map(|page| page.entry.clone()));
         top(&mut entries, limit, |a, b| {
             b.last_visited_ms
@@ -617,26 +797,26 @@ impl History {
         let _ = self.settle(false);
         let terms: Vec<String> = tokens(text).collect();
         let in_range = |last: i64| last >= start_ms && last <= end_ms;
-        let stored: Vec<u32> = if terms.is_empty() {
-            (self.snapshot.first_page_at_or_before(end_ms)..self.snapshot.len())
-                .take_while(|&index| self.snapshot.page(index).last_visited_ms >= start_ms)
-                .filter(|&index| !self.overlaid(index))
-                .take(limit)
-                .collect()
-        } else {
-            self.snapshot
-                .matching(&terms)
-                .into_iter()
-                .filter(|&index| {
-                    !self.overlaid(index) && in_range(self.snapshot.page(index).last_visited_ms)
-                })
-                .take(limit)
-                .collect()
-        };
-        let mut entries: Vec<Entry> = stored
-            .into_iter()
-            .map(|index| self.snapshot.page(index).into())
-            .collect();
+        let mut entries: Vec<Entry> = Vec::new();
+        for run in &self.runs {
+            let file = &run.file;
+            let stored: Vec<u32> = if terms.is_empty() {
+                (file.first_page_at_or_before(end_ms)..file.len())
+                    .take_while(|&index| file.page(index).last_visited_ms >= start_ms)
+                    .filter(|&index| self.live(run, index))
+                    .take(limit)
+                    .collect()
+            } else {
+                file.matching(&terms)
+                    .into_iter()
+                    .filter(|&index| {
+                        self.live(run, index) && in_range(file.page(index).last_visited_ms)
+                    })
+                    .take(limit)
+                    .collect()
+            };
+            entries.extend(stored.into_iter().map(|index| file.page(index).into()));
+        }
         entries.extend(
             self.recent
                 .pages
@@ -658,9 +838,16 @@ impl History {
     /// The most visited pages first, the most recent among equals (`chrome.topSites`).
     pub fn top_visited(&mut self, limit: usize) -> Vec<Entry> {
         let _ = self.settle(false);
-        let mut ranked: Vec<(u32, i64, PageRef)> = (0..self.snapshot.len())
-            .filter(|&index| !self.overlaid(index))
-            .map(PageRef::Snapshot)
+        let this = &*self;
+        let mut ranked: Vec<(u32, i64, PageRef)> = this
+            .runs
+            .iter()
+            .enumerate()
+            .flat_map(|(at, run)| {
+                (0..run.file.len())
+                    .filter(move |&index| this.live(run, index))
+                    .map(move |index| PageRef::Run(at, index))
+            })
             .chain((0..self.recent.pages.len()).map(PageRef::Recent))
             .map(|at| {
                 let page = self.view(at);
@@ -677,7 +864,13 @@ impl History {
     fn find(&self, url: &str) -> Option<PageRef> {
         match self.recent.by_url.get(url) {
             Some(&index) => Some(PageRef::Recent(index)),
-            None => self.snapshot.find(url).map(PageRef::Snapshot),
+            // The newest run holding the page holds its current state.
+            None => self
+                .runs
+                .iter()
+                .enumerate()
+                .rev()
+                .find_map(|(at, run)| run.file.find(url).map(|index| PageRef::Run(at, index))),
         }
     }
 
@@ -694,24 +887,27 @@ impl History {
             .pages
             .iter()
             .any(|page| page.entry.url.starts_with(&site))
-            || self
-                .snapshot
-                .holding(&site)
-                .into_iter()
-                .any(|index| self.snapshot.page(index).url.starts_with(&site))
+            || self.runs.iter().any(|run| {
+                run.file
+                    .holding(&site)
+                    .into_iter()
+                    .any(|index| run.file.page(index).url.starts_with(&site))
+            })
     }
 
     /// The times of every visit to `url`, oldest first (`chrome.history.getVisits`).
     pub fn visits(&mut self, url: &str) -> Vec<i64> {
         let _ = self.settle(false);
         let mut times = Vec::new();
-        if let Some(stored) = self.snapshot.find(url) {
-            times.extend(
-                (0..self.snapshot.visit_count())
-                    .map(|index| self.snapshot.visit(index))
-                    .filter(|visit| visit.page == stored)
-                    .map(|visit| visit.at_ms),
-            );
+        for run in &self.runs {
+            if let Some(stored) = run.file.find(url) {
+                times.extend(
+                    (0..run.file.visit_count())
+                        .map(|index| run.file.visit(index))
+                        .filter(|visit| visit.page == stored)
+                        .map(|visit| visit.at_ms),
+                );
+            }
         }
         if let Some(&page) = self.recent.by_url.get(url) {
             times.extend(
@@ -726,20 +922,24 @@ impl History {
         times
     }
 
-    /// Calls `visit` with each visit before `before`, newest first, until it returns false.
+    /// Calls `visit` with each visit before `before`, newest first, until it returns false. The page is the state the
+    /// visit's run holds, which `current` brings up to date.
     fn walk_visits<'a>(
         &'a self,
         before: Option<i64>,
         mut visit: impl FnMut(PageRef, i64, Option<&'a str>) -> bool,
     ) {
-        let end = before.map_or_else(
-            || self.snapshot.visit_count(),
-            |before| self.snapshot.first_visit_at_or_after(before),
-        );
-        let mut stored = (0..end)
-            .rev()
-            .map(|index| self.snapshot.visit(index))
-            .peekable();
+        // Per run, the visits left to walk.
+        let mut ends: Vec<usize> = self
+            .runs
+            .iter()
+            .map(|run| {
+                before.map_or_else(
+                    || run.file.visit_count(),
+                    |before| run.file.first_visit_at_or_after(before),
+                )
+            })
+            .collect();
         // Recorded in call order, which a clock change or an import of older visits can leave unsorted.
         let mut recent: Vec<&(usize, i64, Option<String>)> = self
             .recent
@@ -750,19 +950,27 @@ impl History {
         recent.sort_by_key(|visit| std::cmp::Reverse(visit.1));
         let mut recent = recent.into_iter().peekable();
         loop {
-            let from_recent = match (stored.peek(), recent.peek()) {
+            let stored = ends
+                .iter()
+                .enumerate()
+                .filter(|(_, end)| **end > 0)
+                .map(|(run, end)| (self.runs[run].file.visit(end - 1).at_ms, run))
+                .max();
+            let from_recent = match (stored, recent.peek()) {
                 (_, None) => false,
                 (None, Some(_)) => true,
-                (Some(stored), Some(recent)) => recent.1 >= stored.at_ms,
+                (Some((at, _)), Some(recent)) => recent.1 >= at,
             };
             let more = if from_recent {
                 recent.next().is_some_and(|(page, at, opened_from)| {
                     visit(PageRef::Recent(*page), *at, opened_from.as_deref())
                 })
             } else {
-                stored.next().is_some_and(|stored| {
+                stored.is_some_and(|(_, run)| {
+                    ends[run] -= 1;
+                    let stored = self.runs[run].file.visit(ends[run]);
                     visit(
-                        self.reference(stored.page),
+                        PageRef::Run(run, stored.page),
                         stored.at_ms,
                         stored.opened_from,
                     )
@@ -803,12 +1011,17 @@ impl History {
             }
         }
         let terms: Vec<String> = tokens(&filter.query).collect();
-        let matched: Option<Vec<bool>> = (!terms.is_empty()).then(|| {
-            let mut matched = vec![false; this.snapshot.len() as usize];
-            for index in this.snapshot.matching(&terms) {
-                matched[index as usize] = true;
-            }
-            matched
+        let matched: Option<Vec<Vec<bool>>> = (!terms.is_empty()).then(|| {
+            this.runs
+                .iter()
+                .map(|run| {
+                    let mut matched = vec![false; run.file.len() as usize];
+                    for index in run.file.matching(&terms) {
+                        matched[index as usize] = true;
+                    }
+                    matched
+                })
+                .collect()
         });
         let keeps = |page: PageRef| {
             filter
@@ -816,7 +1029,7 @@ impl History {
                 .as_ref()
                 .is_none_or(|host| this.view(page).host == host)
                 && matched.as_ref().is_none_or(|matched| match page {
-                    PageRef::Snapshot(index) => matched[index as usize],
+                    PageRef::Run(run, index) => matched[run][index as usize],
                     PageRef::Recent(index) => {
                         matches_terms(&this.recent.pages[index].tokens, &terms)
                     }
@@ -834,8 +1047,11 @@ impl History {
                 .opened_from
                 .as_deref()
                 .is_some_and(|wanted| opened_from != Some(wanted))
-                || !keeps(page)
             {
+                return true;
+            }
+            let page = this.current(page);
+            if !keeps(page) {
                 return true;
             }
             if at < day {
@@ -876,19 +1092,20 @@ impl History {
             starts.push(day_start(starts[starts.len() - 1] - 1));
         }
         let month_ago = (0..30).fold(today, |day, _| day_start(day - 1));
-        let mut per_day: Vec<HashSet<PageRef>> = vec![HashSet::new(); 7];
+        let mut per_day: Vec<HashSet<u64>> = vec![HashSet::new(); 7];
         let mut sites: HashMap<&str, (u32, i64)> = HashMap::new();
         let mut terminals: HashMap<&str, (u32, i64)> = HashMap::new();
         this.walk_visits(None, |page, at, opened_from| {
             if at < month_ago {
                 return false;
             }
+            // Any state of a page has its URL, so its host.
+            let page = this.view(page);
             if let Some(day) = (0..7).find(|&day| at >= starts[day + 1] && at < starts[day]) {
-                per_day[day].insert(page);
+                per_day[day].insert(page.id);
             }
-            let host = this.view(page).host;
-            if !host.is_empty() {
-                sites.entry(host).or_insert((0, at)).0 += 1;
+            if !page.host.is_empty() {
+                sites.entry(page.host).or_insert((0, at)).0 += 1;
             }
             if let Some(name) = opened_from {
                 terminals.entry(name).or_insert((0, at)).0 += 1;
@@ -915,22 +1132,23 @@ impl History {
         }
     }
 
-    /// Pages held and the bytes their file and logs take.
+    /// Pages held and the bytes their runs and logs take.
     pub fn usage(&mut self) -> (usize, u64) {
         let _ = self.settle(false);
-        let added = self
-            .recent
-            .pages
-            .iter()
-            .filter(|page| page.snapshot.is_none())
-            .count();
-        let logs: u64 = (self.snapshot.generation() + 1..=self.log_number)
+        let added = self.recent.pages.iter().filter(|page| !page.stored).count();
+        let folded = self.runs.last().map_or(0, |run| run.last);
+        let logs: u64 = (folded + 1..=self.log_number)
             .filter_map(|number| std::fs::metadata(log_path(&self.dir, number)).ok())
             .map(|metadata| metadata.len())
             .sum();
         (
-            self.snapshot.len() as usize + added,
-            self.snapshot.file_len() + logs,
+            self.runs
+                .iter()
+                .flat_map(|run| &run.shadowed)
+                .filter(|shadowed| !**shadowed)
+                .count()
+                + added,
+            self.runs.iter().map(|run| run.file.file_len()).sum::<u64>() + logs,
         )
     }
 
@@ -990,7 +1208,7 @@ impl History {
         self.fold_now(|build| build.drop_pages(|page| site_host(&page.url) == host))
     }
 
-    /// Waits for a background fold, so a test sees the file it writes.
+    /// Waits for a background fold, so a test sees the run it writes.
     #[cfg(test)]
     fn wait(&mut self) {
         self.settle(true).unwrap();
@@ -1174,22 +1392,60 @@ mod tests {
             .expect("every record returns while the fold is held");
         let mut history = recorder.join().unwrap();
         assert_eq!(
-            history.fold.as_ref().map(|(_, folded)| *folded),
+            history.fold.as_ref().map(|(_, batch)| batch.len()),
             Some(FOLD_AT)
         );
-        assert_eq!(history.changes.len(), visits);
+        assert_eq!(history.changes.len(), visits - FOLD_AT);
         drop(held);
         history.wait();
         visit(&mut history, "https://burst.example/last", "burst", 0);
         let queued = visits - FOLD_AT + 1;
         assert_eq!(
-            history.fold.as_ref().map(|(_, folded)| *folded),
+            history.fold.as_ref().map(|(_, batch)| batch.len()),
             Some(queued)
         );
         history.wait();
         assert!(history.changes.is_empty());
         assert_eq!(history.usage().0, visits + 1);
         assert_eq!(history.search("burst", 2 * visits, 0).len(), visits + 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_fold_rewrites_a_tier_of_runs_never_the_whole_history() {
+        let dir = temp_dir("tiers");
+        let mut history = History::open(&dir).unwrap();
+        let base: Vec<ImportedPage> = (0..i64::try_from(MAX_PAGES).unwrap())
+            .map(|at| imported(&format!("https://base.example/{at}"), "base", 1, at))
+            .collect();
+        history.import(&base).unwrap();
+        let base = Arc::clone(&history.runs[0].file);
+        history.written.clear();
+        let batch = i64::try_from(FOLD_AT).unwrap();
+        for fold in 0..8 {
+            for at in fold * batch..(fold + 1) * batch {
+                visit(
+                    &mut history,
+                    &format!("https://tier.example/{at}"),
+                    "tier",
+                    1_000_000 + at,
+                );
+            }
+            history.wait();
+            let tiers: u64 = history.runs[1..]
+                .iter()
+                .map(|run| run.file.file_len())
+                .sum();
+            assert!(history.written.last().is_some_and(|&run| run <= tiers));
+        }
+        assert_eq!(history.written.len(), 8);
+        assert!(Arc::ptr_eq(&history.runs[0].file, &base));
+        assert!(history.written.iter().sum::<u64>() < base.file_len());
+        assert_eq!(history.usage().0, MAX_PAGES + 8 * FOLD_AT);
+        assert_eq!(history.search("tier", 10_000, 0).len(), 8 * FOLD_AT);
+        drop(history);
+        let mut history = History::open(&dir).unwrap();
+        assert_eq!(history.usage().0, MAX_PAGES + 8 * FOLD_AT);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
