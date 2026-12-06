@@ -36,18 +36,20 @@ extension MainWindowController {
         var rows: [[String: Any]] = []
         var seen = Set<UUID>()
 
+        var sidebars: [UUID: LiloCore.Sidebar?] = [:]
         func add(_ id: UUID, leftAt: Date?) {
             guard rows.count < Self.recentTabsLimit, seen.insert(id).inserted,
                   let stored = context.browserState.durableTab(for: id), !stored.tab.isClosed,
                   let space = spaces[stored.spaceId],
                   space.id == currentSpaceId || (!inPrivateSpace && !space.isPrivate && !agentsSpaceIds.contains(space.id)) else { return }
-            let lockedFolder = context.browserState.space(id: space.id)?.spaceTab.protectingFolder(of: id).flatMap { $0.isLocked ? $0 : nil }
+            if sidebars[space.id] == nil { sidebars[space.id] = context.browserState.sidebar(of: space.id) }
+            let lockedFolder = sidebars[space.id]??.protectingFolder(of: id).flatMap { $0.isLocked ? $0 : nil }
             // The current tab keeps the first row: the chrome labels it current and the switcher starts on the next one.
             guard lockedFolder == nil || id == activeId else { return }
             let tab = lockedFolder.map { Tab(id: id, title: $0.name) } ?? context.browserState.runtimeOverlay.applied(to: stored.tab)
             rows.append([
                 "id": id.uuidString, "title": tab.customTitle ?? tab.title, "url": tab.url?.absoluteString ?? "",
-                "faviconDataURL": tab.faviconDataURL ?? "", "kind": tab.kind.rawValue,
+                "faviconDataURL": faviconDataURL(of: tab) ?? "", "kind": tab.kind.rawValue,
                 "cwd": tab.cwd ?? "", "terminalState": tab.terminalState, "terminalCommand": tab.terminalCommand,
                 "spaceName": space.name, "leftAt": (leftAt?.timeIntervalSince1970 ?? 0) * 1000
             ])
@@ -55,7 +57,7 @@ extension MainWindowController {
 
         if let activeId { add(activeId, leftAt: nil) }
         for entry in recentTabs { add(entry.id, leftAt: entry.leftAt) }
-        for id in context.browserState.spaceTabState(forSpace: currentSpaceId)?.activationHistory ?? [] { add(id, leftAt: nil) }
+        for id in (context.browserState.sidebar(of: currentSpaceId)?.history ?? []).reversed() { add(id, leftAt: nil) }
         for tab in tabManager.currentTabs { add(tab.id, leftAt: nil) }
         return rows
     }

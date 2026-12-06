@@ -78,9 +78,8 @@ extension MainWindowController {
     /// first paint already shows the Space without them.
     func settleLaunchSpace(now: Date = Date()) {
         guard let spaceId = tabManager.currentSpaceId, let space = context.spaceManager?.space(with: spaceId) else { return }
-        if context.startsFresh(space), var snapshot = context.browserState.space(id: spaceId) {
-            snapshot.spaceTab.deactivate()
-            context.browserState.storeSpace(id: spaceId, snapshot: snapshot)
+        if context.startsFresh(space) {
+            _ = try? context.browserState.core(spaceId)?.tabs("tabs.deactivate", ["window": coreWindowNumber, "space": spaceId.uuidString])
             tabManager.activeTabId = nil
             clearContentViewIfNoActiveTab()
         }
@@ -151,7 +150,6 @@ extension MainWindowController {
         didCompleteSessionRestore = true
         context.startArchiveSweep()
         registerRestoredConversations()
-        scheduleHiddenSpacePreload()
         flushPendingExternalURLs()
         // A WebKit active tab's web view is built once the chrome has applied its state (initialStateApplied):
         // built earlier, its content process launches alongside the chrome's and delays the first paint.
@@ -260,8 +258,8 @@ extension MainWindowController {
         if switchesProfile {
             bridgeRouter.send(event: "downloadsSnapshot", data: DownloadBridgeHandler.snapshot(of: profileContext.downloads, manager: context.downloadManager))
         }
-        if profileContext.sessionPersistence == nil {
-            profileContext.sessionPersistence = makeSessionPersistence(for: profileContext)
+        if !profileContext.extensionsRestoreScheduled {
+            profileContext.extensionsRestoreScheduled = true
             // At launch the chrome paints first (restoreExtensionsThenActiveTab): restoring holds this thread its first frame needs.
             // A chrome that never paints still gets them a few seconds in.
             if didChromeVisualReady {
@@ -273,48 +271,6 @@ extension MainWindowController {
         bindExtensionRegistry(profileContext.extensions, spaceId: space.id)
         sendExtensionsChangedEvent()
         return profileContext
-    }
-
-    /// Saves the spaces of `profileContext`'s profile that any window displays; private spaces and
-    /// spaces of other profiles are never saved here.
-    private func makeSessionPersistence(for profileContext: ProfileContext) -> SessionPersistence {
-        let profileId = profileContext.profileId
-        return SessionPersistence(
-            tabDBPool: profileContext.pool,
-            displayedSpaceIds: { [weak context = self.context] in
-                guard let context else { return [] }
-                return context.windows.windows.compactMap { window in
-                    guard let spaceId = window.tabManager.currentSpaceId,
-                          let space = context.spaceManager?.space(with: spaceId),
-                          space.profileId == profileId, !space.isPrivate,
-                          !context.unreadableSpaceIds.contains(spaceId) else { return nil }
-                    return spaceId
-                }
-            },
-            // The store owns the canonical durable state (updateTab writes content into the durable
-            // tree), so return it directly instead of rebuilding the whole tree via importState.
-            stateProvider: { [weak context = self.context] spaceId in
-                context?.browserState.space(id: spaceId)?.spaceTab.state
-            },
-            dedupKeyProvider: { [weak context = self.context] spaceId in
-                // Cheap key off the store's owned SpaceTab: durableRevision bumps on every durable mutation
-                // except activation, which the spaces table and the switch and quit saves carry.
-                guard let spaceTab = context?.browserState.space(id: spaceId)?.spaceTab else { return nil }
-                return SessionPersistence.SaveDedupKey(
-                    spaceId: spaceId,
-                    structureToken: spaceTab.structureToken,
-                    durableRevision: spaceTab.durableRevision
-                )
-            },
-            saveFailed: { [weak context = self.context] error in
-                context?.showDegradedDatabaseAlert(
-                    subject: "session",
-                    message: "Lilo couldn't save your tabs".localized,
-                    informative: "Recent changes may be missing the next time you open Lilo. Check that your disk has free space.".localized,
-                    error: error
-                )
-            }
-        )
     }
 
     func resolveInitialSpace(preferredProfileId: UUID?) async throws -> Space? {
@@ -391,42 +347,7 @@ extension MainWindowController {
         return preloaded
     }
 
-    /// Once launch settles, decodes the active profile's hidden spaces (tab tree, repair, archived
-    /// interaction blobs) off the main actor into the snapshot cache, so the first switch into each
-    /// is a cache hit. A space the cache gained meanwhile keeps its own snapshot.
-    func scheduleHiddenSpacePreload() {
-        guard let profileId = profileContext?.profileId,
-              context.hiddenSpacePreloadProfileIds.insert(profileId).inserted else { return }
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
-            guard let self, let pool = try? context.dbManager?.pool(for: profileId), let spaceManager = context.spaceManager else { return }
-            let spaceIds = spaceManager.spaces(for: profileId)
-                .filter { !$0.isPrivate && context.browserState.space(id: $0.id) == nil }
-                .map(\.id)
-            guard !spaceIds.isEmpty else { return }
-            let loaded = await Task.detached(priority: .background) {
-                spaceIds.compactMap { spaceId -> (spaceId: UUID, generation: UInt64, state: SpaceTabState, interactionStates: [UUID: Data])? in
-                    let generation = SpaceTabStateStore.writeGenerations.withLock { $0[spaceId] ?? 0 }
-                    // A missing or unreadable row is left to the synchronous path, the one that quarantines.
-                    guard let state = try? SpaceTabStateStore(dbPool: pool).load(spaceId: spaceId) else { return nil }
-                    let interactionStates = (try? InteractionStateStore(dbPool: pool).load(spaceId: spaceId)) ?? [:]
-                    return (spaceId, generation, state, interactionStates)
-                }
-            }.value
-            for entry in loaded {
-                guard context.browserState.space(id: entry.spaceId) == nil,
-                      let space = spaceManager.space(with: entry.spaceId), space.profileId == profileId,
-                      SpaceTabStateStore.writeGenerations.withLock({ $0[entry.spaceId] ?? 0 }) == entry.generation else { continue }
-                context.browserState.storeSpace(
-                    id: space.id,
-                    snapshot: restoredSpaceSnapshot(for: space, state: entry.state, persistedInteractionStates: entry.interactionStates)
-                )
-                // One space per main-actor turn keeps a large session from blocking input.
-                await Task.yield()
-            }
-        }
-    }
-
+    /// A space's runtime as its first window finds it: no engine yet, the page states saved when it was last left.
     func restoredSpaceSnapshot(for space: Space) -> BrowserStateStore.SpaceSnapshot {
         // Take the boot preload even on a cache hit so it can never linger past the
         // first restore attempt (one-shot intent; a lingering value only wastes memory).
@@ -434,67 +355,13 @@ extension MainWindowController {
         if let cached = context.browserState.space(id: space.id) {
             return cached
         }
-
-        let state = preloaded?.tabState ?? loadedOrQuarantinedSpaceTabState(for: space)
-        return restoredSpaceSnapshot(
-            for: space,
-            state: state,
-            persistedInteractionStates: preloaded?.interactionStates ?? loadPersistedInteractionStates(for: space)
-        )
-    }
-
-    /// Builds a space's snapshot from its decoded tab tree and archived interaction-state blobs.
-    private func restoredSpaceSnapshot(
-        for space: Space,
-        state: SpaceTabState,
-        persistedInteractionStates: [UUID: Data]
-    ) -> BrowserStateStore.SpaceSnapshot {
-        let projection = state.projectedSidebar(spaceId: space.id)
-        // Sanitize at ingest: disk state is the only entry point for malformed urls/titles, so
-        // every snapshot in the store is trusted and activation never re-sanitizes.
-        var restoredTabs = sanitizeTabs(projection.tabs, spaceId: space.id)
-        // Blobs carry no favicons: each tab takes its site's stored icon, a blob's own color kept. A private space
-        // never takes its profile's icons: they would spare it requests the profile made.
-        if let store = context.faviconStore(for: space.dataStoreId) {
-            let icons = store.core.favicons(of: restoredTabs.flatMap { [$0.url, $0.homeURL].compactMap { $0?.absoluteString } },
-                                            partition: store.partition)
-            func fill(_ url: URL?, _ dataURL: inout String?, _ color: inout String?) {
-                guard dataURL?.isEmpty ?? true, let url, let icon = icons[LiloCore.siteHost(of: url.absoluteString)] else { return }
-                dataURL = icon.dataURL
-                if color == nil, !icon.color.isEmpty { color = icon.color }
-            }
-            for index in restoredTabs.indices {
-                var tab = restoredTabs[index]
-                fill(tab.url, &tab.faviconDataURL, &tab.faviconDominantColor)
-                fill(tab.homeURL, &tab.homeFaviconDataURL, &tab.homeFaviconDominantColor)
-                restoredTabs[index] = tab
-            }
-        }
-        let activeTabId = restorableActiveTabId(
-            preferred: space.activeTabId ?? state.activeTabId,
-            in: restoredTabs
-        )
+        let persisted = preloaded?.interactionStates ?? loadPersistedInteractionStates(for: space)
         // A Space starting fresh reopens its pinned and bookmarked tabs on their home page, not where they were left.
         let startsFresh = context.startsFresh(space)
-        let restorableStateIds = Set(restoredTabs.lazy.filter { !startsFresh || !($0.isPinned || $0.isBookmarked) }.map(\.id))
-        let interactionStates: [UUID: Any] = persistedInteractionStates
-            .filter { restorableStateIds.contains($0.key) }
-            .mapValues { ArchivedInteractionState(data: $0) }
+        let restorableStateIds = Set(context.browserState.tabs(inSpace: space.id).lazy
+            .filter { !startsFresh || !($0.isPinned || $0.isBookmarked) }.map(\.id))
         return BrowserStateStore.SpaceSnapshot(
-            spaceTab: SpaceTab(
-                spaceId: space.id,
-                state: SpaceTabStateImporter.importState(
-                    activeTabId: activeTabId,
-                    activationHistory: state.activationHistory,
-                    viewedAt: state.viewedAt,
-                    tabs: restoredTabs,
-                    folders: projection.folders,
-                    treeItems: projection.treeItems,
-                    spaceId: space.id
-                )
-            ),
-            engines: [:],
-            interactionStates: interactionStates,
+            interactionStates: persisted.filter { restorableStateIds.contains($0.key) }.mapValues { ArchivedInteractionState(data: $0) },
             lastAccessedAt: Date()
         )
     }
@@ -513,7 +380,6 @@ extension MainWindowController {
         if !debounced { Self.flushPendingInteractionStates(context: context, synchronous: synchronous) }
         guard tabManager.currentSpaceId == spaceId,
               let space = context.spaceManager?.space(with: spaceId), !space.isPrivate,
-              !context.unreadableSpaceIds.contains(spaceId),
               let pool = try? context.poolReportingFailure(for: space.profileId) else { return }
 
         // Every live page, whose count the engine budget bounds, then the most recently discarded ones.
@@ -598,69 +464,6 @@ extension MainWindowController {
         return raw
     }
 
-    /// Restore path entry point: a readable row (or none) restores normally; an unreadable row is
-    /// quarantined and the space starts empty, so the next save can never overwrite the bad blob.
-    /// A database failure (pool open, read) also degrades to empty, surfaced per profile, and the space is never saved this launch.
-    private func loadedOrQuarantinedSpaceTabState(for space: Space) -> SpaceTabState {
-        do {
-            return try restoredSpaceTabState(for: space)
-        } catch let error as SpaceTabStateStoreError {
-            Self.logger.error("space tab state unreadable for \(space.id.uuidString, privacy: .public), quarantining: \(String(describing: error), privacy: .public)")
-            loggingPersistenceError("spaceTabStates.quarantine[\(space.id.uuidString)]") {
-                guard let dbManager = context.dbManager else { throw BrowserContextError.notBootstrapped }
-                let pool = try dbManager.pool(for: space.profileId)
-                try SpaceTabStateStore(dbPool: pool).quarantine(spaceId: space.id)
-            }
-            bridgeRouter.send(event: "sessionRestoreDegraded", data: ["spaceName": space.name])
-        } catch {
-            // The row may be intact: saving the empty state over it would lose it.
-            context.unreadableSpaceIds.insert(space.id)
-            context.notifyProfileDatabaseFailure(profileId: space.profileId, error: error)
-        }
-        return SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty)
-    }
-
-    private func restoredSpaceTabState(for space: Space) throws -> SpaceTabState {
-        if let sessionPersistence = context.profileContexts.existingContext(for: space.profileId)?.sessionPersistence {
-            return try sessionPersistence.restoreSpaceTabState(forSpace: space.id)
-        }
-
-        guard let dbManager = context.dbManager else { throw BrowserContextError.notBootstrapped }
-        let tabPool = try dbManager.pool(for: space.profileId)
-        return try SpaceTabStateStore(dbPool: tabPool).load(spaceId: space.id)
-            ?? SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty)
-    }
-
-    func sanitizeTabs(_ tabs: [Tab], spaceId: UUID) -> [Tab] {
-        tabs.compactMap { tab in
-            let normalizedURLString = tab.url?.absoluteString
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let normalizedURL = normalizedURLString.flatMap { urlString in
-                urlString.isEmpty ? nil : URL(string: urlString)
-            }
-            let normalizedTitle = tab.title
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let resolvedTitle = normalizedTitle.isEmpty
-                ? Tab.fallbackTitle(for: normalizedURL)
-                : normalizedTitle
-
-            if normalizedURL == nil,
-               tab.kind == .web,
-               resolvedTitle != Tab.placeholderTitle,
-               !tab.isPinned,
-               !tab.isBookmarked,
-               !tab.isClosed {
-                return nil
-            }
-
-            var sanitizedTab = tab
-            sanitizedTab.spaceId = spaceId
-            sanitizedTab.url = normalizedURL
-            sanitizedTab.title = resolvedTitle
-            return sanitizedTab
-        }
-    }
-
     func restorableActiveTabId(preferred preferredTabId: UUID?, in tabs: [Tab]) -> UUID? {
         preferredTabId.flatMap { id in tabs.contains(where: { $0.id == id && !$0.isClosed }) ? id : nil }
             ?? tabs.first(where: { !$0.isClosed })?.id
@@ -672,21 +475,5 @@ extension MainWindowController {
         tabManager.stitchTabs.unembed(from: chromeView, except: nil)
         contentContainerView.subviews.forEach { $0.removeFromSuperview() }
         updateDisplayedTabs([])
-    }
-
-    func captureSpaceTabState(for space: Space) throws -> SpaceTabState {
-        if tabManager.currentSpaceId == space.id {
-            return browserSnapshot(for: space.id).spaceTab.state
-        }
-        // A space no window shows can hold changes not saved yet: its state in memory is the latest.
-        if let snapshot = context.browserState.space(id: space.id) {
-            return SpaceTabStateRepair.repaired(snapshot.spaceTab.state)
-        }
-
-        var state = try restoredSpaceTabState(for: space)
-        if let activeTabId = space.activeTabId {
-            state.activeTabId = activeTabId
-        }
-        return SpaceTabStateRepair.repaired(state)
     }
 }

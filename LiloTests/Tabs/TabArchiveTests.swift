@@ -35,10 +35,10 @@ final class TabArchiveTests: XCTestCase {
     }
 
     private func unpinnedURLs(_ window: MainWindowController, _ space: Space) -> [String] {
-        let tree = window.context.browserState.spaceTabState(forSpace: space.id)?.tree.unpinned ?? []
-        return tree.compactMap { node in
-            guard case let .tab(tab) = node, !tab.isClosed else { return nil }
-            return tab.url
+        guard let sidebar = window.context.browserState.sidebar(of: space.id) else { return [] }
+        return sidebar.projection.treeItems.filter { $0.section == .unpinned && $0.parentFolderId == nil }.compactMap { item in
+            guard let tab = sidebar.tab(id: item.itemId), !tab.isClosed else { return nil }
+            return tab.url?.absoluteString
         }
     }
 
@@ -274,7 +274,7 @@ final class TabArchiveTests: XCTestCase {
         window.settleLaunchSpace(now: Date().addingTimeInterval(13 * hour))
 
         XCTAssertNil(window.tabManager.activeTabId)
-        XCTAssertNil(window.context.browserState.spaceTabState(forSpace: space.id)?.activeTabId)
+        XCTAssertNil(window.context.browserState.sidebar(of: space.id, window: window.coreWindowNumber)?.active)
         XCTAssertFalse(unpinnedURLs(window, space).contains("https://idle.example/"))
         XCTAssertTrue(window.launchArchived.contains { $0.url.absoluteString == "https://idle.example/" })
         XCTAssertFalse(openTabIds(window).contains(idle.id))
@@ -292,48 +292,5 @@ final class TabArchiveTests: XCTestCase {
         XCTAssertEqual(window.tabManager.activeTabId, active.id)
         XCTAssertEqual(window.launchArchived.map(\.url.absoluteString), ["https://idle.example/"])
         XCTAssertFalse(openTabIds(window).contains(idle.id))
-    }
-}
-
-@MainActor
-final class SpaceTabArchiveClockTests: XCTestCase {
-    func testLeavingATabRestartsItsClockAndOnlyTopLevelUnpinnedTabsHaveOne() {
-        let spaceId = UUID()
-        var session = SpaceTab(spaceId: spaceId, state: SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty))
-        let a = Tab(url: URL(string: "https://a.example/"), title: "A", spaceId: spaceId)
-        let b = Tab(url: URL(string: "https://b.example/"), title: "B", spaceId: spaceId)
-        let c = Tab(url: URL(string: "https://c.example/"), title: "C", spaceId: spaceId)
-        session.createTab(a, activate: true)
-        session.createTab(b, activate: false)
-        session.createTab(c, activate: false)
-        XCTAssertEqual(Set(session.state.viewedAt.keys), [a.id, b.id, c.id])
-
-        let old = Date(timeIntervalSince1970: 0)
-        var state = session.state
-        state.viewedAt[b.id] = old
-        session = SpaceTab(spaceId: spaceId, state: state)
-        XCTAssertEqual(session.state.viewedAt[b.id], old, "a saved clock survives the load")
-        session.activateTab(b.id)
-        session.activateTab(a.id)
-        XCTAssertGreaterThan(session.state.viewedAt[b.id] ?? old, old, "leaving b restarts its clock")
-
-        session.setPinned(c.id, pinned: true)
-        XCTAssertNil(session.state.viewedAt[c.id], "pinned tabs are never archived")
-        session.groupTabs(sourceTabId: a.id, targetTabId: b.id)
-        XCTAssertTrue(session.state.viewedAt.isEmpty, "nor are tabs in folders")
-    }
-
-    func testATabWithoutAClockStartsItsClockOnLoad() throws {
-        let spaceId = UUID()
-        var session = SpaceTab(spaceId: spaceId, state: SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty))
-        let tab = Tab(url: URL(string: "https://t.example/"), title: "T", spaceId: spaceId)
-        session.createTab(tab, activate: false)
-        var state = session.state
-        state.viewedAt = [:]
-
-        let loadedAt = Date()
-        let loaded = SpaceTab(spaceId: spaceId, state: state)
-
-        XCTAssertGreaterThanOrEqual(loaded.state.viewedAt[tab.id] ?? .distantPast, loadedAt)
     }
 }

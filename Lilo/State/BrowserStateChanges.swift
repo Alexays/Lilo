@@ -1,93 +1,15 @@
 import Foundation
 
-struct BrowserSpaceChange: Sendable {
+/// What a command changed, as the space's lilo-core reported it.
+struct BrowserChangeSet {
     let spaceId: UUID
-    let state: SpaceTabState
-    let projection: SpaceTabProjection
-
-    /// Pre-mutation projection (overlay-applied), captured by `mutateSpaceTab` in the same
-    /// synchronous mutation. Present, the presenter can ship a mechanical diff patch; absent (space switch,
-    /// session restore, cross-space move), it ships the full state.
-    let previousProjection: SpaceTabProjection?
-    let previousActiveTabId: UUID?
-
-    init(
-        spaceId: UUID,
-        state: SpaceTabState,
-        projection: SpaceTabProjection,
-        previousProjection: SpaceTabProjection? = nil,
-        previousActiveTabId: UUID? = nil
-    ) {
-        self.spaceId = spaceId
-        self.state = state
-        self.projection = projection
-        self.previousProjection = previousProjection
-        self.previousActiveTabId = previousActiveTabId
-    }
-
-    /// This change as a window whose selection in the space is `activeTabId` sees it.
-    func selecting(_ activeTabId: UUID?) -> BrowserSpaceChange {
-        var state = state
-        state.activeTabId = activeTabId
-        return BrowserSpaceChange(
-            spaceId: spaceId,
-            state: state,
-            projection: projection,
-            previousProjection: previousProjection,
-            previousActiveTabId: activeTabId
-        )
-    }
-
-    var tabsById: [UUID: Tab] {
-        Dictionary(uniqueKeysWithValues: projection.tabs.map { ($0.id, $0) })
-    }
-
-    var foldersById: [UUID: TabFolder] {
-        Dictionary(uniqueKeysWithValues: projection.folders.map { ($0.id, $0) })
-    }
-}
-
-struct BrowserChangeSet: Sendable {
-    let spaceId: UUID
-    let states: [BrowserSpaceChange]
-    let transitionId: String?
-    let profileId: UUID?
-
-    var changedState: BrowserSpaceChange? {
-        states.first { $0.spaceId == spaceId }
-    }
-
-    init(
-        spaceId: UUID,
-        stateChanges: [BrowserSpaceChange],
-        transitionId: String? = nil,
-        profileId: UUID? = nil
-    ) {
-        self.spaceId = spaceId
-        self.states = stateChanges
-        self.transitionId = transitionId
-        self.profileId = profileId
-    }
+    let changes: TabChanges
 }
 
 enum BrowserChangePresenter {
     struct Event {
         let name: String
         let data: [String: Any]
-    }
-
-    /// Delegate-side activation (no mutation ran, so no diff to compute): activeTabId plus the
-    /// active tab's snapshot so a tab the UI hasn't seen yet renders complete.
-    static func activationSidebarEvent(tab: Tab, spaceId: UUID) -> Event {
-        patchEvent(
-            spaceId: spaceId,
-            operation: [
-                "kind": "sidebarChanged",
-                "spaceId": spaceId.uuidString,
-                "activeTabId": tab.id.uuidString,
-                "upsertTabs": [tab.snapshotData()]
-            ]
-        )
     }
 
     /// Carries no selection: activation reaches the chrome through sidebarChanged and full state only.
@@ -102,100 +24,9 @@ enum BrowserChangePresenter {
         )
     }
 
-    /// A mutation that captured its pre-projection ships the diff (nil when nothing observable changed); resync paths ship the full state.
-    /// `omitFaviconsForSpaces`: spaces whose favicons the chrome already holds, so their snapshots drop the heavy base64 favicons,
-    /// except for `staleFaviconTabIds`, whose favicon changed since the chrome received it.
-    static func event(
-        for changes: BrowserChangeSet,
-        omitFaviconsForSpaces: Set<UUID> = [],
-        staleFaviconTabIds: Set<UUID> = []
-    ) -> Event? {
-        if changes.states.count == 1,
-           let changedState = changes.changedState,
-           let previous = changedState.previousProjection {
-            return sidebarChangedEvent(for: changedState, previous: previous)
-        }
-
-        return fullStateEvent(for: changes, omitFaviconsForSpaces: omitFaviconsForSpaces, staleFaviconTabIds: staleFaviconTabIds)
-    }
-
-    private static func sidebarChangedEvent(for change: BrowserSpaceChange, previous: SpaceTabProjection) -> Event? {
-        let delta = SidebarDiff.delta(from: previous, to: change.projection)
-        let activeTabId = change.state.activeTabId
-        if delta.isEmpty && change.previousActiveTabId == activeTabId {
-            return nil
-        }
-
-        var operation: [String: Any] = [
-            "kind": "sidebarChanged",
-            "spaceId": change.spaceId.uuidString,
-            "activeTabId": activeTabId?.uuidString ?? ""
-        ]
-        if let treeItems = delta.treeItems {
-            operation["treeItems"] = treeItems.map(\.bridgeData)
-        }
-        if !delta.upsertTreeItems.isEmpty {
-            operation["upsertTreeItems"] = delta.upsertTreeItems.map(\.bridgeData)
-        }
-        if !delta.removedTreeItemIds.isEmpty {
-            operation["removedTreeItemIds"] = delta.removedTreeItemIds.map(\.uuidString)
-        }
-        if !delta.upsertTabs.isEmpty {
-            operation["upsertTabs"] = delta.upsertTabs.map { tab in
-                delta.unchangedFaviconTabIds.contains(tab.id) ? tab.snapshotData(excluding: [.faviconDataURL]) : tab.snapshotData()
-            }
-        }
-        if !delta.removedTabIds.isEmpty {
-            operation["removedTabIds"] = delta.removedTabIds.map(\.uuidString)
-        }
-        if !delta.upsertFolders.isEmpty {
-            operation["upsertFolders"] = delta.upsertFolders.map(\.bridgeData)
-        }
-        if !delta.removedFolderIds.isEmpty {
-            operation["removedFolderIds"] = delta.removedFolderIds.map(\.uuidString)
-        }
-        return patchEvent(spaceId: change.spaceId, operation: operation)
-    }
-
     /// `changedSpaceId` names the space whose full state a hidden window sends once shown.
     private static func patchEvent(spaceId: UUID, operation: [String: Any]) -> Event {
         Event(name: "browserStatePatch", data: ["changedSpaceId": spaceId.uuidString, "operations": [operation]])
-    }
-
-    private static func fullStateEvent(
-        for changes: BrowserChangeSet,
-        omitFaviconsForSpaces: Set<UUID>,
-        staleFaviconTabIds: Set<UUID>
-    ) -> Event {
-        var data: [String: Any] = [
-            "changedSpaceId": changes.spaceId.uuidString,
-            "states": changes.states.map {
-                statePayload($0, omitFavicons: omitFaviconsForSpaces.contains($0.spaceId), staleFaviconTabIds: staleFaviconTabIds)
-            }
-        ]
-        if let transitionId = changes.transitionId {
-            data["transitionId"] = transitionId
-        }
-        if let profileId = changes.profileId {
-            data["profileId"] = profileId.uuidString
-        }
-
-        return Event(name: "browserStateChanged", data: data)
-    }
-
-    private static func statePayload(_ change: BrowserSpaceChange, omitFavicons: Bool, staleFaviconTabIds: Set<UUID>) -> [String: Any] {
-        return [
-            "spaceId": change.spaceId.uuidString,
-            "activeTabId": change.state.activeTabId?.uuidString ?? "",
-            // Omitting faviconDataURL keeps the base64 payload out of full-state sends for spaces
-            // whose favicons the chrome already holds; the UI keeps its existing favicon when the
-            // field is absent (see the sidebar store's full-state merge).
-            "tabs": change.projection.tabs.map {
-                omitFavicons && !staleFaviconTabIds.contains($0.id) ? $0.snapshotData(excluding: [.faviconDataURL]) : $0.snapshotData()
-            },
-            "folders": change.projection.folders.map(\.bridgeData),
-            "treeItems": change.projection.treeItems.map(\.bridgeData)
-        ]
     }
 }
 
@@ -245,4 +76,33 @@ enum BrowserCommand: Sendable {
         section: TabTreeItem.Section,
         insert: SidebarInsertPosition
     )
+}
+
+extension BrowserCommand {
+    /// The space the command runs in: a move's source.
+    var spaceId: UUID {
+        switch self {
+        case let .createTab(spaceId, _, _), let .activateTab(spaceId, _), let .closeTab(spaceId, _), let .setPinned(spaceId, _, _),
+             let .setNeverSleep(spaceId, _, _), let .setBookmarked(spaceId, _, _), let .setTabHomeURL(spaceId, _, _),
+             let .renameTab(spaceId, _, _), let .createFolder(spaceId, _, _, _), let .updateFolder(spaceId, _, _, _, _),
+             let .setFolderCollapsed(spaceId, _, _), let .setFolderLock(spaceId, _, _), let .setFolderAllowsBiometrics(spaceId, _, _),
+             let .setFolderUnlocked(spaceId, _, _), let .deleteFolder(spaceId, _), let .deleteFolderWithTabs(spaceId, _),
+             let .moveTabToBookmarked(spaceId, _, _), let .groupTabs(spaceId, _, _), let .splitTabs(spaceId, _, _, _, _),
+             let .replaceSplitPane(spaceId, _, _), let .unsplitTab(spaceId, _), let .setSplitLayout(spaceId, _, _),
+             let .importSidebarNodes(spaceId, _, _), let .moveSidebarItem(spaceId, _, _, _, _, _):
+            spaceId
+        case let .moveTabToSpace(_, sourceSpaceId, _, _), let .moveFolderToSpace(_, sourceSpaceId, _, _):
+            sourceSpaceId
+        }
+    }
+
+    /// Whether the command can add, change or remove a folder.
+    var changesFolders: Bool {
+        switch self {
+        case .createTab, .activateTab, .closeTab, .setPinned, .setNeverSleep, .setBookmarked, .setTabHomeURL, .renameTab:
+            false
+        default:
+            true
+        }
+    }
 }

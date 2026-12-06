@@ -5,7 +5,6 @@ import XCTest
 @MainActor
 final class TabClosingTests: XCTestCase {
     private var browserContext: TemporaryBrowserContext!
-    private let favicon = "data:image/png;base64,AAAA"
 
     override func setUp() async throws {
         try await super.setUp()
@@ -28,9 +27,9 @@ final class TabClosingTests: XCTestCase {
     /// A saved tab as it sits in the sidebar while closed: no engine, its home page shown.
     private func addClosedTab(_ window: MainWindowController, _ space: Space, _ url: String, bookmarked: Bool = false) throws -> Tab {
         let tab = Tab(
-            url: URL(string: url), title: url, faviconDataURL: favicon,
+            url: URL(string: url), title: url, 
             isPinned: !bookmarked, isBookmarked: bookmarked, isClosed: true,
-            homeURL: URL(string: url), homeTitle: url, homeFaviconDataURL: favicon
+            homeURL: URL(string: url), homeTitle: url
         )
         try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: tab, activate: false))
         return tab
@@ -128,7 +127,6 @@ final class TabClosingTests: XCTestCase {
         XCTAssertTrue(tab.isClosed, "it comes back as it was, asleep")
         XCTAssertEqual(tab.url?.absoluteString, "https://b.example/")
         XCTAssertEqual(tab.homeURL?.absoluteString, "https://b.example/")
-        XCTAssertEqual(tab.faviconDataURL, favicon)
         XCTAssertEqual(tab.customTitle, "Board")
         let item = try XCTUnwrap(sidebarItem(window, space, removed.id))
         XCTAssertEqual(item.section, .pinned)

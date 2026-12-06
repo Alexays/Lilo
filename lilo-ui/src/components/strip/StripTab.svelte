@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import { tabActions } from "../../lib/bridge/actions";
   import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
@@ -60,7 +61,7 @@
         id: tab.id,
         title,
         url: tab.url ?? "",
-        favicon: tab.faviconDataURL,
+        favicon: faviconOf(tab),
         glance: (tab.isPinned || tab.isBookmarked) && tab.kind === "web" && !!tab.url && !active,
       },
       e.currentTarget.getBoundingClientRect(),
@@ -92,7 +93,7 @@
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M5 2.5v6M2 5.5h6" /><path d="M8.5 12h5" /></svg>
         </span>
       {:else}
-        <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={16} radius={4} />
+        <SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={16} radius={4} />
       {/if}
       {#if tab.isCameraActive || tab.isMicrophoneActive || tab.isScreenSharing}
         <!-- The sidebar row's capture pip: red while the tab can hear or see you. -->

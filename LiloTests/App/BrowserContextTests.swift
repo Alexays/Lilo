@@ -98,10 +98,10 @@ final class BrowserContextTests: XCTestCase {
         let kept = try context.spaceManager!.createSpace(name: "Kept", profileId: profileId)
         let gone = try context.spaceManager!.createSpace(name: "Gone", profileId: profileId)
         let pool = try context.dbManager!.pool(for: profileId)
-        let tabStates = SpaceTabStateStore(dbPool: pool)
         let interactionStates = InteractionStateStore(dbPool: pool)
-        let empty = SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty)
-        try tabStates.saveMany([(spaceId: kept.id, state: empty), (spaceId: gone.id, state: empty)])
+        for space in [kept, gone] {
+            try context.browserState.mutate(.createTab(spaceId: space.id, tab: Tab(url: URL(string: "https://a.example/"), title: "A"), activate: false))
+        }
         try interactionStates.replace(spaceId: kept.id, entries: [UUID(): Data([1])])
         try interactionStates.replace(spaceId: gone.id, entries: [UUID(): Data([2])])
 
@@ -109,9 +109,9 @@ final class BrowserContextTests: XCTestCase {
         // The writer queue is serial, so this empty write lands after the delete's.
         try await pool.write { _ in }
 
-        XCTAssertNil(try tabStates.load(spaceId: gone.id))
+        XCTAssertNil(context.browserState.sidebar(of: gone.id))
         XCTAssertTrue(try interactionStates.load(spaceId: gone.id).isEmpty)
-        XCTAssertNotNil(try tabStates.load(spaceId: kept.id))
+        XCTAssertEqual(context.browserState.tabs(inSpace: kept.id).count, 1)
         XCTAssertEqual(try interactionStates.load(spaceId: kept.id).count, 1)
     }
 

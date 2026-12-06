@@ -111,7 +111,7 @@ test("all-scope search: locked folder tabs never surface by title", () => {
 		],
 		treeItems: [],
 		folders: [
-			{ id: "vault", spaceId: "space", name: "Vault", color: "#f06aa6", isCollapsed: true, isLocked: true, lock: { allowsBiometrics: false, biometricsAvailable: false } },
+			{ id: "vault", spaceId: "space", name: "Vault", color: "#f06aa6", isCollapsed: true, isLocked: true, lock: { allowsBiometrics: false } },
 		],
 	};
 	applySidebarTabInitialState(initialState);
@@ -144,7 +144,7 @@ test("all-scope search: a locked folder needs a real match, not letters scattere
 		],
 		treeItems: [],
 		folders: [
-			{ id: "vault", spaceId: "space", name: "🍳", color: "#f06aa6", isCollapsed: true, isLocked: true, lock: { allowsBiometrics: false, biometricsAvailable: false } },
+			{ id: "vault", spaceId: "space", name: "🍳", color: "#f06aa6", isCollapsed: true, isLocked: true, lock: { allowsBiometrics: false } },
 		],
 	};
 	applySidebarTabInitialState(initialState);
@@ -175,7 +175,7 @@ test("all-scope search: a tab in a subfolder of a locked folder stays hidden too
 			{ ...tab("tax-tab", "Tax return", "https://taxes.example"), groupId: "taxes" },
 		],
 		folders: [
-			{ id: "vault", spaceId: "space", name: "Vault", color: "#f06aa6", isCollapsed: true, isLocked: true, lock: { allowsBiometrics: false, biometricsAvailable: false } },
+			{ id: "vault", spaceId: "space", name: "Vault", color: "#f06aa6", isCollapsed: true, isLocked: true, lock: { allowsBiometrics: false } },
 			{ id: "taxes", spaceId: "space", name: "Taxes", color: "#5b7cff", isCollapsed: false },
 		],
 		treeItems: [

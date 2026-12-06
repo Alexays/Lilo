@@ -127,6 +127,19 @@ final class BridgeRouter: NSObject {
         chrome.deliver(json)
     }
 
+    /// Sends a state-sync event lilo-core wrote, `{"event":"browserStatePatch"|"browserStateChanged",...}`, stamped with
+    /// the next `stateSeq`. A hidden window posts none: once shown, `resync` sends the whole state.
+    func send(sequencedJSON json: Data, resync: @escaping @MainActor () -> Void) {
+        guard !isHidden else {
+            skippedStreams["browserState"] = resync
+            return
+        }
+        lastSeq += 1
+        var message = json.dropLast()
+        message.append(contentsOf: #","stateSeq":\#(lastSeq)}"#.utf8)
+        send(json: Data(message))
+    }
+
     /// State-sync events the UI sequences to detect a lost message (gap) and request a resync.
     private static let sequencedEvents: Set<String> = ["browserStatePatch", "browserStateChanged"]
 

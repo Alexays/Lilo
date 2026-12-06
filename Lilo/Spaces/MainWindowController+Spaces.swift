@@ -15,8 +15,7 @@ extension MainWindowController {
         icon: String?,
         color: String?
     ) async throws {
-        guard let spaceManager = context.spaceManager, let coordinator = context.sessionPersistenceCoordinator,
-              let sourceSpace = spaceManager.space(with: spaceId) else { return }
+        guard let spaceManager = context.spaceManager, let sourceSpace = spaceManager.space(with: spaceId) else { return }
 
         if sourceSpace.profileId == targetProfileId {
             try spaceManager.updateSpace(id: spaceId) { space in
@@ -27,10 +26,8 @@ extension MainWindowController {
             return
         }
 
-        // Moving a private space to another profile would turn it into a persistent one and write
-        // its tabs to the target profile's database. A space whose saved state could not be read
-        // would have that row deleted for the empty state shown in its place.
-        guard !sourceSpace.isPrivate, !context.unreadableSpaceIds.contains(spaceId) else {
+        // Moving a private space to another profile would turn it into a persistent one.
+        guard !sourceSpace.isPrivate else {
             bridgeRouter.send(event: "spaceUpdated", data: sourceSpace.bridgeData)
             return
         }
@@ -38,29 +35,17 @@ extension MainWindowController {
         let sourceProfileId = sourceSpace.profileId
         let wasCurrentSpace = tabManager.currentSpaceId == spaceId
         let currentActiveTabId = tabManager.activeOpenTabId
-        var state = try captureSpaceTabState(for: sourceSpace)
-        let sourceSpaceTab = SpaceTab(spaceId: spaceId, state: state)
-        if let currentActiveTabId,
-           sourceSpaceTab.tab(id: currentActiveTabId)?.isClosed == false {
-            state.activeTabId = currentActiveTabId
-        }
-        // Persist into the target profile BEFORE any source-side removal: if this write fails the
-        // space is untouched (still in the source, in memory and on disk), so nothing is lost.
+        // Into the target profile BEFORE any source-side removal: if this fails the space is untouched.
         do {
-            try coordinator.persistSpaceTabState(state, spaceId: spaceId, inProfile: targetProfileId)
+            try moveSidebarInCore(of: sourceSpace, to: targetProfileId)
         } catch {
-            Self.logger.error("move space \(spaceId.uuidString, privacy: .public) to profile \(targetProfileId.uuidString, privacy: .public) failed to persist: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("move space \(spaceId.uuidString, privacy: .public) to profile \(targetProfileId.uuidString, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             // Resync the chrome so any optimistic move in the UI snaps back to the source profile.
             bridgeRouter.send(event: "spaceUpdated", data: sourceSpace.bridgeData)
             throw error
         }
         context.browserState.removeSpace(id: spaceId, discardEngine: context.discardEngine, discardTabAdapter: context.discardTabAdapter)
         context.profileContexts.existingContext(for: sourceProfileId)?.extensions.notifySpaceRemoved(spaceId)
-        // The move is already durable target-side; a failed source-row cleanup only leaves a stale
-        // row behind, so it must not abort the move.
-        loggingPersistenceError("spaceTabStates.moveCleanup[\(spaceId.uuidString)]") {
-            try coordinator.deleteSpaceTabState(forSpace: spaceId, inProfile: sourceProfileId)
-        }
 
         try spaceManager.updateSpace(id: spaceId) { space in
             space.profileId = targetProfileId
@@ -72,13 +57,13 @@ extension MainWindowController {
         if wasCurrentSpace,
            let movedSpace = spaceManager.space(with: spaceId) {
             try activateProfileContext(for: movedSpace)
-            let restoredTabs = state.projectedSidebar(spaceId: spaceId).tabs
+            showInCore(spaceId)
+            let restoredTabs = context.browserState.tabs(inSpace: spaceId)
             let restoredActiveTabId = restorableActiveTabId(
                 preferred: currentActiveTabId ?? movedSpace.activeTabId,
                 in: restoredTabs
             )
             tabManager.restoreVisibleRuntime(restoredTabs, activeTabId: restoredActiveTabId)
-            tabManager.applyDurableProjectionToRuntime(state, spaceId: spaceId)
             context.browserState.retainLiveHost(tabManager.engineHost, for: spaceId)
             clearContentViewIfNoActiveTab()
             saveSpaceSelection(movedSpace)
@@ -93,6 +78,20 @@ extension MainWindowController {
             window.updateDisplayedTabs([])
             window.switchToSpace(spaceId)
         }
+    }
+
+    /// Copies the space's sidebar into the target profile's lilo-core, then drops it from the source's: each root node is
+    /// adopted by its id, so a failure before the drop repeats cleanly.
+    private func moveSidebarInCore(of space: Space, to profileId: UUID) throws {
+        guard let source = context.browserState.core(space.id) else { return }
+        let target = try context.profileContexts.context(for: profileId).history
+        try target.tabs("spaces.put", space.coreProps)
+        for item in source.sidebar(of: space.id)?.projection.treeItems ?? [] where item.parentFolderId == nil {
+            let node = try JSONSerialization.jsonObject(with: source.handle("tabs.subtree", ["id": item.itemId.uuidString]))
+            try target.tabs("tabs.adopt", ["space": space.id.uuidString, "node": node, "section": item.section.rawValue,
+                                           "allowsPinned": true, "keepsBookmark": true])
+        }
+        try source.tabs("spaces.remove", ["id": space.id.uuidString])
     }
 
     func createSpace(
@@ -169,7 +168,7 @@ extension MainWindowController {
         // A Space another window shows keeps its views there.
         guard let spaceId, spaceId != tabManager.currentSpaceId, context.browserState.liveHost(for: spaceId) == nil,
               let snapshot = context.browserState.space(id: spaceId),
-              let tabId = activeTabBySpace[spaceId] ?? snapshot.spaceTab.state.activeTabId else { return }
+              let tabId = activeTabBySpace[spaceId] ?? context.browserState.lastActiveTabId(inSpace: spaceId) else { return }
         if let view = tabManager.stitchTabs.view(for: tabId) {
             if view.prepareEmbed(in: chromeView) { preparedSpaceTab = (tabId, view) }
         } else if let engine = snapshot.engines[tabId], unsafe engine.view.superview == nil,
@@ -213,7 +212,7 @@ extension MainWindowController {
     }
 
     func moveToSpace(_ kind: TabTreeItem.Kind, id: UUID, targetSpaceId: UUID) throws {
-        guard let spaceManager = context.spaceManager, let coordinator = context.sessionPersistenceCoordinator,
+        guard let spaceManager = context.spaceManager,
               let sourceSpaceId = tabManager.currentSpaceId,
               let sourceSpace = spaceManager.space(with: sourceSpaceId),
               let targetSpace = spaceManager.space(with: targetSpaceId) else {
@@ -224,24 +223,14 @@ extension MainWindowController {
         // A bookmark keeps its place in a private Space, so it would be lost when that Space closes.
         if kind == .tab, targetSpace.isPrivate, tabManager.tab(for: id)?.isBookmarked == true { return }
 
-        if context.browserState.space(id: targetSpaceId) == nil {
-            context.browserState.storeSpace(
-                id: targetSpaceId,
-                snapshot: restoredSpaceSnapshot(for: targetSpace)
-            )
-        }
-
         syncActiveBrowserState()
         let tabIds: [UUID]
         switch kind {
         case .tab:
             tabIds = [id]
         case .folder:
-            guard let sourceSnapshot = context.browserState.space(id: sourceSpaceId),
-                  sourceSnapshot.spaceTab.folder(id: id) != nil else {
-                return
-            }
-            tabIds = sourceSnapshot.spaceTab.tabIds(inFolder: id)
+            guard let sidebar = context.browserState.sidebar(of: sourceSpaceId), sidebar.folder(id: id) != nil else { return }
+            tabIds = sidebar.tabIds(inFolder: id)
         }
 
         // A tab keeps its extension identity into a space of its profile and privacy that is already a window to extensions,
@@ -276,7 +265,8 @@ extension MainWindowController {
         let allowsPinnedTabs = !targetSpace.isPrivate
         let changes = try context.browserState.mutate(kind == .tab
             ? .moveTabToSpace(tabId: id, sourceSpaceId: sourceSpaceId, targetSpaceId: targetSpaceId, allowsPinnedTabs: allowsPinnedTabs)
-            : .moveFolderToSpace(folderId: id, sourceSpaceId: sourceSpaceId, targetSpaceId: targetSpaceId, allowsPinnedTabs: allowsPinnedTabs))
+            : .moveFolderToSpace(folderId: id, sourceSpaceId: sourceSpaceId, targetSpaceId: targetSpaceId, allowsPinnedTabs: allowsPinnedTabs),
+            window: coreWindowNumber)
         for (tabId, transfer) in transfers {
             context.browserState.transferTabRuntime(
                 tabId: tabId,
@@ -300,38 +290,8 @@ extension MainWindowController {
             }
         }
 
-        browserRuntimeCoordinator.applyRuntimeProjection(from: changes, currentSpaceOnly: true)
-        emitBrowserChange(changes)
+        applyTabChanges(changes.changes)
         context.agentControl.refreshControlledTabs()
-
-        guard let sourceState = changes.states.first(where: { $0.spaceId == sourceSpaceId }),
-              let targetState = changes.states.first(where: { $0.spaceId == targetSpaceId }) else {
-            return
-        }
-
-        // Private space states never touch disk, nor do spaces whose saved state could not be read: a move
-        // involving one only persists the other side.
-        let persistsSource = !sourceSpace.isPrivate && !context.unreadableSpaceIds.contains(sourceSpaceId)
-        let persistsTarget = !targetSpace.isPrivate && !context.unreadableSpaceIds.contains(targetSpaceId)
-        if !persistsSource || !persistsTarget {
-            if persistsSource {
-                try coordinator.persistSpaceTabState(sourceState.state, spaceId: sourceSpaceId, inProfile: sourceSpace.profileId)
-            }
-            if persistsTarget {
-                try coordinator.persistSpaceTabState(targetState.state, spaceId: targetSpaceId, inProfile: targetSpace.profileId)
-            }
-        } else {
-            try coordinator.persistMovedSpaceTabStates(
-                sourceState,
-                sourceProfileId: sourceSpace.profileId,
-                targetState,
-                targetProfileId: targetSpace.profileId
-            )
-        }
-
-        spaceManager.setActiveTab(sourceState.state.activeTabId, forSpace: sourceSpaceId)
-        spaceManager.setActiveTab(targetState.state.activeTabId, forSpace: targetSpaceId)
-
         clearContentViewIfNoActiveTab()
     }
 }
@@ -366,7 +326,7 @@ extension MainWindowController {
     /// Takes this window off `oldSpaceId`: the last window to leave parks its runtime into the store,
     /// any other one only lets go of it.
     func leaveSpace(_ oldSpaceId: UUID, previousActiveTabId: UUID?, nextSpaceId: UUID?) {
-        guard let spaceManager = context.spaceManager else { return }
+        guard context.spaceManager != nil else { return }
         endTabGlance(notify: true)
         activeTabBySpace[oldSpaceId] = previousActiveTabId
         if !context.browserState.releaseLiveHost(for: oldSpaceId) {
@@ -395,7 +355,6 @@ extension MainWindowController {
             // detaches every engine view, panel included). A space switch never reaches the
             // tab-switch path, since a parked engine is no longer in the content view.
             let leavingEngine = previousActiveTabId.flatMap { tabManager.engineTab(for: $0) }
-            let inactiveTreeItems = tabManager.sidebarTreeItems(forSpace: oldSpaceId)
             let inactiveRuntime = tabManager.parkCurrentSpaceRuntimeForSwitch()
             if let leavingEngine {
                 leavingEngine.dismissFind()
@@ -413,24 +372,8 @@ extension MainWindowController {
             // outside the content container (docked call, tab-share source) so they keep rendering.
             tabDock.reattachIfNeeded()
             reattachSharedTabViewIfNeeded()
-            let inactiveFolders = tabManager.folders(forSpace: oldSpaceId)
-            context.browserState.cacheInactiveSpaceRuntime(
-                id: oldSpaceId,
-                runtime: inactiveRuntime,
-                folders: inactiveFolders,
-                treeItems: inactiveTreeItems
-            )
+            context.browserState.cacheInactiveSpaceRuntime(id: oldSpaceId, runtime: inactiveRuntime)
             context.hiddenSpaceLifecycle.scheduleTrim(excluding: nextSpaceId)
-            spaceManager.setActiveTab(previousActiveTabId, forSpace: oldSpaceId)
-            // Private spaces leave no trace on disk. Caching the runtime leaves the store's durable
-            // tree as is, so only the active tab can differ from the state it holds.
-            if context.spaceManager?.space(with: oldSpaceId)?.isPrivate != true, !context.unreadableSpaceIds.contains(oldSpaceId),
-               var state = context.browserState.spaceTabState(forSpace: oldSpaceId) {
-                state.activeTabId = restorableActiveTabId(preferred: previousActiveTabId, in: inactiveRuntime.tabs)
-                profileContext?.sessionPersistence?.saveSpaceTabStateAsync(state, spaceId: oldSpaceId) { [weak self] activeTabId, spaceId in
-                    self?.context.spaceManager?.setActiveTab(activeTabId, forSpace: spaceId)
-                }
-            }
         }
     }
 
@@ -510,8 +453,8 @@ extension MainWindowController {
         } else if let sharedHost = context.browserState.liveHost(for: spaceId) {
             tabManager.adoptSharedRuntime(sharedHost, spaceId: spaceId)
             if previousSpaceId != spaceId { context.browserState.retainLiveHost(sharedHost, for: spaceId) }
-            let snapshot = context.browserState.activateSpace(id: spaceId) { restoredSpaceSnapshot(for: targetSpace) }
-            let preferred = activeTabBySpace[spaceId] ?? snapshot.spaceTab.state.activeTabId
+            _ = context.browserState.activateSpace(id: spaceId) { restoredSpaceSnapshot(for: targetSpace) }
+            let preferred = activeTabBySpace[spaceId] ?? context.browserState.lastActiveTabId(inSpace: spaceId)
             if let activeId = freeTab(preferring: preferred) ?? restorableActiveTabId(preferred: preferred, in: tabManager.currentTabs) {
                 select(activeId, deferringActivation: forSessionRestore)
             }
@@ -521,21 +464,16 @@ extension MainWindowController {
             let snapshot = context.browserState.activateSpace(id: spaceId) {
                 restoredSpaceSnapshot(for: targetSpace)
             }
-            let projection = context.browserState.projectedSidebar(from: snapshot)
+            let restoredTabs = context.browserState.tabs(inSpace: spaceId)
             laps?.lap("snapshot")
-            // Store snapshots are sanitized at ingest (restoredSpaceSnapshot); cached ones only
-            // ever round-trip the in-memory store, so activation trusts them as-is.
-            let restoredTabs = projection.tabs
             let restoredIds = Set(restoredTabs.map(\.id))
             let restoredEngines = snapshot.engines.filter { restoredIds.contains($0.key) }
             let restoredTabAdapters = snapshot.tabAdapters.filter { restoredIds.contains($0.key) }
             let restoredInteractionStates = snapshot.interactionStates.filter { restoredIds.contains($0.key) }
             let activeId = restorableActiveTabId(
-                preferred: activeTabBySpace[spaceId] ?? snapshot.spaceTab.state.activeTabId ?? targetSpace.activeTabId,
+                preferred: activeTabBySpace[spaceId] ?? context.browserState.lastActiveTabId(inSpace: spaceId) ?? targetSpace.activeTabId,
                 in: restoredTabs
             )
-            var restoredState = snapshot.spaceTab.state
-            restoredState.activeTabId = activeId
 
             if restoredTabs.isEmpty {
                 tabManager.restoreVisibleRuntime([], engines: [:], activeTabId: nil)
@@ -550,8 +488,6 @@ extension MainWindowController {
                     activateRestoredTab: !forSessionRestore
                 )
             }
-            // The store's state is already repaired, and restoreVisibleRuntime pruned the overlay.
-            tabManager.applyDurableProjectionToRuntime(restoredState, spaceId: spaceId, prunesStaleOverlay: false, repairsState: false)
             laps?.lap("restore")
             if previousSpaceId != spaceId { context.browserState.retainLiveHost(tabManager.engineHost, for: spaceId) }
             // Parked engines may still point at the window that parked them, closed since.
@@ -571,7 +507,6 @@ extension MainWindowController {
             StartupMetrics.trace("swipe-native",
                 "stage=browserStateChangedSent id=\(spaceId.uuidString) transition=\(transitionId ?? "") tabs=\(tabManager.currentTabs.count) activeTab=\(tabManager.activeOpenTabId?.uuidString ?? "")")
 
-            profileContext?.sessionPersistence?.scheduleSave()
             laps?.lap("sessionSave")
             context.scheduleWindowsSave()
             laps?.lap("windowsSave")

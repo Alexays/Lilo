@@ -430,18 +430,22 @@ final class HiddenSpaceEngineRetentionTests: XCTestCase {
         let tabs = (0..<engineCount).map { i in
             Tab(url: URL(string: "https://x\(i).example"), title: "X\(i)", spaceId: spaceId)
         }
-        store.storeActiveSpace(
-            id: spaceId,
-            snapshot: BrowserStateStore.SpaceSnapshot(
-                spaceTab: SpaceTab(
-                    spaceId: spaceId,
-                    state: SpaceTabStateImporter.importState(
-                        activeTabId: tabs[0].id, activationHistory: [], tabs: tabs, folders: [], treeItems: [], spaceId: spaceId
-                    )
-                ),
-                engines: Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, WKWebViewTab(configuration: WKWebViewConfiguration())) })
-            )
-        )
+        if store.core(spaceId) == nil {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "lilo-core-tests-\(UUID().uuidString)")
+            try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let core = try! LiloCore(directory: directory, legacy: nil)
+            store.core = { _ in core }
+            store.cores = { [core] }
+        }
+        let core = store.core(spaceId)!
+        _ = try? core.tabs("spaces.remove", ["id": spaceId.uuidString])
+        _ = try! core.tabs("spaces.put", ["id": spaceId.uuidString, "name": "Space"])
+        _ = try! core.tabs("tabs.import", ["space": spaceId.uuidString, "section": "unpinned", "nodes": tabs.map(\.coreFields)])
+        _ = try! core.tabs("tabs.activate", ["window": 0, "space": spaceId.uuidString, "tab": tabs[0].id.uuidString])
+        store.storeSpace(id: spaceId, snapshot: BrowserStateStore.SpaceSnapshot(
+            engines: Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, WKWebViewTab(configuration: WKWebViewConfiguration())) })
+        ))
+        _ = store.activateSpace(id: spaceId) { BrowserStateStore.SpaceSnapshot() }
     }
 
     func testIdleSweepSamplesFootprintExactlyOnce() {
@@ -642,7 +646,7 @@ final class HiddenSpaceEngineRetentionTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: evictedTab.id, parentFolderId: nil, section: .unpinned, sortOrder: 1)
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        tabManager.installSidebarForTests(state)
         tabManager.activeTabId = activeTab.id
 
         for tab in [activeTab, evictedTab] {
@@ -693,7 +697,7 @@ final class HiddenSpaceEngineRetentionTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: lockedTab.id, parentFolderId: folder.id, section: .unpinned, sortOrder: 0)
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        tabManager.installSidebarForTests(state)
 
         tabManager.activateTabRuntime(id: lockedTab.id)
 
@@ -726,7 +730,7 @@ final class HiddenSpaceEngineRetentionTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: idleTab.id, parentFolderId: folder.id, section: .unpinned, sortOrder: 1)
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        tabManager.installSidebarForTests(state)
         tabManager.activeTabId = activeTab.id
 
         for tab in [outsideTab, activeTab, idleTab] {

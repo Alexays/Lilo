@@ -83,15 +83,24 @@ final class TabExtensionAdapterTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: inside.id, parentFolderId: lockedFolder.id, section: .unpinned, sortOrder: 0)
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
-        let insideAdapter = TabExtensionAdapter(tabId: inside.id, engineTab: nil)
+        tabManager.installSidebarForTests(state)
+        let window = WindowExtensionAdapter(nsWindow: nil, spaceId: spaceId)
+        window.tabManager = tabManager
+        let insideAdapter = TabExtensionAdapter(tabId: inside.id, engineTab: nil, extensionWindow: window)
         insideAdapter.tabManager = tabManager
-        let outsideAdapter = TabExtensionAdapter(tabId: outside.id, engineTab: nil)
+        let outsideAdapter = TabExtensionAdapter(tabId: outside.id, engineTab: nil, extensionWindow: window)
         outsideAdapter.tabManager = tabManager
 
         XCTAssertNil(insideAdapter.url(for: context))
         XCTAssertNil(insideAdapter.title(for: context))
         XCTAssertEqual(outsideAdapter.url(for: context), outside.url)
         XCTAssertEqual(outsideAdapter.title(for: context), "Outside")
+
+        // A whole-window read takes every tab's fields at once; a change after it is still seen.
+        _ = window.tabs(for: context)
+        XCTAssertEqual(outsideAdapter.title(for: context), "Outside")
+        _ = tabManager.browserStateStore?.updateTab(id: outside.id) { $0.title = "Renamed" }
+        XCTAssertEqual(outsideAdapter.title(for: context), "Renamed")
+        XCTAssertNil(insideAdapter.title(for: context))
     }
 }

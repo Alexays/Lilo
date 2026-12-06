@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import { fly } from "svelte/transition";
   import NavControls from "./NavControls.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
@@ -131,7 +132,7 @@
       {:else if tab.kind === "agent"}
         {#await import("../agents/MascotGlyph.svelte") then { default: MascotGlyph }}<MascotGlyph />{/await}
       {:else}
-        <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={16} radius={4} asleep={tab.isClosed} />
+        <SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={16} radius={4} asleep={tab.isClosed} />
       {/if}
       {#if waiting}
         <span class="attention" aria-hidden="true"></span>
@@ -237,7 +238,7 @@
         {:else}
           {#each folderTabs(folder.id) as tab (tab.id)}
             <button class="popover-row" role="menuitem" class:active={tab.id === activeTabId} class:asleep={tab.isClosed} onclick={() => { openFolder = null; activate(tab); }}>
-              <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={16} radius={4} asleep={tab.isClosed} />
+              <SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={16} radius={4} asleep={tab.isClosed} />
               <span class="row-title">{tabTitle(tab)}</span>
             </button>
           {:else}

@@ -110,9 +110,9 @@ final class ImportBridgeHandlerTests: XCTestCase {
         let router = BridgeRouter()
         let events = BridgeEventRecorder(router)
         let sink = BrowserImporter.Sink(
-            activeProfileId: { registry.profileId }, activeSpaceId: { window.tabManager.currentSpaceId }, tree: { _ in nil }, apply: { _ in },
+            activeProfileId: { registry.profileId }, activeSpaceId: { window.tabManager.currentSpaceId }, knownURLs: { _ in [] }, apply: { _ in },
             findProfile: { _ in nil }, createProfile: { _ in UUID() }, findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() },
-            loadSpaceState: { _, _ in nil }, saveSpaceStates: { _, _ in }, historyStore: { _ in throw ImportError.missingFile("history") },
+            historyStore: { _ in throw ImportError.missingFile("history") },
             setCookies: { _, _ in },
             installExtension: { _, _ in try await registry.load(from: unpacked) }, pinnedExtensions: { [] }, pinExtensions: { _ in },
             otherBookmarksTitle: { $0 })

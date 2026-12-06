@@ -22,37 +22,22 @@ final class TabFoldersTests: XCTestCase {
     }
 
     private func makeStateBridgeHandler(capturedCommand: CapturedCommand? = nil) throws -> TabBridgeHandler {
-        let spaceId = try XCTUnwrap(
-            tabManager.currentSpaceId ?? tabManager.currentTabs.first?.spaceId ?? tabManager.orderedSidebarSpaceIds().first
-        )
-        return try makeStateBridgeHandler(
-            state: BrowserStateFixture(
-                spaceId: spaceId,
-                activeTabId: tabManager.activeOpenTabId,
-                tabs: tabManager.currentTabs,
-                folders: tabManager.folders(forSpace: spaceId),
-                treeItems: tabManager.sidebarTreeItems(forSpace: spaceId)
-            ),
-            capturedCommand: capturedCommand
-        )
+        makeStateBridgeHandler(state: nil, capturedCommand: capturedCommand)
     }
 
+    /// A handler running each command in the tab manager's lilo-core, after making `state` the space's sidebar.
     private func makeStateBridgeHandler(
-        state: BrowserStateFixture,
+        state: BrowserStateFixture?,
         capturedCommand: CapturedCommand? = nil
     ) -> TabBridgeHandler {
-        let windowController = MainWindowController()
-        let store = BrowserStateStoreHarness(states: [state])
-
+        if let state { tabManager.installSidebarForTests(state) }
         return TabBridgeHandler(
             tabManager: tabManager,
-            windowController: windowController,
+            windowController: MainWindowController(),
             stateCommandHandler: { command in
                 capturedCommand?.value = command
-                let changes = try store.mutate(command)
-                if let state = changes.changedState {
-                    self.tabManager.installSpaceTabStateForTests(state.state, spaceId: state.spaceId)
-                }
+                let changes = try self.tabManager.browserStateStore!.mutate(command)
+                changes.changes.active.forEach(self.tabManager.select)
                 return changes
             }
         )
@@ -97,7 +82,7 @@ final class TabFoldersTests: XCTestCase {
             folders: tabManager.folders(forSpace: spaceId),
             treeItems: treeItems
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: state.spaceId)
+        tabManager.installSidebarForTests(state)
         return tab
     }
 
@@ -188,11 +173,12 @@ final class TabFoldersTests: XCTestCase {
                 )
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: state.spaceId)
+        tabManager.installSidebarForTests(state)
     }
 
     func testBridgeUpdateTabFolderAction() async throws {
         let spaceId = UUID()
+        tabManager.currentSpaceId = spaceId
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
 
         let payload: [String: Any] = [
@@ -213,6 +199,7 @@ final class TabFoldersTests: XCTestCase {
 
     func testBridgeDeleteTabFolderAction() async throws {
         let spaceId = UUID()
+        tabManager.currentSpaceId = spaceId
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
         XCTAssertEqual(tabManager.folders(forSpace: spaceId).count, 1)
 
@@ -245,7 +232,7 @@ final class TabFoldersTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: inside.id, parentFolderId: folder.id, section: .unpinned, sortOrder: 0)
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        tabManager.installSidebarForTests(state)
 
         XCTAssertEqual(tabManager.protectingFolder(of: try XCTUnwrap(tabManager.tab(for: inside.id)))?.id, folder.id)
         XCTAssertNil(tabManager.protectingFolder(of: try XCTUnwrap(tabManager.tab(for: outside.id))))
@@ -253,6 +240,7 @@ final class TabFoldersTests: XCTestCase {
 
     func testSetTabFolderLockProtectsAndLocksTheFolder() async throws {
         let spaceId = UUID()
+        tabManager.currentSpaceId = spaceId
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
         defer { FolderLockKeychain.remove(folderId: folder.id) }
         bridgeHandler = try makeStateBridgeHandler()
@@ -283,6 +271,7 @@ final class TabFoldersTests: XCTestCase {
 
     func testUnlockTabFolderNeedsTheRightPassword() async throws {
         let spaceId = UUID()
+        tabManager.currentSpaceId = spaceId
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
         defer { FolderLockKeychain.remove(folderId: folder.id) }
         bridgeHandler = try makeStateBridgeHandler()
@@ -309,6 +298,7 @@ final class TabFoldersTests: XCTestCase {
 
     func testTouchIDSettingNeedsThePasswordToTurnOnAndKeepsTheFolderOpen() async throws {
         let spaceId = UUID()
+        tabManager.currentSpaceId = spaceId
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
         defer { FolderLockKeychain.remove(folderId: folder.id) }
         bridgeHandler = try makeStateBridgeHandler()
@@ -333,6 +323,7 @@ final class TabFoldersTests: XCTestCase {
 
     func testDeviceOwnerCannotUnlockAFolderWithoutTouchID() async throws {
         let spaceId = UUID()
+        tabManager.currentSpaceId = spaceId
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
         defer { FolderLockKeychain.remove(folderId: folder.id) }
         bridgeHandler = try makeStateBridgeHandler()
@@ -365,7 +356,7 @@ final class TabFoldersTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: inside.id, parentFolderId: folder.id, section: .pinned, sortOrder: 0)
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        tabManager.installSidebarForTests(state)
         XCTAssertEqual(tabManager.folders(forSpace: spaceId).first?.isLocked, true)
         bridgeHandler = try makeStateBridgeHandler()
 
@@ -381,19 +372,17 @@ final class TabFoldersTests: XCTestCase {
     func testALockedOuterFolderProtectsTabsOfItsSubfolders() throws {
         let spaceId = UUID()
         tabManager.currentSpaceId = spaceId
-        // Built as the bookmark importer builds it: the fixture importer keeps folders at the root.
         let tax = Tab(url: URL(string: "https://taxes.example"), spaceId: spaceId)
-        let inner = StoredFolder(id: UUID(), name: "Taxes", color: "#5b7cff", isCollapsed: false, children: [.tab(StoredTab(tax))])
-        let outer = StoredFolder(
-            id: UUID(), name: "Vault", color: "#f06aa6", isCollapsed: true, children: [.folder(inner)],
-            lock: FolderLock(allowsBiometrics: false)
-        )
-        let state = SpaceTabState(
-            activeTabId: nil,
-            activationHistory: [],
-            tree: StoredSidebarTree(pinned: [], unpinned: [.folder(outer)], bookmarked: [])
-        )
-        tabManager.installSpaceTabStateForTests(state, spaceId: spaceId)
+        let outer = TabFolder(spaceId: spaceId, name: "Vault", color: "#f06aa6", isCollapsed: true, lock: FolderLock(allowsBiometrics: false))
+        let inner = TabFolder(spaceId: spaceId, name: "Taxes", color: "#5b7cff")
+        tabManager.installSidebarForTests(try BrowserStateFixture(
+            spaceId: spaceId, activeTabId: nil, tabs: [tax], folders: [outer, inner],
+            treeItems: [
+                TabTreeItem(spaceId: spaceId, kind: .folder, itemId: outer.id, parentFolderId: nil, section: .unpinned, sortOrder: 0),
+                TabTreeItem(spaceId: spaceId, kind: .folder, itemId: inner.id, parentFolderId: outer.id, section: .unpinned, sortOrder: 0),
+                TabTreeItem(spaceId: spaceId, kind: .tab, itemId: tax.id, parentFolderId: inner.id, section: .unpinned, sortOrder: 0)
+            ]
+        ))
 
         let protecting = tabManager.protectingFolder(of: try XCTUnwrap(tabManager.tab(for: tax.id)))
         XCTAssertEqual(protecting?.id, outer.id)
@@ -414,7 +403,7 @@ final class TabFoldersTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: bank.id, parentFolderId: folder.id, section: .unpinned, sortOrder: 0)
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        tabManager.installSidebarForTests(state)
         tabManager.activeTabId = bank.id
 
         XCTAssertEqual(tabManager.activeTab?.id, bank.id)
@@ -423,6 +412,7 @@ final class TabFoldersTests: XCTestCase {
 
     func testBridgeSetTabFolderCollapsedAction() async throws {
         let spaceId = UUID()
+        tabManager.currentSpaceId = spaceId
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
 
         let payload: [String: Any] = [
@@ -461,7 +451,7 @@ final class TabFoldersTests: XCTestCase {
             ]
         )
 
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: state.spaceId)
+        tabManager.installSidebarForTests(state)
 
         XCTAssertTrue(tabManager.folders(forSpace: spaceId).first(where: { $0.id == folder.id })?.isCollapsed ?? false)
         XCTAssertTrue(tabManager.currentTabs.first(where: { $0.id == tab.id })?.isPinned ?? false)
@@ -697,7 +687,7 @@ final class TabFoldersTests: XCTestCase {
             secondChild: secondChild,
             folder: folder
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(initialState), spaceId: initialState.spaceId)
+        tabManager.installSidebarForTests(initialState)
         let capturedCommand = CapturedCommand()
         bridgeHandler = makeStateBridgeHandler(state: initialState, capturedCommand: capturedCommand)
         let message = BridgeMessage(dictionary: [
@@ -737,7 +727,7 @@ final class TabFoldersTests: XCTestCase {
             secondChild: secondChild,
             folder: folder
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(initialState), spaceId: initialState.spaceId)
+        tabManager.installSidebarForTests(initialState)
         let capturedCommand = CapturedCommand()
         bridgeHandler = makeStateBridgeHandler(state: initialState, capturedCommand: capturedCommand)
         let missingBeforeId = UUID()
@@ -794,7 +784,7 @@ final class TabFoldersTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: otherRoot.id, parentFolderId: nil, section: .unpinned, sortOrder: 2)
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(initialState), spaceId: initialState.spaceId)
+        tabManager.installSidebarForTests(initialState)
         let capturedCommand = CapturedCommand()
         bridgeHandler = makeStateBridgeHandler(state: initialState, capturedCommand: capturedCommand)
         let message = BridgeMessage(dictionary: [
@@ -850,7 +840,7 @@ final class TabFoldersTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: secondChild.id, parentFolderId: folder.id, section: .unpinned, sortOrder: 1)
             ]
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(initialState), spaceId: initialState.spaceId)
+        tabManager.installSidebarForTests(initialState)
         let capturedCommand = CapturedCommand()
         bridgeHandler = makeStateBridgeHandler(state: initialState, capturedCommand: capturedCommand)
         let message = BridgeMessage(dictionary: [

@@ -2,6 +2,7 @@
      It opens and closes like a folder; its tabs keep their own rows. Closed on the active page, it
      wears that page as its face, a card's edge under it for the pages behind. -->
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import { tooltip } from "../../lib/tooltip";
   import { t } from "../../lib/i18n/state.svelte";
@@ -59,7 +60,7 @@
 >
   <span class="stack-icon" aria-hidden="true">
     {#if lead}
-      <SiteFavicon src={lead.faviconDataURL} title={lead.title} url={lead.url} size={16} radius={4} />
+      <SiteFavicon src={faviconOf(lead)} title={lead.title} url={lead.url} size={16} radius={4} />
     {/if}
   </span>
   <span class="stack-name">{title}</span>

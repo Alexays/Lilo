@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import { untrack } from "svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiButton from "../ui/UiButton.svelte";
@@ -75,7 +76,7 @@
   onpointerdown={(event) => event.stopPropagation()}
 >
   <div class="editor-name">
-    <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={16} radius={4} />
+    <SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={16} radius={4} />
     <input
       bind:this={nameInput}
       bind:value={draftName}

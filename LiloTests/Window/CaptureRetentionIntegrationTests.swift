@@ -20,13 +20,7 @@ final class CaptureRetentionIntegrationTests: XCTestCase {
         // Store as a NON-current (hidden) space so isVisibleTab() is false and updateAndEmit short-circuits
         // before the (test-absent) bridge: the delegate then runs purely through browserStateStore.updateTab,
         // the background-tab path where reading the bare durable tab would lose the capture flags.
-        wc.context.browserState.storeSpace(
-            id: spaceId,
-            snapshot: BrowserStateStore.SpaceSnapshot(
-                spaceTab: SpaceTab(spaceId: spaceId, state: SpaceTabState(fixture)),
-                engines: [:]
-            )
-        )
+        wc.tabManager.installSidebarForTests(fixture)
         // The delegate only reads `.id` off the engine tab; the WKWebView is an inert vehicle for it.
         let engineTab = WKWebViewTab(id: tabId, configuration: WKWebViewConfiguration())
 

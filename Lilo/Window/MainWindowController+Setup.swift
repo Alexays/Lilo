@@ -296,23 +296,19 @@ extension MainWindowController {
         }
     }
 
-    /// Pre-decodes the initial space's tab tree and raw blobs on the bootstrap queue (blob unarchiving stays on main, at use; a failure
+    /// Reads the initial space's raw blobs on the bootstrap queue (blob unarchiving stays on main, at use; a failure
     /// means a synchronous restore).
     nonisolated private static func loadPreloadedSpaceRestoreState(
         from dbManager: DatabaseManager,
         space: Space
     ) -> PreloadedSpaceRestoreState? {
         guard let pool = try? dbManager.pool(for: space.profileId) else { return nil }
-        // An unreadable row must NOT be handled here: returning nil sends the restore through
-        // loadedOrQuarantinedSpaceTabState, the one place that quarantines and surfaces it.
-        guard let tabState = try? SpaceTabStateStore(dbPool: pool).load(spaceId: space.id) else { return nil }
         let interactionStates = space.isPrivate
             ? [:]
             : ((try? InteractionStateStore(dbPool: pool).load(spaceId: space.id)) ?? [:])
         return PreloadedSpaceRestoreState(
             profileId: space.profileId,
             spaceId: space.id,
-            tabState: tabState,
             interactionStates: interactionStates
         )
     }
@@ -399,7 +395,7 @@ extension MainWindowController {
 
     func setupBridgeLate() {
         guard let spaceManager = context.spaceManager, let settingsStore = context.settingsStore,
-              let profileManager = context.profileManager, let dbManager = context.dbManager else { return }
+              let profileManager = context.profileManager, context.dbManager != nil else { return }
         let engineFactory = context.engineFactory
 
         bridgeRouter.register(handler: SpaceBridgeHandler(
@@ -498,7 +494,10 @@ extension MainWindowController {
             BrowserImporter(sink: .init(
                 activeProfileId: { [weak self] in self?.profileContext?.profileId },
                 activeSpaceId: { [weak self] in self?.tabManager.currentSpaceId },
-                tree: { [weak self] spaceId in self?.context.browserState.space(id: spaceId)?.spaceTab.state.tree },
+                knownURLs: { [weak self] spaceId in
+                    Set(self?.context.browserState.tabs(inSpace: spaceId).flatMap { [$0.url?.absoluteString, $0.homeURL?.absoluteString] }
+                        .compactMap { $0 } ?? [])
+                },
                 apply: { [weak self] command in _ = try self?.applyBrowserCommand(command) },
                 findProfile: { [weak self] name in self?.context.profileManager?.profiles.first { $0.name == name }?.id },
                 createProfile: { [weak self] name in
@@ -509,15 +508,6 @@ extension MainWindowController {
                 createSpace: { name, icon, color, profileId in
                     guard let color else { return try spaceManager.createSpace(name: name, icon: icon, profileId: profileId).id }
                     return try spaceManager.createSpace(name: name, icon: icon, color: color, profileId: profileId).id
-                },
-                loadSpaceState: { [weak self] spaceId, profileId in
-                    guard self != nil, let pool = try? dbManager.pool(for: profileId) else { return nil }
-                    return try? SpaceTabStateStore(dbPool: pool).load(spaceId: spaceId)
-                },
-                saveSpaceStates: { [weak self] states, profileId in
-                    guard self != nil else { return }
-                    // Space tab trees live in the owning profile's database (see SessionPersistence's tabDBPool).
-                    try SpaceTabStateStore(dbPool: try dbManager.pool(for: profileId)).saveMany(states)
                 },
                 historyStore: { [weak self] profileId in
                     guard let self else { throw ImportError.malformed("window closed") }
@@ -731,6 +721,7 @@ extension MainWindowController {
             "activeTabId": tabManager.activeOpenTabId?.uuidString ?? "",
             "sidebarWidth": sidebarExpandedWidth,
             "sidebarVisible": sidebarVisible,
+            "biometricsAvailable": FolderLockAuth.biometricsAvailableAtLaunch,
             "sidebarRail": sidebarRail,
             "toolbarVisible": toolbarVisible,
             "trafficLightsVisible": areTrafficLightsVisible(),

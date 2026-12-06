@@ -1,6 +1,7 @@
 <!-- A conversation folder as one strip tab, with the grammar of the sidebar's row: the agent's icon with
      its state as a badge, the title, the diff. Hovered, the diff gives way to the button for its pages. -->
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import "../../lib/i18n/agentsCatalog";
   import ConversationIcon from "../agents/ConversationIcon.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
@@ -102,7 +103,7 @@
   <StripPopover anchor={element} onclose={() => (pagesOpen = false)} label={title}>
     {#each pages as page (page.id)}
       <button class="popover-row" role="menuitem" class:active={page.id === activeTabId} onclick={() => activate(page)}>
-        <SiteFavicon src={page.faviconDataURL} title={page.title} url={page.url} size={16} radius={4} />
+        <SiteFavicon src={faviconOf(page)} title={page.title} url={page.url} size={16} radius={4} />
         <span class="row-title">{tabDisplayTitle(page.title) || page.url}</span>
       </button>
     {/each}

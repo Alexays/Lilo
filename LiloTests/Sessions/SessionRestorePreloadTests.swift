@@ -22,10 +22,10 @@ final class SessionRestorePreloadTests: XCTestCase {
     private func storedTab(id: UUID, url: String, title: String) -> StoredTab {
         StoredTab(
             id: id, url: url, title: title,
-            faviconDataURL: nil, faviconDominantColor: nil,
+            faviconDominantColor: nil,
             isPinned: false, isBookmarked: false, isClosed: false,
             homeURL: nil, homeTitle: nil,
-            homeFaviconDataURL: nil, homeFaviconDominantColor: nil
+            homeFaviconDominantColor: nil
         )
     }
 
@@ -101,31 +101,23 @@ final class SessionRestorePreloadTests: XCTestCase {
     func testRestoredSpaceSnapshotConsumesMatchingPreload() {
         let controller = MainWindowController()
         let space = Space(name: "S", profileId: UUID())
-        let tabId = UUID()
-        let tabState = SpaceTabState(
-            activeTabId: tabId,
-            activationHistory: [],
-            tree: StoredSidebarTree(
-                pinned: [],
-                unpinned: [.tab(storedTab(id: tabId, url: "https://example.com", title: "Example"))],
-                bookmarked: []
-            )
-        )
         controller.preloadedSpaceRestoreState = MainWindowController.PreloadedSpaceRestoreState(
             profileId: space.profileId,
             spaceId: space.id,
-            tabState: tabState,
             interactionStates: [:]
         )
 
-        let restored = controller.restoredSpaceSnapshot(for: space)
+        _ = controller.restoredSpaceSnapshot(for: space)
 
-        XCTAssertEqual(restored.spaceTab.state.activeTabId, tabId)
         XCTAssertNil(controller.preloadedSpaceRestoreState, "the preload must be one-shot")
     }
 
-    func testAFreshStartReopensPinnedAndBookmarkedTabsOnTheirHomePage() {
-        let space = Space(name: "S", profileId: UUID())
+    func testAFreshStartReopensPinnedAndBookmarkedTabsOnTheirHomePage() async throws {
+        let browserContext = try await TemporaryBrowserContext()
+        defer { browserContext.tearDown() }
+        let context = browserContext.context
+        let profileId = try context.profileManager!.createProfile(name: "P").id
+        let space = try context.spaceManager!.createSpace(name: "S", profileId: profileId)
         var pinned = storedTab(id: UUID(), url: "https://example.com/inbox/thread", title: "Thread")
         pinned.isPinned = true
         pinned.homeURL = "https://example.com/inbox"
@@ -133,18 +125,16 @@ final class SessionRestorePreloadTests: XCTestCase {
         bookmarked.isBookmarked = true
         bookmarked.homeURL = "https://example.org/docs"
         let open = storedTab(id: UUID(), url: "https://example.net/article", title: "Article")
-        let tabState = SpaceTabState(
-            activeTabId: open.id,
-            activationHistory: [],
-            tree: StoredSidebarTree(pinned: [.tab(pinned)], unpinned: [.tab(open)], bookmarked: [.tab(bookmarked)])
-        )
+        let core = try XCTUnwrap(context.browserState.core(space.id))
+        for (section, tab) in [("pinned", pinned), ("unpinned", open), ("bookmarked", bookmarked)] {
+            _ = try core.tabs("tabs.import", ["space": space.id.uuidString, "section": section, "nodes": [StoredSidebarNode.tab(tab).coreFields]])
+        }
         func restoredStateIds(absence: TimeInterval) -> Set<UUID> {
-            let controller = MainWindowController()
+            let controller = MainWindowController(context: context)
             controller.context.launchAbsence = absence
             controller.preloadedSpaceRestoreState = MainWindowController.PreloadedSpaceRestoreState(
                 profileId: space.profileId,
                 spaceId: space.id,
-                tabState: tabState,
                 interactionStates: [pinned.id: Data([1]), bookmarked.id: Data([2]), open.id: Data([3])]
             )
             return Set(controller.restoredSpaceSnapshot(for: space).interactionStates.keys)
@@ -154,39 +144,14 @@ final class SessionRestorePreloadTests: XCTestCase {
         XCTAssertEqual(restoredStateIds(absence: 13 * 3600), [open.id])
     }
 
-    /// Blobs carry no favicons: a restored tab and its home page take their site's stored icon, each port apart, a
-    /// blob's own color kept; a private space never takes its profile's icons, and frees its own once deleted.
-    func testRestoredTabsTakeTheirSitesStoredFavicons() async throws {
+    /// A private space never takes its profile's icons, and frees its own once deleted.
+    func testAClosedPrivateSpaceFreesItsIcons() async throws {
         let browserContext = try await TemporaryBrowserContext()
         defer { browserContext.tearDown() }
         let context = browserContext.context
         let profileId = try context.profileManager!.createProfile(name: "P").id
-        let space = try context.spaceManager!.createSpace(name: "S", profileId: profileId)
         let store = try context.profileContexts.context(for: profileId).history
-        store.putFavicon(url: "https://example.com/", partition: nil, dataURL: "data:image/png;base64,QUJD", color: "#112233", iconURL: nil)
-        store.putFavicon(url: "http://localhost:8080/", partition: nil, dataURL: "data:image/png;base64,REVG", color: nil, iconURL: nil)
-        var page = storedTab(id: UUID(), url: "https://Example.com/page", title: "Page")
-        page.faviconDominantColor = "#FF0000"
-        var home = storedTab(id: UUID(), url: "http://localhost:15672/", title: "Other port")
-        home.homeURL = "http://localhost:8080/"
-        let tabState = SpaceTabState(activeTabId: page.id, activationHistory: [],
-                                     tree: StoredSidebarTree(pinned: [], unpinned: [.tab(page), .tab(home)], bookmarked: []))
-        func restoredTabs(of space: Space) -> [UUID: Tab] {
-            let controller = MainWindowController(context: context)
-            controller.preloadedSpaceRestoreState = MainWindowController.PreloadedSpaceRestoreState(
-                profileId: space.profileId, spaceId: space.id, tabState: tabState, interactionStates: [:]
-            )
-            let spaceTab = controller.restoredSpaceSnapshot(for: space).spaceTab
-            return Dictionary(uniqueKeysWithValues: [page.id, home.id].compactMap { spaceTab.tab(id: $0).map { ($0.id, $0) } })
-        }
-
-        let tabs = restoredTabs(of: space)
-        XCTAssertEqual(tabs[page.id]?.faviconDataURL, "data:image/png;base64,QUJD")
-        XCTAssertEqual(tabs[page.id]?.faviconDominantColor, "#FF0000")
-        XCTAssertNil(tabs[home.id]?.faviconDataURL)
-        XCTAssertEqual(tabs[home.id]?.homeFaviconDataURL, "data:image/png;base64,REVG")
         let privateSpace = try context.spaceManager!.createSpace(name: "Private", profileId: profileId, isPrivate: true)
-        XCTAssertNil(restoredTabs(of: privateSpace)[page.id]?.faviconDataURL)
 
         let privateStore = try XCTUnwrap(context.faviconStore(for: privateSpace.dataStoreId))
         privateStore.core.putFavicon(url: "https://example.net/", partition: privateStore.partition, dataURL: "data:image/png;base64,QUJD",
@@ -202,7 +167,6 @@ final class SessionRestorePreloadTests: XCTestCase {
         controller.preloadedSpaceRestoreState = MainWindowController.PreloadedSpaceRestoreState(
             profileId: UUID(),
             spaceId: UUID(),
-            tabState: SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty),
             interactionStates: [:]
         )
 
@@ -220,37 +184,6 @@ final class SessionRestorePreloadTests: XCTestCase {
         return window
     }
 
-    func testFinishedRestorePreloadsHiddenSpacesIntoTheSnapshotCache() async throws {
-        let browserContext = try await TemporaryBrowserContext()
-        defer { browserContext.tearDown() }
-        let context = browserContext.context
-        let profileId = try context.profileManager!.createProfile(name: "P").id
-        let shown = try context.spaceManager!.createSpace(name: "Shown", profileId: profileId)
-        let hidden = try context.spaceManager!.createSpace(name: "Hidden", profileId: profileId)
-        let tabId = UUID()
-        let pool = try context.dbManager!.pool(for: profileId)
-        try SpaceTabStateStore(dbPool: pool).saveMany([(spaceId: hidden.id, state: SpaceTabState(
-            activeTabId: tabId,
-            activationHistory: [],
-            tree: StoredSidebarTree(
-                pinned: [],
-                unpinned: [.tab(storedTab(id: tabId, url: "https://hidden.example/", title: "Hidden"))],
-                bookmarked: []
-            )
-        ))])
-        let window = makeWindow(browserContext)
-        window.switchToSpace(shown.id)
-        XCTAssertNil(context.browserState.space(id: hidden.id))
-
-        window.finishSessionRestore()
-
-        // The preload waits 3 s, then reads at background priority, which a busy machine starves for seconds more.
-        await pollUntil(timeout: 30) { context.browserState.space(id: hidden.id) != nil }
-        let snapshot = try XCTUnwrap(context.browserState.space(id: hidden.id), "the hidden space is preloaded once launch settles")
-        XCTAssertEqual(snapshot.spaceTab.tab(id: tabId)?.url?.absoluteString, "https://hidden.example/")
-        XCTAssertEqual(snapshot.spaceTab.state.activeTabId, tabId)
-    }
-
     func testTheLaunchSweepDropsOnlyTheStateOfSpacesThatAreGone() async throws {
         let browserContext = try await TemporaryBrowserContext()
         defer { browserContext.tearDown() }
@@ -259,15 +192,15 @@ final class SessionRestorePreloadTests: XCTestCase {
         let kept = try context.spaceManager!.createSpace(name: "Kept", profileId: profileId)
         let gone = UUID()
         let pool = try context.dbManager!.pool(for: profileId)
-        let store = SpaceTabStateStore(dbPool: pool)
-        let empty = SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty)
-        try store.saveMany([(spaceId: kept.id, state: empty), (spaceId: gone, state: empty)])
+        let store = InteractionStateStore(dbPool: pool)
+        try store.replace(spaceId: kept.id, entries: [UUID(): Data([1])])
+        try store.replace(spaceId: gone, entries: [UUID(): Data([2])])
 
         context.deleteOrphanedSpaceStates(inProfile: profileId)
         try await pool.write { _ in }
 
-        XCTAssertNil(try store.load(spaceId: gone))
-        XCTAssertNotNil(try store.load(spaceId: kept.id))
+        XCTAssertTrue(try store.load(spaceId: gone).isEmpty)
+        XCTAssertEqual(try store.load(spaceId: kept.id).count, 1)
     }
 
     func testSpaceSwitchHoldsInteractionStatesUntilTheAppResignsActive() async throws {

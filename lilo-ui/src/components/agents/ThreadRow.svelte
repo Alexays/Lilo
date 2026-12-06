@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { faviconOf } from "../../stores/sidebar.svelte";
   /** What a turn's footer sums up, from the items of that turn. */
   export interface TurnSummary {
     files: number;
@@ -125,7 +126,7 @@
                   open ? tabActions.switchTo(open.id) : web ? tabActions.create(chip.uri) : conversationActions.openFile(tabId, chip.uri, event.metaKey)}
               >
                 {#if web}
-                  <SiteFavicon src={open?.faviconDataURL} title={chip.label} url={chip.uri} size={14} radius={3} />
+                  <SiteFavicon src={faviconOf(open)} title={chip.label} url={chip.uri} size={14} radius={3} />
                 {:else}
                   <Icon name={chip.uri.endsWith("/") ? "folder" : "file"} size={12} />
                 {/if}

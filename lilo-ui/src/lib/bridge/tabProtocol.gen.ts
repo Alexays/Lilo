@@ -28,7 +28,6 @@ export interface BridgeTabSnapshot {
 	hasPopup?: boolean;
 	spaceId?: string;
 	groupId?: string;
-	faviconDataURL?: string;
 	faviconDominantColor?: string;
 	pageColor?: string;
 	hasNavigationError: boolean;
@@ -61,7 +60,6 @@ export interface BridgeTabSnapshot {
 
 export function coerceTabSnapshot(data: TabLike): BridgeTabSnapshot {
 	const url = data.url ?? "";
-	const faviconDataURL = coerceTrimmedOptional(data.faviconDataURL);
 	const faviconDominantColor = coerceHexColor(data.faviconDominantColor);
 	const pageColor = coerceTrimmedOptional(data.pageColor);
 	return {
@@ -87,7 +85,6 @@ export function coerceTabSnapshot(data: TabLike): BridgeTabSnapshot {
 		hasPopup: data.hasPopup ?? false,
 		spaceId: data.spaceId,
 		groupId: data.groupId,
-		faviconDataURL,
 		faviconDominantColor,
 		pageColor,
 		hasNavigationError: data.hasNavigationError ?? false,
@@ -120,9 +117,8 @@ export function coerceTabSnapshot(data: TabLike): BridgeTabSnapshot {
 }
 
 /**
- * Coerce a runtime tab patch: only the fields actually present in `data` are returned, so the
- * caller can merge them onto the existing tab without clobbering omitted fields (e.g. the favicon,
- * which runtime patches deliberately omit) with defaults.
+ * Coerce a tab patch: only the fields actually present in `data` are returned, so the caller can
+ * merge them onto the existing tab without clobbering omitted fields with defaults.
  */
 export function coerceTabPatch(data: TabLike): Partial<BridgeTabSnapshot> {
 	const out: Partial<BridgeTabSnapshot> = {};
@@ -146,7 +142,6 @@ export function coerceTabPatch(data: TabLike): Partial<BridgeTabSnapshot> {
 	if (data.isScreenSharing !== undefined) out.isScreenSharing = data.isScreenSharing;
 	if (data.hasPopup !== undefined) out.hasPopup = data.hasPopup;
 	if (data.groupId !== undefined) out.groupId = data.groupId;
-	if (data.faviconDataURL !== undefined) out.faviconDataURL = coerceTrimmedOptional(data.faviconDataURL);
 	if (data.faviconDominantColor !== undefined) out.faviconDominantColor = coerceHexColor(data.faviconDominantColor);
 	if (data.pageColor !== undefined) out.pageColor = coerceTrimmedOptional(data.pageColor);
 	if (data.hasNavigationError !== undefined) out.hasNavigationError = data.hasNavigationError;
@@ -177,3 +172,41 @@ export function coerceTabPatch(data: TabLike): Partial<BridgeTabSnapshot> {
 	if (data.awaitingInputSince !== undefined) out.awaitingInputSince = data.awaitingInputSince;
 	return out;
 }
+
+/** The fields only the app knows (loading, media, errors, terminal state): lilo-core's states never carry them. */
+export const RUNTIME_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([
+	"isLoading",
+	"progress",
+	"canGoBack",
+	"canGoForward",
+	"isAudioPlaying",
+	"isMuted",
+	"isMicrophoneActive",
+	"isMicrophoneMuted",
+	"isCameraActive",
+	"isScreenSharing",
+	"hasPopup",
+	"hasNavigationError",
+	"navigationErrorCode",
+	"navigationErrorDomain",
+	"navigationErrorDescription",
+	"navigationErrorURL",
+	"navigationErrorUsesHSTS",
+	"navigationErrorNoCertificate",
+	"navigationErrorRedirectedFrom",
+	"hasBlockedPopup",
+	"isOnStitch",
+	"isNotSecure",
+	"gitBranch",
+	"project",
+	"diffAdded",
+	"diffRemoved",
+	"terminalState",
+	"terminalCommand",
+	"terminalStartedAt",
+	"terminalExitCode",
+	"terminalDuration",
+	"hasUnreadOutput",
+	"hasUnreadNotification",
+	"awaitingInputSince",
+]);

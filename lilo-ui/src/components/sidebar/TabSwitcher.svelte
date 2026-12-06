@@ -1,6 +1,7 @@
 <!-- The recent tabs switcher: a row of tiles centered on the page area. The keyboard stays with native (the page
      keeps focus), so the selection is announced through a live region. -->
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import type { BridgeRecentTab } from "../../lib/bridge/protocol";
   import { t } from "../../lib/i18n/state.svelte";
@@ -97,11 +98,11 @@
                   </svg>
                 </span>
               {:else}
-                <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={32} radius={8} />
+                <SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={32} radius={8} />
               {/if}
             </span>
             <span class="tab-switcher-name" aria-hidden="true">
-              {#if tab.kind !== "terminal"}<SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={16} radius={4} />{/if}
+              {#if tab.kind !== "terminal"}<SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={16} radius={4} />{/if}
               <span class="tab-switcher-label">{title(tab)}</span>
             </span>
             <span class="tab-switcher-detail" aria-hidden="true">{detail(tab, index)}</span>

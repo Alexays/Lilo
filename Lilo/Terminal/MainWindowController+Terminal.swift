@@ -60,7 +60,6 @@ extension MainWindowController {
             closeTabStateFirst(id: id)
             return
         }
-        var savesDurableState = false
         var changed = false
         var wasAwaiting = false
         var wasRunning = false
@@ -82,14 +81,12 @@ extension MainWindowController {
             tab.awaitingInputSince = status.awaitingInputSince
             if let cwd = status.cwd, cwd != tab.cwd {
                 tab.cwd = cwd
-                savesDurableState = true
             }
             // What a restored tab offers to run again: a program that takes input (an agent, an
             // editor) or one that runs for a while (a dev server), never a quick one-off.
             let isInteractive = status.bracketedPaste || status.commandStarted.map { Date().timeIntervalSince($0) >= 60 } == true
             if status.state == .busy, isInteractive, !status.command.isEmpty, status.command != tab.resumeCommand {
                 tab.resumeCommand = status.command
-                savesDurableState = true
             }
             changed = before != tab
         }
@@ -98,8 +95,6 @@ extension MainWindowController {
         if wasRunning, status.state != .busy, agentsEnabled { context.conversations.terminalFinished(id) }
         if status.awaitingInputSince != nil, !wasAwaiting { scheduleAttentionNotification(id) }
         if status.awaitingInputSince == nil, wasAwaiting { withdrawAttentionNotification(id) }
-        // The directory and the command to run again are what a restored tab reopens with.
-        if savesDurableState { profileContext?.sessionPersistence?.scheduleSave() }
     }
 
     func terminalPrintedUnseenOutput(_ id: UUID) {

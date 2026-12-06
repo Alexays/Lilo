@@ -266,7 +266,7 @@ test("browserStatePatch applies every tabUpdated of one patch on top of the prev
 	assert.deepEqual([...getTabsById("space").values()].map(row), expected);
 });
 
-test("browserStatePatch tabUpdated without a favicon preserves the existing favicon", async () => {
+test("browserStatePatch tabUpdated merges the fields it carries", async () => {
 	stubBridgeWindow();
 	const loadStore = await freshStores();
 
@@ -293,7 +293,6 @@ test("browserStatePatch tabUpdated without a favicon preserves the existing favi
 		],
 		tabs: [
 			tab("fav-tab", "space", {
-				faviconDataURL: "data:image/png;base64,AAAA",
 				progress: 0.1,
 				isLoading: true,
 			}),
@@ -301,7 +300,7 @@ test("browserStatePatch tabUpdated without a favicon preserves the existing favi
 		treeItems: [],
 	} satisfies BridgeInitialStatePayload);
 
-	// A runtime patch omits the favicon entirely (Tab.runtimePatchData on the Swift side).
+	// A runtime patch carries the fields that changed.
 	(
 		globalThis as {
 			window: {
@@ -324,8 +323,7 @@ test("browserStatePatch tabUpdated without a favicon preserves the existing favi
 
 	const updated = getTabs("space").find(
 		(item: { id: string }) => item.id === "fav-tab",
-	) as { faviconDataURL?: string; progress: number; isLoading: boolean };
-	assert.equal(updated.faviconDataURL, "data:image/png;base64,AAAA");
+	) as { progress: number; isLoading: boolean };
 	assert.equal(updated.progress, 0.75);
 	assert.equal(updated.isLoading, false);
 });

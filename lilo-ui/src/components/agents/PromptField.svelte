@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import type { BridgeConversationAttachment } from "../../lib/bridge/protocol";
 
   /** An attachment with what its chip shows. */
@@ -209,7 +210,7 @@
         label: title,
         detail: host,
         kind: "tab",
-        tab: { favicon: tab.faviconDataURL, title: tab.title, url: tab.url },
+        tab: { favicon: faviconOf(tab), title: tab.title, url: tab.url },
         pick: () => attach({ key: `tab:${tab.id}`, label: title, attachment: { kind: "tab", tabId: tab.id } }),
       });
     }
@@ -367,7 +368,7 @@
           >
             {#snippet icon()}
               {#if page}
-                <SiteFavicon src={page.faviconDataURL} title={page.title} url={page.url} size={14} radius={3} />
+                <SiteFavicon src={faviconOf(page)} title={page.title} url={page.url} size={14} radius={3} />
               {:else}
                 <span class="chip-icon"><Icon name={CHIP_ICONS[attachment.kind]} size={12} /></span>
               {/if}

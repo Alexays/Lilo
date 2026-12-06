@@ -25,7 +25,11 @@ final class TabManager {
     var profileId: UUID?
 
     /// The space ID to assign to new tabs.
-    var currentSpaceId: UUID?
+    var currentSpaceId: UUID? {
+        didSet { if currentSpaceId != oldValue { onSpaceChange?() } }
+    }
+    /// Told when the window shows another space, or none.
+    var onSpaceChange: (() -> Void)?
 
     /// Owns the durable tree and the runtime overlay; tab lists are derived from it on demand (see
     /// `TabManager+StateMirror`), so there is no cached tab index here.
@@ -124,9 +128,9 @@ final class TabManager {
     /// overlay changes neither whether a tab is closed nor its space.
     var activeOpenTabId: UUID? {
         guard let id = activeTabId else { return nil }
-        if let store = browserStateStore, let spaceId = store.owningSpaceId(forTab: id),
-           let stored = store.space(id: spaceId)?.spaceTab.storedTab(id) {
-            return !stored.isClosed && currentSpaceId.map { $0 == spaceId } != false ? id : nil
+        if let fields = browserStateStore?.cores().lazy.compactMap({ $0.tab(id, fields: ["spaceId", "isClosed"]) }).first {
+            let spaceId = (fields["spaceId"] as? String).flatMap(UUID.init(uuidString:))
+            return fields["isClosed"] as? Bool != true && currentSpaceId.map { $0 == spaceId } != false ? id : nil
         }
         return activeTab?.id
     }
@@ -134,7 +138,7 @@ final class TabManager {
     /// The split the active tab belongs to, if any: all its panes are on screen.
     var activeSplit: SplitGroup? {
         guard let activeTab, let spaceId = activeTab.spaceId else { return nil }
-        return browserStateStore?.space(id: spaceId)?.spaceTab.splitGroup(containing: activeTab.id)
+        return browserStateStore?.sidebar(of: spaceId)?.splitGroup(containing: activeTab.id)
     }
 
     var openTabs: [Tab] {
@@ -300,8 +304,8 @@ final class TabManager {
 
     /// The password-protected folder holding `tab` at any depth, locked or not.
     func protectingFolder(of tab: Tab) -> TabFolder? {
-        guard let spaceId = tab.spaceId else { return nil }
-        return browserStateStore?.space(id: spaceId)?.spaceTab.protectingFolder(of: tab.id)
+        guard tab.groupId != nil, let spaceId = tab.spaceId else { return nil }
+        return browserStateStore?.core(spaceId)?.protectingFolder(of: tab.id, spaceId: spaceId)
     }
 
     /// The active tab unless it sits in a locked folder: what copy, share, duplicate and Handoff may expose.

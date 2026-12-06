@@ -40,10 +40,7 @@ final class ProcessManagerBridgeHandlerTests: XCTestCase {
         let store = BrowserStateStore()
         store.storeSpace(
             id: spaceId,
-            snapshot: BrowserStateStore.SpaceSnapshot(
-                spaceTab: SpaceTab(spaceId: spaceId, state: SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty)),
-                engines: [UUID(): engine]
-            )
+            snapshot: BrowserStateStore.SpaceSnapshot(engines: [UUID(): engine])
         )
         return (store, engine)
     }

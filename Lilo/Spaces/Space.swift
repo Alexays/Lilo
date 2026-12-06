@@ -38,6 +38,15 @@ struct Space: Sendable, Identifiable {
     static let materials: Set<String> = [solidMaterial, "glass", "grain"]
 
     /// Serializable dictionary for bridge communication.
+    /// The space as lilo-core keeps it, `spaces.put`'s payload; times in ms.
+    var coreProps: [String: Any] {
+        [
+            "id": id.uuidString, "name": name, "icon": icon, "color": color, "colorMode": colorMode, "material": material,
+            "isPrivate": isPrivate, "sortOrder": sortOrder, "archiveAfterHours": archiveAfterHours,
+            "createdAt": Int64(createdAt.timeIntervalSince1970 * 1000), "modifiedAt": Int64(modifiedAt.timeIntervalSince1970 * 1000)
+        ]
+    }
+
     var bridgeData: [String: Any] {
         [
             "id": id.uuidString,

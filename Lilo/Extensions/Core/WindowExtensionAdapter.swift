@@ -60,8 +60,8 @@ final class WindowExtensionAdapter: NSObject, WKWebExtensionWindow {
     /// Whether the space on screen shows a tab no adapter stands for. Never for a background space, a panel, a page popup
     /// or a space with no tab at all.
     private var showsContentTab: Bool {
-        guard spaceId != nil, let tabManager, tabManager.windowAdapter === self, tabManager.activeOpenTabId != nil else { return false }
-        return activeAdapter == nil
+        guard activeAdapter == nil, spaceId != nil, let tabManager, tabManager.windowAdapter === self else { return false }
+        return tabManager.activeOpenTabId != nil
     }
 
     /// The tab extensions see active: a browser window showing a tab always has one, as in Chrome.
@@ -69,12 +69,40 @@ final class WindowExtensionAdapter: NSObject, WKWebExtensionWindow {
         activeAdapter ?? (showsContentTab ? contentTab : nil)
     }
 
+    // MARK: - Durable fields
+
+    private static let readFields = ["url", "title", "isPinned", "isHidden"]
+    /// The fields extensions read of this space's tabs, as lilo-core kept them at `fieldsGeneration`: a query reads them in
+    /// one call, not one per tab and field.
+    private var fieldsByTab: [UUID: [String: Any]] = [:]
+    private var fieldsGeneration: UInt64?
+    /// Set by `tabs(for:)`: the reads that follow are of the whole window, so the first takes every tab's fields.
+    private var readsWholeWindow = false
+
+    /// `url`, `title`, `isPinned` and `isHidden` (a locked folder holds it) of tab `tabId`, nil when lilo-core has none.
+    func durableFields(of tabId: UUID, in store: BrowserStateStore?) -> [String: Any]? {
+        guard let spaceId, let core = store?.core(spaceId) else { return nil }
+        let generation = core.generation
+        if generation != fieldsGeneration {
+            fieldsByTab = [:]
+            fieldsGeneration = generation
+        }
+        if let fields = fieldsByTab[tabId] { return fields }
+        if readsWholeWindow {
+            readsWholeWindow = false
+            fieldsByTab = core.tabFields(inSpace: spaceId, Self.readFields)
+        } else {
+            fieldsByTab[tabId] = core.tab(tabId, fields: Self.readFields)
+        }
+        return fieldsByTab[tabId]
+    }
+
     // MARK: - Exposed tab cache
 
     /// Every input of the exposed list: the space's tree shape (content and runtime overlay changes
     /// never reorder a tab), this window's tab set and its active tab. Any change rebuilds the list.
     private struct ExposedTabsKey: Equatable {
-        var structureToken: UUID?
+        var structureVersion: UInt64
         var membershipVersion: UInt64
         var activeAdapter: ObjectIdentifier?
         var showsContentTab: Bool
@@ -90,7 +118,7 @@ final class WindowExtensionAdapter: NSObject, WKWebExtensionWindow {
     private func refreshExposedTabs() {
         let store = tabManager?.browserStateStore
         let key = ExposedTabsKey(
-            structureToken: spaceId.flatMap { store?.space(id: $0)?.spaceTab.structureToken },
+            structureVersion: spaceId.flatMap { store?.structureVersion(of: $0) } ?? 0,
             membershipVersion: membershipVersion,
             activeAdapter: activeAdapter.map { ObjectIdentifier($0) },
             showsContentTab: showsContentTab
@@ -134,6 +162,7 @@ final class WindowExtensionAdapter: NSObject, WKWebExtensionWindow {
     /// Tabs whose position is unknown keep their relative order at the end (stable).
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
         refreshExposedTabs()
+        readsWholeWindow = true
         return exposedTabs
     }
 

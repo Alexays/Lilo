@@ -13,7 +13,6 @@ struct Tab: Sendable, Equatable {
     let id: UUID
     var url: URL?
     var title: String
-    var faviconDataURL: String?
     var faviconDominantColor: String?
     /// Runtime only: the address the favicon came from, which extensions read as `favIconUrl`.
     var faviconURL: URL?
@@ -28,7 +27,6 @@ struct Tab: Sendable, Equatable {
     var isClosed: Bool
     var homeURL: URL?
     var homeTitle: String?
-    var homeFaviconDataURL: String?
     var homeFaviconDominantColor: String?
     /// Pinned and bookmarked tabs: the user's name for the tab, shown in the sidebar and previews; the window title, history and
     /// extensions keep `title`.
@@ -104,20 +102,19 @@ struct Tab: Sendable, Equatable {
 
     init(
         id: UUID = UUID(), url: URL? = nil, title: String = "New Tab",
-        faviconDataURL: String? = nil, faviconDominantColor: String? = nil,
+        faviconDominantColor: String? = nil,
         isPinned: Bool = false, isBookmarked: Bool = false, isClosed: Bool = false,
         homeURL: URL? = nil, homeTitle: String? = nil,
-        homeFaviconDataURL: String? = nil, homeFaviconDominantColor: String? = nil,
+        homeFaviconDominantColor: String? = nil,
         groupId: UUID? = nil, spaceId: UUID? = nil, windowId: UUID? = nil,
         kind: Kind = .web, cwd: String? = nil, resumeCommand: String? = nil, customTitle: String? = nil,
         agentId: String? = nil, agentSessionId: String? = nil
     ) {
         self.id = id; self.url = url; self.title = title
-        self.faviconDataURL = faviconDataURL; self.faviconDominantColor = faviconDominantColor
+        self.faviconDominantColor = faviconDominantColor
         self.isPinned = isPinned; self.isBookmarked = isBookmarked; self.isClosed = isClosed
         self.homeURL = homeURL
         self.homeTitle = homeTitle
-        self.homeFaviconDataURL = homeFaviconDataURL
         self.homeFaviconDominantColor = homeFaviconDominantColor
         self.groupId = groupId
         self.spaceId = spaceId; self.windowId = windowId
@@ -262,8 +259,6 @@ struct Tab: Sendable, Equatable {
                 put(field, hasBlockedPopup)
             case .isOnStitch:
                 put(field, isOnStitch)
-            case .faviconDataURL:
-                data[field.rawValue] = faviconDataURL ?? ""
             case .faviconDominantColor:
                 // Empty, not omitted, when nil: the UI merges patches key by key, so an omitted key
                 // would keep the previous site's color.
@@ -316,10 +311,10 @@ struct Tab: Sendable, Equatable {
         bridgeData(excluding: excluded, omittingDefaults: true)
     }
 
-    /// Runtime-patch payload: `bridgeData` minus the heavy favicon fields, which never change on a
-    /// progress/loading/nav-flag tick. The UI merges these onto the existing tab, preserving the
-    /// favicon it already holds. Full snapshots and `sidebarChanged` upserts still carry the favicon.
-    var runtimePatchData: [String: Any] { bridgeData(excluding: TabBridgeField.runtimeExcluded) }
+    /// The runtime fields only: lilo-core sends the durable ones, and the chrome keeps these apart from them.
+    var runtimePatchData: [String: Any] { bridgeData(excluding: Self.runtimeExcluded) }
+    /// A patch names its tab: the id rides along with the runtime fields.
+    private static let runtimeExcluded = TabBridgeField.durable.subtracting([.id])
 }
 
 private struct TabRuntimeState: Equatable, Sendable {
@@ -471,6 +466,11 @@ final class RuntimeOverlayStore {
     /// Read at WebKit's progress rate, where building the whole tab would cost more than the tick.
     func estimatedProgress(of id: UUID) -> Double {
         states[id]?.estimatedProgress ?? 0
+    }
+
+    /// Read per tab at the rate extensions query.
+    func isMuted(_ id: UUID) -> Bool {
+        states[id]?.isMuted ?? false
     }
 
     func retainRuntimeStates(validTabIds: Set<UUID>) {

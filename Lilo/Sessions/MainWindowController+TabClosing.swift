@@ -226,7 +226,7 @@ extension MainWindowController {
             if recorded { announceUndoableClose(of: tabContext.tab) }
 
             if id == previousActiveTabId, !shouldOpenReplacementNewTab,
-               let next = freeTab(preferring: changes.changedState?.state.activeTabId) {
+               let next = freeTab(preferring: changes.changes.active.first { $0.window == coreWindowNumber }?.tab) {
                 tabManager.activateTabRuntime(id: next)
             } else if shouldOpenReplacementNewTab || id == previousActiveTabId {
                 // Without a replacement, every other tab is on screen in another window.

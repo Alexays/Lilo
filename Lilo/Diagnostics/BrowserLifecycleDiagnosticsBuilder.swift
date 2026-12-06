@@ -8,7 +8,7 @@ enum BrowserLifecycleDiagnosticsBuilder {
     static func build(
         spaces: [UUID: BrowserStateStore.SpaceSnapshot],
         visibleSpaceIds: Set<UUID>,
-        projection: (BrowserStateStore.SpaceSnapshot) -> SpaceTabProjection
+        lifecycleTabs: (UUID) -> (tabs: [Tab], activeTabId: UUID?)
     ) -> TabLifecycleDiagnostics {
         var diagnostics = TabLifecycleDiagnostics(trackedSpaceCount: spaces.count)
 
@@ -18,8 +18,8 @@ enum BrowserLifecycleDiagnosticsBuilder {
             diagnostics.restoringTabCount += snapshot.restoringTabIds.count
             diagnostics.savedInteractionStateCount += snapshot.interactionStates.count
 
-            let projection = projection(snapshot)
-            let lifecycleByTabId = snapshot.lifecycleByTabId(spaceId: spaceId, visibleSpaceIds: visibleSpaceIds, tabs: projection.tabs)
+            let (tabs, activeTabId) = lifecycleTabs(spaceId)
+            let lifecycleByTabId = snapshot.lifecycleByTabId(tabs: tabs, activeTabId: activeTabId)
             diagnostics.discardedOpenTabCount += lifecycleByTabId.values.filter {
                 if case .discarded = $0 { return true }
                 return false
@@ -31,7 +31,7 @@ enum BrowserLifecycleDiagnosticsBuilder {
                 diagnostics.hiddenSpaceEngineCount += engineCount
                 guard engineCount > 0 else { continue }
                 var engineTabs: [UUID: Tab] = [:]
-                for tab in projection.tabs where snapshot.engines[tab.id] != nil { engineTabs[tab.id] = tab }
+                for tab in tabs where snapshot.engines[tab.id] != nil { engineTabs[tab.id] = tab }
                 let hasNormalRetainedEngine = snapshot.engines.keys.contains { engineId in
                     guard let tab = engineTabs[engineId] else {
                         return true

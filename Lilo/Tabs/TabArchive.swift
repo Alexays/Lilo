@@ -171,12 +171,12 @@ extension BrowserContext {
             }
         }
         for space in spaceManager.spaces where space.archiveAfterHours > 0 {
-            guard let snapshot = browserState.space(id: space.id) else { continue }
-            let activeTabId = snapshot.spaceTab.state.activeTabId
+            guard let snapshot = browserState.space(id: space.id), let sidebar = browserState.sidebar(of: space.id) else { continue }
+            let activeTabId = sidebar.history.last
             let cutoff = now.addingTimeInterval(-Double(space.archiveAfterHours) * 3600)
             let host = browserState.liveHost(for: space.id)
-            for (id, viewedAt) in snapshot.spaceTab.state.viewedAt where viewedAt < cutoff && id != activeTabId && !shown.contains(id) {
-                guard let stored = snapshot.spaceTab.tab(id: id), stored.kind == .web, let url = stored.url else { continue }
+            for (id, viewedAt) in sidebar.viewedAt where viewedAt < cutoff && id != activeTabId && !shown.contains(id) {
+                guard let stored = sidebar.tab(id: id), stored.kind == .web, let url = stored.url else { continue }
                 let tab = browserState.runtimeOverlay.applied(to: stored)
                 guard !isBusy(tab, engine: host?.engine(for: id) ?? snapshot.engines[id]) else { continue }
                 let entry = TabArchive.Entry(spaceId: space.id, url: url, title: tab.title)

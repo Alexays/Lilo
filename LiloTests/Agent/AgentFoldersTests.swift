@@ -12,7 +12,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         let reply = await client.callTool("tabs_context_mcp")
         let object = try JSONSerialization.jsonObject(with: Data(reply.text.utf8)) as? [String: Any]
         let id = try XCTUnwrap((object?["tabGroupId"] as? String).flatMap(UUID.init(uuidString:)), reply.text)
-        return try XCTUnwrap(context.browserState.structuralProjection(forSpace: XCTUnwrap(agentsSpaceId))?.folders.first { $0.id == id }?.name)
+        return try XCTUnwrap(context.browserState.sidebar(of: XCTUnwrap(agentsSpaceId))?.projection.folders.first { $0.id == id }?.name)
     }
 
     func testEachConversationGetsItsOwnFolder() async throws {
@@ -60,7 +60,7 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         let listed = await client.callTool("tabs_context_mcp", ["title": "Signup flow"])
         let object = try JSONSerialization.jsonObject(with: Data(listed.text.utf8)) as? [String: Any]
-        let folders = try XCTUnwrap(context.browserState.structuralProjection(forSpace: XCTUnwrap(agentsSpaceId))?.folders)
+        let folders = try XCTUnwrap(context.browserState.sidebar(of: XCTUnwrap(agentsSpaceId))?.projection.folders)
 
         XCTAssertEqual(Set(folders.map(\.name)), ["Signup flow", "CSV export bug"])
         XCTAssertEqual((object?["availableTabs"] as? [[String: Any]])?.map { $0["tabId"] as? Int }, [signupTab])
@@ -101,14 +101,14 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         _ = await agent.callTool("tabs_create_mcp")
 
-        let folders = context.browserState.structuralProjection(forSpace: try XCTUnwrap(agentsSpaceId))?.folders ?? []
+        let folders = context.browserState.sidebar(of: try XCTUnwrap(agentsSpaceId))?.projection.folders ?? []
         XCTAssertEqual(folders.count, 1, "the last run's folder is gone")
     }
 
     func testTheFirstAgentOfARunKeepsTheFoldersTheUserMadeOrLockedInTheAgentsSpace() async throws {
         _ = try await newAgentTab()
         let spaceId = try XCTUnwrap(agentsSpaceId)
-        let lockedId = try XCTUnwrap(context.browserState.structuralProjection(forSpace: spaceId)?.folders.first?.id)
+        let lockedId = try XCTUnwrap(context.browserState.sidebar(of: spaceId)?.projection.folders.first?.id)
         _ = try window.applyBrowserCommand(.setFolderLock(spaceId: spaceId, folderId: lockedId, lock: FolderLock(allowsBiometrics: false)))
         let other = try AgentTestClient(path: socketURL)
         _ = await other.initialize(name: "Codex")
@@ -121,7 +121,7 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         _ = await next.callTool("tabs_create_mcp")
 
-        let left = Set(context.browserState.structuralProjection(forSpace: spaceId)?.folders.map(\.id) ?? [])
+        let left = Set(context.browserState.sidebar(of: spaceId)?.projection.folders.map(\.id) ?? [])
         XCTAssertTrue(left.contains(userFolder.id), "a folder the user made stays")
         XCTAssertTrue(left.contains(lockedId), "a locked folder stays")
         XCTAssertEqual(left.count, 3, "the other past agent folder goes, the new agent's comes")
@@ -187,7 +187,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         _ = await other.initialize(name: "Codex")
         _ = await other.callTool("tabs_create_mcp")
         let spaceId = try XCTUnwrap(agentsSpaceId)
-        for folder in context.browserState.structuralProjection(forSpace: spaceId)?.folders ?? [] {
+        for folder in context.browserState.sidebar(of: spaceId)?.projection.folders ?? [] {
             _ = try window.applyBrowserCommand(.deleteFolderWithTabs(spaceId: spaceId, folderId: folder.id))
         }
 
@@ -411,7 +411,7 @@ final class AgentFoldersTests: AgentToolTestCase {
     func testAFoldedFolderUnfoldsForItsFirstPageOnly() throws {
         let folder = TabFolder(spaceId: space.id, name: "Conversation", color: "#795ceb", isCollapsed: true)
         _ = try window.applyBrowserCommand(.createFolder(spaceId: space.id, folder: folder, section: .unpinned))
-        let isCollapsed = { self.context.browserState.structuralProjection(forSpace: self.space.id)?.folders.first { $0.id == folder.id }?.isCollapsed }
+        let isCollapsed = { self.context.browserState.sidebar(of: self.space.id)?.projection.folders.first { $0.id == folder.id }?.isCollapsed }
 
         _ = try control.createTab(inFolder: folder.id, space: space, host: window)
         XCTAssertEqual(isCollapsed(), false, "the first page shows under the folder")
@@ -850,7 +850,7 @@ final class AgentFoldersTests: AgentToolTestCase {
     }
 
     private func isOpen(_ id: UUID, in spaceId: UUID) -> Bool {
-        context.browserState.structuralProjection(forSpace: spaceId)?.tabs.contains { $0.id == id && !$0.isClosed } ?? false
+        context.browserState.sidebar(of: spaceId)?.projection.tabs.contains { $0.id == id && !$0.isClosed } ?? false
     }
 
     func testAgentLeavingClosesItsTabs() async throws {
@@ -861,7 +861,7 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         XCTAssertFalse(isOpen(id, in: spaceId))
         XCTAssertNil(context.browserState.engine(tabId: id, spaceId: spaceId))
-        XCTAssertTrue(context.browserState.structuralProjection(forSpace: spaceId)?.folders.isEmpty ?? true)
+        XCTAssertTrue(context.browserState.sidebar(of: spaceId)?.projection.folders.isEmpty ?? true)
     }
 
     func testAgentLeavingKeepsTheTabsTheUserWatches() async throws {
@@ -882,36 +882,8 @@ final class AgentFoldersTests: AgentToolTestCase {
         window.closeTabStateFirst(id: id, undoable: false)
 
         XCTAssertFalse(isOpen(id, in: spaceId))
-        XCTAssertFalse(context.browserState.structuralProjection(forSpace: spaceId)?.tabs.contains { !$0.isClosed } ?? false, "no blank tab left behind")
+        XCTAssertFalse(context.browserState.sidebar(of: spaceId)?.projection.tabs.contains { !$0.isClosed } ?? false, "no blank tab left behind")
         XCTAssertNotEqual(window.tabManager.currentSpaceId, spaceId)
         XCTAssertNotNil(context.spaceManager!.space(with: spaceId), "hidden, not deleted: it keeps its profile")
-    }
-
-    func testFaviconLoadedWhileTheSpaceIsHiddenShowsOnceTheWindowShowsIt() async throws {
-        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="))
-        let server = try await TinyHTTPServer { request in
-            request.hasPrefix("GET /icon.png ")
-                ? ("200 OK", ["Content-Type: image/png"], png)
-                : ("200 OK", ["Content-Type: text/html"], Data(#"<!doctype html><link rel="icon" href="/icon.png"><p>page</p>"#.utf8))
-        }
-        let tab = try await newAgentTab()
-        let id = try tabId(of: tab)
-        let spaceId = try XCTUnwrap(agentsSpaceId)
-        // The chrome already got the space's tabs once: its later full states of it leave out the favicons it holds.
-        window.switchToSpace(spaceId)
-        window.switchToSpace(space.id)
-
-        _ = await client.callTool("navigate", ["tabId": tab, "url": "http://localhost:\(server.port)/"])
-        let loaded = await pollUntil { self.context.browserState.durableTab(for: id)?.tab.faviconDataURL != nil }
-        XCTAssertTrue(loaded)
-        let recorder = BridgeEventRecorder(window.bridgeRouter)
-        window.switchToSpace(spaceId)
-
-        let sent = await pollUntil { recorder.events.contains { $0.name == "browserStateChanged" } }
-        XCTAssertTrue(sent)
-        let states = recorder.events.filter { $0.name == "browserStateChanged" }.flatMap { $0.data["states"] as? [[String: Any]] ?? [] }
-        let shipped = states.first { $0["spaceId"] as? String == spaceId.uuidString }?["tabs"] as? [[String: Any]]
-        let favicon = shipped?.first { $0["id"] as? String == id.uuidString }?["faviconDataURL"] as? String
-        XCTAssertEqual(favicon, context.browserState.durableTab(for: id)?.tab.faviconDataURL)
     }
 }

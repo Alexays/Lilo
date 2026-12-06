@@ -4,14 +4,13 @@ extension MainWindowController {
     /// Archives the top-level unpinned web tabs of this window's Space, the ones on screen (docked or
     /// floating included) and busy ones aside; the undo toast puts them back where they were.
     @objc func clearUnpinnedTabs(_ sender: Any?) {
-        guard let spaceId = tabManager.currentSpaceId,
-              let unpinned = context.browserState.spaceTabState(forSpace: spaceId)?.tree.unpinned else { return }
+        guard let spaceId = tabManager.currentSpaceId, let sidebar = context.browserState.sidebar(of: spaceId) else { return }
+        let unpinned = sidebar.projection.treeItems.filter { $0.section == .unpinned && $0.parentFolderId == nil }
         let shown = context.browserState.displayedTabIds.union([tabManager.activeTabId, tabDock.engineId, floatingTabPanel.hostedEngineId, documentPiP.openerId].compactMap { $0 })
         var archivedIds: [String] = []
         var lastTitle = ""
-        for (index, node) in unpinned.enumerated() {
-            guard case let .tab(tab) = node, !tab.isClosed, tab.kind == .web,
-                  let url = tab.url.flatMap(URL.init(string:)), !shown.contains(tab.id),
+        for (index, item) in unpinned.enumerated() {
+            guard let tab = sidebar.tab(id: item.itemId), !tab.isClosed, tab.kind == .web, let url = tab.url, !shown.contains(tab.id),
                   let runtimeTab = tabManager.tab(for: tab.id),
                   !context.isBusy(runtimeTab, engine: tabManager.engineTab(for: tab.id)) else { continue }
             let entry = TabArchive.Entry(spaceId: spaceId, url: url, title: tab.title, index: index)
@@ -34,7 +33,7 @@ extension MainWindowController {
         let spaceId = tabManager.currentSpaceId
         let urls = context.tabArchive.entries.filter { $0.spaceId == spaceId }.map(\.url.absoluteString)
         let store = context.spaceManager?.space(with: spaceId).flatMap { context.faviconStore(for: $0.dataStoreId) }
-        let favicons = store?.core.archivedTabFavicons(of: urls, partition: store?.partition, window: faviconWindow) ?? [:]
+        let favicons = store?.core.joinFavicons(of: urls, list: "archivedTabs", partition: store?.partition, window: faviconWindow) ?? [:]
         bridgeRouter.send(event: "archivedTabs", data: ["tabs": archivedTabSummaries(), "favicons": favicons])
     }
 

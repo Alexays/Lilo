@@ -11,6 +11,17 @@ export function hostOf(url: string | undefined): string | null {
 	}
 }
 
+/** A URL's site as lilo-core keys favicons: its host, port kept, lowercased, `www.` stripped; empty without a scheme. */
+export function siteOf(url: string): string {
+	const at = url.indexOf("://");
+	if (at < 0) return "";
+	const rest = url.slice(at + 3);
+	const end = rest.search(/[/?#]/);
+	const authority = end < 0 ? rest : rest.slice(0, end);
+	const host = authority.slice(authority.lastIndexOf("@") + 1).toLowerCase();
+	return host.startsWith("www.") ? host.slice(4) : host;
+}
+
 /** Compare URLs ignoring scheme-less input, case, trailing slash and fragment. */
 export function normalizeURLForMatch(url: string): string {
 	const candidate = url.includes("://") ? url : `https://${url}`;

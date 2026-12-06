@@ -38,7 +38,7 @@ import { initTabSwitcherStore } from "./tabSwitcher.svelte";
 import { initUndoToastStore } from "./undoToast.svelte";
 import { initCaptureCardStore } from "./captureCard.svelte";
 import { initUrlBarDrawerStore } from "./urlBarDrawer.svelte";
-import { initFolderLockStore } from "./folderLock.svelte";
+import { initFolderLockStore, setBiometricsAvailable } from "./folderLock.svelte";
 import { applySidebarFolderInitialState, applySidebarTabInitialState } from "./sidebar.svelte";
 import { initTabStore } from "./tabs.svelte";
 import { applyUIInitialState, initUIStore } from "./ui.svelte";
@@ -134,6 +134,7 @@ function applyInitialGeometry(
 function applyInitialState(data: BridgeInitialStatePayload): void {
 	recordStartupMark("chromeInitialStateReceived");
 	setRegion(data.region);
+	setBiometricsAvailable(data.biometricsAvailable === true);
 
 	for (const apply of CRITICAL_STATE_APPLIERS) {
 		apply(data);

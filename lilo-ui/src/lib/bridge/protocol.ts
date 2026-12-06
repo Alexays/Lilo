@@ -240,7 +240,6 @@ export interface BridgeAgentInfo {
 
 export interface BridgeFolderLock {
 	allowsBiometrics: boolean;
-	biometricsAvailable: boolean;
 }
 
 export interface BridgeTabFolderSnapshot {
@@ -298,6 +297,8 @@ export interface BridgeBrowserStateChangedPayload {
 	profileId?: string;
 	transitionId?: string;
 	states: BridgeSpaceBrowserStatePayload[];
+	/** The icons of the tabs' sites this window does not hold yet, by site. */
+	favicons?: Record<string, string>;
 	/** Wire-order sequence number stamped by `StateSequencer` in Swift. Absent on pre-seq messages. */
 	stateSeq?: number;
 }
@@ -330,6 +331,8 @@ export type BridgeBrowserStatePatchOperation =
 
 export interface BridgeBrowserStatePatchPayload {
 	operations: BridgeBrowserStatePatchOperation[];
+	/** The icons of the tabs' sites this window does not hold yet, by site. */
+	favicons?: Record<string, string>;
 	/** Wire-order sequence number stamped by `StateSequencer` in Swift. Absent on pre-seq messages. */
 	stateSeq?: number;
 }
@@ -624,6 +627,8 @@ export interface BridgeInitialStatePayload {
 	tracingEnabled?: boolean;
 	// The user's region code ("GB"), for dates and numbers.
 	region?: string;
+	/** Touch ID can unlock a folder on this Mac. */
+	biometricsAvailable?: boolean;
 }
 
 export interface BridgeFeatureFlagSnapshot {
@@ -1121,7 +1126,7 @@ export interface BridgeEventPayloadMap {
 	// lockedFolderId is set when the selected tab sits in a locked folder.
 	contentPlaceholder: { tabId: string; lockedFolderId?: string };
 	beginFolderUnlock: { id: string };
-	beginFolderLockSetup: { id: string; biometricsAvailable: boolean };
+	beginFolderLockSetup: { id: string };
 	folderUnlockFailed: { id: string };
 	folderPasswordRejected: { id: string };
 	trackersBlockedChanged: { count: number };

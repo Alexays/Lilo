@@ -148,7 +148,6 @@ final class SchemaExtensionsTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let profileId = UUID()
         let spaceId = UUID()
-        let activeTabId = UUID()
         let profileDirectory = appSupportURL
             .appendingPathComponent("Profiles", isDirectory: true)
             .appendingPathComponent(profileId.uuidString, isDirectory: true)
@@ -161,31 +160,10 @@ final class SchemaExtensionsTests: XCTestCase {
         }
         try Migrations.migrateProfile(profilePool)
 
-        let state = SpaceTabState(
-            activeTabId: activeTabId,
-            activationHistory: [],
-            tree: StoredSidebarTree(
-                pinned: [
-                    .tab(StoredTab(
-                        id: activeTabId,
-                        url: "https://state.example",
-                        title: "Recovered State",
-                        faviconDataURL: nil,
-                        faviconDominantColor: nil,
-                        isPinned: true,
-                        isBookmarked: false,
-                        isClosed: false,
-                        homeURL: nil,
-                        homeTitle: nil,
-                        homeFaviconDataURL: nil,
-                        homeFaviconDominantColor: nil
-                    ))
-                ],
-                unpinned: [],
-                bookmarked: []
-            )
-        )
-        try SpaceTabStateStore(dbPool: profilePool).saveMany([(spaceId: spaceId, state: state)])
+        try profilePool.write { db in
+            try db.execute(sql: "INSERT INTO spaceTabStates (spaceId, version, codec, state, updatedAt) VALUES (?, 1, 'bplist', ?, ?)",
+                           arguments: [spaceId.uuidString, Data([0]), Date()])
+        }
 
         let dbManager = try DatabaseManager(appSupportDirectory: appSupportURL.path)
         defer {

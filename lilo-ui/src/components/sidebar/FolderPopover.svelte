@@ -2,6 +2,7 @@
      per tab. Opened by a hover it leaves the keyboard to the page; opened from the keyboard its
      field takes the focus. -->
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiSearchField from "../ui/UiSearchField.svelte";
   import { dismissable } from "../../lib/actions/dismissable";
@@ -151,7 +152,7 @@
   <div class="list" role="group" aria-label={name}>
     {#each shown as row (row.tab.id)}
       <button class="float-row" onclick={() => activate(row.tab)}>
-        <SiteFavicon src={row.tab.faviconDataURL} title={row.tab.title} url={row.tab.url} size={16} radius={4} />
+        <SiteFavicon src={faviconOf(row.tab)} title={row.tab.title} url={row.tab.url} size={16} radius={4} />
         <span class="text">
           <span class="title">{row.title}</span>
           {#if row.host}<span class="host">{row.host}</span>{/if}

@@ -26,9 +26,8 @@ final class ImportScaleTests: XCTestCase {
             let bytes = (try? JSONSerialization.data(withJSONObject: message).count) ?? 0
             bridgeEvents.append((message["event"] as? String ?? "", DispatchTime.now().uptimeNanoseconds, bytes))
         }
-        // The window's debounced saves (its frame, its Space's tabs) land seconds later, in an import's count if left.
+        // The window's debounced saves (its frame) land seconds later, in an import's count if left.
         context.saveWindowsNow()
-        window.profileContext?.sessionPersistence?.saveNow()
         try await context.dbManager!.pool(for: profileId).barrierWriteWithoutTransaction { _ in }
         context.dbManager!.globalPool.add(transactionObserver: commits, extent: .observerLifetime)
         try context.dbManager!.pool(for: profileId).add(transactionObserver: commits, extent: .observerLifetime)
@@ -62,43 +61,42 @@ final class ImportScaleTests: XCTestCase {
             let lilo = try XCTUnwrap(context.spaceManager!.spaces.first { $0.name == space.name }, space.name)
             XCTAssertEqual(lilo.icon, space.icon, space.name)
             XCTAssertEqual(lilo.color, space.color, space.name)
-            let state = try XCTUnwrap(try SpaceTabStateStore(dbPool: context.dbManager!.pool(for: lilo.profileId)).load(spaceId: lilo.id))
-            XCTAssertNil(state.activeTabId, "nothing is loaded by the import")
-            XCTAssertEqual(Self.outline(state.tree.pinned), space.pinnedOutline, "folder nesting, order and contents in \(space.name)")
-            XCTAssertEqual(state.tree.unpinned.map(Self.title), space.unpinnedRoots, space.name)
-            XCTAssertEqual(state.tree.unpinned.compactMap(Self.folderTitles), space.unpinnedFolders, space.name)
+            let state = tree(of: lilo.id)
+            XCTAssertTrue(context.browserState.sidebar(of: lilo.id)?.history.isEmpty == true, "nothing is loaded by the import")
+            XCTAssertEqual(Self.outline(state.pinned), space.pinnedOutline, "folder nesting, order and contents in \(space.name)")
+            XCTAssertEqual(state.unpinned.map(Self.title), space.unpinnedRoots, space.name)
+            XCTAssertEqual(state.unpinned.compactMap(Self.folderTitles), space.unpinnedFolders, space.name)
             var pinned = 0, unpinned = 0
-            Self.forEachTab(state.tree.pinned) { tab in
+            Self.forEachTab(state.pinned) { tab in
                 pinned += 1
                 XCTAssertTrue(tab.isPinned && !tab.isBookmarked, "\(tab.title) in \(space.name)")
                 XCTAssertEqual(tab.homeURL, tab.url)
             }
-            Self.forEachTab(state.tree.unpinned) { tab in
+            Self.forEachTab(state.unpinned) { tab in
                 unpinned += 1
                 XCTAssertFalse(tab.isPinned || tab.isClosed || tab.isBookmarked, "\(tab.title) in \(space.name)")
             }
             XCTAssertEqual(pinned + unpinned, space.tabCount, space.name)
-            XCTAssertEqual(state.tree.bookmarked.map(Self.title), space.favorites, "favorite folders are flattened into \(space.name)")
-            let splits = (state.tree.pinned + state.tree.unpinned).compactMap { node -> SplitLayout? in
+            XCTAssertEqual(state.bookmarked.map(Self.title), space.favorites, "favorite folders are flattened into \(space.name)")
+            let splits = (state.pinned + state.unpinned).compactMap { node -> SplitLayout? in
                 if case let .folder(folder) = node { folder.splitLayout } else { nil }
             }
             XCTAssertEqual(splits.map(\.paneIds.count), [2, 3, 4], "splits in \(space.name)")
         }
-        let live = try XCTUnwrap(context.browserState.space(id: activeSpaceId)?.spaceTab.state.tree)
+        let live = tree(of: activeSpaceId)
         XCTAssertEqual(live.bookmarked, [], "favorites go with the Arc spaces, not the active space")
         for profile in Self.arcProfiles.dropFirst() {
             let lilo = try XCTUnwrap(context.spaceManager!.spaces.first { $0.name == Self.arcProfileNames[profile] })
-            XCTAssertEqual(try SpaceTabStateStore(dbPool: context.dbManager!.pool(for: lilo.profileId)).load(spaceId: lilo.id)?.tree.bookmarked,
-                           [], "nor the space named after \(profile)")
+            XCTAssertEqual(tree(of: lilo.id).bookmarked, [], "nor the space named after \(profile)")
         }
 
         let spaces = context.spaceManager!.spaces.count
-        let states = try storedStates()
+        let states = storedStates()
         let second = await measure("arc rerun", selections, sources)
         XCTAssertEqual(second.summary.filter { $0.kind == .tabs }.map(\.imported), [0, 0, 0])
         XCTAssertEqual(context.spaceManager!.spaces.count, spaces, "a rerun reuses every space")
-        XCTAssertEqual(try storedStates(), states, "a rerun adds nothing twice")
-        XCTAssertEqual(context.browserState.space(id: activeSpaceId)?.spaceTab.state.tree.bookmarked.count, live.bookmarked.count)
+        XCTAssertEqual(storedStates(), states, "a rerun adds nothing twice")
+        XCTAssertEqual(tree(of: activeSpaceId).bookmarked.count, live.bookmarked.count)
     }
 
     /// Transactions and bridge events must not grow with the tabs, nor main-thread work faster than they do.
@@ -138,7 +136,7 @@ final class ImportScaleTests: XCTestCase {
             XCTAssertLessThanOrEqual(run.commits, 8, "\(source): a handful of transactions, not one per row")
             // Relative to the import's own CPU time, so a loaded machine does not fail it: on the main thread, one block would hold it all.
             XCTAssertLessThan(run.longestMainBlock, run.cpu / 2, "\(source): the import runs off the main thread")
-            let tree = try XCTUnwrap(browserContext.context.browserState.space(id: activeSpaceId)?.spaceTab.state.tree)
+            let tree = tree(of: activeSpaceId)
             let folder = try XCTUnwrap(tree.pinned.lazy.compactMap { node -> StoredFolder? in if case let .folder(folder) = node { folder } else { nil } }.first)
             let before = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             _ = try window.applyBrowserCommand(.setFolderCollapsed(spaceId: activeSpaceId, folderId: folder.id, isCollapsed: !folder.isCollapsed))
@@ -162,7 +160,7 @@ final class ImportScaleTests: XCTestCase {
         XCTAssertEqual(run.summary.map(\.error), [nil])
         XCTAssertEqual(run.summary.first?.imported, expected.tabCount)
         XCTAssertLessThan(run.longestMainBlock, 1, "no main-thread block of a second")
-        let tree = try XCTUnwrap(browserContext.context.browserState.space(id: activeSpaceId)?.spaceTab.state.tree)
+        let tree = tree(of: activeSpaceId)
         XCTAssertEqual(tree.pinned.map(Self.title), expected.pinned)
         XCTAssertEqual(tree.unpinned.map(Self.title), expected.roots, "window order, then tab order, groups in place")
         let groups = tree.unpinned.compactMap { node -> StoredFolder? in if case let .folder(folder) = node { folder } else { nil } }
@@ -220,8 +218,6 @@ final class ImportScaleTests: XCTestCase {
         tick()
         let mainCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - mainStart
         let processCPU = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - processStart
-        // The live Space takes its share through its session save, two seconds later: made now, it counts as this run's.
-        window.profileContext?.sessionPersistence?.saveNow()
         try? await browserContext.context.dbManager!.pool(for: profileId).barrierWriteWithoutTransaction { _ in }
         // Lets the main-queue work the last turn queued run.
         try? await Task.sleep(nanoseconds: 50_000_000)
@@ -246,7 +242,9 @@ final class ImportScaleTests: XCTestCase {
         return BrowserImporter(sink: .init(
             activeProfileId: { [unowned self] in profileId },
             activeSpaceId: { [unowned self] in window.tabManager.currentSpaceId },
-            tree: { context.browserState.space(id: $0)?.spaceTab.state.tree },
+            knownURLs: { spaceId in
+                Set(context.browserState.tabs(inSpace: spaceId).flatMap { [$0.url?.absoluteString, $0.homeURL?.absoluteString] }.compactMap { $0 })
+            },
             apply: { [unowned self] in _ = try window.applyBrowserCommand($0) },
             findProfile: { name in context.profileManager!.profiles.first { $0.name == name }?.id },
             createProfile: { [unowned self] name in
@@ -259,12 +257,6 @@ final class ImportScaleTests: XCTestCase {
                 guard let color else { return try spaceManager.createSpace(name: name, icon: icon, profileId: profileId).id }
                 return try spaceManager.createSpace(name: name, icon: icon, color: color, profileId: profileId).id
             },
-            loadSpaceState: { spaceId, profileId in
-                try? SpaceTabStateStore(dbPool: context.dbManager!.pool(for: profileId)).load(spaceId: spaceId)
-            },
-            saveSpaceStates: { states, profileId in
-                try SpaceTabStateStore(dbPool: try context.dbManager!.pool(for: profileId)).saveMany(states)
-            },
             historyStore: { try context.profileContexts.context(for: $0).history },
             setCookies: { _, _ in },
             installExtension: { _, _ in },
@@ -274,13 +266,28 @@ final class ImportScaleTests: XCTestCase {
         ), home: home)
     }
 
-    private func storedStates() throws -> [UUID: SpaceTabState] {
-        let context = browserContext.context
-        var states: [UUID: SpaceTabState] = [:]
-        for space in context.spaceManager!.spaces {
-            states[space.id] = try SpaceTabStateStore(dbPool: context.dbManager!.pool(for: space.profileId)).load(spaceId: space.id)
+    private struct Tree: Equatable {
+        var pinned: [StoredSidebarNode] = []
+        var unpinned: [StoredSidebarNode] = []
+        var bookmarked: [StoredSidebarNode] = []
+    }
+
+    /// A space's sidebar as lilo-core keeps it, as nodes by section.
+    private func tree(of spaceId: UUID) -> Tree {
+        guard let sidebar = browserContext.context.browserState.sidebar(of: spaceId) else { return Tree() }
+        let items = sidebar.projection.treeItems
+        func node(_ item: TabTreeItem) -> StoredSidebarNode? {
+            if item.kind == .tab { return sidebar.tab(id: item.itemId).map { .tab(StoredTab($0)) } }
+            guard let folder = sidebar.folder(id: item.itemId) else { return nil }
+            return .folder(StoredFolder(id: folder.id, name: folder.name, color: folder.color, isCollapsed: folder.isCollapsed,
+                                        children: items.filter { $0.parentFolderId == item.itemId }.compactMap(node), splitLayout: folder.splitLayout))
         }
-        return states
+        let roots = { (section: TabTreeItem.Section) in items.filter { $0.parentFolderId == nil && $0.section == section }.compactMap(node) }
+        return Tree(pinned: roots(.pinned), unpinned: roots(.unpinned), bookmarked: roots(.bookmarked))
+    }
+
+    private func storedStates() -> [UUID: Tree] {
+        Dictionary(uniqueKeysWithValues: browserContext.context.spaceManager!.spaces.map { ($0.id, tree(of: $0.id)) })
     }
 
     private static func title(_ node: StoredSidebarNode) -> String {
@@ -420,7 +427,7 @@ final class ImportScaleTests: XCTestCase {
                     let pad = String(repeating: "  ", count: depth)
                     var lines = [page(level, 0), page(level, 1)].map { pad + $0 }
                     if level < 6 {
-                        lines += level + 1 > SpaceTab.maxFolderDepth
+                        lines += level + 1 > LiloCore.maxFolderDepth
                             ? contents(level + 1, depth: depth)
                             : [pad + folderTitle(level + 1)] + contents(level + 1, depth: depth + 1)
                     }

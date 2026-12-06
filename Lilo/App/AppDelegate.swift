@@ -198,9 +198,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               let spaceManager = browserContext.spaceManager else { return }
         guard stored.count > 1 else { return }
         let primary = mainWindowController
-        for window in stored.dropFirst() {
+        for (slot, window) in stored.enumerated().dropFirst() {
             guard let spaceId = window.spaceId ?? spaceManager.spaces.first?.id else { continue }
             let controller = MainWindowController(context: browserContext, launch: .space(spaceId, frame: window.frame, opening: .nothing))
+            // The restore slot names the window to lilo-core, which keeps its active tab per space.
+            controller.coreWindowNumber = slot + 1
             browserContext.windows.add(controller)
             controller.showWindow(nil)
         }
@@ -349,7 +351,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         browserContext.isTerminating = true
         browserContext.windows.windows.forEach { $0.saveSessionBeforeQuit() }
-        let savedSpaces = browserContext.saveSpaceStatesBeforeQuit()
         // After the saves, which read each page's navigation state; early, so what the pages write as they
         // close reaches the network process before it syncs storage at the app's exit.
         browserContext.closePagesBeforeQuit()
@@ -362,8 +363,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         browserContext.terminalHost.terminateAllForQuit()
         browserContext.agentControl.setEnabled(false)
         browserContext.settingsStore?.lastQuitAt = Date()
-        // Last write: a quit that dies while saving, or whose tabs were not saved, must still read as unclean on the next launch.
-        if savedSpaces { browserContext.settingsStore?.sessionCleanShutdown = true }
+        // Last write: a quit that dies while saving must still read as unclean on the next launch.
+        browserContext.settingsStore?.sessionCleanShutdown = true
         browserContext.settingsStore?.close()
         browserContext.dbManager?.closeForShutdown()
     }

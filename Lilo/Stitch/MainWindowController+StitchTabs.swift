@@ -465,7 +465,7 @@ extension MainWindowController {
         let updated = updateRuntimeTab(id: view.id) { tab in
             urlChanged = view.url != nil && view.url != tab.url
             if urlChanged, tab.url?.host?.lowercased() != view.url?.host?.lowercased() {
-                (tab.faviconDataURL, tab.faviconDominantColor, tab.faviconURL) = (nil, nil, nil)
+                (tab.faviconDominantColor, tab.faviconURL) = (nil, nil)
             }
             tab.isOnStitch = true
             if urlChanged { tab.hasBlockedPopup = false }
@@ -495,8 +495,8 @@ extension MainWindowController {
             let isPrivate = updated.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate != false
             view.setZoom(isPrivate ? nil : profileContext?.zoom.allZoomLevels[host])
         }
-        enqueueVisibleTabUpdate(updated, includeFavicon: urlChanged)
-        if urlChanged, updated.faviconDataURL == nil {
+        enqueueVisibleTabUpdate(updated)
+        if urlChanged {
             faviconCoordinator.applyCached(tabId: view.id, url: view.url, partition: stitchFaviconPartition(of: view.id))
         }
         if view.id == tabManager.activeOpenTabId {
@@ -504,7 +504,6 @@ extension MainWindowController {
             publishActiveTab()
         }
         if loaded, let url = view.url { recordStitchVisit(url: url, title: view.title, state: updated) }
-        profileContext?.sessionPersistence?.scheduleSave()
     }
 
     /// The page's visit in the profile's history, as a WebKit tab records one: never for a Private Space or a locked folder.

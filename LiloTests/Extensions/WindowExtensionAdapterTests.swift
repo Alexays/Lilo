@@ -21,7 +21,7 @@ final class WindowExtensionAdapterTests: XCTestCase {
         let terminal = Tab(title: "Terminal", spaceId: spaceId, kind: .terminal, cwd: NSTemporaryDirectory())
         let item = TabTreeItem(spaceId: spaceId, kind: .tab, itemId: terminal.id, parentFolderId: nil, section: .unpinned, sortOrder: 0)
         let state = try BrowserStateFixture(spaceId: spaceId, activeTabId: terminal.id, tabs: [terminal], folders: [], treeItems: [item])
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        tabManager.installSidebarForTests(state)
         tabManager.activeTabId = terminal.id
         let window = WindowExtensionAdapter(nsWindow: NSWindow(), spaceId: spaceId)
         window.tabManager = tabManager
@@ -75,7 +75,7 @@ final class WindowExtensionAdapterTests: XCTestCase {
                 TabTreeItem(spaceId: spaceId, kind: .tab, itemId: tab.id, parentFolderId: nil, section: tab.isPinned ? .pinned : .unpinned, sortOrder: index)
             }
             let state = try BrowserStateFixture(spaceId: spaceId, activeTabId: nil, tabs: tabs, folders: [], treeItems: items)
-            tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+            tabManager.installSidebarForTests(state)
         }
         try install([first, second], in: spaceA)
         try install([other], in: spaceB)

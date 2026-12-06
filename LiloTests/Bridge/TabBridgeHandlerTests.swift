@@ -33,7 +33,7 @@ final class TabBridgeHandlerTests: XCTestCase {
             folders: [],
             treeItems: treeItems
         )
-        windowController.tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        windowController.tabManager.installSidebarForTests(state)
         windowController.tabManager.currentSpaceId = spaceId
         windowController.tabManager.activeTabId = activeTabId
     }
@@ -83,7 +83,7 @@ final class TabBridgeHandlerTests: XCTestCase {
             folders: [folder],
             treeItems: [TabTreeItem(spaceId: spaceId, kind: .folder, itemId: folder.id, parentFolderId: nil, section: .unpinned, sortOrder: 0)]
         )
-        windowController.tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        windowController.tabManager.installSidebarForTests(state)
         windowController.tabManager.currentSpaceId = spaceId
 
         let message = bridgeMessage(action: "deleteTabFolder", payload: ["id": folder.id.uuidString])
@@ -104,7 +104,7 @@ final class TabBridgeHandlerTests: XCTestCase {
             folders: [folder],
             treeItems: [TabTreeItem(spaceId: spaceId, kind: .folder, itemId: folder.id, parentFolderId: nil, section: .unpinned, sortOrder: 0)]
         )
-        windowController.tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        windowController.tabManager.installSidebarForTests(state)
         windowController.tabManager.currentSpaceId = spaceId
 
         let message = bridgeMessage(action: "deleteTabFolder", payload: ["id": UUID().uuidString])
@@ -135,7 +135,7 @@ final class TabBridgeHandlerTests: XCTestCase {
         let result = await handler.handle(message: message)
 
         XCTAssertNotNil(result)
-        let order = windowController.context.browserState.browserSpaceChange(spaceId: spaceId)?.sidebar.rootNodeIds(in: .unpinned)
+        let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabC.id, tabA.id, tabB.id])
     }
 
@@ -158,7 +158,7 @@ final class TabBridgeHandlerTests: XCTestCase {
         let result = await handler.handle(message: message)
 
         XCTAssertNotNil(result)
-        let order = windowController.context.browserState.browserSpaceChange(spaceId: spaceId)?.sidebar.rootNodeIds(in: .unpinned)
+        let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabA.id, tabC.id, tabB.id])
     }
 
@@ -183,11 +183,11 @@ final class TabBridgeHandlerTests: XCTestCase {
         let result = await handler.handle(message: message)
         _ = result // no crash reaching here is itself part of the assertion
 
-        let order = windowController.context.browserState.browserSpaceChange(spaceId: spaceId)?.sidebar.rootNodeIds(in: .unpinned)
+        let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabA.id, tabB.id])
     }
 
-    /// A valid item id with unresolvable anchors is not a no-op: `SpaceTab.resolvedInsertIndex` degrades to `fallbackIndex`,
+    /// A valid item id with unresolvable anchors is not a no-op: lilo-core degrades the insert to `fallbackIndex`,
     /// so tabC moves to the front.
     func test_commitSidebarDrop_garbageAnchorsWithValidItemId_fallsBackToFallbackIndex() async throws {
         let (windowController, handler) = makeWindowControllerAndHandler()
@@ -209,7 +209,7 @@ final class TabBridgeHandlerTests: XCTestCase {
         let result = await handler.handle(message: message)
 
         XCTAssertNotNil(result)
-        let order = windowController.context.browserState.browserSpaceChange(spaceId: spaceId)?.sidebar.rootNodeIds(in: .unpinned)
+        let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabC.id, tabA.id, tabB.id], "garbage anchors fall back to fallbackIndex 0, not a no-op")
     }
 
@@ -232,7 +232,7 @@ final class TabBridgeHandlerTests: XCTestCase {
         let result = await handler.handle(message: message)
 
         XCTAssertNil(result)
-        let order = windowController.context.browserState.browserSpaceChange(spaceId: spaceId)?.sidebar.rootNodeIds(in: .unpinned)
+        let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabA.id, tabB.id])
     }
 
@@ -304,7 +304,7 @@ final class TabBridgeHandlerTests: XCTestCase {
         _ = try XCTUnwrap(windowController.createTabStateFirst(url: nil))
         _ = try XCTUnwrap(windowController.createTabStateFirst(url: nil))
         func order(_ section: TabTreeItem.Section) -> [UUID] {
-            context.browserState.browserSpaceChange(spaceId: space.id)?.sidebar.rootNodeIds(in: section) ?? []
+            context.browserState.rootIds(of: space.id, in: section) ?? []
         }
         let (above, below) = (order(.unpinned)[0], order(.unpinned)[1])
 
@@ -332,5 +332,12 @@ final class TabBridgeHandlerTests: XCTestCase {
         let loaded = await pollUntil { windowController.tabManager.engineTab(for: below)?.currentURL == pages[3] }
         XCTAssertTrue(loaded)
         XCTAssertEqual(order(.unpinned).count, 4)
+    }
+}
+
+private extension BrowserStateStore {
+    func rootIds(of spaceId: UUID, in section: TabTreeItem.Section) -> [UUID]? {
+        sidebar(of: spaceId)?.projection.treeItems
+            .filter { $0.parentFolderId == nil && $0.section == section }.sorted { $0.sortOrder < $1.sortOrder }.map(\.itemId)
     }
 }

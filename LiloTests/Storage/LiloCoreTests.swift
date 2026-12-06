@@ -235,4 +235,92 @@ final class LiloCoreTests: XCTestCase {
         let kept = try XCTUnwrap(store.favicons(of: ["https://example.org/x"], partition: nil)["example.org"])
         XCTAssertEqual([kept.dataURL, kept.color, kept.iconURL], ["data:image/png;base64,REVG", "#445566", "https://example.org/icon.png"])
     }
+
+    /// The sidebars saved per space before lilo-core move in once: a move whose drop failed brings nothing in twice.
+    func testTheMoveBringsInTheSavedSidebarsOnce() throws {
+        let legacy = try TemporaryProfileDatabase()
+        addTeardownBlock { legacy.tearDown() }
+        let space = Space(name: "Work", icon: "W", color: "#5865f2", profileId: UUID(), isPrivate: false, sortOrder: 0)
+        let (pinned, left, right, split) = (UUID(), UUID(), UUID(), UUID())
+        let tab = { (id: UUID, url: String) in LegacyNode.tab(LegacyTab(id: id, url: url, title: url, isPinned: false, isBookmarked: false, isClosed: false)) }
+        let state = LegacyState(activeTabId: left, activationHistory: [pinned, left], tree: LegacyTree(
+            pinned: [.tab(LegacyTab(id: pinned, url: "https://a.example/", title: "A", isPinned: true, isBookmarked: false, isClosed: true))],
+            unpinned: [.folder(LegacyFolder(id: split, name: "", color: "#5865f2", isCollapsed: false,
+                                            children: [tab(left, "https://b.example/"), tab(right, "https://c.example/")],
+                                            splitLayout: .split(vertical: true, ratio: 0.4, first: .pane(tabId: left), second: .pane(tabId: right))))],
+            bookmarked: []
+        ), viewedAt: [split: Date()])
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        let blob = try encoder.encode(state)
+        func saveState(_ db: Database) throws {
+            try db.execute(sql: "INSERT INTO spaceTabStates (spaceId, version, codec, state, updatedAt) VALUES (?, 1, 'bplist', ?, ?)",
+                           arguments: [space.id.uuidString, blob, Date()])
+        }
+        try legacy.pool.write(saveState)
+        let directory = URL(filePath: legacy.pool.path + ".history")
+        var moved: LiloCore? = try LiloCore(directory: directory, legacy: legacy.pool, spaces: [space])
+
+        func check() throws {
+            let sidebar = try XCTUnwrap(moved?.sidebar(of: space.id))
+            XCTAssertEqual(sidebar.projection.tabs.map(\.id), [pinned, left, right])
+            XCTAssertEqual(sidebar.projection.tabs.map(\.isClosed), [true, false, false])
+            XCTAssertEqual(sidebar.projection.tabs.first?.isPinned, true)
+            XCTAssertEqual(sidebar.history, [left], "a closed tab leaves the history")
+            XCTAssertEqual(sidebar.splitGroup(containing: right)?.layout,
+                           .split(vertical: true, ratio: 0.4, first: .pane(tabId: left), second: .pane(tabId: right)))
+            XCTAssertFalse(try legacy.pool.read { try $0.tableExists("spaceTabStates") })
+        }
+        try check()
+        moved = nil
+        try legacy.pool.write { db in
+            try db.execute(sql: "CREATE TABLE spaceTabStates (spaceId TEXT PRIMARY KEY, version INTEGER, codec TEXT, state BLOB, updatedAt DATETIME)")
+            try saveState(db)
+        }
+        moved = try LiloCore(directory: directory, legacy: legacy.pool, spaces: [space])
+        try check()
+    }
+}
+
+/// The shapes the sidebars were saved in before lilo-core, as their Codable types encoded them.
+private struct LegacyTab: Codable {
+    var id: UUID
+    var url: String?
+    var title: String
+    var isPinned: Bool
+    var isBookmarked: Bool
+    var isClosed: Bool
+}
+
+private struct LegacyFolder: Codable {
+    var id: UUID
+    var name: String
+    var color: String
+    var isCollapsed: Bool
+    var children: [LegacyNode]
+    var splitLayout: LegacyLayout?
+}
+
+private indirect enum LegacyNode: Codable {
+    case tab(LegacyTab)
+    case folder(LegacyFolder)
+}
+
+private indirect enum LegacyLayout: Codable {
+    case pane(tabId: UUID)
+    case split(vertical: Bool, ratio: Double, first: LegacyLayout, second: LegacyLayout)
+}
+
+private struct LegacyTree: Codable {
+    var pinned: [LegacyNode]
+    var unpinned: [LegacyNode]
+    var bookmarked: [LegacyNode]
+}
+
+private struct LegacyState: Codable {
+    var version = 1
+    var activeTabId: UUID?
+    var activationHistory: [UUID]
+    var tree: LegacyTree
+    var viewedAt: [UUID: Date]
 }

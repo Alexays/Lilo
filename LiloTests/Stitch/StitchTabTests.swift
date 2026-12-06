@@ -289,7 +289,7 @@ final class StitchTabTests: XCTestCase {
         for path in ["/icon", "/scripted-icon", "/"] {
             let tab = try XCTUnwrap(window.createTabStateFirst(url: url(path)))
             XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id))
-            let shown = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.faviconDataURL?.hasPrefix("data:image/png") == true }
+            let shown = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id).flatMap(window.faviconDataURL(of:))?.hasPrefix("data:image/png") == true }
             XCTAssertTrue(shown, "\(path): a declared icon, one a script adds, or the /favicon.ico fallback")
             XCTAssertNotNil(window.tabManager.tab(for: tab.id)?.faviconDominantColor)
             let space = try XCTUnwrap(window.tabManager.tab(for: tab.id)?.spaceId.flatMap { browserContext.context.spaceManager?.space(with: $0) })

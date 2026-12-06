@@ -3,7 +3,7 @@
 	import { t } from "../../lib/i18n/state.svelte";
 	import { folderActions } from "../../lib/bridge/actions";
 	import { on } from "../../lib/bridge";
-	import { closeLockPanel, getLockPanel, openLockPanel } from "../../stores/folderLock.svelte";
+	import { biometricsAvailable, closeLockPanel, getLockPanel, openLockPanel } from "../../stores/folderLock.svelte";
 	import { FOLDER_COLORS, folderColorStyle } from "../../stores/theme.svelte";
 	import { FOLDER_TONE } from "../../lib/colorSliders";
 	import UiCheckbox from "../ui/UiCheckbox.svelte";
@@ -110,7 +110,7 @@
 		if (panel?.kind === "unlock") {
 			if (password) folderActions.unlockWithPassword(folder.id, password);
 		} else if (setupValid) {
-			folderActions.setLock(folder.id, password, allowsBiometrics && panel?.biometricsAvailable === true);
+			folderActions.setLock(folder.id, password, allowsBiometrics && biometricsAvailable());
 		}
 	}
 
@@ -375,7 +375,7 @@
 						{/await}
 						{#if picking}<p class="folder-color-hint" aria-live="polite">{t("colorPicker.pickHint")}</p>{/if}
 					</div>
-					{#if folder.lock?.biometricsAvailable}
+					{#if folder.lock && biometricsAvailable()}
 						<label class="lock-check edit-lock-check">
 							<UiCheckbox checked={folder.lock.allowsBiometrics || enablingBiometrics} onchange={handleBiometricsToggle} />
 							{t("tabFolder.allowTouchId")}
@@ -435,10 +435,10 @@
 						<input id={`lock-pass-${folder.id}`} bind:this={passwordInput} bind:value={password} type="password" class="lock-input" onkeydown={handlePanelKeydown} />
 						<label class="lock-label" for={`lock-confirm-${folder.id}`}>{t("tabFolder.confirmPassword")}</label>
 						<input id={`lock-confirm-${folder.id}`} bind:value={confirmation} type="password" class="lock-input" onkeydown={handlePanelKeydown} />
-						{#if shownPanel.biometricsAvailable}
+						{#if biometricsAvailable()}
 							<label class="lock-check"><UiCheckbox checked={allowsBiometrics} onchange={(e: Event) => (allowsBiometrics = (e.currentTarget as HTMLInputElement).checked)} /> {t("tabFolder.allowTouchId")}</label>
 						{/if}
-						<p class="lock-hint">{t(allowsBiometrics && shownPanel.biometricsAvailable ? "tabFolder.forgotHint" : "tabFolder.noRecoveryHint")}</p>
+						<p class="lock-hint">{t(allowsBiometrics && biometricsAvailable() ? "tabFolder.forgotHint" : "tabFolder.noRecoveryHint")}</p>
 						<div class="lock-buttons">
 							<button type="button" class="lock-secondary" onclick={closeLockPanel}>{t("common.cancel")}</button>
 							<button type="submit" class="lock-primary" disabled={!setupValid}>{t("tabFolder.lock")}</button>

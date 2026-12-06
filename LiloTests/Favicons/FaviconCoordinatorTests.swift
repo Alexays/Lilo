@@ -33,14 +33,15 @@ final class FaviconCoordinatorTests: XCTestCase {
         try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: tab, activate: true))
         window.tabManager.load(home, inTab: tab.id)
 
-        let firstIcon = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.faviconDataURL != nil }
+        let icon = { window.tabManager.tab(for: tab.id).flatMap(window.faviconDataURL(of:)) }
+        let firstIcon = await pollUntil(timeout: 10) { icon() != nil }
         XCTAssertTrue(firstIcon)
-        let before = window.tabManager.tab(for: tab.id)?.faviconDataURL
+        let before = icon()
 
         window.tabManager.load(try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/inbox")), inTab: tab.id)
-        let switched = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.faviconDataURL != before }
+        let switched = await pollUntil(timeout: 10) { icon() != before }
         XCTAssertTrue(switched, "the cached icon of the host gives way to the one the page now offers")
         let after = window.tabManager.tab(for: tab.id)
-        XCTAssertEqual(after?.homeFaviconDataURL, after?.faviconDataURL, "the home icon follows its site")
+        XCTAssertEqual(after?.homeFaviconDominantColor, after?.faviconDominantColor, "the home icon follows its site")
     }
 }

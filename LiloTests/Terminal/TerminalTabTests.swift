@@ -30,16 +30,6 @@ final class TerminalTabTests: XCTestCase {
         XCTAssertFalse(json.contains("\"kind\""))
     }
 
-    func testRestoreKeepsTerminalTabsThatHaveNoURL() {
-        let controller = MainWindowController()
-        let terminal = Tab(title: "Lilo", kind: .terminal, cwd: "/tmp")
-        let strayWebTab = Tab(title: "Something")
-
-        let kept = controller.sanitizeTabs([terminal, strayWebTab], spaceId: UUID())
-
-        XCTAssertEqual(kept.map(\.id), [terminal.id])
-    }
-
     func testTitlePrefersTheProgramTitleThenCommandThenProcessAndFolder() {
         var status = TerminalSession.Status()
         status.cwd = "/Users/me/Lilo"
@@ -64,14 +54,9 @@ final class TerminalTabTests: XCTestCase {
             spaceId: spaceId, activeTabId: nil, tabs: [terminal], folders: [],
             treeItems: [TabTreeItem(spaceId: spaceId, kind: .tab, itemId: terminal.id, parentFolderId: nil, section: .unpinned, sortOrder: 0)]
         )
-        let store = BrowserStateStore()
-        store.storeSpace(
-            id: spaceId,
-            snapshot: BrowserStateStore.SpaceSnapshot(spaceTab: SpaceTab(spaceId: spaceId, state: SpaceTabState(state)), engines: [:])
-        )
         let tabManager = TabManager(engineFactory: WKEngineFactory())
-        tabManager.browserStateStore = store
         tabManager.currentSpaceId = spaceId
+        tabManager.installSidebarForTests(state)
 
         tabManager.activateTabRuntime(id: terminal.id)
 

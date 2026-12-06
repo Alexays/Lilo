@@ -33,7 +33,7 @@ final class RestoredTabActivationTests: XCTestCase {
             folders: [],
             treeItems: [TabTreeItem(spaceId: spaceId, kind: .tab, itemId: tab.id, parentFolderId: nil, section: .unpinned, sortOrder: 0)]
         )
-        windowController.tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        windowController.tabManager.installSidebarForTests(state)
         windowController.tabManager.currentSpaceId = spaceId
         windowController.tabManager.activeTabId = tab.id
         return (windowController, tab.id)

@@ -41,7 +41,7 @@ extension MainWindowController {
                 "id": tab.id.uuidString,
                 "spaceId": spaceId.uuidString,
                 "title": tab.title,
-                "faviconDataURL": tab.faviconDataURL ?? "",
+                "faviconDataURL": faviconDataURL(of: tab) ?? "",
                 "playing": tab.isAudioPlaying,
                 "muted": tab.isMuted,
                 "hasTrackControls": context.browserState.liveEngine(forTab: tab.id)?.callControls.hasTrackControls ?? false
@@ -65,7 +65,7 @@ extension MainWindowController {
                     (share["tabId"], share["title"]) = (shared.id.uuidString, shared.title)
                 }
                 return [
-                    "id": tab.id.uuidString, "spaceId": spaceId.uuidString, "title": tab.title, "faviconDataURL": tab.faviconDataURL ?? "",
+                    "id": tab.id.uuidString, "spaceId": spaceId.uuidString, "title": tab.title, "faviconDataURL": faviconDataURL(of: tab) ?? "",
                     "hasMicrophone": false, "microphoneMuted": false, "hasCamera": false, "cameraOff": false,
                     "microphoneInLilo": false, "cameraInLilo": false, "muted": tab.isMuted, "canHangUp": false, "share": share
                 ]
@@ -76,7 +76,7 @@ extension MainWindowController {
                 "id": tab.id.uuidString,
                 "spaceId": spaceId.uuidString,
                 "title": tab.title,
-                "faviconDataURL": tab.faviconDataURL ?? "",
+                "faviconDataURL": faviconDataURL(of: tab) ?? "",
                 "hasMicrophone": tab.isMicrophoneActive || controls.actions.contains("togglemicrophone"),
                 "microphoneMuted": tab.isMicrophoneMuted || controls.microphoneActive == false || !tab.isMicrophoneActive,
                 "hasCamera": tab.isCameraActive || controls.actions.contains("togglecamera"),

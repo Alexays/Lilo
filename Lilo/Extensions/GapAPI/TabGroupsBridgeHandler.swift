@@ -149,10 +149,8 @@ final class TabGroupsBridgeHandler: GapHandler {
         let newColor = call.string("color").flatMap { Self.hex(forChromeColor: $0) } ?? folder.color
         let newCollapsed = call.payload["collapsed"] != nil ? call.bool("collapsed") : folder.isCollapsed
 
-        if let updated = applied(
-            .updateFolder(spaceId: folder.spaceId, folderId: folder.id, name: newName, color: newColor, isCollapsed: newCollapsed),
-            context: context
-        )?.foldersById[folder.id] {
+        if applied(.updateFolder(spaceId: folder.spaceId, folderId: folder.id, name: newName, color: newColor, isCollapsed: newCollapsed), context: context),
+           let updated = context.tabManager.browserStateStore?.sidebar(of: folder.spaceId)?.folder(id: folder.id) {
             return ["group": groupDict(updated, windows: windows)]
         }
         return BridgeError("Failed to update tab group")
@@ -179,8 +177,7 @@ final class TabGroupsBridgeHandler: GapHandler {
             folderId = resolved.id
         } else {
             let folder = TabFolder(spaceId: spaceId, name: "", color: Self.hex(forChromeColor: "grey") ?? "#9aa0a6")
-            guard applied(.createFolder(spaceId: spaceId, folder: folder, section: .unpinned), context: context)?
-                .foldersById[folder.id] != nil else {
+            guard applied(.createFolder(spaceId: spaceId, folder: folder, section: .unpinned), context: context) else {
                 return BridgeError("Failed to create tab group")
             }
             folderId = folder.id
@@ -194,7 +191,7 @@ final class TabGroupsBridgeHandler: GapHandler {
 
     private func moveTabs(_ uuids: [UUID], toFolder folderId: UUID?, spaceId: UUID, context: TabGroupsContext) {
         for uuid in uuids {
-            _ = applied(
+            applied(
                 .moveSidebarItem(
                     spaceId: spaceId,
                     kind: .tab,
@@ -231,7 +228,7 @@ final class TabGroupsBridgeHandler: GapHandler {
         guard !folderIds.isEmpty else { return }
         let remaining = context.tabManager.tabs(forSpace: spaceId)
         for folderId in folderIds where !remaining.contains(where: { $0.groupId == folderId }) {
-            _ = applied(.deleteFolder(spaceId: spaceId, folderId: folderId), context: context)
+            applied(.deleteFolder(spaceId: spaceId, folderId: folderId), context: context)
         }
     }
 
@@ -344,12 +341,10 @@ final class TabGroupsBridgeHandler: GapHandler {
 
     // MARK: - State command plumbing
 
-    private func applied(_ command: BrowserCommand, context: TabGroupsContext) -> BrowserSpaceChange? {
-        do {
-            return try context.applyCommand(command).changedState
-        } catch {
-            return nil
-        }
+    /// Whether the command ran.
+    @discardableResult
+    private func applied(_ command: BrowserCommand, context: TabGroupsContext) -> Bool {
+        (try? context.applyCommand(command)) != nil
     }
 
     // MARK: - Events

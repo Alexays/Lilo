@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import LiloCore
 import os
+import Synchronization
 
 private let coreLogger = Logger(liloCategory: "history")
 
@@ -22,6 +23,45 @@ struct LiloCoreError: LocalizedError {
     let errorDescription: String?
 }
 
+/// What a tabs action changed, as lilo-core replies it: the spaces whose tree changed, the active tab per window and
+/// space, whether the recently closed changed, the spaces whose archive changed and the tabs gone for good.
+struct TabChanges: Decodable {
+    struct Active: Decodable, Equatable {
+        let window: Int
+        let space: UUID
+        let tab: UUID?
+    }
+
+    var spaces: [UUID] = []
+    var active: [Active] = []
+    var closed = false
+    var archive: [UUID] = []
+    var forget: [UUID] = []
+    /// The whole reply: its `result`, and the changed tab fields, `{"changed":{"tabs":{id:{field:value}}}}`.
+    var reply = Data()
+
+    private enum CodingKeys: String, CodingKey { case spaces, active, closed, archive, forget }
+
+    init(reply: Data = Data()) { self.reply = reply }
+
+    /// lilo-core leaves out what did not change.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        spaces = try container.decodeIfPresent([UUID].self, forKey: .spaces) ?? []
+        active = try container.decodeIfPresent([Active].self, forKey: .active) ?? []
+        closed = try container.decodeIfPresent(Bool.self, forKey: .closed) ?? false
+        archive = try container.decodeIfPresent([UUID].self, forKey: .archive) ?? []
+        forget = try container.decodeIfPresent([UUID].self, forKey: .forget) ?? []
+    }
+
+    /// Each changed tab's changed fields with their value now, read on demand: most callers need only the rest.
+    var tabs: [UUID: [String: Any]] {
+        guard let object = try? JSONSerialization.jsonObject(with: reply) as? [String: Any],
+              let tabs = (object["changed"] as? [String: Any])?["tabs"] as? [String: [String: Any]] else { return [:] }
+        return Dictionary(uniqueKeysWithValues: tabs.compactMap { id, fields in UUID(uuidString: id).map { ($0, fields) } })
+    }
+}
+
 /// A profile's history, bookmarks and favicons, kept by lilo-core in its directory. Every call is one `{"action","payload"}`
 /// JSON message, run on the caller's thread; visits are queued, so recording one never waits for a deletion's rebuild.
 @safe final class LiloCore: @unchecked Sendable {
@@ -31,6 +71,9 @@ struct LiloCoreError: LocalizedError {
     private let core: OpaquePointer
     private let changes = Changes()
     private let writes = DispatchQueue(label: "Lilo.LiloCore.write", qos: .utility)
+    private let writeCount = Atomic<UInt64>(0)
+    /// Goes up with every tab, folder or space change: tab fields read at an equal generation are still current.
+    var generation: UInt64 { writeCount.load(ordering: .acquiring) }
 
     /// Holds the change handler for lilo-core's thread; set once, before any use.
     private final class Changes: @unchecked Sendable {
@@ -44,8 +87,9 @@ struct LiloCoreError: LocalizedError {
         set { changes.handler = newValue }
     }
 
-    /// Opens the history kept in `directory`. A first open moves in the rows of `legacy`'s history tables, then drops them.
-    init(directory: URL, legacy: DatabasePool?) throws {
+    /// Opens the history kept in `directory`. A first open moves in the rows of `legacy`'s history tables, then drops them;
+    /// `spaces` are the profile's, whose saved sidebars move in the same way.
+    init(directory: URL, legacy: DatabasePool?, spaces: [Space] = []) throws {
         var code: Int32 = 0
         var path = directory.path(percentEncoded: false)
         let context = unsafe Unmanaged.passUnretained(changes).toOpaque()
@@ -68,6 +112,9 @@ struct LiloCoreError: LocalizedError {
         do { try moveInFavicons(legacy) } catch {
             coreLogger.error("favicons move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
+        do { try moveInTabs(legacy, spaces: spaces) } catch {
+            coreLogger.error("tabs move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Runs once the last scheduled write is done: each holds the store.
@@ -85,7 +132,10 @@ struct LiloCoreError: LocalizedError {
         let data = unsafe Data(bytesNoCopy: start, count: unsafe reply.length, deallocator: .custom { start, length in
             unsafe lilo_core_free(LiloBytes(start: start.assumingMemoryBound(to: UInt8.self), length: length))
         })
-        if data.starts(with: Self.errorPrefix) {
+        // A failed action may have changed some of what it touched.
+        let failed = data.starts(with: Self.errorPrefix)
+        if failed || data.starts(with: Self.changedPrefix) { writeCount.add(1, ordering: .releasing) }
+        if failed {
             let error = (try? JSONSerialization.jsonObject(with: data) as? [String: String])?["error"]
             throw LiloCoreError(errorDescription: error)
         }
@@ -108,6 +158,211 @@ struct LiloCoreError: LocalizedError {
 
     private func entries(_ action: String, _ payload: [String: Any]) throws -> [HistoryEntry] {
         try JSONDecoder().decode([HistoryEntry].self, from: handle(action, payload))
+    }
+
+    // MARK: - Tabs
+
+    private struct ChangedReply: Decodable { let changed: TabChanges? }
+
+    /// Runs a tabs, folders, spaces, windows, closed or archive action: what it changed. Each window showing a space it
+    /// touched hears its sidebar patch through `onChange` first, on this thread.
+    @discardableResult
+    func tabs(_ action: String, _ payload: [String: Any] = [:]) throws -> TabChanges {
+        let reply = try handle(action, payload)
+        guard reply.starts(with: Self.changedPrefix) else { return TabChanges(reply: reply) }
+        var changes = try JSONDecoder().decode(ChangedReply.self, from: reply).changed ?? TabChanges()
+        changes.reply = reply
+        return changes
+    }
+
+    private static let changedPrefix = Data(#"{"changed":"#.utf8)
+    private static let sidebarPrefix = Data(#"{"window":"#.utf8)
+
+    /// A space's sidebar as `tabs.space` replies it: tabs, folders and tree in sidebar order, the active tab of the window
+    /// asked for, the activation history, newest last, and when each top-level unpinned tab was last left.
+    struct Sidebar {
+        var projection: SpaceTabProjection
+        var active: UUID?
+        var history: [UUID]
+        var viewedAt: [UUID: Date]
+
+        func tab(id: UUID) -> Tab? { projection.tabs.first { $0.id == id } }
+        func folder(id: UUID) -> TabFolder? { projection.folders.first { $0.id == id } }
+        private func item(_ id: UUID) -> TabTreeItem? { projection.treeItems.first { $0.itemId == id } }
+        func contains(_ id: UUID) -> Bool { item(id) != nil }
+        func section(of id: UUID) -> TabTreeItem.Section? { item(id)?.section }
+
+        /// The split whose pane `tabId` is.
+        func splitGroup(containing tabId: UUID) -> SplitGroup? {
+            guard let folderId = item(tabId)?.parentFolderId, let layout = folder(id: folderId)?.splitLayout else { return nil }
+            return SplitGroup(folderId: folderId, layout: layout)
+        }
+
+        /// The innermost locked folder holding `id`, else the innermost one with a lock.
+        func protectingFolder(of id: UUID) -> TabFolder? {
+            var protecting: TabFolder?
+            var parentId = item(id)?.parentFolderId
+            while let folderId = parentId, let folder = folder(id: folderId) {
+                if folder.isLocked { return folder }
+                if folder.lock != nil, protecting == nil { protecting = folder }
+                parentId = item(folderId)?.parentFolderId
+            }
+            return protecting
+        }
+
+        /// The tabs and the locked folders anywhere under `folderId`, in sidebar order.
+        func descendants(ofFolder folderId: UUID) -> (tabIds: [UUID], lockedFolderIds: [UUID]) {
+            var inside: Set<UUID> = [folderId]
+            var result: (tabIds: [UUID], lockedFolderIds: [UUID]) = ([], [])
+            // Parents come before their children, so one pass finds every level.
+            for item in projection.treeItems {
+                guard let parent = item.parentFolderId, inside.contains(parent) else { continue }
+                if item.kind == .tab {
+                    result.tabIds.append(item.itemId)
+                } else {
+                    inside.insert(item.itemId)
+                    if folder(id: item.itemId)?.lock != nil { result.lockedFolderIds.append(item.itemId) }
+                }
+            }
+            return result
+        }
+
+        /// Every tab under `folderId`, at any depth, in sidebar order.
+        func tabIds(inFolder folderId: UUID) -> [UUID] { descendants(ofFolder: folderId).tabIds }
+        func lockedFolderIds(inFolder folderId: UUID) -> [UUID] { descendants(ofFolder: folderId).lockedFolderIds }
+
+        /// Whether a folder `height` folders deep fits in `parentFolderId` (nil for the root).
+        func canNestFolder(height: Int, in parentFolderId: UUID?) -> Bool {
+            (parentFolderId.map { depth(of: $0) + 1 } ?? 0) + height <= LiloCore.maxFolderDepth
+        }
+
+        /// How many folders deep `id` sits, a root node being at 0.
+        func depth(of id: UUID) -> Int {
+            var depth = 0
+            var parentId = item(id)?.parentFolderId
+            while let folderId = parentId {
+                depth += 1
+                parentId = item(folderId)?.parentFolderId
+            }
+            return depth
+        }
+    }
+
+    /// Folders nest this deep at most, a root folder being at depth 1.
+    nonisolated static let maxFolderDepth = 5
+
+    /// Nil when the space is unknown.
+    func sidebar(of space: UUID, window: Int? = nil) -> Sidebar? {
+        var payload: [String: Any] = ["space": space.uuidString]
+        payload["window"] = window
+        guard let reply = try? handle("tabs.space", payload),
+              let object = try? JSONSerialization.jsonObject(with: reply) as? [String: Any] else { return nil }
+        var sidebar = Sidebar(
+            projection: SpaceTabProjection(tabs: [], folders: [], treeItems: []),
+            active: (object["active"] as? String).flatMap(UUID.init(uuidString:)),
+            history: (object["history"] as? [String] ?? []).compactMap(UUID.init(uuidString:)),
+            viewedAt: [:]
+        )
+        for node in object["nodes"] as? [[String: Any]] ?? [] {
+            guard let id = (node["id"] as? String).flatMap(UUID.init(uuidString:)),
+                  let section = (node["section"] as? String).flatMap(TabTreeItem.Section.init(rawValue:)) else { continue }
+            let parent = (node["parentFolderId"] as? String).flatMap(UUID.init(uuidString:))
+            let isTab = node["kind"] as? String == "tab"
+            sidebar.projection.treeItems.append(TabTreeItem(
+                spaceId: space, kind: isTab ? .tab : .folder, itemId: id, parentFolderId: parent, section: section,
+                sortOrder: node["sortOrder"] as? Int ?? 0
+            ))
+            if isTab {
+                if let fields = node["tab"] as? [String: Any], let tab = Tab(core: fields, spaceId: space, groupId: parent) {
+                    sidebar.projection.tabs.append(tab)
+                }
+                if let viewed = node["viewedAt"] as? Double { sidebar.viewedAt[id] = Date(timeIntervalSince1970: viewed / 1000) }
+            } else {
+                sidebar.projection.folders.append(TabFolder(core: node, id: id, spaceId: space))
+            }
+        }
+        return sidebar
+    }
+
+    /// A tab wherever it is in this profile, with its space, or nil.
+    func tab(_ id: UUID) -> Tab? {
+        guard let reply = try? handle(Data(#"{"action":"tabs.get","payload":{"tab":"\#(id.uuidString)"}}"#.utf8)),
+              let fields = try? JSONSerialization.jsonObject(with: reply) as? [String: Any],
+              let spaceId = (fields["spaceId"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
+        return Tab(core: fields, spaceId: spaceId, groupId: (fields["parentFolderId"] as? String).flatMap(UUID.init(uuidString:)))
+    }
+
+    /// Fields `fields` of tab `id`, named as `tabs.list` names them, `isHidden` too; nil when no tab has the id. Read per
+    /// tab at the rate extensions query, so the message is written directly rather than serialized.
+    func tab(_ id: UUID, fields: [String]) -> [String: Any]? {
+        let names = fields.map { "\"\($0)\"" }.joined(separator: ",")
+        let message = #"{"action":"tabs.get","payload":{"tab":"\#(id.uuidString)","fields":[\#(names)]}}"#
+        guard let reply = try? handle(Data(message.utf8)) else { return nil }
+        return try? JSONSerialization.jsonObject(with: reply) as? [String: Any]
+    }
+
+    /// Fields `fields` of every tab of `space`, as `tab(_:fields:)` takes them, by tab.
+    func tabFields(inSpace space: UUID, _ fields: [String]) -> [UUID: [String: Any]] {
+        guard let reply = try? handle("tabs.list", ["space": space.uuidString, "fields": fields]),
+              let rows = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return [:] }
+        var byTab: [UUID: [String: Any]] = [:]
+        byTab.reserveCapacity(rows.count)
+        for row in rows { if let id = (row["id"] as? String).flatMap(UUID.init(uuidString:)) { byTab[id] = row } }
+        return byTab
+    }
+
+    /// The folder hiding tab `id` of `spaceId`: the innermost locked one holding it, else the innermost with a lock.
+    func protectingFolder(of id: UUID, spaceId: UUID) -> TabFolder? {
+        guard let reply = try? handle("tabs.protectingFolder", ["tab": id.uuidString]),
+              let fields = try? JSONSerialization.jsonObject(with: reply) as? [String: Any],
+              let folderId = (fields["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
+        return TabFolder(core: fields, id: folderId, spaceId: spaceId)
+    }
+
+    /// The tabs of `space`, or of every space by sort order, in sidebar order, with their space and folder.
+    func tabs(inSpace space: UUID?) -> [Tab] {
+        var payload: [String: Any] = ["fields": Self.listedFields]
+        payload["space"] = space?.uuidString
+        guard let reply = try? handle("tabs.list", payload),
+              let rows = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return [] }
+        return rows.compactMap(Self.listedTab)
+    }
+
+    /// For each of `spaces`, the tab last activated there and its tabs that `only` lists, in sidebar order: all the idle
+    /// sweep weighs, in one call. The tabs carry only the durable fields the lifecycle reads.
+    func engineTabs(inSpaces spaces: [UUID], only: Set<UUID>) -> [UUID: (tabs: [Tab], lastActive: UUID?)] {
+        let fields = ["spaceId", "parentFolderId", "isPinned", "url", "kind", "isClosed", "neverSleep"]
+        let payload: [String: Any] = ["spaces": spaces.map(\.uuidString), "tabs": only.map(\.uuidString), "fields": fields]
+        guard let reply = try? handle("tabs.engines", payload),
+              let rows = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return [:] }
+        var bySpace: [UUID: (tabs: [Tab], lastActive: UUID?)] = [:]
+        for row in rows {
+            guard let space = (row["space"] as? String).flatMap(UUID.init(uuidString:)) else { continue }
+            bySpace[space] = ((row["tabs"] as? [[String: Any]] ?? []).compactMap(Self.listedTab),
+                              (row["lastActive"] as? String).flatMap(UUID.init(uuidString:)))
+        }
+        return bySpace
+    }
+
+    private static func listedTab(_ fields: [String: Any]) -> Tab? {
+        (fields["spaceId"] as? String).flatMap(UUID.init(uuidString:)).flatMap { spaceId in
+            Tab(core: fields, spaceId: spaceId, groupId: (fields["parentFolderId"] as? String).flatMap(UUID.init(uuidString:)))
+        }
+    }
+
+    private static let listedFields = [
+        "spaceId", "parentFolderId", "isPinned", "isBookmarked", "url", "title", "faviconDominantColor", "homeURL", "homeTitle",
+        "homeFaviconDominantColor", "kind", "cwd", "resumeCommand", "customTitle", "pageColor", "agentId", "agentSessionId",
+        "isClosed", "neverSleep"
+    ]
+
+    /// A change that is a window's sidebar patch: the window's number and the patch, `{"event":"browserStatePatch",...}`.
+    static func sidebarPatch(_ change: Data) -> (window: Int, patch: Data)? {
+        guard change.starts(with: sidebarPrefix),
+              let comma = change[change.startIndex.advanced(by: sidebarPrefix.count)...].firstIndex(of: UInt8(ascii: ",")),
+              let window = Int(String(decoding: change[change.startIndex.advanced(by: sidebarPrefix.count)..<comma], as: UTF8.self))
+        else { return nil }
+        return (window, Data("{".utf8) + change[comma.advanced(by: 1)...])
     }
 
     // MARK: - Recording
@@ -231,6 +486,65 @@ struct LiloCoreError: LocalizedError {
         try legacy.write { db in try db.execute(sql: "DROP TABLE favicons") }
     }
 
+    /// Moves the sidebars saved per space before lilo-core in, with `spaces`' props, then drops their tables. lilo-core
+    /// fills only a tab store never written, so after a failed drop the next launch's move adds nothing and drops them again.
+    private func moveInTabs(_ legacy: DatabasePool, spaces: [Space]) throws {
+        guard let states = try legacy.read({ db -> [String: Any]? in
+            guard try db.tableExists("spaceTabStates") else { return nil }
+            var states: [String: Any] = [:]
+            for row in try Row.fetchAll(db, sql: "SELECT spaceId, state FROM spaceTabStates WHERE codec = 'bplist' AND version <= 1") {
+                states[row["spaceId"] as String] = try? unsafe PropertyListSerialization.propertyList(from: row["state"] as Data, format: nil)
+            }
+            return states
+        }) else { return }
+        let imported = spaces.filter { !$0.isPrivate }.map { space -> [String: Any] in
+            var entry = space.coreProps
+            let state = states[space.id.uuidString] as? [String: Any] ?? [:]
+            let tree = state["tree"] as? [String: Any] ?? [:]
+            // A dictionary keyed by UUID encodes as an array of keys and values in turn.
+            let viewedAt = state["viewedAt"] as? [Any] ?? []
+            var viewed: [String: Int64] = [:]
+            for at in stride(from: 0, to: viewedAt.count - 1, by: 2) {
+                guard let id = viewedAt[at] as? String, let date = viewedAt[at + 1] as? Date else { continue }
+                viewed[id] = Int64(date.timeIntervalSince1970 * 1000)
+            }
+            var importedState: [String: Any] = [
+                "activationHistory": state["activationHistory"] as? [String] ?? [],
+                "viewedAt": viewed,
+                "tree": ["pinned", "unpinned", "bookmarked"].reduce(into: [String: Any]()) { sections, section in
+                    sections[section] = (tree[section] as? [Any] ?? []).compactMap(Self.legacyNode)
+                }
+            ]
+            importedState["activeTabId"] = space.activeTabId?.uuidString ?? state["activeTabId"] as? String
+            entry["state"] = importedState
+            return entry
+        }
+        if !imported.isEmpty { try handle("tabs.importLegacy", ["spaces": imported]) }
+        try legacy.write { db in try db.execute(sql: "DROP TABLE spaceTabStates; DROP TABLE IF EXISTS spaceTabStatesQuarantine") }
+    }
+
+    /// A sidebar node of a saved space as lilo-core imports it, from the plist of its Codable enum: `{"tab":{"_0":tab}}`
+    /// or `{"folder":{"_0":folder}}`, whose fields lilo-core reads by the same names.
+    private static func legacyNode(_ value: Any) -> [String: Any]? {
+        guard let node = value as? [String: Any] else { return nil }
+        if let tab = (node["tab"] as? [String: Any])?["_0"] as? [String: Any] { return tab }
+        guard var folder = (node["folder"] as? [String: Any])?["_0"] as? [String: Any] else { return nil }
+        folder["children"] = (folder["children"] as? [Any] ?? []).compactMap(legacyNode)
+        folder["splitLayout"] = folder["splitLayout"].flatMap(legacyLayout)
+        return folder
+    }
+
+    /// `{"pane":{"tabId"}}` or `{"split":{vertical, ratio, first, second}}` as lilo-core reads a layout.
+    private static func legacyLayout(_ value: Any) -> [String: Any]? {
+        guard let layout = value as? [String: Any] else { return nil }
+        if let pane = layout["pane"] as? [String: Any] { return pane }
+        guard var split = layout["split"] as? [String: Any],
+              let first = split["first"].flatMap(legacyLayout), let second = split["second"].flatMap(legacyLayout) else { return nil }
+        split["first"] = first
+        split["second"] = second
+        return split
+    }
+
     // MARK: - Favicons
 
     /// A site's icon as lilo-core keeps it, a PNG up to 64 px or an SVG as a `data:` URL; `checked` is when it was last
@@ -275,9 +589,10 @@ struct LiloCoreError: LocalizedError {
         }
     }
 
-    /// The data URLs of the sites of `urls` whose icon `window`'s archived tab list does not hold yet, by site.
-    func archivedTabFavicons(of urls: [String], partition: String?, window: Int) -> [String: String] {
-        var payload: [String: Any] = ["urls": urls, "list": "archivedTabs"]
+    /// The data URLs of the sites of `urls` whose icon `window`'s `list`, `archivedTabs` or `sidebar`, does not hold yet,
+    /// by site.
+    func joinFavicons(of urls: [String], list: String, partition: String?, window: Int) -> [String: String] {
+        var payload: [String: Any] = ["urls": urls, "list": list]
         payload["partition"] = partition
         do { return try JSONDecoder().decode([String: String].self, from: handle("favicons.join", payload, window: window)) } catch {
             coreLogger.error("favicon read failed: \(error.localizedDescription, privacy: .public)")
@@ -364,5 +679,88 @@ struct LiloCoreError: LocalizedError {
         guard let components = URLComponents(string: url), var host = components.host?.lowercased() else { return "" }
         if host.hasPrefix("www.") { host.removeFirst(4) }
         return components.port.map { "\(host):\($0)" } ?? host
+    }
+}
+
+extension Tab {
+    /// A tab as lilo-core writes it: `id` and its fields, a field left out being unset.
+    init?(core fields: [String: Any], spaceId: UUID, groupId: UUID?) {
+        guard let id = (fields["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
+        self.init(
+            id: id, url: (fields["url"] as? String).flatMap(URL.init(string:)), title: fields["title"] as? String ?? "",
+            faviconDominantColor: fields["faviconDominantColor"] as? String,
+            isPinned: fields["isPinned"] as? Bool ?? false, isBookmarked: fields["isBookmarked"] as? Bool ?? false,
+            isClosed: fields["isClosed"] as? Bool ?? false,
+            homeURL: (fields["homeURL"] as? String).flatMap(URL.init(string:)), homeTitle: fields["homeTitle"] as? String,
+            homeFaviconDominantColor: fields["homeFaviconDominantColor"] as? String,
+            groupId: groupId, spaceId: spaceId, kind: (fields["kind"] as? String).flatMap(Kind.init(rawValue:)) ?? .web,
+            cwd: fields["cwd"] as? String, resumeCommand: fields["resumeCommand"] as? String,
+            customTitle: fields["customTitle"] as? String,
+            agentId: fields["agentId"] as? String, agentSessionId: fields["agentSessionId"] as? String
+        )
+        pageColor = fields["pageColor"] as? String
+        neverSleep = fields["neverSleep"] as? Bool ?? false
+    }
+
+    /// The fields lilo-core keeps, as `tabs.create` and `tabs.import` take them.
+    var coreFields: [String: Any] {
+        var fields: [String: Any] = ["id": id.uuidString, "title": title, "isPinned": isPinned, "isBookmarked": isBookmarked,
+                                     "isClosed": isClosed, "neverSleep": neverSleep, "kind": kind.rawValue]
+        fields["url"] = url?.absoluteString
+        fields["faviconDominantColor"] = faviconDominantColor
+        fields["homeURL"] = homeURL?.absoluteString
+        fields["homeTitle"] = homeTitle
+        fields["homeFaviconDominantColor"] = homeFaviconDominantColor
+        fields["cwd"] = cwd
+        fields["resumeCommand"] = resumeCommand
+        fields["customTitle"] = customTitle
+        fields["pageColor"] = pageColor
+        fields["agentId"] = agentId
+        fields["agentSessionId"] = agentSessionId
+        return fields
+    }
+}
+
+extension TabFolder {
+    /// A folder node as lilo-core writes it.
+    init(core node: [String: Any], id: UUID, spaceId: UUID) {
+        self.init(
+            id: id, spaceId: spaceId, name: node["name"] as? String ?? "", color: node["color"] as? String ?? "#5865f2",
+            isCollapsed: node["isCollapsed"] as? Bool ?? false, splitLayout: node["splitLayout"].flatMap(SplitLayout.init(core:)),
+            lock: (node["lock"] as? [String: Any]).map { FolderLock(allowsBiometrics: $0["allowsBiometrics"] as? Bool ?? false) },
+            isUnlocked: node["isUnlocked"] as? Bool ?? false, isAgentOwned: node["isAgentOwned"] as? Bool ?? false
+        )
+    }
+
+    /// The fields lilo-core keeps, as `folders.create` and `tabs.import` take them.
+    var coreFields: [String: Any] {
+        var fields: [String: Any] = ["id": id.uuidString, "name": name, "color": color, "isCollapsed": isCollapsed,
+                                     "isAgentOwned": isAgentOwned]
+        fields["splitLayout"] = splitLayout?.coreFields
+        fields["lock"] = lock.map { ["allowsBiometrics": $0.allowsBiometrics] }
+        return fields
+    }
+}
+
+extension SplitLayout {
+    /// `{"tabId"}` or `{"vertical","ratio","first","second"}`, as lilo-core writes and reads a layout.
+    init?(core value: Any) {
+        guard let layout = value as? [String: Any] else { return nil }
+        if let id = (layout["tabId"] as? String).flatMap(UUID.init(uuidString:)) {
+            self = .pane(tabId: id)
+            return
+        }
+        guard let first = layout["first"].flatMap(SplitLayout.init(core:)), let second = layout["second"].flatMap(SplitLayout.init(core:))
+        else { return nil }
+        self = .split(vertical: layout["vertical"] as? Bool ?? false, ratio: layout["ratio"] as? Double ?? 0.5, first: first, second: second)
+    }
+
+    var coreFields: [String: Any] {
+        switch self {
+        case let .pane(tabId):
+            ["tabId": tabId.uuidString]
+        case let .split(vertical, ratio, first, second):
+            ["vertical": vertical, "ratio": ratio, "first": first.coreFields, "second": second.coreFields]
+        }
     }
 }

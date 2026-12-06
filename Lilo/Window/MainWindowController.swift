@@ -179,7 +179,6 @@ final class MainWindowController: NSWindowController {
     struct PreloadedSpaceRestoreState: Sendable {
         let profileId: UUID
         let spaceId: UUID
-        let tabState: SpaceTabState
         let interactionStates: [UUID: Data]
     }
 
@@ -204,6 +203,9 @@ final class MainWindowController: NSWindowController {
     let launch: Launch
     /// Context of the profile owning the displayed space; nil before the first space is shown.
     var profileContext: ProfileContext?
+    /// This window's number in lilo-core, its restore slot plus one: what the core's sidebar patches name it by. 0 until
+    /// the window registry gives it one.
+    var coreWindowNumber = 0
     /// While its import runs and until its page closes, tabs extensions open on their own stay in the background.
     var holdsExtensionTabsInBackground = false
     /// Tabs this window's content area shows (the active tab, or every pane of its split).
@@ -363,8 +365,8 @@ final class MainWindowController: NSWindowController {
         tabManager: tabManager,
         browserStateStore: context.browserState,
         syncActiveBrowserState: { [weak self] in self?.syncActiveBrowserState() },
-        emitBrowserChange: { [weak self] changes in self?.emitBrowserChangeToAllWindows(changes) },
-        scheduleSave: { [weak self] in self?.profileContext?.sessionPersistence?.scheduleSave() }
+        window: { [weak self] in self?.coreWindowNumber ?? 0 },
+        applyChanges: { [weak self] changes in self?.applyTabChanges(changes) }
     )
     lazy var faviconCoordinator = FaviconCoordinator(
         store: { [weak self] in self?.context.faviconStore(for: $0) },
@@ -373,20 +375,19 @@ final class MainWindowController: NSWindowController {
             self?.updateTabFavicon(faviconDataURL: dataURL, dominantColor: color, iconURL: iconURL, forTabId: tabId)
         }
     )
-    func enqueueVisibleTabUpdate(_ tab: Tab?, includeFavicon: Bool = false) {
+    func enqueueVisibleTabUpdate(_ tab: Tab?) {
         guard let tab, let spaceId = tab.spaceId ?? context.browserState.owningSpaceId(forTab: tab.id) else { return }
-        emitVisibleTabUpdate(tab, spaceId: spaceId, includeFavicon: includeFavicon)
+        emitVisibleTabUpdate(tab, spaceId: spaceId)
     }
 
     /// Sent to every window whose chrome holds the tab's space: a pager keeps the rows of the Spaces it does not show,
-    /// which must not change when one is shown. Runtime patches omit the favicon (the UI keeps the one it has); a favicon
-    /// change ships it to the windows showing the space, and the others' next full state of it carries it.
-    func emitVisibleTabUpdate(_ tab: Tab, spaceId: UUID, includeFavicon: Bool = false) {
+    /// which must not change when one is shown.
+    func emitVisibleTabUpdate(_ tab: Tab, spaceId: UUID) {
         let runtime = tab.runtimePatchData
         func send(to window: MainWindowController) {
             let shows = window.tabManager.currentSpaceId == spaceId
-            guard shows || window.chromeFaviconSyncedSpaceIds.contains(spaceId) else { return }
-            window.sendTabUpdate(includeFavicon && shows ? tab.bridgeData : runtime, spaceId: spaceId)
+            guard shows || window.chromeSyncedSpaceIds.contains(spaceId) else { return }
+            window.sendTabUpdate(runtime, spaceId: spaceId)
         }
         send(to: self)
         for window in context.windows.windows where window !== self { send(to: window) }
@@ -409,7 +410,7 @@ final class MainWindowController: NSWindowController {
         }
         sentTabPatches[id, default: [:]].merge(tabPayload) { $1 }
         let event = BrowserChangePresenter.tabUpdatedEvent(tabPayload: patch, spaceId: spaceId)
-        send(event)
+        bridgeRouter.send(stream: event.name, id: spaceId.uuidString, data: event.data) { [weak self] in self?.resyncBrowserState(spaceId) }
     }
 
     /// Discards every engine but the visible tab, split panes, and tabs the lifecycle protects
@@ -429,14 +430,8 @@ final class MainWindowController: NSWindowController {
 
     func browserSnapshot(for spaceId: UUID, runtime: TabRuntimeSnapshot? = nil) -> BrowserStateStore.SpaceSnapshot {
         let runtime = runtime ?? tabManager.runtimeSnapshot()
-        let tabs = runtime.tabs.filter { $0.spaceId == spaceId }
-        let tabIds = Set(tabs.map(\.id))
-        let state = tabManager.spaceTabState(
-            forSpace: spaceId,
-            activationHistory: context.browserState.space(id: spaceId)?.spaceTab.state.activationHistory ?? []
-        )
+        let tabIds = Set(runtime.tabs.filter { $0.spaceId == spaceId }.map(\.id))
         return BrowserStateStore.SpaceSnapshot(
-            spaceTab: SpaceTab(spaceId: spaceId, state: state),
             engines: runtime.engines.filter { tabIds.contains($0.key) },
             tabAdapters: runtime.tabAdapters.filter { tabIds.contains($0.key) },
             interactionStates: runtime.savedInteractionStates.filter { tabIds.contains($0.key) },
@@ -445,72 +440,49 @@ final class MainWindowController: NSWindowController {
         )
     }
 
-    /// Equality means the sync would write back exactly what the store already holds. The runtime
-    /// overlay is shared with the store by reference, so it is not an input.
+    /// Equality means the sync would write back exactly the engines the store already holds.
     private struct ActiveStateSyncSignature: Equatable {
         let spaceId: UUID
         let engineHost: ObjectIdentifier
         let engineVersion: UInt64
-        let activeTabId: UUID?
-        let structureToken: UUID
-    }
-
-    private func activeStateSyncSignature(for spaceId: UUID) -> ActiveStateSyncSignature? {
-        // Without the durable structure token the snapshot cannot be cheaply proven unchanged.
-        guard let structureToken = context.browserState.space(id: spaceId)?.spaceTab.structureToken else {
-            return nil
-        }
-        return ActiveStateSyncSignature(
-            spaceId: spaceId,
-            engineHost: ObjectIdentifier(tabManager.engineHost),
-            engineVersion: tabManager.engineHost.mutationVersion,
-            activeTabId: tabManager.activeTabId,
-            structureToken: structureToken
-        )
     }
 
     func syncActiveBrowserState() {
         guard let spaceId = tabManager.currentSpaceId else { return }
-
-        // A nil signature always syncs.
-        if let signature = activeStateSyncSignature(for: spaceId),
-           signature == lastSyncedActiveStateSignature {
-            return
-        }
-
-        // The store owns the durable tree; a full re-derive is only needed while it lacks the space.
-        if !context.browserState.syncActiveSpaceRuntime(
-            id: spaceId,
-            activeTabId: tabManager.activeTabId,
-            // Only the engine maps are read here; materializing the space's tabs would be wasted.
-            runtime: tabManager.engineHost.snapshot(tabs: [], activeTabId: tabManager.activeTabId)
-        ) {
-            context.browserState.storeActiveSpace(id: spaceId, snapshot: browserSnapshot(for: spaceId))
-        }
-        lastSyncedActiveStateSignature = activeStateSyncSignature(for: spaceId)
+        let signature = ActiveStateSyncSignature(
+            spaceId: spaceId, engineHost: ObjectIdentifier(tabManager.engineHost), engineVersion: tabManager.engineHost.mutationVersion
+        )
+        guard signature != lastSyncedActiveStateSignature else { return }
+        // Only the engine maps are read here; materializing the space's tabs would be wasted.
+        context.browserState.syncActiveSpaceRuntime(
+            id: spaceId, runtime: tabManager.engineHost.snapshot(tabs: [], activeTabId: tabManager.activeTabId)
+        )
+        lastSyncedActiveStateSignature = signature
     }
 
-    /// Spaces whose full tab snapshots (favicons included) this window's chrome already received.
-    /// Later full-state payloads for them omit the heavy base64 favicons and the UI keeps the ones
-    /// it holds. Re-seeded by `sendInitialState`, cleared per space on an explicit resync request.
-    var chromeFaviconSyncedSpaceIds: Set<UUID> = []
-    /// Tabs of synced spaces whose favicon changed while this window did not show their space:
-    /// the next full state ships their favicon again.
-    var chromeStaleFaviconTabIds: Set<UUID> = []
+    /// Spaces whose full state this window's chrome received. Re-seeded by `sendInitialState`.
+    var chromeSyncedSpaceIds: Set<UUID> = []
     /// Tab payloads by id as this window's chrome last received them through `tabUpdated`. Every other
     /// event that seeds a tab's state clears its entry, so the next patch after it is complete.
     var sentTabPatches: [String: [String: Any]] = [:]
     /// Extension rows by id as this window's chrome last received them; `extensionsChanged` ships only the diff.
     var sentExtensionRows: [String: [String: Any]] = [:]
     /// Names this window's chrome to the profiles' lilo-core, which sends it each favicon once.
-    lazy var faviconWindow = context.newFaviconWindow()
+    var faviconWindow: Int { coreWindowNumber }
+    /// The lilo-core told this window shows a space, and that space: its sidebar hears the changes there.
+    private var coreShownSpace: (core: LiloCore, space: UUID)?
 
-    /// A patch is a stream of its space: a hidden window skips it and, once shown, sends the space's full state.
-    private func send(_ event: BrowserChangePresenter.Event) {
-        guard event.name == "browserStatePatch", let id = event.data["changedSpaceId"] as? String else {
-            return bridgeRouter.send(event: event.name, data: event.data)
+    /// Tells the profile's lilo-core which space this window shows, and the previous profile's that it shows none there.
+    func showInCore(_ spaceId: UUID?) {
+        let core = spaceId.flatMap { context.spaceManager?.space(with: $0) }
+            .flatMap { context.profileContexts.existingContext(for: $0.profileId)?.history }
+        if let shown = coreShownSpace, shown.core !== core || spaceId == nil {
+            _ = try? shown.core.tabs("windows.show", ["window": coreWindowNumber, "space": NSNull()])
         }
-        bridgeRouter.send(stream: event.name, id: id, data: event.data) { [weak self] in self?.resyncBrowserState(UUID(uuidString: id)) }
+        coreShownSpace = nil
+        guard let core, let spaceId else { return }
+        _ = try? core.tabs("windows.show", ["window": coreWindowNumber, "space": spaceId.uuidString])
+        coreShownSpace = (core, spaceId)
     }
 
     /// Sends the full state of `spaceId`, or of the active space when it is nil or not loaded, favicons included: the
@@ -518,67 +490,38 @@ final class MainWindowController: NSWindowController {
     func resyncBrowserState(_ spaceId: UUID?) {
         guard let resolvedSpaceId = StateSyncBridgeHandler.resolvedSpaceId(
             requested: spaceId,
-            isCached: { [weak self] id in self?.context.browserState.space(id: id) != nil },
+            isCached: { [weak self] id in self?.context.browserState.core(id) != nil },
             activeSpaceId: tabManager.currentSpaceId
         ) else { return }
-        chromeFaviconSyncedSpaceIds.remove(resolvedSpaceId)
         emitSpaceBrowserChange(spaceId: resolvedSpaceId)
     }
 
-    func emitBrowserChange(_ changes: BrowserChangeSet) {
-        guard let event = BrowserChangePresenter.event(
-            for: changes,
-            omitFaviconsForSpaces: chromeFaviconSyncedSpaceIds,
-            staleFaviconTabIds: chromeStaleFaviconTabIds
-        ) else { return }
-        if event.name == "browserStateChanged" {
-            chromeFaviconSyncedSpaceIds.formUnion(changes.states.map(\.spaceId))
-            if !chromeStaleFaviconTabIds.isEmpty {
-                for state in changes.states {
-                    for tab in state.projection.tabs { chromeStaleFaviconTabIds.remove(tab.id) }
-                }
-                // Tabs closed before this window showed their space would otherwise stay forever.
-                chromeStaleFaviconTabIds = chromeStaleFaviconTabIds.filter { context.browserState.owningSpaceId(forTab: $0) != nil }
-            }
-            sentTabPatches.removeAll(keepingCapacity: true)
-        } else if !sentTabPatches.isEmpty, let operations = event.data["operations"] as? [[String: Any]] {
-            // A sidebar patch reseeds only the tabs it upserts or removes.
-            for operation in operations {
-                for tab in operation["upsertTabs"] as? [[String: Any]] ?? [] {
-                    if let id = tab[TabBridgeField.id.rawValue] as? String { sentTabPatches[id] = nil }
-                }
-                for id in operation["removedTabIds"] as? [String] ?? [] { sentTabPatches[id] = nil }
-            }
-        }
-        send(event)
-    }
-
-    /// A state mutation reaches every window showing a changed space; the others keep their own
-    /// selection, since the store's active tab is the one this window just picked.
-    func emitBrowserChangeToAllWindows(_ changes: BrowserChangeSet) {
-        emitBrowserChange(changes)
-        let changedSpaceIds = Set(changes.states.map(\.spaceId))
+    /// Applies the selection lilo-core gave this window; another window showing a changed space moves on if it lost its tab.
+    func applyTabChanges(_ changes: TabChanges) {
+        for active in changes.active where active.window == coreWindowNumber { tabManager.select(active) }
         for window in context.windows.windows where window !== self {
-            guard let spaceId = window.tabManager.currentSpaceId, changedSpaceIds.contains(spaceId) else { continue }
+            guard let spaceId = window.tabManager.currentSpaceId, changes.spaces.contains(spaceId) else { continue }
             window.moveOnIfSelectionLeft()
-            let selection = window.tabManager.activeOpenTabId
-            window.emitBrowserChange(BrowserChangeSet(
-                spaceId: changes.spaceId,
-                stateChanges: changes.states.map { $0.spaceId == spaceId ? $0.selecting(selection) : $0 }
-            ))
         }
     }
 
-    func emitSpaceBrowserChange(spaceId: UUID, transitionId: String? = nil, profileId: UUID? = nil) {
-        guard let state = context.browserState.browserSpaceChange(spaceId: spaceId) else {
-            return
+    /// Sends lilo-core's sidebar patch for this window; a hidden window sends its space's whole state once shown.
+    func sendSidebarPatch(_ patch: Data) {
+        bridgeRouter.send(sequencedJSON: patch) { [weak self] in
+            guard let self, let spaceId = tabManager.currentSpaceId else { return }
+            emitSpaceBrowserChange(spaceId: spaceId)
         }
-        emitBrowserChange(BrowserChangeSet(
-            spaceId: spaceId,
-            stateChanges: [state],
-            transitionId: transitionId,
-            profileId: profileId
-        ))
+    }
+
+    /// Sends the space's whole sidebar as lilo-core keeps it, with the icons this window's chrome lacks.
+    func emitSpaceBrowserChange(spaceId: UUID, transitionId: String? = nil, profileId: UUID? = nil) {
+        guard let core = context.browserState.core(spaceId) else { return }
+        var payload: [String: Any] = ["space": spaceId.uuidString, "window": coreWindowNumber]
+        payload["transitionId"] = transitionId
+        payload["profileId"] = profileId?.uuidString
+        guard let state = try? core.handle("tabs.state", payload) else { return }
+        chromeSyncedSpaceIds.insert(spaceId)
+        bridgeRouter.send(sequencedJSON: state) { [weak self] in self?.resyncBrowserState(spaceId) }
     }
 
     @discardableResult
@@ -596,7 +539,7 @@ final class MainWindowController: NSWindowController {
         let removalRecorded = removedTab.map { recordClosedTabForRestore(id: $0.id) } ?? false
         var deletedTabs: (spaceId: UUID, ids: Set<UUID>)?
         if case let .deleteFolderWithTabs(spaceId, folderId) = command {
-            deletedTabs = (spaceId, Set(context.browserState.space(id: spaceId)?.spaceTab.tabIds(inFolder: folderId) ?? []))
+            deletedTabs = (spaceId, Set(context.browserState.sidebar(of: spaceId)?.tabIds(inFolder: folderId) ?? []))
         }
         let changes = try browserRuntimeCoordinator.apply(command)
         // A folder deleted with its tabs takes their pages along, or one a window shows stays on screen.
@@ -664,6 +607,7 @@ final class MainWindowController: NSWindowController {
         }
         tabManager.browserStateStore = context.browserState
         tabManager.delegate = self
+        tabManager.onSpaceChange = { [weak self] in self.map { $0.showInCore($0.tabManager.currentSpaceId) } }
         tabManager.engineDelegate = self
         tabManager.bindStitchView = { [weak self] view in self?.bindStitchView(view) }
         tabManager.pageContainer = contentContainerView
@@ -824,14 +768,9 @@ extension MainWindowController: TabManager.Delegate {
             bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": 0])
             publishActiveTab()
             if let spaceId = tab.spaceId { scheduleActiveTabPersist(id, spaceId: spaceId) }
-            profileContext?.sessionPersistence?.scheduleSave()
             syncActiveBrowserState()
             guard didCompleteSessionRestore, !isPerformingSpaceSwitch else { return }
-            if !announcedByCommand, let spaceId = tab.spaceId ?? manager.currentSpaceId {
-                let event = BrowserChangePresenter.activationSidebarEvent(tab: tab, spaceId: spaceId)
-                sentTabPatches[tab.id.uuidString] = nil
-                send(event)
-            }
+            if !announcedByCommand, let spaceId = tab.spaceId ?? manager.currentSpaceId { activateInCore(tab.id, spaceId: spaceId) }
             return
         }
         guard let engine = manager.engineTab(for: id),
@@ -853,24 +792,26 @@ extension MainWindowController: TabManager.Delegate {
         bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": engine.trackersBlocked])
 
         if let spaceId = tab.spaceId { scheduleActiveTabPersist(id, spaceId: spaceId) }
-        profileContext?.sessionPersistence?.scheduleSave()
         syncActiveBrowserState()
         publishActiveTab()
         guard didCompleteSessionRestore, !isPerformingSpaceSwitch else { return }
         // Reclaim engines pushed past the active-space budget by this activation: active space only
         // (no hidden space changed), and debounced, so a burst of clicks collapses to one trim.
         context.hiddenSpaceLifecycle.scheduleActiveSpaceTrim()
-        // Activation is a one-tab change: ship a sidebarChanged patch, not the full space state.
-        // The command path already emitted its own; this covers the command-less activations
-        // (space transfer, restore).
+        // The command path already told lilo-core; this covers the command-less activations (space transfer, restore).
         if !announcedByCommand, let spaceId = tab.spaceId ?? manager.currentSpaceId {
-            let event = BrowserChangePresenter.activationSidebarEvent(tab: tab, spaceId: spaceId)
-            sentTabPatches[tab.id.uuidString] = nil
-            send(event)
+            activateInCore(tab.id, spaceId: spaceId)
         } else if tab.isLoading {
             // A background load's progress never reached the chrome, and the command's diff does not carry it.
             enqueueVisibleTabUpdate(tab)
         }
+    }
+
+    /// lilo-core keeps each window's selection and sends the sidebar its patch.
+    private func activateInCore(_ tabId: UUID, spaceId: UUID) {
+        _ = try? context.browserState.core(spaceId)?.tabs(
+            "tabs.activate", ["window": coreWindowNumber, "space": spaceId.uuidString, "tab": tabId.uuidString]
+        )
     }
 
     /// Memory follows every click; a burst of clicks lands as one space-row write. Leaving the space
@@ -895,7 +836,6 @@ extension MainWindowController: TabManager.Delegate {
         publishActiveTab()
         enqueueVisibleTabUpdate(tab)
         if context.mediaTabIds.contains(tab.id) || context.callTabIds.contains(tab.id) { context.mediaActivityChanged() }
-        profileContext?.sessionPersistence?.scheduleSave()
     }
 }
 
@@ -986,6 +926,7 @@ extension MainWindowController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         // AppKit closes the windows after applicationWillTerminate: saving now would hit closed databases.
         guard !context.isTerminating else { return }
+        showInCore(nil)
         context.forgetFavicons(window: faviconWindow)
         documentPiP.close()
         endTabGlance()

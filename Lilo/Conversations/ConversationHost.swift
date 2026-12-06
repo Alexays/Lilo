@@ -756,7 +756,6 @@ final class ConversationHost {
             $0.agentId = conversation.agentId
             $0.agentSessionId = conversation.sessionId
         }
-        window.profileContext?.sessionPersistence?.scheduleSave()
     }
 
     private func agentExited(_ conversation: Conversation, status: Int32, errors: String) {

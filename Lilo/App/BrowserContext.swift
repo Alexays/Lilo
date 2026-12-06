@@ -41,7 +41,8 @@ final class BrowserContext {
     let browserState: BrowserStateStore
     let engineFactory = WKEngineFactory()
     let downloadManager = DownloadManager()
-    private var lastFaviconWindow = 0
+    /// Above every main window's number, its restore slot plus one.
+    private var lastFaviconWindow = 1 << 32
     let terminalHost = TerminalHost()
     let changesHost = ChangesHost()
     let stitchTabs = StitchTabHost()
@@ -82,8 +83,6 @@ final class BrowserContext {
     var archiveSweepLastPass: Date?
     /// The closed terminals last handed to the disk, so a change that leaves them alone writes nothing.
     var savedClosedTerminals: [RecentlyClosedStack.Entry]?
-    /// Profiles whose hidden spaces a window preloaded, so another window does not repeat it.
-    var hiddenSpacePreloadProfileIds: Set<UUID> = []
     let profileContexts: ProfileContextCache
     let windows: WindowRegistry
     private(set) lazy var whatsNew = WhatsNewState()
@@ -139,8 +138,6 @@ final class BrowserContext {
     private(set) var filterListService: FilterListService?
     /// One degraded-database alert per subject (profile id, "settings", "session" or "conversations") per launch.
     private var notifiedDegradedDatabaseSubjects: Set<String> = []
-    /// Spaces whose tab state could not be read this launch: they start empty and are never saved over it.
-    var unreadableSpaceIds: Set<UUID> = []
     private var bootstrapTask: Task<Void, Error>?
     /// Tabs whose runtime state a discard reset this turn, shipped to the interface at its end.
     private var discardResetTabIds: Set<UUID> = []
@@ -166,6 +163,7 @@ final class BrowserContext {
             // Deferred: the alert's modal loop runs queued work that may ask for this profile before it is cached.
             Task { [weak browserContext = weakSelf] in browserContext?.reportMovedAsideDatabases() }
             context.extensions.settingsStore = weakSelf?.settingsStore
+            context.onSidebarPatch = { window, patch in weakSelf?.windows.window(number: window)?.sendSidebarPatch(patch) }
             engineFactory.prepareExtensionRegistry(context.extensions)
             let blockerExtension = weakSelf?.blockerExtensionURL
             Task { await context.extensions.loadBlockerExtension(at: blockerExtension) }
@@ -175,6 +173,11 @@ final class BrowserContext {
         profileContexts.isInUse = { [browserState] profileId in
             weakSelf?.spaceManager?.spaces.contains { $0.profileId == profileId && browserState.hasLiveEngine(inSpace: $0.id) } == true
         }
+        browserState.core = { spaceId in
+            guard let profileId = weakSelf?.spaceManager?.space(with: spaceId)?.profileId else { return nil }
+            return try? weakSelf?.profileContexts.context(for: profileId).history
+        }
+        browserState.cores = { weakSelf?.profileContexts.allContexts.map(\.history) ?? [] }
         engineFactory.profileContexts = profileContexts
         engineFactory.downloadManager = downloadManager
         installDownloadGapEventObservers()
@@ -303,10 +306,6 @@ final class BrowserContext {
         let dbManager = bootstrap.dbManager, startupSnapshot = bootstrap.startupSnapshot
         let settingsStore = SettingsStore(directory: URL(filePath: appSupportDirectory), legacy: dbManager.globalPool)
         self.dbManager = dbManager
-        sessionPersistenceCoordinator = SessionPersistenceCoordinator(
-            dbManager: dbManager,
-            liveStore: { [weak self] in self?.profileContexts.existingContext(for: $0)?.sessionPersistence }
-        )
         self.startupSnapshot = startupSnapshot
         self.settingsStore = settingsStore
         if settingsStore.sessionCleanShutdown { launchAbsence = settingsStore.lastQuitAt.map { Date().timeIntervalSince($0) } }
@@ -488,32 +487,6 @@ final class BrowserContext {
     /// Fetches and converts the lists now; nothing while the blocker is off.
     func updateFilterLists() async {
         await filterListService?.refreshNow()
-    }
-
-    /// Set by bootstrap, with the database.
-    private(set) var sessionPersistenceCoordinator: SessionPersistenceCoordinator?
-
-    /// Writes every persistent space's tab tree into its own profile's database; private spaces leave nothing.
-    /// False when a profile's write failed.
-    @discardableResult
-    func saveSpaceStatesBeforeQuit() -> Bool {
-        guard let spaceManager else { return true }
-        var statesByProfile: [UUID: [(spaceId: UUID, state: SpaceTabState)]] = [:]
-        for entry in browserState.persistableSpaceTabStates() {
-            guard let space = spaceManager.space(with: entry.spaceId), !space.isPrivate, !unreadableSpaceIds.contains(space.id) else { continue }
-            spaceManager.setActiveTab(entry.state.activeTabId, forSpace: space.id)
-            statesByProfile[space.profileId, default: []].append(entry)
-        }
-        var saved = true
-        for (profileId, states) in statesByProfile {
-            do {
-                try sessionPersistenceCoordinator?.persistSpaceTabStates(states, inProfile: profileId)
-            } catch {
-                saved = false
-                Self.logger.error("quit state save failed for profile \(profileId.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            }
-        }
-        return saved
     }
 
     /// Wakes every suspended page ahead of `closePagesBeforeQuit`, which cannot wait for the wake a teardown starts.
@@ -849,12 +822,13 @@ enum BrowserContextError: Error {
 // Spaces and profiles are shared by every window: each change reaches all of them.
 extension BrowserContext {
     func spaceManager(_ manager: SpaceManager, didCreateSpace space: Space) {
+        putInCore(space)
         windows.windows.forEach { $0.spaceWasCreated(space) }
-        windows.activeWindow?.profileContext?.sessionPersistence?.scheduleSave()
         if !space.isPrivate { keepAgentsSpacesLast(manager) }
     }
 
     func spaceManager(_ manager: SpaceManager, didDeleteSpace space: Space) {
+        _ = try? profileContexts.context(for: space.profileId).history.tabs("spaces.remove", ["id": space.id.uuidString])
         let showingWindows = windows.windows(showing: space.id)
         // A shown space's engines live in its shared host and leave with the first window's discard.
         browserState.removeSpace(
@@ -882,7 +856,13 @@ extension BrowserContext {
                 ?? manager.spaces.first?.id
             if let replacement { window.switchToSpace(replacement) }
         }
-        windows.activeWindow?.profileContext?.sessionPersistence?.scheduleSave()
+    }
+
+    /// Gives the profile's lilo-core the space's props; a private space's tabs are never written.
+    private func putInCore(_ space: Space) {
+        do { try profileContexts.context(for: space.profileId).history.tabs("spaces.put", space.coreProps) } catch {
+            Self.logger.error("space write failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Drops the saved tab and interaction state of the profile's gone spaces, queued on the writer behind every earlier save.
@@ -897,14 +877,13 @@ extension BrowserContext {
         let spaceIds = Set(spaceManager.spaces(for: profileId).filter { !$0.isPrivate }.map(\.id))
         let databasePath = pool.path
         pool.asyncWrite({ db in
-            try SpaceTabStateStore.deleteAllOn(db: db, exceptSpaces: spaceIds)
             try InteractionStateStore.deleteAllOn(db: db, databasePath: databasePath, exceptSpaces: spaceIds)
         }, completion: loggingPersistenceFailure("spaceStates.orphanCleanup[\(profileId.uuidString)]"))
     }
 
     func spaceManager(_ manager: SpaceManager, didUpdateSpace space: Space) {
+        putInCore(space)
         windows.windows.forEach { $0.spaceWasUpdated(space) }
-        windows.activeWindow?.profileContext?.sessionPersistence?.scheduleSave()
     }
 
     /// Only a space created while no window shows any space reaches here: a window switches itself.
@@ -929,7 +908,6 @@ extension BrowserContext {
         guard !keepAgentsSpacesLast(manager) else { return }
         StartupMetrics.trace("space-dnd", "stage=delegateDidReorderSpaces order=\(StartupMetrics.spaceOrderDescription(spaces))")
         windows.windows.forEach { $0.spacesWereReordered(spaces) }
-        windows.activeWindow?.profileContext?.sessionPersistence?.scheduleSave()
     }
 }
 
@@ -1012,6 +990,11 @@ extension BrowserContext {
     /// Bridges every folder change, from the sidebar or an extension, to chrome.tabGroups events for the extensions of the
     /// space's profile.
     private func installTabGroupEventObserver() {
+        browserState.observesFolders = { [weak self] spaceId in
+            guard let self, let space = spaceManager?.space(with: spaceId),
+                  let registry = profileContexts.existingContext(for: space.profileId)?.extensions else { return false }
+            return !registry.extensionIds(withPermission: "tabGroups").isEmpty
+        }
         browserState.onFoldersChanged = { [weak self] spaceId, old, new in
             guard let self, let space = spaceManager?.space(with: spaceId),
                   let registry = profileContexts.existingContext(for: space.profileId)?.extensions else { return }
@@ -1072,7 +1055,7 @@ extension BrowserContext {
         return (profile.history, dataStoreId.uuidString)
     }
 
-    /// A number for a new chrome, which lilo-core sends each favicon once.
+    /// A number for a chrome other than a main window's, which lilo-core sends each favicon once.
     func newFaviconWindow() -> Int {
         lastFaviconWindow += 1
         return lastFaviconWindow

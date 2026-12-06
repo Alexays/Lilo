@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { on } from "../../lib/bridge";
@@ -54,7 +55,8 @@
       const byHost = new Map<string, string>();
       for (const tab of getTabs()) {
         const host = hostOf(tab.url);
-        if (host && tab.faviconDataURL && !byHost.has(host)) byHost.set(host, tab.faviconDataURL);
+        const icon = faviconOf(tab);
+        if (host && icon && !byHost.has(host)) byHost.set(host, icon);
       }
       return byHost;
     });

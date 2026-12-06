@@ -52,18 +52,22 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
 
     /// A new tab has no url until its first navigation starts, as Chrome reports none before it.
     var extensionURL: URL? {
-        guard let engineTab else { return visibleDurableTab?.url }
+        guard let engineTab else { return (visibleDurableField("url") as? String).flatMap(URL.init(string:)) }
         return engineTab.hasCommittedContent || engineTab.isLoading ? engineTab.currentURL : nil
     }
 
     func title(for context: WKWebExtensionContext) -> String? {
-        engineTab?.currentTitle ?? visibleDurableTab?.title
+        engineTab?.currentTitle ?? visibleDurableField("title").map { $0 as? String ?? "" }
+    }
+
+    private var durableFields: [String: Any]? {
+        (extensionWindow as? WindowExtensionAdapter)?.durableFields(of: tabId, in: tabManager?.browserStateStore)
     }
 
     /// A locked folder's tab has no engine and shows extensions as an empty tab, its url and title kept secret.
-    private var visibleDurableTab: Tab? {
-        guard let tabManager, let tab = tabManager.tab(for: tabId), tabManager.protectingFolder(of: tab)?.isLocked != true else { return nil }
-        return tab
+    private func visibleDurableField(_ field: String) -> Any? {
+        guard let fields = durableFields, fields["isHidden"] as? Bool == false else { return nil }
+        return fields[field]
     }
 
     func isSelected(for context: WKWebExtensionContext) -> Bool {
@@ -111,7 +115,7 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
     // MARK: - Pinned / Muted / Reader Mode
 
     func isPinned(for context: WKWebExtensionContext) -> Bool {
-        tabManager?.tab(for: tabId)?.isPinned ?? false
+        durableFields?["isPinned"] as? Bool ?? false
     }
     func setPinned(_ pinned: Bool, for context: WKWebExtensionContext, completionHandler: @escaping (Error?) -> Void) {
         // Pinning is a browser-state command, applied by the window controller the tab manager reports to.
@@ -131,7 +135,7 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
     func setReaderModeActive(_ active: Bool, for context: WKWebExtensionContext, completionHandler: @escaping (Error?) -> Void) { completionHandler(nil) }
     func isPlayingAudio(for context: WKWebExtensionContext) -> Bool { engineTab?.isPlayingAudio ?? false }
     func isMuted(for context: WKWebExtensionContext) -> Bool {
-        tabManager?.tab(for: tabId)?.isMuted ?? false
+        tabManager?.runtimeOverlay.isMuted(tabId) ?? false
     }
     func setMuted(_ muted: Bool, for context: WKWebExtensionContext, completionHandler: @escaping (Error?) -> Void) {
         tabManager?.setTabMuted(id: tabId, muted: muted)

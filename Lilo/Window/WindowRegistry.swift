@@ -19,7 +19,16 @@ final class WindowRegistry {
 
     func add(_ window: MainWindowController) {
         guard !windows.contains(where: { $0 === window }) else { return }
+        if window.coreWindowNumber == 0 || windows.contains(where: { $0.coreWindowNumber == window.coreWindowNumber }) {
+            let taken = Set(windows.map(\.coreWindowNumber))
+            window.coreWindowNumber = (1...).first { !taken.contains($0) }!
+        }
         windows.append(window)
+    }
+
+    /// The window lilo-core knows by `number`.
+    func window(number: Int) -> MainWindowController? {
+        windows.first { $0.coreWindowNumber == number }
     }
 
     func remove(_ window: MainWindowController) {

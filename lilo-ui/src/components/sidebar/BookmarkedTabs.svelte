@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import { tick } from "svelte";
   import { tooltipSide } from "../../stores/tabLayout.svelte";
   import { translateFlip } from "../../lib/motion/translateFlip";
@@ -343,7 +344,7 @@
                   text: bookmarkLabel(bookmark),
                   subtitle: bookmarkSubtitle(bookmark.url),
                   memory: bookmarkMemory(bookmark),
-                  iconSrc: bookmark.faviconDataURL,
+                  iconSrc: faviconOf(bookmark),
                   placement: tooltipSide(),
                   disabled: dragActive || previewedTabId === bookmark.id,
                 }}
@@ -361,7 +362,7 @@
                         id: bookmark.id,
                         title: bookmarkLabel(bookmark),
                         url: bookmark.url ?? "",
-                        favicon: bookmark.faviconDataURL,
+                        favicon: faviconOf(bookmark),
                         glance: bookmark.kind === "web" && !!bookmark.url && bookmark.id !== activeTabId,
                       },
                       rect,
@@ -378,7 +379,7 @@
                     <UiSpinner />
                   {:else}
                     <SiteFavicon
-                      src={bookmark.faviconDataURL}
+                      src={faviconOf(bookmark)}
                       title={bookmark.title}
                       url={bookmark.url}
                       size={gridCompact ? 14 : 16}

@@ -14,7 +14,9 @@ import type {
 	BridgeTabSnapshot,
 } from "../lib/bridge/protocol";
 import { coerceTabFolderSnapshot } from "../lib/bridge/coerce";
-import { coerceTabPatch, coerceTabSnapshot } from "../lib/bridge/tabProtocol.gen";
+import { coerceTabPatch, coerceTabSnapshot, RUNTIME_TAB_KEYS } from "../lib/bridge/tabProtocol.gen";
+import { SvelteMap } from "svelte/reactivity";
+import { siteOf } from "../lib/url";
 import {
 	findOpenTabById,
 	normalizeSpaceTabsState,
@@ -62,6 +64,47 @@ export function getSidebarsBySpace(): Readonly<Record<string, SpaceSidebarState>
 
 function putSpaceSidebar(spaceId: string, state: SpaceSidebarState): void {
 	_bySpace = { ..._bySpace, [spaceId]: state };
+}
+
+// --- runtime fields and favicons ---
+
+// The app's runtime fields by tab id. lilo-core's states never carry them, so a state that rebuilds a tab merges them
+// back: a tab loading before a full state is still loading after it.
+const runtimeById = new Map<string, Partial<BridgeTabSnapshot>>();
+const TAB_DEFAULTS = coerceTabSnapshot({ id: "" });
+
+function withRuntime(tab: BridgeTabSnapshot): BridgeTabSnapshot {
+	const runtime = runtimeById.get(tab.id);
+	return runtime ? Object.assign(tab, runtime) : tab;
+}
+
+function keepRuntime(id: string, fields: Partial<BridgeTabSnapshot>): void {
+	for (const key of Object.keys(fields) as (keyof BridgeTabSnapshot)[]) {
+		if (!RUNTIME_TAB_KEYS.has(key)) continue;
+		const held = runtimeById.get(id) ?? {};
+		(held as Record<string, unknown>)[key] = fields[key];
+		runtimeById.set(id, held);
+	}
+}
+
+/** A closed tab has no page: its runtime fields go back to their defaults. */
+function dropRuntime(tab: BridgeTabSnapshot): BridgeTabSnapshot {
+	runtimeById.delete(tab.id);
+	const reset: Record<string, unknown> = { ...tab };
+	for (const key of RUNTIME_TAB_KEYS) reset[key] = TAB_DEFAULTS[key];
+	return reset as unknown as BridgeTabSnapshot;
+}
+
+// The icons this window holds, by site: each crosses the bridge once, beside the first state or patch showing it.
+const faviconsBySite = new SvelteMap<string, string>();
+
+function holdFavicons(favicons: Record<string, string> | undefined): void {
+	for (const site in favicons) faviconsBySite.set(site, favicons[site]);
+}
+
+/** The icon of a tab's site, when the window holds one. */
+export function faviconOf(tab: { url?: string } | undefined): string | undefined {
+	return tab?.url ? faviconsBySite.get(siteOf(tab.url)) : undefined;
 }
 
 // --- post-apply notification ---
@@ -291,38 +334,21 @@ function applyBrowserStateChanged(data: BridgeBrowserStateChangedPayload): void 
 	lastStateSeq = data.stateSeq ?? null;
 	resyncPending = false;
 	lastResyncRequestAt = 0;
-	const states = (data.states || []).filter((state) => state.spaceId);
-	// Full states omit faviconDataURL for spaces already shipped, so capture previous favicons before applying any:
-	// a cross-space move ships source and target, and applying the source first would drop the moved tab's favicon.
-	const priorFaviconById = new Map<string, string>();
-	// Only spaces named in the payload can lose tabs to it (cross-space moves ship source and
-	// target together), so the pre-capture scan skips every other space's tab list.
-	const payloadSpaceIds = new Set(states.map((state) => state.spaceId));
-	for (const [spaceId, current] of Object.entries(_bySpace)) {
-		if (!payloadSpaceIds.has(spaceId)) continue;
-		for (const tab of current.tabs) {
-			if (tab.faviconDataURL) priorFaviconById.set(tab.id, tab.faviconDataURL);
-		}
-	}
-	for (const state of states) {
-		replaceSpaceFromFullState(state, priorFaviconById);
+	holdFavicons(data.favicons);
+	for (const state of data.states || []) {
+		if (state.spaceId) replaceSpaceFromFullState(state);
 	}
 	if (data.changedSpaceId) {
 		notifyApplied(data.changedSpaceId, { isFullReplace: true });
 	}
 }
 
-function replaceSpaceFromFullState(
-	state: BridgeSpaceBrowserStatePayload,
-	priorFaviconById: ReadonlyMap<string, string>,
-): void {
+function replaceSpaceFromFullState(state: BridgeSpaceBrowserStatePayload): void {
 	const spaceId = state.spaceId;
 	pendingHydrationSpaces.delete(spaceId);
 	const previousById = _bySpace[spaceId]?.view.tabsById;
 	const tabs = state.tabs.map((raw) => {
-		const tab = coerceTabSnapshot(raw);
-		// Recover favicons the payload omitted; tabs it DOES carry a favicon for keep the fresh value.
-		tab.faviconDataURL ||= priorFaviconById.get(tab.id);
+		const tab = withRuntime(coerceTabSnapshot(raw));
 		// A space switch resends every tab: keeping the unchanged ones' identity spares their rows.
 		const previous = previousById?.get(tab.id);
 		return previous && sameSnapshot(previous, tab) ? previous : tab;
@@ -389,6 +415,8 @@ function replaceSpaceFromFullState(
 
 function applyBrowserStatePatch(data: BridgeBrowserStatePatchPayload): void {
 	const { stateSeq } = data;
+	// The core counts these icons as held whether or not the patch applies.
+	holdFavicons(data.favicons);
 
 	// A seq that is not the immediate successor means a lost delivery: discard the patch and request a resync.
 	if (stateSeq !== undefined) {
@@ -443,14 +471,11 @@ function applySidebarChanged(data: BridgeSidebarChangedPayload): void {
 	}
 
 	const removedTabIds = new Set(data.removedTabIds ?? []);
-	// An upsert whose favicon is unchanged leaves faviconDataURL out: keep the one already held.
+	for (const id of removedTabIds) runtimeById.delete(id);
 	const upsertTabsById = new Map(
 		(data.upsertTabs ?? []).map((raw) => {
 			const tab = coerceTabSnapshot(raw);
-			if (raw.faviconDataURL === undefined) {
-				tab.faviconDataURL = current.view.tabsById.get(raw.id)?.faviconDataURL;
-			}
-			return [tab.id, tab];
+			return [tab.id, tab.isClosed ? dropRuntime(tab) : withRuntime(tab)];
 		}),
 	);
 	const nextTabs = applyUpserts(current.tabs, removedTabIds, upsertTabsById, (tab) => tab.id);
@@ -530,8 +555,7 @@ function applyTabUpdated(data: BridgeTabUpdatedPayload, pending: PendingTabUpdat
 	const patch = data.tab;
 	if (!spaceId || !patch?.id) return;
 
-	// Runtime patches omit the favicon (and any unchanged field), so merge the present fields
-	// onto the existing tab instead of wholesale-replacing it.
+	// A patch carries the fields that changed: merge them onto the existing tab.
 	const entry = pending.get(spaceId);
 	const current = getSpaceSidebar(spaceId);
 	// The view's map holds every tab of the record, so a progress tick resolves without scanning the list.
@@ -547,7 +571,8 @@ function applyTabUpdated(data: BridgeTabUpdatedPayload, pending: PendingTabUpdat
 	const index = tabs.indexOf(previous);
 	if (index < 0) return;
 
-	const tab = { ...previous, ...fields };
+	const tab = fields.isClosed ? dropRuntime({ ...previous, ...fields }) : { ...previous, ...fields };
+	if (!tab.isClosed) keepRuntime(tab.id, fields);
 	const structural = !sameViewFlags(previous, tab);
 	if (entry) {
 		entry.tabs[index] = tab;

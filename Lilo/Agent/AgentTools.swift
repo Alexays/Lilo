@@ -160,8 +160,7 @@ enum AgentTools {
             try control.closeTab(tab)
             control.refreshControlledTabs()
             // The last blank tab of a space stays open.
-            if let state = control.context?.browserState, let spaceId = state.owningSpaceId(forTab: tab.id),
-               state.structuralProjection(forSpace: spaceId)?.tabs.contains(where: { $0.id == tab.id && !$0.isClosed }) == true {
+            if let state = control.context?.browserState, state.durableTab(for: tab.id)?.tab.isClosed == false {
                 throw AgentToolError("Tab \(number) did not close: it is the last blank tab of its space")
             }
             if control.isolatedTabs(of: session).isEmpty { control.dropIsolatedSpace(of: session) }

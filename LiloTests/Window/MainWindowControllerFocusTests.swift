@@ -157,7 +157,7 @@ final class MainWindowControllerFocusTests: XCTestCase {
                 sortOrder: 0
             )]
         )
-        controller.tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: spaceId)
+        controller.tabManager.installSidebarForTests(state)
         return tab
     }
 }

@@ -669,7 +669,7 @@ final class PagePopupTests: XCTestCase {
         popup.openAsTab()
 
         let tab = try XCTUnwrap(controller.tabManager.tab(for: popup.engine.id))
-        XCTAssertEqual(tab.faviconDataURL, "data:image/png;base64,QUJD")
+        XCTAssertEqual(controller.faviconDataURL(of: tab), "data:image/png;base64,QUJD")
         XCTAssertEqual(tab.faviconDominantColor, "#112233")
     }
 

@@ -580,117 +580,80 @@ test("native browserStateChanged during a user swipe does not snap the pager ear
 	assert.equal(getSpacePagerVirtualIndex().toFixed(3), "0.531");
 });
 
-test("full state without favicons keeps the favicons the store already holds", async () => {
+// One space holding tab "a", and the bridge's receive.
+async function bootOneSpace() {
 	stubBridgeWindow();
 	const loadStore = await freshStores();
-
 	const { applySpaceInitialState } = await loadStore("/src/stores/spaces.svelte.ts");
 	const { getTabs, initTabStore } = await loadStore("/src/stores/tabs.svelte.ts");
-	const { applySidebarTabInitialState } = await loadStore("/src/stores/sidebar.svelte.ts");
-
-	const sourceSpaceId = "source-space";
-	const targetSpaceId = "target-space";
+	const { applySidebarTabInitialState, faviconOf } = await loadStore("/src/stores/sidebar.svelte.ts");
+	const spaceId = "space";
 	const initialState = {
-		activeSpaceId: sourceSpaceId,
-		activeTabId: "kept-tab",
+		activeSpaceId: spaceId,
+		activeTabId: "a",
 		sidebarWidth: 0,
 		sidebarVisible: true,
 		spaces: [
-			{
-				id: sourceSpaceId,
-				name: "Source",
-				icon: "S",
-				color: "#5865f2",
-				profileId: "profile",
-				isPrivate: false,
-				sortOrder: 0,
-			},
-			{
-				id: targetSpaceId,
-				name: "Target",
-				icon: "T",
-				color: "#5865f2",
-				profileId: "profile",
-				isPrivate: false,
-				sortOrder: 1,
-			},
+			{ id: spaceId, name: "Space", icon: "S", color: "#5865f2", profileId: "profile", isPrivate: false, sortOrder: 0 },
 		],
-		tabs: [
-			tab("kept-tab", sourceSpaceId, {
-				faviconDataURL: "data:image/png;base64,kept",
-			}),
-			tab("refreshed-tab", sourceSpaceId, {
-				faviconDataURL: "data:image/png;base64,old",
-			}),
-			tab("moving-tab", sourceSpaceId, {
-				faviconDataURL: "data:image/png;base64,moving",
-			}),
-		],
-		folders: [],
-		treeItems: [
-			treeItem("kept-tab", sourceSpaceId, 0),
-			treeItem("refreshed-tab", sourceSpaceId, 1),
-			treeItem("moving-tab", sourceSpaceId, 2),
-		],
+		tabs: [tab("a", spaceId)],
+		treeItems: [treeItem("a", spaceId, 0)],
 	} satisfies BridgeInitialStatePayload;
 	applySpaceInitialState(initialState);
 	applySidebarTabInitialState(initialState);
 	initTabStore();
+	const receive = (msg: Record<string, unknown>) =>
+		(globalThis as { window: { __lilo?: { receive(msg: Record<string, unknown>): void } } }).window.__lilo?.receive(msg);
+	// What lilo-core sends of a tab: its durable fields only.
+	const fullState = (fields: Record<string, unknown> = {}, favicons?: Record<string, string>) =>
+		receive({
+			event: "browserStateChanged",
+			changedSpaceId: spaceId,
+			states: [
+				{
+					spaceId,
+					activeTabId: "a",
+					tabs: [{ id: "a", spaceId, url: "https://www.example.com/a", title: "A", ...fields }],
+					folders: [],
+					treeItems: [treeItem("a", spaceId, 0)],
+				},
+			],
+			favicons,
+		});
+	const update = (fields: Record<string, unknown>) =>
+		receive({ event: "browserStatePatch", operations: [{ kind: "tabUpdated", spaceId, tab: { id: "a", ...fields } }] });
+	const tabA = () => getTabs(spaceId).find((t: { id: string }) => t.id === "a");
+	return { receive, fullState, update, tabA, faviconOf };
+}
 
-	// The host omits faviconDataURL for spaces the chrome already holds; a tab that DID change
-	// its favicon ships the fresh value, and a cross-space move relocates the snapshot without one.
-	const payload = {
-		event: "browserStateChanged",
-		changedSpaceId: targetSpaceId,
-		states: [
-			{
-				spaceId: sourceSpaceId,
-				activeTabId: "kept-tab",
-				tabs: [
-					tab("kept-tab", sourceSpaceId),
-					tab("refreshed-tab", sourceSpaceId, {
-						faviconDataURL: "data:image/png;base64,new",
-					}),
-				],
-				folders: [],
-				treeItems: [
-					treeItem("kept-tab", sourceSpaceId, 0),
-					treeItem("refreshed-tab", sourceSpaceId, 1),
-				],
-			},
-			{
-				spaceId: targetSpaceId,
-				activeTabId: "moving-tab",
-				tabs: [tab("moving-tab", targetSpaceId)],
-				folders: [],
-				treeItems: [treeItem("moving-tab", targetSpaceId, 0)],
-			},
-		],
-	} satisfies BridgeBrowserStateChangedPayload & { event: "browserStateChanged" };
+test("a full state keeps a loading tab loading", async () => {
+	const { fullState, update, tabA } = await bootOneSpace();
+	update({ isLoading: true, progress: 0.3 });
+	fullState({ title: "Renamed" });
+	assert.equal(tabA().title, "Renamed");
+	assert.equal(tabA().isLoading, true);
+	assert.equal(tabA().progress, 0.3);
+});
 
-	(
-		globalThis as {
-			window: {
-				__lilo?: {
-					receive(msg: Record<string, unknown>): void;
-				};
-			};
-		}
-	).window.__lilo?.receive(payload);
+test("a closed tab loses its runtime fields", async () => {
+	const { fullState, update, tabA } = await bootOneSpace();
+	update({ isLoading: true, isAudioPlaying: true });
+	update({ isClosed: true });
+	assert.equal(tabA().isLoading, false);
+	assert.equal(tabA().isAudioPlaying, false);
+	fullState();
+	assert.equal(tabA().isLoading, false, "a reopened tab starts without the closed page's state");
+});
 
-	const sourceFavicons = Object.fromEntries(
-		getTabs(sourceSpaceId).map((t: { id: string; faviconDataURL?: string }) => [
-			t.id,
-			t.faviconDataURL,
-		]),
-	);
-	assert.equal(sourceFavicons["kept-tab"], "data:image/png;base64,kept");
-	assert.equal(sourceFavicons["refreshed-tab"], "data:image/png;base64,new");
-	assert.equal(
-		getTabs(targetSpaceId).find((t: { id: string }) => t.id === "moving-tab")
-			?.faviconDataURL,
-		"data:image/png;base64,moving",
-	);
+test("a tab's icon comes from the window's icons by site", async () => {
+	const { receive, fullState, tabA, faviconOf } = await bootOneSpace();
+	fullState({}, { "example.com": "data:image/png;base64,QQ==" });
+	assert.equal(faviconOf(tabA()), "data:image/png;base64,QQ==");
+	fullState();
+	assert.equal(faviconOf(tabA()), "data:image/png;base64,QQ==", "a state without the icon keeps the one held");
+	// A changed icon alone comes as a patch of no operation, held even when the patch is out of order.
+	receive({ event: "browserStatePatch", stateSeq: 9, operations: [], favicons: { "example.com": "data:image/png;base64,Qg==" } });
+	assert.equal(faviconOf(tabA()), "data:image/png;base64,Qg==");
 });
 
 // Two Spaces, "home" shown, under a pager whose smooth scrollTo only records its target: the test moves it.

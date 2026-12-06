@@ -6,92 +6,38 @@ extension TabManager {
         return tabs(forSpace: currentSpaceId)
     }
 
-    /// All runtime tabs across spaces, in sidebar order. Derived on demand; there is no cached copy.
+    /// Every tab of every loaded profile, runtime applied.
     var allTabs: [Tab] {
-        orderedSidebarSpaceIds().flatMap { tabs(forSpace: $0) }
+        guard let store = browserStateStore else { return [] }
+        return store.cores().flatMap { $0.tabs(inSpace: nil) }.map(runtimeOverlay.applied(to:))
     }
 
-    /// Empty when the store doesn't (yet) own the space.
-    private func durableProjection(forSpace spaceId: UUID) -> SpaceTabProjection {
-        browserStateStore?.structuralProjection(forSpace: spaceId)
-            ?? SpaceTabProjection(tabs: [], folders: [], treeItems: [])
-    }
-
-    /// The durable projection with the runtime overlay applied, memoized by the store.
+    /// The space's tabs in sidebar order, runtime applied.
     func tabs(forSpace spaceId: UUID) -> [Tab] {
-        guard let store = browserStateStore, let snapshot = store.space(id: spaceId) else { return [] }
-        return store.projectedSidebar(from: snapshot).tabs
+        browserStateStore?.tabs(inSpace: spaceId) ?? []
     }
 
     func folders(forSpace spaceId: UUID) -> [TabFolder] {
-        durableProjection(forSpace: spaceId).folders
+        browserStateStore?.sidebar(of: spaceId)?.projection.folders ?? []
     }
 
+    /// A folder of the current space.
     func folder(id folderId: UUID) -> TabFolder? {
-        orderedSidebarSpaceIds().lazy
-            .compactMap { spaceId in self.folders(forSpace: spaceId).first { $0.id == folderId } }
-            .first
+        currentSpaceId.flatMap { folders(forSpace: $0).first { $0.id == folderId } }
     }
 
     func sidebarTreeItems(forSpace spaceId: UUID) -> [TabTreeItem] {
-        durableProjection(forSpace: spaceId).treeItems
+        browserStateStore?.sidebar(of: spaceId)?.projection.treeItems ?? []
     }
 
-    /// The store owns the durable tree and the runtime overlay never touches its serialized
-    /// fields, so only `activeTabId` can differ from what this mirror resolves: take the stored
-    /// state and patch just that instead of rebuilding the whole tree via importState.
-    func spaceTabState(forSpace spaceId: UUID, activationHistory: [UUID]? = nil) -> SpaceTabState {
-        guard var state = browserStateStore?.spaceTabState(forSpace: spaceId) else {
-            return SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty)
-        }
-        if let activationHistory { state.activationHistory = activationHistory }
-        let activeTabIdInSpace = activeTabId.flatMap { activeId in
-            tabs(forSpace: spaceId).contains { $0.id == activeId && !$0.isClosed } ? activeId : nil
-        }
-        if state.activeTabId != activeTabIdInSpace { state.activeTabId = activeTabIdInSpace }
-        return state
-    }
-
-    /// `prunesStaleOverlay` (an O(all-tabs) sweep) and `repairsState` are false on command paths: close/discard drop overlays at the source
-    /// and the store's pipeline already repaired the state. `emitsTabMoves` is false for commands that change neither the tab set nor its order.
-    func applyDurableProjectionToRuntime(
-        _ state: SpaceTabState,
-        spaceId: UUID,
-        prunesStaleOverlay: Bool = true,
-        repairsState: Bool = true,
-        emitsTabMoves: Bool = true
-    ) {
-        let repaired = repairsState ? SpaceTabStateRepair.repaired(state) : state
-
-        // Tab lists are derived from the durable store, so the store must own this space's state.
-        // Most callers commit it first; the cross-profile move removes the space from the store and
-        // relies on this to stage it back, keeping the store the single source of truth (no index).
-        if let store = browserStateStore, store.space(id: spaceId) == nil {
-            store.storeSpace(
-                id: spaceId,
-                snapshot: BrowserStateStore.SpaceSnapshot(spaceTab: SpaceTab(spaceId: spaceId, state: repaired), engines: [:])
-            )
-        }
-
-        if prunesStaleOverlay {
-            runtimeOverlay.retainRuntimeStates(validTabIds: runtimeValidTabIds)
-        }
-
-        // The store's active tab is the one any window activated last: a window keeps its own
-        // selection while that tab is still open in the space.
-        if currentSpaceId == spaceId,
-           activeTabId.map({ id in !tabs(forSpace: spaceId).contains { $0.id == id && !$0.isClosed } }) ?? true {
-            activeTabId = repaired.activeTabId
-        }
-
-        if emitsTabMoves { emitTabMovedEventsIfNeeded() }
-    }
-
-    /// Ids of every runtime tab across all spaces, used to prune overlay states for closed tabs.
-    /// Reads the store's per-space sidebar indexes directly: same id set as walking `allTabs`, but
-    /// with no projection walk or per-tab overlay apply (this runs on every space switch).
     var runtimeValidTabIds: Set<UUID> {
         browserStateStore?.allTabIds() ?? []
+    }
+
+    /// Takes the selection lilo-core gave this window: the tab it activated, or the one that replaces a tab gone.
+    func select(_ active: TabChanges.Active) {
+        guard active.space == currentSpaceId, activeTabId != active.tab else { return }
+        activeTabId = active.tab
     }
 
     /// Fires `tabs.onMoved` for the current-space tabs a reorder moved: as Chrome reports a drag, the tabs outside
@@ -156,10 +102,5 @@ extension TabManager {
         let spaceTabs = tabs(forSpace: spaceId)
         guard let index = spaceTabs.firstIndex(where: { $0.id == id }) else { return nil }
         return (spaceId, spaceTabs[index], index)
-    }
-
-    func orderedSidebarSpaceIds() -> [UUID] {
-        browserStateStore?.orderedSpaceTabSpaceIds(currentSpaceId: currentSpaceId) ??
-            currentSpaceId.map { [$0] } ?? []
     }
 }

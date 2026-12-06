@@ -4,7 +4,7 @@
 //! closed changed, `archive` by space, and `forget`, the tabs gone for good whose saved page state the app drops.
 //! Each window showing a space the change touched also hears its sidebar patch through the change callback.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 
 use lilo_store::favicons::Favicons;
@@ -254,6 +254,61 @@ fn place(out: &mut Vec<u8>, id: Id, parent: Option<Id>, section: Section, index:
 }
 
 /// A node of the sidebar: where it is, and its fields.
+/// The names in `payload`'s `fields`.
+fn field_names<'a>(payload: &'a Value<'_>) -> Vec<&'a str> {
+    payload
+        .get("fields")
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// `{"id"}` and the `fields` asked for: a tab field's name or `spaceId`, `parentFolderId`, `section`, `isPinned`,
+/// `isBookmarked`, `isHidden` (a locked folder holds it).
+fn listed(out: &mut Vec<u8>, tabs: &Tabs, id: Id, node: &Node, tab: &Tab, fields: &[&str]) {
+    out.extend_from_slice(b"{\"id\":");
+    write_id(out, id);
+    for &name in fields {
+        out.push(b',');
+        json::string(out, name);
+        out.push(b':');
+        let flag = match name {
+            "spaceId" => {
+                write_id(out, node.space);
+                continue;
+            }
+            "parentFolderId" => {
+                opt_id(out, node.parent);
+                continue;
+            }
+            "section" => {
+                json::string(out, node.section.name());
+                continue;
+            }
+            "isPinned" => node.section == Section::Pinned,
+            "isBookmarked" => node.section == Section::Bookmarked,
+            "isHidden" => {
+                node.parent.is_some()
+                    && tabs
+                        .protecting_folder(id)
+                        .and_then(|at| tabs.node(at)?.folder())
+                        .is_some_and(|folder| folder.lock.is_some() && !folder.unlocked)
+            }
+            name => {
+                match Field::ALL.into_iter().find(|field| field.name() == name) {
+                    Some(field) => field_value(out, field, tab.get(field)),
+                    None => out.extend_from_slice(b"null"),
+                }
+                continue;
+            }
+        };
+        out.extend_from_slice(if flag { b"true" } else { b"false" });
+    }
+    out.push(b'}');
+}
+
 fn node(out: &mut Vec<u8>, id: Id, node: &Node, index: usize) {
     place(out, id, node.parent, node.section, index);
     match &node.kind {
@@ -548,6 +603,8 @@ pub(super) fn run(
             | "tabs.subtree"
             | "tabs.state"
             | "tabs.get"
+            | "tabs.protectingFolder"
+            | "tabs.engines"
             | "tabs.list"
             | "windows.show"
             | "closed.list"
@@ -603,8 +660,27 @@ fn act(
                 &extra,
             );
         }
-        // One tab: where it is and its fields, or null.
+        // The folder that hides `tab` (see `Tabs::protecting_folder`): its id and fields, or null.
+        "tabs.protectingFolder" => match tabs.protecting_folder(tab_id()?) {
+            Some(id) => {
+                out.extend_from_slice(b"{\"id\":");
+                write_id(out, id);
+                folder_fields(
+                    out,
+                    tabs.node(id)
+                        .and_then(|node| node.folder())
+                        .expect("a folder"),
+                );
+                out.push(b'}');
+            }
+            None => out.extend_from_slice(b"null"),
+        },
+        // One tab: where it is and its fields, or null; only the `fields` asked for (see `listed`) when given.
         "tabs.get" => match tabs.node(tab_id()?).filter(|node| node.tab().is_some()) {
+            Some(item) if payload.get("fields").is_some() => {
+                let tab = item.tab().expect("a tab");
+                listed(out, tabs, tab_id()?, item, tab, &field_names(payload));
+            }
             Some(item) => {
                 let id = tab_id()?;
                 place(out, id, item.parent, item.section, tabs.index_of(id));
@@ -615,17 +691,10 @@ fn act(
             }
             None => out.extend_from_slice(b"null"),
         },
-        // The tabs of `space`, or of every space by sort order, in sidebar order: `id` and the `fields` asked for, a
-        // tab field's name or `spaceId`, `parentFolderId`, `section`, `isPinned`, `isBookmarked`. `open` leaves the
-        // closed ones out.
+        // The tabs of `space`, or of every space by sort order, in sidebar order: `id` and the `fields` asked for (see
+        // `listed`). `open` leaves the closed ones out.
         "tabs.list" => {
-            let fields: Vec<&str> = payload
-                .get("fields")
-                .and_then(Value::as_array)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(Value::as_str)
-                .collect();
+            let fields = field_names(payload);
             let open = flag(payload, "open");
             let spaces = if let Some(space) = id_of(payload, "space") {
                 vec![space]
@@ -648,38 +717,7 @@ fn act(
                         out.push(b',');
                     }
                     first = false;
-                    out.extend_from_slice(b"{\"id\":");
-                    write_id(out, id);
-                    for &name in &fields {
-                        out.push(b',');
-                        json::string(out, name);
-                        out.push(b':');
-                        match name {
-                            "spaceId" => write_id(out, node.space),
-                            "parentFolderId" => opt_id(out, node.parent),
-                            "section" => json::string(out, node.section.name()),
-                            "isPinned" => {
-                                out.extend_from_slice(if node.section == Section::Pinned {
-                                    b"true"
-                                } else {
-                                    b"false"
-                                });
-                            }
-                            "isBookmarked" => {
-                                out.extend_from_slice(if node.section == Section::Bookmarked {
-                                    b"true"
-                                } else {
-                                    b"false"
-                                });
-                            }
-                            name => match Field::ALL.into_iter().find(|field| field.name() == name)
-                            {
-                                Some(field) => field_value(out, field, tab.get(field)),
-                                None => out.extend_from_slice(b"null"),
-                            },
-                        }
-                    }
-                    out.push(b'}');
+                    listed(out, tabs, id, node, tab, &fields);
                 });
             }
             out.push(b']');
@@ -718,6 +756,11 @@ fn act(
                 }
                 write_id(out, id);
             }
+            // `historyOnly` leaves the nodes out: what a reader of the history alone needs.
+            if flag(payload, "historyOnly") {
+                out.extend_from_slice(b"]}");
+                return Ok(());
+            }
             out.extend_from_slice(b"],\"nodes\":[");
             let mut first = true;
             tabs.walk(space, |id, item, index| {
@@ -728,6 +771,40 @@ fn act(
                 node(out, id, item, index);
             });
             out.extend_from_slice(b"]}");
+        }
+        // What the idle sweep weighs, in one reply: for each of `spaces`, the tab last activated there and its tabs that
+        // `tabs` lists, in sidebar order with the `fields` asked for (see `listed`).
+        "tabs.engines" => {
+            let fields = field_names(payload);
+            let only: HashSet<Id> = ids(payload, "tabs").into_iter().collect();
+            out.push(b'[');
+            for (at, space) in ids(payload, "spaces").into_iter().enumerate() {
+                if at > 0 {
+                    out.push(b',');
+                }
+                out.extend_from_slice(b"{\"space\":");
+                write_id(out, space);
+                out.extend_from_slice(b",\"lastActive\":");
+                opt_id(
+                    out,
+                    tabs.space(space)
+                        .and_then(|item| item.history().last().copied()),
+                );
+                out.extend_from_slice(b",\"tabs\":[");
+                let mut first = true;
+                tabs.walk(space, |id, node, _| {
+                    let Some(tab) = node.tab().filter(|_| only.contains(&id)) else {
+                        return;
+                    };
+                    if !first {
+                        out.push(b',');
+                    }
+                    first = false;
+                    listed(out, tabs, id, node, tab, &fields);
+                });
+                out.extend_from_slice(b"]}");
+            }
+            out.push(b']');
         }
         "tabs.subtree" => {
             let id = required(payload, "id")?;
@@ -1154,6 +1231,14 @@ mod tests {
                 r#"{{"space":"{SPACE}","active":"{FIRST}","history":["{FIRST}"],"nodes":[{{"id":"{FIRST}""#
             )),
             "{space}"
+        );
+        assert_eq!(
+            call(
+                &core,
+                "tabs.space",
+                &format!(r#"{{"space":"{SPACE}","window":7,"historyOnly":true}}"#),
+            ),
+            format!(r#"{{"space":"{SPACE}","active":"{FIRST}","history":["{FIRST}"]}}"#)
         );
         let closed = call(&core, "closed.list", "{}");
         let parsed = json::parse(&closed).unwrap();
@@ -1615,7 +1700,78 @@ mod tests {
             )),
             "{list}"
         );
+        let engines = call(
+            &core,
+            "tabs.engines",
+            &format!(
+                r#"{{"spaces":["{SPACE}"],"tabs":["{}","{}"],"fields":["isPinned"]}}"#,
+                tab_id(4),
+                tab_id(1)
+            ),
+        );
+        assert_eq!(
+            engines,
+            format!(
+                r#"[{{"space":"{SPACE}","lastActive":null,"tabs":[{{"id":"{}","isPinned":false}},{{"id":"{}","isPinned":false}}]}}]"#,
+                tab_id(1),
+                tab_id(4)
+            ),
+            "the tabs asked for, in sidebar order"
+        );
         assert!(take(&heard).is_empty(), "a query changes nothing");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_tab_names_the_locked_folder_that_hides_it() {
+        let (core, dir, _heard) = sidebar_core("protecting");
+        let protecting = |n| {
+            call(
+                &core,
+                "tabs.protectingFolder",
+                &format!(r#"{{"tab":"{}"}}"#, tab_id(n)),
+            )
+        };
+        assert_eq!(protecting(4), "null");
+        call(
+            &core,
+            "folders.update",
+            &format!(r#"{{"folder":"{FOLDER_B}","lock":{{"allowsBiometrics":false}}}}"#),
+        );
+        let folder = protecting(4);
+        assert!(
+            folder.starts_with(&format!(r#"{{"id":"{FOLDER_B}","name":"#)),
+            "{folder}"
+        );
+        assert!(
+            folder.contains(r#""lock":{"allowsBiometrics":false}"#),
+            "{folder}"
+        );
+        assert_eq!(protecting(1), "null", "a tab outside the folder");
+        let hidden = |n| {
+            call(
+                &core,
+                "tabs.get",
+                &format!(
+                    r#"{{"tab":"{}","fields":["isHidden","isPinned"]}}"#,
+                    tab_id(n)
+                ),
+            )
+        };
+        assert_eq!(
+            hidden(4),
+            format!(
+                r#"{{"id":"{}","isHidden":true,"isPinned":false}}"#,
+                tab_id(4)
+            )
+        );
+        assert_eq!(
+            hidden(1),
+            format!(
+                r#"{{"id":"{}","isHidden":false,"isPinned":false}}"#,
+                tab_id(1)
+            )
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

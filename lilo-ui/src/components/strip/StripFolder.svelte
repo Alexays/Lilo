@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import StripPopover from "./StripPopover.svelte";
   import { folderActions, sidebarActions, tabActions } from "../../lib/bridge/actions";
@@ -73,7 +74,7 @@
   >
     {#each tabs as tab (tab.id)}
       <span class="pane">
-        <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={14} radius={3} />
+        <SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={14} radius={3} />
         <span class="pane-title">{tabDisplayTitle(tab.title)}</span>
       </span>
     {/each}
@@ -129,7 +130,7 @@
     <StripPopover anchor={chip} onclose={() => (open = false)} label={folder.name}>
       {#each tabs as tab (tab.id)}
         <button class="popover-row" role="menuitem" class:active={tab.id === activeTabId} onclick={() => activate(tab)}>
-          <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={16} radius={4} />
+          <SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={16} radius={4} />
           <span class="row-title">{tabDisplayTitle(tab.title) || tab.url}</span>
         </button>
       {/each}

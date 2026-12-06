@@ -13,16 +13,16 @@ enum BrowserProcessSnapshotBuilder {
     static func build(
         spaces: [UUID: BrowserStateStore.SpaceSnapshot],
         visibleSpaceIds: Set<UUID>,
-        projection: (BrowserStateStore.SpaceSnapshot) -> SpaceTabProjection,
+        lifecycleTabs: (UUID) -> (tabs: [Tab], activeTabId: UUID?),
         metricsProvider: (Set<Int>) -> [Int: ProcessResourceMetrics],
         diagnosticsProvider: (WKWebViewTab) -> WebViewProcessDiagnostics
     ) -> [BrowserProcessInfo] {
         var processesByKey: [ProcessKey: BrowserProcessInfo] = [:]
 
         for (spaceId, snapshot) in spaces.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
-            let projection = projection(snapshot)
-            let tabsById = Dictionary(uniqueKeysWithValues: projection.tabs.map { ($0.id, $0) })
-            let lifecycleByTabId = snapshot.lifecycleByTabId(spaceId: spaceId, visibleSpaceIds: visibleSpaceIds, tabs: projection.tabs)
+            let (tabs, activeTabId) = lifecycleTabs(spaceId)
+            let tabsById = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+            let lifecycleByTabId = snapshot.lifecycleByTabId(tabs: tabs, activeTabId: activeTabId)
 
             for (tabId, engine) in snapshot.engines.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
                 let diagnostics = diagnosticsProvider(engine)
@@ -35,7 +35,7 @@ enum BrowserProcessSnapshotBuilder {
                         url: $0.url?.absoluteString ?? diagnostics.committedURL ?? diagnostics.mainFrameURL ?? "",
                         lifecycle: processLifecycleLabel(lifecycleByTabId[tabId]),
                         isActiveSpace: visibleSpaceIds.contains(spaceId),
-                        isActiveTab: tabId == snapshot.spaceTab.state.activeTabId,
+                        isActiveTab: tabId == activeTabId,
                         isAudioPlaying: $0.isAudioPlaying,
                         isMicrophoneActive: $0.isMicrophoneActive,
                         isCameraActive: $0.isCameraActive,

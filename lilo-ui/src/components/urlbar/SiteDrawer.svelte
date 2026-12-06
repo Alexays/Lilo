@@ -2,6 +2,7 @@
      usage), the engine and its load times while Stitch runs web tabs, then the site's permissions in use or decided
      and its zoom when it is not 100%. -->
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   // The engine card's commands go from here: the address bar's first frame never loads them.
   import { on, postMessage } from "../../lib/bridge";
   import { settingsActions, tabActions } from "../../lib/bridge/actions";
@@ -132,7 +133,7 @@
 </script>
 
 <div class="site-head">
-  <SiteFavicon src={tab?.faviconDataURL} title={title} url={tab?.url ?? ""} size={32} radius={10} tile />
+  <SiteFavicon src={faviconOf(tab)} title={title} url={tab?.url ?? ""} size={32} radius={10} tile />
   <div class="site-head-text">
     <div class="site-title">{title}</div>
     <div class="site-address">{location.before}<b>{location.strong}</b>{location.after}</div>

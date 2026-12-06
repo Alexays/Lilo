@@ -7,15 +7,15 @@ final class BrowserImporterTests: XCTestCase {
     private var home: URL!
     private var spaceId = UUID()
     private var profileId = UUID()
-    private var tree = StoredSidebarTree.empty
-    private var loadedTrees: [UUID: StoredSidebarTree] = [:]
+    /// Each space's sidebar as the importer's commands left it.
+    private var trees: [UUID: Tree] = [:]
+    private var tree: Tree { trees[spaceId] ?? Tree() }
     private var applied: [BrowserCommand] = []
     private var createdSpaces: [String] = []
     private var spaceIds: [String: UUID] = [:]
     private var spaceColors: [String: String] = [:]
     private var spaceProfiles: [String: UUID] = [:]
     private var profileIds: [String: UUID] = [:]
-    private var savedStates: [UUID: SpaceTabState] = [:]
     private var cookies: [HTTPCookie] = []
     private var history: LiloCore!
     private var dbPath: String!
@@ -46,17 +46,15 @@ final class BrowserImporterTests: XCTestCase {
         BrowserImporter(sink: .init(
             activeProfileId: { [unowned self] in profileId },
             activeSpaceId: { [unowned self] in spaceId },
-            tree: { [unowned self] id in id == spaceId ? tree : loadedTrees[id] },
+            knownURLs: { [unowned self] id in trees[id]?.urls ?? [] },
             apply: { [unowned self] command in
                 applied.append(command)
                 guard case let .importSidebarNodes(id, nodes, section) = command else { return }
-                var target = id == spaceId ? tree : loadedTrees[id] ?? .empty
                 switch section {
-                case .pinned: target.pinned += nodes
-                case .bookmarked: target.bookmarked += nodes
-                case .unpinned: target.unpinned += nodes
+                case .pinned: trees[id, default: Tree()].pinned += nodes
+                case .bookmarked: trees[id, default: Tree()].bookmarked += nodes
+                case .unpinned: trees[id, default: Tree()].unpinned += nodes
                 }
-                if id == spaceId { tree = target } else { loadedTrees[id] = target }
             },
             findProfile: { [unowned self] name in profileIds[name] },
             createProfile: { [unowned self] name in
@@ -73,8 +71,6 @@ final class BrowserImporterTests: XCTestCase {
                 spaceProfiles[name] = owner
                 return id
             },
-            loadSpaceState: { [unowned self] id, _ in savedStates[id] },
-            saveSpaceStates: { [unowned self] states, _ in for (id, state) in states { savedStates[id] = state } },
             historyStore: { [unowned self] _ in history },
             setCookies: { [unowned self] list, _ in cookies += list },
             installExtension: { _, _ in },
@@ -143,7 +139,7 @@ final class BrowserImporterTests: XCTestCase {
             .init(sourceId: "chrome", profileId: "Profile 1", kinds: [.bookmarks], extensionIds: [])
         ], sources: sources) { _ in }
         XCTAssertEqual(createdSpaces, ["Travail"])
-        XCTAssertEqual(savedStates.count, 1)
+        XCTAssertEqual(Set(trees.keys), [spaceId, spaceIds["Travail"]!])
         XCTAssertNotNil(summary.first { $0.kind == .history }?.error, "no History file: history fails alone")
         XCTAssertEqual(summary.filter { $0.kind == .bookmarks }.map(\.imported), [3, 3])
     }
@@ -190,10 +186,10 @@ final class BrowserImporterTests: XCTestCase {
         _ = await importer().run([selection], sources: sources) { _ in }
 
         XCTAssertEqual(createdSpaces, ["Work"], "a second import reuses the Arc space")
-        let work = try XCTUnwrap(spaceIds["Work"].flatMap { savedStates[$0] })
-        XCTAssertEqual(work.tree.pinned.count, 1, "and adds nothing twice to it")
-        XCTAssertEqual(work.tree.bookmarked.count, 2, "favorite folders are flattened")
-        for node in work.tree.bookmarked {
+        let work = try XCTUnwrap(spaceIds["Work"].flatMap { trees[$0] })
+        XCTAssertEqual(work.pinned.count, 1, "and adds nothing twice to it")
+        XCTAssertEqual(work.bookmarked.count, 2, "favorite folders are flattened")
+        for node in work.bookmarked {
             guard case let .tab(tab) = node else { return XCTFail("the bookmarked section holds tabs only") }
             XCTAssertTrue(tab.isBookmarked, "a closed favorite must stay bookmarked or repair drops it")
         }
@@ -225,10 +221,8 @@ final class BrowserImporterTests: XCTestCase {
         _ = await importer().run([.init(sourceId: "arc", profileId: "Default", kinds: [.tabs], extensionIds: [])],
                                  sources: BrowserImportScanner.scan(home: home, isInstalled: { _ in true })) { _ in }
 
-        let work = try XCTUnwrap(spaceIds["Work"].flatMap { savedStates[$0] })
-        guard case let .tab(board)? = work.tree.pinned.first else { return XCTFail("the pinned tab is imported") }
-        XCTAssertEqual(board.faviconDataURL, "data:image/png;base64," + Data("PNG".utf8).base64EncodedString())
-        XCTAssertEqual(board.homeFaviconDataURL, board.faviconDataURL, "closing it keeps the icon")
+        let work = try XCTUnwrap(spaceIds["Work"].flatMap { trees[$0] })
+        guard case .tab? = work.pinned.first else { return XCTFail("the pinned tab is imported") }
     }
 
     func testArcImportKeepsProfilesFoldersSplitsAndColorsAndRerunsAddNothing() async throws {
@@ -262,41 +256,41 @@ final class BrowserImporterTests: XCTestCase {
         XCTAssertEqual(spaceColors, ["Work": "#5b6bf2", "Acme": "#ff7f00"])
         XCTAssertEqual(tree.bookmarked, [], "favorites go with the Arc spaces, not the active space")
         for name in ["Work", "Home", "Lab"] {
-            XCTAssertEqual(savedStates[spaceIds[name]!]?.tree.bookmarked.map(Self.title), ["Inbox", "Chat"], "every space shows its profile's favorites")
+            XCTAssertEqual(trees[spaceIds[name]!]?.bookmarked.map(Self.title), ["Inbox", "Chat"], "every space shows its profile's favorites")
         }
-        XCTAssertEqual(savedStates[spaceIds["Acme"]!]?.tree.bookmarked.map(Self.title), ["Acme Mail"])
-        XCTAssertEqual(savedStates[spaceIds["Freelance"]!]?.tree.bookmarked, [])
+        XCTAssertEqual(trees[spaceIds["Acme"]!]?.bookmarked.map(Self.title), ["Acme Mail"])
+        XCTAssertNil(trees[spaceIds["Freelance"]!], "no favorite: nothing to add")
 
-        let work = try XCTUnwrap(savedStates[spaceIds["Work"]!])
-        XCTAssertNil(work.activeTabId, "nothing is loaded by the import")
-        XCTAssertEqual(work.tree.pinned.map(Self.title), ["Projects", "", "Calendar"])
-        guard case let .folder(projects) = work.tree.pinned[0], case let .folder(specs) = projects.children[1],
-              case let .folder(archive) = specs.children[1], case let .folder(pinnedSplit) = work.tree.pinned[1],
-              case let .tab(calendar) = work.tree.pinned[2] else { return XCTFail("expected nested folders, a split and a tab") }
+        let work = try XCTUnwrap(trees[spaceIds["Work"]!])
+        XCTAssertFalse(applied.contains { if case .activateTab = $0 { true } else { false } }, "nothing is loaded by the import")
+        XCTAssertEqual(work.pinned.map(Self.title), ["Projects", "", "Calendar"])
+        guard case let .folder(projects) = work.pinned[0], case let .folder(specs) = projects.children[1],
+              case let .folder(archive) = specs.children[1], case let .folder(pinnedSplit) = work.pinned[1],
+              case let .tab(calendar) = work.pinned[2] else { return XCTFail("expected nested folders, a split and a tab") }
         XCTAssertEqual(projects.children.map(Self.title), ["Roadmap", "Specs"], "a subfolder stays inside its folder")
         XCTAssertEqual(specs.children.map(Self.title), ["API spec", "Archive"])
         XCTAssertEqual(archive.children.map(Self.title), ["API v1"])
-        XCTAssertTrue(calendar.isClosed && calendar.isPinned && calendar.homeURL == calendar.url, "a pinned tab comes in asleep")
+        XCTAssertTrue(calendar.isClosed && calendar.homeURL == calendar.url, "a pinned tab comes in asleep")
         let panes = pinnedSplit.children.compactMap { node -> StoredTab? in if case let .tab(tab) = node { tab } else { nil } }
         XCTAssertEqual(panes.map(\.title), ["Design", "Issues"])
-        XCTAssertTrue(panes.allSatisfy { !$0.isClosed && $0.isPinned }, "split panes are open tabs, loaded only once shown")
+        XCTAssertTrue(panes.allSatisfy { !$0.isClosed }, "split panes are open tabs, loaded only once shown")
         XCTAssertEqual(pinnedSplit.splitLayout, .split(vertical: false, ratio: 0.5, first: .pane(tabId: panes[0].id), second: .pane(tabId: panes[1].id)))
-        XCTAssertEqual(work.tree.unpinned.map(Self.title), ["lilo - Search", ""])
-        guard case let .folder(stack) = work.tree.unpinned[1] else { return XCTFail("expected the stacked split") }
+        XCTAssertEqual(work.unpinned.map(Self.title), ["lilo - Search", ""])
+        guard case let .folder(stack) = work.unpinned[1] else { return XCTFail("expected the stacked split") }
         XCTAssertEqual(stack.splitLayout?.paneIds.count, 3)
         if case let .split(vertical, _, _, _) = stack.splitLayout { XCTAssertTrue(vertical) } else { XCTFail("expected a stacked layout") }
 
-        let acme = try XCTUnwrap(savedStates[spaceIds["Acme"]!])
-        XCTAssertEqual(acme.tree.pinned.map(Self.title), ["Portal", "Billing"])
-        guard case let .folder(billing) = acme.tree.pinned[1] else { return XCTFail("expected the Billing folder") }
+        let acme = try XCTUnwrap(trees[spaceIds["Acme"]!])
+        XCTAssertEqual(acme.pinned.map(Self.title), ["Portal", "Billing"])
+        guard case let .folder(billing) = acme.pinned[1] else { return XCTFail("expected the Billing folder") }
         XCTAssertNil(billing.splitLayout)
         XCTAssertEqual(billing.children.map(Self.title), ["Invoices", "Ledger"], "a split inside a folder becomes plain tabs")
 
-        let before = savedStates
+        let before = trees
         let second = await importer().run(selections, sources: sources) { _ in }
         XCTAssertEqual(second.filter { $0.kind == .tabs }.map(\.imported), [0, 0])
         XCTAssertEqual(createdSpaces.count, 5)
-        XCTAssertEqual(savedStates, before, "a second import adds nothing")
+        XCTAssertEqual(trees, before, "a second import adds nothing")
         XCTAssertEqual(tree.bookmarked, [])
     }
 
@@ -325,9 +319,9 @@ final class BrowserImporterTests: XCTestCase {
                                  sources: BrowserImportScanner.scan(home: home, isInstalled: { _ in true })) { _ in }
 
         XCTAssertEqual(createdSpaces, ["Acme"])
-        let acme = try XCTUnwrap(savedStates[spaceIds["Acme"]!])
-        XCTAssertEqual(acme.tree.bookmarked.map(Self.title), ["Mail"])
-        XCTAssertEqual(acme.tree.unpinned.map(Self.title), ["Board"])
+        let acme = try XCTUnwrap(trees[spaceIds["Acme"]!])
+        XCTAssertEqual(acme.bookmarked.map(Self.title), ["Mail"])
+        XCTAssertEqual(acme.unpinned.map(Self.title), ["Board"])
     }
 
     func testChromiumSessionKeepsPinnedTabsAndGroupsAndRerunsAddNothing() async throws {
@@ -374,29 +368,6 @@ final class BrowserImporterTests: XCTestCase {
         }
     }
 
-    func testLoadedSpaceIsExtendedThroughLiveStateNotOverwrittenOnDisk() async throws {
-        let arcRoot = home.appendingPathComponent("Library/Application Support/Arc")
-        try FileManager.default.createDirectory(at: arcRoot.appendingPathComponent("User Data/Default"), withIntermediateDirectories: true)
-        try Data("{}".utf8).write(to: arcRoot.appendingPathComponent("User Data/Default/Bookmarks"))
-        try Data("""
-        {"sidebar": {"containers": [{"global": {}}, {
-          "spaces": ["s1", {"id": "s1", "title": "Work", "containerIDs": ["pinned", "p1", "unpinned", "u1"]}],
-          "items": [
-            "p1", {"id": "p1", "childrenIds": ["t1"], "data": {"itemContainer": {}}},
-            "t1", {"id": "t1", "title": "Board", "data": {"tab": {"savedURL": "https://board.example/"}}},
-            "u1", {"id": "u1", "childrenIds": [], "data": {"itemContainer": {}}}
-          ]}]}}
-        """.utf8).write(to: arcRoot.appendingPathComponent("StorableSidebar.json"))
-        let workId = UUID()
-        spaceIds["Work"] = workId
-        loadedTrees[workId] = .empty
-
-        _ = await importer().run([.init(sourceId: "arc", profileId: "Default", kinds: [.tabs], extensionIds: [])],
-                                 sources: BrowserImportScanner.scan(home: home, isInstalled: { _ in true })) { _ in }
-        XCTAssertNil(savedStates[workId], "a loaded space's live state would overwrite a direct save")
-        XCTAssertEqual(loadedTrees[workId]?.pinned.count, 1)
-    }
-
     func testExtensionsOfASecondProfileInstallIntoItsOwnLiloProfile() async throws {
         let chrome = home.appendingPathComponent("Library/Application Support/Google/Chrome")
         try Data(#"{"profile": {"info_cache": {"Default": {"name": "Perso"}, "Profile 1": {"name": "Travail"}}}}"#.utf8)
@@ -410,9 +381,8 @@ final class BrowserImporterTests: XCTestCase {
         let travailId = UUID()
         let summary = await BrowserImporter(sink: .init(
             activeProfileId: { [unowned self] in profileId }, activeSpaceId: { [unowned self] in spaceId },
-            tree: { _ in nil }, apply: { _ in }, findProfile: { _ in nil }, createProfile: { name in name.hasSuffix(" Travail") ? travailId : UUID() },
-            findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() }, loadSpaceState: { _, _ in nil },
-            saveSpaceStates: { _, _ in }, historyStore: { [unowned self] _ in history },
+            knownURLs: { _ in [] }, apply: { _ in }, findProfile: { _ in nil }, createProfile: { name in name.hasSuffix(" Travail") ? travailId : UUID() },
+            findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() }, historyStore: { [unowned self] _ in history },
             setCookies: { _, _ in },
             installExtension: { installed.append(($0, $1)) }, pinnedExtensions: { [] }, pinExtensions: { _ in },
             otherBookmarksTitle: { $0 }
@@ -456,9 +426,8 @@ final class BrowserImporterTests: XCTestCase {
             var pinned: [String]?
             _ = await BrowserImporter(sink: .init(
                 activeProfileId: { [unowned self] in profileId }, activeSpaceId: { [unowned self] in spaceId },
-                tree: { _ in nil }, apply: { _ in }, findProfile: { _ in nil }, createProfile: { _ in UUID() },
-                findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() }, loadSpaceState: { _, _ in nil },
-                saveSpaceStates: { _, _ in }, historyStore: { [unowned self] _ in history },
+                knownURLs: { _ in [] }, apply: { _ in }, findProfile: { _ in nil }, createProfile: { _ in UUID() },
+                findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() }, historyStore: { [unowned self] _ in history },
                 setCookies: { _, _ in },
                 installExtension: { id, _ in if id == ids[1] { throw ImportError.malformed("store") } },
                 pinnedExtensions: { current }, pinExtensions: { pinned = $0 },
@@ -477,4 +446,20 @@ final class BrowserImporterTests: XCTestCase {
         XCTAssertNil(settled, "nothing new to pin")
     }
 
+
+    private struct Tree: Equatable {
+        var pinned: [StoredSidebarNode] = []
+        var unpinned: [StoredSidebarNode] = []
+        var bookmarked: [StoredSidebarNode] = []
+
+        var urls: Set<String> {
+            func urls(_ node: StoredSidebarNode) -> [String] {
+                switch node {
+                case let .tab(tab): [tab.url, tab.homeURL].compactMap { $0 }
+                case let .folder(folder): folder.children.flatMap(urls)
+                }
+            }
+            return Set((pinned + unpinned + bookmarked).flatMap(urls))
+        }
+    }
 }

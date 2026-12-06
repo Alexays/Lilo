@@ -62,17 +62,12 @@ final class FolderAutoLockTests: XCTestCase {
     }
 
     private func storeUnlockedFolder(in context: BrowserContext) throws {
-        let spaceId = UUID()
-        var folder = TabFolder(spaceId: spaceId, name: "Finances")
+        let profileId = try context.profileManager!.createProfile(name: "P").id
+        let space = try context.spaceManager!.createSpace(name: "S", profileId: profileId)
+        var folder = TabFolder(spaceId: space.id, name: "Finances")
         folder.lock = FolderLock(allowsBiometrics: false)
-        folder.isUnlocked = true
-        let state = try BrowserStateFixture(
-            spaceId: spaceId, activeTabId: nil, tabs: [], folders: [folder],
-            treeItems: [TabTreeItem(spaceId: spaceId, kind: .folder, itemId: folder.id, parentFolderId: nil, section: .unpinned, sortOrder: 0)]
-        )
-        context.browserState.storeSpace(
-            id: spaceId,
-            snapshot: BrowserStateStore.SpaceSnapshot(spaceTab: SpaceTab(spaceId: spaceId, state: SpaceTabState(state)), engines: [:])
-        )
+        try context.browserState.mutate(.createFolder(spaceId: space.id, folder: folder, section: .unpinned))
+        try context.browserState.mutate(.setFolderUnlocked(spaceId: space.id, folderId: folder.id, isUnlocked: true))
+        context.browserState.storeSpace(id: space.id, snapshot: BrowserStateStore.SpaceSnapshot())
     }
 }

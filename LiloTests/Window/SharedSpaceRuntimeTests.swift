@@ -576,7 +576,7 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         XCTAssertTrue(store.liveHost(for: spaceT.id) === window.tabManager.engineHost)
     }
 
-    func testTabUpdatesShipOnlyChangedFieldsUntilTabStateIsReseeded() async {
+    func testTabUpdatesShipOnlyChangedFieldsThroughAFullState() async {
         let window = makeWindow()
         window.switchToSpace(spaceS.id)
         // Not in the tab manager: no engine emits patches of its own for it.
@@ -602,14 +602,13 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         tab.isLoading = false
         await emit(shipping: 3)
         window.emitSpaceBrowserChange(spaceId: spaceS.id)
-        await emit(shipping: 4)
+        window.emitVisibleTabUpdate(tab, spaceId: spaceS.id)
 
         // A missing patch fails the test; subscripting past it would crash the whole test host.
-        guard patches.count == 4 else { return XCTFail("a patch that changes nothing is not sent: got \(patches.count) patches") }
+        guard patches.count == 3 else { return XCTFail("a patch that changes nothing is not sent: got \(patches.count) patches") }
         XCTAssertEqual(patches[0].count, tab.runtimePatchData.count, "the first patch carries every field")
         XCTAssertEqual(Set(patches[1].keys), ["id", "isLoading"])
         XCTAssertEqual(Set(patches[2].keys), ["id", "isLoading"], "a sidebar patch for another tab leaves this one's diff alone")
-        XCTAssertEqual(patches[3].count, tab.runtimePatchData.count, "full state reseeds the chrome, so the next patch is complete")
     }
 
     /// The pager keeps the rows of a Space it does not show: they follow their tabs, so showing the Space changes none.

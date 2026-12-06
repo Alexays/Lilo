@@ -58,7 +58,7 @@ final class FullDiskTests: XCTestCase {
         let space = try first.spaceManager!.createSpace(name: "S", profileId: profileId)
         let window = makeTestWindow(first, showing: space.id)
         _ = window.createTabStateFirst(url: saved)
-        XCTAssertTrue(first.saveSpaceStatesBeforeQuit())
+        for profile in first.profileContexts.allContexts { profile.history.flushPendingWrites() }
         close(first)
         try disk.fill()
 
@@ -83,7 +83,6 @@ final class FullDiskTests: XCTestCase {
 
         try disk.free()
         settings.set("small", value: "1")
-        XCTAssertTrue(context.saveSpaceStatesBeforeQuit())
         settings.close()
         XCTAssertEqual(failures.count, 1)
         let reopened = SettingsStore(directory: data, legacy: nil)

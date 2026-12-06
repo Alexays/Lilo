@@ -42,6 +42,18 @@ final class ProfileContextCacheTests: XCTestCase {
         XCTAssertNil(registryB, "an evicted registry must deallocate, or its controller and workers stay resident")
     }
 
+    /// A window switching from `a` to `b` leaves `a` the most recent: reading `b` again keeps it.
+    func testTheProfileAWindowLeftIsKept() throws {
+        let cache = makeCache()
+        let a = TestProfileIds.next(), b = TestProfileIds.next()
+        cache.pinnedProfileIds = [a]
+        let left = try cache.context(for: a)
+        _ = try cache.context(for: b)
+        cache.pinnedProfileIds = [b]
+        _ = try cache.context(for: b)
+        XCTAssertTrue(cache.existingContext(for: a) === left)
+    }
+
     /// A hidden call keeps its profile's extensions loaded: unloading them under a loading page kills its process.
     func testProfileInUseSurvivesEvictionUntilItsPagesAreGone() throws {
         let cache = makeCache()

@@ -1,0 +1,3 @@
+kind: Changed
+body: 'Tabs, folders and split views run on the new sidebar store, which saves each change as it happens instead of rewriting a whole Space: a crash or a forced quit loses nothing. Your Spaces move to it at the first launch.'
+time: 2026-12-06T16:36:35.776572+01:00

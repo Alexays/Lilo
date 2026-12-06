@@ -34,15 +34,13 @@ final class BrowserImporter {
     struct Sink {
         var activeProfileId: () -> UUID?
         var activeSpaceId: () -> UUID?
-        var tree: (UUID) -> StoredSidebarTree?
+        /// Every url and home url the space's tabs hold.
+        var knownURLs: (UUID) -> Set<String>
         var apply: (BrowserCommand) throws -> Void
         var findProfile: (_ name: String) -> UUID?
         var createProfile: (String) throws -> UUID
         var findSpace: (_ name: String, _ profileId: UUID) -> UUID?
         var createSpace: (_ name: String, _ icon: String, _ color: String?, _ profileId: UUID) throws -> UUID
-        var loadSpaceState: (_ spaceId: UUID, _ profileId: UUID) -> SpaceTabState?
-        /// Saves the trees of unloaded spaces of one profile in one transaction.
-        var saveSpaceStates: (_ states: [(spaceId: UUID, state: SpaceTabState)], _ profileId: UUID) throws -> Void
         var historyStore: (UUID) throws -> LiloCore
         var setCookies: (_ cookies: [HTTPCookie], _ profileId: UUID) async -> Void
         var installExtension: (_ id: String, _ profileId: UUID) async throws -> Void
@@ -106,9 +104,8 @@ final class BrowserImporter {
                     // The bookmarked section holds tabs only: favorite folders are flattened. Arc and Zen show a profile's
                     // favorites (essentials) in each of its spaces, so each space gets them.
                     let favorites = Self.flattened(bundle.favorites)
-                    let icons = Dictionary(bundle.favicons.map { ($0.host, $0.dataURL) }, uniquingKeysWith: { first, _ in first })
                     var targets = [Target(spaceId: lilo.spaceId, bookmarks: bundle.bookmarksBar + [others], pinned: bundle.pinnedTabs,
-                                          unpinned: bundle.openTabs, bookmarked: bundle.spaces.isEmpty ? favorites : [], icons: icons)]
+                                          unpinned: bundle.openTabs, bookmarked: bundle.spaces.isEmpty ? favorites : [])]
                     for space in bundle.spaces {
                         let spaceId = try sink.findSpace(space.name, lilo.profileId)
                             ?? sink.createSpace(space.name, space.icon ?? "🌐", space.color, lilo.profileId)
@@ -119,19 +116,15 @@ final class BrowserImporter {
                             targets[index].bookmarked += favorites
                         } else {
                             targets.append(Target(spaceId: spaceId, bookmarks: [], pinned: space.pinned, unpinned: space.unpinned,
-                                                  bookmarked: favorites, icons: icons))
+                                                  bookmarked: favorites))
                         }
                     }
                     for index in targets.indices {
-                        targets[index].tree = sink.tree(targets[index].spaceId) ?? sink.loadSpaceState(targets[index].spaceId, lilo.profileId)?.tree
+                        targets[index].known = sink.knownURLs(targets[index].spaceId)
                     }
                     // Walking every known URL and building thousands of nodes stays off the main actor.
                     let built = await Task.detached(priority: .userInitiated) { [targets] in targets.map(Self.build) }.value
-                    var saves: [(spaceId: UUID, state: SpaceTabState)] = []
-                    for (target, nodes) in zip(targets, built) {
-                        try put(target, nodes, profileId: lilo.profileId, saves: &saves)
-                    }
-                    if !saves.isEmpty { try sink.saveSpaceStates(saves, lilo.profileId) }
+                    for (target, nodes) in zip(targets, built) { try put(target, nodes) }
                     let tabs = built.reduce(0) { $0 + Self.count($1.pinned + $1.bookmarked + $1.unpinned) }
                     if kinds.contains(.bookmarks) { item(.bookmarks, imported: Self.count(built[0].bookmarks)) }
                     if kinds.contains(.tabs) { item(.tabs, imported: tabs) }
@@ -186,44 +179,34 @@ final class BrowserImporter {
         return summary
     }
 
-    /// A space loaded in the browser state changes through state commands (its live state would
-    /// overwrite a direct save); an unloaded space gets its stored tree extended, saved with the others in one write.
-    private func put(_ target: Target, _ nodes: BuiltNodes, profileId: UUID, saves: inout [(spaceId: UUID, state: SpaceTabState)]) throws {
+    private func put(_ target: Target, _ nodes: BuiltNodes) throws {
         let spaceId = target.spaceId
         let pinned = nodes.bookmarks + nodes.pinned
-        if sink.tree(spaceId) != nil {
-            if !pinned.isEmpty { try sink.apply(.importSidebarNodes(spaceId: spaceId, nodes: pinned, section: .pinned)) }
-            if !nodes.bookmarked.isEmpty { try sink.apply(.importSidebarNodes(spaceId: spaceId, nodes: nodes.bookmarked, section: .bookmarked)) }
-            if !nodes.unpinned.isEmpty { try sink.apply(.importSidebarNodes(spaceId: spaceId, nodes: nodes.unpinned, section: .unpinned)) }
-        } else if !(pinned.isEmpty && nodes.unpinned.isEmpty && nodes.bookmarked.isEmpty) || target.tree == nil {
-            // Read again: the space may have been loaded and parked while the nodes were built.
-            let existing = sink.loadSpaceState(spaceId, profileId)
-            saves.append((spaceId, Self.state(merging: existing, pinned: pinned, unpinned: nodes.unpinned, bookmarked: nodes.bookmarked)))
-        }
+        if !pinned.isEmpty { try sink.apply(.importSidebarNodes(spaceId: spaceId, nodes: pinned, section: .pinned)) }
+        if !nodes.bookmarked.isEmpty { try sink.apply(.importSidebarNodes(spaceId: spaceId, nodes: nodes.bookmarked, section: .bookmarked)) }
+        if !nodes.unpinned.isEmpty { try sink.apply(.importSidebarNodes(spaceId: spaceId, nodes: nodes.unpinned, section: .unpinned)) }
     }
 
     /// One Lilo space and what the import adds to it: bookmarks and pinned tabs both land in the pinned section.
-    /// `tree` is its sidebar before the import, nil when it has none yet.
+    /// `known` holds the urls its sidebar has before the import.
     private struct Target: Sendable {
         var spaceId: UUID
         var bookmarks: [ImportedBookmark]
         var pinned: [ImportedBookmark]
         var unpinned: [ImportedBookmark]
         var bookmarked: [ImportedBookmark]
-        /// The source's favicons by host: an imported tab shows its site's icon before it ever loads.
-        var icons: [String: String] = [:]
-        var tree: StoredSidebarTree?
+        var known: Set<String> = []
     }
 
     private typealias BuiltNodes = (bookmarks: [StoredSidebarNode], pinned: [StoredSidebarNode], unpinned: [StoredSidebarNode],
                                     bookmarked: [StoredSidebarNode])
 
     nonisolated private static func build(_ target: Target) -> BuiltNodes {
-        var known = urls(in: target.tree)
-        let bookmarks = nodes(target.bookmarks, known: &known, open: false, bookmarked: false, icons: target.icons)
-        let pinned = nodes(target.pinned, known: &known, open: false, bookmarked: false, icons: target.icons)
-        let bookmarked = nodes(target.bookmarked, known: &known, open: false, bookmarked: true, icons: target.icons)
-        return (bookmarks, pinned, nodes(target.unpinned, known: &known, open: true, bookmarked: false, icons: target.icons), bookmarked)
+        var known = target.known
+        let bookmarks = nodes(target.bookmarks, known: &known, open: false, bookmarked: false)
+        let pinned = nodes(target.pinned, known: &known, open: false, bookmarked: false)
+        let bookmarked = nodes(target.bookmarked, known: &known, open: false, bookmarked: true)
+        return (bookmarks, pinned, nodes(target.unpinned, known: &known, open: true, bookmarked: false), bookmarked)
     }
 
     nonisolated private static func read(source: ImportSource, profile: ImportProfile, kinds: Set<ImportKind>, home: URL) -> ImportReadResult {
@@ -241,29 +224,27 @@ final class BrowserImporter {
     }
 
     /// Persistent tabs are created closed with their home URL, the rest open; none gets an engine before shown. Known URLs are dropped so a
-    /// re-import adds nothing twice, nor a folder left empty. Folders keep their nesting down to `SpaceTab.maxFolderDepth`, deeper
+    /// re-import adds nothing twice, nor a folder left empty. Folders keep their nesting down to `LiloCore.maxFolderDepth`, deeper
     /// content joining the deepest folder; a split inside a folder becomes plain tabs. `depth` counts the enclosing folders.
-    nonisolated private static func nodes(_ bookmarks: [ImportedBookmark], known: inout Set<String>, open: Bool, bookmarked: Bool,
-                                          icons: [String: String], depth: Int = 0) -> [StoredSidebarNode] {
+    nonisolated private static func nodes(_ bookmarks: [ImportedBookmark], known: inout Set<String>, open: Bool, bookmarked: Bool, depth: Int = 0) -> [StoredSidebarNode] {
         func tab(_ url: String, _ title: String, closed: Bool) -> StoredSidebarNode {
             let title = title.isEmpty ? url : title
-            let icon = (URL(string: url)?.host?.lowercased()).flatMap { icons[$0] }
-            return .tab(StoredTab(id: UUID(), url: url, title: title, faviconDataURL: icon, faviconDominantColor: nil,
+            return .tab(StoredTab(id: UUID(), url: url, title: title, faviconDominantColor: nil,
                                   isPinned: false, isBookmarked: bookmarked, isClosed: closed,
                                   homeURL: open ? nil : url, homeTitle: open ? nil : title,
-                                  homeFaviconDataURL: open ? nil : icon, homeFaviconDominantColor: nil))
+                                  homeFaviconDominantColor: nil))
         }
         var result: [StoredSidebarNode] = []
         for bookmark in bookmarks {
             if let url = bookmark.url {
-                if known.insert(url).inserted { result.append(tab(url, bookmark.title, closed: !open)) }
+                if known.insert(knownKey(url)).inserted { result.append(tab(url, bookmark.title, closed: !open)) }
             } else if let vertical = bookmark.splitVertical {
                 guard depth == 0 else {
-                    result += nodes(bookmark.children, known: &known, open: open, bookmarked: bookmarked, icons: icons, depth: depth)
+                    result += nodes(bookmark.children, known: &known, open: open, bookmarked: bookmarked, depth: depth)
                     continue
                 }
                 let panes = flattened(bookmark.children).compactMap { pane in
-                    pane.url.flatMap { known.insert($0).inserted ? tab($0, pane.title, closed: false) : nil }
+                    pane.url.flatMap { known.insert(knownKey($0)).inserted ? tab($0, pane.title, closed: false) : nil }
                 }
                 guard panes.count >= 2 else { result += panes; continue }
                 let ids = panes.prefix(SplitLayout.maxPanes).map(\.id)
@@ -274,8 +255,8 @@ final class BrowserImporter {
                                                    children: Array(panes.prefix(ids.count)), splitLayout: layout)))
                 result += panes.dropFirst(ids.count)
             } else {
-                let inner = nodes(bookmark.children, known: &known, open: open, bookmarked: bookmarked, icons: icons, depth: depth + 1)
-                if depth >= SpaceTab.maxFolderDepth {
+                let inner = nodes(bookmark.children, known: &known, open: open, bookmarked: bookmarked, depth: depth + 1)
+                if depth >= LiloCore.maxFolderDepth {
                     result += inner
                 } else if !inner.isEmpty {
                     result.append(.folder(StoredFolder(id: UUID(), name: bookmark.title, color: bookmark.color ?? "#6d5ae6", isCollapsed: true, children: inner)))
@@ -285,22 +266,11 @@ final class BrowserImporter {
         return result
     }
 
+    /// A URL as a tab keeps it, percent-encoded: what `Sink.knownURLs` lists.
+    nonisolated private static func knownKey(_ url: String) -> String { URL(string: url)?.absoluteString ?? url }
+
     nonisolated private static func flattened(_ bookmarks: [ImportedBookmark]) -> [ImportedBookmark] {
         bookmarks.flatMap { $0.url == nil ? flattened($0.children) : [$0] }
-    }
-
-    nonisolated private static func urls(in tree: StoredSidebarTree?) -> Set<String> {
-        var urls = Set<String>()
-        func walk(_ nodes: [StoredSidebarNode]) {
-            for node in nodes {
-                switch node {
-                case let .tab(tab): [tab.url, tab.homeURL].compactMap { $0 }.forEach { urls.insert($0) }
-                case let .folder(folder): walk(folder.children)
-                }
-            }
-        }
-        if let tree { walk(tree.pinned); walk(tree.unpinned); walk(tree.bookmarked) }
-        return urls
     }
 
     nonisolated private static func count(_ nodes: [StoredSidebarNode]) -> Int {
@@ -308,27 +278,6 @@ final class BrowserImporter {
             if case let .folder(folder) = node { return total + count(folder.children) }
             return total + 1
         }
-    }
-
-    nonisolated private static func state(merging existing: SpaceTabState?, pinned: [StoredSidebarNode], unpinned: [StoredSidebarNode],
-                                          bookmarked: [StoredSidebarNode]) -> SpaceTabState {
-        var added = StoredSidebarTree(pinned: pinned, unpinned: unpinned, bookmarked: bookmarked)
-        // The section flags `appendTransferredNode` derives on the active space.
-        func mark(_ nodes: inout [StoredSidebarNode], pinned: Bool, bookmarked: Bool) {
-            for index in nodes.indices {
-                switch nodes[index] {
-                case var .tab(tab): tab.isPinned = pinned; tab.isBookmarked = bookmarked; nodes[index] = .tab(tab)
-                case var .folder(folder): mark(&folder.children, pinned: pinned, bookmarked: bookmarked); nodes[index] = .folder(folder)
-                }
-            }
-        }
-        mark(&added.pinned, pinned: true, bookmarked: false)
-        mark(&added.bookmarked, pinned: false, bookmarked: true)
-        var tree = existing?.tree ?? .empty
-        tree.pinned += added.pinned
-        tree.unpinned += added.unpinned
-        tree.bookmarked += added.bookmarked
-        return SpaceTabState(activeTabId: existing?.activeTabId, activationHistory: existing?.activationHistory ?? [], tree: tree)
     }
 
     nonisolated private static func httpCookie(_ cookie: ImportedCookie) -> HTTPCookie? {

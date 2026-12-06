@@ -96,11 +96,11 @@ extension MainWindowController {
 
     /// The folder's tabs in sidebar order, minus the subtree of a locked subfolder, which a copy must not reveal.
     private func folderTabIds(for folder: TabFolder) -> [UUID] {
-        guard let spaceTab = context.browserState.space(id: folder.spaceId)?.spaceTab else { return [] }
-        let hidden = spaceTab.lockedFolderIds(inFolder: folder.id)
-            .filter { tabManager.folder(id: $0)?.isLocked == true }
-            .reduce(into: Set<UUID>()) { $0.formUnion(spaceTab.tabIds(inFolder: $1)) }
-        return spaceTab.tabIds(inFolder: folder.id).filter { !hidden.contains($0) }
+        guard let sidebar = context.browserState.sidebar(of: folder.spaceId) else { return [] }
+        let hidden = sidebar.lockedFolderIds(inFolder: folder.id)
+            .filter { sidebar.folder(id: $0)?.isLocked == true }
+            .reduce(into: Set<UUID>()) { $0.formUnion(sidebar.tabIds(inFolder: $1)) }
+        return sidebar.tabIds(inFolder: folder.id).filter { !hidden.contains($0) }
     }
 
     // MARK: - Tab Context Menu
@@ -250,8 +250,8 @@ extension MainWindowController {
         let section: TabTreeItem.Section = tab.isPinned ? .pinned : .unpinned
         let folder = TabFolder(spaceId: spaceId, name: "New Folder".localized, color: "#5865f2")
         var parentFolderId: UUID?
-        if let groupId = tab.groupId, let spaceTab = context.browserState.space(id: spaceId)?.spaceTab,
-           spaceTab.folder(id: groupId)?.isSplit == false, spaceTab.canNestFolder(height: 1, in: groupId) {
+        if let groupId = tab.groupId, let sidebar = context.browserState.sidebar(of: spaceId),
+           sidebar.folder(id: groupId)?.isSplit == false, sidebar.canNestFolder(height: 1, in: groupId) {
             parentFolderId = groupId
         }
         let folderIndex = tabManager.sidebarTreeItems(forSpace: spaceId)
@@ -412,7 +412,7 @@ extension MainWindowController {
             self.applyContextMenuStateCommands([.setFolderCollapsed(spaceId: spaceId, folderId: uuid, isCollapsed: !folder.isCollapsed)])
         }
         menu.addItem("Edit Folder".localized, icon: .edit) { self.bridgeRouter.send(event: "editTabFolder", data: ["id": folderId]) }
-        if context.browserState.space(id: spaceId)?.spaceTab.canNestFolder(height: 1, in: uuid) == true {
+        if context.browserState.sidebar(of: spaceId)?.canNestFolder(height: 1, in: uuid) == true {
             menu.addItem("New Folder".localized, icon: .newFolder) { self.createSubfolder(in: folder) }
         }
         addCopyLinksItem(to: menu, title: "Copy All URLs", tabIds: folderTabIds(for: folder))
@@ -452,9 +452,9 @@ extension MainWindowController {
     /// `apply` runs the state command, so the bridge and the context menu share one path.
     @discardableResult
     func deleteFolderAndContent(_ folder: TabFolder, apply: (BrowserCommand) -> Bool) -> Bool {
-        let spaceTab = context.browserState.space(id: folder.spaceId)?.spaceTab
-        let tabCount = spaceTab?.tabIds(inFolder: folder.id).count ?? 0
-        let lockedIds = [folder.id] + (spaceTab?.lockedFolderIds(inFolder: folder.id) ?? [])
+        let sidebar = context.browserState.sidebar(of: folder.spaceId)
+        let tabCount = sidebar?.tabIds(inFolder: folder.id).count ?? 0
+        let lockedIds = [folder.id] + (sidebar?.lockedFolderIds(inFolder: folder.id) ?? [])
         guard confirmDeleteFolder(folder, tabs: folder.isSplit ? 0 : tabCount) else { return false }
         let command: BrowserCommand = folder.isSplit
             ? .deleteFolder(spaceId: folder.spaceId, folderId: folder.id)
@@ -480,9 +480,7 @@ extension MainWindowController {
     }
 
     func beginFolderLockSetup(_ folderId: UUID) {
-        bridgeRouter.send(event: "beginFolderLockSetup", data: [
-            "id": folderId.uuidString, "biometricsAvailable": FolderLockAuth.biometricsAvailable
-        ])
+        bridgeRouter.send(event: "beginFolderLockSetup", data: ["id": folderId.uuidString])
     }
 
     func changeFolderPassword(_ folder: TabFolder) async {
@@ -654,7 +652,9 @@ extension MainWindowController {
             self.switchToSpace(targetSpaceId)
             self.clearUnpinnedTabs(nil)
         }
-        if context.browserState.spaceTabState(forSpace: targetSpaceId)?.tree.unpinned.isEmpty != false { clear.action = nil }
+        if context.browserState.sidebar(of: targetSpaceId)?.projection.treeItems.contains(where: { $0.section == .unpinned }) != true {
+            clear.action = nil
+        }
         let restore = menu.addItem("Restore Closed Tab".localized, icon: .restoreClosedTab) { _ = self.restoreClosedTabStateFirst() }
         if context.recentlyClosed.recentEntries.isEmpty { restore.action = nil }
         if context.settingsStore?.agentsSpaceIds.contains(targetSpaceId) == true, !context.agentControl.sessions.isEmpty {

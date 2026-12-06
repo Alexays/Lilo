@@ -27,7 +27,6 @@ enum TabBridgeField: String, CaseIterable {
 	case hasPopup = "hasPopup"
 	case spaceId = "spaceId"
 	case groupId = "groupId"
-	case faviconDataURL = "faviconDataURL"
 	case faviconDominantColor = "faviconDominantColor"
 	case pageColor = "pageColor"
 	case hasNavigationError = "hasNavigationError"
@@ -58,12 +57,23 @@ enum TabBridgeField: String, CaseIterable {
 	case awaitingInputSince = "awaitingInputSince"
 // swiftlint:enable redundant_string_enum_value
 
-	/// Fields excluded from runtime patches (progress/loading/nav-flag ticks).
-	/// Full snapshots and sidebarChanged upserts still carry these.
-	static let runtimeExcluded: Set<TabBridgeField> = [
+	/// lilo-core's fields: the app's runtime patches leave them out.
+	static let durable: Set<TabBridgeField> = [
+			.id,
+			.url,
+			.title,
 			.customTitle,
-			.faviconDataURL,
+			.homeTitle,
+			.isPinned,
+			.neverSleep,
+			.isBookmarked,
+			.isClosed,
+			.spaceId,
+			.groupId,
 			.faviconDominantColor,
+			.pageColor,
+			.kind,
+			.cwd,
 			.agentId
 	]
 }

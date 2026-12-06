@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import StatusBanner from "../banners/StatusBanner.svelte";
   import { formatByteSize } from "../../lib/format";
   import { getFormatLocale, getLocale, t } from "../../lib/i18n/state.svelte";
@@ -209,7 +210,7 @@
               aria-label={t("processManager.focus")}
               onclick={() => processManagerActions.focusTab(usage.tab.id, usage.tab.spaceId)}
             ></button>
-            <SiteFavicon src={sidebarTab?.faviconDataURL} {title} url={usage.tab.url} size={16} />
+            <SiteFavicon src={faviconOf(sidebarTab)} {title} url={usage.tab.url} size={16} />
             <span class="name">{title}</span>
             {#if usage.unresponsive}
               <UiBadge tone="attention">{t("processManager.unresponsive")}</UiBadge>
@@ -255,7 +256,7 @@
             use:tooltip={t("processManager.wake")}
             onclick={() => processManagerActions.focusTab(tab.id, spaceId)}
           ></button>
-          <SiteFavicon src={tab.faviconDataURL} {title} url={tab.url} size={16} asleep />
+          <SiteFavicon src={faviconOf(tab)} {title} url={tab.url} size={16} asleep />
           <span class="name asleep">{title}</span>
           {#if hostOf(tab.url)}<span class="detail">{hostOf(tab.url)}</span>{/if}
         </span>

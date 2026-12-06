@@ -2,14 +2,15 @@ import Foundation
 import OSLog
 import WebKit
 
+/// The runtime of every space (engines, extension adapters, saved page states) and the tab commands, which lilo-core
+/// of the space's profile keeps: tabs, folders and sidebars are read from it, never mirrored here.
 @MainActor
 final class BrowserStateStore {
     private static let logger = Logger(liloCategory: "lifecycle")
 
     @MainActor
     struct SpaceSnapshot {
-        var spaceTab: SpaceTab
-        var engines: [UUID: WKWebViewTab]
+        var engines: [UUID: WKWebViewTab] = [:]
         var tabAdapters: [UUID: TabExtensionAdapter] = [:]
         var interactionStates: [UUID: Any] = [:]
         /// When `applyEngineDiscard` stashed each blob; bounds `interactionStates` oldest-first.
@@ -17,22 +18,14 @@ final class BrowserStateStore {
         var restoringTabIds: [UUID: Date] = [:]
         var lastAccessedAt: Date = Date()
 
-        /// Per-tab lifecycle classification (active/loadedHidden/frozen/restoring/discarded) for this
-        /// space's projected `tabs`. Shared prelude used by both the lifecycle-diagnostics and the
-        /// process-snapshot builders, which each fold the result differently.
-        func lifecycleByTabId(
-            spaceId: UUID,
-            visibleSpaceIds: Set<UUID>,
-            tabs: [Tab]
-        ) -> [UUID: TabLifecycleCoordinator.LifecycleState] {
-            let lifecycleActiveTabId = visibleSpaceIds.contains(spaceId) ? spaceTab.state.activeTabId : nil
-            // lifecycleStates is a pure classification projection: it reads none of the coordinator's
-            // preset-derived fields, so the preset is irrelevant here. .default names LifecyclePolicyConfig
-            // as the source of truth instead of relying on the struct's own literal defaults.
-            return TabLifecycleCoordinator(config: .default).lifecycleStates(
+        /// Per-tab lifecycle classification (active/loadedHidden/frozen/restoring/discarded) of `tabs`, shared by the
+        /// lifecycle-diagnostics and the process-snapshot builders, which each fold the result differently.
+        func lifecycleByTabId(tabs: [Tab], activeTabId: UUID?) -> [UUID: TabLifecycleCoordinator.LifecycleState] {
+            // A pure classification: it reads none of the coordinator's preset-derived fields.
+            TabLifecycleCoordinator(config: .default).lifecycleStates(
                 tabs: tabs,
                 availableEngineIds: Set(engines.keys),
-                activeTabId: lifecycleActiveTabId,
+                activeTabId: activeTabId,
                 restoringTabIds: restoringTabIds,
                 frozenTabIds: Set(engines.filter { $0.value.isFrozen }.map(\.key))
             )
@@ -40,7 +33,17 @@ final class BrowserStateStore {
     }
 
     private var spaces: [UUID: SpaceSnapshot] = [:]
-    /// Told of every change to a space's folders, whichever command made it, with the folders before and after.
+    /// Bumped by each command that changed a space's tabs or folders: what caches of its tab order key on.
+    var structureVersions: [UUID: UInt64] = [:]
+
+    func structureVersion(of spaceId: UUID) -> UInt64 { structureVersions[spaceId] ?? 0 }
+    /// The lilo-core keeping a space's tabs: its profile's, private spaces included. Nil while the profile is not loaded.
+    var core: (_ spaceId: UUID) -> LiloCore? = { _ in nil }
+    /// Every loaded profile's lilo-core.
+    var cores: () -> [LiloCore] = { [] }
+    /// Whether someone hears the folder changes of a space: only then are its folders read before a command.
+    var observesFolders: (_ spaceId: UUID) -> Bool = { _ in false }
+    /// Told of every change to an observed space's folders, whichever command made it.
     var onFoldersChanged: ((_ spaceId: UUID, _ old: [TabFolder], _ new: [TabFolder]) -> Void)?
     /// Spaces some window shows. Their runtime is live, so hidden-space trims never touch them.
     private(set) var visibleSpaceIds: Set<UUID> = []
@@ -84,423 +87,237 @@ final class BrowserStateStore {
         spaces[id]
     }
 
-    func persistableSpaceTabStates() -> [(spaceId: UUID, state: SpaceTabState)] {
-        spaces.map { spaceId, snapshot in
-            (spaceId: spaceId, state: snapshot.spaceTab.state)
+    // MARK: - Reads
+
+    /// The space's sidebar as lilo-core keeps it, the active tab being `window`'s.
+    func sidebar(of spaceId: UUID, window: Int? = nil) -> LiloCore.Sidebar? {
+        core(spaceId)?.sidebar(of: spaceId, window: window)
+    }
+
+    /// The space's tabs in sidebar order, runtime applied.
+    func tabs(inSpace spaceId: UUID) -> [Tab] {
+        (core(spaceId)?.tabs(inSpace: spaceId) ?? []).map(runtimeOverlay.applied(to:))
+    }
+
+    /// Each space's tabs with an engine or a restore under way, in sidebar order, and the tab last activated there: all the
+    /// lifecycle weighs, read in one call per profile.
+    private func engineTabs(inSpaces spaceIds: some Sequence<UUID>) -> [UUID: (tabs: [Tab], lastActive: UUID?)] {
+        var byCore: [ObjectIdentifier: (core: LiloCore, spaces: [UUID], tabs: Set<UUID>)] = [:]
+        for spaceId in spaceIds {
+            guard let snapshot = spaces[spaceId], let core = core(spaceId) else { continue }
+            byCore[ObjectIdentifier(core), default: (core, [], [])].spaces.append(spaceId)
+            byCore[ObjectIdentifier(core)]?.tabs.formUnion(snapshot.engines.keys)
+            byCore[ObjectIdentifier(core)]?.tabs.formUnion(snapshot.restoringTabIds.keys)
         }
-    }
-
-    /// Memoized projections per space, keyed by structureToken, contentRevision (content-only updates keep the token) and overlay version
-    /// (runtime ticks change only that), so reads between durable mutations skip the tree walk and Tab-copy pass.
-    private struct ProjectionCacheEntry {
-        var token: UUID
-        var contentRevision: UInt64
-        var overlayVersion: UInt64
-        var structural: SpaceTabProjection
-        var applied: SpaceTabProjection
-    }
-
-    private var projectionCache: [UUID: ProjectionCacheEntry] = [:]
-
-    private func cachedProjections(for snapshot: SpaceSnapshot) -> (structural: SpaceTabProjection, applied: SpaceTabProjection) {
-        let spaceId = snapshot.spaceTab.spaceId
-        let token = snapshot.spaceTab.structureToken
-        let contentRevision = snapshot.spaceTab.contentRevision
-        let overlayVersion = runtimeOverlay.version
-        let structural: SpaceTabProjection
-        if let cached = projectionCache[spaceId], cached.token == token, cached.contentRevision == contentRevision {
-            if cached.overlayVersion == overlayVersion { return (cached.structural, cached.applied) }
-            structural = cached.structural
-        } else {
-            structural = snapshot.spaceTab.state.projectedSidebar(spaceId: spaceId)
+        var bySpace: [UUID: (tabs: [Tab], lastActive: UUID?)] = [:]
+        for (core, spaces, tabs) in byCore.values {
+            for (spaceId, read) in core.engineTabs(inSpaces: spaces, only: tabs) {
+                bySpace[spaceId] = (read.tabs.map(runtimeOverlay.applied(to:)), read.lastActive)
+            }
         }
-        var applied = structural
-        applied.tabs = applied.tabs.map { runtimeOverlay.applied(to: $0) }
-        projectionCache[spaceId] = ProjectionCacheEntry(
-            token: token,
-            contentRevision: contentRevision,
-            overlayVersion: overlayVersion,
-            structural: structural,
-            applied: applied
-        )
-        return (structural, applied)
+        return bySpace
     }
 
-    func projectedSidebar(from snapshot: SpaceSnapshot) -> SpaceTabProjection {
-        cachedProjections(for: snapshot).applied
+    /// A tab and its space as lilo-core keeps it, runtime not applied: the caller owns the overlay.
+    func durableTab(for id: UUID) -> (spaceId: UUID, tab: Tab)? {
+        for core in cores() {
+            if let tab = core.tab(id), let spaceId = tab.spaceId { return (spaceId, tab) }
+        }
+        return nil
     }
 
-    /// Structural projection for a space (no runtime overlay), through the memo cache.
-    func structuralProjection(forSpace spaceId: UUID) -> SpaceTabProjection? {
-        spaces[spaceId].map { cachedProjections(for: $0).structural }
+    func owningSpaceId(forTab id: UUID) -> UUID? {
+        durableTab(for: id)?.spaceId
     }
 
-    func browserSpaceChange(spaceId: UUID) -> BrowserSpaceChange? {
-        spaces[spaceId].map { browserSpaceChange(spaceId: spaceId, from: $0) }
+    func space(_ spaceId: UUID, contains id: UUID) -> Bool {
+        core(spaceId)?.tab(id)?.spaceId == spaceId
     }
 
-    private func browserSpaceChange(
-        spaceId: UUID,
-        from snapshot: SpaceSnapshot,
-        previousProjection: SpaceTabProjection? = nil,
-        previousActiveTabId: UUID? = nil
-    ) -> BrowserSpaceChange {
-        BrowserSpaceChange(
-            spaceId: spaceId,
-            state: snapshot.spaceTab.state,
-            projection: projectedSidebar(from: snapshot),
-            previousProjection: previousProjection,
-            previousActiveTabId: previousActiveTabId
-        )
+    /// Every tab of every loaded profile.
+    func allTabIds() -> Set<UUID> {
+        Set(cores().flatMap { $0.tabs(inSpace: nil) }.map(\.id))
     }
 
     func storeSpace(id: UUID, snapshot: SpaceSnapshot) {
-        spaces[id] = tokenPreservingNormalizedSnapshot(snapshot, spaceId: id)
+        spaces[id] = snapshot
     }
 
-    func storeActiveSpace(id: UUID, snapshot: SpaceSnapshot) {
+    /// Folds the visible space's live runtime into the store's snapshot.
+    func syncActiveSpaceRuntime(id: UUID, runtime: TabRuntimeSnapshot) {
         visibleSpaceIds.insert(id)
-        storeSpace(id: id, snapshot: snapshot)
-    }
-
-    /// Folds the visible space's live runtime into the store's snapshot: only the active tab and runtime maps can differ, so patching
-    /// in place keeps the SpaceTab (token, revisions, index) intact. False when the store does not own the space yet.
-    func syncActiveSpaceRuntime(id: UUID, activeTabId: UUID?, runtime: TabRuntimeSnapshot) -> Bool {
-        guard var snapshot = spaces[id] else { return false }
-        visibleSpaceIds.insert(id)
-        let tabIds = snapshot.spaceTab.index.tabIds
-        snapshot.engines = runtime.engines.filter { tabIds.contains($0.key) }
-        snapshot.tabAdapters = runtime.tabAdapters.filter { tabIds.contains($0.key) }
-        snapshot.interactionStates = runtime.savedInteractionStates.filter { tabIds.contains($0.key) }
+        var snapshot = spaces[id] ?? SpaceSnapshot()
+        snapshot.engines = runtime.engines
+        snapshot.tabAdapters = runtime.tabAdapters
+        snapshot.interactionStates = runtime.savedInteractionStates
         snapshot.interactionStateStashedAt = snapshot.interactionStateStashedAt.filter { snapshot.interactionStates[$0.key] != nil }
-        snapshot.restoringTabIds = runtime.restoringTabIds.filter { tabIds.contains($0.key) }
-        if let activeTabId, activeTabId != snapshot.spaceTab.state.activeTabId,
-           snapshot.spaceTab.tab(id: activeTabId)?.isClosed == false {
-            snapshot.spaceTab.activateTab(activeTabId)
-        }
+        snapshot.restoringTabIds = runtime.restoringTabIds
         snapshot.lastAccessedAt = Date()
         spaces[id] = snapshot
-        return true
     }
 
-    /// `normalizedSnapshot`, but if the incoming SpaceTab's state is byte-identical to the one we
-    /// already own for this space, keep the existing SpaceTab so its `structureToken` survives, and
-    /// with it the projection memo-cache, when a caller re-imports an unchanged state.
-    private func tokenPreservingNormalizedSnapshot(_ snapshot: SpaceSnapshot, spaceId: UUID) -> SpaceSnapshot {
-        let normalized = normalizedSnapshot(snapshot, spaceId: spaceId)
-        guard let existing = spaces[spaceId],
-              existing.spaceTab.spaceId == spaceId,
-              existing.spaceTab.state == normalized.spaceTab.state else {
-            return normalized
-        }
-        var preserved = normalized
-        preserved.spaceTab = existing.spaceTab
-        return preserved
-    }
+    // MARK: - Commands
 
+    /// Runs `command` in the space's lilo-core for the window numbered `window`; each window showing a space it touched
+    /// hears its sidebar patch before this returns. The tabs gone for good leave the runtime here.
     @discardableResult
-    func mutate(_ command: BrowserCommand) throws -> BrowserChangeSet {
-        // Moving a tab out of a locked folder would reveal it without the password; closing it would destroy it.
-        if let (spaceId, tabIds) = Self.tabsMoved(by: command), let spaceTab = spaces[spaceId]?.spaceTab,
-           let tabId = tabIds.first(where: { spaceTab.protectingFolder(of: $0)?.isLocked == true }) {
-            throw BrowserMutationError.lockedTab(tabId)
-        }
-        switch command {
-        case let .activateTab(spaceId, tabId):
-            guard let snapshot = spaces[spaceId] else { throw BrowserMutationError.missingSpace(spaceId) }
-            guard let tab = snapshot.spaceTab.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-            if tab.isClosed {
-                guard tab.isPinned || tab.isBookmarked else { throw BrowserMutationError.closedTab(tabId) }
-            }
-            let previousTabId = snapshot.spaceTab.state.activeTabId
-            let result = try mutateSpaceTab(spaceId: spaceId) { session in
-                session.activateTab(tabId)
-            }
-            noteTabActivated(tabId, leaving: previousTabId)
-            return result
-        case let .createTab(spaceId, tab, activate):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                session.createTab(tab, activate: activate)
-            }
-        case let .closeTab(spaceId, tabId):
-            guard let snapshot = spaces[spaceId] else { throw BrowserMutationError.missingSpace(spaceId) }
-            let session = snapshot.spaceTab
-            guard let tab = session.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-            guard !tab.isClosed else { throw BrowserMutationError.closedTab(tabId) }
-            // Drop the overlay inside the mutation, not after: the change set projects it onto the upserted tab, so a tab closed mid-load
-            // would ship `isLoading: true` as its last word, leaving a pinned or bookmarked row's spinner spinning forever.
-            runtimeOverlay.removeRuntimeState(for: tabId)
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                session.closeTab(tabId)
-            }
-        case let .setPinned(spaceId, tabId, isPinned):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard let tab = session.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-                guard !tab.isClosed || !isPinned else { return }
-                session.setPinned(tabId, pinned: isPinned)
-            }
-        case let .setBookmarked(spaceId, tabId, isBookmarked):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard let tab = session.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-                guard !tab.isClosed || !isBookmarked else { return }
-                session.setBookmarked(tabId, bookmarked: isBookmarked)
-            }
-        case let .setTabHomeURL(spaceId, tabId, url):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard let tab = session.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-                guard !tab.isClosed else { throw BrowserMutationError.closedTab(tabId) }
-                session.setTabHomeURL(tabId, url: url)
-            }
-        case let .setNeverSleep(spaceId, tabId, neverSleep):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard session.tab(id: tabId) != nil else { throw BrowserMutationError.missingTab(tabId) }
-                session.setNeverSleep(tabId, neverSleep)
-            }
-        case let .renameTab(spaceId, tabId, title):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard let tab = session.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-                guard tab.isPinned || tab.isBookmarked else { return }
-                session.renameTab(tabId, title: title)
-            }
-        case let .createFolder(spaceId, folder, section, parentFolderId):
-            guard section != .bookmarked else { return try unchanged(spaceId: spaceId) }
-            if let parentFolderId {
-                guard let snapshot = spaces[spaceId] else { throw BrowserMutationError.missingSpace(spaceId) }
-                guard snapshot.spaceTab.folder(id: parentFolderId)?.isSplit == false else { return try unchanged(spaceId: spaceId) }
-            }
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                session.createFolder(folder, section: section, parentFolderId: parentFolderId)
-            }
-        case let .updateFolder(spaceId, folderId, name, color, isCollapsed):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard session.folder(id: folderId) != nil else { throw BrowserMutationError.missingFolder(folderId) }
-                session.updateFolder(folderId, name: name, color: color, isCollapsed: isCollapsed)
-            }
-        case let .setFolderCollapsed(spaceId, folderId, isCollapsed):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard session.folder(id: folderId) != nil else { throw BrowserMutationError.missingFolder(folderId) }
-                session.setFolderCollapsed(folderId, collapsed: isCollapsed)
-            }
-        case let .setFolderLock(spaceId, folderId, lock):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard session.folder(id: folderId) != nil else { throw BrowserMutationError.missingFolder(folderId) }
-                session.setFolderLock(folderId, lock: lock)
-            }
-        case let .setFolderAllowsBiometrics(spaceId, folderId, allowsBiometrics):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard session.folder(id: folderId)?.lock != nil else { throw BrowserMutationError.missingFolder(folderId) }
-                session.setFolderAllowsBiometrics(folderId, allowsBiometrics: allowsBiometrics)
-            }
-        case let .setFolderUnlocked(spaceId, folderId, isUnlocked):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard session.folder(id: folderId) != nil else { throw BrowserMutationError.missingFolder(folderId) }
-                session.setFolderUnlocked(folderId, unlocked: isUnlocked)
-            }
-        case let .deleteFolder(spaceId, folderId):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard session.folder(id: folderId) != nil else { throw BrowserMutationError.missingFolder(folderId) }
-                session.deleteFolder(folderId)
-            }
-        case let .deleteFolderWithTabs(spaceId, folderId):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard session.removeFolder(folderId) != nil else { throw BrowserMutationError.missingFolder(folderId) }
-            }
-        case let .moveTabToSpace(tabId, sourceSpaceId, targetSpaceId, allowsPinnedTabs):
-            return try moveNodeToSpace(kind: .tab, itemId: tabId, sourceSpaceId: sourceSpaceId, targetSpaceId: targetSpaceId, allowsPinnedTabs: allowsPinnedTabs)
-        case let .moveFolderToSpace(folderId, sourceSpaceId, targetSpaceId, allowsPinnedTabs):
-            return try moveNodeToSpace(kind: .folder, itemId: folderId, sourceSpaceId: sourceSpaceId, targetSpaceId: targetSpaceId, allowsPinnedTabs: allowsPinnedTabs)
-        case let .moveTabToBookmarked(spaceId, tabId, insert):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard let tab = session.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-                guard !tab.isClosed || tab.isPinned || tab.isBookmarked else { throw BrowserMutationError.closedTab(tabId) }
-                session.moveTabToBookmarked(tabId, insert: insert)
-            }
-        case let .groupTabs(spaceId, sourceTabId, targetTabId):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard let sourceTab = session.tab(id: sourceTabId) else { throw BrowserMutationError.missingTab(sourceTabId) }
-                guard let targetTab = session.tab(id: targetTabId) else { throw BrowserMutationError.missingTab(targetTabId) }
-                guard !sourceTab.isClosed else { throw BrowserMutationError.closedTab(sourceTabId) }
-                guard !targetTab.isClosed else { throw BrowserMutationError.closedTab(targetTabId) }
-                session.groupTabs(sourceTabId: sourceTabId, targetTabId: targetTabId)
-            }
-        case let .setSplitLayout(spaceId, folderId, layout):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                // Only rearranges: panes join and leave through splitTabs and replaceSplitPane.
-                guard let current = session.folder(id: folderId)?.splitLayout,
-                      Set(current.paneIds) == Set(layout.paneIds) else { throw BrowserMutationError.missingFolder(folderId) }
-                session.setSplitLayout(folderId, layout: layout)
-            }
-        case let .splitTabs(spaceId, tabId, targetTabId, vertical, before):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard let tab = session.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-                guard let target = session.tab(id: targetTabId) else { throw BrowserMutationError.missingTab(targetTabId) }
-                guard !tab.isClosed else { throw BrowserMutationError.closedTab(tabId) }
-                guard !target.isClosed else { throw BrowserMutationError.closedTab(targetTabId) }
-                session.splitTab(tabId, at: targetTabId, vertical: vertical, before: before)
-            }
-        case let .replaceSplitPane(spaceId, targetTabId, tabId):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard let tab = session.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-                guard session.tab(id: targetTabId) != nil else { throw BrowserMutationError.missingTab(targetTabId) }
-                guard !tab.isClosed else { throw BrowserMutationError.closedTab(tabId) }
-                session.replaceSplitPane(targetTabId, with: tabId)
-            }
-        case let .unsplitTab(spaceId, tabId):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                guard let tab = session.tab(id: tabId) else { throw BrowserMutationError.missingTab(tabId) }
-                guard !tab.isClosed else { throw BrowserMutationError.closedTab(tabId) }
-                session.unsplitTab(tabId)
-            }
-        case let .importSidebarNodes(spaceId, nodes, section):
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                session.appendImportedNodes(nodes, section: section)
-            }
-        case let .moveSidebarItem(spaceId, kind, itemId, parentFolderId, section, insert):
-            guard let snapshot = spaces[spaceId] else { throw BrowserMutationError.missingSpace(spaceId) }
-            guard canMoveSidebarItem(kind: kind, itemId: itemId, parentFolderId: parentFolderId, section: section, spaceTab: snapshot.spaceTab) else { return try unchanged(spaceId: spaceId) }
-            return try mutateSpaceTab(spaceId: spaceId) { session in
-                session.moveNode(itemId, toFolder: parentFolderId, section: section, insert: insert)
-            }
-        }
-    }
-
-    private func mutateSpaceTab(
-        spaceId: UUID,
-        mutate: (inout SpaceTab) throws -> Void
-    ) throws -> BrowserChangeSet {
+    func mutate(_ command: BrowserCommand, window: Int = 0) throws -> BrowserChangeSet {
         let interval = PerfSignposts.browserState.beginInterval("mutate")
         defer { PerfSignposts.browserState.endInterval("mutate", interval) }
-        guard var snapshot = spaces[spaceId] else {
-            throw BrowserMutationError.missingSpace(spaceId)
-        }
-        // Pre-mutation capture for the mechanical diff (structural part is a memo-cache hit).
-        let previousProjection = projectedSidebar(from: snapshot)
-        let previousActiveTabId = snapshot.spaceTab.state.activeTabId
-        var session = snapshot.spaceTab
-
-        try mutate(&session)
-        snapshot.spaceTab = session
-        // A closed tab's engine leaves the runtime after this mutation, but the copy here would hold it
-        // (and its live page) until the next sync, which can be minutes away.
-        for tabId in snapshot.engines.keys where session.storedTab(tabId)?.isClosed != false {
-            snapshot.engines.removeValue(forKey: tabId)
-            snapshot.tabAdapters.removeValue(forKey: tabId)
-            snapshot.restoringTabIds.removeValue(forKey: tabId)
-        }
-
-        let updatedState = browserSpaceChange(
-            spaceId: spaceId,
-            from: snapshot,
-            previousProjection: previousProjection,
-            previousActiveTabId: previousActiveTabId
-        )
-        snapshot.lastAccessedAt = Date()
-        spaces[spaceId] = snapshot
-        if let onFoldersChanged, updatedState.projection.folders != previousProjection.folders {
-            onFoldersChanged(spaceId, previousProjection.folders, updatedState.projection.folders)
-        }
-
-        return BrowserChangeSet(
-            spaceId: spaceId,
-            stateChanges: [updatedState]
-        )
-    }
-
-    private func canMoveSidebarItem(
-        kind: TabTreeItem.Kind,
-        itemId: UUID,
-        parentFolderId: UUID?,
-        section: TabTreeItem.Section,
-        spaceTab: SpaceTab
-    ) -> Bool {
-        guard spaceTab.containsNode(id: itemId) else { return false }
-
-        switch kind {
-        case .tab:
-            guard spaceTab.tab(id: itemId) != nil else { return false }
-        case .folder:
-            // A split stays at the root: its panes tile the page from there.
-            guard let folder = spaceTab.folder(id: itemId), section != .bookmarked,
-                  parentFolderId == nil || !folder.isSplit else { return false }
-        }
-
-        if let parentFolderId {
-            guard let parent = spaceTab.folder(id: parentFolderId),
-                  spaceTab.section(of: parentFolderId) == section else {
+        let spaceId = command.spaceId
+        guard let core = core(spaceId) else { throw BrowserMutationError.missingSpace(spaceId) }
+        var touched = [spaceId]
+        if case let .moveTabToSpace(_, _, target, _) = command { touched.append(target) }
+        if case let .moveFolderToSpace(_, _, target, _) = command { touched.append(target) }
+        let foldersBefore = command.changesFolders
+            ? touched.filter(observesFolders).map { ($0, sidebar(of: $0)?.projection.folders ?? []) } : []
+        let changes: TabChanges
+        switch command {
+        case let .moveTabToSpace(id, sourceSpaceId, targetSpaceId, allowsPinnedTabs),
+             let .moveFolderToSpace(id, sourceSpaceId, targetSpaceId, allowsPinnedTabs):
+            changes = try moveToSpace(id, from: sourceSpaceId, to: targetSpaceId, allowsPinnedTabs: allowsPinnedTabs, isTab: {
+                if case .moveTabToSpace = command { return true }
                 return false
+            }())
+        default:
+            let (action, payload) = Self.action(for: command, window: window)
+            changes = try core.tabs(action, payload)
+        }
+        forget(changes.forget)
+        // A closed tab's page is gone, whether its row stays or leaves: it reopens without the runtime it had.
+        if changes.closed || changes.reply.range(of: Self.closedField) != nil {
+            runtimeOverlay.retainRuntimeStates(validTabIds: Set(cores().flatMap { core in
+                ((try? core.handle("tabs.list", ["open": true, "fields": [String]()]))
+                    .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]] ?? [])
+                    .compactMap { ($0["id"] as? String).flatMap(UUID.init(uuidString:)) }
+            }))
+        }
+        for id in changes.spaces { structureVersions[id, default: 0] &+= 1 }
+        for (id, old) in foldersBefore where changes.spaces.contains(id) {
+            onFoldersChanged?(id, old, sidebar(of: id)?.projection.folders ?? [])
+        }
+        return BrowserChangeSet(spaceId: spaceId, changes: changes)
+    }
+
+    private static let closedField = Data(#""isClosed":true"#.utf8)
+
+    /// The lilo-core action and payload of a command run in one space.
+    private static func action(for command: BrowserCommand, window: Int) -> (String, [String: Any]) {
+        func insert(_ position: SidebarInsertPosition, into payload: inout [String: Any]) {
+            switch position {
+            case let .index(index):
+                payload["index"] = index
+            case let .anchored(fallbackIndex, before, after):
+                payload["fallbackIndex"] = fallbackIndex
+                payload["insertBeforeId"] = before?.uuidString
+                payload["insertAfterId"] = after?.uuidString
             }
-            // A split only reorders its own two panes; anything else dropped in would dissolve it.
-            if parent.isSplit, spaceTab.tab(id: itemId)?.groupId != parentFolderId { return false }
         }
-
-        return true
+        switch command {
+        case let .createTab(spaceId, tab, activate):
+            return ("tabs.create", ["space": spaceId.uuidString, "window": window, "activate": activate, "tab": tab.coreFields])
+        case let .activateTab(spaceId, tabId):
+            return ("tabs.activate", ["window": window, "space": spaceId.uuidString, "tab": tabId.uuidString])
+        case let .closeTab(_, tabId):
+            return ("tabs.close", ["tab": tabId.uuidString, "record": true])
+        case let .setPinned(_, tabId, isPinned):
+            return ("tabs.pin", ["tab": tabId.uuidString, "pinned": isPinned])
+        case let .setBookmarked(_, tabId, isBookmarked):
+            return ("tabs.bookmark", ["tab": tabId.uuidString, "bookmarked": isBookmarked])
+        case let .setTabHomeURL(_, tabId, url):
+            return ("tabs.setHome", ["tab": tabId.uuidString, "url": url?.absoluteString ?? NSNull()])
+        case let .setNeverSleep(_, tabId, neverSleep):
+            return ("tabs.neverSleep", ["tab": tabId.uuidString, "neverSleep": neverSleep])
+        case let .renameTab(_, tabId, title):
+            return ("tabs.rename", ["tab": tabId.uuidString, "title": title ?? NSNull()])
+        case let .createFolder(spaceId, folder, section, parentFolderId):
+            return ("folders.create", ["space": spaceId.uuidString, "folder": folder.coreFields, "section": section.rawValue,
+                                       "parentFolderId": parentFolderId?.uuidString ?? NSNull()])
+        case let .updateFolder(_, folderId, name, color, isCollapsed):
+            var payload: [String: Any] = ["folder": folderId.uuidString]
+            payload["name"] = name
+            payload["color"] = color
+            payload["isCollapsed"] = isCollapsed
+            return ("folders.update", payload)
+        case let .setFolderCollapsed(_, folderId, isCollapsed):
+            return ("folders.update", ["folder": folderId.uuidString, "isCollapsed": isCollapsed])
+        case let .setFolderLock(_, folderId, lock):
+            return ("folders.update", ["folder": folderId.uuidString,
+                                       "lock": lock.map { ["allowsBiometrics": $0.allowsBiometrics] as Any } ?? NSNull()])
+        case let .setFolderAllowsBiometrics(_, folderId, allowsBiometrics):
+            return ("folders.update", ["folder": folderId.uuidString, "allowsBiometrics": allowsBiometrics])
+        case let .setFolderUnlocked(_, folderId, isUnlocked):
+            return ("folders.update", ["folder": folderId.uuidString, "isUnlocked": isUnlocked])
+        case let .deleteFolder(_, folderId):
+            return ("folders.delete", ["folder": folderId.uuidString])
+        case let .deleteFolderWithTabs(_, folderId):
+            return ("folders.delete", ["folder": folderId.uuidString, "withTabs": true])
+        case let .moveTabToBookmarked(_, tabId, position):
+            var payload: [String: Any] = ["tab": tabId.uuidString]
+            insert(position, into: &payload)
+            return ("tabs.moveToBookmarked", payload)
+        case let .groupTabs(_, sourceTabId, targetTabId):
+            return ("tabs.group", ["source": sourceTabId.uuidString, "target": targetTabId.uuidString, "folderId": UUID().uuidString,
+                                   "folderName": "New Folder".localized, "folderColor": "#5865f2"])
+        case let .setSplitLayout(_, folderId, layout):
+            return ("folders.layout", ["folder": folderId.uuidString, "layout": layout.coreFields])
+        case let .splitTabs(_, tabId, targetTabId, vertical, before):
+            return ("tabs.split", ["tab": tabId.uuidString, "target": targetTabId.uuidString, "vertical": vertical, "before": before,
+                                   "folderId": UUID().uuidString])
+        case let .replaceSplitPane(_, targetTabId, tabId):
+            return ("tabs.replacePane", ["target": targetTabId.uuidString, "tab": tabId.uuidString])
+        case let .unsplitTab(_, tabId):
+            return ("tabs.unsplit", ["tab": tabId.uuidString])
+        case let .importSidebarNodes(spaceId, nodes, section):
+            return ("tabs.import", ["space": spaceId.uuidString, "section": section.rawValue, "nodes": nodes.map(\.coreFields)])
+        case let .moveSidebarItem(_, _, itemId, parentFolderId, section, position):
+            var payload: [String: Any] = ["id": itemId.uuidString, "section": section.rawValue,
+                                          "parentFolderId": parentFolderId?.uuidString ?? NSNull()]
+            insert(position, into: &payload)
+            return ("tabs.move", payload)
+        case .moveTabToSpace, .moveFolderToSpace:
+            preconditionFailure("a move to another space runs in two cores")
+        }
     }
 
-    private func moveNodeToSpace(
-        kind: TabTreeItem.Kind,
-        itemId: UUID,
-        sourceSpaceId: UUID,
-        targetSpaceId: UUID,
-        allowsPinnedTabs: Bool
-    ) throws -> BrowserChangeSet {
-        guard sourceSpaceId != targetSpaceId else { return try unchanged(spaceId: sourceSpaceId) }
-        guard var sourceSnapshot = spaces[sourceSpaceId] else { throw BrowserMutationError.missingSpace(sourceSpaceId) }
-        guard var targetSnapshot = spaces[targetSpaceId] else { throw BrowserMutationError.missingSpace(targetSpaceId) }
-
-        let sourceSection: TabTreeItem.Section
-        let node: StoredSidebarNode
-        let preservesBookmark: Bool
-        switch kind {
-        case .tab:
-            guard let tab = sourceSnapshot.spaceTab.tab(id: itemId) else { throw BrowserMutationError.missingTab(itemId) }
-            guard !tab.isClosed else { throw BrowserMutationError.closedTab(itemId) }
-            sourceSection = sourceSnapshot.spaceTab.section(of: itemId) ?? (tab.isBookmarked ? .bookmarked : (tab.isPinned ? .pinned : .unpinned))
-            guard let removed = sourceSnapshot.spaceTab.removeTabForTransfer(itemId) else { throw BrowserMutationError.missingTab(itemId) }
-            node = removed
-            preservesBookmark = true
-        case .folder:
-            guard sourceSnapshot.spaceTab.folder(id: itemId) != nil else { throw BrowserMutationError.missingFolder(itemId) }
-            sourceSection = sourceSnapshot.spaceTab.section(of: itemId) ?? .unpinned
-            guard let removed = sourceSnapshot.spaceTab.removeFolder(itemId) else { throw BrowserMutationError.missingFolder(itemId) }
-            node = removed
-            preservesBookmark = false
+    /// Within one profile one action moves the node; across two, the target adopts the source's copy, then the source
+    /// lets it go: both halves are idempotent, so a failure in between repeats cleanly.
+    private func moveToSpace(_ id: UUID, from sourceSpaceId: UUID, to targetSpaceId: UUID, allowsPinnedTabs: Bool, isTab: Bool) throws -> TabChanges {
+        guard sourceSpaceId != targetSpaceId else { return TabChanges() }
+        guard let source = core(sourceSpaceId) else { throw BrowserMutationError.missingSpace(sourceSpaceId) }
+        guard let target = core(targetSpaceId) else { throw BrowserMutationError.missingSpace(targetSpaceId) }
+        guard source !== target else {
+            return try source.tabs("tabs.moveToSpace", ["id": id.uuidString, "space": targetSpaceId.uuidString, "allowsPinned": allowsPinnedTabs])
         }
-        targetSnapshot.spaceTab.appendTransferredNode(
-            node,
-            section: sourceSection,
-            allowsPinnedTabs: allowsPinnedTabs,
-            preservesBookmark: preservesBookmark
-        )
-
-        sourceSnapshot.lastAccessedAt = Date()
-        targetSnapshot.lastAccessedAt = Date()
-        spaces[sourceSpaceId] = sourceSnapshot
-        spaces[targetSpaceId] = targetSnapshot
-
-        let updatedSource = browserSpaceChange(spaceId: sourceSpaceId, from: sourceSnapshot)
-        let updatedTarget = browserSpaceChange(spaceId: targetSpaceId, from: targetSnapshot)
-        return BrowserChangeSet(
-            spaceId: targetSpaceId,
-            stateChanges: [updatedSource, updatedTarget]
-        )
+        let section = source.sidebar(of: sourceSpaceId)?.section(of: id) ?? .unpinned
+        guard let node = try JSONSerialization.jsonObject(with: source.handle("tabs.subtree", ["id": id.uuidString])) as? [String: Any]
+        else { throw BrowserMutationError.missingTab(id) }
+        var changes = try target.tabs("tabs.adopt", ["space": targetSpaceId.uuidString, "node": node, "section": section.rawValue,
+                                                     "allowsPinned": allowsPinnedTabs, "keepsBookmark": isTab])
+        let removed = try source.tabs("tabs.remove", ["id": id.uuidString])
+        changes.spaces += removed.spaces
+        return changes
     }
 
-    private func unchanged(spaceId: UUID) throws -> BrowserChangeSet {
-        guard let snapshot = spaces[spaceId] else {
-            throw BrowserMutationError.missingSpace(spaceId)
+    /// Drops the runtime of tabs gone for good: their engines, adapters, saved page states and runtime fields.
+    func forget(_ ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        for (spaceId, var snapshot) in spaces {
+            var changed = false
+            for id in ids {
+                changed = snapshot.engines.removeValue(forKey: id) != nil || changed
+                changed = snapshot.tabAdapters.removeValue(forKey: id) != nil || changed
+                changed = snapshot.interactionStates.removeValue(forKey: id) != nil || changed
+                snapshot.interactionStateStashedAt.removeValue(forKey: id)
+                snapshot.restoringTabIds.removeValue(forKey: id)
+            }
+            if changed { spaces[spaceId] = snapshot }
         }
-        // previous == current: the presenter sees an empty diff and emits nothing.
-        let state = browserSpaceChange(
-            spaceId: spaceId,
-            from: snapshot,
-            previousProjection: projectedSidebar(from: snapshot),
-            previousActiveTabId: snapshot.spaceTab.state.activeTabId
-        )
-        return BrowserChangeSet(spaceId: spaceId, stateChanges: [state])
+        ids.forEach(runtimeOverlay.removeRuntimeState(for:))
     }
 
     func activateSpace(id: UUID, loadSnapshot: () -> SpaceSnapshot) -> SpaceSnapshot {
-        var snapshot = spaces[id] ?? normalizedSnapshot(loadSnapshot(), spaceId: id)
+        var snapshot = spaces[id] ?? loadSnapshot()
         visibleSpaceIds.insert(id)
         snapshot.lastAccessedAt = Date()
         spaces[id] = snapshot
@@ -516,7 +333,6 @@ final class BrowserStateStore {
         visibleSpaceIds.remove(id)
         liveHosts.removeValue(forKey: id)
         guard let snapshot = spaces.removeValue(forKey: id) else { return nil }
-        projectionCache.removeValue(forKey: id)
         if let discardEngine {
             snapshot.engines.values.forEach { _ = discardEngine($0) }
         }
@@ -526,33 +342,10 @@ final class BrowserStateStore {
         return snapshot
     }
 
-    private static func tabsMoved(by command: BrowserCommand) -> (spaceId: UUID, tabIds: [UUID])? {
-        switch command {
-        case let .setPinned(spaceId, tabId, _), let .setBookmarked(spaceId, tabId, _),
-             let .moveTabToBookmarked(spaceId, tabId, _), let .closeTab(spaceId, tabId):
-            return (spaceId, [tabId])
-        case let .moveTabToSpace(tabId, sourceSpaceId, _, _):
-            return (sourceSpaceId, [tabId])
-        case let .groupTabs(spaceId, sourceTabId, targetTabId):
-            return (spaceId, [sourceTabId, targetTabId])
-        case let .splitTabs(spaceId, tabId, targetTabId, _, _), let .replaceSplitPane(spaceId, targetTabId, tabId):
-            return (spaceId, [tabId, targetTabId])
-        case let .moveSidebarItem(spaceId, .tab, itemId, _, _, _):
-            return (spaceId, [itemId])
-        default:
-            return nil
-        }
-    }
-
-    /// Every protected folder currently unlocked, in any space.
+    /// Every protected folder currently unlocked, in the spaces holding runtime.
     func unlockedFolders() -> [(spaceId: UUID, folderId: UUID)] {
-        spaces.flatMap { spaceId, snapshot in
-            let spaceTab = snapshot.spaceTab
-            return spaceTab.index.nodePathById.keys.compactMap { id -> (spaceId: UUID, folderId: UUID)? in
-                guard !spaceTab.index.tabIds.contains(id),
-                      let folder = spaceTab.folder(id: id), folder.lock != nil, folder.isUnlocked else { return nil }
-                return (spaceId, id)
-            }
+        spaces.keys.flatMap { spaceId in
+            (sidebar(of: spaceId)?.projection.folders ?? []).filter { $0.lock != nil && $0.isUnlocked }.map { (spaceId, $0.id) }
         }
     }
 
@@ -566,38 +359,6 @@ final class BrowserStateStore {
         spaces[spaceId] = snapshot
     }
 
-    /// Every durable tab id across all spaces, unioned from each space's `SidebarNodeIndex`:
-    /// no projection walk, no Tab materialization.
-    func allTabIds() -> Set<UUID> {
-        var ids = Set<UUID>()
-        for snapshot in spaces.values {
-            ids.formUnion(snapshot.spaceTab.index.tabIds)
-        }
-        return ids
-    }
-
-    /// O(spaces) hash lookups via each space's `SidebarNodeIndex`, no projection rebuild.
-    func owningSpaceId(forTab id: UUID) -> UUID? {
-        for (spaceId, snapshot) in spaces where snapshot.spaceTab.containsNode(id: id) {
-            return spaceId
-        }
-        return nil
-    }
-
-    /// O(1) membership test for a single space, via its sidebar index.
-    func space(_ spaceId: UUID, contains id: UUID) -> Bool {
-        spaces[spaceId]?.spaceTab.containsNode(id: id) ?? false
-    }
-
-    /// Resolves a single tab's DURABLE projection without materializing the whole space: O(spaces) to
-    /// find the owner, then one durable tree read for that tab. The caller applies the runtime overlay
-    /// (the overlay is owned/shared by the caller, so we don't apply it here to avoid double-owner skew).
-    func durableTab(for id: UUID) -> (spaceId: UUID, tab: Tab)? {
-        guard let spaceId = owningSpaceId(forTab: id),
-              let storedTab = spaces[spaceId]?.spaceTab.tab(id: id) else { return nil }
-        return (spaceId, storedTab)
-    }
-
     func transferTabRuntime(
         tabId: UUID,
         sourceSpaceId: UUID,
@@ -607,17 +368,13 @@ final class BrowserStateStore {
         restoringStartedAt: Date?,
         tabAdapter: TabExtensionAdapter? = nil
     ) {
-        guard var sourceSnapshot = spaces[sourceSpaceId],
-              var targetSnapshot = spaces[targetSpaceId] else {
-            return
-        }
-
+        var sourceSnapshot = spaces[sourceSpaceId] ?? SpaceSnapshot()
+        var targetSnapshot = spaces[targetSpaceId] ?? SpaceSnapshot()
         sourceSnapshot.engines.removeValue(forKey: tabId)
         sourceSnapshot.tabAdapters.removeValue(forKey: tabId)
         sourceSnapshot.interactionStates.removeValue(forKey: tabId)
         sourceSnapshot.interactionStateStashedAt.removeValue(forKey: tabId)
         sourceSnapshot.restoringTabIds.removeValue(forKey: tabId)
-        // Runtime overlay is flat (keyed by global tab id), so it needs no source-to-target handoff.
 
         targetSnapshot.tabAdapters[tabId] = tabAdapter
         if let engine {
@@ -638,104 +395,80 @@ final class BrowserStateStore {
                 targetSnapshot.interactionStateStashedAt.removeValue(forKey: tabId)
             }
         }
-
         spaces[sourceSpaceId] = sourceSnapshot
         spaces[targetSpaceId] = targetSnapshot
     }
 
+    /// Applies `mutate` on top of the runtime overlay: lilo-core takes the durable fields that changed, the overlay the rest.
     @discardableResult
     func updateTab(
         id: UUID,
         mutate: (inout Tab) -> Void
     ) -> (old: Tab, new: Tab)? {
-        // The owning space comes from the O(1) sidebar index, so the mutation runs outside any loop.
-        guard let spaceId = owningSpaceId(forTab: id),
-              let durable = spaces[spaceId]?.spaceTab.tab(id: id) else { return nil }
-
-        // Mutate on top of the runtime overlay so earlier runtime flags accumulate: otherwise an unrelated tick clears the capture flags mid-call
-        // and memory trim discards the live call. Runtime values written into the durable tree are inert: session save skips them.
+        guard let (spaceId, durable) = durableTab(for: id) else { return nil }
         let oldTab = runtimeOverlay.applied(to: durable)
         var updatedTab = oldTab
         mutate(&updatedTab)
-        // Mutating through the dictionary keeps the tree buffers uniquely referenced: a copied-out
-        // snapshot would duplicate the section array on every title/URL/favicon change.
-        spaces[spaceId]?.spaceTab.updateTab(updatedTab)
+        let old = oldTab.coreFields, new = updatedTab.coreFields
+        var payload: [String: Any] = [:]
+        for key in Self.updatableFields where (old[key] as? AnyHashable) != (new[key] as? AnyHashable) { payload[key] = new[key] ?? NSNull() }
+        if !payload.isEmpty {
+            payload["tab"] = id.uuidString
+            // What changed is not read: `handle` skips decoding it.
+            do { try core(spaceId)?.handle("tabs.update", payload) } catch {
+                Self.logger.error("tab update failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
         runtimeOverlay.setRuntimeState(from: updatedTab)
         return (oldTab, updatedTab)
     }
 
-    /// Stamp the runtime `lastActiveAt` of the activated tab and of the tab it replaces, which stops being active now: idle time
-    /// counts from when a tab was left. Deliberately bypasses durable state so it neither bumps durableRevision nor schedules a
-    /// session save; applies the existing overlay first so other runtime flags (audio/capture) are preserved.
+    /// The fields `tabs.update` sets: pin, bookmark, close and the user's names go through their own commands.
+    private static let updatableFields: Set<String> = [
+        "url", "title", "faviconDominantColor", "homeURL", "homeTitle", "homeFaviconDominantColor", "cwd", "resumeCommand",
+        "pageColor", "agentId", "agentSessionId"
+    ]
+
+    /// Stamps the runtime `lastActiveAt` of the activated tab and of the tab it replaces, which stops being active now: idle
+    /// time counts from when a tab was left.
     func noteTabActivated(_ tabId: UUID, leaving previousTabId: UUID? = nil) {
         let now = Date()
         for id in [previousTabId, tabId] {
-            guard let id, let spaceId = owningSpaceId(forTab: id),
-                  let durable = spaces[spaceId]?.spaceTab.tab(id: id) else { continue }
-            var tab = runtimeOverlay.applied(to: durable)
+            guard let id else { continue }
+            var tab = runtimeOverlay.applied(to: Tab(id: id))
             tab.lastActiveAt = now
             runtimeOverlay.setRuntimeState(from: tab)
         }
     }
 
-    func cacheInactiveSpaceRuntime(
-        id: UUID,
-        runtime: TabRuntimeSnapshot,
-        folders: [TabFolder],
-        treeItems: [TabTreeItem]
-    ) {
+    /// Parks a space no window shows any more: its engines stay, its shown tabs' idle time starts now.
+    func cacheInactiveSpaceRuntime(id: UUID, runtime: TabRuntimeSnapshot) {
         visibleSpaceIds.remove(id)
-        let spaceTabs = runtime.tabs.filter { $0.spaceId == id }
         let now = Date()
-        // The space's shown tabs are left now: the active one and its split panes were all on screen,
-        // so their idle time starts here rather than at their last in-space activation.
-        var justVisibleIds = Set([runtime.activeTabId].compactMap { $0 })
-        if let activeTabId = runtime.activeTabId,
-           let split = spaces[id]?.spaceTab.splitGroup(containing: activeTabId) {
-            justVisibleIds.formUnion(split.layout.paneIds)
+        // The active tab and its split panes were all on screen: their idle time starts here.
+        var shownTabIds = Set([runtime.activeTabId].compactMap { $0 })
+        if let activeTabId = runtime.activeTabId, let split = sidebar(of: id)?.splitGroup(containing: activeTabId) {
+            shownTabIds.formUnion(split.layout.paneIds)
         }
-        for var tab in spaceTabs {
-            if justVisibleIds.contains(tab.id) { tab.lastActiveAt = now }
+        for var tab in runtime.tabs {
+            if shownTabIds.contains(tab.id) { tab.lastActiveAt = now }
             runtimeOverlay.setRuntimeState(from: tab)
         }
-        let tabIds = Set(spaceTabs.map(\.id))
-        let interactionStates = runtime.savedInteractionStates.filter { tabIds.contains($0.key) }
-        let retainedEngines = runtime.engines.filter { tabIds.contains($0.key) }
-        let retainedTabAdapters = runtime.tabAdapters.filter { tabIds.contains($0.key) }
+        var snapshot = spaces[id] ?? SpaceSnapshot()
+        snapshot.engines = runtime.engines
+        snapshot.tabAdapters = runtime.tabAdapters
+        snapshot.interactionStates = runtime.savedInteractionStates
+        snapshot.interactionStateStashedAt = snapshot.interactionStateStashedAt.filter { runtime.savedInteractionStates[$0.key] != nil }
+        snapshot.restoringTabIds = runtime.restoringTabIds.filter { runtime.engines[$0.key] != nil }
+        snapshot.lastAccessedAt = now
+        spaces[id] = snapshot
+    }
 
-        let runtimeRestoringTabIds = runtime.restoringTabIds.filter { retainedEngines[$0.key] != nil && tabIds.contains($0.key) }
-        if var snapshot = spaces[id] {
-            snapshot.engines = retainedEngines
-            snapshot.tabAdapters = retainedTabAdapters
-            snapshot.interactionStates = interactionStates
-            snapshot.interactionStateStashedAt = snapshot.interactionStateStashedAt.filter { interactionStates[$0.key] != nil }
-            snapshot.restoringTabIds = runtimeRestoringTabIds
-            snapshot.lastAccessedAt = Date()
-            storeSpace(id: id, snapshot: snapshot)
-            return
-        }
-
-        storeSpace(
-            id: id,
-            snapshot: SpaceSnapshot(
-                spaceTab: SpaceTab(
-                    spaceId: id,
-                    state: SpaceTabStateImporter.importState(
-                        activeTabId: runtime.activeTabId.flatMap { tabIds.contains($0) ? $0 : nil },
-                        activationHistory: [],
-                        tabs: spaceTabs,
-                        folders: folders,
-                        treeItems: treeItems,
-                        spaceId: id
-                    )
-                ),
-                engines: retainedEngines,
-                tabAdapters: retainedTabAdapters,
-                interactionStates: interactionStates,
-                restoringTabIds: runtimeRestoringTabIds,
-                lastAccessedAt: Date()
-            )
-        )
+    /// The tab a hidden space shows when it is shown again: the last one activated there.
+    func lastActiveTabId(inSpace spaceId: UUID) -> UUID? {
+        guard let reply = try? core(spaceId)?.handle("tabs.space", ["space": spaceId.uuidString, "historyOnly": true]),
+              let object = try? JSONSerialization.jsonObject(with: reply) as? [String: Any] else { return nil }
+        return ((object["history"] as? [String])?.last).flatMap(UUID.init(uuidString:))
     }
 
     /// Freeze (suspend in place, not discard) idle engines in hidden spaces whose runtime `lastActiveAt`
@@ -746,18 +479,16 @@ final class BrowserStateStore {
         guard freezeThreshold.isFinite else { return }
         let coordinator = TabLifecycleCoordinator(config: .default)   // grace periods are preset-invariant
         // Active space included so idle same-window tabs freeze too; its visible tab is protected below.
-        for (spaceId, snapshot) in spaces where !snapshot.engines.isEmpty {
-            let tabs = projectedSidebar(from: snapshot).tabs
+        let engineSpaces = spaces.filter { !$0.value.engines.isEmpty }
+        let tabsBySpace = engineTabs(inSpaces: engineSpaces.keys)
+        for (spaceId, snapshot) in engineSpaces {
+            let tabs = tabsBySpace[spaceId]?.tabs ?? []
             var protectedTabIds = coordinator.protectedEngineIds(
                 tabs: tabs,
                 availableEngineIds: Set(snapshot.engines.keys),
                 restoringTabIds: snapshot.restoringTabIds,
                 now: now
             ).union(inspectedEngineIds(in: snapshot.engines)).union(displayedTabIds).union(pictureInPictureOpenerIds).union(glancedTabIds)
-            if visibleSpaceIds.contains(spaceId), let visibleTabId = snapshot.spaceTab.state.activeTabId {
-                protectedTabIds.insert(visibleTabId)
-                if let split = snapshot.spaceTab.splitGroup(containing: visibleTabId) { protectedTabIds.formUnion(split.layout.paneIds) }
-            }
             var lastActiveByTab: [UUID: Date] = [:]
             for tab in tabs {
                 if let last = tab.lastActiveAt { lastActiveByTab[tab.id] = last }
@@ -875,10 +606,10 @@ final class BrowserStateStore {
             maxHiddenSpacesWithNormalRetainedEngines: maxHiddenSpacesWithRetainedEngines,
             policy: policy
         )
-        var projectedTabsBySpace: [UUID: [Tab]] = [:]
+        let engineTabsBySpace = engineTabs(inSpaces: inactiveSpaces.keys)
+        let projectedTabsBySpace = engineTabsBySpace.mapValues(\.tabs)
         let hiddenSpaceModels = inactiveSpaces.map { spaceId, snapshot in
-            let tabs = projectedSidebar(from: snapshot).tabs
-            projectedTabsBySpace[spaceId] = tabs
+            let tabs = projectedTabsBySpace[spaceId] ?? []
             return TabLifecycleCoordinator.HiddenSpace(
                 id: spaceId,
                 tabs: tabs,
@@ -897,7 +628,7 @@ final class BrowserStateStore {
 
         for spaceId in evictedSpaceIds {
             guard var snapshot = spaces[spaceId] else { continue }
-            let tabs = projectedTabsBySpace[spaceId] ?? projectedSidebar(from: snapshot).tabs
+            let tabs = projectedTabsBySpace[spaceId] ?? []
             let protectedTabIds = coordinator.discardProtectedEngineIds(
                 tabs: tabs,
                 availableEngineIds: liveEngineIds(snapshot),
@@ -923,12 +654,12 @@ final class BrowserStateStore {
         // threshold below.
         for spaceId in inactiveSpaces.keys where !evictedSpaceIds.contains(spaceId) {
             guard var snapshot = spaces[spaceId] else { continue }
-            let tabs = projectedTabsBySpace[spaceId] ?? projectedSidebar(from: snapshot).tabs
+            let tabs = projectedTabsBySpace[spaceId] ?? []
             let live = liveEngineIds(snapshot)
             let retained = coordinator.retainedEngineIds(
                 tabs: tabs,
                 availableEngineIds: live,
-                preferredTabId: snapshot.spaceTab.state.activeTabId ?? tabs.first(where: { !$0.isClosed })?.id,
+                preferredTabId: engineTabsBySpace[spaceId]?.lastActive ?? tabs.first(where: { !$0.isClosed })?.id,
                 restoringTabIds: snapshot.restoringTabIds,
                 now: now
             ).union(inspectedEngineIds(in: snapshot.engines))
@@ -954,7 +685,7 @@ final class BrowserStateStore {
         let survivors = inactiveSpaces.keys.filter { !evictedSpaceIds.contains($0) }
         for spaceId in survivors {
             guard var snapshot = spaces[spaceId], !snapshot.engines.isEmpty else { continue }
-            let tabs = projectedTabsBySpace[spaceId] ?? projectedSidebar(from: snapshot).tabs
+            let tabs = projectedTabsBySpace[spaceId] ?? []
             let protectedTabIds = coordinator.idleDiscardProtectedEngineIds(
                 tabs: tabs, availableEngineIds: Set(snapshot.engines.keys),
                 restoringTabIds: snapshot.restoringTabIds, now: now
@@ -1015,8 +746,10 @@ final class BrowserStateStore {
         let coordinator = TabLifecycleCoordinator(config: .default)   // grace periods are preset-invariant
         var candidates: [Candidate] = []
         // Visible spaces are left to the window's own trim: their EngineHost still holds the engine.
-        for (spaceId, snapshot) in spaces where !visibleSpaceIds.contains(spaceId) {
-            let tabs = projectedSidebar(from: snapshot).tabs
+        let hiddenSpaces = spaces.filter { !visibleSpaceIds.contains($0.key) }
+        let tabsBySpace = engineTabs(inSpaces: hiddenSpaces.keys)
+        for (spaceId, snapshot) in hiddenSpaces {
+            let tabs = tabsBySpace[spaceId]?.tabs ?? []
             let protectedTabIds = discardProtectedEngineIds(spaceId: spaceId, snapshot: snapshot, tabs: tabs, coordinator: coordinator, now: now)
             var lastActiveByTab: [UUID: Date] = [:]
             for tab in tabs { if let last = tab.lastActiveAt { lastActiveByTab[tab.id] = last } }
@@ -1056,8 +789,10 @@ final class BrowserStateStore {
         // Visible spaces are left to the window's own trim, since their EngineHost still holds the engine: a runaway there is frozen in place.
         var visibleEngines: [UUID: WKWebViewTab] = [:]
         var freezeProtectedTabIds = displayedTabIds.union(pictureInPictureOpenerIds).union(glancedTabIds)
-        for (spaceId, snapshot) in spaces where !snapshot.engines.isEmpty {
-            let tabs = projectedSidebar(from: snapshot).tabs
+        let engineSpaces = spaces.filter { !$0.value.engines.isEmpty }
+        let tabsBySpace = engineTabs(inSpaces: engineSpaces.keys)
+        for (spaceId, snapshot) in engineSpaces {
+            let tabs = tabsBySpace[spaceId]?.tabs ?? []
             protectedTabIds.formUnion(discardProtectedEngineIds(spaceId: spaceId, snapshot: snapshot, tabs: tabs, coordinator: coordinator, now: now))
             guard visibleSpaceIds.contains(spaceId) else {
                 for tabId in snapshot.engines.keys { spaceByTab[tabId] = spaceId }
@@ -1068,10 +803,6 @@ final class BrowserStateStore {
                 tabs: tabs, availableEngineIds: Set(snapshot.engines.keys), restoringTabIds: snapshot.restoringTabIds, now: now
             ))
             freezeProtectedTabIds.formUnion(inspectedEngineIds(in: snapshot.engines))
-            if let visibleTabId = snapshot.spaceTab.state.activeTabId {
-                freezeProtectedTabIds.insert(visibleTabId)
-                if let split = snapshot.spaceTab.splitGroup(containing: visibleTabId) { freezeProtectedTabIds.formUnion(split.layout.paneIds) }
-            }
         }
         let protectedPids = Set(protectedTabIds.compactMap { cpuByTab[$0]?.pid })
         let freezeProtectedPids = Set(freezeProtectedTabIds.compactMap { cpuByTab[$0]?.pid })
@@ -1114,16 +845,12 @@ final class BrowserStateStore {
         coordinator: TabLifecycleCoordinator,
         now: Date
     ) -> Set<UUID> {
-        var protectedTabIds = coordinator.idleDiscardProtectedEngineIds(
+        coordinator.idleDiscardProtectedEngineIds(
             tabs: tabs,
             availableEngineIds: Set(snapshot.engines.keys),
             restoringTabIds: snapshot.restoringTabIds,
             now: now
         ).union(inspectedEngineIds(in: snapshot.engines)).union(displayedTabIds).union(pictureInPictureOpenerIds).union(glancedTabIds)
-        if visibleSpaceIds.contains(spaceId), let visibleTabId = snapshot.spaceTab.state.activeTabId {
-            protectedTabIds.insert(visibleTabId)
-        }
-        return protectedTabIds
     }
 
     /// Live engines across all spaces; the idle sweep's footprint hysteresis keys off it.
@@ -1159,7 +886,7 @@ final class BrowserStateStore {
         BrowserLifecycleDiagnosticsBuilder.build(
             spaces: spaces,
             visibleSpaceIds: visibleSpaceIds,
-            projection: { self.projectedSidebar(from: $0) }
+            lifecycleTabs: lifecycleTabs
         )
     }
 
@@ -1169,25 +896,12 @@ final class BrowserStateStore {
         })
     }
 
-    private func normalizedSnapshot(_ snapshot: SpaceSnapshot, spaceId: UUID) -> SpaceSnapshot {
-        guard snapshot.spaceTab.spaceId != spaceId else { return snapshot }
-        let projection = projectedSidebar(from: snapshot)
-        var normalized = snapshot
-        normalized.spaceTab = SpaceTab(
-            spaceId: spaceId,
-            state: SpaceTabStateImporter.importState(
-                activeTabId: snapshot.spaceTab.state.activeTabId,
-                activationHistory: snapshot.spaceTab.state.activationHistory,
-                viewedAt: snapshot.spaceTab.state.viewedAt,
-                tabs: projection.tabs,
-                folders: projection.folders,
-                treeItems: projection.treeItems,
-                spaceId: spaceId
-            )
-        )
-        return normalized
+    /// A space's tabs and the tab shown there, for the lifecycle classification: only a shown space has one.
+    private func lifecycleTabs(_ spaceId: UUID) -> (tabs: [Tab], activeTabId: UUID?) {
+        (tabs(inSpace: spaceId), visibleSpaceIds.contains(spaceId) ? lastActiveTabId(inSpace: spaceId) : nil)
     }
 }
+
 
 extension BrowserStateStore {
     /// The engine of a tab created in a space no window shows; a window showing the space takes it over.
@@ -1253,31 +967,10 @@ extension BrowserStateStore {
         BrowserProcessSnapshotBuilder.build(
             spaces: spaces,
             visibleSpaceIds: visibleSpaceIds,
-            projection: { self.projectedSidebar(from: $0) },
+            lifecycleTabs: lifecycleTabs,
             metricsProvider: metricsProvider,
             diagnosticsProvider: diagnosticsProvider
         )
-    }
-}
-
-extension BrowserStateStore {
-    func spaceTabState(forSpace spaceId: UUID) -> SpaceTabState? {
-        spaces[spaceId]?.spaceTab.state
-    }
-
-    func orderedSpaceTabSpaceIds(currentSpaceId: UUID?) -> [UUID] {
-        var ids = Array(spaces.keys)
-        if let currentSpaceId { ids.removeAll { $0 == currentSpaceId } }
-        // Byte order is uuidString order (fixed-width uppercase hex) without a string per comparison.
-        ids.sort { lhs, rhs in
-            withUnsafeBytes(of: lhs.uuid) { lhsBytes in
-                withUnsafeBytes(of: rhs.uuid) { rhsBytes in
-                    unsafe memcmp(lhsBytes.baseAddress, rhsBytes.baseAddress, lhsBytes.count) < 0
-                }
-            }
-        }
-        if let currentSpaceId { ids.insert(currentSpaceId, at: 0) }
-        return ids
     }
 }
 

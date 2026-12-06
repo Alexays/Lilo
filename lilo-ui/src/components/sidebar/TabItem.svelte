@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import type { terminalProgramIcon } from "../../lib/terminalIcons";
 
   // The logos load on first need: most sessions never show a busy terminal.
@@ -368,7 +369,7 @@
       ? terminalStatusDetail || [tab.cwd, tab.gitBranch].filter(Boolean).join(" · ")
       : tooltipURL,
     memory: tooltipMemory,
-    iconSrc: tab.faviconDataURL,
+    iconSrc: faviconOf(tab),
     // Shown only on a deliberate dwell: sweeping across rows should not pop one per row.
     delay: 1000,
     placement: tooltipSide(),
@@ -498,7 +499,7 @@
           id: tab.id,
           title: displayTitle,
           url: tab.url ?? "",
-          favicon: isTerminal ? "" : tab.faviconDataURL,
+          favicon: isTerminal ? "" : faviconOf(tab),
           glance: (tab.isPinned || tab.isBookmarked) && tab.kind === "web" && !!tab.url && !isActive,
         },
         rect,
@@ -579,7 +580,7 @@
     {:else}
       <div class="tab-icon-inner" in:iconMorph out:iconMorph>
         <SiteFavicon
-          src={tab.faviconDataURL}
+          src={faviconOf(tab)}
           title={tab.title}
           url={tab.url}
           size={16}

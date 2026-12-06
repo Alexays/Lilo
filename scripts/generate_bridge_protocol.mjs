@@ -99,15 +99,19 @@ export function generateTS(fields) {
     "}",
     "",
     "/**",
-    " * Coerce a runtime tab patch: only the fields actually present in `data` are returned, so the",
-    " * caller can merge them onto the existing tab without clobbering omitted fields (e.g. the favicon,",
-    " * which runtime patches deliberately omit) with defaults.",
+    " * Coerce a tab patch: only the fields actually present in `data` are returned, so the caller can",
+    " * merge them onto the existing tab without clobbering omitted fields with defaults.",
     " */",
     "export function coerceTabPatch(data: TabLike): Partial<BridgeTabSnapshot> {",
     "\tconst out: Partial<BridgeTabSnapshot> = {};",
     ...patchLines,
     "\treturn out;",
     "}",
+    "",
+    "/** The fields only the app knows (loading, media, errors, terminal state): lilo-core's states never carry them. */",
+    "export const RUNTIME_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([",
+    ...fields.filter((f) => !f.durable).map((f) => `\t"${f.name}",`),
+    "]);",
     "",
   ].join("\n");
 }
@@ -118,8 +122,8 @@ export function generateSwift(fields) {
 
   const caseLines = swiftFields.map((f) => `\tcase ${f.name} = "${f.name}"`);
 
-  const runtimeExcludedCases = swiftFields
-    .filter((f) => f.runtime === false)
+  const durableCases = swiftFields
+    .filter((f) => f.durable)
     .map((f) => `\t\t\t.${f.name}`)
     .join(",\n");
 
@@ -134,10 +138,9 @@ export function generateSwift(fields) {
     ...caseLines,
     "// swiftlint:enable redundant_string_enum_value",
     "",
-    "\t/// Fields excluded from runtime patches (progress/loading/nav-flag ticks).",
-    "\t/// Full snapshots and sidebarChanged upserts still carry these.",
-    "\tstatic let runtimeExcluded: Set<TabBridgeField> = [",
-    runtimeExcludedCases,
+    "\t/// lilo-core's fields: the app's runtime patches leave them out.",
+    "\tstatic let durable: Set<TabBridgeField> = [",
+    durableCases,
     "\t]",
     "}",
     "",

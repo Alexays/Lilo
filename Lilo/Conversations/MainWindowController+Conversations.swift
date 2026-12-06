@@ -151,7 +151,7 @@ extension MainWindowController {
                 own = context.recentlyClosed.pop()
             }
             let itemById = Dictionary(items.map { ($0.itemId, $0) }, uniquingKeysWith: { first, _ in first })
-            for tabId in context.browserState.space(id: spaceId)?.spaceTab.tabIds(inFolder: folderId) ?? [] where tabId != id {
+            for tabId in context.browserState.sidebar(of: spaceId)?.tabIds(inFolder: folderId) ?? [] where tabId != id {
                 recordClosedTabForRestore(id: tabId, sidebarItemById: itemById)
             }
             if let own {

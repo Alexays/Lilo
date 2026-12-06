@@ -232,8 +232,8 @@ final class AgentControl {
             // out. The blank tab a space keeps after its last close does not count.
             let busy = Set(working.values)
             hiddenAgentsSpaceIds = Set(spaceIds.filter { id in
-                !busy.contains(id) && context.browserState.structuralProjection(forSpace: id)?
-                    .tabs.contains { !$0.isClosed && ($0.kind != .web || $0.url != nil) } != true
+                !busy.contains(id) && !context.browserState.tabs(inSpace: id)
+                    .contains { !$0.isClosed && ($0.kind != .web || $0.url != nil) }
             })
             let profileId = context.settingsStore?.get(Self.agentsProfileKey) ?? ""
             let activity: [String: Any] = [

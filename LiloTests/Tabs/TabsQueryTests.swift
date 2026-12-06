@@ -60,7 +60,7 @@ final class TabsQueryTests: XCTestCase {
             folders: [],
             treeItems: treeItems
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(state), spaceId: state.spaceId)
+        tabManager.installSidebarForTests(state)
     }
 
     private func installRuntimeTabs(_ tabs: [Tab], activeTabId: UUID? = nil) {
@@ -75,18 +75,8 @@ final class TabsQueryTests: XCTestCase {
     }
 
     private func closeWithBrowserStateStore(_ tabId: UUID) throws {
-        let state = try BrowserStateFixture(
-            spaceId: spaceId,
-            activeTabId: tabManager.activeOpenTabId,
-            tabs: tabManager.currentTabs,
-            folders: tabManager.folders(forSpace: spaceId),
-            treeItems: tabManager.sidebarTreeItems(forSpace: spaceId)
-        )
-        let store = BrowserStateStoreHarness(states: [state])
-        let changes = try store.mutate(.closeTab(spaceId: spaceId, tabId: tabId))
-        if let changedState = changes.changedState {
-            tabManager.installSpaceTabStateForTests(changedState.state, spaceId: changedState.spaceId)
-        }
+        let changes = try tabManager.browserStateStore!.mutate(.closeTab(spaceId: spaceId, tabId: tabId))
+        changes.changes.active.forEach(tabManager.select)
     }
 
     func testTabQueriesReflectLiveDurableStore() throws {
@@ -111,23 +101,8 @@ final class TabsQueryTests: XCTestCase {
                 TabTreeItem(spaceId: otherSpaceId, kind: .tab, itemId: otherTab.id, parentFolderId: nil, section: .unpinned, sortOrder: 0)
             ]
         )
-        let store = BrowserStateStore()
-        store.storeSpace(
-            id: spaceId,
-            snapshot: BrowserStateStore.SpaceSnapshot(
-                spaceTab: SpaceTab(spaceId: spaceId, state: SpaceTabState(currentState)),
-                engines: [:]
-            )
-        )
-        store.storeSpace(
-            id: otherSpaceId,
-            snapshot: BrowserStateStore.SpaceSnapshot(
-                spaceTab: SpaceTab(spaceId: otherSpaceId, state: SpaceTabState(otherState)),
-                engines: [:]
-            )
-        )
-        tabManager.browserStateStore = store
-        tabManager.applyDurableProjectionToRuntime(SpaceTabState(currentState), spaceId: spaceId)
+        tabManager.installSidebarForTests(currentState)
+        tabManager.installSidebarForTests(otherState)
 
         let replacementOtherTab = Tab(url: URL(string: "https://replacement.example"), title: "Replacement", spaceId: otherSpaceId)
         let replacementOtherState = try BrowserStateFixture(
@@ -139,18 +114,12 @@ final class TabsQueryTests: XCTestCase {
                 TabTreeItem(spaceId: otherSpaceId, kind: .tab, itemId: replacementOtherTab.id, parentFolderId: nil, section: .unpinned, sortOrder: 0)
             ]
         )
-        store.storeSpace(
-            id: otherSpaceId,
-            snapshot: BrowserStateStore.SpaceSnapshot(
-                spaceTab: SpaceTab(spaceId: otherSpaceId, state: SpaceTabState(replacementOtherState)),
-                engines: [:]
-            )
-        )
+        tabManager.installSidebarForTests(replacementOtherState)
 
         // The runtime tab projection is a live view of the durable store: replacing the other
         // space's durable state (above) is reflected immediately, with no manual index rebuild.
         XCTAssertEqual(tabManager.currentTabs.map(\.id), [currentTab.id])
-        XCTAssertEqual(tabManager.allTabs.map(\.id), [currentTab.id, replacementOtherTab.id])
+        XCTAssertEqual(Set(tabManager.allTabs.map(\.id)), [currentTab.id, replacementOtherTab.id])
         XCTAssertNil(tabManager.tab(for: otherTab.id))
         XCTAssertEqual(tabManager.tab(for: replacementOtherTab.id)?.id, replacementOtherTab.id)
         XCTAssertEqual(tabManager.tabIndex(for: currentTab.id), 0)
@@ -369,8 +338,8 @@ final class TabsQueryTests: XCTestCase {
         )
 
         tabManager.currentSpaceId = currentSpaceId
-        tabManager.installSpaceTabStateForTests(SpaceTabState(currentState), spaceId: currentState.spaceId)
-        tabManager.installSpaceTabStateForTests(SpaceTabState(otherState), spaceId: otherState.spaceId)
+        tabManager.installSidebarForTests(currentState)
+        tabManager.installSidebarForTests(otherState)
         tabManager.activeTabId = otherTabId
 
         XCTAssertEqual(tabManager.currentTabs.map(\.id), [currentTabId])
@@ -485,7 +454,7 @@ final class TabsQueryTests: XCTestCase {
         XCTAssertNil(tabManager.currentTabs.first(where: { $0.id == tab.id })?.bridgeData["lifecycleState"])
     }
 
-    func testClosingPinnedTabRestoresHomeURLFavicon() throws {
+    func testClosingPinnedTabRestoresHomeURLAndColor() throws {
         let homeURL = URL(string: "https://example.com")!
         let currentURL = URL(string: "https://example.org/news")!
         let homeTitle = "Example Home"
@@ -493,11 +462,9 @@ final class TabsQueryTests: XCTestCase {
         var tab = makeTab(url: currentURL)
         tab.isPinned = true
         tab.title = currentTitle
-        tab.faviconDataURL = "data:image/png;base64,current"
         tab.faviconDominantColor = "#222222"
         tab.homeURL = homeURL
         tab.homeTitle = homeTitle
-        tab.homeFaviconDataURL = "data:image/png;base64,home"
         tab.homeFaviconDominantColor = "#111111"
         installTabs([tab])
 
@@ -507,12 +474,11 @@ final class TabsQueryTests: XCTestCase {
         XCTAssertNotNil(closedTab)
         XCTAssertEqual(closedTab?.url, homeURL)
         XCTAssertEqual(closedTab?.title, homeTitle)
-        XCTAssertEqual(closedTab?.faviconDataURL, "data:image/png;base64,home")
         XCTAssertEqual(closedTab?.faviconDominantColor, "#111111")
         XCTAssertTrue(closedTab?.isClosed ?? false)
     }
 
-    func testClosingBookmarkedTabRestoresHomeURLFavicon() throws {
+    func testClosingBookmarkedTabRestoresHomeURLAndColor() throws {
         let homeURL = URL(string: "https://example.com/docs")!
         let currentURL = URL(string: "https://example.net")!
         let homeTitle = "Docs Home"
@@ -520,11 +486,9 @@ final class TabsQueryTests: XCTestCase {
         var tab = makeTab(url: currentURL)
         tab.isBookmarked = true
         tab.title = currentTitle
-        tab.faviconDataURL = "data:image/png;base64,current-bookmark"
         tab.faviconDominantColor = "#FAFAFA"
         tab.homeURL = homeURL
         tab.homeTitle = homeTitle
-        tab.homeFaviconDataURL = "data:image/png;base64,home-bookmark"
         tab.homeFaviconDominantColor = "#0A0A0A"
         installTabs([tab])
 
@@ -534,22 +498,19 @@ final class TabsQueryTests: XCTestCase {
         XCTAssertNotNil(closedTab)
         XCTAssertEqual(closedTab?.url, homeURL)
         XCTAssertEqual(closedTab?.title, homeTitle)
-        XCTAssertEqual(closedTab?.faviconDataURL, "data:image/png;base64,home-bookmark")
         XCTAssertEqual(closedTab?.faviconDominantColor, "#0A0A0A")
         XCTAssertTrue(closedTab?.isClosed ?? false)
     }
 
-    func testClosingPinnedTabDoesNotOverwriteHomeMetadataFromSameHostDifferentPath() throws {
+    func testClosingPinnedTabRestoresHomeMetadataFromSameHostDifferentPath() throws {
         let homeURL = URL(string: "https://example.com")!
         let currentURL = URL(string: "https://example.com/news")!
         var tab = makeTab(url: currentURL)
         tab.isPinned = true
         tab.title = "Example News"
-        tab.faviconDataURL = "data:image/png;base64,news"
         tab.faviconDominantColor = "#EFEFEF"
         tab.homeURL = homeURL
         tab.homeTitle = "Example Home"
-        tab.homeFaviconDataURL = "data:image/png;base64,home-root"
         tab.homeFaviconDominantColor = "#101010"
         installTabs([tab])
 
@@ -559,7 +520,6 @@ final class TabsQueryTests: XCTestCase {
         XCTAssertNotNil(closedTab)
         XCTAssertEqual(closedTab?.url, homeURL)
         XCTAssertEqual(closedTab?.title, "Example Home")
-        XCTAssertEqual(closedTab?.faviconDataURL, "data:image/png;base64,home-root")
         XCTAssertEqual(closedTab?.faviconDominantColor, "#101010")
     }
 

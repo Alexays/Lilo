@@ -50,7 +50,7 @@ struct TabFolder: Sendable, Identifiable, Equatable {
             "isSplit": isSplit,
             "isLocked": isLocked,
             "lock": lock.map {
-                ["allowsBiometrics": $0.allowsBiometrics, "biometricsAvailable": FolderLockAuth.biometricsAvailableAtLaunch]
+                ["allowsBiometrics": $0.allowsBiometrics]
             } ?? NSNull()
         ]
         if let splitLayout { data["splitLayout"] = splitLayout.bridgeData }

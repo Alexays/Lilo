@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { faviconOf } from "../../stores/sidebar.svelte";
   import { onDestroy } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { t } from "../../lib/i18n/state.svelte";
@@ -348,7 +349,7 @@
       {#if thumbnail}
         <img src={thumbnail} alt="" draggable="false" />
       {:else}
-        <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={24} radius={6} />
+        <SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={24} radius={6} />
       {/if}
       {#if tab.isAudioPlaying}
         <span class="tab-share-audio">
@@ -361,7 +362,7 @@
       {/if}
     </span>
     <span class="caption">
-      <SiteFavicon src={tab.faviconDataURL} title={tab.title} url={tab.url} size={16} radius={4} />
+      <SiteFavicon src={faviconOf(tab)} title={tab.title} url={tab.url} size={16} radius={4} />
       <span class="tab-share-card-title">{tabDisplayTitle(tab.title)}</span>
       {#if placement}<span class="tab-share-placement">{placement}</span>{/if}
     </span>
@@ -372,7 +373,7 @@
   <UiModal zone="tab-share-picker" width={780} scrolls oncancel={() => resolveTabShare("cancel")} ondefault={() => share(selectedId)}>
     {#snippet header(titleId)}
       <div class="head">
-        {#if asker}<SiteFavicon src={asker.faviconDataURL} title={asker.title} url={asker.url} size={20} radius={4} />{/if}
+        {#if asker}<SiteFavicon src={faviconOf(asker)} title={asker.title} url={asker.url} size={20} radius={4} />{/if}
         <h2 class="tab-share-title" id={titleId}>{t("tabShare.title", { origin: request.origin })}</h2>
         <UiIconButton icon="close" label={t("common.cancel")} onclick={() => resolveTabShare("cancel")} />
       </div>

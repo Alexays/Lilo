@@ -12,14 +12,16 @@ final class ProfileContext {
     let pool: DatabasePool
     /// The profile's history, bookmarks and favicons.
     let history: LiloCore
+    /// Takes each sidebar patch of this profile's tabs, `{"event":"browserStatePatch",...}`, for the window numbered.
+    var onSidebarPatch: ((_ window: Int, _ patch: Data) -> Void)?
     private let bookmarkSpotlight: BookmarkSpotlightIndexer
     let downloads: DownloadStore
     let zoom = ZoomStore()
     let sitePermissions: SitePermissionStore
     let extensions: ProfileExtensionRegistry
     let extensionSettings: ExtensionSettingsStore
-    /// Built when a window first shows the profile; it saves whichever of its spaces windows display.
-    var sessionPersistence: SessionPersistence?
+    /// Set when a window first binds the profile: its extensions restore then, once.
+    var extensionsRestoreScheduled = false
 
     init(
         profileId: UUID, dbManager: DatabaseManager, gapRouter: GapBridgeRouter?,
@@ -29,7 +31,10 @@ final class ProfileContext {
         self.profileId = profileId
         pool = try dbManager.pool(for: profileId)
         // Beside the profile database, whose history and bookmark tables its first open moves in.
-        history = try LiloCore(directory: URL(filePath: pool.path).deletingLastPathComponent(), legacy: pool)
+        history = try LiloCore(
+            directory: URL(filePath: pool.path).deletingLastPathComponent(), legacy: pool,
+            spaces: (try? dbManager.globalPool.read { try Space.filter(Space.Columns.profileId == profileId.uuidString).fetchAll($0) }) ?? []
+        )
         bookmarkSpotlight = BookmarkSpotlightIndexer(core: history, profileId: profileId)
         downloads = DownloadStore(dbPool: pool, profileId: profileId)
         zoom.useDatabase(pool)
@@ -44,7 +49,12 @@ final class ProfileContext {
             extensionsBaseDirectory: URL(fileURLWithPath: dbManager.appSupportDirectory)
         )
         // Weak: the indexer holds the store, which holds this closure.
-        history.onChange = { [weak registry = extensions, weak spotlight = bookmarkSpotlight, profileId] change in
+        history.onChange = { [weak self, weak registry = extensions, weak spotlight = bookmarkSpotlight, profileId] change in
+            // A tabs action runs on the main thread and its patches come before its reply, in order.
+            if let (window, patch) = LiloCore.sidebarPatch(change) {
+                MainActor.assumeIsolated { self?.onSidebarPatch?(window, patch) }
+                return
+            }
             if change.starts(with: bookmarksChange) {
                 spotlight?.changed()
                 Task { @MainActor in
@@ -67,7 +77,10 @@ final class ProfileContextCache {
     private let makeContext: (UUID) throws -> ProfileContext
     private var contexts: [UUID: ProfileContext] = [:]
     private var mostRecentUnpinned: UUID?
-    var pinnedProfileIds: Set<UUID> = []
+    /// A profile no window shows any more was the last one used: it is the unpinned one kept.
+    var pinnedProfileIds: Set<UUID> = [] {
+        didSet { if let left = oldValue.subtracting(pinnedProfileIds).first { mostRecentUnpinned = left } }
+    }
     /// Profiles with a live page, never evicted: WebKit kills the content process of a page whose
     /// extension controller unloads its last context while that page loads a frame.
     var isInUse: (UUID) -> Bool = { _ in false }

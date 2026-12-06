@@ -231,10 +231,7 @@ extension MainWindowController {
     func sendInitialState() {
         hasDispatchedChromeInitialState = true
         let data = makeChromeInitialState()
-        // initialState re-seeds the chrome from scratch and carries favicons only for the current
-        // space's tabs; every other space must ship favicons again on its first full-state emit.
-        chromeFaviconSyncedSpaceIds = tabManager.currentSpaceId.map { [$0] } ?? []
-        chromeStaleFaviconTabIds = []
+        chromeSyncedSpaceIds = tabManager.currentSpaceId.map { [$0] } ?? []
         sentTabPatches = [:]
         sentExtensionRows = [:]
         context.forgetFavicons(window: faviconWindow)

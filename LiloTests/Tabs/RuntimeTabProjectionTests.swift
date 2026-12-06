@@ -44,7 +44,7 @@ final class RuntimeTabProjectionTests: XCTestCase {
             folders: [],
             treeItems: treeItems
         )
-        tabManager.installSpaceTabStateForTests(SpaceTabState(fixture), spaceId: spaceId)
+        tabManager.installSidebarForTests(fixture)
     }
 
     func testProjectionReflectsDurableStructureAndOrder() {
@@ -97,22 +97,6 @@ final class RuntimeTabProjectionTests: XCTestCase {
         // Re-installing b without the audio flag must show clean state: no stale overlay survives.
         install([a, b])
         XCTAssertEqual(tabManager.tab(for: b.id)?.isAudioPlaying, false, "No stale overlay must survive a discard")
-    }
-
-    func testCommandPathProjectionSkipsGlobalPruneButKeepsValidOverlay() {
-        let a = makeTab("a"), b = makeTab("b")
-        install([a, b])
-        tabManager.mutateTab(id: b.id) { $0.isAudioPlaying = true }
-
-        // A command-path projection (prunesStaleOverlay: false) must NOT drop a still-valid overlay
-        // entry: b is still in the tree, so its runtime audio flag must survive the projection.
-        tabManager.applyDurableProjectionToRuntime(
-            tabManager.spaceTabState(forSpace: spaceId),
-            spaceId: spaceId,
-            prunesStaleOverlay: false
-        )
-
-        XCTAssertEqual(tabManager.tab(for: b.id)?.isAudioPlaying, true, "Valid overlay entries must survive a command-path projection")
     }
 
     func testReinstallingDurableStateUpdatesProjection() {

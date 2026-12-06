@@ -124,52 +124,44 @@ struct BrowserStateFixture: Sendable {
     }
 }
 
-@MainActor
-func makeBrowserStateStore(
-    spaceId: UUID,
-    tabs: [Tab],
-    folders: [TabFolder] = [],
-    treeItems: [TabTreeItem],
-    activeTabId: UUID?
-) -> BrowserStateStore {
-    let store = BrowserStateStore()
-    let state = SpaceTabStateImporter.importState(
-        activeTabId: activeTabId,
-        activationHistory: [],
-        tabs: tabs,
-        folders: folders,
-        treeItems: treeItems,
-        spaceId: spaceId
-    )
-    store.storeSpace(
-        id: spaceId,
-        snapshot: BrowserStateStore.SpaceSnapshot(spaceTab: SpaceTab(spaceId: spaceId, state: state), engines: [:])
-    )
-    return store
-}
-
 func unpinnedTabItem(_ tabId: UUID, spaceId: UUID, sortOrder: Int) -> TabTreeItem {
     TabTreeItem(spaceId: spaceId, kind: .tab, itemId: tabId, parentFolderId: nil, section: .unpinned, sortOrder: sortOrder)
 }
 
 @MainActor
 extension TabManager {
-    func installSpaceTabStateForTests(_ state: SpaceTabState, spaceId: UUID) {
-        let store: BrowserStateStore
-        if let existing = browserStateStore {
-            store = existing
-        } else {
-            store = BrowserStateStore()
-            browserStateStore = store
+    /// Makes the fixture the space's whole sidebar in lilo-core; a tab manager with no store gets one, on a core of its own.
+    func installSidebarForTests(_ fixture: BrowserStateFixture) {
+        let spaceId = fixture.spaceId.uuidString
+        let store = browserStateStore ?? BrowserStateStore()
+        browserStateStore = store
+        if store.core(fixture.spaceId) == nil {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "lilo-core-tests-\(UUID().uuidString)")
+            try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let core = try! LiloCore(directory: directory, legacy: nil)
+            store.core = { _ in core }
+            store.cores = { [core] }
         }
-        store.storeSpace(
-            id: spaceId,
-            snapshot: BrowserStateStore.SpaceSnapshot(
-                spaceTab: SpaceTab(spaceId: spaceId, state: SpaceTabStateRepair.repaired(state)),
-                engines: [:]
-            )
-        )
-        applyDurableProjectionToRuntime(state, spaceId: spaceId)
+        let core = store.core(fixture.spaceId)!
+        _ = try? core.tabs("spaces.remove", ["id": spaceId])
+        _ = try! core.tabs("spaces.put", ["id": spaceId, "name": "Space"])
+        let items = fixture.sidebar.treeItems(spaceId: fixture.spaceId)
+        func node(_ item: TabTreeItem) -> [String: Any]? {
+            if item.kind == .tab { return fixture.tabsById[item.itemId]?.coreFields }
+            guard var fields = fixture.foldersById[item.itemId]?.coreFields else { return nil }
+            fields["children"] = items.filter { $0.parentFolderId == item.itemId }.compactMap(node)
+            return fields
+        }
+        for section in [TabTreeItem.Section.pinned, .unpinned, .bookmarked] {
+            let roots = items.filter { $0.parentFolderId == nil && $0.section == section }.compactMap(node)
+            guard !roots.isEmpty else { continue }
+            _ = try! core.tabs("tabs.import", ["space": spaceId, "section": section.rawValue, "nodes": roots])
+        }
+        for id in fixture.activationHistory.reversed() + [fixture.activeTabId].compactMap({ $0 }) {
+            _ = try! core.tabs("tabs.activate", ["window": 0, "space": spaceId, "tab": id.uuidString])
+        }
+        store.structureVersions[fixture.spaceId, default: 0] &+= 1
+        if currentSpaceId == fixture.spaceId { activeTabId = fixture.activeTabId }
     }
 
     @discardableResult
@@ -196,82 +188,7 @@ extension TabManager {
                 )
             ]
         )
-        installSpaceTabStateForTests(SpaceTabState(state), spaceId: state.spaceId)
+        installSidebarForTests(state)
         return folder
-    }
-}
-
-extension SpaceTabState {
-    init(_ state: BrowserStateFixture) {
-        self = SpaceTabStateImporter.importState(
-            activeTabId: state.activeTabId,
-            activationHistory: state.activationHistory,
-            tabs: state.sidebarOrderedTabs(),
-            folders: state.sidebarOrderedFolders(),
-            treeItems: state.sidebar.treeItems(spaceId: state.spaceId),
-            spaceId: state.spaceId
-        )
-    }
-
-    func browserStateFixture(spaceId: UUID, preferredActiveTabId: UUID?) throws -> BrowserStateFixture {
-        let projection = projectedSidebar(spaceId: spaceId)
-
-        do {
-            return try BrowserStateFixture(
-                spaceId: spaceId,
-                activeTabId: preferredActiveTabId ?? activeTabId,
-                tabs: projection.tabs,
-                folders: projection.folders,
-                treeItems: projection.treeItems,
-                activationHistory: activationHistory
-            )
-        } catch BrowserStateFixture.ValidationError.invalidActiveTab {
-            return try BrowserStateFixture(
-                spaceId: spaceId,
-                activeTabId: nil,
-                tabs: projection.tabs,
-                folders: projection.folders,
-                treeItems: projection.treeItems,
-                activationHistory: activationHistory
-            )
-        }
-    }
-}
-
-extension BrowserSpaceChange {
-    var sidebar: SidebarState {
-        SidebarState(
-            spaceId: spaceId,
-            tabsById: tabsById,
-            folders: projection.folders,
-            treeItems: projection.treeItems
-        )
-    }
-
-    func invariantsHold() -> Bool {
-        if let activeTabId = state.activeTabId, tabsById[activeTabId]?.isClosed != false {
-            return false
-        }
-
-        if tabsById.values.contains(where: { $0.isPinned && $0.isBookmarked }) {
-            return false
-        }
-
-        return sidebar.invariantsHold(tabsById: tabsById)
-    }
-
-    func browserStateFixture() -> BrowserStateFixture {
-        do {
-            return try BrowserStateFixture(
-                spaceId: spaceId,
-                activeTabId: state.activeTabId,
-                tabs: projection.tabs,
-                folders: projection.folders,
-                treeItems: projection.treeItems,
-                activationHistory: state.activationHistory
-            )
-        } catch {
-            preconditionFailure("BrowserSpaceChange should always contain a valid repaired SpaceTabState")
-        }
     }
 }

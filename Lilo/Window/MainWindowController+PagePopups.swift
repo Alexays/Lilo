@@ -132,7 +132,7 @@ extension MainWindowController {
     /// Splits cannot nest, so a tab in a folder (a split, a conversation) would leave it for good.
     func canSplit(beside tabId: UUID) -> Bool {
         guard let opener = tabManager.context(for: tabId) else { return false }
-        return tabManager.browserStateStore?.space(id: opener.spaceId)?.spaceTab.index.parentFolderId(for: tabId) == nil
+        return opener.tab.groupId == nil
     }
 
     /// The popup's live page becomes a tab right after its opener, in the opener's folder, or a pane

@@ -14,37 +14,46 @@ extension MainWindowController {
         if isVisibleTab(id) {
             tabManager.noteTabUpdated(old: old, new: new)
         }
-        // Only windows showing the space get the favicon patch: the others' next full state of it must carry this favicon again.
-        if new.faviconDataURL != old.faviconDataURL, let spaceId = context.browserState.owningSpaceId(forTab: id) {
-            for window in context.windows.windows where window.tabManager.currentSpaceId != spaceId {
-                window.chromeStaleFaviconTabIds.insert(id)
-            }
-        }
         return new
     }
 
+    /// Where the icons of `tab`'s space live: a private space keeps its own.
+    private func faviconStore(of tab: Tab) -> (spaceId: UUID, store: (core: LiloCore, partition: String?))? {
+        guard let spaceId = tab.spaceId ?? context.browserState.owningSpaceId(forTab: tab.id),
+              let space = context.spaceManager?.space(with: spaceId), let store = context.faviconStore(for: space.dataStoreId) else { return nil }
+        return (spaceId, store)
+    }
+
+    /// The icon of `tab`'s site, as lilo-core keeps it.
+    func faviconDataURL(of tab: Tab) -> String? {
+        guard let url = tab.url?.absoluteString, let store = faviconStore(of: tab)?.store else { return nil }
+        return store.core.favicons(of: [url], partition: store.partition).values.first?.dataURL
+    }
+
+    /// The icon itself stays in lilo-core, by site: the tab keeps its color and address, and each window showing its space
+    /// that lacks the icon gets it.
     func updateTabFavicon(faviconDataURL: String?, dominantColor color: String?, iconURL: URL?, forTabId tabId: UUID) {
-        guard let faviconDataURL else { return }
-        // favicon is a durable field (not part of the runtime overlay), so the O(1) durable lookup
-        // is equivalent to the full projected read here without materializing the whole sidebar.
-        guard context.browserState.durableTab(for: tabId)?.tab.faviconDataURL != faviconDataURL else {
-            // The same image from another address: only extensions see it.
-            if let iconURL, tabManager.tab(for: tabId)?.faviconURL != iconURL { updateRuntimeTab(id: tabId) { $0.faviconURL = iconURL } }
-            return
+        guard faviconDataURL != nil, let tab = tabManager.tab(for: tabId) else { return }
+        if tab.faviconURL != iconURL || tab.faviconDominantColor != color,
+           let updatedTab = updateRuntimeTab(id: tabId, mutate: { tab in
+               tab.faviconURL = iconURL
+               tab.faviconDominantColor = color
+               // The home page's icon follows its site: signing in can land on another path of the same host.
+               let host = tab.url?.host?.lowercased()
+               if tab.matchesHomeURL(tab.url) || (host != nil && host == tab.homeURL?.host?.lowercased()) {
+                   tab.homeFaviconDominantColor = color
+               }
+           }) {
+            enqueueVisibleTabUpdate(updatedTab)
         }
-        guard let updatedTab = updateRuntimeTab(id: tabId, mutate: { tab in
-            tab.faviconDataURL = faviconDataURL
-            tab.faviconURL = iconURL
-            tab.faviconDominantColor = color
-            // The home page's icon follows its site: signing in can land on another path of the same host.
-            let host = tab.url?.host?.lowercased()
-            if tab.matchesHomeURL(tab.url) || (host != nil && host == tab.homeURL?.host?.lowercased()) {
-                tab.homeFaviconDataURL = faviconDataURL
-                tab.homeFaviconDominantColor = color
-            }
-        }) else { return }
-        enqueueVisibleTabUpdate(updatedTab, includeFavicon: true)
-        profileContext?.sessionPersistence?.scheduleSave()
+        guard let url = tab.url?.absoluteString, let (spaceId, store) = faviconStore(of: tab) else { return }
+        for window in context.windows.windows(showing: spaceId) {
+            let icons = store.core.joinFavicons(of: [url], list: "sidebar", partition: store.partition, window: window.coreWindowNumber)
+            guard !icons.isEmpty, let patch = try? JSONSerialization.data(withJSONObject: [
+                "event": "browserStatePatch", "changedSpaceId": spaceId.uuidString, "operations": [], "favicons": icons
+            ]) else { continue }
+            window.sendSidebarPatch(patch)
+        }
     }
 }
 
@@ -139,7 +148,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
             tabManager.engineHost.markRestorationFinished(for: tab.id)
             // URL and title are durable: without a save here a crash would restore the tab at the page
             // it was last activated on (debounced, and skipped when nothing durable changed).
-            profileContext?.sessionPersistence?.scheduleSave()
             if tab.id == tabManager.activeOpenTabId { publishActiveTab() }
         case .started:
             break
@@ -226,7 +234,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
             let previousURL = t.url
             let resolvedURL = url ?? tab.currentURL ?? t.url
             if resolvedURL == nil || previousURL?.host?.lowercased() != resolvedURL?.host?.lowercased() {
-                t.faviconDataURL = nil
                 t.faviconDominantColor = nil
                 t.faviconURL = nil
                 shouldRefreshFavicon = resolvedURL != nil
@@ -237,12 +244,10 @@ extension MainWindowController: WKWebViewTab.Delegate {
             }
         }
         if let updatedTab {
-            // Favicon was cleared above on host change: ship it so the UI drops the stale icon.
-            enqueueVisibleTabUpdate(updatedTab, includeFavicon: shouldRefreshFavicon)
+            enqueueVisibleTabUpdate(updatedTab)
             if tab.id == tabManager.activeOpenTabId { syncPageBar() }
 
-            if isVisibleTab(tab.id),
-               shouldRefreshFavicon || (updatedTab.faviconDataURL == nil && !updatedTab.isLoading) {
+            if isVisibleTab(tab.id), shouldRefreshFavicon {
                 faviconCoordinator.applyCached(from: tab)
             }
         }
@@ -366,7 +371,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
     func setPageColor(_ color: String?, ofTab id: UUID) {
         updateAndEmit(id) { t in t.pageColor = color }
         if id == tabManager.activeOpenTabId { syncPageBar() }
-        profileContext?.sessionPersistence?.scheduleSave()
     }
 
     func tab(_ tab: WKWebViewTab, didCreateNewTab url: URL?, inBackground: Bool) {

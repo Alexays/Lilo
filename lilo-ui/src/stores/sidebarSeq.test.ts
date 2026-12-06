@@ -505,24 +505,3 @@ test("sidebarChanged for non-hydrated space posts requestBrowserStateSync and do
 		"second non-hydrated diff for the same space should not re-post",
 	);
 });
-
-test("an upsert that leaves the favicon out keeps the one held", async () => {
-	const { applySidebarTabInitialState, getTabs, receive } = await makeEnv();
-	const initial = initialStateWith("tab-a");
-	initial.tabs = [tab("tab-a", spaceId, { faviconDataURL: "data:image/png;base64,AAAA" })];
-	applySidebarTabInitialState(initial);
-
-	const pinned = tab("tab-a", spaceId, { isPinned: true });
-	receive?.({
-		event: "browserStatePatch",
-		stateSeq: 1,
-		changedSpaceId: spaceId,
-		activeTabId: "tab-a",
-		operations: [{ kind: "sidebarChanged", spaceId, activeTabId: "tab-a", upsertTabs: [pinned] }],
-	});
-	flushSync();
-
-	const [updated] = getTabs(spaceId);
-	assert.equal(updated.isPinned, true);
-	assert.equal(updated.faviconDataURL, "data:image/png;base64,AAAA");
-});
