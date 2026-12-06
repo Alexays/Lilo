@@ -229,6 +229,10 @@ fn fold<R>(
     next_id: u64,
     edit: impl FnOnce(&mut Build<'_>) -> R,
 ) -> io::Result<(Snapshot, R)> {
+    #[cfg(test)]
+    let _gate = tests::FOLD_GATE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut build = Build::new(snapshot, next_id, extra);
     let result = edit(&mut build);
     build.write(&dir.join(FILE), generation)?;
@@ -384,12 +388,9 @@ impl History {
         if self.changes.len() < FOLD_AT {
             return Ok(());
         }
-        if self.fold.is_some() {
-            // A burst outpacing the fold waits for it, so what stays in memory, and every search scans, is under two folds' worth.
-            if self.changes.len() < 2 * FOLD_AT {
-                return Ok(());
-            }
-            let _ = self.settle(true);
+        // A visit never waits: the changes queued while a fold runs all go to the next one.
+        if self.changes.len() < FOLD_AT || self.fold.is_some() {
+            return Ok(());
         }
         let generation = self.rotate()?;
         let (dir, snapshot, changes) = (
@@ -1000,6 +1001,9 @@ impl History {
 mod tests {
     use super::*;
 
+    /// Held by a test to keep folds from finishing.
+    pub(super) static FOLD_GATE: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
     const DAY: i64 = 86_400_000;
     const WEEK: i64 = 7 * DAY;
 
@@ -1146,23 +1150,46 @@ mod tests {
     }
 
     #[test]
-    fn a_burst_of_visits_keeps_the_changes_in_memory_under_two_folds() {
+    fn a_burst_of_visits_never_waits_and_the_next_fold_takes_every_change_queued() {
         let dir = temp_dir("burst");
         let mut history = History::open(&dir).unwrap();
         let visits = 10 * FOLD_AT;
-        for at in 0..i64::try_from(visits).unwrap() {
-            visit(
-                &mut history,
-                &format!("https://burst.example/{at}"),
-                "burst",
-                at,
-            );
-            assert!(history.changes.len() < 2 * FOLD_AT);
-            assert!(history.recent.pages.len() < 2 * FOLD_AT);
-        }
+        let held = FOLD_GATE.write().unwrap();
+        let (recorded, returned) = std::sync::mpsc::channel();
+        let recorder = std::thread::spawn(move || {
+            for at in 0..i64::try_from(visits).unwrap() {
+                visit(
+                    &mut history,
+                    &format!("https://burst.example/{at}"),
+                    "burst",
+                    at,
+                );
+            }
+            recorded.send(()).unwrap();
+            history
+        });
+        // Only a hang guard: a record that waited for the held fold would never return.
+        returned
+            .recv_timeout(std::time::Duration::from_mins(10))
+            .expect("every record returns while the fold is held");
+        let mut history = recorder.join().unwrap();
+        assert_eq!(
+            history.fold.as_ref().map(|(_, folded)| *folded),
+            Some(FOLD_AT)
+        );
+        assert_eq!(history.changes.len(), visits);
+        drop(held);
         history.wait();
-        assert_eq!(history.usage().0, visits);
-        assert_eq!(history.search("burst", visits, 0).len(), visits);
+        visit(&mut history, "https://burst.example/last", "burst", 0);
+        let queued = visits - FOLD_AT + 1;
+        assert_eq!(
+            history.fold.as_ref().map(|(_, folded)| *folded),
+            Some(queued)
+        );
+        history.wait();
+        assert!(history.changes.is_empty());
+        assert_eq!(history.usage().0, visits + 1);
+        assert_eq!(history.search("burst", 2 * visits, 0).len(), visits + 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
