@@ -71,6 +71,9 @@ STITCH_STAMP := Vendor/.stitch-commit
 # Lilo's Rust and the engine (make core-build), linked into the app. Every worktree shares the target directory of a
 # STITCH_COMMIT: set CORE_TARGET_DIR in the environment to move it.
 CORE_LIB := Vendor/LiloCore.xcframework/Info.plist
+# Its cargo profile: embed's fat LTO for what ships and is measured, dev-link's thin one for test-build and core-test.
+CORE_PROFILE ?= embed
+CORE_PROFILE_STAMP := build/lilo-core/profile-$(CORE_PROFILE)
 CORE_TARGET_DIR ?= $(HOME)/Library/Caches/lilo/target-lilo-core-$(shell printf %.9s $(STITCH_COMMIT))
 CORE_SOURCES := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml $(wildcard .cargo/config.local.toml) $(shell /usr/bin/find crates -type f -not -path '*/examples/*' -not -path '*/tests/*')
 DMGBUILD_DIR := build/dmgbuild
@@ -353,8 +356,8 @@ e2e-energy:
 	@scripts/energy_idle_check.sh --idle $(or $(IDLE),45) --tabs $(or $(TABS),3) $(if $(filter 0,$(TERMINAL)),--no-terminal)
 
 ## Build the app and its tests for the targets that run them
-test-build: vt-build stitch-build $(CORE_LIB) devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
-	@$(TEST_CONFIG) build-for-testing -quiet
+test-build: vt-build stitch-build devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+	@$(MAKE) --no-print-directory core-build CORE_PROFILE=dev-link && $(TEST_CONFIG) build-for-testing -quiet
 
 # RESULT_BUNDLE=path writes an .xcresult bundle (used by CI to upload results on failure).
 # Test classes run in parallel app instances, one per performance core: more only adds load and timing flakes.
@@ -679,25 +682,28 @@ CORE_STITCH = command -v cargo >/dev/null || { echo "make: Lilo's Rust needs rus
 	stitch=$$(cargo metadata --format-version 1 --locked $(CORE_CONFIG) | grep -o '"manifest_path":"[^"]*/crates/stitch-embed/Cargo.toml"' \
 		| sed 's|^"manifest_path":"||; s|/crates/stitch-embed/Cargo.toml"$$||')
 
-# One cargo link unit, lilo-core and the engine, in Stitch's embed profile: one Rust std, one library exporting stitch_*
-# and lilo_*.
-## Build lilo-core and the engine into Vendor/LiloCore.xcframework (STITCH_ARCHS) when their sources changed
+# One cargo link unit, lilo-core and the engine, in CORE_PROFILE: one Rust std, one library exporting stitch_* and
+# lilo_*. A library of the other profile makes it again.
+## Build lilo-core and the engine into Vendor/LiloCore.xcframework (STITCH_ARCHS, CORE_PROFILE) when their sources changed
 core-build: $(CORE_LIB)
 
-$(CORE_LIB): $(CORE_SOURCES)
+$(CORE_PROFILE_STAMP):
+	@mkdir -p build/lilo-core && /bin/rm -f build/lilo-core/profile-* && touch $@
+
+$(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 	@$(CORE_STITCH); \
 	for arch in $(STITCH_ARCHS); do \
-		($(STITCH_ENV); cargo rustc -p lilo-core --profile embed --locked $(CORE_CONFIG) --crate-type staticlib --target $$arch-apple-darwin); \
+		($(STITCH_ENV); cargo rustc -p lilo-core --profile $(CORE_PROFILE) --locked $(CORE_CONFIG) --crate-type staticlib --target $$arch-apple-darwin); \
 	done; \
-	mkdir -p build/lilo-core; \
-	lipo -create $(foreach arch,$(STITCH_ARCHS),'$(CORE_TARGET_DIR)/$(arch)-apple-darwin/embed/liblilo_core.a') -output build/lilo-core/liblilo_core.a; \
+	lipo -create $(foreach arch,$(STITCH_ARCHS),'$(CORE_TARGET_DIR)/$(arch)-apple-darwin/$(CORE_PROFILE)/liblilo_core.a') -output build/lilo-core/liblilo_core.a; \
 	/bin/rm -rf Vendor/LiloCore.xcframework; \
 	xcodebuild -create-xcframework -library build/lilo-core/liblilo_core.a -headers crates/lilo-core/include -output Vendor/LiloCore.xcframework >/dev/null
 
 ## Check Lilo's Rust: formatting, clippy with warnings as errors, and tests
 core-test:
 	@$(CORE_STITCH); arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV); \
-	cargo fmt --check && cargo clippy --locked $(CORE_CONFIG) --all-targets -q -- -D warnings && cargo test --locked $(CORE_CONFIG) -q
+	cargo fmt --check && cargo clippy --profile dev-link --locked $(CORE_CONFIG) --all-targets -q -- -D warnings \
+		&& cargo test --profile dev-link --locked $(CORE_CONFIG) -q
 
 # A no-op once the stamp matches STITCH_COMMIT. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
 # pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.
