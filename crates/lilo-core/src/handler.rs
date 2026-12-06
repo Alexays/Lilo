@@ -3,6 +3,7 @@
 
 mod bookmarks;
 mod favicons;
+pub mod tabs;
 
 use std::io::{self, Write as _};
 use std::path::Path;
@@ -14,6 +15,7 @@ use lilo_store::favicons::{Favicons, List};
 use lilo_store::history::{
     DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start, site_host,
 };
+use lilo_store::tabs::Tabs;
 use stitch_sdk::json::{self, Value};
 
 /// Chrome's cap on `chrome.history.search` results.
@@ -29,6 +31,7 @@ pub struct Core {
     history: Mutex<History>,
     bookmarks: Mutex<Bookmarks>,
     favicons: Mutex<Favicons>,
+    tabs: Mutex<Tabs>,
     changed: Box<Changed>,
 }
 
@@ -229,6 +232,7 @@ impl Core {
             history: Mutex::new(History::open(dir)?),
             bookmarks: Mutex::new(Bookmarks::open(dir, now_ms())?),
             favicons: Mutex::new(Favicons::open(dir)?),
+            tabs: Mutex::new(Tabs::open(dir, now_ms())?),
             changed: Box::new(changed),
         })
     }
@@ -243,7 +247,15 @@ impl Core {
                 let action = text(&message, "action").unwrap_or_default();
                 let payload = message.get("payload").unwrap_or(&Value::Null);
                 let window = number(message.get("window")).and_then(|n| u64::try_from(n).ok());
-                if action.starts_with("favicons.") {
+                if ["tabs.", "spaces.", "folders.", "closed.", "archive."]
+                    .iter()
+                    .any(|prefix| action.starts_with(prefix))
+                {
+                    let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+                    let result = tabs::run(&mut tabs, action, payload, &mut out);
+                    drop(tabs);
+                    result
+                } else if action.starts_with("favicons.") {
                     let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
                     let result = favicons::run(&mut favicons, window, action, payload, &mut out);
                     drop(favicons);

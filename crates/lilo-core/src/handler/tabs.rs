@@ -1,0 +1,1098 @@
+//! The profile's spaces, sidebar trees, activation, recently closed and archive. Ids are the app's UUIDs, a window its
+//! number. A change replies `{"changed":{...}}`, with a `result` beside it when the action has one: `spaces` whose tree
+//! changed, `tabs` with the new value of each field changed, `active` per window and space, `closed` when the recently
+//! closed changed, `archive` by space, and `forget`, the tabs gone for good whose saved page state the app drops.
+
+use std::collections::HashMap;
+use std::io;
+
+use lilo_store::tabs::{
+    Archived, Changes, Closed, Field, Folder, Id, ImportedSpace, Insert, Kind, Layout, NewNode,
+    Node, Placed, Section, SpaceProps, Tab, Tabs,
+};
+use stitch_sdk::json::{self, Value};
+
+use super::{now_ms, number, text, time};
+
+fn error(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn hex(byte: u8) -> Option<u128> {
+    char::from(byte).to_digit(16).map(u128::from)
+}
+
+/// A UUID as Swift spells it, either case.
+pub fn parse_id(text: &str) -> Option<Id> {
+    let mut id: u128 = 0;
+    let mut digits = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        if matches!(at, 8 | 13 | 18 | 23) {
+            if byte != b'-' {
+                return None;
+            }
+            continue;
+        }
+        id = id << 4 | hex(byte)?;
+        digits += 1;
+    }
+    (digits == 32 && text.len() == 36).then_some(id)
+}
+
+pub fn write_id(out: &mut Vec<u8>, id: Id) {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    out.push(b'"');
+    for at in 0..32 {
+        if matches!(at, 8 | 12 | 16 | 20) {
+            out.push(b'-');
+        }
+        out.push(DIGITS[(id >> (124 - 4 * at) & 15) as usize]);
+    }
+    out.push(b'"');
+}
+
+fn opt_id(out: &mut Vec<u8>, id: Option<Id>) {
+    match id {
+        Some(id) => write_id(out, id),
+        None => out.extend_from_slice(b"null"),
+    }
+}
+
+fn id_of(payload: &Value<'_>, key: &str) -> Option<Id> {
+    text(payload, key).and_then(parse_id)
+}
+
+fn required(payload: &Value<'_>, key: &str) -> io::Result<Id> {
+    id_of(payload, key).ok_or_else(|| error(&format!("missing {key}")))
+}
+
+fn window(payload: &Value<'_>) -> Option<u64> {
+    number(payload.get("window")).and_then(|n| u64::try_from(n).ok())
+}
+
+fn flag(payload: &Value<'_>, key: &str) -> bool {
+    payload.get(key).is_some_and(Value::truthy)
+}
+
+fn section(payload: &Value<'_>) -> Section {
+    text(payload, "section")
+        .and_then(Section::parse)
+        .unwrap_or(Section::Unpinned)
+}
+
+/// The tab of `value`'s fields; a flag is set when true.
+fn tab(value: &Value<'_>) -> Tab {
+    let mut tab = Tab::default();
+    for field in Field::ALL {
+        if field.is_flag() {
+            tab.set(field, flag(value, field.name()).then_some(""));
+        } else {
+            tab.set(field, text(value, field.name()));
+        }
+    }
+    tab
+}
+
+/// The section a tab's own flags ask for.
+fn tab_section(value: &Value<'_>) -> Section {
+    if flag(value, "isPinned") {
+        Section::Pinned
+    } else if flag(value, "isBookmarked") {
+        Section::Bookmarked
+    } else {
+        Section::Unpinned
+    }
+}
+
+fn layout(value: &Value<'_>) -> Option<Layout> {
+    if let Some(id) = id_of(value, "tabId") {
+        return Some(Layout::Pane(id));
+    }
+    Some(Layout::Split {
+        vertical: flag(value, "vertical"),
+        ratio: value.get("ratio").and_then(Value::as_f64).unwrap_or(0.5),
+        first: Box::new(layout(value.get("first")?)?),
+        second: Box::new(layout(value.get("second")?)?),
+    })
+}
+
+fn folder(value: &Value<'_>) -> Folder {
+    Folder {
+        name: text(value, "name").unwrap_or_default().into(),
+        color: text(value, "color").unwrap_or("#5865f2").into(),
+        collapsed: flag(value, "isCollapsed"),
+        split: value.get("splitLayout").and_then(layout),
+        lock: value.get("lock").and_then(|lock| match lock {
+            Value::Null => None,
+            lock => Some(flag(lock, "allowsBiometrics")),
+        }),
+        agent_owned: flag(value, "isAgentOwned"),
+        ..Folder::default()
+    }
+}
+
+/// A node of the app's: a folder has `children`.
+fn new_node(value: &Value<'_>) -> Option<NewNode> {
+    let id = id_of(value, "id")?;
+    match value.get("children").and_then(Value::as_array) {
+        Some(children) => Some(NewNode {
+            id,
+            kind: Kind::Folder(folder(value)),
+            children: children.iter().filter_map(new_node).collect(),
+        }),
+        None => Some(NewNode {
+            id,
+            kind: Kind::Tab(tab(value)),
+            children: Vec::new(),
+        }),
+    }
+}
+
+fn space_props(value: &Value<'_>) -> SpaceProps {
+    let text = |key| text(value, key).unwrap_or_default().into();
+    SpaceProps {
+        name: text("name"),
+        icon: text("icon"),
+        color: text("color"),
+        color_mode: text("colorMode"),
+        material: text("material"),
+        private: flag(value, "isPrivate"),
+        sort_order: number(value.get("sortOrder")).unwrap_or(0),
+        archive_after_hours: number(value.get("archiveAfterHours")).unwrap_or(12),
+        created_at: number(value.get("createdAt")).unwrap_or(0),
+        modified_at: number(value.get("modifiedAt")).unwrap_or(0),
+    }
+}
+
+fn insert(payload: &Value<'_>) -> Insert {
+    let index = |key| number(payload.get(key)).map(|n| usize::try_from(n).unwrap_or(0));
+    match index("index") {
+        Some(index) => Insert::Index(index),
+        None => Insert::Anchored {
+            fallback: index("fallbackIndex").unwrap_or(usize::MAX),
+            before: id_of(payload, "insertBeforeId"),
+            after: id_of(payload, "insertAfterId"),
+        },
+    }
+}
+
+fn ids(payload: &Value<'_>, key: &str) -> Vec<Id> {
+    payload
+        .get(key)
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(parse_id)
+        .collect()
+}
+
+// MARK: - Writing
+
+fn field_value(out: &mut Vec<u8>, field: Field, value: Option<&str>) {
+    match (field.is_flag(), value) {
+        (true, value) => out.extend_from_slice(if value.is_some() { b"true" } else { b"false" }),
+        (false, Some(value)) => json::string(out, value),
+        (false, None) => out.extend_from_slice(b"null"),
+    }
+}
+
+/// `,"<field>":<value>` for each field the tab has, then its pin and bookmark.
+fn tab_fields(out: &mut Vec<u8>, tab: &Tab, section: Section) {
+    for (field, value) in tab.fields() {
+        out.push(b',');
+        json::string(out, field.name());
+        out.push(b':');
+        field_value(out, field, Some(value));
+    }
+    out.extend_from_slice(match section {
+        Section::Pinned => b",\"isPinned\":true,\"isBookmarked\":false",
+        Section::Unpinned => b",\"isPinned\":false,\"isBookmarked\":false",
+        Section::Bookmarked => b",\"isPinned\":false,\"isBookmarked\":true",
+    });
+}
+
+fn write_layout(out: &mut Vec<u8>, layout: &Layout) {
+    match layout {
+        Layout::Pane(id) => {
+            out.extend_from_slice(b"{\"tabId\":");
+            write_id(out, *id);
+            out.push(b'}');
+        }
+        Layout::Split {
+            vertical,
+            ratio,
+            first,
+            second,
+        } => {
+            out.extend_from_slice(if *vertical {
+                b"{\"vertical\":true,\"ratio\":"
+            } else {
+                b"{\"vertical\":false,\"ratio\":"
+            });
+            json::number(out, *ratio);
+            out.extend_from_slice(b",\"first\":");
+            write_layout(out, first);
+            out.extend_from_slice(b",\"second\":");
+            write_layout(out, second);
+            out.push(b'}');
+        }
+    }
+}
+
+fn place(out: &mut Vec<u8>, id: Id, parent: Option<Id>, section: Section, index: usize) {
+    out.extend_from_slice(b"{\"id\":");
+    write_id(out, id);
+    out.extend_from_slice(b",\"parentFolderId\":");
+    opt_id(out, parent);
+    out.extend_from_slice(b",\"section\":");
+    json::string(out, section.name());
+    out.extend_from_slice(b",\"sortOrder\":");
+    json::integer(out, index as u64);
+}
+
+/// A node of the sidebar: where it is, and its fields.
+fn node(out: &mut Vec<u8>, id: Id, node: &Node, index: usize) {
+    place(out, id, node.parent, node.section, index);
+    match &node.kind {
+        Kind::Tab(tab) => {
+            out.extend_from_slice(b",\"kind\":\"tab\"");
+            if let Some(viewed) = node.viewed_at {
+                out.extend_from_slice(b",\"viewedAt\":");
+                time(out, viewed);
+            }
+            out.extend_from_slice(b",\"tab\":{\"id\":");
+            write_id(out, id);
+            tab_fields(out, tab, node.section);
+            out.push(b'}');
+        }
+        Kind::Folder(folder) => {
+            out.extend_from_slice(b",\"kind\":\"folder\"");
+            folder_fields(out, folder);
+        }
+    }
+    out.push(b'}');
+}
+
+/// `,"name":...` and the folder's other fields.
+fn folder_fields(out: &mut Vec<u8>, folder: &Folder) {
+    out.extend_from_slice(b",\"name\":");
+    json::string(out, &folder.name);
+    out.extend_from_slice(b",\"color\":");
+    json::string(out, &folder.color);
+    out.extend_from_slice(if folder.collapsed {
+        b",\"isCollapsed\":true"
+    } else {
+        b",\"isCollapsed\":false"
+    });
+    if let Some(layout) = &folder.split {
+        out.extend_from_slice(b",\"splitLayout\":");
+        write_layout(out, layout);
+    }
+    if let Some(biometrics) = folder.lock {
+        out.extend_from_slice(if biometrics {
+            b",\"lock\":{\"allowsBiometrics\":true}"
+        } else {
+            b",\"lock\":{\"allowsBiometrics\":false}"
+        });
+    }
+    if folder.unlocked {
+        out.extend_from_slice(b",\"isUnlocked\":true");
+    }
+    if folder.agent_owned {
+        out.extend_from_slice(b",\"isAgentOwned\":true");
+    }
+}
+
+fn placed(out: &mut Vec<u8>, placed: &Placed) {
+    place(
+        out,
+        placed.id,
+        placed.parent,
+        placed.section,
+        placed.index as usize,
+    );
+    out.extend_from_slice(b",\"spaceId\":");
+    write_id(out, placed.space);
+    out.extend_from_slice(b",\"tab\":{\"id\":");
+    write_id(out, placed.id);
+    tab_fields(out, &placed.tab, placed.section);
+    out.extend_from_slice(b"}}");
+}
+
+fn closed(out: &mut Vec<u8>, closed: &Closed) {
+    out.extend_from_slice(b"{\"id\":");
+    json::integer(out, closed.id);
+    out.extend_from_slice(b",\"closedAt\":");
+    time(out, closed.at);
+    out.extend_from_slice(b",\"tabs\":[");
+    for (at, tab) in closed.tabs.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        placed(out, tab);
+    }
+    out.extend_from_slice(b"]}");
+}
+
+fn archived(out: &mut Vec<u8>, archived: &Archived) {
+    out.extend_from_slice(b"{\"id\":");
+    write_id(out, archived.id);
+    out.extend_from_slice(b",\"spaceId\":");
+    write_id(out, archived.space);
+    out.extend_from_slice(b",\"archivedAt\":");
+    time(out, archived.at);
+    if let Some(index) = archived.index {
+        out.extend_from_slice(b",\"index\":");
+        json::integer(out, index.into());
+    }
+    out.extend_from_slice(b",\"tab\":{\"id\":");
+    write_id(out, archived.id);
+    tab_fields(out, &archived.tab, Section::Unpinned);
+    out.extend_from_slice(b"}}");
+}
+
+fn space(out: &mut Vec<u8>, id: Id, props: &SpaceProps) {
+    out.extend_from_slice(b"{\"id\":");
+    write_id(out, id);
+    for (key, value) in [
+        ("name", &props.name),
+        ("icon", &props.icon),
+        ("color", &props.color),
+        ("colorMode", &props.color_mode),
+        ("material", &props.material),
+    ] {
+        out.push(b',');
+        json::string(out, key);
+        out.push(b':');
+        json::string(out, value);
+    }
+    out.extend_from_slice(if props.private {
+        b",\"isPrivate\":true"
+    } else {
+        b",\"isPrivate\":false"
+    });
+    for (key, value) in [
+        ("sortOrder", props.sort_order),
+        ("archiveAfterHours", props.archive_after_hours),
+        ("createdAt", props.created_at),
+        ("modifiedAt", props.modified_at),
+    ] {
+        out.push(b',');
+        json::string(out, key);
+        out.push(b':');
+        time(out, value);
+    }
+    out.push(b'}');
+}
+
+fn id_list(out: &mut Vec<u8>, key: &str, ids: &[Id]) {
+    if ids.is_empty() {
+        return;
+    }
+    if out.last() != Some(&b'{') {
+        out.push(b',');
+    }
+    json::string(out, key);
+    out.extend_from_slice(b":[");
+    for (at, &id) in ids.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        write_id(out, id);
+    }
+    out.push(b']');
+}
+
+/// `"changed":{...}` of what an action changed: each changed field with its value now.
+fn changed(out: &mut Vec<u8>, tabs: &Tabs, changes: &Changes) {
+    out.extend_from_slice(b"\"changed\":{");
+    id_list(out, "spaces", &changes.spaces);
+    if !changes.tabs.is_empty() {
+        if out.last() != Some(&b'{') {
+            out.push(b',');
+        }
+        out.extend_from_slice(b"\"tabs\":{");
+        let mut by_tab: Vec<(Id, Vec<Field>)> = Vec::new();
+        for &(id, field) in &changes.tabs {
+            match by_tab.iter_mut().find(|(tab, _)| *tab == id) {
+                Some((_, fields)) => fields.push(field),
+                None => by_tab.push((id, vec![field])),
+            }
+        }
+        let mut first = true;
+        for (id, fields) in by_tab {
+            let Some(tab) = tabs.node(id).and_then(Node::tab) else {
+                continue;
+            };
+            if !first {
+                out.push(b',');
+            }
+            first = false;
+            write_id(out, id);
+            out.push(b':');
+            for (at, field) in fields.into_iter().enumerate() {
+                out.push(if at == 0 { b'{' } else { b',' });
+                json::string(out, field.name());
+                out.push(b':');
+                field_value(out, field, tab.get(field));
+            }
+            out.push(b'}');
+        }
+        out.push(b'}');
+    }
+    if !changes.active.is_empty() {
+        if out.last() != Some(&b'{') {
+            out.push(b',');
+        }
+        out.extend_from_slice(b"\"active\":[");
+        for (at, &(window, space, tab)) in changes.active.iter().enumerate() {
+            if at > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(b"{\"window\":");
+            json::integer(out, window);
+            out.extend_from_slice(b",\"space\":");
+            write_id(out, space);
+            out.extend_from_slice(b",\"tab\":");
+            opt_id(out, tab);
+            out.push(b'}');
+        }
+        out.push(b']');
+    }
+    if changes.closed {
+        if out.last() != Some(&b'{') {
+            out.push(b',');
+        }
+        out.extend_from_slice(b"\"closed\":true");
+    }
+    id_list(out, "archive", &changes.archive);
+    id_list(out, "forget", &changes.forget);
+    out.push(b'}');
+}
+
+fn imported_space(value: &Value<'_>) -> Option<ImportedSpace> {
+    let id = id_of(value, "id")?;
+    let state = value.get("state").unwrap_or(&Value::Null);
+    let tree = state.get("tree").unwrap_or(&Value::Null);
+    let viewed_at: HashMap<Id, i64> = state
+        .get("viewedAt")
+        .and_then(Value::as_object)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|(id, at)| Some((parse_id(id)?, number(Some(at))?)))
+        .collect();
+    Some(ImportedSpace {
+        id,
+        props: space_props(value),
+        roots: Section::ALL
+            .into_iter()
+            .map(|section| {
+                let nodes = tree
+                    .get(section.name())
+                    .and_then(Value::as_array)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(new_node)
+                    .collect();
+                (section, nodes)
+            })
+            .collect(),
+        active: id_of(state, "activeTabId"),
+        history: ids(state, "activationHistory"),
+        viewed_at,
+    })
+}
+
+fn imported_archive(value: &Value<'_>) -> Option<Archived> {
+    let mut tab = Tab::default();
+    tab.set(Field::Url, Some(text(value, "url")?));
+    tab.set(Field::Title, text(value, "title"));
+    Some(Archived {
+        id: id_of(value, "id")?,
+        space: id_of(value, "spaceId")?,
+        at: number(value.get("archivedAt"))?,
+        index: number(value.get("index")).and_then(|n| u32::try_from(n).ok()),
+        tab,
+    })
+}
+
+/// Runs a tabs action; a change ends its reply with what it changed.
+pub(super) fn run(
+    tabs: &mut Tabs,
+    action: &str,
+    payload: &Value<'_>,
+    out: &mut Vec<u8>,
+) -> io::Result<()> {
+    let now = now_ms();
+    let result = act(tabs, action, payload, out, now);
+    // A failed action's partial changes are kept and logged as made.
+    let changes = tabs.finish(now)?;
+    result?;
+    if matches!(
+        action,
+        "spaces.list" | "tabs.space" | "tabs.subtree" | "closed.list" | "archive.list"
+    ) {
+        return Ok(());
+    }
+    let had_result = !out.is_empty();
+    let mut reply = Vec::with_capacity(64 + out.len());
+    reply.push(b'{');
+    changed(&mut reply, tabs, &changes);
+    if had_result {
+        reply.extend_from_slice(b",\"result\":");
+        reply.append(out);
+    }
+    reply.push(b'}');
+    *out = reply;
+    Ok(())
+}
+
+fn act(
+    tabs: &mut Tabs,
+    action: &str,
+    payload: &Value<'_>,
+    out: &mut Vec<u8>,
+    now: i64,
+) -> io::Result<()> {
+    let tab_id = || required(payload, "tab");
+    match action {
+        "spaces.list" => {
+            let mut spaces: Vec<_> = tabs.spaces().collect();
+            spaces.sort_unstable_by_key(|(id, space)| (space.props.sort_order, *id));
+            out.push(b'[');
+            for (at, (id, item)) in spaces.into_iter().enumerate() {
+                if at > 0 {
+                    out.push(b',');
+                }
+                space(out, id, &item.props);
+            }
+            out.push(b']');
+        }
+        "spaces.put" => tabs.put_space_props(required(payload, "id")?, space_props(payload)),
+        "spaces.remove" => tabs.delete_space(required(payload, "id")?),
+        // `{"space","active","history","nodes":[...]}`: the space's sidebar in order, parents first.
+        "tabs.space" => {
+            let space = required(payload, "space")?;
+            let item = tabs
+                .space(space)
+                .ok_or_else(|| error(lilo_store::tabs::SPACE_NOT_FOUND))?;
+            out.extend_from_slice(b"{\"space\":");
+            write_id(out, space);
+            out.extend_from_slice(b",\"active\":");
+            opt_id(
+                out,
+                window(payload).and_then(|window| tabs.active(window, space)),
+            );
+            out.extend_from_slice(b",\"history\":[");
+            for (at, &id) in item.history().iter().enumerate() {
+                if at > 0 {
+                    out.push(b',');
+                }
+                write_id(out, id);
+            }
+            out.extend_from_slice(b"],\"nodes\":[");
+            let mut first = true;
+            tabs.walk(space, |id, item, index| {
+                if !first {
+                    out.push(b',');
+                }
+                first = false;
+                node(out, id, item, index);
+            });
+            out.extend_from_slice(b"]}");
+        }
+        "tabs.subtree" => {
+            let id = required(payload, "id")?;
+            let Some(tree) = tabs.subtree(id) else {
+                out.extend_from_slice(b"null");
+                return Ok(());
+            };
+            subtree(out, &tree);
+        }
+        "tabs.create" => {
+            let value = payload.get("tab").unwrap_or(&Value::Null);
+            let space = required(payload, "space")?;
+            let id = required(value, "id")?;
+            let activate = window(payload).filter(|_| flag(payload, "activate"));
+            tabs.create_tab(space, id, tab(value), tab_section(value), activate, now)?;
+            if payload.get("index").is_some() || payload.get("fallbackIndex").is_some() {
+                let section = section(payload);
+                if section == Section::Bookmarked {
+                    tabs.move_to_bookmarked(id, insert(payload), now)?;
+                } else {
+                    tabs.move_item(
+                        id,
+                        id_of(payload, "parentFolderId"),
+                        section,
+                        insert(payload),
+                        now,
+                    )?;
+                }
+            }
+        }
+        "tabs.activate" => tabs.activate(
+            window(payload).unwrap_or(0),
+            required(payload, "space")?,
+            tab_id()?,
+            now,
+        )?,
+        "tabs.deactivate" => {
+            tabs.deactivate(
+                window(payload).unwrap_or(0),
+                required(payload, "space")?,
+                now,
+            );
+        }
+        "tabs.close" => tabs.close(tab_id()?, flag(payload, "record"), now)?,
+        // Sets the fields given; null clears one.
+        "tabs.update" => {
+            let fields: Vec<(Field, Option<&str>)> = Field::ALL
+                .into_iter()
+                .filter(|field| !field.is_flag())
+                .filter_map(|field| match payload.get(field.name())? {
+                    Value::Null => Some((field, None)),
+                    value => Some((field, value.as_str())),
+                })
+                .collect();
+            tabs.update(tab_id()?, &fields)?;
+        }
+        "tabs.pin" => tabs.set_pinned(tab_id()?, flag(payload, "pinned"), now)?,
+        "tabs.bookmark" => tabs.set_bookmarked(tab_id()?, flag(payload, "bookmarked"), now)?,
+        "tabs.setHome" => tabs.set_home(tab_id()?, text(payload, "url"))?,
+        "tabs.rename" => tabs.rename(tab_id()?, text(payload, "title"))?,
+        "tabs.neverSleep" => tabs.set_never_sleep(tab_id()?, flag(payload, "neverSleep"))?,
+        "tabs.move" => tabs.move_item(
+            required(payload, "id")?,
+            id_of(payload, "parentFolderId"),
+            section(payload),
+            insert(payload),
+            now,
+        )?,
+        "tabs.moveToBookmarked" => tabs.move_to_bookmarked(tab_id()?, insert(payload), now)?,
+        "tabs.group" => tabs.group(
+            required(payload, "source")?,
+            required(payload, "target")?,
+            (
+                required(payload, "folderId")?,
+                text(payload, "folderName").unwrap_or_default(),
+                text(payload, "folderColor").unwrap_or("#5865f2"),
+            ),
+            now,
+        )?,
+        "tabs.split" => tabs.split(
+            tab_id()?,
+            required(payload, "target")?,
+            flag(payload, "vertical"),
+            flag(payload, "before"),
+            required(payload, "folderId")?,
+            now,
+        )?,
+        "tabs.replacePane" => tabs.replace_pane(required(payload, "target")?, tab_id()?, now)?,
+        "tabs.unsplit" => tabs.unsplit(tab_id()?, now)?,
+        "tabs.import" => {
+            let section = section(payload);
+            let nodes = payload
+                .get("nodes")
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|value| {
+                    let node = new_node(value)?;
+                    let section =
+                        if matches!(node.kind, Kind::Tab(_)) && flag(value, "isBookmarked") {
+                            Section::Bookmarked
+                        } else {
+                            section
+                        };
+                    Some((section, node))
+                })
+                .collect();
+            tabs.import_nodes(required(payload, "space")?, nodes, now)?;
+        }
+        "tabs.moveToSpace" => tabs.move_to_space(
+            required(payload, "id")?,
+            required(payload, "space")?,
+            flag(payload, "allowsPinned"),
+            now,
+        )?,
+        // The target's half of a move from another profile: idempotent by the node's id.
+        "tabs.adopt" => {
+            let node = payload
+                .get("node")
+                .and_then(new_node)
+                .ok_or_else(|| error("missing node"))?;
+            tabs.adopt(
+                required(payload, "space")?,
+                node,
+                section(payload),
+                flag(payload, "allowsPinned"),
+                flag(payload, "keepsBookmark"),
+                now,
+            )?;
+        }
+        // The source's half: idempotent too.
+        "tabs.remove" => tabs.remove_node(required(payload, "id")?, now),
+        "folders.create" => {
+            let value = payload.get("folder").unwrap_or(&Value::Null);
+            tabs.create_folder(
+                required(payload, "space")?,
+                required(value, "id")?,
+                folder(value),
+                section(payload),
+                id_of(payload, "parentFolderId"),
+            )?;
+        }
+        // Sets the fields given: `name`, `color`, `isCollapsed`, `lock` (null drops it), `allowsBiometrics` on a lock,
+        // `isUnlocked` on a lock, which opens the folder.
+        "folders.update" => {
+            let id = required(payload, "folder")?;
+            tabs.edit_folder(id, |folder| {
+                if let Some(name) = text(payload, "name") {
+                    folder.name = name.into();
+                }
+                if let Some(color) = text(payload, "color") {
+                    folder.color = color.into();
+                }
+                if let Some(collapsed) = payload.get("isCollapsed") {
+                    folder.collapsed = collapsed.truthy();
+                }
+                if let Some(lock) = payload.get("lock") {
+                    folder.lock = match lock {
+                        Value::Null => None,
+                        lock => Some(flag(lock, "allowsBiometrics")),
+                    };
+                }
+                if let (Some(biometrics), Some(lock)) =
+                    (payload.get("allowsBiometrics"), folder.lock.as_mut())
+                {
+                    *lock = biometrics.truthy();
+                }
+                if let (Some(unlocked), true) = (payload.get("isUnlocked"), folder.lock.is_some()) {
+                    folder.unlocked = unlocked.truthy();
+                    if folder.unlocked {
+                        folder.collapsed = false;
+                    }
+                }
+            })?;
+        }
+        "folders.layout" => {
+            let layout = payload
+                .get("layout")
+                .and_then(layout)
+                .ok_or_else(|| error("missing layout"))?;
+            tabs.set_layout(required(payload, "folder")?, layout, now)?;
+        }
+        "folders.delete" => {
+            let id = required(payload, "folder")?;
+            if flag(payload, "withTabs") {
+                tabs.delete_folder_with_tabs(id, now)?;
+            } else {
+                tabs.delete_folder(id, now)?;
+            }
+        }
+        // Newest first.
+        "closed.list" => {
+            out.push(b'[');
+            for (at, entry) in tabs.recently_closed().rev().enumerate() {
+                if at > 0 {
+                    out.push(b',');
+                }
+                closed(out, entry);
+            }
+            out.push(b']');
+        }
+        "closed.push" => {
+            let value = payload.get("tab").unwrap_or(&Value::Null);
+            tabs.push_closed_page(
+                required(payload, "space")?,
+                required(value, "id")?,
+                tab(value),
+                now,
+            )?;
+        }
+        // The `result` is the reopened entry.
+        "closed.reopen" => {
+            let entry = number(payload.get("entry"))
+                .and_then(|n| u64::try_from(n).ok())
+                .ok_or_else(|| error("missing entry"))?;
+            let at = tabs
+                .recently_closed()
+                .find(|closed| closed.id == entry)
+                .map(|closed| closed.at);
+            let reopened =
+                tabs.reopen(entry, id_of(payload, "fallbackSpace"), window(payload), now)?;
+            closed(
+                out,
+                &Closed {
+                    id: entry,
+                    at: at.unwrap_or(now),
+                    tabs: reopened,
+                },
+            );
+        }
+        "closed.removePages" => {
+            let spaces = ids(payload, "spaces");
+            let all = flag(payload, "allSpaces");
+            tabs.remove_closed_pages(number(payload.get("since")).unwrap_or(i64::MIN), |space| {
+                all || spaces.contains(&space)
+            });
+        }
+        // The `result` is the ids archived.
+        "archive.add" => {
+            let archived = tabs.archive_tabs(
+                required(payload, "space")?,
+                &ids(payload, "tabs"),
+                flag(payload, "keepIndex"),
+                now,
+            );
+            write_ids(out, &archived);
+        }
+        // Newest first.
+        "archive.list" => {
+            let space = id_of(payload, "space");
+            out.push(b'[');
+            let mut first = true;
+            for entry in tabs.archived().iter().rev() {
+                if space.is_some_and(|space| space != entry.space) {
+                    continue;
+                }
+                if !first {
+                    out.push(b',');
+                }
+                first = false;
+                archived(out, entry);
+            }
+            out.push(b']');
+        }
+        // The `result` is the tabs restored, in the order they went back.
+        "archive.restore" => {
+            let restored = tabs.restore_archived(&ids(payload, "ids"), now);
+            out.push(b'[');
+            for (at, entry) in restored.iter().enumerate() {
+                if at > 0 {
+                    out.push(b',');
+                }
+                archived(out, entry);
+            }
+            out.push(b']');
+        }
+        "archive.clear" => tabs.clear_archive(required(payload, "space")?),
+        "archive.expire" => tabs.expire_archive(now),
+        // An older store's spaces, `[{...space, state:{activeTabId, activationHistory, viewedAt, tree}}]`, and archive,
+        // `[{id, spaceId, url, title, archivedAt, index}]`: filled once, into a store never written.
+        "tabs.importLegacy" => {
+            let spaces = payload
+                .get("spaces")
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(imported_space)
+                .collect();
+            let archive = payload
+                .get("archive")
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(imported_archive)
+                .collect();
+            tabs.import(spaces, archive, now)?;
+        }
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("unknown action {action}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn write_ids(out: &mut Vec<u8>, ids: &[Id]) {
+    out.push(b'[');
+    for (at, &id) in ids.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        write_id(out, id);
+    }
+    out.push(b']');
+}
+
+fn subtree(out: &mut Vec<u8>, tree: &NewNode) {
+    match &tree.kind {
+        Kind::Tab(tab) => {
+            out.extend_from_slice(b"{\"id\":");
+            write_id(out, tree.id);
+            for (field, value) in tab.fields() {
+                out.push(b',');
+                json::string(out, field.name());
+                out.push(b':');
+                field_value(out, field, Some(value));
+            }
+            out.push(b'}');
+        }
+        Kind::Folder(folder) => {
+            out.extend_from_slice(b"{\"id\":");
+            write_id(out, tree.id);
+            folder_fields(out, folder);
+            out.extend_from_slice(b",\"children\":[");
+            for (at, child) in tree.children.iter().enumerate() {
+                if at > 0 {
+                    out.push(b',');
+                }
+                subtree(out, child);
+            }
+            out.extend_from_slice(b"]}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Core;
+    use super::*;
+
+    const SPACE: &str = "0A1B2C3D-0000-4000-8000-000000000001";
+    const FIRST: &str = "0A1B2C3D-0000-4000-8000-0000000000A1";
+    const SECOND: &str = "0A1B2C3D-0000-4000-8000-0000000000A2";
+
+    fn call(core: &Core, action: &str, payload: &str) -> String {
+        let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
+        String::from_utf8(core.handle(message.as_bytes())).unwrap()
+    }
+
+    #[test]
+    fn ids_round_trip_in_swifts_spelling() {
+        let id = parse_id("0a1b2c3d-0000-4000-8000-0000000000ff").unwrap();
+        let mut out = Vec::new();
+        write_id(&mut out, id);
+        assert_eq!(out, br#""0A1B2C3D-0000-4000-8000-0000000000FF""#);
+        assert!(parse_id("0A1B2C3D00004000800000000000000000FF").is_none());
+        assert!(parse_id("0A1B2C3D-0000-4000-8000-0000000000F").is_none());
+    }
+
+    #[test]
+    fn actions_reply_with_what_they_changed() {
+        let dir = std::env::temp_dir().join(format!("lilo-core-tabs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = Core::open(&dir, |_| {}).unwrap();
+
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{SPACE}","name":"Work","sortOrder":0}}"#),
+        );
+        for id in [FIRST, SECOND] {
+            let reply = call(
+                &core,
+                "tabs.create",
+                &format!(
+                    r#"{{"space":"{SPACE}","window":7,"activate":true,"tab":{{"id":"{id}","url":"https://example.com/","title":"Example"}}}}"#
+                ),
+            );
+            assert_eq!(
+                reply,
+                format!(
+                    r#"{{"changed":{{"spaces":["{SPACE}"],"active":[{{"window":7,"space":"{SPACE}","tab":"{id}"}}]}}}}"#
+                )
+            );
+        }
+        assert_eq!(
+            call(
+                &core,
+                "tabs.update",
+                &format!(r#"{{"tab":"{FIRST}","title":"Renamed","url":"https://example.com/"}}"#)
+            ),
+            format!(r#"{{"changed":{{"tabs":{{"{FIRST}":{{"title":"Renamed"}}}}}}}}"#)
+        );
+        assert_eq!(
+            call(
+                &core,
+                "tabs.close",
+                &format!(r#"{{"tab":"{SECOND}","record":true}}"#)
+            ),
+            format!(
+                r#"{{"changed":{{"spaces":["{SPACE}"],"active":[{{"window":7,"space":"{SPACE}","tab":"{FIRST}"}}],"closed":true}}}}"#
+            )
+        );
+        let space = call(
+            &core,
+            "tabs.space",
+            &format!(r#"{{"space":"{SPACE}","window":7}}"#),
+        );
+        assert!(
+            space.starts_with(&format!(
+                r#"{{"space":"{SPACE}","active":"{FIRST}","history":["{FIRST}"],"nodes":[{{"id":"{FIRST}""#
+            )),
+            "{space}"
+        );
+        let closed = call(&core, "closed.list", "{}");
+        let parsed = json::parse(&closed).unwrap();
+        let entry = parsed.as_array().unwrap()[0]
+            .get("id")
+            .and_then(Value::as_i64)
+            .unwrap();
+        let reopened = call(
+            &core,
+            "closed.reopen",
+            &format!(r#"{{"entry":{entry},"window":7}}"#),
+        );
+        assert!(reopened.contains(r#""closed":true"#), "{reopened}");
+        assert!(
+            reopened.contains(&format!(r#""result":{{"id":{entry},"#)),
+            "{reopened}"
+        );
+        assert_eq!(call(&core, "closed.list", "{}"), "[]");
+        assert_eq!(
+            call(
+                &core,
+                "tabs.activate",
+                &format!(r#"{{"space":"{SPACE}","tab":"{FIRST}"}}"#)
+            ),
+            format!(
+                r#"{{"changed":{{"active":[{{"window":0,"space":"{SPACE}","tab":"{FIRST}"}}]}}}}"#
+            )
+        );
+        assert_eq!(
+            call(
+                &core,
+                "tabs.close",
+                r#"{"tab":"0A1B2C3D-0000-4000-8000-0000000000FF"}"#
+            ),
+            r#"{"error":"no such tab or folder"}"#
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_legacy_store_imports_once() {
+        let dir =
+            std::env::temp_dir().join(format!("lilo-core-tabs-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let legacy = format!(
+            r#"{{"spaces":[{{"id":"{SPACE}","name":"Work","sortOrder":3,"state":{{"activeTabId":"{FIRST}","activationHistory":["{FIRST}"],"viewedAt":{{"{FIRST}":5}},"tree":{{"pinned":[],"unpinned":[{{"id":"{FIRST}","url":"https://example.com/","title":"Example"}}],"bookmarked":[]}}}}}}],"archive":[{{"id":"{SECOND}","spaceId":"{SPACE}","url":"https://example.com/old","title":"Old","archivedAt":4}}]}}"#
+        );
+        call(&core, "tabs.importLegacy", &legacy);
+        call(&core, "tabs.importLegacy", &legacy);
+        let space = call(
+            &core,
+            "tabs.space",
+            &format!(r#"{{"space":"{SPACE}","window":1}}"#),
+        );
+        assert_eq!(space.matches(r#""kind":"tab""#).count(), 1, "{space}");
+        assert!(space.contains(r#""viewedAt":5"#), "{space}");
+        assert!(space.contains(&format!(r#""active":"{FIRST}""#)), "{space}");
+        assert_eq!(
+            call(&core, "archive.list", "{}")
+                .matches(r#""archivedAt":4"#)
+                .count(),
+            1
+        );
+        assert!(call(&core, "spaces.list", "{}").contains(r#""sortOrder":3"#));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
