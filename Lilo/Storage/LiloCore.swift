@@ -143,10 +143,11 @@ struct LiloCoreError: LocalizedError {
         try handle("import", ["pages": pages])
     }
 
-    /// Moves the rows of the history tables of a profile database from before lilo-core in, then drops the tables.
+    /// Moves the rows of the history tables of a profile database from before lilo-core in, then drops the tables; empty
+    /// ones stay untouched. A failed drop leaves the rows for the next launch, whose import finds them already there.
     private func moveIn(_ legacy: DatabasePool) throws {
-        guard try legacy.read({ try $0.tableExists("history") }) else { return }
         let pages = try legacy.read { db -> [[String: Any]] in
+            guard try db.tableExists("history") else { return [] }
             var visits: [DatabaseValue: [[String: Any]]] = [:]
             if try db.tableExists("historyVisit") {
                 for row in try Row.fetchAll(db, sql: "SELECT pageId, visitedAt, openedFrom FROM historyVisit") {
@@ -165,7 +166,8 @@ struct LiloCoreError: LocalizedError {
                 return page
             }
         }
-        if !pages.isEmpty { try handle("import", ["pages": pages]) }
+        guard !pages.isEmpty else { return }
+        try handle("import", ["pages": pages])
         try legacy.write { db in
             try db.execute(sql: """
                 DROP TRIGGER IF EXISTS history_ai; DROP TRIGGER IF EXISTS history_ad; DROP TRIGGER IF EXISTS history_au;

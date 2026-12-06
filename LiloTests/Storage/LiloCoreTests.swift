@@ -115,11 +115,14 @@ final class LiloCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.handle(Data("{".utf8)))
     }
 
-    /// The first open moves the database's history in, each page with its visits, then drops the tables: a second open finds
-    /// nothing left to move.
-    func testTheFirstOpenMovesTheDatabaseHistoryInOnce() throws {
+    /// An open moves the database's history in, each page with its visits, then drops the tables; a failed drop leaves them
+    /// for the next open, which adds no visit twice.
+    func testTheMoveDropsTheDatabaseHistoryOnlyOnceTheStoreHoldsIt() throws {
         let legacy = try TemporaryProfileDatabase()
         addTeardownBlock { legacy.tearDown() }
+        var moved: LiloCore? = try legacy.history()
+        moved = nil
+        XCTAssertTrue(try legacy.pool.read { try $0.tableExists("history") }, "empty tables stay untouched")
         let visited = Date(timeIntervalSince1970: 1_700_000_000)
         try legacy.pool.write { db in
             let id = UUID()
@@ -131,11 +134,23 @@ final class LiloCoreTests: XCTestCase {
                                arguments: [id, visited.addingTimeInterval(-hours * 3_600), hours == 0 ? "project · main" : nil])
             }
         }
-        var moved: LiloCore? = try legacy.history()
+        var readOnly = Configuration()
+        readOnly.readonly = true
+        let unwritable = try DatabasePool(path: legacy.pool.path, configuration: readOnly)
+        moved = try LiloCore(directory: URL(filePath: legacy.pool.path + ".history"), legacy: unwritable)
+        try unwritable.close()
+        XCTAssertEqual(try moved?.entry(forURL: "https://example.com/moved")?.visitCount, 7)
+        XCTAssertTrue(try legacy.pool.read { try $0.tableExists("history") }, "a failed drop keeps the rows for the next open")
+        moved = nil
 
+        moved = try legacy.history()
         let entry = try XCTUnwrap(try moved?.entry(forURL: "https://example.com/moved"))
         XCTAssertEqual([entry.title, String(entry.visitCount), entry.openedFrom ?? ""], ["Moved", "7", "project · main"])
         XCTAssertEqual(entry.lastVisitedAt, visited)
+        let page = try XCTUnwrap(moved?.handle("loadHistoryPage", ["period": "older"]))
+        let reply = try XCTUnwrap(try JSONSerialization.jsonObject(with: page.prefix { $0 != 0 }) as? [String: Any])
+        let rows = try XCTUnwrap(reply["rows"] as? [[String: Any]])
+        XCTAssertEqual(rows.map { $0["visits"] as? Int }, [1, 1], "moving again adds no visit twice")
         XCTAssertFalse(try legacy.pool.read { try $0.tableExists("history") || $0.tableExists("historyVisit") })
         moved = nil
         moved = try legacy.history()

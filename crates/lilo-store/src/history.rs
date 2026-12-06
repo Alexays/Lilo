@@ -767,7 +767,9 @@ impl History {
 
     /// Merges pages from another browser or an older store; only the newest `MAX_PAGES` are kept.
     pub fn import(&mut self, pages: &[ImportedPage]) -> io::Result<()> {
-        self.fold_now(|build| build.import(pages))
+        self.fold_now(|build| build.import(pages))?;
+        // An importer may drop its own copy once this returns, so the run's rename must be on disk too.
+        stitch_sdk::sync(&File::open(&self.dir)?)
     }
 
     /// Whether the page at `index` of `run` is its current state: neither a newer run nor the changes hold it.
