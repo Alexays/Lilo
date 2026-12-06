@@ -109,7 +109,9 @@ final class TabClosingTests: XCTestCase {
             ))
         }
         let removed = tabs[1]
-        try window.applyBrowserCommand(.renameTab(spaceId: space.id, tabId: removed.id, title: "Board"))
+        window.receiveSidebarAction("renameTab", try XCTUnwrap(BridgeMessage(dictionary: [
+            "action": "renameTab", "payload": ["id": removed.id.uuidString, "title": "Board"]
+        ])).json)
 
         // The row's close button on a closed pinned tab.
         _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": "unpinTab", "payload": ["id": removed.id.uuidString]])))

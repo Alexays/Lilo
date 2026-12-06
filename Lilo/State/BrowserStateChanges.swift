@@ -44,8 +44,6 @@ enum BrowserCommand: Sendable {
     case setNeverSleep(spaceId: UUID, tabId: UUID, neverSleep: Bool)
     case setBookmarked(spaceId: UUID, tabId: UUID, isBookmarked: Bool)
     case setTabHomeURL(spaceId: UUID, tabId: UUID, url: URL?)
-    /// A pinned or bookmarked tab's own name; nil or blank goes back to the page title.
-    case renameTab(spaceId: UUID, tabId: UUID, title: String?)
     /// With a parent, the folder lands first in it, in the parent's section.
     case createFolder(spaceId: UUID, folder: TabFolder, section: TabTreeItem.Section, parentFolderId: UUID? = nil)
     case updateFolder(spaceId: UUID, folderId: UUID, name: String, color: String, isCollapsed: Bool)
@@ -60,7 +58,6 @@ enum BrowserCommand: Sendable {
     case moveTabToSpace(tabId: UUID, sourceSpaceId: UUID, targetSpaceId: UUID, allowsPinnedTabs: Bool)
     case moveFolderToSpace(folderId: UUID, sourceSpaceId: UUID, targetSpaceId: UUID, allowsPinnedTabs: Bool)
     case moveTabToBookmarked(spaceId: UUID, tabId: UUID, insert: SidebarInsertPosition)
-    case groupTabs(spaceId: UUID, sourceTabId: UUID, targetTabId: UUID)
     /// Cuts `targetTabId`'s pane in two, `tabId` on the left or top half when `before`.
     case splitTabs(spaceId: UUID, tabId: UUID, targetTabId: UUID, vertical: Bool, before: Bool)
     case replaceSplitPane(spaceId: UUID, targetTabId: UUID, tabId: UUID)
@@ -90,10 +87,10 @@ extension BrowserCommand {
         switch self {
         case let .createTab(spaceId, _, _), let .activateTab(spaceId, _), let .closeTab(spaceId, _, _), let .setPinned(spaceId, _, _),
              let .setNeverSleep(spaceId, _, _), let .setBookmarked(spaceId, _, _), let .setTabHomeURL(spaceId, _, _),
-             let .renameTab(spaceId, _, _), let .createFolder(spaceId, _, _, _), let .updateFolder(spaceId, _, _, _, _),
+             let .createFolder(spaceId, _, _, _), let .updateFolder(spaceId, _, _, _, _),
              let .setFolderCollapsed(spaceId, _, _), let .setFolderLock(spaceId, _, _), let .setFolderAllowsBiometrics(spaceId, _, _),
              let .setFolderUnlocked(spaceId, _, _), let .deleteFolder(spaceId, _), let .deleteFolderWithTabs(spaceId, _),
-             let .moveTabToBookmarked(spaceId, _, _), let .groupTabs(spaceId, _, _), let .splitTabs(spaceId, _, _, _, _),
+             let .moveTabToBookmarked(spaceId, _, _), let .splitTabs(spaceId, _, _, _, _),
              let .replaceSplitPane(spaceId, _, _), let .unsplitTab(spaceId, _), let .setSplitLayout(spaceId, _, _),
              let .importSidebarNodes(spaceId, _, _), let .moveSidebarItem(spaceId, _, _, _, _, _), let .reopenClosed(spaceId, _),
              let .archiveTabs(spaceId, _, _), let .restoreArchivedTabs(spaceId, _):
@@ -106,7 +103,7 @@ extension BrowserCommand {
     /// Whether the command can add, change or remove a folder.
     var changesFolders: Bool {
         switch self {
-        case .createTab, .activateTab, .closeTab, .setPinned, .setNeverSleep, .setBookmarked, .setTabHomeURL, .renameTab, .archiveTabs,
+        case .createTab, .activateTab, .closeTab, .setPinned, .setNeverSleep, .setBookmarked, .setTabHomeURL, .archiveTabs,
              .restoreArchivedTabs:
             false
         default:

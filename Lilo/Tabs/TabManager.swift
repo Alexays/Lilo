@@ -137,8 +137,8 @@ final class TabManager {
 
     /// The split the active tab belongs to, if any: all its panes are on screen.
     var activeSplit: SplitGroup? {
-        guard let activeTab, let spaceId = activeTab.spaceId else { return nil }
-        return browserStateStore?.sidebar(of: spaceId)?.splitGroup(containing: activeTab.id)
+        guard let id = activeOpenTabId, let spaceId = currentSpaceId else { return nil }
+        return browserStateStore?.core(spaceId)?.splitGroup(containing: id)
     }
 
     var openTabs: [Tab] {

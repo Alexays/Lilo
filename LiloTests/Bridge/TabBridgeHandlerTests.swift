@@ -117,7 +117,7 @@ final class TabBridgeHandlerTests: XCTestCase {
     // MARK: - commitSidebarDrop
 
     func test_commitSidebarDrop_insertBeforeAnchor_movesItemBeforeAnchor() async throws {
-        let (windowController, handler) = makeWindowControllerAndHandler()
+        let (windowController, _) = makeWindowControllerAndHandler()
         let spaceId = UUID()
         let tabA = Tab(url: URL(string: "https://a.example"), spaceId: spaceId)
         let tabB = Tab(url: URL(string: "https://b.example"), spaceId: spaceId)
@@ -132,15 +132,14 @@ final class TabBridgeHandlerTests: XCTestCase {
             "fallbackIndex": 0,
             "insertBeforeId": tabA.id.uuidString
         ])
-        let result = await handler.handle(message: message)
+        windowController.receiveSidebarAction(message.action, message.json)
 
-        XCTAssertNotNil(result)
         let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabC.id, tabA.id, tabB.id])
     }
 
     func test_commitSidebarDrop_insertAfterAnchor_movesItemAfterAnchor() async throws {
-        let (windowController, handler) = makeWindowControllerAndHandler()
+        let (windowController, _) = makeWindowControllerAndHandler()
         let spaceId = UUID()
         let tabA = Tab(url: URL(string: "https://a.example"), spaceId: spaceId)
         let tabB = Tab(url: URL(string: "https://b.example"), spaceId: spaceId)
@@ -155,9 +154,8 @@ final class TabBridgeHandlerTests: XCTestCase {
             "fallbackIndex": 2,
             "insertAfterId": tabA.id.uuidString
         ])
-        let result = await handler.handle(message: message)
+        windowController.receiveSidebarAction(message.action, message.json)
 
-        XCTAssertNotNil(result)
         let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabA.id, tabC.id, tabB.id])
     }
@@ -165,7 +163,7 @@ final class TabBridgeHandlerTests: XCTestCase {
     /// Unresolvable anchors alone degrade to `fallbackIndex`, so this pins the harder case: an item id that does not exist
     /// must be rejected as a no-op, not crash.
     func test_commitSidebarDrop_garbageItemId_noCrashAndStateUnchanged() async throws {
-        let (windowController, handler) = makeWindowControllerAndHandler()
+        let (windowController, _) = makeWindowControllerAndHandler()
         let spaceId = UUID()
         let tabA = Tab(url: URL(string: "https://a.example"), spaceId: spaceId)
         let tabB = Tab(url: URL(string: "https://b.example"), spaceId: spaceId)
@@ -180,8 +178,7 @@ final class TabBridgeHandlerTests: XCTestCase {
             "insertBeforeId": UUID().uuidString,
             "insertAfterId": UUID().uuidString
         ])
-        let result = await handler.handle(message: message)
-        _ = result // no crash reaching here is itself part of the assertion
+        windowController.receiveSidebarAction(message.action, message.json)
 
         let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabA.id, tabB.id])
@@ -190,7 +187,7 @@ final class TabBridgeHandlerTests: XCTestCase {
     /// A valid item id with unresolvable anchors is not a no-op: lilo-core degrades the insert to `fallbackIndex`,
     /// so tabC moves to the front.
     func test_commitSidebarDrop_garbageAnchorsWithValidItemId_fallsBackToFallbackIndex() async throws {
-        let (windowController, handler) = makeWindowControllerAndHandler()
+        let (windowController, _) = makeWindowControllerAndHandler()
         let spaceId = UUID()
         let tabA = Tab(url: URL(string: "https://a.example"), spaceId: spaceId)
         let tabB = Tab(url: URL(string: "https://b.example"), spaceId: spaceId)
@@ -206,9 +203,8 @@ final class TabBridgeHandlerTests: XCTestCase {
             "insertBeforeId": UUID().uuidString,     // ...but both anchors resolve to nothing
             "insertAfterId": UUID().uuidString
         ])
-        let result = await handler.handle(message: message)
+        windowController.receiveSidebarAction(message.action, message.json)
 
-        XCTAssertNotNil(result)
         let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabC.id, tabA.id, tabB.id], "garbage anchors fall back to fallbackIndex 0, not a no-op")
     }
@@ -216,7 +212,7 @@ final class TabBridgeHandlerTests: XCTestCase {
     /// A payload whose `type` isn't `"insert"`/`"group"` fails to decode entirely: `handle` must return
     /// nil without ever reaching the state store.
     func test_commitSidebarDrop_malformedType_returnsNilAndStateUnchanged() async throws {
-        let (windowController, handler) = makeWindowControllerAndHandler()
+        let (windowController, _) = makeWindowControllerAndHandler()
         let spaceId = UUID()
         let tabA = Tab(url: URL(string: "https://a.example"), spaceId: spaceId)
         let tabB = Tab(url: URL(string: "https://b.example"), spaceId: spaceId)
@@ -229,9 +225,8 @@ final class TabBridgeHandlerTests: XCTestCase {
             "section": "unpinned",
             "fallbackIndex": 0
         ])
-        let result = await handler.handle(message: message)
+        windowController.receiveSidebarAction(message.action, message.json)
 
-        XCTAssertNil(result)
         let order = windowController.context.browserState.rootIds(of: spaceId, in: .unpinned)
         XCTAssertEqual(order, [tabA.id, tabB.id])
     }

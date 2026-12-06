@@ -508,6 +508,43 @@ final class MainWindowController: NSWindowController {
         }
     }
 
+    /// The chrome's sidebar actions, which lilo-core runs as posted.
+    static let sidebarActions: Set<String> = ["switchTab", "renameTab", "commitSidebarDrop", "updateTabFolder", "setTabFolderCollapsed"]
+
+    /// Hands a sidebar action to the lilo-core of the space this window shows, as the chrome posted it, then does what
+    /// needs AppKit from what it changed.
+    func receiveSidebarAction(_ action: String, _ json: Data) {
+        guard let spaceId = tabManager.currentSpaceId else { return }
+        var fields = ""
+        if action == "commitSidebarDrop" {
+            // A drop on a tab groups the two in a new folder, named in the user's language.
+            let name = String(decoding: (try? JSONSerialization.data(withJSONObject: "New Folder".localized, options: .fragmentsAllowed)) ?? Data(), as: UTF8.self)
+            fields = #""newFolder":{"id":"\#(UUID().uuidString)","name":\#(name)},"#
+            syncActiveBrowserState()
+        }
+        let reply: (changes: TabChanges, result: UUID?)
+        do { reply = try context.browserState.forward(json, window: coreWindowNumber, spaceId: spaceId, fields: fields) } catch {
+            return Self.logger.error("\(action, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        }
+        applyTabChanges(reply.changes)
+        switch action {
+        case "switchTab":
+            guard let id = reply.result else { return }
+            activationAnnouncedByCommand = id
+            tabManager.activeTabId = id
+            tabManager.activateTabRuntime(id: id)
+        case "setTabFolderCollapsed":
+            if let id = reply.result, tabManager.discardEngines(inFolder: id, spaceId: spaceId) { persistInteractionStates(forSpace: spaceId) }
+        case "commitSidebarDrop":
+            if reply.changes.spaces.contains(spaceId) { tabManager.emitTabMovedEventsIfNeeded() }
+            if tabManager.activeSplit != splitPanes.split { layoutSplitContent() }
+            // A tab the user moves out of an agent's folder goes back to normal.
+            context.agentControl.refreshControlledTabs()
+        default:
+            break
+        }
+    }
+
     /// Sends lilo-core's sidebar patch for this window; a hidden window sends its space's whole state once shown.
     func sendSidebarPatch(_ patch: Data) {
         bridgeRouter.send(sequencedJSON: patch) { [weak self] in

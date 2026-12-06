@@ -62,7 +62,9 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         let news = try XCTUnwrap(first.createTabStateFirst(url: URL(string: "https://news.example")))
         let bank = try XCTUnwrap(first.createTabStateFirst(url: URL(string: "https://bank.example")))
         let statement = try XCTUnwrap(first.createTabStateFirst(url: URL(string: "https://statement.example")))
-        try first.applyBrowserCommand(.groupTabs(spaceId: spaceS.id, sourceTabId: statement.id, targetTabId: bank.id))
+        first.receiveSidebarAction("commitSidebarDrop", try XCTUnwrap(BridgeMessage(dictionary: [
+            "action": "commitSidebarDrop", "payload": ["type": "group", "sourceTabId": statement.id.uuidString, "targetTabId": bank.id.uuidString]
+        ])).json)
         let folderId = try XCTUnwrap(first.tabManager.tab(for: bank.id)?.groupId)
         try first.applyBrowserCommand(.setFolderLock(spaceId: spaceS.id, folderId: folderId, lock: FolderLock(allowsBiometrics: false)))
         try first.applyBrowserCommand(.setFolderUnlocked(spaceId: spaceS.id, folderId: folderId, isUnlocked: true))

@@ -48,7 +48,7 @@ extension AgentControl {
         // So do blank tabs outside them, which no agent opens, unless a window shows one. A folder the
         // user made or locked stays.
         if cleanedAgentsSpaceIds.insert(space.id).inserted {
-            for folder in context.browserState.sidebar(of: space.id)?.projection.folders ?? []
+            for folder in context.browserState.folders(of: space.id)
             where folder.isAgentOwned && folder.lock == nil {
                 _ = try? commander.applyBrowserCommand(.deleteFolderWithTabs(spaceId: space.id, folderId: folder.id))
             }
@@ -501,6 +501,6 @@ extension AgentControl {
     }
 
     private func tabFolder(_ id: UUID, in spaceId: UUID) -> TabFolder? {
-        context?.browserState.sidebar(of: spaceId)?.projection.folders.first { $0.id == id }
+        context?.browserState.folders(of: spaceId).first { $0.id == id }
     }
 }

@@ -288,6 +288,17 @@ fn listed(out: &mut Vec<u8>, tabs: &Tabs, id: Id, node: &Node, tab: &Tab, fields
                 json::string(out, node.section.name());
                 continue;
             }
+            // The layout of the split whose pane the tab is, or null.
+            "split" => {
+                match node
+                    .parent
+                    .and_then(|parent| tabs.node(parent)?.folder()?.split.as_ref())
+                {
+                    Some(layout) => write_layout(out, layout),
+                    None => out.extend_from_slice(b"null"),
+                }
+                continue;
+            }
             "isPinned" => node.section == Section::Pinned,
             "isBookmarked" => node.section == Section::Bookmarked,
             "isHidden" => {
@@ -588,13 +599,18 @@ fn imported_archive(value: &Value<'_>) -> Option<Archived> {
 pub(super) fn run(
     tabs: &mut Tabs,
     favicons: &mut Favicons,
-    action: &str,
-    payload: &Value<'_>,
+    message: &Value<'_>,
     out: &mut Vec<u8>,
     sidebars: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
     let now = now_ms();
-    let result = act(tabs, favicons, action, payload, out, now);
+    let action = text(message, "action").unwrap_or_default();
+    let payload = message.get("payload").unwrap_or(&Value::Null);
+    let result = if SIDEBAR_ACTIONS.contains(&action) {
+        sidebar_action(tabs, action, message, payload, out, now)
+    } else {
+        act(tabs, favicons, action, payload, out, now)
+    };
     // A failed action's partial changes are kept and logged as made.
     let changes = tabs.finish(now)?;
     for (window, space) in tabs.shown() {
@@ -615,6 +631,7 @@ pub(super) fn run(
             | "tabs.protectingFolder"
             | "tabs.engines"
             | "tabs.list"
+            | "folders.list"
             | "windows.show"
             | "windows.close"
             | "closed.list"
@@ -633,6 +650,110 @@ pub(super) fn run(
     }
     reply.push(b'}');
     *out = reply;
+    Ok(())
+}
+
+/// The chrome's sidebar actions, its messages as posted, with `window` and the `space` it shows beside the payload.
+pub(super) const SIDEBAR_ACTIONS: [&str; 5] = [
+    "switchTab",
+    "renameTab",
+    "commitSidebarDrop",
+    "updateTabFolder",
+    "setTabFolderCollapsed",
+];
+
+/// Runs a sidebar action on what the window's space holds, anything else being ignored. The reply's `result` is the tab
+/// `switchTab` activated, or the folder `setTabFolderCollapsed` collapsed.
+fn sidebar_action(
+    tabs: &mut Tabs,
+    action: &str,
+    message: &Value<'_>,
+    payload: &Value<'_>,
+    out: &mut Vec<u8>,
+    now: i64,
+) -> io::Result<()> {
+    let space = required(message, "space")?;
+    let here = |tabs: &Tabs, id: Id| tabs.node(id).is_some_and(|node| node.space == space);
+    let tab_here = |tabs: &Tabs, id: Id| {
+        here(tabs, id) && tabs.node(id).is_some_and(|node| node.tab().is_some())
+    };
+    let folder_here = |tabs: &Tabs, id: Id| {
+        here(tabs, id) && tabs.node(id).is_some_and(|node| node.folder().is_some())
+    };
+    match (action, text(payload, "type")) {
+        ("switchTab", _) => {
+            let id = required(payload, "id")?;
+            if tab_here(tabs, id) {
+                tabs.activate(window(message).unwrap_or(0), space, id, now)?;
+                write_id(out, id);
+            }
+        }
+        ("renameTab", _) => {
+            let id = required(payload, "id")?;
+            if tab_here(tabs, id) {
+                tabs.rename(id, text(payload, "title"))?;
+            }
+        }
+        ("updateTabFolder" | "setTabFolderCollapsed", _) => {
+            let id = required(payload, "id")?;
+            if !folder_here(tabs, id) {
+                return Ok(());
+            }
+            let collapse = payload.get("collapsed").map(Value::truthy);
+            tabs.edit_folder(id, |folder| {
+                if let Some(name) = text(payload, "name") {
+                    folder.name = name.into();
+                }
+                if let Some(color) = text(payload, "color") {
+                    folder.color = color.into();
+                }
+                if let Some(collapse) = collapse {
+                    folder.collapsed = collapse;
+                }
+            })?;
+            if collapse == Some(true) {
+                write_id(out, id);
+            }
+        }
+        // Two tabs into a new folder, `newFolder` `{id, name}` beside the payload.
+        ("commitSidebarDrop", Some("group")) => {
+            let (source, target) = (
+                required(payload, "sourceTabId")?,
+                required(payload, "targetTabId")?,
+            );
+            if tab_here(tabs, source) && tab_here(tabs, target) {
+                let folder = message.get("newFolder").unwrap_or(&Value::Null);
+                let name = text(folder, "name").unwrap_or_default();
+                tabs.group(
+                    source,
+                    target,
+                    (required(folder, "id")?, name, "#5865f2"),
+                    now,
+                )?;
+            }
+        }
+        // `{kind, id, section, parentFolderId?, fallbackIndex, insertBeforeId?, insertAfterId?}`: the bookmarks take a
+        // tab at their root only. A drop is placed by its neighbors, never by a bare index.
+        ("commitSidebarDrop", Some("insert")) => {
+            let id = required(payload, "id")?;
+            let parent = id_of(payload, "parentFolderId");
+            if !here(tabs, id)
+                || parent.is_some_and(|parent| !folder_here(tabs, parent))
+                || payload.get("index").is_some()
+                || payload.get("fallbackIndex").is_none()
+            {
+                return Ok(());
+            }
+            if text(payload, "section") == Some("bookmarked") {
+                if parent.is_none() && tab_here(tabs, id) {
+                    tabs.move_to_bookmarked(id, insert(payload), now)?;
+                }
+            } else if matches!(text(payload, "section"), Some("pinned" | "unpinned")) {
+                tabs.move_item(id, parent, section(payload), insert(payload), now)?;
+            }
+        }
+        _ => {}
+    }
     Ok(())
 }
 
@@ -735,6 +856,24 @@ fn act(
                     listed(out, tabs, id, node, tab, &fields);
                 });
             }
+            out.push(b']');
+        }
+        // The folders of `space` in sidebar order: `id`, `parentFolderId` and their fields.
+        "folders.list" => {
+            let space = required(payload, "space")?;
+            out.push(b'[');
+            tabs.walk(space, |id, node, _| {
+                let Some(folder) = node.folder() else { return };
+                if out.len() > 1 {
+                    out.push(b',');
+                }
+                out.extend_from_slice(b"{\"id\":");
+                write_id(out, id);
+                out.extend_from_slice(b",\"parentFolderId\":");
+                opt_id(out, node.parent);
+                folder_fields(out, folder);
+                out.push(b'}');
+            });
             out.push(b']');
         }
         "spaces.list" => {
@@ -887,7 +1026,6 @@ fn act(
         "tabs.pin" => tabs.set_pinned(tab_id()?, flag(payload, "pinned"), now)?,
         "tabs.bookmark" => tabs.set_bookmarked(tab_id()?, flag(payload, "bookmarked"), now)?,
         "tabs.setHome" => tabs.set_home(tab_id()?, text(payload, "url"))?,
-        "tabs.rename" => tabs.rename(tab_id()?, text(payload, "title"))?,
         "tabs.neverSleep" => tabs.set_never_sleep(tab_id()?, flag(payload, "neverSleep"))?,
         "tabs.move" => tabs.move_item(
             required(payload, "id")?,
@@ -897,16 +1035,6 @@ fn act(
             now,
         )?,
         "tabs.moveToBookmarked" => tabs.move_to_bookmarked(tab_id()?, insert(payload), now)?,
-        "tabs.group" => tabs.group(
-            required(payload, "source")?,
-            required(payload, "target")?,
-            (
-                required(payload, "folderId")?,
-                text(payload, "folderName").unwrap_or_default(),
-                text(payload, "folderColor").unwrap_or("#5865f2"),
-            ),
-            now,
-        )?,
         "tabs.split" => tabs.split(
             tab_id()?,
             required(payload, "target")?,
@@ -1359,6 +1487,7 @@ mod tests {
             ),
             r#"{"error":"no such tab or folder"}"#
         );
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1473,6 +1602,7 @@ mod tests {
             again.ends_with(r#""favicons":{}}"#),
             "an icon goes once per window: {again}"
         );
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1503,12 +1633,14 @@ mod tests {
             1
         );
         assert!(call(&core, "spaces.list", "{}").contains(r#""sortOrder":3"#));
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     const OTHER: &str = "0A1B2C3D-0000-4000-8000-000000000002";
     const FOLDER_A: &str = "0A1B2C3D-0000-4000-8000-0000000000F1";
     const FOLDER_B: &str = "0A1B2C3D-0000-4000-8000-0000000000F2";
+    const FOLDER_C: &str = "0A1B2C3D-0000-4000-8000-0000000000F3";
 
     fn tab_id(n: u32) -> String {
         format!("0A1B2C3D-0000-4000-8000-{n:012X}")
@@ -1585,6 +1717,87 @@ mod tests {
     }
 
     #[test]
+    fn a_sidebar_action_runs_as_the_chrome_posted_it_on_the_windows_space_only() {
+        let (core, dir, heard) = sidebar_core("actions");
+        let post = |space: &str, action: &str, payload: &str| {
+            let message = format!(
+                r#"{{"window":7,"space":"{space}","newFolder":{{"id":"{FOLDER_C}","name":"New"}},"action":"{action}","payload":{payload}}}"#
+            );
+            String::from_utf8(core.handle(message.as_bytes())).unwrap()
+        };
+        let (one, two, three, five) = (tab_id(1), tab_id(2), tab_id(3), tab_id(5));
+        call(
+            &core,
+            "tabs.pin",
+            &format!(r#"{{"tab":"{three}","pinned":true}}"#),
+        );
+        assert_eq!(
+            post(SPACE, "switchTab", &format!(r#"{{"id":"{two}"}}"#)),
+            format!(
+                r#"{{"changed":{{"active":[{{"window":7,"space":"{SPACE}","tab":"{two}"}}]}},"result":"{two}"}}"#
+            )
+        );
+        assert_eq!(
+            post(OTHER, "switchTab", &format!(r#"{{"id":"{one}"}}"#)),
+            r#"{"changed":{}}"#,
+            "a tab of another space"
+        );
+        assert_eq!(
+            post(
+                SPACE,
+                "renameTab",
+                &format!(r#"{{"id":"{three}","title":"Mine"}}"#)
+            ),
+            format!(r#"{{"changed":{{"tabs":{{"{three}":{{"customTitle":"Mine"}}}}}}}}"#)
+        );
+        assert_eq!(
+            post(
+                SPACE,
+                "setTabFolderCollapsed",
+                &format!(r#"{{"id":"{FOLDER_A}","collapsed":true}}"#)
+            ),
+            format!(r#"{{"changed":{{"spaces":["{SPACE}"]}},"result":"{FOLDER_A}"}}"#)
+        );
+        let insert = format!(
+            r#"{{"type":"insert","kind":"tab","id":"{one}","section":"unpinned","parentFolderId":"{FOLDER_B}","fallbackIndex":0,"insertAfterId":"{five}"}}"#
+        );
+        take(&heard);
+        assert_eq!(
+            post(SPACE, "commitSidebarDrop", &insert),
+            format!(r#"{{"changed":{{"spaces":["{SPACE}"]}}}}"#)
+        );
+        let patches = take(&heard);
+        assert_eq!(
+            patches.len(),
+            1,
+            "the window showing the space: {patches:?}"
+        );
+        assert!(patches[0].starts_with(r#"{"window":7,"event":"browserStatePatch""#));
+        let folders = call(&core, "folders.list", &format!(r#"{{"space":"{SPACE}"}}"#));
+        assert!(
+            folders.starts_with(&format!(
+                r#"[{{"id":"{FOLDER_A}","parentFolderId":null,"name":"F","color""#
+            )),
+            "{folders}"
+        );
+        assert_eq!(
+            call(
+                &core,
+                "tabs.get",
+                &format!(r#"{{"tab":"{one}","fields":["parentFolderId","split"]}}"#)
+            ),
+            format!(r#"{{"id":"{one}","parentFolderId":"{FOLDER_B}","split":null}}"#)
+        );
+        let group = format!(r#"{{"type":"group","sourceTabId":"{two}","targetTabId":"{five}"}}"#);
+        assert_eq!(
+            post(SPACE, "commitSidebarDrop", &group),
+            format!(r#"{{"changed":{{"spaces":["{SPACE}"]}}}}"#)
+        );
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_full_state_holds_the_sidebar_and_the_icons_the_window_lacks() {
         let (core, dir, _) = sidebar_core("state");
         let icon = r#"{"url":"https://site1.example.com/","dataURL":"data:image/png;base64,QQ"}"#;
@@ -1653,6 +1866,7 @@ mod tests {
             !again.contains("favicons"),
             "an icon crosses once per window: {again}"
         );
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1693,6 +1907,7 @@ mod tests {
         );
         assert_eq!(join(7, "tabs"), r#"{"error":"unknown list tabs"}"#);
         assert!(take(&heard).is_empty(), "an icon alone changes no sidebar");
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1716,6 +1931,7 @@ mod tests {
                 tab_id(3)
             )]
         );
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1734,6 +1950,7 @@ mod tests {
                 tab_id(1)
             )]
         );
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1769,6 +1986,7 @@ mod tests {
         assert_eq!(items.len(), 1, "{}", heard[0]);
         assert_eq!(items[0].get("sortOrder").and_then(Value::as_i64), Some(3));
         assert!(operation.get("removedTreeItemIds").is_none());
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1833,6 +2051,7 @@ mod tests {
                 .len(),
             4
         );
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1871,6 +2090,7 @@ mod tests {
             .and_then(Value::as_array)
             .unwrap();
         assert_eq!(items.len(), 1, "only the tab after it shifts: {}", heard[0]);
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1917,6 +2137,7 @@ mod tests {
             "the tabs asked for, in sidebar order"
         );
         assert!(take(&heard).is_empty(), "a query changes nothing");
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1970,6 +2191,7 @@ mod tests {
                 tab_id(1)
             )
         );
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -5,74 +5,6 @@ import LocalAuthentication
 import OSLog
 import UniformTypeIdentifiers
 
-struct SidebarDropInsertParser {
-    enum Parsed {
-        case group(sourceTabId: UUID, targetTabId: UUID)
-        case insert(Insert)
-    }
-
-    enum Section: Equatable {
-        case tree(TabTreeItem.Section)
-        case bookmarked
-    }
-
-    struct Insert: Equatable {
-        let kind: TabTreeItem.Kind
-        let id: UUID
-        let section: Section
-        let parentFolderId: UUID?
-        let fallbackIndex: Int
-        let insertBeforeId: UUID?
-        let insertAfterId: UUID?
-    }
-
-    static func parse(_ message: BridgeMessage) -> Parsed? {
-        switch message.string("type", default: "") {
-        case "group":
-            guard let sourceTabId = message.uuid("sourceTabId"),
-                  let targetTabId = message.uuid("targetTabId") else {
-                return nil
-            }
-            return .group(sourceTabId: sourceTabId, targetTabId: targetTabId)
-
-        case "insert":
-            return parseInsert(message).map(Parsed.insert)
-
-        default:
-            return nil
-        }
-    }
-
-    private static func parseInsert(_ message: BridgeMessage) -> Insert? {
-        guard let rawKind = message.string("kind"),
-              let kind = TabTreeItem.Kind(rawValue: rawKind),
-              let id = message.uuid("id"),
-              let rawSection = message.string("section"),
-              let fallbackIndex = message.int("fallbackIndex") else {
-            return nil
-        }
-
-        let parentFolderId = message.uuid("parentFolderId")
-        let section: Section
-        if rawSection == "bookmarked" {
-            guard kind == .tab, parentFolderId == nil else { return nil }
-            section = .bookmarked
-        } else {
-            guard let treeSection = TabTreeItem.Section(rawValue: rawSection) else { return nil }
-            section = .tree(treeSection)
-        }
-        return Insert(
-            kind: kind,
-            id: id,
-            section: section,
-            parentFolderId: parentFolderId,
-            fallbackIndex: fallbackIndex,
-            insertBeforeId: message.uuid("insertBeforeId"),
-            insertAfterId: message.uuid("insertAfterId")
-        )
-    }
-}
-
 /// Handles all tab-related bridge messages from the Svelte chrome UI.
 @MainActor
 final class TabBridgeHandler: BridgeHandler {
@@ -82,14 +14,12 @@ final class TabBridgeHandler: BridgeHandler {
         "createTab",
         "closeTab",
         "closeTabs",
-        "switchTab",
         "switchToRecentTab",
         "claimTab",
         "moveTabToNewWindow",
         "unpinTab",
         "bookmarkTab",
         "unbookmarkTab",
-        "renameTab",
         "setTabHomeURL",
         "returnTabHome",
         "muteTab",
@@ -151,9 +81,7 @@ final class TabBridgeHandler: BridgeHandler {
         "findPrevious",
         "dismissFind",
         "focusPage",
-        "updateTabFolder",
         "deleteTabFolder",
-        "setTabFolderCollapsed",
         "setTabFolderLock",
         "unlockTabFolder",
         "lockTabFolder",
@@ -161,7 +89,6 @@ final class TabBridgeHandler: BridgeHandler {
         "changeTabFolderPassword",
         "removeTabFolderLock",
         "setTabFolderBiometrics",
-        "commitSidebarDrop",
         "requestTabPreview",
         "warmTab",
         "showTabGlance",
@@ -203,12 +130,6 @@ final class TabBridgeHandler: BridgeHandler {
             let tabs = (message.payload["ids"] as? [String] ?? []).compactMap(UUID.init(uuidString:)).compactMap(tabManager.tab(for:))
             if let spaceId = tabManager.currentSpaceId, !tabs.isEmpty { windowController?.closeTabsAsOne(tabs, spaceId: spaceId) }
 
-        case "switchTab":
-            withTabContext(message) { tab, spaceId in
-                guard tryApplyStateCommand(.activateTab(spaceId: spaceId, tabId: tab.id)) != nil else { return }
-                tabManager.activateTabRuntime(id: tab.id)
-            }
-
         case "switchToRecentTab":
             if let id = message.uuid("id") { windowController?.switchToRecentTab(id) }
 
@@ -229,11 +150,6 @@ final class TabBridgeHandler: BridgeHandler {
         case "bookmarkTab", "unbookmarkTab":
             withTabContext(message) { tab, spaceId in
                 _ = tryApplyStateCommand(.setBookmarked(spaceId: spaceId, tabId: tab.id, isBookmarked: message.action == "bookmarkTab"))
-            }
-
-        case "renameTab":
-            withTabContext(message) { tab, spaceId in
-                _ = tryApplyStateCommand(.renameTab(spaceId: spaceId, tabId: tab.id, title: message.string("title", default: "")))
             }
 
         case "setTabHomeURL":
@@ -511,29 +427,9 @@ final class TabBridgeHandler: BridgeHandler {
         case "focusPage":
             windowController?.focusPage()
 
-        case "updateTabFolder":
-            guard let id = message.uuid("id"),
-                  let name = message.string("name"),
-                  let color = message.string("color") else { return nil }
-            if let folder = tabManager.folder(id: id) {
-                _ = tryApplyStateCommand(.updateFolder(
-                    spaceId: folder.spaceId,
-                    folderId: id,
-                    name: name,
-                    color: color,
-                    isCollapsed: folder.isCollapsed
-                ))
-            }
-
         case "deleteTabFolder":
             return withFolder(message) { folder in
                 windowController?.deleteFolderAndContent(folder) { tryApplyStateCommand($0) != nil } ?? false
-            }
-
-        case "setTabFolderCollapsed":
-            let collapsed = message.bool("collapsed")
-            return withFolder(message) { folder in
-                tryApplyStateCommand(.setFolderCollapsed(spaceId: folder.spaceId, folderId: folder.id, isCollapsed: collapsed)) != nil
             }
 
         case "setTabFolderLock":
@@ -605,13 +501,6 @@ final class TabBridgeHandler: BridgeHandler {
             else { return nil }
             return [:]
 
-        case "commitSidebarDrop":
-            if let command = sidebarDropStateCommand(message: message, tabManager: tabManager),
-               tryApplyStateCommand(command) != nil {
-                return [:]
-            }
-            return nil
-
         default:
             break
         }
@@ -648,70 +537,6 @@ final class TabBridgeHandler: BridgeHandler {
             let errorDescription = String(describing: error)
             Self.logger.error("State command failed command=\(commandDescription, privacy: .public) error=\(errorDescription, privacy: .public)")
             return nil
-        }
-    }
-
-    private func sidebarDropStateCommand(
-        message: BridgeMessage,
-        tabManager: TabManager
-    ) -> BrowserCommand? {
-        switch SidebarDropInsertParser.parse(message) {
-        case let .group(sourceTabId, targetTabId):
-            guard let sourceSpaceId = spaceId(forSidebarItem: sourceTabId, kind: .tab, tabManager: tabManager),
-                  sourceSpaceId == spaceId(forSidebarItem: targetTabId, kind: .tab, tabManager: tabManager) else {
-                return nil
-            }
-            return .groupTabs(spaceId: sourceSpaceId, sourceTabId: sourceTabId, targetTabId: targetTabId)
-
-        case let .insert(insert):
-            switch insert.section {
-            case .bookmarked:
-                guard let spaceId = spaceId(forSidebarItem: insert.id, kind: insert.kind, tabManager: tabManager) else {
-                    return nil
-                }
-                return .moveTabToBookmarked(
-                    spaceId: spaceId,
-                    tabId: insert.id,
-                    insert: .anchored(
-                        fallbackIndex: insert.fallbackIndex,
-                        insertBeforeId: insert.insertBeforeId,
-                        insertAfterId: insert.insertAfterId
-                    )
-                )
-
-            case let .tree(section):
-                guard let spaceId = spaceId(forSidebarItem: insert.id, kind: insert.kind, tabManager: tabManager) else {
-                    return nil
-                }
-                return .moveSidebarItem(
-                    spaceId: spaceId,
-                    kind: insert.kind,
-                    itemId: insert.id,
-                    parentFolderId: insert.parentFolderId,
-                    section: section,
-                    insert: .anchored(
-                        fallbackIndex: insert.fallbackIndex,
-                        insertBeforeId: insert.insertBeforeId,
-                        insertAfterId: insert.insertAfterId
-                    )
-                )
-            }
-
-        case nil:
-            return nil
-        }
-    }
-
-    private func spaceId(
-        forSidebarItem id: UUID,
-        kind: TabTreeItem.Kind,
-        tabManager: TabManager
-    ) -> UUID? {
-        switch kind {
-        case .tab:
-            return tabManager.context(for: id)?.spaceId ?? tabManager.currentSpaceId
-        case .folder:
-            return tabManager.folder(id: id)?.spaceId
         }
     }
 

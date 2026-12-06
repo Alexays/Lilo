@@ -171,8 +171,7 @@ final class BrowserStateStore {
         var touched = [spaceId]
         if case let .moveTabToSpace(_, _, target, _) = command { touched.append(target) }
         if case let .moveFolderToSpace(_, _, target, _) = command { touched.append(target) }
-        let foldersBefore = command.changesFolders
-            ? touched.filter(observesFolders).map { ($0, sidebar(of: $0)?.projection.folders ?? []) } : []
+        let foldersBefore = command.changesFolders ? touched.filter(observesFolders).map { ($0, folders(of: $0)) } : []
         let changes: TabChanges
         switch command {
         case let .moveTabToSpace(id, sourceSpaceId, targetSpaceId, allowsPinnedTabs),
@@ -189,6 +188,27 @@ final class BrowserStateStore {
             }
             changes = try core.tabs(action, payload)
         }
+        apply(changes, foldersBefore: foldersBefore)
+        return BrowserChangeSet(spaceId: spaceId, changes: changes)
+    }
+
+    /// Runs a sidebar action the chrome of the window numbered `window` posted, as posted, in the lilo-core of `spaceId`,
+    /// the space that window shows: what it changed, and the id its reply names.
+    func forward(_ message: Data, window: Int, spaceId: UUID, fields: String = "") throws -> (changes: TabChanges, result: UUID?) {
+        guard let core = core(spaceId) else { throw BrowserMutationError.missingSpace(spaceId) }
+        let foldersBefore = observesFolders(spaceId) ? [(spaceId, folders(of: spaceId))] : []
+        let reply = try core.tabs(message, fields: #""window":\#(window),"space":"\#(spaceId.uuidString)","# + fields)
+        apply(reply.changes, foldersBefore: foldersBefore)
+        return reply
+    }
+
+    /// The folders of a space, in sidebar order.
+    func folders(of spaceId: UUID) -> [TabFolder] {
+        core(spaceId)?.folders(of: spaceId) ?? []
+    }
+
+    /// Takes in what a command changed: the tabs gone for good leave the runtime here, closed pages lose theirs.
+    private func apply(_ changes: TabChanges, foldersBefore: [(UUID, [TabFolder])]) {
         forget(changes.forget)
         // A closed tab's page is gone, whether its row stays or leaves: it reopens without the runtime it had.
         if changes.closed || changes.reply.range(of: Self.closedField) != nil {
@@ -200,9 +220,8 @@ final class BrowserStateStore {
         }
         for id in changes.spaces { structureVersions[id, default: 0] &+= 1 }
         for (id, old) in foldersBefore where changes.spaces.contains(id) {
-            onFoldersChanged?(id, old, sidebar(of: id)?.projection.folders ?? [])
+            onFoldersChanged?(id, old, folders(of: id))
         }
-        return BrowserChangeSet(spaceId: spaceId, changes: changes)
     }
 
     private static let closedField = Data(#""isClosed":true"#.utf8)
@@ -234,8 +253,6 @@ final class BrowserStateStore {
             return ("tabs.setHome", ["tab": tabId.uuidString, "url": url?.absoluteString ?? NSNull()])
         case let .setNeverSleep(_, tabId, neverSleep):
             return ("tabs.neverSleep", ["tab": tabId.uuidString, "neverSleep": neverSleep])
-        case let .renameTab(_, tabId, title):
-            return ("tabs.rename", ["tab": tabId.uuidString, "title": title ?? NSNull()])
         case let .createFolder(spaceId, folder, section, parentFolderId):
             return ("folders.create", ["space": spaceId.uuidString, "folder": folder.coreFields, "section": section.rawValue,
                                        "parentFolderId": parentFolderId?.uuidString ?? NSNull()])
@@ -262,9 +279,6 @@ final class BrowserStateStore {
             var payload: [String: Any] = ["tab": tabId.uuidString]
             insert(position, into: &payload)
             return ("tabs.moveToBookmarked", payload)
-        case let .groupTabs(_, sourceTabId, targetTabId):
-            return ("tabs.group", ["source": sourceTabId.uuidString, "target": targetTabId.uuidString, "folderId": UUID().uuidString,
-                                   "folderName": "New Folder".localized, "folderColor": "#5865f2"])
         case let .setSplitLayout(_, folderId, layout):
             return ("folders.layout", ["folder": folderId.uuidString, "layout": layout.coreFields])
         case let .splitTabs(_, tabId, targetTabId, vertical, before):
@@ -358,7 +372,7 @@ final class BrowserStateStore {
     /// Every protected folder currently unlocked, in the spaces holding runtime.
     func unlockedFolders() -> [(spaceId: UUID, folderId: UUID)] {
         spaces.keys.flatMap { spaceId in
-            (sidebar(of: spaceId)?.projection.folders ?? []).filter { $0.lock != nil && $0.isUnlocked }.map { (spaceId, $0.id) }
+            folders(of: spaceId).filter { $0.lock != nil && $0.isUnlocked }.map { (spaceId, $0.id) }
         }
     }
 
@@ -460,7 +474,7 @@ final class BrowserStateStore {
         let now = Date()
         // The active tab and its split panes were all on screen: their idle time starts here.
         var shownTabIds = Set([runtime.activeTabId].compactMap { $0 })
-        if let activeTabId = runtime.activeTabId, let split = sidebar(of: id)?.splitGroup(containing: activeTabId) {
+        if let activeTabId = runtime.activeTabId, let split = core(id)?.splitGroup(containing: activeTabId) {
             shownTabIds.formUnion(split.layout.paneIds)
         }
         for var tab in runtime.tabs {

@@ -164,6 +164,11 @@ extension TabManager {
         if currentSpaceId == fixture.spaceId { activeTabId = fixture.activeTabId }
     }
 
+    /// Runs a sidebar action as the window of `currentSpaceId` numbered 0 posts it, in lilo-core only.
+    func postSidebarActionForTests(_ message: BridgeMessage) {
+        _ = try? browserStateStore?.forward(message.json, window: 0, spaceId: currentSpaceId!, fields: #""newFolder":{"id":"\#(UUID().uuidString)","name":"New Folder"},"#)
+    }
+
     @discardableResult
     func installFolderForTests(
         spaceId: UUID,
@@ -190,5 +195,12 @@ extension TabManager {
         )
         installSidebarForTests(state)
         return folder
+    }
+}
+
+extension BridgeMessage {
+    /// The message as the chrome posts it, its action first.
+    var json: Data {
+        Data(#"{"action":"\#(action)","payload":"#.utf8) + (try! JSONSerialization.data(withJSONObject: payload)) + Data("}".utf8)
     }
 }

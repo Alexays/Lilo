@@ -18,7 +18,7 @@ extension TabManager {
     }
 
     func folders(forSpace spaceId: UUID) -> [TabFolder] {
-        browserStateStore?.sidebar(of: spaceId)?.projection.folders ?? []
+        browserStateStore?.folders(of: spaceId) ?? []
     }
 
     /// A folder of the current space.

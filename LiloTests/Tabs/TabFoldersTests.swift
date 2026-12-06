@@ -43,6 +43,19 @@ final class TabFoldersTests: XCTestCase {
         )
     }
 
+    private func children(of folderId: UUID, in spaceId: UUID) -> [UUID] {
+        tabManager.sidebarTreeItems(forSpace: spaceId).filter { $0.parentFolderId == folderId }.map(\.itemId)
+    }
+
+    /// Runs a chrome message as the window does: a sidebar action in lilo-core as posted, any other in the handler.
+    private func post(_ message: BridgeMessage) async {
+        guard MainWindowController.sidebarActions.contains(message.action) else {
+            _ = await bridgeHandler?.handle(message: message)
+            return
+        }
+        tabManager.postSidebarActionForTests(message)
+    }
+
     private func sidebarDropMessage(_ payload: [String: Any]) -> BridgeMessage {
         BridgeMessage(dictionary: ["action": "commitSidebarDrop", "payload": payload])!
     }
@@ -189,7 +202,7 @@ final class TabFoldersTests: XCTestCase {
 
         bridgeHandler = try makeStateBridgeHandler()
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
         let updated = tabManager.folders(forSpace: spaceId).first(where: { $0.id == folder.id })
         XCTAssertEqual(updated?.name, "Updated")
@@ -211,7 +224,7 @@ final class TabFoldersTests: XCTestCase {
 
         bridgeHandler = try makeStateBridgeHandler()
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
         XCTAssertEqual(tabManager.folders(forSpace: spaceId).count, 0)
     }
@@ -245,7 +258,7 @@ final class TabFoldersTests: XCTestCase {
         defer { FolderLockKeychain.remove(folderId: folder.id) }
         bridgeHandler = try makeStateBridgeHandler()
 
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "setTabFolderLock",
             "payload": ["id": folder.id.uuidString, "password": "hunter2", "allowsBiometrics": false]
         ])!)
@@ -261,7 +274,7 @@ final class TabFoldersTests: XCTestCase {
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
         bridgeHandler = try makeStateBridgeHandler()
 
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "setTabFolderLock",
             "payload": ["id": folder.id.uuidString, "password": "", "allowsBiometrics": false]
         ])!)
@@ -275,22 +288,22 @@ final class TabFoldersTests: XCTestCase {
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
         defer { FolderLockKeychain.remove(folderId: folder.id) }
         bridgeHandler = try makeStateBridgeHandler()
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "setTabFolderLock",
             "payload": ["id": folder.id.uuidString, "password": "hunter2", "allowsBiometrics": false]
         ])!)
 
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "unlockTabFolder", "payload": ["id": folder.id.uuidString, "password": "wrong"]
         ])!)
         XCTAssertEqual(tabManager.folders(forSpace: spaceId).first { $0.id == folder.id }?.isLocked, true)
 
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "unlockTabFolder", "payload": ["id": folder.id.uuidString, "password": "hunter2"]
         ])!)
         XCTAssertEqual(tabManager.folders(forSpace: spaceId).first { $0.id == folder.id }?.isLocked, false)
 
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "lockTabFolder", "payload": ["id": folder.id.uuidString]
         ])!)
         XCTAssertEqual(tabManager.folders(forSpace: spaceId).first { $0.id == folder.id }?.isLocked, true)
@@ -307,12 +320,12 @@ final class TabFoldersTests: XCTestCase {
             ["action": "unlockTabFolder", "payload": ["id": folder.id.uuidString, "password": "hunter2"]],
             ["action": "setTabFolderBiometrics", "payload": ["id": folder.id.uuidString, "allowsBiometrics": true, "password": "wrong"]]
         ] {
-            _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: payload)!)
+            await post(BridgeMessage(dictionary: payload)!)
         }
         var updated = try XCTUnwrap(tabManager.folders(forSpace: spaceId).first { $0.id == folder.id })
         XCTAssertEqual(updated.lock, FolderLock(allowsBiometrics: false))
 
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "setTabFolderBiometrics", "payload": ["id": folder.id.uuidString, "allowsBiometrics": false]
         ])!)
 
@@ -327,12 +340,12 @@ final class TabFoldersTests: XCTestCase {
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
         defer { FolderLockKeychain.remove(folderId: folder.id) }
         bridgeHandler = try makeStateBridgeHandler()
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "setTabFolderLock",
             "payload": ["id": folder.id.uuidString, "password": "hunter2", "allowsBiometrics": false]
         ])!)
 
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "unlockTabFolder", "payload": ["id": folder.id.uuidString, "method": "deviceOwner"]
         ])!)
 
@@ -360,7 +373,7 @@ final class TabFoldersTests: XCTestCase {
         XCTAssertEqual(tabManager.folders(forSpace: spaceId).first?.isLocked, true)
         bridgeHandler = try makeStateBridgeHandler()
 
-        _ = await bridgeHandler!.handle(message: BridgeMessage(dictionary: [
+        await post(BridgeMessage(dictionary: [
             "action": "deleteTabFolder", "payload": ["id": folder.id.uuidString]
         ])!)
 
@@ -423,7 +436,7 @@ final class TabFoldersTests: XCTestCase {
 
         bridgeHandler = try makeStateBridgeHandler()
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
         let updated = tabManager.folders(forSpace: spaceId).first(where: { $0.id == folder.id })
         XCTAssertTrue(updated?.isCollapsed ?? false)
@@ -474,7 +487,7 @@ final class TabFoldersTests: XCTestCase {
             "payload": ["id": tab.id.uuidString]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
         guard case let .setPinned(commandSpaceId, commandTabId, isPinned)? = capturedCommand.value else {
             return XCTFail("unpinTab should go through BrowserCommand.setPinned")
@@ -490,10 +503,8 @@ final class TabFoldersTests: XCTestCase {
         tabManager.currentSpaceId = spaceId
         let tab = try installTab(url: URL(string: "https://example.com"))
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
-        let capturedCommand = CapturedCommand()
         bridgeHandler = makeStateBridgeHandler(
-            state: try currentState(spaceId: spaceId, activeTabId: tab.id),
-            capturedCommand: capturedCommand
+            state: try currentState(spaceId: spaceId, activeTabId: tab.id)
         )
         let message = BridgeMessage(dictionary: [
             "action": "commitSidebarDrop",
@@ -507,17 +518,9 @@ final class TabFoldersTests: XCTestCase {
             ]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
-        guard case let .moveSidebarItem(commandSpaceId, kind, itemId, parentFolderId, section, insert)? = capturedCommand.value else {
-            return XCTFail("commitSidebarDrop insert should go through BrowserCommand.moveSidebarItem")
-        }
-        XCTAssertEqual(commandSpaceId, spaceId)
-        XCTAssertEqual(kind, .tab)
-        XCTAssertEqual(itemId, tab.id)
-        XCTAssertEqual(parentFolderId, folder.id)
-        XCTAssertEqual(section, .unpinned)
-        XCTAssertEqual(insert, .anchored(fallbackIndex: 0, insertBeforeId: nil, insertAfterId: nil))
+        XCTAssertEqual(tabManager.currentTabs.first { $0.id == tab.id }?.groupId, folder.id)
     }
 
     func testBridgeCommitSidebarInsertNestsAFolderInAFolder() async throws {
@@ -528,7 +531,7 @@ final class TabFoldersTests: XCTestCase {
         let inner = try tabManager.installFolderForTests(spaceId: spaceId, name: "Inner")
         bridgeHandler = makeStateBridgeHandler(state: try currentState(spaceId: spaceId, activeTabId: tab.id))
 
-        _ = await bridgeHandler!.handle(message: sidebarDropMessage([
+        await post(sidebarDropMessage([
             "type": "insert",
             "kind": "folder",
             "id": inner.id.uuidString,
@@ -542,84 +545,13 @@ final class TabFoldersTests: XCTestCase {
         XCTAssertNil(items.first { $0.itemId == outer.id }?.parentFolderId)
     }
 
-    func testSidebarDropInsertParserParsesAnchoredFolderInsert() {
-        let tabId = UUID()
-        let folderId = UUID()
-        let beforeId = UUID()
-        let message = sidebarDropMessage([
-            "type": "insert",
-            "kind": "tab",
-            "id": tabId.uuidString,
-            "section": "unpinned",
-            "parentFolderId": folderId.uuidString,
-            "fallbackIndex": 1,
-            "insertBeforeId": beforeId.uuidString
-        ])
-
-        guard case let .insert(insert)? = SidebarDropInsertParser.parse(message) else {
-            return XCTFail("Expected insert payload")
-        }
-
-        XCTAssertEqual(insert.kind, .tab)
-        XCTAssertEqual(insert.id, tabId)
-        XCTAssertEqual(insert.section, .tree(.unpinned))
-        XCTAssertEqual(insert.parentFolderId, folderId)
-        XCTAssertEqual(insert.fallbackIndex, 1)
-        XCTAssertEqual(insert.insertBeforeId, beforeId)
-        XCTAssertNil(insert.insertAfterId)
-    }
-
-    func testSidebarDropInsertParserRejectsMalformedPayloads() {
-        let tabId = UUID()
-        let folderId = UUID()
-
-        XCTAssertNil(SidebarDropInsertParser.parse(sidebarDropMessage([
-            "type": "insert",
-            "kind": "tab",
-            "id": tabId.uuidString,
-            "section": "unpinned",
-            "parentFolderId": folderId.uuidString,
-            "index": 0
-        ])))
-
-        XCTAssertNil(SidebarDropInsertParser.parse(sidebarDropMessage([
-            "type": "insert",
-            "kind": "folder",
-            "id": folderId.uuidString,
-            "section": "bookmarked",
-            "fallbackIndex": 0
-        ])))
-
-    }
-
-    func testSidebarDropInsertParserParsesAFolderInsertIntoAFolder() {
-        let folderId = UUID()
-        let parentFolderId = UUID()
-        let message = sidebarDropMessage([
-            "type": "insert",
-            "kind": "folder",
-            "id": folderId.uuidString,
-            "section": "unpinned",
-            "parentFolderId": parentFolderId.uuidString,
-            "fallbackIndex": 0
-        ])
-
-        guard case let .insert(insert)? = SidebarDropInsertParser.parse(message) else {
-            return XCTFail("Expected insert payload")
-        }
-        XCTAssertEqual(insert.kind, .folder)
-        XCTAssertEqual(insert.parentFolderId, parentFolderId)
-    }
-
     func testBridgeCommitSidebarInsertRejectsUnanchoredIndexPayload() async throws {
         let spaceId = UUID()
         tabManager.currentSpaceId = spaceId
         let tab = try installTab(url: URL(string: "https://example.com"))
         let folder = try tabManager.installFolderForTests(spaceId: spaceId)
-        let capturedCommand = CapturedCommand()
         bridgeHandler = makeStateBridgeHandler(
-            state: try currentState(spaceId: spaceId, activeTabId: tab.id),
-            capturedCommand: capturedCommand
+            state: try currentState(spaceId: spaceId, activeTabId: tab.id)
         )
         let message = BridgeMessage(dictionary: [
             "action": "commitSidebarDrop",
@@ -633,9 +565,8 @@ final class TabFoldersTests: XCTestCase {
             ]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
-        XCTAssertNil(capturedCommand.value)
         XCTAssertNil(tabManager.currentTabs.first(where: { $0.id == tab.id })?.groupId)
     }
 
@@ -645,10 +576,8 @@ final class TabFoldersTests: XCTestCase {
         let first = try installTab(url: URL(string: "https://first.example"))
         _ = try installTab(url: URL(string: "https://second.example"))
         let third = try installTab(url: URL(string: "https://third.example"))
-        let capturedCommand = CapturedCommand()
         bridgeHandler = makeStateBridgeHandler(
-            state: try currentState(spaceId: spaceId, activeTabId: first.id),
-            capturedCommand: capturedCommand
+            state: try currentState(spaceId: spaceId, activeTabId: first.id)
         )
         let message = BridgeMessage(dictionary: [
             "action": "commitSidebarDrop",
@@ -663,14 +592,9 @@ final class TabFoldersTests: XCTestCase {
             ]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
-        guard case let .moveSidebarItem(_, _, itemId, parentFolderId, _, insert)? = capturedCommand.value else {
-            return XCTFail("commitSidebarDrop insert should go through BrowserCommand.moveSidebarItem")
-        }
-        XCTAssertEqual(itemId, first.id)
-        XCTAssertNil(parentFolderId)
-        XCTAssertEqual(insert, .anchored(fallbackIndex: 0, insertBeforeId: nil, insertAfterId: third.id))
+        XCTAssertEqual(tabManager.sidebarTreeItems(forSpace: spaceId).last { $0.parentFolderId == nil && $0.section == .unpinned }?.itemId, first.id)
     }
 
     func testBridgeCommitSidebarInsertIntoFolderUsesNeighborAnchorsWhenIndexIsStale() async throws {
@@ -688,8 +612,7 @@ final class TabFoldersTests: XCTestCase {
             folder: folder
         )
         tabManager.installSidebarForTests(initialState)
-        let capturedCommand = CapturedCommand()
-        bridgeHandler = makeStateBridgeHandler(state: initialState, capturedCommand: capturedCommand)
+        bridgeHandler = makeStateBridgeHandler(state: initialState)
         let message = BridgeMessage(dictionary: [
             "action": "commitSidebarDrop",
             "payload": [
@@ -703,14 +626,9 @@ final class TabFoldersTests: XCTestCase {
             ]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
-        guard case let .moveSidebarItem(_, _, itemId, parentFolderId, _, insert)? = capturedCommand.value else {
-            return XCTFail("commitSidebarDrop insert should go through BrowserCommand.moveSidebarItem")
-        }
-        XCTAssertEqual(itemId, moving.id)
-        XCTAssertEqual(parentFolderId, folder.id)
-        XCTAssertEqual(insert, .anchored(fallbackIndex: 2, insertBeforeId: firstChild.id, insertAfterId: nil))
+        XCTAssertEqual(children(of: folder.id, in: spaceId), [moving.id, firstChild.id, secondChild.id])
     }
 
     func testBridgeCommitSidebarInsertIntoFolderClampsFallbackIndexWhenAnchorsAreMissing() async throws {
@@ -728,8 +646,7 @@ final class TabFoldersTests: XCTestCase {
             folder: folder
         )
         tabManager.installSidebarForTests(initialState)
-        let capturedCommand = CapturedCommand()
-        bridgeHandler = makeStateBridgeHandler(state: initialState, capturedCommand: capturedCommand)
+        bridgeHandler = makeStateBridgeHandler(state: initialState)
         let missingBeforeId = UUID()
         let missingAfterId = UUID()
         let message = BridgeMessage(dictionary: [
@@ -746,18 +663,9 @@ final class TabFoldersTests: XCTestCase {
             ]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
-        guard case let .moveSidebarItem(_, _, itemId, parentFolderId, _, insert)? = capturedCommand.value else {
-            return XCTFail("commitSidebarDrop insert should go through BrowserCommand.moveSidebarItem")
-        }
-        XCTAssertEqual(itemId, moving.id)
-        XCTAssertEqual(parentFolderId, folder.id)
-        XCTAssertEqual(insert, .anchored(
-            fallbackIndex: 99,
-            insertBeforeId: missingBeforeId,
-            insertAfterId: missingAfterId
-        ))
+        XCTAssertEqual(children(of: folder.id, in: spaceId), [firstChild.id, secondChild.id, moving.id])
     }
 
     func testBridgeCommitSidebarInsertIgnoresAnchorsFromAnotherContainer() async throws {
@@ -785,8 +693,7 @@ final class TabFoldersTests: XCTestCase {
             ]
         )
         tabManager.installSidebarForTests(initialState)
-        let capturedCommand = CapturedCommand()
-        bridgeHandler = makeStateBridgeHandler(state: initialState, capturedCommand: capturedCommand)
+        bridgeHandler = makeStateBridgeHandler(state: initialState)
         let message = BridgeMessage(dictionary: [
             "action": "commitSidebarDrop",
             "payload": [
@@ -800,14 +707,9 @@ final class TabFoldersTests: XCTestCase {
             ]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
-        guard case let .moveSidebarItem(_, _, itemId, parentFolderId, _, insert)? = capturedCommand.value else {
-            return XCTFail("commitSidebarDrop insert should go through BrowserCommand.moveSidebarItem")
-        }
-        XCTAssertEqual(itemId, moving.id)
-        XCTAssertEqual(parentFolderId, folder.id)
-        XCTAssertEqual(insert, .anchored(fallbackIndex: 1, insertBeforeId: nil, insertAfterId: otherRoot.id))
+        XCTAssertEqual(children(of: folder.id, in: spaceId), [firstChild.id, moving.id, secondChild.id])
     }
 
     func testBridgeCommitSidebarInsertIgnoresAnchorsFromAnotherSection() async throws {
@@ -841,8 +743,7 @@ final class TabFoldersTests: XCTestCase {
             ]
         )
         tabManager.installSidebarForTests(initialState)
-        let capturedCommand = CapturedCommand()
-        bridgeHandler = makeStateBridgeHandler(state: initialState, capturedCommand: capturedCommand)
+        bridgeHandler = makeStateBridgeHandler(state: initialState)
         let message = BridgeMessage(dictionary: [
             "action": "commitSidebarDrop",
             "payload": [
@@ -856,14 +757,9 @@ final class TabFoldersTests: XCTestCase {
             ]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
-        guard case let .moveSidebarItem(_, _, itemId, parentFolderId, _, insert)? = capturedCommand.value else {
-            return XCTFail("commitSidebarDrop insert should go through BrowserCommand.moveSidebarItem")
-        }
-        XCTAssertEqual(itemId, moving.id)
-        XCTAssertEqual(parentFolderId, folder.id)
-        XCTAssertEqual(insert, .anchored(fallbackIndex: 1, insertBeforeId: pinnedChild.id, insertAfterId: nil))
+        XCTAssertEqual(children(of: folder.id, in: spaceId), [firstChild.id, moving.id, secondChild.id])
     }
 
     func testBridgeCommitSidebarBookmarkedInsertUsesStateCommandPipeline() async throws {
@@ -871,10 +767,8 @@ final class TabFoldersTests: XCTestCase {
         tabManager.currentSpaceId = spaceId
         let tab = try installTab(url: URL(string: "https://example.com"))
         let before = try installTab(url: URL(string: "https://before.example"))
-        let capturedCommand = CapturedCommand()
         bridgeHandler = makeStateBridgeHandler(
-            state: try currentState(spaceId: spaceId, activeTabId: tab.id),
-            capturedCommand: capturedCommand
+            state: try currentState(spaceId: spaceId, activeTabId: tab.id)
         )
         let message = BridgeMessage(dictionary: [
             "action": "commitSidebarDrop",
@@ -888,14 +782,8 @@ final class TabFoldersTests: XCTestCase {
             ]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
-        guard case let .moveTabToBookmarked(commandSpaceId, commandTabId, insert)? = capturedCommand.value else {
-            return XCTFail("commitSidebarDrop bookmarked insert should go through BrowserCommand.moveTabToBookmarked")
-        }
-        XCTAssertEqual(commandSpaceId, spaceId)
-        XCTAssertEqual(commandTabId, tab.id)
-        XCTAssertEqual(insert, .anchored(fallbackIndex: 0, insertBeforeId: before.id, insertAfterId: nil))
         XCTAssertTrue(tabManager.currentTabs.first(where: { $0.id == tab.id })?.isBookmarked ?? false)
     }
 
@@ -904,10 +792,8 @@ final class TabFoldersTests: XCTestCase {
         tabManager.currentSpaceId = spaceId
         let source = try installTab(url: URL(string: "https://source.example"))
         let target = try installTab(url: URL(string: "https://target.example"))
-        let capturedCommand = CapturedCommand()
         bridgeHandler = makeStateBridgeHandler(
-            state: try currentState(spaceId: spaceId, activeTabId: source.id),
-            capturedCommand: capturedCommand
+            state: try currentState(spaceId: spaceId, activeTabId: source.id)
         )
         let message = BridgeMessage(dictionary: [
             "action": "commitSidebarDrop",
@@ -918,14 +804,8 @@ final class TabFoldersTests: XCTestCase {
             ]
         ])!
 
-        _ = await bridgeHandler!.handle(message: message)
+        await post(message)
 
-        guard case let .groupTabs(commandSpaceId, sourceTabId, targetTabId)? = capturedCommand.value else {
-            return XCTFail("commitSidebarDrop group should go through BrowserCommand.groupTabs")
-        }
-        XCTAssertEqual(commandSpaceId, spaceId)
-        XCTAssertEqual(sourceTabId, source.id)
-        XCTAssertEqual(targetTabId, target.id)
         XCTAssertEqual(tabManager.folders(forSpace: spaceId).count, 1)
         XCTAssertEqual(tabManager.currentTabs.first(where: { $0.id == source.id })?.groupId, tabManager.folders(forSpace: spaceId)[0].id)
         XCTAssertEqual(tabManager.currentTabs.first(where: { $0.id == target.id })?.groupId, tabManager.folders(forSpace: spaceId)[0].id)

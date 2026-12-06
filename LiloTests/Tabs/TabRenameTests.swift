@@ -30,14 +30,20 @@ final class TabRenameTests: XCTestCase {
         return (window, handler, profileId, tab)
     }
 
-    private func send(_ handler: TabBridgeHandler, _ action: String, _ payload: [String: Any]) async throws {
-        _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": action, "payload": payload])))
+    /// Posts a chrome message as the window routes it: a sidebar action to lilo-core, any other to the handler.
+    private func send(_ window: MainWindowController, _ handler: TabBridgeHandler, _ action: String, _ payload: [String: Any]) async throws {
+        let message = try XCTUnwrap(BridgeMessage(dictionary: ["action": action, "payload": payload]))
+        guard MainWindowController.sidebarActions.contains(action) else {
+            _ = await handler.handle(message: message)
+            return
+        }
+        window.receiveSidebarAction(action, message.json)
     }
 
     func testANameOutlivesTitleChangesNavigationsAndARelaunch() async throws {
         let (window, handler, profileId, tab) = try makePinnedTab()
 
-        try await send(handler, "renameTab", ["id": tab.id.uuidString, "title": "  Mail  "])
+        try await send(window, handler, "renameTab", ["id": tab.id.uuidString, "title": "  Mail  "])
         window.updateRuntimeTab(id: tab.id) { $0.title = "Inbox (4)" }
         window.updateRuntimeTab(id: tab.id) {
             $0.url = URL(string: "https://docs.other.example/file")
@@ -57,9 +63,9 @@ final class TabRenameTests: XCTestCase {
 
     func testAnEmptyNameGivesThePageTitleBack() async throws {
         let (window, handler, _, tab) = try makePinnedTab()
-        try await send(handler, "renameTab", ["id": tab.id.uuidString, "title": "Mail"])
+        try await send(window, handler, "renameTab", ["id": tab.id.uuidString, "title": "Mail"])
 
-        try await send(handler, "renameTab", ["id": tab.id.uuidString, "title": " "])
+        try await send(window, handler, "renameTab", ["id": tab.id.uuidString, "title": " "])
 
         let named = try XCTUnwrap(window.tabManager.tab(for: tab.id))
         XCTAssertNil(named.customTitle)
@@ -72,10 +78,10 @@ final class TabRenameTests: XCTestCase {
         let spaceId = try XCTUnwrap(window.tabManager.currentSpaceId)
         let plain = Tab(url: URL(string: "https://plain.example/"), title: "Plain")
         try window.applyBrowserCommand(.createTab(spaceId: spaceId, tab: plain, activate: false))
-        try await send(handler, "renameTab", ["id": plain.id.uuidString, "title": "Nope"])
+        try await send(window, handler, "renameTab", ["id": plain.id.uuidString, "title": "Nope"])
         XCTAssertNil(window.tabManager.tab(for: plain.id)?.customTitle)
 
-        try await send(handler, "renameTab", ["id": tab.id.uuidString, "title": "Mail"])
+        try await send(window, handler, "renameTab", ["id": tab.id.uuidString, "title": "Mail"])
         try window.applyBrowserCommand(.setPinned(spaceId: spaceId, tabId: tab.id, isPinned: false))
         XCTAssertNil(window.tabManager.tab(for: tab.id)?.customTitle, "an unpinned tab has no rename entry to change it back")
     }
@@ -100,7 +106,7 @@ final class TabRenameTests: XCTestCase {
         let (window, handler, _, tab) = try makePinnedTab()
         window.updateRuntimeTab(id: tab.id) { $0.url = URL(string: "https://other.example/") }
 
-        try await send(handler, "returnTabHome", ["id": tab.id.uuidString])
+        try await send(window, handler, "returnTabHome", ["id": tab.id.uuidString])
 
         let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id), "the home page loads in the tab")
         let loading = await pollUntil(timeout: 10) { (engine.view as? WKWebView)?.url?.host == "mail.example" }
@@ -112,7 +118,7 @@ final class TabRenameTests: XCTestCase {
     func testATypedHomeURLTakesATabAtHomeThereWithoutThePreviousTitle() async throws {
         let (window, handler, _, tab) = try makePinnedTab()
 
-        try await send(handler, "setTabHomeURL", ["id": tab.id.uuidString, "url": "https://calendar.example/week"])
+        try await send(window, handler, "setTabHomeURL", ["id": tab.id.uuidString, "url": "https://calendar.example/week"])
 
         let moved = try XCTUnwrap(window.tabManager.tab(for: tab.id))
         XCTAssertEqual(moved.homeURL?.absoluteString, "https://calendar.example/week")
@@ -126,7 +132,7 @@ final class TabRenameTests: XCTestCase {
         let (window, handler, _, tab) = try makePinnedTab()
         window.updateRuntimeTab(id: tab.id) { $0.url = URL(string: "https://other.example/") }
 
-        try await send(handler, "setTabHomeURL", ["id": tab.id.uuidString, "url": "https://calendar.example/week"])
+        try await send(window, handler, "setTabHomeURL", ["id": tab.id.uuidString, "url": "https://calendar.example/week"])
 
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.homeURL?.absoluteString, "https://calendar.example/week")
         XCTAssertNil(window.tabManager.engineTab(for: tab.id), "nothing loads")
@@ -135,7 +141,7 @@ final class TabRenameTests: XCTestCase {
     func testAHomeURLMustBeAWebOrFileAddress() async throws {
         let (window, handler, _, tab) = try makePinnedTab()
 
-        try await send(handler, "setTabHomeURL", ["id": tab.id.uuidString, "url": "javascript:alert(1)"])
+        try await send(window, handler, "setTabHomeURL", ["id": tab.id.uuidString, "url": "javascript:alert(1)"])
 
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.homeURL, tab.homeURL)
     }

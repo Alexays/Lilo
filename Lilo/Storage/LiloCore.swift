@@ -206,6 +206,21 @@ struct ClosedEntry {
         return changes
     }
 
+    private struct ForwardedReply: Decodable {
+        let changed: TabChanges?
+        let result: UUID?
+    }
+
+    /// Runs a message the chrome posted, as posted, with `fields` (`"key":value,` each) beside its action: what it changed,
+    /// and the id its reply names. Each window showing a space it touched hears its sidebar patch first.
+    func tabs(_ message: Data, fields: String) throws -> (changes: TabChanges, result: UUID?) {
+        let reply = try handle(Data("{\(fields)".utf8) + message.dropFirst())
+        let forwarded = try JSONDecoder().decode(ForwardedReply.self, from: reply)
+        var changes = forwarded.changed ?? TabChanges()
+        changes.reply = reply
+        return (changes, forwarded.result)
+    }
+
     /// The recently closed, newest first; `filter` takes lilo-core's `reopenableIn` and `limit`.
     func closedEntries(_ filter: [String: Any] = [:]) -> [ClosedEntry] {
         ((try? handle("closed.list", filter)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]] ?? [])
@@ -345,6 +360,23 @@ struct ClosedEntry {
             }
         }
         return sidebar
+    }
+
+    /// The folders of `space` in sidebar order.
+    func folders(of space: UUID) -> [TabFolder] {
+        guard let reply = try? handle(Data(#"{"action":"folders.list","payload":{"space":"\#(space.uuidString)"}}"#.utf8)),
+              let rows = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return [] }
+        return rows.compactMap { row in
+            (row["id"] as? String).flatMap(UUID.init(uuidString:)).map { TabFolder(core: row, id: $0, spaceId: space) }
+        }
+    }
+
+    /// The split whose pane tab `id` is, or nil.
+    func splitGroup(containing id: UUID) -> SplitGroup? {
+        guard let fields = tab(id, fields: ["parentFolderId", "split"]),
+              let folderId = (fields["parentFolderId"] as? String).flatMap(UUID.init(uuidString:)),
+              let layout = fields["split"].flatMap(SplitLayout.init(core:)) else { return nil }
+        return SplitGroup(folderId: folderId, layout: layout)
     }
 
     /// A tab wherever it is in this profile, with its space, or nil.

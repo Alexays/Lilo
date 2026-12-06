@@ -383,6 +383,7 @@ extension MainWindowController {
                 return try self.applyBrowserCommand(command)
             }
         ))
+        bridgeRouter.forward(Self.sidebarActions) { [weak self] action, json in self?.receiveSidebarAction(action, json) }
         bridgeRouter.register(handler: TabShareBridgeHandler(resolve: { [weak self] requestId, choice in
             self?.resolveTabSharePicker(requestId: requestId, choice: choice)
         }))

@@ -254,17 +254,12 @@ impl Core {
                 ]
                 .iter()
                 .any(|prefix| action.starts_with(prefix))
+                    || tabs::SIDEBAR_ACTIONS.contains(&action)
                 {
                     let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
                     let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
-                    let result = tabs::run(
-                        &mut tabs,
-                        &mut favicons,
-                        action,
-                        payload,
-                        &mut out,
-                        &mut sidebars,
-                    );
+                    let result =
+                        tabs::run(&mut tabs, &mut favicons, &message, &mut out, &mut sidebars);
                     drop(favicons);
                     drop(tabs);
                     result

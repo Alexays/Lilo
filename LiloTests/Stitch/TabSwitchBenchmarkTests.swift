@@ -423,7 +423,6 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         await waitShown(controller, other.id, 51)
         let point = await center(of: "T\(pinnedN)", in: controller)
         report += point == nil ? "pinned tab: not found in the chrome's accessibility tree, switched by its bridge message\n" : ""
-        let handler = TabBridgeHandler(tabManager: controller.tabManager, windowController: controller, stateCommandHandler: controller.applyBrowserCommand)
 
         var warm: [OpenStages] = [], cold: [OpenStages] = [], link: [OpenStages] = []
         for round in 0..<7 {
@@ -443,7 +442,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
                 if let point {
                     try click(controller, at: point)
                 } else {
-                    _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": "switchTab", "payload": ["id": pinned.id.uuidString]])))
+                    controller.receiveSidebarAction("switchTab", try XCTUnwrap(BridgeMessage(dictionary: ["action": "switchTab", "payload": ["id": pinned.id.uuidString]])).json)
                 }
                 let stages = await timeOpen(controller, n: pinnedN, from: start) { pinned.id }
                 if coldRun { cold.append(stages) } else { warm.append(stages) }
