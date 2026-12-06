@@ -4,7 +4,7 @@
 //!
 //! Record, little endian: key length (u32), value length (u32, `REMOVED` for a removal), key, value.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::iter;
@@ -19,7 +19,7 @@ const REMOVED: u32 = u32::MAX;
 /// A log under this many bytes never folds: a few dozen changes cost less appended than rewritten.
 const FOLD_FLOOR: usize = 4096;
 
-type Map = HashMap<String, String>;
+type Map = BTreeMap<String, String>;
 
 enum Change {
     Set(String, Option<String>),
