@@ -760,6 +760,7 @@
 		FFA93B990B1CA27D4864D19D /* ProfileSwitchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D127FE22E412BD3725926CC1 /* ProfileSwitchTests.swift */; };
 		FFD523CFCA6F12C004533A49 /* WebInspectorRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE347F446FD2F4E9F6DEE14F /* WebInspectorRecoveryTests.swift */; };
 		FFD570CC9AB0C9D985954D49 /* ProfileContextCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F90F7ACF8732054EA48CC71 /* ProfileContextCacheTests.swift */; };
+		FFE4685FE63898CC107E13A8 /* LegacyProfileMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3BDAEF7738491CC685246B4 /* LegacyProfileMigrationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1414,6 +1415,7 @@
 		C308A6487544F4E821759B91 /* TerminalCompletions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalCompletions.swift; sourceTree = "<group>"; };
 		C3329D370080C742FB09D280 /* DeclarativeNetRequestBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeclarativeNetRequestBridgeHandler.swift; sourceTree = "<group>"; };
 		C34A9B1610C9483B1D981342 /* FirefoxReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirefoxReader.swift; sourceTree = "<group>"; };
+		C3BDAEF7738491CC685246B4 /* LegacyProfileMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyProfileMigrationTests.swift; sourceTree = "<group>"; };
 		C4760886D036D3E2DD98DF68 /* UserScriptsBridgeHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserScriptsBridgeHandlerTests.swift; sourceTree = "<group>"; };
 		C4844240CAFC16B5664ADF10 /* InjectedScriptsBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InjectedScriptsBenchmarkTests.swift; sourceTree = "<group>"; };
 		C4E2669E85F8991E1669BFE2 /* Tab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tab.swift; sourceTree = "<group>"; };
@@ -2242,6 +2244,7 @@
 				5B44038CADFE5A0A3F880B83 /* DatabaseManagerTests.swift */,
 				792CAC0B355EC717C8DEC70E /* FullDiskTests.swift */,
 				094CE0D7CC0B1E3EF31C3B0D /* InteractionStateStoreTests.swift */,
+				C3BDAEF7738491CC685246B4 /* LegacyProfileMigrationTests.swift */,
 				C2BBAA7B450F4EC016D124A9 /* LiloCoreTests.swift */,
 				9A2A2A1513222EB74ED41E38 /* OnboardingSettingsTests.swift */,
 				4BC088934732C14C257E8CE0 /* SchemaExtensionsTests.swift */,
@@ -3780,6 +3783,7 @@
 				5E5441A7AAF5E894CA329E39 /* KeepAwakeBridgeHandlerTests.swift in Sources */,
 				CC18834ED276EF39DB82574E /* KeyboardShortcutsTests.swift in Sources */,
 				283C4D59D32A135F5C205AA4 /* KoreanLocalizationTests.swift in Sources */,
+				FFE4685FE63898CC107E13A8 /* LegacyProfileMigrationTests.swift in Sources */,
 				20FB5D75995D13EBD415D4E1 /* LifecyclePolicyTests.swift in Sources */,
 				CEC931D0962CE3BBB9DE0050 /* LiloCoreTests.swift in Sources */,
 				2FB28F4CC7639348C050AC78 /* LiloMCPTests.swift in Sources */,

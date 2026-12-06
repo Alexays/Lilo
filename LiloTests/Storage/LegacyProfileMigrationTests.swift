@@ -1,0 +1,459 @@
+import GRDB
+import XCTest
+@testable import Lilo
+
+/// A profile saved before lilo-core, in the shapes the app then wrote, opens through the app's own path with nothing lost,
+/// and opening it again, its old tables back as after a failed drop or not, adds nothing.
+@MainActor
+final class LegacyProfileMigrationTests: XCTestCase {
+    private var root: URL!
+    private var appSupport: URL!
+    private let factory = WKEngineFactory()
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("legacy-profile-\(UUID().uuidString)")
+        appSupport = root.appendingPathComponent("Lilo")
+        try FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    func testAPreCoreProfileMovesInWholeOnceAndOpensAgainUnchanged() throws {
+        let fixture = try writeFixture()
+        let profileDirectory = appSupport.appendingPathComponent("Profiles/\(fixture.profileId.uuidString)")
+        let pristine = root.appendingPathComponent("pristine")
+        try FileManager.default.copyItem(at: profileDirectory, to: pristine)
+        let archiveFile = appSupport.appendingPathComponent("ArchivedTabs.json")
+        let archiveBlob = try Data(contentsOf: archiveFile)
+
+        let first = try open(fixture)
+        // The history page's rows group visits by day, as lilo-core chooses: they are only compared between opens.
+        XCTAssertEqual(first.dump.filter { !$0.hasPrefix("history rows") }, fixture.expected)
+        XCTAssertTrue(first.dump.contains { $0.hasPrefix("history rows [\"") })
+        XCTAssertEqual(first.settings, fixture.settings)
+        XCTAssertEqual(first.windows, fixture.windows)
+        XCTAssertEqual(first.legacyTables, [], "every moved table is dropped")
+        XCTAssertEqual(first.archiveFileLeft, false)
+        XCTAssertEqual(first.crashCopy, first.dump, "what was moved was on disk when its table dropped")
+
+        // As after a failed drop: the old tables and archive file come back beside the moved store.
+        for name in try FileManager.default.contentsOfDirectory(atPath: pristine.path) where name.hasPrefix("lilo.db") {
+            let target = profileDirectory.appendingPathComponent(name)
+            try? FileManager.default.removeItem(at: target)
+            try FileManager.default.copyItem(at: pristine.appendingPathComponent(name), to: target)
+        }
+        try archiveBlob.write(to: archiveFile)
+        let second = try open(fixture)
+        XCTAssertEqual(second.dump, first.dump, "moving again adds nothing")
+        XCTAssertEqual(second.legacyTables, [])
+        XCTAssertEqual(second.archiveFileLeft, false)
+
+        let third = try open(fixture)
+        XCTAssertEqual(third.dump, first.dump)
+        XCTAssertEqual(third.settings, fixture.settings)
+    }
+
+    // MARK: - Opening
+
+    private struct Opened {
+        var dump: [String]
+        var settings: [String: String]
+        var windows: [StoredWindow]
+        var legacyTables: [String]
+        var archiveFileLeft: Bool
+        var crashCopy: [String]
+    }
+
+    /// Opens the directory as a launch does: the databases, the settings, then the profile, which moves its data in.
+    private func open(_ fixture: Fixture) throws -> Opened {
+        let dbManager = try DatabaseManager(appSupportDirectory: appSupport.path)
+        let settingsStore = SettingsStore(directory: appSupport, legacy: dbManager.globalPool)
+        XCTAssertNil(settingsStore.initialLoadError)
+        var context: ProfileContext? = try ProfileContext(profileId: fixture.profileId, dbManager: dbManager, gapRouter: factory.gapRouter)
+        let profileDirectory = appSupport.appendingPathComponent("Profiles/\(fixture.profileId.uuidString)")
+
+        // A copy taken while the store is still open holds what a crash would leave.
+        let crash = root.appendingPathComponent("crash-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: profileDirectory, to: crash)
+        let crashCopy = try dump(LiloCore(directory: crash, legacy: nil), fixture)
+
+        let legacy = ["spaceTabStates", "spaceTabStatesQuarantine", "history", "historyVisit", "historyFts", "chromeBookmarks", "favicons"]
+        let pool = try dbManager.pool(for: fixture.profileId)
+        let opened = try Opened(
+            dump: dump(XCTUnwrap(context?.history), fixture),
+            settings: settingsStore.allSettings().filter { fixture.settings[$0.key] != nil },
+            windows: dbManager.globalPool.read(WindowStore.load),
+            legacyTables: pool.read { db in try legacy.filter { try db.tableExists($0) } },
+            archiveFileLeft: FileManager.default.fileExists(atPath: appSupport.appendingPathComponent("ArchivedTabs.json").path),
+            crashCopy: crashCopy
+        )
+
+        weak let released = context?.history
+        context = nil
+        XCTAssertNil(released, "the store closes with its profile, before the next open")
+        settingsStore.close()
+        dbManager.closeForShutdown()
+        return opened
+    }
+
+    /// Everything the profile's store holds that the fixture wrote, one line each, in order.
+    private func dump(_ core: LiloCore, _ fixture: Fixture) throws -> [String] {
+        var lines: [String] = []
+        for space in fixture.spaces {
+            let activity = core.activity(of: space.id)
+            // A space's active tab is its window's now: the history the import gives it heads with the one the space had.
+            lines.append("space \(space.name) history \(activity?.history.map { name($0, fixture) } ?? [])")
+            let folders = Dictionary(core.folderItems(of: space.id).map { ($0.item.itemId, $0.folder) }) { first, _ in first }
+            func walk(_ parent: UUID?, depth: Int) {
+                for item in core.children(of: parent, inSpace: space.id) {
+                    let prefix = String(repeating: "  ", count: depth) + (parent == nil ? "\(item.section.rawValue) " : "")
+                    switch item.kind {
+                    case .tab:
+                        let fields = core.tab(item.itemId, fields: Self.tabFields) ?? [:]
+                        lines.append(prefix + "tab " + Self.tabFields.map { "\($0)=\(fields[$0].flatMap { $0 is NSNull ? nil : "\($0)" } ?? "-")" }.joined(separator: " ")
+                            + " id=\(name(item.itemId, fixture))")
+                    case .folder:
+                        let folder = folders[item.itemId]
+                        lines.append(prefix + "folder \(folder?.name ?? "?") color=\(folder?.color ?? "?") collapsed=\(folder?.isCollapsed ?? false)"
+                            + " lock=\(folder?.lock.map { "\($0.allowsBiometrics)" } ?? "-") split=\(layout(folder?.splitLayout, fixture))")
+                        walk(item.itemId, depth: depth + 1)
+                    }
+                }
+            }
+            walk(nil, depth: 1)
+            let archive = try XCTUnwrap(JSONSerialization.jsonObject(with: core.handle("archive.list", ["space": space.id.uuidString])) as? [[String: Any]])
+            for entry in archive {
+                let at = (entry["archivedAt"] as? Double).map { Int64($0) } ?? -1
+                let tab = entry["tab"] as? [String: Any] ?? [:]
+                lines.append("  archived \(tab["url"] ?? "-") \(tab["title"] ?? "-") index=\(entry["index"] ?? "-") at=\(at) id=\(name((entry["id"] as? String).flatMap(UUID.init(uuidString:)), fixture))")
+            }
+        }
+        for page in fixture.pages {
+            let entry = try core.entry(forURL: page.url)
+            lines.append("page \(page.url) \(entry?.title ?? "-") visits=\(entry?.visitCount ?? -1) last=\(entry.map { Int64($0.lastVisitTime) } ?? -1)"
+                + " from=\(entry?.openedFrom ?? "-")")
+        }
+        let historyPage = try XCTUnwrap(JSONSerialization.jsonObject(with: core.handle("loadHistoryPage", ["period": "older"])) as? [String: Any])
+        let rows = historyPage["rows"] as? [[String: Any]] ?? []
+        lines.append("history rows \(rows.map { "\($0["url"] ?? "-"):\($0["visits"] ?? "-")" })")
+        func bookmarks(_ parent: String, depth: Int) throws {
+            let reply = try core.handle("bookmarks.getChildren", ["id": parent])
+            for node in try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [[String: Any]]) {
+                lines.append(String(repeating: "  ", count: depth) + "bookmark \(node["title"] ?? "-") \(node["url"] ?? "folder") added=\(node["dateAdded"] ?? "-")")
+                if node["url"] == nil, let id = node["id"] as? String { try bookmarks(id, depth: depth + 1) }
+            }
+        }
+        lines.append("bookmarks bar")
+        try bookmarks("1", depth: 1)
+        lines.append("bookmarks other")
+        try bookmarks("2", depth: 1)
+        let icons = core.favicons(of: fixture.icons.map { "https://\($0.host)/page" }, partition: nil)
+        for icon in fixture.icons {
+            let found = icons[icon.host]
+            lines.append("favicon \(icon.host) \(found?.dataURL ?? "-") color=\(found.map { $0.color.isEmpty ? "-" : $0.color } ?? "-") checked=\(found.map { Int64($0.checked) } ?? -1)")
+        }
+        return lines
+    }
+
+    private static let tabFields = ["url", "title", "isPinned", "isBookmarked", "isClosed", "customTitle", "homeURL", "homeTitle", "kind", "cwd"]
+
+    private func name(_ id: UUID?, _ fixture: Fixture) -> String {
+        id.map { fixture.names[$0] ?? $0.uuidString } ?? "-"
+    }
+
+    private func layout(_ layout: SplitLayout?, _ fixture: Fixture) -> String {
+        switch layout {
+        case nil: "-"
+        case let .pane(tabId): name(tabId, fixture)
+        case let .split(vertical, ratio, first, second): "(\(vertical ? "v" : "h") \(ratio) \(self.layout(first, fixture)) \(self.layout(second, fixture)))"
+        }
+    }
+
+    // MARK: - Fixture
+
+    private struct Page {
+        var url: String
+        var title: String
+        var visits: [Date]
+        var openedFrom: String?
+    }
+
+    private struct Fixture {
+        var profileId: UUID
+        var spaces: [Space]
+        var names: [UUID: String]
+        var pages: [Page]
+        var icons: [(host: String, dataURL: String, color: String?, updatedAt: Date)]
+        var settings: [String: String]
+        var windows: [StoredWindow]
+        var expected: [String]
+    }
+
+    /// Writes a profile as the app wrote it before lilo-core: its databases through the same migrations, every row and
+    /// blob in the shape the old stores gave it.
+    private func writeFixture() throws -> Fixture {
+        var names: [UUID: String] = [:]
+        func id(_ name: String) -> UUID {
+            let id = UUID()
+            names[id] = name
+            return id
+        }
+        func tab(_ name: String, _ url: String?, pinned: Bool = false, bookmarked: Bool = false, closed: Bool = false,
+                 custom: String? = nil, kind: String? = nil, cwd: String? = nil) -> LegacyNode {
+            let home = pinned || bookmarked
+            return .tab(LegacyTab(id: id(name), url: url, title: "\(name) title", faviconDominantColor: "#102030", isPinned: pinned, isBookmarked: bookmarked,
+                                  isClosed: closed, homeURL: home ? url : nil, homeTitle: home ? "\(name) home" : nil,
+                                  homeFaviconDominantColor: nil, kind: kind, cwd: cwd, resumeCommand: nil, customTitle: custom,
+                                  pageColor: nil, agentId: nil, agentSessionId: nil))
+        }
+        func folder(_ name: String, _ children: [LegacyNode], collapsed: Bool = false, lock: Bool? = nil, split: LegacyLayout? = nil) -> LegacyNode {
+            .folder(LegacyFolder(id: id(name), name: name, color: "#5865f2", isCollapsed: collapsed, children: children, splitLayout: split,
+                                 lock: lock.map(LegacyLock.init), isAgentOwned: nil))
+        }
+        func tabId(_ node: LegacyNode) -> UUID {
+            if case let .tab(tab) = node { return tab.id }
+            return UUID()
+        }
+
+        let profileId = UUID()
+        let left = tab("left", "https://left.example.com/")
+        let top = tab("top", "https://top.example.com/")
+        let bottom = tab("bottom", "https://bottom.example.com/")
+        let split = LegacyLayout.split(vertical: true, ratio: 0.4, first: .pane(tabId: tabId(left)),
+                                       second: .split(vertical: false, ratio: 0.5, first: .pane(tabId: tabId(top)), second: .pane(tabId: tabId(bottom))))
+        let recent = tab("recent", "https://recent.example.com/")
+        let work = LegacyTree(
+            pinned: [
+                tab("mail", "https://mail.example.com/inbox", pinned: true, custom: "Mail"),
+                tab("docs", "https://docs.example.com/", pinned: true, closed: true),
+                folder("Pinned folder", [tab("calendar", "https://calendar.example.com/", pinned: true)], collapsed: true)
+            ],
+            unpinned: [
+                tab("terminal", nil, kind: "terminal", cwd: "/tmp/example-project"),
+                folder("Research", [
+                    tab("paper", "https://paper.example.com/"),
+                    folder("Nested", [
+                        tab("notes", "https://notes.example.com/"),
+                        folder("Deepest", [tab("secret", "https://secret.example.com/")], lock: true)
+                    ])
+                ]),
+                folder("", [left, top, bottom], split: split),
+                recent
+            ],
+            bookmarked: [tab("bookmarked", "https://saved.example.com/", bookmarked: true)]
+        )
+        let workActive = tabId(recent)
+        let paper = names.first { $0.value == "paper" }!.key
+        let workState = LegacyState(activeTabId: workActive, activationHistory: [workActive, paper, tabId(left)], tree: work,
+                                    viewedAt: [workActive: Date(timeIntervalSince1970: 1_760_000_000)])
+        let homeFirst = tab("news", "https://news.example.com/")
+        let homeSecond = tab("shop", "https://shop.example.com/")
+        let home = LegacyTree(pinned: [tab("music", "https://music.example.com/", pinned: true)], unpinned: [homeFirst, homeSecond], bookmarked: [])
+        let homeState = LegacyState(activeTabId: tabId(homeFirst), activationHistory: [tabId(homeFirst), tabId(homeSecond)], tree: home, viewedAt: [:])
+
+        let spaces = [
+            Space(name: "Work", icon: "W", color: "#5865f2", profileId: profileId, activeTabId: workActive, sortOrder: 0),
+            Space(name: "Home", icon: "H", color: "#3ba55c", profileId: profileId, activeTabId: tabId(homeFirst), sortOrder: 1)
+        ]
+        let settings = ["searchEngine": "duckduckgo", "sidebarWidth": "300.0", "httpsOnly": "true", "tabPosition": "left"]
+        let windows = [
+            StoredWindow(frame: NSRect(x: 0, y: 0, width: 1200, height: 800), spaceId: spaces[0].id),
+            StoredWindow(frame: NSRect(x: 40, y: 40, width: 1000, height: 700), spaceId: spaces[1].id)
+        ]
+        let day: TimeInterval = 86_400
+        let base = Date(timeIntervalSince1970: 1_750_000_000)
+        let pages = [
+            Page(url: "https://news.example.com/", title: "News", visits: [base, base.addingTimeInterval(day), base.addingTimeInterval(3 * day)]),
+            Page(url: "https://paper.example.com/", title: "Paper", visits: [base.addingTimeInterval(2 * day)], openedFrom: "example-project · main"),
+            Page(url: "https://example.com/once", title: "Once", visits: [base.addingTimeInterval(-day)])
+        ]
+        let icons: [(host: String, dataURL: String, color: String?, updatedAt: Date)] = [
+            ("mail.example.com", "data:image/png;base64,TUFJTA==", "#112233", base),
+            ("news.example.com", "data:image/png;base64,TkVXUw==", nil, base.addingTimeInterval(day))
+        ]
+
+        let dbManager = try DatabaseManager(appSupportDirectory: appSupport.path)
+        try dbManager.globalPool.write { db in
+            try Profile(id: profileId, name: "Default", isDefault: true).insert(db)
+            for space in spaces { try space.insert(db) }
+            for (key, value) in settings { try db.execute(sql: "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arguments: [key, value]) }
+        }
+        try WindowStore(dbPool: dbManager.globalPool).replaceAll(windows)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        try dbManager.pool(for: profileId).write { db in
+            for (space, state) in zip(spaces, [workState, homeState]) {
+                try db.execute(sql: "INSERT INTO spaceTabStates (spaceId, version, codec, state, updatedAt) VALUES (?, 1, 'bplist', ?, ?)",
+                               arguments: [space.id.uuidString, encoder.encode(state), base])
+            }
+            for page in pages {
+                let pageId = UUID()
+                try db.execute(sql: "INSERT INTO history (id, url, title, visitCount, lastVisitedAt, openedFrom, host) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                               arguments: [pageId, page.url, page.title, page.visits.count, page.visits.max(), page.openedFrom,
+                                           URL(string: page.url)?.host() ?? ""])
+                for visit in page.visits {
+                    try db.execute(sql: "INSERT INTO historyVisit (pageId, visitedAt, openedFrom) VALUES (?, ?, ?)",
+                                   arguments: [pageId, visit, visit == page.visits.max() ? page.openedFrom : nil])
+                }
+            }
+            try db.execute(sql: """
+                INSERT INTO chromeBookmarks (id, parentId, index_, url, title, dateAdded, dateGroupModified) VALUES
+                    ('10', '1', 0, NULL, 'Work links', 1700000000000, 1700000500000),
+                    ('11', '10', 1, 'https://wiki.example.com/', 'Wiki', 1700000100000, NULL),
+                    ('12', '10', 0, NULL, 'Team', 1700000200000, 1700000300000),
+                    ('13', '12', 0, 'https://team.example.com/', 'Team page', 1700000300000, NULL),
+                    ('14', '1', 1, 'https://example.com/', 'Example', 1700000400000, NULL),
+                    ('15', '2', 0, 'https://other.example.com/', 'Other', 1700000600000, NULL)
+                """)
+            for icon in icons {
+                try db.execute(sql: "INSERT INTO favicons (host, dataURL, dominantColor, updatedAt) VALUES (?, ?, ?, ?)",
+                               arguments: [icon.host, icon.dataURL, icon.color, icon.updatedAt])
+            }
+        }
+        let archived = [
+            LegacyArchived(id: id("archived old"), spaceId: spaces[0].id, url: URL(string: "https://old.example.com/")!, title: "Old",
+                           archivedAt: base, index: nil),
+            LegacyArchived(id: id("archived home"), spaceId: spaces[1].id, url: URL(string: "https://home-old.example.com/")!, title: "Home old",
+                           archivedAt: base.addingTimeInterval(day), index: 1),
+            LegacyArchived(id: id("archived new"), spaceId: spaces[0].id, url: URL(string: "https://new.example.com/")!, title: "New",
+                           archivedAt: base.addingTimeInterval(2 * day), index: 0)
+        ]
+        try JSONEncoder().encode(archived).write(to: appSupport.appendingPathComponent("ArchivedTabs.json"))
+        dbManager.closeForShutdown()
+
+        func tabLine(_ tab: LegacyTab) -> String {
+            let values: [String: String] = [
+                "url": tab.url ?? "-", "title": tab.title, "isPinned": tab.isPinned ? "1" : "0", "isBookmarked": tab.isBookmarked ? "1" : "0",
+                "isClosed": tab.isClosed ? "1" : "0", "customTitle": tab.customTitle ?? "-", "homeURL": tab.homeURL ?? "-",
+                "homeTitle": tab.homeTitle ?? "-", "kind": tab.kind ?? "-", "cwd": tab.cwd ?? "-"
+            ]
+            return "tab " + Self.tabFields.map { "\($0)=\(values[$0]!)" }.joined(separator: " ") + " id=\(names[tab.id]!)"
+        }
+        func layoutLine(_ layout: LegacyLayout?) -> String {
+            switch layout {
+            case nil: "-"
+            case let .pane(tabId): names[tabId]!
+            case let .split(vertical, ratio, first, second): "(\(vertical ? "v" : "h") \(ratio) \(layoutLine(first)) \(layoutLine(second)))"
+            }
+        }
+        var expected: [String] = []
+        func walk(_ nodes: [LegacyNode], section: String?, depth: Int) {
+            for node in nodes {
+                let prefix = String(repeating: "  ", count: depth) + (section.map { "\($0) " } ?? "")
+                switch node {
+                case let .tab(tab):
+                    expected.append(prefix + tabLine(tab))
+                case let .folder(folder):
+                    expected.append(prefix + "folder \(folder.name) color=\(folder.color) collapsed=\(folder.isCollapsed)"
+                        + " lock=\(folder.lock.map { "\($0.allowsBiometrics)" } ?? "-") split=\(layoutLine(folder.splitLayout))")
+                    walk(folder.children, section: nil, depth: depth + 1)
+                }
+            }
+        }
+        let archivedBySpace = Dictionary(grouping: archived.reversed(), by: \.spaceId)
+        for (space, state) in zip(spaces, [workState, homeState]) {
+            let history = state.activationHistory.map { names[$0]! }
+            expected.append("space \(space.name) history \(history)")
+            walk(state.tree.pinned, section: "pinned", depth: 1)
+            walk(state.tree.unpinned, section: "unpinned", depth: 1)
+            walk(state.tree.bookmarked, section: "bookmarked", depth: 1)
+            for entry in archivedBySpace[space.id] ?? [] {
+                expected.append("  archived \(entry.url.absoluteString) \(entry.title) index=\(entry.index.map(String.init) ?? "-") at=\(Int64(entry.archivedAt.timeIntervalSince1970 * 1000))"
+                    + " id=\(names[entry.id]!)")
+            }
+        }
+        for page in pages {
+            expected.append("page \(page.url) \(page.title) visits=\(page.visits.count) last=\(Int64(page.visits.max()!.timeIntervalSince1970 * 1000))"
+                + " from=\(page.openedFrom ?? "-")")
+        }
+        expected += [
+            "bookmarks bar",
+            "  bookmark Work links folder added=1700000000000",
+            "    bookmark Team folder added=1700000200000",
+            "      bookmark Team page https://team.example.com/ added=1700000300000",
+            "    bookmark Wiki https://wiki.example.com/ added=1700000100000",
+            "  bookmark Example https://example.com/ added=1700000400000",
+            "bookmarks other",
+            "  bookmark Other https://other.example.com/ added=1700000600000"
+        ]
+        for icon in icons {
+            expected.append("favicon \(icon.host) \(icon.dataURL) color=\(icon.color ?? "-") checked=\(Int64(icon.updatedAt.timeIntervalSince1970 * 1000))")
+        }
+        return Fixture(profileId: profileId, spaces: spaces, names: names, pages: pages, icons: icons, settings: settings, windows: windows,
+                       expected: expected)
+    }
+}
+
+// MARK: - The shapes the app saved before lilo-core, as their Codable types encoded them
+
+private struct LegacyState: Encodable {
+    var version = 1
+    var activeTabId: UUID?
+    var activationHistory: [UUID]
+    var tree: LegacyTree
+    var viewedAt: [UUID: Date]
+}
+
+private struct LegacyTree: Encodable {
+    var pinned: [LegacyNode]
+    var unpinned: [LegacyNode]
+    var bookmarked: [LegacyNode]
+}
+
+private indirect enum LegacyNode: Encodable {
+    case tab(LegacyTab)
+    case folder(LegacyFolder)
+}
+
+/// Optional fields go absent when nil, and `kind` is absent for a web tab, as the old encoder wrote them.
+private struct LegacyTab: Encodable {
+    var id: UUID
+    var url: String?
+    var title: String
+    var faviconDominantColor: String?
+    var isPinned: Bool
+    var isBookmarked: Bool
+    var isClosed: Bool
+    var homeURL: String?
+    var homeTitle: String?
+    var homeFaviconDominantColor: String?
+    var kind: String?
+    var cwd: String?
+    var resumeCommand: String?
+    var customTitle: String?
+    var pageColor: String?
+    var agentId: String?
+    var agentSessionId: String?
+}
+
+private struct LegacyFolder: Encodable {
+    var id: UUID
+    var name: String
+    var color: String
+    var isCollapsed: Bool
+    var children: [LegacyNode]
+    var splitLayout: LegacyLayout?
+    var lock: LegacyLock?
+    var isAgentOwned: Bool?
+}
+
+private struct LegacyLock: Encodable {
+    var allowsBiometrics: Bool
+}
+
+private indirect enum LegacyLayout: Encodable {
+    case pane(tabId: UUID)
+    case split(vertical: Bool, ratio: Double, first: LegacyLayout, second: LegacyLayout)
+}
+
+/// An entry of ArchivedTabs.json, its date in JSONEncoder's default: seconds since 2001.
+private struct LegacyArchived: Encodable {
+    var id: UUID
+    var spaceId: UUID
+    var url: URL
+    var title: String
+    var archivedAt: Date
+    var index: Int?
+}
