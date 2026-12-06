@@ -1374,6 +1374,46 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_icon_joins_the_sidebars_that_held_the_old_one() {
+        let (core, dir, heard) = sidebar_core("icon");
+        let join = |window: u32, list: &str| {
+            let message = format!(
+                r#"{{"action":"favicons.join","window":{window},"payload":{{"list":"{list}","urls":["https://site1.example.com/a"]}}}}"#
+            );
+            String::from_utf8(core.handle(message.as_bytes())).unwrap()
+        };
+        call(
+            &core,
+            "favicons.put",
+            r#"{"url":"https://site1.example.com/","dataURL":"data:image/png;base64,QQ"}"#,
+        );
+        call(
+            &core,
+            "tabs.state",
+            &format!(r#"{{"window":7,"space":"{SPACE}"}}"#),
+        );
+        assert_eq!(join(7, "sidebar"), "{}", "window 7 holds it");
+        call(
+            &core,
+            "favicons.put",
+            r#"{"url":"https://site1.example.com/","dataURL":"data:image/png;base64,Qg"}"#,
+        );
+        assert_eq!(
+            join(7, "sidebar"),
+            r#"{"site1.example.com":"data:image/png;base64,Qg=="}"#
+        );
+        assert_eq!(join(7, "sidebar"), "{}");
+        assert_eq!(
+            join(7, "archivedTabs"),
+            r#"{"site1.example.com":"data:image/png;base64,Qg=="}"#,
+            "each list holds its own"
+        );
+        assert_eq!(join(7, "tabs"), r#"{"error":"unknown list tabs"}"#);
+        assert!(take(&heard).is_empty(), "an icon alone changes no sidebar");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_switch_tells_only_the_window_that_switched() {
         let (core, dir, heard) = sidebar_core("switch");
         call(

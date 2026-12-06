@@ -75,9 +75,14 @@ pub(super) fn run(
         // `{"<site>":"<data URL>"}` of the urls' sites whose icon the window's `list` does not hold yet.
         "favicons.join" => {
             let list = match text(payload, "list").unwrap_or_default() {
-                "historyPage" => List::HistoryPage,
-                "historyResults" => List::HistoryResults,
-                _ => List::ArchivedTabs,
+                "archivedTabs" => List::ArchivedTabs,
+                "sidebar" => List::Sidebar,
+                other => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("unknown list {other}"),
+                    ));
+                }
             };
             let sites: Vec<String> = urls(payload).map(site_host).collect();
             favicons.join(
