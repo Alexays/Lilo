@@ -52,7 +52,6 @@ final class DocumentPiPControllerTests: XCTestCase {
 
         XCTAssertEqual(state, "open")
         let panel = try XCTUnwrap(panel)
-        panel.alphaValue = 0
         XCTAssertTrue(panel.isVisible)
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
         XCTAssertEqual(panel.sharingType, .none, "the PiP window stays out of the user's own screen share")
@@ -72,7 +71,6 @@ final class DocumentPiPControllerTests: XCTestCase {
 
         // Read before the run loop turns: the test host makes every window transient on each app update.
         let behavior = webView.window?.collectionBehavior ?? []
-        webView.window?.alphaValue = 0
         XCTAssertTrue(behavior.contains(.canJoinAllSpaces), "\(behavior.rawValue)")
         XCTAssertTrue(behavior.contains(.fullScreenAuxiliary))
     }
@@ -121,7 +119,6 @@ final class DocumentPiPControllerTests: XCTestCase {
         let tab = await makeTab()
         _ = try await requestWindow(tab, width: 5000, height: 5000)
         let panel = try XCTUnwrap(panel)
-        panel.alphaValue = 0
         let visible = try XCTUnwrap(panel.screen?.visibleFrame)
         XCTAssertLessThanOrEqual(panel.frame.width, visible.width / 2)
         XCTAssertLessThanOrEqual(panel.frame.height, visible.height / 2)
@@ -512,7 +509,6 @@ final class DocumentPiPControllerTests: XCTestCase {
         let tab = await makeTab()
         _ = try await requestWindow(tab, width: 300, height: 300)
         let panel = try XCTUnwrap(panel)
-        panel.alphaValue = 0
         let visible = screen.visibleFrame
         XCTAssertEqual(panel.frame.maxX, visible.maxX - 16, "first time: bottom right")
         XCTAssertEqual(panel.frame.minY, visible.minY + 16)

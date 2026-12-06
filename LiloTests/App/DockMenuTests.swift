@@ -24,8 +24,6 @@ final class DockMenuTests: XCTestCase {
         let window = makeTestWindow(context, showing: space.id)
         let nsWindow = try XCTUnwrap(window.window)
         defer { nsWindow.close() }
-        // Transparent and off screen, so nothing shows to whoever runs the tests.
-        nsWindow.alphaValue = 0
         nsWindow.setFrame(NSRect(x: -20000, y: -20000, width: 800, height: 600), display: false)
         nsWindow.orderOut(nil)
         let delegate = AppDelegate()

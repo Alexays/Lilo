@@ -36,7 +36,6 @@ final class AgentInputTests: XCTestCase {
         // Transparent, off screen and never made key: the test must not show anything to whoever runs it
         // nor take their keyboard. Ordering a titled window in pulls it on screen, so it moves out after.
         let window = try XCTUnwrap(controller.window)
-        window.alphaValue = 0
         window.orderFrontRegardless()
         window.setFrame(NSRect(x: -20000, y: -20000, width: 800, height: 600), display: false)
         let content = try XCTUnwrap(window.contentView)

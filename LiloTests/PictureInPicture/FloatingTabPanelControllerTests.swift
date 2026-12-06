@@ -16,8 +16,6 @@ final class FloatingTabPanelControllerTests: XCTestCase {
 
         controller.float(engine)
         let panel = try XCTUnwrap(NSApp.windows.first { $0.delegate === controller })
-        // Transparent before it ever draws, so nothing shows to whoever runs the tests.
-        panel.alphaValue = 0
         XCTAssertEqual(panel.title, "Call")
 
         _ = try await engine.wkWebView.evaluateJavaScript("document.title = '(1) Call'; true")

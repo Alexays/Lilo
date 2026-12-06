@@ -95,7 +95,6 @@ final class AgentApprovalTests: AgentToolTestCase {
         let profileId = space.profileId
         let other = MainWindowController(context: context)
         let nsWindow = try XCTUnwrap(other.window)
-        nsWindow.alphaValue = 0
         nsWindow.orderFrontRegardless()
         nsWindow.setFrame(NSRect(x: -20000, y: -20000, width: 1000, height: 700), display: false)
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 1000, height: 650))
