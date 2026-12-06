@@ -1,5 +1,5 @@
-//! Bookmarks: the chrome.bookmarks tree, served from memory. Each change appends its records to `bookmarks.log`,
-//! unsynced like a WAL commit under synchronous=NORMAL: a crash of the app loses nothing, a power cut the last changes.
+//! Bookmarks: the chrome.bookmarks tree, served from memory. Each change appends its records to `bookmarks.log`
+//! through the writer thread of `log`.
 //! The first change, and each once the log outgrows twice its last compaction, replace it with the tree, synced, one
 //! record per node. Opening replays the log over the three permanent folders; a store never changed writes nothing.
 //!
@@ -8,11 +8,10 @@
 //! folder), title, url. `REMOVE`: id (u64), its subtree going with it.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::Path;
 
-use stitch_sdk::{replace_file, sync};
+use crate::log::Log;
 
 pub const ROOT: u64 = 0;
 pub const BAR: u64 = 1;
@@ -83,13 +82,8 @@ pub struct Imported<'a> {
 pub struct Bookmarks {
     nodes: HashMap<u64, Node>,
     next_id: u64,
-    path: PathBuf,
-    dir: PathBuf,
-    /// Opened by the first write, which compacts: until then the file may not exist.
-    log: Option<File>,
+    log: Log,
     log_len: u64,
-    /// The log ends in part of a record, a crash's or a failed write's: the next write cuts it off first.
-    torn: bool,
     compacted_len: u64,
     /// Whether the log exists: an import only fills a store never written.
     written: bool,
@@ -150,24 +144,22 @@ impl Bookmarks {
             OTHER,
             permanent_folder(OTHER, Some(ROOT), "Other bookmarks", now),
         );
+        let path = dir.join("bookmarks.log");
         let mut bookmarks = Self {
             nodes,
             next_id: OTHER + 1,
-            path: dir.join("bookmarks.log"),
-            dir: dir.to_owned(),
-            log: None,
+            log: Log::new(path.clone(), 0),
             log_len: 0,
-            torn: false,
             compacted_len: 0,
             written: false,
         };
-        match std::fs::read(&bookmarks.path) {
+        match std::fs::read(&path) {
             Ok(bytes) => {
-                let valid = bookmarks.replay(&bytes);
+                let valid = bookmarks.replay(&bytes) as u64;
                 bookmarks.written = true;
-                bookmarks.torn = valid < bytes.len();
-                bookmarks.log_len = valid as u64;
-                bookmarks.compacted_len = valid as u64;
+                bookmarks.log = Log::new(path, valid);
+                bookmarks.log_len = valid;
+                bookmarks.compacted_len = valid;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
@@ -345,7 +337,7 @@ impl Bookmarks {
         let mut records = Vec::with_capacity(128);
         put(&mut records, &self.nodes[&id], index);
         self.put_with_index(&mut records, parent);
-        self.write(&records)?;
+        self.write(records);
         Ok(id)
     }
 
@@ -408,7 +400,7 @@ impl Bookmarks {
         let mut records = Vec::with_capacity(128);
         put(&mut records, &self.nodes[&id], index);
         self.put_with_index(&mut records, parent);
-        self.write(&records)?;
+        self.write(records);
         Ok(Some(Moved {
             old_parent,
             old_index,
@@ -438,7 +430,7 @@ impl Bookmarks {
         if changed {
             let mut records = Vec::with_capacity(128);
             self.put_with_index(&mut records, id);
-            self.write(&records)?;
+            self.write(records);
         }
         Ok(changed)
     }
@@ -453,10 +445,11 @@ impl Bookmarks {
             return Err(error(NOT_EMPTY));
         }
         self.detach(id);
-        let mut record = [0; 9];
-        record[0] = REMOVE;
-        record[1..].copy_from_slice(&id.to_le_bytes());
-        self.write(&record)
+        let mut record = Vec::with_capacity(9);
+        record.push(REMOVE);
+        record.extend_from_slice(&id.to_le_bytes());
+        self.write(record);
+        Ok(())
     }
 
     /// Fills a store never written with an older store's bookmarks, under new ids but the permanent folders'. A
@@ -518,8 +511,8 @@ impl Bookmarks {
             placed.insert(at);
             self.import_node(by_id[at], OTHER, &mut stack);
         }
-        self.compact()?;
-        sync(&File::open(&self.dir)?)
+        self.compact();
+        self.log.sync()
     }
 
     fn import_node<'a>(
@@ -548,40 +541,34 @@ impl Bookmarks {
 
     /// Appends `records` to the log, then compacts it once it outgrows twice its last compaction. The first write
     /// compacts instead, so the log starts with the permanent folders' dates.
-    fn write(&mut self, records: &[u8]) -> io::Result<()> {
-        let Some(log) = self.log.as_mut() else {
+    fn write(&mut self, records: Vec<u8>) {
+        if !self.written {
             return self.compact();
-        };
-        if self.torn {
-            log.set_len(self.log_len)?;
         }
-        // Until the write returns, the log may end in part of these records.
-        self.torn = true;
-        log.write_all(records)?;
-        self.torn = false;
         self.log_len += records.len() as u64;
+        self.log.append(records);
         if self.log_len > 2 * self.compacted_len.max(COMPACT_FLOOR) {
-            self.compact()?;
+            self.compact();
         }
-        Ok(())
     }
 
     /// Replaces the log with the tree, a record per node, parents first.
-    fn compact(&mut self) -> io::Result<()> {
+    fn compact(&mut self) {
         let mut bytes = Vec::with_capacity(usize::try_from(self.compacted_len).unwrap_or(0) + 4096);
         self.walk(|node, index| put(&mut bytes, node, index));
-        replace_file(&self.path, &[&bytes], true)?;
-        self.log = Some(OpenOptions::new().append(true).open(&self.path)?);
         self.written = true;
-        self.torn = false;
         self.log_len = bytes.len() as u64;
         self.compacted_len = self.log_len;
-        Ok(())
+        self.log.replace(bytes);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::path::PathBuf;
+
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {

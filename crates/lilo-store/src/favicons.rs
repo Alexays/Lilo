@@ -3,26 +3,25 @@
 //! which never reaches the disk. Past `MAX_BYTES`, the least recently used go first. Replies carry `data:` URLs, encoded
 //! as they are written.
 //!
-//! Served from memory. Each change to the profile's icons appends a record to `favicons.log`, unsynced like a WAL commit
-//! under synchronous=NORMAL; once the log outgrows twice its last compaction it is rewritten, synced, least recently used
-//! first, so a replay puts them back in that order. A store never changed writes nothing.
+//! Served from memory. Each change to the profile's icons appends a record to `favicons.log` through the writer thread of
+//! `log`; once the log outgrows twice its last compaction it is rewritten, least recently used first, so a replay puts
+//! them back in that order. A store never changed writes nothing.
 //!
 //! Record, little endian: kind (u8). `PUT`: checked (i64), then the lengths of the site, color, icon url, type and
 //! bytes (u32 each), then their bytes. `REMOVE`: site length (u32), site.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::{File, OpenOptions};
-use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::Path;
 
-use stitch_sdk::{json, sync};
+use stitch_sdk::json;
+
+use crate::log::Log;
 
 /// 4 MiB, about 1300 icons of 3 KB: a 64 px PNG takes 1.5 to 4.5 KB.
 pub const MAX_BYTES: usize = 4 << 20;
 /// A 64 px PNG or a 16 KB SVG, with room to spare.
 const MAX_ICON: usize = 24 * 1024;
-/// A compaction streams through this much memory, whatever the store holds.
-const COMPACT_BUFFER: usize = 64 * 1024;
 /// A log under this many bytes never compacts: a few dozen icons cost less appended than rewritten.
 const COMPACT_FLOOR: u64 = 256 * 1024;
 const PUT: u8 = 1;
@@ -145,7 +144,7 @@ fn durable(key: &str) -> bool {
     !key.contains('/')
 }
 
-fn put_record(out: &mut impl Write, key: &str, icon: &Icon) -> io::Result<()> {
+fn put_record(out: &mut Vec<u8>, key: &str, icon: &Icon) {
     let fields: [&[u8]; 5] = [
         key.as_bytes(),
         icon.color.as_bytes(),
@@ -153,15 +152,14 @@ fn put_record(out: &mut impl Write, key: &str, icon: &Icon) -> io::Result<()> {
         icon.mime.as_bytes(),
         &icon.data,
     ];
-    out.write_all(&[PUT])?;
-    out.write_all(&icon.checked.to_le_bytes())?;
+    out.push(PUT);
+    out.extend_from_slice(&icon.checked.to_le_bytes());
     for field in fields {
-        out.write_all(&u32::try_from(field.len()).unwrap_or(u32::MAX).to_le_bytes())?;
+        out.extend_from_slice(&u32::try_from(field.len()).unwrap_or(u32::MAX).to_le_bytes());
     }
     for field in fields {
-        out.write_all(field)?;
+        out.extend_from_slice(field);
     }
-    Ok(())
 }
 
 #[derive(Debug)]
@@ -175,18 +173,15 @@ pub struct Favicons {
     bytes: usize,
     /// What each window already holds, by list: keys.
     sent: HashMap<u64, [HashSet<Box<str>>; 4]>,
-    path: PathBuf,
-    /// Opened by the first write: until then the file may not exist.
-    log: Option<File>,
+    log: Log,
     log_len: u64,
-    /// The log ends in part of a record, a crash's or a failed write's: the next write cuts it off first.
-    torn: bool,
     compacted_len: u64,
 }
 
 impl Favicons {
     /// Opens the icons kept in `dir`.
     pub fn open(dir: &Path) -> io::Result<Self> {
+        let path = dir.join("favicons.log");
         let mut favicons = Self {
             icons: HashMap::new(),
             order: BTreeMap::new(),
@@ -194,18 +189,16 @@ impl Favicons {
             oldest: 0,
             bytes: 0,
             sent: HashMap::new(),
-            path: dir.join("favicons.log"),
-            log: None,
+            log: Log::new(path.clone(), 0),
             log_len: 0,
-            torn: false,
             compacted_len: 0,
         };
-        match std::fs::read(&favicons.path) {
+        match std::fs::read(&path) {
             Ok(bytes) => {
-                let valid = favicons.replay(&bytes);
-                favicons.torn = valid < bytes.len();
-                favicons.log_len = valid as u64;
-                favicons.compacted_len = valid as u64;
+                let valid = favicons.replay(&bytes) as u64;
+                favicons.log = Log::new(path, valid);
+                favicons.log_len = valid;
+                favicons.compacted_len = valid;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
@@ -337,9 +330,9 @@ impl Favicons {
         }
         if durable(key) {
             let mut record = Vec::with_capacity(32 + icon.bytes(key));
-            put_record(&mut record, key, &icon)?;
+            put_record(&mut record, key, &icon);
             self.insert(key.into(), icon);
-            self.write(&record)?;
+            self.write(record);
         } else {
             self.insert(key.into(), icon);
         }
@@ -355,7 +348,8 @@ impl Favicons {
         record.push(REMOVE);
         record.extend_from_slice(&u32::try_from(key.len()).unwrap_or(u32::MAX).to_le_bytes());
         record.extend_from_slice(key.as_bytes());
-        self.write(&record)
+        self.write(record);
+        Ok(())
     }
 
     /// Adds the icons of sites it has none of, as the least recently used, until the cap: another browser's icons, or
@@ -394,10 +388,8 @@ impl Favicons {
         if !added {
             return Ok(());
         }
-        self.compact()?;
-        sync(&File::open(
-            self.path.parent().unwrap_or_else(|| Path::new(".")),
-        )?)
+        self.compact();
+        self.log.sync()
     }
 
     /// Writes `{"site":"data URL",...}`, each encoded once: the icons of `sites` within `partition` that `window`'s `list` does not hold
@@ -466,60 +458,32 @@ impl Favicons {
     }
 
     /// Appends `record` to the log, then compacts it once it outgrows twice its last compaction.
-    fn write(&mut self, record: &[u8]) -> io::Result<()> {
-        let log = match &mut self.log {
-            Some(log) => log,
-            None => self.log.insert(
-                OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&self.path)?,
-            ),
-        };
-        if self.torn {
-            log.set_len(self.log_len)?;
-        }
-        // Until the write returns, the log may end in part of the record.
-        self.torn = true;
-        log.write_all(record)?;
-        self.torn = false;
+    fn write(&mut self, record: Vec<u8>) {
         self.log_len += record.len() as u64;
+        self.log.append(record);
         if self.log_len > 2 * self.compacted_len.max(COMPACT_FLOOR) {
-            self.compact()?;
+            self.compact();
         }
-        Ok(())
     }
 
     /// Replaces the log with the profile's icons, least recently used first.
-    fn compact(&mut self) -> io::Result<()> {
-        let part = self.path.with_extension("log.part");
-        let written = (|| -> io::Result<u64> {
-            let mut writer = BufWriter::with_capacity(COMPACT_BUFFER, File::create(&part)?);
-            for key in self.order.values().filter(|key| durable(key)) {
-                put_record(&mut writer, key, &self.icons[key])?;
-            }
-            let file = writer
-                .into_inner()
-                .map_err(io::IntoInnerError::into_error)?;
-            sync(&file)?;
-            let length = file.metadata()?.len();
-            drop(file);
-            std::fs::rename(&part, &self.path)?;
-            Ok(length)
-        })();
-        let length = written.inspect_err(|_| {
-            let _ = std::fs::remove_file(&part);
-        })?;
-        self.log = Some(OpenOptions::new().append(true).open(&self.path)?);
-        self.torn = false;
-        self.log_len = length;
-        self.compacted_len = length;
-        Ok(())
+    fn compact(&mut self) {
+        let mut bytes = Vec::with_capacity(self.bytes + 32 * self.icons.len());
+        for key in self.order.values().filter(|key| durable(key)) {
+            put_record(&mut bytes, key, &self.icons[key]);
+        }
+        self.log_len = bytes.len() as u64;
+        self.compacted_len = self.log_len;
+        self.log.replace(bytes);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::path::PathBuf;
+
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -678,7 +642,7 @@ mod tests {
             "a closed private space frees its icons"
         );
         assert_eq!(keys(&favicons), ["a.example"]);
-        favicons.compact().unwrap();
+        favicons.compact();
         drop(favicons);
         let mut favicons = Favicons::open(&dir).unwrap();
         assert!(favicons.get(&private).is_none());

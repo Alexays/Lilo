@@ -1,8 +1,8 @@
 //! Tabs: a profile's spaces, each with its sidebar tree (pinned, unpinned and bookmarked sections of tabs and folders,
 //! splits), its activation history and each window's active tab, plus the recently closed tabs and the tab archive, served
-//! from memory. Every change is a few primitive records appended to `tabs.log`, unsynced like a WAL commit under
-//! synchronous=NORMAL; replay applies the same primitives, so what a reopen finds is what memory held. The log is rewritten
-//! whole, synced, once it outgrows twice its last rewrite. A private space and all it holds never reach the log.
+//! from memory. Every change is a few primitive records appended to `tabs.log` through the writer thread of `log`; replay
+//! applies the same primitives, so what a reopen finds is what memory held. The log is rewritten whole once it outgrows
+//! twice its last rewrite. A private space and all it holds never reach the log.
 //!
 //! Invariants hold by construction, never by a pass over the whole: a regular tab that closes leaves the tree, a split
 //! keeps two to four open panes whose layout names exactly its children, a pinned or bookmarked tab keeps its home. The
@@ -18,11 +18,10 @@
 //! `CLOSED_WINDOW`: entry id, time, space, tab (optional). `CLOSED_TAKE`: entry id. `ARCHIVE`: id, space, time, index (u32, `NONE32` for none), fields. `ARCHIVE_TAKE`: id.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{File, OpenOptions};
-use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::Path;
 
-use stitch_sdk::sync;
+use crate::log::Log;
 
 pub type Id = u128;
 
@@ -53,7 +52,6 @@ const NONE32: u32 = u32::MAX;
 const NO_TIME: i64 = i64::MIN;
 /// A log under this many bytes never compacts: a few hundred changes cost less appended than rewritten.
 const COMPACT_FLOOR: u64 = 64 * 1024;
-const COMPACT_BUFFER: usize = 64 * 1024;
 
 pub const NOT_FOUND: &str = "no such tab or folder";
 pub const SPACE_NOT_FOUND: &str = "no such space";
@@ -504,11 +502,8 @@ pub struct Tabs {
     /// The action's records, written at its end in one append.
     records: Vec<u8>,
     replaying: bool,
-    path: PathBuf,
-    dir: PathBuf,
-    log: Option<File>,
+    log: Log,
     log_len: u64,
-    torn: bool,
     compacted_len: u64,
     /// Whether the log exists: an import only fills a store never written.
     written: bool,
@@ -807,6 +802,7 @@ impl Tabs {
     /// Opens the tabs kept in `dir`; a store never written holds no space. `now` starts the archive clock of a tab a
     /// repair puts at the root.
     pub fn open(dir: &Path, now: i64) -> io::Result<Self> {
+        let path = dir.join("tabs.log");
         let mut tabs = Self {
             spaces: HashMap::new(),
             nodes: HashMap::new(),
@@ -818,23 +814,20 @@ impl Tabs {
             gone: Vec::new(),
             records: Vec::new(),
             replaying: false,
-            path: dir.join("tabs.log"),
-            dir: dir.to_owned(),
-            log: None,
+            log: Log::new(path.clone(), 0),
             log_len: 0,
-            torn: false,
             compacted_len: 0,
             written: false,
             shown: HashMap::new(),
         };
-        match std::fs::read(&tabs.path) {
+        match std::fs::read(&path) {
             Ok(bytes) => {
                 tabs.replaying = true;
-                let valid = tabs.replay(&bytes);
+                let valid = tabs.replay(&bytes) as u64;
                 tabs.replaying = false;
-                tabs.torn = valid < bytes.len();
-                tabs.log_len = valid as u64;
-                tabs.compacted_len = valid as u64;
+                tabs.log = Log::new(path, valid);
+                tabs.log_len = valid;
+                tabs.compacted_len = valid;
                 tabs.written = true;
                 tabs.repair(now);
                 tabs.changes = Changes::default();
@@ -1996,7 +1989,7 @@ impl Tabs {
             .collect();
         changes.active.sort_unstable();
         if !records.is_empty() {
-            self.write(&records)?;
+            self.write(records);
         }
         Ok(changes)
     }
@@ -3044,8 +3037,8 @@ impl Tabs {
         self.records.clear();
         self.changes = Changes::default();
         self.gone.clear();
-        self.compact()?;
-        sync(&File::open(&self.dir)?)
+        self.compact();
+        self.log.sync()
     }
 
     fn import_node(
@@ -3099,123 +3092,74 @@ impl Tabs {
     // MARK: - The log
 
     /// Appends `records` to the log, then compacts it once it outgrows twice its last compaction.
-    fn write(&mut self, records: &[u8]) -> io::Result<()> {
-        let log = match &mut self.log {
-            Some(log) => log,
-            None => self.log.insert(
-                OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&self.path)?,
-            ),
-        };
-        if self.torn {
-            log.set_len(self.log_len)?;
-        }
-        // Until the write returns, the log may end in part of these records.
-        self.torn = true;
-        log.write_all(records)?;
-        self.torn = false;
+    fn write(&mut self, records: Vec<u8>) {
         self.log_len += records.len() as u64;
+        self.log.append(records);
         if self.log_len > 2 * self.compacted_len.max(COMPACT_FLOOR) {
-            self.compact()?;
+            self.compact();
         }
-        Ok(())
     }
 
     /// Replaces the log with the durable spaces, each node a record, parents first; then the activations, the recently
-    /// closed and the archive, oldest first. Streamed through a small buffer: no copy of the whole is ever held.
-    fn compact(&mut self) -> io::Result<()> {
-        let part = self.path.with_extension("log.part");
-        let written = (|| -> io::Result<u64> {
-            let mut writer = BufWriter::with_capacity(COMPACT_BUFFER, File::create(&part)?);
-            let mut record = Vec::with_capacity(512);
-            let mut spaces: Vec<(&Id, &Space)> = self
-                .spaces
-                .iter()
-                .filter(|(_, space)| !space.props.private)
-                .collect();
-            spaces.sort_unstable_by_key(|(_, space)| space.props.sort_order);
-            for &(&id, space) in &spaces {
-                put_space(&mut record, id, &space.props);
-                emit(&mut record, &mut writer)?;
-                let mut failed = None;
-                self.walk(id, |id, node, index| {
-                    put_node(&mut record, id, node, index);
-                    if failed.is_none()
-                        && let Err(error) = emit(&mut record, &mut writer)
-                    {
-                        failed = Some(error);
-                    }
-                });
-                if let Some(error) = failed {
-                    return Err(error);
-                }
-            }
-            let mut active: Vec<_> = self
-                .active
-                .iter()
-                .filter(|((_, space), _)| {
-                    self.spaces
-                        .get(space)
-                        .is_some_and(|space| !space.props.private)
-                })
-                .collect();
-            active.sort_unstable_by_key(|(key, _)| **key);
-            for (&(window, space), &tab) in active {
-                put_activate(&mut record, window, space, tab, NO_TIME);
-                emit(&mut record, &mut writer)?;
-            }
-            for &(&id, space) in &spaces {
-                put_history(&mut record, id, &space.history);
-                emit(&mut record, &mut writer)?;
-            }
-            let durable = |space: &Id| {
+    /// closed and the archive, oldest first.
+    fn compact(&mut self) {
+        // Room for a few hundred bytes a node: growing by doublings would leave each smaller buffer behind, dirty.
+        let estimate = 256 * (self.nodes.len() + self.closed.len() + self.archive.len());
+        let mut bytes = Vec::with_capacity(
+            usize::try_from(self.compacted_len)
+                .unwrap_or(0)
+                .max(estimate)
+                + 4096,
+        );
+        let mut spaces: Vec<(&Id, &Space)> = self
+            .spaces
+            .iter()
+            .filter(|(_, space)| !space.props.private)
+            .collect();
+        spaces.sort_unstable_by_key(|(_, space)| space.props.sort_order);
+        for &(&id, space) in &spaces {
+            put_space(&mut bytes, id, &space.props);
+            self.walk(id, |id, node, index| put_node(&mut bytes, id, node, index));
+        }
+        let mut active: Vec<_> = self
+            .active
+            .iter()
+            .filter(|((_, space), _)| {
                 self.spaces
                     .get(space)
                     .is_some_and(|space| !space.props.private)
-            };
-            for closed in &self.closed {
-                if closed.spaces().any(|space| durable(&space)) {
-                    put_closed(&mut record, closed);
-                    emit(&mut record, &mut writer)?;
-                }
+            })
+            .collect();
+        active.sort_unstable_by_key(|(key, _)| **key);
+        for (&(window, space), &tab) in active {
+            put_activate(&mut bytes, window, space, tab, NO_TIME);
+        }
+        for &(&id, space) in &spaces {
+            put_history(&mut bytes, id, &space.history);
+        }
+        let durable = |space: &Id| {
+            self.spaces
+                .get(space)
+                .is_some_and(|space| !space.props.private)
+        };
+        for closed in &self.closed {
+            if closed.spaces().any(|space| durable(&space)) {
+                put_closed(&mut bytes, closed);
             }
-            for archived in self
-                .archive
-                .iter()
-                .filter(|archived| durable(&archived.space))
-            {
-                put_archived(&mut record, archived);
-                emit(&mut record, &mut writer)?;
-            }
-            let file = writer
-                .into_inner()
-                .map_err(io::IntoInnerError::into_error)?;
-            sync(&file)?;
-            let length = file.metadata()?.len();
-            drop(file);
-            std::fs::rename(&part, &self.path)?;
-            Ok(length)
-        })();
-        let length = written.inspect_err(|_| {
-            let _ = std::fs::remove_file(&part);
-        })?;
-        self.log = Some(OpenOptions::new().append(true).open(&self.path)?);
+        }
+        for archived in self
+            .archive
+            .iter()
+            .filter(|archived| durable(&archived.space))
+        {
+            put_archived(&mut bytes, archived);
+        }
         self.written = true;
-        self.torn = false;
-        self.log_len = length;
-        self.compacted_len = length;
-        Ok(())
+        self.log_len = bytes.len() as u64;
+        self.compacted_len = self.log_len;
+        self.log.replace(bytes);
     }
 }
-
-fn emit(record: &mut Vec<u8>, writer: &mut BufWriter<File>) -> io::Result<()> {
-    writer.write_all(record)?;
-    record.clear();
-    Ok(())
-}
-
 fn dedup<T: PartialEq + Copy>(list: &mut Vec<T>) {
     let mut kept: Vec<T> = Vec::with_capacity(list.len());
     for &item in list.iter() {
@@ -3252,6 +3196,10 @@ pub struct ImportedSpace {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::path::PathBuf;
+
     use super::*;
 
     const SPACE: Id = 1;
@@ -3322,6 +3270,7 @@ mod tests {
     }
 
     fn log_len(dir: &Path) -> u64 {
+        crate::log::drain();
         std::fs::metadata(dir.join("tabs.log")).map_or(0, |meta| meta.len())
     }
 
@@ -3873,6 +3822,7 @@ mod tests {
         let mut tabs = open(&dir);
         create(&mut tabs, SPACE, 10, Section::Unpinned);
         tabs.finish(1).unwrap();
+        crate::log::drain();
         let log = dir.join("tabs.log");
         let unsynced = std::fs::read(&log).unwrap();
         let archived = || Archived {

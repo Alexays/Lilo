@@ -12,8 +12,8 @@ mod snapshot;
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::fs::File;
+use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,6 +23,8 @@ use build::{Build, Change};
 pub use build::{ImportedPage, MAX_PAGES, MAX_VISITS};
 pub use snapshot::site_host;
 use snapshot::{Page, Snapshot, tokens};
+
+use crate::log::Log;
 
 /// Changes that start a background fold: every search scans those still in memory.
 const FOLD_AT: usize = 1024;
@@ -249,13 +251,6 @@ fn run_path(dir: &Path, first: u64, last: u64) -> PathBuf {
     dir.join(format!("history-{first}-{last}.run"))
 }
 
-fn open_log(dir: &Path, number: u64) -> io::Result<File> {
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path(dir, number))
-}
-
 fn remove(path: &Path) -> io::Result<()> {
     match std::fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -345,7 +340,7 @@ pub struct History {
     /// Every change the runs and a running flush do not hold yet, oldest first, each also in a log.
     changes: Vec<Change>,
     recent: Recent,
-    log: File,
+    log: Log,
     log_number: u64,
     next_id: u64,
     flush: Option<Flush>,
@@ -423,6 +418,7 @@ impl History {
             .filter(|&number| number > folded)
             .unwrap_or(folded + 1);
         let mut changes = Vec::new();
+        let mut log_len = 0;
         for number in numbers {
             let path = log_path(dir, number);
             if number <= folded {
@@ -432,12 +428,9 @@ impl History {
             let bytes = std::fs::read(&path)?;
             let (logged, valid) = build::decode(&bytes);
             changes.extend(logged);
-            if valid < bytes.len() {
-                // A record torn by a crash: appending after it would hide every later one.
-                OpenOptions::new()
-                    .write(true)
-                    .open(&path)?
-                    .set_len(valid as u64)?;
+            // A record torn by a crash ends the log: its writer cuts it off before appending.
+            if number == log_number {
+                log_len = valid as u64;
             }
         }
         let next_id = changes
@@ -453,7 +446,7 @@ impl History {
             recent.replay(&runs, change);
         }
         let mut history = Self {
-            log: open_log(dir, log_number)?,
+            log: Log::new(log_path(dir, log_number), log_len),
             dir: dir.to_owned(),
             runs,
             changes,
@@ -594,18 +587,22 @@ impl History {
         Ok(())
     }
 
-    /// Starts a new log, so the current one holds exactly what a fold started now takes in.
-    fn rotate(&mut self) -> io::Result<u64> {
-        self.log = open_log(&self.dir, self.log_number + 1)?;
+    /// Starts a new log, so the current one holds exactly what a fold started now takes in: its number and log.
+    /// Dropping that log waits for its writes, which must land before a fold removes it.
+    fn rotate(&mut self) -> (u64, Log) {
         self.log_number += 1;
-        Ok(self.log_number - 1)
+        let path = log_path(&self.dir, self.log_number);
+        (
+            self.log_number - 1,
+            std::mem::replace(&mut self.log, Log::new(path, 0)),
+        )
     }
 
     fn append(&mut self, change: Change) -> io::Result<()> {
         let mut record = Vec::with_capacity(256);
         change.encode(&mut record);
         self.changes.push(change);
-        self.log.write_all(&record)?;
+        self.log.append(record);
         // A visit never waits: the changes queued while a flush runs all go to the next one.
         if self.changes.len() >= FOLD_AT && self.flush.is_none() {
             self.start_flush()?;
@@ -616,7 +613,7 @@ impl History {
     /// Writes the changes as a run of their own on a background thread, a merge running or not, so what a burst
     /// queues stays one batch.
     fn start_flush(&mut self) -> io::Result<()> {
-        let last_log = self.rotate()?;
+        let (last_log, log) = self.rotate();
         let changes = Arc::new(std::mem::take(&mut self.changes));
         let (dir, runs, batch, next_id) = (
             self.dir.clone(),
@@ -631,6 +628,7 @@ impl History {
                 let _gate = tests::FLUSH_GATE
                     .read()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
+                drop(log);
                 build_run(
                     &dir,
                     &runs,
@@ -687,7 +685,8 @@ impl History {
     fn fold_now<R>(&mut self, edit: impl FnOnce(&mut Build<'_>) -> R) -> io::Result<R> {
         // A background flush that failed left its changes here, which this fold takes in.
         let _ = self.finish();
-        let last_log = self.rotate()?;
+        let (last_log, log) = self.rotate();
+        drop(log);
         let changes = &self.changes;
         let (run, result) = build_run(
             &self.dir,
