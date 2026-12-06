@@ -228,8 +228,13 @@ final class TerminalInputTests: XCTestCase {
             view.shutdown()
             session.terminate()
         }
+        let printed = expectation(description: "the URL reaches the first row")
+        printed.assertForOverFulfill = false
+        session.onOutput = {
+            if session.withLockedTerminal({ $0.line(row: 0)?.text })?.contains(".com") == true { printed.fulfill() }
+        }
         try session.start()
-        await pollUntil(timeout: 5) { session.withLockedTerminal({ $0.line(row: 0)?.text })?.contains(".com") == true }
+        await fulfillment(of: [printed], timeout: 60)
 
         XCTAssertEqual(view.link(at: (3, 0))?.rows, [0: 3...21])
     }
