@@ -64,11 +64,18 @@ lto = "fat"
 codegen-units = 1
 panic = "unwind"
 
-# test-build's and core-test's: the same library with a thin LTO in parallel, which relinks a lilo-core change in seconds.
+# test-build's: the same library with a thin LTO in parallel, which relinks a lilo-core change far sooner than embed's.
 [profile.dev-link]
 inherits = "embed"
 lto = "thin"
 codegen-units = 16
+
+# core-test's: no LTO and an unoptimized engine, which its tests link but never run.
+[profile.core-test]
+inherits = "dev"
+
+[profile.core-test.package."*"]
+opt-level = 0
 
 # Stitch at the Makefile's STITCH_COMMIT, which make checks every rev below against. A local Stitch checkout
 # replaces it through a [patch] in the git-ignored .cargo/config.local.toml.

@@ -71,7 +71,7 @@ STITCH_STAMP := Vendor/.stitch-commit
 # Lilo's Rust and the engine (make core-build), linked into the app. Every worktree shares the target directory of a
 # STITCH_COMMIT: set CORE_TARGET_DIR in the environment to move it.
 CORE_LIB := Vendor/LiloCore.xcframework/Info.plist
-# Its cargo profile: embed's fat LTO for what ships and is measured, dev-link's thin one for test-build and core-test.
+# Its cargo profile: embed's fat LTO for what ships and is measured, dev-link's thin one for test-build.
 CORE_PROFILE ?= embed
 CORE_PROFILE_STAMP := build/lilo-core/profile-$(CORE_PROFILE)
 CORE_TARGET_DIR ?= $(HOME)/Library/Caches/lilo/target-lilo-core-$(shell printf %.9s $(STITCH_COMMIT))
@@ -702,8 +702,8 @@ $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 ## Check Lilo's Rust: formatting, clippy with warnings as errors, and tests
 core-test:
 	@$(CORE_STITCH); arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV); \
-	cargo fmt --check && cargo clippy --profile dev-link --locked $(CORE_CONFIG) --all-targets -q -- -D warnings \
-		&& cargo test --profile dev-link --locked $(CORE_CONFIG) -q
+	cargo fmt --check && cargo clippy --profile core-test --locked $(CORE_CONFIG) --all-targets -q -- -D warnings \
+		&& cargo test --profile core-test --locked $(CORE_CONFIG) -q
 
 # A no-op once the stamp matches STITCH_COMMIT. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
 # pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.
