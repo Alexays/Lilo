@@ -724,28 +724,28 @@ final class ChromeViewTests: XCTestCase {
         let booted = await pollUntil { mounted && chrome.isShown }
         XCTAssertTrue(booted, "the bundle never mounted")
         _ = await pollUntil { !chrome.isLinkRunning }
-        func move(_ x: Double, _ y: Double) async throws -> NSCursor {
+        // The cursor comes with the move's frame or a later AppKit cursor update: wait for it, never for a time.
+        func move(_ x: Double, _ y: Double, to cursor: NSCursor) async throws -> NSCursor {
             window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
                 with: .mouseMoved, location: chrome.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                 clickCount: 0, pressure: 0
             )))
-            // The move's cursor comes with the frame or the task due now it waits for, not with a later timer's.
-            _ = await pollUntil { !chrome.isLinkRunning && (chrome.timer == nil || chrome.timerDeadline > StitchPageRef.now + 50_000_000) }
+            _ = await pollUntil(timeout: 5) { NSCursor.current == cursor }
             return NSCursor.current
         }
 
-        let buttonPoint = try await move(95, 22)
+        let buttonPoint = try await move(95, 22, to: .pointingHand)
         XCTAssertEqual(buttonPoint, .pointingHand, "over a button")
         XCTAssertFalse(chrome.takesPoint(NSPoint(x: 400, y: 450)))
-        let contentPoint = try await move(400, 450)
+        let contentPoint = try await move(400, 450, to: .crosshair)
         XCTAssertEqual(contentPoint, .crosshair, "the content's own cursor where the page lets the pointer through")
-        let pointerBox = try await move(640, 340)
+        let pointerBox = try await move(640, 340, to: .pointingHand)
         XCTAssertEqual(pointerBox, .pointingHand, "over a box that changes no pixel under the pointer")
-        let textBox = try await move(740, 340)
+        let textBox = try await move(740, 340, to: .iBeam)
         XCTAssertEqual(textBox, .iBeam, "from one such box to another")
         NSCursor.arrow.set()
-        let again = try await move(741, 341)
+        let again = try await move(741, 341, to: .iBeam)
         XCTAssertEqual(again, .iBeam, "the page's cursor does not come back after another view set its own")
     }
 
