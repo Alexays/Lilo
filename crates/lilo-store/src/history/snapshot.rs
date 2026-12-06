@@ -5,13 +5,14 @@
 //! text (16 bytes each), the postings (ascending page indices per token), the visits (16 bytes each, oldest
 //! first), the terminal names visits were opened from (8 bytes each), then the strings.
 
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 use std::fs::File;
-use std::io;
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Take, Write};
 use std::path::Path;
 
 use memmap2::Mmap;
-use stitch_sdk::replace_file;
+use stitch_sdk::sync;
 
 const MAGIC: u32 = 0x4c48_4932; // "LHI2"
 /// Magic, page, token, posting, visit and name counts (u32), generation, next page id, strings length (u64).
@@ -90,19 +91,88 @@ pub fn site_host(url: &str) -> String {
     }
 }
 
-fn len32(n: usize) -> io::Result<u32> {
+/// Token and page pairs sorted in memory at once: each run of them is spilled, then the runs are merged.
+const RUN_PAIRS: usize = 1 << 16;
+
+fn len32(n: u64) -> io::Result<u32> {
     u32::try_from(n)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "history file over 4 GiB"))
 }
 
-fn put(record: &mut Vec<u8>, strings: &mut Vec<u8>, text: &str) -> io::Result<()> {
-    record.extend_from_slice(&len32(strings.len())?.to_le_bytes());
-    record.extend_from_slice(&len32(text.len())?.to_le_bytes());
-    strings.extend_from_slice(text.as_bytes());
+/// A file written through a buffer, with the bytes written so far.
+struct Out {
+    file: BufWriter<File>,
+    len: u64,
+}
+
+impl Out {
+    fn create(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            file: BufWriter::new(File::create(path)?),
+            len: 0,
+        })
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.file.write_all(bytes)?;
+        self.len += bytes.len() as u64;
+        Ok(())
+    }
+
+    /// Writes where `text` goes in `strings` and its length, then appends it there.
+    fn put(&mut self, strings: &mut Self, text: &str) -> io::Result<()> {
+        self.write(&len32(strings.len)?.to_le_bytes())?;
+        self.write(&len32(text.len() as u64)?.to_le_bytes())?;
+        strings.write(text.as_bytes())
+    }
+
+    /// Appends the file at `path`, then removes it.
+    fn append(&mut self, path: &Path) -> io::Result<()> {
+        self.len += io::copy(&mut File::open(path)?, &mut self.file)?;
+        std::fs::remove_file(path)
+    }
+
+    fn finish(self) -> io::Result<File> {
+        self.file
+            .into_inner()
+            .map_err(io::IntoInnerError::into_error)
+    }
+}
+
+/// Sorts `pairs` into a run at the end of `runs`.
+fn spill(
+    pairs: &mut Vec<(String, u32)>,
+    runs: &mut Out,
+    bounds: &mut Vec<(u64, u64)>,
+) -> io::Result<()> {
+    pairs.sort_unstable();
+    pairs.dedup();
+    let start = runs.len;
+    for (token, page) in pairs.drain(..) {
+        runs.write(&len32(token.len() as u64)?.to_le_bytes())?;
+        runs.write(token.as_bytes())?;
+        runs.write(&page.to_le_bytes())?;
+    }
+    bounds.push((start, runs.len));
     Ok(())
 }
 
+fn next_pair(run: &mut BufReader<Take<File>>) -> io::Result<Option<(String, u32)>> {
+    if run.fill_buf()?.is_empty() {
+        return Ok(None);
+    }
+    let mut word = [0; 4];
+    run.read_exact(&mut word)?;
+    let mut token = vec![0; u32::from_le_bytes(word) as usize];
+    run.read_exact(&mut token)?;
+    run.read_exact(&mut word)?;
+    let token = String::from_utf8(token)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    Ok(Some((token, u32::from_le_bytes(word))))
+}
+
 /// Writes `pages` (newest last visit first) and `visits` (oldest first, indexing `pages`) to `path`, replacing it.
+/// It streams: the sections whose size is known only at the end go to files beside it, appended once complete.
 pub fn write<'a>(
     path: &Path,
     generation: u64,
@@ -110,6 +180,12 @@ pub fn write<'a>(
     pages: &'a [PageData],
     visits: &'a [VisitData],
 ) -> io::Result<()> {
+    let (part_path, strings_path, runs_path, postings_path) = (
+        path.with_extension("part"),
+        path.with_extension("strings"),
+        path.with_extension("runs"),
+        path.with_extension("postings"),
+    );
     let mut names: Vec<&str> = Vec::new();
     let mut name_index: HashMap<&str, u32> = HashMap::new();
     let mut intern = |name: Option<&'a str>| -> io::Result<u32> {
@@ -117,84 +193,112 @@ pub fn write<'a>(
         if let Some(&index) = name_index.get(name) {
             return Ok(index);
         }
-        let index = len32(names.len())?;
+        let index = len32(names.len() as u64)?;
         names.push(name);
         name_index.insert(name, index);
         Ok(index)
     };
-    let mut strings = Vec::new();
-    let mut page_records = Vec::with_capacity(pages.len() * PAGE);
-    let mut pairs: Vec<(String, u32)> = Vec::new();
+    let mut out = Out::create(&part_path)?;
+    let mut strings = Out::create(&strings_path)?;
+    let mut runs = Out::create(&runs_path)?;
+    out.write(&[0; HEADER])?;
+    let mut pairs: Vec<(String, u32)> = Vec::with_capacity(RUN_PAIRS);
+    let mut page_pairs: Vec<(String, u32)> = Vec::new();
+    let mut bounds = Vec::new();
     for (index, page) in pages.iter().enumerate() {
-        let index = len32(index)?;
-        put(&mut page_records, &mut strings, &page.url)?;
-        put(&mut page_records, &mut strings, &page.title)?;
-        put(&mut page_records, &mut strings, &site_host(&page.url))?;
-        page_records.extend_from_slice(&page.visit_count.to_le_bytes());
-        page_records.extend_from_slice(&intern(page.opened_from.as_deref())?.to_le_bytes());
-        page_records.extend_from_slice(&page.id.to_le_bytes());
-        page_records.extend_from_slice(&page.last_visited_ms.to_le_bytes());
-        pairs.extend(tokens(&page.url).map(|t| (t, index)));
-        pairs.extend(tokens(&page.title).map(|t| (t, index)));
-    }
-    pairs.sort_unstable();
-    pairs.dedup();
-
-    let mut token_records = Vec::new();
-    let mut postings = Vec::with_capacity(pairs.len() * 4);
-    let mut token_count = 0u32;
-    let mut start = 0;
-    while start < pairs.len() {
-        let text = &pairs[start].0;
-        let end = start + pairs[start..].iter().take_while(|(t, _)| t == text).count();
-        put(&mut token_records, &mut strings, text)?;
-        token_records.extend_from_slice(&len32(start)?.to_le_bytes());
-        token_records.extend_from_slice(&len32(end)?.to_le_bytes());
-        for (_, page) in &pairs[start..end] {
-            postings.extend_from_slice(&page.to_le_bytes());
+        let index = len32(index as u64)?;
+        out.put(&mut strings, &page.url)?;
+        out.put(&mut strings, &page.title)?;
+        out.put(&mut strings, &site_host(&page.url))?;
+        out.write(&page.visit_count.to_le_bytes())?;
+        out.write(&intern(page.opened_from.as_deref())?.to_le_bytes())?;
+        out.write(&page.id.to_le_bytes())?;
+        out.write(&page.last_visited_ms.to_le_bytes())?;
+        page_pairs.extend(tokens(&page.url).map(|t| (t, index)));
+        page_pairs.extend(tokens(&page.title).map(|t| (t, index)));
+        // Only between pages: with each page's pairs in one run, no pair repeats across runs.
+        if pairs.len() + page_pairs.len() > RUN_PAIRS {
+            spill(&mut pairs, &mut runs, &mut bounds)?;
         }
-        token_count += 1;
-        start = end;
+        pairs.append(&mut page_pairs);
     }
+    spill(&mut pairs, &mut runs, &mut bounds)?;
+    drop(pairs);
+    drop(runs.finish()?);
 
-    let mut visit_records = Vec::with_capacity(visits.len() * VISIT);
+    let mut readers = Vec::with_capacity(bounds.len());
+    let mut heap = BinaryHeap::new();
+    for (run, &(start, end)) in bounds.iter().enumerate() {
+        let mut file = File::open(&runs_path)?;
+        file.seek(SeekFrom::Start(start))?;
+        let mut reader = BufReader::new(file.take(end - start));
+        if let Some((token, page)) = next_pair(&mut reader)? {
+            heap.push(Reverse((token, page, run)));
+        }
+        readers.push(reader);
+    }
+    let mut postings = Out::create(&postings_path)?;
+    let (mut token_count, mut posting_count) = (0u32, 0u32);
+    let mut current: Option<(String, u32)> = None;
+    let mut end_token = |out: &mut Out, strings: &mut Out, token: &str, start: u32, end: u32| {
+        token_count += 1;
+        out.put(strings, token)?;
+        out.write(&start.to_le_bytes())?;
+        out.write(&end.to_le_bytes())
+    };
+    while let Some(Reverse((token, page, run))) = heap.pop() {
+        if let Some((next, next_page)) = next_pair(&mut readers[run])? {
+            heap.push(Reverse((next, next_page, run)));
+        }
+        if current.as_ref().is_none_or(|(text, _)| *text != token) {
+            if let Some((text, start)) = current.take() {
+                end_token(&mut out, &mut strings, &text, start, posting_count)?;
+            }
+            current = Some((token, posting_count));
+        }
+        postings.write(&page.to_le_bytes())?;
+        posting_count += 1;
+    }
+    if let Some((text, start)) = current {
+        end_token(&mut out, &mut strings, &text, start, posting_count)?;
+    }
+    drop(readers);
+    std::fs::remove_file(&runs_path)?;
+    drop(postings.finish()?);
+    out.append(&postings_path)?;
+
     for visit in visits {
-        visit_records.extend_from_slice(&visit.page.to_le_bytes());
-        visit_records.extend_from_slice(&intern(visit.opened_from.as_deref())?.to_le_bytes());
-        visit_records.extend_from_slice(&visit.at_ms.to_le_bytes());
+        out.write(&visit.page.to_le_bytes())?;
+        out.write(&intern(visit.opened_from.as_deref())?.to_le_bytes())?;
+        out.write(&visit.at_ms.to_le_bytes())?;
     }
-    let mut name_records = Vec::with_capacity(names.len() * NAME);
     for name in &names {
-        put(&mut name_records, &mut strings, name)?;
+        out.put(&mut strings, name)?;
     }
+    let strings_len = strings.len;
+    drop(strings.finish()?);
+    out.append(&strings_path)?;
 
     let mut header = Vec::with_capacity(HEADER);
     for count in [
         MAGIC,
-        len32(pages.len())?,
+        len32(pages.len() as u64)?,
         token_count,
-        len32(pairs.len())?,
-        len32(visits.len())?,
-        len32(names.len())?,
+        posting_count,
+        len32(visits.len() as u64)?,
+        len32(names.len() as u64)?,
     ] {
         header.extend_from_slice(&count.to_le_bytes());
     }
-    for word in [generation, next_id, strings.len() as u64] {
+    for word in [generation, next_id, strings_len] {
         header.extend_from_slice(&word.to_le_bytes());
     }
-    replace_file(
-        path,
-        &[
-            &header,
-            &page_records,
-            &token_records,
-            &postings,
-            &visit_records,
-            &name_records,
-            &strings,
-        ],
-        true,
-    )
+    let mut file = out.finish()?;
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(&header)?;
+    sync(&file)?;
+    drop(file);
+    std::fs::rename(part_path, path)
 }
 
 /// A history file, mapped; an empty history when there is none.

@@ -170,33 +170,35 @@ pub struct Build<'a> {
 }
 
 impl<'a> Build<'a> {
-    pub fn new(snapshot: &'a Snapshot, next_id: u64) -> Self {
-        let pages: Vec<PageData> = (0..snapshot.len())
-            .map(|index| {
-                let page = snapshot.page(index);
-                PageData {
-                    id: page.id,
-                    url: page.url.to_owned(),
-                    title: page.title.to_owned(),
-                    opened_from: page.opened_from.map(str::to_owned),
-                    visit_count: page.visit_count,
-                    last_visited_ms: page.last_visited_ms,
-                }
-            })
-            .collect();
-        let visits = (0..snapshot.visit_count())
-            .map(|index| {
-                let visit = snapshot.visit(index);
-                VisitData {
-                    page: visit.page,
-                    at_ms: visit.at_ms,
-                    opened_from: visit.opened_from.map(str::to_owned),
-                }
-            })
-            .collect();
+    /// Room for `extra` more pages and visits. The system allocator keeps a freed large block resident until a
+    /// request fits it, so the vectors of each fold take power-of-two sizes, which repeat, and never grow.
+    pub fn new(snapshot: &'a Snapshot, next_id: u64, extra: usize) -> Self {
+        let mut pages = Vec::with_capacity((snapshot.len() as usize + extra).next_power_of_two());
+        pages.extend((0..snapshot.len()).map(|index| {
+            let page = snapshot.page(index);
+            PageData {
+                id: page.id,
+                url: page.url.to_owned(),
+                title: page.title.to_owned(),
+                opened_from: page.opened_from.map(str::to_owned),
+                visit_count: page.visit_count,
+                last_visited_ms: page.last_visited_ms,
+            }
+        }));
+        let mut visits = Vec::with_capacity((snapshot.visit_count() + extra).next_power_of_two());
+        visits.extend((0..snapshot.visit_count()).map(|index| {
+            let visit = snapshot.visit(index);
+            VisitData {
+                page: visit.page,
+                at_ms: visit.at_ms,
+                opened_from: visit.opened_from.map(str::to_owned),
+            }
+        }));
+        let mut alive = Vec::with_capacity(pages.capacity());
+        alive.resize(pages.len(), true);
         Self {
             snapshot,
-            alive: vec![true; pages.len()],
+            alive,
             pages,
             visits,
             added: HashMap::new(),
@@ -264,6 +266,10 @@ impl<'a> Build<'a> {
     /// Merges `pages`: the larger visit count, the latest visit, a non-empty title, and each visit once, so
     /// importing the same history twice changes nothing.
     pub fn import(&mut self, pages: &[ImportedPage]) {
+        self.pages.reserve(pages.len());
+        self.alive.reserve(pages.len());
+        self.visits
+            .reserve(pages.iter().map(|page| page.visits.len()).sum());
         let mut known: HashSet<(u32, i64)> =
             self.visits.iter().map(|v| (v.page, v.at_ms)).collect();
         for imported in pages {
@@ -312,15 +318,15 @@ impl<'a> Build<'a> {
             alive,
             ..
         } = self;
-        let mut removed = vec![0u32; pages.len()];
+        let mut removed = vec![0u32; pages.capacity()];
         visits.retain(|visit| {
             let page = visit.page as usize;
             let gone = alive[page] && doomed(&pages[page], visit);
             removed[page] += u32::from(gone);
             !gone
         });
-        let mut latest: Vec<Option<i64>> = vec![None; pages.len()];
-        let mut terminal: Vec<Option<(i64, usize)>> = vec![None; pages.len()];
+        let mut latest: Vec<Option<i64>> = vec![None; pages.capacity()];
+        let mut terminal: Vec<Option<(i64, usize)>> = vec![None; pages.capacity()];
         for (index, visit) in visits.iter().enumerate() {
             let page = visit.page as usize;
             if removed[page] == 0 {
@@ -353,13 +359,14 @@ impl<'a> Build<'a> {
 
     /// Applies the caps, then writes the next history file as `generation`.
     pub fn write(mut self, path: &Path, generation: u64) -> io::Result<()> {
-        let mut lasts: Vec<i64> = self
-            .pages
-            .iter()
-            .zip(&self.alive)
-            .filter(|(_, alive)| **alive)
-            .map(|(page, _)| page.last_visited_ms)
-            .collect();
+        let mut lasts: Vec<i64> = Vec::with_capacity(self.pages.capacity());
+        lasts.extend(
+            self.pages
+                .iter()
+                .zip(&self.alive)
+                .filter(|(_, alive)| **alive)
+                .map(|(page, _)| page.last_visited_ms),
+        );
         if lasts.len() > MAX_PAGES {
             let cutoff = *lasts
                 .select_nth_unstable_by(MAX_PAGES - 1, |a, b| b.cmp(a))
@@ -371,11 +378,12 @@ impl<'a> Build<'a> {
         let alive = &mut self.alive;
         self.visits.retain(|visit| alive[visit.page as usize]);
         if self.visits.len() > MAX_VISITS {
-            let mut ats: Vec<i64> = self.visits.iter().map(|v| v.at_ms).collect();
+            let mut ats: Vec<i64> = Vec::with_capacity(self.visits.capacity());
+            ats.extend(self.visits.iter().map(|v| v.at_ms));
             let cutoff = *ats
                 .select_nth_unstable_by(MAX_VISITS - 1, |a, b| b.cmp(a))
                 .1;
-            let mut pruned = vec![false; self.pages.len()];
+            let mut pruned = vec![false; self.pages.capacity()];
             self.visits.retain(|visit| {
                 let keep = visit.at_ms >= cutoff;
                 pruned[visit.page as usize] |= !keep;
@@ -389,9 +397,8 @@ impl<'a> Build<'a> {
             }
         }
 
-        let mut order: Vec<u32> = (0..self.pages.len() as u32)
-            .filter(|&index| alive[index as usize])
-            .collect();
+        let mut order: Vec<u32> = Vec::with_capacity(self.pages.capacity());
+        order.extend((0..self.pages.len() as u32).filter(|&index| alive[index as usize]));
         let pages = &self.pages;
         order.sort_unstable_by(|&a, &b| {
             let (a, b) = (&pages[a as usize], &pages[b as usize]);
@@ -399,20 +406,24 @@ impl<'a> Build<'a> {
                 .cmp(&a.last_visited_ms)
                 .then(a.id.cmp(&b.id))
         });
-        let mut remap = vec![NONE; self.pages.len()];
+        let mut remap = vec![NONE; self.pages.capacity()];
         for (new, &old) in order.iter().enumerate() {
             remap[old as usize] = new as u32;
         }
-        let pages: Vec<PageData> = order
-            .iter()
-            .map(|&old| std::mem::take(&mut self.pages[old as usize]))
-            .collect();
+        let mut pages = Vec::with_capacity(self.pages.capacity());
+        pages.extend(
+            order
+                .iter()
+                .map(|&old| std::mem::take(&mut self.pages[old as usize])),
+        );
         self.visits
             .retain(|visit| remap[visit.page as usize] != NONE);
         for visit in &mut self.visits {
             visit.page = remap[visit.page as usize];
         }
-        self.visits.sort_by_key(|visit| visit.at_ms);
+        // Unstable: a stable sort allocates a buffer of half the journal.
+        self.visits
+            .sort_unstable_by_key(|visit| (visit.at_ms, visit.page));
         snapshot::write(path, generation, self.next_id, &pages, &self.visits)
     }
 }

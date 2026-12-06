@@ -223,12 +223,13 @@ fn remove(path: &Path) -> io::Result<()> {
 /// Writes the file of `generation` from `snapshot` as `edit` leaves it, drops the logs it holds, and opens it.
 fn fold<R>(
     dir: &Path,
+    extra: usize,
     snapshot: &Snapshot,
     generation: u64,
     next_id: u64,
     edit: impl FnOnce(&mut Build<'_>) -> R,
 ) -> io::Result<(Snapshot, R)> {
-    let mut build = Build::new(snapshot, next_id);
+    let mut build = Build::new(snapshot, next_id, extra);
     let result = edit(&mut build);
     build.write(&dir.join(FILE), generation)?;
     for number in snapshot.generation() + 1..=generation {
@@ -380,8 +381,15 @@ impl History {
         change.encode(&mut record);
         self.changes.push(change);
         self.log.write_all(&record)?;
-        if self.fold.is_some() || self.changes.len() < FOLD_AT {
+        if self.changes.len() < FOLD_AT {
             return Ok(());
+        }
+        if self.fold.is_some() {
+            // A burst outpacing the fold waits for it, so what stays in memory, and every search scans, is under two folds' worth.
+            if self.changes.len() < 2 * FOLD_AT {
+                return Ok(());
+            }
+            let _ = self.settle(true);
         }
         let generation = self.rotate()?;
         let (dir, snapshot, changes) = (
@@ -394,11 +402,18 @@ impl History {
         let thread = std::thread::Builder::new()
             .name("lilo-history".into())
             .spawn(move || {
-                fold(&dir, &snapshot, generation, next_id, |build| {
-                    for change in &changes {
-                        build.apply(change);
-                    }
-                })
+                fold(
+                    &dir,
+                    changes.len(),
+                    &snapshot,
+                    generation,
+                    next_id,
+                    |build| {
+                        for change in &changes {
+                            build.apply(change);
+                        }
+                    },
+                )
                 .map(|(snapshot, ())| snapshot)
             })?;
         self.fold = Some((thread, folded));
@@ -413,6 +428,7 @@ impl History {
         let changes = &self.changes;
         let (snapshot, result) = fold(
             &self.dir,
+            changes.len(),
             &self.snapshot,
             generation,
             self.next_id,
@@ -1126,6 +1142,27 @@ mod tests {
         assert_eq!(history.search("gamma", 10, 10).len(), 1);
         assert_eq!(history.search("filler", 2000, 10).len(), FOLD_AT);
         assert_eq!(history.visits("https://b.example/"), [0, 1, 2, 3, 4]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_burst_of_visits_keeps_the_changes_in_memory_under_two_folds() {
+        let dir = temp_dir("burst");
+        let mut history = History::open(&dir).unwrap();
+        let visits = 10 * FOLD_AT;
+        for at in 0..i64::try_from(visits).unwrap() {
+            visit(
+                &mut history,
+                &format!("https://burst.example/{at}"),
+                "burst",
+                at,
+            );
+            assert!(history.changes.len() < 2 * FOLD_AT);
+            assert!(history.recent.pages.len() < 2 * FOLD_AT);
+        }
+        history.wait();
+        assert_eq!(history.usage().0, visits);
+        assert_eq!(history.search("burst", visits, 0).len(), visits);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
