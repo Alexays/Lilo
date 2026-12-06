@@ -84,87 +84,71 @@ extension MainWindowController {
         }
     }
 
+    /// Reopens the newest entry of this window's profile it may reopen here.
     @discardableResult
     func restoreClosedTabStateFirst() -> Tab? {
-        context.recentlyClosed.pop().flatMap(reopenClosedTab)
+        reopenableClosedEntries(limit: 1).first.flatMap(reopenClosed)
     }
 
-    /// chrome.sessions.restore: the `index`-th newest closed tab outside private spaces, the list
+    /// chrome.sessions.restore: the `index`-th newest closed page outside private spaces, the list
     /// extensions are shown.
     @discardableResult
     func restoreClosedTabForExtension(at index: Int) -> Tab? {
-        context.recentlyClosed.pop(at: index, where: isVisibleToExtensions).flatMap(reopenClosedTab)
+        let pages = (profileContext?.history.closedEntries() ?? []).filter(isVisibleToExtensions)
+        return pages.indices.contains(index) ? reopenClosed(pages[index]) : nil
     }
 
     /// The `index`-th newest closed terminal, as the command bar lists them.
     @discardableResult
     func restoreClosedTerminal(at index: Int) -> Tab? {
-        context.recentlyClosed.pop(at: index) { entry in
-            if case .terminal = entry.content { return true }
-            return false
-        }.flatMap(reopenClosedTab)
+        let terminals = closedTerminals()
+        return terminals.indices.contains(index) ? reopenClosed(terminals[index].entry) : nil
     }
 
-    /// Whether this window's extensions may see a closed tab: never a terminal, a private one or
-    /// another profile's.
-    func isVisibleToExtensions(_ entry: RecentlyClosedStack.Entry) -> Bool {
-        guard case .page = entry.content, let space = context.spaceManager?.space(with: entry.spaceId) else { return false }
-        return !space.isPrivate && space.profileId == profileContext?.profileId
+    /// Whether this window's extensions may see a closed entry: a page outside a private space.
+    func isVisibleToExtensions(_ entry: ClosedEntry) -> Bool {
+        entry.page?.spaceId.flatMap { context.spaceManager?.space(with: $0) }.map { !$0.isPrivate } == true
     }
 
-    func reopenClosedTab(_ entry: RecentlyClosedStack.Entry) -> Tab? {
-        // Reopen in the space the tab was closed in (its profile is what the page expects);
-        // a deleted space falls back to the current one.
-        if entry.spaceId != tabManager.currentSpaceId, context.spaceManager?.space(with: entry.spaceId) != nil {
-            requestSpaceSwitch(id: entry.spaceId)
+    /// The closed entries this window reopens, newest first: none into another window's private Space.
+    func reopenableClosedEntries(limit: Int = .max) -> [ClosedEntry] {
+        profileContext?.history.closedEntries(["reopenableIn": tabManager.currentSpaceId?.uuidString ?? NSNull(), "limit": limit]) ?? []
+    }
+
+    /// Puts a closed entry back: a window opens again on its space, tabs return where they were, in the space they were
+    /// closed in (its profile is what the page expects) or the current one when it is gone. The regular tab it held shows.
+    func reopenClosed(_ entry: ClosedEntry) -> Tab? {
+        if let window = entry.window {
+            // No tab changes: the window's tabs stayed in its space.
+            guard (try? profileContext?.history.handle("closed.reopen", ["entry": entry.id])) != nil else { return nil }
+            context.recentlyClosedChanged(inSpace: window.spaceId)
+            let tab = window.tabId.flatMap { id in context.browserState.durableTab(for: id).flatMap { $0.tab.isClosed ? nil : id } }
+            context.openWindow(on: window.spaceId, opening: tab.map { .tab($0) } ?? .nothing)
+            return nil
         }
-        switch entry.content {
-        case .page(let url, _):
-            return createTabStateFirst(
-                url: url,
-                activate: true,
-                interactionState: entry.interactionState,
-                sidebarParentFolderId: entry.parentFolderId,
-                sidebarSection: entry.section,
-                sidebarIndex: entry.sortOrder
-            )
-        case .terminal(let closed):
-            guard let tab = createTerminalTab(cwd: closed.cwd, resumeCommand: closed.resumeCommand, screenOf: closed.screenId) else { return nil }
-            if let section = entry.section, let index = entry.sortOrder, let spaceId = tabManager.currentSpaceId {
-                _ = try? applyBrowserCommand(.moveSidebarItem(
-                    spaceId: spaceId, kind: .tab, itemId: tab.id,
-                    parentFolderId: entry.parentFolderId, section: section, insert: .index(index)
-                ))
-            }
-            return tab
-        case .savedTab(let stored):
-            guard let spaceId = tabManager.currentSpaceId else { return nil }
-            if stored.kind == .agent { return reopenConversation(stored, spaceId: spaceId, folderId: entry.parentFolderId) }
-            let tab = Tab(stored, spaceId: spaceId, groupId: nil)
-            let section = entry.section ?? .forTab(isBookmarked: stored.isBookmarked, isPinned: stored.isPinned)
-            do {
-                try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: false))
-                if let index = entry.sortOrder {
-                    try applyBrowserCommand(section == .bookmarked
-                        ? .moveTabToBookmarked(spaceId: spaceId, tabId: tab.id, insert: .index(index))
-                        : .moveSidebarItem(
-                            spaceId: spaceId, kind: .tab, itemId: tab.id,
-                            parentFolderId: entry.parentFolderId, section: section, insert: .index(index)
-                        ))
-                }
-                tabManager.attachPreparedTabRuntime(for: tab)
-                return tab
-            } catch {
-                Self.logger.error("restore removed tab failed: \(error.localizedDescription, privacy: .public)")
-                return nil
-            }
+        if let spaceId = entry.spaceId, spaceId != tabManager.currentSpaceId, context.spaceManager?.space(with: spaceId) != nil {
+            requestSpaceSwitch(id: spaceId)
         }
+        guard let spaceId = tabManager.currentSpaceId,
+              (try? applyBrowserCommand(.reopenClosed(spaceId: spaceId, entry: entry.id))) != nil else { return nil }
+        var shown: Tab?
+        for tab in entry.tabs {
+            guard let reopened = tabManager.tab(for: tab.id) else { continue }
+            if reopened.kind == .agent { return reopenConversation(reopened, folderId: tab.groupId) }
+            if let state = context.browserState.closedInteractionStates.removeValue(forKey: tab.id) {
+                tabManager.engineHost.saveInteractionState(state, for: tab.id)
+            }
+            tabManager.attachPreparedTabRuntime(for: reopened)
+            if !reopened.isPinned, !reopened.isBookmarked { shown = reopened }
+        }
+        if let shown { tabManager.activateTabRuntime(id: shown.id) }
+        return shown ?? entry.tabs.first.flatMap { tabManager.tab(for: $0.id) }
     }
 
-    /// `undoable: false` neither records the tab for Cmd+Shift+T nor shows the undo toast; batch
-    /// closes use it and record their own entries so a single toast can undo them all.
+    /// `undoable: false` neither records the tab for Cmd+Shift+T nor shows the undo toast, unless `records`: batch closes
+    /// record each tab behind a single toast that undoes them all.
     /// `askingPage: false` skips the page's beforeunload handler, for a close no one is there to confirm.
-    func closeTabStateFirst(id: UUID, undoable: Bool = true, askingPage: Bool = true) {
+    func closeTabStateFirst(id: UUID, undoable: Bool = true, records: Bool? = nil, askingPage: Bool = true) {
         guard confirmTerminalClose(id: id, undoable: undoable) else { return }
         // A page with a beforeunload handler gets to object first: WebKit runs the confirm panel
         // and comes back through tabDidRequestClose when the user leaves.
@@ -219,11 +203,16 @@ extension MainWindowController {
         if isLastOpenTabInSpace && isBlankNewTab { return }
 
         do {
-            let recorded = undoable && recordClosedTabForRestore(id: id)
-            let changes = try applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: id))
+            // A blank tab, a changes view and a tab of a password-protected folder are not restorable.
+            let tab = tabContext.tab
+            let recorded = (records ?? undoable) && tab.kind != .changes && (tab.kind != .web || tab.url != nil)
+                && tabManager.protectingFolder(of: tab) == nil
+            let interactionState = recorded && tab.kind == .web ? tabManager.engineHost.interactionState(for: id) : nil
+            let changes = try applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: id, records: recorded))
+            if let interactionState, changes.changes.closed { context.browserState.closedInteractionStates[id] = interactionState }
             tabManager.discardPreparedTabRuntime(for: id)
             readerModeTabs.remove(id)
-            if recorded { announceUndoableClose(of: tabContext.tab) }
+            if recorded, undoable { announceUndoableClose(of: tab) }
 
             if id == previousActiveTabId, !shouldOpenReplacementNewTab,
                let next = freeTab(preferring: changes.changes.active.first { $0.window == coreWindowNumber }?.tab) {
@@ -242,51 +231,6 @@ extension MainWindowController {
     func announceUndoableClose(of tab: Tab) {
         let title = tab.customTitle ?? (tab.title.isEmpty ? (tab.url?.host ?? "") : tab.title)
         bridgeRouter.send(event: "tabClosedUndoable", data: ["title": title])
-    }
-
-    /// An open pinned or bookmarked tab and a blank tab are not restorable and return false: closing the first keeps it in the
-    /// sidebar. A closed one about to be removed is, whole; a terminal is, by its folder. `sidebarItemById`
-    /// is a precomputed tree lookup for batch closes; without it every call re-materializes the
-    /// whole sidebar tree for one item. Tabs of a password-protected folder are not restorable either.
-    @discardableResult
-    func recordClosedTabForRestore(id: UUID, sidebarItemById: [UUID: TabTreeItem]? = nil) -> Bool {
-        guard let tabContext = tabManager.context(for: id) else { return false }
-        let tab = tabContext.tab
-        let spaceId = tabContext.spaceId
-        guard tabManager.protectingFolder(of: tab) == nil else { return false }
-        let content: RecentlyClosedStack.Entry.Content
-        var interactionState: Data?
-        if tab.isPinned || tab.isBookmarked {
-            guard tab.isClosed else { return false }
-            content = .savedTab(StoredTab(tab))
-        } else {
-            switch tab.kind {
-            case .web:
-                guard let url = tab.url else { return false }
-                content = .page(url, title: tab.title)
-                interactionState = tabManager.engineHost.interactionState(for: id) as? Data
-            case .terminal:
-                content = .terminal(.init(
-                    cwd: tab.cwd ?? NSHomeDirectory(), title: tab.title, resumeCommand: tab.resumeCommand,
-                    gitBranch: tab.gitBranch, screenId: tabManager.terminalHost.keepScreen(of: id) ? id : nil
-                ))
-            case .changes:
-                return false
-            case .agent:
-                content = .savedTab(StoredTab(tab))
-            }
-        }
-        let sidebarItem = sidebarItemById?[id]
-            ?? tabManager.sidebarTreeItems(forSpace: spaceId).first { $0.kind == .tab && $0.itemId == id }
-        context.recentlyClosed.push(
-            content,
-            spaceId: spaceId,
-            parentFolderId: sidebarItem?.parentFolderId,
-            section: sidebarItem?.section,
-            sortOrder: sidebarItem?.sortOrder,
-            interactionState: interactionState
-        )
-        return true
     }
 
     func activateTabStateFirst(id: UUID) {

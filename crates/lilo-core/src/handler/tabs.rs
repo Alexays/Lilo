@@ -7,7 +7,8 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 
-use lilo_store::favicons::Favicons;
+use lilo_store::favicons::{Favicons, List};
+use lilo_store::history::site_host;
 use lilo_store::tabs::{
     Archived, Changes, Closed, Field, Folder, Id, ImportedSpace, Insert, Kind, Layout, NewNode,
     Node, Placed, Section, SpaceProps, Tab, Tabs,
@@ -389,7 +390,15 @@ fn closed(out: &mut Vec<u8>, closed: &Closed) {
         }
         placed(out, tab);
     }
-    out.extend_from_slice(b"]}");
+    out.push(b']');
+    if let Some((space, tab)) = closed.window {
+        out.extend_from_slice(b",\"window\":{\"spaceId\":");
+        write_id(out, space);
+        out.extend_from_slice(b",\"tabId\":");
+        opt_id(out, tab);
+        out.push(b'}');
+    }
+    out.push(b'}');
 }
 
 fn archived(out: &mut Vec<u8>, archived: &Archived) {
@@ -607,8 +616,10 @@ pub(super) fn run(
             | "tabs.engines"
             | "tabs.list"
             | "windows.show"
+            | "windows.close"
             | "closed.list"
             | "archive.list"
+            | "archive.state"
     ) {
         return Ok(());
     }
@@ -640,6 +651,10 @@ fn act(
             window(payload).ok_or_else(|| error("missing window"))?,
             id_of(payload, "space"),
         ),
+        // The window closes: the recently closed keeps the space it showed and its active tab.
+        "windows.close" => {
+            tabs.close_window(window(payload).ok_or_else(|| error("missing window"))?, now);
+        }
         // The space's whole sidebar as the window shows it, the `browserStateChanged` event; `transitionId` and
         // `profileId` go in as given.
         "tabs.state" => {
@@ -848,7 +863,15 @@ fn act(
                 now,
             );
         }
-        "tabs.close" => tabs.close(tab_id()?, flag(payload, "record"), now)?,
+        // `fields`, values only the app held, go into the recently closed record.
+        "tabs.close" => {
+            let fields = payload.get("fields").unwrap_or(&Value::Null);
+            let fields: Vec<(Field, Option<&str>)> = Field::ALL
+                .into_iter()
+                .filter_map(|field| Some((field, Some(fields.get(field.name())?.as_str()?))))
+                .collect();
+            tabs.close(tab_id()?, flag(payload, "record"), &fields, now)?;
+        }
         // Sets the fields given; null clears one.
         "tabs.update" => {
             let fields: Vec<(Field, Option<&str>)> = Field::ALL
@@ -995,10 +1018,29 @@ fn act(
                 tabs.delete_folder(id, now)?;
             }
         }
-        // Newest first.
+        // Newest first. With `reopenableIn`, only those a window showing that space (or none) reopens: none in another
+        // private space; `limit` caps them.
         "closed.list" => {
+            let here = payload
+                .get("reopenableIn")
+                .map(|space| space.as_str().and_then(parse_id));
+            let limit = number(payload.get("limit"))
+                .map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(0));
+            let reopenable = |entry: &&Closed| {
+                here.is_none_or(|here| {
+                    entry.spaces().all(|space| {
+                        Some(space) == here || !tabs.space(space).is_some_and(|s| s.props.private)
+                    })
+                })
+            };
             out.push(b'[');
-            for (at, entry) in tabs.recently_closed().rev().enumerate() {
+            for (at, entry) in tabs
+                .recently_closed()
+                .rev()
+                .filter(reopenable)
+                .take(limit)
+                .enumerate()
+            {
                 if at > 0 {
                     out.push(b',');
                 }
@@ -1015,26 +1057,30 @@ fn act(
                 now,
             )?;
         }
-        // The `result` is the reopened entry.
+        // The `result` is the reopened entry, the newest without `entry`; a closed window's comes back unchanged.
         "closed.reopen" => {
-            let entry = number(payload.get("entry"))
-                .and_then(|n| u64::try_from(n).ok())
-                .ok_or_else(|| error("missing entry"))?;
-            let at = tabs
+            let entry = number(payload.get("entry")).and_then(|n| u64::try_from(n).ok());
+            let Some(mut entry) = tabs
                 .recently_closed()
-                .find(|closed| closed.id == entry)
-                .map(|closed| closed.at);
-            let reopened =
-                tabs.reopen(entry, id_of(payload, "fallbackSpace"), window(payload), now)?;
-            closed(
-                out,
-                &Closed {
-                    id: entry,
-                    at: at.unwrap_or(now),
-                    tabs: reopened,
-                },
-            );
+                .rev()
+                .find(|closed| entry.is_none_or(|entry| closed.id == entry))
+                .cloned()
+            else {
+                return Err(error(lilo_store::tabs::NOT_FOUND));
+            };
+            entry.tabs = tabs.reopen(
+                entry.id,
+                id_of(payload, "fallbackSpace"),
+                window(payload),
+                now,
+            )?;
+            closed(out, &entry);
         }
+        "closed.raise" => tabs.raise_closed(
+            number(payload.get("entry"))
+                .and_then(|n| u64::try_from(n).ok())
+                .ok_or_else(|| error("missing entry"))?,
+        ),
         "closed.removePages" => {
             let spaces = ids(payload, "spaces");
             let all = flag(payload, "allSpaces");
@@ -1068,6 +1114,44 @@ fn act(
                 archived(out, entry);
             }
             out.push(b']');
+        }
+        // `space`'s archive as `window` lists it, newest first: `{"event":"archivedTabs","tabs":[{id,url,title,archivedAt}],
+        // "favicons":{site:dataURL}}`, with the icons of the sites the window does not hold yet. `partition` names a private
+        // space.
+        "archive.state" => {
+            let space = required(payload, "space")?;
+            out.extend_from_slice(b"{\"event\":\"archivedTabs\",\"tabs\":[");
+            let mut sites = Vec::new();
+            for entry in tabs
+                .archived()
+                .iter()
+                .rev()
+                .filter(|entry| entry.space == space)
+            {
+                if !sites.is_empty() {
+                    out.push(b',');
+                }
+                let url = entry.tab.get(Field::Url).unwrap_or_default();
+                out.extend_from_slice(b"{\"id\":");
+                write_id(out, entry.id);
+                out.extend_from_slice(b",\"url\":");
+                json::string(out, url);
+                out.extend_from_slice(b",\"title\":");
+                json::string(out, entry.tab.get(Field::Title).unwrap_or_default());
+                out.extend_from_slice(b",\"archivedAt\":");
+                time(out, entry.at);
+                out.push(b'}');
+                sites.push(site_host(url));
+            }
+            out.extend_from_slice(b"],\"favicons\":");
+            favicons.join(
+                out,
+                window(payload),
+                List::ArchivedTabs,
+                text(payload, "partition"),
+                sites.iter().map(String::as_str),
+            );
+            out.push(b'}');
         }
         // The `result` is the tabs restored, in the order they went back.
         "archive.restore" => {
@@ -1274,6 +1358,120 @@ mod tests {
                 r#"{"tab":"0A1B2C3D-0000-4000-8000-0000000000FF"}"#
             ),
             r#"{"error":"no such tab or folder"}"#
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_closed_window_reopens_and_the_archive_lists_with_its_icons() {
+        let dir = std::env::temp_dir().join(format!("lilo-core-window-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = Core::open(&dir, |_| {}).unwrap();
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{SPACE}","name":"Work"}}"#),
+        );
+        for id in [FIRST, SECOND] {
+            call(
+                &core,
+                "tabs.create",
+                &format!(
+                    r#"{{"space":"{SPACE}","window":7,"activate":true,"tab":{{"id":"{id}","url":"https://www.example.com/{id}","title":"T"}}}}"#
+                ),
+            );
+        }
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":7,"space":"{SPACE}"}}"#),
+        );
+        assert_eq!(call(&core, "windows.close", r#"{"window":7}"#), "");
+        let reopened = call(&core, "closed.reopen", "{}");
+        assert!(
+            reopened.contains(&format!(
+                r#""tabs":[],"window":{{"spaceId":"{SPACE}","tabId":"{SECOND}"}}}}"#
+            )),
+            "{reopened}"
+        );
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{OTHER}","name":"P","isPrivate":true}}"#),
+        );
+        call(
+            &core,
+            "closed.push",
+            &format!(
+                r#"{{"space":"{OTHER}","tab":{{"id":"{}","url":"https://p.example/"}}}}"#,
+                tab_id(9)
+            ),
+        );
+        call(
+            &core,
+            "closed.push",
+            &format!(
+                r#"{{"space":"{SPACE}","tab":{{"id":"{}","url":"https://a.example/"}}}}"#,
+                tab_id(8)
+            ),
+        );
+        let listed = |payload: &str| {
+            let list = call(&core, "closed.list", payload);
+            ["a.example", "p.example"]
+                .into_iter()
+                .filter(|host| list.contains(host))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            listed(&format!(r#"{{"reopenableIn":"{SPACE}"}}"#)),
+            ["a.example"],
+            "another private space stays hidden"
+        );
+        assert_eq!(listed(r#"{"reopenableIn":null}"#), ["a.example"]);
+        assert_eq!(listed("{}"), ["a.example", "p.example"]);
+        assert_eq!(
+            listed(&format!(r#"{{"reopenableIn":"{OTHER}"}}"#)),
+            ["a.example", "p.example"]
+        );
+        assert_eq!(
+            listed(&format!(r#"{{"reopenableIn":"{OTHER}","limit":1}}"#)),
+            ["a.example"]
+        );
+
+        call(
+            &core,
+            "favicons.put",
+            r#"{"url":"https://example.com/","dataURL":"data:image/png;base64,AAAA"}"#,
+        );
+        call(
+            &core,
+            "archive.add",
+            &format!(r#"{{"space":"{SPACE}","tabs":["{FIRST}"]}}"#),
+        );
+        let state = call(
+            &core,
+            "archive.state",
+            &format!(r#"{{"space":"{SPACE}","window":7}}"#),
+        );
+        assert!(
+            state.starts_with(&format!(
+                r#"{{"event":"archivedTabs","tabs":[{{"id":"{FIRST}","url":"https://www.example.com/{FIRST}","title":"T","archivedAt":"#
+            )),
+            "{state}"
+        );
+        assert!(
+            state.ends_with(r#"],"favicons":{"example.com":"data:image/png;base64,AAAA"}}"#),
+            "{state}"
+        );
+        let again = call(
+            &core,
+            "archive.state",
+            &format!(r#"{{"space":"{SPACE}","window":7}}"#),
+        );
+        assert!(
+            again.ends_with(r#""favicons":{}}"#),
+            "an icon goes once per window: {again}"
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

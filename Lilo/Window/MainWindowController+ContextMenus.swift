@@ -656,7 +656,7 @@ extension MainWindowController {
             clear.action = nil
         }
         let restore = menu.addItem("Restore Closed Tab".localized, icon: .restoreClosedTab) { _ = self.restoreClosedTabStateFirst() }
-        if context.recentlyClosed.recentEntries.isEmpty { restore.action = nil }
+        if reopenableClosedEntries(limit: 1).isEmpty { restore.action = nil }
         if context.settingsStore?.agentsSpaceIds.contains(targetSpaceId) == true, !context.agentControl.sessions.isEmpty {
             menu.addItem(.separator())
             menu.addItem("Stop Agents".localized, icon: .stopAgents) { self.context.agentControl.stopAll() }
@@ -686,19 +686,14 @@ extension MainWindowController {
 
     /// Closes `closing` behind one undo toast, asking once for all of its running terminals.
     func closeTabsAsOne(_ closing: [Tab], spaceId: UUID) {
-        let itemById = Dictionary(
-            tabManager.sidebarTreeItems(forSpace: spaceId).map { ($0.itemId, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
         let closeAll = { [weak self] in
             guard let self else { return }
-            let newestBefore = context.recentlyClosed.recentEntries.first?.id ?? 0
+            let newestBefore = profileContext?.history.closedEntries().first?.id ?? 0
             for tab in closing {
-                recordClosedTabForRestore(id: tab.id, sidebarItemById: itemById)
-                closeTabStateFirst(id: tab.id, undoable: false)
+                closeTabStateFirst(id: tab.id, undoable: false, records: true)
             }
             // A conversation's pages close with it, each its own entry: Undo restores every one.
-            let recordedCount = context.recentlyClosed.recentEntries.prefix { $0.id > newestBefore }.count
+            let recordedCount = profileContext?.history.closedEntries().prefix { $0.id > newestBefore }.count ?? 0
             if recordedCount > 0 {
                 bridgeRouter.send(event: "tabClosedUndoable", data: ["title": "", "count": recordedCount])
             }

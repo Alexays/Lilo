@@ -31,7 +31,7 @@ extension MainWindowController {
         context.engineFactory.sessionsContextProvider = { [weak context] registry in
             guard let context, let window = context.windows.window(showingProfileOf: registry) else { return nil }
             return SessionsContext(
-                recentlyClosed: context.recentlyClosed.recentEntries.filter(window.isVisibleToExtensions),
+                recentlyClosed: window.profileContext?.history.closedEntries().filter(window.isVisibleToExtensions) ?? [],
                 restore: { [weak window] index in window?.restoreClosedTabForExtension(at: index) }
             )
         }

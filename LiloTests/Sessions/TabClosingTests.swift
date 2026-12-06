@@ -209,6 +209,6 @@ final class TabClosingTests: XCTestCase {
         try window.applyBrowserCommand(.setPinned(spaceId: space.id, tabId: tab.id, isPinned: false))
 
         XCTAssertEqual(sidebarItem(window, space, tab.id)?.section, .unpinned)
-        XCTAssertTrue(window.context.recentlyClosed.recentEntries.isEmpty)
+        XCTAssertEqual(window.profileContext?.history.closedEntries().isEmpty, true)
     }
 }

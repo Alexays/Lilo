@@ -42,6 +42,12 @@ final class TabArchiveTests: XCTestCase {
         }
     }
 
+    private func archivedURLs(_ window: MainWindowController, _ space: Space) -> [String] {
+        let list = try? window.context.browserState.core(space.id)?.handle("archive.list", ["space": space.id.uuidString])
+        let rows = list.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [[String: Any]] } ?? []
+        return rows.compactMap { ($0["tab"] as? [String: Any])?["url"] as? String }
+    }
+
     func testAnUnpinnedTabLeftAloneLongerThanItsSpaceDelayIsArchived() throws {
         let (window, space) = try makeWindow()
         let active = try openTab(window, "https://active.example/", activate: true)
@@ -53,8 +59,7 @@ final class TabArchiveTests: XCTestCase {
         window.context.archiveIdleTabs(now: Date().addingTimeInterval(13 * hour))
         XCTAssertFalse(openTabIds(window).contains(idle.id))
         XCTAssertTrue(openTabIds(window).contains(active.id), "the tab on screen stays")
-        XCTAssertEqual(window.context.tabArchive.entries.map(\.url.absoluteString), ["https://idle.example/"])
-        XCTAssertEqual(window.archivedTabSummaries().compactMap { $0["url"] as? String }, ["https://idle.example/"])
+        XCTAssertEqual(archivedURLs(window, space), ["https://idle.example/"])
 
         try window.context.spaceManager!.updateSpace(id: space.id) { $0.archiveAfterHours = 168 }
         let weekly = try openTab(window, "https://weekly.example/")
@@ -84,7 +89,7 @@ final class TabArchiveTests: XCTestCase {
 
         window.context.archiveIdleTabs(now: Date().addingTimeInterval(30 * 24 * hour))
         XCTAssertTrue(Set(kept).isSubset(of: openTabIds(window)))
-        XCTAssertTrue(window.context.tabArchive.entries.isEmpty)
+        XCTAssertTrue(archivedURLs(window, space).isEmpty)
 
         window.context.browserState.displayedTabIds.remove(shown.id)
         try window.context.spaceManager!.updateSpace(id: space.id) { $0.archiveAfterHours = 0 }
@@ -100,26 +105,24 @@ final class TabArchiveTests: XCTestCase {
         window.context.archiveIdleTabs(now: Date().addingTimeInterval(13 * hour))
 
         XCTAssertFalse(openTabIds(window).contains(idle.id))
-        XCTAssertEqual(window.context.tabArchive.entries.map(\.spaceId), [space.id])
-        let file = URL(fileURLWithPath: window.context.appSupportDirectory).appendingPathComponent("ArchivedTabs.json")
-        let written = await pollUntil(timeout: 5) { (try? Data(contentsOf: file)) != nil }
-        XCTAssertTrue(written)
-        let onDisk = try JSONDecoder().decode([TabArchive.Entry].self, from: Data(contentsOf: file))
-        XCTAssertTrue(onDisk.isEmpty)
+        XCTAssertEqual(archivedURLs(window, space), ["https://secret.example/"])
+        let pool = try XCTUnwrap(window.profileContext?.pool)
+        let log = (try? Data(contentsOf: URL(filePath: pool.path).deletingLastPathComponent().appending(path: "tabs.log"))) ?? Data()
+        XCTAssertNil(log.range(of: Data("secret.example".utf8)), "a private space never reaches the log")
     }
 
     func testReopeningAnArchivedTabPutsItBackInTheUnpinnedListAndShowsIt() throws {
         let (window, space) = try makeWindow()
         _ = try openTab(window, "https://active.example/", activate: true)
         _ = try openTab(window, "https://idle.example/")
-        window.context.archiveIdleTabs(now: Date().addingTimeInterval(13 * hour))
-        let entry = try XCTUnwrap(window.context.tabArchive.entries.first)
+        let archived = window.context.archiveIdleTabs(now: Date().addingTimeInterval(13 * hour))
+        XCTAssertEqual(archived.map(\.url?.absoluteString), ["https://idle.example/"])
 
-        window.restoreArchivedTabs([entry.id])
+        window.restoreArchivedTabs(archived.map(\.id))
 
         XCTAssertEqual(unpinnedURLs(window, space), ["https://active.example/", "https://idle.example/"])
         XCTAssertEqual(window.tabManager.activeTab?.url?.absoluteString, "https://idle.example/")
-        XCTAssertTrue(window.context.tabArchive.entries.isEmpty)
+        XCTAssertTrue(archivedURLs(window, space).isEmpty)
     }
 
     func testClearArchivesTheUnpinnedTabsAndUndoPutsThemBackInOrder() throws {
@@ -142,11 +145,11 @@ final class TabArchiveTests: XCTestCase {
         let ids = try XCTUnwrap(toast["archivedIds"] as? [String])
         XCTAssertEqual(ids.count, 3)
 
-        window.restoreArchivedTabs(Set(ids.compactMap(UUID.init(uuidString:))))
+        window.restoreArchivedTabs(ids.compactMap(UUID.init(uuidString:)))
 
         XCTAssertEqual(unpinnedURLs(window, space), ordered)
         XCTAssertEqual(window.tabManager.activeTab?.url?.absoluteString, "https://a.example/", "an undo shows nothing new")
-        XCTAssertTrue(window.context.tabArchive.entries.isEmpty)
+        XCTAssertTrue(archivedURLs(window, space).isEmpty)
     }
 
     func testClearKeepsPlayingCallingAndAgentTabs() throws {
@@ -178,54 +181,28 @@ final class TabArchiveTests: XCTestCase {
         XCTAssertEqual(unpinnedURLs(window, space), ["https://call.example/", "https://active.example/"])
     }
 
-    func testTheArchiveOutlivesTheLaunchForThirtyDays() async throws {
+    func testTheArchiveFileMovesIntoItsProfilesCoreOnceThenGoes() throws {
         let (window, space) = try makeWindow()
-        let context = window.context
-        let file = URL(fileURLWithPath: context.appSupportDirectory).appendingPathComponent("ArchivedTabs.json")
-        let old = TabArchive.Entry(spaceId: space.id, url: URL(string: "https://old.example/")!, title: "Old", archivedAt: Date().addingTimeInterval(-31 * 24 * hour))
-        let recent = TabArchive.Entry(spaceId: space.id, url: URL(string: "https://recent.example/")!, title: "Recent")
-        try JSONEncoder().encode([old, recent]).write(to: file)
+        let file = URL(fileURLWithPath: window.context.appSupportDirectory).appendingPathComponent("ArchivedTabs.json")
+        let elsewhere = UUID()
+        func entry(_ spaceId: UUID, _ url: String) -> [String: Any] {
+            ["id": UUID().uuidString, "spaceId": spaceId.uuidString, "url": url, "title": "T", "archivedAt": Date().timeIntervalSinceReferenceDate]
+        }
+        let mine = entry(space.id, "https://recent.example/")
+        try JSONSerialization.data(withJSONObject: [mine, entry(elsewhere, "https://other.example/"), entry(UUID(), "https://gone.example/")])
+            .write(to: file)
+        let core = try XCTUnwrap(window.profileContext?.history)
 
-        context.restoreTabArchive(BrowserContext.readTabArchive(appSupportDirectory: context.appSupportDirectory))
+        core.moveInArchive(from: file, spaces: [space.id], known: [space.id, elsewhere])
 
-        XCTAssertEqual(context.tabArchive.entries.map(\.title), ["Recent"])
-        let onDisk = { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([TabArchive.Entry].self, from: $0) } }
-        let rewritten = await pollUntil(timeout: 5) { onDisk()?.map(\.title) == ["Recent"] }
-        XCTAssertTrue(rewritten, "the file follows the archive")
+        XCTAssertEqual(archivedURLs(window, space), ["https://recent.example/"])
+        let left = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
+        XCTAssertEqual(left.compactMap { $0["url"] as? String }, ["https://other.example/"], "another profile's tabs wait for it")
 
-        window.clearArchivedTabs()
-        let cleared = await pollUntil(timeout: 5) { onDisk()?.isEmpty == true }
-        XCTAssertTrue(cleared)
-    }
-
-    func testRestoringAnUnchangedArchiveLeavesTheFileAlone() throws {
-        let (window, space) = try makeWindow()
-        let context = window.context
-        let file = URL(fileURLWithPath: context.appSupportDirectory).appendingPathComponent("ArchivedTabs.json")
-        let entry = TabArchive.Entry(spaceId: space.id, url: URL(string: "https://recent.example/")!, title: "Recent")
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .prettyPrinted
-        let saved = try encoder.encode([entry])
-        try saved.write(to: file)
-
-        context.restoreTabArchive(BrowserContext.readTabArchive(appSupportDirectory: context.appSupportDirectory))
-        context.isTerminating = true
-        defer { context.isTerminating = false }
-        context.writeTabArchive()
-
-        XCTAssertEqual(context.tabArchive.entries, [entry])
-        XCTAssertEqual(try Data(contentsOf: file), saved)
-    }
-
-    func testAnUnreadableArchiveIsSetAsideNotOverwritten() throws {
-        let directory = browserContext.context.appSupportDirectory
-        let file = URL(fileURLWithPath: directory).appendingPathComponent("ArchivedTabs.json")
-        try Data("not json".utf8).write(to: file)
-
-        XCTAssertEqual(BrowserContext.readTabArchive(appSupportDirectory: directory), [])
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-        XCTAssertEqual(try Data(contentsOf: file.appendingPathExtension("corrupt")), Data("not json".utf8))
+        try JSONSerialization.data(withJSONObject: [mine]).write(to: file)
+        core.moveInArchive(from: file, spaces: [space.id], known: [space.id, elsewhere])
+        XCTAssertEqual(archivedURLs(window, space), ["https://recent.example/"], "a repeated move adds nothing")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "the file goes once no tab is left")
     }
 
     func testTheArchiveDelayIsSavedWithTheSpace() async throws {
@@ -276,7 +253,7 @@ final class TabArchiveTests: XCTestCase {
         XCTAssertNil(window.tabManager.activeTabId)
         XCTAssertNil(window.context.browserState.sidebar(of: space.id, window: window.coreWindowNumber)?.active)
         XCTAssertFalse(unpinnedURLs(window, space).contains("https://idle.example/"))
-        XCTAssertTrue(window.launchArchived.contains { $0.url.absoluteString == "https://idle.example/" })
+        XCTAssertTrue(window.launchArchived.contains { $0.url?.absoluteString == "https://idle.example/" })
         XCTAssertFalse(openTabIds(window).contains(idle.id))
         XCTAssertTrue(openTabIds(window).contains(pinned.id))
     }
@@ -290,7 +267,7 @@ final class TabArchiveTests: XCTestCase {
         window.settleLaunchSpace(now: Date().addingTimeInterval(13 * hour))
 
         XCTAssertEqual(window.tabManager.activeTabId, active.id)
-        XCTAssertEqual(window.launchArchived.map(\.url.absoluteString), ["https://idle.example/"])
+        XCTAssertEqual(window.launchArchived.map(\.url?.absoluteString), ["https://idle.example/"])
         XCTAssertFalse(openTabIds(window).contains(idle.id))
     }
 }

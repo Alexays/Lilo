@@ -31,9 +31,12 @@ final class ProfileContext {
         self.profileId = profileId
         pool = try dbManager.pool(for: profileId)
         // Beside the profile database, whose history and bookmark tables its first open moves in.
-        history = try LiloCore(
-            directory: URL(filePath: pool.path).deletingLastPathComponent(), legacy: pool,
-            spaces: (try? dbManager.globalPool.read { try Space.filter(Space.Columns.profileId == profileId.uuidString).fetchAll($0) }) ?? []
+        let spaces = (try? dbManager.globalPool.read { try Space.fetchAll($0) }) ?? []
+        let own = spaces.filter { $0.profileId == profileId }
+        history = try LiloCore(directory: URL(filePath: pool.path).deletingLastPathComponent(), legacy: pool, spaces: own)
+        history.moveInArchive(
+            from: URL(fileURLWithPath: dbManager.appSupportDirectory).appendingPathComponent("ArchivedTabs.json"),
+            spaces: Set(own.filter { !$0.isPrivate }.map(\.id)), known: Set(spaces.map(\.id))
         )
         bookmarkSpotlight = BookmarkSpotlightIndexer(core: history, profileId: profileId)
         downloads = DownloadStore(dbPool: pool, profileId: profileId)

@@ -7,13 +7,12 @@ final class SessionsBridgeHandlerTests: XCTestCase {
         try XCTUnwrap(BridgeMessage(dictionary: ["action": action, "payload": payload]))
     }
 
-    /// A stack holding closed pages of `urls`, the first the newest.
-    private func stack(_ urls: [String]) -> RecentlyClosedStack {
-        var stack = RecentlyClosedStack()
-        for url in urls.reversed() {
-            stack.push(.page(URL(string: url)!), spaceId: UUID(), parentFolderId: nil, section: nil, sortOrder: nil)
+    /// Closed pages of `urls` as lilo-core lists them, the first the newest.
+    private func entries(_ urls: [String], title: String = "") -> [ClosedEntry] {
+        urls.enumerated().compactMap { index, url in
+            ClosedEntry(["id": urls.count - index, "closedAt": 1_700_000_000_000.0,
+                         "tabs": [["spaceId": UUID().uuidString, "tab": ["id": UUID().uuidString, "url": url, "title": title]]]])
         }
-        return stack
     }
 
     private func sessionIds(_ result: Any?) -> [String] {
@@ -21,7 +20,7 @@ final class SessionsBridgeHandlerTests: XCTestCase {
     }
 
     func test_getRecentlyClosed_maps_urls_to_sessions_newest_first() async throws {
-        let entries = stack(["https://a.example/x", "https://b.example/y"]).recentEntries
+        let entries = entries(["https://a.example/x", "https://b.example/y"])
         let handler = SessionsBridgeHandler(contextProvider: { _ in
             SessionsContext(recentlyClosed: entries, restore: { _ in })
         })
@@ -37,10 +36,9 @@ final class SessionsBridgeHandlerTests: XCTestCase {
     }
 
     func test_getRecentlyClosed_names_a_page_by_its_title() async throws {
-        var closed = RecentlyClosedStack()
-        closed.push(.page(URL(string: "https://a.example/x")!, title: "Example page"), spaceId: UUID(), parentFolderId: nil, section: nil, sortOrder: nil)
+        let closed = entries(["https://a.example/x"], title: "Example page")
         let handler = SessionsBridgeHandler(contextProvider: { _ in
-            SessionsContext(recentlyClosed: closed.recentEntries, restore: { _ in })
+            SessionsContext(recentlyClosed: closed, restore: { _ in })
         })
 
         let result = await handler.handle(try message("sessions.getRecentlyClosed"))
@@ -49,7 +47,7 @@ final class SessionsBridgeHandlerTests: XCTestCase {
     }
 
     func test_getRecentlyClosed_honors_maxResults() async throws {
-        let entries = stack((0..<5).map { "https://example.com/\($0)" }).recentEntries
+        let entries = entries((0..<5).map { "https://example.com/\($0)" })
         let handler = SessionsBridgeHandler(contextProvider: { _ in
             SessionsContext(recentlyClosed: entries, restore: { _ in })
         })
@@ -57,41 +55,9 @@ final class SessionsBridgeHandlerTests: XCTestCase {
         XCTAssertEqual((result as? [[String: Any]])?.count, 2)
     }
 
-    /// A session id names its tab whatever closes or reopens after it, so a restore never reopens another tab.
-    func test_sessionIds_survive_later_closes_and_restores() async throws {
-        var closed = stack(["https://a.example/", "https://b.example/"])
-        let handler = SessionsBridgeHandler(contextProvider: { _ in
-            SessionsContext(recentlyClosed: closed.recentEntries, restore: { _ in })
-        })
-        let before = sessionIds(await handler.handle(try message("sessions.getRecentlyClosed")))
-
-        closed.push(.page(URL(string: "https://c.example/")!), spaceId: UUID(), parentFolderId: nil, section: nil, sortOrder: nil)
-        let afterClose = sessionIds(await handler.handle(try message("sessions.getRecentlyClosed")))
-        _ = closed.pop()
-        _ = closed.pop()
-        let afterRestore = sessionIds(await handler.handle(try message("sessions.getRecentlyClosed")))
-
-        XCTAssertEqual(Array(afterClose.dropFirst()), before)
-        XCTAssertFalse(before.contains(afterClose[0]))
-        XCTAssertEqual(afterRestore, [before[1]])
-    }
-
-    /// Entries saved by an earlier launch carry no id, and get ids no entry of this launch has.
-    func test_restoredEntries_get_their_own_ids() throws {
-        var closed = stack(["https://a.example/"])
-        let saved = try JSONEncoder().encode([RecentlyClosedStack.Entry(
-            content: .terminal(.init(cwd: "/tmp")), spaceId: UUID(), parentFolderId: nil, section: nil, sortOrder: nil
-        )])
-        XCTAssertFalse(String(decoding: saved, as: UTF8.self).contains("\"id\""))
-
-        closed.restoreOlder(try JSONDecoder().decode([RecentlyClosedStack.Entry].self, from: saved))
-
-        XCTAssertEqual(Set(closed.recentEntries.map(\.id)).count, 2)
-    }
-
     func test_restore_without_sessionId_reopens_the_newest() async throws {
         var restored: [Int] = []
-        let entries = stack(["https://a.example/x"]).recentEntries
+        let entries = entries(["https://a.example/x"])
         let handler = SessionsBridgeHandler(contextProvider: { _ in
             SessionsContext(recentlyClosed: entries, restore: { restored.append($0) })
         })
@@ -101,7 +67,7 @@ final class SessionsBridgeHandlerTests: XCTestCase {
 
     func test_restore_honors_sessionId() async throws {
         var restored: [Int] = []
-        let entries = stack(["https://a.example/x", "https://b.example/y"]).recentEntries
+        let entries = entries(["https://a.example/x", "https://b.example/y"])
         let handler = SessionsBridgeHandler(contextProvider: { _ in
             SessionsContext(recentlyClosed: entries, restore: { restored.append($0) })
         })
@@ -120,7 +86,7 @@ final class SessionsBridgeHandlerTests: XCTestCase {
         XCTAssertNotNil(result as? BridgeError)
     }
 
-    /// A page closed or reopened fires `sessions.onChanged` for the extensions of its space's profile only; a terminal never does.
+    /// A page closed or reopened fires `sessions.onChanged` for the extensions of its space's profile only.
     func test_onChanged_fires_for_the_profile_of_a_closed_page() async throws {
         let browserContext = try await TemporaryBrowserContext()
         defer { browserContext.tearDown() }
@@ -145,10 +111,11 @@ final class SessionsBridgeHandlerTests: XCTestCase {
         }
         let space = try context.spaceManager!.createSpace(name: "S", profileId: profileIds[0])
 
-        context.recentlyClosed.push(.page(URL(string: "https://example.com")!), spaceId: space.id, parentFolderId: nil, section: nil, sortOrder: nil)
-        context.recentlyClosed.push(.terminal(.init(cwd: "/tmp")), spaceId: space.id, parentFolderId: nil, section: nil, sortOrder: nil)
-        _ = context.recentlyClosed.pop()
-        _ = context.recentlyClosed.pop()
+        let window = makeTestWindow(context, showing: space.id)
+        _ = window.createTabStateFirst(url: URL(string: "https://example.com/a"))
+        let page = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://example.com/b")))
+        window.closeTabStateFirst(id: page.id, askingPage: false)
+        window.restoreClosedTabStateFirst()
 
         XCTAssertEqual(events(0), ["onChanged", "onChanged"])
         XCTAssertEqual(events(1), [])

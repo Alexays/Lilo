@@ -35,6 +35,8 @@ final class BrowserStateStore {
     private var spaces: [UUID: SpaceSnapshot] = [:]
     /// Bumped by each command that changed a space's tabs or folders: what caches of its tab order key on.
     var structureVersions: [UUID: UInt64] = [:]
+    /// The back/forward list of each closed page lilo-core keeps in the recently closed, until it forgets the tab.
+    var closedInteractionStates: [UUID: Any] = [:]
 
     func structureVersion(of spaceId: UUID) -> UInt64 { structureVersions[spaceId] ?? 0 }
     /// The lilo-core keeping a space's tabs: its profile's, private spaces included. Nil while the profile is not loaded.
@@ -180,7 +182,11 @@ final class BrowserStateStore {
                 return false
             }())
         default:
-            let (action, payload) = Self.action(for: command, window: window)
+            var (action, payload) = Self.action(for: command, window: window)
+            // A terminal's branch is runtime state its recently closed record keeps.
+            if case let .closeTab(_, tabId, _) = command, case let branch = runtimeOverlay.applied(to: Tab(id: tabId)).gitBranch, !branch.isEmpty {
+                payload["fields"] = ["gitBranch": branch]
+            }
             changes = try core.tabs(action, payload)
         }
         forget(changes.forget)
@@ -218,8 +224,8 @@ final class BrowserStateStore {
             return ("tabs.create", ["space": spaceId.uuidString, "window": window, "activate": activate, "tab": tab.coreFields])
         case let .activateTab(spaceId, tabId):
             return ("tabs.activate", ["window": window, "space": spaceId.uuidString, "tab": tabId.uuidString])
-        case let .closeTab(_, tabId):
-            return ("tabs.close", ["tab": tabId.uuidString, "record": true])
+        case let .closeTab(_, tabId, records):
+            return ("tabs.close", ["tab": tabId.uuidString, "record": records])
         case let .setPinned(_, tabId, isPinned):
             return ("tabs.pin", ["tab": tabId.uuidString, "pinned": isPinned])
         case let .setBookmarked(_, tabId, isBookmarked):
@@ -275,6 +281,12 @@ final class BrowserStateStore {
                                           "parentFolderId": parentFolderId?.uuidString ?? NSNull()]
             insert(position, into: &payload)
             return ("tabs.move", payload)
+        case let .reopenClosed(spaceId, entry):
+            return ("closed.reopen", ["entry": entry, "window": window, "fallbackSpace": spaceId.uuidString])
+        case let .archiveTabs(spaceId, tabIds, keepsIndex):
+            return ("archive.add", ["space": spaceId.uuidString, "tabs": tabIds.map(\.uuidString), "keepIndex": keepsIndex])
+        case let .restoreArchivedTabs(_, ids):
+            return ("archive.restore", ["ids": ids.map(\.uuidString)])
         case .moveTabToSpace, .moveFolderToSpace:
             preconditionFailure("a move to another space runs in two cores")
         }
@@ -313,6 +325,7 @@ final class BrowserStateStore {
             }
             if changed { spaces[spaceId] = snapshot }
         }
+        for id in ids { closedInteractionStates.removeValue(forKey: id) }
         ids.forEach(runtimeOverlay.removeRuntimeState(for:))
     }
 

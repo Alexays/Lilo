@@ -267,7 +267,6 @@ final class SessionRestorePreloadTests: XCTestCase {
         _ = try XCTUnwrap(host.ensureView(for: terminal))
         try window.applyBrowserCommand(.setPinned(spaceId: space.id, tabId: terminal.id, isPinned: true))
 
-        XCTAssertFalse(window.recordClosedTabForRestore(id: terminal.id))
         host.forget(terminal.id)
         // A quit's save waits for the queued ones.
         host.saveSnapshots(visible: true)

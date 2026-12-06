@@ -38,7 +38,8 @@ enum SidebarInsertPosition: Sendable, Equatable {
 enum BrowserCommand: Sendable {
     case createTab(spaceId: UUID, tab: Tab, activate: Bool)
     case activateTab(spaceId: UUID, tabId: UUID)
-    case closeTab(spaceId: UUID, tabId: UUID)
+    /// A regular tab leaves the tree, for the recently closed when `records`.
+    case closeTab(spaceId: UUID, tabId: UUID, records: Bool = true)
     case setPinned(spaceId: UUID, tabId: UUID, isPinned: Bool)
     case setNeverSleep(spaceId: UUID, tabId: UUID, neverSleep: Bool)
     case setBookmarked(spaceId: UUID, tabId: UUID, isBookmarked: Bool)
@@ -76,20 +77,26 @@ enum BrowserCommand: Sendable {
         section: TabTreeItem.Section,
         insert: SidebarInsertPosition
     )
+    /// Puts a recently closed entry back, shown in the window when a regular tab; `spaceId` is where tabs of a space gone go.
+    case reopenClosed(spaceId: UUID, entry: Int)
+    /// Takes top-level unpinned web tabs to the archive; `keepsIndex` remembers where, for an undo.
+    case archiveTabs(spaceId: UUID, tabIds: [UUID], keepsIndex: Bool)
+    case restoreArchivedTabs(spaceId: UUID, ids: [UUID])
 }
 
 extension BrowserCommand {
     /// The space the command runs in: a move's source.
     var spaceId: UUID {
         switch self {
-        case let .createTab(spaceId, _, _), let .activateTab(spaceId, _), let .closeTab(spaceId, _), let .setPinned(spaceId, _, _),
+        case let .createTab(spaceId, _, _), let .activateTab(spaceId, _), let .closeTab(spaceId, _, _), let .setPinned(spaceId, _, _),
              let .setNeverSleep(spaceId, _, _), let .setBookmarked(spaceId, _, _), let .setTabHomeURL(spaceId, _, _),
              let .renameTab(spaceId, _, _), let .createFolder(spaceId, _, _, _), let .updateFolder(spaceId, _, _, _, _),
              let .setFolderCollapsed(spaceId, _, _), let .setFolderLock(spaceId, _, _), let .setFolderAllowsBiometrics(spaceId, _, _),
              let .setFolderUnlocked(spaceId, _, _), let .deleteFolder(spaceId, _), let .deleteFolderWithTabs(spaceId, _),
              let .moveTabToBookmarked(spaceId, _, _), let .groupTabs(spaceId, _, _), let .splitTabs(spaceId, _, _, _, _),
              let .replaceSplitPane(spaceId, _, _), let .unsplitTab(spaceId, _), let .setSplitLayout(spaceId, _, _),
-             let .importSidebarNodes(spaceId, _, _), let .moveSidebarItem(spaceId, _, _, _, _, _):
+             let .importSidebarNodes(spaceId, _, _), let .moveSidebarItem(spaceId, _, _, _, _, _), let .reopenClosed(spaceId, _),
+             let .archiveTabs(spaceId, _, _), let .restoreArchivedTabs(spaceId, _):
             spaceId
         case let .moveTabToSpace(_, sourceSpaceId, _, _), let .moveFolderToSpace(_, sourceSpaceId, _, _):
             sourceSpaceId
@@ -99,7 +106,8 @@ extension BrowserCommand {
     /// Whether the command can add, change or remove a folder.
     var changesFolders: Bool {
         switch self {
-        case .createTab, .activateTab, .closeTab, .setPinned, .setNeverSleep, .setBookmarked, .setTabHomeURL, .renameTab:
+        case .createTab, .activateTab, .closeTab, .setPinned, .setNeverSleep, .setBookmarked, .setTabHomeURL, .renameTab, .archiveTabs,
+             .restoreArchivedTabs:
             false
         default:
             true

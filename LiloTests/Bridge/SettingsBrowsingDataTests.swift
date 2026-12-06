@@ -89,13 +89,14 @@ final class SettingsBrowsingDataTests: XCTestCase {
         let otherSpace = try context.spaceManager!.createSpace(name: "O", profileId: try context.profileManager!.createProfile(name: "O").id)
         let window = makeTestWindow(context, showing: space.id)
         window.setupBridgeLate()
-        let terminal = RecentlyClosedStack.Entry.Content.terminal(.init(cwd: "/"))
-        for (content, spaceId) in [
-            (.page(URL(string: "https://cleared.example/")!), space.id),
-            (terminal, space.id),
-            (.page(URL(string: "https://other-profile.example/")!), otherSpace.id)
-        ] as [(RecentlyClosedStack.Entry.Content, UUID)] {
-            context.recentlyClosed.push(content, spaceId: spaceId, parentFolderId: nil, section: nil, sortOrder: nil)
+        let core = try XCTUnwrap(context.browserState.core(space.id))
+        let otherCore = try XCTUnwrap(context.browserState.core(otherSpace.id))
+        for (core, spaceId, tab) in [
+            (core, space.id, ["url": "https://cleared.example/"]),
+            (core, space.id, ["kind": "terminal", "cwd": "/"]),
+            (otherCore, otherSpace.id, ["url": "https://other-profile.example/"])
+        ] {
+            try core.tabs("closed.push", ["space": spaceId.uuidString, "tab": tab.merging(["id": UUID().uuidString]) { $1 }])
         }
         let handler = try XCTUnwrap(window.bridgeRouter.handlers["clearBrowsingData"] as? SettingsBridgeHandler)
 
@@ -103,6 +104,7 @@ final class SettingsBrowsingDataTests: XCTestCase {
             "action": "clearBrowsingData", "payload": ["kinds": ["history"], "range": "hour"]
         ])))
 
-        XCTAssertEqual(context.recentlyClosed.recentEntries.map(\.content), [.page(URL(string: "https://other-profile.example/")!), terminal])
+        XCTAssertEqual(core.closedEntries().map { $0.tabs.first?.kind }, [.terminal])
+        XCTAssertEqual(otherCore.closedEntries().map { $0.tabs.first?.url?.absoluteString }, ["https://other-profile.example/"])
     }
 }

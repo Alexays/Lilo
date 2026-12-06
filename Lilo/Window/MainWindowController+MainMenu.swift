@@ -142,33 +142,37 @@ extension MainWindowController {
         }
     }
 
-    /// Whether a closed tab reopens from this window: never into another window's private Space.
-    private func isReopenableHere(_ entry: RecentlyClosedStack.Entry) -> Bool {
-        context.spaceManager?.space(with: entry.spaceId).map { !$0.isPrivate || $0.id == tabManager.currentSpaceId } ?? true
-    }
-
     func populateRecentlyClosedMenu(_ menu: NSMenu) {
         menu.removeAllItems()
-        let entries = context.recentlyClosed.recentEntries.filter(isReopenableHere)
+        let entries = reopenableClosedEntries()
         if entries.isEmpty { menu.addItem(withTitle: "No Closed Tabs".localized, action: nil, keyEquivalent: "") }
-        for (index, entry) in entries.enumerated() {
+        for entry in entries {
             let title: String
             let symbol: String
-            switch entry.content {
-            case .page(let url, _):
-                let path = url.path == "/" ? "" : url.path
-                title = url.host().map { $0 + path } ?? url.absoluteString
-                symbol = "globe"
-            case .terminal(let closed):
-                title = closed.title.isEmpty ? URL(fileURLWithPath: closed.cwd).lastPathComponent : closed.title
-                symbol = "terminal"
-            case .savedTab(let tab):
-                title = tab.customTitle ?? tab.title
-                symbol = tab.isBookmarked ? "bookmark" : "pin"
+            if let window = entry.window {
+                title = context.spaceManager?.space(with: window.spaceId)?.name ?? ""
+                symbol = "macwindow"
+            } else if let tab = entry.tabs.first {
+                switch tab.kind {
+                case _ where tab.isPinned || tab.isBookmarked:
+                    title = tab.customTitle ?? tab.title
+                    symbol = tab.isBookmarked ? "bookmark" : "pin"
+                case .terminal:
+                    title = tab.title.isEmpty ? URL(fileURLWithPath: tab.cwd ?? NSHomeDirectory()).lastPathComponent : tab.title
+                    symbol = "terminal"
+                case .web:
+                    let path = tab.url.map { $0.path == "/" ? "" : $0.path } ?? ""
+                    title = tab.url.map { url in url.host().map { $0 + path } ?? url.absoluteString } ?? tab.title
+                    symbol = "globe"
+                case .agent, .changes:
+                    title = tab.title
+                    symbol = "bubble.left"
+                }
+            } else {
+                continue
             }
             let item = menu.addItem(title.count > 60 ? String(title.prefix(59)) + "\u{2026}" : title) { [weak self] in
-                guard let self else { return }
-                _ = context.recentlyClosed.pop(at: index, where: isReopenableHere).flatMap(reopenClosedTab)
+                _ = self?.reopenClosed(entry)
             }
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }

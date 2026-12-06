@@ -563,8 +563,12 @@ extension MainWindowController {
             }
         }
         settingsHandler.onHistoryCleared = { [weak self] cutoff in
-            guard let self, let profileId = profileContext?.profileId else { return }
-            context.recentlyClosed.removePages(closedSince: cutoff) { spaceManager.space(with: $0)?.profileId == profileId }
+            guard let self, let core = profileContext?.history else { return }
+            var payload: [String: Any] = ["allSpaces": true]
+            payload["since"] = cutoff.map { Int64($0.timeIntervalSince1970 * 1000) }
+            if (try? core.tabs("closed.removePages", payload))?.closed == true, let spaceId = tabManager.currentSpaceId {
+                context.recentlyClosedChanged(inSpace: spaceId)
+            }
         }
         settingsHandler.onZoomLevelReset = { [weak self] host in
             guard let self, let engine = tabManager.activeEngineTab,

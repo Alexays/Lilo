@@ -7,13 +7,13 @@ import WebKit
 @MainActor
 struct SessionsContext {
     /// The closed tabs the window's extensions may see, pages outside private spaces, newest first.
-    let recentlyClosed: [RecentlyClosedStack.Entry]
+    let recentlyClosed: [ClosedEntry]
     /// Reopens the closed tab at this index of `recentlyClosed`.
     let restore: (Int) -> Void
 }
 
-/// `chrome.sessions` over the window's recently-closed-tab stack. A session id is the stack entry's id, which stays while the
-/// entry does; there is no cross-device sync, so `getDevices` returns an empty list in JS.
+/// `chrome.sessions` over the profile's recently closed. A session id is the entry's id, which stays while the entry does;
+/// there is no cross-device sync, so `getDevices` returns an empty list in JS.
 @MainActor
 final class SessionsBridgeHandler: GapHandler {
     let gapActions: Set<String> = [
@@ -60,29 +60,16 @@ final class SessionsBridgeHandler: GapHandler {
         }
     }
 
-    /// Fires `sessions.onChanged` to the listening extensions of each profile a closed page joined or left the stack of.
-    static func recentlyClosedChanged(from old: RecentlyClosedStack, to new: RecentlyClosedStack, in context: BrowserContext) {
-        let oldEntries = old.recentEntries, newEntries = new.recentEntries
-        let oldIds = Set(oldEntries.map(\.id)), newIds = Set(newEntries.map(\.id))
-        guard oldIds != newIds else { return }
-        var notified: Set<UUID> = []
-        for entry in oldEntries + newEntries where oldIds.contains(entry.id) != newIds.contains(entry.id) {
-            guard case .page = entry.content, let space = context.spaceManager?.space(with: entry.spaceId), !space.isPrivate,
-                  notified.insert(space.profileId).inserted,
-                  let registry = context.profileContexts.existingContext(for: space.profileId)?.extensions else { continue }
-            registry.emitGapEvent("sessions", "onChanged", args: [], requiredPermission: "sessions")
-        }
-    }
-
     /// Chrome's `Session` for a closed page, nil for any other entry.
-    private static func session(_ entry: RecentlyClosedStack.Entry, index: Int) -> [String: Any]? {
-        guard case .page(let url, let title) = entry.content else { return nil }
+    private static func session(_ entry: ClosedEntry, index: Int) -> [String: Any]? {
+        guard let page = entry.page, let url = page.url else { return nil }
+        let title = page.title
         return [
             "lastModified": Int(entry.closedAt.timeIntervalSince1970),
             "tab": [
                 "sessionId": String(entry.id),
                 "url": url.absoluteString,
-                "title": title.flatMap { $0.isEmpty ? nil : $0 } ?? url.host ?? url.absoluteString,
+                "title": title.isEmpty ? url.host ?? url.absoluteString : title,
                 "index": index,
                 "windowId": -1,
                 "pinned": false,

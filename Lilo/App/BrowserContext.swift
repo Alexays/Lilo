@@ -35,7 +35,6 @@ final class BrowserContext {
     private struct DatabaseBootstrap: Sendable {
         let dbManager: DatabaseManager
         let startupSnapshot: StartupSnapshot
-        let tabArchive: [TabArchive.Entry]
     }
 
     let browserState: BrowserStateStore
@@ -64,25 +63,10 @@ final class BrowserContext {
     let powerKeeper = PowerKeeper()
     /// Absent under tests, which would fill the menu bar.
     private var keepAwakeStatusItem: KeepAwakeStatusItem?
-    var recentlyClosed = RecentlyClosedStack() {
-        didSet {
-            saveClosedTerminals()
-            SessionsBridgeHandler.recentlyClosedChanged(from: oldValue, to: recentlyClosed, in: self)
-        }
-    }
-    var closedTerminalsSavePending = false
-    var tabArchive = TabArchive() {
-        didSet { saveTabArchive() }
-    }
-    var tabArchiveSavePending = false
-    /// What the archive file holds, so a save that would not change it writes nothing.
-    var savedTabArchive: [TabArchive.Entry]?
     var archiveSweepTimer: DispatchSourceTimer?
     /// Pairs each suspend of `archiveSweepTimer` with one resume: an unbalanced call traps.
     var archiveSweepSuspended = false
     var archiveSweepLastPass: Date?
-    /// The closed terminals last handed to the disk, so a change that leaves them alone writes nothing.
-    var savedClosedTerminals: [RecentlyClosedStack.Entry]?
     let profileContexts: ProfileContextCache
     let windows: WindowRegistry
     private(set) lazy var whatsNew = WhatsNewState()
@@ -396,7 +380,6 @@ final class BrowserContext {
         self.spaceManager = spaceManager
         spaceManager.loadSpaces(startupSnapshot.spaces)
         spaceManager.delegate = self
-        restoreTabArchive(bootstrap.tabArchive)
         // After the state above: the alert's modal loop runs queued work that reads it.
         reportMovedAsideDatabases()
         // Last: an agent may connect at once, and its calls need the profiles and spaces loaded above.
@@ -535,6 +518,14 @@ final class BrowserContext {
         let registry = adapter.profileId.flatMap { profileContexts.existingContext(for: $0)?.extensions }
         registry?.controller.didCloseTab(adapter, windowIsClosing: false)
         registry?.forgetTab(adapter.tabId)
+    }
+
+    /// Fires `sessions.onChanged` to the listening extensions of the profile whose recently closed changed in `spaceId`,
+    /// unless private.
+    func recentlyClosedChanged(inSpace spaceId: UUID) {
+        guard let space = spaceManager?.space(with: spaceId), !space.isPrivate,
+              let registry = profileContexts.existingContext(for: space.profileId)?.extensions else { return }
+        registry.emitGapEvent("sessions", "onChanged", args: [], requiredPermission: "sessions")
     }
 
     /// Opens a browser window on `spaceId`, cascaded from the active window unless a frame is given.
@@ -747,8 +738,7 @@ final class BrowserContext {
         )
         return DatabaseBootstrap(
             dbManager: dbManager,
-            startupSnapshot: startupSnapshot,
-            tabArchive: readTabArchive(appSupportDirectory: appSupportDirectory)
+            startupSnapshot: startupSnapshot
         )
     }
 
@@ -836,8 +826,6 @@ extension BrowserContext {
             discardEngine: showingWindows.isEmpty ? { [self] in discardEngine($0) } : nil,
             discardTabAdapter: discardTabAdapter
         )
-        recentlyClosed.removeAll(inSpace: space.id)
-        tabArchive.entries.removeAll { $0.spaceId == space.id }
         if space.isPrivate {
             profileManager?.releaseEphemeralDataStore(for: space.id)
             profileContexts.existingContext(for: space.profileId)?.history.dropFavicons(partition: space.id.uuidString)

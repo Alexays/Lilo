@@ -318,7 +318,10 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         isDetached = true
         if let context = owner?.context, !context.isTerminating, let url = engine.currentURL,
            ["http", "https", "file"].contains(url.scheme?.lowercased()) {
-            context.recentlyClosed.push(.page(url, title: engine.currentTitle), spaceId: spaceId, parentFolderId: nil, section: nil, sortOrder: nil)
+            let page: [String: Any] = ["id": UUID().uuidString, "url": url.absoluteString, "title": engine.currentTitle ?? ""]
+            if (try? context.browserState.core(spaceId)?.tabs("closed.push", ["space": spaceId.uuidString, "tab": page]))?.closed == true {
+                context.recentlyClosedChanged(inSpace: spaceId)
+            }
         }
         // Deferred so the caller's stack unwinds before releasing the WKWebView.
         let engine = engine

@@ -11,9 +11,7 @@ extension MainWindowController {
         if !ProcessInfo.isRunningUnderXCTest {
             let directory = URL(fileURLWithPath: BuildIdentity.appSupportDirectory).appendingPathComponent("Terminals", isDirectory: true)
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let isFirstWindow = host.snapshotDirectory == nil
             host.snapshotDirectory = directory
-            if isFirstWindow { context.restoreClosedTerminals() }
             // Screens of tabs not opened for a month, or closed while their Space was not loaded.
             DispatchQueue.global(qos: .utility).async {
                 let expiry = Date().addingTimeInterval(-30 * 24 * 3600)
@@ -173,11 +171,11 @@ extension MainWindowController {
 
     /// Opens a terminal tab in `cwd`, else where the tab in front is: the terminal's directory, the
     /// folder of a local file page, or the home folder. The shell runs `command` first when given.
-    /// A reopened terminal brings back the screen its closed tab kept and types its last program.
+    /// `resumeCommand` waits typed at its prompt.
     @discardableResult
     func createTerminalTab(
         activate: Bool = true, command: String? = nil, cwd: String? = nil,
-        resumeCommand: String? = nil, screenOf closedId: UUID? = nil
+        resumeCommand: String? = nil
     ) -> Tab? {
         guard context.settingsStore?.terminalEnabled != false, let spaceId = tabManager.currentSpaceId else { return nil }
         let cwd = cwd ?? tabManager.activeTab.flatMap { tab -> String? in
@@ -187,7 +185,6 @@ extension MainWindowController {
         } ?? NSHomeDirectory()
         let tab = Tab(title: command ?? Self.folderLabel(cwd), kind: .terminal, cwd: cwd, resumeCommand: resumeCommand)
         if let command { tabManager.terminalHost.setInitialCommand(command, for: tab.id) }
-        if let closedId { tabManager.terminalHost.adoptScreen(of: closedId, for: tab.id) }
         do {
             try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: activate))
             if activate { tabManager.activateTabRuntime(id: tab.id) }
@@ -244,25 +241,32 @@ extension MainWindowController {
         }
     }
 
-    /// Closed terminals newest first, numbered as `restoreClosedTerminal(at:)` counts them, for the
+    /// This profile's closed terminals newest first, numbered as `restoreClosedTerminal(at:)` counts them, for the
     /// command bar. Those of private Spaces other than the current one keep their number, unnamed.
     func closedTerminalSummaries() -> [[String: Any]] {
         var index = 0
-        return context.recentlyClosed.recentEntries.compactMap { entry -> [String: Any]? in
-            guard case .terminal(let closed) = entry.content else { return nil }
+        return closedTerminals().compactMap { entry, tab -> [String: Any]? in
             defer { index += 1 }
-            let space = context.spaceManager?.space(with: entry.spaceId)
-            guard space?.isPrivate != true || entry.spaceId == tabManager.currentSpaceId else { return nil }
+            let space = tab.spaceId.flatMap { context.spaceManager?.space(with: $0) }
+            guard space?.isPrivate != true || tab.spaceId == tabManager.currentSpaceId else { return nil }
+            let cwd = tab.cwd ?? NSHomeDirectory()
             return [
                 "index": index,
-                "title": closed.title,
-                "resumeCommand": closed.resumeCommand ?? "",
-                "gitBranch": closed.gitBranch,
-                "folder": Self.folderLabel(closed.cwd),
-                "closedAt": closed.closedAt.timeIntervalSince1970 * 1000,
-                "hasScreen": closed.screenId != nil,
+                "title": tab.title,
+                "resumeCommand": tab.resumeCommand ?? "",
+                "gitBranch": tab.gitBranch,
+                "folder": Self.folderLabel(cwd),
+                "closedAt": entry.closedAt.timeIntervalSince1970 * 1000,
+                "hasScreen": tabManager.terminalHost.hasScreen(tab.id),
                 "spaceName": space?.name ?? ""
             ]
+        }
+    }
+
+    /// The entries of this profile's recently closed that hold one terminal, newest first.
+    func closedTerminals() -> [(entry: ClosedEntry, tab: Tab)] {
+        (profileContext?.history.closedEntries() ?? []).compactMap { entry in
+            entry.tabs.count == 1 && entry.tabs[0].kind == .terminal ? (entry, entry.tabs[0]) : nil
         }
     }
 
@@ -511,57 +515,6 @@ extension MainWindowController {
 }
 
 extension BrowserContext {
-    private var closedTerminalsURL: URL? {
-        terminalHost.snapshotDirectory?.appendingPathComponent("closed.json")
-    }
-
-    /// Serial, so the writes land in the order they were made.
-    private static let closedTerminalsQueue = DispatchQueue(label: "fr.arouillard.lilo.closed-terminals", qos: .utility)
-
-    /// Closed terminals outside private Spaces outlive the launch; closed pages do not. One save per
-    /// main-thread turn, however many tabs closed in it.
-    func saveClosedTerminals() {
-        guard !closedTerminalsSavePending else { return }
-        closedTerminalsSavePending = true
-        DispatchQueue.main.async { [weak self] in self?.writeClosedTerminals() }
-    }
-
-    /// Writes the closed terminals off the main thread when they changed; at quit, waits for the disk.
-    func writeClosedTerminals() {
-        closedTerminalsSavePending = false
-        // Before the Spaces load, no entry passes the private-Space filter: the disk keeps what was read.
-        guard let url = closedTerminalsURL, spaceManager != nil else { return }
-        let terminals = Array(recentlyClosed.recentEntries.reversed().filter { entry in
-            guard case .terminal = entry.content else { return false }
-            return spaceManager?.space(with: entry.spaceId)?.isPrivate == false
-        })
-        if terminals != savedClosedTerminals {
-            savedClosedTerminals = terminals
-            Self.closedTerminalsQueue.async { try? JSONEncoder().encode(terminals).write(to: url, options: .atomic) }
-        }
-        // The process exits right after: a write still queued must land first.
-        if isTerminating { Self.closedTerminalsQueue.sync {} }
-    }
-
-    /// Their screens are purged after 30 days, and so are they. A file that no longer decodes is set aside as
-    /// `.corrupt`, so the next save cannot overwrite it.
-    func restoreClosedTerminals() {
-        guard let url = closedTerminalsURL, let data = try? Data(contentsOf: url) else { return }
-        let entries: [RecentlyClosedStack.Entry]
-        do { entries = try JSONDecoder().decode([RecentlyClosedStack.Entry].self, from: data) } catch {
-            Self.logger.error("closed terminals unreadable: \(error.localizedDescription, privacy: .public)")
-            let corrupt = url.appendingPathExtension("corrupt")
-            try? FileManager.default.removeItem(at: corrupt)
-            try? FileManager.default.moveItem(at: url, to: corrupt)
-            return
-        }
-        let expiry = Date().addingTimeInterval(-30 * 24 * 3600)
-        recentlyClosed.restoreOlder(entries.filter { entry in
-            guard case .terminal(let closed) = entry.content else { return false }
-            return closed.closedAt > expiry
-        })
-    }
-
     /// Sends every window its terminals when they changed and puts the number waiting for an answer
     /// on the Dock icon. One pass per main-thread turn, however many terminals changed in it.
     func terminalActivityChanged() {

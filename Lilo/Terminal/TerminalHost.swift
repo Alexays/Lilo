@@ -112,6 +112,8 @@ final class TerminalHost {
             prefetched.decode.wait()
             restored = prefetched.terminal
         } else {
+            // A reopened terminal starts below the screen its closed tab may still be saving.
+            if keptScreens.remove(tab.id) != nil { Self.screenQueue.sync {} }
             restored = Self.restoredTerminal(at: snapshotURL(tab.id), scrollbackBytes: appearance.scrollbackBytes)
         }
         let initialCommand = initialCommands.removeValue(forKey: tab.id)
@@ -317,14 +319,15 @@ final class TerminalHost {
         return true
     }
 
-    /// A reopened terminal starts below the screen its closed tab kept. Call before it is first shown.
-    func adoptScreen(of closedId: UUID, for id: UUID) {
-        keptScreens.remove(closedId)
-        restores[id] = nil
-        guard let from = snapshotURL(closedId), let to = snapshotURL(id) else { return }
-        // The closed tab's save may still be queued: the move must see the file it writes.
-        Self.screenQueue.sync {}
-        try? FileManager.default.moveItem(at: from, to: to)
+    /// Whether a closed terminal kept its screen, which it reopens below.
+    func hasScreen(_ id: UUID) -> Bool {
+        keptScreens.contains(id) || snapshotURL(id).map { FileManager.default.fileExists(atPath: $0.path) } == true
+    }
+
+    /// A closed terminal gone for good from the recently closed: its kept screen goes.
+    func dropScreen(_ id: UUID) {
+        keptScreens.remove(id)
+        forget(id)
     }
 
     /// Another app may have committed, stashed or discarded meanwhile: no shell event tells. Only

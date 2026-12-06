@@ -62,6 +62,37 @@ struct TabChanges: Decodable {
     }
 }
 
+/// A recently closed entry as lilo-core lists it: the tabs that left the tree with their last durable record, or a closed
+/// window's space and active tab.
+struct ClosedEntry {
+    let id: Int
+    let closedAt: Date
+    let tabs: [Tab]
+    let window: (spaceId: UUID, tabId: UUID?)?
+
+    init?(_ object: [String: Any]) {
+        guard let id = object["id"] as? Int else { return nil }
+        self.id = id
+        closedAt = Date(timeIntervalSince1970: (object["closedAt"] as? Double ?? 0) / 1000)
+        tabs = (object["tabs"] as? [[String: Any]] ?? []).compactMap { placed in
+            guard let spaceId = (placed["spaceId"] as? String).flatMap(UUID.init(uuidString:)), let fields = placed["tab"] as? [String: Any],
+                  var tab = Tab(core: fields, spaceId: spaceId, groupId: (placed["parentFolderId"] as? String).flatMap(UUID.init(uuidString:)))
+            else { return nil }
+            tab.gitBranch = fields["gitBranch"] as? String ?? ""
+            return tab
+        }
+        window = (object["window"] as? [String: Any]).flatMap { window in
+            (window["spaceId"] as? String).flatMap(UUID.init(uuidString:)).map { ($0, (window["tabId"] as? String).flatMap(UUID.init(uuidString:))) }
+        }
+    }
+
+    /// The space it reopens into.
+    var spaceId: UUID? { window?.spaceId ?? tabs.first?.spaceId }
+
+    /// A single page, the entry `chrome.sessions` lists.
+    var page: Tab? { tabs.count == 1 && tabs[0].kind == .web && !tabs[0].isPinned && !tabs[0].isBookmarked ? tabs[0] : nil }
+}
+
 /// A profile's history, bookmarks and favicons, kept by lilo-core in its directory. Every call is one `{"action","payload"}`
 /// JSON message, run on the caller's thread; visits are queued, so recording one never waits for a deletion's rebuild.
 @safe final class LiloCore: @unchecked Sendable {
@@ -173,6 +204,38 @@ struct TabChanges: Decodable {
         var changes = try JSONDecoder().decode(ChangedReply.self, from: reply).changed ?? TabChanges()
         changes.reply = reply
         return changes
+    }
+
+    /// The recently closed, newest first; `filter` takes lilo-core's `reopenableIn` and `limit`.
+    func closedEntries(_ filter: [String: Any] = [:]) -> [ClosedEntry] {
+        ((try? handle("closed.list", filter)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]] ?? [])
+            .compactMap(ClosedEntry.init)
+    }
+
+    /// Moves in this profile's tabs of the archive file kept before lilo-core, those of `spaces`. The file keeps the tabs of
+    /// the other spaces still `known` until their profile opens, and goes once none is left; lilo-core skips the tabs it
+    /// knows, so after a failed write the next open moves nothing twice.
+    func moveInArchive(from file: URL, spaces: Set<UUID>, known: Set<UUID>) {
+        guard let data = try? Data(contentsOf: file),
+              let entries = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return }
+        let space = { (entry: [String: Any]) in (entry["spaceId"] as? String).flatMap(UUID.init(uuidString:)) }
+        let mine = entries.filter { space($0).map(spaces.contains) == true }.map { entry in
+            var entry = entry
+            // JSONEncoder's default: seconds since 2001.
+            entry["archivedAt"] = Int64(((entry["archivedAt"] as? Double ?? 0) + Date.timeIntervalBetween1970AndReferenceDate) * 1000)
+            return entry
+        }
+        let rest = entries.filter { space($0).map { known.contains($0) && !spaces.contains($0) } == true }
+        do {
+            if !mine.isEmpty { try handle("tabs.importLegacy", ["archive": mine]) }
+            if rest.isEmpty {
+                try FileManager.default.removeItem(at: file)
+            } else {
+                try JSONSerialization.data(withJSONObject: rest).write(to: file, options: .atomic)
+            }
+        } catch {
+            coreLogger.error("archive move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private static let changedPrefix = Data(#"{"changed":"#.utf8)

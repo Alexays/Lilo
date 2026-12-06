@@ -155,10 +155,8 @@ final class TerminalTabTests: XCTestCase {
 
         XCTAssertTrue(host.keepScreen(of: closed.id))
         host.forget(closed.id)
-        let reopened = Tab(title: "tmp", kind: .terminal, cwd: NSTemporaryDirectory())
-        host.adoptScreen(of: closed.id, for: reopened.id)
-        let restored = try XCTUnwrap(host.ensureView(for: reopened))
-        defer { host.terminate(reopened.id) }
+        let restored = try XCTUnwrap(host.ensureView(for: closed))
+        defer { host.terminate(closed.id) }
 
         let rows = restored.session.withLockedTerminal { terminal in (0..<terminal.rows).compactMap { terminal.line(row: $0)?.text } }
         XCTAssertTrue(rows.contains { $0.contains("kept for a reopen") }, "\(rows)")
@@ -359,15 +357,14 @@ final class TerminalReopenTests: XCTestCase {
         let terminal = try XCTUnwrap(window.createTerminalTab(activate: false, cwd: "/tmp", resumeCommand: "claude"))
 
         window.closeTabStateFirst(id: terminal.id)
+        let entry = try XCTUnwrap(window.profileContext?.history.closedEntries().first)
+        XCTAssertFalse(window.isVisibleToExtensions(entry), "extensions never see closed terminals")
         let reopened = try XCTUnwrap(window.restoreClosedTabStateFirst())
 
         XCTAssertEqual(reopened.kind, .terminal)
         XCTAssertEqual(reopened.cwd, "/tmp")
         XCTAssertEqual(reopened.resumeCommand, "claude", "its last program is typed at the new prompt")
-        XCTAssertNotEqual(reopened.id, terminal.id, "a new shell, not the closed one")
-        XCTAssertFalse(window.isVisibleToExtensions(RecentlyClosedStack.Entry(
-            content: .terminal(.init(cwd: "/tmp")), spaceId: space.id, parentFolderId: nil, section: nil, sortOrder: nil
-        )), "extensions never see closed terminals")
+        XCTAssertEqual(reopened.spaceId, space.id)
     }
 
     func testTheCommandBarReopensAClosedTerminalByItsPlaceInTheList() throws {
@@ -388,83 +385,5 @@ final class TerminalReopenTests: XCTestCase {
 
         XCTAssertEqual(reopened.cwd, "/tmp")
         XCTAssertEqual(window.closedTerminalSummaries().compactMap { $0["folder"] as? String }, ["usr"])
-    }
-
-    func testClosedTerminalsOutliveTheLaunchForThirtyDays() async throws {
-        let context = browserContext.context
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("lilo-closed-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        context.terminalHost.snapshotDirectory = directory
-        let profileId = try context.profileManager!.createProfile(name: "P").id
-        let space = try context.spaceManager!.createSpace(name: "S", profileId: profileId)
-        let entry = { (cwd: String, closedAt: Date) in
-            RecentlyClosedStack.Entry(
-                content: .terminal(.init(cwd: cwd, closedAt: closedAt)), spaceId: space.id, parentFolderId: nil, section: nil, sortOrder: nil
-            )
-        }
-        let saved = [entry("/old", Date().addingTimeInterval(-31 * 24 * 3600)), entry("/recent", Date())]
-        try JSONEncoder().encode(saved).write(to: directory.appendingPathComponent("closed.json"))
-
-        context.restoreClosedTerminals()
-
-        let restored = context.recentlyClosed.recentEntries.compactMap { entry -> String? in
-            guard case .terminal(let closed) = entry.content else { return nil }
-            return closed.cwd
-        }
-        XCTAssertEqual(restored, ["/recent"])
-        let file = directory.appendingPathComponent("closed.json")
-        let onDisk = { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([RecentlyClosedStack.Entry].self, from: $0) } }
-        let rewritten = await pollUntil(timeout: 5) { onDisk()?.count == 1 }
-        XCTAssertTrue(rewritten, "the list on disk follows the stack")
-
-        try FileManager.default.removeItem(at: file)
-        context.recentlyClosed.push(.page(URL(string: "https://example.com")!), spaceId: space.id, parentFolderId: nil, section: nil, sortOrder: nil)
-        // Quitting, the save waits for the disk: a write the page caused would have landed.
-        context.isTerminating = true
-        context.writeClosedTerminals()
-        context.isTerminating = false
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "a closed page leaves the saved terminals alone")
-
-        for cwd in ["/a", "/b", "/c"] {
-            context.recentlyClosed.push(.terminal(.init(cwd: cwd)), spaceId: space.id, parentFolderId: nil, section: nil, sortOrder: nil)
-        }
-        let savedAll = await pollUntil(timeout: 5) { onDisk()?.count == 4 }
-        XCTAssertTrue(savedAll, "terminals closed in one turn all reach the disk")
-    }
-
-    func testClosedTerminalsStayOnDiskBeforeTheSpacesLoad() throws {
-        let context = BrowserContext()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("lilo-closed-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        context.terminalHost.snapshotDirectory = directory
-        let file = directory.appendingPathComponent("closed.json")
-        let saved = [RecentlyClosedStack.Entry(
-            content: .terminal(.init(cwd: "/tmp", closedAt: Date())), spaceId: UUID(), parentFolderId: nil, section: nil, sortOrder: nil
-        )]
-        let encoded = try JSONEncoder().encode(saved)
-        try encoded.write(to: file)
-
-        context.restoreClosedTerminals()
-        context.isTerminating = true
-        context.writeClosedTerminals()
-
-        XCTAssertEqual(try Data(contentsOf: file), encoded)
-    }
-
-    func testUnreadableClosedTerminalsAreSetAsideNotOverwritten() throws {
-        let context = browserContext.context
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("lilo-closed-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        context.terminalHost.snapshotDirectory = directory
-        let file = directory.appendingPathComponent("closed.json")
-        try Data("not json".utf8).write(to: file)
-
-        context.restoreClosedTerminals()
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-        XCTAssertEqual(try Data(contentsOf: file.appendingPathExtension("corrupt")), Data("not json".utf8))
     }
 }

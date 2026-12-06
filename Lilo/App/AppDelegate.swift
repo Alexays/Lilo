@@ -355,9 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // close reaches the network process before it syncs storage at the app's exit.
         browserContext.closePagesBeforeQuit()
         StitchSessionRef.destroyEngineAtQuit()
-        browserContext.writeClosedTerminals()
         browserContext.conversations.stopAll()
-        browserContext.writeTabArchive()
         for profile in browserContext.profileContexts.allContexts { profile.history.flushPendingWrites() }
         // The pty closing at exit only hangs up the login leader, which a shell still starting outlives.
         browserContext.terminalHost.terminateAllForQuit()

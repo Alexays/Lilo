@@ -316,7 +316,7 @@ final class MainWindowController: NSWindowController {
     /// The last left or middle release in this window, for a page that opens a tab from its own click handler.
     var lastClick: WKWebViewTab.Click?
     /// What the launch archived in this window's Space, offered back once the chrome shows.
-    var launchArchived: [TabArchive.Entry] = []
+    var launchArchived: [Tab] = []
     /// Last href pushed to the chrome overlay. WebKit reports the element under the pointer on every
     /// mouse move, so without this the sidebar would take one bridge message per move for a readout
     /// that only changes when the pointer crosses a link boundary.
@@ -472,12 +472,15 @@ final class MainWindowController: NSWindowController {
     /// The lilo-core told this window shows a space, and that space: its sidebar hears the changes there.
     private var coreShownSpace: (core: LiloCore, space: UUID)?
 
-    /// Tells the profile's lilo-core which space this window shows, and the previous profile's that it shows none there.
-    func showInCore(_ spaceId: UUID?) {
+    /// Tells the profile's lilo-core which space this window shows, and the previous profile's that it shows none there;
+    /// `closingWindow` keeps the window in the recently closed.
+    func showInCore(_ spaceId: UUID?, closingWindow: Bool = false) {
         let core = spaceId.flatMap { context.spaceManager?.space(with: $0) }
             .flatMap { context.profileContexts.existingContext(for: $0.profileId)?.history }
         if let shown = coreShownSpace, shown.core !== core || spaceId == nil {
-            _ = try? shown.core.tabs("windows.show", ["window": coreWindowNumber, "space": NSNull()])
+            // Written directly: on a window close's path, serializing a dictionary costs more than the action.
+            let action = closingWindow ? "windows.close" : "windows.show"
+            _ = try? shown.core.handle(Data(#"{"action":"\#(action)","payload":{"window":\#(coreWindowNumber),"space":null}}"#.utf8))
         }
         coreShownSpace = nil
         guard let core, let spaceId else { return }
@@ -526,17 +529,19 @@ final class MainWindowController: NSWindowController {
 
     @discardableResult
     func applyBrowserCommand(_ command: BrowserCommand) throws -> BrowserChangeSet {
-        // A terminal closed for good takes its saved screen along, shown or not.
+        // A terminal closed takes its saved screen along, shown or not, unless the recently closed keeps it.
         var closingTerminal: UUID?
-        if case let .closeTab(_, tabId) = command, tabManager.tab(for: tabId)?.kind == .terminal { closingTerminal = tabId }
-        // Unpinning a closed pinned tab, or unbookmarking a closed bookmark, takes it out of the sidebar: Undo and
-        // Reopen Closed Tab bring it back, whichever path removed it.
+        if case let .closeTab(_, tabId, records) = command, tabManager.tab(for: tabId)?.kind == .terminal {
+            closingTerminal = tabId
+            if records { _ = tabManager.terminalHost.keepScreen(of: tabId) }
+        }
+        // Unpinning a closed pinned tab, or unbookmarking a closed bookmark, takes it out of the sidebar: lilo-core keeps
+        // it in the recently closed, which Undo and Reopen Closed Tab bring back.
         var removedTab: Tab?
         var wasPinned: Bool?
         if case let .setPinned(_, tabId, _) = command { wasPinned = tabManager.tab(for: tabId)?.isPinned }
         if case let .setPinned(_, tabId, false) = command, let tab = tabManager.tab(for: tabId), tab.isClosed, tab.isPinned { removedTab = tab }
         if case let .setBookmarked(_, tabId, false) = command, let tab = tabManager.tab(for: tabId), tab.isClosed, tab.isBookmarked { removedTab = tab }
-        let removalRecorded = removedTab.map { recordClosedTabForRestore(id: $0.id) } ?? false
         var deletedTabs: (spaceId: UUID, ids: Set<UUID>)?
         if case let .deleteFolderWithTabs(spaceId, folderId) = command {
             deletedTabs = (spaceId, Set(context.browserState.sidebar(of: spaceId)?.tabIds(inFolder: folderId) ?? []))
@@ -550,8 +555,11 @@ final class MainWindowController: NSWindowController {
                 context.browserState.discardParkedEngines(deletedTabs.ids, spaceId: deletedTabs.spaceId) { context.discardEngine($0) }
             }
         }
-        if removalRecorded, let removedTab { announceUndoableClose(of: removedTab) }
+        if let removedTab { announceUndoableClose(of: removedTab) }
         if let closingTerminal, tabManager.tab(for: closingTerminal) == nil { tabManager.terminalHost.forget(closingTerminal) }
+        changes.changes.forget.forEach(tabManager.terminalHost.dropScreen)
+        if changes.changes.closed { context.recentlyClosedChanged(inSpace: command.spaceId) }
+        if !changes.changes.archive.isEmpty { context.archiveChanged(changes.changes.archive) }
         if case let .activateTab(_, tabId) = command { activationAnnouncedByCommand = tabId }
         if case let .setPinned(_, tabId, isPinned) = command, wasPinned != isPinned, let adapter = tabManager.tabAdapter(for: tabId),
            let registry = tabManager.extensionRegistry, registry.hasLoadedExtensions {
@@ -926,7 +934,8 @@ extension MainWindowController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         // AppKit closes the windows after applicationWillTerminate: saving now would hit closed databases.
         guard !context.isTerminating else { return }
-        showInCore(nil)
+        // The recently closed keeps the window, unless closing it quits.
+        showInCore(nil, closingWindow: context.windows.windows.count > 1)
         context.forgetFavicons(window: faviconWindow)
         documentPiP.close()
         endTabGlance()

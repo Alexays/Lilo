@@ -133,7 +133,9 @@ final class MenuValidationTests: XCTestCase {
 
     func testALongClosedPageTitleEndsWithAnEllipsis() throws {
         let url = try XCTUnwrap(URL(string: "https://example.com/" + String(repeating: "a", count: 80)))
-        browserContext.context.recentlyClosed.push(.page(url), spaceId: try XCTUnwrap(window.tabManager.currentSpaceId), parentFolderId: nil, section: nil, sortOrder: nil)
+        let spaceId = try XCTUnwrap(window.tabManager.currentSpaceId)
+        try XCTUnwrap(window.context.browserState.core(spaceId))
+            .tabs("closed.push", ["space": spaceId.uuidString, "tab": ["id": UUID().uuidString, "url": url.absoluteString]])
         let menu = NSMenu()
 
         window.populateRecentlyClosedMenu(menu)

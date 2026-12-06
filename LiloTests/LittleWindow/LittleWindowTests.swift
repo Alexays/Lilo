@@ -141,7 +141,7 @@ final class LittleWindowTests: XCTestCase {
 
         XCTAssertFalse(card.window.isVisible)
         XCTAssertTrue(page.window.isVisible)
-        XCTAssertTrue(card.engine.currentURL == nil && browserContext.context.recentlyClosed.recentEntries.isEmpty, "an empty card leaves nothing behind")
+        XCTAssertTrue(card.engine.currentURL == nil && controller.profileContext?.history.closedEntries().isEmpty == true, "an empty card leaves nothing behind")
     }
 
     func testTheBarsBridgeNavigatesAndFilesThePage() async throws {
@@ -186,7 +186,7 @@ final class LittleWindowTests: XCTestCase {
         XCTAssertEqual(controller.tabManager.activeOpenTabId, engine.id, "the live engine became the active tab")
         XCTAssertTrue(controller.littleWindows.isEmpty)
         XCTAssertFalse(little.window.isVisible)
-        XCTAssertTrue(browserContext.context.recentlyClosed.recentEntries.isEmpty, "a moved page is not a closed one")
+        XCTAssertEqual(controller.profileContext?.history.closedEntries().isEmpty, true, "a moved page is not a closed one")
     }
 
     func testOpenInASpaceOfAnotherProfileReloadsThePageThere() async throws {
@@ -249,9 +249,8 @@ final class LittleWindowTests: XCTestCase {
         little.closeCurrentTab(nil)
 
         XCTAssertTrue(controller.littleWindows.isEmpty)
-        let entry = try XCTUnwrap(browserContext.context.recentlyClosed.recentEntries.first)
-        guard case .page(let closedURL, _) = entry.content else { return XCTFail("a page entry") }
-        XCTAssertEqual(closedURL, url)
+        let entry = try XCTUnwrap(controller.profileContext?.history.closedEntries().first)
+        XCTAssertEqual(entry.page?.url, url)
         XCTAssertEqual(entry.spaceId, home.id)
     }
 

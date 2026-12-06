@@ -678,7 +678,7 @@ extension MainWindowController: NSUserInterfaceValidations {
         if action == #selector(copyCurrentURL(_:)) || action == #selector(copyCurrentURLAsMarkdown(_:)) { return focusedPageURL != nil }
         if action == #selector(duplicateCurrentTab(_:)) { return tabManager.visibleActiveTab?.url != nil }
         if action == #selector(closeOtherTabs(_:)) { return tabManager.currentTabs.count > 1 }
-        if action == #selector(restoreClosedTab(_:)) { return !context.recentlyClosed.recentEntries.isEmpty }
+        if action == #selector(restoreClosedTab(_:)) { return !reopenableClosedEntries(limit: 1).isEmpty }
         if action == #selector(showNextSpace(_:)) || action == #selector(showPreviousSpace(_:)) { return switchableSpaces.count > 1 }
         if action == #selector(pinCurrentTab(_:)) {
             let pinned = tabManager.activeTab?.isPinned == true

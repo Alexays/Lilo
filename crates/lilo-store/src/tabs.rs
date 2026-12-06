@@ -15,7 +15,7 @@
 //! index, name, color, flags (u8), layout. `PLACE`: id, space, parent, section, index. `SET`: id, tag, string. `VIEWED`:
 //! id, time. `REMOVE` and `SPACE_REMOVE`: id. `ACTIVATE`: window (u64), space, tab (optional), time. `HISTORY`: space,
 //! count (u32), ids. `CLOSED`: entry id (u64), time, count (u32), each tab's id, space, parent, section, index and fields.
-//! `CLOSED_TAKE`: entry id. `ARCHIVE`: id, space, time, index (u32, `NONE32` for none), fields. `ARCHIVE_TAKE`: id.
+//! `CLOSED_WINDOW`: entry id, time, space, tab (optional). `CLOSED_TAKE`: entry id. `ARCHIVE`: id, space, time, index (u32, `NONE32` for none), fields. `ARCHIVE_TAKE`: id.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
@@ -48,6 +48,7 @@ const CLOSED: u8 = 11;
 const CLOSED_TAKE: u8 = 12;
 const ARCHIVE: u8 = 13;
 const ARCHIVE_TAKE: u8 = 14;
+const CLOSED_WINDOW: u8 = 15;
 const NONE32: u32 = u32::MAX;
 const NO_TIME: i64 = i64::MIN;
 /// A log under this many bytes never compacts: a few hundred changes cost less appended than rewritten.
@@ -418,8 +419,20 @@ pub struct Placed {
 pub struct Closed {
     pub id: u64,
     pub at: i64,
-    /// One tab, or a window's.
+    /// The tabs that left the tree: none for a closed window, whose tabs stay in its space.
     pub tabs: Vec<Placed>,
+    /// A closed window's space and active tab, which a new window shows again.
+    pub window: Option<(Id, Option<Id>)>,
+}
+
+impl Closed {
+    /// The spaces it reopens into.
+    pub fn spaces(&self) -> impl Iterator<Item = Id> + '_ {
+        self.tabs
+            .iter()
+            .map(|placed| placed.space)
+            .chain(self.window.map(|(space, _)| space))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -639,6 +652,14 @@ fn put_placed(out: &mut Vec<u8>, placed: &Placed) {
 }
 
 fn put_closed(out: &mut Vec<u8>, closed: &Closed) {
+    if let Some((space, tab)) = closed.window {
+        out.push(CLOSED_WINDOW);
+        out.extend_from_slice(&closed.id.to_le_bytes());
+        put_i64(out, closed.at);
+        put_id(out, space);
+        put_opt_id(out, tab);
+        return;
+    }
     out.push(CLOSED);
     out.extend_from_slice(&closed.id.to_le_bytes());
     put_i64(out, closed.at);
@@ -952,7 +973,23 @@ impl Tabs {
                 for _ in 0..count {
                     tabs.push(reader.placed()?);
                 }
-                self.push_closed(Closed { id, at, tabs });
+                self.push_closed(Closed {
+                    id,
+                    at,
+                    tabs,
+                    window: None,
+                });
+            }
+            CLOSED_WINDOW => {
+                let id = reader.u64()?;
+                let at = reader.i64()?;
+                let window = Some((reader.id()?, reader.opt_id()?));
+                self.push_closed(Closed {
+                    id,
+                    at,
+                    tabs: Vec::new(),
+                    window,
+                });
             }
             CLOSED_TAKE => {
                 let id = reader.u64()?;
@@ -1258,7 +1295,13 @@ impl Tabs {
                 self.changes.closed = true;
             }
         }
-        self.closed.retain(|closed| !closed.tabs.is_empty());
+        let before = self.closed.len();
+        self.closed.retain(|closed| {
+            !closed.tabs.is_empty() || closed.window.is_some_and(|(space, _)| space != id)
+        });
+        if self.closed.len() != before {
+            self.changes.closed = true;
+        }
         let gone = &mut self.gone;
         self.archive.retain(|archived| {
             let keep = archived.space != id;
@@ -1500,7 +1543,7 @@ impl Tabs {
     }
 
     fn push_closed(&mut self, closed: Closed) {
-        if closed.tabs.iter().any(|placed| self.durable(placed.space)) {
+        if closed.spaces().any(|space| self.durable(space)) {
             put_closed(&mut self.records, &closed);
         }
         self.next_closed = self.next_closed.max(closed.id + 1);
@@ -1511,7 +1554,7 @@ impl Tabs {
     fn take_closed(&mut self, id: u64) -> Option<Closed> {
         let at = self.closed.iter().position(|closed| closed.id == id)?;
         let closed = self.closed.remove(at)?;
-        if closed.tabs.iter().any(|placed| self.durable(placed.space)) {
+        if closed.spaces().any(|space| self.durable(space)) {
             self.records.push(CLOSED_TAKE);
             self.records.extend_from_slice(&id.to_le_bytes());
         }
@@ -2037,8 +2080,15 @@ impl Tabs {
     }
 
     /// Closes a tab. A pinned or bookmarked one stays as a placeholder back on its home; any other leaves the tree, for
-    /// the recently closed when `record`, and a folder it was the last tab of goes with it.
-    pub fn close(&mut self, id: Id, record: bool, now: i64) -> io::Result<()> {
+    /// the recently closed when `record`, with `fields` the app alone held, and a folder it was the last tab of goes with
+    /// it.
+    pub fn close(
+        &mut self,
+        id: Id,
+        record: bool,
+        fields: &[(Field, Option<&str>)],
+        now: i64,
+    ) -> io::Result<()> {
         let node = self.open_tab_node(id)?;
         self.unlocked(&[id])?;
         if node.section.saved() {
@@ -2048,13 +2098,16 @@ impl Tabs {
             self.after_leaving(parent, Some(id), false, now);
         } else {
             if record {
-                let placed = self.placed(id);
-                let entry = Closed {
+                let mut placed = self.placed(id);
+                for &(field, value) in fields {
+                    placed.tab.set(field, value);
+                }
+                self.push_bounded(Closed {
                     id: self.next_closed,
                     at: now,
                     tabs: vec![placed],
-                };
-                self.push_bounded(entry);
+                    window: None,
+                });
             }
             self.detach_from_tree(id, true, now);
         }
@@ -2097,6 +2150,7 @@ impl Tabs {
                 index: NONE32,
                 tab,
             }],
+            window: None,
         };
         self.push_bounded(entry);
         Ok(())
@@ -2157,6 +2211,27 @@ impl Tabs {
         Ok(placed)
     }
 
+    /// Makes `entry` the newest, under a new id: the next reopen takes it first.
+    pub fn raise_closed(&mut self, entry: u64) {
+        if let Some(mut closed) = self.take_closed(entry) {
+            closed.id = self.next_closed;
+            self.push_closed(closed);
+        }
+    }
+
+    /// Records the window closing on the space it shows, with its active tab: reopening it shows them again.
+    pub fn close_window(&mut self, window: u64, now: i64) {
+        if let Some(space) = self.shown.remove(&window) {
+            let tab = self.active(window, space);
+            self.push_bounded(Closed {
+                id: self.next_closed,
+                at: now,
+                tabs: Vec::new(),
+                window: Some((space, tab)),
+            });
+        }
+    }
+
     /// Forgets the closed pages of the spaces passing `cleared`, closed at or after `since`.
     pub fn remove_closed_pages(&mut self, since: i64, cleared: impl Fn(Id) -> bool) {
         let ids: Vec<u64> = self
@@ -2164,6 +2239,7 @@ impl Tabs {
             .iter()
             .filter(|closed| {
                 closed.at >= since
+                    && !closed.tabs.is_empty()
                     && closed.tabs.iter().all(|placed| {
                         cleared(placed.space)
                             && matches!(placed.tab.get(Field::Kind), None | Some("web"))
@@ -2224,6 +2300,13 @@ impl Tabs {
         }
         let space = node.space;
         if closed && !section.saved() {
+            let placed = self.placed(id);
+            self.push_bounded(Closed {
+                id: self.next_closed,
+                at: now,
+                tabs: vec![placed],
+                window: None,
+            });
             self.detach_from_tree(id, false, now);
             return Ok(());
         }
@@ -2908,19 +2991,17 @@ impl Tabs {
         }
     }
 
-    /// Fills the store with an older store's spaces, trees, activation and archive, each space and archived tab only
-    /// when unknown, so a repeated import adds nothing; the imported state is repaired as a load would. Synced, directory
-    /// included, before it returns: the caller may drop its copy.
+    /// Fills a store never written with an older store's spaces, trees and activation, and any store with the archived
+    /// tabs it does not know yet, so a repeated import adds nothing; the imported state is repaired as a load would.
+    /// Synced, directory included, before it returns: the caller may drop its copy.
     pub fn import(
         &mut self,
         spaces: Vec<ImportedSpace>,
         archive: Vec<Archived>,
         now: i64,
     ) -> io::Result<()> {
-        if self.written {
-            return Ok(());
-        }
-        for imported in spaces {
+        let fresh = !self.written;
+        for imported in spaces.into_iter().filter(|_| fresh) {
             if self.spaces.contains_key(&imported.id) {
                 continue;
             }
@@ -2950,12 +3031,15 @@ impl Tabs {
                 .collect();
             self.set_history(space, history);
         }
+        let mut added = false;
         for entry in archive {
-            if self.spaces.contains_key(&entry.space)
-                && !self.archive.iter().any(|known| known.id == entry.id)
-            {
+            if self.spaces.contains_key(&entry.space) && !self.knows(entry.id) {
                 self.add_archived(entry);
+                added = true;
             }
+        }
+        if !fresh && !added {
+            return Ok(());
         }
         self.records.clear();
         self.changes = Changes::default();
@@ -3092,7 +3176,7 @@ impl Tabs {
                     .is_some_and(|space| !space.props.private)
             };
             for closed in &self.closed {
-                if closed.tabs.iter().any(|placed| durable(&placed.space)) {
+                if closed.spaces().any(|space| durable(&space)) {
                     put_closed(&mut record, closed);
                     emit(&mut record, &mut writer)?;
                 }
@@ -3299,7 +3383,7 @@ mod tests {
             "a new window opens on the last activated"
         );
 
-        tabs.close(12, true, 5).unwrap();
+        tabs.close(12, true, &[], 5).unwrap();
         let changes = tabs.finish(1).unwrap();
         assert_eq!(
             changes.active,
@@ -3357,7 +3441,7 @@ mod tests {
                 .unwrap();
             tabs.finish(1).unwrap();
         }
-        tabs.close(41, true, 5).unwrap();
+        tabs.close(41, true, &[], 5).unwrap();
         tabs.archive_tabs(SPACE, &[200, 250, 251], true, 6);
         tabs.finish(1).unwrap();
         assert!(tabs.compacted_len > 0, "the log compacted along the way");
@@ -3404,7 +3488,7 @@ mod tests {
             .unwrap();
         tabs.activate(WINDOW, PRIVATE, 10, 2).unwrap();
         tabs.update(10, &[(Field::Title, Some("secret"))]).unwrap();
-        tabs.close(12, true, 3).unwrap();
+        tabs.close(12, true, &[], 3).unwrap();
         tabs.finish(1).unwrap();
         assert_eq!(
             log_len(&dir),
@@ -3439,7 +3523,7 @@ mod tests {
         tabs.move_item(11, Some(100), Section::Unpinned, Insert::Index(1), 2)
             .unwrap();
         tabs.finish(1).unwrap();
-        tabs.close(11, true, 3).unwrap();
+        tabs.close(11, true, &[], 3).unwrap();
         assert!(
             tabs.finish(1).unwrap().forget.is_empty(),
             "a recorded tab keeps its page state"
@@ -3452,14 +3536,14 @@ mod tests {
         assert_eq!(tabs.index_of(11), 1);
         assert_eq!(tabs.active(WINDOW, SPACE), Some(11));
 
-        tabs.close(10, false, 5).unwrap();
-        tabs.close(11, false, 5).unwrap();
+        tabs.close(10, false, &[], 5).unwrap();
+        tabs.close(11, false, &[], 5).unwrap();
         let changes = tabs.finish(1).unwrap();
         assert_eq!(changes.forget, [10, 11], "unrecorded tabs are forgotten");
         assert!(tabs.node(100).is_none(), "a folder its last tab left goes");
 
         for id in 12..38 {
-            tabs.close(id, true, 6).unwrap();
+            tabs.close(id, true, &[], 6).unwrap();
         }
         let changes = tabs.finish(1).unwrap();
         assert_eq!(tabs.recently_closed().count(), RECENTLY_CLOSED);
@@ -3490,7 +3574,7 @@ mod tests {
                 "unpinned:11@100#2 11"
             ]
         );
-        tabs.close(12, true, 3).unwrap();
+        tabs.close(12, true, &[], 3).unwrap();
         tabs.finish(1).unwrap();
         assert_eq!(shape(&tabs, SPACE)[0], "unpinned:100@#0 |[10, 11]");
         tabs.unsplit(11, 4).unwrap();
@@ -3526,7 +3610,7 @@ mod tests {
         )
         .unwrap();
         tabs.rename(10, Some("  mine ")).unwrap();
-        tabs.close(10, true, 3).unwrap();
+        tabs.close(10, true, &[], 3).unwrap();
         tabs.finish(1).unwrap();
         let tab = tabs.node(10).and_then(Node::tab).unwrap();
         assert!(tab.closed());
@@ -3682,6 +3766,140 @@ mod tests {
         tabs.finish(1).unwrap();
         tabs.expire_archive(5 + ARCHIVE_MAX_AGE_MS + 1);
         assert_eq!(tabs.finish(1).unwrap().forget, [10]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_closed_window_and_a_removed_placeholder_reopen_after_a_restart() {
+        let dir = temp_dir("closed-window");
+        let mut tabs = open(&dir);
+        for id in 10..13 {
+            create(&mut tabs, SPACE, id, Section::Unpinned);
+        }
+        create(&mut tabs, SPACE, 20, Section::Pinned);
+        tabs.activate(WINDOW, SPACE, 11, 2).unwrap();
+        tabs.show(WINDOW, Some(SPACE));
+        tabs.close_window(WINDOW, 3);
+        tabs.close(20, true, &[], 4).unwrap();
+        tabs.set_pinned(20, false, 5).unwrap();
+        tabs.close(12, true, &[(Field::GitBranch, Some("main"))], 6)
+            .unwrap();
+        let changes = tabs.finish(1).unwrap();
+        assert!(changes.closed);
+        assert_eq!(tabs.shown().count(), 0, "a closed window shows nothing");
+        drop(tabs);
+
+        let mut tabs = Tabs::open(&dir, 9).unwrap();
+        let entries: Vec<_> = tabs.recently_closed().cloned().collect();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].window, Some((SPACE, Some(11))));
+        assert!(
+            entries[0].tabs.is_empty(),
+            "the window's tabs stay in its space"
+        );
+        assert_eq!(entries[1].tabs[0].section, Section::Pinned);
+        assert_eq!(entries[2].tabs[0].tab.get(Field::GitBranch), Some("main"));
+
+        tabs.reopen(entries[1].id, None, Some(WINDOW), 10).unwrap();
+        tabs.finish(1).unwrap();
+        let node = tabs.node(20).unwrap();
+        assert_eq!(node.section, Section::Pinned);
+        assert!(
+            node.tab().is_some_and(Tab::closed),
+            "the placeholder comes back as it was"
+        );
+
+        tabs.remove_closed_pages(i64::MIN, |_| true);
+        tabs.finish(1).unwrap();
+        assert_eq!(
+            tabs.recently_closed().count(),
+            1,
+            "clearing history keeps a closed window"
+        );
+        tabs.delete_space(SPACE);
+        assert!(tabs.finish(1).unwrap().closed);
+        assert_eq!(
+            tabs.recently_closed().count(),
+            0,
+            "its space gone, a closed window goes"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_older_archive_moves_into_a_written_store_once() {
+        let dir = temp_dir("archive-import");
+        let mut tabs = open(&dir);
+        create(&mut tabs, SPACE, 10, Section::Unpinned);
+        let archived = |id| Archived {
+            id,
+            space: SPACE,
+            at: 8,
+            index: None,
+            tab: page("old"),
+        };
+        tabs.import(
+            Vec::new(),
+            vec![archived(30), archived(31), archived(10)],
+            9,
+        )
+        .unwrap();
+        assert_eq!(
+            tabs.archived().len(),
+            2,
+            "an id the store knows is not imported"
+        );
+        tabs.restore_archived(&[30], 10);
+        tabs.finish(1).unwrap();
+        drop(tabs);
+
+        let mut tabs = Tabs::open(&dir, 9).unwrap();
+        tabs.import(Vec::new(), vec![archived(30), archived(31)], 9)
+            .unwrap();
+        assert_eq!(
+            tabs.archived()
+                .iter()
+                .map(|entry| entry.id)
+                .collect::<Vec<_>>(),
+            [31],
+            "a repeated import adds nothing, a restored tab included"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_archive_import_lost_before_its_sync_imports_again_once() {
+        let dir = temp_dir("archive-import-crash");
+        let mut tabs = open(&dir);
+        create(&mut tabs, SPACE, 10, Section::Unpinned);
+        tabs.finish(1).unwrap();
+        let log = dir.join("tabs.log");
+        let unsynced = std::fs::read(&log).unwrap();
+        let archived = || Archived {
+            id: 30,
+            space: SPACE,
+            at: 8,
+            index: None,
+            tab: page("old"),
+        };
+        tabs.import(Vec::new(), vec![archived()], 9).unwrap();
+        drop(tabs);
+        // A crash before the import's sync: the log holds what it held before, and the archive file is still there.
+        std::fs::write(&log, unsynced).unwrap();
+
+        let mut tabs = Tabs::open(&dir, 9).unwrap();
+        assert!(tabs.archived().is_empty());
+        tabs.import(Vec::new(), vec![archived()], 9).unwrap();
+        tabs.import(Vec::new(), vec![archived()], 9).unwrap();
+        drop(tabs);
+        let tabs = Tabs::open(&dir, 9).unwrap();
+        assert_eq!(
+            tabs.archived()
+                .iter()
+                .map(|entry| entry.id)
+                .collect::<Vec<_>>(),
+            [30]
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

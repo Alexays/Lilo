@@ -286,7 +286,7 @@ final class TabBridgeHandler: BridgeHandler {
 
         case "restoreArchivedTabs":
             let ids = (message.payload["ids"] as? [String])?.compactMap(UUID.init(uuidString:)) ?? []
-            windowController?.restoreArchivedTabs(Set(ids))
+            windowController?.restoreArchivedTabs(ids)
 
         case "clearArchivedTabs":
             windowController?.clearArchivedTabs()

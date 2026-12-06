@@ -75,6 +75,9 @@ final class BrowserRuntimeCoordinator {
              .replaceSplitPane,
              .unsplitTab,
              .importSidebarNodes,
+             .reopenClosed,
+             .archiveTabs,
+             .restoreArchivedTabs,
              .moveSidebarItem:
             return true
         }
@@ -108,6 +111,9 @@ final class BrowserRuntimeCoordinator {
              .replaceSplitPane,
              .unsplitTab,
              .importSidebarNodes,
+             .reopenClosed,
+             .archiveTabs,
+             .restoreArchivedTabs,
              .moveSidebarItem:
             return true
         }

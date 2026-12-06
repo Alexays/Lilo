@@ -144,36 +144,31 @@ extension MainWindowController {
             guard let folderId = conversation.folderId, let spaceId = conversation.spaceId else { continue }
             let items = tabManager.sidebarTreeItems(forSpace: spaceId)
             guard items.contains(where: { $0.kind == .folder && $0.itemId == folderId }) else { continue }
-            // The pages go under the conversation's own entry: Reopen Closed Tab brings the conversation back
+            // The pages close under the conversation's own entry: Reopen Closed Tab brings the conversation back
             // first, in a folder of the same id, then each page into it.
-            var own: RecentlyClosedStack.Entry?
-            if let top = context.recentlyClosed.recentEntries.first, case let .savedTab(stored) = top.content, stored.id == id {
-                own = context.recentlyClosed.pop()
+            let own = profileContext?.history.closedEntries().first { $0.tabs.first?.id == id }
+            let pages = (context.browserState.sidebar(of: spaceId)?.tabIds(inFolder: folderId) ?? []).filter { $0 != id }
+            for page in pages { _ = try? applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: page)) }
+            if let host = context.windows.windows(showing: spaceId).first {
+                pages.forEach(host.tabManager.discardPreparedTabRuntime)
+            } else {
+                context.browserState.discardParkedEngines(Set(pages), spaceId: spaceId) { context.discardEngine($0) }
             }
-            let itemById = Dictionary(items.map { ($0.itemId, $0) }, uniquingKeysWith: { first, _ in first })
-            for tabId in context.browserState.sidebar(of: spaceId)?.tabIds(inFolder: folderId) ?? [] where tabId != id {
-                recordClosedTabForRestore(id: tabId, sidebarItemById: itemById)
-            }
-            if let own {
-                context.recentlyClosed.push(
-                    own.content, spaceId: own.spaceId, parentFolderId: own.parentFolderId, section: own.section, sortOrder: own.sortOrder
-                )
-            }
+            if let own { _ = try? context.browserState.core(spaceId)?.tabs("closed.raise", ["entry": own.id]) }
             _ = try? applyBrowserCommand(.deleteFolderWithTabs(spaceId: spaceId, folderId: folderId))
         }
     }
 
     /// A closed conversation reopened with ⇧⌘T: its folder back under the same id, so the pages it held return
     /// into it, and the same agent session.
-    func reopenConversation(_ stored: StoredTab, spaceId: UUID, folderId: UUID?) -> Tab? {
-        let tab = Tab(stored, spaceId: spaceId, groupId: nil)
+    func reopenConversation(_ tab: Tab, folderId: UUID?) -> Tab? {
+        guard let spaceId = tab.spaceId else { return nil }
         let folder = TabFolder(
             id: folderId.flatMap { tabManager.folder(id: $0) == nil ? $0 : nil } ?? UUID(),
             spaceId: spaceId, name: tab.title, color: "#6a56ee", isCollapsed: true
         )
         do {
             try applyBrowserCommand(.createFolder(spaceId: spaceId, folder: folder, section: .unpinned))
-            try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: true))
             try applyBrowserCommand(.moveSidebarItem(
                 spaceId: spaceId, kind: .tab, itemId: tab.id, parentFolderId: folder.id, section: .unpinned, insert: .index(0)
             ))

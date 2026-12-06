@@ -7,20 +7,26 @@ extension MainWindowController {
         guard let spaceId = tabManager.currentSpaceId, let sidebar = context.browserState.sidebar(of: spaceId) else { return }
         let unpinned = sidebar.projection.treeItems.filter { $0.section == .unpinned && $0.parentFolderId == nil }
         let shown = context.browserState.displayedTabIds.union([tabManager.activeTabId, tabDock.engineId, floatingTabPanel.hostedEngineId, documentPiP.openerId].compactMap { $0 })
-        var archivedIds: [String] = []
-        var lastTitle = ""
-        for (index, item) in unpinned.enumerated() {
-            guard let tab = sidebar.tab(id: item.itemId), !tab.isClosed, tab.kind == .web, let url = tab.url, !shown.contains(tab.id),
+        let clearing = unpinned.compactMap { item -> Tab? in
+            guard let tab = sidebar.tab(id: item.itemId), !tab.isClosed, tab.kind == .web, tab.url != nil, !shown.contains(tab.id),
                   let runtimeTab = tabManager.tab(for: tab.id),
-                  !context.isBusy(runtimeTab, engine: tabManager.engineTab(for: tab.id)) else { continue }
-            let entry = TabArchive.Entry(spaceId: spaceId, url: url, title: tab.title, index: index)
-            context.tabArchive.add(entry)
-            closeTabStateFirst(id: tab.id, undoable: false, askingPage: false)
-            archivedIds.append(entry.id.uuidString)
-            lastTitle = tab.title
+                  !context.isBusy(runtimeTab, engine: tabManager.engineTab(for: tab.id)) else { return nil }
+            return tab
         }
-        guard !archivedIds.isEmpty else { return }
-        bridgeRouter.send(event: "tabClosedUndoable", data: ["title": lastTitle, "count": archivedIds.count, "archivedIds": archivedIds])
+        guard let last = clearing.last,
+              (try? applyBrowserCommand(.archiveTabs(spaceId: spaceId, tabIds: clearing.map(\.id), keepsIndex: true))) != nil else { return }
+        releaseRuntime(ofTabs: clearing.map(\.id))
+        bridgeRouter.send(event: "tabClosedUndoable", data: ["title": last.title, "count": clearing.count, "archivedIds": clearing.map(\.id.uuidString)])
+    }
+
+    /// What a tab archived from this window's Space held at runtime: its page, popups and side panel.
+    func releaseRuntime(ofTabs ids: [UUID]) {
+        let released = Set(ids)
+        pagePopups.values.filter { released.contains($0.openerTabId) }.forEach { $0.close() }
+        for id in ids {
+            sidePanel.tabWillClose(id)
+            tabManager.discardPreparedTabRuntime(for: id)
+        }
     }
 
     @objc func showArchivedTabs(_ sender: Any?) {
@@ -28,54 +34,32 @@ extension MainWindowController {
         bridgeRouter.send(event: "openCommandBar", data: ["prefill": "<"])
     }
 
-    /// Sends the archived tabs with the favicons, keyed by site, that this window's chrome does not hold yet.
+    /// Sends this window's Space's archived tabs, newest first, with the favicons, keyed by site, that its chrome does
+    /// not hold yet: lilo-core writes the event.
     func sendArchivedTabs() {
-        let spaceId = tabManager.currentSpaceId
-        let urls = context.tabArchive.entries.filter { $0.spaceId == spaceId }.map(\.url.absoluteString)
-        let store = context.spaceManager?.space(with: spaceId).flatMap { context.faviconStore(for: $0.dataStoreId) }
-        let favicons = store?.core.joinFavicons(of: urls, list: "archivedTabs", partition: store?.partition, window: faviconWindow) ?? [:]
-        bridgeRouter.send(event: "archivedTabs", data: ["tabs": archivedTabSummaries(), "favicons": favicons])
-    }
-
-    /// This window's Space's archived tabs, newest first, for the command bar and the sidebar's archive menu.
-    func archivedTabSummaries() -> [[String: Any]] {
-        guard let spaceId = tabManager.currentSpaceId else { return [] }
-        return context.tabArchive.entries.reversed().filter { $0.spaceId == spaceId }.map { entry in
-            [
-                "id": entry.id.uuidString,
-                "url": entry.url.absoluteString,
-                "title": entry.title,
-                "archivedAt": entry.archivedAt.timeIntervalSince1970 * 1000
-            ]
+        guard let spaceId = tabManager.currentSpaceId, let core = context.browserState.core(spaceId) else {
+            return bridgeRouter.send(event: "archivedTabs", data: ["tabs": [Any](), "favicons": [String: Any]()])
         }
+        var payload: [String: Any] = ["space": spaceId.uuidString, "window": faviconWindow]
+        payload["partition"] = context.spaceManager?.space(with: spaceId)?.isPrivate == true ? spaceId.uuidString : nil
+        guard let event = try? core.handle("archive.state", payload) else { return }
+        bridgeRouter.send(json: event)
     }
 
     /// Reopens archived tabs unloaded in their Space's unpinned list, at the end or where a Clear took
     /// them from; a single one is shown.
-    func restoreArchivedTabs(_ ids: Set<UUID>) {
-        let entries = context.tabArchive.remove(ids).sorted { ($0.index ?? .max) < ($1.index ?? .max) }
-        guard let first = entries.first else { return }
-        if first.spaceId != tabManager.currentSpaceId, context.spaceManager?.space(with: first.spaceId) != nil {
-            requestSpaceSwitch(id: first.spaceId)
-        }
-        guard let spaceId = tabManager.currentSpaceId else { return }
-        var restoredId: UUID?
-        for entry in entries {
-            let tab = Tab(url: entry.url, title: entry.title, spaceId: spaceId)
-            guard (try? applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: false))) != nil else { continue }
-            if let index = entry.index {
-                _ = try? applyBrowserCommand(.moveSidebarItem(
-                    spaceId: spaceId, kind: .tab, itemId: tab.id, parentFolderId: nil, section: .unpinned, insert: .index(index)
-                ))
-            }
-            tabManager.attachPreparedTabRuntime(for: tab)
-            restoredId = tab.id
-        }
-        if entries.count == 1, let restoredId { activateTabStateFirst(id: restoredId) }
+    func restoreArchivedTabs(_ ids: [UUID]) {
+        guard let spaceId = tabManager.currentSpaceId,
+              let changes = try? applyBrowserCommand(.restoreArchivedTabs(spaceId: spaceId, ids: ids)) else { return }
+        let reply = (try? JSONSerialization.jsonObject(with: changes.changes.reply)) as? [String: Any]
+        let restored = (reply?["result"] as? [[String: Any]] ?? []).compactMap { ($0["id"] as? String).flatMap(UUID.init(uuidString:)) }
+        for id in restored { if let tab = tabManager.tab(for: id) { tabManager.attachPreparedTabRuntime(for: tab) } }
+        if restored.count == 1 { activateTabStateFirst(id: restored[0]) }
     }
 
     func clearArchivedTabs() {
-        guard let spaceId = tabManager.currentSpaceId else { return }
-        context.tabArchive.entries.removeAll { $0.spaceId == spaceId }
+        guard let spaceId = tabManager.currentSpaceId,
+              let changes = try? context.browserState.core(spaceId)?.tabs("archive.clear", ["space": spaceId.uuidString]) else { return }
+        context.archiveChanged(changes.archive)
     }
 }
