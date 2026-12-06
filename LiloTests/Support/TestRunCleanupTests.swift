@@ -19,6 +19,22 @@ final class TestRunCleanupTests: XCTestCase {
         let onScreen = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false, screen: NSScreen.main)
         onScreen.isReleasedWhenClosed = false
         XCTAssertEqual(onScreen.alphaValue, 0, "every initializer makes it transparent")
+        XCTAssertTrue(onScreen.ignoresMouseEvents, "clickless from its creation")
+    }
+
+    /// A tracked menu would hold the system's mouse and keyboard until it closes.
+    @MainActor
+    func testAMenuATestPopsUpNeverTakesTheMouseOrTheKeyboard() {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Item", action: nil, keyEquivalent: "")
+        var tracked: [Notification.Name] = []
+        let names = [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification]
+        let observers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: menu, queue: nil) { tracked.append($0.name) }
+        }
+        defer { observers.forEach(NotificationCenter.default.removeObserver) }
+        XCTAssertFalse(menu.popUp(positioning: nil, at: .zero, in: nil), "returns at once, nothing chosen")
+        XCTAssertEqual(tracked, names)
     }
 
     /// A run ending while another goes on must leave the other's stores alone: they are open in its

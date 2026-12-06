@@ -13,7 +13,7 @@ final class MenuIconTests: XCTestCase {
         try await super.setUp()
         browserContext = try await TemporaryBrowserContext()
         window = try browserContext.makeExtensionWindow().0
-        // Transparent and off screen: the menus pop up there and close at once.
+        // The test host never tracks a menu: popUp only posts the tracking notifications this test reads the menu from.
         let nsWindow = try XCTUnwrap(window.window)
         nsWindow.orderFrontRegardless()
         nsWindow.setFrame(NSRect(x: -20000, y: -20000, width: 1000, height: 700), display: false)
@@ -32,9 +32,6 @@ final class MenuIconTests: XCTestCase {
     @objc private func menuDidBeginTracking(_ notification: Notification) {
         guard let menu = notification.object as? NSMenu, menu.supermenu == nil else { return }
         shownMenu = menu
-        // A cancel sent before the tracking loop runs is lost, so it waits for the loop.
-        nonisolated(unsafe) let tracked = menu
-        RunLoop.main.perform(inModes: [.eventTracking]) { tracked.cancelTrackingWithoutAnimation() }
     }
 
     private func popUp(_ show: () -> Void) throws -> NSMenu {
