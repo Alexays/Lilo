@@ -8,7 +8,7 @@ final class SettingsBrowsingDataTests: XCTestCase {
     func testSizesCoverTheHistoryAndSiteStorageAndDropOnceCleared() async throws {
         let database = try TemporaryProfileDatabase()
         addTeardownBlock { database.tearDown() }
-        let history = HistoryStore(dbPool: database.pool)
+        let history = try database.history()
         history.scheduleRecordVisit(url: "https://a.test/", title: "A")
         history.flushPendingWrites()
 

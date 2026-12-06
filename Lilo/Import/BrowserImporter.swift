@@ -43,7 +43,7 @@ final class BrowserImporter {
         var loadSpaceState: (_ spaceId: UUID, _ profileId: UUID) -> SpaceTabState?
         /// Saves the trees of unloaded spaces of one profile in one transaction.
         var saveSpaceStates: (_ states: [(spaceId: UUID, state: SpaceTabState)], _ profileId: UUID) throws -> Void
-        var historyStore: (UUID) throws -> HistoryStore
+        var historyStore: (UUID) throws -> LiloCore
         var faviconStore: (UUID) throws -> FaviconStore
         var setCookies: (_ cookies: [HTTPCookie], _ profileId: UUID) async -> Void
         var installExtension: (_ id: String, _ profileId: UUID) async throws -> Void

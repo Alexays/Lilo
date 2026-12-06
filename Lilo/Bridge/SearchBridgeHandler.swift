@@ -23,7 +23,7 @@ final class SearchBridgeHandler: BridgeHandler {
         "deleteHistoryEntry"
     ]
 
-    private let historyStoreProvider: () -> HistoryStore?
+    private let historyStoreProvider: () -> LiloCore?
     private let faviconStoreProvider: () -> FaviconStore?
     /// Hosts whose favicon this window's command bar already holds: each icon crosses the bridge once.
     var sentFaviconHosts: Set<String> = []
@@ -42,7 +42,7 @@ final class SearchBridgeHandler: BridgeHandler {
     private var inFlightHistoryTask: Task<Void, Never>?
 
     init(
-        historyStoreProvider: @escaping () -> HistoryStore?,
+        historyStoreProvider: @escaping () -> LiloCore?,
         faviconStoreProvider: @escaping () -> FaviconStore?,
         bridgeRouter: BridgeRouter,
         suggestionsEnabledProvider: @escaping () -> Bool,
@@ -246,7 +246,7 @@ final class SearchBridgeHandler: BridgeHandler {
 private extension HistoryEntry {
     var searchBridgeData: [String: Any] {
         [
-            "id": id.uuidString,
+            "id": id,
             "url": url,
             "title": title,
             "openedFrom": openedFrom ?? "",

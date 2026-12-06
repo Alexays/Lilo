@@ -31,4 +31,26 @@ void lilo_settings_fold(const LiloSettings *settings);
 /* Every setting as one JSON object of strings: its length, copied into `buffer` when at most `capacity`. */
 size_t lilo_settings_all(const LiloSettings *settings, uint8_t *buffer, size_t capacity);
 
+typedef struct LiloCore LiloCore;
+
+/* Bytes Rust owns, given back with lilo_core_free. */
+typedef struct {
+    uint8_t *start;
+    size_t length;
+} LiloBytes;
+
+/* Told of each change a message made, on the thread that ran it, as JSON: {"visited":HistoryItem} or
+ * {"removed":{"allHistory","urls"}}. */
+typedef void (*LiloChanged)(void *context, const uint8_t *json, size_t length);
+
+/* The stores of the profile kept in the directory `dir`, or NULL with *error set. */
+LiloCore *lilo_core_open(const uint8_t *dir, size_t dir_len, LiloChanged changed, void *context, int *error);
+/* Waits for the stores' background work, then frees `core`. */
+void lilo_core_close(LiloCore *core);
+/* Runs the {"action","payload"} JSON message, from any thread, and sets *reply: empty when there is none, {"error"}
+ * when it failed. A History page's reply carries, after a NUL, a "site\turl\n" line per row for its favicons. */
+void lilo_core_handle(const LiloCore *core, const uint8_t *message, size_t length, LiloBytes *reply);
+/* Frees a reply of lilo_core_handle. */
+void lilo_core_free(LiloBytes bytes);
+
 #endif

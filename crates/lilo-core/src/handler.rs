@@ -1,0 +1,533 @@
+//! A profile's stores behind one entry point: a `{"action","payload"}` JSON message in, a JSON reply out, read in place
+//! with no copy of its strings. Each action that changes history also tells the change callback, after the lock.
+
+use std::io::{self, Write as _};
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use lilo_store::history::{DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start};
+use stitch_sdk::json::{self, Value};
+
+/// Chrome's cap on `chrome.history.search` results.
+const MAX_SEARCH_RESULTS: i64 = 1000;
+const DAY_MS: i64 = 86_400_000;
+
+/// Hears each change, as JSON.
+type Changed = dyn Fn(&[u8]) + Send + Sync;
+
+pub struct Core {
+    history: Mutex<History>,
+    changed: Box<Changed>,
+}
+
+impl std::fmt::Debug for Core {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Core").finish_non_exhaustive()
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "times and counts within i64"
+)]
+fn number(value: Option<&Value<'_>>) -> Option<i64> {
+    value?.as_f64().filter(|n| n.is_finite()).map(|n| n as i64)
+}
+
+fn limit(payload: &Value<'_>) -> usize {
+    number(payload.get("limit")).map_or(0, |n| usize::try_from(n).unwrap_or(0))
+}
+
+fn text<'v>(payload: &'v Value<'_>, key: &str) -> Option<&'v str> {
+    payload.get(key)?.as_str()
+}
+
+fn time(out: &mut Vec<u8>, ms: i64) {
+    let _ = write!(out, "{ms}");
+}
+
+/// A `chrome.history.HistoryItem`; `native` adds the terminal the page was opened from, which only the app reads.
+fn entry(out: &mut Vec<u8>, entry: &Entry, native: bool) {
+    out.extend_from_slice(b"{\"id\":\"");
+    json::integer(out, entry.id);
+    out.extend_from_slice(b"\",\"url\":");
+    json::string(out, &entry.url);
+    out.extend_from_slice(b",\"title\":");
+    json::string(out, &entry.title);
+    out.extend_from_slice(b",\"lastVisitTime\":");
+    time(out, entry.last_visited_ms);
+    out.extend_from_slice(b",\"visitCount\":");
+    json::integer(out, entry.visit_count.into());
+    out.extend_from_slice(b",\"typedCount\":0");
+    if let (true, Some(opened_from)) = (native, &entry.opened_from) {
+        out.extend_from_slice(b",\"openedFrom\":");
+        json::string(out, opened_from);
+    }
+    out.push(b'}');
+}
+
+fn entries(out: &mut Vec<u8>, list: &[Entry], native: bool) {
+    out.push(b'[');
+    for (at, item) in list.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        entry(out, item, native);
+    }
+    out.push(b']');
+}
+
+/// `{"removed":{"allHistory","urls"}}`, for `chrome.history.onVisitRemoved`; nothing when nothing went.
+fn removed(changed: &mut Vec<u8>, all: bool, urls: &[String]) {
+    if !all && urls.is_empty() {
+        return;
+    }
+    changed.extend_from_slice(if all {
+        b"{\"removed\":{\"allHistory\":true,\"urls\":["
+    } else {
+        b"{\"removed\":{\"allHistory\":false,\"urls\":["
+    });
+    for (at, url) in urls.iter().enumerate() {
+        if at > 0 {
+            changed.push(b',');
+        }
+        json::string(changed, url);
+    }
+    changed.extend_from_slice(b"]}}");
+}
+
+/// A History page deletion that removed no whole page tells the page itself: no change reaches it otherwise.
+fn page_deleted(out: &mut Vec<u8>, changed: &mut Vec<u8>, urls: &[String]) {
+    if urls.is_empty() {
+        out.extend_from_slice(b"{\"event\":\"historyChanged\"}");
+    }
+    removed(changed, false, urls);
+}
+
+fn day_rows(out: &mut Vec<u8>, request_id: i64, rows: &[DayRow], next_before: Option<i64>) {
+    out.extend_from_slice(b"{\"event\":\"historyPage\",\"requestId\":");
+    time(out, request_id);
+    out.extend_from_slice(b",\"rows\":[");
+    for (at, row) in rows.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        out.extend_from_slice(b"{\"pageId\":\"");
+        json::integer(out, row.page_id);
+        out.extend_from_slice(b"\",\"url\":");
+        json::string(out, &row.url);
+        out.extend_from_slice(b",\"title\":");
+        json::string(out, &row.title);
+        out.extend_from_slice(b",\"host\":");
+        json::string(out, &row.host);
+        out.extend_from_slice(b",\"lastVisitAt\":");
+        time(out, row.last_visit_ms);
+        out.extend_from_slice(b",\"visits\":");
+        json::integer(out, row.visits.into());
+        out.extend_from_slice(b",\"dayStart\":");
+        time(out, row.day_start_ms);
+        out.push(b'}');
+    }
+    out.push(b']');
+    if let Some(next) = next_before {
+        out.extend_from_slice(b",\"nextBefore\":");
+        time(out, next);
+    }
+    // Last, so the app fills in the icons it holds: the NUL and the lines after it name each row's site and url.
+    out.extend_from_slice(b",\"favicons\":{}}\0");
+    for row in rows {
+        out.extend_from_slice(row.host.as_bytes());
+        out.push(b'\t');
+        out.extend_from_slice(row.url.as_bytes());
+        out.push(b'\n');
+    }
+}
+
+fn counts(out: &mut Vec<u8>, key: &str, list: &[(String, u32)]) {
+    out.extend_from_slice(b",\"");
+    out.extend_from_slice(key.as_bytes());
+    out.extend_from_slice(b"\":[");
+    let name = if key == "sites" { "host" } else { "openedFrom" };
+    for (at, (value, visits)) in list.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        out.extend_from_slice(b"{\"");
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(b"\":");
+        json::string(out, value);
+        out.extend_from_slice(b",\"visits\":");
+        json::integer(out, (*visits).into());
+        out.push(b'}');
+    }
+    out.push(b']');
+}
+
+fn imported(page: &Value<'_>) -> Option<ImportedPage> {
+    let opened_from = |value: &Value<'_>| text(value, "openedFrom").map(str::to_owned);
+    Some(ImportedPage {
+        url: text(page, "url")?.to_owned(),
+        title: text(page, "title").unwrap_or_default().to_owned(),
+        visit_count: number(page.get("visitCount"))
+            .map_or(1, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+        last_visited_ms: number(page.get("lastVisitTime"))?,
+        opened_from: opened_from(page),
+        visits: page
+            .get("visits")
+            .and_then(Value::as_array)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|visit| Some((number(visit.get("time"))?, opened_from(visit))))
+            .collect(),
+    })
+}
+
+impl Core {
+    /// Opens the stores kept in `dir`; `changed` hears each change, on the thread that made it.
+    pub fn open(dir: &Path, changed: impl Fn(&[u8]) + Send + Sync + 'static) -> io::Result<Self> {
+        Ok(Self {
+            history: Mutex::new(History::open(dir)?),
+            changed: Box::new(changed),
+        })
+    }
+
+    /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed.
+    pub fn handle(&self, message: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut changed = Vec::new();
+        let result = match json::parse(message) {
+            Ok(message) => {
+                let action = text(&message, "action").unwrap_or_default();
+                let payload = message.get("payload").unwrap_or(&Value::Null);
+                let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+                let result = run(&mut history, action, payload, &mut out, &mut changed);
+                drop(history);
+                result
+            }
+            Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        };
+        if let Err(error) = result {
+            out.clear();
+            out.extend_from_slice(b"{\"error\":");
+            json::string(&mut out, &error.to_string());
+            out.push(b'}');
+        } else if !changed.is_empty() {
+            (self.changed)(&changed);
+        }
+        out
+    }
+}
+
+fn run(
+    history: &mut History,
+    action: &str,
+    payload: &Value<'_>,
+    out: &mut Vec<u8>,
+    changed: &mut Vec<u8>,
+) -> io::Result<()> {
+    let url = text(payload, "url").unwrap_or_default();
+    let now = now_ms();
+    match action {
+        "visit" | "history.addUrl" => {
+            let title = text(payload, "title").unwrap_or_default();
+            if let Some(visited) =
+                history.record_visit(url, title, text(payload, "openedFrom"), now)?
+            {
+                changed.extend_from_slice(b"{\"visited\":");
+                entry(changed, &visited, false);
+                changed.push(b'}');
+            }
+        }
+        "title" => history.update_title(url, text(payload, "title").unwrap_or_default())?,
+        "import" => {
+            let pages: Vec<ImportedPage> = payload
+                .get("pages")
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(imported)
+                .collect();
+            history.import(&pages)?;
+        }
+        "search" => entries(
+            out,
+            &history.search(
+                text(payload, "query").unwrap_or_default(),
+                limit(payload),
+                now,
+            ),
+            true,
+        ),
+        "recent" => entries(out, &history.recent_entries(limit(payload)), true),
+        "topVisited" => entries(out, &history.top_visited(limit(payload)), true),
+        "entry" => match history.entry(url) {
+            Some(found) => entry(out, &found, true),
+            None => out.extend_from_slice(b"null"),
+        },
+        "knowsWwwSite" => out.extend_from_slice(
+            if history.knows_www_site(text(payload, "host").unwrap_or_default()) {
+                b"true"
+            } else {
+                b"false"
+            },
+        ),
+        "usage" => {
+            let (pages, bytes) = history.usage();
+            out.extend_from_slice(b"{\"entries\":");
+            json::integer(out, pages as u64);
+            out.extend_from_slice(b",\"bytes\":");
+            json::integer(out, bytes);
+            out.push(b'}');
+        }
+        // Chrome's defaults: 100 results of the last 24 hours; a non-positive maxResults reads up to the cap.
+        "history.search" => {
+            let max = number(payload.get("maxResults")).map_or(100, |n| {
+                if n > 0 {
+                    n.min(MAX_SEARCH_RESULTS)
+                } else {
+                    MAX_SEARCH_RESULTS
+                }
+            });
+            let found = history.entries_in(
+                text(payload, "text").unwrap_or_default(),
+                number(payload.get("startTime")).unwrap_or(now - DAY_MS),
+                number(payload.get("endTime")).unwrap_or(now),
+                usize::try_from(max).unwrap_or(0),
+            );
+            entries(out, &found, false);
+        }
+        "history.getVisits" => {
+            out.push(b'[');
+            if let Some(page) = history.entry(url) {
+                for (at, visited) in history.visits(url).into_iter().enumerate() {
+                    if at > 0 {
+                        out.push(b',');
+                    }
+                    // A visit is known by its time: a page has one visit per millisecond.
+                    out.extend_from_slice(b"{\"visitId\":\"");
+                    time(out, visited);
+                    out.extend_from_slice(b"\",\"id\":\"");
+                    json::integer(out, page.id);
+                    out.extend_from_slice(b"\",\"visitTime\":");
+                    time(out, visited);
+                    out.extend_from_slice(
+                        b",\"referringVisitId\":\"0\",\"transition\":\"link\",\"isLocal\":true}",
+                    );
+                }
+            }
+            out.push(b']');
+        }
+        "history.deleteUrl" => removed(changed, false, &history.delete_url(url)?),
+        "history.deleteRange" => {
+            let urls = history.delete_range(
+                number(payload.get("startTime")).unwrap_or(0),
+                number(payload.get("endTime")).unwrap_or(i64::MAX),
+            )?;
+            removed(changed, false, &urls);
+        }
+        "history.deleteAll" => {
+            history.clear_all()?;
+            removed(changed, true, &[]);
+        }
+        "loadHistoryPage" => {
+            let period = match text(payload, "period").unwrap_or_default() {
+                "today" => Period::Today,
+                "yesterday" => Period::Yesterday,
+                "last7Days" => Period::Last7Days,
+                "older" => Period::Older,
+                _ => Period::All,
+            };
+            let filter = Filter {
+                query: text(payload, "query").unwrap_or_default().to_owned(),
+                period,
+                host: text(payload, "host").map(str::to_owned),
+                opened_from: text(payload, "openedFrom").map(str::to_owned),
+            };
+            let minimum =
+                number(payload.get("minimumRows")).map_or(200, |n| usize::try_from(n).unwrap_or(0));
+            let (rows, next) = history.day_rows(
+                &filter,
+                number(payload.get("before")),
+                minimum,
+                now,
+                local_day_start,
+            );
+            day_rows(
+                out,
+                number(payload.get("requestId")).unwrap_or(0),
+                &rows,
+                next,
+            );
+        }
+        "loadHistorySidebar" => {
+            let sidebar = history.sidebar(now, local_day_start);
+            out.extend_from_slice(b"{\"event\":\"historySidebar\",\"today\":");
+            json::integer(out, sidebar.today as u64);
+            out.extend_from_slice(b",\"yesterday\":");
+            json::integer(out, sidebar.yesterday as u64);
+            out.extend_from_slice(b",\"last7Days\":");
+            json::integer(out, sidebar.last_7_days as u64);
+            counts(out, "sites", &sidebar.sites);
+            counts(out, "terminals", &sidebar.terminals);
+            out.push(b'}');
+        }
+        "deleteHistoryRows" => {
+            let rows: Vec<(u64, i64)> = payload
+                .get("rows")
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|row| {
+                    Some((
+                        text(row, "pageId")?.parse().ok()?,
+                        number(row.get("dayStart"))?,
+                    ))
+                })
+                .collect();
+            let urls =
+                history.delete_day_rows(&rows, text(payload, "openedFrom"), local_day_start)?;
+            page_deleted(out, changed, &urls);
+        }
+        "deleteHistorySite" => {
+            let host = text(payload, "host").unwrap_or_default();
+            let urls = if host.is_empty() {
+                Vec::new()
+            } else {
+                history.delete_site(host)?
+            };
+            page_deleted(out, changed, &urls);
+        }
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("unknown action {action}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    fn call(core: &Core, action: &str, payload: &str) -> String {
+        let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
+        String::from_utf8(core.handle(message.as_bytes())).unwrap()
+    }
+
+    #[test]
+    fn messages_round_trip_through_the_store_and_report_their_changes() {
+        let dir = std::env::temp_dir().join(format!("lilo-core-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let changes = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&changes);
+        let core = Core::open(&dir, move |json| {
+            heard
+                .lock()
+                .unwrap()
+                .push(String::from_utf8(json.to_vec()).unwrap());
+        })
+        .unwrap();
+
+        let visit = r#"{"url":"https://example.com/a","title":"Café \"one\""}"#;
+        assert_eq!(call(&core, "visit", visit), "");
+        let terminal =
+            r#"{"url":"https://example.com/a","title":"","openedFrom":"project · main"}"#;
+        assert_eq!(call(&core, "visit", terminal), "");
+        let search = call(&core, "search", r#"{"query":"caf one","limit":5}"#);
+        assert!(search.starts_with(r#"[{"id":"#), "{search}");
+        assert!(
+            search.contains(r#""title":"Café \"one\"","#) && search.contains(r#""visitCount":2,"#),
+            "{search}"
+        );
+        assert!(
+            search.ends_with(r#""typedCount":0,"openedFrom":"project · main"}]"#),
+            "{search}"
+        );
+        assert_eq!(
+            call(&core, "knowsWwwSite", r#"{"host":"example.com"}"#),
+            "false"
+        );
+        assert_eq!(
+            call(&core, "entry", r#"{"url":"https://example.com/none"}"#),
+            "null"
+        );
+        let visits = call(
+            &core,
+            "history.getVisits",
+            r#"{"url":"https://example.com/a"}"#,
+        );
+        assert_eq!(visits.matches("visitId").count(), 2, "{visits}");
+
+        let page = call(
+            &core,
+            "loadHistoryPage",
+            r#"{"query":"","period":"all","requestId":7}"#,
+        );
+        let (page, sites) = page.split_once('\0').unwrap();
+        let parsed = json::parse(page).unwrap();
+        assert_eq!(
+            parsed.get("event").and_then(Value::as_str),
+            Some("historyPage")
+        );
+        assert_eq!(parsed.get("requestId").and_then(Value::as_i64), Some(7));
+        let rows = parsed.get("rows").and_then(Value::as_array).unwrap();
+        assert_eq!(rows[0].get("visits").and_then(Value::as_i64), Some(2));
+        assert!(page.ends_with(r#""favicons":{}}"#));
+        assert_eq!(sites, "example.com\thttps://example.com/a\n");
+        let sidebar = call(&core, "loadHistorySidebar", "{}");
+        assert!(
+            sidebar.contains(r#""today":1,"#)
+                && sidebar.contains(r#""sites":[{"host":"example.com","visits":2}]"#),
+            "{sidebar}"
+        );
+
+        // A row of another day removes no page: the page hears it from the reply, extensions from no change.
+        let page_id = rows[0].get("pageId").and_then(Value::as_str).unwrap();
+        let other_day = r#"{"rows":[{"pageId":"PAGE","dayStart":0}]}"#.replace("PAGE", page_id);
+        assert_eq!(
+            call(&core, "deleteHistoryRows", &other_day),
+            r#"{"event":"historyChanged"}"#
+        );
+        assert_eq!(
+            call(&core, "deleteHistorySite", r#"{"host":"example.com"}"#),
+            ""
+        );
+        assert_eq!(call(&core, "history.deleteAll", "{}"), "");
+        assert_eq!(
+            call(&core, "nope", "{}"),
+            r#"{"error":"unknown action nope"}"#
+        );
+        assert!(
+            String::from_utf8(core.handle(b"{"))
+                .unwrap()
+                .starts_with(r#"{"error":"#)
+        );
+
+        let changes = changes.lock().unwrap();
+        assert_eq!(changes.len(), 4, "{changes:?}");
+        assert!(changes[0].starts_with(r#"{"visited":{"id":"#));
+        assert!(changes[1].contains(r#""visitCount":2,"#));
+        assert_eq!(
+            changes[2],
+            r#"{"removed":{"allHistory":false,"urls":["https://example.com/a"]}}"#
+        );
+        assert_eq!(changes[3], r#"{"removed":{"allHistory":true,"urls":[]}}"#);
+        drop(changes);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

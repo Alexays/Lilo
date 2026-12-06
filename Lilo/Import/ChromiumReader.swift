@@ -36,7 +36,7 @@ enum ChromiumReader {
                         SELECT url, title, visit_count, last_visit_time FROM urls
                         WHERE hidden = 0 AND (url LIKE 'http://%' OR url LIKE 'https://%')
                         ORDER BY last_visit_time DESC LIMIT ?
-                        """, arguments: [HistoryStore.maxRows]).map {
+                        """, arguments: [LiloCore.maxRows]).map {
                         ImportedVisit(url: $0["url"], title: $0["title"] ?? "", visitCount: $0["visit_count"],
                                       lastVisitedAt: ImportFiles.chromiumDate($0["last_visit_time"]))
                     }

@@ -20,7 +20,9 @@ final class TemporaryProfileDatabase {
         case .profile: try Migrations.migrateProfile(pool)
         case .global: try Migrations.migrateGlobal(pool)
         }
-        try FileManager.default.createDirectory(atPath: path + ".settings", withIntermediateDirectories: true)
+        for directory in [".settings", ".history"] {
+            try FileManager.default.createDirectory(atPath: path + directory, withIntermediateDirectories: true)
+        }
     }
 
     /// The settings of this directory; a store opened again on it needs the last one closed first.
@@ -28,9 +30,14 @@ final class TemporaryProfileDatabase {
         SettingsStore(directory: URL(filePath: path + ".settings"), legacy: pool)
     }
 
+    /// The history of this directory, which its first open moves in from the database.
+    func history() throws -> LiloCore {
+        try LiloCore(directory: URL(filePath: path + ".history"), legacy: pool)
+    }
+
     func tearDown() {
         try? pool.close()
-        for suffix in ["", "-wal", "-shm", ".settings"] {
+        for suffix in ["", "-wal", "-shm", ".settings", ".history"] {
             try? FileManager.default.removeItem(atPath: path + suffix)
         }
     }

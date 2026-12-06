@@ -7,7 +7,7 @@ import WebKit
 final class ProfileContext {
     let profileId: UUID
     let pool: DatabasePool
-    let history: HistoryStore
+    let history: LiloCore
     let bookmarks: BookmarkStore
     private let bookmarkSpotlight: BookmarkSpotlightIndexer
     let downloads: DownloadStore
@@ -26,7 +26,8 @@ final class ProfileContext {
     ) throws {
         self.profileId = profileId
         pool = try dbManager.pool(for: profileId)
-        history = HistoryStore(dbPool: pool)
+        // Beside the profile database, whose history tables its first open moves in.
+        history = try LiloCore(directory: URL(filePath: pool.path).deletingLastPathComponent(), legacy: pool)
         bookmarks = BookmarkStore(dbPool: pool)
         bookmarkSpotlight = BookmarkSpotlightIndexer(dbPool: pool, profileId: profileId)
         downloads = DownloadStore(dbPool: pool, profileId: profileId)

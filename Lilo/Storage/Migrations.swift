@@ -287,7 +287,7 @@ enum Migrations {
             try db.alter(table: "history") { t in t.add(column: "host", .text).notNull().defaults(to: "") }
             let update = try db.makeStatement(sql: "UPDATE history SET host = ? WHERE rowid = ?")
             for row in try Row.fetchAll(db, sql: "SELECT rowid, url FROM history") {
-                try update.execute(arguments: [HistoryStore.siteHost(of: row["url"]), row["rowid"] as Int64])
+                try update.execute(arguments: [LiloCore.siteHost(of: row["url"]), row["rowid"] as Int64])
             }
             try db.create(index: "idx_history_host", on: "history", columns: ["host"])
         }

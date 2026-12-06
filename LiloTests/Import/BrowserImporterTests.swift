@@ -17,7 +17,7 @@ final class BrowserImporterTests: XCTestCase {
     private var profileIds: [String: UUID] = [:]
     private var savedStates: [UUID: SpaceTabState] = [:]
     private var cookies: [HTTPCookie] = []
-    private var history: HistoryStore!
+    private var history: LiloCore!
     private var dbPath: String!
 
     override func setUpWithError() throws {
@@ -32,12 +32,14 @@ final class BrowserImporterTests: XCTestCase {
         dbPath = NSTemporaryDirectory() + UUID().uuidString + ".db"
         let pool = try DatabasePool(path: dbPath)
         try Migrations.migrateProfile(pool)
-        history = HistoryStore(dbPool: pool)
+        try FileManager.default.createDirectory(atPath: dbPath + ".history", withIntermediateDirectories: true)
+        history = try LiloCore(directory: URL(filePath: dbPath + ".history"), legacy: pool)
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: home)
-        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: dbPath + suffix) }
+        history = nil
+        for suffix in ["", "-wal", "-shm", ".history"] { try? FileManager.default.removeItem(atPath: dbPath + suffix) }
     }
 
     private func importer() -> BrowserImporter {

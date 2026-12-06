@@ -265,7 +265,7 @@ final class ImportScaleTests: XCTestCase {
             saveSpaceStates: { states, profileId in
                 try SpaceTabStateStore(dbPool: try context.dbManager!.pool(for: profileId)).saveMany(states)
             },
-            historyStore: { HistoryStore(dbPool: try context.dbManager!.pool(for: $0)) },
+            historyStore: { try context.profileContexts.context(for: $0).history },
             faviconStore: { FaviconStore(dbPool: try context.dbManager!.pool(for: $0)) },
             setCookies: { _, _ in },
             installExtension: { _, _ in },

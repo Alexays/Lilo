@@ -10,10 +10,10 @@ final class TopSitesBridgeHandler: GapHandler {
     private static let resultCount = 20
 
     /// The calling extension's profile history, resolved from its registry.
-    private let storeProvider: (ProfileExtensionRegistry) -> HistoryStore?
+    private let storeProvider: (ProfileExtensionRegistry) -> LiloCore?
 
     init(
-        storeProvider: @escaping (ProfileExtensionRegistry) -> HistoryStore?
+        storeProvider: @escaping (ProfileExtensionRegistry) -> LiloCore?
     ) {
         self.storeProvider = storeProvider
     }

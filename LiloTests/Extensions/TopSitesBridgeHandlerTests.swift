@@ -5,11 +5,11 @@ import GRDB
 @MainActor
 final class TopSitesBridgeHandlerTests: XCTestCase {
     private var database: TemporaryProfileDatabase!
-    private var store: HistoryStore!
+    private var store: LiloCore!
 
     override func setUpWithError() throws {
         database = try TemporaryProfileDatabase()
-        store = HistoryStore(dbPool: database.pool)
+        store = try database.history()
     }
 
     override func tearDownWithError() throws {
@@ -46,7 +46,7 @@ final class TopSitesBridgeHandlerTests: XCTestCase {
         let otherDatabase = try TemporaryProfileDatabase()
         let globalDatabase = try TemporaryProfileDatabase(schema: .global)
         defer { otherDatabase.tearDown(); globalDatabase.tearDown() }
-        let otherStore = HistoryStore(dbPool: otherDatabase.pool)
+        let otherStore = try otherDatabase.history()
         try otherStore.recordVisit(url: "https://other.example", title: "Other")
         try store.recordVisit(url: "https://caller.example", title: "Caller")
         let callerRegistry = ProfileExtensionRegistry(

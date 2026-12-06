@@ -36,11 +36,27 @@ final class BridgeRouter: NSObject {
         handler.handledActions.forEach { handlers[$0] = handler }
     }
 
+    /// Hands `actions`' messages to `receive` as the chrome posted them, unparsed: a store that reads JSON itself parses
+    /// them once.
+    func forward(_ actions: Set<String>, to receive: @escaping @MainActor (_ action: String, _ json: Data) -> Void) {
+        actions.forEach { forwards[$0] = receive }
+    }
+
+    private var forwards: [String: @MainActor (String, Data) -> Void] = [:]
+    private static let actionPrefix = Data(#"{"action":""#.utf8)
+
     // MARK: - Svelte to Swift
 
     /// A message the chrome posted, `{action, payload}` as JSON: parsed and routed in the same turn. The Task exists
     /// only because handlers are async.
     func receive(json: Data) {
+        // The chrome serializes the action first: its name is read off the head, and a forwarded message goes on unparsed.
+        if json.starts(with: Self.actionPrefix),
+           let end = json[(json.startIndex + Self.actionPrefix.count)...].firstIndex(of: UInt8(ascii: "\"")),
+           let action = String(bytes: json[(json.startIndex + Self.actionPrefix.count)..<end], encoding: .utf8),
+           let forward = forwards[action] {
+            return forward(action, json)
+        }
         guard let body = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
               let bridgeMessage = BridgeMessage(dictionary: body) else {
             return
@@ -98,6 +114,17 @@ final class BridgeRouter: NSObject {
             return
         }
         post(event: event, data: data, key: 0)
+    }
+
+    /// Sends a one-off event a store wrote as JSON, `{"event", ...}`, as `send(event:)` does.
+    func send(json: Data) {
+        if let javaScriptSink {
+            if let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] { javaScriptSink(message, 0) }
+            return
+        }
+        guard let chrome else { return }
+        chrome.frameTrace?.hostEvent("json", bytes: json.count)
+        chrome.deliver(json)
     }
 
     /// State-sync events the UI sequences to detect a lost message (gap) and request a resync.

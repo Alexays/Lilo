@@ -8,6 +8,8 @@ use std::path::Path;
 use std::ptr;
 
 use lilo_store::settings::Settings;
+
+pub mod handler;
 // Linked for its C interface, which the app calls through the same static library.
 use stitch_embed as _;
 
@@ -27,6 +29,23 @@ impl Context {
         self.0
     }
 }
+
+/// Told of each change a message made, on the thread that ran it: `length` bytes of JSON at `json`.
+pub type Changed = extern "C" fn(context: *mut c_void, json: *const u8, length: usize);
+
+#[derive(Debug)]
+pub struct LiloCore(handler::Core);
+
+/// Bytes Rust owns, given back with lilo_core_free.
+#[repr(C)]
+#[derive(Debug)]
+pub struct LiloBytes {
+    pub start: *mut u8,
+    pub length: usize,
+}
+
+// SAFETY: lilo_core_open's caller vouches that its context may be used from any thread, at once.
+unsafe impl Sync for Context {}
 
 /// `length` bytes at `start`, which may be null when `length` is 0.
 ///
@@ -226,4 +245,81 @@ fn json_string(out: &mut Vec<u8>, text: &str) {
         }
     }
     out.push(b'"');
+}
+
+/// Opens the stores of the profile kept in the directory `dir` (path bytes), or null with `*error` set to the errno.
+///
+/// # Safety
+/// `dir` names `dir_len` readable bytes, `error` is writable, and `context` may be used from any thread, at once,
+/// until lilo_core_close returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_core_open(
+    dir: *const u8,
+    dir_len: usize,
+    changed: Changed,
+    context: *mut c_void,
+    error: *mut c_int,
+) -> *mut LiloCore {
+    // SAFETY: the caller's contract.
+    let dir = Path::new(OsStr::from_bytes(unsafe { bytes(dir, dir_len) }));
+    let context = Context(context);
+    match handler::Core::open(dir, move |json| {
+        changed(context.get(), json.as_ptr(), json.len());
+    }) {
+        Ok(core) => Box::into_raw(Box::new(LiloCore(core))),
+        Err(failure) => {
+            // SAFETY: the caller's contract.
+            unsafe { error.write(failure.raw_os_error().unwrap_or(0)) };
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Waits for the stores' background work, then frees `core`.
+///
+/// # Safety
+/// `core` comes from lilo_core_open, is not closed, and no call on it runs or follows.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_core_close(core: *mut LiloCore) {
+    // SAFETY: the caller's contract.
+    drop(unsafe { Box::from_raw(core) });
+}
+
+/// Runs the `{"action","payload"}` JSON message of `length` bytes at `message`, from any thread, and sets `*reply`
+/// to its reply: empty when it has none, `{"error"}` when it failed.
+///
+/// # Safety
+/// `core` comes from lilo_core_open and is not closed; `message` names `length` readable bytes and `reply` is
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_core_handle(
+    core: *const LiloCore,
+    message: *const u8,
+    length: usize,
+    reply: *mut LiloBytes,
+) {
+    // SAFETY: the caller's contract.
+    let core = unsafe { &(*core).0 };
+    // SAFETY: the caller's contract.
+    let out = Box::into_raw(
+        core.handle(unsafe { bytes(message, length) })
+            .into_boxed_slice(),
+    );
+    // SAFETY: the caller's contract.
+    unsafe {
+        reply.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
+}
+
+/// Frees a reply of lilo_core_handle.
+///
+/// # Safety
+/// `bytes` is a reply of lilo_core_handle, not freed yet.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_core_free(bytes: LiloBytes) {
+    // SAFETY: the caller's contract: a boxed slice of that length.
+    drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(bytes.start, bytes.length)) });
 }

@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 lilo-store = { path = "../lilo-store" }
 stitch-embed.workspace = true
+stitch-sdk.workspace = true
 
 [lints]
 workspace = true

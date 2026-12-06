@@ -1,5 +1,6 @@
 //! `history_bench build <dir>` records a million synthetic visits; `history_bench query <dir>` opens that history and
-//! times 300 searches, with the process's resident memory. The history and queries match the Swift store's bench.
+//! times 300 searches, with the process's resident memory, then the same searches as messages through the app's entry
+//! point. The history and queries match the Swift store's bench.
 
 #![expect(
     clippy::cast_possible_truncation,
@@ -10,6 +11,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use lilo_core::handler::Core;
 use lilo_store::history::History;
 
 const SYLLABLES: [&str; 16] = [
@@ -132,12 +134,30 @@ fn main() -> io::Result<()> {
                 .collect();
             times.sort_by(f64::total_cmp);
             let rss = rss_mb();
+            drop(history);
+            let core = Core::open(dir, |_| {})?;
+            let messages: Vec<String> = queries
+                .iter()
+                .map(|query| {
+                    format!(r#"{{"action":"search","payload":{{"query":"{query}","limit":24}}}}"#)
+                })
+                .collect();
+            let mut handled: Vec<f64> = messages
+                .iter()
+                .map(|message| {
+                    let start = Instant::now();
+                    std::hint::black_box(core.handle(message.as_bytes()));
+                    start.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            handled.sort_by(f64::total_cmp);
             writeln!(
                 out,
-                "rust p50 {:.3} ms p90 {:.3} ms hits {hits} rss {rss:.1} MB delta {:.1} MB",
+                "rust p50 {:.3} ms p90 {:.3} ms hits {hits} rss {rss:.1} MB delta {:.1} MB handler p50 {:.3} ms",
                 times[times.len() / 2],
                 times[times.len() * 9 / 10],
-                rss - before
+                rss - before,
+                handled[handled.len() / 2]
             )?;
         }
         _ => writeln!(out, "usage: history_bench build <dir> | query <dir>")?,

@@ -192,7 +192,7 @@ extension MainWindowController {
         if !tab.isClosed, self.context.settingsStore?.singleWindow != true {
             menu.addItem("Move to New Window".localized, icon: .newWindow) { self.moveTabToNewWindow(uuid) }
         }
-        if tab.kind == .web, let url = tab.url, case let host = HistoryStore.siteHost(of: url.absoluteString), !host.isEmpty {
+        if tab.kind == .web, let url = tab.url, case let host = LiloCore.siteHost(of: url.absoluteString), !host.isEmpty {
             unsafe menu.addItem(String(format: "Show History for %@".localized, host), icon: .history) {
                 self.focusChrome()
                 self.bridgeRouter.send(event: "openHistory", data: ["host": host])

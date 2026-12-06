@@ -67,7 +67,7 @@ final class SettingsBridgeHandler: BridgeHandler {
     private weak var settingsStore: SettingsStore?
     private let sitePermissionStoreProvider: @MainActor () -> SitePermissionStore?
     private let zoomStoreProvider: @MainActor () -> ZoomStore?
-    private let historyStoreProvider: @MainActor () -> HistoryStore?
+    private let historyStoreProvider: @MainActor () -> LiloCore?
     private let extensionRegistryProvider: @MainActor () -> ProfileExtensionRegistry?
     private let dataStoreProvider: @MainActor () -> WKEngineDataStore?
     /// The app-wide services settings act on; nil under tests that drive the handler alone.
@@ -100,7 +100,7 @@ final class SettingsBridgeHandler: BridgeHandler {
         settingsStore: SettingsStore,
         sitePermissionStoreProvider: @escaping @MainActor () -> SitePermissionStore?,
         zoomStoreProvider: @escaping @MainActor () -> ZoomStore?,
-        historyStoreProvider: @escaping @MainActor () -> HistoryStore?,
+        historyStoreProvider: @escaping @MainActor () -> LiloCore?,
         extensionRegistryProvider: @escaping @MainActor () -> ProfileExtensionRegistry?,
         dataStoreProvider: @escaping @MainActor () -> WKEngineDataStore?,
         context: BrowserContext?,

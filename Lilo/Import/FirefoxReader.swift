@@ -45,7 +45,7 @@ enum FirefoxReader {
                                 SELECT url, title, visit_count, last_visit_date FROM moz_places
                                 WHERE visit_count > 0 AND hidden = 0 AND last_visit_date IS NOT NULL AND url LIKE 'http%'
                                 ORDER BY last_visit_date DESC LIMIT ?
-                                """, arguments: [HistoryStore.maxRows]).map {
+                                """, arguments: [LiloCore.maxRows]).map {
                                 let micros: Int64 = $0["last_visit_date"]
                                 return ImportedVisit(url: $0["url"], title: $0["title"] ?? "", visitCount: $0["visit_count"] ?? 1,
                                                      lastVisitedAt: Date(timeIntervalSince1970: Double(micros) / 1_000_000))

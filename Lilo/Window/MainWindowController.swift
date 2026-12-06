@@ -504,9 +504,9 @@ final class MainWindowController: NSWindowController {
     var sentExtensionRows: [String: [String: Any]] = [:]
     /// Archived-tab favicons by host as this window's chrome last received them; `archivedTabs` ships only the new ones.
     var sentArchiveFavicons: [String: String] = [:]
-    /// Command bar and History page handlers, whose favicon caches `sendInitialState` clears.
+    /// The command bar handler and the History page relay, whose favicon caches `sendInitialState` clears.
     weak var searchHandler: SearchBridgeHandler?
-    weak var historyPageHandler: HistoryPageBridgeHandler?
+    weak var historyPageRelay: HistoryPageRelay?
 
     /// A patch is a stream of its space: a hidden window skips it and, once shown, sends the space's full state.
     private func send(_ event: BrowserChangePresenter.Event) {

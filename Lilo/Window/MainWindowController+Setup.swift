@@ -444,12 +444,12 @@ extension MainWindowController {
         bridgeRouter.register(handler: searchHandler)
         self.searchHandler = searchHandler
 
-        let historyPageHandler = HistoryPageBridgeHandler(
+        let historyPageRelay = HistoryPageRelay(
             profileContextProvider: { [weak self] in self?.profileContext },
             bridgeRouter: bridgeRouter
         )
-        bridgeRouter.register(handler: historyPageHandler)
-        self.historyPageHandler = historyPageHandler
+        bridgeRouter.forward(HistoryPageRelay.actions, to: historyPageRelay.receive)
+        self.historyPageRelay = historyPageRelay
 
         // chrome.omnibox spans both bridges: the address bar sends omniboxInput* here, and the
         // extension's suggest()/setDefaultSuggestion replies arrive via the app-wide gap relay, which
@@ -535,8 +535,8 @@ extension MainWindowController {
                 },
                 historyStore: { [weak self] profileId in
                     guard let self else { throw ImportError.malformed("window closed") }
-                    if let store = self.context.profileContexts.existingContext(for: profileId)?.history { return store }
-                    return HistoryStore(dbPool: try dbManager.pool(for: profileId))
+                    // The profile's own store: a second one on its directory would write beside it.
+                    return try self.context.profileContexts.context(for: profileId).history
                 },
                 faviconStore: { [weak self] profileId in
                     guard self != nil else { throw ImportError.malformed("window closed") }

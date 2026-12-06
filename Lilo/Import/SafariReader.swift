@@ -41,7 +41,7 @@ enum SafariReader {
                                (SELECT title FROM history_visits WHERE history_item = i.id ORDER BY visit_time DESC LIMIT 1) AS title
                         FROM history_items i JOIN history_visits v ON v.history_item = i.id
                         GROUP BY i.id ORDER BY time DESC LIMIT ?
-                        """, arguments: [HistoryStore.maxRows]).compactMap { row in
+                        """, arguments: [LiloCore.maxRows]).compactMap { row in
                         let url: String = row["url"]
                         guard url.hasPrefix("http") else { return nil }
                         return ImportedVisit(url: url, title: row["title"] ?? "", visitCount: row["count"],
