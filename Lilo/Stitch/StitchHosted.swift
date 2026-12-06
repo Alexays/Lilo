@@ -136,7 +136,8 @@ private let logger = Logger(liloCategory: "stitch")
             }
             return process
         }
-        if exited.wait(timeout: .now() + 10) == .timedOut { processes.forEach { $0.terminate() } }
+        // Until each exits, however long its scan takes on a busy Mac: one ended early leaves its link unscanned for good.
+        exited.wait()
         return processes.count
     }
 
