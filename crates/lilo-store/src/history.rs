@@ -1,7 +1,8 @@
 //! Browsing history: memory-mapped runs, each holding pages, a token index and visits, plus the changes since the
-//! newest one, logged and held in memory. Every `FOLD_AT` changes fold on a background thread into a new run, merged
-//! with the newer runs up to twice its size, LSM style: a fold rewrites a tier, never the history. A fold that passes
-//! the caps' slack merges every run and evicts; so do deletions and imports, at once. Nothing runs between calls.
+//! newest one, logged and held in memory. Every `FOLD_AT` changes flush on a background thread into a run of their
+//! own, while another merges the newer runs up to twice their size, LSM style, streaming the runs' sorted sections: a
+//! merge rewrites a tier, never the history. Past the caps' slack a merge takes every run and evicts; deletions and
+//! imports rebuild every run at once. Nothing runs between calls.
 //!
 //! Run `history-A-B.run` holds logs A to B, and log `history-N.log` the changes in between. Opening keeps the widest
 //! runs, drops the runs and logs they hold, and replays the logs above them.
@@ -13,6 +14,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -212,7 +214,7 @@ impl Recent {
 }
 
 fn page_tokens(entry: &Entry) -> String {
-    let mut all = String::new();
+    let mut all = String::with_capacity(entry.url.len() + entry.title.len() + 1);
     for token in tokens(&entry.url).chain(tokens(&entry.title)) {
         if !all.is_empty() {
             all.push(' ');
@@ -261,47 +263,57 @@ fn remove(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Merges `runs[from..]`, as `edit` leaves them, into one run holding the logs up to `last_log`, drops the runs and
-/// logs it holds, and returns the runs after it. Only a merge of every run applies the caps.
-fn fold<R>(
+/// Writes `runs[from..]` and what `edit` applies as one run holding the logs up to `last_log`, then drops the runs
+/// and logs it holds. A page only the older runs hold comes in with its state. Only a fold of every run applies the caps.
+fn build_run<R>(
     dir: &Path,
-    mut runs: Vec<Run>,
+    runs: &[Run],
     from: usize,
     last_log: u64,
     next_id: u64,
     extra: usize,
     edit: impl FnOnce(&mut Build<'_>) -> R,
-) -> io::Result<(Vec<Run>, R)> {
-    #[cfg(test)]
-    let _gate = tests::FOLD_GATE
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+) -> io::Result<(Run, R)> {
     let folded = runs.last().map_or(0, |run| run.last);
     let first = runs.get(from).map_or(folded + 1, |run| run.first);
     let path = run_path(dir, first, last_log);
-    let result = {
-        let merged = runs[from..].iter().rev().map(|run| &*run.file).collect();
-        let kept = runs[..from].iter().rev().map(|run| &*run.file).collect();
-        let mut build = Build::new(merged, kept, next_id, extra);
-        let result = edit(&mut build);
-        build.write(&path, last_log)?;
-        result
-    };
-    for run in runs.drain(from..) {
+    let merged = runs[from..].iter().rev().map(|run| &*run.file).collect();
+    let kept = runs[..from].iter().rev().map(|run| &*run.file).collect();
+    let mut build = Build::new(merged, kept, next_id, extra);
+    let result = edit(&mut build);
+    build.write(&path, last_log)?;
+    for run in &runs[from..] {
         remove(&run_path(dir, run.first, run.last))?;
     }
     for number in folded + 1..=last_log {
         remove(&log_path(dir, number))?;
     }
-    let file = Snapshot::open(&path)?;
-    shadow(&mut runs, &file);
-    runs.push(Run {
+    Ok((open_run(&path, first, last_log)?, result))
+}
+
+/// Merges `runs` into one in a streaming pass, then drops them. A merge of every run applies the caps.
+fn merge_runs(dir: &Path, runs: &[Run], cap: bool) -> io::Result<(Run, usize)> {
+    let (first, last) = (runs[0].first, runs[runs.len() - 1].last);
+    let path = run_path(dir, first, last);
+    let files: Vec<&Snapshot> = runs.iter().map(|run| &*run.file).collect();
+    let allocated = snapshot::merge(&path, last, &files, cap)?;
+    for run in runs {
+        // A lone run merged for the caps is replaced in place.
+        if (run.first, run.last) != (first, last) {
+            remove(&run_path(dir, run.first, run.last))?;
+        }
+    }
+    Ok((open_run(&path, first, last)?, allocated))
+}
+
+fn open_run(path: &Path, first: u64, last: u64) -> io::Result<Run> {
+    let file = Snapshot::open(path)?;
+    Ok(Run {
         shadowed: vec![false; file.len() as usize],
         file: Arc::new(file),
         first,
-        last: last_log,
-    });
-    Ok((runs, result))
+        last,
+    })
 }
 
 /// The start of the local day holding `ms`, in the system's time zone.
@@ -320,30 +332,39 @@ pub fn local_day_start(ms: i64) -> i64 {
     if start == -1 { ms } else { start * 1000 }
 }
 
-/// A background fold and the changes it holds.
-type Fold = (JoinHandle<io::Result<Vec<Run>>>, Arc<Vec<Change>>);
+/// A background flush and the changes it writes.
+type Flush = (JoinHandle<io::Result<Run>>, Arc<Vec<Change>>);
+/// A background merge, the bytes its buffers took, and the runs it replaces.
+type Merge = (JoinHandle<io::Result<(Run, usize)>>, Range<usize>);
 
 #[derive(Debug)]
 pub struct History {
     dir: PathBuf,
     /// Oldest first.
     runs: Vec<Run>,
-    /// Every change the runs and a running fold do not hold yet, oldest first, each also in a log.
+    /// Every change the runs and a running flush do not hold yet, oldest first, each also in a log.
     changes: Vec<Change>,
     recent: Recent,
     log: File,
     log_number: u64,
     next_id: u64,
-    fold: Option<Fold>,
-    /// The bytes of each run a fold wrote.
+    flush: Option<Flush>,
+    merge: Option<Merge>,
+    /// The bytes of each run written.
     #[cfg(test)]
     written: Vec<u64>,
+    /// Per merge, the pages it read and the bytes its buffers took.
+    #[cfg(test)]
+    merged: Vec<(usize, usize)>,
 }
 
 impl Drop for History {
     fn drop(&mut self) {
-        if let Some((thread, _)) = self.fold.take() {
-            // Its run is complete or not written at all; either way the logs still hold its changes.
+        // A run is complete or not written at all; either way the logs and the runs it merges still hold it all.
+        if let Some((thread, _)) = self.flush.take() {
+            let _ = thread.join();
+        }
+        if let Some((thread, _)) = self.merge.take() {
             let _ = thread.join();
         }
     }
@@ -388,13 +409,7 @@ impl History {
                 remove(&path)?;
                 continue;
             }
-            let file = Snapshot::open(&path)?;
-            runs.push(Run {
-                shadowed: vec![false; file.len() as usize],
-                file: Arc::new(file),
-                first,
-                last,
-            });
+            runs.push(open_run(&path, first, last)?);
         }
         for newer in 1..runs.len() {
             let (older, newer) = runs.split_at_mut(newer);
@@ -445,63 +460,138 @@ impl History {
             recent,
             log_number,
             next_id,
-            fold: None,
+            flush: None,
+            merge: None,
             #[cfg(test)]
             written: Vec::new(),
+            #[cfg(test)]
+            merged: Vec::new(),
         };
         // The logs a burst left would otherwise wait for the next visit, and every search scans them.
-        if history.changes.len() >= FOLD_AT {
-            history.start_fold()?;
+        if !history.changes.is_empty() {
+            history.start_flush()?;
         }
+        history.start_merge()?;
         Ok(history)
     }
 
-    /// Takes in a finished background fold; with `wait`, waits for one still running.
+    /// Takes in finished background work, then starts a merge if one is due; with `wait`, waits for what runs.
     fn settle(&mut self, wait: bool) -> io::Result<()> {
-        if !wait
-            && !self
-                .fold
-                .as_ref()
-                .is_some_and(|(thread, _)| thread.is_finished())
+        let (mut result, mut installed) = (Ok(()), false);
+        if self
+            .flush
+            .as_ref()
+            .is_some_and(|(thread, _)| wait || thread.is_finished())
         {
-            return Ok(());
-        }
-        let Some((thread, batch)) = self.fold.take() else {
-            return Ok(());
-        };
-        match thread
-            .join()
-            .unwrap_or_else(|_| Err(io::Error::other("the history fold panicked")))
-        {
-            Ok(runs) => {
-                self.install(runs);
-                Ok(())
-            }
-            Err(error) => {
-                // The next fold takes them in.
-                let mut changes = Arc::unwrap_or_clone(batch);
-                changes.append(&mut self.changes);
-                self.changes = changes;
-                Err(error)
+            let (thread, batch) = self.flush.take().expect("a flush");
+            match thread
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("the history flush panicked")))
+            {
+                Ok(run) => {
+                    self.install(run);
+                    installed = true;
+                }
+                Err(error) => {
+                    // The next flush takes them in.
+                    let mut changes = Arc::unwrap_or_clone(batch);
+                    changes.append(&mut self.changes);
+                    self.changes = changes;
+                    result = Err(error);
+                }
             }
         }
+        if self
+            .merge
+            .as_ref()
+            .is_some_and(|(thread, _)| wait || thread.is_finished())
+        {
+            let (thread, replaced) = self.merge.take().expect("a merge");
+            match thread
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("the history merge panicked")))
+            {
+                Ok((mut run, allocated)) => {
+                    #[cfg(test)]
+                    {
+                        let pages = self.runs[replaced.clone()].iter();
+                        self.merged
+                            .push((pages.map(|run| run.file.len() as usize).sum(), allocated));
+                        self.written.push(run.file.file_len());
+                    }
+                    #[cfg(not(test))]
+                    let _ = allocated;
+                    // The runs flushed meanwhile hold later states of its pages.
+                    let newer = self.runs.split_off(replaced.end);
+                    for later in &newer {
+                        shadow(std::slice::from_mut(&mut run), &later.file);
+                    }
+                    self.runs.truncate(replaced.start);
+                    self.runs.push(run);
+                    self.runs.extend(newer);
+                    installed = true;
+                }
+                // Its runs stay as they are.
+                Err(error) => result = Err(error),
+            }
+        }
+        result?;
+        if installed {
+            self.start_merge()?;
+        }
+        Ok(())
     }
 
-    /// Takes in the runs a fold wrote, which hold every change but `changes`.
-    fn install(&mut self, runs: Vec<Run>) {
+    /// Takes in a run that holds every change but `changes`, newer than every other run.
+    fn install(&mut self, run: Run) {
         #[cfg(test)]
-        self.written
-            .extend(runs.last().map(|run| run.file.file_len()));
-        self.runs = runs;
+        self.written.push(run.file.file_len());
         // An import numbers the pages it adds.
-        self.next_id = self
-            .runs
-            .last()
-            .map_or(self.next_id, |run| run.file.next_id().max(self.next_id));
-        self.recent = Recent::default();
+        self.next_id = self.next_id.max(run.file.next_id());
+        shadow(&mut self.runs, &run.file);
+        // The overlay already holds the state of the pages the changes left touch, and their visits are its last ones.
+        let old = std::mem::take(&mut self.recent);
         for change in &self.changes {
-            self.recent.replay(&self.runs, change);
+            let url = change.url();
+            if self.recent.by_url.contains_key(url) {
+                continue;
+            }
+            let page = &old.pages[old.by_url[url]];
+            let index = self.recent.pages.len();
+            self.recent.by_url.insert(url.to_owned(), index);
+            self.recent.by_id.insert(page.entry.id, index);
+            self.recent.pages.push(RecentPage {
+                stored: page.stored || run.file.find(url).is_some(),
+                entry: page.entry.clone(),
+                tokens: page.tokens.clone(),
+            });
         }
+        let visits = self
+            .changes
+            .iter()
+            .filter(|change| matches!(change, Change::Visit { .. }))
+            .count();
+        let recent = &mut self.recent;
+        recent
+            .visits
+            .extend(old.visits[old.visits.len() - visits..].iter().map(
+                |(page, at, opened_from)| {
+                    (
+                        recent.by_url[&old.pages[*page].entry.url],
+                        *at,
+                        opened_from.clone(),
+                    )
+                },
+            ));
+        self.runs.push(run);
+    }
+
+    /// Waits for the background work, so the runs hold every change but `changes`.
+    fn finish(&mut self) -> io::Result<()> {
+        while self.flush.is_some() || self.merge.is_some() {
+            self.settle(true)?;
+        }
+        Ok(())
     }
 
     /// Starts a new log, so the current one holds exactly what a fold started now takes in.
@@ -512,44 +602,20 @@ impl History {
     }
 
     fn append(&mut self, change: Change) -> io::Result<()> {
-        let mut record = Vec::new();
+        let mut record = Vec::with_capacity(256);
         change.encode(&mut record);
         self.changes.push(change);
         self.log.write_all(&record)?;
-        // A visit never waits: the changes queued while a fold runs all go to the next one.
-        if self.changes.len() < FOLD_AT || self.fold.is_some() {
-            return Ok(());
+        // A visit never waits: the changes queued while a flush runs all go to the next one.
+        if self.changes.len() >= FOLD_AT && self.flush.is_none() {
+            self.start_flush()?;
         }
-        self.start_fold()
+        Ok(())
     }
 
-    /// Folds the changes on a background thread, merged with the newer runs up to twice the size of what merges into
-    /// them, so a record is rewritten a logarithmic number of times. Only a merge of every run applies the caps, so one
-    /// is forced once the history passes them by a quarter.
-    fn start_fold(&mut self) -> io::Result<()> {
-        let size = |run: &Run| run.file.len() as usize + run.file.visit_count();
-        let mut merged = 2 * self.changes.len();
-        let mut from = self.runs.len();
-        while from > 0 && size(&self.runs[from - 1]) <= 2 * merged {
-            from -= 1;
-            merged += size(&self.runs[from]);
-        }
-        let pages = self
-            .runs
-            .iter()
-            .flat_map(|run| &run.shadowed)
-            .filter(|shadowed| !**shadowed)
-            .count()
-            + self.recent.pages.iter().filter(|page| !page.stored).count();
-        let visits = self
-            .runs
-            .iter()
-            .map(|run| run.file.visit_count())
-            .sum::<usize>()
-            + self.recent.visits.len();
-        if pages > MAX_PAGES + MAX_PAGES / 4 || visits > MAX_VISITS + MAX_VISITS / 4 {
-            from = 0;
-        }
+    /// Writes the changes as a run of their own on a background thread, a merge running or not, so what a burst
+    /// queues stays one batch.
+    fn start_flush(&mut self) -> io::Result<()> {
         let last_log = self.rotate()?;
         let changes = Arc::new(std::mem::take(&mut self.changes));
         let (dir, runs, batch, next_id) = (
@@ -559,28 +625,73 @@ impl History {
             self.next_id,
         );
         let thread = std::thread::Builder::new()
-            .name("lilo-history".into())
+            .name("lilo-history-flush".into())
             .spawn(move || {
-                fold(&dir, runs, from, last_log, next_id, batch.len(), |build| {
-                    for change in batch.iter() {
-                        build.apply(change);
-                    }
-                })
-                .map(|(runs, ())| runs)
+                #[cfg(test)]
+                let _gate = tests::FLUSH_GATE
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                build_run(
+                    &dir,
+                    &runs,
+                    runs.len(),
+                    last_log,
+                    next_id,
+                    batch.len(),
+                    |build| {
+                        for change in batch.iter() {
+                            build.apply(change);
+                        }
+                    },
+                )
+                .map(|(run, ())| run)
             })?;
-        self.fold = Some((thread, changes));
+        self.flush = Some((thread, changes));
+        Ok(())
+    }
+
+    /// Starts merging the newest runs up to twice the size of those merged, so a record is rewritten a logarithmic
+    /// number of times; every run once the runs pass the caps by a quarter, as only that merge applies them.
+    fn start_merge(&mut self) -> io::Result<()> {
+        if self.merge.is_some() || self.runs.is_empty() {
+            return Ok(());
+        }
+        let size = |run: &Run| run.file.len() as usize + run.file.visit_count();
+        let mut from = self.runs.len() - 1;
+        let mut merged = size(&self.runs[from]);
+        while from > 0 && size(&self.runs[from - 1]) <= 2 * merged {
+            from -= 1;
+            merged += size(&self.runs[from]);
+        }
+        let pages = self
+            .runs
+            .iter()
+            .flat_map(|run| &run.shadowed)
+            .filter(|shadowed| !**shadowed)
+            .count();
+        let visits: usize = self.runs.iter().map(|run| run.file.visit_count()).sum();
+        if pages > MAX_PAGES + MAX_PAGES / 4 || visits > MAX_VISITS + MAX_VISITS / 4 {
+            from = 0;
+        } else if from + 1 == self.runs.len() {
+            return Ok(());
+        }
+        let (dir, runs, cap) = (self.dir.clone(), self.runs[from..].to_vec(), from == 0);
+        let thread = std::thread::Builder::new()
+            .name("lilo-history-merge".into())
+            .spawn(move || merge_runs(&dir, &runs, cap))?;
+        self.merge = Some((thread, from..self.runs.len()));
         Ok(())
     }
 
     /// Merges every run and change, then `edit`, into one run now.
     fn fold_now<R>(&mut self, edit: impl FnOnce(&mut Build<'_>) -> R) -> io::Result<R> {
-        // A background fold that failed left its changes here, which this fold takes in.
-        let _ = self.settle(true);
+        // A background flush that failed left its changes here, which this fold takes in.
+        let _ = self.finish();
         let last_log = self.rotate()?;
         let changes = &self.changes;
-        let (runs, result) = fold(
+        let (run, result) = build_run(
             &self.dir,
-            self.runs.clone(),
+            &self.runs,
             0,
             last_log,
             self.next_id,
@@ -592,8 +703,9 @@ impl History {
                 edit(build)
             },
         )?;
+        self.runs.clear();
         self.changes.clear();
-        self.install(runs);
+        self.install(run);
         Ok(result)
     }
 
@@ -1208,10 +1320,10 @@ impl History {
         self.fold_now(|build| build.drop_pages(|page| site_host(&page.url) == host))
     }
 
-    /// Waits for a background fold, so a test sees the run it writes.
+    /// Waits for the background work, so a test sees the runs it writes.
     #[cfg(test)]
     fn wait(&mut self) {
-        self.settle(true).unwrap();
+        self.finish().unwrap();
     }
 }
 
@@ -1219,8 +1331,8 @@ impl History {
 mod tests {
     use super::*;
 
-    /// Held by a test to keep folds from finishing.
-    pub(super) static FOLD_GATE: std::sync::RwLock<()> = std::sync::RwLock::new(());
+    /// Held by a test to keep flushes from finishing.
+    pub(super) static FLUSH_GATE: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
     const DAY: i64 = 86_400_000;
     const WEEK: i64 = 7 * DAY;
@@ -1299,6 +1411,7 @@ mod tests {
                 "https://example.org/rusty"
             ]
         );
+        drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1364,6 +1477,7 @@ mod tests {
         assert_eq!(history.search("gamma", 10, 10).len(), 1);
         assert_eq!(history.search("filler", 2000, 10).len(), FOLD_AT);
         assert_eq!(history.visits("https://b.example/"), [0, 1, 2, 3, 4]);
+        drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1372,7 +1486,7 @@ mod tests {
         let dir = temp_dir("burst");
         let mut history = History::open(&dir).unwrap();
         let visits = 10 * FOLD_AT;
-        let held = FOLD_GATE.write().unwrap();
+        let held = FLUSH_GATE.write().unwrap();
         let (recorded, returned) = std::sync::mpsc::channel();
         let recorder = std::thread::spawn(move || {
             for at in 0..i64::try_from(visits).unwrap() {
@@ -1392,7 +1506,7 @@ mod tests {
             .expect("every record returns while the fold is held");
         let mut history = recorder.join().unwrap();
         assert_eq!(
-            history.fold.as_ref().map(|(_, batch)| batch.len()),
+            history.flush.as_ref().map(|(_, batch)| batch.len()),
             Some(FOLD_AT)
         );
         assert_eq!(history.changes.len(), visits - FOLD_AT);
@@ -1401,13 +1515,14 @@ mod tests {
         visit(&mut history, "https://burst.example/last", "burst", 0);
         let queued = visits - FOLD_AT + 1;
         assert_eq!(
-            history.fold.as_ref().map(|(_, batch)| batch.len()),
+            history.flush.as_ref().map(|(_, batch)| batch.len()),
             Some(queued)
         );
         history.wait();
         assert!(history.changes.is_empty());
         assert_eq!(history.usage().0, visits + 1);
         assert_eq!(history.search("burst", 2 * visits, 0).len(), visits + 1);
+        drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1438,14 +1553,88 @@ mod tests {
                 .sum();
             assert!(history.written.last().is_some_and(|&run| run <= tiers));
         }
-        assert_eq!(history.written.len(), 8);
         assert!(Arc::ptr_eq(&history.runs[0].file, &base));
+        assert!(!history.merged.is_empty());
+        // A merge's buffers grow with the pages it reads, not with their tokens.
+        for &(pages, allocated) in &history.merged {
+            assert!(
+                allocated <= 32 * pages,
+                "{allocated} bytes for {pages} pages"
+            );
+        }
         assert!(history.written.iter().sum::<u64>() < base.file_len());
         assert_eq!(history.usage().0, MAX_PAGES + 8 * FOLD_AT);
         assert_eq!(history.search("tier", 10_000, 0).len(), 8 * FOLD_AT);
         drop(history);
         let mut history = History::open(&dir).unwrap();
         assert_eq!(history.usage().0, MAX_PAGES + 8 * FOLD_AT);
+        drop(history);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_merge_past_the_caps_keeps_the_newest_pages_and_visits() {
+        let dir = temp_dir("caps");
+        let mut history = History::open(&dir).unwrap();
+        let old = |at: usize| format!("https://old.example/{at}");
+        // Pages without visits, a busy one and a lonely one whose only visit is the oldest: the visit cap exactly.
+        let mut pages: Vec<ImportedPage> = (0..MAX_PAGES - 2)
+            .map(|at| ImportedPage {
+                visits: Vec::new(),
+                ..imported(&old(at), "old", 1, 10_000_000 + i64::try_from(at).unwrap())
+            })
+            .collect();
+        pages.push(ImportedPage {
+            visits: (1..i64::try_from(MAX_VISITS).unwrap())
+                .map(|at| (at, None))
+                .collect(),
+            ..imported("https://busy.example/", "busy", 1, 30_000_000)
+        });
+        pages.push(ImportedPage {
+            visits: vec![(0, Some("repo".into()))],
+            ..imported("https://lonely.example/", "lonely", 1, 30_000_000)
+        });
+        history.import(&pages).unwrap();
+        let revisited = old(MAX_PAGES - 3);
+        let batch = i64::try_from(FOLD_AT).unwrap();
+        for fold in 0..14 {
+            for at in fold * batch..(fold + 1) * batch {
+                let url = if at == 0 {
+                    revisited.clone()
+                } else {
+                    format!("https://new.example/{at}")
+                };
+                visit(&mut history, &url, "new", 20_000_000 + at);
+            }
+            history.wait();
+        }
+        // The 13th batch passes the page cap by a quarter: the oldest pages go, then the oldest visits.
+        let evicted = 13 * FOLD_AT - 1;
+        assert!(history.entry(&old(evicted - 1)).is_none());
+        assert!(history.entry(&old(evicted)).is_some());
+        assert!(
+            history.entry("https://lonely.example/").is_none(),
+            "its only visit went"
+        );
+        assert_eq!(
+            history.visits("https://busy.example/").len(),
+            MAX_VISITS - 1 - (13 * FOLD_AT - 1)
+        );
+        let page = history.entry(&revisited).unwrap();
+        assert_eq!((page.visit_count, page.title.as_str()), (2, "new"));
+        assert_eq!(history.visits(&revisited), [20_000_000]);
+        assert_eq!(history.search("new", 20_000, 0).len(), 14 * FOLD_AT);
+        assert_eq!(history.usage().0, MAX_PAGES - 1 + FOLD_AT);
+        for &(pages, allocated) in &history.merged {
+            assert!(
+                allocated <= 32 * pages,
+                "{allocated} bytes for {pages} pages"
+            );
+        }
+        drop(history);
+        let mut history = History::open(&dir).unwrap();
+        assert_eq!(history.usage().0, MAX_PAGES - 1 + FOLD_AT);
+        drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1491,6 +1680,7 @@ mod tests {
             (first.id, "A", Some("repo"))
         );
         assert_eq!(history.entry("https://b.example/").unwrap().id, b.id);
+        drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1690,6 +1880,7 @@ mod tests {
                 .unwrap(),
             ["https://a.example/"]
         );
+        drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1734,6 +1925,7 @@ mod tests {
         visit(&mut history, "https://www.new.example/", "", 400);
         assert!(history.knows_www_site("new.example"));
         assert_eq!(history.usage().0, 4);
+        drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1772,6 +1964,7 @@ mod tests {
             "its only visit fell off the journal"
         );
         assert_eq!(history.visits("https://busy.example/").len(), MAX_VISITS);
+        drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
