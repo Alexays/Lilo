@@ -599,10 +599,8 @@ impl History {
     }
 
     fn append(&mut self, change: Change) -> io::Result<()> {
-        let mut record = Vec::with_capacity(256);
-        change.encode(&mut record);
+        self.log.append(false, |out| change.encode(out));
         self.changes.push(change);
-        self.log.append(record);
         // A visit never waits: the changes queued while a flush runs all go to the next one.
         if self.changes.len() >= FOLD_AT && self.flush.is_none() {
             self.start_flush()?;

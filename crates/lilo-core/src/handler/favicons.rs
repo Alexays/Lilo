@@ -62,11 +62,11 @@ pub(super) fn run(
                 out.extend_from_slice(b":{\"dataURL\":");
                 icon.write_data_url(out);
                 out.extend_from_slice(b",\"color\":");
-                json::string(out, &icon.color);
+                json::string(out, icon.color());
                 out.extend_from_slice(b",\"iconURL\":");
-                json::string(out, &icon.icon_url);
+                json::string(out, icon.icon_url());
                 out.extend_from_slice(b",\"checked\":");
-                time(out, icon.checked);
+                time(out, icon.checked());
                 out.push(b'}');
                 seen.insert(site);
             }

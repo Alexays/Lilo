@@ -58,8 +58,6 @@ pub struct App {
     windows: BTreeMap<u64, Window>,
     moves: Vec<Move>,
     log: Log,
-    log_len: u64,
-    compacted_len: u64,
 }
 
 fn put_id(out: &mut Vec<u8>, id: Id) {
@@ -170,8 +168,6 @@ impl App {
             windows: BTreeMap::new(),
             moves: Vec::new(),
             log: Log::new(path.clone(), 0),
-            log_len: 0,
-            compacted_len: 0,
         };
         match std::fs::read(&path) {
             Ok(bytes) => {
@@ -185,8 +181,6 @@ impl App {
                 }
                 app.renumber();
                 app.log = Log::new(path, valid as u64);
-                app.log_len = valid as u64;
-                app.compacted_len = app.log_len;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
@@ -291,16 +285,12 @@ impl App {
         }
     }
 
-    fn write(&mut self, records: Vec<u8>) {
-        self.log_len += records.len() as u64;
-        self.log.append(records);
-        if self.log_len > 2 * self.compacted_len.max(COMPACT_FLOOR) {
-            self.compact();
+    /// Hands the log over whole once it is due: after the change is in memory, as the whole takes the append's place.
+    fn compact_if_due(&mut self) {
+        if !self.log.due(COMPACT_FLOOR) {
+            return;
         }
-    }
-
-    fn compact(&mut self) {
-        let mut bytes = Vec::with_capacity(usize::try_from(self.compacted_len).unwrap_or(0) + 1024);
+        let mut bytes = Vec::new();
         for space in self.spaces.iter().filter(|space| !space.props.private) {
             put_space(&mut bytes, space);
         }
@@ -310,9 +300,7 @@ impl App {
         for moved in &self.moves {
             put_move(&mut bytes, moved);
         }
-        self.log_len = bytes.len() as u64;
-        self.compacted_len = self.log_len;
-        self.log.replace(bytes);
+        self.log.replace(Vec::new(), bytes);
     }
 
     /// Every space, the persistent ones in order first.
@@ -330,15 +318,12 @@ impl App {
         if self.space(space.id) == Some(&space) {
             return;
         }
-        let mut records = Vec::new();
         if !private {
-            put_space(&mut records, &space);
+            self.log.append(false, |out| put_space(out, &space));
         }
         self.place_space(space);
         self.renumber();
-        if !records.is_empty() {
-            self.write(records);
-        }
+        self.compact_if_due();
     }
 
     pub fn remove_space(&mut self, id: Id) -> Option<IndexedSpace> {
@@ -346,9 +331,11 @@ impl App {
         let removed = self.spaces.remove(at);
         self.renumber();
         if !removed.props.private {
-            let mut records = vec![SPACE_REMOVE];
-            put_id(&mut records, id);
-            self.write(records);
+            self.log.append(false, |out| {
+                out.push(SPACE_REMOVE);
+                put_id(out, id);
+            });
+            self.compact_if_due();
         }
         Some(removed)
     }
@@ -366,12 +353,15 @@ impl App {
         let space = self.spaces.remove(from);
         self.spaces.insert(to, space);
         self.renumber();
-        let mut records = vec![ORDER];
-        records.extend_from_slice(&u32::try_from(count).unwrap_or(0).to_le_bytes());
-        for space in &self.spaces[..count] {
-            put_id(&mut records, space.id);
-        }
-        self.write(records);
+        let spaces = &self.spaces[..count];
+        self.log.append(false, |out| {
+            out.push(ORDER);
+            out.extend_from_slice(&u32::try_from(count).unwrap_or(0).to_le_bytes());
+            for space in spaces {
+                put_id(out, space.id);
+            }
+        });
+        self.compact_if_due();
         true
     }
 
@@ -396,17 +386,19 @@ impl App {
         if self.windows.get(&number) == Some(&window) {
             return;
         }
-        let mut records = Vec::new();
-        put_window(&mut records, number, &window);
+        self.log
+            .append(false, |out| put_window(out, number, &window));
         self.windows.insert(number, window);
-        self.write(records);
+        self.compact_if_due();
     }
 
     pub fn remove_window(&mut self, number: u64) {
         if self.windows.remove(&number).is_some() {
-            let mut records = vec![WINDOW_REMOVE];
-            records.extend_from_slice(&number.to_le_bytes());
-            self.write(records);
+            self.log.append(false, |out| {
+                out.push(WINDOW_REMOVE);
+                out.extend_from_slice(&number.to_le_bytes());
+            });
+            self.compact_if_due();
         }
     }
 
@@ -417,19 +409,20 @@ impl App {
 
     pub fn begin_move(&mut self, moved: Move) {
         self.moves.retain(|old| old.id != moved.id);
-        let mut records = Vec::new();
-        put_move(&mut records, &moved);
+        self.log.append(false, |out| put_move(out, &moved));
         self.moves.push(moved);
-        self.write(records);
+        self.compact_if_due();
     }
 
     pub fn end_move(&mut self, id: Id) {
         let before = self.moves.len();
         self.moves.retain(|moved| moved.id != id);
         if self.moves.len() < before {
-            let mut records = vec![MOVE_END];
-            put_id(&mut records, id);
-            self.write(records);
+            self.log.append(false, |out| {
+                out.push(MOVE_END);
+                put_id(out, id);
+            });
+            self.compact_if_due();
         }
     }
 
@@ -550,9 +543,9 @@ mod tests {
                 },
             );
         }
-        assert!(app.compacted_len > 0, "the log compacted along the way");
-        assert!(app.log_len < 2 * COMPACT_FLOOR);
+        assert!(app.log.compacted() > 0, "the log compacted along the way");
         drop(app);
+        assert!(std::fs::metadata(dir.join("app.log")).unwrap().len() < 2 * COMPACT_FLOOR);
         let app = App::open(&dir).unwrap();
         assert_eq!(names(&app), [("S1", 0), ("S3", 1)]);
         assert_eq!(

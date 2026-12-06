@@ -1,7 +1,8 @@
 //! Bookmarks: the chrome.bookmarks tree, served from memory. Each change appends its records to `bookmarks.log`
 //! through the writer thread of `log`.
-//! The first change, and each once the log outgrows twice its last compaction, replace it with the tree, synced, one
-//! record per node. Opening replays the log over the three permanent folders; a store never changed writes nothing.
+//! The first change replaces it with the tree, one record per node, and the writer compacts it into the same once it
+//! outgrows twice its last compaction. Opening replays the log over the three permanent folders; a store never changed
+//! writes nothing.
 //!
 //! Record, little endian: kind (u8). `PUT`: id (u64), parent (u64, `NONE` for the root), index (u32), date added and
 //! date its children last changed (i64, `NO_DATE` when unset), title length (u32), url length (u32, `FOLDER` for a
@@ -83,8 +84,6 @@ pub struct Bookmarks {
     nodes: HashMap<u64, Node>,
     next_id: u64,
     log: Log,
-    log_len: u64,
-    compacted_len: u64,
     /// Whether the log exists: an import only fills a store never written.
     written: bool,
 }
@@ -131,6 +130,21 @@ fn date(value: i64) -> Option<i64> {
 impl Bookmarks {
     /// Opens the bookmarks kept in `dir`; a store never written has its permanent folders created `now`.
     pub fn open(dir: &Path, now: i64) -> io::Result<Self> {
+        let path = dir.join("bookmarks.log");
+        let mut bookmarks = Self::new(Log::new(path.clone(), 0), now);
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let valid = bookmarks.replay(&bytes) as u64;
+                bookmarks.written = true;
+                bookmarks.log = Log::new(path, valid);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        Ok(bookmarks)
+    }
+
+    fn new(log: Log, now: i64) -> Self {
         let mut nodes = HashMap::new();
         nodes.insert(
             ROOT,
@@ -144,27 +158,12 @@ impl Bookmarks {
             OTHER,
             permanent_folder(OTHER, Some(ROOT), "Other bookmarks", now),
         );
-        let path = dir.join("bookmarks.log");
-        let mut bookmarks = Self {
+        Self {
             nodes,
             next_id: OTHER + 1,
-            log: Log::new(path.clone(), 0),
-            log_len: 0,
-            compacted_len: 0,
+            log,
             written: false,
-        };
-        match std::fs::read(&path) {
-            Ok(bytes) => {
-                let valid = bookmarks.replay(&bytes) as u64;
-                bookmarks.written = true;
-                bookmarks.log = Log::new(path, valid);
-                bookmarks.log_len = valid;
-                bookmarks.compacted_len = valid;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
         }
-        Ok(bookmarks)
     }
 
     /// Applies the records of `bytes`, and how many bytes they took: the rest is a torn record.
@@ -337,7 +336,7 @@ impl Bookmarks {
         let mut records = Vec::with_capacity(128);
         put(&mut records, &self.nodes[&id], index);
         self.put_with_index(&mut records, parent);
-        self.write(records);
+        self.write(&records);
         Ok(id)
     }
 
@@ -400,7 +399,7 @@ impl Bookmarks {
         let mut records = Vec::with_capacity(128);
         put(&mut records, &self.nodes[&id], index);
         self.put_with_index(&mut records, parent);
-        self.write(records);
+        self.write(&records);
         Ok(Some(Moved {
             old_parent,
             old_index,
@@ -430,7 +429,7 @@ impl Bookmarks {
         if changed {
             let mut records = Vec::with_capacity(128);
             self.put_with_index(&mut records, id);
-            self.write(records);
+            self.write(&records);
         }
         Ok(changed)
     }
@@ -448,7 +447,7 @@ impl Bookmarks {
         let mut record = Vec::with_capacity(9);
         record.push(REMOVE);
         record.extend_from_slice(&id.to_le_bytes());
-        self.write(record);
+        self.write(&record);
         Ok(())
     }
 
@@ -511,7 +510,7 @@ impl Bookmarks {
             placed.insert(at);
             self.import_node(by_id[at], OTHER, &mut stack);
         }
-        self.compact();
+        self.replace();
         self.log.sync()
     }
 
@@ -539,27 +538,28 @@ impl Bookmarks {
         }
     }
 
-    /// Appends `records` to the log, then compacts it once it outgrows twice its last compaction. The first write
-    /// compacts instead, so the log starts with the permanent folders' dates.
-    fn write(&mut self, records: Vec<u8>) {
-        if !self.written {
-            return self.compact();
+    /// Appends `records` to the log, or the whole tree in its place once due. The first write is the tree too, so the
+    /// log starts with the permanent folders' dates.
+    fn write(&mut self, records: &[u8]) {
+        if self.written {
+            self.log.append(false, |out| out.extend_from_slice(records));
         }
-        self.log_len += records.len() as u64;
-        self.log.append(records);
-        if self.log_len > 2 * self.compacted_len.max(COMPACT_FLOOR) {
-            self.compact();
+        if !self.written || self.log.due(COMPACT_FLOOR) {
+            self.replace();
         }
     }
 
-    /// Replaces the log with the tree, a record per node, parents first.
-    fn compact(&mut self) {
-        let mut bytes = Vec::with_capacity(usize::try_from(self.compacted_len).unwrap_or(0) + 4096);
-        self.walk(|node, index| put(&mut bytes, node, index));
+    fn replace(&mut self) {
+        let whole = self.compacted();
         self.written = true;
-        self.log_len = bytes.len() as u64;
-        self.compacted_len = self.log_len;
-        self.log.replace(bytes);
+        self.log.replace(Vec::new(), whole);
+    }
+
+    /// The tree as a whole log, a record per node, parents first.
+    fn compacted(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(4096);
+        self.walk(|node, index| put(&mut bytes, node, index));
+        bytes
     }
 }
 
@@ -776,7 +776,7 @@ mod tests {
         bookmarks.update(ids[1], Some("renamed"), None).unwrap();
         bookmarks.remove(ids[2], false).unwrap();
         assert!(
-            bookmarks.compacted_len > 0,
+            bookmarks.log.compacted() > COMPACT_FLOOR,
             "the log compacted along the way"
         );
         let before = (
@@ -814,6 +814,7 @@ mod tests {
         let bookmarks = Bookmarks::open(&dir, 1).unwrap();
         assert_eq!(bookmarks.nodes[&last].title, "after the tear");
         assert_eq!(bookmarks.nodes[&BAR].children.last(), Some(&last));
+        drop(bookmarks);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -868,6 +869,7 @@ mod tests {
         check(&bookmarks);
         bookmarks.import(&legacy).unwrap();
         check(&bookmarks);
+        drop(bookmarks);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

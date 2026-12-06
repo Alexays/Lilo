@@ -1,8 +1,8 @@
 //! Tabs: a profile's spaces, each with its sidebar tree (pinned, unpinned and bookmarked sections of tabs and folders,
 //! splits), its activation history and each window's active tab, plus the recently closed tabs and the tab archive, served
 //! from memory. Every change is a few primitive records appended to `tabs.log` through the writer thread of `log`; replay
-//! applies the same primitives, so what a reopen finds is what memory held. The log is rewritten whole once it outgrows
-//! twice its last rewrite. A private space and all it holds never reach the log.
+//! applies the same primitives, so what a reopen finds is what memory held. The writer rebuilds the log from its records
+//! once it outgrows twice its last rebuild. A private space and all it holds never reach the log.
 //!
 //! Invariants hold by construction, never by a pass over the whole: a regular tab that closes leaves the tree, a split
 //! keeps two to four open panes whose layout names exactly its children, a pinned or bookmarked tab keeps its home. The
@@ -504,8 +504,6 @@ pub struct Tabs {
     records: Vec<u8>,
     replaying: bool,
     log: Log,
-    log_len: u64,
-    compacted_len: u64,
     /// Whether the log exists: an import only fills a store never written.
     written: bool,
     /// The space each window shows, kept in memory: its sidebar hears the changes there.
@@ -804,31 +802,13 @@ impl Tabs {
     /// repair puts at the root.
     pub fn open(dir: &Path, now: i64) -> io::Result<Self> {
         let path = dir.join("tabs.log");
-        let mut tabs = Self {
-            spaces: HashMap::new(),
-            nodes: HashMap::new(),
-            active: HashMap::new(),
-            closed: VecDeque::new(),
-            next_closed: 1,
-            archive: Vec::new(),
-            changes: Changes::default(),
-            gone: Vec::new(),
-            records: Vec::new(),
-            replaying: false,
-            log: Log::new(path.clone(), 0),
-            log_len: 0,
-            compacted_len: 0,
-            written: false,
-            shown: HashMap::new(),
-        };
+        let mut tabs = Self::new(Log::new(path.clone(), 0));
         match std::fs::read(&path) {
             Ok(bytes) => {
                 tabs.replaying = true;
                 let valid = tabs.replay(&bytes) as u64;
                 tabs.replaying = false;
                 tabs.log = Log::new(path, valid);
-                tabs.log_len = valid;
-                tabs.compacted_len = valid;
                 tabs.written = true;
                 tabs.repair(now);
                 tabs.changes = Changes::default();
@@ -839,6 +819,24 @@ impl Tabs {
             Err(error) => return Err(error),
         }
         Ok(tabs)
+    }
+
+    fn new(log: Log) -> Self {
+        Self {
+            spaces: HashMap::new(),
+            nodes: HashMap::new(),
+            active: HashMap::new(),
+            closed: VecDeque::new(),
+            next_closed: 1,
+            archive: Vec::new(),
+            changes: Changes::default(),
+            gone: Vec::new(),
+            records: Vec::new(),
+            replaying: false,
+            log,
+            written: false,
+            shown: HashMap::new(),
+        }
     }
 
     /// Applies the records of `bytes`, and how many bytes they took: the rest is a torn record.
@@ -1976,7 +1974,6 @@ impl Tabs {
     /// it changed.
     pub fn finish(&mut self, now: i64) -> io::Result<Changes> {
         self.reselect(now);
-        let records = std::mem::take(&mut self.records);
         let mut changes = std::mem::take(&mut self.changes);
         let gone = std::mem::take(&mut self.gone);
         let mut seen = HashSet::new();
@@ -2004,8 +2001,13 @@ impl Tabs {
             .map(|((window, space), tab)| (window, space, tab))
             .collect();
         changes.active.sort_unstable();
-        if !records.is_empty() {
-            self.write(records);
+        if !self.records.is_empty() {
+            self.log
+                .append(false, |out| out.extend_from_slice(&self.records));
+            self.records.clear();
+            if self.log.due(COMPACT_FLOOR) {
+                self.log.replace(Vec::new(), self.compacted());
+            }
         }
         Ok(changes)
     }
@@ -3063,7 +3065,9 @@ impl Tabs {
         self.records.clear();
         self.changes = Changes::default();
         self.gone.clear();
-        self.compact();
+        let whole = self.compacted();
+        self.written = true;
+        self.log.replace(Vec::new(), whole);
         self.log.sync()
     }
 
@@ -3117,25 +3121,12 @@ impl Tabs {
 
     // MARK: - The log
 
-    /// Appends `records` to the log, then compacts it once it outgrows twice its last compaction.
-    fn write(&mut self, records: Vec<u8>) {
-        self.log_len += records.len() as u64;
-        self.log.append(records);
-        if self.log_len > 2 * self.compacted_len.max(COMPACT_FLOOR) {
-            self.compact();
-        }
-    }
-
-    /// Replaces the log with the durable spaces, each node a record, parents first; then the activations, the recently
-    /// closed and the archive, oldest first.
-    fn compact(&mut self) {
+    /// The durable spaces as a whole log, each node a record, parents first; then the activations, the recently closed
+    /// and the archive, oldest first.
+    fn compacted(&self) -> Vec<u8> {
         // Room for a few hundred bytes a node: growing by doublings would leave each smaller buffer behind, dirty.
-        let estimate = 256 * (self.nodes.len() + self.closed.len() + self.archive.len());
         let mut bytes = Vec::with_capacity(
-            usize::try_from(self.compacted_len)
-                .unwrap_or(0)
-                .max(estimate)
-                + 4096,
+            256 * (self.nodes.len() + self.closed.len() + self.archive.len()) + 4096,
         );
         let mut spaces: Vec<(&Id, &Space)> = self
             .spaces
@@ -3180,10 +3171,7 @@ impl Tabs {
         {
             put_archived(&mut bytes, archived);
         }
-        self.written = true;
-        self.log_len = bytes.len() as u64;
-        self.compacted_len = self.log_len;
-        self.log.replace(bytes);
+        bytes
     }
 }
 fn dedup<T: PartialEq + Copy>(list: &mut Vec<T>) {
@@ -3334,6 +3322,7 @@ mod tests {
         let changes = tabs.finish(1).unwrap();
         assert_eq!(changes.tabs, [(13, Field::Title)], "only what changed");
         assert_eq!(log_len(&dir) - before, 1 + 16 + 1 + 4 + 7);
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3372,6 +3361,7 @@ mod tests {
             (tabs.active(1, SPACE), tabs.active(2, SPACE)),
             (Some(11), Some(11))
         );
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3419,7 +3409,7 @@ mod tests {
         tabs.close(41, true, &[], 5).unwrap();
         tabs.archive_tabs(SPACE, &[200, 250, 251], true, 6);
         tabs.finish(1).unwrap();
-        assert!(tabs.compacted_len > 0, "the log compacted along the way");
+        assert!(tabs.log.compacted() > 0, "the log compacted along the way");
         let before = shape(&tabs, SPACE);
         let closed: Vec<_> = tabs.recently_closed().cloned().collect();
         let archived = tabs.archived().to_vec();
@@ -3446,6 +3436,7 @@ mod tests {
         drop(tabs);
         let tabs = Tabs::open(&dir, 9).unwrap();
         assert_eq!(shape(&tabs, SPACE), after, "a write after the tear lands");
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3481,6 +3472,7 @@ mod tests {
             ["unpinned:100@#0", "unpinned:11@100#0 11"]
         );
         assert!(tabs.recently_closed().next().is_none());
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3527,6 +3519,7 @@ mod tests {
         let tabs = Tabs::open(&dir, 9).unwrap();
         assert_eq!(tabs.recently_closed().count(), RECENTLY_CLOSED);
         assert_eq!(tabs.recently_closed().next().unwrap().tabs[0].id, 13);
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3567,6 +3560,7 @@ mod tests {
         drop(tabs);
         let tabs = Tabs::open(&dir, 9).unwrap();
         assert_eq!(shape(&tabs, SPACE), after);
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3598,6 +3592,7 @@ mod tests {
         tabs.activate(WINDOW, SPACE, 10, 4).unwrap();
         tabs.finish(1).unwrap();
         assert!(!tabs.node(10).and_then(Node::tab).unwrap().closed());
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3713,6 +3708,7 @@ mod tests {
             tabs.space(SPACE).is_none(),
             "a store already written takes no import"
         );
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3741,6 +3737,7 @@ mod tests {
         tabs.finish(1).unwrap();
         tabs.expire_archive(5 + ARCHIVE_MAX_AGE_MS + 1);
         assert_eq!(tabs.finish(1).unwrap().forget, [10]);
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3829,6 +3826,7 @@ mod tests {
             0,
             "its space gone, a closed window goes"
         );
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3870,6 +3868,7 @@ mod tests {
             [31],
             "a repeated import adds nothing, a restored tab included"
         );
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3907,6 +3906,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [30]
         );
+        drop(tabs);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

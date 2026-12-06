@@ -3,17 +3,21 @@
 //! which never reaches the disk. Past `MAX_BYTES`, the least recently used go first. Replies carry `data:` URLs, encoded
 //! as they are written.
 //!
-//! Served from memory. Each change to the profile's icons appends a record to `favicons.log` through the writer thread of
-//! `log`; once the log outgrows twice its last compaction it is rewritten, least recently used first, so a replay puts
-//! them back in that order. A store never changed writes nothing.
+//! Served from memory, each icon as its own record. Each change to the profile's icons appends a record to
+//! `favicons.log` through the writer thread of `log`; once the log outgrows twice its last compaction, the icons' records
+//! are handed over as the whole log, shared with no copy, least recently used first, so a replay puts them back in that
+//! order. A store never changed writes nothing.
 //!
 //! Record, little endian: kind (u8). `PUT`: checked (i64), then the lengths of the site, color, icon url, type and
 //! bytes (u32 each), then their bytes. `REMOVE`: site length (u32), site.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
+use memmap2::Mmap;
 use stitch_sdk::json;
 
 use crate::log::Log;
@@ -26,6 +30,8 @@ const MAX_ICON: usize = 24 * 1024;
 const COMPACT_FLOOR: u64 = 256 * 1024;
 const PUT: u8 = 1;
 const REMOVE: u8 = 2;
+/// A `PUT` record's bytes before its fields.
+const HEADER: usize = 29;
 
 /// The replies a window holds icons in, each its own map: every icon crosses the bridge once per window and list.
 #[derive(Debug, Clone, Copy)]
@@ -38,29 +44,63 @@ pub enum List {
 
 #[derive(Debug)]
 pub struct Icon {
-    /// `image/png` or `image/svg+xml`, say.
-    mime: Box<str>,
-    data: Box<[u8]>,
-    /// `#RRGGBB`, or empty when the icon has none.
-    pub color: Box<str>,
-    /// Where it was loaded from, or empty.
-    pub icon_url: Box<str>,
-    /// When it was last fetched, in ms.
-    pub checked: i64,
+    /// Its `PUT` record, checked to hold UTF-8 text fields: shared with the writer by a compaction.
+    record: Arc<[u8]>,
     used: i64,
 }
 
 impl Icon {
-    fn bytes(&self, key: &str) -> usize {
-        key.len() + self.mime.len() + self.data.len() + self.color.len() + self.icon_url.len()
+    /// Field `at` of the record: site, color, icon url, type, bytes.
+    fn field(&self, at: usize) -> &[u8] {
+        let length = |at: usize| {
+            u32::from_le_bytes(
+                self.record[9 + 4 * at..13 + 4 * at]
+                    .try_into()
+                    .unwrap_or_default(),
+            ) as usize
+        };
+        let start = HEADER + (0..at).map(length).sum::<usize>();
+        &self.record[start..start + length(at)]
+    }
+
+    fn text(&self, at: usize) -> &str {
+        std::str::from_utf8(self.field(at)).unwrap_or_default()
+    }
+
+    /// `#RRGGBB`, or empty when the icon has none.
+    pub fn color(&self) -> &str {
+        self.text(1)
+    }
+
+    /// Where it was loaded from, or empty.
+    pub fn icon_url(&self) -> &str {
+        self.text(2)
+    }
+
+    /// When it was last fetched, in ms.
+    pub fn checked(&self) -> i64 {
+        i64::from_le_bytes(self.record[1..9].try_into().unwrap_or_default())
+    }
+
+    /// `image/png` or `image/svg+xml`, say.
+    fn mime(&self) -> &str {
+        self.text(3)
+    }
+
+    fn data(&self) -> &[u8] {
+        self.field(4)
+    }
+
+    fn bytes(&self) -> usize {
+        self.record.len() - HEADER
     }
 
     /// Writes the icon as a JSON string holding its `data:` URL.
     pub fn write_data_url(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(b"\"data:");
-        out.extend_from_slice(self.mime.as_bytes());
+        out.extend_from_slice(self.mime().as_bytes());
         out.extend_from_slice(b";base64,");
-        base64(out, &self.data);
+        base64(out, self.data());
         out.push(b'"');
     }
 }
@@ -93,35 +133,6 @@ fn base64(out: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
-/// The type and bytes of a base64 `data:image/...` URL, padded or not.
-fn decode(data_url: &str) -> Option<(&str, Vec<u8>)> {
-    let (mime, text) = data_url.strip_prefix("data:")?.split_once(";base64,")?;
-    let valid = |byte: u8| byte.is_ascii_alphanumeric() || b"+-./".contains(&byte);
-    if !mime.starts_with("image/")
-        || !mime.bytes().all(valid)
-        || text.len() > MAX_ICON.div_ceil(3) * 4
-    {
-        return None;
-    }
-    let text = text.trim_end_matches('=').as_bytes();
-    if text.len() % 4 == 1 {
-        return None;
-    }
-    let mut data = Vec::with_capacity(text.len() * 3 / 4);
-    for chunk in text.chunks(4) {
-        let mut quad = 0u32;
-        for (at, &char) in chunk.iter().enumerate() {
-            let value = BASE64_VALUES[char as usize];
-            if value == 64 {
-                return None;
-            }
-            quad |= u32::from(value) << (18 - 6 * at);
-        }
-        data.extend_from_slice(&quad.to_be_bytes()[1..chunk.len()]);
-    }
-    Some((mime, data))
-}
-
 /// An icon to store: what `put` and `import` take.
 #[derive(Debug)]
 pub struct Put<'a> {
@@ -144,22 +155,99 @@ fn durable(key: &str) -> bool {
     !key.contains('/')
 }
 
-fn put_record(out: &mut Vec<u8>, key: &str, icon: &Icon) {
-    let fields: [&[u8]; 5] = [
+/// A record of the log, read in place.
+enum Record<'a> {
+    Put(&'a str),
+    Remove(&'a str),
+}
+
+/// The record `bytes` starts with, and its length; none for a torn one.
+fn record(bytes: &[u8]) -> Option<(Record<'_>, usize)> {
+    let u32_at = |offset: usize| {
+        Some(u32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?) as usize)
+    };
+    let field = |start: usize, length: usize| bytes.get(start..start + length);
+    let text = |start: usize, length: usize| std::str::from_utf8(field(start, length)?).ok();
+    match *bytes.first()? {
+        REMOVE => {
+            let length = u32_at(1)?;
+            Some((Record::Remove(text(5, length)?), 5 + length))
+        }
+        PUT => {
+            let lengths = [
+                u32_at(9)?,
+                u32_at(13)?,
+                u32_at(17)?,
+                u32_at(21)?,
+                u32_at(25)?,
+            ];
+            let mut starts = [0; 5];
+            let mut start = HEADER;
+            for (at, length) in lengths.iter().enumerate() {
+                starts[at] = start;
+                start += length;
+            }
+            for at in 1..4 {
+                text(starts[at], lengths[at])?;
+            }
+            field(starts[4], lengths[4])?;
+            Some((Record::Put(text(starts[0], lengths[0])?), start))
+        }
+        _ => None,
+    }
+}
+
+/// The `PUT` record of `put` at `key`, its base64 data URL, padded or not, decoded straight into it: one allocation,
+/// which the icon and the log then share. None for a URL that is not an icon's.
+fn put_record(key: &str, put: &Put<'_>) -> Option<Arc<[u8]>> {
+    let (mime, text) = put.data_url.strip_prefix("data:")?.split_once(";base64,")?;
+    let valid = |byte: u8| byte.is_ascii_alphanumeric() || b"+-./".contains(&byte);
+    if !mime.starts_with("image/")
+        || !mime.bytes().all(valid)
+        || text.len() > MAX_ICON.div_ceil(3) * 4
+    {
+        return None;
+    }
+    let text = text.trim_end_matches('=').as_bytes();
+    if text.len() % 4 == 1 {
+        return None;
+    }
+    let fields: [&[u8]; 4] = [
         key.as_bytes(),
-        icon.color.as_bytes(),
-        icon.icon_url.as_bytes(),
-        icon.mime.as_bytes(),
-        &icon.data,
+        put.color.as_bytes(),
+        put.icon_url.as_bytes(),
+        mime.as_bytes(),
     ];
-    out.push(PUT);
-    out.extend_from_slice(&icon.checked.to_le_bytes());
-    for field in fields {
-        out.extend_from_slice(&u32::try_from(field.len()).unwrap_or(u32::MAX).to_le_bytes());
+    let data = text.len() / 4 * 3 + (text.len() % 4).saturating_sub(1);
+    let length = HEADER + fields.iter().map(|field| field.len()).sum::<usize>() + data;
+    let mut record: Arc<[u8]> = std::iter::repeat_n(0, length).collect();
+    let out = Arc::get_mut(&mut record)?;
+    out[0] = PUT;
+    out[1..9].copy_from_slice(&put.checked.to_le_bytes());
+    let lengths = fields.iter().map(|field| field.len()).chain([data]);
+    for (at, length) in lengths.enumerate() {
+        let length = u32::try_from(length).unwrap_or(u32::MAX);
+        out[9 + 4 * at..13 + 4 * at].copy_from_slice(&length.to_le_bytes());
     }
+    let mut at = HEADER;
     for field in fields {
-        out.extend_from_slice(field);
+        out[at..at + field.len()].copy_from_slice(field);
+        at += field.len();
     }
+    for chunk in text.chunks(4) {
+        let mut quad = 0u32;
+        for (index, &char) in chunk.iter().enumerate() {
+            let value = BASE64_VALUES[char as usize];
+            if value == 64 {
+                return None;
+            }
+            quad |= u32::from(value) << (18 - 6 * index);
+        }
+        let bytes = &quad.to_be_bytes()[1..chunk.len()];
+        out[at..at + bytes.len()].copy_from_slice(bytes);
+        at += bytes.len();
+    }
+    Some(record)
 }
 
 #[derive(Debug)]
@@ -174,8 +262,6 @@ pub struct Favicons {
     /// What each window already holds, by list: keys.
     sent: HashMap<u64, [HashSet<Box<str>>; 4]>,
     log: Log,
-    log_len: u64,
-    compacted_len: u64,
 }
 
 impl Favicons {
@@ -190,74 +276,40 @@ impl Favicons {
             bytes: 0,
             sent: HashMap::new(),
             log: Log::new(path.clone(), 0),
-            log_len: 0,
-            compacted_len: 0,
         };
-        match std::fs::read(&path) {
-            Ok(bytes) => {
-                let valid = favicons.replay(&bytes) as u64;
-                favicons.log = Log::new(path, valid);
-                favicons.log_len = valid;
-                favicons.compacted_len = valid;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        let file = match File::open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(favicons),
             Err(error) => return Err(error),
-        }
+        };
+        // Mapped, not read: a copy of a log of megabytes would stay in the heap, freed but dirty.
+        // SAFETY: nothing writes the log while it is mapped: its writes start with the store this opens.
+        #[expect(unsafe_code, reason = "a memory map has no safe constructor")]
+        let bytes = unsafe { Mmap::map(&file)? };
+        let valid = favicons.replay(&bytes) as u64;
+        favicons.log = Log::new(path, valid);
         Ok(favicons)
     }
 
     /// Applies the records of `bytes`, and how many bytes they took: the rest is a torn record.
     fn replay(&mut self, bytes: &[u8]) -> usize {
         let mut at = 0;
-        loop {
-            let rest = &bytes[at..];
-            let u32_at = |offset: usize| {
-                Some(u32::from_le_bytes(rest.get(offset..offset + 4)?.try_into().ok()?) as usize)
-            };
-            let field = |start: usize, length: usize| rest.get(start..start + length);
-            let text = |start: usize, length: usize| {
-                std::str::from_utf8(field(start, length)?)
-                    .ok()
-                    .map(Box::from)
-            };
-            let taken = match rest.first() {
-                Some(&REMOVE) => (|| {
-                    let length = u32_at(1)?;
-                    let key = text(5, length)?;
-                    self.take(&key);
-                    Some(5 + length)
-                })(),
-                Some(&PUT) => (|| {
-                    let checked = i64::from_le_bytes(rest.get(1..9)?.try_into().ok()?);
-                    let lengths = [
-                        u32_at(9)?,
-                        u32_at(13)?,
-                        u32_at(17)?,
-                        u32_at(21)?,
-                        u32_at(25)?,
-                    ];
-                    let mut starts = [0; 5];
-                    let mut start = 29;
-                    for (at, length) in lengths.iter().enumerate() {
-                        starts[at] = start;
-                        start += length;
-                    }
+        while let Some((record, taken)) = record(&bytes[at..]) {
+            match record {
+                Record::Put(key) => {
                     let icon = Icon {
-                        mime: text(starts[3], lengths[3])?,
-                        data: field(starts[4], lengths[4])?.into(),
-                        color: text(starts[1], lengths[1])?,
-                        icon_url: text(starts[2], lengths[2])?,
-                        checked,
+                        record: bytes[at..at + taken].into(),
                         used: 0,
                     };
-                    self.insert(text(starts[0], lengths[0])?, icon);
-                    Some(start)
-                })(),
-                _ => None,
-            };
-            let Some(taken) = taken else { return at };
+                    self.insert(key.into(), icon);
+                }
+                Record::Remove(key) => {
+                    self.take(key);
+                }
+            }
             at += taken;
         }
+        at
     }
 
     /// Puts the icon in as the most recently used, then lets the least recently used go past the cap.
@@ -265,14 +317,14 @@ impl Favicons {
         self.take(&key);
         self.newest += 1;
         icon.used = self.newest;
-        self.bytes += icon.bytes(&key);
+        self.bytes += icon.bytes();
         self.order.insert(icon.used, key.clone());
         self.icons.insert(key, icon);
         while self.bytes > MAX_BYTES
             && let Some((_, oldest)) = self.order.pop_first()
         {
             if let Some(icon) = self.icons.remove(&oldest) {
-                self.bytes -= icon.bytes(&oldest);
+                self.bytes -= icon.bytes();
             }
         }
     }
@@ -280,7 +332,7 @@ impl Favicons {
     fn take(&mut self, key: &str) -> Option<Icon> {
         let icon = self.icons.remove(key)?;
         self.order.remove(&icon.used);
-        self.bytes -= icon.bytes(key);
+        self.bytes -= icon.bytes();
         Some(icon)
     }
 
@@ -299,42 +351,40 @@ impl Favicons {
     /// Stores the icon at `key`, and whether it changed: the same bytes from the same place only count as a use and
     /// a fetch. A changed icon goes to every window again.
     pub fn put(&mut self, key: &str, put: &Put<'_>) -> io::Result<bool> {
-        let Some((mime, data)) = decode(put.data_url) else {
+        let Some(record) = put_record(key, put) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "not a favicon data URL",
             ));
         };
+        // The same record but for when it was fetched.
         if let Some(icon) = self.icons.get_mut(key)
-            && *icon.mime == *mime
-            && *icon.data == *data
-            && *icon.color == *put.color
-            && *icon.icon_url == *put.icon_url
+            && icon.record[9..] == record[9..]
         {
-            icon.checked = put.checked;
+            let checked = put.checked.to_le_bytes();
+            // A compaction in flight holds the record: the icon takes a copy.
+            if let Some(record) = Arc::get_mut(&mut icon.record) {
+                record[1..9].copy_from_slice(&checked);
+            } else {
+                let mut record = icon.record.to_vec();
+                record[1..9].copy_from_slice(&checked);
+                icon.record = record.into();
+            }
             self.get(key);
             return Ok(false);
         }
-        let icon = Icon {
-            mime: mime.into(),
-            data: data.into(),
-            color: put.color.into(),
-            icon_url: put.icon_url.into(),
-            checked: put.checked,
-            used: 0,
-        };
         for lists in self.sent.values_mut() {
             for list in lists {
                 list.remove(key);
             }
         }
+        let icon = Icon {
+            record: Arc::clone(&record),
+            used: 0,
+        };
+        self.insert(key.into(), icon);
         if durable(key) {
-            let mut record = Vec::with_capacity(32 + icon.bytes(key));
-            put_record(&mut record, key, &icon);
-            self.insert(key.into(), icon);
             self.write(record);
-        } else {
-            self.insert(key.into(), icon);
         }
         Ok(true)
     }
@@ -348,7 +398,7 @@ impl Favicons {
         record.push(REMOVE);
         record.extend_from_slice(&u32::try_from(key.len()).unwrap_or(u32::MAX).to_le_bytes());
         record.extend_from_slice(key.as_bytes());
-        self.write(record);
+        self.write(record.into());
         Ok(())
     }
 
@@ -363,18 +413,14 @@ impl Favicons {
             if self.icons.contains_key(key.as_str()) {
                 continue;
             }
-            let Some((mime, data)) = decode(put.data_url) else {
+            let Some(record) = put_record(&key, &put) else {
                 continue;
             };
             let icon = Icon {
-                mime: mime.into(),
-                data: data.into(),
-                color: put.color.into(),
-                icon_url: put.icon_url.into(),
-                checked: put.checked,
+                record,
                 used: self.oldest - 1,
             };
-            let bytes = icon.bytes(&key);
+            let bytes = icon.bytes();
             if self.bytes + bytes > MAX_BYTES {
                 break;
             }
@@ -388,7 +434,8 @@ impl Favicons {
         if !added {
             return Ok(());
         }
-        self.compact();
+        let records = self.records();
+        self.log.replace(records, Vec::new());
         self.log.sync()
     }
 
@@ -457,24 +504,22 @@ impl Favicons {
         }
     }
 
-    /// Appends `record` to the log, then compacts it once it outgrows twice its last compaction.
-    fn write(&mut self, record: Vec<u8>) {
-        self.log_len += record.len() as u64;
-        self.log.append(record);
-        if self.log_len > 2 * self.compacted_len.max(COMPACT_FLOOR) {
-            self.compact();
+    /// Appends `record` to the log, or hands the icons over as the whole log once due.
+    fn write(&mut self, record: Arc<[u8]>) {
+        self.log.append_shared(record);
+        if self.log.due(COMPACT_FLOOR) {
+            let records = self.records();
+            self.log.replace(records, Vec::new());
         }
     }
 
-    /// Replaces the log with the profile's icons, least recently used first.
-    fn compact(&mut self) {
-        let mut bytes = Vec::with_capacity(self.bytes + 32 * self.icons.len());
-        for key in self.order.values().filter(|key| durable(key)) {
-            put_record(&mut bytes, key, &self.icons[key]);
-        }
-        self.log_len = bytes.len() as u64;
-        self.compacted_len = self.log_len;
-        self.log.replace(bytes);
+    /// The profile's icons' records, least recently used first.
+    fn records(&self) -> Vec<Arc<[u8]>> {
+        self.order
+            .values()
+            .filter(|key| durable(key))
+            .map(|key| Arc::clone(&self.icons[key].record))
+            .collect()
     }
 }
 
@@ -542,9 +587,8 @@ mod tests {
         assert!(favicons.bytes <= MAX_BYTES);
         assert!(favicons.get("0.example").is_none(), "the oldest went first");
         assert!(favicons.get("a.example").is_none(), "a use only delays it");
-        assert!(favicons.log_len < 2 * favicons.compacted_len.max(COMPACT_FLOOR) + 30_000);
         assert!(
-            favicons.compacted_len > 0,
+            favicons.log.compacted() > COMPACT_FLOOR,
             "the log compacted along the way"
         );
         let last = format!("{}.example", count - 1);
@@ -575,6 +619,31 @@ mod tests {
             favicons.get("after.example").is_some(),
             "a write after a torn record survives a reopen"
         );
+        drop(favicons);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_compaction_keeps_the_order_of_use() {
+        let dir = temp_dir("order");
+        let mut favicons = Favicons::open(&dir).unwrap();
+        for site in ["a.example", "b.example"] {
+            favicons
+                .put(site, &icon("data:image/png;base64,QQ"))
+                .unwrap();
+        }
+        favicons.get("a.example");
+        let mut index = 0;
+        while favicons.log.compacted() == 0 {
+            favicons
+                .put(&format!("{index}.example"), &icon(&sized(index, 28_000)))
+                .unwrap();
+            index += 1;
+        }
+        drop(favicons);
+        let favicons = Favicons::open(&dir).unwrap();
+        assert_eq!(keys(&favicons)[..2], ["b.example", "a.example"]);
+        drop(favicons);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -602,20 +671,20 @@ mod tests {
                 .put("a.example", &icon("data:image/png;base64,QQ"))
                 .unwrap()
         );
-        let written = favicons.log_len;
+        let written = favicons.log.writes();
         let again = Put {
             checked: 2,
             ..icon("data:image/png;base64,QQ")
         };
         assert!(!favicons.put("a.example", &again).unwrap());
-        assert_eq!(favicons.log_len, written);
-        assert_eq!(favicons.get("a.example").unwrap().checked, 2);
+        assert_eq!(favicons.log.writes(), written);
+        assert_eq!(favicons.get("a.example").unwrap().checked(), 2);
         assert!(
             favicons
                 .put("a.example", &icon("data:image/png;base64,Qg"))
                 .unwrap()
         );
-        assert!(favicons.log_len > written);
+        assert!(favicons.log.writes() > written);
         assert!(
             favicons
                 .put("b.example", &icon("data:text/html,x"))
@@ -642,7 +711,8 @@ mod tests {
             "a closed private space frees its icons"
         );
         assert_eq!(keys(&favicons), ["a.example"]);
-        favicons.compact();
+        let records = favicons.records();
+        favicons.log.replace(records, Vec::new());
         drop(favicons);
         let mut favicons = Favicons::open(&dir).unwrap();
         assert!(favicons.get(&private).is_none());
@@ -651,6 +721,7 @@ mod tests {
             "data:image/png;base64,Qg==",
             "kept as bytes, encoded padded"
         );
+        drop(favicons);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -702,6 +773,7 @@ mod tests {
             join(&mut favicons, None, List::HistoryPage, &["b.example"]),
             r#"{"b.example":"data:image/png;base64,Qg=="}"#
         );
+        drop(favicons);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -725,12 +797,13 @@ mod tests {
             keys(&favicons),
             ["older.example", "newer.example", "kept.example"]
         );
-        let compacted = favicons.compacted_len;
+        let writes = favicons.log.writes();
         favicons
             .import([imported("newer.example", "data:image/png;base64,Qw")])
             .unwrap();
         assert_eq!(
-            favicons.compacted_len, compacted,
+            favicons.log.writes(),
+            writes,
             "an import adding nothing writes nothing"
         );
         drop(favicons);
@@ -760,6 +833,7 @@ mod tests {
             "the newest imported go in first"
         );
         assert!(favicons.get(&full.last().unwrap().0).is_none());
+        drop(favicons);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
