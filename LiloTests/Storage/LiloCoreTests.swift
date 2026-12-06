@@ -262,12 +262,12 @@ final class LiloCoreTests: XCTestCase {
         var moved: LiloCore? = try LiloCore(directory: directory, legacy: legacy.pool, spaces: [space])
 
         func check() throws {
-            let sidebar = try XCTUnwrap(moved?.sidebar(of: space.id))
-            XCTAssertEqual(sidebar.projection.tabs.map(\.id), [pinned, left, right])
-            XCTAssertEqual(sidebar.projection.tabs.map(\.isClosed), [true, false, false])
-            XCTAssertEqual(sidebar.projection.tabs.first?.isPinned, true)
-            XCTAssertEqual(sidebar.history, [left], "a closed tab leaves the history")
-            XCTAssertEqual(sidebar.splitGroup(containing: right)?.layout,
+            let tabs = try XCTUnwrap(moved?.tabs(inSpace: space.id))
+            XCTAssertEqual(tabs.map(\.id), [pinned, left, right])
+            XCTAssertEqual(tabs.map(\.isClosed), [true, false, false])
+            XCTAssertEqual(tabs.first?.isPinned, true)
+            XCTAssertEqual(moved?.activity(of: space.id)?.history, [left], "a closed tab leaves the history")
+            XCTAssertEqual(moved?.splitGroup(containing: right)?.layout,
                            .split(vertical: true, ratio: 0.4, first: .pane(tabId: left), second: .pane(tabId: right)))
             XCTAssertFalse(try legacy.pool.read { try $0.tableExists("spaceTabStates") })
         }

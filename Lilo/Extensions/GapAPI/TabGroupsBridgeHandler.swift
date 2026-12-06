@@ -150,7 +150,7 @@ final class TabGroupsBridgeHandler: GapHandler {
         let newCollapsed = call.payload["collapsed"] != nil ? call.bool("collapsed") : folder.isCollapsed
 
         if applied(.updateFolder(spaceId: folder.spaceId, folderId: folder.id, name: newName, color: newColor, isCollapsed: newCollapsed), context: context),
-           let updated = context.tabManager.browserStateStore?.sidebar(of: folder.spaceId)?.folder(id: folder.id) {
+           let updated = context.tabManager.browserStateStore?.folders(of: folder.spaceId).first(where: { $0.id == folder.id }) {
             return ["group": groupDict(updated, windows: windows)]
         }
         return BridgeError("Failed to update tab group")

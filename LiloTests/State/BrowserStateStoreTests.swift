@@ -32,7 +32,7 @@ final class BrowserStateStoreTests: XCTestCase {
 
         XCTAssertTrue(window.context.browserState.tabs(inSpace: space.id).contains { $0.id == tab.id })
         XCTAssertEqual(window.tabManager.activeTabId, tab.id)
-        XCTAssertEqual(window.context.browserState.sidebar(of: space.id, window: window.coreWindowNumber)?.active, tab.id)
+        XCTAssertEqual(window.context.browserState.core(space.id)?.activity(of: space.id, window: window.coreWindowNumber)?.active, tab.id)
     }
 
     func testTheWindowShowingTheSpaceHearsItsSidebarPatch() throws {
@@ -88,6 +88,6 @@ final class BrowserStateStoreTests: XCTestCase {
                                                      section: .unpinned))
 
         XCTAssertGreaterThan(store.structureVersion(of: space.id), before)
-        XCTAssertEqual(store.sidebar(of: space.id)?.projection.folders.map(\.name), ["F"])
+        XCTAssertEqual(store.folders(of: space.id).map(\.name), ["F"])
     }
 }

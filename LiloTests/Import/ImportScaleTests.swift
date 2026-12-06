@@ -62,7 +62,7 @@ final class ImportScaleTests: XCTestCase {
             XCTAssertEqual(lilo.icon, space.icon, space.name)
             XCTAssertEqual(lilo.color, space.color, space.name)
             let state = tree(of: lilo.id)
-            XCTAssertTrue(context.browserState.sidebar(of: lilo.id)?.history.isEmpty == true, "nothing is loaded by the import")
+            XCTAssertTrue(context.browserState.history(of: lilo.id).isEmpty, "nothing is loaded by the import")
             XCTAssertEqual(Self.outline(state.pinned), space.pinnedOutline, "folder nesting, order and contents in \(space.name)")
             XCTAssertEqual(state.unpinned.map(Self.title), space.unpinnedRoots, space.name)
             XCTAssertEqual(state.unpinned.compactMap(Self.folderTitles), space.unpinnedFolders, space.name)
@@ -274,15 +274,17 @@ final class ImportScaleTests: XCTestCase {
 
     /// A space's sidebar as lilo-core keeps it, as nodes by section.
     private func tree(of spaceId: UUID) -> Tree {
-        guard let sidebar = browserContext.context.browserState.sidebar(of: spaceId) else { return Tree() }
-        let items = sidebar.projection.treeItems
+        let browserState = browserContext.context.browserState
+        guard let core = browserState.core(spaceId) else { return Tree() }
+        let folders = core.folders(of: spaceId)
         func node(_ item: TabTreeItem) -> StoredSidebarNode? {
-            if item.kind == .tab { return sidebar.tab(id: item.itemId).map { .tab(StoredTab($0)) } }
-            guard let folder = sidebar.folder(id: item.itemId) else { return nil }
+            if item.kind == .tab { return browserState.durableTab(for: item.itemId).map { .tab(StoredTab($0.tab)) } }
+            guard let folder = folders.first(where: { $0.id == item.itemId }) else { return nil }
             return .folder(StoredFolder(id: folder.id, name: folder.name, color: folder.color, isCollapsed: folder.isCollapsed,
-                                        children: items.filter { $0.parentFolderId == item.itemId }.compactMap(node), splitLayout: folder.splitLayout))
+                                        children: core.children(of: item.itemId, inSpace: spaceId).compactMap(node), splitLayout: folder.splitLayout))
         }
-        let roots = { (section: TabTreeItem.Section) in items.filter { $0.parentFolderId == nil && $0.section == section }.compactMap(node) }
+        let items = core.children(of: nil, inSpace: spaceId)
+        let roots = { (section: TabTreeItem.Section) in items.filter { $0.section == section }.compactMap(node) }
         return Tree(pinned: roots(.pinned), unpinned: roots(.unpinned), bookmarked: roots(.bookmarked))
     }
 

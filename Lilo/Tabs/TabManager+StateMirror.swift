@@ -26,8 +26,13 @@ extension TabManager {
         currentSpaceId.flatMap { folders(forSpace: $0).first { $0.id == folderId } }
     }
 
+    /// The space's sidebar nodes in sidebar order, parents first.
     func sidebarTreeItems(forSpace spaceId: UUID) -> [TabTreeItem] {
-        browserStateStore?.sidebar(of: spaceId)?.projection.treeItems ?? []
+        guard let core = browserStateStore?.core(spaceId) else { return [] }
+        func nodes(under folder: UUID?) -> [TabTreeItem] {
+            core.children(of: folder, inSpace: spaceId).flatMap { [$0] + ($0.kind == .folder ? nodes(under: $0.itemId) : []) }
+        }
+        return nodes(under: nil)
     }
 
     var runtimeValidTabIds: Set<UUID> {

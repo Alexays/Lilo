@@ -91,9 +91,14 @@ final class BrowserStateStore {
 
     // MARK: - Reads
 
-    /// The space's sidebar as lilo-core keeps it, the active tab being `window`'s.
-    func sidebar(of spaceId: UUID, window: Int? = nil) -> LiloCore.Sidebar? {
-        core(spaceId)?.sidebar(of: spaceId, window: window)
+    /// The space's activation history, newest last.
+    func history(of spaceId: UUID) -> [UUID] {
+        core(spaceId)?.activity(of: spaceId)?.history ?? []
+    }
+
+    /// The tabs anywhere under `folderId`, in sidebar order.
+    func tabIds(inFolder folderId: UUID, spaceId: UUID) -> [UUID] {
+        core(spaceId)?.tabs(inFolder: folderId, inSpace: spaceId)?.compactMap { ($0["id"] as? String).flatMap(UUID.init(uuidString:)) } ?? []
     }
 
     /// The space's tabs in sidebar order, runtime applied.
@@ -315,10 +320,10 @@ final class BrowserStateStore {
         guard source !== target else {
             return try source.tabs("tabs.moveToSpace", ["id": id.uuidString, "space": targetSpaceId.uuidString, "allowsPinned": allowsPinnedTabs])
         }
-        let section = source.sidebar(of: sourceSpaceId)?.section(of: id) ?? .unpinned
-        guard let node = try JSONSerialization.jsonObject(with: source.handle("tabs.subtree", ["id": id.uuidString])) as? [String: Any]
+        guard var node = try JSONSerialization.jsonObject(with: source.handle("tabs.subtree", ["id": id.uuidString])) as? [String: Any]
         else { throw BrowserMutationError.missingTab(id) }
-        var changes = try target.tabs("tabs.adopt", ["space": targetSpaceId.uuidString, "node": node, "section": section.rawValue,
+        let section = node.removeValue(forKey: "section") ?? "unpinned"
+        var changes = try target.tabs("tabs.adopt", ["space": targetSpaceId.uuidString, "node": node, "section": section,
                                                      "allowsPinned": allowsPinnedTabs, "keepsBookmark": isTab])
         let removed = try source.tabs("tabs.remove", ["id": id.uuidString])
         changes.spaces += removed.spaces
@@ -493,9 +498,7 @@ final class BrowserStateStore {
 
     /// The tab a hidden space shows when it is shown again: the last one activated there.
     func lastActiveTabId(inSpace spaceId: UUID) -> UUID? {
-        guard let reply = try? core(spaceId)?.handle("tabs.space", ["space": spaceId.uuidString, "historyOnly": true]),
-              let object = try? JSONSerialization.jsonObject(with: reply) as? [String: Any] else { return nil }
-        return ((object["history"] as? [String])?.last).flatMap(UUID.init(uuidString:))
+        history(of: spaceId).last
     }
 
     /// Freeze (suspend in place, not discard) idle engines in hidden spaces whose runtime `lastActiveAt`

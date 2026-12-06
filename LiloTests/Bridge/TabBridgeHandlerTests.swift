@@ -332,7 +332,6 @@ final class TabBridgeHandlerTests: XCTestCase {
 
 private extension BrowserStateStore {
     func rootIds(of spaceId: UUID, in section: TabTreeItem.Section) -> [UUID]? {
-        sidebar(of: spaceId)?.projection.treeItems
-            .filter { $0.parentFolderId == nil && $0.section == section }.sorted { $0.sortOrder < $1.sortOrder }.map(\.itemId)
+        core(spaceId)?.children(of: nil, inSpace: spaceId).filter { $0.section == section }.map(\.itemId)
     }
 }

@@ -266,8 +266,8 @@ fn field_names<'a>(payload: &'a Value<'_>) -> Vec<&'a str> {
         .collect()
 }
 
-/// `{"id"}` and the `fields` asked for: a tab field's name or `spaceId`, `parentFolderId`, `section`, `isPinned`,
-/// `isBookmarked`, `isHidden` (a locked folder holds it).
+/// `{"id"}` and the `fields` asked for: a tab field's name or `spaceId`, `parentFolderId`, `section`, `sortOrder`,
+/// `viewedAt`, `isPinned`, `isBookmarked`, `isHidden` (a locked folder holds it).
 fn listed(out: &mut Vec<u8>, tabs: &Tabs, id: Id, node: &Node, tab: &Tab, fields: &[&str]) {
     out.extend_from_slice(b"{\"id\":");
     write_id(out, id);
@@ -286,6 +286,17 @@ fn listed(out: &mut Vec<u8>, tabs: &Tabs, id: Id, node: &Node, tab: &Tab, fields
             }
             "section" => {
                 json::string(out, node.section.name());
+                continue;
+            }
+            "sortOrder" => {
+                json::integer(out, tabs.index_of(id) as u64);
+                continue;
+            }
+            "viewedAt" => {
+                match node.viewed_at {
+                    Some(viewed) => time(out, viewed),
+                    None => out.extend_from_slice(b"null"),
+                }
                 continue;
             }
             // The layout of the split whose pane the tab is, or null.
@@ -317,28 +328,6 @@ fn listed(out: &mut Vec<u8>, tabs: &Tabs, id: Id, node: &Node, tab: &Tab, fields
             }
         };
         out.extend_from_slice(if flag { b"true" } else { b"false" });
-    }
-    out.push(b'}');
-}
-
-fn node(out: &mut Vec<u8>, id: Id, node: &Node, index: usize) {
-    place(out, id, node.parent, node.section, index);
-    match &node.kind {
-        Kind::Tab(tab) => {
-            out.extend_from_slice(b",\"kind\":\"tab\"");
-            if let Some(viewed) = node.viewed_at {
-                out.extend_from_slice(b",\"viewedAt\":");
-                time(out, viewed);
-            }
-            out.extend_from_slice(b",\"tab\":{\"id\":");
-            write_id(out, id);
-            tab_fields(out, tab, node.section);
-            out.push(b'}');
-        }
-        Kind::Folder(folder) => {
-            out.extend_from_slice(b",\"kind\":\"folder\"");
-            folder_fields(out, folder);
-        }
     }
     out.push(b'}');
 }
@@ -631,6 +620,7 @@ pub(super) fn run(
             | "tabs.protectingFolder"
             | "tabs.engines"
             | "tabs.list"
+            | "tabs.children"
             | "folders.list"
             | "windows.show"
             | "windows.close"
@@ -827,53 +817,94 @@ fn act(
             }
             None => out.extend_from_slice(b"null"),
         },
-        // The tabs of `space`, or of every space by sort order, in sidebar order: `id` and the `fields` asked for (see
-        // `listed`). `open` leaves the closed ones out.
+        // The tabs of `space`, or of every space by sort order, or those under `folder` of `space` at any depth, in sidebar
+        // order: `id` and the `fields` asked for (see `listed`). `open` leaves the closed ones out.
         "tabs.list" => {
             let fields = field_names(payload);
             let open = flag(payload, "open");
-            let spaces = if let Some(space) = id_of(payload, "space") {
+            let folder = id_of(payload, "folder");
+            let space = id_of(payload, "space");
+            let in_space = |node: &Node| {
+                node.folder().is_some() && space.is_none_or(|space| space == node.space)
+            };
+            if folder.is_some_and(|id| !tabs.node(id).is_some_and(in_space)) {
+                return Err(error("folder not found"));
+            }
+            let spaces = if let Some(space) = space {
                 vec![space]
             } else {
                 let mut spaces: Vec<_> = tabs
                     .spaces()
-                    .map(|(id, space)| (space.props.sort_order, id))
+                    .map(|(space, item)| (item.props.sort_order, space))
                     .collect();
                 spaces.sort_unstable();
                 spaces.into_iter().map(|(_, id)| id).collect()
             };
             out.push(b'[');
-            let mut first = true;
-            for space in spaces {
-                tabs.walk(space, |id, node, _| {
-                    let Some(tab) = node.tab().filter(|tab| !open || !tab.closed()) else {
-                        return;
-                    };
-                    if !first {
-                        out.push(b',');
-                    }
-                    first = false;
-                    listed(out, tabs, id, node, tab, &fields);
-                });
+            let mut visit = |id, node: &Node, _| {
+                let Some(tab) = node.tab().filter(|tab| !open || !tab.closed()) else {
+                    return;
+                };
+                if out.len() > 1 {
+                    out.push(b',');
+                }
+                listed(out, tabs, id, node, tab, &fields);
+            };
+            match folder {
+                Some(folder) => tabs.walk_folder(folder, &mut visit),
+                None => spaces
+                    .into_iter()
+                    .for_each(|space| tabs.walk(space, &mut visit)),
             }
             out.push(b']');
         }
-        // The folders of `space` in sidebar order: `id`, `parentFolderId` and their fields.
+        // The folders of `space`, or those under its `folder` at any depth, in sidebar order: their place and fields.
         "folders.list" => {
             let space = required(payload, "space")?;
             out.push(b'[');
-            tabs.walk(space, |id, node, _| {
+            let mut visit = |id, node: &Node, index| {
                 let Some(folder) = node.folder() else { return };
                 if out.len() > 1 {
                     out.push(b',');
                 }
-                out.extend_from_slice(b"{\"id\":");
-                write_id(out, id);
-                out.extend_from_slice(b",\"parentFolderId\":");
-                opt_id(out, node.parent);
+                place(out, id, node.parent, node.section, index);
                 folder_fields(out, folder);
                 out.push(b'}');
-            });
+            };
+            match id_of(payload, "folder") {
+                Some(folder) if tabs.node(folder).is_some_and(|node| node.space == space) => {
+                    tabs.walk_folder(folder, &mut visit);
+                }
+                Some(_) => {}
+                None => tabs.walk(space, &mut visit),
+            }
+            out.push(b']');
+        }
+        // The nodes right under `folder` of `space`, or the roots of `space`, in sidebar order: their place and `kind`.
+        "tabs.children" => {
+            let space = required(payload, "space")?;
+            let parent = id_of(payload, "folder");
+            out.push(b'[');
+            for section in Section::ALL {
+                for (index, &id) in tabs.children(space, parent, section).iter().enumerate() {
+                    let Some(node) = tabs.node(id).filter(|node| node.space == space) else {
+                        continue;
+                    };
+                    if out.len() > 1 {
+                        out.push(b',');
+                    }
+                    place(out, id, node.parent, node.section, index);
+                    out.extend_from_slice(if node.tab().is_some() {
+                        b",\"kind\":\"tab\"}"
+                    } else {
+                        b",\"kind\":\"folder\"}"
+                    });
+                }
+                // A folder's children are one list, whatever the section.
+                if parent.is_some() {
+                    break;
+                }
+            }
             out.push(b']');
         }
         "spaces.list" => {
@@ -890,7 +921,7 @@ fn act(
         }
         "spaces.put" => tabs.put_space_props(required(payload, "id")?, space_props(payload)),
         "spaces.remove" => tabs.delete_space(required(payload, "id")?),
-        // `{"space","active","history","nodes":[...]}`: the space's sidebar in order, parents first.
+        // `{"space","active","history"}`: the tab `window` shows there and the activation history, newest last.
         "tabs.space" => {
             let space = required(payload, "space")?;
             let item = tabs
@@ -903,28 +934,9 @@ fn act(
                 out,
                 window(payload).and_then(|window| tabs.active(window, space)),
             );
-            out.extend_from_slice(b",\"history\":[");
-            for (at, &id) in item.history().iter().enumerate() {
-                if at > 0 {
-                    out.push(b',');
-                }
-                write_id(out, id);
-            }
-            // `historyOnly` leaves the nodes out: what a reader of the history alone needs.
-            if flag(payload, "historyOnly") {
-                out.extend_from_slice(b"]}");
-                return Ok(());
-            }
-            out.extend_from_slice(b"],\"nodes\":[");
-            let mut first = true;
-            tabs.walk(space, |id, item, index| {
-                if !first {
-                    out.push(b',');
-                }
-                first = false;
-                node(out, id, item, index);
-            });
-            out.extend_from_slice(b"]}");
+            out.extend_from_slice(b",\"history\":");
+            write_ids(out, item.history());
+            out.push(b'}');
         }
         // What the idle sweep weighs, in one reply: for each of `spaces`, the tab last activated there and its tabs that
         // `tabs` lists, in sidebar order with the `fields` asked for (see `listed`).
@@ -962,11 +974,16 @@ fn act(
         }
         "tabs.subtree" => {
             let id = required(payload, "id")?;
-            let Some(tree) = tabs.subtree(id) else {
+            let (Some(tree), Some(node)) = (tabs.subtree(id), tabs.node(id)) else {
                 out.extend_from_slice(b"null");
                 return Ok(());
             };
             subtree(out, &tree);
+            // The root's section, which `tabs.adopt` takes beside the node.
+            out.pop();
+            out.extend_from_slice(b",\"section\":");
+            json::string(out, node.section.name());
+            out.push(b'}');
         }
         "tabs.create" => {
             let value = payload.get("tab").unwrap_or(&Value::Null);
@@ -1433,22 +1450,11 @@ mod tests {
                 r#"{{"changed":{{"spaces":["{SPACE}"],"active":[{{"window":7,"space":"{SPACE}","tab":"{FIRST}"}}],"closed":true}}}}"#
             )
         );
-        let space = call(
-            &core,
-            "tabs.space",
-            &format!(r#"{{"space":"{SPACE}","window":7}}"#),
-        );
-        assert!(
-            space.starts_with(&format!(
-                r#"{{"space":"{SPACE}","active":"{FIRST}","history":["{FIRST}"],"nodes":[{{"id":"{FIRST}""#
-            )),
-            "{space}"
-        );
         assert_eq!(
             call(
                 &core,
                 "tabs.space",
-                &format!(r#"{{"space":"{SPACE}","window":7,"historyOnly":true}}"#),
+                &format!(r#"{{"space":"{SPACE}","window":7}}"#),
             ),
             format!(r#"{{"space":"{SPACE}","active":"{FIRST}","history":["{FIRST}"]}}"#)
         );
@@ -1618,13 +1624,19 @@ mod tests {
         );
         call(&core, "tabs.importLegacy", &legacy);
         call(&core, "tabs.importLegacy", &legacy);
+        assert_eq!(
+            call(
+                &core,
+                "tabs.list",
+                &format!(r#"{{"space":"{SPACE}","fields":["viewedAt"]}}"#),
+            ),
+            format!(r#"[{{"id":"{FIRST}","viewedAt":5}}]"#)
+        );
         let space = call(
             &core,
             "tabs.space",
             &format!(r#"{{"space":"{SPACE}","window":1}}"#),
         );
-        assert_eq!(space.matches(r#""kind":"tab""#).count(), 1, "{space}");
-        assert!(space.contains(r#""viewedAt":5"#), "{space}");
         assert!(space.contains(&format!(r#""active":"{FIRST}""#)), "{space}");
         assert_eq!(
             call(&core, "archive.list", "{}")
@@ -1776,7 +1788,7 @@ mod tests {
         let folders = call(&core, "folders.list", &format!(r#"{{"space":"{SPACE}"}}"#));
         assert!(
             folders.starts_with(&format!(
-                r#"[{{"id":"{FOLDER_A}","parentFolderId":null,"name":"F","color""#
+                r#"[{{"id":"{FOLDER_A}","parentFolderId":null,"section":"unpinned","sortOrder":0,"name":"F","color""#
             )),
             "{folders}"
         );
@@ -2135,6 +2147,72 @@ mod tests {
                 tab_id(4)
             ),
             "the tabs asked for, in sidebar order"
+        );
+        assert_eq!(
+            call(
+                &core,
+                "tabs.list",
+                &format!(r#"{{"folder":"{FOLDER_B}","fields":["sortOrder"]}}"#)
+            ),
+            format!(
+                r#"[{{"id":"{}","sortOrder":0}},{{"id":"{}","sortOrder":1}},{{"id":"{}","sortOrder":2}}]"#,
+                tab_id(4),
+                tab_id(5),
+                tab_id(6)
+            ),
+            "the tabs under a folder"
+        );
+        assert_eq!(
+            call(
+                &core,
+                "tabs.list",
+                &format!(r#"{{"folder":"{}"}}"#, tab_id(4))
+            ),
+            r#"{"error":"folder not found"}"#
+        );
+        assert_eq!(
+            call(
+                &core,
+                "tabs.list",
+                &format!(r#"{{"space":"{OTHER}","folder":"{FOLDER_B}"}}"#)
+            ),
+            r#"{"error":"folder not found"}"#,
+            "a folder of another space"
+        );
+        assert_eq!(
+            call(
+                &core,
+                "tabs.children",
+                &format!(r#"{{"space":"{OTHER}","folder":"{FOLDER_A}"}}"#)
+            ),
+            "[]"
+        );
+        assert_eq!(
+            call(&core, "tabs.children", &format!(r#"{{"space":"{SPACE}"}}"#)),
+            format!(
+                r#"[{{"id":"{FOLDER_A}","parentFolderId":null,"section":"unpinned","sortOrder":0,"kind":"folder"}},{{"id":"{FOLDER_B}","parentFolderId":null,"section":"unpinned","sortOrder":1,"kind":"folder"}}]"#
+            )
+        );
+        assert!(call(
+            &core,
+            "tabs.children",
+            &format!(r#"{{"space":"{SPACE}","folder":"{FOLDER_A}"}}"#)
+        )
+        .starts_with(&format!(
+            r#"[{{"id":"{}","parentFolderId":"{FOLDER_A}","section":"unpinned","sortOrder":0,"kind":"tab"}},"#,
+            tab_id(1)
+        )));
+        assert_eq!(
+            call(
+                &core,
+                "folders.list",
+                &format!(r#"{{"space":"{SPACE}","folder":"{FOLDER_A}"}}"#)
+            ),
+            "[]"
+        );
+        assert!(
+            call(&core, "tabs.subtree", &format!(r#"{{"id":"{FOLDER_A}"}}"#))
+                .ends_with(r#"}],"section":"unpinned"}"#)
         );
         assert!(take(&heard).is_empty(), "a query changes nothing");
         drop(core);

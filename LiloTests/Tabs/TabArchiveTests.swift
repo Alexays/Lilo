@@ -35,9 +35,9 @@ final class TabArchiveTests: XCTestCase {
     }
 
     private func unpinnedURLs(_ window: MainWindowController, _ space: Space) -> [String] {
-        guard let sidebar = window.context.browserState.sidebar(of: space.id) else { return [] }
-        return sidebar.projection.treeItems.filter { $0.section == .unpinned && $0.parentFolderId == nil }.compactMap { item in
-            guard let tab = sidebar.tab(id: item.itemId), !tab.isClosed else { return nil }
+        let roots = window.context.browserState.core(space.id)?.children(of: nil, inSpace: space.id) ?? []
+        return roots.filter { $0.section == .unpinned }.compactMap { item in
+            guard let tab = window.context.browserState.durableTab(for: item.itemId)?.tab, !tab.isClosed else { return nil }
             return tab.url?.absoluteString
         }
     }
@@ -253,7 +253,7 @@ final class TabArchiveTests: XCTestCase {
         window.settleLaunchSpace(now: Date().addingTimeInterval(13 * hour))
 
         XCTAssertNil(window.tabManager.activeTabId)
-        XCTAssertNil(window.context.browserState.sidebar(of: space.id, window: window.coreWindowNumber)?.active)
+        XCTAssertNil(window.context.browserState.core(space.id)?.activity(of: space.id, window: window.coreWindowNumber)?.active)
         XCTAssertFalse(unpinnedURLs(window, space).contains("https://idle.example/"))
         XCTAssertTrue(window.launchArchived.contains { $0.url?.absoluteString == "https://idle.example/" })
         XCTAssertFalse(openTabIds(window).contains(idle.id))

@@ -939,9 +939,10 @@ extension MainWindowController {
                 for id in created { closeTabStateFirst(id: id, undoable: false) }
             }
         }
-        guard tabId != anchor, let sidebar = context.browserState.sidebar(of: spaceId),
-              sidebar.tab(id: anchor) != nil, let target = splitPane(for: anchor, created: &created) else { return }
-        let previous = sidebar.splitGroup(containing: anchor)
+        guard tabId != anchor, let core = context.browserState.core(spaceId),
+              core.tab(anchor, fields: ["spaceId"])?["spaceId"] as? String == spaceId.uuidString,
+              let target = splitPane(for: anchor, created: &created) else { return }
+        let previous = core.splitGroup(containing: anchor)
         do {
             try applyBrowserCommand(.splitTabs(spaceId: spaceId, tabId: tabId, targetTabId: target, vertical: vertical, before: before))
             // A full split refuses a new pane.
@@ -986,10 +987,9 @@ extension MainWindowController {
         let currentFolderId = tabManager.activeSplit?.folderId
         undoManager.registerUndo(withTarget: self) { controller in
             MainActor.assumeIsolated {
-                guard let spaceId = controller.tabManager.currentSpaceId,
-                      let sidebar = controller.context.browserState.sidebar(of: spaceId) else { return }
+                guard let spaceId = controller.tabManager.currentSpaceId else { return }
                 if let previous {
-                    let now = sidebar.folder(id: previous.folderId)?.splitLayout?.paneIds ?? []
+                    let now = controller.tabManager.folder(id: previous.folderId)?.splitLayout?.paneIds ?? []
                     for id in now where !previous.layout.paneIds.contains(id) {
                         let section: TabTreeItem.Section = controller.tabManager.tab(for: id)?.isPinned == true ? .pinned : .unpinned
                         _ = try? controller.applyBrowserCommand(.moveSidebarItem(
@@ -998,8 +998,7 @@ extension MainWindowController {
                         ))
                     }
                     for id in previous.layout.paneIds where !now.contains(id) {
-                        guard let anchor = controller.context.browserState.sidebar(of: spaceId)?
-                            .folder(id: previous.folderId)?.splitLayout?.paneIds.first else { break }
+                        guard let anchor = controller.tabManager.folder(id: previous.folderId)?.splitLayout?.paneIds.first else { break }
                         _ = try? controller.applyBrowserCommand(.splitTabs(spaceId: spaceId, tabId: id, targetTabId: anchor, vertical: false, before: false))
                     }
                     _ = try? controller.applyBrowserCommand(.setSplitLayout(spaceId: spaceId, folderId: previous.folderId, layout: previous.layout))

@@ -291,15 +291,8 @@ final class ExtensionControllerDelegate: NSObject, WKWebExtensionControllerDeleg
         let windowTabs = tabManager.tabs(forSpace: spaceId)
         if let index, windowTabs.indices.contains(index) {
             let anchorId = windowTabs[index].id
-            let items = tabManager.sidebarTreeItems(forSpace: spaceId)
-            if let anchor = items.first(where: { $0.kind == .tab && $0.itemId == anchorId }) {
-                if anchor.section != .unpinned {
-                    placement = (nil, .unpinned, 0)
-                } else {
-                    let siblings = items.filter { $0.parentFolderId == anchor.parentFolderId && $0.section == anchor.section }
-                        .sorted { $0.sortOrder < $1.sortOrder }
-                    placement = siblings.firstIndex { $0.id == anchor.id }.map { (anchor.parentFolderId, anchor.section, $0) }
-                }
+            if let anchor = target.context.browserState.core(spaceId)?.treeItem(ofTab: anchorId) {
+                placement = anchor.section != .unpinned ? (nil, .unpinned, 0) : (anchor.parentFolderId, anchor.section, anchor.sortOrder)
             }
         }
 

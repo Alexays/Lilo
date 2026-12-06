@@ -256,110 +256,70 @@ struct ClosedEntry {
     private static let changedPrefix = Data(#"{"changed":"#.utf8)
     private static let sidebarPrefix = Data(#"{"window":"#.utf8)
 
-    /// A space's sidebar as `tabs.space` replies it: tabs, folders and tree in sidebar order, the active tab of the window
-    /// asked for, the activation history, newest last, and when each top-level unpinned tab was last left.
-    struct Sidebar {
-        var projection: SpaceTabProjection
-        var active: UUID?
-        var history: [UUID]
-        var viewedAt: [UUID: Date]
-
-        func tab(id: UUID) -> Tab? { projection.tabs.first { $0.id == id } }
-        func folder(id: UUID) -> TabFolder? { projection.folders.first { $0.id == id } }
-        private func item(_ id: UUID) -> TabTreeItem? { projection.treeItems.first { $0.itemId == id } }
-        func contains(_ id: UUID) -> Bool { item(id) != nil }
-        func section(of id: UUID) -> TabTreeItem.Section? { item(id)?.section }
-
-        /// The split whose pane `tabId` is.
-        func splitGroup(containing tabId: UUID) -> SplitGroup? {
-            guard let folderId = item(tabId)?.parentFolderId, let layout = folder(id: folderId)?.splitLayout else { return nil }
-            return SplitGroup(folderId: folderId, layout: layout)
-        }
-
-        /// The innermost locked folder holding `id`, else the innermost one with a lock.
-        func protectingFolder(of id: UUID) -> TabFolder? {
-            var protecting: TabFolder?
-            var parentId = item(id)?.parentFolderId
-            while let folderId = parentId, let folder = folder(id: folderId) {
-                if folder.isLocked { return folder }
-                if folder.lock != nil, protecting == nil { protecting = folder }
-                parentId = item(folderId)?.parentFolderId
-            }
-            return protecting
-        }
-
-        /// The tabs and the locked folders anywhere under `folderId`, in sidebar order.
-        func descendants(ofFolder folderId: UUID) -> (tabIds: [UUID], lockedFolderIds: [UUID]) {
-            var inside: Set<UUID> = [folderId]
-            var result: (tabIds: [UUID], lockedFolderIds: [UUID]) = ([], [])
-            // Parents come before their children, so one pass finds every level.
-            for item in projection.treeItems {
-                guard let parent = item.parentFolderId, inside.contains(parent) else { continue }
-                if item.kind == .tab {
-                    result.tabIds.append(item.itemId)
-                } else {
-                    inside.insert(item.itemId)
-                    if folder(id: item.itemId)?.lock != nil { result.lockedFolderIds.append(item.itemId) }
-                }
-            }
-            return result
-        }
-
-        /// Every tab under `folderId`, at any depth, in sidebar order.
-        func tabIds(inFolder folderId: UUID) -> [UUID] { descendants(ofFolder: folderId).tabIds }
-        func lockedFolderIds(inFolder folderId: UUID) -> [UUID] { descendants(ofFolder: folderId).lockedFolderIds }
-
-        /// Whether a folder `height` folders deep fits in `parentFolderId` (nil for the root).
-        func canNestFolder(height: Int, in parentFolderId: UUID?) -> Bool {
-            (parentFolderId.map { depth(of: $0) + 1 } ?? 0) + height <= LiloCore.maxFolderDepth
-        }
-
-        /// How many folders deep `id` sits, a root node being at 0.
-        func depth(of id: UUID) -> Int {
-            var depth = 0
-            var parentId = item(id)?.parentFolderId
-            while let folderId = parentId {
-                depth += 1
-                parentId = item(folderId)?.parentFolderId
-            }
-            return depth
-        }
-    }
-
     /// Folders nest this deep at most, a root folder being at depth 1.
     nonisolated static let maxFolderDepth = 5
 
-    /// Nil when the space is unknown.
-    func sidebar(of space: UUID, window: Int? = nil) -> Sidebar? {
+    /// The tab `window` shows in `space` and the space's activation history, newest last; nil when the space is unknown.
+    func activity(of space: UUID, window: Int? = nil) -> (active: UUID?, history: [UUID])? {
         var payload: [String: Any] = ["space": space.uuidString]
         payload["window"] = window
         guard let reply = try? handle("tabs.space", payload),
               let object = try? JSONSerialization.jsonObject(with: reply) as? [String: Any] else { return nil }
-        var sidebar = Sidebar(
-            projection: SpaceTabProjection(tabs: [], folders: [], treeItems: []),
-            active: (object["active"] as? String).flatMap(UUID.init(uuidString:)),
-            history: (object["history"] as? [String] ?? []).compactMap(UUID.init(uuidString:)),
-            viewedAt: [:]
-        )
-        for node in object["nodes"] as? [[String: Any]] ?? [] {
-            guard let id = (node["id"] as? String).flatMap(UUID.init(uuidString:)),
-                  let section = (node["section"] as? String).flatMap(TabTreeItem.Section.init(rawValue:)) else { continue }
-            let parent = (node["parentFolderId"] as? String).flatMap(UUID.init(uuidString:))
-            let isTab = node["kind"] as? String == "tab"
-            sidebar.projection.treeItems.append(TabTreeItem(
-                spaceId: space, kind: isTab ? .tab : .folder, itemId: id, parentFolderId: parent, section: section,
-                sortOrder: node["sortOrder"] as? Int ?? 0
-            ))
-            if isTab {
-                if let fields = node["tab"] as? [String: Any], let tab = Tab(core: fields, spaceId: space, groupId: parent) {
-                    sidebar.projection.tabs.append(tab)
-                }
-                if let viewed = node["viewedAt"] as? Double { sidebar.viewedAt[id] = Date(timeIntervalSince1970: viewed / 1000) }
-            } else {
-                sidebar.projection.folders.append(TabFolder(core: node, id: id, spaceId: space))
-            }
+        return ((object["active"] as? String).flatMap(UUID.init(uuidString:)),
+                (object["history"] as? [String] ?? []).compactMap(UUID.init(uuidString:)))
+    }
+
+    /// The nodes right under `folder`, or the roots of `space` for nil, in sidebar order.
+    func children(of folder: UUID?, inSpace space: UUID) -> [TabTreeItem] {
+        var payload: [String: Any] = ["space": space.uuidString]
+        payload["folder"] = folder?.uuidString
+        guard let reply = try? handle("tabs.children", payload),
+              let rows = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return [] }
+        return rows.compactMap { Self.treeItem($0, spaceId: space, kind: $0["kind"] as? String == "folder" ? .folder : .tab) }
+    }
+
+    /// Where tab `id` sits, or nil.
+    func treeItem(ofTab id: UUID) -> TabTreeItem? {
+        guard let fields = tab(id, fields: ["spaceId", "parentFolderId", "section", "sortOrder"]),
+              let spaceId = (fields["spaceId"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
+        return Self.treeItem(fields, spaceId: spaceId, kind: .tab)
+    }
+
+    private static func treeItem(_ row: [String: Any], spaceId: UUID, kind: TabTreeItem.Kind) -> TabTreeItem? {
+        guard let id = (row["id"] as? String).flatMap(UUID.init(uuidString:)),
+              let section = (row["section"] as? String).flatMap(TabTreeItem.Section.init(rawValue:)) else { return nil }
+        return TabTreeItem(spaceId: spaceId, kind: kind, itemId: id, parentFolderId: (row["parentFolderId"] as? String).flatMap(UUID.init(uuidString:)),
+                           section: section, sortOrder: row["sortOrder"] as? Int ?? 0)
+    }
+
+    /// The tabs anywhere under `folder`, in sidebar order: `id` and the `fields` asked for, named as `tab(_:fields:)`
+    /// names them; nil when `space` holds no folder of the id.
+    func tabs(inFolder folder: UUID, inSpace space: UUID, fields: [String] = []) -> [[String: Any]]? {
+        guard let reply = try? handle("tabs.list", ["space": space.uuidString, "folder": folder.uuidString, "fields": fields]) else { return nil }
+        return try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]]
+    }
+
+    /// The folders of `space`, or those under `folder` at any depth, in sidebar order, with their place.
+    func folderItems(of space: UUID, in folder: UUID? = nil) -> [(item: TabTreeItem, folder: TabFolder)] {
+        var payload: [String: Any] = ["space": space.uuidString]
+        payload["folder"] = folder?.uuidString
+        guard let reply = try? handle("folders.list", payload),
+              let rows = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return [] }
+        return rows.compactMap { row in
+            Self.treeItem(row, spaceId: space, kind: .folder).map { ($0, TabFolder(core: row, id: $0.itemId, spaceId: space)) }
         }
-        return sidebar
+    }
+
+    /// Whether a new folder fits inside folder `id`, given the folders of its space with their place.
+    static func canNestFolder(in id: UUID, among folders: [(item: TabTreeItem, folder: TabFolder)]) -> Bool {
+        let parents = Dictionary(folders.map { ($0.item.itemId, $0.item.parentFolderId) }) { first, _ in first }
+        var depth = 1
+        var parent = parents[id] ?? nil
+        while let folderId = parent {
+            depth += 1
+            parent = parents[folderId] ?? nil
+        }
+        return depth < maxFolderDepth
     }
 
     /// The folders of `space` in sidebar order.

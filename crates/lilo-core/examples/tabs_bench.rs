@@ -104,7 +104,7 @@ fn main() -> io::Result<()> {
     }
     std::hint::black_box(call(
         &core,
-        "tabs.space",
+        "tabs.state",
         &format!(r#"{{"space":"{space}","window":1}}"#),
     ));
     let rss_after = footprint_mb();
@@ -174,17 +174,14 @@ fn main() -> io::Result<()> {
     let core = Core::open(dir, |_| {})?;
     let reply = call(
         &core,
-        "tabs.space",
-        &format!(r#"{{"space":"{space}","window":1}}"#),
+        "tabs.list",
+        &format!(r#"{{"space":"{space}","fields":["kind"]}}"#),
     );
     let restore = format!(
         "restore500 ms={:.3} cpu_ms={:.3} tabs={}",
         start.elapsed().as_secs_f64() * 1000.0,
         (cpu_ns() - c0) as f64 / 1e6,
-        reply
-            .windows(13)
-            .filter(|w| w == br#""kind":"tab","#)
-            .count()
+        reply.windows(7).filter(|w| w == br#"{"id":""#).count()
     );
     writeln!(
         io::stdout().lock(),

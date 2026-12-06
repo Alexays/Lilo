@@ -12,7 +12,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         let reply = await client.callTool("tabs_context_mcp")
         let object = try JSONSerialization.jsonObject(with: Data(reply.text.utf8)) as? [String: Any]
         let id = try XCTUnwrap((object?["tabGroupId"] as? String).flatMap(UUID.init(uuidString:)), reply.text)
-        return try XCTUnwrap(context.browserState.sidebar(of: XCTUnwrap(agentsSpaceId))?.projection.folders.first { $0.id == id }?.name)
+        return try XCTUnwrap(context.browserState.folders(of: XCTUnwrap(agentsSpaceId)).first { $0.id == id }?.name)
     }
 
     func testEachConversationGetsItsOwnFolder() async throws {
@@ -60,7 +60,7 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         let listed = await client.callTool("tabs_context_mcp", ["title": "Signup flow"])
         let object = try JSONSerialization.jsonObject(with: Data(listed.text.utf8)) as? [String: Any]
-        let folders = try XCTUnwrap(context.browserState.sidebar(of: XCTUnwrap(agentsSpaceId))?.projection.folders)
+        let folders = try context.browserState.folders(of: XCTUnwrap(agentsSpaceId))
 
         XCTAssertEqual(Set(folders.map(\.name)), ["Signup flow", "CSV export bug"])
         XCTAssertEqual((object?["availableTabs"] as? [[String: Any]])?.map { $0["tabId"] as? Int }, [signupTab])
@@ -101,14 +101,14 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         _ = await agent.callTool("tabs_create_mcp")
 
-        let folders = context.browserState.sidebar(of: try XCTUnwrap(agentsSpaceId))?.projection.folders ?? []
+        let folders = context.browserState.folders(of: try XCTUnwrap(agentsSpaceId))
         XCTAssertEqual(folders.count, 1, "the last run's folder is gone")
     }
 
     func testTheFirstAgentOfARunKeepsTheFoldersTheUserMadeOrLockedInTheAgentsSpace() async throws {
         _ = try await newAgentTab()
         let spaceId = try XCTUnwrap(agentsSpaceId)
-        let lockedId = try XCTUnwrap(context.browserState.sidebar(of: spaceId)?.projection.folders.first?.id)
+        let lockedId = try XCTUnwrap(context.browserState.folders(of: spaceId).first?.id)
         _ = try window.applyBrowserCommand(.setFolderLock(spaceId: spaceId, folderId: lockedId, lock: FolderLock(allowsBiometrics: false)))
         let other = try AgentTestClient(path: socketURL)
         _ = await other.initialize(name: "Codex")
@@ -121,7 +121,7 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         _ = await next.callTool("tabs_create_mcp")
 
-        let left = Set(context.browserState.sidebar(of: spaceId)?.projection.folders.map(\.id) ?? [])
+        let left = Set(context.browserState.folders(of: spaceId).map(\.id))
         XCTAssertTrue(left.contains(userFolder.id), "a folder the user made stays")
         XCTAssertTrue(left.contains(lockedId), "a locked folder stays")
         XCTAssertEqual(left.count, 3, "the other past agent folder goes, the new agent's comes")
@@ -187,7 +187,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         _ = await other.initialize(name: "Codex")
         _ = await other.callTool("tabs_create_mcp")
         let spaceId = try XCTUnwrap(agentsSpaceId)
-        for folder in context.browserState.sidebar(of: spaceId)?.projection.folders ?? [] {
+        for folder in context.browserState.folders(of: spaceId) {
             _ = try window.applyBrowserCommand(.deleteFolderWithTabs(spaceId: spaceId, folderId: folder.id))
         }
 
@@ -411,7 +411,7 @@ final class AgentFoldersTests: AgentToolTestCase {
     func testAFoldedFolderUnfoldsForItsFirstPageOnly() throws {
         let folder = TabFolder(spaceId: space.id, name: "Conversation", color: "#795ceb", isCollapsed: true)
         _ = try window.applyBrowserCommand(.createFolder(spaceId: space.id, folder: folder, section: .unpinned))
-        let isCollapsed = { self.context.browserState.sidebar(of: self.space.id)?.projection.folders.first { $0.id == folder.id }?.isCollapsed }
+        let isCollapsed = { self.context.browserState.folders(of: self.space.id).first { $0.id == folder.id }?.isCollapsed }
 
         _ = try control.createTab(inFolder: folder.id, space: space, host: window)
         XCTAssertEqual(isCollapsed(), false, "the first page shows under the folder")
@@ -850,7 +850,7 @@ final class AgentFoldersTests: AgentToolTestCase {
     }
 
     private func isOpen(_ id: UUID, in spaceId: UUID) -> Bool {
-        context.browserState.sidebar(of: spaceId)?.projection.tabs.contains { $0.id == id && !$0.isClosed } ?? false
+        context.browserState.durableTab(for: id).map { $0.spaceId == spaceId && !$0.tab.isClosed } ?? false
     }
 
     func testAgentLeavingClosesItsTabs() async throws {
@@ -861,7 +861,7 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         XCTAssertFalse(isOpen(id, in: spaceId))
         XCTAssertNil(context.browserState.engine(tabId: id, spaceId: spaceId))
-        XCTAssertTrue(context.browserState.sidebar(of: spaceId)?.projection.folders.isEmpty ?? true)
+        XCTAssertTrue(context.browserState.folders(of: spaceId).isEmpty)
     }
 
     func testAgentLeavingKeepsTheTabsTheUserWatches() async throws {
@@ -882,7 +882,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         window.closeTabStateFirst(id: id, undoable: false)
 
         XCTAssertFalse(isOpen(id, in: spaceId))
-        XCTAssertFalse(context.browserState.sidebar(of: spaceId)?.projection.tabs.contains { !$0.isClosed } ?? false, "no blank tab left behind")
+        XCTAssertFalse(context.browserState.tabs(inSpace: spaceId).contains { !$0.isClosed }, "no blank tab left behind")
         XCTAssertNotEqual(window.tabManager.currentSpaceId, spaceId)
         XCTAssertNotNil(context.spaceManager!.space(with: spaceId), "hidden, not deleted: it keeps its profile")
     }

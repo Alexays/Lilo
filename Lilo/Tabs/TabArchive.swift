@@ -71,13 +71,14 @@ extension BrowserContext {
             }
         }
         for space in spaceManager.spaces where space.archiveAfterHours > 0 {
-            guard let snapshot = browserState.space(id: space.id), let sidebar = browserState.sidebar(of: space.id) else { continue }
-            let activeTabId = sidebar.history.last
-            let cutoff = now.addingTimeInterval(-Double(space.archiveAfterHours) * 3600)
+            guard let snapshot = browserState.space(id: space.id), let core = browserState.core(space.id) else { continue }
+            let activeTabId = browserState.history(of: space.id).last
+            let cutoff = now.addingTimeInterval(-Double(space.archiveAfterHours) * 3600).timeIntervalSince1970 * 1000
             let host = browserState.liveHost(for: space.id)
             var idle: [Tab] = []
-            for (id, viewedAt) in sidebar.viewedAt where viewedAt < cutoff && id != activeTabId && !shown.contains(id) {
-                guard let stored = sidebar.tab(id: id), stored.kind == .web, stored.url != nil else { continue }
+            for (id, fields) in core.tabFields(inSpace: space.id, ["viewedAt"]) {
+                guard let viewedAt = fields["viewedAt"] as? Double, viewedAt < cutoff, id != activeTabId, !shown.contains(id),
+                      let stored = core.tab(id), stored.kind == .web, stored.url != nil else { continue }
                 let tab = browserState.runtimeOverlay.applied(to: stored)
                 if !isBusy(tab, engine: host?.engine(for: id) ?? snapshot.engines[id]) { idle.append(tab) }
             }

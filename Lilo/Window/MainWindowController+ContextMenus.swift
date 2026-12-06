@@ -96,11 +96,8 @@ extension MainWindowController {
 
     /// The folder's tabs in sidebar order, minus the subtree of a locked subfolder, which a copy must not reveal.
     private func folderTabIds(for folder: TabFolder) -> [UUID] {
-        guard let sidebar = context.browserState.sidebar(of: folder.spaceId) else { return [] }
-        let hidden = sidebar.lockedFolderIds(inFolder: folder.id)
-            .filter { sidebar.folder(id: $0)?.isLocked == true }
-            .reduce(into: Set<UUID>()) { $0.formUnion(sidebar.tabIds(inFolder: $1)) }
-        return sidebar.tabIds(inFolder: folder.id).filter { !hidden.contains($0) }
+        let rows = context.browserState.core(folder.spaceId)?.tabs(inFolder: folder.id, inSpace: folder.spaceId, fields: ["isHidden"]) ?? []
+        return rows.compactMap { $0["isHidden"] as? Bool == true ? nil : ($0["id"] as? String).flatMap(UUID.init(uuidString:)) }
     }
 
     // MARK: - Tab Context Menu
@@ -250,13 +247,12 @@ extension MainWindowController {
         let section: TabTreeItem.Section = tab.isPinned ? .pinned : .unpinned
         let folder = TabFolder(spaceId: spaceId, name: "New Folder".localized, color: "#5865f2")
         var parentFolderId: UUID?
-        if let groupId = tab.groupId, let sidebar = context.browserState.sidebar(of: spaceId),
-           sidebar.folder(id: groupId)?.isSplit == false, sidebar.canNestFolder(height: 1, in: groupId) {
+        if let groupId = tab.groupId, let folders = context.browserState.core(spaceId)?.folderItems(of: spaceId),
+           folders.first(where: { $0.item.itemId == groupId })?.folder.isSplit == false, LiloCore.canNestFolder(in: groupId, among: folders) {
             parentFolderId = groupId
         }
-        let folderIndex = tabManager.sidebarTreeItems(forSpace: spaceId)
-            .filter { $0.parentFolderId == parentFolderId && $0.section == section }
-            .firstIndex { $0.kind == .tab && $0.itemId == tab.id } ?? 0
+        let item = context.browserState.core(spaceId)?.treeItem(ofTab: tab.id)
+        let folderIndex = item.flatMap { $0.parentFolderId == parentFolderId && $0.section == section ? $0.sortOrder : nil } ?? 0
         applyContextMenuStateCommands([
             .createFolder(spaceId: spaceId, folder: folder, section: section, parentFolderId: parentFolderId),
             .moveSidebarItem(spaceId: spaceId, kind: .folder, itemId: folder.id, parentFolderId: parentFolderId, section: section, insert: .index(folderIndex)),
@@ -267,10 +263,12 @@ extension MainWindowController {
     /// The folders the tab can move into, then "Remove from Folder" when it sits in one. Nothing for
     /// a pane of a split, which only holds its own panes.
     func addMoveToFolderItems(to folderMenu: NSMenu, tabId uuid: UUID, spaceId: UUID) {
-        let treeItems = tabManager.sidebarTreeItems(forSpace: spaceId)
-        let parentFolderId = treeItems.first { $0.kind == .tab && $0.itemId == uuid }?.parentFolderId
-        guard parentFolderId.flatMap({ tabManager.folder(id: $0) })?.isSplit != true else { return }
-        let targets = TabContextMenuActions.folderTargets(treeItems: treeItems, folders: tabManager.folders(forSpace: spaceId))
+        let folders = context.browserState.core(spaceId)?.folderItems(of: spaceId) ?? []
+        let parentFolderId = (context.browserState.core(spaceId)?.tab(uuid, fields: ["parentFolderId"])?["parentFolderId"] as? String)
+            .flatMap(UUID.init(uuidString:))
+        guard folders.first(where: { $0.item.itemId == parentFolderId })?.folder.isSplit != true else { return }
+        let treeItems = folders.map(\.item)
+        let targets = TabContextMenuActions.folderTargets(treeItems: treeItems, folders: folders.map(\.folder))
         for (folder, depth) in targets {
             // Moving into a pinned folder pins the tab, as a drop there does.
             let section = treeItems.first { $0.kind == .folder && $0.itemId == folder.id }?.section ?? .unpinned
@@ -412,7 +410,7 @@ extension MainWindowController {
             self.applyContextMenuStateCommands([.setFolderCollapsed(spaceId: spaceId, folderId: uuid, isCollapsed: !folder.isCollapsed)])
         }
         menu.addItem("Edit Folder".localized, icon: .edit) { self.bridgeRouter.send(event: "editTabFolder", data: ["id": folderId]) }
-        if context.browserState.sidebar(of: spaceId)?.canNestFolder(height: 1, in: uuid) == true {
+        if LiloCore.canNestFolder(in: uuid, among: context.browserState.core(spaceId)?.folderItems(of: spaceId) ?? []) {
             menu.addItem("New Folder".localized, icon: .newFolder) { self.createSubfolder(in: folder) }
         }
         addCopyLinksItem(to: menu, title: "Copy All URLs", tabIds: folderTabIds(for: folder))
@@ -452,9 +450,9 @@ extension MainWindowController {
     /// `apply` runs the state command, so the bridge and the context menu share one path.
     @discardableResult
     func deleteFolderAndContent(_ folder: TabFolder, apply: (BrowserCommand) -> Bool) -> Bool {
-        let sidebar = context.browserState.sidebar(of: folder.spaceId)
-        let tabCount = sidebar?.tabIds(inFolder: folder.id).count ?? 0
-        let lockedIds = [folder.id] + (sidebar?.lockedFolderIds(inFolder: folder.id) ?? [])
+        let tabCount = context.browserState.tabIds(inFolder: folder.id, spaceId: folder.spaceId).count
+        let inner = context.browserState.core(folder.spaceId)?.folderItems(of: folder.spaceId, in: folder.id) ?? []
+        let lockedIds = [folder.id] + inner.filter { $0.folder.lock != nil }.map(\.item.itemId)
         guard confirmDeleteFolder(folder, tabs: folder.isSplit ? 0 : tabCount) else { return false }
         let command: BrowserCommand = folder.isSplit
             ? .deleteFolder(spaceId: folder.spaceId, folderId: folder.id)
@@ -525,8 +523,8 @@ extension MainWindowController {
     /// The folder takes the place of the first of `tabs`, which follow one another inside it.
     private func createFolder(named name: String, holding tabs: [Tab], spaceId: UUID) {
         let folder = TabFolder(spaceId: spaceId, name: name, color: "#5865f2")
-        let folderIndex = tabManager.sidebarTreeItems(forSpace: spaceId)
-            .filter { $0.parentFolderId == nil && $0.section == .unpinned }
+        let folderIndex = context.browserState.core(spaceId)?.children(of: nil, inSpace: spaceId)
+            .filter { $0.section == .unpinned }
             .firstIndex { $0.kind == .tab && $0.itemId == tabs[0].id } ?? 0
         applyContextMenuStateCommands([
             .createFolder(spaceId: spaceId, folder: folder, section: .unpinned),
@@ -545,9 +543,7 @@ extension MainWindowController {
 
     /// Orders the loose open tabs once, by site then title or by title; folders keep their places.
     private func sortOpenTabs(spaceId: UUID, bySite: Bool) {
-        let roots = tabManager.sidebarTreeItems(forSpace: spaceId)
-            .filter { $0.parentFolderId == nil && $0.section == .unpinned }
-            .sorted { $0.sortOrder < $1.sortOrder }
+        let roots = (context.browserState.core(spaceId)?.children(of: nil, inSpace: spaceId) ?? []).filter { $0.section == .unpinned }
         let tabs = roots.filter { $0.kind == .tab }.compactMap { item in tabManager.tab(for: item.itemId) }
         let key = { (tab: Tab) -> (String, String) in
             let title = tab.customTitle ?? tab.title
@@ -652,7 +648,7 @@ extension MainWindowController {
             self.switchToSpace(targetSpaceId)
             self.clearUnpinnedTabs(nil)
         }
-        if context.browserState.sidebar(of: targetSpaceId)?.projection.treeItems.contains(where: { $0.section == .unpinned }) != true {
+        if context.browserState.core(targetSpaceId)?.children(of: nil, inSpace: targetSpaceId).contains(where: { $0.section == .unpinned }) != true {
             clear.action = nil
         }
         let restore = menu.addItem("Restore Closed Tab".localized, icon: .restoreClosedTab) { _ = self.restoreClosedTabStateFirst() }

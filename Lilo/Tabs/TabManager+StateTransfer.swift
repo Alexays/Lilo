@@ -144,7 +144,7 @@ extension TabManager {
             tabs: tabs,
             availableEngineIds: availableEngineIds,
             activeTabId: activeTabId,
-            activationHistory: browserStateStore?.sidebar(of: spaceId).map { Array($0.history.reversed()) } ?? [],
+            activationHistory: browserStateStore.map { Array($0.history(of: spaceId).reversed()) } ?? [],
             maxLiveEngines: maxLiveEngines,
             restoringTabIds: engineHost.restoringTabIds,
             lastActiveAt: lastActiveAt,
@@ -199,7 +199,7 @@ extension TabManager {
     func discardEngines(inFolder folderId: UUID, spaceId: UUID) -> Bool {
         // Engines only ever exist for the visible space; a hidden space's are already parked.
         guard spaceId == currentSpaceId,
-              let folderTabIds = browserStateStore?.sidebar(of: spaceId)?.tabIds(inFolder: folderId),
+              let folderTabIds = browserStateStore?.tabIds(inFolder: folderId, spaceId: spaceId),
               !folderTabIds.isEmpty else { return false }
         var toDiscard = engineHost.liveEngineIds.intersection(folderTabIds)
         if let activeTabId { toDiscard.remove(activeTabId) }

@@ -58,7 +58,7 @@ final class TabRenameTests: XCTestCase {
         XCTAssertEqual(renamed.bridgeData["homeTitle"] as? String, "Inbox (3)", "away from home, the row shows the slash")
 
         let spaceId = try XCTUnwrap(renamed.spaceId)
-        XCTAssertEqual(window.context.browserState.sidebar(of: spaceId)?.tab(id: tab.id)?.customTitle, "Mail", "lilo-core keeps the name")
+        XCTAssertEqual(window.context.browserState.durableTab(for: tab.id)?.tab.customTitle, "Mail", "lilo-core keeps the name")
     }
 
     func testAnEmptyNameGivesThePageTitleBack() async throws {

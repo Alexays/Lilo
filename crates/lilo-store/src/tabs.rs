@@ -1118,19 +1118,30 @@ impl Tabs {
             return;
         };
         for section in Section::ALL {
-            let mut stack: Vec<(&[Id], usize)> = vec![(space.roots(section), 0)];
-            while let Some(top) = stack.last_mut() {
-                let (children, at) = (top.0, top.1);
-                let Some(&id) = children.get(at) else {
-                    stack.pop();
-                    continue;
-                };
-                top.1 += 1;
-                if let Some(node) = self.nodes.get(&id) {
-                    visit(id, node, at);
-                    if let Some(folder) = node.folder() {
-                        stack.push((&folder.children, 0));
-                    }
+            self.walk_from(space.roots(section), &mut visit);
+        }
+    }
+
+    /// Visits the nodes under folder `folder` as `walk` does.
+    pub fn walk_folder(&self, folder: Id, mut visit: impl FnMut(Id, &Node, usize)) {
+        if let Some(folder) = self.nodes.get(&folder).and_then(Node::folder) {
+            self.walk_from(&folder.children, &mut visit);
+        }
+    }
+
+    fn walk_from(&self, roots: &[Id], visit: &mut impl FnMut(Id, &Node, usize)) {
+        let mut stack: Vec<(&[Id], usize)> = vec![(roots, 0)];
+        while let Some(top) = stack.last_mut() {
+            let (children, at) = (top.0, top.1);
+            let Some(&id) = children.get(at) else {
+                stack.pop();
+                continue;
+            };
+            top.1 += 1;
+            if let Some(node) = self.nodes.get(&id) {
+                visit(id, node, at);
+                if let Some(folder) = node.folder() {
+                    stack.push((&folder.children, 0));
                 }
             }
         }

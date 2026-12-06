@@ -88,7 +88,7 @@ final class AgentIsolationTests: AgentToolTestCase {
             XCTAssertTrue(text.contains("page /agent\(index)-2"), "agent \(index) sees its own last page: \(text)")
             XCTAssertEqual(count, 1, "agent \(index) sees its own tab only")
         }
-        let folders = context.browserState.sidebar(of: try XCTUnwrap(agentsSpaceId))?.projection.folders ?? []
+        let folders = context.browserState.folders(of: try XCTUnwrap(agentsSpaceId))
         XCTAssertEqual(folders.count, 8, "one group each")
     }
 }

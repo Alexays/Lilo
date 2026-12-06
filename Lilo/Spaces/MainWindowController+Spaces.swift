@@ -86,7 +86,7 @@ extension MainWindowController {
         guard let source = context.browserState.core(space.id) else { return }
         let target = try context.profileContexts.context(for: profileId).history
         try target.tabs("spaces.put", space.coreProps)
-        for item in source.sidebar(of: space.id)?.projection.treeItems ?? [] where item.parentFolderId == nil {
+        for item in source.children(of: nil, inSpace: space.id) {
             let node = try JSONSerialization.jsonObject(with: source.handle("tabs.subtree", ["id": item.itemId.uuidString]))
             try target.tabs("tabs.adopt", ["space": space.id.uuidString, "node": node, "section": item.section.rawValue,
                                            "allowsPinned": true, "keepsBookmark": true])
@@ -229,8 +229,8 @@ extension MainWindowController {
         case .tab:
             tabIds = [id]
         case .folder:
-            guard let sidebar = context.browserState.sidebar(of: sourceSpaceId), sidebar.folder(id: id) != nil else { return }
-            tabIds = sidebar.tabIds(inFolder: id)
+            guard let rows = context.browserState.core(sourceSpaceId)?.tabs(inFolder: id, inSpace: sourceSpaceId) else { return }
+            tabIds = rows.compactMap { ($0["id"] as? String).flatMap(UUID.init(uuidString:)) }
         }
 
         // A tab keeps its extension identity into a space of its profile and privacy that is already a window to extensions,

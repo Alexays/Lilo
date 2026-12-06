@@ -78,8 +78,7 @@ extension MainWindowController {
     }
 
     func showAgentChatView(for tab: Tab) {
-        context.conversations.register(tab, folderId: tabManager.sidebarTreeItems(forSpace: tab.spaceId ?? tabManager.currentSpaceId ?? UUID())
-            .first { $0.kind == .tab && $0.itemId == tab.id }?.parentFolderId)
+        context.conversations.register(tab, folderId: context.browserState.durableTab(for: tab.id)?.tab.groupId)
         let view = tabManager.agentChatHost.ensureView(for: tab.id)
         showNativeContentView(view, forTabId: tab.id)
         // The composer is in the chrome: typing goes there, not to the empty view under it.
@@ -91,18 +90,15 @@ extension MainWindowController {
     func registerRestoredConversations() {
         guard agentsEnabled, let spaces = context.spaceManager?.spaces else { return }
         for space in spaces where !space.isPrivate {
-            let items = tabManager.sidebarTreeItems(forSpace: space.id)
             for tab in tabManager.tabs(forSpace: space.id) where tab.kind == .agent {
-                context.conversations.register(tab, folderId: items.first { $0.kind == .tab && $0.itemId == tab.id }?.parentFolderId)
+                context.conversations.register(tab, folderId: tab.groupId)
             }
         }
     }
 
     /// The agent tab heading `folder` when it is a conversation's.
     func conversationTab(inFolder folder: TabFolder) -> Tab? {
-        guard let first = tabManager.sidebarTreeItems(forSpace: folder.spaceId)
-            .filter({ $0.kind == .tab && $0.parentFolderId == folder.id })
-            .min(by: { $0.sortOrder < $1.sortOrder }),
+        guard let first = context.browserState.core(folder.spaceId)?.children(of: folder.id, inSpace: folder.spaceId).first(where: { $0.kind == .tab }),
             let tab = tabManager.tab(for: first.itemId), tab.kind == .agent else { return nil }
         return tab
     }
@@ -117,7 +113,7 @@ extension MainWindowController {
         if let cwd = conversation?.cwd ?? tab.cwd, GitDiff.repositoryRoot(containing: cwd) != nil {
             menu.addItem("Review Changes".localized, icon: .showChanges) { self.openChanges(forConversation: tab.id) }
         }
-        if tabManager.sidebarTreeItems(forSpace: folder.spaceId).contains(where: { $0.parentFolderId == folder.id && $0.itemId != tab.id }) {
+        if context.browserState.core(folder.spaceId)?.children(of: folder.id, inSpace: folder.spaceId).contains(where: { $0.itemId != tab.id }) == true {
             menu.addItem((folder.isCollapsed ? "Show Pages" : "Hide Pages").localized, icon: folder.isCollapsed ? .openFolder : .closeFolder) {
                 self.applyContextMenuStateCommands([.setFolderCollapsed(spaceId: folder.spaceId, folderId: folder.id, isCollapsed: !folder.isCollapsed)])
             }
@@ -142,12 +138,11 @@ extension MainWindowController {
             context.conversations.close(id)
             tabManager.agentChatHost.forget(id)
             guard let folderId = conversation.folderId, let spaceId = conversation.spaceId else { continue }
-            let items = tabManager.sidebarTreeItems(forSpace: spaceId)
-            guard items.contains(where: { $0.kind == .folder && $0.itemId == folderId }) else { continue }
+            guard let rows = context.browserState.core(spaceId)?.tabs(inFolder: folderId, inSpace: spaceId) else { continue }
             // The pages close under the conversation's own entry: Reopen Closed Tab brings the conversation back
             // first, in a folder of the same id, then each page into it.
             let own = profileContext?.history.closedEntries().first { $0.tabs.first?.id == id }
-            let pages = (context.browserState.sidebar(of: spaceId)?.tabIds(inFolder: folderId) ?? []).filter { $0 != id }
+            let pages = rows.compactMap { ($0["id"] as? String).flatMap(UUID.init(uuidString:)) }.filter { $0 != id }
             for page in pages { _ = try? applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: page)) }
             if let host = context.windows.windows(showing: spaceId).first {
                 pages.forEach(host.tabManager.discardPreparedTabRuntime)
@@ -205,7 +200,7 @@ extension MainWindowController {
         }
         let conversation = context.conversations.conversations[tabId]
         let index = conversation?.folderId.map { folderId in
-            tabManager.sidebarTreeItems(forSpace: conversation?.spaceId ?? UUID()).filter { $0.parentFolderId == folderId }.count
+            conversation?.spaceId.flatMap { context.browserState.core($0)?.children(of: folderId, inSpace: $0).count } ?? 0
         }
         guard let tab = createTabStateFirst(url: file, activate: false, sidebarParentFolderId: conversation?.folderId,
                                             sidebarSection: .unpinned, sidebarIndex: index) else { return }

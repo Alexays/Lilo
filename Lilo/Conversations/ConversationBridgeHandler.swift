@@ -164,8 +164,8 @@ final class ConversationBridgeHandler: BridgeHandler {
             let ids: [UUID]
             if kind == "folder", let folderId = (attachment["folderId"] as? String).flatMap(UUID.init(uuidString:)),
                let spaceId = window.tabManager.currentSpaceId {
-                ids = window.tabManager.sidebarTreeItems(forSpace: spaceId)
-                    .filter { $0.kind == .tab && $0.parentFolderId == folderId }.map(\.itemId)
+                ids = (window.context.browserState.core(spaceId)?.children(of: folderId, inSpace: spaceId) ?? [])
+                    .filter { $0.kind == .tab }.map(\.itemId)
             } else {
                 ids = [(attachment["tabId"] as? String).flatMap(UUID.init(uuidString:))].compactMap { $0 }
             }

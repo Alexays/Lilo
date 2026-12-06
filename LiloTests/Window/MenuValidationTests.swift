@@ -248,7 +248,7 @@ final class MenuValidationTests: XCTestCase {
         XCTAssertEqual(moveMenu.items, [])
 
         try window.moveToSpace(.tab, id: tab.id, targetSpaceId: secret.id)
-        XCTAssertEqual(browserContext.context.browserState.sidebar(of: shownId)?.tab(id: tab.id)?.isBookmarked, true)
+        XCTAssertEqual(browserContext.context.browserState.durableTab(for: tab.id)?.tab.isBookmarked, true)
     }
 
     func testDuplicateTabOpensTheCopyRightBelowTheOriginal() throws {

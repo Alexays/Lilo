@@ -11,7 +11,7 @@ extension MainWindowController {
     /// split, as a pinned or bookmarked spot would pin or bookmark the new tab and a split's folder would add a pane.
     func sidebarItemBeside(_ tabId: UUID) -> TabTreeItem? {
         guard let spaceId = tabManager.context(for: tabId)?.spaceId,
-              let item = tabManager.sidebarTreeItems(forSpace: spaceId).first(where: { $0.kind == .tab && $0.itemId == tabId }),
+              let item = context.browserState.core(spaceId)?.treeItem(ofTab: tabId),
               item.section == .unpinned,
               item.parentFolderId.flatMap({ tabManager.folder(id: $0) })?.isSplit != true else { return nil }
         return item

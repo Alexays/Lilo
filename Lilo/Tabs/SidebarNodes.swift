@@ -124,13 +124,6 @@ struct SplitGroup: Equatable {
     let layout: SplitLayout
 }
 
-/// A sidebar as lilo-core reports it: its tabs, folders and tree, in order.
-struct SpaceTabProjection: Sendable {
-    var tabs: [Tab]
-    var folders: [TabFolder]
-    var treeItems: [TabTreeItem]
-}
-
 extension StoredTab {
     init(_ tab: Tab) {
         self.init(

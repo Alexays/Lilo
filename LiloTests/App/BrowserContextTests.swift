@@ -109,7 +109,7 @@ final class BrowserContextTests: XCTestCase {
         // The writer queue is serial, so this empty write lands after the delete's.
         try await pool.write { _ in }
 
-        XCTAssertNil(context.browserState.sidebar(of: gone.id))
+        XCTAssertNil(context.browserState.core(gone.id)?.activity(of: gone.id))
         XCTAssertTrue(try interactionStates.load(spaceId: gone.id).isEmpty)
         XCTAssertEqual(context.browserState.tabs(inSpace: kept.id).count, 1)
         XCTAssertEqual(try interactionStates.load(spaceId: kept.id).count, 1)

@@ -39,8 +39,7 @@ extension MainWindowController {
         let openIds = Set(tabManager.openTabs.map(\.id))
         let isFree = { (id: UUID) in openIds.contains(id) && (registry.displayingWindow(ofTab: id).map { $0 === self } ?? true) }
         if let preferred, isFree(preferred) { return preferred }
-        let history = context.browserState.sidebar(of: spaceId)?.history ?? []
-        return history.last(where: isFree) ?? tabManager.openTabs.first { isFree($0.id) }?.id
+        return context.browserState.history(of: spaceId).last(where: isFree) ?? tabManager.openTabs.first { isFree($0.id) }?.id
     }
 
     /// Another window closed or moved away the tab this window selects: this window moves on.
@@ -83,8 +82,8 @@ extension MainWindowController {
     /// A locked folder leaves every window: a window on one of its tabs shows the lock placeholder
     /// (automatic lock) or moves to another tab (manual lock), then every engine of the folder goes.
     func hideLockedFolder(_ folderId: UUID, spaceId: UUID, automatic: Bool) {
-        guard let ids = context.browserState.sidebar(of: spaceId)?.tabIds(inFolder: folderId),
-              !ids.isEmpty else { return }
+        let ids = context.browserState.tabIds(inFolder: folderId, spaceId: spaceId)
+        guard !ids.isEmpty else { return }
         let lockedIds = Set(ids)
         // The floating panel, the pip dock and a tab share can host a tab from another space.
         for window in context.windows.windows {
@@ -98,7 +97,7 @@ extension MainWindowController {
         let windows = context.windows.windows.filter { $0.tabManager.currentSpaceId == spaceId }
         for window in windows {
             guard let selected = window.tabManager.activeTabId, lockedIds.contains(selected) else { continue }
-            let history = context.browserState.sidebar(of: spaceId)?.history ?? []
+            let history = context.browserState.history(of: spaceId)
             let openIds = Set(window.tabManager.openTabs.map(\.id))
             let next = history.last { openIds.contains($0) && !lockedIds.contains($0) }
                 ?? window.tabManager.openTabs.first { !lockedIds.contains($0.id) }?.id

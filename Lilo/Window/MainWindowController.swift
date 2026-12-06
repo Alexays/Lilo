@@ -581,7 +581,7 @@ final class MainWindowController: NSWindowController {
         if case let .setBookmarked(_, tabId, false) = command, let tab = tabManager.tab(for: tabId), tab.isClosed, tab.isBookmarked { removedTab = tab }
         var deletedTabs: (spaceId: UUID, ids: Set<UUID>)?
         if case let .deleteFolderWithTabs(spaceId, folderId) = command {
-            deletedTabs = (spaceId, Set(context.browserState.sidebar(of: spaceId)?.tabIds(inFolder: folderId) ?? []))
+            deletedTabs = (spaceId, Set(context.browserState.tabIds(inFolder: folderId, spaceId: spaceId)))
         }
         let changes = try browserRuntimeCoordinator.apply(command)
         // A folder deleted with its tabs takes their pages along, or one a window shows stays on screen.

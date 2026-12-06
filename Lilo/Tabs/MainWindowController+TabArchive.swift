@@ -4,13 +4,12 @@ extension MainWindowController {
     /// Archives the top-level unpinned web tabs of this window's Space, the ones on screen (docked or
     /// floating included) and busy ones aside; the undo toast puts them back where they were.
     @objc func clearUnpinnedTabs(_ sender: Any?) {
-        guard let spaceId = tabManager.currentSpaceId, let sidebar = context.browserState.sidebar(of: spaceId) else { return }
-        let unpinned = sidebar.projection.treeItems.filter { $0.section == .unpinned && $0.parentFolderId == nil }
+        guard let spaceId = tabManager.currentSpaceId, let core = context.browserState.core(spaceId) else { return }
+        let unpinned = core.children(of: nil, inSpace: spaceId).filter { $0.section == .unpinned && $0.kind == .tab }
         let shown = context.browserState.displayedTabIds.union([tabManager.activeTabId, tabDock.engineId, floatingTabPanel.hostedEngineId, documentPiP.openerId].compactMap { $0 })
         let clearing = unpinned.compactMap { item -> Tab? in
-            guard let tab = sidebar.tab(id: item.itemId), !tab.isClosed, tab.kind == .web, tab.url != nil, !shown.contains(tab.id),
-                  let runtimeTab = tabManager.tab(for: tab.id),
-                  !context.isBusy(runtimeTab, engine: tabManager.engineTab(for: tab.id)) else { return nil }
+            guard !shown.contains(item.itemId), let tab = tabManager.tab(for: item.itemId), !tab.isClosed, tab.kind == .web, tab.url != nil,
+                  !context.isBusy(tab, engine: tabManager.engineTab(for: tab.id)) else { return nil }
             return tab
         }
         guard let last = clearing.last,

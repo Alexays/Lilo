@@ -236,7 +236,11 @@ extension AgentControl {
 
     /// Open tabs of a folder, or of the space's top level for nil, in sidebar order.
     func tabs(inFolder folderId: UUID?, spaceId: UUID) -> [Tab] {
-        context?.browserState.sidebar(of: spaceId)?.projection.tabs.filter { $0.groupId == folderId && !$0.isClosed } ?? []
+        guard let browserState = context?.browserState else { return [] }
+        return browserState.core(spaceId)?.children(of: folderId, inSpace: spaceId).compactMap { item in
+            guard item.kind == .tab, let tab = browserState.durableTab(for: item.itemId)?.tab, !tab.isClosed else { return nil }
+            return tab
+        } ?? []
     }
 
     func number(for tabId: UUID) -> Int {
