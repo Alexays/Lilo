@@ -12,8 +12,6 @@
 </script>
 
 <script lang="ts">
-  import { flip } from "svelte/animate";
-  import { cubicOut } from "svelte/easing";
   import {
     getEnabledExtensions,
     type ExtensionState,
@@ -29,7 +27,6 @@
   import { extensionActions } from "../../lib/bridge/actions";
   import { tooltip } from "../../lib/tooltip";
   import { createFrameScheduler } from "../../lib/motion/frameScheduler";
-  import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { t } from "../../lib/i18n/state.svelte";
   import {
     badgeTextColor,
@@ -54,35 +51,6 @@
   const hasFoldedBadge = $derived(
     extensions.some((ext) => ext.badgeText && !inlineIds.includes(ext.id)),
   );
-
-  // Switching to a space on another profile swaps the whole extension set. The incoming icons
-  // mount at once so they ride the space switch, and the outgoing ones leave the flow on the
-  // spot: the row takes its new width immediately and the address reserve slides to follow.
-  const SWAP_OUT_MS = 140;
-
-  function floatOut(node: HTMLElement) {
-    // Measured from the right edge, which is the cluster's anchor: the ghost then holds its
-    // place on screen even as the row narrows around it. Rects, not offsets: a flip in progress
-    // has already moved it.
-    const box = node.getBoundingClientRect();
-    const container = node.parentElement?.getBoundingClientRect() ?? box;
-    // Out of the flow now, not on the outro's first frame: animate:flip measures where the icons
-    // that stay land right after this, and Svelte's own fix skips an icon still animating.
-    const inline = node.style.cssText;
-    node.style.cssText +=
-      `;position: absolute; right: ${container.right - box.right}px;` +
-      `top: ${box.top - container.top}px; transform: none`;
-    return {
-      duration: prefersReducedMotion() ? 0 : SWAP_OUT_MS,
-      easing: cubicOut,
-      css: (t: number) => `opacity: ${t}; transform: scale(${0.55 + 0.45 * t});`,
-      // An icon back before it is gone (the sidebar widened again) gets its outro reset at t = 1,
-      // once Svelte has lifted the outro's inert.
-      tick: (t: number) => {
-        if (t === 1 && !node.inert) node.style.cssText = inline;
-      },
-    };
-  }
 
   let popoverOpen = $state(false);
   let triggerEl = $state<HTMLElement | null>(null);
@@ -154,6 +122,8 @@
     const cluster = clusterEl;
     const bar = cluster?.closest(".url-trigger");
     if (!cluster || !bar) return;
+    // Read once before the first paint: the observer's first report comes a frame late, and the pins would pop in.
+    barWidth = bar.getBoundingClientRect().width;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         if (entry.target !== bar) continue;
@@ -205,13 +175,10 @@
 
 {#if extensions.length > 0}
   <span class="extension-cluster" bind:this={clusterEl}>
-    {#each pinned as ext, index (ext.id)}
+    {#each pinned as ext (ext.id)}
       <button
         class="extension-icon"
         class:action-disabled={!ext.actionEnabled}
-        style={`--icon-index: ${index}`}
-        animate:flip={{ duration: prefersReducedMotion() ? 0 : 260, easing: cubicOut }}
-        out:floatOut|global
         use:reportPopupAnchor={ext.id}
         use:tooltip={{
           text: ext.actionLabel || resolveDisplayName(ext),
@@ -255,7 +222,6 @@
     <button
       class="extension-icon extension-menu-btn"
       class:active={popoverOpen}
-      out:floatOut|global
       bind:this={triggerEl}
       use:tooltip={t("extensions.addressBarMenu")}
       aria-label={t("extensions.addressBarMenu")}
@@ -305,12 +271,9 @@
     flex-shrink: 0;
   }
 
-  /* Backwards fill, not both: once the entry has played the animation must stop applying, or
-     it would outrank the fade-out of the next swap. */
+  /* A space switch swaps the set in the frame of its state: no icon flies in or out of the address bar. */
   .extension-icon {
     position: relative;
-    animation: cluster-icon-in 360ms var(--motion-ease-bounce) backwards;
-    animation-delay: calc(var(--icon-index, 0) * 60ms);
     width: 20px;
     height: 20px;
     padding: 0;
@@ -324,13 +287,6 @@
     font-size: var(--font-size-2xs);
     font-weight: var(--font-weight-semibold);
     overflow: visible;
-  }
-
-  @keyframes cluster-icon-in {
-    from {
-      opacity: 0;
-      transform: scale(0.55) translateY(3px);
-    }
   }
 
   /* Discreet on an idle address bar; takes the neighbouring action buttons' exact surface once

@@ -12,7 +12,7 @@ import {
 	type ExtensionRuntimeStatus,
 } from "../components/extensions/extensionPanelModel";
 import { getActiveProfileId, getProfileById } from "./profiles.svelte";
-import { getActiveSpace } from "./spaces.svelte";
+import { getActiveSpaceId, getSpaceById } from "./spaces.svelte";
 
 export interface ExtensionState extends BridgeExtensionSnapshot {
 	runtimeStatus: ExtensionRuntimeStatus;
@@ -23,6 +23,9 @@ export interface ExtensionState extends BridgeExtensionSnapshot {
 // Raw: every `extensionsChanged` (badge updates land during page loads) rebuilds the list,
 // so deep proxies over each extension and its permission arrays would be rebuilt for nothing.
 let _extensions = $state.raw<ExtensionState[]>([]);
+// The space the rows were built for: a switch's rows and its state land apart, and filtering them by the space shown
+// before the state would mix two spaces' actions in the address bar.
+let _extensionsSpaceId = $state("");
 
 // Each command's intent is tracked here until `extensionsChanged` or its `extensionActionCompleted` ack confirms
 // it, keeping the toggles from showing a state the backend hasn't reached.
@@ -187,6 +190,7 @@ export function applyExtensionInitialState(
 	_extensions = Array.isArray(extensions)
 		? extensions.map((e) => parseExtension(e))
 		: [];
+	_extensionsSpaceId = data.activeSpaceId ?? "";
 	reconcilePending(_extensions);
 }
 
@@ -204,6 +208,7 @@ export function initExtensionStore(): void {
 			else if (kept) next.push(kept);
 		}
 		_extensions = next;
+		if (data.spaceId) _extensionsSpaceId = data.spaceId;
 		if (data.updateCheck) _updateCheck = data.updateCheck;
 		_downloadUiEnabled = data.downloadUiEnabled !== false;
 		reconcilePending(_extensions);
@@ -283,7 +288,7 @@ export function loadLiveShownExtensions(): void {
 
 /** The extensions that run where the window is: a private space runs only those allowed there. */
 export function getEnabledExtensions(): ExtensionState[] {
-	const inPrivateSpace = getActiveSpace()?.isPrivate === true;
+	const inPrivateSpace = getSpaceById(_extensionsSpaceId || getActiveSpaceId())?.isPrivate === true;
 	return _extensions.filter((e) => e.isEnabled && (!inPrivateSpace || e.allowsPrivateAccess));
 }
 

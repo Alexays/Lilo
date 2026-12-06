@@ -558,6 +558,8 @@ final class MainWindowController: NSWindowController {
         payload["profileId"] = profileId?.uuidString
         guard let state = try? core.handle("tabs.state", payload) else { return }
         chromeSyncedSpaceIds.insert(spaceId)
+        // A space shown anew brings its extension rows, built for its active tab, in the frame of its state.
+        if profileId != nil { sendExtensionsChangedEvent() }
         bridgeRouter.send(sequencedJSON: state) { [weak self] in self?.resyncBrowserState(spaceId) }
     }
 

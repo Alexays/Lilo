@@ -28,6 +28,13 @@ test("a private space shows only the extensions allowed there", async () => {
 		spaces: [space("home", false), space("private", true)], tabs: [], treeItems: [],
 	});
 	assert.deepEqual(shown(), ["allowed"]);
+
+	// Rows built for a space keep that space's filter until the rows of the space shown arrive.
+	const receive = (globalThis as unknown as { window: { __lilo: { receive(msg: Record<string, unknown>): void } } }).window.__lilo.receive;
+	receive({ event: "extensionsChanged", ids: ["blocked", "allowed"], extensions: [], spaceId: "home" });
+	assert.deepEqual(shown(), ["blocked", "allowed"]);
+	receive({ event: "extensionsChanged", ids: ["blocked", "allowed"], extensions: [], spaceId: "private" });
+	assert.deepEqual(shown(), ["allowed"]);
 });
 
 test("a refused shortcut names what holds its keys until the next try", async () => {

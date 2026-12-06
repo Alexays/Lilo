@@ -269,7 +269,6 @@ extension MainWindowController {
             }
         }
         bindExtensionRegistry(profileContext.extensions, spaceId: space.id)
-        sendExtensionsChangedEvent()
         return profileContext
     }
 

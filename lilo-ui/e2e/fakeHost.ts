@@ -3,6 +3,7 @@
 import type { Page } from "@playwright/test";
 import type {
 	AddressPlacement,
+	BridgeExtensionSnapshot,
 	BridgeProfileSnapshot,
 	BridgeSidebarTreeItemSnapshot,
 	BridgeSpaceSnapshot,
@@ -29,6 +30,8 @@ export interface FakeHostWorld {
 	// The native bindings' keys by action id, as the host sends them after the initial state.
 	shortcutKeys?: Record<string, string>;
 	settings?: Record<string, string>;
+	// Each profile's extension rows, sent with a switch to its space in the order the host sends them: rows first.
+	extensionsByProfile?: Record<string, BridgeExtensionSnapshot[]>;
 }
 
 interface SentCommand {
@@ -293,10 +296,16 @@ export async function installFakeHost(
 						);
 					}
 					break;
-				case "switchSpace":
+				case "switchSpace": {
 					state.activeSpaceId = id;
+					// Each event is its own call, as the host's bridge posts them: a frame may paint between the two.
+					const extensions = state.extensionsByProfile?.[state.spaces.find((space) => space.id === id)?.profileId ?? ""];
+					if (extensions) {
+						setTimeout(() => window.__lilo?.receive({ event: "extensionsChanged", ids: extensions.map((e) => e.id), extensions, spaceId: id }), 0);
+					}
 					echo(id, [id], payload.transitionId);
 					break;
+				}
 				case "switchTab": {
 					const spaceId = findTabSpace(id);
 					if (spaceId) {
@@ -373,6 +382,7 @@ export async function installFakeHost(
 				profiles: state.profiles,
 				activeProfileId: state.activeProfileId,
 				activeSpaceId: state.activeSpaceId,
+				extensions: state.extensionsByProfile?.[state.spaces.find((space) => space.id === state.activeSpaceId)?.profileId ?? ""],
 			},
 			{ event: "shortcutKeys", keys: state.shortcutKeys ?? {} },
 			// Every fixture tab is on example.com: site stacks would gather them in every test.

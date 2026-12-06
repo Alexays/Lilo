@@ -1353,7 +1353,8 @@ export interface BridgeEventPayloadMap {
 	// `ids` lists every extension in order; `extensions` carries only the rows that changed, and a
 	// changed enabled row leaves out an unchanged `iconDataURL`.
 	// downloadUiEnabled: false while an extension hid the download UI (chrome.downloads.setUiOptions).
-	extensionsChanged: { ids: string[]; extensions: BridgeExtensionSnapshot[]; updateCheck?: BridgeExtensionUpdateCheck; downloadUiEnabled?: boolean };
+	/** `spaceId`: the space the rows were built for, whose privacy filters them. */
+	extensionsChanged: { ids: string[]; extensions: BridgeExtensionSnapshot[]; spaceId?: string; updateCheck?: BridgeExtensionUpdateCheck; downloadUiEnabled?: boolean };
 	// Every row of a profile the window does not show; `live` once they come from its restored registry, else from storage.
 	profileExtensionsLoaded: { profileId: string; live: boolean; extensions: BridgeExtensionSnapshot[] };
 	// A UI-initiated enable/disable/uninstall/update/store install settled: lets the panel resolve its

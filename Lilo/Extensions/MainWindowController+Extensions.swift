@@ -139,12 +139,14 @@ extension MainWindowController {
             changed.append(delta)
         }
         sentExtensionRows = sent
-        let data: [String: Any] = [
+        var data: [String: Any] = [
             "ids": ids,
             "extensions": changed,
             "updateCheck": registry?.updater.status ?? [:],
             "downloadUiEnabled": registry?.downloadUiDisabledBy.isEmpty ?? true
         ]
+        // The space the rows were built for: the chrome filters them by its privacy, not by the space it shows yet.
+        data["spaceId"] = tabManager.windowAdapter?.spaceId?.uuidString
         bridgeRouter.send(stream: "extensionsChanged", data: data) { [weak self] in
             self?.sentExtensionRows = [:]
             self?.sendExtensionsChangedEvent()
