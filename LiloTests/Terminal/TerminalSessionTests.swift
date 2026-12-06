@@ -352,8 +352,9 @@ final class TerminalSessionTests: XCTestCase {
         try await waitUntil { self.screen(session).contains("$") }
         XCTAssertNil(session.foregroundProgram())
 
-        session.write(Array("sleep 5\n".utf8))
-        try await waitUntil { session.foregroundProgram() == "sleep" }
+        // A program that holds the terminal until the interrupt, not for a time a busy Mac may spend starting it.
+        session.write(Array("cat\n".utf8))
+        try await waitUntil { session.foregroundProgram() == "cat" }
         session.write([0x03])
         try await waitUntil { session.foregroundProgram() == nil }
     }
