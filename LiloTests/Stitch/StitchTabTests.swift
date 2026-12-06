@@ -421,6 +421,9 @@ final class StitchTabTests: XCTestCase {
         let none = NSRange(location: NSNotFound, length: 0)
         // The view Stitch attaches over the tab's is the input method's client.
         let input = try XCTUnwrap(view.subviews.first as? NSTextInputClient)
+        // The page's load ends before the engine tells the view which field has focus, and marked text needs one.
+        let focused = await pollUntil { input.selectedRange() == NSRange(location: 0, length: 0) }
+        XCTAssertTrue(focused, "the engine reports the focused field, got \(input.selectedRange())")
         input.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: none)
         let marked = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "marked にほ" }
         XCTAssertTrue(marked, "the marked text shows in the field, got \(String(describing: window.tabManager.tab(for: tab.id)?.title))")
