@@ -242,8 +242,9 @@ extension MainWindowController {
 
     @objc func reloadCurrentPageFromOrigin(_ sender: Any?) {
         if let engine = focusedEngineTab, engine !== tabManager.activeEngineTab { return engine.reloadFromOrigin() }
-        if let host = tabManager.activeTab?.url?.faviconKey, let space = context.spaceManager?.space(with: tabManager.currentSpaceId) {
-            context.faviconService.clear(for: host, partition: space.dataStoreId)
+        if let url = tabManager.activeTab?.url, let space = context.spaceManager?.space(with: tabManager.currentSpaceId),
+           let store = context.faviconStore(for: space.dataStoreId) {
+            store.core.removeFavicon(url: url.absoluteString, partition: store.partition)
         }
         tabManager.reloadActiveTab(fromOrigin: true)
     }

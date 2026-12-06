@@ -125,9 +125,8 @@ export function resolveResultIcon(
     if (src) return { type: "favicon", src, fallback, hue };
   }
 
-  // `host` drops "www.", the stored favicon keys keep it.
   if (host) {
-    const src = lookup.byHost.get(host) ?? stored[host] ?? stored[`www.${host}`];
+    const src = lookup.byHost.get(host) ?? stored[host];
     if (src) return { type: "favicon", src, fallback, hue };
   }
 

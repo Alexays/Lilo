@@ -2,6 +2,7 @@
 //! with no copy of its strings. Each action that changes a store also tells the change callback, after the lock.
 
 mod bookmarks;
+mod favicons;
 
 use std::io::{self, Write as _};
 use std::path::Path;
@@ -9,12 +10,17 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lilo_store::bookmarks::Bookmarks;
-use lilo_store::history::{DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start};
+use lilo_store::favicons::{Favicons, List};
+use lilo_store::history::{
+    DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start, site_host,
+};
 use stitch_sdk::json::{self, Value};
 
 /// Chrome's cap on `chrome.history.search` results.
 const MAX_SEARCH_RESULTS: i64 = 1000;
 const DAY_MS: i64 = 86_400_000;
+/// The command bar's candidates: it re-ranks them by match quality and frecency, then keeps 8.
+const RESULTS: usize = 24;
 
 /// Hears each change, as JSON.
 type Changed = dyn Fn(&[u8]) + Send + Sync;
@@ -22,6 +28,7 @@ type Changed = dyn Fn(&[u8]) + Send + Sync;
 pub struct Core {
     history: Mutex<History>,
     bookmarks: Mutex<Bookmarks>,
+    favicons: Mutex<Favicons>,
     changed: Box<Changed>,
 }
 
@@ -146,14 +153,34 @@ fn day_rows(out: &mut Vec<u8>, request_id: i64, rows: &[DayRow], next_before: Op
         out.extend_from_slice(b",\"nextBefore\":");
         time(out, next);
     }
-    // Last, so the app fills in the icons it holds: the NUL and the lines after it name each row's site and url.
-    out.extend_from_slice(b",\"favicons\":{}}\0");
-    for row in rows {
-        out.extend_from_slice(row.host.as_bytes());
-        out.push(b'\t');
-        out.extend_from_slice(row.url.as_bytes());
-        out.push(b'\n');
+}
+
+/// The command bar's `historyResults` but its favicons.
+fn results(out: &mut Vec<u8>, query: &str, found: &[Entry]) {
+    out.extend_from_slice(b"{\"event\":\"historyResults\",\"query\":");
+    json::string(out, query);
+    out.extend_from_slice(b",\"results\":[");
+    for (at, entry) in found.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        out.extend_from_slice(b"{\"id\":\"");
+        json::integer(out, entry.id);
+        out.extend_from_slice(b"\",\"url\":");
+        json::string(out, &entry.url);
+        out.extend_from_slice(b",\"title\":");
+        json::string(out, &entry.title);
+        out.extend_from_slice(b",\"visitCount\":");
+        json::integer(out, entry.visit_count.into());
+        out.extend_from_slice(b",\"lastVisitedAt\":");
+        time(out, entry.last_visited_ms);
+        if let Some(opened_from) = &entry.opened_from {
+            out.extend_from_slice(b",\"openedFrom\":");
+            json::string(out, opened_from);
+        }
+        out.push(b'}');
     }
+    out.push(b']');
 }
 
 fn counts(out: &mut Vec<u8>, key: &str, list: &[(String, u32)]) {
@@ -201,11 +228,13 @@ impl Core {
         Ok(Self {
             history: Mutex::new(History::open(dir)?),
             bookmarks: Mutex::new(Bookmarks::open(dir, now_ms())?),
+            favicons: Mutex::new(Favicons::open(dir)?),
             changed: Box::new(changed),
         })
     }
 
-    /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed.
+    /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed. A `window` beside
+    /// the action names the window the reply goes to: the favicons joined in are those it does not hold yet.
     pub fn handle(&self, message: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut changed = Vec::new();
@@ -213,7 +242,13 @@ impl Core {
             Ok(message) => {
                 let action = text(&message, "action").unwrap_or_default();
                 let payload = message.get("payload").unwrap_or(&Value::Null);
-                if action.starts_with("bookmarks.") {
+                let window = number(message.get("window")).and_then(|n| u64::try_from(n).ok());
+                if action.starts_with("favicons.") {
+                    let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
+                    let result = favicons::run(&mut favicons, window, action, payload, &mut out);
+                    drop(favicons);
+                    result
+                } else if action.starts_with("bookmarks.") {
                     let mut bookmarks = self
                         .bookmarks
                         .lock()
@@ -226,7 +261,21 @@ impl Core {
                     let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
                     let result = run(&mut history, action, payload, &mut out, &mut changed);
                     drop(history);
-                    result
+                    result.map(|join| {
+                        let Some((list, sites)) = join else { return };
+                        let mut favicons =
+                            self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
+                        out.extend_from_slice(b",\"favicons\":");
+                        favicons.join(
+                            &mut out,
+                            window,
+                            list,
+                            None,
+                            sites.iter().map(String::as_str),
+                        );
+                        drop(favicons);
+                        out.push(b'}');
+                    })
                 }
             }
             Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
@@ -243,13 +292,14 @@ impl Core {
     }
 }
 
+/// Runs a history action. A reply listing pages ends before its favicons, for the sites returned.
 fn run(
     history: &mut History,
     action: &str,
     payload: &Value<'_>,
     out: &mut Vec<u8>,
     changed: &mut Vec<u8>,
-) -> io::Result<()> {
+) -> io::Result<Option<(List, Vec<String>)>> {
     let url = text(payload, "url").unwrap_or_default();
     let now = now_ms();
     match action {
@@ -354,6 +404,23 @@ fn run(
             history.clear_all()?;
             removed(changed, true, &[]);
         }
+        "searchHistory" | "getRecentHistory" | "deleteHistoryEntry" => {
+            let query = text(payload, "query").unwrap_or_default();
+            let found = match action {
+                "searchHistory" => history.search(query, RESULTS, now),
+                "getRecentHistory" => history.recent_entries(RESULTS),
+                _ => {
+                    removed(changed, false, &history.delete_url(url)?);
+                    match query.trim() {
+                        "" => history.recent_entries(RESULTS),
+                        trimmed => history.search(trimmed, RESULTS, now),
+                    }
+                }
+            };
+            results(out, query, &found);
+            let sites = found.iter().map(|entry| site_host(&entry.url)).collect();
+            return Ok(Some((List::HistoryResults, sites)));
+        }
         "loadHistoryPage" => {
             let period = match text(payload, "period").unwrap_or_default() {
                 "today" => Period::Today,
@@ -383,6 +450,8 @@ fn run(
                 &rows,
                 next,
             );
+            let sites = rows.into_iter().map(|row| row.host).collect();
+            return Ok(Some((List::HistoryPage, sites)));
         }
         "loadHistorySidebar" => {
             let sidebar = history.sidebar(now, local_day_start);
@@ -429,7 +498,7 @@ fn run(
             ));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -488,13 +557,25 @@ mod tests {
         );
         assert_eq!(visits.matches("visitId").count(), 2, "{visits}");
 
-        let page = call(
-            &core,
-            "loadHistoryPage",
-            r#"{"query":"","period":"all","requestId":7}"#,
+        let icon = r##"{"url":"https://www.example.com/","dataURL":"data:image/png;base64,QQ","color":"#112233"}"##;
+        assert_eq!(call(&core, "favicons.put", icon), "");
+        let open = |window: u64| {
+            let message = format!(
+                r#"{{"window":{window},"action":"loadHistoryPage","payload":{{"query":"","period":"all","requestId":7}}}}"#
+            );
+            String::from_utf8(core.handle(message.as_bytes())).unwrap()
+        };
+        let page = open(1);
+        assert!(
+            page.ends_with(r#""favicons":{"example.com":"data:image/png;base64,QQ=="}}"#),
+            "{page}"
         );
-        let (page, sites) = page.split_once('\0').unwrap();
-        let parsed = json::parse(page).unwrap();
+        assert!(open(1).ends_with(r#""favicons":{}}"#), "once per window");
+        assert!(open(2).ends_with(r#""favicons":{"example.com":"data:image/png;base64,QQ=="}}"#));
+        let forget = br#"{"window":1,"action":"favicons.forget","payload":{}}"#;
+        assert!(core.handle(forget).is_empty());
+        assert!(open(1).ends_with(r#""favicons":{"example.com":"data:image/png;base64,QQ=="}}"#));
+        let parsed = json::parse(&page).unwrap();
         assert_eq!(
             parsed.get("event").and_then(Value::as_str),
             Some("historyPage")
@@ -502,8 +583,51 @@ mod tests {
         assert_eq!(parsed.get("requestId").and_then(Value::as_i64), Some(7));
         let rows = parsed.get("rows").and_then(Value::as_array).unwrap();
         assert_eq!(rows[0].get("visits").and_then(Value::as_i64), Some(2));
-        assert!(page.ends_with(r#""favicons":{}}"#));
-        assert_eq!(sites, "example.com\thttps://example.com/a\n");
+        let results = call(&core, "searchHistory", r#"{"query":"caf"}"#);
+        let results = json::parse(&results).unwrap();
+        assert_eq!(
+            results.get("event").and_then(Value::as_str),
+            Some("historyResults")
+        );
+        let found = &results.get("results").and_then(Value::as_array).unwrap()[0];
+        assert_eq!(found.get("visitCount").and_then(Value::as_i64), Some(2));
+        assert_eq!(
+            found.get("openedFrom").and_then(Value::as_str),
+            Some("project · main")
+        );
+        assert!(found.get("lastVisitedAt").and_then(Value::as_f64).is_some());
+        let icons = call(
+            &core,
+            "favicons.get",
+            r#"{"urls":["https://example.com/a","https://none.example/","https://www.example.com/"]}"#,
+        );
+        let icons = json::parse(&icons).unwrap();
+        let stored = icons.get("example.com").unwrap();
+        assert_eq!(stored.get("color").and_then(Value::as_str), Some("#112233"));
+        assert!(stored.get("checked").and_then(Value::as_i64).unwrap() > 0);
+        assert!(icons.get("none.example").is_none());
+        assert_eq!(
+            call(
+                &core,
+                "favicons.get",
+                r#"{"urls":["https://example.com/"],"partition":"space"}"#
+            ),
+            "{}",
+            "a private space never takes the profile's icons"
+        );
+        let private = r#"{"url":"https://example.org/","partition":"space","dataURL":"data:image/png;base64,QQ"}"#;
+        assert_eq!(call(&core, "favicons.put", private), "");
+        let get_private = r#"{"urls":["https://example.org/"],"partition":"space"}"#;
+        assert_ne!(call(&core, "favicons.get", get_private), "{}");
+        assert_eq!(
+            call(&core, "favicons.dropPartition", r#"{"partition":"space"}"#),
+            ""
+        );
+        assert_eq!(
+            call(&core, "favicons.get", get_private),
+            "{}",
+            "a closed private space frees its icons"
+        );
         let sidebar = call(&core, "loadHistorySidebar", "{}");
         assert!(
             sidebar.contains(r#""today":1,"#)

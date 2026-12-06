@@ -270,21 +270,6 @@ extension MainWindowController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Task { await profileContext.extensions.restore() } }
             }
         }
-        // A profile whose favicons are not the last to fill the cache (bounded by FaviconStore.maxRows,
-        // also the cache size, so another profile's warm may have evicted these) warms off the main
-        // actor: the restored snapshot reads the hosts of its own tabs from the store synchronously.
-        if context.lastFaviconWarmProfileId != space.profileId {
-            let store = profileContext.favicons
-            let profileId = space.profileId
-            Task { [context] in
-                let entries = (try? await Task.detached(priority: .utility) { try store.all() }.value) ?? []
-                for entry in entries {
-                    context.faviconService.warmIfAbsent(host: entry.host, dataURL: entry.dataURL, dominantColor: entry.dominantColor,
-                                                        partition: profileId, persistedAt: entry.updatedAt)
-                }
-                context.lastFaviconWarmProfileId = profileId
-            }
-        }
         bindExtensionRegistry(profileContext.extensions, spaceId: space.id)
         sendExtensionsChangedEvent()
         return profileContext
@@ -468,10 +453,23 @@ extension MainWindowController {
         // Sanitize at ingest: disk state is the only entry point for malformed urls/titles, so
         // every snapshot in the store is trusted and activation never re-sanitizes.
         var restoredTabs = sanitizeTabs(projection.tabs, spaceId: space.id)
-        // No database before setup (and in tests): rehydrate from the in-memory cache only. A private
-        // space never takes its profile's icons: they would spare it requests the profile made.
-        let faviconStore = space.isPrivate ? nil : (try? context.dbManager?.pool(for: space.profileId)).map { FaviconStore(dbPool: $0) }
-        context.faviconService.rehydrateRestoredTabs(&restoredTabs, partition: space.dataStoreId, store: faviconStore)
+        // Blobs carry no favicons: each tab takes its site's stored icon, a blob's own color kept. A private space
+        // never takes its profile's icons: they would spare it requests the profile made.
+        if let store = context.faviconStore(for: space.dataStoreId) {
+            let icons = store.core.favicons(of: restoredTabs.flatMap { [$0.url, $0.homeURL].compactMap { $0?.absoluteString } },
+                                            partition: store.partition)
+            func fill(_ url: URL?, _ dataURL: inout String?, _ color: inout String?) {
+                guard dataURL?.isEmpty ?? true, let url, let icon = icons[LiloCore.siteHost(of: url.absoluteString)] else { return }
+                dataURL = icon.dataURL
+                if color == nil, !icon.color.isEmpty { color = icon.color }
+            }
+            for index in restoredTabs.indices {
+                var tab = restoredTabs[index]
+                fill(tab.url, &tab.faviconDataURL, &tab.faviconDominantColor)
+                fill(tab.homeURL, &tab.homeFaviconDataURL, &tab.homeFaviconDominantColor)
+                restoredTabs[index] = tab
+            }
+        }
         let activeTabId = restorableActiveTabId(
             preferred: space.activeTabId ?? state.activeTabId,
             in: restoredTabs

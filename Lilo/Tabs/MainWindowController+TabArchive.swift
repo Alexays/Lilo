@@ -29,30 +29,12 @@ extension MainWindowController {
         bridgeRouter.send(event: "openCommandBar", data: ["prefill": "<"])
     }
 
-    /// Sends the archived tabs with the favicons, keyed by host, that this window's chrome does not hold yet.
+    /// Sends the archived tabs with the favicons, keyed by site, that this window's chrome does not hold yet.
     func sendArchivedTabs() {
-        var favicons: [String: String] = [:]
-        var missingHosts = Set<String>()
         let spaceId = tabManager.currentSpaceId
-        let space = context.spaceManager?.space(with: spaceId)
-        for entry in context.tabArchive.entries where entry.spaceId == spaceId {
-            guard let host = entry.url.faviconKey, favicons[host] == nil else { continue }
-            if let space, let cached = context.faviconService.cached(for: host, partition: space.dataStoreId) {
-                favicons[host] = cached.dataURL
-            } else {
-                missingHosts.insert(host)
-            }
-        }
-        // Tabs archived before a relaunch are in no live tab, so the cache misses them: the store has them.
-        if !missingHosts.isEmpty, let space, !space.isPrivate, let store = context.profileContexts.existingContext(for: space.profileId)?.favicons {
-            for entry in (try? store.entries(forHosts: missingHosts)) ?? [] {
-                context.faviconService.warmIfAbsent(host: entry.host, dataURL: entry.dataURL, dominantColor: entry.dominantColor,
-                                                    partition: space.profileId, persistedAt: entry.updatedAt)
-                favicons[entry.host] = entry.dataURL
-            }
-        }
-        favicons = favicons.filter { sentArchiveFavicons[$0.key] != $0.value }
-        sentArchiveFavicons.merge(favicons) { $1 }
+        let urls = context.tabArchive.entries.filter { $0.spaceId == spaceId }.map(\.url.absoluteString)
+        let store = context.spaceManager?.space(with: spaceId).flatMap { context.faviconStore(for: $0.dataStoreId) }
+        let favicons = store?.core.archivedTabFavicons(of: urls, partition: store?.partition, window: faviconWindow) ?? [:]
         bridgeRouter.send(event: "archivedTabs", data: ["tabs": archivedTabSummaries(), "favicons": favicons])
     }
 

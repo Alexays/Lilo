@@ -367,7 +367,7 @@ final class MainWindowController: NSWindowController {
         scheduleSave: { [weak self] in self?.profileContext?.sessionPersistence?.scheduleSave() }
     )
     lazy var faviconCoordinator = FaviconCoordinator(
-        service: context.faviconService,
+        store: { [weak self] in self?.context.faviconStore(for: $0) },
         privateSpaceId: { [weak self] in self?.context.profileManager?.privateSpaceId(of: $0) },
         applyFavicon: { [weak self] tabId, dataURL, color, iconURL in
             self?.updateTabFavicon(faviconDataURL: dataURL, dominantColor: color, iconURL: iconURL, forTabId: tabId)
@@ -502,11 +502,8 @@ final class MainWindowController: NSWindowController {
     var sentTabPatches: [String: [String: Any]] = [:]
     /// Extension rows by id as this window's chrome last received them; `extensionsChanged` ships only the diff.
     var sentExtensionRows: [String: [String: Any]] = [:]
-    /// Archived-tab favicons by host as this window's chrome last received them; `archivedTabs` ships only the new ones.
-    var sentArchiveFavicons: [String: String] = [:]
-    /// The command bar handler and the History page relay, whose favicon caches `sendInitialState` clears.
-    weak var searchHandler: SearchBridgeHandler?
-    weak var historyPageRelay: HistoryPageRelay?
+    /// Names this window's chrome to the profiles' lilo-core, which sends it each favicon once.
+    lazy var faviconWindow = context.newFaviconWindow()
 
     /// A patch is a stream of its space: a hidden window skips it and, once shown, sends the space's full state.
     private func send(_ event: BrowserChangePresenter.Event) {
@@ -989,6 +986,7 @@ extension MainWindowController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         // AppKit closes the windows after applicationWillTerminate: saving now would hit closed databases.
         guard !context.isTerminating else { return }
+        context.forgetFavicons(window: faviconWindow)
         documentPiP.close()
         endTabGlance()
         saveWindowFrame()

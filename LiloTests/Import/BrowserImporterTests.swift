@@ -76,13 +76,11 @@ final class BrowserImporterTests: XCTestCase {
             loadSpaceState: { [unowned self] id, _ in savedStates[id] },
             saveSpaceStates: { [unowned self] states, _ in for (id, state) in states { savedStates[id] = state } },
             historyStore: { [unowned self] _ in history },
-            faviconStore: { _ in throw ImportError.missingFile("favicons") },
             setCookies: { [unowned self] list, _ in cookies += list },
             installExtension: { _, _ in },
             pinnedExtensions: { [] },
             pinExtensions: { _ in },
-            otherBookmarksTitle: { "Other Bookmarks (\($0))" },
-            warmFavicons: { _ in }
+            otherBookmarksTitle: { "Other Bookmarks (\($0))" }
         ), home: home)
     }
 
@@ -415,9 +413,9 @@ final class BrowserImporterTests: XCTestCase {
             tree: { _ in nil }, apply: { _ in }, findProfile: { _ in nil }, createProfile: { name in name.hasSuffix(" Travail") ? travailId : UUID() },
             findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() }, loadSpaceState: { _, _ in nil },
             saveSpaceStates: { _, _ in }, historyStore: { [unowned self] _ in history },
-            faviconStore: { _ in throw ImportError.missingFile("favicons") }, setCookies: { _, _ in },
+            setCookies: { _, _ in },
             installExtension: { installed.append(($0, $1)) }, pinnedExtensions: { [] }, pinExtensions: { _ in },
-            otherBookmarksTitle: { $0 }, warmFavicons: { _ in }
+            otherBookmarksTitle: { $0 }
         ), home: home).run([
             .init(sourceId: "chrome", profileId: "Default", kinds: [.bookmarks], extensionIds: []),
             .init(sourceId: "chrome", profileId: "Profile 1", kinds: [.extensions], extensionIds: [id])
@@ -461,10 +459,10 @@ final class BrowserImporterTests: XCTestCase {
                 tree: { _ in nil }, apply: { _ in }, findProfile: { _ in nil }, createProfile: { _ in UUID() },
                 findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() }, loadSpaceState: { _, _ in nil },
                 saveSpaceStates: { _, _ in }, historyStore: { [unowned self] _ in history },
-                faviconStore: { _ in throw ImportError.missingFile("favicons") }, setCookies: { _, _ in },
+                setCookies: { _, _ in },
                 installExtension: { id, _ in if id == ids[1] { throw ImportError.malformed("store") } },
                 pinnedExtensions: { current }, pinExtensions: { pinned = $0 },
-                otherBookmarksTitle: { $0 }, warmFavicons: { _ in }
+                otherBookmarksTitle: { $0 }
             ), home: home).run([.init(sourceId: "chrome", profileId: "Default", kinds: [.extensions], extensionIds: ids)],
                                sources: BrowserImportScanner.scan(home: home, isInstalled: { _ in true })) { _ in }
             return pinned

@@ -148,7 +148,7 @@ final class LiloCoreTests: XCTestCase {
         XCTAssertEqual([entry.title, String(entry.visitCount), entry.openedFrom ?? ""], ["Moved", "7", "project · main"])
         XCTAssertEqual(entry.lastVisitedAt, visited)
         let page = try XCTUnwrap(moved?.handle("loadHistoryPage", ["period": "older"]))
-        let reply = try XCTUnwrap(try JSONSerialization.jsonObject(with: page.prefix { $0 != 0 }) as? [String: Any])
+        let reply = try XCTUnwrap(try JSONSerialization.jsonObject(with: page) as? [String: Any])
         let rows = try XCTUnwrap(reply["rows"] as? [[String: Any]])
         XCTAssertEqual(rows.map { $0["visits"] as? Int }, [1, 1], "moving again adds no visit twice")
         XCTAssertFalse(try legacy.pool.read { try $0.tableExists("history") || $0.tableExists("historyVisit") })
@@ -192,5 +192,47 @@ final class LiloCoreTests: XCTestCase {
         XCTAssertEqual(try titles(moved, "2"), ["C1"], "a cycle breaks at its first node, under Other bookmarks")
         XCTAssertEqual(try titles(moved, "6"), ["C2"])
         XCTAssertFalse(try legacy.pool.read { try $0.tableExists("chromeBookmarks") })
+    }
+
+    /// An open moves the database's favicons in by site, each fetched when its row was, then drops the table; an empty
+    /// table stays untouched.
+    func testTheMoveDropsTheDatabaseFaviconsOnceTheStoreHoldsThem() throws {
+        let legacy = try TemporaryProfileDatabase()
+        addTeardownBlock { legacy.tearDown() }
+        var moved: LiloCore? = try legacy.history()
+        moved = nil
+        XCTAssertTrue(try legacy.pool.read { try $0.tableExists("favicons") }, "empty tables stay untouched")
+        try legacy.pool.write { db in
+            try db.execute(sql: """
+                INSERT INTO favicons (host, dataURL, dominantColor, updatedAt) VALUES
+                    ('example.com', 'data:image/png;base64,QUJD', '#112233', ?), ('localhost:8080', 'data:image/png;base64,REVG', NULL, ?)
+                """, arguments: [Date(timeIntervalSince1970: 1_700_000_000), Date()])
+        }
+
+        moved = try legacy.history()
+        let icons = try XCTUnwrap(moved?.favicons(of: ["https://www.example.com/page", "http://localhost:8080/", "http://localhost:9090/"],
+                                                  partition: nil))
+        XCTAssertEqual(icons.mapValues(\.dataURL), ["example.com": "data:image/png;base64,QUJD", "localhost:8080": "data:image/png;base64,REVG"],
+                       "keyed by site, each port apart")
+        XCTAssertEqual(icons["example.com"]?.color, "#112233")
+        XCTAssertEqual(icons["example.com"]?.checked, 1_700_000_000_000, "a moved icon is not fetched again before it is due")
+        XCTAssertFalse(try legacy.pool.read { try $0.tableExists("favicons") })
+    }
+
+    /// A private space's icons stay in its own partition, apart from its profile's, and never reach the disk.
+    func testAPrivatePartitionKeepsItsFaviconsApartAndInMemory() throws {
+        let partition = UUID().uuidString
+        store.putFavicon(url: "https://example.com/a", partition: partition, dataURL: "data:image/png;base64,QUJD", color: nil, iconURL: nil)
+        store.putFavicon(url: "https://example.org/", partition: nil, dataURL: "data:image/png;base64,REVG", color: "#445566",
+                         iconURL: "https://example.org/icon.png")
+
+        XCTAssertEqual(store.favicons(of: ["https://example.com/b"], partition: partition)["example.com"]?.dataURL, "data:image/png;base64,QUJD")
+        XCTAssertTrue(store.favicons(of: ["https://example.com/b"], partition: nil).isEmpty)
+        XCTAssertTrue(store.favicons(of: ["https://example.org/"], partition: partition).isEmpty)
+        store = nil
+        store = try database.history()
+        XCTAssertTrue(store.favicons(of: ["https://example.com/"], partition: partition).isEmpty)
+        let kept = try XCTUnwrap(store.favicons(of: ["https://example.org/x"], partition: nil)["example.org"])
+        XCTAssertEqual([kept.dataURL, kept.color, kept.iconURL], ["data:image/png;base64,REVG", "#445566", "https://example.org/icon.png"])
     }
 }

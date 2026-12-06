@@ -67,6 +67,6 @@ test("opening the archive asks native once, picking a row reopens it, and replie
 	assert.deepEqual(sent.at(-1), { action: "restoreArchivedTabs", payload: { ids: ["old"] } });
 	assert.equal(commandBar.isCommandBarOpen(), false);
 
-	receive({ event: "historyResults", query: "", results: [], favicons: { "www.news.example": "data:news" } });
-	assert.deepEqual(commandBar.getStoredFavicons(), { "docs.example": "data:docs", "www.news.example": "data:news" });
+	receive({ event: "historyResults", query: "", results: [], favicons: { "news.example": "data:news" } });
+	assert.deepEqual(commandBar.getStoredFavicons(), { "docs.example": "data:docs", "news.example": "data:news" });
 });

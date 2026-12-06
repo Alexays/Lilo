@@ -266,15 +266,11 @@ final class ImportScaleTests: XCTestCase {
                 try SpaceTabStateStore(dbPool: try context.dbManager!.pool(for: profileId)).saveMany(states)
             },
             historyStore: { try context.profileContexts.context(for: $0).history },
-            faviconStore: { FaviconStore(dbPool: try context.dbManager!.pool(for: $0)) },
             setCookies: { _, _ in },
             installExtension: { _, _ in },
             pinnedExtensions: { [] },
             pinExtensions: { _ in },
-            otherBookmarksTitle: { "Other Bookmarks (\($0))" },
-            warmFavicons: { [unowned self] entries in
-                entries.forEach { context.faviconService.warmIfAbsent(host: $0.host, dataURL: $0.dataURL, dominantColor: $0.dominantColor, partition: profileId) }
-            }
+            otherBookmarksTitle: { "Other Bookmarks (\($0))" }
         ), home: home)
     }
 

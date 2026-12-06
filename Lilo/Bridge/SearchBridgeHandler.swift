@@ -1,32 +1,14 @@
 import Foundation
-import os
 
-private let historyLogger = Logger(liloCategory: "history")
-
-/// A history read that logs its failure and answers no rows, so the command bar drops the previous query's results.
-private func loggedHistoryRead(_ read: () throws -> [HistoryEntry]) -> [HistoryEntry] {
-    do { return try read() } catch {
-        historyLogger.error("history read failed: \(error.localizedDescription, privacy: .public)")
-        return []
-    }
-}
-
-/// Handles search-related bridge messages: history and bookmark queries.
+/// Handles the command bar's search suggestions and top-hit preloads; its history results go through `HistoryPageRelay`.
 @MainActor
 final class SearchBridgeHandler: BridgeHandler {
 
     let handledActions: Set<String> = [
-        "searchHistory",
-        "getRecentHistory",
         "searchSuggestions",
-        "preloadTopHit",
-        "deleteHistoryEntry"
+        "preloadTopHit"
     ]
 
-    private let historyStoreProvider: () -> LiloCore?
-    private let faviconStoreProvider: () -> FaviconStore?
-    /// Hosts whose favicon this window's command bar already holds: each icon crosses the bridge once.
-    var sentFaviconHosts: Set<String> = []
     private let suggestionsEnabledProvider: () -> Bool
     private let preconnect: (URL) -> Void
     private let preloadTopHit: (URL?) -> Void
@@ -37,20 +19,13 @@ final class SearchBridgeHandler: BridgeHandler {
     /// reply to a prefix of what is typed.
     private var inFlightSuggestionsTask: Task<Void, Never>?
     private var queuedSuggestionQuery: (query: String, engine: String)?
-    /// Newest query wins: an older search still in flight is cancelled so its stale reply
-    /// neither parses nor emits over the newer one.
-    private var inFlightHistoryTask: Task<Void, Never>?
 
     init(
-        historyStoreProvider: @escaping () -> LiloCore?,
-        faviconStoreProvider: @escaping () -> FaviconStore?,
         bridgeRouter: BridgeRouter,
         suggestionsEnabledProvider: @escaping () -> Bool,
         preconnect: @escaping (URL) -> Void,
         preloadTopHit: @escaping (URL?) -> Void
     ) {
-        self.historyStoreProvider = historyStoreProvider
-        self.faviconStoreProvider = faviconStoreProvider
         self.bridgeRouter = bridgeRouter; self.suggestionsEnabledProvider = suggestionsEnabledProvider
         self.preconnect = preconnect
         self.preloadTopHit = preloadTopHit
@@ -58,39 +33,6 @@ final class SearchBridgeHandler: BridgeHandler {
 
     func handle(message: BridgeMessage) async -> Any? {
         switch message.action {
-
-        // History reads run detached: they hit SQLite (plus a possible pending-visit flush) per
-        // omnibox keystroke, and GRDB pool reads are thread-safe. Results hop back here (MainActor)
-        // for the bridge send.
-        case "searchHistory":
-            guard let query = message.string("query"), let store = historyStoreProvider() else { break }
-            let favicons = faviconStoreProvider()
-            let sent = sentFaviconHosts
-            inFlightHistoryTask?.cancel()
-            inFlightHistoryTask = Task { [weak self] in
-                // A superseded keystroke cancels its read, so a stale query never reaches SQLite.
-                let search = Task.detached(priority: .userInitiated) { () -> HistoryReply? in
-                    guard !Task.isCancelled else { return nil }
-                    // Candidates: the command bar re-ranks them by match quality and frecency, then keeps 8.
-                    let results = loggedHistoryRead { try store.search(query: query, limit: 24) }
-                    return (results, Self.favicons(of: results, in: favicons, skipping: sent))
-                }
-                let reply = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
-                guard !Task.isCancelled else { return }
-                if let reply { self?.sendHistoryResults(reply, query: query) }
-            }
-            await inFlightHistoryTask?.value
-
-        case "getRecentHistory":
-            guard let store = historyStoreProvider() else { break }
-            let favicons = faviconStoreProvider()
-            let sent = sentFaviconHosts
-            let reply = await Task.detached(priority: .userInitiated) { () -> HistoryReply in
-                let results = loggedHistoryRead { try store.recentEntries(limit: 24) }
-                return (results, Self.favicons(of: results, in: favicons, skipping: sent))
-            }.value
-            sendHistoryResults(reply, query: "")
-
         case "searchSuggestions":
             guard let query = message.string("query") else { break }
             let engine = message.string("engine", default: "google")
@@ -115,51 +57,11 @@ final class SearchBridgeHandler: BridgeHandler {
         case "preloadTopHit":
             preloadTopHit(message.url("url"))
 
-        case "deleteHistoryEntry":
-            guard let url = message.string("url"), let store = historyStoreProvider() else { break }
-            let query = message.string("query", default: "")
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            let favicons = faviconStoreProvider()
-            let sent = sentFaviconHosts
-            let reply = await Task.detached(priority: .userInitiated) { () -> HistoryReply in
-                do { try store.deleteURL(url) } catch {
-                    historyLogger.error("history delete failed: \(error.localizedDescription, privacy: .public)")
-                }
-                let results = loggedHistoryRead {
-                    try trimmed.isEmpty ? store.recentEntries(limit: 24) : store.search(query: trimmed, limit: 24)
-                }
-                return (results, Self.favicons(of: results, in: favicons, skipping: sent))
-            }.value
-            sendHistoryResults(reply, query: query)
-
         default:
             break
         }
 
         return nil
-    }
-
-    typealias HistoryReply = (results: [HistoryEntry], favicons: [String: String])
-
-    private func sendHistoryResults(_ reply: HistoryReply, query: String) {
-        sentFaviconHosts.formUnion(reply.favicons.keys)
-        bridgeRouter?.send(event: "historyResults", data: [
-            "query": query,
-            "results": reply.results.map(\.searchBridgeData),
-            "favicons": reply.favicons
-        ])
-    }
-
-    /// The stored favicons of the results' hosts, by favicon key, leaving out the hosts already sent.
-    nonisolated static func favicons(of results: [HistoryEntry], in store: FaviconStore?, skipping sent: Set<String>) -> [String: String] {
-        guard let store else { return [:] }
-        let hosts = Set(results.compactMap { URL(string: $0.url)?.faviconKey }).subtracting(sent)
-        do {
-            return Dictionary(try store.entries(forHosts: hosts).map { ($0.host, $0.dataURL) }, uniquingKeysWith: { first, _ in first })
-        } catch {
-            historyLogger.error("history favicon read failed: \(error.localizedDescription, privacy: .public)")
-            return [:]
-        }
     }
 
     private func sendSearchSuggestions(query: String, engine: String) async {
@@ -240,18 +142,5 @@ final class SearchBridgeHandler: BridgeHandler {
         }
 
         return []
-    }
-}
-
-private extension HistoryEntry {
-    var searchBridgeData: [String: Any] {
-        [
-            "id": id,
-            "url": url,
-            "title": title,
-            "openedFrom": openedFrom ?? "",
-            "visitCount": visitCount,
-            "lastVisitedAt": lastVisitedAt.timeIntervalSince1970 * 1000
-        ]
     }
 }

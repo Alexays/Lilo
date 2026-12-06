@@ -662,8 +662,9 @@ final class PagePopupTests: XCTestCase {
         try pinOpener()
         try await clickLink("https://other.test/article")
         let popup = try XCTUnwrap(controller.pagePopups.values.first)
-        controller.context.faviconService.seed(host: "other.test", dataURL: "data:image/png;base64,QUJD", dominantColor: "#112233",
-                                               partition: try XCTUnwrap(controller.tabManager.profileId))
+        let store = try XCTUnwrap(controller.context.faviconStore(for: try XCTUnwrap(controller.tabManager.profileId)))
+        store.core.putFavicon(url: "https://other.test/", partition: store.partition, dataURL: "data:image/png;base64,QUJD",
+                              color: "#112233", iconURL: nil)
 
         popup.openAsTab()
 

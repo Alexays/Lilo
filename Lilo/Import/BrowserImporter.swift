@@ -44,15 +44,12 @@ final class BrowserImporter {
         /// Saves the trees of unloaded spaces of one profile in one transaction.
         var saveSpaceStates: (_ states: [(spaceId: UUID, state: SpaceTabState)], _ profileId: UUID) throws -> Void
         var historyStore: (UUID) throws -> LiloCore
-        var faviconStore: (UUID) throws -> FaviconStore
         var setCookies: (_ cookies: [HTTPCookie], _ profileId: UUID) async -> Void
         var installExtension: (_ id: String, _ profileId: UUID) async throws -> Void
         /// The address bar's pins, and setting them.
         var pinnedExtensions: () -> [String]
         var pinExtensions: (_ ids: [String]) async -> Void
         var otherBookmarksTitle: (_ sourceName: String) -> String
-        /// Puts imported favicons in the live cache so the sidebar shows them right away.
-        var warmFavicons: ([FaviconStore.Entry]) -> Void
     }
 
     private let sink: Sink
@@ -143,9 +140,9 @@ final class BrowserImporter {
                     if kinds.contains(.bookmarks) { item(.bookmarks, imported: 0, error: cause) }
                     if kinds.contains(.tabs) { item(.tabs, imported: 0, error: cause) }
                 }
-                if !bundle.favicons.isEmpty {
-                    (try? sink.faviconStore(lilo.profileId))?.importMissingAsync(bundle.favicons)
-                    if lilo.profileId == sink.activeProfileId() { sink.warmFavicons(bundle.favicons) }
+                if !bundle.favicons.isEmpty, let store = try? sink.historyStore(lilo.profileId) {
+                    let icons = bundle.favicons
+                    try? await Task.detached(priority: .utility) { try store.importFavicons(icons) }.value
                 }
             }
 

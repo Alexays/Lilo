@@ -65,8 +65,8 @@ test("bookmark/history/navigate fall back to an open tab's host favicon", () => 
   assert.deepEqual(spec, { type: "favicon", src: FAVICON_ORG, fallback: "E", hue: (spec as { hue: number }).hue });
 });
 
-test("history without an open tab on its host uses the stored favicon, www. or not", () => {
-  const stored = { "site.example": "data:site", "www.other.example": "data:other" };
+test("history without an open tab on its site uses the stored favicon, keyed by site", () => {
+  const stored = { "site.example": "data:site", "other.example": "data:other" };
   const cases = [
     { kind: "history", url: "https://www.site.example/a", stored, src: "data:site", fallback: "S" },
     { kind: "archivedTab", url: "https://other.example/b", stored, src: "data:other", fallback: "O" },

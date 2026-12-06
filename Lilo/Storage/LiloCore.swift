@@ -22,8 +22,8 @@ struct LiloCoreError: LocalizedError {
     let errorDescription: String?
 }
 
-/// A profile's history and bookmarks, kept by lilo-core in its directory. Every call is one `{"action","payload"}` JSON
-/// message, run on the caller's thread; visits are queued, so recording one never waits for a deletion's rebuild.
+/// A profile's history, bookmarks and favicons, kept by lilo-core in its directory. Every call is one `{"action","payload"}`
+/// JSON message, run on the caller's thread; visits are queued, so recording one never waits for a deletion's rebuild.
 @safe final class LiloCore: @unchecked Sendable {
     /// lilo-store's `MAX_PAGES`: what another browser's import reads at most.
     static let maxRows = 50_000
@@ -65,6 +65,9 @@ struct LiloCoreError: LocalizedError {
         do { try moveInBookmarks(legacy) } catch {
             coreLogger.error("bookmarks move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
+        do { try moveInFavicons(legacy) } catch {
+            coreLogger.error("favicons move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Runs once the last scheduled write is done: each holds the store.
@@ -91,9 +94,16 @@ struct LiloCoreError: LocalizedError {
 
     private static let errorPrefix = Data(#"{"error":"#.utf8)
 
+    /// Runs a message the chrome of `window` posted: the favicons its reply joins in are those that window lacks.
+    func handle(_ message: Data, window: Int) throws -> Data {
+        try handle(Data(#"{"window":\#(window),"#.utf8) + message.dropFirst())
+    }
+
     @discardableResult
-    func handle(_ action: String, _ payload: [String: Any] = [:]) throws -> Data {
-        try handle(JSONSerialization.data(withJSONObject: ["action": action, "payload": payload]))
+    func handle(_ action: String, _ payload: [String: Any] = [:], window: Int? = nil) throws -> Data {
+        var message: [String: Any] = ["action": action, "payload": payload]
+        message["window"] = window
+        return try handle(JSONSerialization.data(withJSONObject: message))
     }
 
     private func entries(_ action: String, _ payload: [String: Any]) throws -> [HistoryEntry] {
@@ -201,6 +211,93 @@ struct LiloCoreError: LocalizedError {
         guard !nodes.isEmpty else { return }
         try handle("bookmarks.import", ["nodes": nodes])
         try legacy.write { db in try db.execute(sql: "DROP TABLE chromeBookmarks") }
+    }
+
+    /// Moves the favicons of a profile database from before lilo-core in, newest first, then drops their table; an empty
+    /// one stays untouched. lilo-core adds only the sites it has no icon for, so after a failed drop the next launch's move
+    /// adds nothing and drops the table again.
+    private func moveInFavicons(_ legacy: DatabasePool) throws {
+        let icons = try legacy.read { db -> [[String: Any]] in
+            guard try db.tableExists("favicons") else { return [] }
+            return try Row.fetchAll(db, sql: "SELECT host, dataURL, dominantColor, updatedAt FROM favicons ORDER BY updatedAt DESC").map { row in
+                var icon: [String: Any] = ["url": "https://\(row["host"] as String)/", "dataURL": row["dataURL"] as String,
+                                           "checked": (row["updatedAt"] as Date).timeIntervalSince1970 * 1000]
+                if let color = row["dominantColor"] as String? { icon["color"] = color }
+                return icon
+            }
+        }
+        guard !icons.isEmpty else { return }
+        try handle("favicons.import", ["icons": icons])
+        try legacy.write { db in try db.execute(sql: "DROP TABLE favicons") }
+    }
+
+    // MARK: - Favicons
+
+    /// A site's icon as lilo-core keeps it, a PNG up to 64 px or an SVG as a `data:` URL; `checked` is when it was last
+    /// fetched, in ms.
+    struct Favicon: Decodable, Equatable {
+        let dataURL: String
+        /// `#RRGGBB`, or empty.
+        let color: String
+        /// Where it was loaded from, or empty.
+        let iconURL: String
+        let checked: Double
+    }
+
+    /// The icons of the sites of `urls`, by site. `partition` names a private space, whose icons are its own.
+    func favicons(of urls: [String], partition: String?) -> [String: Favicon] {
+        guard !urls.isEmpty else { return [:] }
+        var payload: [String: Any] = ["urls": urls]
+        payload["partition"] = partition
+        do { return try JSONDecoder().decode([String: Favicon].self, from: handle("favicons.get", payload)) } catch {
+            coreLogger.error("favicon read failed: \(error.localizedDescription, privacy: .public)")
+            return [:]
+        }
+    }
+
+    /// Keeps the icon of `url`'s site: only new bytes reach the disk.
+    func putFavicon(url: String, partition: String?, dataURL: String, color: String?, iconURL: String?) {
+        var payload: [String: Any] = ["url": url, "dataURL": dataURL]
+        payload["partition"] = partition
+        payload["color"] = color
+        payload["iconURL"] = iconURL
+        do { try handle("favicons.put", payload) } catch {
+            coreLogger.error("favicon write failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Drops the icon of `url`'s site, so its next page load fetches it again.
+    func removeFavicon(url: String, partition: String?) {
+        var payload: [String: Any] = ["url": url]
+        payload["partition"] = partition
+        do { try handle("favicons.remove", payload) } catch {
+            coreLogger.error("favicon removal failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// The data URLs of the sites of `urls` whose icon `window`'s archived tab list does not hold yet, by site.
+    func archivedTabFavicons(of urls: [String], partition: String?, window: Int) -> [String: String] {
+        var payload: [String: Any] = ["urls": urls, "list": "archivedTabs"]
+        payload["partition"] = partition
+        do { return try JSONDecoder().decode([String: String].self, from: handle("favicons.join", payload, window: window)) } catch {
+            coreLogger.error("favicon read failed: \(error.localizedDescription, privacy: .public)")
+            return [:]
+        }
+    }
+
+    /// Forgets which icons `window` holds: it closed, or its chrome reloaded.
+    /// Frees a private space's icons: it closed.
+    func dropFavicons(partition: String) {
+        _ = try? handle("favicons.dropPartition", ["partition": partition])
+    }
+
+    func forgetFavicons(window: Int) {
+        _ = try? handle("favicons.forget", window: window)
+    }
+
+    /// Adds another browser's icons, newest first, for the sites that have none.
+    func importFavicons(_ icons: [ImportedFavicon]) throws {
+        try handle("favicons.import", ["icons": icons.map { ["url": "https://\($0.host)/", "dataURL": $0.dataURL] }])
     }
 
     // MARK: - Reads

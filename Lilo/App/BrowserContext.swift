@@ -41,9 +41,7 @@ final class BrowserContext {
     let browserState: BrowserStateStore
     let engineFactory = WKEngineFactory()
     let downloadManager = DownloadManager()
-    let faviconService = FaviconService()
-    /// The profile whose favicon table last filled the shared cache; another profile's warm can evict its entries.
-    var lastFaviconWarmProfileId: UUID?
+    private var lastFaviconWindow = 0
     let terminalHost = TerminalHost()
     let changesHost = ChangesHost()
     let stitchTabs = StitchTabHost()
@@ -179,7 +177,6 @@ final class BrowserContext {
         }
         engineFactory.profileContexts = profileContexts
         engineFactory.downloadManager = downloadManager
-        faviconService.storeForProfile = { [profileContexts] in profileContexts.existingContext(for: $0)?.favicons }
         installDownloadGapEventObservers()
         installTabGroupEventObserver()
         installTabShareRouting()
@@ -869,6 +866,7 @@ extension BrowserContext {
         tabArchive.entries.removeAll { $0.spaceId == space.id }
         if space.isPrivate {
             profileManager?.releaseEphemeralDataStore(for: space.id)
+            profileContexts.existingContext(for: space.profileId)?.history.dropFavicons(partition: space.id.uuidString)
             downloadManager.forgetPrivateDownloads(inSpace: space.id)
             privateSitePermissions[space.id] = nil
         } else {
@@ -1061,5 +1059,27 @@ private func downloadChromeFieldEqual(_ a: Any?, _ b: Any?) -> Bool {
     case (nil, nil): return true
     case let (x?, y?): return (x as? NSObject) == (y as? NSObject)
     default: return false
+    }
+}
+
+extension BrowserContext {
+    /// Where a data store's favicons live: its profile's lilo-core, within the private space's own partition for an
+    /// ephemeral store. Nil while the profile is not loaded.
+    func faviconStore(for dataStoreId: UUID) -> (core: LiloCore, partition: String?)? {
+        if let profile = profileContexts.existingContext(for: dataStoreId) { return (profile.history, nil) }
+        guard let space = spaceManager?.space(with: dataStoreId), space.isPrivate,
+              let profile = profileContexts.existingContext(for: space.profileId) else { return nil }
+        return (profile.history, dataStoreId.uuidString)
+    }
+
+    /// A number for a new chrome, which lilo-core sends each favicon once.
+    func newFaviconWindow() -> Int {
+        lastFaviconWindow += 1
+        return lastFaviconWindow
+    }
+
+    /// Forgets the favicons a chrome holds, in every loaded profile: it closed, or reloaded.
+    func forgetFavicons(window: Int) {
+        profileContexts.allContexts.forEach { $0.history.forgetFavicons(window: window) }
     }
 }

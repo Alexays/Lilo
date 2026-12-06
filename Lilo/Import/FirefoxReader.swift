@@ -149,20 +149,20 @@ enum FirefoxReader {
         return output
     }
 
-    private static func favicons(dir: URL, hosts: Set<String>) throws -> [FaviconStore.Entry] {
+    private static func favicons(dir: URL, hosts: Set<String>) throws -> [ImportedFavicon] {
         try ImportFiles.withCopy(dir.appendingPathComponent("favicons.sqlite")) { db in
-            var entries: [String: FaviconStore.Entry] = [:]
+            var entries: [String: ImportedFavicon] = [:]
             let rows = try Row.fetchCursor(db, sql: """
                 SELECT p.page_url, i.data FROM moz_pages_w_icons p
                 JOIN moz_icons_to_pages ip ON ip.page_id = p.id JOIN moz_icons i ON i.id = ip.icon_id
                 WHERE i.width <= 64 ORDER BY i.width DESC
                 """)
-            while let row = try rows.next(), entries.count < FaviconStore.maxRows {
+            while let row = try rows.next(), entries.count < ImportedFavicon.maxCount {
                 guard let host = URL(string: row["page_url"])?.host?.lowercased(), hosts.contains(host), entries[host] == nil,
                       let data: Data = row["data"] else { continue }
                 let mime = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : (data.starts(with: [UInt8]("<svg".utf8)) ? "image/svg+xml" : nil)
                 guard let mime else { continue }
-                entries[host] = FaviconStore.Entry(host: host, dataURL: "data:\(mime);base64,\(data.base64EncodedString())", dominantColor: nil)
+                entries[host] = ImportedFavicon(host: host, dataURL: "data:\(mime);base64,\(data.base64EncodedString())")
             }
             return Array(entries.values)
         }

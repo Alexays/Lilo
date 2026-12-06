@@ -154,6 +154,49 @@ final class SessionRestorePreloadTests: XCTestCase {
         XCTAssertEqual(restoredStateIds(absence: 13 * 3600), [open.id])
     }
 
+    /// Blobs carry no favicons: a restored tab and its home page take their site's stored icon, each port apart, a
+    /// blob's own color kept; a private space never takes its profile's icons, and frees its own once deleted.
+    func testRestoredTabsTakeTheirSitesStoredFavicons() async throws {
+        let browserContext = try await TemporaryBrowserContext()
+        defer { browserContext.tearDown() }
+        let context = browserContext.context
+        let profileId = try context.profileManager!.createProfile(name: "P").id
+        let space = try context.spaceManager!.createSpace(name: "S", profileId: profileId)
+        let store = try context.profileContexts.context(for: profileId).history
+        store.putFavicon(url: "https://example.com/", partition: nil, dataURL: "data:image/png;base64,QUJD", color: "#112233", iconURL: nil)
+        store.putFavicon(url: "http://localhost:8080/", partition: nil, dataURL: "data:image/png;base64,REVG", color: nil, iconURL: nil)
+        var page = storedTab(id: UUID(), url: "https://Example.com/page", title: "Page")
+        page.faviconDominantColor = "#FF0000"
+        var home = storedTab(id: UUID(), url: "http://localhost:15672/", title: "Other port")
+        home.homeURL = "http://localhost:8080/"
+        let tabState = SpaceTabState(activeTabId: page.id, activationHistory: [],
+                                     tree: StoredSidebarTree(pinned: [], unpinned: [.tab(page), .tab(home)], bookmarked: []))
+        func restoredTabs(of space: Space) -> [UUID: Tab] {
+            let controller = MainWindowController(context: context)
+            controller.preloadedSpaceRestoreState = MainWindowController.PreloadedSpaceRestoreState(
+                profileId: space.profileId, spaceId: space.id, tabState: tabState, interactionStates: [:]
+            )
+            let spaceTab = controller.restoredSpaceSnapshot(for: space).spaceTab
+            return Dictionary(uniqueKeysWithValues: [page.id, home.id].compactMap { spaceTab.tab(id: $0).map { ($0.id, $0) } })
+        }
+
+        let tabs = restoredTabs(of: space)
+        XCTAssertEqual(tabs[page.id]?.faviconDataURL, "data:image/png;base64,QUJD")
+        XCTAssertEqual(tabs[page.id]?.faviconDominantColor, "#FF0000")
+        XCTAssertNil(tabs[home.id]?.faviconDataURL)
+        XCTAssertEqual(tabs[home.id]?.homeFaviconDataURL, "data:image/png;base64,REVG")
+        let privateSpace = try context.spaceManager!.createSpace(name: "Private", profileId: profileId, isPrivate: true)
+        XCTAssertNil(restoredTabs(of: privateSpace)[page.id]?.faviconDataURL)
+
+        let privateStore = try XCTUnwrap(context.faviconStore(for: privateSpace.dataStoreId))
+        privateStore.core.putFavicon(url: "https://example.net/", partition: privateStore.partition, dataURL: "data:image/png;base64,QUJD",
+                                     color: nil, iconURL: nil)
+        XCTAssertFalse(store.favicons(of: ["https://example.net/"], partition: privateStore.partition).isEmpty)
+        try context.spaceManager!.deleteSpace(id: privateSpace.id)
+        XCTAssertTrue(store.favicons(of: ["https://example.net/"], partition: privateStore.partition).isEmpty,
+                      "a closed private space frees its icons")
+    }
+
     func testPreloadIsClearedEvenWhenTheSpaceDoesNotMatch() {
         let controller = MainWindowController()
         controller.preloadedSpaceRestoreState = MainWindowController.PreloadedSpaceRestoreState(

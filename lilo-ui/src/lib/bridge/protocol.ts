@@ -1199,7 +1199,7 @@ export interface BridgeEventPayloadMap {
 	// Sent when a non-blank tab closes; restoreClosedTab reopens it. A Clear names the tabs it
 	// archived instead, for restoreArchivedTabs.
 	tabClosedUndoable: { title: string; count?: number; archivedIds?: string[] };
-	// Reply to loadArchivedTabs: the current space's archived tabs, newest first, and their favicons by host.
+	// Reply to loadArchivedTabs: the current space's archived tabs, newest first, and their favicons by site.
 	archivedTabs: { tabs: BridgeArchivedTab[]; favicons: Record<string, string> };
 	powerModeChanged: { constrained: boolean };
 	reduceTransparencyChanged: { reduce: boolean };
@@ -1219,7 +1219,7 @@ export interface BridgeEventPayloadMap {
 	profileUpdated: BridgeProfileSnapshot;
 	profileStats: { extensionCounts: Record<string, number> };
 
-	/** `favicons`: stored icons by favicon key (host, with any port), each sent once per window. */
+	/** `favicons`: stored icons by site (host with any port, `www.` dropped), each sent once per window. */
 	historyResults: { query?: string; results: BridgeHistoryResultSnapshot[]; favicons: Record<string, string> };
 	historyPage: {
 		requestId: number;

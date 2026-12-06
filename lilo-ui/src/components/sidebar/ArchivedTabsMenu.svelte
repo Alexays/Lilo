@@ -13,6 +13,7 @@
   import { getArchivedFavicons } from "../../stores/archivedTabs.svelte";
   import { openCommandBar } from "../../stores/commandBar.svelte";
   import { tooltip } from "../../lib/tooltip";
+  import { hostOf } from "../../lib/url";
   import Icon from "../ui/Icon.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import StripPopover from "../strip/StripPopover.svelte";
@@ -33,13 +34,9 @@
     return Math.abs(minutes) < 60 ? format.format(minutes, "minute") : format.format(Math.round(minutes / 60), "hour");
   }
 
-  // Keyed as native keys it: the URL's host with its port, "www." kept.
   function favicon(url: string): string | undefined {
-    try {
-      return getArchivedFavicons()[new URL(url).host];
-    } catch {
-      return undefined;
-    }
+    const site = hostOf(url);
+    return site ? getArchivedFavicons()[site] : undefined;
   }
 
   function restore(tab: BridgeArchivedTab): void {

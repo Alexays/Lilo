@@ -1,62 +1,63 @@
 import WebKit
 
-/// Owns favicon resolution for tabs: cache hits, restored-tab cache warming, and loading the page's
-/// link icons through WebKit with in-flight coalescing per data store and host. The tab write is delegated
-/// back via the `applyFavicon` closure (which routes through MainWindowController's runtime/store update).
+/// Owns favicon resolution for tabs: the stored icon first, then loading the page's link icons through WebKit with
+/// in-flight coalescing per data store and site. A decoded icon goes to the profile's lilo-core off the main actor; the
+/// tab write is delegated back via the `applyFavicon` closure (which routes through MainWindowController's runtime/store
+/// update).
 @MainActor
 final class FaviconCoordinator {
-    private let service: FaviconService
+    /// A data store and a site: an icon one store loaded never spares another its requests, whose absence a site could
+    /// see and use to link two profiles, or a private space to its profile.
+    private struct Key: Hashable {
+        let partition: UUID
+        let site: String
+    }
+
+    /// A stored icon still shows past this age, in ms, but is fetched again.
+    private static let refetchAge: Double = 4 * 3600 * 1000
+
+    private let store: (_ dataStoreId: UUID) -> (core: LiloCore, partition: String?)?
     private let applyFavicon: (_ tabId: UUID, _ dataURL: String?, _ color: String?, _ iconURL: URL?) -> Void
     private let privateSpaceId: (WKWebsiteDataStore) -> UUID?
-    private var inFlight: [FaviconService.Key: Task<FaviconService.Resolved?, Never>] = [:]
-    /// Hosts where no icon resolved, and when. Without it every page load there would re-request
+    private var inFlight: [Key: Task<LiloCore.Favicon?, Never>] = [:]
+    /// Sites where no icon resolved, and when. Without it every page load there would re-request
     /// each icon (a 404 at least).
-    private var failedAt: [FaviconService.Key: Date] = [:]
+    private var failedAt: [Key: Date] = [:]
     private static let failureRetryInterval: TimeInterval = 10 * 60
 
-    init(service: FaviconService, privateSpaceId: @escaping (WKWebsiteDataStore) -> UUID?,
+    init(store: @escaping (UUID) -> (core: LiloCore, partition: String?)?, privateSpaceId: @escaping (WKWebsiteDataStore) -> UUID?,
          applyFavicon: @escaping (UUID, String?, String?, URL?) -> Void) {
-        self.service = service
+        self.store = store
         self.privateSpaceId = privateSpaceId
         self.applyFavicon = applyFavicon
     }
 
-    /// The cache partition of the tab's data store: the profile id a persistent store goes by, else the
-    /// private space owning the ephemeral one. Nil for a store neither owns, whose tab gets no icon.
+    /// The tab's data store: the profile id a persistent store goes by, else the private space owning the ephemeral
+    /// one. Nil for a store neither owns, whose tab gets no icon.
     private func partition(of tab: WKWebViewTab) -> UUID? {
         let store = tab.wkWebView.configuration.websiteDataStore
         return store.identifier ?? privateSpaceId(store)
     }
 
-    /// Show a cached favicon immediately if available, expired or not. Returns the icon shown.
+    /// Shows the stored favicon of the tab's site, if any, due for a refetch or not. Returns the icon shown.
     @discardableResult
-    func applyCached(from tab: WKWebViewTab) -> FaviconService.Resolved? {
+    func applyCached(from tab: WKWebViewTab) -> LiloCore.Favicon? {
         applyCached(tabId: tab.id, url: tab.currentURL, partition: partition(of: tab))
     }
 
-    /// `applyCached` for a page of any engine: its tab, address and cache partition.
+    /// `applyCached` for a page of any engine: its tab, address and data store.
     @discardableResult
-    func applyCached(tabId: UUID, url: URL?, partition: UUID?) -> FaviconService.Resolved? {
-        guard let pageHost = url?.faviconKey, let partition,
-              let cached = service.cached(for: pageHost, partition: partition) else { return nil }
-        applyFavicon(tabId, cached.dataURL, cached.dominantColor, cached.iconURL.flatMap(URL.init(string:)))
-        service.persistCachedIfUnwritten(host: pageHost, partition: partition)
-        return cached
+    func applyCached(tabId: UUID, url: URL?, partition: UUID?) -> LiloCore.Favicon? {
+        guard let url, let partition, let store = self.store(partition),
+              let icon = store.core.favicons(of: [url.absoluteString], partition: store.partition).values.first else { return nil }
+        applyFavicon(tabId, icon.dataURL, icon.color.isEmpty ? nil : icon.color, URL(string: icon.iconURL))
+        return icon
     }
 
-    /// Seed the favicon cache from already-known favicons (restored tabs) so navigating to
-    /// these hosts doesn't re-download. Called when a space's tabs enter the runtime.
-    func warm(from tabs: [Tab], partition: UUID) {
-        for tab in tabs {
-            guard let dataURL = tab.faviconDataURL, let host = tab.url?.faviconKey else { continue }
-            service.warmIfAbsent(host: host, dataURL: dataURL, dominantColor: tab.faviconDominantColor, partition: partition)
-        }
-    }
-
-    /// Resolves the favicon from the link icons WebKit offers for the loaded page: the cached one
+    /// Resolves the favicon from the link icons WebKit offers for the loaded page: the stored one
     /// first, else the first icon that loads, smallest first among those declared big enough for the
     /// stored size, then undeclared ones (touch icons first), then smaller ones, largest first: a 512px
-    /// icon costs tens of KB for a 32px thumbnail. Concurrent loads for one host are coalesced; the
+    /// icon costs tens of KB for a 64px thumbnail. Concurrent loads for one site are coalesced; the
     /// dominant color is computed once.
     func extract(from tab: WKWebViewTab, icons: [WKWebViewTab.LinkIcon]) {
         extract(tabId: tab.id, partition: partition(of: tab), currentURL: { [weak tab] in tab?.currentURL }, icons: icons)
@@ -65,18 +66,21 @@ final class FaviconCoordinator {
     /// `extract` for a page of any engine: `currentURL` is the page's address now, nil once the page is gone.
     func extract(tabId: UUID, partition: UUID?, currentURL: @escaping () -> URL?, icons: [WKWebViewTab.LinkIcon]) {
         let shown = applyCached(tabId: tabId, url: currentURL(), partition: partition)
-        // A site can switch icons on the same host (after signing in, say): an icon the page no
-        // longer offers is refetched before its TTL runs out.
-        let offered = shown?.iconURL.map { url in icons.contains { $0.url.absoluteString == url } } ?? false
-        let key = currentURL()?.faviconKey.flatMap { host in partition.map { FaviconService.Key(partition: $0, host: host) } }
-        guard let key, (shown?.isExpired ?? true) || !offered,
+        // A site can switch icons (after signing in, say): an icon the page no longer offers is
+        // refetched before it is due.
+        let offered = shown.map { shown in icons.contains { $0.url.absoluteString == shown.iconURL } } ?? false
+        let due = shown.map { Date().timeIntervalSince1970 * 1000 - $0.checked >= Self.refetchAge } ?? true
+        let pageURL = currentURL()?.absoluteString
+        let site = pageURL.map(LiloCore.siteHost(of:)) ?? ""
+        let key = partition.flatMap { site.isEmpty ? nil : Key(partition: $0, site: site) }
+        guard let key, let pageURL, let store = self.store(key.partition), due || !offered,
               failedAt[key].map({ Date().timeIntervalSince($0) >= Self.failureRetryInterval }) ?? true,
               !icons.isEmpty else {
             icons.forEach { $0.decide(nil) }
             return
         }
 
-        let fetch: Task<FaviconService.Resolved?, Never>
+        let fetch: Task<LiloCore.Favicon?, Never>
         if let existing = inFlight[key] {
             icons.forEach { $0.decide(nil) }
             fetch = existing
@@ -91,10 +95,9 @@ final class FaviconCoordinator {
                 return a.offset < b.offset
             }.map(\.element)
             fetch = Task { @MainActor [weak self] in
-                var resolved: (dataURL: String, color: String?)?
-                var resolvedURL: URL?
+                var resolved: LiloCore.Favicon?
                 var timedOut = false
-                // WebKit may drop a load's callback: past this, the host stops waiting and moves on.
+                // WebKit may drop a load's callback: past this, the site stops waiting and moves on.
                 let deadline = ContinuousClock.now + .seconds(10)
                 for icon in ranked {
                     guard resolved == nil else { icon.decide(nil); continue }
@@ -106,14 +109,13 @@ final class FaviconCoordinator {
                     timeout.cancel()
                     if data == nil, ContinuousClock.now >= deadline { timedOut = true }
                     if let data, !data.isEmpty {
-                        resolved = await Self.resolve(data)
-                        resolvedURL = icon.url
+                        resolved = await Self.resolve(data, of: pageURL, from: icon.url, into: store)
                     }
                 }
                 guard let self else { return nil }
                 self.inFlight[key] = nil
                 guard let resolved else {
-                    // Offline or a slow link is no verdict on the host: retry on its next page load.
+                    // Offline or a slow link is no verdict on the site: retry on its next page load.
                     guard NetworkPathStatus.shared.isSatisfied, !timedOut else { return nil }
                     let now = Date()
                     self.failedAt = self.failedAt.filter { now.timeIntervalSince($0.value) < Self.failureRetryInterval }
@@ -121,32 +123,33 @@ final class FaviconCoordinator {
                     return nil
                 }
                 self.failedAt[key] = nil
-                self.service.seed(host: key.host, dataURL: resolved.dataURL, dominantColor: resolved.color, iconURL: resolvedURL?.absoluteString, partition: key.partition)
-                return FaviconService.Resolved(dataURL: resolved.dataURL, dominantColor: resolved.color, iconURL: resolvedURL?.absoluteString)
+                return resolved
             }
             inFlight[key] = fetch
         }
 
         Task { @MainActor [weak self] in
-            // The tab may have moved to another host while the icon loaded: the cache keeps it, the tab does not.
-            guard let resolved = await fetch.value, let self, currentURL()?.faviconKey == key.host,
-                  resolved.dataURL != shown?.dataURL || resolved.dominantColor != shown?.dominantColor || resolved.iconURL != shown?.iconURL else { return }
-            self.applyFavicon(tabId, resolved.dataURL, resolved.dominantColor, resolved.iconURL.flatMap(URL.init(string:)))
+            // The tab may have moved to another site while the icon loaded: the store keeps it, the tab does not.
+            guard let resolved = await fetch.value, let self, currentURL().map({ LiloCore.siteHost(of: $0.absoluteString) }) == key.site,
+                  resolved.dataURL != shown?.dataURL || resolved.color != shown?.color || resolved.iconURL != shown?.iconURL else { return }
+            self.applyFavicon(tabId, resolved.dataURL, resolved.color.isEmpty ? nil : resolved.color, URL(string: resolved.iconURL))
         }
     }
 
-    /// Decode, 32px thumbnail, PNG re-encode, base64 and dominant color run detached: ms-class for
-    /// big .ico files. Only the cache seed returns to MainActor.
-    private static func resolve(_ data: Data) async -> (dataURL: String, color: String?)? {
-        await Task.detached(priority: .utility) { () -> (String, String?)? in
+    /// Decode, 64px thumbnail, PNG re-encode, base64, dominant color and the store's write run detached: ms-class for
+    /// big .ico files.
+    private static func resolve(_ data: Data, of pageURL: String, from iconURL: URL,
+                                into store: (core: LiloCore, partition: String?)) async -> LiloCore.Favicon? {
+        await Task.detached(priority: .utility) { () -> LiloCore.Favicon? in
             guard let icon = FaviconService.encodedFavicon(data: data) else { return nil }
-            let color: String?
-            if let png = icon.png {
-                color = FaviconService.dominantColor(fromPNG: png)
+            let color = if let png = icon.png {
+                FaviconService.dominantColor(fromPNG: png)
             } else {
-                color = FaviconService.dominantColor(from: icon.dataURL)
+                FaviconService.dominantColor(from: icon.dataURL)
             }
-            return (icon.dataURL, color)
+            store.core.putFavicon(url: pageURL, partition: store.partition, dataURL: icon.dataURL, color: color, iconURL: iconURL.absoluteString)
+            return LiloCore.Favicon(dataURL: icon.dataURL, color: color ?? "", iconURL: iconURL.absoluteString,
+                                    checked: Date().timeIntervalSince1970 * 1000)
         }.value
     }
 }

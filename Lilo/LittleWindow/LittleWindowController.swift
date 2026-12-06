@@ -29,6 +29,8 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     private(set) var mode = Mode.start
     let chromeView = ChromeView(frame: .zero)
     private let bridgeRouter = BridgeRouter()
+    /// Names this window's chrome to lilo-core, which sends it each favicon once per load.
+    private let faviconWindow: Int
     private let pageContainer = NSView()
     private var observations: [NSKeyValueObservation] = []
     private(set) var isChromeReady = false
@@ -41,6 +43,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         self.spaceId = spaceId
         self.dataStore = dataStore
         self.owner = owner
+        faviconWindow = owner.context.newFaviconWindow()
         window = LittlePanel(contentRect: NSRect(origin: .zero, size: Self.startSize))
         super.init()
         window.backgroundColor = owner.frameColor(forSpace: spaceId)
@@ -78,6 +81,13 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         chromeView.onFailure = { [weak self] in self?.window.close() }
         bridgeRouter.register(handler: LittleWindowBridgeHandler(little: self))
         bridgeRouter.register(handler: makeSearchHandler(owner: owner))
+        let profileId = owner.context.spaceManager?.space(with: spaceId)?.profileId
+        let historyPageRelay = HistoryPageRelay(
+            profileContextProvider: { [context = owner.context] in profileId.flatMap { try? context.profileContexts.context(for: $0) } },
+            bridgeRouter: bridgeRouter,
+            window: faviconWindow
+        )
+        bridgeRouter.forward(HistoryPageRelay.actions, to: historyPageRelay.receive)
         bridgeRouter.handlersReady()
         observations = [
             engine.wkWebView.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.refreshTitle() } },
@@ -88,11 +98,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
 
     private func makeSearchHandler(owner: MainWindowController) -> SearchBridgeHandler {
         let context = owner.context
-        let profileId = context.spaceManager?.space(with: spaceId)?.profileId
-        let profile = { profileId.flatMap { try? context.profileContexts.context(for: $0) } }
         return SearchBridgeHandler(
-            historyStoreProvider: { profile()?.history },
-            faviconStoreProvider: { profile()?.favicons },
             bridgeRouter: bridgeRouter,
             suggestionsEnabledProvider: { context.settingsStore?.searchSuggestions ?? true },
             preconnect: { [weak self] url in self?.engine.preconnect(to: url) },
@@ -113,6 +119,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         } else {
             window.setFrame(startFrame(), display: false)
         }
+        owner?.context.forgetFavicons(window: faviconWindow)
         do {
             try chromeView.load(bootstrap: "", url: ChromeUIResources.indexURL + "?little")
         } catch {
@@ -306,6 +313,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         // Whatever still holds this controller, the chrome page ends with the window.
         chromeView.close()
         owner?.littleWindows[engine.id] = nil
+        owner?.context.forgetFavicons(window: faviconWindow)
         guard !isDetached else { return }
         isDetached = true
         if let context = owner?.context, !context.isTerminating, let url = engine.currentURL,

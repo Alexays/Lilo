@@ -142,17 +142,17 @@ enum ChromiumReader {
         }
     }
 
-    private static func favicons(dir: URL, hosts: Set<String>) throws -> [FaviconStore.Entry] {
+    private static func favicons(dir: URL, hosts: Set<String>) throws -> [ImportedFavicon] {
         try ImportFiles.withCopy(dir.appendingPathComponent("Favicons")) { db in
-            var entries: [String: FaviconStore.Entry] = [:]
+            var entries: [String: ImportedFavicon] = [:]
             let rows = try Row.fetchCursor(db, sql: """
                 SELECT m.page_url, b.image_data FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id
                 WHERE b.width <= 64 ORDER BY b.width DESC
                 """)
-            while let row = try rows.next(), entries.count < FaviconStore.maxRows {
+            while let row = try rows.next(), entries.count < ImportedFavicon.maxCount {
                 guard let host = URL(string: row["page_url"])?.host?.lowercased(), hosts.contains(host), entries[host] == nil,
                       let png: Data = row["image_data"] else { continue }
-                entries[host] = FaviconStore.Entry(host: host, dataURL: "data:image/png;base64," + png.base64EncodedString(), dominantColor: nil)
+                entries[host] = ImportedFavicon(host: host, dataURL: "data:image/png;base64," + png.base64EncodedString())
             }
             return Array(entries.values)
         }

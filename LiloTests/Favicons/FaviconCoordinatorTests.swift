@@ -4,37 +4,6 @@ import XCTest
 
 @MainActor
 final class FaviconCoordinatorTests: XCTestCase {
-    private func makeCoordinator(service: FaviconService) -> FaviconCoordinator {
-        FaviconCoordinator(service: service, privateSpaceId: { _ in nil }, applyFavicon: { _, _, _, _ in })
-    }
-
-    func testWarmSeedsCacheForTabsWithKnownFavicons() {
-        let service = FaviconService()
-        let coordinator = makeCoordinator(service: service)
-
-        var tab = Tab(url: URL(string: "https://example.com/page"), title: "Example", spaceId: UUID())
-        tab.faviconDataURL = "data:image/png;base64,AAAA"
-
-        let partition = UUID()
-        XCTAssertNil(service.cached(for: "example.com", partition: partition))
-        coordinator.warm(from: [tab], partition: partition)
-        XCTAssertNotNil(service.cached(for: "example.com", partition: partition))
-        XCTAssertNil(service.cached(for: "example.com", partition: UUID()), "another data store loads its own")
-    }
-
-    func testWarmIgnoresTabsMissingURLorFavicon() {
-        let service = FaviconService()
-        let coordinator = makeCoordinator(service: service)
-
-        var noFavicon = Tab(url: URL(string: "https://nofavicon.example"), title: "No Favicon", spaceId: UUID())
-        noFavicon.faviconDataURL = nil
-        let noURL = Tab(title: "No URL", spaceId: UUID())
-
-        let partition = UUID()
-        coordinator.warm(from: [noFavicon, noURL], partition: partition)
-        XCTAssertNil(service.cached(for: "nofavicon.example", partition: partition))
-    }
-
     func testASiteSwitchingIconsOnTheSameHostUpdatesTheTabAndItsHomeIcon() async throws {
         let browserContext = try await TemporaryBrowserContext()
         defer { browserContext.tearDown() }

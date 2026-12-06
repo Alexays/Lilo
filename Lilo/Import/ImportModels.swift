@@ -52,6 +52,15 @@ struct ImportedExtension: Sendable, Equatable, Hashable, Codable {
     var name: String
 }
 
+/// A site's icon in another browser, by its lowercased host.
+struct ImportedFavicon: Sendable, Equatable {
+    /// A reader's limit: about half of what lilo-core keeps.
+    static let maxCount = 500
+
+    var host: String
+    var dataURL: String
+}
+
 struct ImportBundle: Sendable {
     /// Bookmarks bar, imported as pinned items of the target space.
     var bookmarksBar: [ImportedBookmark] = []
@@ -70,7 +79,7 @@ struct ImportBundle: Sendable {
     var extensions: [ImportedExtension] = []
     /// Extensions pinned to Chromium's toolbar, in toolbar order.
     var pinnedExtensionIds: [String] = []
-    var favicons: [FaviconStore.Entry] = []
+    var favicons: [ImportedFavicon] = []
 }
 
 struct ImportReadResult: Sendable {

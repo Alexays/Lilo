@@ -237,9 +237,7 @@ extension MainWindowController {
         chromeStaleFaviconTabIds = []
         sentTabPatches = [:]
         sentExtensionRows = [:]
-        sentArchiveFavicons = [:]
-        searchHandler?.sentFaviconHosts = []
-        historyPageRelay?.sentFaviconHosts = []
+        context.forgetFavicons(window: faviconWindow)
         // A reloaded chrome starts with no system screen open, and reports one only when it opens.
         pageShellOpen = false
         // A reloaded chrome has lost its capture cards: nothing can open their captures any more.

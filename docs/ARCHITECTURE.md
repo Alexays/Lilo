@@ -19,7 +19,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 | `Lilo/Extensions/bridge-src/` | TypeScript source of the generated extension bridge bundles, and its tests |
 | `Lilo/Extensions/Core/` | Extension lifecycle: per-profile registry, controller delegate, tab/window adapters, manifest parsing, service-worker preparation, Chrome Web Store installer, native messaging, update checks |
 | `Lilo/Extensions/GapAPI/` | Gap API Swift handlers (bookmarks, history, downloads, notifications, sidePanel, tabGroups, sessions, topSites, etc.) |
-| `Lilo/Favicons/` | FaviconService (cache, extraction) and FaviconCoordinator (request coalescing) |
+| `Lilo/Favicons/` | FaviconService (encoding, dominant color) and FaviconCoordinator (extraction, request coalescing); icons are kept in lilo-core |
 | `Lilo/Generated/` | Generated Swift: the tab bridge schema (committed), native strings and embedded chrome UI assets (git-ignored, written by `make ui-build`) |
 | `Lilo/Import/` | Importing from other browsers (Safari, Firefox and Zen, Chromium browsers): bookmarks, open tabs and Spaces (Chromium session files, Arc's sidebar), history, cookies (Chromium cookie decryption) and extensions, and its bridge handler |
 | `Lilo/LittleWindow/` | Little windows: one page in a small panel outside every Space, opening on the command bar (its own chrome view and bridge handler), and the global hot key that opens one |
@@ -34,7 +34,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 | `Lilo/Spaces/` | Space model and manager, and a window's space create, delete, move and switch |
 | `Lilo/State/` | BrowserStateStore (in-memory source of truth), browser commands and changes, the sidebar diff sent to the interface |
 | `Lilo/Storage/` | GRDB database, migrations, the history, bookmark, session, site permission, window and zoom stores, the settings store over lilo-core, the Spotlight bookmark index, persistence coordinator |
-| `crates/` | Rust: `lilo-store` (the settings and history stores) and `lilo-core`, its C interface, which `make core-build` links with the Stitch engine into one library, `Vendor/LiloCore.xcframework` |
+| `crates/` | Rust: `lilo-store` (the settings, history, bookmark and favicon stores) and `lilo-core`, its C interface, which `make core-build` links with the Stitch engine into one library, `Vendor/LiloCore.xcframework` |
 | `Lilo/Tabs/` | SpaceTab state model, TabManager, EngineHost, folders (nested up to five levels, lockable), split layouts, the archive of idle tabs, the recent tabs switcher (`Ctrl+Tab`), tab lifecycle policies |
 | `Lilo/TabShare/` | Tab sharing: screen capture stream, H.264 encoder, session controller, the `lilo-capture://` frame scheme and the bridge handler |
 | `Lilo/Terminal/` | Terminal tabs: libghostty-vt session, Metal renderer, glyph atlas, input handling |

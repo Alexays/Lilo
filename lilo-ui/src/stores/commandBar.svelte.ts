@@ -77,7 +77,7 @@ let _closedTerminals: BridgeClosedTerminal[] = [];
 let _pendingTerminalQuery = "";
 let _terminalListsRequested = false;
 let _archivedTabs: BridgeArchivedTab[] = [];
-// Stored favicons of history and archive results, by favicon key; kept for the window's life, as native sends each once.
+// Stored favicons of history and archive results, by site; kept for the window's life, as native sends each once.
 let _storedFavicons = $state.raw<Record<string, string>>({});
 let _archivedTabsRequested = false;
 // The tab a Cmd+M picks a Space for, and the query to return to when the pick is cancelled.

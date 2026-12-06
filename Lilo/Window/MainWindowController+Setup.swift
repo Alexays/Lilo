@@ -254,17 +254,10 @@ extension MainWindowController {
         case let .space(spaceId, _, _): context.browserState.space(id: spaceId) == nil ? context.spaceManager?.space(with: spaceId) : nil
         }
         if let preloadSpace {
-            let loadsFavicons = context.lastFaviconWarmProfileId != preloadSpace.profileId
             preloadedSpaceRestoreTask = Task {
-                guard let loaded = try? await BrowserContext.StartupBackgroundWork.runBlocking({
-                    Self.loadPreloadedSpaceRestoreState(from: dbManager, space: preloadSpace, loadsFavicons: loadsFavicons)
-                }) else { return nil }
-                for entry in loaded.favicons {
-                    self.context.faviconService.warmIfAbsent(host: entry.host, dataURL: entry.dataURL, dominantColor: entry.dominantColor,
-                                                             partition: preloadSpace.profileId, persistedAt: entry.updatedAt)
-                }
-                if loadsFavicons { self.context.lastFaviconWarmProfileId = preloadSpace.profileId }
-                return loaded.state
+                try? await BrowserContext.StartupBackgroundWork.runBlocking({
+                    Self.loadPreloadedSpaceRestoreState(from: dbManager, space: preloadSpace)
+                })
             }
         }
         context.applyLifecyclePreset(settingsStore.lifecyclePreset)
@@ -304,27 +297,24 @@ extension MainWindowController {
     }
 
     /// Pre-decodes the initial space's tab tree and raw blobs on the bootstrap queue (blob unarchiving stays on main, at use; a failure
-    /// means a synchronous restore). Favicons ride along unless already cached, so the restore skips a main-actor table read.
+    /// means a synchronous restore).
     nonisolated private static func loadPreloadedSpaceRestoreState(
         from dbManager: DatabaseManager,
-        space: Space,
-        loadsFavicons: Bool
-    ) -> (state: PreloadedSpaceRestoreState?, favicons: [FaviconStore.Entry]) {
-        guard let pool = try? dbManager.pool(for: space.profileId) else { return (nil, []) }
-        let favicons = loadsFavicons ? (try? FaviconStore(dbPool: pool).all()) ?? [] : []
+        space: Space
+    ) -> PreloadedSpaceRestoreState? {
+        guard let pool = try? dbManager.pool(for: space.profileId) else { return nil }
         // An unreadable row must NOT be handled here: returning nil sends the restore through
         // loadedOrQuarantinedSpaceTabState, the one place that quarantines and surfaces it.
-        guard let tabState = try? SpaceTabStateStore(dbPool: pool).load(spaceId: space.id) else { return (nil, favicons) }
+        guard let tabState = try? SpaceTabStateStore(dbPool: pool).load(spaceId: space.id) else { return nil }
         let interactionStates = space.isPrivate
             ? [:]
             : ((try? InteractionStateStore(dbPool: pool).load(spaceId: space.id)) ?? [:])
-        let state = PreloadedSpaceRestoreState(
+        return PreloadedSpaceRestoreState(
             profileId: space.profileId,
             spaceId: space.id,
             tabState: tabState,
             interactionStates: interactionStates
         )
-        return (state, favicons)
     }
 
     /// Pure boot-time mirror of resolveInitialSpace + restorePreferredSpaceId. Divergence is safe:
@@ -429,9 +419,7 @@ extension MainWindowController {
             context.terminalActivityChanged()
         })
 
-        let searchHandler = SearchBridgeHandler(
-            historyStoreProvider: { [weak self] in self?.profileContext?.history },
-            faviconStoreProvider: { [weak self] in self?.profileContext?.favicons },
+        bridgeRouter.register(handler: SearchBridgeHandler(
             bridgeRouter: bridgeRouter,
             suggestionsEnabledProvider: { settingsStore.searchSuggestions },
             preconnect: { [weak self] url in self?.tabManager.activeEngineTab?.preconnect(to: url) },
@@ -440,16 +428,14 @@ extension MainWindowController {
                 guard let self else { return }
                 tabManager.preloadTopHit(context.hiddenSpaceLifecycle.isConstrainedPower ? nil : url)
             }
-        )
-        bridgeRouter.register(handler: searchHandler)
-        self.searchHandler = searchHandler
+        ))
 
         let historyPageRelay = HistoryPageRelay(
             profileContextProvider: { [weak self] in self?.profileContext },
-            bridgeRouter: bridgeRouter
+            bridgeRouter: bridgeRouter,
+            window: faviconWindow
         )
         bridgeRouter.forward(HistoryPageRelay.actions, to: historyPageRelay.receive)
-        self.historyPageRelay = historyPageRelay
 
         // chrome.omnibox spans both bridges: the address bar sends omniboxInput* here, and the
         // extension's suggest()/setDefaultSuggestion replies arrive via the app-wide gap relay, which
@@ -538,10 +524,6 @@ extension MainWindowController {
                     // The profile's own store: a second one on its directory would write beside it.
                     return try self.context.profileContexts.context(for: profileId).history
                 },
-                faviconStore: { [weak self] profileId in
-                    guard self != nil else { throw ImportError.malformed("window closed") }
-                    return FaviconStore(dbPool: try dbManager.pool(for: profileId))
-                },
                 setCookies: { [weak self] cookies, profileId in
                     guard self != nil else { return }
                     let store = profileManager.dataStore(for: profileId).backingStore.httpCookieStore
@@ -574,11 +556,7 @@ extension MainWindowController {
                     let message = BridgeMessage(dictionary: ["action": "setSetting", "payload": ["key": "pinnedExtensions", "value": ids.joined(separator: ",")]])
                     if let message { _ = await settingsHandler.handle(message: message) }
                 },
-                otherBookmarksTitle: { unsafe String(format: "Other Bookmarks (%@)".localized, $0) },
-                warmFavicons: { [weak self] entries in
-                    guard let self, let profileId = profileContext?.profileId else { return }
-                    entries.forEach { self.context.faviconService.warmIfAbsent(host: $0.host, dataURL: $0.dataURL, dominantColor: $0.dominantColor, partition: profileId) }
-                }
+                otherBookmarksTitle: { unsafe String(format: "Other Bookmarks (%@)".localized, $0) }
             ))
         }))
         // As in Chrome, a revoked permission stops what the origin's pages in this profile use: capture, location watches.

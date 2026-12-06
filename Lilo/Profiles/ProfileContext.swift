@@ -10,11 +10,10 @@ private let bookmarksChange = Data(#"{"bookmarks":"#.utf8)
 final class ProfileContext {
     let profileId: UUID
     let pool: DatabasePool
-    /// The profile's history and bookmarks.
+    /// The profile's history, bookmarks and favicons.
     let history: LiloCore
     private let bookmarkSpotlight: BookmarkSpotlightIndexer
     let downloads: DownloadStore
-    let favicons: FaviconStore
     let zoom = ZoomStore()
     let sitePermissions: SitePermissionStore
     let extensions: ProfileExtensionRegistry
@@ -33,7 +32,6 @@ final class ProfileContext {
         history = try LiloCore(directory: URL(filePath: pool.path).deletingLastPathComponent(), legacy: pool)
         bookmarkSpotlight = BookmarkSpotlightIndexer(core: history, profileId: profileId)
         downloads = DownloadStore(dbPool: pool, profileId: profileId)
-        favicons = FaviconStore(dbPool: pool)
         zoom.useDatabase(pool)
         sitePermissions = SitePermissionStore(dbPool: pool)
         extensionSettings = ExtensionSettingsStore(pool: pool, profileId: profileId)

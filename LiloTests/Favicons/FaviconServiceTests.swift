@@ -56,7 +56,7 @@ final class FaviconServiceTests: XCTestCase {
 
         let base64 = String(dataURL[dataURL.index(after: try XCTUnwrap(dataURL.firstIndex(of: ",")))...])
         let decoded = try XCTUnwrap(Data(base64Encoded: base64))
-        XCTAssertLessThanOrEqual(try XCTUnwrap(maxDimension(of: decoded)), 32)
+        XCTAssertEqual(try XCTUnwrap(maxDimension(of: decoded)), FaviconService.maxFaviconPixels, "the size a Retina sidebar draws")
     }
 
     func testDataURLKeepsSVGAndRejectsNonImageBytes() throws {
@@ -71,56 +71,5 @@ final class FaviconServiceTests: XCTestCase {
         let svg = Data((#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">"# + padding + "</svg>").utf8)
         let dataURL = FaviconService.encodedFavicon(data: svg)?.dataURL
         XCTAssertFalse(dataURL?.hasPrefix("data:image/svg+xml") ?? false)
-    }
-
-    func testRehydrateFillsRestoredTabsFromCacheByHost() {
-        let service = FaviconService()
-        let partition = UUID()
-        service.seed(host: "example.com", dataURL: "data:image/png;base64,QUJD", dominantColor: "#112233", partition: partition)
-        var tabs = [
-            Tab(id: UUID(), url: URL(string: "https://Example.com/page"), title: "Page"),
-            Tab(id: UUID(), url: nil, title: "Home", homeURL: URL(string: "https://example.com/home")),
-            Tab(id: UUID(), url: URL(string: "https://unknown.example/x"), title: "Unknown")
-        ]
-
-        service.rehydrateRestoredTabs(&tabs, partition: partition)
-
-        XCTAssertEqual(tabs[0].faviconDataURL, "data:image/png;base64,QUJD")
-        XCTAssertEqual(tabs[0].faviconDominantColor, "#112233")
-        XCTAssertEqual(tabs[1].homeFaviconDataURL, "data:image/png;base64,QUJD")
-        XCTAssertEqual(tabs[1].homeFaviconDominantColor, "#112233")
-        XCTAssertNil(tabs[2].faviconDataURL)
-    }
-
-    func testRehydrateKeepsEachPortOfAHostApart() {
-        let service = FaviconService()
-        let partition = UUID()
-        service.seed(host: "localhost:8080", dataURL: "data:image/png;base64,QUJD", dominantColor: nil, partition: partition)
-        var tabs = [
-            Tab(id: UUID(), url: URL(string: "http://localhost:8080/"), title: "First"),
-            Tab(id: UUID(), url: URL(string: "http://localhost:15672/"), title: "Second")
-        ]
-
-        service.rehydrateRestoredTabs(&tabs, partition: partition)
-
-        XCTAssertEqual(tabs[0].faviconDataURL, "data:image/png;base64,QUJD")
-        XCTAssertNil(tabs[1].faviconDataURL)
-    }
-
-    func testRehydrateKeepsBlobDominantColorOverCachedOne() {
-        let service = FaviconService()
-        let partition = UUID()
-        service.seed(host: "example.com", dataURL: "data:image/png;base64,QUJD", dominantColor: "#112233", partition: partition)
-        var tabs = [Tab(
-            id: UUID(),
-            url: URL(string: "https://example.com/"),
-            title: "Page",
-            faviconDominantColor: "#FF0000"
-        )]
-
-        service.rehydrateRestoredTabs(&tabs, partition: partition)
-
-        XCTAssertEqual(tabs[0].faviconDataURL, "data:image/png;base64,QUJD")
-        XCTAssertEqual(tabs[0].faviconDominantColor, "#FF0000")
     }
 }

@@ -284,7 +284,7 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(followed, ["Stitch page"])
     }
 
-    func testAStitchTabShowsItsPagesIconFromTheSharedFaviconCache() async throws {
+    func testAStitchTabShowsItsPagesIconFromTheSharedFaviconStore() async throws {
         let window = try makeWindow(stitch: true)
         for path in ["/icon", "/scripted-icon", "/"] {
             let tab = try XCTUnwrap(window.createTabStateFirst(url: url(path)))
@@ -293,8 +293,9 @@ final class StitchTabTests: XCTestCase {
             XCTAssertTrue(shown, "\(path): a declared icon, one a script adds, or the /favicon.ico fallback")
             XCTAssertNotNil(window.tabManager.tab(for: tab.id)?.faviconDominantColor)
             let space = try XCTUnwrap(window.tabManager.tab(for: tab.id)?.spaceId.flatMap { browserContext.context.spaceManager?.space(with: $0) })
-            XCTAssertNotNil(browserContext.context.faviconService.cached(for: try XCTUnwrap(url(path).faviconKey), partition: space.dataStoreId), "the shared cache")
-            browserContext.context.faviconService.clear(for: try XCTUnwrap(url(path).faviconKey), partition: space.dataStoreId)
+            let store = try XCTUnwrap(browserContext.context.faviconStore(for: space.dataStoreId))
+            XCTAssertFalse(store.core.favicons(of: [url(path).absoluteString], partition: store.partition).isEmpty, "the shared store")
+            store.core.removeFavicon(url: url(path).absoluteString, partition: store.partition)
         }
     }
 
