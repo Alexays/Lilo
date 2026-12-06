@@ -22,8 +22,8 @@ struct LiloCoreError: LocalizedError {
     let errorDescription: String?
 }
 
-/// A profile's history, kept by lilo-core in its directory. Every call is one `{"action","payload"}` JSON message,
-/// run on the caller's thread; visits are queued, so recording one never waits for a deletion's rebuild.
+/// A profile's history and bookmarks, kept by lilo-core in its directory. Every call is one `{"action","payload"}` JSON
+/// message, run on the caller's thread; visits are queued, so recording one never waits for a deletion's rebuild.
 @safe final class LiloCore: @unchecked Sendable {
     /// lilo-store's `MAX_PAGES`: what another browser's import reads at most.
     static let maxRows = 50_000
@@ -61,6 +61,9 @@ struct LiloCoreError: LocalizedError {
         guard let legacy else { return }
         do { try moveIn(legacy) } catch {
             coreLogger.error("history move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
+        do { try moveInBookmarks(legacy) } catch {
+            coreLogger.error("bookmarks move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -174,6 +177,30 @@ struct LiloCoreError: LocalizedError {
                 DROP TABLE IF EXISTS historyFts; DROP TABLE IF EXISTS historyVisit; DROP TABLE history;
                 """)
         }
+    }
+
+    /// Moves the bookmarks of a profile database from before lilo-core in, then drops their table; one holding only the
+    /// permanent folders stays untouched. lilo-core fills only a bookmark store never written, so after a failed drop the
+    /// next launch's move adds nothing and drops the table again.
+    private func moveInBookmarks(_ legacy: DatabasePool) throws {
+        let nodes = try legacy.read { db -> [[String: Any]] in
+            guard try db.tableExists("chromeBookmarks"),
+                  try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM chromeBookmarks WHERE id NOT IN ('0', '1', '2'))") == true
+            else { return [] }
+            return try Row.fetchAll(db, sql: "SELECT id, parentId, index_, url, title, dateAdded, dateGroupModified FROM chromeBookmarks")
+                .map { row in
+                    var node: [String: Any] = ["id": row["id"] as String, "title": row["title"] as String]
+                    if let parentId = row["parentId"] as String? { node["parentId"] = parentId }
+                    if let index = row["index_"] as Int? { node["index"] = index }
+                    if let url = row["url"] as String? { node["url"] = url }
+                    if let added = row["dateAdded"] as Int64? { node["dateAdded"] = added }
+                    if let modified = row["dateGroupModified"] as Int64? { node["dateGroupModified"] = modified }
+                    return node
+                }
+        }
+        guard !nodes.isEmpty else { return }
+        try handle("bookmarks.import", ["nodes": nodes])
+        try legacy.write { db in try db.execute(sql: "DROP TABLE chromeBookmarks") }
     }
 
     // MARK: - Reads

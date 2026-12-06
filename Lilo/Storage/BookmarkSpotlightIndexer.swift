@@ -1,34 +1,31 @@
 @preconcurrency @unsafe import CoreSpotlight
 import CryptoKit
 import Foundation
-import GRDB
 import os
 
-/// Mirrors a profile's bookmarks into Spotlight. Every write to the bookmark table,
-/// whichever path made it (sidebar, extensions, import), updates the profile's Spotlight items in one batch,
-/// unless their URLs and titles hash to what the domain last indexed that week.
+/// Mirrors a profile's bookmarks into Spotlight. Every bookmark change, whoever made it, updates the profile's Spotlight
+/// items in one batch, unless their URLs and titles hash to what the domain last indexed that week.
 final class BookmarkSpotlightIndexer: Sendable {
     /// Bookmark titles by URL as last sent to Spotlight in a week; nil until known or after a failed call.
     private typealias Indexed = (week: Int, titles: [String: String])
 
-    private let observation: AnyDatabaseCancellable?
+    /// Told of each bookmark change: a burst (an extension sync) coalesces into one reindex, a second later.
+    let changed: @Sendable () -> Void
     private static let queue = DispatchQueue(label: "Lilo.BookmarkSpotlightIndexer", qos: .utility)
-    private static let logger = Logger(liloCategory: "storage")
 
     static func domain(for profileId: UUID) -> String { "bookmarks.\(profileId.uuidString)" }
     private static func hashKey(for domain: String) -> String { "BookmarkSpotlightIndexer.hash.\(domain)" }
 
-    init(dbPool: DatabasePool, profileId: UUID) {
+    init(core: LiloCore, profileId: UUID) {
         // Test runs build throwaway profiles that must never reach the user's Spotlight.
         guard !ProcessInfo.isRunningUnderXCTest else {
-            observation = nil
+            changed = {}
             return
         }
         let domain = Self.domain(for: profileId)
         let scheduled = OSAllocatedUnfairLock(initialState: false)
         let indexed = OSAllocatedUnfairLock<Indexed?>(initialState: nil)
-        // A burst of commits (an import, an extension sync) coalesces into one reindex, read off the writer queue.
-        let schedule: @Sendable () -> Void = {
+        changed = {
             let alreadyScheduled = scheduled.withLock { pending in
                 defer { pending = true }
                 return pending
@@ -37,15 +34,11 @@ final class BookmarkSpotlightIndexer: Sendable {
             Self.queue.asyncAfter(deadline: .now() + 1) {
                 scheduled.withLock { $0 = false }
                 loggingPersistenceError("bookmarkSpotlight.reindex") {
-                    try dbPool.read { db in Self.reindex(db, domain: domain, indexed: indexed) }
+                    try Self.reindex(core.handle("bookmarks.urls"), domain: domain, indexed: indexed)
                 }
             }
         }
-        schedule()
-        observation = DatabaseRegionObservation(tracking: ChromeBookmarkRecord.all())
-            .start(in: dbPool, onError: { error in
-                Self.logger.error("bookmark observation failed: \(error.localizedDescription, privacy: .public)")
-            }, onChange: { _ in schedule() })
+        changed()
     }
 
     static func removeAll(profileId: UUID) {
@@ -54,22 +47,15 @@ final class BookmarkSpotlightIndexer: Sendable {
         CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [domain])
     }
 
-    /// Rebuilds the domain on the first change of a process or a week; otherwise sends Spotlight only
-    /// the bookmarks added, retitled or removed since the last call.
-    private static func reindex(_ db: Database, domain: String, indexed: OSAllocatedUnfairLock<Indexed?>) {
-        guard let records = try? ChromeBookmarkRecord.filter(Column("url") != nil)
-            .order(Column("url"), Column("title")).fetchAll(db) else { return }
+    /// Rebuilds the domain on the first change of a process or a week; otherwise sends Spotlight only the bookmarks
+    /// added, retitled or removed since the last call. `pages` is lilo-core's `[[url, title]]` of the web pages bookmarked.
+    private static func reindex(_ pages: Data, domain: String, indexed: OSAllocatedUnfairLock<Indexed?>) {
         // The week number joins the hash, so an index macOS wiped is rebuilt within a week: the
         // reindex requests of CSSearchableIndexDelegate go to an index app extension, which Lilo lacks.
         let week = Int(Date().timeIntervalSince1970 / (7 * 24 * 3600))
-        var digestInput = "\(week)\n"
-        for record in records {
-            digestInput += record.url ?? ""
-            digestInput += "\0"
-            digestInput += record.title
-            digestInput += "\n"
-        }
-        let hash = Data(SHA256.hash(data: Data(digestInput.utf8)))
+        var digestInput = Data("\(week)\n".utf8)
+        digestInput.append(pages)
+        let hash = Data(SHA256.hash(data: digestInput))
         let key = hashKey(for: domain)
         let previous = indexed.withLock { $0 }
         let unchanged = unsafe UserDefaults.lilo.data(forKey: key) == hash
@@ -78,9 +64,8 @@ final class BookmarkSpotlightIndexer: Sendable {
             return
         }
         var titles: [String: String] = [:]
-        for record in records {
-            guard let string = record.url, let url = URL(string: string), url.scheme == "http" || url.scheme == "https" else { continue }
-            titles[string] = record.title
+        for page in (try? JSONSerialization.jsonObject(with: pages) as? [[String]]) ?? [] where page.count == 2 {
+            titles[page[0]] = page[1]
         }
         indexed.withLock { [titles] in $0 = (week, titles) }
         guard !unchanged else {

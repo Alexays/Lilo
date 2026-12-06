@@ -53,6 +53,19 @@ final class GapRouterStoreProviderTests: XCTestCase {
         return try XCTUnwrap(profile.extensions.loadedExtensions.first?.id)
     }
 
+    /// The titles of the bookmarks bar's children.
+    private func bookmarkTitles(in profile: ProfileContext) throws -> [String] {
+        let reply = try profile.history.handle("bookmarks.getChildren", ["id": "1"])
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [[String: Any]]).compactMap { $0["title"] as? String }
+    }
+
+    /// Adds a bookmark to the bar and returns its id.
+    @discardableResult
+    private func createBookmark(in profile: ProfileContext, title: String, url: String) throws -> String {
+        let reply = try profile.history.handle("bookmarks.create", ["parentId": "1", "title": title, "url": url])
+        return try XCTUnwrap((JSONSerialization.jsonObject(with: reply) as? [String: Any])?["id"] as? String)
+    }
+
     func testPageCallReachesItsChannelProfile() async throws {
         let router = factory.gapRouter
         let extensionId = try await loadExtension(into: profileB)
@@ -64,8 +77,8 @@ final class GapRouterStoreProviderTests: XCTestCase {
 
         XCTAssertNil(error)
         XCTAssertNotNil(result)
-        XCTAssertEqual(try profileB.bookmarks.getChildren(parentId: "1").count, 1)
-        XCTAssertEqual(try profileA.bookmarks.getChildren(parentId: "1").count, 0)
+        XCTAssertEqual(try bookmarkTitles(in: profileB).count, 1)
+        XCTAssertEqual(try bookmarkTitles(in: profileA).count, 0)
     }
 
     func testWorkerCallReachesItsChannelProfile() async throws {
@@ -102,8 +115,8 @@ final class GapRouterStoreProviderTests: XCTestCase {
     func testBookmarksTreeIsNestedInIndexOrder() async throws {
         let router = factory.gapRouter
         let extensionId = try await loadExtension(into: profileB)
-        _ = try profileB.bookmarks.create(parentId: "1", title: "a", url: "https://a.test")
-        _ = try profileB.bookmarks.create(parentId: "1", title: "b", url: "https://b.test")
+        try createBookmark(in: profileB, title: "a", url: "https://a.test")
+        try createBookmark(in: profileB, title: "b", url: "https://b.test")
 
         let (tree, _) = await router.route(namespace: "bookmarks", method: "getTree", params: [:], extensionId: extensionId, fromWorker: false, registry: profileB.extensions)
         let (subTree, _) = await router.route(namespace: "bookmarks", method: "getSubTree", params: ["id": "1"], extensionId: extensionId, fromWorker: false, registry: profileB.extensions)
@@ -145,7 +158,7 @@ final class GapRouterStoreProviderTests: XCTestCase {
         let titles = (0..<20).map(String.init)
         let listedTitles = await listed.value
         XCTAssertEqual(listedTitles, titles)
-        XCTAssertEqual(try profileB.bookmarks.getChildren(parentId: "1").map(\.title), titles)
+        XCTAssertEqual(try bookmarkTitles(in: profileB), titles)
     }
 
     func testHistorySearchDefaultsToTheLastDay() async throws {
@@ -164,15 +177,15 @@ final class GapRouterStoreProviderTests: XCTestCase {
 
     func testBookmarkMoveToANegativeIndexIsRejected() async throws {
         let extensionId = try await loadExtension(into: profileB)
-        let a = try profileB.bookmarks.create(parentId: "1", title: "a", url: "https://a.test")
+        let a = try createBookmark(in: profileB, title: "a", url: "https://a.test")
 
         let (_, error) = await factory.gapRouter.route(
-            namespace: "bookmarks", method: "move", params: ["id": a.id, "parentId": "2", "index": -1],
+            namespace: "bookmarks", method: "move", params: ["id": a, "parentId": "2", "index": -1],
             extensionId: extensionId, fromWorker: false, registry: profileB.extensions
         )
 
         XCTAssertEqual(error?.hasSuffix("Value must be at least 0."), true)
-        XCTAssertEqual(try profileB.bookmarks.get(id: a.id)?.parentId, "1")
+        XCTAssertEqual(try bookmarkTitles(in: profileB), ["a"])
     }
 
     func testCallWithoutTheManifestPermissionIsRejected() async throws {
@@ -210,8 +223,8 @@ final class GapRouterStoreProviderTests: XCTestCase {
         )
 
         XCTAssertNotNil(error)
-        XCTAssertEqual(try profileA.bookmarks.getChildren(parentId: "1").count, 0)
-        XCTAssertEqual(try profileB.bookmarks.getChildren(parentId: "1").count, 0)
+        XCTAssertEqual(try bookmarkTitles(in: profileA).count, 0)
+        XCTAssertEqual(try bookmarkTitles(in: profileB).count, 0)
     }
 
     func testOnlyTheWorkerReportTurnsOnGapEventFiltering() async throws {
@@ -281,7 +294,7 @@ final class GapRouterStoreProviderTests: XCTestCase {
         registry.emitGapEvent("bookmarks", "onCreated", args: ["9", ["id": "9", "title": "ping"]], requiredPermission: "bookmarks")
 
         let answered = await pollUntil(timeout: 10) {
-            (try? self.profileA.bookmarks.getChildren(parentId: "1").contains { $0.title == "pong" }) == true
+            (try? self.bookmarkTitles(in: self.profileA).contains("pong")) == true
         }
         XCTAssertTrue(answered, "the woken worker received the event and its call reached the profile")
         XCTAssertTrue(registry.gapEvents.isConnected(extensionId))
@@ -314,7 +327,7 @@ final class GapRouterStoreProviderTests: XCTestCase {
         }
         let answered = { (index: Int) in
             await pollUntil(timeout: 10) {
-                (try? self.profileA.bookmarks.getChildren(parentId: "1").contains { $0.title == "pong-\(index)" }) == true
+                (try? self.bookmarkTitles(in: self.profileA).contains("pong-\(index)")) == true
             }
         }
 

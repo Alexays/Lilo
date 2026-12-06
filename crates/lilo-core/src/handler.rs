@@ -1,11 +1,14 @@
 //! A profile's stores behind one entry point: a `{"action","payload"}` JSON message in, a JSON reply out, read in place
-//! with no copy of its strings. Each action that changes history also tells the change callback, after the lock.
+//! with no copy of its strings. Each action that changes a store also tells the change callback, after the lock.
+
+mod bookmarks;
 
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use lilo_store::bookmarks::Bookmarks;
 use lilo_store::history::{DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start};
 use stitch_sdk::json::{self, Value};
 
@@ -18,6 +21,7 @@ type Changed = dyn Fn(&[u8]) + Send + Sync;
 
 pub struct Core {
     history: Mutex<History>,
+    bookmarks: Mutex<Bookmarks>,
     changed: Box<Changed>,
 }
 
@@ -196,6 +200,7 @@ impl Core {
     pub fn open(dir: &Path, changed: impl Fn(&[u8]) + Send + Sync + 'static) -> io::Result<Self> {
         Ok(Self {
             history: Mutex::new(History::open(dir)?),
+            bookmarks: Mutex::new(Bookmarks::open(dir, now_ms())?),
             changed: Box::new(changed),
         })
     }
@@ -208,10 +213,21 @@ impl Core {
             Ok(message) => {
                 let action = text(&message, "action").unwrap_or_default();
                 let payload = message.get("payload").unwrap_or(&Value::Null);
-                let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
-                let result = run(&mut history, action, payload, &mut out, &mut changed);
-                drop(history);
-                result
+                if action.starts_with("bookmarks.") {
+                    let mut bookmarks = self
+                        .bookmarks
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    let result =
+                        bookmarks::run(&mut bookmarks, action, payload, &mut out, &mut changed);
+                    drop(bookmarks);
+                    result
+                } else {
+                    let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+                    let result = run(&mut history, action, payload, &mut out, &mut changed);
+                    drop(history);
+                    result
+                }
             }
             Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
         };

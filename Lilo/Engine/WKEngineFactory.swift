@@ -307,7 +307,7 @@ final class WKEngineFactory {
 
         // Gap APIs: WK does not implement these. The router hands each handler the caller's own
         // registry, and stores are resolved from it, so every call reaches its extension's profile.
-        router.register(handler: BookmarksBridgeHandler(storeProvider: { [weak self] in self?.profileContext(for: $0)?.bookmarks }))
+        router.register(handler: BookmarksBridgeHandler(storeProvider: { [weak self] in self?.profileContext(for: $0)?.history }))
         router.register(handler: HistoryBridgeHandler(storeProvider: { [weak self] in self?.profileContext(for: $0)?.history }))
         router.register(handler: IdleBridgeHandler(registriesProvider: allRegistries))
         router.register(handler: IdentityBridgeHandler())

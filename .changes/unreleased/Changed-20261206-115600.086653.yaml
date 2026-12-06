@@ -1,0 +1,3 @@
+kind: Changed
+body: 'Extensions that use bookmarks run on a new bookmark store that behaves as Chrome does: moves, new bookmarks, search and errors. The bookmarks extensions already saved move to it at the first launch and get new ids, numbers as in Chrome, once: an extension that kept a bookmark id must look it up again.'
+time: 2026-12-06T11:56:00.086653+01:00

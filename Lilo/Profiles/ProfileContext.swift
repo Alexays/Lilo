@@ -2,13 +2,16 @@ import Foundation
 import GRDB
 import WebKit
 
+/// How lilo-core starts a bookmark change, which fires a chrome.bookmarks event.
+private let bookmarksChange = Data(#"{"bookmarks":"#.utf8)
+
 /// Everything Lilo keeps per profile: its database and the stores and extension registry built on it.
 @MainActor
 final class ProfileContext {
     let profileId: UUID
     let pool: DatabasePool
+    /// The profile's history and bookmarks.
     let history: LiloCore
-    let bookmarks: BookmarkStore
     private let bookmarkSpotlight: BookmarkSpotlightIndexer
     let downloads: DownloadStore
     let favicons: FaviconStore
@@ -26,10 +29,9 @@ final class ProfileContext {
     ) throws {
         self.profileId = profileId
         pool = try dbManager.pool(for: profileId)
-        // Beside the profile database, whose history tables its first open moves in.
+        // Beside the profile database, whose history and bookmark tables its first open moves in.
         history = try LiloCore(directory: URL(filePath: pool.path).deletingLastPathComponent(), legacy: pool)
-        bookmarks = BookmarkStore(dbPool: pool)
-        bookmarkSpotlight = BookmarkSpotlightIndexer(dbPool: pool, profileId: profileId)
+        bookmarkSpotlight = BookmarkSpotlightIndexer(core: history, profileId: profileId)
         downloads = DownloadStore(dbPool: pool, profileId: profileId)
         favicons = FaviconStore(dbPool: pool)
         zoom.useDatabase(pool)
@@ -43,7 +45,15 @@ final class ProfileContext {
             pageBridges: pageBridges,
             extensionsBaseDirectory: URL(fileURLWithPath: dbManager.appSupportDirectory)
         )
-        history.onChange = { [weak registry = extensions, profileId] change in
+        // Weak: the indexer holds the store, which holds this closure.
+        history.onChange = { [weak registry = extensions, weak spotlight = bookmarkSpotlight, profileId] change in
+            if change.starts(with: bookmarksChange) {
+                spotlight?.changed()
+                Task { @MainActor in
+                    if let registry { BookmarksBridgeHandler.emit(change, to: registry) }
+                }
+                return
+            }
             Task { @MainActor in
                 if let registry { HistoryBridgeHandler.emit(change, to: registry) }
                 NotificationCenter.default.post(name: .historyChanged, object: profileId)

@@ -156,4 +156,41 @@ final class LiloCoreTests: XCTestCase {
         moved = try legacy.history()
         XCTAssertEqual(try moved?.entry(forURL: "https://example.com/moved")?.visitCount, 7, "a second open moves nothing again")
     }
+
+    /// An open moves the database's bookmarks in, in their order, a parent cycle to Other bookmarks, then drops the table;
+    /// a failed drop leaves it for the next open, which adds no bookmark twice.
+    func testTheMoveDropsTheDatabaseBookmarksOnlyOnceTheStoreHoldsThem() throws {
+        let legacy = try TemporaryProfileDatabase()
+        addTeardownBlock { legacy.tearDown() }
+        var moved: LiloCore? = try legacy.history()
+        moved = nil
+        XCTAssertTrue(try legacy.pool.read { try $0.tableExists("chromeBookmarks") }, "the permanent folders alone stay untouched")
+        try legacy.pool.write { db in
+            try db.execute(sql: """
+                INSERT INTO chromeBookmarks (id, parentId, index_, url, title, dateAdded) VALUES
+                    ('folder', '1', 3, NULL, 'Folder', 1), ('b', 'folder', 2, 'https://example.com/b', 'B', 2),
+                    ('a', 'folder', 0, 'https://example.com/a', 'A', 3),
+                    ('c1', 'c2', 0, NULL, 'C1', 4), ('c2', 'c1', 0, NULL, 'C2', 5)
+                """)
+        }
+        let titles = { (core: LiloCore?, parent: String) throws -> [String] in
+            let reply = try XCTUnwrap(core?.handle("bookmarks.getChildren", ["id": parent]))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [[String: Any]]).compactMap { $0["title"] as? String }
+        }
+        var readOnly = Configuration()
+        readOnly.readonly = true
+        let unwritable = try DatabasePool(path: legacy.pool.path, configuration: readOnly)
+        moved = try LiloCore(directory: URL(filePath: legacy.pool.path + ".history"), legacy: unwritable)
+        try unwritable.close()
+        XCTAssertEqual(try titles(moved, "1"), ["Folder"])
+        XCTAssertTrue(try legacy.pool.read { try $0.tableExists("chromeBookmarks") }, "a failed drop keeps the rows for the next open")
+        moved = nil
+
+        moved = try legacy.history()
+        XCTAssertEqual(try titles(moved, "1"), ["Folder"], "moving again adds no bookmark twice")
+        XCTAssertEqual(try titles(moved, "3"), ["A", "B"])
+        XCTAssertEqual(try titles(moved, "2"), ["C1"], "a cycle breaks at its first node, under Other bookmarks")
+        XCTAssertEqual(try titles(moved, "6"), ["C2"])
+        XCTAssertFalse(try legacy.pool.read { try $0.tableExists("chromeBookmarks") })
+    }
 }
