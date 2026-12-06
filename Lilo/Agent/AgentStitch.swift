@@ -621,7 +621,7 @@ enum AgentStitch {
             try await mouse(stitch, "mouseMoved", point, modifiers: modifiers)
             reply = "Hovered \(await hitAt(point, stitch))at \(shown(point, zoom))"
         case "type":
-            for character in text { typeKey(view, String(character), modifiers: []) }
+            for character in text { try await typeKey(stitch, String(character)) }
             reply = "Typed"
         case "insert_text":
             _ = try await stitch.call("Input.insertText", ["text": text])
@@ -631,7 +631,7 @@ enum AgentStitch {
             for _ in 0..<Int(min(max(AgentInteractionTools.number(arguments["repeat"]) ?? 1, 1), 100)) {
                 for token in text.split(separator: " ") {
                     guard let press = AgentInput.parseChord(String(token)) else { throw AgentToolError("Unknown key: \(token)") }
-                    pressKey(view, press)
+                    try await pressKey(stitch, press)
                 }
             }
             reply = "Pressed \(text)"
@@ -755,76 +755,66 @@ enum AgentStitch {
 
     // MARK: Input, as the user's: trusted, with their activation
 
-    /// A mouse event at `point` in CSS pixels of the viewport, answered once the page handled it. The protocol's modifier
-    /// bits are Alt, Control, Meta and Shift, low to high.
+    /// The protocol's modifier bits: Alt, Control, Meta and Shift, low to high.
+    private static func protocolModifiers(_ modifiers: NSEvent.ModifierFlags) -> Int {
+        [NSEvent.ModifierFlags.option, .control, .command, .shift].enumerated().reduce(0) { bits, flag in
+            modifiers.contains(flag.element) ? bits | 1 << flag.offset : bits
+        }
+    }
+
+    /// A mouse event at `point` in CSS pixels of the viewport, answered once the page handled it.
     private static func mouse(
         _ stitch: AgentStitchSession, _ type: String, _ point: CGPoint, button: String = "none", buttons: Int = 0, clicks: Int = 0,
         modifiers: NSEvent.ModifierFlags, delta: (x: CGFloat, y: CGFloat) = (0, 0)
     ) async throws {
         _ = try await stitch.call("Input.dispatchMouseEvent", [
             "type": type, "x": point.x, "y": point.y, "button": button, "buttons": buttons, "clickCount": clicks,
-            "modifiers": [NSEvent.ModifierFlags.option, .control, .command, .shift].enumerated().reduce(0) { bits, flag in
-                modifiers.contains(flag.element) ? bits | 1 << flag.offset : bits
-            },
+            "modifiers": protocolModifiers(modifiers),
             "deltaX": delta.x, "deltaY": delta.y
         ])
     }
 
-    private static func send(_ view: StitchTabView, _ input: StitchInput, key: String = "", code: String = "", commands: String = "", text: String = "") {
-        do { try unsafe view.page?.input(input, key: key, code: code, commands: commands, text: text) } catch {}
-    }
-
     /// The editor commands macOS's key bindings give the keys that type nothing, by key code, as the page's key down
-    /// carries them from a real key.
+    /// carries them from a real key. Home, End and the Page keys alone scroll by their own default action.
     private static let commands: [UInt16: (plain: String, shift: String)] = [
         51: ("deleteBackward", "deleteBackward"), 117: ("deleteForward", "deleteForward"), 53: ("cancelOperation", "cancelOperation"),
         123: ("moveLeft", "moveLeftAndModifySelection"), 124: ("moveRight", "moveRightAndModifySelection"),
         125: ("moveDown", "moveDownAndModifySelection"), 126: ("moveUp", "moveUpAndModifySelection"),
-        115: ("scrollToBeginningOfDocument", "moveToBeginningOfDocumentAndModifySelection"),
-        119: ("scrollToEndOfDocument", "moveToEndOfDocumentAndModifySelection"), 116: ("scrollPageUp", "pageUpAndModifySelection"),
-        121: ("scrollPageDown", "pageDownAndModifySelection")
+        115: ("", "moveToBeginningOfDocumentAndModifySelection"), 119: ("", "moveToEndOfDocumentAndModifySelection"),
+        116: ("", "pageUpAndModifySelection"), 121: ("", "pageDownAndModifySelection")
     ]
 
     /// The Edit menu's commands a Command key chord runs, as the menu's key equivalents do.
-    private static let editCommands: [String: UInt32] = [
-        "a": STITCH_EDIT_COMMAND_SELECT_ALL, "c": STITCH_EDIT_COMMAND_COPY, "x": STITCH_EDIT_COMMAND_CUT, "v": STITCH_EDIT_COMMAND_PASTE,
-        "z": STITCH_EDIT_COMMAND_UNDO, "shift+z": STITCH_EDIT_COMMAND_REDO
-    ]
+    private static let editCommands = ["a": "selectAll", "c": "copy", "x": "cut", "v": "paste", "z": "undo", "shift+z": "redo"]
 
-    private static func pressKey(_ view: StitchTabView, _ press: AgentInput.KeyPress) {
+    /// A key down then up, answered once the page handled each: a key that types gives its text with its key down.
+    private static func pressKey(_ stitch: AgentStitchSession, _ press: AgentInput.KeyPress) async throws {
         let modifiers = press.modifiers
+        let types = !modifiers.contains(.command) && !modifiers.contains(.control) && StitchInputMap.keyNames[press.keyCode] == nil
         let shortcut = modifiers.subtracting(.shift) == .command
             ? editCommands[modifiers.contains(.shift) ? "shift+" + press.ignoringModifiers : press.ignoringModifiers] : nil
-        let types = !modifiers.contains(.command) && !modifiers.contains(.control) && StitchInputMap.keyNames[press.keyCode] == nil
-        let key = StitchInputMap.keyNames[press.keyCode] ?? (types ? press.characters : press.ignoringModifiers)
-        let code = StitchInputMap.codes[press.keyCode] ?? ""
-        let bits = StitchInputMap.modifiers(modifiers).rawValue
-        let command = commands[press.keyCode].map { modifiers.contains(.shift) ? $0.shift : $0.plain } ?? ""
-        var down = unsafe StitchInput()
-        unsafe (down.kind, down.time_ns, down.modifiers) = (STITCH_INPUT_KIND_KEY_DOWN, StitchPageRef.now, bits)
-        unsafe send(view, down, key: key, code: code, commands: command)
-        if types {
-            var typed = unsafe StitchInput()
-            unsafe (typed.kind, typed.time_ns, typed.modifiers) = (STITCH_INPUT_KIND_TEXT, StitchPageRef.now, bits)
-            unsafe send(view, typed, text: press.characters)
-        }
-        if let shortcut {
-            var edit = unsafe StitchInput()
-            unsafe (edit.kind, edit.time_ns, edit.command) = (STITCH_INPUT_KIND_EDIT, StitchPageRef.now, shortcut)
-            unsafe send(view, edit)
-        }
-        var up = unsafe StitchInput()
-        unsafe (up.kind, up.time_ns, up.modifiers) = (STITCH_INPUT_KIND_KEY_UP, StitchPageRef.now, bits)
-        unsafe send(view, up, key: key, code: code)
+        let command = shortcut ?? commands[press.keyCode].map { modifiers.contains(.shift) ? $0.shift : $0.plain } ?? ""
+        var params: [String: Any] = [
+            "key": StitchInputMap.keyNames[press.keyCode] ?? (types ? press.characters : press.ignoringModifiers),
+            "code": StitchInputMap.codes[press.keyCode] ?? "",
+            "modifiers": protocolModifiers(modifiers)
+        ]
+        params["type"] = "keyUp"
+        let up = params
+        params["type"] = types ? "keyDown" : "rawKeyDown"
+        if types { params["text"] = press.characters }
+        if !command.isEmpty { params["commands"] = [command] }
+        _ = try await stitch.call("Input.dispatchKeyEvent", params)
+        _ = try await stitch.call("Input.dispatchKeyEvent", up)
     }
 
     /// A character typed as a key press: a line break presses Return.
-    private static func typeKey(_ view: StitchTabView, _ character: String, modifiers: NSEvent.ModifierFlags) {
+    private static func typeKey(_ stitch: AgentStitchSession, _ character: String) async throws {
         if character == "\n" || character == "\r" {
-            if let press = AgentInput.parseChord("Return") { pressKey(view, press) }
+            if let press = AgentInput.parseChord("Return") { try await pressKey(stitch, press) }
             return
         }
         let keyCode = AgentInput.keyCode(character.lowercased())
-        pressKey(view, AgentInput.KeyPress(characters: character, ignoringModifiers: character.lowercased(), keyCode: keyCode, modifiers: modifiers))
+        try await pressKey(stitch, AgentInput.KeyPress(characters: character, ignoringModifiers: character.lowercased(), keyCode: keyCode, modifiers: []))
     }
 }

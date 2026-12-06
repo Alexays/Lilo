@@ -73,6 +73,11 @@ final class AgentStitchTests: AgentToolTestCase {
         _ = await client.callTool("computer", ["tabId": tab, "action": "key", "text": "Backspace"])
         let value = await client.callTool("javascript_tool", ["tabId": tab, "action": "javascript_exec", "text": "document.querySelector('input').value"])
         XCTAssertEqual(value.text, "\"h\"")
+        // A Command chord runs its Edit menu command through the key's own commands.
+        _ = await client.callTool("computer", ["tabId": tab, "action": "key", "text": "cmd+a"])
+        _ = await client.callTool("computer", ["tabId": tab, "action": "type", "text": "ok"])
+        let replaced = await client.callTool("javascript_tool", ["tabId": tab, "action": "javascript_exec", "text": "document.querySelector('input').value"])
+        XCTAssertEqual(replaced.text, "\"ok\"")
 
         // An input call answers once the page handled it: the wheel has scrolled by then.
         let scrolled = await client.callTool("computer", ["tabId": tab, "action": "scroll", "coordinate": [100, 100]])
