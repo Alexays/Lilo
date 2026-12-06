@@ -31,6 +31,7 @@ final class TestRunCleanup: NSObject, XCTestObservation {
         // exception: it needs its window on screen.
         if ProcessInfo.processInfo.environment["LILO_RELEASE_MEDIA_PLANS"] == nil {
             Self.keepWindowsTransparent()
+            Self.keepMenusFromTracking()
             NotificationCenter.default.addObserver(forName: NSApplication.didUpdateNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated {
                     for window in NSApp.windows where !window.collectionBehavior.contains(.transient) || !window.ignoresMouseEvents {
@@ -85,10 +86,28 @@ final class TestRunCleanup: NSObject, XCTestObservation {
         let originalInitialize = unsafe unsafeBitCast(method_getImplementation(initialize), to: Initialize.self)
         let created: @convention(block) (AnyObject, NSRect, UInt, UInt, Bool) -> AnyObject? = { window, rect, style, backing, deferred in
             let made = originalInitialize(window, #selector(NSWindow.init(contentRect:styleMask:backing:defer:)), rect, style, backing, deferred)
-            if let made { originalSetAlpha(made, #selector(setter: NSWindow.alphaValue), 0) }
+            if let made = made as? NSWindow {
+                originalSetAlpha(made, #selector(setter: NSWindow.alphaValue), 0)
+                made.ignoresMouseEvents = true
+            }
             return made
         }
         method_setImplementation(initialize, imp_implementationWithBlock(created))
+    }
+
+    /// A popped-up menu tracks the system's mouse and keyboard until it closes, whichever app is in front: the test host
+    /// never tracks one. It enables the items as tracking would and posts the tracking notifications, so a test still gets
+    /// the menu it would have shown.
+    private static func keepMenusFromTracking() {
+        let selector = #selector(NSMenu.popUp(positioning:at:in:))
+        guard let popUp = class_getInstanceMethod(NSMenu.self, selector) else { return }
+        let untracked: @convention(block) (NSMenu, NSMenuItem?, NSPoint, NSView?) -> Bool = { menu, _, _, _ in
+            menu.update()
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: menu)
+            NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: menu)
+            return false
+        }
+        method_setImplementation(popUp, imp_implementationWithBlock(untracked))
     }
 
     /// Sends SIGKILL to every process `shouldEnd` picks from its pid, its responsible process's pid and its executable path.
