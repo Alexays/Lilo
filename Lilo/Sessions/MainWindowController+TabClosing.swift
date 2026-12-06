@@ -170,6 +170,7 @@ extension MainWindowController {
         // and comes back through tabDidRequestClose when the user leaves.
         if askingPage, let engine = tabManager.engineTab(for: id), !engine.pageRequestedClose, !engine.tryClose() { return }
         if context.mediaTabIds.remove(id) != nil || context.callTabIds.remove(id) != nil { context.mediaActivityChanged() }
+        responsiveDesign.forget(tabId: id)
         pagePopups.values.filter { $0.openerTabId == id }.forEach { $0.close() }
         sidePanel.tabWillClose(id)
         // Detach the out-of-space surfaces first: they can host a tab from another space (the pip

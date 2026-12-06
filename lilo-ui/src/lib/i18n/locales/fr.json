@@ -2562,7 +2562,8 @@
 		"Hide Pages": "Masquer les pages",
 		"Close Conversation": "Fermer la conversation",
 		"Pasted image": "Image collée",
-		"Copied Lilo's entry": "Entrée de Lilo copiée"
+		"Copied Lilo's entry": "Entrée de Lilo copiée",
+		"Enter Responsive Design Mode": "Activer le mode responsive design"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3017,5 +3018,16 @@
 				}
 			}
 		}
+	},
+	"responsiveDesign": {
+		"preset": "Appareil prédéfini",
+		"customSize": "Taille personnalisée",
+		"width": "Largeur en points",
+		"height": "Hauteur en points",
+		"rotate": "Faire pivoter la fenêtre d'affichage",
+		"pixelRatio": "Résolution de l'écran",
+		"dprDefault": "Auto",
+		"mobileUserAgent": "Agent utilisateur mobile",
+		"close": "Quitter le mode responsive design"
 	}
 }
