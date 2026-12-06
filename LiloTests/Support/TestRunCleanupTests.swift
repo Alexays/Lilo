@@ -8,11 +8,17 @@ final class TestRunCleanupTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
+        XCTAssertEqual(window.alphaValue, 0, "transparent before it is ever shown")
+        window.alphaValue = 1
+        XCTAssertEqual(window.alphaValue, 0)
         window.orderFront(nil)
         let hidden = await pollUntil(timeout: 5) { window.collectionBehavior.isSuperset(of: [.transient, .ignoresCycle]) }
         XCTAssertTrue(hidden, "\(window.collectionBehavior)")
         XCTAssertEqual(window.alphaValue, 0)
         XCTAssertTrue(window.ignoresMouseEvents)
+        let onScreen = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false, screen: NSScreen.main)
+        onScreen.isReleasedWhenClosed = false
+        XCTAssertEqual(onScreen.alphaValue, 0, "every initializer makes it transparent")
     }
 
     /// A run ending while another goes on must leave the other's stores alone: they are open in its

@@ -30,12 +30,12 @@ final class TestRunCleanup: NSObject, XCTestObservation {
         // hundreds of them. They still lay out, draw and take the events tests send. A release media capture is the
         // exception: it needs its window on screen.
         if ProcessInfo.processInfo.environment["LILO_RELEASE_MEDIA_PLANS"] == nil {
+            Self.keepWindowsTransparent()
             NotificationCenter.default.addObserver(forName: NSApplication.didUpdateNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated {
-                    for window in NSApp.windows where !window.collectionBehavior.contains(.transient) {
+                    for window in NSApp.windows where !window.collectionBehavior.contains(.transient) || !window.ignoresMouseEvents {
                         window.collectionBehavior.subtract([.managed, .stationary, .canJoinAllSpaces, .moveToActiveSpace])
                         window.collectionBehavior.formUnion([.transient, .ignoresCycle])
-                        window.alphaValue = 0
                         window.ignoresMouseEvents = true
                     }
                 }
@@ -67,6 +67,28 @@ final class TestRunCleanup: NSObject, XCTestObservation {
         for folder in Self.leftByEndedHosts(in: temporary, prefix: "LiloTests-") {
             try? FileManager.default.removeItem(at: temporary.appendingPathComponent(folder))
         }
+    }
+
+    /// Every window is transparent from its creation and stays so whatever alpha the tested code gives it: one shown
+    /// before the run loop turns never flashes on the user's screen. Nothing in the app reads a window's alpha back.
+    private static func keepWindowsTransparent() {
+        guard let setAlpha = class_getInstanceMethod(NSWindow.self, #selector(setter: NSWindow.alphaValue)),
+              let initialize = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.init(contentRect:styleMask:backing:defer:)))
+        else { return }
+        typealias SetAlpha = @convention(c) (AnyObject, Selector, CGFloat) -> Void
+        let originalSetAlpha = unsafe unsafeBitCast(method_getImplementation(setAlpha), to: SetAlpha.self)
+        let transparent: @convention(block) (AnyObject, CGFloat) -> Void = { window, _ in
+            originalSetAlpha(window, #selector(setter: NSWindow.alphaValue), 0)
+        }
+        method_setImplementation(setAlpha, imp_implementationWithBlock(transparent))
+        typealias Initialize = @convention(c) (AnyObject, Selector, NSRect, UInt, UInt, Bool) -> AnyObject?
+        let originalInitialize = unsafe unsafeBitCast(method_getImplementation(initialize), to: Initialize.self)
+        let created: @convention(block) (AnyObject, NSRect, UInt, UInt, Bool) -> AnyObject? = { window, rect, style, backing, deferred in
+            let made = originalInitialize(window, #selector(NSWindow.init(contentRect:styleMask:backing:defer:)), rect, style, backing, deferred)
+            if let made { originalSetAlpha(made, #selector(setter: NSWindow.alphaValue), 0) }
+            return made
+        }
+        method_setImplementation(initialize, imp_implementationWithBlock(created))
     }
 
     /// Sends SIGKILL to every process `shouldEnd` picks from its pid, its responsible process's pid and its executable path.
