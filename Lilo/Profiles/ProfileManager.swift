@@ -120,12 +120,11 @@ final class ProfileManager {
         let profile = profiles[index]
         let heir = successor == id ? nil : successor.flatMap(profileIndex(id:))
         guard !profile.isDefault || heir != nil else { throw ProfileManagerError.defaultProfileDeletionForbidden }
+        guard delegate?.spaceManager?.spaces(for: id).contains(where: { !$0.isPrivate }) != true else {
+            throw ProfileManagerError.profileHasSpaces
+        }
         // The id column stores uuidString: deleteOne(id:) would match a UUID blob, find nothing and let the profile resurrect at next launch.
-        // Checked inside the write, which waits for queued space writes (a move to another profile among them).
         try dbManager.globalPool.write { db in
-            guard try Space.filter(Space.Columns.profileId == id.uuidString).fetchCount(db) == 0 else {
-                throw ProfileManagerError.profileHasSpaces
-            }
             let deletedCount = try Profile
                 .filter(Column("id") == profile.id.uuidString)
                 .deleteAll(db)

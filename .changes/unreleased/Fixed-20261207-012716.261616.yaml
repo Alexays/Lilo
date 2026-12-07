@@ -1,0 +1,3 @@
+kind: Fixed
+body: Each window reopens after a restart with the space and the tab it showed, even when two windows show the same space
+time: 2026-12-07T01:27:16.261616+01:00

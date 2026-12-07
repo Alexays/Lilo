@@ -34,6 +34,8 @@ final class LegacyProfileMigrationTests: XCTestCase {
         XCTAssertTrue(first.dump.contains { $0.hasPrefix("history rows [\"") })
         XCTAssertEqual(first.settings, fixture.settings)
         XCTAssertEqual(first.windows, fixture.windows)
+        XCTAssertEqual(first.spaces, fixture.spaces.map(\.name))
+        XCTAssertEqual(first.globalTablesLeft, [], "the spaces and windows tables are dropped")
         XCTAssertEqual(first.legacyTables, [], "every moved table is dropped")
         XCTAssertEqual(first.archiveFileLeft, false)
         XCTAssertEqual(first.crashCopy, first.dump, "what was moved was on disk when its table dropped")
@@ -45,8 +47,14 @@ final class LegacyProfileMigrationTests: XCTestCase {
             try FileManager.default.copyItem(at: pristine.appendingPathComponent(name), to: target)
         }
         try archiveBlob.write(to: archiveFile)
+        let global = try DatabaseManager(appSupportDirectory: appSupport.path)
+        try writeLegacyGlobal(spaces: fixture.spaces, windows: fixture.windows, actives: [:], global.globalPool)
+        global.closeForShutdown()
         let second = try open(fixture)
         XCTAssertEqual(second.dump, first.dump, "moving again adds nothing")
+        XCTAssertEqual(second.windows, first.windows)
+        XCTAssertEqual(second.spaces, first.spaces)
+        XCTAssertEqual(second.globalTablesLeft, [])
         XCTAssertEqual(second.legacyTables, [])
         XCTAssertEqual(second.archiveFileLeft, false)
 
@@ -61,6 +69,8 @@ final class LegacyProfileMigrationTests: XCTestCase {
         var dump: [String]
         var settings: [String: String]
         var windows: [StoredWindow]
+        var spaces: [String]
+        var globalTablesLeft: [String]
         var legacyTables: [String]
         var archiveFileLeft: Bool
         var crashCopy: [String]
@@ -69,9 +79,11 @@ final class LegacyProfileMigrationTests: XCTestCase {
     /// Opens the directory as a launch does: the databases, the settings, then the profile, which moves its data in.
     private func open(_ fixture: Fixture) throws -> Opened {
         let dbManager = try DatabaseManager(appSupportDirectory: appSupport.path)
+        let appStore = try AppStore(directory: appSupport)
+        try appStore.moveIn(dbManager.globalPool)
         let settingsStore = SettingsStore(directory: appSupport, legacy: dbManager.globalPool)
         XCTAssertNil(settingsStore.initialLoadError)
-        var context: ProfileContext? = try ProfileContext(profileId: fixture.profileId, dbManager: dbManager, gapRouter: factory.gapRouter)
+        var context: ProfileContext? = try ProfileContext(profileId: fixture.profileId, dbManager: dbManager, gapRouter: factory.gapRouter, spaces: appStore.spaces())
         let profileDirectory = appSupport.appendingPathComponent("Profiles/\(fixture.profileId.uuidString)")
 
         // A copy taken while the store is still open holds what a crash would leave.
@@ -84,7 +96,9 @@ final class LegacyProfileMigrationTests: XCTestCase {
         let opened = try Opened(
             dump: dump(XCTUnwrap(context?.history), fixture),
             settings: settingsStore.allSettings().filter { fixture.settings[$0.key] != nil },
-            windows: dbManager.globalPool.read(WindowStore.load),
+            windows: appStore.windows(),
+            spaces: appStore.spaces().map(\.name),
+            globalTablesLeft: dbManager.globalPool.read { db in try ["spaces", "windows"].filter { try db.tableExists($0) } },
             legacyTables: pool.read { db in try legacy.filter { try db.tableExists($0) } },
             archiveFileLeft: FileManager.default.fileExists(atPath: appSupport.appendingPathComponent("ArchivedTabs.json").path),
             crashCopy: crashCopy
@@ -96,6 +110,31 @@ final class LegacyProfileMigrationTests: XCTestCase {
         settingsStore.close()
         dbManager.closeForShutdown()
         return opened
+    }
+
+    /// The spaces and windows rows as the global database held them before the app store, their tables made again if dropped.
+    private func writeLegacyGlobal(spaces: [Space], windows: [StoredWindow], actives: [UUID: UUID], _ pool: DatabasePool) throws {
+        try pool.write { db in
+            try db.execute(sql: """
+                CREATE TABLE IF NOT EXISTS spaces (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, icon TEXT NOT NULL,
+                    color TEXT NOT NULL, profileId TEXT NOT NULL, isPrivate BOOLEAN NOT NULL DEFAULT 0, activeTabId TEXT,
+                    sortOrder INTEGER NOT NULL DEFAULT 0, createdAt DATETIME NOT NULL, modifiedAt DATETIME NOT NULL,
+                    archiveAfterHours INTEGER NOT NULL DEFAULT 12, colorMode TEXT NOT NULL DEFAULT 'fixed',
+                    material TEXT NOT NULL DEFAULT 'solid');
+                CREATE TABLE IF NOT EXISTS windows (sortOrder INTEGER PRIMARY KEY, frame TEXT NOT NULL, spaceId TEXT)
+                """)
+            for space in spaces {
+                try db.execute(sql: """
+                    INSERT INTO spaces (id, name, icon, color, profileId, activeTabId, sortOrder, createdAt, modifiedAt)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, arguments: [space.id.uuidString, space.name, space.icon, space.color, space.profileId.uuidString,
+                                     actives[space.id]?.uuidString, space.sortOrder, space.createdAt, space.modifiedAt])
+            }
+            for (slot, window) in windows.enumerated() {
+                try db.execute(sql: "INSERT INTO windows (sortOrder, frame, spaceId) VALUES (?, ?, ?)",
+                               arguments: [slot, NSStringFromRect(window.frame), window.spaceId?.uuidString])
+            }
+        }
     }
 
     /// Everything the profile's store holds that the fixture wrote, one line each, in order.
@@ -254,13 +293,13 @@ final class LegacyProfileMigrationTests: XCTestCase {
         let homeState = LegacyState(activeTabId: tabId(homeFirst), activationHistory: [tabId(homeFirst), tabId(homeSecond)], tree: home, viewedAt: [:])
 
         let spaces = [
-            Space(name: "Work", icon: "W", color: "#5865f2", profileId: profileId, activeTabId: workActive, sortOrder: 0),
-            Space(name: "Home", icon: "H", color: "#3ba55c", profileId: profileId, activeTabId: tabId(homeFirst), sortOrder: 1)
+            Space(name: "Work", icon: "W", color: "#5865f2", profileId: profileId, sortOrder: 0),
+            Space(name: "Home", icon: "H", color: "#3ba55c", profileId: profileId, sortOrder: 1)
         ]
         let settings = ["searchEngine": "duckduckgo", "sidebarWidth": "300.0", "httpsOnly": "true", "tabPosition": "left"]
         let windows = [
-            StoredWindow(frame: NSRect(x: 0, y: 0, width: 1200, height: 800), spaceId: spaces[0].id),
-            StoredWindow(frame: NSRect(x: 40, y: 40, width: 1000, height: 700), spaceId: spaces[1].id)
+            StoredWindow(number: 1, frame: NSRect(x: 0, y: 0, width: 1200, height: 800), spaceId: spaces[0].id),
+            StoredWindow(number: 2, frame: NSRect(x: 40, y: 40, width: 1000, height: 700), spaceId: spaces[1].id)
         ]
         let day: TimeInterval = 86_400
         let base = Date(timeIntervalSince1970: 1_750_000_000)
@@ -277,10 +316,9 @@ final class LegacyProfileMigrationTests: XCTestCase {
         let dbManager = try DatabaseManager(appSupportDirectory: appSupport.path)
         try dbManager.globalPool.write { db in
             try Profile(id: profileId, name: "Default", isDefault: true).insert(db)
-            for space in spaces { try space.insert(db) }
             for (key, value) in settings { try db.execute(sql: "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arguments: [key, value]) }
         }
-        try WindowStore(dbPool: dbManager.globalPool).replaceAll(windows)
+        try writeLegacyGlobal(spaces: spaces, windows: windows, actives: [spaces[0].id: workActive, spaces[1].id: tabId(homeFirst)], dbManager.globalPool)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         try dbManager.pool(for: profileId).write { db in

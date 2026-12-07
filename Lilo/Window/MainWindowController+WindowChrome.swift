@@ -247,7 +247,22 @@ extension MainWindowController {
         StartupMetrics.mark("chromeInitialStateSent")
         // In the same batch as the state, ahead of it: the first frame with tabs already follows the stored settings.
         if let settingsStore = context.settingsStore { bridgeRouter.send(event: "settingsLoaded", data: ["settings": settingsStore.allSettings()]) }
-        bridgeRouter.send(event: "initialState", data: data)
+        // The sidebar goes in as lilo-core wrote it, its fields beside the others; the runtime ones follow as patches.
+        if let spaceId = tabManager.currentSpaceId,
+           let sidebar = try? context.browserState.core(spaceId)?.handle("tabs.initialState", ["space": spaceId.uuidString, "window": coreWindowNumber]),
+           var json = try? JSONSerialization.data(withJSONObject: data.merging(["event": "initialState"]) { $1 }) {
+            json.removeLast()
+            json.append(UInt8(ascii: ","))
+            json.append(sidebar)
+            json.append(UInt8(ascii: "}"))
+            bridgeRouter.send(json: json)
+            let overlay = tabManager.runtimeOverlay
+            for id in overlay.tabIds where context.browserState.space(spaceId, contains: id) {
+                sendTabUpdate(overlay.applied(to: Tab(id: id)).runtimePatchData, spaceId: spaceId)
+            }
+        } else {
+            bridgeRouter.send(event: "initialState", data: data)
+        }
         sendShortcutKeys()
         if (NSApp.delegate as? AppDelegate)?.readyUpdate != nil { sendUpdateReady() }
         if context.meetings?.current != nil { sendMeeting() }

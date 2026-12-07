@@ -14,7 +14,7 @@ final class BrowserContext {
         let lastActiveProfileId: UUID?
         var storedSpaceIdsByProfile: [UUID: [String: UUID]]
         let windowBackgroundColor: String?
-        /// Read before any window saves the table, so the windows to reopen are never overwritten first.
+        /// Read before any window is recorded, so the windows to reopen are never overwritten first.
         var windows: [StoredWindow] = []
     }
 
@@ -34,6 +34,7 @@ final class BrowserContext {
 
     private struct DatabaseBootstrap: Sendable {
         let dbManager: DatabaseManager
+        let appStore: AppStore
         let startupSnapshot: StartupSnapshot
     }
 
@@ -117,6 +118,8 @@ final class BrowserContext {
     var privateSitePermissions: [UUID: [String: Bool]] = [:]
     private(set) var profileManager: ProfileManager?
     private(set) var spaceManager: SpaceManager?
+    /// The windows that reopen and every profile's spaces; set by bootstrap().
+    private(set) var appStore: AppStore?
     private(set) var startupSnapshot: StartupSnapshot?
     /// Keeps the content blocker's rules current from remote filter lists (EasyList). See FilterListService.
     private(set) var filterListService: FilterListService?
@@ -142,7 +145,8 @@ final class BrowserContext {
             let context = try ProfileContext(
                 profileId: profileId, dbManager: dbManager, gapRouter: engineFactory.gapRouter,
                 tabShare: (engineFactory.tabShareBridge, engineFactory.tabShareFrameSchemeHandler),
-                pageBridges: (engineFactory.geolocationBridge, engineFactory.notificationBridge)
+                pageBridges: (engineFactory.geolocationBridge, engineFactory.notificationBridge),
+                spaces: weakSelf?.spaceManager?.spaces ?? []
             )
             // Deferred: the alert's modal loop runs queued work that may ask for this profile before it is cached.
             Task { [weak browserContext = weakSelf] in browserContext?.reportMovedAsideDatabases() }
@@ -288,6 +292,7 @@ final class BrowserContext {
             try Self.makeDatabaseBootstrap(appSupportDirectory: appSupportDirectory)
         }
         let dbManager = bootstrap.dbManager, startupSnapshot = bootstrap.startupSnapshot
+        appStore = bootstrap.appStore
         let settingsStore = SettingsStore(directory: URL(filePath: appSupportDirectory), legacy: dbManager.globalPool)
         self.dbManager = dbManager
         self.startupSnapshot = startupSnapshot
@@ -376,10 +381,12 @@ final class BrowserContext {
             lastActiveProfileId: startupSnapshot.lastActiveProfileId
         )
         profileManager.delegate = self
-        let spaceManager = SpaceManager(dbPool: dbManager.globalPool)
+        let spaceManager = SpaceManager(store: bootstrap.appStore)
         self.spaceManager = spaceManager
         spaceManager.loadSpaces(startupSnapshot.spaces)
         spaceManager.delegate = self
+        browserState.appStore = bootstrap.appStore
+        browserState.finishMoves()
         // After the state above: the alert's modal loop runs queued work that reads it.
         reportMovedAsideDatabases()
         // Last: an agent may connect at once, and its calls need the profiles and spaces loaded above.
@@ -536,7 +543,6 @@ final class BrowserContext {
         windows.add(controller)
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
-        scheduleWindowsSave()
         return controller
     }
 
@@ -611,40 +617,6 @@ final class BrowserContext {
     var isQuitting = false
     /// Set by applicationWillTerminate: everything is saved and the databases are closed.
     var isTerminating = false
-    private var pendingWindowsSave: DispatchWorkItem?
-
-    /// Debounced: moves, resizes and swipes report many intermediate states.
-    func scheduleWindowsSave() {
-        guard !isQuitting else { return }
-        pendingWindowsSave?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, let dbManager else { return }
-            WindowStore(dbPool: dbManager.globalPool).replaceAllInBackground(storedWindows())
-        }
-        pendingWindowsSave = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
-    }
-
-    /// A window on a private space is left out: the space ends with the app, as an incognito window does.
-    private func storedWindows() -> [StoredWindow] {
-        windows.windows.compactMap { window in
-            let spaceId = window.tabManager.currentSpaceId
-            if let spaceId, spaceManager?.space(with: spaceId)?.isPrivate == true { return nil }
-            return window.window.map { StoredWindow(frame: $0.frame, spaceId: spaceId) }
-        }
-    }
-
-    /// Synchronous: the quit path saves before the process ends.
-    func saveWindowsNow() {
-        pendingWindowsSave?.cancel()
-        pendingWindowsSave = nil
-        guard let dbManager else { return }
-        do {
-            try WindowStore(dbPool: dbManager.globalPool).replaceAll(storedWindows())
-        } catch {
-            Self.logger.error("windows save failed: \(error.localizedDescription, privacy: .public)")
-        }
-    }
 
     /// Opens a profile's pool, surfacing a failure to the user once per launch.
     func poolReportingFailure(for profileId: UUID) throws -> DatabasePool {
@@ -731,22 +703,27 @@ final class BrowserContext {
 
     nonisolated private static func makeDatabaseBootstrap(appSupportDirectory: String) throws -> DatabaseBootstrap {
         let dbManager = try DatabaseManager(appSupportDirectory: appSupportDirectory)
-        var startupSnapshot = try loadStartupSnapshot(from: dbManager.globalPool)
+        let appStore = try AppStore(directory: URL(fileURLWithPath: appSupportDirectory))
+        do { try appStore.moveIn(dbManager.globalPool) } catch {
+            Logger(liloCategory: "Database").error("spaces and windows move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
+        var startupSnapshot = try loadStartupSnapshot(from: dbManager.globalPool, store: appStore)
         startupSnapshot.storedSpaceIdsByProfile = try loadPreferredProfileSpaceIds(
             from: dbManager,
             snapshot: startupSnapshot
         )
         return DatabaseBootstrap(
             dbManager: dbManager,
+            appStore: appStore,
             startupSnapshot: startupSnapshot
         )
     }
 
-    nonisolated static func loadStartupSnapshot(from globalPool: DatabasePool) throws -> StartupSnapshot {
+    nonisolated static func loadStartupSnapshot(from globalPool: DatabasePool, store: AppStore) throws -> StartupSnapshot {
+        let spaces = try store.spaces(), windows = try store.windows()
         return try globalPool.read { db in
             let profiles = try Profile.fetchAll(db)
-            let spaces = try Space.order(Space.Columns.sortOrder).fetchAll(db)
-            
+
             let windowBackgroundColor = try String.fetchOne(
                 db,
                 sql: "SELECT value FROM settings WHERE key = ?",
@@ -765,7 +742,7 @@ final class BrowserContext {
                 lastActiveProfileId: lastActiveProfileId,
                 storedSpaceIdsByProfile: [:],
                 windowBackgroundColor: MainWindowController.normalizedCSSColor(windowBackgroundColor),
-                windows: try WindowStore.load(db)
+                windows: windows
             )
         }
     }

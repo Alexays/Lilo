@@ -242,9 +242,8 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         first.switchToSpace(spaceS.id)
         second.switchToSpace(spaceT.id)
 
-        browserContext.context.saveWindowsNow()
-
-        let stored = try browserContext.context.dbManager!.globalPool.read(WindowStore.load)
+        let stored = try browserContext.context.appStore!.windows()
+        XCTAssertEqual(stored.map(\.number), [first.coreWindowNumber, second.coreWindowNumber])
         XCTAssertEqual(stored.map(\.spaceId), [spaceS.id, spaceT.id])
         XCTAssertEqual(stored.first?.frame, first.window?.frame)
     }
@@ -258,9 +257,7 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         first.switchToSpace(spaceS.id)
         second.switchToSpace(secret.id)
 
-        context.saveWindowsNow()
-
-        XCTAssertEqual(try context.dbManager!.globalPool.read(WindowStore.load).map(\.spaceId), [spaceS.id])
+        XCTAssertEqual(try context.appStore!.windows().map(\.spaceId), [spaceS.id])
     }
 
     /// Extensions see one window per space, shared by the browser windows showing it. A space whose browser window
@@ -545,7 +542,7 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         let (first, second) = twoWindowsOnS()
         let target = try browserContext.context.profileManager!.createProfile(name: "Q").id
 
-        try await first.moveSpaceToProfile(id: spaceS.id, targetProfileId: target, name: nil, icon: nil, color: nil)
+        try first.moveSpaceToProfile(id: spaceS.id, targetProfileId: target)
 
         XCTAssertEqual(second.tabManager.currentSpaceId, spaceS.id)
         XCTAssertEqual(second.profileContext?.profileId, target)

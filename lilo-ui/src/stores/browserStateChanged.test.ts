@@ -645,6 +645,20 @@ test("a closed tab loses its runtime fields", async () => {
 	assert.equal(tabA().isLoading, false, "a reopened tab starts without the closed page's state");
 });
 
+test("the initial state's icons show at once", async () => {
+	stubBridgeWindow();
+	const loadStore = await freshStores();
+	const { applySidebarTabInitialState, faviconOf } = await loadStore("/src/stores/sidebar.svelte.ts");
+	applySidebarTabInitialState({
+		activeSpaceId: "space",
+		activeTabId: "a",
+		spaces: [{ id: "space", name: "Space", icon: "S", color: "#5865f2", profileId: "profile", isPrivate: false, sortOrder: 0 }],
+		tabs: [tab("a", "space")],
+		favicons: { "example.com": "data:image/png;base64,QQ==" },
+	});
+	assert.equal(faviconOf({ url: "https://www.example.com/a" }), "data:image/png;base64,QQ==");
+});
+
 test("a tab's icon comes from the window's icons by site", async () => {
 	const { receive, fullState, tabA, faviconOf } = await bootOneSpace();
 	fullState({}, { "example.com": "data:image/png;base64,QQ==" });

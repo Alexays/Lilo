@@ -26,12 +26,12 @@ final class ProfileContext {
     init(
         profileId: UUID, dbManager: DatabaseManager, gapRouter: GapBridgeRouter?,
         tabShare: (bridge: TabShareBridge, frames: TabShareFrameSchemeHandler)? = nil,
-        pageBridges: (geolocation: GeolocationBridge, notification: NotificationBridge)? = nil
+        pageBridges: (geolocation: GeolocationBridge, notification: NotificationBridge)? = nil,
+        spaces: [Space] = []
     ) throws {
         self.profileId = profileId
         pool = try dbManager.pool(for: profileId)
-        // Beside the profile database, whose history and bookmark tables its first open moves in.
-        let spaces = (try? dbManager.globalPool.read { try Space.fetchAll($0) }) ?? []
+        // Beside the profile database, whose history and bookmark tables its first open moves in; `spaces` are every profile's.
         let own = spaces.filter { $0.profileId == profileId }
         history = try LiloCore(directory: URL(filePath: pool.path).deletingLastPathComponent(), legacy: pool, spaces: own)
         history.moveInArchive(

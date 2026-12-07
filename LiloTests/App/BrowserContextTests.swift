@@ -53,21 +53,44 @@ final class BrowserContextTests: XCTestCase {
         XCTAssertNil(released)
     }
 
-    /// The windows to reopen are read at bootstrap, before any save rewrites the table.
-    func testWindowsToReopenAreReadBeforeAnySave() async throws {
-        let seed = try DatabaseManager(appSupportDirectory: tempDir.path)
+    /// The windows to reopen are read at bootstrap by number, the slot each reopens in.
+    func testWindowsToReopenAreReadByNumber() async throws {
         let stored = [
-            StoredWindow(frame: NSRect(x: 0, y: 0, width: 900, height: 700), spaceId: UUID()),
-            StoredWindow(frame: NSRect(x: 30, y: 30, width: 900, height: 700), spaceId: UUID())
+            StoredWindow(number: 1, frame: NSRect(x: 0, y: 0, width: 900, height: 700), spaceId: UUID()),
+            StoredWindow(number: 3, frame: NSRect(x: 30, y: 30, width: 900, height: 700), spaceId: UUID())
         ]
-        try WindowStore(dbPool: seed.globalPool).replaceAll(stored)
-        try seed.globalPool.close()
+        do {
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            let seed = try AppStore(directory: tempDir)
+            stored.reversed().forEach(seed.put)
+        }
 
         let context = BrowserContext(appSupportDirectory: tempDir.path, makeProfileId: { TestProfileIds.next() })
         try await context.bootstrap()
-        context.saveWindowsNow()
 
         XCTAssertEqual(context.startupSnapshot!.windows, stored)
+    }
+
+    /// Spaces the global database held before the app store are in the space list at the first bootstrap.
+    func testMigratedSpacesAreInTheSpaceList() async throws {
+        let profileId = UUID(), spaceId = UUID()
+        do {
+            let seed = try DatabaseManager(appSupportDirectory: tempDir.path)
+            try await seed.globalPool.write { db in
+                try Profile(id: profileId, name: "Moved", isDefault: true).insert(db)
+                try db.execute(sql: """
+                    INSERT INTO spaces (id, name, icon, color, profileId, sortOrder, createdAt, modifiedAt)
+                    VALUES (?, 'Old', 'O', '#123456', ?, 0, ?, ?)
+                    """, arguments: [spaceId.uuidString, profileId.uuidString, Date(), Date()])
+            }
+            seed.closeForShutdown()
+        }
+
+        let context = BrowserContext(appSupportDirectory: tempDir.path, makeProfileId: { TestProfileIds.next() })
+        try await context.bootstrap()
+
+        XCTAssertEqual(context.spaceManager!.space(with: spaceId)?.name, "Old")
+        XCTAssertEqual(context.spaceManager!.space(with: spaceId)?.profileId, profileId)
     }
 
     /// The last active profile's database opens at bootstrap: an unreadable one is replaced instead of stopping the launch.

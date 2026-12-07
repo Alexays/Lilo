@@ -570,7 +570,7 @@ struct ClosedEntry {
                     sections[section] = (tree[section] as? [Any] ?? []).compactMap(Self.legacyNode)
                 }
             ]
-            importedState["activeTabId"] = space.activeTabId?.uuidString ?? state["activeTabId"] as? String
+            importedState["activeTabId"] = state["activeTabId"] as? String
             entry["state"] = importedState
             return entry
         }

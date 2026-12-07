@@ -41,17 +41,22 @@ final class ProfileManagerTests: XCTestCase {
         XCTAssertEqual(manager.profiles.map(\.name), ["Default".localized])
     }
 
-    func testDeleteProfileRefusesDefaultAndInUseProfiles() throws {
+    func testDeleteProfileRefusesTheDefaultProfile() throws {
         let defaultProfile = try XCTUnwrap(manager.defaultProfile)
         XCTAssertThrowsError(try manager.deleteProfile(id: defaultProfile.id))
+    }
 
-        let used = try manager.createProfile(name: "Used")
-        let space = Space(name: "S", icon: "S", color: "#fff", profileId: used.id)
-        try dbManager.globalPool.write { try space.insert($0) }
-        XCTAssertThrowsError(try manager.deleteProfile(id: used.id))
+    func testDeleteProfileRefusesAProfileWithSpaces() async throws {
+        let browserContext = try await TemporaryBrowserContext()
+        defer { browserContext.tearDown() }
+        let context = browserContext.context
+        let used = try context.profileManager!.createProfile(name: "Used")
+        _ = try context.spaceManager!.createSpace(name: "S", profileId: used.id)
 
-        let stillThere = try dbManager.globalPool.read { try Profile.fetchAll($0) }
-        XCTAssertEqual(Set(stillThere.map(\.name)), ["Default".localized, "Used"])
+        XCTAssertThrowsError(try context.profileManager!.deleteProfile(id: used.id))
+
+        let stillThere = try await context.dbManager!.globalPool.read { try Profile.fetchAll($0) }
+        XCTAssertTrue(stillThere.contains { $0.id == used.id })
     }
 
     func testProfilesTakeAnUnusedPaletteColorThatPersists() async throws {

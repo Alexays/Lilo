@@ -26,8 +26,6 @@ final class ImportScaleTests: XCTestCase {
             let bytes = (try? JSONSerialization.data(withJSONObject: message).count) ?? 0
             bridgeEvents.append((message["event"] as? String ?? "", DispatchTime.now().uptimeNanoseconds, bytes))
         }
-        // The window's debounced saves (its frame) land seconds later, in an import's count if left.
-        context.saveWindowsNow()
         try await context.dbManager!.pool(for: profileId).barrierWriteWithoutTransaction { _ in }
         context.dbManager!.globalPool.add(transactionObserver: commits, extent: .observerLifetime)
         try context.dbManager!.pool(for: profileId).add(transactionObserver: commits, extent: .observerLifetime)

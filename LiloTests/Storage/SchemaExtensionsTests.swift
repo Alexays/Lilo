@@ -171,38 +171,21 @@ final class SchemaExtensionsTests: XCTestCase {
         }
 
         try dbManager.globalPool.read { db in
-            let profiles = try Profile.fetchAll(db)
-            let spaces = try Space.fetchAll(db)
-            XCTAssertTrue(profiles.isEmpty)
-            XCTAssertTrue(spaces.isEmpty)
+            XCTAssertTrue(try Profile.fetchAll(db).isEmpty)
+            XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM spaces"), 0)
         }
     }
 
-    /// Space/Profile UUID columns must persist as uppercase TEXT: the managers filter on
-    /// `== id.uuidString`, and a blob-encoded UUID would silently match nothing.
-    func testSpaceAndProfileUUIDColumnsRoundTripAsUppercaseText() throws {
+    /// Profile UUID columns must persist as uppercase TEXT: the manager filters on `== id.uuidString`, and a
+    /// blob-encoded UUID would silently match nothing.
+    func testProfileUUIDColumnRoundTripsAsUppercaseText() throws {
         let profile = Profile(name: "Test")
-        let space = Space(profileId: profile.id, activeTabId: UUID())
-        try dbPool.write { db in
-            try profile.insert(db)
-            try space.insert(db)
-        }
-
-        let fetchedSpace = try dbPool.read { db in
-            try Space.filter(Space.Columns.profileId == profile.id.uuidString).fetchOne(db)
-        }
-        XCTAssertEqual(fetchedSpace?.id, space.id)
-        XCTAssertEqual(fetchedSpace?.activeTabId, space.activeTabId)
+        try dbPool.write { db in try profile.insert(db) }
 
         let fetchedProfile = try dbPool.read { db in
             try Profile.filter(Column("id") == profile.id.uuidString).fetchOne(db)
         }
         XCTAssertEqual(fetchedProfile?.id, profile.id)
-
-        let storedSpaceId = try dbPool.read { db in
-            try String.fetchOne(db, sql: "SELECT id FROM spaces WHERE profileId = ?", arguments: [profile.id.uuidString])
-        }
-        XCTAssertEqual(storedSpaceId, space.id.uuidString)
     }
 
 }

@@ -209,18 +209,12 @@ final class TabArchiveTests: XCTestCase {
 
     func testTheArchiveDelayIsSavedWithTheSpace() async throws {
         let (window, space) = try makeWindow()
-        let handler = SpaceBridgeHandler(spaceManager: window.context.spaceManager!, windowController: window)
-
-        _ = await handler.handle(message: BridgeMessage(dictionary: [
+        window.receiveSpaceAction("updateSpace", try JSONSerialization.data(withJSONObject: [
             "action": "updateSpace", "payload": ["id": space.id.uuidString, "archiveAfterHours": 720]
-        ])!)
+        ]))
 
         XCTAssertEqual(window.context.spaceManager!.space(with: space.id)?.archiveAfterHours, 720)
-        let pool = window.context.dbManager!.globalPool
-        let saved = await pollUntil(timeout: 5) {
-            (try? pool.read { db in try Space.fetchOne(db, key: space.id.uuidString) })?.archiveAfterHours == 720
-        }
-        XCTAssertTrue(saved)
+        XCTAssertEqual(try window.context.appStore!.spaces().first { $0.id == space.id }?.archiveAfterHours, 720)
     }
 
     func testASpaceStartsFreshAfterAnAbsenceLongerThanItsDelayOrWhenSetTo() throws {

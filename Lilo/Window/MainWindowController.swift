@@ -335,7 +335,6 @@ final class MainWindowController: NSWindowController {
     var pendingSidebarWidthPersistWork: DispatchWorkItem?
     var pendingWindowBackgroundPersistWork: DispatchWorkItem?
     var pendingWindowFrameSaveWork: DispatchWorkItem?
-    var pendingActiveTabPersistWork: DispatchWorkItem?
     /// Last chrome-state visibility sent over the bridge, used to skip no-op windowChromeStateChanged sends.
     var lastSentTrafficLightsVisible: Bool?
 
@@ -394,7 +393,7 @@ final class MainWindowController: NSWindowController {
     }
 
     /// Ships only the fields that differ from what this window's chrome last received for the tab.
-    private func sendTabUpdate(_ tabPayload: [String: Any], spaceId: UUID) {
+    func sendTabUpdate(_ tabPayload: [String: Any], spaceId: UUID) {
         guard let id = tabPayload[TabBridgeField.id.rawValue] as? String else { return }
         var patch = tabPayload
         if let sent = sentTabPatches[id] {
@@ -472,20 +471,18 @@ final class MainWindowController: NSWindowController {
     /// The lilo-core told this window shows a space, and that space: its sidebar hears the changes there.
     private var coreShownSpace: (core: LiloCore, space: UUID)?
 
-    /// Tells the profile's lilo-core which space this window shows, and the previous profile's that it shows none there;
-    /// `closingWindow` keeps the window in the recently closed.
-    func showInCore(_ spaceId: UUID?, closingWindow: Bool = false) {
+    /// Tells the profile's lilo-core which space this window shows, and the previous profile's that it shows none there.
+    func showInCore(_ spaceId: UUID?) {
         let core = spaceId.flatMap { context.spaceManager?.space(with: $0) }
             .flatMap { context.profileContexts.existingContext(for: $0.profileId)?.history }
         if let shown = coreShownSpace, shown.core !== core || spaceId == nil {
-            // Written directly: on a window close's path, serializing a dictionary costs more than the action.
-            let action = closingWindow ? "windows.close" : "windows.show"
-            _ = try? shown.core.handle(Data(#"{"action":"\#(action)","payload":{"window":\#(coreWindowNumber),"space":null}}"#.utf8))
+            _ = try? shown.core.handle(Data(#"{"action":"windows.show","payload":{"window":\#(coreWindowNumber),"space":null}}"#.utf8))
         }
         coreShownSpace = nil
         guard let core, let spaceId else { return }
         _ = try? core.tabs("windows.show", ["window": coreWindowNumber, "space": spaceId.uuidString])
         coreShownSpace = (core, spaceId)
+        recordWindow()
     }
 
     /// Sends the full state of `spaceId`, or of the active space when it is nil or not loaded, favicons included: the
@@ -673,11 +670,17 @@ final class MainWindowController: NSWindowController {
         return r
     }
 
-    /// The first window opens before the database does, so its frame is also kept in UserDefaults.
+    /// The first window opens before the app store does, so its frame is also kept in UserDefaults.
     func saveWindowFrame() {
-        context.scheduleWindowsSave()
+        recordWindow()
         guard context.windows.windows.first === self, let frame = window?.frame else { return }
         unsafe UserDefaults.lilo.set(NSStringFromRect(frame), forKey: Self.windowFrameKey)
+    }
+
+    /// Records the window as it reopens next launch, under its number: its frame and the space it shows.
+    func recordWindow() {
+        guard let frame = window?.frame else { return }
+        context.appStore?.put(StoredWindow(number: coreWindowNumber, frame: frame, spaceId: tabManager.currentSpaceId))
     }
 
     private static func makeWindow(frame: NSRect?) -> NSWindow {
@@ -812,7 +815,6 @@ extension MainWindowController: TabManager.Delegate {
             // Nothing a page left on screen may outlive it: tracker count, Handoff.
             bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": 0])
             publishActiveTab()
-            if let spaceId = tab.spaceId { scheduleActiveTabPersist(id, spaceId: spaceId) }
             syncActiveBrowserState()
             guard didCompleteSessionRestore, !isPerformingSpaceSwitch else { return }
             if !announcedByCommand, let spaceId = tab.spaceId ?? manager.currentSpaceId { activateInCore(tab.id, spaceId: spaceId) }
@@ -836,7 +838,6 @@ extension MainWindowController: TabManager.Delegate {
         context.downloadManager.webView = engine.wkWebView
         bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": engine.trackersBlocked])
 
-        if let spaceId = tab.spaceId { scheduleActiveTabPersist(id, spaceId: spaceId) }
         syncActiveBrowserState()
         publishActiveTab()
         guard didCompleteSessionRestore, !isPerformingSpaceSwitch else { return }
@@ -857,20 +858,6 @@ extension MainWindowController: TabManager.Delegate {
         _ = try? context.browserState.core(spaceId)?.tabs(
             "tabs.activate", ["window": coreWindowNumber, "space": spaceId.uuidString, "tab": tabId.uuidString]
         )
-    }
-
-    /// Memory follows every click; a burst of clicks lands as one space-row write. Leaving the space
-    /// (switch, window close) and quitting write the row themselves, so a pending write is never the only one.
-    private func scheduleActiveTabPersist(_ tabId: UUID, spaceId: UUID) {
-        context.spaceManager?.setActiveTab(tabId, forSpace: spaceId, persist: false)
-        pendingActiveTabPersistWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            // Once the space is left, leaveSpace owns its row.
-            guard let self, !context.isTerminating, tabManager.currentSpaceId == spaceId else { return }
-            context.spaceManager?.setActiveTab(tabId, forSpace: spaceId)
-        }
-        pendingActiveTabPersistWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
     }
 
     func tabManager(_ manager: TabManager, didUpdateTab tab: Tab) {
@@ -971,17 +958,15 @@ extension MainWindowController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         // AppKit closes the windows after applicationWillTerminate: saving now would hit closed databases.
         guard !context.isTerminating else { return }
-        // The recently closed keeps the window, unless closing it quits.
-        showInCore(nil, closingWindow: context.windows.windows.count > 1)
+        // Every profile forgets the window's active tabs; the recently closed keeps it, unless closing it quits. Written
+        // directly: on a window close's path, serializing a dictionary costs more than the action.
+        let close = Data(#"{"action":"windows.close","payload":{"window":\#(coreWindowNumber),"recent":\#(context.windows.windows.count > 1)}}"#.utf8)
+        for core in context.browserState.cores() { _ = try? core.handle(close) }
+        showInCore(nil)
         context.forgetFavicons(window: faviconWindow)
         documentPiP.close()
         endTabGlance()
         saveWindowFrame()
-        if let work = pendingActiveTabPersistWork {
-            pendingActiveTabPersistWork = nil
-            work.perform()
-            work.cancel()
-        }
         browsingActivity?.invalidate()
         browsingActivity = nil
         // WebKit must get an answer for every permission request; an open prompt dies with the window.
@@ -1010,7 +995,8 @@ extension MainWindowController: NSWindowDelegate {
         }
         context.windows.remove(self)
         context.profileContexts.pinnedProfileIds = Set(context.windows.windows.compactMap { $0.profileContext?.profileId })
-        context.scheduleWindowsSave()
+        // A window the quit closes reopens next launch.
+        if !context.isQuitting { _ = try? context.appStore?.handle("windows.remove", ["window": coreWindowNumber]) }
         teardownTabShare()
         screenshotCaptureId.map(ChromeUIResources.discardScreenshot)
         copiedCaptures.keys.forEach(ChromeUIResources.discardScreenshot)

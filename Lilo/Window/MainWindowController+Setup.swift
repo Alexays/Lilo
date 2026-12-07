@@ -248,6 +248,11 @@ extension MainWindowController {
               let settingsStore = context.settingsStore else { return }
         // Decode the space this window shows first off the main actor while the extension, download
         // and bridge wiring runs; the startup sequence awaits it before restoring.
+        // The session's first window takes the number of the first recorded one: lilo-core keeps its active tabs by it.
+        if case .restoreSession = launch, let first = startupSnapshot.windows.first?.number,
+           context.windows.window(number: first) == nil {
+            coreWindowNumber = first
+        }
         let preloadSpace: Space? = switch launch {
         case .restoreSession: Self.predictedInitialSpace(from: startupSnapshot)
         // A space another window already shows is restored from its live state.
@@ -384,6 +389,7 @@ extension MainWindowController {
             }
         ))
         bridgeRouter.forward(Self.sidebarActions) { [weak self] action, json in self?.receiveSidebarAction(action, json) }
+        bridgeRouter.forward(Self.spaceActions) { [weak self] action, json in self?.receiveSpaceAction(action, json) }
         bridgeRouter.register(handler: TabShareBridgeHandler(resolve: { [weak self] requestId, choice in
             self?.resolveTabSharePicker(requestId: requestId, choice: choice)
         }))
@@ -399,10 +405,7 @@ extension MainWindowController {
               let profileManager = context.profileManager, context.dbManager != nil else { return }
         let engineFactory = context.engineFactory
 
-        bridgeRouter.register(handler: SpaceBridgeHandler(
-            spaceManager: spaceManager,
-            windowController: self
-        ))
+        bridgeRouter.register(handler: SpaceBridgeHandler(windowController: self))
 
         bridgeRouter.register(handler: ProfileBridgeHandler(
             profileManager: profileManager,
@@ -716,14 +719,9 @@ extension MainWindowController {
         }
     }
 
+    /// All but the sidebar, which lilo-core writes into the event (`sendInitialState`).
     func makeChromeInitialState() -> [String: Any] {
-        let currentSpaceId = tabManager.currentSpaceId
-        let currentTreeItems = currentSpaceId.map { tabManager.sidebarTreeItems(forSpace: $0) } ?? []
         var data: [String: Any] = [
-            "tabs": currentSpaceId.map { tabManager.tabs(forSpace: $0).map { $0.snapshotData() } } ?? [],
-            "folders": currentSpaceId.map { tabManager.folders(forSpace: $0).map(\.bridgeData) } ?? [],
-            "treeItems": currentTreeItems.map(\.bridgeData),
-            "activeTabId": tabManager.activeOpenTabId?.uuidString ?? "",
             "sidebarWidth": sidebarExpandedWidth,
             "sidebarVisible": sidebarVisible,
             "biometricsAvailable": FolderLockAuth.biometricsAvailableAtLaunch,

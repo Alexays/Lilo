@@ -246,11 +246,12 @@ function deleteSpaceSidebar(spaceId: string): void {
 
 type TabInitialStatePayload = Pick<
 	BridgeInitialStatePayload,
-	"activeSpaceId" | "activeTabId" | "spaces" | "tabs"
+	"activeSpaceId" | "activeTabId" | "spaces" | "tabs" | "favicons"
 >;
 
 export function applySidebarTabInitialState(data: TabInitialStatePayload): void {
 	const activeSpaceId = data.activeSpaceId || "";
+	holdFavicons(data.favicons);
 	const next = Object.fromEntries(
 		(data.spaces || []).flatMap((space) =>
 			space.id ? [[space.id, EMPTY_SPACE_STATE]] : [],

@@ -47,7 +47,7 @@ final class ProfileBridgeHandler: BridgeHandler {
                         if agentsSpaceIds.contains(space.id) {
                             try context.agentControl.returnAgents(from: space)
                         } else if let successor {
-                            try await windowController.moveSpaceToProfile(id: space.id, targetProfileId: successor, name: nil, icon: nil, color: nil)
+                            try windowController.moveSpaceToProfile(id: space.id, targetProfileId: successor)
                         }
                     }
                 }

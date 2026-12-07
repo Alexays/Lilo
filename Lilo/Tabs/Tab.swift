@@ -463,6 +463,9 @@ final class RuntimeOverlayStore {
         states[tab.id]?.applied(to: tab) ?? tab
     }
 
+    /// The tabs that hold runtime state.
+    var tabIds: some Collection<UUID> { states.keys }
+
     /// Read at WebKit's progress rate, where building the whole tab would cost more than the tick.
     func estimatedProgress(of id: UUID) -> Double {
         states[id]?.estimatedProgress ?? 0

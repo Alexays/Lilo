@@ -42,8 +42,7 @@ final class ProfileRemovalTests: XCTestCase {
         XCTAssertFalse(context.profileManager!.profiles.contains { $0.id == work }, "profile kept")
         XCTAssertEqual(context.spaceManager!.space(with: docs.id)?.profileId, perso)
         XCTAssertEqual(context.spaceManager!.space(with: mail.id)?.profileId, perso)
-        let stored = try await context.dbManager!.globalPool.read { try Space.fetchAll($0) }
-        XCTAssertFalse(stored.contains { $0.profileId == work }, "stored spaces kept")
+        XCTAssertFalse(try context.appStore!.spaces().contains { $0.profileId == work }, "stored spaces kept")
     }
 
     func testRemovingTheDefaultProfileMakesTheChosenOneDefault() async throws {

@@ -8,28 +8,64 @@ import WebKit
 // MARK: - Spaces
 
 extension MainWindowController {
-    func moveSpaceToProfile(
-        id spaceId: UUID,
-        targetProfileId: UUID,
-        name: String?,
-        icon: String?,
-        color: String?
-    ) async throws {
-        guard let spaceManager = context.spaceManager, let sourceSpace = spaceManager.space(with: spaceId) else { return }
+    /// The chrome's space actions, which the app store runs as posted.
+    static let spaceActions: Set<String> = ["createSpace", "updateSpace", "moveSpace", "deleteSpace"]
 
-        if sourceSpace.profileId == targetProfileId {
-            try spaceManager.updateSpace(id: spaceId) { space in
-                if let name { space.name = name }
-                if let icon { space.icon = icon }
-                if let color { space.color = color }
+    /// Hands a space action to the app store as the chrome posted it; what needs a profile or a window runs here. A new
+    /// profile the editor asks for is created with the space that uses it.
+    func receiveSpaceAction(_ action: String, _ json: Data) {
+        guard let spaceManager = context.spaceManager else { return }
+        let payload = (try? JSONSerialization.jsonObject(with: json) as? [String: Any])?["payload"] as? [String: Any] ?? [:]
+        let id = (payload["id"] as? String).flatMap(UUID.init(uuidString:))
+        let profileId = { [self] in createRequestedProfile(payload) ?? (payload["profileId"] as? String).flatMap(UUID.init(uuidString:)) }
+        do {
+            switch action {
+            case "createSpace":
+                let manager = context.profileManager
+                guard let profileId = profileId() ?? manager?.activeProfileId ?? manager?.defaultProfile?.id ?? manager?.profiles.first?.id
+                else { return }
+                switchToSpace(try spaceManager.createSpace(json, profileId: profileId).id)
+            case "deleteSpace":
+                if let id { try deleteSpace(id: id, message: json) }
+            case "moveSpace":
+                StartupMetrics.trace("space-dnd", "stage=bridgeMoveSpaceReceived order=\(StartupMetrics.spaceOrderDescription(spaceManager.spaces))")
+                try spaceManager.moveSpace(json)
+            case "updateSpace":
+                // An Agents space keeps its profile: each agent switches its own, moving every agent's tabs would switch them all.
+                guard let id, let space = spaceManager.space(with: id) else { return }
+                if context.settingsStore?.agentsSpaceIds.contains(id) != true, let target = profileId(), target != space.profileId {
+                    guard try moveSpaceToProfile(id: id, targetProfileId: target) else { return }
+                }
+                try spaceManager.updateSpace(json)
+            default:
+                break
             }
-            return
+        } catch {
+            Self.logger.error("\(action, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    private func createRequestedProfile(_ payload: [String: Any]) -> UUID? {
+        guard let name = (payload["newProfileName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
+              let profileManager = context.profileManager else { return nil }
+        do {
+            return try profileManager.createProfile(name: name, color: payload["newProfileColor"] as? String).id
+        } catch {
+            Self.logger.error("Failed to create profile for space: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    /// Moves the space and its sidebar to another profile; false when it cannot go, a private space.
+    @discardableResult
+    func moveSpaceToProfile(id spaceId: UUID, targetProfileId: UUID) throws -> Bool {
+        guard let spaceManager = context.spaceManager, let sourceSpace = spaceManager.space(with: spaceId) else { return false }
+        guard sourceSpace.profileId != targetProfileId else { return true }
 
         // Moving a private space to another profile would turn it into a persistent one.
         guard !sourceSpace.isPrivate else {
             bridgeRouter.send(event: "spaceUpdated", data: sourceSpace.bridgeData)
-            return
+            return false
         }
 
         let sourceProfileId = sourceSpace.profileId
@@ -47,12 +83,7 @@ extension MainWindowController {
         context.browserState.removeSpace(id: spaceId, discardEngine: context.discardEngine, discardTabAdapter: context.discardTabAdapter)
         context.profileContexts.existingContext(for: sourceProfileId)?.extensions.notifySpaceRemoved(spaceId)
 
-        try spaceManager.updateSpace(id: spaceId) { space in
-            space.profileId = targetProfileId
-            if let name { space.name = name }
-            if let icon { space.icon = icon }
-            if let color { space.color = color }
-        }
+        try spaceManager.setProfile(id: spaceId, profileId: targetProfileId)
 
         if wasCurrentSpace,
            let movedSpace = spaceManager.space(with: spaceId) {
@@ -60,7 +91,7 @@ extension MainWindowController {
             showInCore(spaceId)
             let restoredTabs = context.browserState.tabs(inSpace: spaceId)
             let restoredActiveTabId = restorableActiveTabId(
-                preferred: currentActiveTabId ?? movedSpace.activeTabId,
+                preferred: currentActiveTabId,
                 in: restoredTabs
             )
             tabManager.restoreVisibleRuntime(restoredTabs, activeTabId: restoredActiveTabId)
@@ -78,6 +109,7 @@ extension MainWindowController {
             window.updateDisplayedTabs([])
             window.switchToSpace(spaceId)
         }
+        return true
     }
 
     /// Copies the space's sidebar into the target profile's lilo-core, then drops it from the source's: each root node is
@@ -130,7 +162,8 @@ extension MainWindowController {
         switchToSpace(newSpace.id)
     }
 
-    func deleteSpace(id: UUID) throws {
+    /// `message` is the chrome's `deleteSpace` as posted, when it asked.
+    func deleteSpace(id: UUID, message: Data? = nil) throws {
         guard let spaceManager = context.spaceManager, let space = spaceManager.space(with: id) else { return }
         // The window has no empty state, so the last space is never deleted.
         guard spaceManager.spaces.count > 1 else {
@@ -143,7 +176,7 @@ extension MainWindowController {
         context.profileContexts.existingContext(for: sourceProfileId)?.extensions.notifySpaceRemoved(id)
         tabManager.terminalHost.prune { tabId in tabManager.tab(for: tabId).map { !$0.isClosed } ?? false }
         tabManager.changesHost.prune { tabId in tabManager.tab(for: tabId).map { !$0.isClosed } ?? false }
-        try spaceManager.deleteSpace(id: id)
+        if let message { try spaceManager.deleteSpace(message) } else { try spaceManager.deleteSpace(id: id) }
         InteractionStateCodec.archives.withLockUnchecked { $0[id] = nil }
         // A write queued before the delete would archive the space again: clear once more behind it.
         (try? context.dbManager?.pool(for: sourceProfileId))?.asyncWriteWithoutTransaction { _ in
@@ -471,7 +504,7 @@ extension MainWindowController {
             let restoredTabAdapters = snapshot.tabAdapters.filter { restoredIds.contains($0.key) }
             let restoredInteractionStates = snapshot.interactionStates.filter { restoredIds.contains($0.key) }
             let activeId = restorableActiveTabId(
-                preferred: activeTabBySpace[spaceId] ?? context.browserState.lastActiveTabId(inSpace: spaceId) ?? targetSpace.activeTabId,
+                preferred: activeTabBySpace[spaceId] ?? context.browserState.lastActiveTabId(inSpace: spaceId),
                 in: restoredTabs
             )
 
@@ -508,8 +541,6 @@ extension MainWindowController {
                 "stage=browserStateChangedSent id=\(spaceId.uuidString) transition=\(transitionId ?? "") tabs=\(tabManager.currentTabs.count) activeTab=\(tabManager.activeOpenTabId?.uuidString ?? "")")
 
             laps?.lap("sessionSave")
-            context.scheduleWindowsSave()
-            laps?.lap("windowsSave")
             sendArchivedTabs()
             laps?.lap("archivedTabs")
             // Tabs left idle while their Space was away go once it is on screen.

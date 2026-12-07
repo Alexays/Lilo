@@ -43,6 +43,8 @@ final class BrowserStateStore {
     var core: (_ spaceId: UUID) -> LiloCore? = { _ in nil }
     /// Every loaded profile's lilo-core.
     var cores: () -> [LiloCore] = { [] }
+    /// Records each move to another profile until both halves ran; set once bootstrapped.
+    var appStore: AppStore?
     /// Whether someone hears the folder changes of a space: only then are its folders read before a command.
     var observesFolders: (_ spaceId: UUID) -> Bool = { _ in false }
     /// Told of every change to an observed space's folders, whichever command made it.
@@ -311,8 +313,30 @@ final class BrowserStateStore {
         }
     }
 
+    /// Finishes the moves to another profile that a quit or a crash cut in two: each half runs again, as both are
+    /// idempotent.
+    func finishMoves() {
+        guard let appStore, let reply = try? appStore.handle("moves.list"),
+              let moves = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return }
+        for move in moves {
+            guard let id = (move["id"] as? String).flatMap(UUID.init(uuidString:)),
+                  let from = (move["from"] as? String).flatMap(UUID.init(uuidString:)),
+                  let to = (move["space"] as? String).flatMap(UUID.init(uuidString:)) else { continue }
+            // A source that no longer holds the node had run its half, and a deleted space has nothing to move: the move
+            // only ends. Any other failure leaves it for the next launch.
+            do {
+                _ = try moveToSpace(id, from: from, to: to, allowsPinnedTabs: move["allowsPinned"] as? Bool ?? false, isTab: move["isTab"] as? Bool ?? true)
+            } catch BrowserMutationError.missingTab, BrowserMutationError.missingSpace {
+            } catch {
+                continue
+            }
+            _ = try? appStore.handle("moves.end", ["id": id.uuidString])
+        }
+    }
+
     /// Within one profile one action moves the node; across two, the target adopts the source's copy, then the source
-    /// lets it go: both halves are idempotent, so a failure in between repeats cleanly.
+    /// lets it go, the app store recording the move until both ran: each half is idempotent, so a move cut in between
+    /// runs again at the next launch (`finishMoves`).
     private func moveToSpace(_ id: UUID, from sourceSpaceId: UUID, to targetSpaceId: UUID, allowsPinnedTabs: Bool, isTab: Bool) throws -> TabChanges {
         guard sourceSpaceId != targetSpaceId else { return TabChanges() }
         guard let source = core(sourceSpaceId) else { throw BrowserMutationError.missingSpace(sourceSpaceId) }
@@ -323,9 +347,12 @@ final class BrowserStateStore {
         guard var node = try JSONSerialization.jsonObject(with: source.handle("tabs.subtree", ["id": id.uuidString])) as? [String: Any]
         else { throw BrowserMutationError.missingTab(id) }
         let section = node.removeValue(forKey: "section") ?? "unpinned"
+        try appStore?.handle("moves.begin", ["id": id.uuidString, "from": sourceSpaceId.uuidString, "space": targetSpaceId.uuidString,
+                                             "allowsPinned": allowsPinnedTabs, "isTab": isTab])
         var changes = try target.tabs("tabs.adopt", ["space": targetSpaceId.uuidString, "node": node, "section": section,
                                                      "allowsPinned": allowsPinnedTabs, "keepsBookmark": isTab])
         let removed = try source.tabs("tabs.remove", ["id": id.uuidString])
+        try appStore?.handle("moves.end", ["id": id.uuidString])
         changes.spaces += removed.spaces
         return changes
     }

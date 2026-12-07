@@ -1,19 +1,12 @@
 import Foundation
-import GRDB
-import os
 
-private enum SpaceManagerError: Error {
-    case deleteFailed(UUID)
-}
-
-/// Manages Space lifecycle across all profiles.
-/// Each space is globally ordered and linked to exactly one profile.
+/// Every profile's spaces, globally ordered, each linked to exactly one profile. The app store keeps them: every change is
+/// one of its actions, and `spaces` is what its replies say, never changed here otherwise.
 @MainActor
 final class SpaceManager {
-    private let dbPool: DatabasePool
-    nonisolated private static let logger = Logger(liloCategory: "space-manager")
+    private let store: AppStore
 
-    /// All spaces across every profile, globally ordered by sortOrder.
+    /// All spaces across every profile: the persistent ones by sortOrder, then the private ones.
     private(set) var spaces: [Space] = []
 
     /// The currently active space ID.
@@ -21,19 +14,13 @@ final class SpaceManager {
 
     weak var delegate: BrowserContext?
 
-    /// Spaces whose in-memory activeTabId is ahead of their row.
-    private var unpersistedActiveTabSpaceIds: Set<UUID> = []
-
-    init(dbPool: DatabasePool) {
-        self.dbPool = dbPool
+    init(store: AppStore) {
+        self.store = store
     }
 
-    // MARK: - Loading
-
-    /// Call once on startup with the stored spaces.
+    /// Call once on startup with the store's spaces.
     func loadSpaces(_ loadedSpaces: [Space]) {
         spaces = loadedSpaces
-        normalizeOrdering()
     }
 
     func space(with id: UUID?) -> Space? {
@@ -53,7 +40,7 @@ final class SpaceManager {
     func createHomeSpace(for profileId: UUID) throws -> Space {
         let name = "Home".localized
         // The English name too: the space may predate a language change.
-        if let existing = persistentSpaces.first(where: { $0.profileId == profileId && ($0.name == name || $0.name == "Home") }) {
+        if let existing = spaces.first(where: { !$0.isPrivate && $0.profileId == profileId && ($0.name == name || $0.name == "Home") }) {
             return existing
         }
         return try createSpace(name: name, icon: "🏠", profileId: profileId)
@@ -69,172 +56,89 @@ final class SpaceManager {
         profileId: UUID,
         isPrivate: Bool = false
     ) throws -> Space {
-        var space = Space(
-            name: name,
-            icon: icon,
-            color: color,
-            profileId: profileId,
-            isPrivate: isPrivate,
-            sortOrder: isPrivate ? spaces.count : persistentSpaces.count
-        )
-        space.colorMode = colorMode
-        space.material = material
-        if !isPrivate { try dbPool.write { db in try space.insert(db) } }
+        let payload: [String: Any] = [
+            "name": name, "icon": icon, "color": color, "colorMode": colorMode, "material": material, "isPrivate": isPrivate
+        ]
+        return try createSpace(JSONSerialization.data(withJSONObject: ["action": "createSpace", "payload": payload]), profileId: profileId)
+    }
 
-        spaces.append(space); normalizeOrdering()
+    /// Runs `createSpace` as the chrome posted it, in `profileId`.
+    @discardableResult
+    func createSpace(_ message: Data, profileId: UUID) throws -> Space {
+        let id = UUID()
+        try store.handle(message, fields: #""id":"\#(id.uuidString)","profileId":"\#(profileId.uuidString)","#)
+        try reload()
+        guard let space = space(with: id) else { throw LiloCoreError(errorDescription: "space not created") }
         delegate?.spaceManager(self, didCreateSpace: space)
         if activeSpaceId == nil { activateSpace(id: space.id) }
         return space
     }
 
     func deleteSpace(id: UUID) throws {
-        guard let index = spaceIndex(id: id) else { return }
-        let space = spaces[index]
+        try deleteSpace(JSONSerialization.data(withJSONObject: ["action": "deleteSpace", "payload": ["id": id.uuidString]]))
+    }
 
-        if !space.isPrivate {
-            try dbPool.write { db in
-                guard let sortOrder = try Int.fetchOne(
-                    db, sql: "DELETE FROM spaces WHERE id = ? RETURNING sortOrder", arguments: [space.id.uuidString]
-                ) else {
-                    throw SpaceManagerError.deleteFailed(space.id)
-                }
-                // sortOrder is unique: park the following rows on negative values before moving each down by one.
-                try db.execute(sql: "UPDATE spaces SET sortOrder = -sortOrder WHERE sortOrder > ?", arguments: [sortOrder])
-                try db.execute(sql: "UPDATE spaces SET sortOrder = -sortOrder - 1 WHERE sortOrder < 0")
-            }
-        }
-
-        spaces.remove(at: index)
-        unpersistedActiveTabSpaceIds.remove(id)
+    /// Runs `deleteSpace` as the chrome posted it.
+    func deleteSpace(_ message: Data) throws {
+        guard let space = (try JSONSerialization.jsonObject(with: store.handle(message), options: .fragmentsAllowed) as? [String: Any])
+            .flatMap(Space.init(row:)), let index = spaces.firstIndex(where: { $0.id == space.id }) else { return }
+        try reload()
         let replacementIndex = index < spaces.count ? index : max(0, index - 1)
-        let replacementSpaceId: UUID? = activeSpaceId == id ? spaces.indices.contains(replacementIndex) ? spaces[replacementIndex].id : nil : nil
-        if activeSpaceId == id { activeSpaceId = replacementSpaceId }
-
-        if !space.isPrivate { normalizeOrdering() }
-
+        let replacementSpaceId: UUID? = activeSpaceId == space.id && spaces.indices.contains(replacementIndex) ? spaces[replacementIndex].id : nil
+        if activeSpaceId == space.id { activeSpaceId = replacementSpaceId }
         delegate?.spaceManager(self, didDeleteSpace: space)
-
         if let replacementSpaceId {
             delegate?.spaceManager(self, didActivateSpace: replacementSpaceId)
         }
     }
 
-    /// Memory first, row written off-main: nothing downstream reads the row back synchronously.
+    /// Sets the fields `mutate` changed, but the profile: see `setProfile`.
     func updateSpace(id: UUID, mutate: (inout Space) -> Void) throws {
-        guard let index = spaceIndex(id: id) else { return }
-        mutate(&spaces[index]); spaces[index].modifiedAt = Date()
-        let space = spaces[index]
-        if !space.isPrivate {
-            dbPool.asyncWrite({ db in try space.update(db) }, completion: { _, result in
-                if case .failure(let error) = result {
-                    Self.logger.error("space update write failed for \(id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                }
-            })
-        }
+        guard var space = space(with: id) else { return }
+        mutate(&space)
+        let payload: [String: Any] = [
+            "id": id.uuidString, "name": space.name, "icon": space.icon, "color": space.color,
+            "archiveAfterHours": space.archiveAfterHours, "colorMode": space.colorMode, "material": space.material
+        ]
+        try updateSpace(JSONSerialization.data(withJSONObject: ["action": "updateSpace", "payload": payload]))
+    }
+
+    /// Runs `updateSpace` as the chrome posted it.
+    func updateSpace(_ message: Data) throws {
+        try replace(store.handle(message))
+    }
+
+    /// Moves the space to `profileId`, where its sidebar moved first.
+    func setProfile(id: UUID, profileId: UUID) throws {
+        try replace(store.handle("spaces.setProfile", ["id": id.uuidString, "profileId": profileId.uuidString]))
+    }
+
+    private func replace(_ reply: Data) throws {
+        guard let space = (try JSONSerialization.jsonObject(with: reply, options: .fragmentsAllowed) as? [String: Any])
+            .flatMap(Space.init(row:)), let index = spaces.firstIndex(where: { $0.id == space.id }) else { return }
+        spaces[index] = space
         delegate?.spaceManager(self, didUpdateSpace: space)
     }
 
     func activateSpace(id: UUID) {
-        guard spaceIndex(id: id) != nil else { return }
+        guard space(with: id) != nil else { return }
         activeSpaceId = id; delegate?.spaceManager(self, didActivateSpace: id)
     }
 
     func moveSpace(id: UUID, toIndex: Int) throws {
-        guard let fromIndex = spaceIndex(id: id) else {
-            StartupMetrics.trace("space-dnd", "stage=managerMoveSpaceMissing id=\(id.uuidString) toIndex=\(toIndex) order=\(StartupMetrics.spaceOrderDescription(spaces))")
-            return
-        }
-        guard !spaces[fromIndex].isPrivate else {
-            StartupMetrics.trace("space-dnd", "stage=managerMoveSpacePrivateIgnored id=\(id.uuidString) fromIndex=\(fromIndex) toIndex=\(toIndex) order=\(StartupMetrics.spaceOrderDescription(spaces))")
-            return
-        }
+        try moveSpace(JSONSerialization.data(withJSONObject: ["action": "moveSpace", "payload": ["id": id.uuidString, "toIndex": toIndex]]))
+    }
 
-        var reorderedPersistentSpaces = persistentSpaces
-        guard let persistentFromIndex = reorderedPersistentSpaces.firstIndex(where: { $0.id == id }) else {
-            StartupMetrics.trace("space-dnd", "stage=managerMoveSpacePersistentMissing id=\(id.uuidString) fromIndex=\(fromIndex) toIndex=\(toIndex) order=\(StartupMetrics.spaceOrderDescription(spaces))")
-            return
-        }
-
-        let persistentBefore = reorderedPersistentSpaces
-        let space = reorderedPersistentSpaces.remove(at: persistentFromIndex)
-        let safeIndex = max(0, min(toIndex, reorderedPersistentSpaces.count))
-        StartupMetrics.trace(
-            "space-dnd",
-            "stage=managerMoveSpaceApply id=\(id.uuidString) fromIndex=\(fromIndex) persistentFromIndex=\(persistentFromIndex) requestedToIndex=\(toIndex) safeIndex=\(safeIndex) before=\(StartupMetrics.spaceOrderDescription(spaces)) persistentBefore=\(StartupMetrics.spaceOrderDescription(persistentBefore))"
-        )
-
-        reorderedPersistentSpaces.insert(space, at: safeIndex)
-
-        for i in reorderedPersistentSpaces.indices { reorderedPersistentSpaces[i].sortOrder = i }
-
-        let privateSpaces = spaces.filter(\.isPrivate)
-        spaces = reorderedPersistentSpaces + privateSpaces
-
-        let orderedSpaces = reorderedPersistentSpaces
-        dbPool.asyncWrite({ db in
-            // `spaces.sortOrder` is globally unique in the DB. Reordering rows by
-            // updating them one by one with final indices can temporarily collide
-            // with existing rows, so write a disjoint temporary ordering first.
-            for (index, space) in orderedSpaces.enumerated() {
-                try db.execute(
-                    sql: "UPDATE spaces SET sortOrder = ? WHERE id = ?",
-                    arguments: [-(index + 1), space.id.uuidString]
-                )
-            }
-
-            for space in orderedSpaces {
-                try space.update(db)
-            }
-        }, completion: { _, result in
-            if case .failure(let error) = result {
-                Self.logger.error("space reorder write failed: \(error.localizedDescription, privacy: .public)")
-            }
-        })
-
-        StartupMetrics.trace(
-            "space-dnd",
-            "stage=managerMoveSpaceDone id=\(id.uuidString) safeIndex=\(safeIndex) after=\(StartupMetrics.spaceOrderDescription(spaces))"
-        )
+    /// Runs `moveSpace` as the chrome posted it; a private space keeps its place.
+    func moveSpace(_ message: Data) throws {
+        let moved = try (JSONSerialization.jsonObject(with: store.handle(message)) as? [[String: Any]] ?? []).compactMap(Space.init(row:))
+        guard moved.map(\.id) != spaces.map(\.id) else { return }
+        spaces = moved
+        StartupMetrics.trace("space-dnd", "stage=managerMoveSpaceDone after=\(StartupMetrics.spaceOrderDescription(spaces))")
         delegate?.spaceManager(self, didReorderSpaces: spaces)
     }
 
-    /// Activation is the hottest gesture: skip when unchanged, write off-main, and emit nothing, since the activation path already ships
-    /// activeTabId and schedules its save. `persist: false` updates memory only; the next persisting call for that space writes the row.
-    func setActiveTab(_ tabId: UUID?, forSpace spaceId: UUID, persist: Bool = true) {
-        guard let index = spaceIndex(id: spaceId) else { return }
-        let changed = spaces[index].activeTabId != tabId
-        spaces[index].activeTabId = tabId
-        guard !spaces[index].isPrivate else { return }
-        guard persist else {
-            if changed { unpersistedActiveTabSpaceIds.insert(spaceId) }
-            return
-        }
-        guard unpersistedActiveTabSpaceIds.remove(spaceId) != nil || changed else { return }
-        let space = spaces[index]
-        dbPool.asyncWrite({ db in try space.update(db) }, completion: loggingPersistenceFailure("space.activeTab[\(spaceId.uuidString)]"))
-    }
-
-    private var persistentSpaces: [Space] {
-        spaces.filter { !$0.isPrivate }
-    }
-
-    private func spaceIndex(id: UUID) -> Int? {
-        spaces.firstIndex(where: { $0.id == id })
-    }
-
-    private func normalizeOrdering() {
-        let orderedPersistentSpaces = spaces.filter { !$0.isPrivate }.sorted { l, r in
-            l.sortOrder != r.sortOrder ? l.sortOrder < r.sortOrder :
-            l.createdAt != r.createdAt ? l.createdAt < r.createdAt : l.id.uuidString < r.id.uuidString
-        }
-        let orderedPrivateSpaces = spaces.filter(\.isPrivate)
-
-        spaces = orderedPersistentSpaces + orderedPrivateSpaces
-
-        var nextSortOrder = 0
-        for index in spaces.indices where !spaces[index].isPrivate {
-            spaces[index].sortOrder = nextSortOrder
-            nextSortOrder += 1
-        }
+    private func reload() throws {
+        spaces = try store.spaces()
     }
 }

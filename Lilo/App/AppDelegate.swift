@@ -198,11 +198,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               let spaceManager = browserContext.spaceManager else { return }
         guard stored.count > 1 else { return }
         let primary = mainWindowController
-        for (slot, window) in stored.enumerated().dropFirst() {
+        for window in stored.dropFirst() {
             guard let spaceId = window.spaceId ?? spaceManager.spaces.first?.id else { continue }
             let controller = MainWindowController(context: browserContext, launch: .space(spaceId, frame: window.frame, opening: .nothing))
-            // The restore slot names the window to lilo-core, which keeps its active tab per space.
-            controller.coreWindowNumber = slot + 1
+            // Its number names the window to lilo-core, which keeps its active tab per space.
+            controller.coreWindowNumber = window.number
             browserContext.windows.add(controller)
             controller.showWindow(nil)
         }
@@ -295,8 +295,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         QuitSource.log()
-        // Windows AppKit closes on the way out must reopen next launch.
-        browserContext.saveWindowsNow()
+        // A frame whose debounced record is pending reopens as it is now.
+        browserContext.windows.windows.forEach { $0.recordWindow() }
         browserContext.isQuitting = true
         let controller = mainWindowController
         let manager = browserContext.downloadManager
