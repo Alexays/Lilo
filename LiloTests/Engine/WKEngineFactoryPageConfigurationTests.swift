@@ -242,25 +242,4 @@ final class WKEngineFactoryPageConfigurationTests: XCTestCase {
         }
         XCTAssertEqual(enabled(), [false, false, false])
     }
-
-    func testWebKitCookieChangesSinceStitchsImportAreRecordedForTheNextLaunch() async throws {
-        // A non-persistent store stands in for the profile's, which the tests must not create on disk.
-        let identifier = "persistent:\(UUID().uuidString)"
-        let key = "stitchCookiesChanged.\(identifier)"
-        defer { UserDefaults.standard.removeObject(forKey: key) }
-        let store = WKEngineDataStore(backingStore: .nonPersistent(), identifier: identifier)
-        let changes = WebKitCookieChanges(identifier: identifier, store: store.backingStore.httpCookieStore)
-        XCTAssertTrue(changes.hasChanged, "a store never imported counts as changed")
-
-        changes.importStarted()
-        XCTAssertFalse(changes.hasChanged)
-        XCTAssertEqual(UserDefaults.standard.object(forKey: key) as? Bool, false, "the next launch skips the import")
-
-        let cookie = try XCTUnwrap(HTTPCookie(properties: [.name: "a", .value: "1", .domain: "example.com", .path: "/"]))
-        await store.backingStore.httpCookieStore.setCookie(cookie)
-        let deadline = Date().addingTimeInterval(5)
-        while !changes.hasChanged, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertTrue(changes.hasChanged)
-        XCTAssertEqual(UserDefaults.standard.object(forKey: key) as? Bool, true, "the next launch imports")
-    }
 }

@@ -1,0 +1,3 @@
+kind: Fixed
+body: Stitch tabs and WebKit tabs share one set of cookies, kept in step as sites set or delete them, so you stay signed in when a site moves between the two.
+time: 2026-12-07T13:00:41.467992+01:00

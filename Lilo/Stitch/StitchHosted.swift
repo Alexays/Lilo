@@ -44,6 +44,16 @@ private let logger = Logger(liloCategory: "stitch")
     private var extensionTabsSyncScheduled = false
     /// The realms given credentials, as "<origin> <realm>": asked again, the server refused them.
     private var answeredRealms: Set<String> = []
+    /// The profile's WebKit cookie store: one set of cookies, mirrored both ways while the session lives.
+    private let cookieStore: WKHTTPCookieStore?
+    private var cookieObserver: CookieObserver?
+    /// Both stores' cookies as last mirrored: a change equal to it is the mirror's own, and goes nowhere.
+    private var mirroredCookies: [MirroredCookie.Key: MirroredCookie] = [:]
+    /// How many cookies the mirror wrote into each store.
+    private(set) var cookieWrites = (webKit: 0, stitch: 0)
+    private var readingCookies = false
+    private var cookiesChangedWhileRead = false
+    private var copiedCookies = false
     private static var sessions: [String: Weak] = [:]
     /// The profiles' sessions, kept without a tab: a session made again would lose the session cookies of the run.
     private static var profiles: [String: StitchSessionRef] = [:]
@@ -198,10 +208,14 @@ private let logger = Logger(liloCategory: "stitch")
     static var live: [StitchSessionRef] { sessions.values.compactMap(\.session) }
 
     /// The session of the store `identifier`: on disk under `directory` for a persistent store, nil for a private one. One
-    /// made now keeps the session cookies of the last when `restoreSessionCookies`, as Chrome's "Continue where you left off".
-    static func shared(identifier: String, directory: URL?, restoreSessionCookies: Bool = false) throws -> StitchSessionRef {
+    /// made now keeps the session cookies of the last when `restoreSessionCookies`, as Chrome's "Continue where you left off",
+    /// and shares one set of cookies with the WebKit store `cookies` while it lives.
+    static func shared(
+        identifier: String, directory: URL?, restoreSessionCookies: Bool = false, cookies: WKHTTPCookieStore? = nil
+    ) throws -> StitchSessionRef {
         if let session = sessions[identifier]?.session { return session }
-        let session = try StitchSessionRef(identifier: identifier, directory: directory, restoreSessionCookies: restoreSessionCookies)
+        let session = try StitchSessionRef(
+            identifier: identifier, directory: directory, restoreSessionCookies: restoreSessionCookies, cookies: cookies)
         sessions[identifier] = Weak(session: session)
         if directory != nil { profiles[identifier] = session }
         return session
@@ -210,17 +224,30 @@ private let logger = Logger(liloCategory: "stitch")
     /// The profile of `identifier` is gone: its session ends with its last page.
     static func end(_ identifier: String) { profiles[identifier] = nil }
 
-    private init(identifier: String, directory: URL?, restoreSessionCookies: Bool) throws {
+    private init(identifier: String, directory: URL?, restoreSessionCookies: Bool, cookies: WKHTTPCookieStore?) throws {
         self.identifier = identifier
+        cookieStore = cookies
         guard Self.isAvailable, let engine = Self.engine else {
             throw StitchError(status: .unsupported, message: "no Stitch engine in this build")
         }
         var options: Options = [.remote, .askCredentials, .extensionHost]
         if restoreSessionCookies { options.insert(.restoreSessionCookies) }
+        if cookies != nil { options.insert(.cookieChanges) }
         try super.init(engine: engine, directory: directory?.path ?? "", options: options, cookieKey: directory == nil ? [] : Self.cookieKey)
+        guard let cookies else { return }
+        // Stitch's own cookies come as loaded events, read from its disk before any change; WebKit's are copied in once
+        // read, before the first page.
+        hold()
+        let observer = CookieObserver { [weak self] in self?.readWebKitCookies() }
+        cookies.add(observer)
+        cookieObserver = observer
+        readWebKitCookies()
     }
 
-    isolated deinit { extensionObservers.forEach(NotificationCenter.default.removeObserver) }
+    isolated deinit {
+        extensionObservers.forEach(NotificationCenter.default.removeObserver)
+        if let cookieObserver { cookieStore?.remove(cookieObserver) }
+    }
 
     func add(_ page: StitchHostedPage) { pages[page.handle.raw] = WeakPage(page: page) }
     func remove(_ page: StitchHostedPage) { pages[page.handle.raw] = nil }
@@ -238,6 +265,7 @@ private let logger = Logger(liloCategory: "stitch")
             case UInt32(STITCH_EVENT_CREDENTIALS): unsafe challenge(event)
             case UInt32(STITCH_EVENT_EXTENSION_CALL), UInt32(STITCH_EVENT_EXTENSION_NOTICE): unsafe extensionAsk(event)
             case UInt32(STITCH_EVENT_DONE): unsafe done(event)
+            case UInt32(STITCH_EVENT_COOKIE): unsafe stitchCookieChanged(event)
             // No client certificate picker on Stitch tabs: unanswered, the load ends on its SslClientAuthCertNeeded error page
             // and the host's next request asks again.
             default: break
@@ -268,12 +296,10 @@ private let logger = Logger(liloCategory: "stitch")
         setExtensions(wantedExtensions)
     }
 
-    /// What a new session's first page needs and does not have yet (`hold`): its filter lists, WebKit's cookies on a
-    /// first import. The work waiting for them runs once all are in, so that page's first request already has them.
+    /// What a new session's first page needs and does not have yet (`hold`): its filter lists, WebKit's cookies. The
+    /// work waiting for them runs once all are in, so that page's first request already has them.
     private var holds = 0
     private var holdWaiters: [() -> Void] = []
-    /// WebKit's cookies are being read for an import.
-    private var importingCookies = false
 
     /// Runs `body` once what the session waits for is in, at once when it waits for nothing.
     func whenReady(_ body: @escaping () -> Void) {
@@ -291,59 +317,80 @@ private let logger = Logger(liloCategory: "stitch")
         waiters.forEach { $0() }
     }
 
-    /// Imports the cookies `store` holds, created after `since` (all of them for nil), as the cookies of the browser the
-    /// user leaves: they replace the session's of the same name, domain, path and partition, and those only the session
-    /// has stay. A cookie WebKit created before the last import is never taken again: it would replace a newer one.
-    /// Only a first import (no `since`) holds the pages: the engine keeps a cookie newer than an imported one, so an
-    /// incremental import may land after pages ran.
-    func importCookies(from store: WKHTTPCookieStore, since: Date? = nil) {
-        guard !importingCookies else { return }
-        importingCookies = true
-        let holding = since == nil
-        if holding { hold() }
-        store.getAllCookies { [weak self] all in
+    /// Takes a WebKit read into Stitch: what differs from the mirror is imported, a cookie gone imported expired, which
+    /// deletes it. The first read lets the session's pages go.
+    private func readWebKitCookies() {
+        guard let cookieStore else { return }
+        guard !readingCookies else { return cookiesChangedWhileRead = true }
+        readingCookies = true
+        let writes = cookieWrites.webKit
+        cookieStore.getAllCookies { [weak self] all in
             guard let self else { return }
-            // WebKit keeps a cookie's creation as CFAbsoluteTime under "Created"; one without it is taken only once.
-            let cookies = since.map { since in
-                all.filter { cookie in
-                    let created = cookie.properties?[HTTPCookiePropertyKey("Created")] as? NSNumber
-                    return created.map { Date(timeIntervalSinceReferenceDate: $0.doubleValue) > since } ?? false
-                }
-            } ?? all
-            var texts: [String] = []
-            texts.reserveCapacity(cookies.count * 5)
-            for cookie in cookies {
-                let partition = cookie.properties?[HTTPCookiePropertyKey("StoragePartition")] as? String ?? ""
-                texts += [cookie.name, cookie.value, cookie.domain, cookie.path,
-                          partition.isEmpty || partition.contains("://") ? partition : "https://" + partition]
+            readingCookies = false
+            // WebKit takes its calls in order: a read begun before one of the mirror's writes may miss it, which the
+            // mirror already holds.
+            guard writes == cookieWrites.webKit else {
+                cookiesChangedWhileRead = false
+                return readWebKitCookies()
             }
-            let status = unsafe texts.withStitchTexts { text in
-                let list = unsafe cookies.enumerated().map { index, cookie in
-                    let sameSite = switch cookie.sameSitePolicy?.rawValue.lowercased() {
-                    // WebKit reads a cookie without SameSite as None, which Chrome refuses without Secure: Chrome's default then.
-                    case "none" where cookie.isSecure: STITCH_SAME_SITE_NONE
-                    case "lax": STITCH_SAME_SITE_LAX
-                    case "strict": STITCH_SAME_SITE_STRICT
-                    default: STITCH_SAME_SITE_UNSPECIFIED
-                    }
-                    let flags = (cookie.isSecure ? UInt32(STITCH_COOKIE_SECURE) : 0)
-                        | (cookie.isHTTPOnly ? UInt32(STITCH_COOKIE_HTTP_ONLY) : 0)
-                        | (cookie.domain.hasPrefix(".") ? 0 : UInt32(STITCH_COOKIE_HOST_ONLY))
-                    let created = (cookie.properties?[HTTPCookiePropertyKey("Created")] as? NSNumber)
-                        .map { Date(timeIntervalSinceReferenceDate: $0.doubleValue).timeIntervalSince1970 } ?? 0
-                    return unsafe StitchCookie(
-                        name: text[index * 5], value: text[index * 5 + 1], domain: text[index * 5 + 2], path: text[index * 5 + 3],
-                        partition: text[index * 5 + 4], expiry: cookie.expiresDate?.timeIntervalSince1970 ?? 0,
-                        flags: flags, same_site: UInt32(sameSite), created: created
-                    )
-                }
-                return unsafe stitch_profile_import_cookies(handle, list, list.count, 0)
+            var current: [MirroredCookie.Key: MirroredCookie] = [:]
+            current.reserveCapacity(all.count)
+            for cookie in all {
+                let cookie = MirroredCookie(cookie)
+                current[cookie.key] = cookie
             }
-            if status != StitchStatus.ok { logger.error("stitch cookie import: status \(status.rawValue)") }
-            importingCookies = false
-            StartupMetrics.markOnce("stitchCookiesImported")
-            // The engine takes its calls in order: a page made from now on finds the cookies in.
-            if holding { release() }
+            var changes = current.values.filter { mirroredCookies[$0.key] != $0 }
+            for (key, var gone) in mirroredCookies where current[key] == nil {
+                gone.expiry = 1
+                changes.append(gone)
+            }
+            mirroredCookies = current
+            if !changes.isEmpty { importIntoStitch(changes) }
+            if !copiedCookies {
+                copiedCookies = true
+                StartupMetrics.markOnce("stitchCookiesImported")
+                // The engine takes its calls in order: a page made from now on finds the cookies in.
+                release()
+            }
+            if cookiesChangedWhileRead {
+                cookiesChangedWhileRead = false
+                readWebKitCookies()
+            }
+        }
+    }
+
+    /// Stores `cookies` in Stitch, each replacing the one of its name, domain, path and partition whenever it was made.
+    private func importIntoStitch(_ cookies: [MirroredCookie]) {
+        cookieWrites.stitch += cookies.count
+        var texts: [String] = []
+        texts.reserveCapacity(cookies.count * 5)
+        for cookie in cookies { texts += [cookie.key.name, cookie.value, cookie.key.domain, cookie.key.path, cookie.key.partition] }
+        let status = unsafe texts.withStitchTexts { text in
+            let list = unsafe cookies.enumerated().map { index, cookie in
+                unsafe StitchCookie(
+                    name: text[index * 5], value: text[index * 5 + 1], domain: text[index * 5 + 2], path: text[index * 5 + 3],
+                    partition: text[index * 5 + 4], expiry: cookie.expiry, flags: cookie.flags, same_site: cookie.sameSite, created: 0
+                )
+            }
+            return unsafe stitch_profile_import_cookies(handle, list, list.count, 0)
+        }
+        if status != StitchStatus.ok { logger.error("stitch cookie import: status \(status.rawValue)") }
+    }
+
+    /// A change of Stitch's cookies reaches WebKit's store, unless the mirror holds it already.
+    private func stitchCookieChanged(_ event: StitchEvent) {
+        guard let cookieStore else { return }
+        let cookie = unsafe MirroredCookie(event.cookie)
+        let change = unsafe event.cookie_change
+        if change == UInt32(STITCH_COOKIE_CHANGE_SET) || change == UInt32(STITCH_COOKIE_CHANGE_LOADED) {
+            guard mirroredCookies[cookie.key] != cookie, let http = cookie.httpCookie else { return }
+            mirroredCookies[cookie.key] = cookie
+            cookieWrites.webKit += 1
+            cookieStore.setCookie(http)
+        } else {
+            guard let gone = mirroredCookies.removeValue(forKey: cookie.key)?.httpCookie else { return }
+            cookieWrites.webKit += 1
+            cookieStore.delete(gone)
         }
     }
 
@@ -513,6 +560,82 @@ private let logger = Logger(liloCategory: "stitch")
     func answerChallenge(_ challenge: Challenge, user: String?, password: String) {
         guard let user else { return challenge.request.answer(.deny) }
         challenge.request.answer(.allow, text: user, secret: password)
+    }
+}
+
+/// Hears a WebKit store's cookie changes, which carry no detail.
+@MainActor
+private final class CookieObserver: NSObject, WKHTTPCookieStoreObserver {
+    private let changed: @MainActor () -> Void
+
+    init(_ changed: @escaping @MainActor () -> Void) { self.changed = changed }
+
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) { changed() }
+}
+
+/// A cookie in Stitch's terms, from either store, so WebKit's copy and Stitch's of one compare equal.
+private struct MirroredCookie: Equatable {
+    struct Key: Hashable {
+        let name: String
+        let domain: String
+        let path: String
+        let partition: String
+    }
+
+    let key: Key
+    let value: String
+    /// Whole seconds since the Unix epoch, as the stores keep other precisions; 0 for a session cookie.
+    var expiry: Double
+    let flags: UInt32
+    let sameSite: UInt32
+
+    init(_ cookie: HTTPCookie) {
+        let partition = cookie.properties?[HTTPCookiePropertyKey("StoragePartition")] as? String ?? ""
+        key = Key(name: cookie.name, domain: cookie.domain, path: cookie.path,
+                  partition: partition.isEmpty || partition.contains("://") ? partition : "https://" + partition)
+        value = cookie.value
+        expiry = (cookie.expiresDate?.timeIntervalSince1970 ?? 0).rounded()
+        flags = (cookie.isSecure ? UInt32(STITCH_COOKIE_SECURE) : 0) | (cookie.isHTTPOnly ? UInt32(STITCH_COOKIE_HTTP_ONLY) : 0)
+            | (cookie.domain.hasPrefix(".") ? 0 : UInt32(STITCH_COOKIE_HOST_ONLY))
+        sameSite = switch cookie.sameSitePolicy?.rawValue.lowercased() {
+        // WebKit reads a cookie without SameSite as None, which Chrome refuses without Secure: Chrome's default then.
+        case "none" where cookie.isSecure: UInt32(STITCH_SAME_SITE_NONE)
+        case "lax": UInt32(STITCH_SAME_SITE_LAX)
+        case "strict": UInt32(STITCH_SAME_SITE_STRICT)
+        default: UInt32(STITCH_SAME_SITE_UNSPECIFIED)
+        }
+    }
+
+    init(_ cookie: StitchCookie) {
+        key = unsafe Key(name: String(cookie.name), domain: String(cookie.domain), path: String(cookie.path), partition: String(cookie.partition))
+        value = unsafe String(cookie.value)
+        expiry = unsafe cookie.expiry.rounded()
+        flags = unsafe cookie.flags
+        sameSite = unsafe cookie.same_site
+    }
+
+    /// WebKit keeps no SameSite as None: the two are one value here, so neither store's copy echoes as a change.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        let none = UInt32(STITCH_SAME_SITE_NONE), unspecified = UInt32(STITCH_SAME_SITE_UNSPECIFIED)
+        return lhs.key == rhs.key && lhs.value == rhs.value && lhs.expiry == rhs.expiry && lhs.flags == rhs.flags
+            && (lhs.sameSite == none ? unspecified : lhs.sameSite) == (rhs.sameSite == none ? unspecified : rhs.sameSite)
+    }
+
+    var httpCookie: HTTPCookie? {
+        var properties: [HTTPCookiePropertyKey: Any] = [.name: key.name, .value: value, .domain: key.domain, .path: key.path]
+        if expiry != 0 { properties[.expires] = Date(timeIntervalSince1970: expiry) }
+        if flags & UInt32(STITCH_COOKIE_SECURE) != 0 { properties[.secure] = "TRUE" }
+        if flags & UInt32(STITCH_COOKIE_HTTP_ONLY) != 0 { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
+        switch sameSite {
+        case UInt32(STITCH_SAME_SITE_NONE): properties[.sameSitePolicy] = "none"
+        case UInt32(STITCH_SAME_SITE_LAX): properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteLax
+        case UInt32(STITCH_SAME_SITE_STRICT): properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteStrict
+        default: break
+        }
+        if !key.partition.isEmpty {
+            properties[HTTPCookiePropertyKey("StoragePartition")] = key.partition.hasPrefix("https://") ? String(key.partition.dropFirst(8)) : key.partition
+        }
+        return HTTPCookie(properties: properties)
     }
 }
 

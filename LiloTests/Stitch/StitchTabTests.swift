@@ -32,10 +32,12 @@ final class StitchTabTests: XCTestCase {
                 }
                 return ("200 OK", ["Content-Type: text/html"], Data("<title>Signed in</title>".utf8))
             }
-            if path == "/echo-cookie" {
+            if path.hasPrefix("/echo-cookie") {
                 let cookie = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("cookie:") }?.dropFirst(7)
                     .trimmingCharacters(in: .whitespaces) ?? ""
-                return ("200 OK", ["Content-Type: text/html"], Data("<title>cookies: \(cookie)</title>".utf8))
+                // A query names the load, so a test tells it from the last.
+                let load = path.split(separator: "?").dropFirst().first.map { " " + $0 } ?? ""
+                return ("200 OK", ["Content-Type: text/html"], Data("<title>cookies\(load): \(cookie)</title>".utf8))
             }
             if path == "/uncached" {
                 let html = "<title>Uncached</title><script>onpagehide = () => document.cookie = 'left=' + Math.random()</script>"
@@ -59,6 +61,10 @@ final class StitchTabTests: XCTestCase {
                 "<script>document.title = document.cookie || 'none'; document.cookie = 'kept=1; max-age=3600'</script>"
             } else if path == "/session-cookie" {
                 "<script>document.title = document.cookie || 'none'; document.cookie = 'session=1'</script>"
+            } else if path.hasPrefix("/marker") {
+                "<script>document.cookie = 'session=1'; document.cookie = 'marker=' + location.search.slice(1)</script>"
+            } else if path == "/forget-cookie" {
+                "<script>document.cookie = 'webkit=; max-age=0'</script>"
             } else if path == "/compose" {
                 "<title>Compose</title><input id=field><script>field.focus(); field.oninput = () => document.title = 'marked ' + field.value"
                     + "; field.addEventListener('compositionend', () => document.title = 'value ' + field.value)</script>"
@@ -1004,9 +1010,9 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(attached, "the tab's layers never went under its view")
     }
 
-    func testAFirstImportHoldsANewPageUntilWebKitsCookiesAreIn() async throws {
-        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
-        session.importCookies(from: WKWebsiteDataStore.nonPersistent().httpCookieStore, since: nil)
+    func testANewSessionHoldsItsFirstPageUntilWebKitsCookiesAreIn() async throws {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil, cookies: store.httpCookieStore)
         let view = StitchTabView(id: UUID(), session: session, frame: NSRect(x: 0, y: 0, width: 200, height: 150))
         defer { view.close() }
         view.load(url("/"))
@@ -1015,15 +1021,6 @@ final class StitchTabTests: XCTestCase {
         let made = await pollUntil { (view.page?.paint.start ?? 0) > 0 }
         XCTAssertTrue(made, "the page is made once the cookies are in")
         XCTAssertGreaterThan(view.page?.paint.start ?? 0, asked, "the cookie wait is no part of the page's load")
-    }
-
-    func testAnIncrementalImportHoldsNoPage() async throws {
-        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
-        session.importCookies(from: WKWebsiteDataStore.nonPersistent().httpCookieStore, since: Date())
-        let view = StitchTabView(id: UUID(), session: session, frame: NSRect(x: 0, y: 0, width: 200, height: 150))
-        defer { view.close() }
-        view.load(url("/"))
-        XCTAssertNotNil(view.page, "the engine keeps a cookie newer than an imported one: the page is made at once")
     }
 
     func testANewSessionConnectsToItsFirstPagesOriginBeforeItsPageIsMade() async throws {
@@ -1175,32 +1172,148 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(clicked, "action.onClicked runs with the tab, got \(String(describing: badge()))")
     }
 
-    func testACookieAStitchPageSetOutlivesTheNextLaunchsWebKitImport() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-launch-\(UUID().uuidString)")
+    /// A profile's Stitch tabs, on a temporary profile whose WebKit store is in memory: `quit` stands in for a quit.
+    private func stitchTabs(in folder: URL) throws -> StitchTabHost {
+        let tabs = StitchTabHost()
+        tabs.settingsStore = try XCTUnwrap(browserContext.context.settingsStore)
+        tabs.appSupportDirectory = folder.path
+        return tabs
+    }
+
+    /// The profile's session ends, and WebKit forgets its session cookies, as its network process does at a quit.
+    private func quit(_ dataStore: WKEngineDataStore) async {
+        StitchSessionRef.end(dataStore.identifier)
+        let ended = await pollUntil { !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier } }
+        XCTAssertTrue(ended, "the session ends with the profile's")
+        let store = dataStore.backingStore.httpCookieStore
+        for cookie in await store.allCookies() where cookie.isSessionOnly { await store.deleteCookie(cookie) }
+    }
+
+    private func webKitCookies(_ dataStore: WKEngineDataStore) async -> Set<String> {
+        Set(await dataStore.backingStore.httpCookieStore.allCookies().map { "\($0.name)=\($0.value)" })
+    }
+
+    /// The cookies a new load of the view sends the test server; nil when it does not load.
+    private func sent(by view: StitchTabView) async -> Set<String>? {
+        let load = UUID().uuidString
+        view.load(url("/echo-cookie?\(load)"))
+        var title = ""
+        guard await pollUntil({
+            title = view.page?.title ?? ""
+            return title.hasPrefix("cookies \(load):")
+        }) else { return nil }
+        return Set(title.dropFirst("cookies \(load):".count).split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+    }
+
+    private func webKitCookie(_ name: String) throws -> HTTPCookie {
+        let host = try XCTUnwrap(url("/").host)
+        return try XCTUnwrap(HTTPCookie(properties: [.name: name, .value: "1", .domain: host, .path: "/", .expires: Date().addingTimeInterval(3600)]))
+    }
+
+    func testCookiesAndTheirDeletionsMirrorBothWaysWhileTheSessionLives() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-mirror-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "persistent:\(UUID().uuidString)")
-        let host = try XCTUnwrap(url("/").host)
-        let stale = try XCTUnwrap(HTTPCookie(properties: [.name: "kept", .value: "0", .domain: host, .path: "/", .expires: Date().addingTimeInterval(3600)]))
-        await dataStore.backingStore.httpCookieStore.setCookie(stale)
-        // Each pass is a launch: a new host makes the profile's session and imports WebKit's cookies.
-        for expected in ["kept=0", "kept=1"] {
-            let tabs = StitchTabHost()
-            tabs.settingsStore = browserContext.context.settingsStore
-            tabs.appSupportDirectory = folder.path
-            let id = UUID()
-            do {
-                let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
-                view.load(url("/cookie"))
-                let read = await pollUntil { view.page?.title == expected }
-                XCTAssertTrue(read, "the launch reads \(expected), got \(String(describing: view.page?.title))")
-                view.close()
-            }
-            tabs.forget(id)
-            // The profile's session ends as at quit.
-            StitchSessionRef.end(dataStore.identifier)
-            let ended = await pollUntil { !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier } }
-            XCTAssertTrue(ended, "the session ends with the profile's")
+        defer { StitchSessionRef.end(dataStore.identifier) }
+        let store = dataStore.backingStore.httpCookieStore
+        let tabs = try stitchTabs(in: folder)
+        let id = UUID()
+        defer { tabs.forget(id) }
+        let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
+
+        view.load(url("/cookie"))
+        let inWebKit = await pollUntil { await self.webKitCookies(dataStore).contains("kept=1") }
+        XCTAssertTrue(inWebKit, "a cookie a Stitch page sets reaches WebKit")
+
+        let imports = view.session.cookieWrites.stitch
+        await store.setCookie(try webKitCookie("webkit"))
+        let imported = await pollUntil { view.session.cookieWrites.stitch > imports }
+        XCTAssertTrue(imported, "a cookie set in WebKit goes to Stitch")
+        let withWebKits = await sent(by: view)
+        XCTAssertEqual(withWebKits, ["kept=1", "webkit=1"], "the Stitch page sends the cookie WebKit set")
+
+        view.load(url("/forget-cookie"))
+        let deletedInWebKit = await pollUntil { await !self.webKitCookies(dataStore).contains("webkit=1") }
+        XCTAssertTrue(deletedInWebKit, "a cookie a Stitch page deletes leaves WebKit")
+
+        let deletions = view.session.cookieWrites.stitch
+        for cookie in await store.allCookies() where cookie.name == "kept" { await store.deleteCookie(cookie) }
+        let deleted = await pollUntil { view.session.cookieWrites.stitch > deletions }
+        XCTAssertTrue(deleted, "a cookie deleted in WebKit goes to Stitch")
+        let none = await sent(by: view)
+        XCTAssertEqual(none, [], "the Stitch page sends no cookie WebKit deleted")
+    }
+
+    func testACookieStoredAgainAsItWasIsMirroredNowhere() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-echo-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "persistent:\(UUID().uuidString)")
+        defer { StitchSessionRef.end(dataStore.identifier) }
+        let store = dataStore.backingStore.httpCookieStore
+        let tabs = try stitchTabs(in: folder)
+        let id = UUID()
+        defer { tabs.forget(id) }
+        let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
+        // Each change of Stitch's comes in order: one seen in WebKit tells that those before it went or never will.
+        func stitchSets(_ path: String, _ cookie: String) async -> Bool {
+            view.load(url(path))
+            return await pollUntil { await self.webKitCookies(dataStore).contains(cookie) }
         }
+
+        let kept = await stitchSets("/cookie", "kept=1")
+        let session = await stitchSets("/session-cookie", "session=1")
+        let marked = await stitchSets("/marker?1", "marker=1")
+        XCTAssertTrue(kept && session && marked, "Stitch's cookies reach WebKit")
+        XCTAssertEqual(view.session.cookieWrites.webKit, 3, "the session cookie set again as it was reaches WebKit once")
+
+        // WebKit's copies of Stitch's cookies, stored again as they are, and one new cookie.
+        for cookie in await store.allCookies() { await store.setCookie(cookie) }
+        await store.setCookie(try webKitCookie("webkit"))
+        let imported = await pollUntil { view.session.cookieWrites.stitch > 0 }
+        XCTAssertTrue(imported, "WebKit's new cookie goes to Stitch")
+        let all = await sent(by: view)
+        XCTAssertEqual(all, ["kept=1", "session=1", "marker=1", "webkit=1"])
+        XCTAssertEqual(view.session.cookieWrites.stitch, 1, "only WebKit's new cookie goes to Stitch: no copy of Stitch's comes back")
+
+        let remarked = await stitchSets("/marker?2", "marker=2")
+        XCTAssertTrue(remarked)
+        XCTAssertEqual(view.session.cookieWrites.webKit, 4, "the cookie Stitch took from WebKit does not come back")
+    }
+
+    func testBothStoresHoldTheSameCookiesAfterARestart() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-restart-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try XCTUnwrap(browserContext.context.settingsStore).set("emptyWindowOnLaunch", value: "false")
+        let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "persistent:\(UUID().uuidString)")
+        await dataStore.backingStore.httpCookieStore.setCookie(try webKitCookie("webkit"))
+
+        let tabs = try stitchTabs(in: folder)
+        let id = UUID()
+        do {
+            let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
+            view.load(url("/cookie"))
+            let read = await pollUntil { view.page?.title == "webkit=1" }
+            XCTAssertTrue(read, "the first page has WebKit's cookie, got \(String(describing: view.page?.title))")
+            view.load(url("/session-cookie"))
+            let mirrored = await pollUntil { await self.webKitCookies(dataStore) == ["webkit=1", "kept=1", "session=1"] }
+            let inWebKit = await webKitCookies(dataStore)
+            XCTAssertTrue(mirrored, "WebKit has Stitch's cookies, got \(inWebKit)")
+            view.close()
+        }
+        tabs.forget(id)
+        await quit(dataStore)
+
+        let next = try stitchTabs(in: folder)
+        let nextId = UUID()
+        defer { next.forget(nextId) }
+        defer { StitchSessionRef.end(dataStore.identifier) }
+        let view = try XCTUnwrap(next.ensureView(for: nextId, dataStore: dataStore))
+        let expected: Set<String> = ["webkit=1", "kept=1", "session=1"]
+        let inStitch = await sent(by: view)
+        XCTAssertEqual(inStitch, expected, "Stitch keeps its cookies, the restored session one included")
+        let same = await pollUntil { await self.webKitCookies(dataStore) == expected }
+        let inWebKit = await webKitCookies(dataStore)
+        XCTAssertTrue(same, "WebKit gets Stitch's restored session cookie back, got \(inWebKit)")
     }
 
     func testAProfilesSessionOutlivesItsLastTabAndKeepsItsSessionCookies() async throws {
@@ -1237,9 +1350,7 @@ final class StitchTabTests: XCTestCase {
         // Each pass is a launch, restoring its session or opening on no tab: a new host makes the profile's session.
         for (emptyWindow, expected) in [(false, "none"), (false, "session=1"), (true, "none")] {
             settings.set("emptyWindowOnLaunch", value: emptyWindow ? "true" : "false")
-            let tabs = StitchTabHost()
-            tabs.settingsStore = settings
-            tabs.appSupportDirectory = folder.path
+            let tabs = try stitchTabs(in: folder)
             let id = UUID()
             do {
                 let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
@@ -1249,10 +1360,7 @@ final class StitchTabTests: XCTestCase {
                 view.close()
             }
             tabs.forget(id)
-            // The profile's session ends as at quit.
-            StitchSessionRef.end(dataStore.identifier)
-            let ended = await pollUntil { !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier } }
-            XCTAssertTrue(ended, "the session ends with the profile's")
+            await quit(dataStore)
         }
     }
 

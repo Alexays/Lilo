@@ -404,8 +404,7 @@ final class WKEngineFactory {
                 return sharedDefaultDataStore
             }
             let store = applyingTrackingPrevention(to: Self.persistentDataStore(for: uuid))
-            let id = "persistent:\(identifier)"
-            return WKEngineDataStore(backingStore: store, identifier: id, cookieChanges: WebKitCookieChanges(identifier: id, store: store.httpCookieStore))
+            return WKEngineDataStore(backingStore: store, identifier: "persistent:\(identifier)")
         } else if persistent {
             return sharedDefaultDataStore
         } else {

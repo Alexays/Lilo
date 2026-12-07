@@ -21,8 +21,6 @@ final class StitchTabHost {
 
     /// The settings key of the sites whose tabs always run on WebKit.
     static let webKitSitesKey = "stitchWebKitSites"
-    /// The settings key prefix, before a store's identifier, of when its WebKit cookies were last imported (Unix seconds).
-    static let cookiesImportedKey = "stitchCookiesImported."
 
     /// Whether a web tab made now runs on Stitch.
     var isEnabled: Bool { settingsStore?.stitchWebTabs == true && StitchSessionRef.isAvailable }
@@ -77,20 +75,11 @@ final class StitchTabHost {
         if isNew { StartupMetrics.markOnce("stitchSessionStart") }
         // Its session cookies come back as the tabs do: unless a launch opens on no tab.
         let restores = settingsStore?.emptyWindowOnLaunch != true
-        guard let session = try? StitchSessionRef.shared(identifier: dataStore.identifier, directory: directory, restoreSessionCookies: restores)
+        guard let session = try? StitchSessionRef.shared(
+            identifier: dataStore.identifier, directory: directory, restoreSessionCookies: restores, cookies: dataStore.backingStore.httpCookieStore)
         else { return nil }
         if isNew {
             StartupMetrics.markOnce("stitchSessionCreated")
-            // WebKit reads its cookies in its network process while the filter lists are read. A persistent profile
-            // takes only what WebKit created since its last launch: the rest is in its Stitch store already, maybe newer.
-            let importedKey = Self.cookiesImportedKey + dataStore.identifier
-            let since = directory == nil ? nil : settingsStore?.get(importedKey).flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
-            // With nothing changed in WebKit since that import, its cookies are not read at all.
-            if since == nil || dataStore.cookieChanges?.hasChanged != false {
-                if directory != nil { settingsStore?.set(importedKey, value: String(Date().timeIntervalSince1970)) }
-                dataStore.cookieChanges?.importStarted()
-                session.importCookies(from: dataStore.backingStore.httpCookieStore, since: since)
-            }
             applySettings(to: session)
             applyPolicies(to: session)
             // Before the filters: the engine drops a preconnect while they compile.
