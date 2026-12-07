@@ -529,10 +529,11 @@ struct StitchExtensionLoad: Equatable {
     /// Hears each update once the page's state took it: what changed and the page's events, borrowed for the call.
     var onUpdate: ((UnsafePointer<StitchUpdate>) -> Void)?
 
-    private(set) var url: String
+    // A fresh view's state: its first update flags only what differs from it.
+    private(set) var url = ""
     private(set) var title = ""
-    private(set) var isLoading = true
-    private(set) var progress: Float = 0.1
+    private(set) var isLoading = false
+    private(set) var progress: Float = 0
     private(set) var history = (index: 0, count: 1)
     /// Why the last navigation failed, "<url>: <net error>", or why the helper ended; empty once one commits.
     private(set) var failure = ""
@@ -572,7 +573,6 @@ struct StitchExtensionLoad: Equatable {
         visibility: Visibility = .visible
     ) throws {
         self.session = session
-        self.url = url
         let state = StitchViewState(width: Float(width), height: Float(height), scale: Float(scale), visibility: visibility, requests: .permission)
         try super.init(profile: session, url: url, opener: request, state: state)
         session.add(self)
