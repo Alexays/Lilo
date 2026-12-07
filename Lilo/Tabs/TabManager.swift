@@ -283,8 +283,11 @@ final class TabManager {
         if nativeConfiguration == nil, engineHost.engine(for: tab.id) == nil, ensureStitchView(forTabId: tab.id) != nil { return }
         guard nativeConfiguration == nil, let url = tab.url, let engine = engineHost.engine(for: tab.id) else { return }
         // An extension page loads fresh, as a woken one does: its history may name a stale extension host.
-        if let interactionState, engine.extensionHost == nil, engine.restoreInteractionState(interactionState) { return }
-        engine.loadURL(url)
+        stitchTabs.whenWebKitHasStitchCookies(of: dataStore ?? engineFactory.defaultDataStore()) { [weak self, weak engine] in
+            guard let engine, self?.engineHost.engine(for: tab.id) === engine else { return }
+            if let interactionState, engine.extensionHost == nil, engine.restoreInteractionState(interactionState) { return }
+            engine.loadURL(url)
+        }
     }
 
     func discardPreparedTabRuntime(for id: UUID) {
@@ -694,12 +697,15 @@ final class TabManager {
         // An extension tab reloads its page fresh: its saved history may name a stale extension host.
         // A state with no page (a blank tab, or a page whose first load failed) loads the tab's URL instead.
         let savedState = engineHost.consumeSavedInteractionState(for: id)
-        if let savedState, requestedURL == nil, engine.extensionHost == nil, engine.restoreInteractionState(savedState) {
-            // A state saved before a crash can stop short of the tab's page: that page loads on top of its history.
-            if let url = tab.url, engine.wkWebView.backForwardList.currentItem?.url != url { engine.loadURL(url) }
-            updateTab(id: id) { $0.isLoading = engine.isLoading }
-        } else if let url = loadURL {
-            engine.loadURL(url); updateTab(id: id) { $0.isLoading = true }
+        stitchTabs.whenWebKitHasStitchCookies(of: dataStore ?? engineFactory.defaultDataStore()) { [weak self, weak engine] in
+            guard let self, let engine, engineHost.engine(for: id) === engine else { return }
+            if let savedState, requestedURL == nil, engine.extensionHost == nil, engine.restoreInteractionState(savedState) {
+                // A state saved before a crash can stop short of the tab's page: that page loads on top of its history.
+                if let url = tab.url, engine.wkWebView.backForwardList.currentItem?.url != url { engine.loadURL(url) }
+                updateTab(id: id) { $0.isLoading = engine.isLoading }
+            } else if let url = loadURL {
+                engine.loadURL(url); updateTab(id: id) { $0.isLoading = true }
+            }
         }
 
         return engine

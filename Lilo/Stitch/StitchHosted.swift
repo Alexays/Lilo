@@ -55,7 +55,17 @@ private let logger = Logger(liloCategory: "stitch")
     private(set) var cookieReads = 0
     private(set) var readingCookies = false
     private var cookiesChangedWhileRead = false
+    /// The first copy is asked of Stitch, and its end came.
+    private var firstCopyAsked = false
     private var copiedCookies = false
+    /// The mirror's writes into WebKit not done yet.
+    private var pendingWebKitWrites = 0
+    /// What waits for WebKit to hold Stitch's cookies, those read from its disk included; nil once it does.
+    private var webKitCookieWaiters: [() -> Void]?
+    /// The first copy's import, whose end comes after every cookie Stitch loaded from disk was told.
+    private static let firstCopyTag = UInt64.max
+    /// Whether the session's own settings, policies and filters are set: a session opened for its cookies alone has none.
+    var isConfigured = false
     private static var sessions: [String: Weak] = [:]
     /// The profiles' sessions, kept without a tab: a session made again would lose the session cookies of the run.
     private static var profiles: [String: StitchSessionRef] = [:]
@@ -246,6 +256,7 @@ private let logger = Logger(liloCategory: "stitch")
         guard let cookies else { return }
         // Stitch's own cookies come as loaded events, read from its disk before any change; WebKit's are copied in once
         // read, before the first page.
+        webKitCookieWaiters = []
         hold()
         let observer = CookieObserver { [weak self] in self?.readWebKitCookies() }
         cookies.add(observer)
@@ -282,9 +293,13 @@ private let logger = Logger(liloCategory: "stitch")
         }
     }
 
-    /// A tagged call ended: an extension's load, or the profile's build (tag 0).
+    /// A tagged call ended: an extension's load, the first cookie copy, or the profile's build (tag 0).
     private func done(_ event: StitchEvent) {
         let failed = unsafe event.error.domain != UInt32(STITCH_ERROR_DOMAIN_NONE)
+        if unsafe event.id == Self.firstCopyTag {
+            copiedCookies = true
+            return webKitCookiesMaybeIn()
+        }
         guard let id = unsafe extensionLoads.removeValue(forKey: event.id) else {
             if unsafe event.id == 0, failed { logger.error("stitch profile could not be built: \(unsafe String(event.error.message), privacy: .public)") }
             return
@@ -326,6 +341,18 @@ private let logger = Logger(liloCategory: "stitch")
         waiters.forEach { $0() }
     }
 
+    /// Runs `body` once WebKit holds the session's cookies, those Stitch read from its disk included: at once for a
+    /// session that mirrors none.
+    func whenWebKitHasCookies(_ body: @escaping () -> Void) {
+        if webKitCookieWaiters != nil { webKitCookieWaiters?.append(body) } else { body() }
+    }
+
+    private func webKitCookiesMaybeIn() {
+        guard copiedCookies, pendingWebKitWrites == 0, let waiters = webKitCookieWaiters else { return }
+        webKitCookieWaiters = nil
+        waiters.forEach { $0() }
+    }
+
     /// Reads WebKit's cookies, one read at a time: a change during a read marks the session for one more read after it.
     /// The read is compared with the mirror off the main thread.
     private func readWebKitCookies() {
@@ -355,9 +382,11 @@ private let logger = Logger(liloCategory: "stitch")
             return readWebKitCookies()
         }
         mirroredCookies = read.current
-        if !read.changes.isEmpty { importIntoStitch(read.changes) }
-        if !copiedCookies {
-            copiedCookies = true
+        let first = !firstCopyAsked
+        // The first copy is imported even when empty: its end tells that Stitch's own cookies all came.
+        if !read.changes.isEmpty || first { importIntoStitch(read.changes, tag: first ? Self.firstCopyTag : 0) }
+        if first {
+            firstCopyAsked = true
             StartupMetrics.markOnce("stitchCookiesImported")
             // The engine takes its calls in order: a page made from now on finds the cookies in.
             release()
@@ -369,7 +398,7 @@ private let logger = Logger(liloCategory: "stitch")
     }
 
     /// Stores `cookies` in Stitch, each replacing the one of its name, domain, path and partition whenever it was made.
-    private func importIntoStitch(_ cookies: [MirroredCookie]) {
+    private func importIntoStitch(_ cookies: [MirroredCookie], tag: UInt64 = 0) {
         cookieWrites.stitch += cookies.count
         var texts: [String] = []
         texts.reserveCapacity(cookies.count * 5)
@@ -381,7 +410,7 @@ private let logger = Logger(liloCategory: "stitch")
                     partition: text[index * 5 + 4], expiry: cookie.expiry, flags: cookie.flags, same_site: cookie.sameSite, created: 0
                 )
             }
-            return unsafe stitch_profile_import_cookies(handle, list, list.count, 0)
+            return unsafe stitch_profile_import_cookies(handle, list, list.count, tag)
         }
         if status != StitchStatus.ok { logger.error("stitch cookie import: status \(status.rawValue)") }
     }
@@ -395,13 +424,20 @@ private let logger = Logger(liloCategory: "stitch")
             guard mirroredCookies[cookie.key] != cookie, let http = cookie.httpCookie else { return }
             mirroredCookies[cookie.key] = cookie
             cookieWrites.webKit += 1
-            cookieStore.setCookie(http)
+            pendingWebKitWrites += 1
+            cookieStore.setCookie(http) { [weak self] in self?.webKitWriteDone() }
         } else {
             guard let gone = mirroredCookies[cookie.key]?.httpCookie else { return }
             mirroredCookies[cookie.key] = nil
             cookieWrites.webKit += 1
-            cookieStore.delete(gone)
+            pendingWebKitWrites += 1
+            cookieStore.delete(gone) { [weak self] in self?.webKitWriteDone() }
         }
+    }
+
+    private func webKitWriteDone() {
+        pendingWebKitWrites -= 1
+        webKitCookiesMaybeIn()
     }
 
     /// Loads the extensions of `wanted` the session lacks or has another version of, and removes the others: pages

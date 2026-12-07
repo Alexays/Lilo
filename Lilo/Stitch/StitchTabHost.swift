@@ -67,18 +67,10 @@ final class StitchTabHost {
     /// session connects to the origin of `url`, the page about to load, while it reads its filter lists.
     func ensureView(for id: UUID, dataStore: WKEngineDataStore, extensions: ProfileExtensionRegistry? = nil, url: URL? = nil) -> StitchTabView? {
         if let view = views[id] { return view }
-        let directory = dataStore.identifier.hasPrefix("persistent:") && !appSupportDirectory.isEmpty
-            ? URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
-                .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch")
-            : nil
-        let isNew = !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }
-        if isNew { StartupMetrics.markOnce("stitchSessionStart") }
-        // Its session cookies come back as the tabs do: unless a launch opens on no tab.
-        let restores = settingsStore?.emptyWindowOnLaunch != true
-        guard let session = try? StitchSessionRef.shared(
-            identifier: dataStore.identifier, directory: directory, restoreSessionCookies: restores, cookies: dataStore.backingStore.httpCookieStore)
-        else { return nil }
-        if isNew {
+        StartupMetrics.markOnce("stitchSessionStart")
+        guard let session = try? session(of: dataStore) else { return nil }
+        if !session.isConfigured {
+            session.isConfigured = true
             StartupMetrics.markOnce("stitchSessionCreated")
             applySettings(to: session)
             applyPolicies(to: session)
@@ -91,6 +83,33 @@ final class StitchTabHost {
         let view = StitchTabView(id: id, session: session)
         views[id] = view
         return view
+    }
+
+    /// The profile's session, made now if it has none. Its session cookies come back as the tabs do: unless a launch
+    /// opens on no tab.
+    private func session(of dataStore: WKEngineDataStore) throws -> StitchSessionRef {
+        let directory = dataStore.identifier.hasPrefix("persistent:") && !appSupportDirectory.isEmpty
+            ? URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
+                .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch")
+            : nil
+        return try StitchSessionRef.shared(
+            identifier: dataStore.identifier, directory: directory, restoreSessionCookies: settingsStore?.emptyWindowOnLaunch != true,
+            cookies: dataStore.backingStore.httpCookieStore)
+    }
+
+    /// Runs `load`, a WebKit page's request, once WebKit holds the cookies the profile's Stitch session keeps. A
+    /// profile that restores session cookies and has a Stitch folder opens its session for them now, with no page and
+    /// no helper, so a run whose tabs are all on WebKit gets them too. At once otherwise.
+    func whenWebKitHasStitchCookies(of dataStore: WKEngineDataStore, _ load: @escaping () -> Void) {
+        if let session = StitchSessionRef.live.first(where: { $0.identifier == dataStore.identifier }) {
+            return session.whenWebKitHasCookies(load)
+        }
+        guard dataStore.identifier.hasPrefix("persistent:"), !appSupportDirectory.isEmpty, settingsStore?.emptyWindowOnLaunch != true,
+              FileManager.default.fileExists(atPath: URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
+                .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch").path),
+              let session = try? session(of: dataStore)
+        else { return load() }
+        session.whenWebKitHasCookies(load)
     }
 
     /// The tab goes back to WebKit: its Stitch page ends, and its next page is WebKit's.
@@ -116,7 +135,7 @@ final class StitchTabHost {
         let host = host.lowercased()
         guard !host.isEmpty, let certificate = view.page?.certificate, certificate.error != 0 else { return }
         certificateExceptions[host] = certificate
-        for session in StitchSessionRef.live { applyPolicies(to: session) }
+        for session in StitchSessionRef.live where session.isConfigured { applyPolicies(to: session) }
         view.reload()
     }
 
@@ -124,7 +143,7 @@ final class StitchTabHost {
 
     /// The settings a key names reach every session.
     func settingChanged(_ key: String) {
-        let sessions = StitchSessionRef.live
+        let sessions = StitchSessionRef.live.filter(\.isConfigured)
         guard !sessions.isEmpty else { return }
         switch key {
         case "minimumFontSize": sessions.forEach(applySettings)
@@ -137,7 +156,7 @@ final class StitchTabHost {
 
     /// The filter lists, or the blocker's switches, changed: each session blocks with them again.
     func filtersChanged() {
-        for session in StitchSessionRef.live { applyFilters(to: session) }
+        for session in StitchSessionRef.live where session.isConfigured { applyFilters(to: session) }
     }
 
     /// Loads the profile's extensions into the session, and again each time one loads or unloads, once the session is

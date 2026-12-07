@@ -1329,6 +1329,34 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(same, "WebKit gets Stitch's restored session cookie back, got \(inWebKit)")
     }
 
+    func testAWebKitTabsFirstLoadAfterARestartSendsTheSessionCookiesStitchRestored() async throws {
+        let window = try makeWindow(stitch: true)
+        let settings = try XCTUnwrap(browserContext.context.settingsStore)
+        settings.set("emptyWindowOnLaunch", value: "false")
+        let dataStore = try XCTUnwrap(window.tabManager.dataStore)
+        defer { StitchSessionRef.end(dataStore.identifier) }
+        let tabs = try stitchTabs(in: URL(fileURLWithPath: browserContext.context.appSupportDirectory))
+        let id = UUID()
+        do {
+            let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
+            view.load(url("/session-cookie"))
+            let mirrored = await pollUntil { await self.webKitCookies(dataStore).contains("session=1") }
+            XCTAssertTrue(mirrored, "WebKit has Stitch's session cookie")
+            view.close()
+        }
+        tabs.forget(id)
+        await quit(dataStore)
+
+        // The next launch restores only WebKit tabs.
+        settings.set("stitchWebTabs", value: "false")
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/echo-cookie")))
+        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id), "the tab is on WebKit")
+        let title = { window.tabManager.tab(for: tab.id)?.title ?? "" }
+        let loaded = await pollUntil { title().hasPrefix("cookies:") }
+        XCTAssertTrue(loaded, "the WebKit tab loads, got \(title())")
+        XCTAssertEqual(title(), "cookies: session=1", "its first load sends the session cookie Stitch restored")
+    }
+
     func testAProfilesSessionOutlivesItsLastTabAndKeepsItsSessionCookies() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-run-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
