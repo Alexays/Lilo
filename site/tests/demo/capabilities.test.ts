@@ -329,12 +329,7 @@ test("folder password controls lock nested content and reject device authenticat
   });
   host.dispatch("switchTab", { id: "notes" });
   host.dispatch("beginTabFolderLockSetup", { id: "trips" });
-  assert.ok(
-    events.some(
-      (event) =>
-        event.event === "beginFolderLockSetup" && !event.biometricsAvailable
-    )
-  );
+  assert.ok(events.some((event) => event.event === "beginFolderLockSetup"));
   host.dispatch("setTabFolderLock", {
     allowsBiometrics: true,
     id: "trips",
@@ -347,10 +342,7 @@ test("folder password controls lock nested content and reject device authenticat
     .folders.find((candidate) => candidate.id === "trips");
 
   assert.ok(folder?.isLocked);
-  assert.deepEqual(folder?.lock, {
-    allowsBiometrics: false,
-    biometricsAvailable: false,
-  });
+  assert.deepEqual(folder?.lock, { allowsBiometrics: false });
   host.dispatch("switchTab", { id: "notes" });
   assert.notEqual(host.snapshot().activeTabId, "notes");
   assert.ok(

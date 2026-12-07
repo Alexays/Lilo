@@ -182,7 +182,7 @@ test("locked folders and their descendants offer only authentication, and unlock
   const snapshot = createDemoHost("en").snapshot();
   const [trips] = snapshot.folders;
   trips.isLocked = true;
-  trips.lock = { allowsBiometrics: false, biometricsAvailable: false };
+  trips.lock = { allowsBiometrics: false };
   snapshot.menu = { id: "trips", kind: "folder", x: 0, y: 0 };
   assert.deepEqual(
     items(buildContextMenu(snapshot, english)).map((entry) => entry.key),

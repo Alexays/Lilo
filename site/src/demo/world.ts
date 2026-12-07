@@ -8,8 +8,6 @@ import type {
 } from "../../../lilo-ui/src/lib/bridge/protocol";
 import { demoMessages } from "../lib/i18n.ts";
 import type { Locale } from "../lib/i18n.ts";
-import { sampleFavicon } from "./assets.ts";
-import type { DemoAssets } from "./assets.ts";
 
 export type DemoLocale = Locale;
 
@@ -59,12 +57,10 @@ export const makeTab = (
   id: string,
   spaceId: string,
   title: string,
-  url = "",
-  assets?: DemoAssets
+  url = ""
 ): DemoTab => ({
   canGoBack: false,
   canGoForward: false,
-  faviconDataURL: sampleFavicon(url, assets),
   faviconDominantColor: samplePageColor(url),
   hasNavigationError: false,
   id,
@@ -109,10 +105,7 @@ export const makeTreeItem = (tab: DemoTab, sortOrder: number): DemoTreeItem => {
   };
 };
 
-export const sampleWorld = (
-  locale: DemoLocale,
-  assets?: DemoAssets
-): DemoWorld => {
+export const sampleWorld = (locale: DemoLocale): DemoWorld => {
   const text = demoCopy(locale);
 
   const spaces: BridgeSpaceSnapshot[] = [
@@ -192,10 +185,6 @@ export const sampleWorld = (
       isPinned: true,
     },
   ];
-
-  for (const tab of tabs) {
-    tab.faviconDataURL = sampleFavicon(tab.url, assets);
-  }
 
   const treeItems = tabs.map((tab, index) => ({
     ...makeTreeItem(tab, index),

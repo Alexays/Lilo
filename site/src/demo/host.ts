@@ -16,6 +16,7 @@ import type {
   SplitDropSide,
   BridgeTerminalTheme,
 } from "../../../lilo-ui/src/lib/bridge/protocol";
+import { siteOf } from "../../../lilo-ui/src/lib/url.ts";
 import { sampleFavicon } from "./assets.ts";
 import type { DemoAssets } from "./assets.ts";
 import { nativeCopy } from "./native-copy.ts";
@@ -97,7 +98,7 @@ export const createDemoHost = (
     terminalThemes: BridgeTerminalTheme[];
   }
 ) => {
-  const world: ReturnType<typeof sampleWorld> = sampleWorld(locale, assets);
+  const world: ReturnType<typeof sampleWorld> = sampleWorld(locale);
 
   const selections = new Map([
     ["home", "lilo"],
@@ -419,6 +420,14 @@ export const createDemoHost = (
     treeItems: world.treeItems.filter((item) => item.spaceId === spaceId),
   });
 
+  // The interface holds tab icons by site, sent beside the states that show them.
+  const faviconsOf = (tabs: readonly DemoTab[]) =>
+    Object.fromEntries(
+      tabs.flatMap((tab) =>
+        tab.url ? [[siteOf(tab.url), sampleFavicon(tab.url, assets)]] : []
+      )
+    );
+
   const publish = (transitionId?: string, spaceIds = [world.activeSpaceId]) => {
     const spaceId = world.activeSpaceId;
     world.activeTabId = selections.get(spaceId) ?? "";
@@ -440,10 +449,12 @@ export const createDemoHost = (
     }
 
     publishActiveExtensions();
+    const states = spaceIds.map(spaceState);
     emit("browserStateChanged", {
       changedSpaceId: spaceId,
+      favicons: faviconsOf(states.flatMap((state) => state.tabs)),
       profileId: world.spaces?.find((space) => space.id === spaceId)?.profileId,
-      states: spaceIds.map(spaceState),
+      states,
       transitionId,
     });
     emit("splitPanesChanged", {
@@ -512,7 +523,7 @@ export const createDemoHost = (
     title = text().newTab,
     kind: "web" | "terminal" = "web"
   ) => {
-    const tab = makeTab(idFor("tab"), world.activeSpaceId, title, url, assets);
+    const tab = makeTab(idFor("tab"), world.activeSpaceId, title, url);
     tab.kind = kind;
 
     if (kind === "terminal") {
@@ -564,7 +575,6 @@ export const createDemoHost = (
     Object.assign(tab, {
       canGoBack: true,
       canGoForward: false,
-      faviconDataURL: sampleFavicon(normalized, assets),
       faviconDominantColor: samplePageColor(normalized),
       kind: "web",
       title: normalized ? titleFor(normalized) : text().newTab,
@@ -667,7 +677,6 @@ export const createDemoHost = (
         Object.assign(tab, {
           canGoBack: false,
           canGoForward: false,
-          faviconDataURL: sampleFavicon(home, assets),
           faviconDominantColor: samplePageColor(home),
           homeTitle: "",
           title: homeTitles.get(id) ?? titleFor(home),
@@ -933,17 +942,21 @@ export const createDemoHost = (
   const recentRank = (id: string) =>
     recent.includes(id) ? recent.indexOf(id) : recent.length;
 
-  const initialState = () =>
-    structuredClone({
+  const initialState = () => {
+    const state = spaceState(world.activeSpaceId);
+
+    return structuredClone({
       ...world,
-      ...spaceState(world.activeSpaceId),
+      ...state,
       activeProfileId: world.spaces.find(
         (space) => space.id === world.activeSpaceId
       )?.profileId,
       addressPlacement: tabLayout().address,
       extensions: extensionsFor(),
+      favicons: faviconsOf(state.tabs),
       tabPosition: tabLayout().position,
     });
+  };
 
   const snapshot = () =>
     structuredClone({
@@ -1067,8 +1080,7 @@ export const createDemoHost = (
       idFor("agent"),
       "playground-agents",
       normalized ? titleFor(normalized) : text().newTab,
-      normalized,
-      assets
+      normalized
     );
 
     world.tabs.push(tab);
@@ -1114,8 +1126,7 @@ export const createDemoHost = (
         leftId,
         "playground-agents",
         mode === "terminal" ? "~/Projects/lilo" : text().inspector,
-        mode === "mcp" ? "https://mcp.example.com" : "",
-        assets
+        mode === "mcp" ? "https://mcp.example.com" : ""
       );
       left.kind = mode === "terminal" ? "terminal" : "web";
       left.isPinned = true;
@@ -1438,7 +1449,6 @@ export const createDemoHost = (
     preferences.navigated(tab.url);
     tab.title = tab.url ? titleFor(tab.url) : text().newTab;
     tab.faviconDominantColor = samplePageColor(tab.url);
-    tab.faviconDataURL = sampleFavicon(tab.url, assets);
     tab.canGoBack = past.index > 0;
     tab.canGoForward = past.index < past.urls.length - 1;
     publish();
@@ -1980,7 +1990,7 @@ export const createDemoHost = (
       const folder = world.folders.find((candidate) => candidate.id === id);
 
       if (folder && !folder.isSplit && !folder.isLocked) {
-        emit("beginFolderLockSetup", { biometricsAvailable: false, id });
+        emit("beginFolderLockSetup", { id });
       }
     },
     bookmarkTab: ({ id }) => {
@@ -1991,7 +2001,7 @@ export const createDemoHost = (
       const folder = world.folders.find((candidate) => candidate.id === id);
 
       if (folder?.lock && !folder.isLocked) {
-        emit("beginFolderLockSetup", { biometricsAvailable: false, id });
+        emit("beginFolderLockSetup", { id });
       }
     },
     checkExtensionUpdates: () => {
@@ -2640,13 +2650,7 @@ export const createDemoHost = (
               continue;
             }
 
-            const tab = makeTab(
-              idFor("tab"),
-              target.id,
-              page.title,
-              page.url,
-              assets
-            );
+            const tab = makeTab(idFor("tab"), target.id, page.title, page.url);
 
             tab.isPinned = kind === "bookmarks";
             world.tabs.push(tab);
@@ -2733,7 +2737,7 @@ export const createDemoHost = (
       }
 
       folderPasswords.set(id, password);
-      folder.lock = { allowsBiometrics: false, biometricsAvailable: false };
+      folder.lock = { allowsBiometrics: false };
       lockFolder(id);
     },
     setTabHomeURL: ({ id, url }) => {
@@ -3189,7 +3193,7 @@ export const createDemoHost = (
         )
         .map((tab): BridgeRecentTab => ({
           cwd: tab.cwd ?? "",
-          faviconDataURL: tab.faviconDataURL ?? "",
+          faviconDataURL: sampleFavicon(tab.url, assets),
           id: tab.id,
           kind: tab.kind === "terminal" ? "terminal" : "web",
           leftAt: 0,
