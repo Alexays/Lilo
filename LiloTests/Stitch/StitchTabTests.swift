@@ -1280,6 +1280,19 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(view.session.cookieWrites.webKit, 4, "the cookie Stitch took from WebKit does not come back")
     }
 
+    func testABurstOfWebKitChangesCostsAtMostTwoReads() async throws {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil, cookies: store.httpCookieStore)
+        let copied = await pollUntil { session.cookieReads > 0 && !session.readingCookies }
+        XCTAssertTrue(copied, "the first copy ends")
+        let reads = session.cookieReads
+        let burst = 20
+        for index in 0..<burst { store.httpCookieStore.setCookie(try webKitCookie("burst\(index)"), completionHandler: nil) }
+        let imported = await pollUntil { session.cookieWrites.stitch == burst && !session.readingCookies }
+        XCTAssertTrue(imported, "the burst goes to Stitch, got \(session.cookieWrites.stitch) of \(burst)")
+        XCTAssertLessThanOrEqual(session.cookieReads - reads, 2, "a burst costs one read, and one more for the changes during it")
+    }
+
     func testBothStoresHoldTheSameCookiesAfterARestart() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-restart-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
