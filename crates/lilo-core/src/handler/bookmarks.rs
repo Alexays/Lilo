@@ -349,11 +349,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let changes = Arc::new(Mutex::new(Vec::new()));
         let heard = Arc::clone(&changes);
+        // The save report comes from the process's one log writer, so the other tests' stores raise it too.
         let core = Core::open(&dir, move |json| {
-            heard
-                .lock()
-                .unwrap()
-                .push(String::from_utf8(json.to_vec()).unwrap());
+            if !json.starts_with(br#"{"saved""#) {
+                heard
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8(json.to_vec()).unwrap());
+            }
         })
         .unwrap();
 
