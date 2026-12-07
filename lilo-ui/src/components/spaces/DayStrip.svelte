@@ -2,13 +2,14 @@
   import { t } from "../../lib/i18n/state.svelte";
   import { lightForDayPart, type DayPart } from "../../lib/spaceColor";
   import { getDayPart } from "../../stores/spaceColor.svelte";
+  import { spaceSurface } from "../../stores/theme.svelte";
 
   let { color, on }: { color: string; on: boolean } = $props();
 
   const PARTS = ["day", "evening", "night"] as const;
   // Morning light is close to the day's: its marker stands on the day.
   const COLUMN: Record<DayPart, number> = { morning: 0, day: 0, evening: 1, night: 2 };
-  const stops = $derived(PARTS.map((part) => lightForDayPart(color, part)));
+  const stops = $derived(PARTS.map((part) => spaceSurface(lightForDayPart(color, part))));
 </script>
 
 <!-- Shows what the toggle does to this color: the words are the toggle's label and hint. -->

@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld } from "./fixtures";
+import { PASTEL_COLORS } from "../src/components/settings/profilesModel";
+import { colorToSliders, SPACE_TONE } from "../src/lib/colorSliders";
+import { apcaContrast, parseHexColor, TEXT_CONTRAST } from "../src/lib/sidebarTheme";
 
 const sidebarBackground = (page: Page) =>
 	page.evaluate(() => document.documentElement.style.getPropertyValue("--sidebar-bg").trim());
@@ -71,3 +74,29 @@ test("a new private space behind the hidden Agents space tints the sidebar and t
 	await expect.poll(() => sidebarBackground(page)).not.toBe(workBackground);
 	await expect.poll(() => reportedBackground(page)).toBe(await sidebarBackground(page));
 });
+
+const hex = (rgb: string) => "#" + rgb.match(/\d+/g)!.slice(0, 3).map((channel) => Number(channel).toString(16).padStart(2, "0")).join("");
+
+for (const scheme of ["light", "dark"] as const) {
+	test(`the color picked is the color the sidebar and the window wear, in ${scheme}`, async ({ page }) => {
+		await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+		await bootChrome(page, initialWorld());
+		await page.evaluate(() => window.__lilo!.receive({ event: "openAddSpaceEditor" }));
+		const well = page.getByRole("button", { name: "Pick a color from the screen" });
+		const hue = page.getByRole("slider", { name: "Hue" });
+		const intensity = page.getByRole("slider", { name: "Intensity" });
+		// Each preset, then a slider position no preset is near.
+		const picks = [...PASTEL_COLORS.map((color) => colorToSliders(color, SPACE_TONE)), { hue: 150, intensity: 1 }];
+		for (const pick of picks) {
+			await hue.fill(String(Math.round(pick.hue)));
+			await intensity.fill(String(Math.round(pick.intensity * 100)));
+			const label = `hue ${pick.hue.toFixed(0)}`;
+			const swatch = hex(await well.evaluate((element) => getComputedStyle(element).backgroundColor));
+			await expect.poll(() => sidebarBackground(page), label).toBe(swatch);
+			await expect.poll(() => reportedBackground(page), label).toBe(swatch);
+			const text = await page.evaluate(() => document.documentElement.style.getPropertyValue("--sidebar-contrast").trim());
+			expect(apcaContrast(parseHexColor(text)!, parseHexColor(swatch)!), label).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+		}
+		await expect(page.locator(".note[aria-live]")).toHaveText("Custom color");
+	});
+}

@@ -8,7 +8,7 @@
   import { settingsActions, spaceActions } from "../../lib/bridge/actions";
   import type { AddressPlacement, SpaceMaterial, TabPosition } from "../../lib/bridge/protocol";
   import { PASTEL_COLOR_NAMES, PASTEL_COLORS } from "../settings/profilesModel";
-  import { deriveSidebarThemeVariables } from "../../lib/sidebarTheme";
+  import { deriveSidebarThemeVariables, spaceSurfaceHex } from "../../lib/sidebarTheme";
   import { effectiveSpaceColor } from "../../lib/spaceColor";
   import { getDefaultBrowserStatus, getSetting, setSetting } from "../../stores/settings.svelte";
   import { getOnboarding, goBack, goNext } from "../../stores/onboarding.svelte";
@@ -81,7 +81,7 @@
           <div class="swatches" role="radiogroup" aria-labelledby="onboarding-color-label">
             {#each SWATCHES as color, i (color)}
               {@const on = mode !== "page" && mode !== "wallpaper" && space.color === color}
-              <button class="swatch" class:on role="radio" aria-checked={on} style:--swatch={color}
+              <button class="swatch" class:on role="radio" aria-checked={on} style:--swatch={spaceSurfaceHex(color, dark.current)}
                 aria-label={t(`spaceEditor.colorName.${PASTEL_COLOR_NAMES[i]}`)}
                 onclick={() => spaceActions.update({ id: space.id, color, colorMode: mode === "time" ? "time" : "fixed" })}></button>
             {/each}

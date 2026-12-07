@@ -798,7 +798,7 @@
 
   /* A sleeping tab dims its title and icon: no moon, no italic. */
   .tab-item.closed .tab-title {
-    color: var(--text-muted);
+    color: var(--text-secondary);
     font-weight: var(--font-weight-regular);
   }
 

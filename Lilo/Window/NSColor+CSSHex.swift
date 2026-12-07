@@ -54,15 +54,28 @@ extension NSColor {
         return "#\(componentHex(srgbColor.redComponent))\(componentHex(srgbColor.greenComponent))\(componentHex(srgbColor.blueComponent))"
     }
 
-    /// The sidebar background for this Space color: `--sidebar-bg` from lilo-ui/src/lib/sidebarTheme.ts,
+    /// The sidebar background for this Space color: `spaceSurfaceColor` from lilo-ui/src/lib/sidebarTheme.ts,
     /// in the same 8-bit steps so the window frame and the first frame match the page.
     func sidebarBackgroundColor(prefersDark: Bool) -> NSColor {
         guard let srgbColor else { return self }
-        let (lightness, factor, cap) = prefersDark ? (0.25, 0.2, 0.038) : (0.938, 0.11, 0.019)
-        let (_, a, b) = SidebarRGB(srgbColor).oklab
-        let chroma = hypot(a, b)
-        let scale = chroma == 0 ? 0 : min(factor * chroma, cap) / chroma
-        return SidebarRGB(oklabLightness: lightness, a: a * scale, b: b * scale).color
+        let text: (r: Double, g: Double, b: Double) = prefersDark ? (0xed, 0xed, 0xf0) : (0x18, 0x18, 0x1b)
+        // Measured on the elevated fill, the surface under text that moves furthest toward it.
+        let fill = prefersDark ? 0.16 : 0.08
+        func reads(_ color: SidebarRGB) -> Bool {
+            let (r, g, b) = color.channels
+            let elevated = ((r + (text.r - r) * fill).rounded(), (g + (text.g - g) * fill).rounded(), (b + (text.b - b) * fill).rounded())
+            return prefersLightText(color.channels) == prefersDark && apcaContrast(text: text, background: elevated) >= 60
+        }
+        let source = SidebarRGB(srgbColor)
+        if reads(source) { return source.color }
+        let (lightness, a, b) = source.oklab
+        var step = 1.0
+        while true {
+            let next = max(0, min(1, lightness + (prefersDark ? -step : step) * (1.0 / 200)))
+            let color = SidebarRGB(fittingLightness: next, a: a, b: b)
+            if reads(color) || next == 0 || next == 1 { return color.color }
+            step += 1
+        }
     }
 
     /// Light text reads better on it, as the sidebar's text on the same color.
@@ -101,17 +114,38 @@ private struct SidebarRGB {
 
     /// `fromOklab`: each channel clamped to sRGB, then rounded to 8 bits.
     init(oklabLightness lightness: Double, a: Double, b: Double) {
-        let l = lightness + 0.3963377774 * a + 0.2158037573 * b
-        let m = lightness - 0.1055613458 * a - 0.0638541728 * b
-        let s = lightness - 0.0894841775 * a - 1.291485548 * b
-        let (l3, m3, s3) = (l * l * l, m * m * m, s * s * s)
         func channel(_ linear: Double) -> Double {
             let v = max(0, min(1, linear))
             return ((v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1 / 2.4) - 0.055) * 255).rounded()
         }
-        r = channel(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3)
-        g = channel(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3)
-        self.b = channel(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3)
+        let linear = Self.linearSrgb(lightness, a, b)
+        r = channel(linear[0])
+        g = channel(linear[1])
+        self.b = channel(linear[2])
+    }
+
+    /// `fitInSrgb`: the hue of `a`, `b` at `lightness`, with as much of their chroma as sRGB holds there.
+    init(fittingLightness lightness: Double, a: Double, b: Double) {
+        func fits(_ scale: Double) -> Bool { Self.linearSrgb(lightness, a * scale, b * scale).allSatisfy { $0 >= 0 && $0 <= 1 } }
+        guard !fits(1) else { self.init(oklabLightness: lightness, a: a, b: b); return }
+        var (low, high) = (0.0, 1.0)
+        for _ in 0..<16 {
+            let middle = (low + high) / 2
+            if fits(middle) { low = middle } else { high = middle }
+        }
+        self.init(oklabLightness: lightness, a: a * low, b: b * low)
+    }
+
+    private static func linearSrgb(_ lightness: Double, _ a: Double, _ b: Double) -> [Double] {
+        let l = lightness + 0.3963377774 * a + 0.2158037573 * b
+        let m = lightness - 0.1055613458 * a - 0.0638541728 * b
+        let s = lightness - 0.0894841775 * a - 1.291485548 * b
+        let (l3, m3, s3) = (l * l * l, m * m * m, s * s * s)
+        return [
+            4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+            -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+            -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3,
+        ]
     }
 
     var color: NSColor {

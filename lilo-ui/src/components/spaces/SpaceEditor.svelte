@@ -16,6 +16,7 @@
   import UiButton from "../ui/UiButton.svelte";
   import UiSelect from "../ui/UiSelect.svelte";
   import { nextProfileColor, spacesByProfile, userProfiles } from "../settings/profilesModel";
+  import { spaceSurface } from "../../stores/theme.svelte";
   import {
     canSave,
     initialProfileChoice,
@@ -333,7 +334,7 @@
     {/if}
 
     <div class="editor-body">
-      <div class="preview-card" style={identityTint(s.color)}>
+      <div class="preview-card" style={identityTint(spaceSurface(s.color))}>
         <div class="identity-row">
           <div class="emoji-picker-shell">
             <button

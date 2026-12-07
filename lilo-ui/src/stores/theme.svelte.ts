@@ -1,6 +1,6 @@
 // The theme the sidebar was last derived for: folder colors are guarded against it.
 
-import { deriveFolderColorVariables } from "../lib/sidebarTheme";
+import { deriveFolderColorVariables, spaceSurfaceHex } from "../lib/sidebarTheme";
 import { getPageShell } from "./panels.svelte";
 import { isVerticalLayout } from "./tabLayout.svelte";
 import { getActiveTab } from "./tabs.svelte";
@@ -27,6 +27,11 @@ export function shellBarColor(): string | undefined {
 
 export function themeSidebarBackground(): string {
 	return context.sidebarBg;
+}
+
+/** A Space color as its sidebar wears it in the current appearance: what every swatch of a Space color shows. */
+export function spaceSurface(color: string | undefined): string {
+	return spaceSurfaceHex(color, context.prefersDark);
 }
 
 /** The inline style giving a folder row its guarded color. */

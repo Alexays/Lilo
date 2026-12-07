@@ -7,6 +7,7 @@
   import { shortcutKeys } from "../../stores/shortcutKeys.svelte";
   import { getAgentMood, getAgentsProfileId, isAgentsSpace, isHiddenAgentsSpace, isIsolatedAgentSpace } from "../../stores/agents.svelte";
   import { getProfileById } from "../../stores/profiles.svelte";
+  import { spaceSurface } from "../../stores/theme.svelte";
 
   let { compact = false }: { compact?: boolean } = $props();
 
@@ -61,7 +62,7 @@
   <StripPopover anchor={chip} label={t("bottomBar.spaces")} onclose={() => (open = false)}>
     {#each spaces as space, index (space.id)}
       <button class="space-row" role="menuitemradio" aria-checked={space.id === getActiveSpaceId()} onclick={() => pick(space.id)}>
-        <span class="dot" style:background={space.color}></span>
+        <span class="dot" style:background={spaceSurface(space.color)}></span>
         {#if isAgentsSpace(space.id) || isIsolatedAgentSpace(space.id)}
           <!-- Each profile agents work in has its own Agents space: its profile tells them apart. -->
           {@const profile = space.profileId !== getAgentsProfileId() ? getProfileById(space.profileId) : undefined}

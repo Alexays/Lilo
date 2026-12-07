@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { apcaContrast, deriveFolderColorVariables, deriveSidebarThemeVariables, ensureContrast, ICON_CONTRAST, MORE_TEXT_CONTRAST, TEXT_CONTRAST } from "./sidebarTheme";
+import { PASTEL_COLORS } from "../components/settings/profilesModel";
+import { apcaContrast, apcaLuminance, deriveFolderColorVariables, deriveSidebarThemeVariables, ensureContrast, ICON_CONTRAST, MORE_TEXT_CONTRAST, spaceSurfaceHex, TEXT_CONTRAST } from "./sidebarTheme";
 
 function rgb(hex: string): { r: number; g: number; b: number } {
 	const value = Number.parseInt(hex.slice(1), 16);
@@ -27,24 +28,25 @@ function oklch(hex: string): { l: number; c: number; h: number } {
 	};
 }
 
-test("a Space's sidebar is a calm shade of its hue, as the reference Spaces", () => {
-	const references: [string, string, string][] = [
-		["#8b7cf6", "#241f33", "#ece8f6"],
-		["#4c9aff", "#1a2130", "#e3eaf5"],
-		["#3fb27f", "#1a2420", "#e2eee7"],
-		["#e0a458", "#26211c", "#f1eae1"],
-	];
-	for (const [space, dark, light] of references) {
-		for (const [prefersDark, expected] of [[true, dark], [false, light]] as const) {
-			const derived = oklch(deriveSidebarThemeVariables(space, prefersDark)["--sidebar-bg"]);
-			const reference = oklch(expected);
+test("a Space's sidebar is its color, only lit or dimmed until its text reads", () => {
+	for (const space of [...PASTEL_COLORS, "#1a3a8a"]) {
+		for (const prefersDark of [false, true]) {
+			const vars = deriveSidebarThemeVariables(space, prefersDark);
 			const label = `${space} ${prefersDark ? "dark" : "light"}`;
-			assert.ok(Math.abs(derived.l - reference.l) <= 0.015, `${label}: lightness ${derived.l.toFixed(3)}`);
-			assert.ok(Math.abs(derived.c - reference.c) <= 0.0125, `${label}: chroma ${derived.c.toFixed(3)}`);
-			const drift = Math.abs(((derived.h - oklch(space).h + 540) % 360) - 180);
-			assert.ok(drift <= 8, `${label}: hue drift ${drift.toFixed(0)}`);
+			assert.ok(apcaContrast(rgb(vars["--sidebar-contrast"]), rgb(vars["--sidebar-bg"])) >= TEXT_CONTRAST, label);
+			assert.equal(apcaLuminance(rgb(vars["--sidebar-contrast"])) < 0.5, !prefersDark, `${label}: text polarity`);
+			const [picked, derived] = [oklch(space), oklch(vars["--sidebar-bg"])];
+			const drift = Math.abs(((derived.h - picked.h + 540) % 360) - 180);
+			assert.ok(drift <= 6, `${label}: hue drift ${drift.toFixed(1)}`);
+			assert.ok(derived.c >= picked.c * 0.6, `${label}: chroma ${picked.c.toFixed(3)} to ${derived.c.toFixed(3)}`);
 		}
 	}
+});
+
+test("a Space color its text already reads on is the sidebar as picked", () => {
+	assert.equal(spaceSurfaceHex("#f4bb8c", false), "#f4bb8c");
+	assert.equal(spaceSurfaceHex("#1a3a8a", true), "#1a3a8a");
+	assert.equal(deriveSidebarThemeVariables("#9bd3b4", false)["--sidebar-bg"], "#9bd3b4");
 });
 
 test("the light selected row is a lighter shade of the Space color, not white", () => {
@@ -52,7 +54,7 @@ test("the light selected row is a lighter shade of the Space color, not white", 
 		const vars = deriveSidebarThemeVariables(space, false);
 		const bg = oklch(vars["--sidebar-bg"]);
 		const selected = oklch(vars["--sidebar-selected"]);
-		assert.ok(selected.l - bg.l >= 0.035, `${space}: lift ${(selected.l - bg.l).toFixed(3)}`);
+		assert.ok(selected.l - bg.l >= 0.03, `${space}: lift ${(selected.l - bg.l).toFixed(3)}`);
 		assert.ok(selected.c >= bg.c * 0.6, `${space}: chroma ${selected.c.toFixed(3)}`);
 		assert.notEqual(vars["--sidebar-selected"], "#ffffff");
 	}
@@ -99,9 +101,11 @@ test("every derived text and icon color clears its threshold", () => {
 			assert.ok(apcaContrast(rgb(vars["--sidebar-contrast"]), rgb(vars["--sidebar-sel-solid"])) >= TEXT_CONTRAST, `${label} on selected`);
 			assert.ok(apcaContrast(rgb(vars["--sidebar-muted"]), bg) >= ICON_CONTRAST, `${label} --sidebar-muted`);
 			for (const name of ["--sidebar-secondary-more", "--sidebar-muted-more"]) {
-				assert.ok(apcaContrast(rgb(vars[name]), bg) >= MORE_TEXT_CONTRAST, `${label} ${name}`);
+				// A mid-tone Space color can hold no text at that level: the text then takes the primary color.
+				const ratio = apcaContrast(rgb(vars[name]), bg);
+				assert.ok(ratio >= MORE_TEXT_CONTRAST || vars[name] === vars["--sidebar-contrast"], `${label} ${name}: ${ratio.toFixed(0)} Lc`);
 			}
-			assert.equal(vars["--sidebar-accent"], "#6a56ee", `${label}: Lilo's violet on every Space`);
+			assert.ok(apcaContrast(rgb(vars["--sidebar-accent"]), bg) >= 15, `${label}: the accent stands apart`);
 			assert.ok(apcaContrast(rgb(vars["--sidebar-accent-text"]), rgb(vars["--sidebar-accent"])) >= TEXT_CONTRAST, `${label} accent text`);
 		}
 	}

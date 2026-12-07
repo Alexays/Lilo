@@ -4,6 +4,7 @@
   import { getProfileById } from "../../stores/profiles.svelte";
   import type { SpaceState } from "../../stores/spaces.svelte";
   import { getOpenTabs, isSpaceHydrated } from "../../stores/tabs.svelte";
+  import { spaceSurface } from "../../stores/theme.svelte";
   import UiBadge from "../ui/UiBadge.svelte";
   import UiButton from "../ui/UiButton.svelte";
   import UiListRow from "../ui/UiListRow.svelte";
@@ -19,7 +20,7 @@
 
 <UiListRow title={space.name} {description}>
   {#snippet icon()}
-    <span class="space-tile" style:--space-color={space.color}></span>
+    <span class="space-tile" style:--space-color={spaceSurface(space.color)}></span>
   {/snippet}
   {#snippet action()}
     {#if profile}<UiBadge>{profile}</UiBadge>{/if}

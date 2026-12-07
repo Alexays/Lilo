@@ -16,10 +16,13 @@ export const MORE_TEXT_CONTRAST = 75;
 export const ICON_CONTRAST = 45;
 // APCA's floor for a large non-text fill to stand apart from its surface.
 const FILL_CONTRAST = 15;
-// The calm sidebar, in OKLCH: a fixed lightness, the Space's hue, a fraction of its chroma under a cap.
-const CALM_DARK = { lightness: 0.25, factor: 0.2, cap: 0.038 };
-const CALM_LIGHT = { lightness: 0.938, factor: 0.11, cap: 0.019 };
+// The sidebar of a Space without a color in each appearance (global.css --sidebar-bg).
+const DEFAULT_LIGHT_SIDEBAR: RGB = { r: 0xea, g: 0xea, b: 0xea };
+const DEFAULT_DARK_SIDEBAR: RGB = { r: 0x22, g: 0x22, b: 0x22 };
+// The OKLab lightness step a Space color moves by until its appearance's text reads on it.
+const SURFACE_STEP = 1 / 200;
 const ELEVATED_FILL = 0.08;
+const LIGHT_TEXT_ELEVATED_FILL = 0.16;
 // The light-text selected surface, this far toward white.
 const SELECTED_LIFT = 0.1;
 // The dark-text selected surface: the sidebar this much lighter in OKLCH, keeping its tint (a lighter shade, not a white pill).
@@ -34,6 +37,7 @@ const VIOLET = "#6a56ee";
 // The neutral text steps (global.css --text-primary, -secondary, -muted) for light and dark text.
 const LIGHT_TEXT = ["#ededf0", "#b6b6be", "#8c8c96"];
 const DARK_TEXT = ["#18181b", "#3f3f46", "#62626c"];
+const DARK_LABEL: RGB = { r: 0x18, g: 0x18, b: 0x1b };
 const LIGHT_DANGER = "#b91c1c";
 const DARK_DANGER = "#fca5a5";
 
@@ -131,20 +135,38 @@ export function toOklab(color: RGB): [number, number, number] {
 	];
 }
 
-export function fromOklab(lightness: number, a: number, b: number): RGB {
+function linearSrgb(lightness: number, a: number, b: number): [number, number, number] {
 	const l = lightness + 0.3963377774 * a + 0.2158037573 * b;
 	const m = lightness - 0.1055613458 * a - 0.0638541728 * b;
 	const s = lightness - 0.0894841775 * a - 1.291485548 * b;
 	const [l3, m3, s3] = [l * l * l, m * m * m, s * s * s];
+	return [
+		4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+		-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+		-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3,
+	];
+}
+
+export function fromOklab(lightness: number, a: number, b: number): RGB {
 	const channel = (linear: number): number => {
 		const v = clamp(linear, 0, 1);
 		return Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055) * 255);
 	};
-	return {
-		r: channel(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3),
-		g: channel(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3),
-		b: channel(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3),
-	};
+	const [r, g, blue] = linearSrgb(lightness, a, b);
+	return { r: channel(r), g: channel(g), b: channel(blue) };
+}
+
+/** The color at `lightness` with the hue of `a`, `b` and as much of their chroma as sRGB holds there. */
+function fitInSrgb(lightness: number, a: number, b: number): RGB {
+	const fits = (scale: number) => linearSrgb(lightness, a * scale, b * scale).every((v) => v >= 0 && v <= 1);
+	if (fits(1)) return fromOklab(lightness, a, b);
+	let [low, high] = [0, 1];
+	for (let i = 0; i < 16; i++) {
+		const middle = (low + high) / 2;
+		if (fits(middle)) low = middle;
+		else high = middle;
+	}
+	return fromOklab(lightness, a * low, b * low);
 }
 
 function tone(background: RGB, foreground: RGB, amount: number): string {
@@ -168,13 +190,30 @@ export function ensureContrast(foreground: string, background: string, minimum: 
 	return fallback;
 }
 
-/** The calm sidebar for a Space color: its hue at a fixed lightness, its chroma scaled down under a cap. NSColor+CSSHex mirrors it. */
-export function calmSidebarColor(source: RGB, prefersDark: boolean): RGB {
-	const { lightness, factor, cap } = prefersDark ? CALM_DARK : CALM_LIGHT;
-	const [, a, b] = toOklab(source);
-	const chroma = Math.hypot(a, b);
-	const scale = chroma === 0 ? 0 : Math.min(factor * chroma, cap) / chroma;
-	return fromOklab(lightness, a * scale, b * scale);
+/**
+ * What a Space color renders as, on its sidebar, its window frame and every swatch of it: the color itself, hue and
+ * chroma kept (chroma as far as sRGB holds it), only made as much lighter (light appearance) or darker (dark) as that
+ * appearance's text needs to read on it. NSColor+CSSHex mirrors it.
+ */
+export function spaceSurfaceColor(source: RGB, prefersDark: boolean): RGB {
+	const text = parseHexColor(prefersDark ? LIGHT_TEXT[0] : DARK_TEXT[0])!;
+	// Measured on the elevated fill, the surface under text that moves furthest toward it (cards, the address field).
+	const reads = (color: RGB) =>
+		prefersLightText(color) === prefersDark &&
+		apcaContrast(text, mix(color, text, prefersDark ? LIGHT_TEXT_ELEVATED_FILL : ELEVATED_FILL)) >= TEXT_CONTRAST;
+	if (reads(source)) return source;
+	const [lightness, a, b] = toOklab(source);
+	for (let step = 1; ; step++) {
+		const next = clamp(lightness + (prefersDark ? -step : step) * SURFACE_STEP, 0, 1);
+		const color = fitInSrgb(next, a, b);
+		if (reads(color) || next === 0 || next === 1) return color;
+	}
+}
+
+/** `spaceSurfaceColor` of a hex color, as hex; no color is the appearance's grey. */
+export function spaceSurfaceHex(color: string | undefined, prefersDark: boolean): string {
+	const source = parseHexColor(color ?? "") ?? (prefersDark ? DEFAULT_DARK_SIDEBAR : DEFAULT_LIGHT_SIDEBAR);
+	return toHex(spaceSurfaceColor(source, prefersDark));
 }
 
 export function deriveSidebarThemeVariables(
@@ -182,8 +221,7 @@ export function deriveSidebarThemeVariables(
 	prefersDark: boolean,
 	glass = false,
 ): Record<string, string> {
-	const sidebar = calmSidebarColor(parseHexColor(input ?? "") ?? DEFAULT_SIDEBAR, prefersDark);
-	return surfaceVariables(sidebar, glass);
+	return surfaceVariables(parseHexColor(spaceSurfaceHex(input, prefersDark))!, glass);
 }
 
 // APCA 0.0.98G luminance: WCAG 2's ratio favors dark text on saturated mid tones (a medium blue or red) that read
@@ -234,9 +272,15 @@ export function surfaceVariables(sidebar: RGB, glass = false): Record<string, st
 		? fromOklab(Math.min(lightness + LIGHT_SELECTED_LIFT, LIGHT_SELECTED_MAX), a, b)
 		: mix(sidebar, WHITE, SELECTED_LIFT);
 	const selected = darkText ? toHex(selectedSolid) : `color-mix(in srgb, #ffffff ${SELECTED_LIFT * 100}%, transparent)`;
-	const accent = ensureContrast(VIOLET, sidebarHex, FILL_CONTRAST, sidebarContrast);
-	const accentRgb = parseHexColor(accent)!;
-	const label = apcaContrast(WHITE, accentRgb) >= TEXT_CONTRAST ? "#ffffff" : DARK_TEXT[0];
+	const fillAccent = parseHexColor(ensureContrast(VIOLET, sidebarHex, FILL_CONTRAST, sidebarContrast))!;
+	const labelRgb = apcaContrast(WHITE, fillAccent) >= apcaContrast(DARK_LABEL, fillAccent) ? WHITE : DARK_LABEL;
+	const label = toHex(labelRgb);
+	// A mid-tone Space can leave the accent where neither label reads: it then moves away from its label.
+	let accentRgb = fillAccent;
+	for (let step = 0.05; apcaContrast(labelRgb, accentRgb) < TEXT_CONTRAST && step <= 1.0001; step += 0.05) {
+		accentRgb = mix(fillAccent, labelRgb === WHITE ? BLACK : WHITE, step);
+	}
+	const accent = toHex(accentRgb);
 	const fill = (amount: number): string =>
 		glass ? `color-mix(in srgb, ${tone(sidebar, soft, amount)} 70%, transparent)` : tone(sidebar, soft, amount);
 	const layer = (percent: number): string => `color-mix(in srgb, ${darkText ? "#000000" : "#ffffff"} ${percent}%, transparent)`;
@@ -259,7 +303,7 @@ export function surfaceVariables(sidebar: RGB, glass = false): Record<string, st
 		"--sidebar-sel": selected,
 		"--sidebar-sel-solid": toHex(selectedSolid),
 		"--sidebar-sel-ring": `color-mix(in srgb, ${sidebarContrast} 6%, transparent)`,
-		"--sidebar-elevated": fill(darkText ? ELEVATED_FILL : 0.16),
+		"--sidebar-elevated": fill(darkText ? ELEVATED_FILL : LIGHT_TEXT_ELEVATED_FILL),
 		"--sidebar-border": `color-mix(in srgb, ${darkText ? "#000000" : "#ffffff"} 8%, transparent)`,
 		"--sidebar-separator": layer(6),
 		"--sidebar-accent": accent,

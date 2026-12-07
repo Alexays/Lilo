@@ -69,6 +69,7 @@
   } from "../../lib/dndEngine/adapters/spaces";
   import { isShadowItem } from "../../lib/dndEngine/projection";
   import { createFrameScheduler } from "../../lib/motion/frameScheduler";
+  import { spaceSurface } from "../../stores/theme.svelte";
 
   // AgentMascot at rest, as images the tooltip can show; an <img> cannot read --agents, so its value is inlined.
   const mascotIcon = (body: string) => `data:image/svg+xml,${encodeURIComponent(
@@ -435,8 +436,8 @@
       const morphTarget = space
         ? {
           spaceId,
-          color: space.color,
-          boxShadow: `0 10px 24px color-mix(in srgb, ${space.color} 28%, transparent)`,
+          color: spaceSurface(space.color),
+          boxShadow: `0 10px 24px color-mix(in srgb, ${spaceSurface(space.color)} 28%, transparent)`,
         }
         : null;
       sidebarSpaceDropTarget = {

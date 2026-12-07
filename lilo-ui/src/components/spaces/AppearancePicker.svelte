@@ -4,6 +4,7 @@
   import { SPACE_TONE } from "../../lib/colorSliders";
   import { getWallpaperThumbnail, watchWallpaperColor } from "../../stores/spaceColor.svelte";
   import { getFocusedSpaceId } from "../../stores/spaces.svelte";
+  import { spaceSurface } from "../../stores/theme.svelte";
   import { getActiveTab } from "../../stores/tabs.svelte";
   import { isChromaticHex } from "../../lib/sidebarTheme";
   import { PASTEL_COLOR_NAMES, PASTEL_COLORS } from "../settings/profilesModel";
@@ -51,7 +52,7 @@
     {#if auto}
       <p class="note">{mode === "page" && noSite ? t("spaceEditor.noSiteYet") : t(`spaceEditor.colorSourceHint.${mode}`)}</p>
     {:else}
-      <ColorSliders {color} tone={SPACE_TONE} presets={PASTEL_COLORS} {oncolor} bind:picking />
+      <ColorSliders {color} tone={SPACE_TONE} presets={PASTEL_COLORS} surface={spaceSurface} {oncolor} bind:picking />
       <p class="note" aria-live="polite">
         {picking ? t("colorPicker.pickHint") : index >= 0 ? t(`spaceEditor.colorName.${PASTEL_COLOR_NAMES[index]}`) : t("spaceEditor.customColor")}
       </p>

@@ -13,7 +13,7 @@ The redesign's tokens, components and screens, with exact metrics. Board copy is
 
 ## 1. Principles
 
-- **Calm.** A neutral grey base, a barely tinted sidebar, few lines, no decoration that competes with the page. Linear's visual quality first, then Arc's.
+- **Calm.** A neutral grey base, a sidebar in the Space's own color with neutral text on it, few lines, no decoration that competes with the page. Linear's visual quality first, then Arc's.
 - **One violet.** `--accent` (#6A56EE, from the logo) marks the selection and the single primary action of a view, nothing else. The page loading bar is the one exception. A secondary action next to a primary one is neutral ("Join" on the meeting card is neutral; "Restart" on the update card is violet).
 - **Two status colors.** Amber (`--attention`) means "Lilo asks you something": an agent waiting, a page not responding, a certificate problem. Red (`--danger`) means failure, and dangerous sites. Everything else is neutral: unread dots, spinners' tracks, running dots, the camera icon is green but its time is grey, "Running", "Done" and engine pills are grey.
 - **One signal per row.** A row shows its one actionable signal; secondary detail appears only on the selected row; hover swaps the accessory for the close button.
@@ -698,16 +698,9 @@ Spaces bar:
 
 ### 6.13 The Space color
 
-Each Space keeps its chosen color; the sidebar paints a calm, desaturated version of it, and everything on it stays neutral.
+What a Space's color picker shows is what its window wears: the sidebar, the window frame and every swatch of the color (the picker's well and thumbs, the bottom bar, the strip, Settings) paint the same surface color, and everything on it stays neutral.
 
-Derivation (in `sidebarTheme.ts`, OKLCH): keep the Space color's hue; set lightness L 0.25 in dark, 0.938 in light; set chroma to `min(0.2 x C, 0.038)` in dark and `min(0.11 x C, 0.019)` in light, where C is the Space color's chroma (the Space editor's intensity scales the factor). Glass and Grain apply on top as today. The four board Spaces are the reference; a derived base must match within 0.012 chroma:
-
-| Space | Hue color | Dark base | Light base |
-|---|---|---|---|
-| Home (Maison) | #8B7CF6 | #241F33 (L .255 C .038 H 295) | #ECE8F6 (L .938 C .019 H 299) |
-| Work (Travail) | #4C9AFF | #1A2130 (L .248 C .030 H 265) | #E3EAF5 (L .935 C .017 H 259) |
-| Studio | #3FB27F | #1A2420 (L .249 C .016 H 169) | #E2EEE7 (L .938 C .016 H 161) |
-| Reading (Lecture) | #E0A458 | #26211C (L .252 C .012 H 67) | #F1EAE1 (L .940 C .014 H 74) |
+Derivation (`spaceSurfaceColor` in `sidebarTheme.ts`, mirrored by `NSColor+CSSHex.swift`, OKLab): keep the Space color's hue and chroma; when the appearance's primary text (`#18181b` in light, `#ededf0` in dark) is under APCA Lc 60 on it, raise its lightness (light) or lower it (dark) in 0.005 steps until it reads, giving up only the chroma sRGB cannot hold at that lightness. A color that already reads is painted as picked. Glass and Grain apply on top.
 
 | Layer on the sidebar | Dark | Light | Token |
 |---|---|---|---|
@@ -720,8 +713,8 @@ Derivation (in `sidebarTheme.ts`, OKLCH): keep the Space color's hue; set lightn
 | Accent | Lilo's violet | Lilo's violet | `--sidebar-accent` |
 | Badge ring | 2 px of `--sidebar-bg` | same | |
 
-- On these bases neutral text measures Lc 94 / 61 / 39 (dark) and 92 / 82 / 68 (light); the APCA guard of `sidebarTheme.ts` stays for user colors that are not desaturated (page color, wallpaper, time of day).
-- The Space hue itself appears only as an 8 px dot (menus, Little window, move hints) and in the Space editor.
+- Primary text reads at Lc 60 or more on every base; secondary and muted text keep their own APCA guard in `sidebarTheme.ts`. The page color, wallpaper and time of day modes go through the same derivation.
+- Beyond the sidebar the Space color appears as an 8 px dot (menus, Little window, move hints) and in the Space editor, always as its surface color.
 - The strip and the page toolbar take the same palette.
 
 ### 6.14 Layouts

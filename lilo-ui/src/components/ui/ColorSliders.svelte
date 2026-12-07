@@ -5,11 +5,13 @@
   import { tooltip } from "../../lib/tooltip";
   import { colorToSliders, slidersToColor, type ColorTone } from "../../lib/colorSliders";
 
-  let { color, tone, presets, oncolor, compact = false, picking = $bindable(false) }: {
+  let { color, tone, presets, oncolor, surface = (c) => c, compact = false, picking = $bindable(false) }: {
     color: string;
     tone: ColorTone;
     /** Colors a slider position snaps to when close, so the named presets stay easy to find. */
     presets: readonly string[];
+    /** What a color looks like where it is worn: the well, thumbs and tracks show that. */
+    surface?: (color: string) => string;
     oncolor: (color: string) => void;
     compact?: boolean;
     /** True while the system color sampler is on screen. */
@@ -47,14 +49,15 @@
     chromeActions.sampleScreenColor();
   }
 
-  const full = $derived(slidersToColor(hue, 1, tone, []));
+  const shown = $derived(surface(color));
+  const full = $derived(surface(slidersToColor(hue, 1, tone, [])));
   const rainbow = $derived(
-    Array.from({ length: 13 }, (_, i) => slidersToColor(i * 30, Math.max(intensity, 0.5), tone, [])).join(", "),
+    Array.from({ length: 13 }, (_, i) => surface(slidersToColor(i * 30, Math.max(intensity, 0.5), tone, []))).join(", "),
   );
 </script>
 
 <div class="color-sliders" class:compact>
-  <button class="well" class:picking style:background={color} aria-label={t("colorPicker.eyedropper")}
+  <button class="well" class:picking style:background={shown} aria-label={t("colorPicker.eyedropper")}
     use:tooltip={t("colorPicker.eyedropper")} onmousedown={(e) => e.preventDefault()} onclick={pick}>
     <span class="badge" aria-hidden="true">
       <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><path d="M8.6 2.4a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L10 7 7 4zM7.6 4.6l1.8 1.8-5 5H2.6V9.6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg>
@@ -62,10 +65,10 @@
   </button>
   <div class="sliders">
     <input type="range" min="0" max="359" step="1" value={Math.round(hue)} aria-label={t("colorPicker.hue")}
-      style:background="linear-gradient(to right, {rainbow})" style:--thumb={color}
+      style:background="linear-gradient(to right, {rainbow})" style:--thumb={shown}
       oninput={(e) => apply(e.currentTarget.valueAsNumber, Math.max(intensity, 0.4))} />
     <input type="range" min="0" max="100" step="1" value={Math.round(intensity * 100)} aria-label={t("colorPicker.intensity")}
-      style:background="linear-gradient(to right, {slidersToColor(hue, 0, tone, [])}, {full})" style:--thumb={color}
+      style:background="linear-gradient(to right, {surface(slidersToColor(hue, 0, tone, []))}, {full})" style:--thumb={shown}
       oninput={(e) => apply(hue, e.currentTarget.valueAsNumber / 100)} />
   </div>
 </div>
