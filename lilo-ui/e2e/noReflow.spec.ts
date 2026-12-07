@@ -1,7 +1,7 @@
 // The interface never reflows: nothing moves, resizes or appears late unless the user moved it. Every flow records
 // the layout shifts the engine reports with no input before them, and the boxes it watches on each frame.
 import { expect, test, type Page } from "@playwright/test";
-import { bootChrome, installFakeHost } from "./fakeHost";
+import { bootChrome, installFakeHost, sentCommands } from "./fakeHost";
 import { folderWorld, initialWorld, SPACE_1, SPACE_2 } from "./fixtures";
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -159,6 +159,39 @@ test("the sidebar paints its whole list in the first frame", async ({ page }) =>
 	await page.waitForFunction(() => (window as unknown as { __rowFrames: string[] }).__rowFrames.length >= 30);
 	const frames = await page.evaluate(() => (window as unknown as { __rowFrames: string[] }).__rowFrames);
 	expect(new Set(frames).size).toBe(1);
+	await expectNoShifts(page);
+});
+
+test("the command bar, its results, Settings and History open and fill in without moving what is shown", async ({ page }) => {
+	await record(page);
+	await bootChrome(page, initialWorld());
+	const receive = (message: Record<string, unknown>) => page.evaluate((m) => window.__lilo!.receive(m), message);
+
+	await receive({ event: "openCommandBar" });
+	await page.locator(".command-bar-input").pressSequentially("beta");
+	await expect.poll(async () => (await sentCommands(page)).some((c) => c.action === "searchSuggestions" && c.payload.query === "beta")).toBe(true);
+	// Suggestions arrive with no input before them: the rows already shown stay where they are.
+	await receive({ event: "searchSuggestions", query: "beta", suggestions: ["beta blockers", "beta testing"] });
+	await expect(page.locator(".command-bar-result", { hasText: "beta testing" })).toBeVisible();
+	await page.keyboard.press("Escape");
+
+	await receive({ event: "openSettings" });
+	await expect(page.locator(".section-nav-button").first()).toBeVisible();
+	await page.keyboard.press("Escape");
+
+	await receive({ event: "openHistory" });
+	let requestId = 0;
+	await expect.poll(async () => {
+		requestId = Number((await sentCommands(page)).filter((c) => c.action === "loadHistoryPage").at(-1)?.payload.requestId ?? 0);
+		return requestId;
+	}).toBeGreaterThan(0);
+	const dayStart = new Date().setHours(0, 0, 0, 0);
+	const rows = ["one", "two", "three"].map((name, index) => ({
+		pageId: name, url: `https://${name}.example.com/`, title: name, host: `${name}.example.com`,
+		lastVisitAt: dayStart + 3_600_000 * (3 - index), visits: 1, dayStart,
+	}));
+	await receive({ event: "historyPage", requestId, rows, favicons: {} });
+	await expect(page.getByRole("tree", { name: "All History" }).getByRole("treeitem")).toHaveCount(3);
 	await expectNoShifts(page);
 });
 
