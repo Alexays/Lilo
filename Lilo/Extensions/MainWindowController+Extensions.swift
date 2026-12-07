@@ -117,8 +117,16 @@ extension MainWindowController {
     /// Ships the full id list plus only the rows that changed since the last send; a row whose icon is
     /// unchanged leaves `iconDataURL` out and the chrome keeps the one it holds.
     func sendExtensionsChangedEvent() {
+        bridgeRouter.send(stream: "extensionsChanged", data: extensionsChangedData(activeTabId: tabManager.activeOpenTabId)) { [weak self] in
+            self?.sentExtensionRows = [:]
+            self?.sendExtensionsChangedEvent()
+        }
+    }
+
+    /// The `extensionsChanged` payload for the space shown, its actions as they stand for `activeTabId`, taken as sent.
+    func extensionsChangedData(activeTabId: UUID?) -> [String: Any] {
         let registry = profileContext?.extensions
-        let rows = registry?.extensionBridgePayloads(activeTab: tabManager.activeOpenTabId.flatMap { tabManager.tabAdapter(for: $0) }) ?? []
+        let rows = registry?.extensionBridgePayloads(activeTab: activeTabId.flatMap { tabManager.tabAdapter(for: $0) }) ?? []
         var ids: [String] = []
         var changed: [[String: Any]] = []
         var sent: [String: [String: Any]] = [:]
@@ -139,6 +147,7 @@ extension MainWindowController {
             changed.append(delta)
         }
         sentExtensionRows = sent
+        sentExtensionRowsSpaceId = tabManager.currentSpaceId
         var data: [String: Any] = [
             "ids": ids,
             "extensions": changed,
@@ -146,11 +155,8 @@ extension MainWindowController {
             "downloadUiEnabled": registry?.downloadUiDisabledBy.isEmpty ?? true
         ]
         // The space the rows were built for: the chrome filters them by its privacy, not by the space it shows yet.
-        data["spaceId"] = tabManager.windowAdapter?.spaceId?.uuidString
-        bridgeRouter.send(stream: "extensionsChanged", data: data) { [weak self] in
-            self?.sentExtensionRows = [:]
-            self?.sendExtensionsChangedEvent()
-        }
+        data["spaceId"] = sentExtensionRowsSpaceId?.uuidString
+        return data
     }
 
     // MARK: - Extension Context Menu

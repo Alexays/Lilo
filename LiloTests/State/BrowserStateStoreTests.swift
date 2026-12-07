@@ -79,6 +79,53 @@ final class BrowserStateStoreTests: XCTestCase {
         XCTAssertEqual(context.browserState.owningSpaceId(forTab: tab.id), target.id)
     }
 
+    func testEachTabResolvesInTheProfileHoldingItNow() throws {
+        let (window, space) = try makeWindow()
+        let context = browserContext.context
+        let store = context.browserState
+        let otherProfileId = try context.profileManager!.createProfile(name: "Q").id
+        let target = try context.spaceManager!.createSpace(name: "T", profileId: otherProfileId)
+        let other = makeTestWindow(context, showing: target.id)
+        let staying = Tab(url: URL(string: "https://a.example/"), title: "A")
+        let moving = Tab(url: URL(string: "https://b.example/"), title: "B")
+        try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: staying, activate: false))
+        try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: moving, activate: false))
+        XCTAssertEqual(store.durableTab(for: staying.id)?.spaceId, space.id)
+        XCTAssertEqual(store.owningSpaceId(forTab: moving.id), space.id)
+        let allTabIdsFullScan = { Set(store.cores().flatMap { $0.tabs(inSpace: nil) }.map(\.id)) }
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
+
+        // Into the space the other window shows, of the other profile: the target adopts it before the source lets it go.
+        try store.mutate(.moveTabToSpace(tabId: moving.id, sourceSpaceId: space.id, targetSpaceId: target.id, allowsPinnedTabs: true),
+                         window: other.coreWindowNumber)
+        XCTAssertEqual(store.durableTab(for: moving.id)?.spaceId, target.id)
+        XCTAssertEqual(store.durableTab(for: moving.id)?.tab.title, "B")
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
+        other.tabManager.activateTabRuntime(id: moving.id)
+        XCTAssertEqual(other.tabManager.activeTabId, moving.id)
+
+        // And back: the source's release after the adopt must not drop the tab from the profile now holding it.
+        try store.mutate(.moveTabToSpace(tabId: moving.id, sourceSpaceId: target.id, targetSpaceId: space.id, allowsPinnedTabs: true),
+                         window: window.coreWindowNumber)
+        XCTAssertEqual(store.owningSpaceId(forTab: moving.id), space.id)
+
+        try window.applyBrowserCommand(.closeTab(spaceId: space.id, tabId: staying.id))
+        XCTAssertNil(store.durableTab(for: staying.id))
+        XCTAssertNil(store.owningSpaceId(forTab: staying.id))
+        XCTAssertEqual(store.owningSpaceId(forTab: moving.id), space.id)
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
+
+        // A context built again reads its core's tabs.
+        try store.mutate(.moveTabToSpace(tabId: moving.id, sourceSpaceId: space.id, targetSpaceId: target.id, allowsPinnedTabs: true),
+                         window: other.coreWindowNumber)
+        context.profileContexts.removeContext(for: otherProfileId)
+        XCTAssertNil(store.durableTab(for: moving.id))
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
+        _ = try context.profileContexts.context(for: otherProfileId)
+        XCTAssertEqual(store.durableTab(for: moving.id)?.spaceId, target.id)
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
+    }
+
     func testAFolderCommandBumpsTheSpaceStructureVersion() throws {
         let (window, space) = try makeWindow()
         let store = window.context.browserState

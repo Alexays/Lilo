@@ -413,7 +413,7 @@ extension MainWindowController {
     /// A tab entering the window shows white until its page has a frame: the leaving page stays on top of it until then,
     /// as long as the engine can tell when. A view parked elsewhere meanwhile (a panel, the dock) or shown again stays.
     private func keepOnScreenUntilShownTabDraws(_ leavingView: NSView?) {
-        guard let leavingView = leavingView as? WKWebView, unsafe leavingView.superview == nil, let shown = tabManager.activeTab else { return }
+        guard let leavingView = leavingView as? WKWebView, unsafe leavingView.superview == nil, let shown = tabManager.activeTabId else { return }
         leavingView.frame = contentContainerView.bounds
         contentContainerView.addSubview(leavingView, positioned: .above, relativeTo: nil)
         let uncover = { @MainActor [weak self, weak leavingView] in
@@ -421,10 +421,10 @@ extension MainWindowController {
                   tabManager.engineTab(forWebView: leavingView) == nil else { return }
             leavingView.removeFromSuperview()
         }
-        let waits = if let engine = tabManager.engineHost.engine(for: shown.id) {
+        let waits = if let engine = tabManager.engineHost.engine(for: shown) {
             engine.afterNextFrame(uncover)
         } else {
-            tabManager.stitchTabs.view(for: shown.id)?.afterNextFrame(uncover) ?? false
+            tabManager.stitchTabs.view(for: shown)?.afterNextFrame(uncover) ?? false
         }
         if !waits { uncover() }
     }

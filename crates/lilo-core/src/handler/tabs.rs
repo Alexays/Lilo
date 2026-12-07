@@ -2,7 +2,8 @@
 //! number. A change replies `{"changed":{...}}`, with a `result` beside it when the action has one: `spaces` whose tree
 //! changed, `tabs` with the new value of each field changed, `active` per window and space, `closed` when the recently
 //! closed changed, `archive` by space, and `forget`, the tabs gone for good whose saved page state the app drops.
-//! Each window showing a space the change touched also hears its sidebar patch through the change callback.
+//! Each window showing a space the change touched also hears its sidebar patch through the change callback, and the app
+//! hears the tabs the tree gained and lost, `{"held":{"added":[...],"removed":[...]}}`.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -584,7 +585,7 @@ fn imported_archive(value: &Value<'_>) -> Option<Archived> {
 }
 
 /// Runs a tabs action; a change ends its reply with what it changed, and adds each touched window's sidebar patch to
-/// `sidebars`.
+/// `sidebars`, then the tabs the tree gained and lost, `{"held":{"added":[...],"removed":[...]}}`.
 pub(super) fn run(
     tabs: &mut Tabs,
     favicons: &mut Favicons,
@@ -609,6 +610,7 @@ pub(super) fn run(
             sidebars.push(patch);
         }
     }
+    held(tabs, &changes, sidebars);
     result?;
     if matches!(
         action,
@@ -642,6 +644,37 @@ pub(super) fn run(
     reply.push(b'}');
     *out = reply;
     Ok(())
+}
+
+/// Tells which tabs the tree holds now that it did not, and which it no longer holds: the app keeps from them which
+/// profile holds each tab. A failed action's partial changes count too.
+fn held(tabs: &Tabs, changes: &Changes, notices: &mut Vec<Vec<u8>>) {
+    let mut added = Vec::new();
+    for &id in &changes.entered {
+        match tabs.node(id) {
+            Some(node) if node.tab().is_some() => added.push(id),
+            Some(_) => tabs.walk_folder(id, |id, node, _| {
+                if node.tab().is_some() {
+                    added.push(id);
+                }
+            }),
+            None => {}
+        }
+    }
+    let removed: Vec<Id> = changes
+        .left
+        .iter()
+        .filter(|&&(_, id, is_folder)| !is_folder && tabs.node(id).is_none())
+        .map(|&(_, id, _)| id)
+        .collect();
+    if added.is_empty() && removed.is_empty() {
+        return;
+    }
+    let mut notice = b"{\"held\":{".to_vec();
+    id_list(&mut notice, "added", &added);
+    id_list(&mut notice, "removed", &removed);
+    notice.extend_from_slice(b"}}");
+    notices.push(notice);
 }
 
 /// The chrome's sidebar actions, its messages as posted, with `window` and the `space` it shows beside the payload.
@@ -1746,8 +1779,79 @@ mod tests {
         (core, dir, heard)
     }
 
+    /// The sidebar patches heard, the tabs held left out.
     fn take(heard: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
-        std::mem::take(&mut *heard.lock().unwrap())
+        let heard = std::mem::take(&mut *heard.lock().unwrap());
+        heard
+            .into_iter()
+            .filter(|change| !change.starts_with(r#"{"held""#))
+            .collect()
+    }
+
+    /// The tabs held notices heard, in order.
+    fn take_held(heard: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
+        let heard = std::mem::take(&mut *heard.lock().unwrap());
+        heard
+            .into_iter()
+            .filter(|change| change.starts_with(r#"{"held""#))
+            .collect()
+    }
+
+    #[test]
+    fn each_action_tells_the_tabs_the_tree_gained_and_lost() {
+        let (core, dir, heard) = sidebar_core("held");
+        take(&heard);
+        let new = tab_id(40);
+        call(
+            &core,
+            "tabs.create",
+            &format!(
+                r#"{{"space":"{SPACE}","tab":{{"id":"{new}","url":"https://new.example.com/"}}}}"#
+            ),
+        );
+        assert_eq!(
+            take_held(&heard),
+            [format!(r#"{{"held":{{"added":["{new}"]}}}}"#)]
+        );
+
+        // A folder moved to another space keeps its tabs in the tree: nothing to tell.
+        call(
+            &core,
+            "tabs.moveToSpace",
+            &format!(r#"{{"id":"{FOLDER_A}","space":"{OTHER}"}}"#),
+        );
+        let moved = take_held(&heard);
+        assert!(
+            moved.iter().all(|notice| !notice.contains("removed")),
+            "{moved:?}"
+        );
+
+        call(&core, "tabs.remove", &format!(r#"{{"id":"{FOLDER_B}"}}"#));
+        let (four, five, six) = (tab_id(4), tab_id(5), tab_id(6));
+        assert_eq!(
+            take_held(&heard),
+            [format!(
+                r#"{{"held":{{"removed":["{six}","{five}","{four}"]}}}}"#
+            )]
+        );
+
+        let adopted = tab_id(41);
+        call(
+            &core,
+            "tabs.adopt",
+            &format!(
+                r#"{{"space":"{SPACE}","node":{{"id":"{adopted}","url":"https://adopted.example.com/"}}}}"#
+            ),
+        );
+        assert_eq!(
+            take_held(&heard),
+            [format!(r#"{{"held":{{"added":["{adopted}"]}}}}"#)]
+        );
+
+        // Reads tell nothing.
+        call(&core, "tabs.get", &format!(r#"{{"tab":"{adopted}"}}"#));
+        assert!(take_held(&heard).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

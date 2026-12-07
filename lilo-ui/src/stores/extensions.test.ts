@@ -35,6 +35,13 @@ test("a private space shows only the extensions allowed there", async () => {
 	assert.deepEqual(shown(), ["blocked", "allowed"]);
 	receive({ event: "extensionsChanged", ids: ["blocked", "allowed"], extensions: [], spaceId: "private" });
 	assert.deepEqual(shown(), ["allowed"]);
+
+	// A space's state brings its rows: they take its filter with it.
+	receive({
+		event: "browserStateChanged", changedSpaceId: "home", states: [],
+		extensions: { ids: ["blocked", "allowed"], extensions: [], spaceId: "home" },
+	});
+	assert.deepEqual(shown(), ["blocked", "allowed"]);
 });
 
 test("a refused shortcut names what holds its keys until the next try", async () => {

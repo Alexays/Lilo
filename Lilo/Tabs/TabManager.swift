@@ -315,13 +315,16 @@ final class TabManager {
     }
 
     func activateTabRuntime(id: UUID) {
-        guard let tab = tab(for: id) else { return }
+        guard let fields = browserStateStore?.tabCore(id)?.tab(id, fields: ["kind", "spaceId", "parentFolderId"]),
+              let spaceId = (fields["spaceId"] as? String).flatMap(UUID.init(uuidString:)) else { return }
         keepAwake(id)
 
         // A locked folder's tab can be selected, never loaded: the window shows the lock placeholder.
         // A non-web tab has no engine to wake.
         let previousTabId = activeTabId
-        if tab.kind != .web || protectingFolder(of: tab)?.isLocked == true {
+        let kind = (fields["kind"] as? String).flatMap(Tab.Kind.init(rawValue:)) ?? .web
+        if kind != .web || fields["parentFolderId"] is String
+            && browserStateStore?.core(spaceId)?.protectingFolder(of: id, spaceId: spaceId)?.isLocked == true {
             activeTabId = id
             browserStateStore?.noteTabActivated(id, leaving: previousTabId)
             delegate?.tabManager(self, didActivateTab: id)
@@ -431,7 +434,7 @@ final class TabManager {
         currentTabs.firstIndex(where: { $0.id == id })
     }
 
-    /// Resolves a tab and its space via the store's O(1) lookup plus this runtime overlay. Current space only: callers assume a visible tab,
+    /// Resolves a tab and its space via the store plus this runtime overlay. Current space only: callers assume a visible tab,
     /// so a stale id from another space must no-op rather than mutate a hidden space or trip the last-tab window close.
     func context(for id: UUID) -> (tab: Tab, spaceId: UUID)? {
         guard let resolved = browserStateStore?.durableTab(for: id),
@@ -445,13 +448,9 @@ final class TabManager {
         return applyMutation(to: tab, mutate)
     }
 
-    /// One runtime-applied tab via the store's O(1) accessors, falling back to the context path without a store. The overlay applies here,
-    /// not in the store, because TabManager owns the authoritative overlay.
+    /// One runtime-applied tab. The overlay applies here, not in the store, because TabManager owns the authoritative overlay.
     func tab(for id: UUID) -> Tab? {
-        if let resolved = browserStateStore?.durableTab(for: id) {
-            return runtimeOverlay.applied(to: resolved.tab)
-        }
-        return tabContext(for: id)?.tab
+        browserStateStore?.durableTab(for: id).map { runtimeOverlay.applied(to: $0.tab) }
     }
 
     /// Applies `mutate` to a base tab, writes the result into the flat runtime overlay, and clears the

@@ -77,12 +77,14 @@ export async function installFakeHost(
 			changedSpaceId: string,
 			spaceIds: string[],
 			transitionId?: string,
+			extensions?: BridgeExtensionSnapshot[],
 		): void {
 			const event = {
 				event: "browserStateChanged",
 				changedSpaceId,
 				activeTabId: state.activeTabBySpace[changedSpaceId] ?? "",
 				...(transitionId ? { transitionId } : {}),
+				...(extensions ? { extensions: { ids: extensions.map((e) => e.id), extensions, spaceId: changedSpaceId } } : {}),
 				states: spaceIds.map(spaceState),
 			};
 			// Cloned like the real host's JSON: the store must never hold this model's mutable objects.
@@ -298,12 +300,9 @@ export async function installFakeHost(
 					break;
 				case "switchSpace": {
 					state.activeSpaceId = id;
-					// Each event is its own call, as the host's bridge posts them: a frame may paint between the two.
+					// The space's extension rows ride in its state, as the host sends them.
 					const extensions = state.extensionsByProfile?.[state.spaces.find((space) => space.id === id)?.profileId ?? ""];
-					if (extensions) {
-						setTimeout(() => window.__lilo?.receive({ event: "extensionsChanged", ids: extensions.map((e) => e.id), extensions, spaceId: id }), 0);
-					}
-					echo(id, [id], payload.transitionId);
+					echo(id, [id], payload.transitionId, extensions);
 					break;
 				}
 				case "switchTab": {

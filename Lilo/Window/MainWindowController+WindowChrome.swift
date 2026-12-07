@@ -234,6 +234,7 @@ extension MainWindowController {
         chromeSyncedSpaceIds = tabManager.currentSpaceId.map { [$0] } ?? []
         sentTabPatches = [:]
         sentExtensionRows = [:]
+        sentExtensionRowsSpaceId = tabManager.currentSpaceId
         context.forgetFavicons(window: faviconWindow)
         // A reloaded chrome starts with no system screen open, and reports one only when it opens.
         pageShellOpen = false

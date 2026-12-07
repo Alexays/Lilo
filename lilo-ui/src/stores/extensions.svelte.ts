@@ -7,6 +7,7 @@ import {
 	type BridgeInitialStatePayload,
 } from "../lib/bridge";
 import { extensionActions } from "../lib/bridge/actions";
+import type { BridgeEventPayloadMap } from "../lib/bridge/protocol";
 import {
 	coerceRuntimeStatus,
 	type ExtensionRuntimeStatus,
@@ -194,24 +195,30 @@ export function applyExtensionInitialState(
 	reconcilePending(_extensions);
 }
 
+function applyExtensionsChanged(data: BridgeEventPayloadMap["extensionsChanged"]): void {
+	const previous = new Map(_extensions.map((e) => [e.id, e]));
+	const changed = new Map(
+		(Array.isArray(data.extensions) ? data.extensions : []).map((e) => [e.id, e]),
+	);
+	const next: ExtensionState[] = [];
+	for (const id of Array.isArray(data.ids) ? data.ids : []) {
+		const row = changed.get(id);
+		const kept = previous.get(id);
+		if (row) next.push(parseExtension(row, kept));
+		else if (kept) next.push(kept);
+	}
+	_extensions = next;
+	if (data.spaceId) _extensionsSpaceId = data.spaceId;
+	if (data.updateCheck) _updateCheck = data.updateCheck;
+	_downloadUiEnabled = data.downloadUiEnabled !== false;
+	reconcilePending(_extensions);
+}
+
 export function initExtensionStore(): void {
-	on("extensionsChanged", (data) => {
-		const previous = new Map(_extensions.map((e) => [e.id, e]));
-		const changed = new Map(
-			(Array.isArray(data.extensions) ? data.extensions : []).map((e) => [e.id, e]),
-		);
-		const next: ExtensionState[] = [];
-		for (const id of Array.isArray(data.ids) ? data.ids : []) {
-			const row = changed.get(id);
-			const kept = previous.get(id);
-			if (row) next.push(parseExtension(row, kept));
-			else if (kept) next.push(kept);
-		}
-		_extensions = next;
-		if (data.spaceId) _extensionsSpaceId = data.spaceId;
-		if (data.updateCheck) _updateCheck = data.updateCheck;
-		_downloadUiEnabled = data.downloadUiEnabled !== false;
-		reconcilePending(_extensions);
+	on("extensionsChanged", applyExtensionsChanged);
+	// A space shown anew brings its rows inside its state: the address bar swaps them in the frame the sidebar does.
+	on("browserStateChanged", (data) => {
+		if (data.extensions) applyExtensionsChanged(data.extensions);
 	});
 	on("profileExtensionsLoaded", (data) => {
 		if (data.profileId !== _shownProfileId) return;
