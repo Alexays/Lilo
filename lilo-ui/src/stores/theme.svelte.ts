@@ -7,14 +7,14 @@ import { getActiveTab } from "./tabs.svelte";
 
 export const FOLDER_COLORS = ["#5b7cff", "#5fd79a", "#ffcc57", "#ff8a5b", "#f06aa6", "#9b7cff", "#4ecdc4", "#8a9ba8"];
 
-let context = $state({ sidebarBg: "#f5f5f7", prefersDark: false, shellBg: "#fefefe" });
+let context = $state({ sidebarBg: "#f5f5f7", prefersDark: false, shellBg: "#fefefe", increaseContrast: false });
 // Per folder color for the current theme; a theme change starts it over.
 let cache = new Map<string, string>();
 
-export function setThemeContext(sidebarBg: string, prefersDark: boolean, shellBg: string): void {
-	if (context.sidebarBg === sidebarBg && context.prefersDark === prefersDark) return;
+export function setThemeContext(sidebarBg: string, prefersDark: boolean, shellBg: string, increaseContrast: boolean): void {
+	if (context.sidebarBg === sidebarBg && context.prefersDark === prefersDark && context.increaseContrast === increaseContrast) return;
 	cache = new Map();
-	context = { sidebarBg, prefersDark, shellBg };
+	context = { sidebarBg, prefersDark, shellBg, increaseContrast };
 }
 
 /** The bar's color while a system screen or a conversation covers the page, as a web page lends its own. A system
@@ -31,7 +31,7 @@ export function themeSidebarBackground(): string {
 
 /** A Space color as its sidebar wears it in the current appearance: what every swatch of a Space color shows. */
 export function spaceSurface(color: string | undefined): string {
-	return spaceSurfaceHex(color, context.prefersDark);
+	return spaceSurfaceHex(color, context.prefersDark, context.increaseContrast);
 }
 
 /** The inline style giving a folder row its guarded color. */

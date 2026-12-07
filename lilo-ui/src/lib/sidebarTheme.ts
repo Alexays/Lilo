@@ -34,10 +34,10 @@ const BLACK: RGB = { r: 0, g: 0, b: 0 };
 const FOLDER_WELL_LIGHT = 0.38;
 const FOLDER_WELL_DARK = 0.17;
 const VIOLET = "#6a56ee";
+const VIOLET_RGB: RGB = { r: 0x6a, g: 0x56, b: 0xee };
 // The neutral text steps (global.css --text-primary, -secondary, -muted) for light and dark text.
 const LIGHT_TEXT = ["#ededf0", "#b6b6be", "#8c8c96"];
 const DARK_TEXT = ["#18181b", "#3f3f46", "#62626c"];
-const DARK_LABEL: RGB = { r: 0x18, g: 0x18, b: 0x1b };
 const LIGHT_DANGER = "#b91c1c";
 const DARK_DANGER = "#fca5a5";
 
@@ -180,27 +180,47 @@ function tone(background: RGB, foreground: RGB, amount: number): string {
 export function ensureContrast(foreground: string, background: string, minimum: number, fallback: string): string {
 	const fg = parseHexColor(foreground);
 	const bg = parseHexColor(background);
-	if (!fg || !bg) return fallback;
-	if (apcaContrast(fg, bg) >= minimum) return toHex(fg);
+	const guarded = fg && bg && guardContrast(fg, bg, minimum);
+	return guarded ? toHex(guarded) : fallback;
+}
+
+/** `ensureContrast` on colors: null when even black or white does not clear `minimum`. */
+function guardContrast(fg: RGB, bg: RGB, minimum: number): RGB | null {
+	if (apcaContrast(fg, bg) >= minimum) return fg;
 	const target = apcaContrast(BLACK, bg) >= apcaContrast(WHITE, bg) ? BLACK : WHITE;
 	for (let step = 0.05; step <= 1.0001; step += 0.05) {
 		const candidate = mix(fg, target, step);
-		if (apcaContrast(candidate, bg) >= minimum) return toHex(candidate);
+		if (apcaContrast(candidate, bg) >= minimum) return candidate;
 	}
-	return fallback;
+	return null;
 }
 
 /**
  * What a Space color renders as, on its sidebar, its window frame and every swatch of it: the color itself, hue and
  * chroma kept (chroma as far as sRGB holds it), only made as much lighter (light appearance) or darker (dark) as that
- * appearance's text needs to read on it. NSColor+CSSHex mirrors it.
+ * appearance's text levels need to each read at their role's contrast, as three distinct steps, and Lilo's accent to
+ * stand apart. NSColor+CSSHex mirrors it.
  */
-export function spaceSurfaceColor(source: RGB, prefersDark: boolean): RGB {
-	const text = parseHexColor(prefersDark ? LIGHT_TEXT[0] : DARK_TEXT[0])!;
-	// Measured on the elevated fill, the surface under text that moves furthest toward it (cards, the address field).
-	const reads = (color: RGB) =>
-		prefersLightText(color) === prefersDark &&
-		apcaContrast(text, mix(color, text, prefersDark ? LIGHT_TEXT_ELEVATED_FILL : ELEVATED_FILL)) >= TEXT_CONTRAST;
+export function spaceSurfaceColor(source: RGB, prefersDark: boolean, increaseContrast = false): RGB {
+	const [primary, secondaryStep, mutedStep] = (prefersDark ? LIGHT_TEXT : DARK_TEXT).map((hex) => parseHexColor(hex)!);
+	const primaryTarget = increaseContrast ? MORE_TEXT_CONTRAST : TEXT_CONTRAST;
+	// Each level as surfaceVariables guards it (Increase contrast pushes secondary and muted on to its own bar), each
+	// reaching its target with less contrast than the level above: primary over the elevated fill, the surface under
+	// text that moves furthest toward it (cards, the address field), too. Lilo's violet stands apart as it is.
+	const reads = (color: RGB) => {
+		if (prefersLightText(color) !== prefersDark || apcaContrast(VIOLET_RGB, color) < FILL_CONTRAST) return false;
+		const elevated = mix(color, primary, prefersDark ? LIGHT_TEXT_ELEVATED_FILL : ELEVATED_FILL);
+		if (apcaContrast(primary, elevated) < primaryTarget) return false;
+		let secondary = guardContrast(secondaryStep, color, TEXT_CONTRAST);
+		let muted = guardContrast(mutedStep, color, ICON_CONTRAST);
+		if (increaseContrast) {
+			secondary = secondary && guardContrast(secondary, color, MORE_TEXT_CONTRAST);
+			muted = muted && guardContrast(muted, color, MORE_TEXT_CONTRAST);
+		}
+		if (!secondary || !muted) return false;
+		const [p, s, m] = [primary, secondary, muted].map((level) => apcaContrast(level, color));
+		return p > s && s > m;
+	};
 	if (reads(source)) return source;
 	const [lightness, a, b] = toOklab(source);
 	for (let step = 1; ; step++) {
@@ -211,17 +231,18 @@ export function spaceSurfaceColor(source: RGB, prefersDark: boolean): RGB {
 }
 
 /** `spaceSurfaceColor` of a hex color, as hex; no color is the appearance's grey. */
-export function spaceSurfaceHex(color: string | undefined, prefersDark: boolean): string {
+export function spaceSurfaceHex(color: string | undefined, prefersDark: boolean, increaseContrast = false): string {
 	const source = parseHexColor(color ?? "") ?? (prefersDark ? DEFAULT_DARK_SIDEBAR : DEFAULT_LIGHT_SIDEBAR);
-	return toHex(spaceSurfaceColor(source, prefersDark));
+	return toHex(spaceSurfaceColor(source, prefersDark, increaseContrast));
 }
 
 export function deriveSidebarThemeVariables(
 	input: string | undefined,
 	prefersDark: boolean,
 	glass = false,
+	increaseContrast = false,
 ): Record<string, string> {
-	return surfaceVariables(parseHexColor(spaceSurfaceHex(input, prefersDark))!, glass);
+	return surfaceVariables(parseHexColor(spaceSurfaceHex(input, prefersDark, increaseContrast))!, glass);
 }
 
 // APCA 0.0.98G luminance: WCAG 2's ratio favors dark text on saturated mid tones (a medium blue or red) that read
@@ -269,18 +290,12 @@ export function surfaceVariables(sidebar: RGB, glass = false): Record<string, st
 	const sidebarContrast = best ? toHex(contrastColor) : primary;
 	const [lightness, a, b] = toOklab(sidebar);
 	const selectedSolid = darkText
-		? fromOklab(Math.min(lightness + LIGHT_SELECTED_LIFT, LIGHT_SELECTED_MAX), a, b)
+		? fitInSrgb(Math.min(lightness + LIGHT_SELECTED_LIFT, LIGHT_SELECTED_MAX), a, b)
 		: mix(sidebar, WHITE, SELECTED_LIFT);
 	const selected = darkText ? toHex(selectedSolid) : `color-mix(in srgb, #ffffff ${SELECTED_LIFT * 100}%, transparent)`;
-	const fillAccent = parseHexColor(ensureContrast(VIOLET, sidebarHex, FILL_CONTRAST, sidebarContrast))!;
-	const labelRgb = apcaContrast(WHITE, fillAccent) >= apcaContrast(DARK_LABEL, fillAccent) ? WHITE : DARK_LABEL;
-	const label = toHex(labelRgb);
-	// A mid-tone Space can leave the accent where neither label reads: it then moves away from its label.
-	let accentRgb = fillAccent;
-	for (let step = 0.05; apcaContrast(labelRgb, accentRgb) < TEXT_CONTRAST && step <= 1.0001; step += 0.05) {
-		accentRgb = mix(fillAccent, labelRgb === WHITE ? BLACK : WHITE, step);
-	}
-	const accent = toHex(accentRgb);
+	const accent = ensureContrast(VIOLET, sidebarHex, FILL_CONTRAST, sidebarContrast);
+	const accentRgb = parseHexColor(accent)!;
+	const label = apcaContrast(WHITE, accentRgb) >= TEXT_CONTRAST ? "#ffffff" : DARK_TEXT[0];
 	const fill = (amount: number): string =>
 		glass ? `color-mix(in srgb, ${tone(sidebar, soft, amount)} 70%, transparent)` : tone(sidebar, soft, amount);
 	const layer = (percent: number): string => `color-mix(in srgb, ${darkText ? "#000000" : "#ffffff"} ${percent}%, transparent)`;

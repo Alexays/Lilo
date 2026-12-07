@@ -44,6 +44,8 @@
   const SIDEBAR_OVERLAY_HIDE_DELAY_MS = 70;
   // One query object for the lifetime of the app: applySidebarTheme and the swipe background read it.
   const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  // Increase contrast derives its own sidebar, where every text level reaches that mode's bar.
+  const contrastQuery = window.matchMedia("(prefers-contrast: more)");
 
   // What the native host has actually received (background and material). Starts empty even though the bootstrap seeds
   // --sidebar-bg: that seed is the cached color, and the frame bands are painted from the space
@@ -111,11 +113,11 @@
   // A swipe asks for the same two Spaces on every frame: their derived backgrounds are kept, in OKLab, where they mix.
   let sidebarBackgrounds: Record<string, [number, number, number]> = {};
   function sidebarBackground(color: string, dark: boolean): [number, number, number] {
-    const key = `${dark}${color}`;
+    const key = `${dark}${contrastQuery.matches}${color}`;
     let background = sidebarBackgrounds[key];
     if (background === undefined) {
       if (Object.keys(sidebarBackgrounds).length > 16) sidebarBackgrounds = {};
-      background = toOklab(parseHexColor(deriveSidebarThemeVariables(color, dark)["--sidebar-bg"])!);
+      background = toOklab(parseHexColor(deriveSidebarThemeVariables(color, dark, false, contrastQuery.matches)["--sidebar-bg"])!);
       sidebarBackgrounds[key] = background;
     }
     return background;
@@ -179,6 +181,7 @@
       themeSidebarColor,
       colorSchemeQuery.matches,
       shownMaterial === "glass",
+      contrastQuery.matches,
     );
     // The system screens' background: `--bg-primary` (global.css) faintly tinted by the sidebar.
     variables["--shell-bg"] = interpolateHexColors(colorSchemeQuery.matches ? "#0f0f1a" : "#ffffff", variables["--sidebar-bg"], 0.04);
@@ -191,7 +194,7 @@
         lastThemeVars[name] = value;
       }
     }
-    setThemeContext(variables["--sidebar-bg"], colorSchemeQuery.matches, variables["--shell-bg"]);
+    setThemeContext(variables["--sidebar-bg"], colorSchemeQuery.matches, variables["--shell-bg"], contrastQuery.matches);
     if (root.dataset.material !== shownMaterial) root.dataset.material = shownMaterial;
   }
 
@@ -355,6 +358,7 @@
     };
 
     colorSchemeQuery.addEventListener("change", handleColorSchemeChange);
+    contrastQuery.addEventListener("change", handleColorSchemeChange);
     // A press only: the pointer merely crossing into the page must not blur a chrome field, and a blur
     // ends a color input's picker, eyedropper included.
     const disposeContentInteraction = on("contentInteraction", ({ isMouseDown }) => {
@@ -387,6 +391,7 @@
       disposeContentInteraction();
       disposeWindowFocus();
       colorSchemeQuery.removeEventListener("change", handleColorSchemeChange);
+      contrastQuery.removeEventListener("change", handleColorSchemeChange);
     };
   });
 </script>

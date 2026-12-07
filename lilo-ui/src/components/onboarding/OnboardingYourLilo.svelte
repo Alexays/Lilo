@@ -24,6 +24,7 @@
   const space = $derived(getActiveSpace());
   const isDefault = $derived(getDefaultBrowserStatus().isDefault);
   const dark = new MediaQuery("(prefers-color-scheme: dark)");
+  const moreContrast = new MediaQuery("(prefers-contrast: more)");
   const SWATCHES = PASTEL_COLORS.slice(0, 5);
 
   // The preview derives its colors as the sidebar does, from the color the Space's mode makes of its own.
@@ -35,7 +36,7 @@
       pageColor: getActiveTab()?.faviconDominantColor,
       wallpaperColor: getWallpaperColor(),
     });
-    return Object.entries(deriveSidebarThemeVariables(color, dark.current, material === "glass")).map(([name, value]) => `${name}: ${value}`).join("; ");
+    return Object.entries(deriveSidebarThemeVariables(color, dark.current, material === "glass", moreContrast.current)).map(([name, value]) => `${name}: ${value}`).join("; ");
   });
   const position = $derived(getTabPosition());
   const address = $derived(getAddressPlacement());
@@ -81,7 +82,7 @@
           <div class="swatches" role="radiogroup" aria-labelledby="onboarding-color-label">
             {#each SWATCHES as color, i (color)}
               {@const on = mode !== "page" && mode !== "wallpaper" && space.color === color}
-              <button class="swatch" class:on role="radio" aria-checked={on} style:--swatch={spaceSurfaceHex(color, dark.current)}
+              <button class="swatch" class:on role="radio" aria-checked={on} style:--swatch={spaceSurfaceHex(color, dark.current, moreContrast.current)}
                 aria-label={t(`spaceEditor.colorName.${PASTEL_COLOR_NAMES[i]}`)}
                 onclick={() => spaceActions.update({ id: space.id, color, colorMode: mode === "time" ? "time" : "fixed" })}></button>
             {/each}

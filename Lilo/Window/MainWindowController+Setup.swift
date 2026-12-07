@@ -106,7 +106,7 @@ extension MainWindowController {
             ?? NSColor(cssHex: fallbackAccentColor)
 
         return resolvedAccentColor?
-            .sidebarBackgroundColor(prefersDark: prefersDarkSidebarAppearance())
+            .sidebarBackgroundColor(prefersDark: prefersDarkSidebarAppearance(), increaseContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
             .cssHexString
     }
 

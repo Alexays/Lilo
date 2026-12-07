@@ -700,7 +700,7 @@ Spaces bar:
 
 What a Space's color picker shows is what its window wears: the sidebar, the window frame and every swatch of the color (the picker's well and thumbs, the bottom bar, the strip, Settings) paint the same surface color, and everything on it stays neutral.
 
-Derivation (`spaceSurfaceColor` in `sidebarTheme.ts`, mirrored by `NSColor+CSSHex.swift`, OKLab): keep the Space color's hue and chroma; when the appearance's primary text (`#18181b` in light, `#ededf0` in dark) is under APCA Lc 60 on it, raise its lightness (light) or lower it (dark) in 0.005 steps until it reads, giving up only the chroma sRGB cannot hold at that lightness. A color that already reads is painted as picked. Glass and Grain apply on top.
+Derivation (`spaceSurfaceColor` in `sidebarTheme.ts`, mirrored by `NSColor+CSSHex.swift`, OKLab): keep the Space color's hue and chroma; raise its lightness (light) or lower it (dark) in 0.005 steps, giving up only the chroma sRGB cannot hold at that lightness, until every text level reads at its role's APCA target with less contrast than the level above it (three distinct steps), and Lilo's violet stands apart (Lc 15). The targets: primary Lc 60, also over the elevated fill; secondary Lc 60; muted Lc 45 (icons). Under Increase contrast the surface is derived again with that mode's targets: primary Lc 75 over the elevated fill, and secondary and muted pushed to Lc 75. Each level is measured as the theme guards it. A color that already meets the targets is painted as picked. Glass and Grain apply on top.
 
 | Layer on the sidebar | Dark | Light | Token |
 |---|---|---|---|
@@ -713,7 +713,7 @@ Derivation (`spaceSurfaceColor` in `sidebarTheme.ts`, mirrored by `NSColor+CSSHe
 | Accent | Lilo's violet | Lilo's violet | `--sidebar-accent` |
 | Badge ring | 2 px of `--sidebar-bg` | same | |
 
-- Primary text reads at Lc 60 or more on every base; secondary and muted text keep their own APCA guard in `sidebarTheme.ts`. The page color, wallpaper and time of day modes go through the same derivation.
+- The page color, wallpaper and time of day modes go through the same derivation.
 - Beyond the sidebar the Space color appears as an 8 px dot (menus, Little window, move hints) and in the Space editor, always as its surface color.
 - The strip and the page toolbar take the same palette.
 

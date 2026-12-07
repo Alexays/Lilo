@@ -56,15 +56,48 @@ extension NSColor {
 
     /// The sidebar background for this Space color: `spaceSurfaceColor` from lilo-ui/src/lib/sidebarTheme.ts,
     /// in the same 8-bit steps so the window frame and the first frame match the page.
-    func sidebarBackgroundColor(prefersDark: Bool) -> NSColor {
+    func sidebarBackgroundColor(prefersDark: Bool, increaseContrast: Bool) -> NSColor {
         guard let srgbColor else { return self }
-        let text: (r: Double, g: Double, b: Double) = prefersDark ? (0xed, 0xed, 0xf0) : (0x18, 0x18, 0x1b)
-        // Measured on the elevated fill, the surface under text that moves furthest toward it.
-        let fill = prefersDark ? 0.16 : 0.08
-        func reads(_ color: SidebarRGB) -> Bool {
-            let (r, g, b) = color.channels
-            let elevated = ((r + (text.r - r) * fill).rounded(), (g + (text.g - g) * fill).rounded(), (b + (text.b - b) * fill).rounded())
-            return prefersLightText(color.channels) == prefersDark && apcaContrast(text: text, background: elevated) >= 60
+        typealias RGB = (r: Double, g: Double, b: Double)
+        let (primary, secondaryStep, mutedStep): (RGB, RGB, RGB) = prefersDark
+            ? ((0xed, 0xed, 0xf0), (0xb6, 0xb6, 0xbe), (0x8c, 0x8c, 0x96))
+            : ((0x18, 0x18, 0x1b), (0x3f, 0x3f, 0x46), (0x62, 0x62, 0x6c))
+        let (textContrast, iconContrast, moreContrast, fillContrast) = (60.0, 45.0, 75.0, 15.0)
+        func mix(_ base: RGB, _ target: RGB, _ ratio: Double) -> RGB {
+            ((base.r + (target.r - base.r) * ratio).rounded(), (base.g + (target.g - base.g) * ratio).rounded(),
+             (base.b + (target.b - base.b) * ratio).rounded())
+        }
+        // `guardContrast`: toward black or white, whichever stands further from `background`, in 5% steps.
+        func guarded(_ text: RGB?, on background: RGB, _ minimum: Double) -> RGB? {
+            guard let text else { return nil }
+            if apcaContrast(text: text, background: background) >= minimum { return text }
+            let target: RGB = apcaContrast(text: (0, 0, 0), background: background) >= apcaContrast(text: (255, 255, 255), background: background)
+                ? (0, 0, 0) : (255, 255, 255)
+            var step = 0.05
+            while step <= 1.0001 {
+                let candidate = mix(text, target, step)
+                if apcaContrast(text: candidate, background: background) >= minimum { return candidate }
+                step += 0.05
+            }
+            return nil
+        }
+        // Each text level reads at its role's contrast below the level above it, primary over the elevated fill too,
+        // and Lilo's violet stands apart.
+        func reads(_ surface: SidebarRGB) -> Bool {
+            let color = surface.channels
+            guard prefersLightText(color) == prefersDark, apcaContrast(text: (0x6a, 0x56, 0xee), background: color) >= fillContrast else { return false }
+            let elevated = mix(color, primary, prefersDark ? 0.16 : 0.08)
+            guard apcaContrast(text: primary, background: elevated) >= (increaseContrast ? moreContrast : textContrast) else { return false }
+            var secondary = guarded(secondaryStep, on: color, textContrast)
+            var muted = guarded(mutedStep, on: color, iconContrast)
+            if increaseContrast {
+                secondary = guarded(secondary, on: color, moreContrast)
+                muted = guarded(muted, on: color, moreContrast)
+            }
+            guard let secondary, let muted else { return false }
+            let (p, s, m) = (apcaContrast(text: primary, background: color), apcaContrast(text: secondary, background: color),
+                             apcaContrast(text: muted, background: color))
+            return p > s && s > m
         }
         let source = SidebarRGB(srgbColor)
         if reads(source) { return source.color }

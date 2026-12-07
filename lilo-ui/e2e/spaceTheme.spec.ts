@@ -3,7 +3,7 @@ import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld } from "./fixtures";
 import { PASTEL_COLORS } from "../src/components/settings/profilesModel";
 import { colorToSliders, SPACE_TONE } from "../src/lib/colorSliders";
-import { apcaContrast, parseHexColor, TEXT_CONTRAST } from "../src/lib/sidebarTheme";
+import { apcaContrast, ICON_CONTRAST, MORE_TEXT_CONTRAST, parseHexColor, TEXT_CONTRAST } from "../src/lib/sidebarTheme";
 
 const sidebarBackground = (page: Page) =>
 	page.evaluate(() => document.documentElement.style.getPropertyValue("--sidebar-bg").trim());
@@ -77,9 +77,9 @@ test("a new private space behind the hidden Agents space tints the sidebar and t
 
 const hex = (rgb: string) => "#" + rgb.match(/\d+/g)!.slice(0, 3).map((channel) => Number(channel).toString(16).padStart(2, "0")).join("");
 
-for (const scheme of ["light", "dark"] as const) {
-	test(`the color picked is the color the sidebar and the window wear, in ${scheme}`, async ({ page }) => {
-		await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+for (const [scheme, contrast] of [["light", "no-preference"], ["dark", "no-preference"], ["light", "more"], ["dark", "more"]] as const) {
+	test(`the color picked is the color the sidebar and the window wear, in ${scheme} with ${contrast} contrast`, async ({ page }) => {
+		await page.emulateMedia({ colorScheme: scheme, contrast, reducedMotion: "reduce" });
 		await bootChrome(page, initialWorld());
 		await page.evaluate(() => window.__lilo!.receive({ event: "openAddSpaceEditor" }));
 		const well = page.getByRole("button", { name: "Pick a color from the screen" });
@@ -94,8 +94,16 @@ for (const scheme of ["light", "dark"] as const) {
 			const swatch = hex(await well.evaluate((element) => getComputedStyle(element).backgroundColor));
 			await expect.poll(() => sidebarBackground(page), label).toBe(swatch);
 			await expect.poll(() => reportedBackground(page), label).toBe(swatch);
-			const text = await page.evaluate(() => document.documentElement.style.getPropertyValue("--sidebar-contrast").trim());
-			expect(apcaContrast(parseHexColor(text)!, parseHexColor(swatch)!), label).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+			// Each text level as the sidebar shows it, at its role's bar and under the level above.
+			const levels = await page.locator(".sidebar").evaluate((sidebar) => {
+				const style = getComputedStyle(sidebar);
+				return ["--text-primary", "--text-secondary", "--text-muted"].map((name) => style.getPropertyValue(name).trim());
+			});
+			const lc = levels.map((level) => apcaContrast(parseHexColor(level)!, parseHexColor(swatch)!));
+			const bars = contrast === "more" ? [MORE_TEXT_CONTRAST, MORE_TEXT_CONTRAST, MORE_TEXT_CONTRAST] : [TEXT_CONTRAST, TEXT_CONTRAST, ICON_CONTRAST];
+			lc.forEach((value, i) => expect(value, `${label} level ${i}`).toBeGreaterThanOrEqual(bars[i]));
+			expect(lc[0], `${label} primary over secondary`).toBeGreaterThan(lc[1]);
+			expect(lc[1], `${label} secondary over muted`).toBeGreaterThan(lc[2]);
 		}
 		await expect(page.locator(".note[aria-live]")).toHaveText("Custom color");
 	});

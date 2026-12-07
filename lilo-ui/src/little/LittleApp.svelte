@@ -12,21 +12,30 @@
 
   const little = $derived(getLittleState());
   const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+  const contrast = window.matchMedia("(prefers-contrast: more)");
   let dark = $state(colorScheme.matches);
+  let moreContrast = $state(contrast.matches);
 
   onMount(() => {
     // The command bar sits in the whole window, not beside a sidebar.
     for (const edge of ["left", "right", "top", "bottom"]) {
       document.documentElement.style.setProperty(`--chrome-content-${edge}`, "0px");
     }
-    const follow = () => (dark = colorScheme.matches);
+    const follow = () => {
+      dark = colorScheme.matches;
+      moreContrast = contrast.matches;
+    };
     colorScheme.addEventListener("change", follow);
-    return () => colorScheme.removeEventListener("change", follow);
+    contrast.addEventListener("change", follow);
+    return () => {
+      colorScheme.removeEventListener("change", follow);
+      contrast.removeEventListener("change", follow);
+    };
   });
 
   // The Space's palette, as its sidebar wears it.
   $effect(() => {
-    const variables = deriveSidebarThemeVariables(little.space.color || undefined, dark);
+    const variables = deriveSidebarThemeVariables(little.space.color || undefined, dark, false, moreContrast);
     for (const [name, value] of Object.entries(variables)) document.documentElement.style.setProperty(name, value);
   });
 
