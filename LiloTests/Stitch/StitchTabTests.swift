@@ -1393,4 +1393,76 @@ final class StitchTabTests: XCTestCase {
             XCTAssertTrue(ended, "the session ends with the profile's")
         }
     }
+
+    // MARK: - Closing the shown tab
+
+    /// A window on screen showing two Stitch tabs, `next` then `shown`, both loaded, `shown` in front.
+    private func twoShownTabs(shownPath: String = "/b") async throws -> (MainWindowController, next: Tab, shown: Tab) {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = try await makeInterfaceWindow(showing: space.id)
+        let next = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
+        let shown = try XCTUnwrap(controller.createTabStateFirst(url: url(shownPath)))
+        let loaded = await pollUntil {
+            [next, shown].allSatisfy { context.stitchTabs.view(for: $0.id)?.page?.helperPid ?? 0 > 0 }
+                && controller.tabManager.tab(for: next.id)?.isLoading == false
+        }
+        XCTAssertTrue(loaded)
+        XCTAssertEqual(controller.tabManager.activeTabId, shown.id)
+        return (controller, next, shown)
+    }
+
+    /// The window shows `next` once `shown` closed: its page draws in the interface, nothing of the closed one stays.
+    private func assertShowsNext(_ controller: MainWindowController, _ next: Tab, after shown: Tab) async throws {
+        let window = try XCTUnwrap(controller.window)
+        let closed = await pollUntil { controller.tabManager.tab(for: shown.id) == nil }
+        XCTAssertTrue(closed, "the shown tab closes")
+        XCTAssertNil(controller.tabManager.stitchTabs.view(for: shown.id))
+        let drawn = await pollUntil(timeout: 15) {
+            guard let view = controller.tabManager.stitchTabs.view(for: next.id), view.embedder === controller.chromeView,
+                  let host = view.page?.attachedView, host.window === window else { return false }
+            return host.layer?.sublayers?.isEmpty == false
+        }
+        XCTAssertEqual(controller.tabManager.activeTabId, next.id)
+        XCTAssertTrue(drawn, "the next tab's page draws in the window")
+        XCTAssertTrue(controller.contentContainerView.subviews.isEmpty, "nothing covers the embedded page: \(controller.contentContainerView.subviews)")
+    }
+
+    func testCommandWOnAStitchTabShowsTheNextOne() async throws {
+        let (controller, next, shown) = try await twoShownTabs()
+        defer { controller.window?.orderOut(nil) }
+        controller.closeCurrentTab(nil)
+        try await assertShowsNext(controller, next, after: shown)
+    }
+
+    func testTheCloseButtonOfAStitchTabShowsTheNextOne() async throws {
+        let (controller, next, shown) = try await twoShownTabs()
+        defer { controller.window?.orderOut(nil) }
+        let handler = TabBridgeHandler(tabManager: controller.tabManager, windowController: controller, stateCommandHandler: controller.applyBrowserCommand)
+        _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": "closeTab", "payload": ["id": shown.id.uuidString]])))
+        try await assertShowsNext(controller, next, after: shown)
+    }
+
+    func testClosingTheShownTabShowsANextStitchTabWithoutAPageYet() async throws {
+        let (controller, next, shown) = try await twoShownTabs()
+        defer { controller.window?.orderOut(nil) }
+        controller.tabManager.stitchTabs.forget(next.id)
+        controller.closeCurrentTab(nil)
+        try await assertShowsNext(controller, next, after: shown)
+    }
+
+    func testClosingTheShownTabShowsANextStitchTabWhoseHelperEnded() async throws {
+        let (controller, next, shown) = try await twoShownTabs()
+        defer { controller.window?.orderOut(nil) }
+        let view = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: next.id))
+        let pid = try XCTUnwrap(view.page?.helperPid)
+        XCTAssertEqual(kill(pid_t(pid), SIGKILL), 0)
+        let lost = await pollUntil { view.isPageLost }
+        XCTAssertTrue(lost)
+        controller.closeCurrentTab(nil)
+        try await assertShowsNext(controller, next, after: shown)
+        let reloaded = await pollUntil { !view.isPageLost && (view.page?.helperPid ?? 0) > 0 && view.page?.helperPid != pid }
+        XCTAssertTrue(reloaded, "shown, the page loads again in a new helper")
+    }
 }
