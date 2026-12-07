@@ -97,20 +97,27 @@ final class StitchTabHost {
             cookies: dataStore.backingStore.httpCookieStore)
     }
 
-    /// Runs `load`, a WebKit page's request, once WebKit holds the cookies the profile's Stitch session keeps. A
-    /// profile that restores session cookies and has a Stitch folder opens its session for them now, with no page and
-    /// no helper, so a run whose tabs are all on WebKit gets them too. At once otherwise.
-    func whenWebKitHasStitchCookies(of dataStore: WKEngineDataStore, _ load: @escaping () -> Void) {
-        if let session = StitchSessionRef.live.first(where: { $0.identifier == dataStore.identifier }) {
-            return session.whenWebKitHasCookies(load)
-        }
+    /// Opens the profile's Stitch session for its cookies alone, with no page and no helper, when it restores session
+    /// cookies and has a Stitch folder: a run whose tabs are all on WebKit gets them too.
+    func openCookieSession(of dataStore: WKEngineDataStore) {
         guard dataStore.identifier.hasPrefix("persistent:"), !appSupportDirectory.isEmpty, settingsStore?.emptyWindowOnLaunch != true,
+              !StitchSessionRef.live.contains(where: { $0.identifier == dataStore.identifier }),
               FileManager.default.fileExists(atPath: URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
                 .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch").path)
-        else { return load() }
+        else { return }
         StartupMetrics.markOnce("stitchCookieSessionStart")
-        guard let session = try? session(of: dataStore) else { return load() }
-        session.whenWebKitHasCookies(load)
+        _ = try? session(of: dataStore)
+    }
+
+    /// Runs `load`, a WebKit page's request, once WebKit holds the session cookies the profile's Stitch session
+    /// restored, then mirrors WebKit's cookies into it: at once for a profile with no session.
+    func whenWebKitHasStitchCookies(of dataStore: WKEngineDataStore, _ load: @escaping () -> Void) {
+        openCookieSession(of: dataStore)
+        guard let session = StitchSessionRef.live.first(where: { $0.identifier == dataStore.identifier }) else { return load() }
+        session.whenWebKitHasCookies {
+            load()
+            session.startMirroring()
+        }
     }
 
     /// The tab goes back to WebKit: its Stitch page ends, and its next page is WebKit's.

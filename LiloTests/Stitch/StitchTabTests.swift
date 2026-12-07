@@ -1283,6 +1283,7 @@ final class StitchTabTests: XCTestCase {
     func testABurstOfWebKitChangesCostsAtMostTwoReads() async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil, cookies: store.httpCookieStore)
+        session.startMirroring()
         let copied = await pollUntil { session.cookieReads > 0 && !session.readingCookies }
         XCTAssertTrue(copied, "the first copy ends")
         let reads = session.cookieReads

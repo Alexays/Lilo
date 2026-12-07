@@ -55,9 +55,14 @@ private let logger = Logger(liloCategory: "stitch")
     private(set) var cookieReads = 0
     private(set) var readingCookies = false
     private var cookiesChangedWhileRead = false
-    /// The persistent cookies Stitch read from its disk before WebKit's first read, which tells whether WebKit's own
-    /// store kept them; nil once it did.
-    private var loadedBeforeRead: Set<MirroredCookie.Key>? = []
+    /// The persistent cookies Stitch read from its disk, as told, until the first WebKit read compares them with
+    /// WebKit's own store off the main thread.
+    private var loadedBytes: [UInt8] = []
+    private var comparedLoaded = false
+    /// The cookies Stitch changed before that first read: their copy read from its disk is stale.
+    private var changedBeforeRead: Set<MirroredCookie.Key> = []
+    /// WebKit's cookies are read: from the profile's first WebKit load or first Stitch page on.
+    private var mirroring = false
     /// Every cookie Stitch read from its disk was told.
     private var stitchLoaded = false
     /// The mirror's writes into WebKit not done yet.
@@ -265,7 +270,6 @@ private let logger = Logger(liloCategory: "stitch")
         cookies.add(observer)
         cookieObserver = observer
         importIntoStitch([], tag: Self.loadedTag)
-        readWebKitCookies()
     }
 
     isolated deinit {
@@ -332,6 +336,7 @@ private let logger = Logger(liloCategory: "stitch")
 
     /// Runs `body` once what the session waits for is in, at once when it waits for nothing.
     func whenReady(_ body: @escaping () -> Void) {
+        startMirroring()
         if holds == 0 { body() } else { holdWaiters.append(body) }
     }
 
@@ -359,48 +364,50 @@ private let logger = Logger(liloCategory: "stitch")
         waiters.forEach { $0() }
     }
 
+    /// Starts reading WebKit's cookies into Stitch. A page asks for it once loading: a launch's first WebKit load never
+    /// shares the main thread or WebKit's cookie store with the first read, which waits for no change.
+    func startMirroring() {
+        guard cookieStore != nil, !mirroring else { return }
+        mirroring = true
+        readWebKitCookies()
+    }
+
     /// Reads WebKit's cookies, one read at a time: a change during a read marks the session for one more read after it.
     /// The read is compared with the mirror off the main thread.
     private func readWebKitCookies() {
-        guard let cookieStore else { return }
+        guard let cookieStore, mirroring else { return }
         guard !readingCookies else { return cookiesChangedWhileRead = true }
         readingCookies = true
         cookieReads += 1
         let writes = cookieWrites.webKit
         cookieStore.getAllCookies { [weak self] all in
             guard let self else { return }
-            let mirrored = mirroredCookies
+            let (mirrored, loaded, changed) = (self.mirroredCookies, self.comparedLoaded ? nil : self.loadedBytes, self.changedBeforeRead)
             Task { [weak self] in
-                let read = await Task.detached(priority: .utility) { MirroredCookie.read(all, against: mirrored) }.value
-                self?.applyWebKitRead(read, writes: writes)
+                let read = await Task.detached(priority: .utility) {
+                    MirroredCookie.read(all, against: mirrored, loaded: loaded.map(MirroredCookie.decode) ?? [], changed: changed)
+                }.value
+                self?.applyWebKitRead(read, writes: writes, loaded: loaded?.count)
             }
         }
     }
 
     /// Takes a WebKit read into Stitch: what differs from the mirror is imported, a cookie gone imported expired, which
     /// deletes it. The first read lets the session's pages go.
-    private func applyWebKitRead(_ read: (current: [MirroredCookie.Key: MirroredCookie], changes: [MirroredCookie]), writes: Int) {
+    private func applyWebKitRead(_ read: MirroredCookie.Read, writes: Int, loaded: Int?) {
         readingCookies = false
         // WebKit takes its calls in order: a read begun before one of the mirror's writes may miss it, which the mirror
-        // already holds. Each change of the mirror's is such a write, so an equal count also means the compare's mirror is current.
-        guard writes == cookieWrites.webKit else {
+        // already holds. Each change of the mirror's is such a write, so an equal count also means the compare's mirror is
+        // current; so does an equal count of the bytes Stitch read from its disk.
+        guard writes == cookieWrites.webKit, loaded == (comparedLoaded ? nil : loadedBytes.count) else {
             cookiesChangedWhileRead = false
             return readWebKitCookies()
         }
-        var (current, changes) = read
-        let first = loadedBeforeRead != nil
-        if let loaded = loadedBeforeRead {
-            // Stitch's copy of a cookie it read from its disk wins: it goes to WebKit unless WebKit holds it as is.
-            loadedBeforeRead = nil
-            changes.removeAll { loaded.contains($0.key) }
-            for key in loaded {
-                guard let cookie = mirroredCookies[key], current[key] != cookie else { continue }
-                current[key] = cookie
-                writeIntoWebKit(cookie)
-            }
-        }
-        mirroredCookies = current
-        if !changes.isEmpty { importIntoStitch(changes) }
+        let first = loaded != nil
+        if first { (loadedBytes, changedBeforeRead, comparedLoaded) = ([], [], true) }
+        mirroredCookies = read.current
+        for cookie in read.toWebKit { writeIntoWebKit(cookie) }
+        if !read.changes.isEmpty { importIntoStitch(read.changes) }
         if first {
             StartupMetrics.markOnce("stitchCookiesImported")
             // The engine takes its calls in order: a page made from now on finds the cookies in.
@@ -433,21 +440,23 @@ private let logger = Logger(liloCategory: "stitch")
     /// A change of Stitch's cookies reaches WebKit's store, unless the mirror holds it already.
     private func stitchCookieChanged(_ event: StitchEvent) {
         guard let cookieStore else { return }
-        let cookie = unsafe MirroredCookie(event.cookie)
         let change = unsafe event.cookie_change
-        if change == UInt32(STITCH_COOKIE_CHANGE_LOADED), cookie.expiry != 0, loadedBeforeRead != nil {
-            // WebKit's own store keeps persistent cookies: the first read compares them, with no write before it.
-            mirroredCookies[cookie.key] = cookie
-            loadedBeforeRead?.insert(cookie.key)
-        } else if change == UInt32(STITCH_COOKIE_CHANGE_SET) || change == UInt32(STITCH_COOKIE_CHANGE_LOADED) {
+        let loaded = change == UInt32(STITCH_COOKIE_CHANGE_LOADED)
+        if loaded, unsafe event.cookie.expiry != 0, !comparedLoaded {
+            // WebKit's own store keeps persistent cookies: kept as told, for the first read to compare off the main thread.
+            unsafe MirroredCookie.append(event.cookie, to: &loadedBytes)
+            return
+        }
+        let cookie = unsafe MirroredCookie(event.cookie)
+        if !loaded, !comparedLoaded { changedBeforeRead.insert(cookie.key) }
+        if loaded || change == UInt32(STITCH_COOKIE_CHANGE_SET) {
             guard mirroredCookies[cookie.key] != cookie else { return }
             mirroredCookies[cookie.key] = cookie
-            loadedBeforeRead?.remove(cookie.key)
             writeIntoWebKit(cookie)
         } else {
-            guard let gone = mirroredCookies[cookie.key]?.httpCookie else { return }
+            // Before the first read the mirror lacks the cookies Stitch read from its disk: the one removed is told.
+            guard let gone = (mirroredCookies[cookie.key] ?? (comparedLoaded ? nil : cookie))?.httpCookie else { return }
             mirroredCookies[cookie.key] = nil
-            loadedBeforeRead?.remove(cookie.key)
             cookieWrites.webKit += 1
             pendingWebKitWrites += 1
             cookieStore.delete(gone) { [weak self] in self?.webKitWriteDone() }
@@ -686,20 +695,72 @@ private struct MirroredCookie: Equatable, Sendable {
         sameSite = unsafe cookie.same_site
     }
 
-    /// WebKit's cookies `all` as the mirror keeps them, and what differs from `mirrored`: a cookie gone comes expired.
-    static func read(_ all: [HTTPCookie], against mirrored: [Key: Self]) -> (current: [Key: Self], changes: [Self]) {
+    private init(key: Key, value: String, expiry: Double, flags: UInt32, sameSite: UInt32) {
+        (self.key, self.value, self.expiry, self.flags, self.sameSite) = (key, value, expiry.rounded(), flags, sameSite)
+    }
+
+    /// Appends `cookie` to `bytes` as `decode` reads it: each text's length and bytes, then its expiry, flags and SameSite.
+    static func append(_ cookie: StitchCookie, to bytes: inout [UInt8]) {
+        func add(_ text: StitchText) {
+            unsafe withUnsafeBytes(of: UInt32(unsafe text.length)) { unsafe bytes.append(contentsOf: $0) }
+            if unsafe text.length > 0 { unsafe bytes.append(contentsOf: UnsafeRawBufferPointer(start: text.text, count: text.length)) }
+        }
+        unsafe add(cookie.name); unsafe add(cookie.value); unsafe add(cookie.domain); unsafe add(cookie.path); unsafe add(cookie.partition)
+        unsafe withUnsafeBytes(of: (cookie.expiry, cookie.flags, cookie.same_site)) { unsafe bytes.append(contentsOf: $0.prefix(16)) }
+    }
+
+    static func decode(_ bytes: [UInt8]) -> [Self] {
+        unsafe bytes.withUnsafeBytes { raw in
+            var cookies: [Self] = []
+            var at = 0
+            func text() -> String {
+                let length = Int(unsafe raw.loadUnaligned(fromByteOffset: at, as: UInt32.self))
+                defer { at += 4 + length }
+                return unsafe String(bytes: raw[(at + 4)..<(at + 4 + length)], encoding: .utf8) ?? ""
+            }
+            while at < raw.count {
+                let (name, value, domain, path, partition) = (text(), text(), text(), text(), text())
+                let expiry = unsafe raw.loadUnaligned(fromByteOffset: at, as: Double.self)
+                let flags = unsafe raw.loadUnaligned(fromByteOffset: at + 8, as: UInt32.self)
+                let sameSite = unsafe raw.loadUnaligned(fromByteOffset: at + 12, as: UInt32.self)
+                at += 16
+                cookies.append(Self(key: Key(name: name, domain: domain, path: path, partition: partition), value: value,
+                                    expiry: expiry, flags: flags, sameSite: sameSite))
+            }
+            return cookies
+        }
+    }
+
+    /// A WebKit read compared with the mirror: WebKit's cookies as the mirror keeps them, what goes to Stitch (a cookie
+    /// gone comes expired), and what goes to WebKit.
+    struct Read: Sendable {
+        let current: [Key: MirroredCookie]
+        let changes: [MirroredCookie]
+        let toWebKit: [MirroredCookie]
+    }
+
+    /// WebKit's cookies `all` against `mirrored`, and against `loaded`, Stitch's persistent cookies read from its disk:
+    /// Stitch's copy of each, unless it `changed` since, wins.
+    static func read(_ all: [HTTPCookie], against mirrored: [Key: Self], loaded: [Self] = [], changed: Set<Key> = []) -> Read {
         var current: [Key: Self] = [:]
         current.reserveCapacity(all.count)
         for cookie in all {
             let cookie = Self(cookie)
             current[cookie.key] = cookie
         }
-        var changes = current.values.filter { mirrored[$0.key] != $0 }
+        var known = mirrored
+        var toWebKit: [Self] = []
+        for cookie in loaded where !changed.contains(cookie.key) && mirrored[cookie.key] == nil {
+            known[cookie.key] = cookie
+            if current[cookie.key] != cookie { toWebKit.append(cookie) }
+            current[cookie.key] = cookie
+        }
+        var changes = current.values.filter { known[$0.key] != $0 }
         for (key, var gone) in mirrored where current[key] == nil {
             gone.expiry = 1
             changes.append(gone)
         }
-        return (current, changes)
+        return Read(current: current, changes: changes, toWebKit: toWebKit)
     }
 
     /// WebKit keeps no SameSite as None: the two are one value here, so neither store's copy echoes as a change.
