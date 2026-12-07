@@ -103,11 +103,13 @@ final class BrowserStateStoreTests: XCTestCase {
         XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
         other.tabManager.activateTabRuntime(id: moving.id)
         XCTAssertEqual(other.tabManager.activeTabId, moving.id)
+        XCTAssertEqual(other.tabManager.activeOpenTabId, moving.id, "read from the profile now holding it")
 
         // And back: the source's release after the adopt must not drop the tab from the profile now holding it.
         try store.mutate(.moveTabToSpace(tabId: moving.id, sourceSpaceId: target.id, targetSpaceId: space.id, allowsPinnedTabs: true),
                          window: window.coreWindowNumber)
         XCTAssertEqual(store.owningSpaceId(forTab: moving.id), space.id)
+        XCTAssertNil(other.tabManager.activeOpenTabId, "the tab left the space this window shows")
 
         try window.applyBrowserCommand(.closeTab(spaceId: space.id, tabId: staying.id))
         XCTAssertNil(store.durableTab(for: staying.id))

@@ -128,7 +128,7 @@ final class TabManager {
     /// overlay changes neither whether a tab is closed nor its space.
     var activeOpenTabId: UUID? {
         guard let id = activeTabId else { return nil }
-        if let fields = browserStateStore?.cores().lazy.compactMap({ $0.tab(id, fields: ["spaceId", "isClosed"]) }).first {
+        if let fields = browserStateStore?.tabCore(id)?.tab(id, fields: ["spaceId", "isClosed"]) {
             let spaceId = (fields["spaceId"] as? String).flatMap(UUID.init(uuidString:))
             return fields["isClosed"] as? Bool != true && currentSpaceId.map { $0 == spaceId } != false ? id : nil
         }
