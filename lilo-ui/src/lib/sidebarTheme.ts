@@ -209,8 +209,7 @@ export function spaceSurfaceColor(source: RGB, prefersDark: boolean, increaseCon
 	// text that moves furthest toward it (cards, the address field), too. Lilo's violet stands apart as it is.
 	const reads = (color: RGB) => {
 		if (prefersLightText(color) !== prefersDark || apcaContrast(VIOLET_RGB, color) < FILL_CONTRAST) return false;
-		const elevated = mix(color, primary, prefersDark ? LIGHT_TEXT_ELEVATED_FILL : ELEVATED_FILL);
-		if (apcaContrast(primary, elevated) < primaryTarget) return false;
+		if (elevatedContrast(primary, color) < primaryTarget) return false;
 		let secondary = guardContrast(secondaryStep, color, TEXT_CONTRAST);
 		let muted = guardContrast(mutedStep, color, ICON_CONTRAST);
 		if (increaseContrast) {
@@ -265,12 +264,17 @@ export function prefersLightText(color: RGB): boolean {
 	return apcaContrast(DARK_CONTRAST_RGB, color) >= apcaContrast(LIGHT_CONTRAST_RGB, color);
 }
 
-/** `#1d1d1f` or `#f8f9fd`, whichever reads better on `color` by APCA; pure black or white of the same polarity when
- * that one is under the text threshold on the surface that moves furthest toward the text (cards, or the selected row under light text). */
+/** Lc of `text` on the fill that moves `surface` furthest toward it, the elevated card. */
+function elevatedContrast(text: RGB, surface: RGB): number {
+	return apcaContrast(text, mix(surface, text, apcaLuminance(text) >= 0.5 ? LIGHT_TEXT_ELEVATED_FILL : ELEVATED_FILL));
+}
+
+/** The primary text of the polarity that reads on `color`; pure black or white of that polarity when the primary is under
+ * the text threshold on the elevated card. A Space's surface is chosen so that its primary reads: its text never moves. */
 function textColor(color: RGB): RGB {
 	const light = prefersLightText(color);
-	const soft = light ? DARK_CONTRAST_RGB : LIGHT_CONTRAST_RGB;
-	if (apcaContrast(soft, mix(color, soft, light ? SELECTED_LIFT : ELEVATED_FILL)) >= TEXT_CONTRAST) return soft;
+	const primary = parseHexColor((light ? LIGHT_TEXT : DARK_TEXT)[0])!;
+	if (elevatedContrast(primary, color) >= TEXT_CONTRAST) return primary;
 	return light ? WHITE : BLACK;
 }
 
