@@ -127,6 +127,8 @@ extension MainWindowController {
         guard tabManager.currentSpaceId != space.id else { return }
         context.spaceManager?.activeSpaceId = space.id
         try activateProfileContext(for: space)
+        // Opens the profile's Stitch cookie session now: its disk read overlaps the window's startup, not the first load.
+        if let dataStore = tabManager.dataStore { tabManager.stitchTabs.whenWebKitHasStitchCookies(of: dataStore) {} }
         StartupMetrics.markOnce("restoreProfileContextReady")
         switchToSpace(space.id, forSessionRestore: true)
     }
