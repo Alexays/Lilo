@@ -257,7 +257,17 @@ private let logger = Logger(liloCategory: "stitch")
         var options: Options = [.remote, .askCredentials, .extensionHost]
         if restoreSessionCookies { options.insert(.restoreSessionCookies) }
         if cookies != nil { options.insert(.cookieChanges) }
-        try super.init(engine: engine, directory: directory?.path ?? "", options: options, cookieKey: directory == nil ? [] : Self.cookieKey)
+        // A profile in memory reads no file, so no cookies loaded are told.
+        stitchLoaded = directory == nil
+        // A mirroring profile's own updates come on its queue, which copies the cookies told and takes only them to main.
+        let link = SessionLink()
+        let updates = unsafe cookies.map { _ in
+            (DispatchQueue(label: "stitch-profile-updates", qos: .utility), { @Sendable update in unsafe Self.profileUpdate(update, link) })
+        }
+        try unsafe super.init(
+            engine: engine, directory: directory?.path ?? "", options: options, cookieKey: directory == nil ? [] : Self.cookieKey,
+            updates: updates)
+        link.session = self
         guard let cookies else { return }
         // Stitch's own cookies come as one loaded event, read from its disk before any change; WebKit's are copied in
         // once read, before the first page.
@@ -289,8 +299,6 @@ private let logger = Logger(liloCategory: "stitch")
             case UInt32(STITCH_EVENT_CREDENTIALS): unsafe challenge(event)
             case UInt32(STITCH_EVENT_EXTENSION_CALL), UInt32(STITCH_EVENT_EXTENSION_NOTICE): unsafe extensionAsk(event)
             case UInt32(STITCH_EVENT_DONE): unsafe done(event)
-            case UInt32(STITCH_EVENT_COOKIE): unsafe stitchCookieChanged(event)
-            case UInt32(STITCH_EVENT_COOKIES_LOADED): unsafe stitchCookiesLoaded(event)
             // No client certificate picker on Stitch tabs: unanswered, the load ends on its SslClientAuthCertNeeded error page
             // and the host's next request asks again.
             default: break
@@ -365,9 +373,9 @@ private let logger = Logger(liloCategory: "stitch")
     }
 
     /// Reads WebKit's cookies, one read at a time: a change during a read marks the session for one more read after it.
-    /// The read is compared with the mirror off the main thread.
+    /// The read is compared with the mirror off the main thread; the first, with the cookies Stitch read from its disk.
     private func readWebKitCookies() {
-        guard let cookieStore, mirroring else { return }
+        guard let cookieStore, mirroring, stitchLoaded else { return }
         guard !readingCookies else { return cookiesChangedWhileRead = true }
         readingCookies = true
         cookieReads += 1
@@ -379,23 +387,22 @@ private let logger = Logger(liloCategory: "stitch")
                 let read = await Task.detached(priority: .utility) {
                     MirroredCookie.read(all, against: mirrored, loaded: loaded.map(MirroredCookie.decode) ?? [], changed: changed)
                 }.value
-                self?.applyWebKitRead(read, writes: writes, loaded: loaded?.count)
+                self?.applyWebKitRead(read, writes: writes, first: loaded != nil)
             }
         }
     }
 
     /// Takes a WebKit read into Stitch: what differs from the mirror is imported, a cookie gone imported expired, which
     /// deletes it. The first read lets the session's pages go.
-    private func applyWebKitRead(_ read: MirroredCookie.Read, writes: Int, loaded: Int?) {
+    private func applyWebKitRead(_ read: MirroredCookie.Read, writes: Int, first: Bool) {
         readingCookies = false
         // WebKit takes its calls in order: a read begun before one of the mirror's writes may miss it, which the mirror
         // already holds. Each change of the mirror's is such a write, so an equal count also means the compare's mirror is
-        // current; so does an equal count of the bytes Stitch read from its disk.
-        guard writes == cookieWrites.webKit, loaded == (comparedLoaded ? nil : loadedBytes.count) else {
+        // current.
+        guard writes == cookieWrites.webKit else {
             cookiesChangedWhileRead = false
             return readWebKitCookies()
         }
-        let first = loaded != nil
         if first { (loadedBytes, changedBeforeRead, comparedLoaded) = ([], [], true) }
         mirroredCookies = read.current
         for cookie in read.toWebKit { writeIntoWebKit(cookie) }
@@ -429,29 +436,68 @@ private let logger = Logger(liloCategory: "stitch")
         if status != StitchStatus.ok { logger.error("stitch cookie import: status \(status.rawValue)") }
     }
 
-    /// The cookies Stitch read from its disk: the session cookies go into WebKit's store, which lacks them at launch; the
-    /// persistent ones, which WebKit's own store keeps, are kept as told for the first read to compare off the main thread.
-    private func stitchCookiesLoaded(_ event: StitchEvent) {
-        for unsafe cookie in unsafe UnsafeBufferPointer(start: event.cookies, count: event.cookie_count) {
-            guard unsafe cookie.expiry == 0 else {
-                unsafe MirroredCookie.append(cookie, to: &loadedBytes)
-                continue
+    /// The session a profile's updates go to, set once it is made; read on main only.
+    @MainActor private final class SessionLink {
+        weak var session: StitchSessionRef?
+    }
+
+    /// A mirroring profile's update, on its queue: the cookies told are copied there, in one pass for the ones Stitch read
+    /// from its disk, and go to main as one call; any other event waits for main, which reads it while it is borrowed.
+    private nonisolated static func profileUpdate(_ update: UnsafePointer<StitchUpdate>, _ link: SessionLink) {
+        var changed: [(cookie: MirroredCookie, set: Bool)] = []
+        var loaded: (session: [MirroredCookie], persistent: [UInt8])?
+        var others = false
+        for unsafe event in unsafe UnsafeBufferPointer(start: update.pointee.events, count: update.pointee.event_count) {
+            switch unsafe event.kind {
+            case UInt32(STITCH_EVENT_COOKIES_LOADED):
+                var cookies: (session: [MirroredCookie], persistent: [UInt8]) = ([], [])
+                for unsafe cookie in unsafe UnsafeBufferPointer(start: event.cookies, count: event.cookie_count) {
+                    // WebKit's own store keeps the persistent cookies: kept as told, for the first read to compare.
+                    if unsafe cookie.expiry == 0 { unsafe cookies.session.append(MirroredCookie(cookie)) } else { unsafe MirroredCookie.append(cookie, to: &cookies.persistent) }
+                }
+                loaded = cookies
+            case UInt32(STITCH_EVENT_COOKIE):
+                unsafe changed.append((MirroredCookie(event.cookie), event.cookie_change == UInt32(STITCH_COOKIE_CHANGE_SET)))
+            default: others = true
             }
-            let session = unsafe MirroredCookie(cookie)
-            mirroredCookies[session.key] = session
-            writeIntoWebKit(session)
+        }
+        if loaded != nil || !changed.isEmpty {
+            DispatchQueue.main.async { [loaded, changed] in
+                MainActor.assumeIsolated {
+                    guard let session = link.session else { return }
+                    if let loaded { session.stitchCookiesLoaded(session: loaded.session, persistent: loaded.persistent) }
+                    for (cookie, set) in changed { session.stitchCookieChanged(cookie, set: set) }
+                }
+            }
+        }
+        guard others else { return }
+        let address = UInt(bitPattern: update)
+        DispatchQueue.main.sync {
+            MainActor.assumeIsolated {
+                guard let update = unsafe UnsafePointer<StitchUpdate>(bitPattern: address) else { return }
+                unsafe link.session?.didUpdate(update)
+            }
+        }
+    }
+
+    /// The cookies Stitch read from its disk: the session ones go into WebKit's store, which lacks them at launch.
+    private func stitchCookiesLoaded(session: [MirroredCookie], persistent: [UInt8]) {
+        loadedBytes = persistent
+        for cookie in session {
+            mirroredCookies[cookie.key] = cookie
+            writeIntoWebKit(cookie)
         }
         StartupMetrics.markOnce("stitchCookiesLoaded")
         stitchLoaded = true
         webKitCookiesMaybeIn()
+        readWebKitCookies()
     }
 
     /// A change of Stitch's cookies reaches WebKit's store, unless the mirror holds it already.
-    private func stitchCookieChanged(_ event: StitchEvent) {
+    private func stitchCookieChanged(_ cookie: MirroredCookie, set: Bool) {
         guard let cookieStore else { return }
-        let cookie = unsafe MirroredCookie(event.cookie)
         if !comparedLoaded { changedBeforeRead.insert(cookie.key) }
-        if unsafe event.cookie_change == UInt32(STITCH_COOKIE_CHANGE_SET) {
+        if set {
             guard mirroredCookies[cookie.key] != cookie else { return }
             mirroredCookies[cookie.key] = cookie
             writeIntoWebKit(cookie)
@@ -704,7 +750,7 @@ private struct MirroredCookie: Equatable, Sendable {
     /// Appends `cookie` to `bytes` as `decode` reads it: each text's length and bytes, then its expiry, flags and SameSite.
     static func append(_ cookie: StitchCookie, to bytes: inout [UInt8]) {
         func add(_ text: StitchText) {
-            unsafe withUnsafeBytes(of: UInt32(unsafe text.length)) { unsafe bytes.append(contentsOf: $0) }
+            withUnsafeBytes(of: UInt32(unsafe text.length)) { unsafe bytes.append(contentsOf: $0) }
             if unsafe text.length > 0 { unsafe bytes.append(contentsOf: UnsafeRawBufferPointer(start: text.text, count: text.length)) }
         }
         unsafe add(cookie.name); unsafe add(cookie.value); unsafe add(cookie.domain); unsafe add(cookie.path); unsafe add(cookie.partition)
@@ -712,7 +758,7 @@ private struct MirroredCookie: Equatable, Sendable {
     }
 
     static func decode(_ bytes: [UInt8]) -> [Self] {
-        unsafe bytes.withUnsafeBytes { raw in
+        bytes.withUnsafeBytes { raw in
             var cookies: [Self] = []
             var at = 0
             func text() -> String {
