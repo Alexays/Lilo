@@ -26,6 +26,9 @@
     <string>Lilo</string>
     <key>CFBundleIdentifier</key>
     <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <!-- YES only for make's test host (.tests): launched by the hundreds, it never takes the front or the menu bar. -->
+    <key>LSUIElement</key>
+    <string>$(LILO_UI_ELEMENT$(LILO_BUNDLE_ID_SUFFIX:identifier))</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
     <key>CFBundleName</key>

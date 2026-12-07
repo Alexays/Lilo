@@ -110,7 +110,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Launch benchmark seed (scripts/bench_startup.sh): pages opened as if handed over by another app.
         ProcessInfo.processInfo.environment["LILO_BENCH_SEED_URLS"]?.split(separator: "\n")
             .compactMap { URL(string: String($0)) }.forEach(routeExternalURL)
-        if !Headless.isOn { NSApp.setActivationPolicy(.regular) }
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().setNotificationCategories(UNNotificationCategory.terminalAttentionCategories.union([NotificationsBridgeHandler.plainCategory]))
         NSWorkspace.shared.notificationCenter.addObserver(
