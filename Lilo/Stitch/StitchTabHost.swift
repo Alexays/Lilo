@@ -98,13 +98,15 @@ final class StitchTabHost {
     }
 
     /// Opens the profile's Stitch session for its cookies alone, with no page and no helper, when it restores session
-    /// cookies and has a Stitch folder: a run whose tabs are all on WebKit gets them too.
+    /// cookies and Stitch keeps some: a run whose tabs are all on WebKit gets them too.
     func openCookieSession(of dataStore: WKEngineDataStore) {
         guard dataStore.identifier.hasPrefix("persistent:"), !appSupportDirectory.isEmpty, settingsStore?.emptyWindowOnLaunch != true,
-              !StitchSessionRef.live.contains(where: { $0.identifier == dataStore.identifier }),
-              FileManager.default.fileExists(atPath: URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
-                .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch").path)
+              !StitchSessionRef.live.contains(where: { $0.identifier == dataStore.identifier })
         else { return }
+        // The file Stitch keeps the profile's cookies in: none, or an empty one, has nothing to restore.
+        let cookies = URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
+            .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch/cookies")
+        guard ((try? cookies.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 else { return }
         StartupMetrics.markOnce("stitchCookieSessionStart")
         _ = try? session(of: dataStore)
     }

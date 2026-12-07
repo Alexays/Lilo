@@ -1361,6 +1361,25 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(title(), "cookies: session=1", "its first load sends the session cookie Stitch restored")
     }
 
+    func testAWebKitTabOpensNoStitchSessionWhenStitchKeepsNoCookies() async throws {
+        let window = try makeWindow(stitch: false)
+        try XCTUnwrap(browserContext.context.settingsStore).set("emptyWindowOnLaunch", value: "false")
+        let dataStore = try XCTUnwrap(window.tabManager.dataStore)
+        defer { StitchSessionRef.end(dataStore.identifier) }
+        let folder = URL(fileURLWithPath: browserContext.context.appSupportDirectory).appendingPathComponent("Profiles")
+            .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // An empty cookie file has nothing to restore, as a missing one.
+        for empty in [false, true] {
+            if empty { FileManager.default.createFile(atPath: folder.appendingPathComponent("cookies").path, contents: Data()) }
+            let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/echo-cookie?\(empty)")))
+            let title = { window.tabManager.tab(for: tab.id)?.title ?? "" }
+            let loaded = await pollUntil { title().hasPrefix("cookies \(empty):") }
+            XCTAssertTrue(loaded, "the WebKit tab loads, got \(title())")
+            XCTAssertFalse(StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }, "no Stitch session opens")
+        }
+    }
+
     func testAProfilesSessionOutlivesItsLastTabAndKeepsItsSessionCookies() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-run-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
