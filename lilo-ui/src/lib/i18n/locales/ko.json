@@ -2540,7 +2540,8 @@
 		"Hide Pages": "페이지 숨기기",
 		"Close Conversation": "대화 닫기",
 		"Pasted image": "붙여넣은 이미지",
-		"Copied Lilo's entry": "Lilo 항목을 복사했습니다"
+		"Copied Lilo's entry": "Lilo 항목을 복사했습니다",
+		"Enter Responsive Design Mode": "반응형 디자인 모드로 전환"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3020,5 +3021,16 @@
 				}
 			}
 		}
+	},
+	"responsiveDesign": {
+		"preset": "기기 프리셋",
+		"customSize": "사용자 지정 크기",
+		"width": "너비(포인트)",
+		"height": "높이(포인트)",
+		"rotate": "뷰포트 회전",
+		"pixelRatio": "픽셀 비율",
+		"dprDefault": "자동",
+		"mobileUserAgent": "모바일 사용자 에이전트",
+		"close": "반응형 디자인 모드 종료"
 	}
 }

@@ -194,6 +194,8 @@ extension AppDelegate {
         developMenu.add("View Page Source".localized, #selector(MainWindowController.viewPageSource(_:)), icon: .viewSource, shortcut: "page.viewSource")
         developMenu.add("Show Sources".localized, #selector(MainWindowController.showWebInspectorResources(_:)), icon: .sources, shortcut: "devtools.sources")
         developMenu.addItem(.separator())
+        developMenu.add("Enter Responsive Design Mode".localized, #selector(MainWindowController.toggleResponsiveDesignMode(_:)), icon: .responsiveDesign, shortcut: "devtools.responsiveDesign")
+        developMenu.addItem(.separator())
         developMenu.add("Toggle Page Profiling".localized, #selector(MainWindowController.toggleWebInspectorPageProfiling(_:)), icon: .profiling)
         developMenu.add("Process Manager".localized, #selector(MainWindowController.openProcessManager(_:)), icon: .processManager, shortcut: "app.processManager")
         developMenu.addItem(.separator())

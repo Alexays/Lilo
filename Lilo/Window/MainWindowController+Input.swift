@@ -240,6 +240,37 @@ extension MainWindowController {
     }
     @objc func toggleWebInspectorPageProfiling(_ sender: Any?) { focusedEngineTab?.toggleWebInspectorPageProfiling() }
 
+    /// Enters or leaves the responsive-design preview of the focused tab, as Safari's Develop menu does.
+    @objc func toggleResponsiveDesignMode(_ sender: Any?) {
+        guard let engine = focusedEngineTab else { return }
+        if engine.responsiveMode != nil {
+            responsiveDesign.apply(nil, to: engine)
+        } else {
+            // A phone's size, so the mode is on at once; the chrome's toolbar then picks the size.
+            responsiveDesign.apply(ResponsiveMode(size: ResponsiveMode.presets[1].size), to: engine)
+        }
+        bridgeRouter.send(event: "responsiveModeChanged", data: responsiveModePayload())
+    }
+
+    /// The chrome's device toolbar changes the preview of the tab on screen.
+    func setResponsiveMode(_ mode: ResponsiveMode?) {
+        guard let engine = tabManager.activeEngineTab else { return }
+        responsiveDesign.apply(mode, to: engine)
+        bridgeRouter.send(event: "responsiveModeChanged", data: responsiveModePayload())
+    }
+
+    /// The preview the chrome shows, for the tab on screen.
+    func responsiveModePayload() -> [String: Any] {
+        guard let mode = responsiveDesign.currentMode else { return ["active": false] }
+        return [
+            "active": true,
+            "width": Double(mode.size.width),
+            "height": Double(mode.size.height),
+            "deviceScaleFactor": Double(mode.deviceScaleFactor),
+            "mobileUserAgent": mode.mobileUserAgent
+        ]
+    }
+
     @objc func reloadCurrentPageFromOrigin(_ sender: Any?) {
         if let engine = focusedEngineTab, engine !== tabManager.activeEngineTab { return engine.reloadFromOrigin() }
         if let host = tabManager.activeTab?.url?.faviconKey, let space = context.spaceManager?.space(with: tabManager.currentSpaceId) {
@@ -440,7 +471,7 @@ extension MainWindowController {
 
     func handleMonitoredKeyboardEvent(_ event: NSEvent) -> Bool {
         // Every window's monitor sees every key: a browser window handles its own, and the
-        // active one also those of floating panels (extension popovers, panels). Page popups,
+        // active one also those of floating panels (extension popovers, panels, Little windows). Page popups,
         // the detached inspector, sheets and modal panels keep their keys.
         let target = event.window
         guard target === window
@@ -513,6 +544,14 @@ extension MainWindowController {
         }
         // Without a page, as on a terminal tab, these keys go on to the focused view and the menus.
         if focusedEngineTab == nil, ["history.back", "history.forward", "page.print", "page.save"].contains(id) { return false }
+        // A Little window closes, reloads and addresses its own page; its other shortcuts act on this window.
+        if let little = event.window as? LittlePanel, let action = [
+            "tab.close": #selector(closeCurrentTab(_:)), "window.close": #selector(NSWindow.performClose(_:)),
+            "location.open": #selector(openLocation(_:)), "page.reload": #selector(reloadCurrentPage(_:)),
+            "page.copyURL": #selector(copyCurrentURL(_:))
+        ][id] {
+            return little.tryToPerform(action, with: nil)
+        }
         switch id {
         case "tab.new":
             // A blank tab keeps its existing toggle behavior; a page stays visible under the new-tab bar.
@@ -526,6 +565,7 @@ extension MainWindowController {
         case "window.close": window?.performClose(nil)
         case "location.open": openLocation(nil)
         case "devtools.inspector": showWebInspector(nil)
+        case "devtools.responsiveDesign": toggleResponsiveDesignMode(nil)
         case "page.reload": reloadCurrentPage(nil)
         case "page.reloadFromOrigin": reloadCurrentPageFromOrigin(nil)
         case "history.back": goBackInHistory(nil)

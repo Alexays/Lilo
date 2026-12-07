@@ -118,6 +118,7 @@ enum KeyboardShortcuts {
         Action("devtools.inspector", "Show Web Inspector", "Develop", ["⌥⌘i"]),
         Action("devtools.inspectElement", "Inspect Element", "Develop", ["⌥⌘c"]),
         Action("devtools.console", "Show Console", "Develop", ["⌥⌘j"]),
+        Action("devtools.responsiveDesign", "Enter Responsive Design Mode", "Develop", ["⌃⌘r"]),
         Action("page.viewSource", "View Page Source", "Develop", ["⌥⌘u"]),
         Action("devtools.sources", "Show Sources", "Develop"),
         Action("app.processManager", "Process Manager", "Develop"),

@@ -2540,7 +2540,8 @@
 		"Hide Pages": "ページを隠す",
 		"Close Conversation": "会話を閉じる",
 		"Pasted image": "貼り付けた画像",
-		"Copied Lilo's entry": "Liloの項目をコピーしました"
+		"Copied Lilo's entry": "Liloの項目をコピーしました",
+		"Enter Responsive Design Mode": "レスポンシブデザインモードに入る"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3020,5 +3021,16 @@
 				}
 			}
 		}
+	},
+	"responsiveDesign": {
+		"preset": "デバイスのプリセット",
+		"customSize": "カスタムサイズ",
+		"width": "幅（ポイント）",
+		"height": "高さ（ポイント）",
+		"rotate": "ビューポートを回転",
+		"pixelRatio": "ピクセル比",
+		"dprDefault": "自動",
+		"mobileUserAgent": "モバイルのユーザーエージェント",
+		"close": "レスポンシブデザインを終了"
 	}
 }

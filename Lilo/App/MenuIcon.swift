@@ -21,6 +21,7 @@ enum MenuIcon: CaseIterable {
     case fullScreen, reloadFromOrigin, stopLoading, zoomIn, zoomOut, actualSize, reader, translate, hideElement, showChanges
     case recentlyClosed, archivedTabs, recentlyVisited, history, clearBrowsingData, nextSpace, previousSpace, previousTab, nextTab
     case goToTab, moveToSpace, clearUnpinned, webInspector, inspectElement, console, viewSource, sources, profiling
+    case responsiveDesign
     case processManager, loadExtension, featureFlags, designSystem, chromeDevtools, hitboxOverlay, nextWaitingTerminal
     case terminals, recentDownloads, help, whatsNew, shortcuts, onboarding, diagnostics, perfRecording, reportIssue, reportBrokenPage, addExtension, manageExtensions
 
@@ -148,6 +149,7 @@ enum MenuIcon: CaseIterable {
         case .viewSource: "chevron.left.forwardslash.chevron.right"
         case .sources: "doc.text"
         case .profiling: "speedometer"
+        case .responsiveDesign: "rectangle.3.group"
         case .processManager: "cpu"
         case .loadExtension: "puzzlepiece"
         case .featureFlags: "flag"

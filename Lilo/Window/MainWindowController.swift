@@ -274,6 +274,8 @@ final class MainWindowController: NSWindowController {
     private var activationAnnouncedByCommand: UUID?
     /// Tabs currently showing reader mode; toggling reloads the page to exit.
     var readerModeTabs: Set<UUID> = []
+    /// The responsive-design preview of this window's tabs.
+    lazy var responsiveDesign = ResponsiveDesignController()
     lazy var pageTranslator = PageTranslator()
     lazy var splitPanes = SplitPanesController(controller: self)
     /// Last observed Command-key state, used to push hover-pill "open in background" hints.
@@ -848,6 +850,7 @@ extension MainWindowController: TabManager.Delegate {
 
         configureEngineIfNeeded(engine)
         showContentView(for: engine)
+        responsiveDesign.show(engine)
         // A blank tab has no page to type into and always opens with the command bar, so keyboard focus
         // belongs to the chrome. Handing it to the content view instead also blurs the command bar input.
         if tab.url == nil { focusChrome() } else { focusContent(engine.view) }

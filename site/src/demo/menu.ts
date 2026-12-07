@@ -395,6 +395,8 @@ export const demoMenus: DemoMenuItem[] = [
     mac("View Page Source", "page.viewSource", "⌥⌘U"),
     mac("Show Sources", "devtools.sources"),
     separator,
+    mac("Enter Responsive Design Mode", "devtools.responsiveDesign", "⌃⌘R"),
+    separator,
     mac("Toggle Page Profiling"),
     mac("Process Manager", "app.processManager"),
     separator,

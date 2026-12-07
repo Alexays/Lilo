@@ -69,7 +69,8 @@ extension MainWindowController: WKWebViewTab.Delegate {
             tab.zoomSettings = WKWebViewTab.ZoomSettings()
             profileContext?.extensions.access.tabDidCommitNavigation(tab.id, url: committedURL)
             // An agent tab stays at the zoom the agent measures with, whatever this window's profile keeps for the site.
-            if !tab.isAgentControlled {
+            // A responsive preview owns its zoom: the viewport it shows is the site's layout, not the site's zoom.
+            if !tab.isAgentControlled, tab.responsiveMode == nil {
                 profileContext?.zoom.applyZoom(to: tab, forURL: committedURL, default: context.settingsStore?.defaultZoom ?? 1)
             }
             if let scheme = committedURL?.scheme, let host = committedURL?.host {
