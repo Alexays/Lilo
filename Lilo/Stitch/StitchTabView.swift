@@ -87,6 +87,7 @@ final class StitchTabView: NSView {
     var agentSession: AgentStitchSession?
     /// The snapshots asked, by tag, answered by the page's STITCH_EVENT_SNAPSHOT.
     private var snapshots: [UInt64: CheckedContinuation<CGImage?, Never>] = [:]
+    private var awaitingFrame: [@MainActor () -> Void] = []
     private var nextSnapshot: UInt64 = 1
     /// The site of the page that showed the last dialog, and the one whose further dialogs the user stopped.
     var lastDialogOrigin: String?
@@ -198,6 +199,7 @@ final class StitchTabView: NSView {
             page = nil
             failure = String(describing: error)
             Self.logger.error("stitch tab could not load: \(String(describing: error), privacy: .public)")
+            runAwaitingFrame()
             return
         }
         extensionTab = nil
@@ -430,6 +432,8 @@ final class StitchTabView: NSView {
                 onResponsive?(self, !isUnresponsive)
             }
         }
+        // An ended page presents nothing more: what waited on its frame goes on with the error page.
+        if unsafe update.changed & UInt32(STITCH_CHANGED_PRESENTED) != 0 || page.hasEnded { runAwaitingFrame() }
         if unsafe update.changed & UInt32(STITCH_CHANGED_TOP_EDGE) != 0, unsafe update.top_edge_count > 0 {
             let stops = unsafe withUnsafeBytes(of: update.top_edge) { unsafe Array($0.bindMemory(to: UInt32.self).prefix(Int(update.top_edge_count))) }
             // A translucent edge would show the frame through the bar: only an opaque one counts.
@@ -625,12 +629,18 @@ final class StitchTabView: NSView {
 
     override func viewDidChangeEffectiveAppearance() { layer?.backgroundColor = NSColor.textBackgroundColor.cgColor }
 
-    /// Runs `body` once the page has a frame on screen: whether it will. A page that kept its last frame has one now; one
-    /// whose frame the system took tells nothing yet.
-    func afterNextFrame(_ body: @MainActor () -> Void) -> Bool {
-        guard let page, unsafe stitch_page_surface(page.handle.raw) != nil else { return false }
-        body()
+    /// Runs `body` once the page has presented its first frame since it was last shown, or once none can come: whether it
+    /// will, false for a tab without a page or one coming.
+    func afterNextFrame(_ body: @escaping @MainActor () -> Void) -> Bool {
+        guard page.map({ !$0.hasEnded }) ?? (pendingURL != nil) else { return false }
+        awaitingFrame.append(body)
         return true
+    }
+
+    private func runAwaitingFrame() {
+        let awaiting = awaitingFrame
+        awaitingFrame = []
+        awaiting.forEach { $0() }
     }
 
     /// Wakes the page before `chrome` shows it, so that it has laid out the moment the interface embeds it. Whether the

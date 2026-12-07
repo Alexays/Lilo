@@ -1,4 +1,5 @@
 import AppKit
+import Stitch
 import WebKit
 import XCTest
 @testable import Lilo
@@ -30,7 +31,9 @@ final class SpaceSwitchCoverTests: XCTestCase {
         let first = try context.spaceManager!.createSpace(name: "A", profileId: profileId, isPrivate: false)
         let second = try context.spaceManager!.createSpace(name: "B", profileId: profileId, isPrivate: false)
         let window = makeTestWindow(context, showing: first.id)
-        hostWindow = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        // On screen: a Stitch page in a window no one sees stays hidden and draws nothing.
+        hostWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        hostWindow.level = .floating
         hostWindow.isReleasedWhenClosed = false
         hostWindow.contentView = window.contentContainerView
         hostWindow.orderFrontRegardless()
@@ -65,24 +68,28 @@ final class SpaceSwitchCoverTests: XCTestCase {
         XCTAssertTrue(shown.view.superview === container)
     }
 
-    /// A Stitch page that kept its frame shows it at once; one whose frame the system took cannot tell yet when it draws.
-    /// Either way no cover stays over it.
-    func testNoCoverStaysOverAStitchTab() async throws {
+    /// A Stitch tab of a Space never shown gets its page as the Space shows: the leaving page covers it until its first frame.
+    func testTheLeavingPageCoversAStitchTabWithoutAFrameUntilItHasDrawn() async throws {
         XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
-        let (window, first, second) = try makeWindow()
+        let (window, _, second) = try makeWindow()
         window.setupBridgeLate()
         let leaving = try await committedWebKitTab(window, color: "maroon")
-        window.switchToSpace(second)
         browserContext.context.settingsStore?.set("stitchWebTabs", value: "true")
-        let server = try await TinyHTTPServer(index: "<title>Shown</title>")
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/")))
-        XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Shown" }
-        XCTAssertTrue(loaded)
-        window.switchToSpace(first)
-        window.switchToSpace(second)
+        let server = try await TinyHTTPServer(index: "<title>Shown</title><body style='background:navy'>")
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/"), activate: false, inSpace: second))
+        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id))
 
+        window.switchToSpace(second)
+        let container = try XCTUnwrap(window.contentContainerView)
         XCTAssertEqual(window.tabManager.activeTab?.id, tab.id)
-        XCTAssertNil(leaving.view.superview, "the leaving page never stays over a Stitch tab")
+        let shown = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        XCTAssertTrue(shown.page.map { unsafe stitch_page_surface($0.handle.raw) == nil } ?? true, "a page just asked for has no frame yet")
+        XCTAssertTrue(container.subviews.last === leaving.view, "the leaving page stays on top until the shown one draws")
+
+        // Callbacks run in the order they were queued: the cover's runs before this one.
+        let drawn = expectation(description: "the shown page drew")
+        XCTAssertTrue(shown.afterNextFrame { drawn.fulfill() })
+        await fulfillment(of: [drawn], timeout: 15)
+        XCTAssertNil(leaving.view.superview, "the cover leaves once the shown page has drawn")
     }
 }
