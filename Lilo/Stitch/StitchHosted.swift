@@ -68,9 +68,16 @@ private let logger = Logger(liloCategory: "stitch")
     private static let cookieKey: [UInt8] = {
         var key = [UInt8](repeating: 0, count: 32)
         _ = unsafe SecRandomCopyBytes(kSecRandomDefault, key.count, &key)
-        // Each test build is signed anew, so the keychain would ask for the login password on every run; a throwaway
-        // data folder must not read the real profile's key either.
-        if ProcessInfo.isRunningUnderXCTest || ProcessInfo.processInfo.environment["LILO_APP_SUPPORT_DIR"] != nil { return key }
+        // Each test build is signed anew, so the keychain would ask for the login password on every run.
+        if ProcessInfo.isRunningUnderXCTest { return key }
+        // A throwaway data folder must not read the real profile's key: it keeps its own, so its cookies outlive a relaunch.
+        if let folder = ProcessInfo.processInfo.environment["LILO_APP_SUPPORT_DIR"], !folder.isEmpty {
+            let file = URL(fileURLWithPath: folder).appendingPathComponent("stitch-cookie-key")
+            if let kept = try? Data(contentsOf: file), kept.count == 32 { return [UInt8](kept) }
+            let created = FileManager.default.createFile(atPath: file.path, contents: Data(key), attributes: [.posixPermissions: 0o600])
+            if !created { logger.error("stitch cookie key: not stored in the data folder") }
+            return key
+        }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: BuildIdentity.appIdentifier + ".stitch-cookies",
