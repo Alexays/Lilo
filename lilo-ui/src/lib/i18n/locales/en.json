@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "Downloads, {count} active",
 		"spaces": "Spaces",
 		"newSpace": "New Space",
-		"signedInAs": "{space}, signed in as {profile}"
+		"signedInAs": "{space}, signed in as {profile}",
+		"notSaved": "Changes aren't being saved. Check that your disk has free space."
 	},
 	"sidebar": {
 		"resize": "Sidebar width",

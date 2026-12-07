@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "Downloads, {count} actief",
 		"spaces": "Ruimtes",
 		"newSpace": "Nieuwe ruimte",
-		"signedInAs": "{space}, aangemeld als {profile}"
+		"signedInAs": "{space}, aangemeld als {profile}",
+		"notSaved": "Wijzigingen worden niet bewaard. Controleer of je schijf vrije ruimte heeft."
 	},
 	"sidebar": {
 		"resize": "Breedte van navigatiekolom",

@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "Завантаження, активних: {count}",
 		"spaces": "Простори",
 		"newSpace": "Новий простір",
-		"signedInAs": "{space}, вхід як {profile}"
+		"signedInAs": "{space}, вхід як {profile}",
+		"notSaved": "Зміни не зберігаються. Перевірте, чи є вільне місце на диску."
 	},
 	"sidebar": {
 		"resize": "Ширина бічної панелі",

@@ -7,3 +7,5 @@ pub mod history;
 mod log;
 pub mod settings;
 pub mod tabs;
+
+pub use log::{Listening, listen};

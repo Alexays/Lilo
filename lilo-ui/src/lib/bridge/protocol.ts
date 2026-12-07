@@ -1210,6 +1210,8 @@ export interface BridgeEventPayloadMap {
 	archivedTabs: { tabs: BridgeArchivedTab[]; favicons: Record<string, string> };
 	powerModeChanged: { constrained: boolean };
 	reduceTransparencyChanged: { reduce: boolean };
+	/** Whether Lilo's changes reach the disk: false from a write that failed until every write is done. */
+	storesSaved: { saved: boolean };
 
 	spaceCreated: BridgeSpaceSnapshot;
 	spaceDeleted: {

@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "İndirilenler, {count} etkin",
 		"spaces": "Alanlar",
 		"newSpace": "Yeni alan",
-		"signedInAs": "{space}, {profile} olarak oturum açıldı"
+		"signedInAs": "{space}, {profile} olarak oturum açıldı",
+		"notSaved": "Değişiklikler kaydedilmiyor. Diskinizde boş alan olup olmadığını kontrol edin."
 	},
 	"sidebar": {
 		"resize": "Kenar çubuğu genişliği",

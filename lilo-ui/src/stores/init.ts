@@ -16,6 +16,7 @@ import { applyPagerInitialState, initPagerStore } from "./pager.svelte";
 import { initPanelsStore } from "./panels.svelte";
 import { initPipDockStore } from "./pipDock.svelte";
 import { initPowerStore } from "./power.svelte";
+import { initSavedStore } from "./saved.svelte";
 import { initSidePanelStore } from "./sidePanel";
 import { initSplitPanesStore } from "./splitPanes.svelte";
 import { initSplitPaneDragStore } from "./splitPaneDrag.svelte";
@@ -75,6 +76,7 @@ const DEFERRED_STORES: StoreInitializer[] = [
 	initPanelsStore,
 	initPagerStore,
 	initPowerStore,
+	initSavedStore,
 	initSidePanelStore,
 	initSplitPanesStore,
 	initSplitPaneDragStore,

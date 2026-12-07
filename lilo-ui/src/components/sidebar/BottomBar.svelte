@@ -19,6 +19,7 @@
   import { userProfiles } from "../settings/profilesModel";
   import { chromeActions, spaceActions, terminalActions } from "../../lib/bridge/actions";
   import { getTerminals } from "../../stores/keepAwake.svelte";
+  import { isSaved } from "../../stores/saved.svelte";
   import {
     clearPreviewTabMoveToSpace,
     isSpaceRecentlyDropped,
@@ -107,6 +108,10 @@
 
   $effect(() => {
     if (isDownloadsVisible() || (menuOpen && showDownloads)) markDownloadsSeen();
+  });
+
+  $effect(() => {
+    if (!isSaved()) announce(t("bottomBar.notSaved"));
   });
 
   // A system screen opened from elsewhere (a shortcut, the menu bar) takes the page: the menu goes with it.
@@ -566,7 +571,7 @@
         class:active-indicator={isDownloadsVisible()}
         class:failed={unseenDownloads === "failed"}
         class:done={unseenDownloads === "done"}
-        use:tooltip={t("bottomBar.library")}
+        use:tooltip={isSaved() ? t("bottomBar.library") : t("bottomBar.notSaved")}
         aria-label={activeDownloadCount > 0
           ? t("bottomBar.downloadsActiveCount", { count: activeDownloadCount })
           : t("bottomBar.library")}
@@ -596,6 +601,14 @@
           </svg>
         {/if}
       </button>
+      {#if !isSaved()}
+        <span
+          class="not-saved-dot"
+          aria-hidden="true"
+          in:scale={{ start: 0.2, duration: prefersReducedMotion() ? 0 : 260, easing: springEase }}
+          out:scale={{ start: 0.2, duration: prefersReducedMotion() ? 0 : 160, easing: cubicOut }}
+        ></span>
+      {/if}
       <!-- Loaded on first open: the menu costs the chrome's first frame nothing. -->
       {#if menuOpen && slotButton}
         {#await import("./ArchivedTabsMenu.svelte") then menu}
@@ -1239,7 +1252,8 @@
   }
 
   /* The only dot in the bar: on the tile's top-right corner, ringed with the bar's background. */
-  .space-attention-dot {
+  .space-attention-dot,
+  .not-saved-dot {
     position: absolute;
     top: 1px;
     right: 1px;
@@ -1249,5 +1263,9 @@
     background: var(--attention);
     box-shadow: 0 0 0 2px var(--sidebar-bg);
     pointer-events: none;
+  }
+
+  .not-saved-dot {
+    background: var(--warning);
   }
 </style>

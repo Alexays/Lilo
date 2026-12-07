@@ -3,8 +3,9 @@
 //! in one write per log, in order, unsynced like a WAL commit under synchronous=NORMAL: a crash of the app loses at
 //! most what was not written yet, a power cut the last writes. A store compacts its log by handing over the whole of
 //! it, its live records shared with no copy: the thread writes them to a file beside it, synced, then renames it over
-//! the log. A whole log takes the place of every append handed over before it. The thread sleeps on a condition with no
-//! timer, wakes only for work, and the process's exit waits for it.
+//! the log. A whole log takes the place of every append handed over before it. A write that failed is kept and tried
+//! again with the next hand-over; the listeners hear the first failure, and again once every write is done. The thread
+//! sleeps on a condition with no timer, wakes only for work, and the process's exit waits for it.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, IoSlice, Write};
@@ -76,11 +77,40 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     parked: false,
     waiting: 0,
 });
+/// The next listener's id, and the listeners.
+static LISTENERS: Mutex<(u64, Vec<(u64, Listener)>)> = Mutex::new((0, Vec::new()));
 static WAKE: Condvar = Condvar::new();
 static DONE: Condvar = Condvar::new();
 /// The writer's wakeups that found nothing to do.
 #[cfg(test)]
 static IDLE_WAKEUPS: AtomicU64 = AtomicU64::new(0);
+
+/// Hears that the logs are not saved, with the first error, then that they are again.
+type Listener = Box<dyn Fn(Option<&io::Error>) + Send + Sync>;
+
+/// Listens until dropped.
+#[derive(Debug)]
+pub struct Listening(u64);
+
+/// Has `listener` hear, on the writer's thread, when the logs stop and start being saved.
+pub fn listen(listener: impl Fn(Option<&io::Error>) + Send + Sync + 'static) -> Listening {
+    let mut listeners = LISTENERS.lock().unwrap_or_else(PoisonError::into_inner);
+    listeners.0 += 1;
+    let id = listeners.0;
+    listeners.1.push((id, Box::new(listener)));
+    drop(listeners);
+    Listening(id)
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        LISTENERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .retain(|(id, _)| *id != self.0);
+    }
+}
 
 fn queue() -> MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -115,17 +145,22 @@ impl Work {
         self.records.push(record);
     }
 
-    /// Writes it, and whether that failed.
-    fn write(&mut self) -> bool {
+    /// Writes it, and the error when that failed.
+    fn write(&mut self) -> Option<io::Error> {
         let slot = Arc::clone(&self.slot);
         let mut disk = slot.disk.lock().unwrap_or_else(PoisonError::into_inner);
         let sync = self.sync;
         let result = disk.write(&slot, self);
-        let failed = result.is_err();
+        let error = result.as_ref().err().map(|error| {
+            error.raw_os_error().map_or_else(
+                || io::Error::new(error.kind(), error.to_string()),
+                io::Error::from_raw_os_error,
+            )
+        });
         if sync {
             disk.synced = Some(result);
         }
-        failed
+        error
     }
 }
 
@@ -243,6 +278,7 @@ fn run() {
             }
         }
         let mut work = std::mem::take(&mut queue.failed);
+        let was_failing = !work.is_empty();
         for newer in std::mem::take(&mut queue.work) {
             match work
                 .iter_mut()
@@ -254,9 +290,21 @@ fn run() {
         }
         let handed = queue.handed;
         drop(queue);
-        // A log its store closed is never written: its file or directory may be gone. Closing waits for a write
-        // in flight, which holds the log.
-        work.retain_mut(|work| Arc::strong_count(&work.slot) > 1 && work.write());
+        let mut error = None;
+        work.retain_mut(|work| {
+            // A log its store closed is never written: its file or directory may be gone. Closing waits for a
+            // write in flight, which holds the log.
+            if Arc::strong_count(&work.slot) == 1 {
+                return false;
+            }
+            let failed = work.write();
+            let kept = failed.is_some();
+            if let Some(failed) = failed {
+                error.get_or_insert(failed);
+            }
+            kept
+        });
+        let failing = !work.is_empty();
         let mut queue = self::queue();
         queue.failed = work;
         queue.written = handed;
@@ -264,6 +312,12 @@ fn run() {
         drop(queue);
         if waiting {
             DONE.notify_all();
+        }
+        if failing != was_failing {
+            let listeners = LISTENERS.lock().unwrap_or_else(PoisonError::into_inner);
+            for (_, listener) in &listeners.1 {
+                listener(error.as_ref().filter(|_| failing));
+            }
         }
     }
 }

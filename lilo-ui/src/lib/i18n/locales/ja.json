@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "ダウンロード、{count}件進行中",
 		"spaces": "スペース",
 		"newSpace": "新規スペース",
-		"signedInAs": "{space}、{profile}としてサインイン"
+		"signedInAs": "{space}、{profile}としてサインイン",
+		"notSaved": "変更が保存されていません。ディスクに空き容量があるか確認してください。"
 	},
 	"sidebar": {
 		"resize": "サイドバーの幅",

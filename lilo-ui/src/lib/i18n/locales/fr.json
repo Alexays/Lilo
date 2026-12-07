@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "Téléchargements, {count} en cours",
 		"spaces": "Espaces",
 		"newSpace": "Nouvel espace",
-		"signedInAs": "{space}, connecté avec {profile}"
+		"signedInAs": "{space}, connecté avec {profile}",
+		"notSaved": "Les modifications ne sont pas enregistrées. Vérifiez qu'il reste de l'espace sur votre disque."
 	},
 	"sidebar": {
 		"resize": "Largeur de la barre latérale",

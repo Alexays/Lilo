@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "下载，{count} 项进行中",
 		"spaces": "空间",
 		"newSpace": "新建空间",
-		"signedInAs": "{space}，已登录为 {profile}"
+		"signedInAs": "{space}，已登录为 {profile}",
+		"notSaved": "更改未能存储。请检查磁盘是否有可用空间。"
 	},
 	"sidebar": {
 		"resize": "边栏宽度",

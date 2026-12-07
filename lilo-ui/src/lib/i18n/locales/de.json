@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "Downloads, {count} aktiv",
 		"spaces": "Spaces",
 		"newSpace": "Neuer Space",
-		"signedInAs": "{space}, angemeldet als {profile}"
+		"signedInAs": "{space}, angemeldet als {profile}",
+		"notSaved": "Änderungen werden nicht gesichert. Prüfe, ob auf deinem Laufwerk Speicherplatz frei ist."
 	},
 	"sidebar": {
 		"resize": "Breite der Seitenleiste",

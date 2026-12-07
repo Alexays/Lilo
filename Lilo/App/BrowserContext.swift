@@ -126,6 +126,8 @@ final class BrowserContext {
     /// One degraded-database alert per subject (profile id, "settings", "session" or "conversations") per launch.
     private var notifiedDegradedDatabaseSubjects: Set<String> = []
     private var bootstrapTask: Task<Void, Error>?
+    /// False from a store write that failed until every write is done: each window's chrome shows it.
+    private(set) var storesSaved = true
     /// Tabs whose runtime state a discard reset this turn, shipped to the interface at its end.
     private var discardResetTabIds: Set<UUID> = []
 
@@ -345,6 +347,14 @@ final class BrowserContext {
             sentHelperStatus = state.helperStatus
             for window in self?.windows.windows ?? [] {
                 window.bridgeRouter.send(event: "keepAwakeChanged", data: ["helperStatus": state.helperStatus])
+            }
+        }
+        NotificationCenter.default.addObserver(forName: .storesSaved, object: nil, queue: .main) { [weak self] note in
+            let saved = note.object as? Bool
+            MainActor.assumeIsolated {
+                guard let self, let saved, saved != self.storesSaved else { return }
+                self.storesSaved = saved
+                self.windows.windows.forEach { $0.sendStoresSaved() }
             }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in

@@ -398,6 +398,7 @@ extension MainWindowController {
         // exists, so deliver the current constrained-power state now that the chrome can receive it.
         if context.hiddenSpaceLifecycle.isConstrainedPower { sendPowerMode(true) }
         sendReduceTransparency()
+        if !context.storesSaved { sendStoresSaved() }
     }
 
     func setupBridgeLate() {

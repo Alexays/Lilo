@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "下載項目，{count} 個進行中",
 		"spaces": "空間",
 		"newSpace": "新增空間",
-		"signedInAs": "{space}，以 {profile} 登入"
+		"signedInAs": "{space}，以 {profile} 登入",
+		"notSaved": "變更未能儲存。請檢查磁碟是否有可用空間。"
 	},
 	"sidebar": {
 		"resize": "側邊欄寬度",

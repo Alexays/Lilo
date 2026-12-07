@@ -1,9 +1,18 @@
 import Foundation
 import GRDB
+import os
 import WebKit
 
 /// How lilo-core starts a bookmark change, which fires a chrome.bookmarks event.
 private let bookmarksChange = Data(#"{"bookmarks":"#.utf8)
+/// How lilo-core reports that the stores stopped being saved, `{"saved":false,"error"}`, or are again.
+private let savedChange = Data(#"{"saved":"#.utf8)
+private let savedLogger = Logger(liloCategory: "storage")
+
+extension Notification.Name {
+    /// Whether the stores' writes reach the disk, as the object: from any profile.
+    static let storesSaved = Notification.Name("LiloStoresSaved")
+}
 
 /// Everything Lilo keeps per profile: its database and the stores and extension registry built on it.
 @MainActor
@@ -56,6 +65,13 @@ final class ProfileContext {
             // A tabs action runs on the main thread and its patches come before its reply, in order.
             if let (window, patch) = LiloCore.sidebarPatch(change) {
                 MainActor.assumeIsolated { self?.onSidebarPatch?(window, patch) }
+                return
+            }
+            if change.starts(with: savedChange) {
+                let saved = change.starts(with: Data(#"{"saved":true"#.utf8))
+                if !saved { savedLogger.error("stores not saved: \(String(decoding: change, as: UTF8.self), privacy: .public)") }
+                // In order: a failure and the recovery after it.
+                DispatchQueue.main.async { NotificationCenter.default.post(name: .storesSaved, object: saved) }
                 return
             }
             if change.starts(with: bookmarksChange) {

@@ -57,6 +57,10 @@ extension MainWindowController {
                            data: ["reduce": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency])
     }
 
+    func sendStoresSaved() {
+        bridgeRouter.send(event: "storesSaved", data: ["saved": context.storesSaved])
+    }
+
     /// The keys of every action, so the chrome's tooltips and command bar show the ones that work.
     func sendShortcutKeys() {
         bridgeRouter.send(event: "shortcutKeys", data: ["keys": KeyboardShortcuts.displayedKeys])

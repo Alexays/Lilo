@@ -1,5 +1,7 @@
 //! A profile's stores behind one entry point: a `{"action","payload"}` JSON message in, a JSON reply out, read in place
-//! with no copy of its strings. Each action that changes a store also tells the change callback, after the lock.
+//! with no copy of its strings. Each action that changes a store also tells the change callback, after the lock. So does
+//! the log writer, once when the stores stop being saved, `{"saved":false,"error"}`, and once when they are again,
+//! `{"saved":true}`.
 
 pub mod app;
 mod bookmarks;
@@ -9,7 +11,7 @@ pub mod tabs;
 
 use std::io::{self, Write as _};
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lilo_store::bookmarks::Bookmarks;
@@ -18,6 +20,7 @@ use lilo_store::history::{
     DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start, site_host,
 };
 use lilo_store::tabs::Tabs;
+use lilo_store::{Listening, listen};
 use stitch_sdk::json::{self, Value};
 
 /// Chrome's cap on `chrome.history.search` results.
@@ -34,7 +37,8 @@ pub struct Core {
     bookmarks: Mutex<Bookmarks>,
     favicons: Mutex<Favicons>,
     tabs: Mutex<Tabs>,
-    changed: Box<Changed>,
+    changed: Arc<Changed>,
+    _saved: Listening,
 }
 
 impl std::fmt::Debug for Core {
@@ -230,12 +234,26 @@ fn imported(page: &Value<'_>) -> Option<ImportedPage> {
 impl Core {
     /// Opens the stores kept in `dir`; `changed` hears each change, on the thread that made it.
     pub fn open(dir: &Path, changed: impl Fn(&[u8]) + Send + Sync + 'static) -> io::Result<Self> {
+        let changed: Arc<Changed> = Arc::new(changed);
+        let heard = Arc::clone(&changed);
+        let saved = listen(move |error| {
+            let mut json = Vec::new();
+            if let Some(error) = error {
+                json.extend_from_slice(b"{\"saved\":false,\"error\":");
+                json::string(&mut json, &error.to_string());
+                json.push(b'}');
+            } else {
+                json.extend_from_slice(b"{\"saved\":true}");
+            }
+            heard(&json);
+        });
         Ok(Self {
             history: Mutex::new(History::open(dir)?),
             bookmarks: Mutex::new(Bookmarks::open(dir, now_ms())?),
             favicons: Mutex::new(Favicons::open(dir)?),
             tabs: Mutex::new(Tabs::open(dir, now_ms())?),
-            changed: Box::new(changed),
+            changed,
+            _saved: saved,
         })
     }
 

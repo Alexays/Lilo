@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "Descargas, {count} activas",
 		"spaces": "Espacios",
 		"newSpace": "Nuevo espacio",
-		"signedInAs": "{space}, sesión iniciada como {profile}"
+		"signedInAs": "{space}, sesión iniciada como {profile}",
+		"notSaved": "Los cambios no se están guardando. Comprueba que tu disco tenga espacio libre."
 	},
 	"sidebar": {
 		"resize": "Ancho de la barra lateral",

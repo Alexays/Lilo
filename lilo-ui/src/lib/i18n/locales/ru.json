@@ -903,7 +903,8 @@
 		"downloadsActiveCount": "Загрузки, активных: {count}",
 		"spaces": "Пространства",
 		"newSpace": "Новое пространство",
-		"signedInAs": "{space}, профиль: {profile}"
+		"signedInAs": "{space}, профиль: {profile}",
+		"notSaved": "Изменения не сохраняются. Проверьте, есть ли свободное место на диске."
 	},
 	"sidebar": {
 		"resize": "Ширина боковой панели",
