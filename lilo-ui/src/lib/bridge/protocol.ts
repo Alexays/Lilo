@@ -606,7 +606,7 @@ export type TabPosition = "left" | "right" | "top" | "bottom";
 export type AddressPlacement = "tabs" | "page" | "hidden";
 
 export interface BridgeInitialStatePayload {
-	// The active space's sidebar as lilo-core writes it: durable fields only, the icons by site beside them.
+	// The active space's sidebar as lilo-core writes it, each tab with its runtime fields, the icons by site beside them.
 	tabs: BridgeTabSnapshot[];
 	folders?: BridgeTabFolderSnapshot[];
 	treeItems: BridgeSidebarTreeItemSnapshot[];

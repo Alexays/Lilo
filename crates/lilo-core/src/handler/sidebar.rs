@@ -2,7 +2,7 @@
 //! (`browserStatePatch`) for each window showing a space it touched. Tabs carry their durable fields only, never the
 //! runtime ones the chrome keeps apart; the favicons the window does not hold yet go beside them by site.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use lilo_store::favicons::{Favicons, List};
 use lilo_store::history::site_host;
@@ -371,7 +371,7 @@ pub(super) fn state(
     out.extend_from_slice(b",\"states\":[{\"spaceId\":");
     write_id(out, space);
     out.push(b',');
-    let sites = fields(out, tabs, window, space);
+    let sites = fields(out, tabs, window, space, None);
     out.extend_from_slice(b"}]");
     favicons_of(
         out,
@@ -384,15 +384,17 @@ pub(super) fn state(
 }
 
 /// `space`'s sidebar as the chrome's initial state holds it, its fields with no braces around: `"activeTabId",
-/// "tabs", "folders", "treeItems"` and the `"favicons"` `window` lacks.
+/// "tabs", "folders", "treeItems"` and the `"favicons"` `window` lacks. `runtime` holds the host's fields by tab id,
+/// each written into its tab; a tab of another space is left out.
 pub(super) fn initial_state(
     out: &mut Vec<u8>,
     tabs: &Tabs,
     favicons: &mut Favicons,
     window: u64,
     space: Id,
+    runtime: Option<&json::Value<'_>>,
 ) {
-    let sites = fields(out, tabs, window, space);
+    let sites = fields(out, tabs, window, space, runtime);
     favicons_of(
         out,
         favicons,
@@ -402,8 +404,21 @@ pub(super) fn initial_state(
     );
 }
 
-/// `"activeTabId", "tabs", "folders", "treeItems"` of `space` as `window` shows it; returns the sites of its tabs.
-fn fields(out: &mut Vec<u8>, tabs: &Tabs, window: u64, space: Id) -> Vec<String> {
+/// `"activeTabId", "tabs", "folders", "treeItems"` of `space` as `window` shows it, each tab with its `runtime` fields;
+/// returns the sites of its tabs.
+fn fields(
+    out: &mut Vec<u8>,
+    tabs: &Tabs,
+    window: u64,
+    space: Id,
+    runtime: Option<&json::Value<'_>>,
+) -> Vec<String> {
+    let runtime: HashMap<Id, &json::Value<'_>> = runtime
+        .and_then(json::Value::as_object)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|(id, fields)| Some((super::tabs::parse_id(id)?, fields)))
+        .collect();
     let mut tab_list = Vec::new();
     let mut folders = Vec::new();
     let mut items = Vec::new();
@@ -430,6 +445,16 @@ fn fields(out: &mut Vec<u8>, tabs: &Tabs, window: u64, space: Id) -> Vec<String>
         }
         let node = tabs.node(id).expect("walked");
         tab_snapshot(out, id, node, node.tab().expect("a tab"));
+        if let Some(fields) = runtime.get(&id).and_then(|fields| fields.as_object()) {
+            out.pop();
+            for (name, value) in fields {
+                out.push(b',');
+                json::string(out, name);
+                out.push(b':');
+                out.extend_from_slice(value.to_string().as_bytes());
+            }
+            out.push(b'}');
+        }
     }
     out.extend_from_slice(b"],\"folders\":[");
     for (at, &id) in folders.iter().enumerate() {

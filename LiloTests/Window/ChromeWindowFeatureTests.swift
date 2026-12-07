@@ -283,6 +283,63 @@ final class ChromeWindowFeatureTests: XCTestCase {
         return shown
     }
 
+    /// The initial state reaches the chrome page as one message, each tab with its runtime fields: no patch follows it.
+    func testTheInitialStateReachesTheChromeAsOneMessage() async throws {
+        let browser = try await TemporaryBrowserContext()
+        defer { browser.tearDown() }
+        let context = browser.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = MainWindowController(context: context)
+        defer { controller.window?.orderOut(nil) }
+        controller.setupBridgeEarly()
+        var events: [(event: String, json: String)] = []
+        let route = controller.chromeView.onMessage
+        controller.chromeView.onMessage = { json in
+            let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
+            if message?["action"] as? String == "probeEvent", let payload = message?["payload"] as? [String: Any] {
+                events.append((payload["event"] as? String ?? "", payload["json"] as? String ?? ""))
+                return
+            }
+            route?(json)
+        }
+        let probe = """
+            (() => {
+              const host = window.__liloHost, receive = host.receive;
+              host.receive = (message) => {
+                webkit.messageHandlers.lilo.postMessage({ action: "probeEvent",
+                  payload: { event: message?.event ?? "", json: JSON.stringify(message) } });
+                receive(message);
+              };
+            })();
+            """
+        try controller.chromeView.load(bootstrap: MainWindowController.buildBootstrapScript(
+            sidebarWidth: controller.sidebarExpandedWidth, windowBackgroundColor: "", tabLayout: controller.shownTabLayout
+        ) + probe)
+        let ready = await pollUntil { controller.didReceiveChromeReady }
+        XCTAssertTrue(ready, "the bootstrap never posted ready")
+        controller.setupViews()
+        controller.setupBridgeLate()
+        context.windows.add(controller)
+        controller.switchToSpace(space.id)
+        var tab = try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "https://example.com/"), activate: false))
+        tab.isAudioPlaying = true
+        controller.tabManager.runtimeOverlay.setRuntimeState(from: tab)
+
+        controller.sendInitialState()
+        controller.bridgeRouter.send(event: "probeMarker")
+        controller.window?.orderFrontRegardless()
+
+        let delivered = await pollUntil { events.contains { $0.event == "probeMarker" } }
+        XCTAssertTrue(delivered, "the chrome never got the events")
+        let start = try XCTUnwrap(events.lastIndex { $0.event == "initialState" })
+        let following = events[(start + 1)...].prefix { $0.event != "probeMarker" }
+        XCTAssertFalse(following.contains { $0.json.contains(tab.id.uuidString) }, "a message about the tab followed: \(following.map(\.event))")
+        let state = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(events[start].json.utf8)) as? [String: Any])
+        let row = (state["tabs"] as? [[String: Any]])?.first { $0["id"] as? String == tab.id.uuidString }
+        XCTAssertEqual(row?["isAudioPlaying"] as? Bool, true, "the tab's runtime fields are in the initial state")
+    }
+
     /// The chrome boots before the window's database opens, as at launch: the stored settings it asks for then reach it
     /// before its initial state, so its first frame with tabs already follows them.
     func testStoredSettingsReachTheChromeBeforeItsInitialState() async throws {

@@ -393,7 +393,7 @@ final class MainWindowController: NSWindowController {
     }
 
     /// Ships only the fields that differ from what this window's chrome last received for the tab.
-    func sendTabUpdate(_ tabPayload: [String: Any], spaceId: UUID) {
+    private func sendTabUpdate(_ tabPayload: [String: Any], spaceId: UUID) {
         guard let id = tabPayload[TabBridgeField.id.rawValue] as? String else { return }
         var patch = tabPayload
         if let sent = sentTabPatches[id] {

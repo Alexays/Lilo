@@ -792,13 +792,21 @@ fn act(
                 &extra,
             );
         }
-        // The sidebar fields of the chrome's initial state, as `tabs.state` writes them, with no braces around.
+        // The sidebar fields of the chrome's initial state, as `tabs.state` writes them, with no braces around; each tab
+        // takes the fields `runtime` holds for it.
         "tabs.initialState" => {
             let space = required(payload, "space")?;
             if tabs.space(space).is_none() {
                 return Err(error(lilo_store::tabs::SPACE_NOT_FOUND));
             }
-            super::sidebar::initial_state(out, tabs, favicons, window(payload).unwrap_or(0), space);
+            super::sidebar::initial_state(
+                out,
+                tabs,
+                favicons,
+                window(payload).unwrap_or(0),
+                space,
+                payload.get("runtime"),
+            );
         }
         // The folder that hides `tab` (see `Tabs::protecting_folder`): its id and fields, or null.
         "tabs.protectingFolder" => match tabs.protecting_folder(tab_id()?) {
@@ -1903,6 +1911,22 @@ mod tests {
             format!(r#"{inner},"favicons":{{"site1.example.com":"data:image/png;base64,QQ=="}}"#),
             "the same fields, with the icons window 8 lacks"
         );
+        let other = "00000000-0000-0000-0000-0000000000EE";
+        let initial = call(
+            &core,
+            "tabs.initialState",
+            &format!(
+                r#"{{"window":9,"space":"{SPACE}","runtime":{{"{}":{{"isLoading":true,"estimatedProgress":0.5}},"{other}":{{"isLoading":true}}}}}}"#,
+                tab_id(2)
+            ),
+        );
+        assert!(
+            initial.contains(&format!(
+                r#""groupId":"{FOLDER_A}","faviconDominantColor":"","kind":"web","isLoading":true,"estimatedProgress":0.5}}"#
+            )),
+            "a tab carries its runtime fields: {initial}"
+        );
+        assert!(!initial.contains(other), "{initial}");
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
