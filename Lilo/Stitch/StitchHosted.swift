@@ -55,15 +55,18 @@ private let logger = Logger(liloCategory: "stitch")
     private(set) var cookieReads = 0
     private(set) var readingCookies = false
     private var cookiesChangedWhileRead = false
-    /// The first copy is asked of Stitch, and its end came.
-    private var firstCopyAsked = false
-    private var copiedCookies = false
+    /// The persistent cookies Stitch read from its disk before WebKit's first read, which tells whether WebKit's own
+    /// store kept them; nil once it did.
+    private var loadedBeforeRead: Set<MirroredCookie.Key>? = []
+    /// Every cookie Stitch read from its disk was told.
+    private var stitchLoaded = false
     /// The mirror's writes into WebKit not done yet.
     private var pendingWebKitWrites = 0
-    /// What waits for WebKit to hold Stitch's cookies, those read from its disk included; nil once it does.
+    /// What waits for WebKit to hold the session cookies Stitch restored; nil once it does.
     private var webKitCookieWaiters: [() -> Void]?
-    /// The first copy's import, whose end comes after every cookie Stitch loaded from disk was told.
-    private static let firstCopyTag = UInt64.max
+    /// An empty import made with the session: like every cookie call it waits for Stitch's disk read, so its end
+    /// comes after every cookie loaded was told.
+    private static let loadedTag = UInt64.max
     /// Whether the session's own settings, policies and filters are set: a session opened for its cookies alone has none.
     var isConfigured = false
     private static var sessions: [String: Weak] = [:]
@@ -261,6 +264,7 @@ private let logger = Logger(liloCategory: "stitch")
         let observer = CookieObserver { [weak self] in self?.readWebKitCookies() }
         cookies.add(observer)
         cookieObserver = observer
+        importIntoStitch([], tag: Self.loadedTag)
         readWebKitCookies()
     }
 
@@ -296,8 +300,9 @@ private let logger = Logger(liloCategory: "stitch")
     /// A tagged call ended: an extension's load, the first cookie copy, or the profile's build (tag 0).
     private func done(_ event: StitchEvent) {
         let failed = unsafe event.error.domain != UInt32(STITCH_ERROR_DOMAIN_NONE)
-        if unsafe event.id == Self.firstCopyTag {
-            copiedCookies = true
+        if unsafe event.id == Self.loadedTag {
+            StartupMetrics.markOnce("stitchCookiesLoaded")
+            stitchLoaded = true
             return webKitCookiesMaybeIn()
         }
         guard let id = unsafe extensionLoads.removeValue(forKey: event.id) else {
@@ -341,15 +346,16 @@ private let logger = Logger(liloCategory: "stitch")
         waiters.forEach { $0() }
     }
 
-    /// Runs `body` once WebKit holds the session's cookies, those Stitch read from its disk included: at once for a
-    /// session that mirrors none.
+    /// Runs `body` once WebKit holds the session cookies Stitch restored, which WebKit's own store lacks at launch: at
+    /// once for a session that mirrors none.
     func whenWebKitHasCookies(_ body: @escaping () -> Void) {
         if webKitCookieWaiters != nil { webKitCookieWaiters?.append(body) } else { body() }
     }
 
     private func webKitCookiesMaybeIn() {
-        guard copiedCookies, pendingWebKitWrites == 0, let waiters = webKitCookieWaiters else { return }
+        guard stitchLoaded, pendingWebKitWrites == 0, let waiters = webKitCookieWaiters else { return }
         webKitCookieWaiters = nil
+        StartupMetrics.markOnce("webKitHasStitchCookies")
         waiters.forEach { $0() }
     }
 
@@ -381,12 +387,21 @@ private let logger = Logger(liloCategory: "stitch")
             cookiesChangedWhileRead = false
             return readWebKitCookies()
         }
-        mirroredCookies = read.current
-        let first = !firstCopyAsked
-        // The first copy is imported even when empty: its end tells that Stitch's own cookies all came.
-        if !read.changes.isEmpty || first { importIntoStitch(read.changes, tag: first ? Self.firstCopyTag : 0) }
+        var (current, changes) = read
+        let first = loadedBeforeRead != nil
+        if let loaded = loadedBeforeRead {
+            // Stitch's copy of a cookie it read from its disk wins: it goes to WebKit unless WebKit holds it as is.
+            loadedBeforeRead = nil
+            changes.removeAll { loaded.contains($0.key) }
+            for key in loaded {
+                guard let cookie = mirroredCookies[key], current[key] != cookie else { continue }
+                current[key] = cookie
+                writeIntoWebKit(cookie)
+            }
+        }
+        mirroredCookies = current
+        if !changes.isEmpty { importIntoStitch(changes) }
         if first {
-            firstCopyAsked = true
             StartupMetrics.markOnce("stitchCookiesImported")
             // The engine takes its calls in order: a page made from now on finds the cookies in.
             release()
@@ -420,19 +435,30 @@ private let logger = Logger(liloCategory: "stitch")
         guard let cookieStore else { return }
         let cookie = unsafe MirroredCookie(event.cookie)
         let change = unsafe event.cookie_change
-        if change == UInt32(STITCH_COOKIE_CHANGE_SET) || change == UInt32(STITCH_COOKIE_CHANGE_LOADED) {
-            guard mirroredCookies[cookie.key] != cookie, let http = cookie.httpCookie else { return }
+        if change == UInt32(STITCH_COOKIE_CHANGE_LOADED), cookie.expiry != 0, loadedBeforeRead != nil {
+            // WebKit's own store keeps persistent cookies: the first read compares them, with no write before it.
             mirroredCookies[cookie.key] = cookie
-            cookieWrites.webKit += 1
-            pendingWebKitWrites += 1
-            cookieStore.setCookie(http) { [weak self] in self?.webKitWriteDone() }
+            loadedBeforeRead?.insert(cookie.key)
+        } else if change == UInt32(STITCH_COOKIE_CHANGE_SET) || change == UInt32(STITCH_COOKIE_CHANGE_LOADED) {
+            guard mirroredCookies[cookie.key] != cookie else { return }
+            mirroredCookies[cookie.key] = cookie
+            loadedBeforeRead?.remove(cookie.key)
+            writeIntoWebKit(cookie)
         } else {
             guard let gone = mirroredCookies[cookie.key]?.httpCookie else { return }
             mirroredCookies[cookie.key] = nil
+            loadedBeforeRead?.remove(cookie.key)
             cookieWrites.webKit += 1
             pendingWebKitWrites += 1
             cookieStore.delete(gone) { [weak self] in self?.webKitWriteDone() }
         }
+    }
+
+    private func writeIntoWebKit(_ cookie: MirroredCookie) {
+        guard let cookieStore, let http = cookie.httpCookie else { return }
+        cookieWrites.webKit += 1
+        pendingWebKitWrites += 1
+        cookieStore.setCookie(http) { [weak self] in self?.webKitWriteDone() }
     }
 
     private func webKitWriteDone() {

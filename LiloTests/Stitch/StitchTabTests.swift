@@ -1315,6 +1315,9 @@ final class StitchTabTests: XCTestCase {
         }
         tabs.forget(id)
         await quit(dataStore)
+        // A persistent cookie WebKit's store lost comes back from Stitch's.
+        let store = dataStore.backingStore.httpCookieStore
+        for cookie in await store.allCookies() where cookie.name == "kept" { await store.deleteCookie(cookie) }
 
         let next = try stitchTabs(in: folder)
         let nextId = UUID()

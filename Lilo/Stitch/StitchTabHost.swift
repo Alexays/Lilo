@@ -106,9 +106,10 @@ final class StitchTabHost {
         }
         guard dataStore.identifier.hasPrefix("persistent:"), !appSupportDirectory.isEmpty, settingsStore?.emptyWindowOnLaunch != true,
               FileManager.default.fileExists(atPath: URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
-                .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch").path),
-              let session = try? session(of: dataStore)
+                .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch").path)
         else { return load() }
+        StartupMetrics.markOnce("stitchCookieSessionStart")
+        guard let session = try? session(of: dataStore) else { return load() }
         session.whenWebKitHasCookies(load)
     }
 
