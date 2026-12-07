@@ -957,7 +957,6 @@ final class BrowserStateStore {
     }
 }
 
-
 extension BrowserStateStore {
     /// The engine of a tab created in a space no window shows; a window showing the space takes it over.
     func storeHiddenEngine(_ engine: WKWebViewTab, tabId: UUID, spaceId: UUID) {

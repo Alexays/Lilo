@@ -126,7 +126,8 @@ struct ClosedEntry {
         let context = unsafe Unmanaged.passUnretained(changes).toOpaque()
         let opened = unsafe path.withUTF8 { path in
             unsafe lilo_core_open(path.baseAddress, path.count, { context, json, length in
-                let changes = unsafe Unmanaged<Changes>.fromOpaque(context!).takeUnretainedValue()
+                guard let context = unsafe context else { return }
+                let changes = unsafe Unmanaged<Changes>.fromOpaque(context).takeUnretainedValue()
                 guard let handler = changes.handler, let json = unsafe json else { return }
                 unsafe handler(Data(bytes: json, count: length))
             }, context, &code)
@@ -415,7 +416,7 @@ struct ClosedEntry {
     static func sidebarPatch(_ change: Data) -> (window: Int, patch: Data)? {
         guard change.starts(with: sidebarPrefix),
               let comma = change[change.startIndex.advanced(by: sidebarPrefix.count)...].firstIndex(of: UInt8(ascii: ",")),
-              let window = Int(String(decoding: change[change.startIndex.advanced(by: sidebarPrefix.count)..<comma], as: UTF8.self))
+              let window = String(bytes: change[change.startIndex.advanced(by: sidebarPrefix.count)..<comma], encoding: .utf8).flatMap({ Int($0) })
         else { return nil }
         return (window, Data("{".utf8) + change[comma.advanced(by: 1)...])
     }

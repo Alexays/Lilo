@@ -205,7 +205,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     func received(_ message: String) {
         if message.hasPrefix("{\"id\":") {
             // The id only, read off the front: a reply such as a whole document's runs to megabytes, too long to parse here.
-            let id = Int(String(decoding: message.utf8.dropFirst(6).prefix { $0 >= 0x30 && $0 <= 0x39 }, as: UTF8.self))
+            let id = String(bytes: message.utf8.dropFirst(6).prefix { $0 >= 0x30 && $0 <= 0x39 }, encoding: .utf8).flatMap { Int($0) }
             if id == Self.ownCall {
                 // The element Inspect Element pressed, which the front end then shows as Chrome's does.
                 let reply = (try? JSONSerialization.jsonObject(with: Data(message.utf8))) as? [String: Any]

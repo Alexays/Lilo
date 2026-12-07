@@ -77,7 +77,7 @@ final class ProfileContext {
             }
             if change.starts(with: savedChange) {
                 let saved = change.starts(with: Data(#"{"saved":true"#.utf8))
-                if !saved { savedLogger.error("stores not saved: \(String(decoding: change, as: UTF8.self), privacy: .public)") }
+                if !saved { savedLogger.error("stores not saved: \(String(bytes: change, encoding: .utf8) ?? "", privacy: .public)") }
                 // In order: a failure and the recovery after it.
                 DispatchQueue.main.async { NotificationCenter.default.post(name: .storesSaved, object: saved) }
                 return

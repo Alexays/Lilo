@@ -21,7 +21,9 @@ final class WindowRegistry {
         guard !windows.contains(where: { $0 === window }) else { return }
         if window.coreWindowNumber == 0 || windows.contains(where: { $0.coreWindowNumber == window.coreWindowNumber }) {
             let taken = Set(windows.map(\.coreWindowNumber))
-            window.coreWindowNumber = (1...).first { !taken.contains($0) }!
+            var number = 1
+            while taken.contains(number) { number += 1 }
+            window.coreWindowNumber = number
         }
         windows.append(window)
     }

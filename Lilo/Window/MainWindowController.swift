@@ -517,7 +517,8 @@ final class MainWindowController: NSWindowController {
         var fields = ""
         if action == "commitSidebarDrop" {
             // A drop on a tab groups the two in a new folder, named in the user's language.
-            let name = String(decoding: (try? JSONSerialization.data(withJSONObject: "New Folder".localized, options: .fragmentsAllowed)) ?? Data(), as: UTF8.self)
+            let name = (try? JSONSerialization.data(withJSONObject: "New Folder".localized, options: .fragmentsAllowed))
+                .flatMap { String(bytes: $0, encoding: .utf8) } ?? ""
             fields = #""newFolder":{"id":"\#(UUID().uuidString)","name":\#(name)},"#
             syncActiveBrowserState()
         }
