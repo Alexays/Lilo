@@ -1,0 +1,3 @@
+kind: Added
+body: 'Responsive Design Mode: the Develop menu and ⌥⌘R show a page at a chosen viewport size, scaled to fit the window, with device presets, a pixel-ratio override and an optional mobile user agent, in a toolbar above the page'
+time: 2026-12-06T13:50:10.880973-08:00

@@ -297,6 +297,14 @@ final class TabModalDialogView: NSView {
 /// A tab's web view. While a tab-modal dialog covers the page, the page takes no keyboard, and the dialog stands in
 /// for it with VoiceOver, to which WebKit hands only the page's own element.
 final class PageWebView: WKWebView {
+    /// A responsive preview scales with the room it has, which no autoresizing mask can do.
+    var onSuperviewResize: (() -> Void)?
+
+    override func resize(withOldSuperviewSize oldSize: NSSize) {
+        guard let onSuperviewResize else { return super.resize(withOldSuperviewSize: oldSize) }
+        onSuperviewResize()
+    }
+
     private var modalDialog: TabModalDialogView? {
         subviews.last { $0 is TabModalDialogView } as? TabModalDialogView
     }

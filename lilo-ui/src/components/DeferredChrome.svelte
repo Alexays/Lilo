@@ -30,6 +30,10 @@
   import { on } from "../lib/bridge";
   import type { BridgeSplitPaneFrame } from "../lib/bridge/protocol";
   import { isAskBarOpen } from "../stores/conversations.svelte";
+  import { getResponsiveMode, initResponsiveModeStore } from "../stores/responsiveMode.svelte";
+
+  // Here rather than in stores/init.ts, out of the first frame: the mode only starts from a menu or a shortcut.
+  initResponsiveModeStore();
 
   // Latched on first open: the chunk loads once, then the component stays mounted so its own
   // open gate keeps close animations and later opens intact.
@@ -105,6 +109,11 @@
 <NoticeCapsule />
 <UndoToast />
 <FindBar />
+{#if getResponsiveMode().active}
+  {#await import("./page/DeviceToolbar.svelte") then toolbar}
+    <toolbar.default />
+  {/await}
+{/if}
 <HoverLinkBar />
 <TabSharePicker />
 <ShareStatus />

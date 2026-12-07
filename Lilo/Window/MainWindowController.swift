@@ -274,6 +274,8 @@ final class MainWindowController: NSWindowController {
     private var activationAnnouncedByCommand: UUID?
     /// Tabs currently showing reader mode; toggling reloads the page to exit.
     var readerModeTabs: Set<UUID> = []
+    /// The responsive preview the chrome shows, so a tab switch that keeps it sends nothing.
+    var sentResponsiveMode: ResponsiveMode?
     lazy var pageTranslator = PageTranslator()
     lazy var splitPanes = SplitPanesController(controller: self)
     /// Last observed Command-key state, used to push hover-pill "open in background" hints.
@@ -788,6 +790,7 @@ extension MainWindowController: TabManager.Delegate {
             sidePanel.activeTabDidChange()
             // Focusing a split pane shows no new view: the bar follows the active tab here.
             syncPageBar()
+            sendResponsiveMode()
             if let changesPeek, changesPeek.tabId != id { dismissChangesPeek() }
         }
         let announcedByCommand = activationAnnouncedByCommand == id

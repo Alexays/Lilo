@@ -2540,7 +2540,9 @@
 		"Hide Pages": "隱藏頁面",
 		"Close Conversation": "關閉對話",
 		"Pasted image": "貼上的圖片",
-		"Copied Lilo's entry": "已拷貝 Lilo 的項目"
+		"Copied Lilo's entry": "已拷貝 Lilo 的項目",
+		"Enter Responsive Design Mode": "進入響應式設計模式",
+		"Exit Responsive Design Mode": "退出響應式設計模式"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3020,5 +3022,17 @@
 				}
 			}
 		}
+	},
+	"responsiveDesign": {
+		"title": "響應式設計模式",
+		"preset": "裝置預設",
+		"customSize": "自訂尺寸",
+		"width": "寬度（點）",
+		"height": "高度（點）",
+		"rotate": "旋轉視窗",
+		"pixelRatio": "像素比",
+		"dprDefault": "自動",
+		"mobileUserAgent": "行動版 User-Agent",
+		"close": "結束響應式設計模式"
 	}
 }
