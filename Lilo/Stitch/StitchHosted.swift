@@ -80,7 +80,7 @@ private let logger = Logger(liloCategory: "stitch")
 
     /// The key sealing the profiles' Stitch cookies, made once and kept in the keychain as Chrome keeps its Safe Storage
     /// key. When the keychain cannot give or keep it, a key for this run alone: those cookies do not outlive the app.
-    private static let cookieKey: [UInt8] = {
+    nonisolated static let cookieKey: [UInt8] = {
         var key = [UInt8](repeating: 0, count: 32)
         _ = unsafe SecRandomCopyBytes(kSecRandomDefault, key.count, &key)
         // Each test build is signed anew, so the keychain would ask for the login password on every run.
@@ -120,7 +120,7 @@ private let logger = Logger(liloCategory: "stitch")
     }
 
     /// Whether this build can run Stitch tabs: the helper is beside the app.
-    static var isAvailable: Bool { FileManager.default.isExecutableFile(atPath: programPath("Lilo Web Content")) }
+    static let isAvailable = FileManager.default.isExecutableFile(atPath: programPath("Lilo Web Content"))
 
     /// Where the engine links its programs: Rust's temporary directory, which is TMPDIR's.
     nonisolated static let programLinks = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"] ?? "/tmp")
@@ -197,6 +197,12 @@ private let logger = Logger(liloCategory: "stitch")
             logger.error("stitch engine create: \(error, privacy: .public)")
             return nil
         }
+        return engine
+    }()
+
+    /// The user's system settings, which only pages read: set with the first page, kept in step until quit.
+    fileprivate static let environment: Void = {
+        guard let engine else { return }
         let notices = [
             (NotificationCenter.default, Notification.Name.NSProcessInfoPowerStateDidChange),
             (NotificationCenter.default, .NSSystemTimeZoneDidChange),
@@ -208,7 +214,6 @@ private let logger = Logger(liloCategory: "stitch")
         }
         appearanceObservation = NSApp?.observe(\.effectiveAppearance) { _, _ in MainActor.assumeIsolated { setEnvironment(engine) } }
         setEnvironment(engine)
-        return engine
     }()
 
     private static var appearanceObservation: NSKeyValueObservation?
@@ -251,6 +256,8 @@ private let logger = Logger(liloCategory: "stitch")
     private init(identifier: String, directory: URL?, restoreSessionCookies: Bool, cookies: WKHTTPCookieStore?) throws {
         self.identifier = identifier
         cookieStore = cookies
+        // The key is read off the main thread while the engine is made on it.
+        if directory != nil { Task.detached(priority: .userInitiated) { _ = Self.cookieKey } }
         guard Self.isAvailable, let engine = Self.engine else {
             throw StitchError(status: .unsupported, message: "no Stitch engine in this build")
         }
@@ -902,6 +909,7 @@ struct StitchExtensionLoad: Equatable {
     ) throws {
         self.session = session
         let state = StitchViewState(width: Float(width), height: Float(height), scale: Float(scale), visibility: visibility, requests: .permission)
+        StitchSessionRef.environment
         try super.init(profile: session, url: url, opener: request, state: state)
         session.add(self)
     }
