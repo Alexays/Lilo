@@ -194,22 +194,23 @@ private let logger = Logger(liloCategory: "stitch")
     /// The sessions that have pages now.
     static var live: [StitchSessionRef] { sessions.values.compactMap(\.session) }
 
-    /// The session of the store `identifier`: on disk under `directory` for a persistent store, nil for a private one.
-    static func shared(identifier: String, directory: URL?) throws -> StitchSessionRef {
+    /// The session of the store `identifier`: on disk under `directory` for a persistent store, nil for a private one. One
+    /// made now keeps the session cookies of the last when `restoreSessionCookies`, as Chrome's "Continue where you left off".
+    static func shared(identifier: String, directory: URL?, restoreSessionCookies: Bool = false) throws -> StitchSessionRef {
         if let session = sessions[identifier]?.session { return session }
-        let session = try StitchSessionRef(identifier: identifier, directory: directory)
+        let session = try StitchSessionRef(identifier: identifier, directory: directory, restoreSessionCookies: restoreSessionCookies)
         sessions[identifier] = Weak(session: session)
         return session
     }
 
-    private init(identifier: String, directory: URL?) throws {
+    private init(identifier: String, directory: URL?, restoreSessionCookies: Bool) throws {
         self.identifier = identifier
         guard Self.isAvailable, let engine = Self.engine else {
             throw StitchError(status: .unsupported, message: "no Stitch engine in this build")
         }
-        try super.init(
-            engine: engine, directory: directory?.path ?? "", options: [.remote, .askCredentials, .extensionHost],
-            cookieKey: directory == nil ? [] : Self.cookieKey)
+        var options: Options = [.remote, .askCredentials, .extensionHost]
+        if restoreSessionCookies { options.insert(.restoreSessionCookies) }
+        try super.init(engine: engine, directory: directory?.path ?? "", options: options, cookieKey: directory == nil ? [] : Self.cookieKey)
     }
 
     isolated deinit { extensionObservers.forEach(NotificationCenter.default.removeObserver) }

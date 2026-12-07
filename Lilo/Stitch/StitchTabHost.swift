@@ -75,7 +75,10 @@ final class StitchTabHost {
             : nil
         let isNew = !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }
         if isNew { StartupMetrics.markOnce("stitchSessionStart") }
-        guard let session = try? StitchSessionRef.shared(identifier: dataStore.identifier, directory: directory) else { return nil }
+        // Its session cookies come back as the tabs do: unless a launch opens on no tab.
+        let restores = settingsStore?.emptyWindowOnLaunch != true
+        guard let session = try? StitchSessionRef.shared(identifier: dataStore.identifier, directory: directory, restoreSessionCookies: restores)
+        else { return nil }
         if isNew {
             StartupMetrics.markOnce("stitchSessionCreated")
             // WebKit reads its cookies in its network process while the filter lists are read. A persistent profile

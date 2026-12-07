@@ -57,6 +57,8 @@ final class StitchTabTests: XCTestCase {
                 "<title>Scripted</title><script>document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: '/red.png'}))</script>"
             } else if path == "/cookie" {
                 "<script>document.title = document.cookie || 'none'; document.cookie = 'kept=1; max-age=3600'</script>"
+            } else if path == "/session-cookie" {
+                "<script>document.title = document.cookie || 'none'; document.cookie = 'session=1'</script>"
             } else if path == "/compose" {
                 "<title>Compose</title><input id=field><script>field.focus(); field.oninput = () => document.title = 'marked ' + field.value"
                     + "; field.addEventListener('compositionend', () => document.title = 'value ' + field.value)</script>"
@@ -1191,6 +1193,31 @@ final class StitchTabTests: XCTestCase {
                 view.load(url("/cookie"))
                 let read = await pollUntil { view.page?.title == expected }
                 XCTAssertTrue(read, "the launch reads \(expected), got \(String(describing: view.page?.title))")
+                view.close()
+            }
+            tabs.forget(id)
+            let ended = await pollUntil { !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier } }
+            XCTAssertTrue(ended, "the session ends with its last tab")
+        }
+    }
+
+    func testAProfilesSessionCookiesComeBackOnlyWithItsSession() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-session-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let settings = try XCTUnwrap(browserContext.context.settingsStore)
+        let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "persistent:\(UUID().uuidString)")
+        // Each pass is a launch, restoring its session or opening on no tab: a new host makes the profile's session.
+        for (emptyWindow, expected) in [(false, "none"), (false, "session=1"), (true, "none")] {
+            settings.set("emptyWindowOnLaunch", value: emptyWindow ? "true" : "false")
+            let tabs = StitchTabHost()
+            tabs.settingsStore = settings
+            tabs.appSupportDirectory = folder.path
+            let id = UUID()
+            do {
+                let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
+                view.load(url("/session-cookie"))
+                let read = await pollUntil { view.page?.title == expected }
+                XCTAssertTrue(read, "a launch \(emptyWindow ? "on no tab" : "restoring") reads \(expected), got \(String(describing: view.page?.title))")
                 view.close()
             }
             tabs.forget(id)
