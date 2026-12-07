@@ -1,6 +1,7 @@
 //! A profile's stores behind one entry point: a `{"action","payload"}` JSON message in, a JSON reply out, read in place
 //! with no copy of its strings. Each action that changes a store also tells the change callback, after the lock.
 
+pub mod app;
 mod bookmarks;
 mod favicons;
 mod sidebar;

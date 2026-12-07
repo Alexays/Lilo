@@ -363,6 +363,47 @@ pub(super) fn state(
     space: Id,
     extra: &[(&str, &str)],
 ) {
+    out.extend_from_slice(b"{\"event\":\"browserStateChanged\",\"changedSpaceId\":");
+    write_id(out, space);
+    for (key, value) in extra {
+        string_field(out, key, value);
+    }
+    out.extend_from_slice(b",\"states\":[{\"spaceId\":");
+    write_id(out, space);
+    out.push(b',');
+    let sites = fields(out, tabs, window, space);
+    out.extend_from_slice(b"}]");
+    favicons_of(
+        out,
+        favicons,
+        window,
+        partition(tabs, space).as_deref(),
+        &sites,
+    );
+    out.push(b'}');
+}
+
+/// `space`'s sidebar as the chrome's initial state holds it, its fields with no braces around: `"activeTabId",
+/// "tabs", "folders", "treeItems"` and the `"favicons"` `window` lacks.
+pub(super) fn initial_state(
+    out: &mut Vec<u8>,
+    tabs: &Tabs,
+    favicons: &mut Favicons,
+    window: u64,
+    space: Id,
+) {
+    let sites = fields(out, tabs, window, space);
+    favicons_of(
+        out,
+        favicons,
+        window,
+        partition(tabs, space).as_deref(),
+        &sites,
+    );
+}
+
+/// `"activeTabId", "tabs", "folders", "treeItems"` of `space` as `window` shows it; returns the sites of its tabs.
+fn fields(out: &mut Vec<u8>, tabs: &Tabs, window: u64, space: Id) -> Vec<String> {
     let mut tab_list = Vec::new();
     let mut folders = Vec::new();
     let mut items = Vec::new();
@@ -377,14 +418,7 @@ pub(super) fn state(
             Kind::Folder(_) => folders.push(id),
         }
     });
-    out.extend_from_slice(b"{\"event\":\"browserStateChanged\",\"changedSpaceId\":");
-    write_id(out, space);
-    for (key, value) in extra {
-        string_field(out, key, value);
-    }
-    out.extend_from_slice(b",\"states\":[{\"spaceId\":");
-    write_id(out, space);
-    out.extend_from_slice(b",\"activeTabId\":");
+    out.extend_from_slice(b"\"activeTabId\":");
     match tabs.active(window, space) {
         Some(id) => write_id(out, id),
         None => out.extend_from_slice(b"\"\""),
@@ -416,15 +450,8 @@ pub(super) fn state(
         }
         tree_item(out, id, tabs.node(id).expect("walked"), index);
     }
-    out.extend_from_slice(b"]}]");
-    favicons_of(
-        out,
-        favicons,
-        window,
-        partition(tabs, space).as_deref(),
-        &sites,
-    );
-    out.push(b'}');
+    out.push(b']');
+    sites
 }
 
 /// What `changes` did to `space` as `window` sees it: `{"window":N,"event":"browserStatePatch",...}`, or nothing

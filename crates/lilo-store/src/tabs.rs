@@ -15,7 +15,7 @@
 //! index, name, color, flags (u8), layout. `PLACE`: id, space, parent, section, index. `SET`: id, tag, string. `VIEWED`:
 //! id, time. `REMOVE` and `SPACE_REMOVE`: id. `ACTIVATE`: window (u64), space, tab (optional), time. `HISTORY`: space,
 //! count (u32), ids. `CLOSED`: entry id (u64), time, count (u32), each tab's id, space, parent, section, index and fields.
-//! `CLOSED_WINDOW`: entry id, time, space, tab (optional). `CLOSED_TAKE`: entry id. `ARCHIVE`: id, space, time, index (u32, `NONE32` for none), fields. `ARCHIVE_TAKE`: id.
+//! `CLOSED_WINDOW`: entry id, time, space, tab (optional). `WINDOW_FORGET`: window (u64). `CLOSED_TAKE`: entry id. `ARCHIVE`: id, space, time, index (u32, `NONE32` for none), fields. `ARCHIVE_TAKE`: id.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
@@ -48,6 +48,7 @@ const CLOSED_TAKE: u8 = 12;
 const ARCHIVE: u8 = 13;
 const ARCHIVE_TAKE: u8 = 14;
 const CLOSED_WINDOW: u8 = 15;
+const WINDOW_FORGET: u8 = 16;
 const NONE32: u32 = u32::MAX;
 const NO_TIME: i64 = i64::MIN;
 /// A log under this many bytes never compacts: a few hundred changes cost less appended than rewritten.
@@ -972,6 +973,10 @@ impl Tabs {
                     tabs,
                     window: None,
                 });
+            }
+            WINDOW_FORGET => {
+                let window = reader.u64()?;
+                self.active.retain(|&(id, _), _| id != window);
             }
             CLOSED_WINDOW => {
                 let id = reader.u64()?;
@@ -2224,8 +2229,12 @@ impl Tabs {
     }
 
     /// Records the window closing on the space it shows, with its active tab: reopening it shows them again.
-    pub fn close_window(&mut self, window: u64, now: i64) {
-        if let Some(space) = self.shown.remove(&window) {
+    /// The window closes and its active tabs go, a later window of its number starting from each space's history; the
+    /// recently closed keeps the space it showed and its active tab when `recent`.
+    pub fn close_window(&mut self, window: u64, recent: bool, now: i64) {
+        if let Some(space) = self.shown.remove(&window)
+            && recent
+        {
             let tab = self.active(window, space);
             self.push_bounded(Closed {
                 id: self.next_closed,
@@ -2233,6 +2242,12 @@ impl Tabs {
                 tabs: Vec::new(),
                 window: Some((space, tab)),
             });
+        }
+        let before = self.active.len();
+        self.active.retain(|&(id, _), _| id != window);
+        if self.active.len() != before {
+            self.records.push(WINDOW_FORGET);
+            self.records.extend_from_slice(&window.to_le_bytes());
         }
     }
 
@@ -3730,6 +3745,37 @@ mod tests {
     }
 
     #[test]
+    fn two_windows_on_one_space_keep_their_own_active_tab_until_one_closes() {
+        let dir = temp_dir("window-actives");
+        let mut tabs = open(&dir);
+        for id in 10..13 {
+            create(&mut tabs, SPACE, id, Section::Unpinned);
+        }
+        tabs.activate(1, SPACE, 10, 2).unwrap();
+        tabs.activate(2, SPACE, 11, 3).unwrap();
+        tabs.finish(1).unwrap();
+        drop(tabs);
+
+        let mut tabs = Tabs::open(&dir, 9).unwrap();
+        assert_eq!(tabs.active(1, SPACE), Some(10));
+        assert_eq!(tabs.active(2, SPACE), Some(11));
+        tabs.activate(1, SPACE, 12, 4).unwrap();
+        tabs.close_window(2, false, 5);
+        tabs.finish(1).unwrap();
+        assert_eq!(tabs.recently_closed().count(), 0);
+        drop(tabs);
+
+        let tabs = Tabs::open(&dir, 9).unwrap();
+        assert_eq!(tabs.active(1, SPACE), Some(12));
+        assert_eq!(
+            tabs.active(2, SPACE),
+            Some(12),
+            "a closed window's number starts from the space's history"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_closed_window_and_a_removed_placeholder_reopen_after_a_restart() {
         let dir = temp_dir("closed-window");
         let mut tabs = open(&dir);
@@ -3739,7 +3785,7 @@ mod tests {
         create(&mut tabs, SPACE, 20, Section::Pinned);
         tabs.activate(WINDOW, SPACE, 11, 2).unwrap();
         tabs.show(WINDOW, Some(SPACE));
-        tabs.close_window(WINDOW, 3);
+        tabs.close_window(WINDOW, true, 3);
         tabs.close(20, true, &[], 4).unwrap();
         tabs.set_pinned(20, false, 5).unwrap();
         tabs.close(12, true, &[(Field::GitBranch, Some("main"))], 6)

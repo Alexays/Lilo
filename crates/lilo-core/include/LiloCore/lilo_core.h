@@ -50,7 +50,16 @@ void lilo_core_close(LiloCore *core);
 /* Runs the {"action","payload"} JSON message, from any thread, and sets *reply: empty when there is none, {"error"}
  * when it failed. A History page's reply carries, after a NUL, a "site\turl\n" line per row for its favicons. */
 void lilo_core_handle(const LiloCore *core, const uint8_t *message, size_t length, LiloBytes *reply);
-/* Frees a reply of lilo_core_handle. */
+/* Frees a reply of lilo_core_handle or lilo_app_handle. */
 void lilo_core_free(LiloBytes bytes);
+
+typedef struct LiloApp LiloApp;
+
+/* The app's windows and spaces index kept in the directory `dir`, or NULL with *error set. */
+LiloApp *lilo_app_open(const uint8_t *dir, size_t dir_len, int *error);
+/* Waits for its log, then frees `app`. */
+void lilo_app_close(LiloApp *app);
+/* Runs the {"action","payload"} JSON message, from any thread, and sets *reply as lilo_core_handle does. */
+void lilo_app_handle(const LiloApp *app, const uint8_t *message, size_t length, LiloBytes *reply);
 
 #endif

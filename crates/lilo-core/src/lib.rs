@@ -314,10 +314,73 @@ pub unsafe extern "C" fn lilo_core_handle(
     }
 }
 
-/// Frees a reply of lilo_core_handle.
+#[derive(Debug)]
+pub struct LiloApp(handler::app::AppCore);
+
+/// Opens the app's windows and spaces index kept in the directory `dir` (path bytes), or null with `*error` set to the
+/// errno.
 ///
 /// # Safety
-/// `bytes` is a reply of lilo_core_handle, not freed yet.
+/// `dir` names `dir_len` readable bytes and `error` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_app_open(
+    dir: *const u8,
+    dir_len: usize,
+    error: *mut c_int,
+) -> *mut LiloApp {
+    // SAFETY: the caller's contract.
+    let dir = Path::new(OsStr::from_bytes(unsafe { bytes(dir, dir_len) }));
+    match handler::app::AppCore::open(dir) {
+        Ok(app) => Box::into_raw(Box::new(LiloApp(app))),
+        Err(failure) => {
+            // SAFETY: the caller's contract.
+            unsafe { error.write(failure.raw_os_error().unwrap_or(0)) };
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Waits for its log, then frees `app`.
+///
+/// # Safety
+/// `app` comes from lilo_app_open, is not closed, and no call on it runs or follows.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_app_close(app: *mut LiloApp) {
+    // SAFETY: the caller's contract.
+    drop(unsafe { Box::from_raw(app) });
+}
+
+/// Runs a message as lilo_core_handle does, on the app's store.
+///
+/// # Safety
+/// `app` comes from lilo_app_open and is not closed; `message` names `length` readable bytes and `reply` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_app_handle(
+    app: *const LiloApp,
+    message: *const u8,
+    length: usize,
+    reply: *mut LiloBytes,
+) {
+    // SAFETY: the caller's contract.
+    let app = unsafe { &(*app).0 };
+    // SAFETY: the caller's contract.
+    let out = Box::into_raw(
+        app.handle(unsafe { bytes(message, length) })
+            .into_boxed_slice(),
+    );
+    // SAFETY: the caller's contract.
+    unsafe {
+        reply.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
+}
+
+/// Frees a reply of lilo_core_handle or lilo_app_handle.
+///
+/// # Safety
+/// `bytes` is a reply of lilo_core_handle or lilo_app_handle, not freed yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_core_free(bytes: LiloBytes) {
     // SAFETY: the caller's contract: a boxed slice of that length.

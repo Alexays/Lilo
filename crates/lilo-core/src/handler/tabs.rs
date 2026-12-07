@@ -616,6 +616,7 @@ pub(super) fn run(
             | "tabs.space"
             | "tabs.subtree"
             | "tabs.state"
+            | "tabs.initialState"
             | "tabs.get"
             | "tabs.protectingFolder"
             | "tabs.engines"
@@ -762,9 +763,14 @@ fn act(
             window(payload).ok_or_else(|| error("missing window"))?,
             id_of(payload, "space"),
         ),
-        // The window closes: the recently closed keeps the space it showed and its active tab.
+        // The window closes and its active tabs go; the recently closed keeps the space it showed and its active tab
+        // unless `recent` is false.
         "windows.close" => {
-            tabs.close_window(window(payload).ok_or_else(|| error("missing window"))?, now);
+            tabs.close_window(
+                window(payload).ok_or_else(|| error("missing window"))?,
+                payload.get("recent").is_none_or(Value::truthy),
+                now,
+            );
         }
         // The space's whole sidebar as the window shows it, the `browserStateChanged` event; `transitionId` and
         // `profileId` go in as given.
@@ -785,6 +791,14 @@ fn act(
                 space,
                 &extra,
             );
+        }
+        // The sidebar fields of the chrome's initial state, as `tabs.state` writes them, with no braces around.
+        "tabs.initialState" => {
+            let space = required(payload, "space")?;
+            if tabs.space(space).is_none() {
+                return Err(error(lilo_store::tabs::SPACE_NOT_FOUND));
+            }
+            super::sidebar::initial_state(out, tabs, favicons, window(payload).unwrap_or(0), space);
         }
         // The folder that hides `tab` (see `Tabs::protecting_folder`): its id and fields, or null.
         "tabs.protectingFolder" => match tabs.protecting_folder(tab_id()?) {
@@ -1877,6 +1891,17 @@ mod tests {
         assert!(
             !again.contains("favicons"),
             "an icon crosses once per window: {again}"
+        );
+        let initial = call(
+            &core,
+            "tabs.initialState",
+            &format!(r#"{{"window":8,"space":"{SPACE}"}}"#),
+        );
+        let inner = &state[state.find(r#""activeTabId""#).unwrap()..state.rfind("}]").unwrap()];
+        assert_eq!(
+            initial,
+            format!(r#"{inner},"favicons":{{"site1.example.com":"data:image/png;base64,QQ=="}}"#),
+            "the same fields, with the icons window 8 lacks"
         );
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
