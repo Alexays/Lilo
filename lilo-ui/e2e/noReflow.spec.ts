@@ -76,6 +76,8 @@ function extension(id: string, allowsPrivateAccess = false) {
 		hasPopup: true,
 		hasBackground: false,
 		hasContentScripts: false,
+		badgeText: "",
+		badgeColor: "",
 		allowsPrivateAccess,
 	};
 }
