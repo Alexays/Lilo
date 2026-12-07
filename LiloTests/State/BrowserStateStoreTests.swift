@@ -92,12 +92,15 @@ final class BrowserStateStoreTests: XCTestCase {
         try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: moving, activate: false))
         XCTAssertEqual(store.durableTab(for: staying.id)?.spaceId, space.id)
         XCTAssertEqual(store.owningSpaceId(forTab: moving.id), space.id)
+        let allTabIdsFullScan = { Set(store.cores().flatMap { $0.tabs(inSpace: nil) }.map(\.id)) }
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
 
         // Into the space the other window shows, of the other profile: the target adopts it before the source lets it go.
         try store.mutate(.moveTabToSpace(tabId: moving.id, sourceSpaceId: space.id, targetSpaceId: target.id, allowsPinnedTabs: true),
                          window: other.coreWindowNumber)
         XCTAssertEqual(store.durableTab(for: moving.id)?.spaceId, target.id)
         XCTAssertEqual(store.durableTab(for: moving.id)?.tab.title, "B")
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
         other.tabManager.activateTabRuntime(id: moving.id)
         XCTAssertEqual(other.tabManager.activeTabId, moving.id)
 
@@ -110,14 +113,17 @@ final class BrowserStateStoreTests: XCTestCase {
         XCTAssertNil(store.durableTab(for: staying.id))
         XCTAssertNil(store.owningSpaceId(forTab: staying.id))
         XCTAssertEqual(store.owningSpaceId(forTab: moving.id), space.id)
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
 
         // A context built again reads its core's tabs.
         try store.mutate(.moveTabToSpace(tabId: moving.id, sourceSpaceId: space.id, targetSpaceId: target.id, allowsPinnedTabs: true),
                          window: other.coreWindowNumber)
         context.profileContexts.removeContext(for: otherProfileId)
         XCTAssertNil(store.durableTab(for: moving.id))
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
         _ = try context.profileContexts.context(for: otherProfileId)
         XCTAssertEqual(store.durableTab(for: moving.id)?.spaceId, target.id)
+        XCTAssertEqual(store.allTabIds(), allTabIdsFullScan())
     }
 
     func testAFolderCommandBumpsTheSpaceStructureVersion() throws {

@@ -144,9 +144,7 @@ final class BrowserStateStore {
     }
 
     /// Every tab of every loaded profile.
-    func allTabIds() -> Set<UUID> {
-        Set(cores().flatMap { $0.tabs(inSpace: nil) }.map(\.id))
-    }
+    var allTabIds: () -> Set<UUID> = { [] }
 
     func storeSpace(id: UUID, snapshot: SpaceSnapshot) {
         spaces[id] = snapshot

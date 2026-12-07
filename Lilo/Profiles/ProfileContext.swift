@@ -122,7 +122,7 @@ final class ProfileContextCache {
 
     /// The profile whose lilo-core holds each tab, for the contexts built: read from each core when its context is built,
     /// then kept by what each core tells of the tabs it gains and loses. A tab missing here is in no built context.
-    private var tabProfiles: [UUID: UUID] = [:]
+    private(set) var tabProfiles: [UUID: UUID] = [:]
 
     /// The lilo-core holding tab `id`, or nil when no built context does.
     func core(forTab id: UUID) -> LiloCore? {

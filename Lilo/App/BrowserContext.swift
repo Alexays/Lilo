@@ -169,6 +169,7 @@ final class BrowserContext {
         }
         browserState.cores = { weakSelf?.profileContexts.allContexts.map(\.history) ?? [] }
         browserState.tabCore = { weakSelf?.profileContexts.core(forTab: $0) }
+        browserState.allTabIds = { weakSelf.map { Set($0.profileContexts.tabProfiles.keys) } ?? [] }
         engineFactory.profileContexts = profileContexts
         engineFactory.downloadManager = downloadManager
         installDownloadGapEventObservers()
