@@ -500,10 +500,9 @@
     if (!labelMeasurer) return { width: 0 };
     const root = getComputedStyle(document.documentElement);
     const base = Number.parseFloat(root.getPropertyValue("--font-size-sm"));
-    let width = 0;
     for (let size = base; size >= 10; size -= 1) {
       labelMeasurer.font = `${root.getPropertyValue("--font-weight-semibold")} ${size}px ${root.fontFamily}`;
-      width = Math.ceil(labelMeasurer.measureText(name).width);
+      const width = Math.ceil(labelMeasurer.measureText(name).width);
       if (width <= labelRoom) return { size: size === base ? undefined : size, width };
     }
     return { size: 10, width: labelRoom };
