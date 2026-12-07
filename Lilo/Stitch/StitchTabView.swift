@@ -625,6 +625,14 @@ final class StitchTabView: NSView {
 
     override func viewDidChangeEffectiveAppearance() { layer?.backgroundColor = NSColor.textBackgroundColor.cgColor }
 
+    /// Runs `body` once the page has a frame on screen: whether it will. A page that kept its last frame has one now; one
+    /// whose frame the system took tells nothing yet.
+    func afterNextFrame(_ body: @MainActor () -> Void) -> Bool {
+        guard let page, unsafe stitch_page_surface(page.handle.raw) != nil else { return false }
+        body()
+        return true
+    }
+
     /// Wakes the page before `chrome` shows it, so that it has laid out the moment the interface embeds it. Whether the
     /// page woke.
     func prepareEmbed(in chrome: ChromeView) -> Bool {

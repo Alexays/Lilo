@@ -817,6 +817,15 @@ final class WKWebViewTab: NSObject {
         webView.underPageBackgroundColor = color
     }
 
+    /// Runs `body` once the page has put a frame on screen after this call: whether it will, false when WebKit cannot tell.
+    func afterNextFrame(_ body: @escaping @MainActor () -> Void) -> Bool {
+        let selector = NSSelectorFromString("_doAfterNextPresentationUpdate:")
+        guard webView.responds(to: selector) else { return false }
+        typealias After = @convention(c) (AnyObject, Selector, @escaping @convention(block) () -> Void) -> Void
+        unsafe unsafeBitCast(webView.method(for: selector), to: After.self)(webView, selector) { MainActor.assumeIsolated(body) }
+        return true
+    }
+
     /// A blank document has no background of its own: the surface stays under it.
     private func showPageBackground() {
         guard !showsPageBackground, webView.url.map({ $0.scheme != "about" }) ?? false else { return }

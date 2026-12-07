@@ -410,6 +410,25 @@ extension MainWindowController {
         }
     }
 
+    /// A tab entering the window shows white until its page has a frame: the leaving page stays on top of it until then,
+    /// as long as the engine can tell when. A view parked elsewhere meanwhile (a panel, the dock) or shown again stays.
+    private func keepOnScreenUntilShownTabDraws(_ leavingView: NSView?) {
+        guard let leavingView = leavingView as? WKWebView, unsafe leavingView.superview == nil, let shown = tabManager.activeTab else { return }
+        leavingView.frame = contentContainerView.bounds
+        contentContainerView.addSubview(leavingView, positioned: .above, relativeTo: nil)
+        let uncover = { @MainActor [weak self, weak leavingView] in
+            guard let self, let leavingView, unsafe leavingView.superview === contentContainerView,
+                  tabManager.engineTab(forWebView: leavingView) == nil else { return }
+            leavingView.removeFromSuperview()
+        }
+        let waits = if let engine = tabManager.engineHost.engine(for: shown.id) {
+            engine.afterNextFrame(uncover)
+        } else {
+            tabManager.stitchTabs.view(for: shown.id)?.afterNextFrame(uncover) ?? false
+        }
+        if !waits { uncover() }
+    }
+
     /// `forSessionRestore` suppresses the ready event, selection/session persistence, and the
     /// profile-context reconfiguration the restore path already performed. It also postpones window
     /// chrome colors and restored-tab activation until the chrome has navigated.
@@ -458,7 +477,9 @@ extension MainWindowController {
               (try? context.profileContexts.context(for: targetSpace.profileId)) != nil else { return }
         laps?.lap("profileCheck")
 
+        var leavingView: NSView?
         if let oldSpaceId = previousSpaceId, oldSpaceId != spaceId {
+            leavingView = previousActiveTabId.flatMap { tabManager.engineTab(for: $0) }?.view
             leaveSpace(oldSpaceId, previousActiveTabId: previousActiveTabId, nextSpaceId: spaceId)
         }
         laps?.lap("leave")
@@ -531,6 +552,7 @@ extension MainWindowController {
             clearContentViewIfNoActiveTab()
             syncActiveBrowserState()
         }
+        keepOnScreenUntilShownTabDraws(leavingView)
 
         laps?.lap("engines")
         if !forSessionRestore {

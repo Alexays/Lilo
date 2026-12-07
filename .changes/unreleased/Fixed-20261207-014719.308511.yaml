@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'Switching Spaces no longer flashes white: the page you leave stays on screen until the next one has drawn.'
+time: 2026-12-07T01:47:19.308511+01:00
