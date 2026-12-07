@@ -4147,6 +4147,7 @@
 				);
 				LILO_APP_NAME = "Lilo Debug";
 				LILO_BUNDLE_ID_SUFFIX = .debug;
+				LILO_UI_ELEMENT_tests = YES;
 				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
@@ -4210,6 +4211,7 @@
 					"@executable_path/../Frameworks",
 				);
 				LILO_APP_NAME = Lilo;
+				LILO_UI_ELEMENT_tests = YES;
 				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -L$(SRCROOT)/Vendor/StitchEmbed/lib -lstitch_embed -framework CoreText -liconv";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
