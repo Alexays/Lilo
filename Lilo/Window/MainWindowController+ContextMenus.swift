@@ -204,7 +204,13 @@ extension MainWindowController {
             menu.addItem("Close Tab".localized, icon: .close) { self.closeTabStateFirst(id: uuid) }
         }
         let closeOthers = menu.addItem("Close Other Tabs".localized, icon: .closeOthers) { self.closeOtherTabs(keeping: tab) }
-        if !tabManager.currentTabs.contains(where: { $0.id != uuid && !$0.isPinned && !$0.isBookmarked }) { closeOthers.action = nil }
+        // Two fields per tab: decoding the space's whole tabs is the menu's biggest cost.
+        let others = tabManager.currentSpaceId.flatMap { space in
+            self.context.browserState.core(space)?.tabFields(inSpace: space, ["isPinned", "isBookmarked"])
+        } ?? [:]
+        if !others.contains(where: { $0.key != uuid && $0.value["isPinned"] as? Bool != true && $0.value["isBookmarked"] as? Bool != true }) {
+            closeOthers.action = nil
+        }
 
         presentContextMenu(menu, anchorRect: anchorRect)
     }
