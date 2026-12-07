@@ -2541,7 +2541,8 @@
 		"Close Conversation": "Закрити розмову",
 		"Pasted image": "Вставлене зображення",
 		"Copied Lilo's entry": "Запис Lilo скопійовано",
-		"Enter Responsive Design Mode": "Увімкнути режим адаптивної верстки"
+		"Enter Responsive Design Mode": "Увімкнути режим адаптивної верстки",
+		"Exit Responsive Design Mode": "Вимкнути режим адаптивної верстки"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3023,6 +3024,7 @@
 		}
 	},
 	"responsiveDesign": {
+		"title": "Режим адаптивної верстки",
 		"preset": "Пресет пристрою",
 		"customSize": "Свій розмір",
 		"width": "Ширина в пунктах",

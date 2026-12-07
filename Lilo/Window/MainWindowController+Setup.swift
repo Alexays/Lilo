@@ -976,8 +976,7 @@ extension MainWindowController {
         layoutSplitContent()
         StartupMetrics.markOnce("firstContentViewShown")
         // An agent tab may live in another profile than this window's: its zoom stays what the agent measures with.
-        // A responsive preview owns its zoom too, so the site's stored zoom does not fight the viewport.
-        if !engine.isAgentControlled, engine.responsiveMode == nil {
+        if !engine.isAgentControlled {
             if let settingsStore = context.settingsStore {
             profileContext?.zoom.applyZoom(to: engine, forURL: engine.currentURL, default: settingsStore.defaultZoom)
         }

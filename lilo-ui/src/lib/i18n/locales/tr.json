@@ -2541,7 +2541,8 @@
 		"Close Conversation": "Sohbeti kapat",
 		"Pasted image": "Yapıştırılan görsel",
 		"Copied Lilo's entry": "Lilo'nun girdisi kopyalandı",
-		"Enter Responsive Design Mode": "Duyarlı tasarım moduna gir"
+		"Enter Responsive Design Mode": "Duyarlı tasarım moduna gir",
+		"Exit Responsive Design Mode": "Duyarlı tasarım modundan çık"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3023,6 +3024,7 @@
 		}
 	},
 	"responsiveDesign": {
+		"title": "Duyarlı tasarım modu",
 		"preset": "Cihaz ön ayarı",
 		"customSize": "Özel boyut",
 		"width": "Nokta cinsinden genişlik",

@@ -2541,7 +2541,8 @@
 		"Close Conversation": "關閉對話",
 		"Pasted image": "貼上的圖片",
 		"Copied Lilo's entry": "已拷貝 Lilo 的項目",
-		"Enter Responsive Design Mode": "進入響應式設計模式"
+		"Enter Responsive Design Mode": "進入響應式設計模式",
+		"Exit Responsive Design Mode": "退出響應式設計模式"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3023,6 +3024,7 @@
 		}
 	},
 	"responsiveDesign": {
+		"title": "響應式設計模式",
 		"preset": "裝置預設",
 		"customSize": "自訂尺寸",
 		"width": "寬度（點）",

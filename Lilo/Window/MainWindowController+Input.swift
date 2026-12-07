@@ -240,35 +240,44 @@ extension MainWindowController {
     }
     @objc func toggleWebInspectorPageProfiling(_ sender: Any?) { focusedEngineTab?.toggleWebInspectorPageProfiling() }
 
-    /// Enters or leaves the responsive-design preview of the focused tab, as Safari's Develop menu does.
+    /// The tab whose responsive preview the menu, the device toolbar and the chrome's state all mean: the shown
+    /// tab outside a split. Nil on a tab whose engine has no preview yet (a Stitch tab).
+    var responsiveTarget: WKWebViewTab? { tabManager.activeSplit == nil ? tabManager.activeEngineTab : nil }
+
+    /// Enters or leaves the responsive-design preview of the shown tab, as Safari's Develop menu does.
+    /// It enters at the size the page already has, so nothing jumps until a size is picked.
     @objc func toggleResponsiveDesignMode(_ sender: Any?) {
-        guard let engine = focusedEngineTab else { return }
-        if engine.responsiveMode != nil {
-            responsiveDesign.apply(nil, to: engine)
-        } else {
-            // A phone's size, so the mode is on at once; the chrome's toolbar then picks the size.
-            responsiveDesign.apply(ResponsiveMode(size: ResponsiveMode.presets[1].size), to: engine)
-        }
-        bridgeRouter.send(event: "responsiveModeChanged", data: responsiveModePayload())
+        guard let engine = responsiveTarget else { return }
+        let bounds = contentContainerView.bounds
+        let room = NSSize(
+            width: (bounds.width - 2 * ResponsiveMode.margin).rounded(.down),
+            height: (bounds.height - 2 * ResponsiveMode.margin - ResponsiveMode.toolbarRoom).rounded(.down)
+        )
+        setResponsiveMode(engine.responsiveMode == nil ? ResponsiveMode(size: room) : nil)
     }
 
-    /// The chrome's device toolbar changes the preview of the tab on screen.
+    /// The chrome's device toolbar or the menu changes the preview of the shown tab.
     func setResponsiveMode(_ mode: ResponsiveMode?) {
-        guard let engine = tabManager.activeEngineTab else { return }
-        responsiveDesign.apply(mode, to: engine)
-        bridgeRouter.send(event: "responsiveModeChanged", data: responsiveModePayload())
+        guard let engine = responsiveTarget else { return }
+        engine.responsiveMode = mode
+        engine.fitView(in: contentContainerView.bounds)
+        (contentContainerView as? ContentContainerView)?.updateStage(under: engine.view, fixedSize: engine.responsiveMode != nil || engine.agentViewport != nil)
+        sendResponsiveMode()
     }
 
-    /// The preview the chrome shows, for the tab on screen.
-    func responsiveModePayload() -> [String: Any] {
-        guard let mode = responsiveDesign.currentMode else { return ["active": false] }
-        return [
+    /// Tells the chrome the shown tab's preview, so its device toolbar never shows another tab's.
+    func sendResponsiveMode() {
+        let mode = responsiveTarget?.responsiveMode
+        guard mode != sentResponsiveMode else { return }
+        sentResponsiveMode = mode
+        guard let mode else { return bridgeRouter.send(latest: "responsiveModeChanged", data: ["active": false]) }
+        bridgeRouter.send(latest: "responsiveModeChanged", data: [
             "active": true,
             "width": Double(mode.size.width),
             "height": Double(mode.size.height),
             "deviceScaleFactor": Double(mode.deviceScaleFactor),
             "mobileUserAgent": mode.mobileUserAgent
-        ]
+        ])
     }
 
     @objc func reloadCurrentPageFromOrigin(_ sender: Any?) {
@@ -407,7 +416,7 @@ extension MainWindowController {
             return
         }
         guard let engine = focusedEngineTab else { return }
-        let zoom = engine.pageZoom
+        let zoom = engine.zoom
         let next = zoomIn ? Self.pageZoomLevels.first { $0 > zoom + 0.001 } : Self.pageZoomLevels.last { $0 < zoom - 0.001 }
         if let next { applyUserZoom(next, to: engine) }
     }
@@ -438,7 +447,7 @@ extension MainWindowController {
     private func applyUserZoom(_ zoom: Double, to engine: WKWebViewTab) {
         switch engine.zoomSettings.mode {
         case "disabled": return
-        case "manual": return engine.reportZoomChange(from: engine.pageZoom, to: zoom)
+        case "manual": return engine.reportZoomChange(from: engine.zoom, to: zoom)
         default: engine.setPageZoom(zoom)
         }
         if engine.zoomSettings.scope == "per-origin", let host = engine.currentURL?.host {
@@ -747,6 +756,12 @@ extension MainWindowController: NSUserInterfaceValidations {
         if action == #selector(reloadCurrentPage(_:)) { return focusedEngineTab != nil || stitchView != nil }
         if action == #selector(reportBrokenPage(_:)) { return ["http", "https"].contains(tabManager.activeTab?.url?.scheme) }
         if action == #selector(togglePictureInPicture(_:)) { return tabManager.activeEngineTab != nil }
+        if action == #selector(toggleResponsiveDesignMode(_:)) {
+            let on = responsiveTarget?.responsiveMode != nil
+            (item as? NSMenuItem)?.title = on ? "Exit Responsive Design Mode".localized : "Enter Responsive Design Mode".localized
+            (item as? NSMenuItem)?.state = on ? .on : .off
+            return responsiveTarget != nil
+        }
         if action == #selector(printCurrentPage(_:)) { return focusedEngineTab?.wkWebView.url != nil }
         if action == #selector(toggleReader(_:)) {
             let reading = tabManager.activeOpenTabId.map(readerModeTabs.contains) == true

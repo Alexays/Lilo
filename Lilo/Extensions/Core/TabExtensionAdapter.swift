@@ -93,7 +93,7 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
     func isLoadingComplete(for context: WKWebExtensionContext) -> Bool { !(engineTab?.isLoading ?? false) }
     func pendingURL(for context: WKWebExtensionContext) -> URL? { engineTab?.provisionalURL }
     func size(for context: WKWebExtensionContext) -> CGSize { engineTab?.view.bounds.size ?? .zero }
-    func zoomFactor(for context: WKWebExtensionContext) -> Double { Double((engineTab?.view as? WKWebView)?.pageZoom ?? 1.0) }
+    func zoomFactor(for context: WKWebExtensionContext) -> Double { engineTab?.zoom ?? 1 }
 
     /// Follows the tab's zoom settings, as Chrome's `tabs.setZoom` does.
     func setZoomFactor(_ zoomFactor: Double, for context: WKWebExtensionContext, completionHandler: @escaping (Error?) -> Void) {
@@ -102,7 +102,7 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
         case "disabled":
             completionHandler(NSError(domain: "LiloExtension", code: 0, userInfo: [NSLocalizedDescriptionKey: "Cannot zoom a tab in disabled mode."]))
             return
-        case "manual": engine.reportZoomChange(from: engine.pageZoom, to: zoomFactor)
+        case "manual": engine.reportZoomChange(from: engine.zoom, to: zoomFactor)
         default: engine.setPageZoom(zoomFactor)
         }
         completionHandler(nil)

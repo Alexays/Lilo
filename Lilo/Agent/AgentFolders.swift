@@ -456,7 +456,7 @@ extension AgentControl {
             // coordinates still hold at the next click.
             if engine.agentViewport == nil {
                 engine.agentViewport = parkingWindow.contentView?.bounds.size
-                if engine.pageZoom != 1 { engine.setPageZoom(1) }
+                if engine.zoom != 1 { engine.setPageZoom(1) }
                 if let container = unsafe engine.view.superview { engine.fitView(in: container.bounds) }
             }
             AgentFrameView.show(on: engine.wkWebView, agentName: agentName(forTab: id))

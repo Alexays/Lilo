@@ -2541,7 +2541,8 @@
 		"Close Conversation": "Close Conversation",
 		"Pasted image": "Pasted image",
 		"Copied Lilo's entry": "Copied Lilo's entry",
-		"Enter Responsive Design Mode": "Enter Responsive Design Mode"
+		"Enter Responsive Design Mode": "Enter Responsive Design Mode",
+		"Exit Responsive Design Mode": "Exit Responsive Design Mode"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3015,6 +3016,7 @@
 		}
 	},
 	"responsiveDesign": {
+		"title": "Responsive Design Mode",
 		"preset": "Device preset",
 		"customSize": "Custom size",
 		"width": "Width in points",

@@ -226,20 +226,46 @@ final class WKWebViewTab: NSObject {
     var pendingAgentUploads: [URL]?
     /// The viewport an agent set with resize_window: it stays through every move of the view.
     var agentViewport: NSSize?
-    /// The responsive-design preview of this tab, set from the Develop menu or the chrome's device
-    /// toolbar. It owns the view's size and the page's zoom, DPR and user agent while it is on.
+    /// The responsive-design preview of this tab. It owns the view's frame, the page's zoom, its pixel ratio
+    /// and its user agent while it is on; it moves with the tab between windows.
     var responsiveMode: ResponsiveMode? {
         didSet {
             guard responsiveMode != oldValue else { return }
-            applyResponsiveMode()
+            if responsiveMode?.deviceScaleFactor != oldValue?.deviceScaleFactor {
+                setOverrideDeviceScaleFactor(responsiveMode?.deviceScaleFactor ?? 0)
+            }
+            if responsiveMode == nil {
+                responsiveZoom = nil
+                (webView as? PageWebView)?.onSuperviewResize = nil
+                applyPageZoom()
+            }
+            // A user agent reaches the page only through a load, as in Safari.
+            if responsiveMode?.mobileUserAgent != oldValue?.mobileUserAgent {
+                webView.customUserAgent = userAgent(for: webView.url)
+                if webView.url != nil { webView.reload() }
+            }
         }
     }
+    /// The zoom at which the shown preview keeps its CSS viewport, set by the last fit.
+    private var responsiveZoom: Double?
 
     /// Fills `bounds`, or keeps the agent's viewport: centered on an axis it is smaller on, like a device
-    /// preview, else from the top left.
+    /// preview, else from the top left. A responsive preview fits itself in `bounds` and refits when they change.
     func fitView(in bounds: NSRect) {
         if let mode = responsiveMode {
-            fitResponsiveView(mode, in: bounds)
+            let (frame, zoom) = mode.layout(in: bounds)
+            view.wantsLayer = true
+            view.layer?.cornerRadius = WindowFrameView.contentCornerRadius
+            view.layer?.masksToBounds = true
+            // Any mask, so AppKit hands a resize of the room to PageWebView, which fits the preview again.
+            view.autoresizingMask = [.width, .height]
+            view.frame = frame
+            (webView as? PageWebView)?.onSuperviewResize = { [weak self] in
+                guard let self, let superview = unsafe view.superview else { return }
+                fitView(in: superview.bounds)
+            }
+            responsiveZoom = Double(zoom)
+            applyPageZoom()
             return
         }
         guard let size = agentViewport else {
@@ -261,56 +287,18 @@ final class WKWebViewTab: NSObject {
         view.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
     }
 
-    // MARK: - Responsive design
-
-    /// The scale at which the chosen viewport fits the window: at most 1, so the preview is never
-    /// blown up past its own pixels.
-    static func responsiveScale(viewport: NSSize, in bounds: NSRect) -> CGFloat {
-        guard viewport.width > 0, viewport.height > 0, bounds.width > 0, bounds.height > 0 else { return 1 }
-        return min(1, bounds.width / viewport.width, bounds.height / viewport.height)
-    }
-
-    /// Draws the page at the chosen viewport, scaled to fit the window and centered in it, as a device
-    /// preview sits on a desk.
-    private func fitResponsiveView(_ mode: ResponsiveMode, in bounds: NSRect) {
-        let scale = Self.responsiveScale(viewport: mode.size, in: bounds)
-        let width = (mode.size.width * scale).rounded()
-        let height = (mode.size.height * scale).rounded()
-        view.wantsLayer = true
-        view.layer?.cornerRadius = WindowFrameView.contentCornerRadius
-        view.layer?.masksToBounds = true
-        view.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
-        view.frame = NSRect(
-            x: (bounds.midX - width / 2).rounded(),
-            y: (bounds.midY - height / 2).rounded(),
-            width: width,
-            height: height
-        )
-    }
-
-    /// Applies the preview to the page: the zoom that makes the viewport fit the drawn size, the
-    /// device pixel ratio and the user agent.
-    func applyResponsiveMode() {
-        guard let mode = responsiveMode else {
-            webView.customUserAgent = nil
-            setResponsiveDeviceScaleFactor(0)
-            return
-        }
-        let scale = Self.responsiveScale(viewport: mode.size, in: unsafe view.superview?.bounds ?? .zero)
-        // The page's zoom is the inverse of the drawn scale: a viewport drawn at half its size is
-        // zoomed in twice, so the page's CSS viewport stays the chosen one.
-        webView.pageZoom = CGFloat(1 / scale)
-        setResponsiveDeviceScaleFactor(mode.deviceScaleFactor)
-        webView.customUserAgent = mode.mobileUserAgent ? ResponsiveMode.mobileUserAgent : nil
-    }
-
-    /// The tab's forced device pixel ratio; 0 when the screen's applies. A private WebKit API: a
-    /// macOS without it keeps the screen's ratio.
-    private func setResponsiveDeviceScaleFactor(_ factor: CGFloat) {
+    /// The page's pixel ratio; 0 gives it the screen's. A private WebKit API: without it the page keeps the screen's.
+    private func setOverrideDeviceScaleFactor(_ factor: CGFloat) {
         let selector = NSSelectorFromString("_setOverrideDeviceScaleFactor:")
         guard webView.responds(to: selector) else { return }
         typealias Setter = @convention(c) (AnyObject, Selector, CGFloat) -> Void
         unsafe unsafeBitCast(webView.method(for: selector), to: Setter.self)(webView, selector, factor)
+    }
+
+    /// The one place the user agent is decided: the responsive preview's, then the Chrome Web Store's, then WebKit's.
+    private func userAgent(for url: URL?) -> String? {
+        if responsiveMode?.mobileUserAgent == true { return ResponsiveMode.mobileUserAgentString }
+        return url.map(ChromeMasquerade.isStoreURL) == true ? ChromeMasquerade.chromeUserAgent : nil
     }
 
     var effectivePermissionUsageState: WebPermissionUsageState {
@@ -1068,15 +1056,25 @@ final class WKWebViewTab: NSObject {
     }
 
     var zoomSettings = ZoomSettings()
-    /// A factor on every zoom the page is given while the sidebar's hover card shows it zoomed out: a navigation there
-    /// sets the site's zoom again.
-    var zoomScale = 1.0
+    /// A factor on every zoom the page is given while the sidebar's hover card shows it zoomed out.
+    var zoomScale = 1.0 {
+        didSet { applyPageZoom() }
+    }
+    /// The zoom the user, the site's stored level or an extension gave the page. A responsive preview draws the
+    /// page at its own zoom meanwhile, so this one comes back when the preview ends.
+    private(set) var zoom = 1.0
 
     func setPageZoom(_ zoom: Double) {
         guard wake() else { return }
-        let old = pageZoom
-        webView.pageZoom = CGFloat(zoom * zoomScale)
-        if pageZoom != old { reportZoomChange(from: old, to: pageZoom) }
+        let old = self.zoom
+        self.zoom = zoom
+        applyPageZoom()
+        if zoom != old { reportZoomChange(from: old, to: zoom) }
+    }
+
+    private func applyPageZoom() {
+        let drawn = CGFloat((responsiveZoom ?? zoom) * zoomScale)
+        if webView.pageZoom != drawn { webView.pageZoom = drawn }
     }
 
     /// `tabs.onZoomChange`; also sent alone for a zoom a manual-mode tab leaves to its extension.
@@ -1967,10 +1965,9 @@ extension WKWebViewTab: WKNavigationDelegate {
             isLoadingCachedCopy = navigationAction.request.cachePolicy == .returnCacheDataDontLoad
         }
 
-        // Set before the document's JS runs so `navigator.userAgent` reads Chrome. Per-tab by construction.
+        // Set before the document's JS runs, so `navigator.userAgent` agrees with the request. Per-tab by construction.
         if navigationAction.targetFrame?.isMainFrame == true {
-            let wantsChrome = url.map(ChromeMasquerade.isStoreURL) ?? false
-            let desired = wantsChrome ? ChromeMasquerade.chromeUserAgent : nil
+            let desired = userAgent(for: url)
             if webView.customUserAgent != desired {
                 webView.customUserAgent = desired
             }

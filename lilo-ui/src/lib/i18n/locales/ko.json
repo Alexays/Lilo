@@ -2541,7 +2541,8 @@
 		"Close Conversation": "대화 닫기",
 		"Pasted image": "붙여넣은 이미지",
 		"Copied Lilo's entry": "Lilo 항목을 복사했습니다",
-		"Enter Responsive Design Mode": "반응형 디자인 모드로 전환"
+		"Enter Responsive Design Mode": "반응형 디자인 모드로 전환",
+		"Exit Responsive Design Mode": "반응형 디자인 모드 종료"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3023,6 +3024,7 @@
 		}
 	},
 	"responsiveDesign": {
+		"title": "반응형 디자인 모드",
 		"preset": "기기 프리셋",
 		"customSize": "사용자 지정 크기",
 		"width": "너비(포인트)",

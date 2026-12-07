@@ -2541,7 +2541,8 @@
 		"Close Conversation": "会話を閉じる",
 		"Pasted image": "貼り付けた画像",
 		"Copied Lilo's entry": "Liloの項目をコピーしました",
-		"Enter Responsive Design Mode": "レスポンシブデザインモードに入る"
+		"Enter Responsive Design Mode": "レスポンシブデザインモードに入る",
+		"Exit Responsive Design Mode": "レスポンシブデザインモードを終了"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3023,6 +3024,7 @@
 		}
 	},
 	"responsiveDesign": {
+		"title": "レスポンシブデザインモード",
 		"preset": "デバイスのプリセット",
 		"customSize": "カスタムサイズ",
 		"width": "幅（ポイント）",

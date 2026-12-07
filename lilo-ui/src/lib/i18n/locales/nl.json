@@ -2541,7 +2541,8 @@
 		"Close Conversation": "Gesprek sluiten",
 		"Pasted image": "Geplakte afbeelding",
 		"Copied Lilo's entry": "Vermelding van Lilo gekopieerd",
-		"Enter Responsive Design Mode": "Responsive ontwerpmodus inschakelen"
+		"Enter Responsive Design Mode": "Responsive ontwerpmodus inschakelen",
+		"Exit Responsive Design Mode": "Responsive ontwerpmodus uitschakelen"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3023,6 +3024,7 @@
 		}
 	},
 	"responsiveDesign": {
+		"title": "Responsive ontwerpmodus",
 		"preset": "Apparaatvoorinstelling",
 		"customSize": "Aangepaste afmeting",
 		"width": "Breedte in punten",
