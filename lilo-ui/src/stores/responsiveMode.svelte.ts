@@ -11,8 +11,8 @@ export interface ResponsiveModeState {
 
 let _mode = $state<ResponsiveModeState>({
 	active: false,
-	width: 393,
-	height: 852,
+	width: 0,
+	height: 0,
 	deviceScaleFactor: 0,
 	mobileUserAgent: false,
 });
@@ -21,8 +21,8 @@ export function initResponsiveModeStore(): void {
 	on("responsiveModeChanged", (data) => {
 		_mode = {
 			active: data.active,
-			width: data.width ?? _mode.width,
-			height: data.height ?? _mode.height,
+			width: data.width ?? 0,
+			height: data.height ?? 0,
 			deviceScaleFactor: data.deviceScaleFactor ?? 0,
 			mobileUserAgent: data.mobileUserAgent ?? false,
 		};
@@ -33,14 +33,9 @@ export function getResponsiveMode(): ResponsiveModeState {
 	return _mode;
 }
 
-export function setResponsiveMode(mode: Partial<Omit<ResponsiveModeState, "active">>): void {
-	const next = { ..._mode, ...mode, active: true };
-	tabActions.setResponsiveMode({
-		width: next.width,
-		height: next.height,
-		deviceScaleFactor: next.deviceScaleFactor,
-		mobileUserAgent: next.mobileUserAgent,
-	});
+export function setResponsiveMode(change: Partial<Omit<ResponsiveModeState, "active">>): void {
+	const { width, height, deviceScaleFactor, mobileUserAgent } = { ..._mode, ...change };
+	tabActions.setResponsiveMode({ width, height, deviceScaleFactor, mobileUserAgent });
 }
 
 export function clearResponsiveMode(): void {

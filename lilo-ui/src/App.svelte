@@ -509,10 +509,6 @@
       <deferred.default />
     {/await}
   {/if}
-
-  {#await import("./components/page/DeviceToolbar.svelte") then toolbar}
-    <toolbar.default />
-  {/await}
 </div>
 
 <style>

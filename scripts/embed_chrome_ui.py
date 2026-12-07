@@ -12,10 +12,10 @@ output_path = os.path.join(root, "Lilo", "Generated", "ChromeUIAssets.swift")
 # 280 KB each, enough for the largest existing locale without growing the first-frame budget.
 catalog_dir = os.path.join(root, "lilo-ui", "src", "lib", "i18n", "locales")
 catalog_count = sum(name.endswith(".json") for name in os.listdir(catalog_dir))
-max_embedded_bytes = 2_044_393 + max(0, catalog_count - 6) * 280_000
+max_embedded_bytes = 2_043_832 + max(0, catalog_count - 6) * 280_000
 # The part of it loaded before the chrome's first frame, which every launch parses.
 # Includes script-aware locale resolution and registration; catalogs stay deferred.
-max_first_frame_bytes = 583_052 + max(0, catalog_count - 6) * 128
+max_first_frame_bytes = 582_460 + max(0, catalog_count - 6) * 128
 
 mime_types = {
     ".html": "text/html",
