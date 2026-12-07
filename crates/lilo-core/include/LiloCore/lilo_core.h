@@ -10,12 +10,8 @@
 
 typedef struct LiloSettings LiloSettings;
 
-/* Told on the store's thread of a write that failed, with its errno (0 when it has none). */
-typedef void (*LiloWriteFailed)(void *context, int error);
-
 /* The settings kept in the directory `dir`, or NULL with *error set; *fresh tells whether it held none. */
-LiloSettings *lilo_settings_open(const uint8_t *dir, size_t dir_len, LiloWriteFailed write_failed, void *context,
-                                 bool *fresh, int *error);
+LiloSettings *lilo_settings_open(const uint8_t *dir, size_t dir_len, bool *fresh, int *error);
 /* Writes what is still queued, then frees `settings`. */
 void lilo_settings_close(LiloSettings *settings);
 /* The value's length, copied into `buffer` when at most `capacity`; -1 when there is none. */
@@ -26,7 +22,7 @@ void lilo_settings_set(const LiloSettings *settings, const uint8_t *key, size_t 
                        size_t value_len);
 /* Removes `key`. */
 void lilo_settings_remove(const LiloSettings *settings, const uint8_t *key, size_t key_len);
-/* Writes every setting as one snapshot. */
+/* Compacts the settings' log. */
 void lilo_settings_fold(const LiloSettings *settings);
 /* Every setting as one JSON object of strings: its length, copied into `buffer` when at most `capacity`. */
 size_t lilo_settings_all(const LiloSettings *settings, uint8_t *buffer, size_t capacity);

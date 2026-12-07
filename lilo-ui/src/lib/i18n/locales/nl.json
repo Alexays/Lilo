@@ -2244,7 +2244,6 @@
 		"Lilo couldn't load its settings": "Lilo kon de instellingen niet laden",
 		"Default settings are in use for this session.": "Deze sessie worden standaardinstellingen gebruikt.",
 		"Lilo couldn't save your tabs": "Lilo kon je tabbladen niet bewaren",
-		"Lilo couldn't save its settings": "Lilo kon zijn instellingen niet bewaren",
 		"Lilo couldn't save a conversation": "Lilo kon een gesprek niet bewaren",
 		"Recent changes may be missing the next time you open Lilo. Check that your disk has free space.": "Recente wijzigingen kunnen ontbreken wanneer je Lilo de volgende keer opent. Controleer of je schijf vrije ruimte heeft.",
 		"%@\n\nError: %@": "%@\n\nFout: %@",

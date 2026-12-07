@@ -316,14 +316,6 @@ final class BrowserContext {
                 error: loadError
             )
         }
-        settingsStore.writeFailed = { [weak self] error in
-            self?.showDegradedDatabaseAlert(
-                subject: "settings",
-                message: "Lilo couldn't save its settings".localized,
-                informative: "Recent changes may be missing the next time you open Lilo. Check that your disk has free space.".localized,
-                error: error
-            )
-        }
         KeyboardShortcuts.load(from: settingsStore)
         terminalHost.powerKeeper = powerKeeper
         terminalHost.changesHost = changesHost

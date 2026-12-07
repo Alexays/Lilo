@@ -2244,7 +2244,6 @@
 		"Lilo couldn't load its settings": "Lilo no ha podido cargar sus ajustes",
 		"Default settings are in use for this session.": "Se usan los ajustes predeterminados para esta sesión.",
 		"Lilo couldn't save your tabs": "Lilo no ha podido guardar tus pestañas",
-		"Lilo couldn't save its settings": "Lilo no ha podido guardar sus ajustes",
 		"Lilo couldn't save a conversation": "Lilo no ha podido guardar una conversación",
 		"Recent changes may be missing the next time you open Lilo. Check that your disk has free space.": "Es posible que falten los cambios recientes la próxima vez que abras Lilo. Comprueba que tu disco tiene espacio libre.",
 		"%@\n\nError: %@": "%@\n\nError: %@",

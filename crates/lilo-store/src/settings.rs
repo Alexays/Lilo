@@ -1,95 +1,65 @@
-//! Settings: string keys to string values, served from memory. Each change is appended to a log on the
-//! store's own thread and synced; the log folds into a snapshot once it outgrows it, and opening replays the
-//! snapshot then the log.
+//! Settings: string keys to string values, served from memory. Each change is appended to `settings.log` through the
+//! writer thread of `log`, and synced there; once it outgrows twice its last compaction it is handed over whole, and
+//! opening replays it. An older store's snapshot, `settings`, is replayed first, then moves into the log.
 //!
 //! Record, little endian: key length (u32), value length (u32, `REMOVED` for a removal), key, value.
 
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::iter;
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, PoisonError, RwLock};
-use std::thread::JoinHandle;
+use std::io;
+use std::path::Path;
+use std::sync::{PoisonError, RwLock};
 
-use stitch_sdk::{replace_file, sync};
+use crate::log::Log;
 
 const REMOVED: u32 = u32::MAX;
-/// A log under this many bytes never folds: a few dozen changes cost less appended than rewritten.
-const FOLD_FLOOR: usize = 4096;
+/// A log under this many bytes never compacts: a few dozen changes cost less appended than rewritten.
+const COMPACT_FLOOR: u64 = 4096;
 
 type Map = BTreeMap<String, String>;
 
-enum Change {
-    Set(String, Option<String>),
-    Fold,
-}
+#[derive(Debug)]
+pub struct Settings(RwLock<State>);
 
 #[derive(Debug)]
-pub struct Settings {
-    map: Arc<RwLock<Map>>,
-    changes: Option<Sender<Change>>,
-    writer: Option<JoinHandle<()>>,
+struct State {
+    map: Map,
+    log: Log,
 }
 
 impl Settings {
-    /// Opens the settings kept in `dir`, and whether it held none. `write_failed` runs on the store's thread
-    /// with each write that failed; that write is tried again with the next change.
-    pub fn open(
-        dir: &Path,
-        write_failed: impl Fn(&io::Error) + Send + 'static,
-    ) -> io::Result<(Self, bool)> {
+    /// Opens the settings kept in `dir`, and whether it held none.
+    pub fn open(dir: &Path) -> io::Result<(Self, bool)> {
+        let read = |path: &Path| match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        };
         let mut map = Map::new();
         let snapshot = dir.join("settings");
-        let snapshot_len = match std::fs::read(&snapshot) {
-            Ok(bytes) => {
-                replay(&bytes, &mut map);
-                Some(bytes.len())
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
-        let mut log = OpenOptions::new()
-            .read(true)
-            .append(true)
-            .create(true)
-            .open(dir.join("settings.log"))?;
-        let mut bytes = Vec::new();
-        log.read_to_end(&mut bytes)?;
-        let log_len = replay(&bytes, &mut map);
-        let fresh = snapshot_len.is_none() && bytes.is_empty();
-        let map = Arc::new(RwLock::new(map));
-        let (changes, received) = mpsc::channel();
-        let writer = Writer {
-            map: Arc::clone(&map),
-            snapshot,
-            log,
-            log_len,
-            // A record torn by a crash or a full disk: the next append cuts it off first.
-            torn: log_len < bytes.len(),
-            snapshot_len: snapshot_len.unwrap_or(0),
-            pending: Vec::new(),
-        };
-        let writer = std::thread::Builder::new()
-            .name("lilo-settings".into())
-            .spawn(move || writer.run(&received, &write_failed))?;
-        Ok((
-            Self {
-                map,
-                changes: Some(changes),
-                writer: Some(writer),
-            },
-            fresh,
-        ))
+        let older = read(&snapshot)?;
+        if let Some(bytes) = &older {
+            replay(bytes, &mut map);
+        }
+        let path = dir.join("settings.log");
+        let bytes = read(&path)?.unwrap_or_default();
+        let valid = replay(&bytes, &mut map);
+        let fresh = older.is_none() && bytes.is_empty();
+        let mut log = Log::new(path, valid as u64);
+        if older.is_some() {
+            log.replace(Vec::new(), whole(&map));
+            log.sync()?;
+            std::fs::remove_file(&snapshot)?;
+        }
+        Ok((Self(RwLock::new(State { map, log })), fresh))
     }
 
     /// Reads `key` under the map's lock: what `read` is given lives only for the call.
     pub fn get<R>(&self, key: &str, read: impl FnOnce(Option<&str>) -> R) -> R {
         read(
-            self.map
+            self.0
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
+                .map
                 .get(key)
                 .map(String::as_str),
         )
@@ -97,120 +67,50 @@ impl Settings {
 
     /// Every key and value, under the map's lock.
     pub fn each(&self, mut visit: impl FnMut(&str, &str)) {
-        for (key, value) in self
-            .map
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-        {
+        for (key, value) in &self.0.read().unwrap_or_else(PoisonError::into_inner).map {
             visit(key, value);
         }
     }
 
-    /// Stores `value` at `key`, or removes it for `None`. Readers see it at once; the disk, on the store's
-    /// thread. An unchanged value writes nothing.
+    /// Stores `value` at `key`, or removes it for `None`. Readers see it at once; the disk, on the writer's thread,
+    /// synced. An unchanged value writes nothing.
     pub fn set(&self, key: &str, value: Option<&str>) {
-        let mut map = self.map.write().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
         let changed = match value {
-            Some(value) => map.insert(key.to_owned(), value.to_owned()).as_deref() != Some(value),
-            None => map.remove(key).is_some(),
+            Some(value) => {
+                state
+                    .map
+                    .insert(key.to_owned(), value.to_owned())
+                    .as_deref()
+                    != Some(value)
+            }
+            None => state.map.remove(key).is_some(),
         };
-        // Sent under the lock: a fold that reads the map then drains the channel holds every change it saw.
         if changed {
-            self.send(Change::Set(key.to_owned(), value.map(str::to_owned)));
+            state.log.append(true, |out| encode(out, key, value));
+            if state.log.due(COMPACT_FLOOR) {
+                let whole = whole(&state.map);
+                state.log.replace(Vec::new(), whole);
+            }
         }
-        drop(map);
+        drop(state);
     }
 
-    /// Writes every setting as one snapshot: a migration's one write after its sets.
+    /// Compacts the log: a migration's one write after its sets.
     pub fn fold(&self) {
-        self.send(Change::Fold);
-    }
-
-    fn send(&self, change: Change) {
-        if let Some(changes) = &self.changes {
-            // The writer only ends when this sender drops.
-            let _ = changes.send(change);
-        }
+        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let whole = whole(&state.map);
+        state.log.replace(Vec::new(), whole);
     }
 }
 
-impl Drop for Settings {
-    /// Writes what is still queued before returning.
-    fn drop(&mut self) {
-        self.changes = None;
-        if let Some(writer) = self.writer.take() {
-            let _ = writer.join();
-        }
+/// Every setting as a whole log.
+fn whole(map: &Map) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (key, value) in map {
+        encode(&mut bytes, key, Some(value));
     }
-}
-
-struct Writer {
-    map: Arc<RwLock<Map>>,
-    snapshot: PathBuf,
-    log: File,
-    log_len: usize,
-    torn: bool,
-    snapshot_len: usize,
-    /// Records not yet on disk: those of a failed write stay for the next.
-    pending: Vec<u8>,
-}
-
-impl Writer {
-    fn run(mut self, received: &Receiver<Change>, write_failed: &impl Fn(&io::Error)) {
-        while let Ok(change) = received.recv() {
-            let mut fold = false;
-            for change in iter::once(change).chain(received.try_iter()) {
-                match change {
-                    Change::Set(key, value) => encode(&mut self.pending, &key, value.as_deref()),
-                    Change::Fold => fold = true,
-                }
-            }
-            fold |= self.log_len + self.pending.len() > 2 * self.snapshot_len.max(FOLD_FLOOR);
-            if let Err(error) = self.write(received, fold) {
-                write_failed(&error);
-            }
-        }
-    }
-
-    fn write(&mut self, received: &Receiver<Change>, fold: bool) -> io::Result<()> {
-        let snapshot = fold.then(|| {
-            // Held while draining: every change the snapshot holds reaches the log first, none it lacks.
-            let map = self.map.read().unwrap_or_else(PoisonError::into_inner);
-            for change in received.try_iter() {
-                if let Change::Set(key, value) = change {
-                    encode(&mut self.pending, &key, value.as_deref());
-                }
-            }
-            let mut bytes = Vec::new();
-            for (key, value) in map.iter() {
-                encode(&mut bytes, key, Some(value));
-            }
-            drop(map);
-            bytes
-        });
-        // The log first: a crash before the snapshot is replaced replays a log the snapshot already matches.
-        if !self.pending.is_empty() {
-            if self.torn {
-                self.log.set_len(self.log_len as u64)?;
-            }
-            // Until the sync returns, the log may end in part of these records.
-            self.torn = true;
-            self.log.write_all(&self.pending)?;
-            sync(&self.log)?;
-            self.torn = false;
-            self.log_len += self.pending.len();
-            self.pending.clear();
-        }
-        if let Some(bytes) = snapshot {
-            replace_file(&self.snapshot, &[&bytes], true)?;
-            self.log.set_len(0)?;
-            sync(&self.log)?;
-            self.snapshot_len = bytes.len();
-            self.log_len = 0;
-        }
-        Ok(())
-    }
+    bytes
 }
 
 /// Applies the records of `bytes` to `map`, and how many bytes they took: the rest is a torn record.
@@ -253,10 +153,14 @@ fn encode(out: &mut Vec<u8>, key: &str, value: Option<&str>) {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::path::PathBuf;
+
     use super::*;
 
     fn open(dir: &Path) -> (Settings, bool) {
-        Settings::open(dir, |error| panic!("write failed: {error}")).expect("settings open")
+        Settings::open(dir).expect("settings open")
     }
 
     fn value(settings: &Settings, key: &str) -> Option<String> {
@@ -312,12 +216,12 @@ mod tests {
     }
 
     #[test]
-    fn a_long_log_and_a_migration_fold_into_the_snapshot() {
+    fn a_long_log_and_a_migration_compact() {
         let dir = temp_dir("fold");
         let (settings, _) = open(&dir);
         settings.set("kept", Some("yes"));
         settings.fold();
-        let long = "x".repeat(FOLD_FLOOR);
+        let long = "x".repeat(4096);
         for round in 0..4 {
             settings.set("long", Some(&format!("{long}{round}")));
         }
@@ -326,11 +230,30 @@ mod tests {
             std::fs::metadata(dir.join("settings.log"))
                 .expect("log")
                 .len()
-                < 3 * FOLD_FLOOR as u64
+                < 4 * COMPACT_FLOOR
         );
         let (settings, fresh) = open(&dir);
         assert!(!fresh);
         assert_eq!(value(&settings, "kept").as_deref(), Some("yes"));
         assert_eq!(value(&settings, "long"), Some(format!("{long}3")));
+    }
+
+    #[test]
+    fn an_older_stores_snapshot_moves_into_the_log() {
+        let dir = temp_dir("snapshot");
+        let mut snapshot = Vec::new();
+        encode(&mut snapshot, "kept", Some("yes"));
+        encode(&mut snapshot, "gone", Some("soon"));
+        std::fs::write(dir.join("settings"), snapshot).expect("snapshot");
+        let mut log = Vec::new();
+        encode(&mut log, "gone", None);
+        std::fs::write(dir.join("settings.log"), log).expect("log");
+        let (settings, fresh) = open(&dir);
+        assert!(!fresh);
+        assert!(!dir.join("settings").exists());
+        drop(settings);
+        let (settings, _) = open(&dir);
+        assert_eq!(value(&settings, "kept").as_deref(), Some("yes"));
+        assert_eq!(value(&settings, "gone"), None);
     }
 }

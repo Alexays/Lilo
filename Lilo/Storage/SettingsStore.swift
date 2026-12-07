@@ -4,26 +4,18 @@ import LiloCore
 
 /// Key-value settings, kept by lilo-core in the app support directory: a read copies the value out under the
 /// store's lock (accessors sit on hot paths: per-navigation and per-tab-activation); a write returns at once and
-/// reaches the disk on the store's own thread.
+/// reaches the disk on lilo-core's log writer thread, whose failures the chrome shows.
 @MainActor
 @safe final class SettingsStore {
     /// Nil once closed at quit: reads then serve defaults and writes go nowhere.
     private var settings: OpaquePointer?
-    /// Outlives the store's thread, which close() joins.
-    private let failures = WriteFailures()
     /// Set when the stored settings could not be read: every accessor then serves defaults for the session, and
     /// the caller must surface the degradation instead of letting it pass as a fresh install.
     private(set) var initialLoadError: Error?
-    /// Told of each write that failed, on the main actor: the store retries it with the next write.
-    var writeFailed: ((Error) -> Void)? {
-        get { failures.handler }
-        set { failures.handler = newValue }
-    }
-
     /// Opens the settings kept in `directory`. Their first open moves in the rows of `legacy`'s settings table.
     init(directory: URL, legacy: DatabasePool?) {
         var fresh = false
-        var settings = unsafe Self.open(directory, failures, fresh: &fresh, error: &initialLoadError)
+        var settings = unsafe Self.open(directory, fresh: &fresh, error: &initialLoadError)
         if fresh, let opened = unsafe settings, let legacy {
             do {
                 let rows = try legacy.read { try Row.fetchAll($0, sql: "SELECT key, value FROM settings") }
@@ -42,7 +34,7 @@ import LiloCore
             let scratch = FileManager.default.temporaryDirectory.appending(path: "lilo-settings-\(UUID().uuidString)")
             try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             var unread: Error?
-            unsafe settings = unsafe Self.open(scratch, failures, fresh: &fresh, error: &unread)
+            unsafe settings = unsafe Self.open(scratch, fresh: &fresh, error: &unread)
         }
         unsafe self.settings = unsafe settings
     }
@@ -58,18 +50,11 @@ import LiloCore
         unsafe self.settings = nil
     }
 
-    /// Nonisolated: the failure callback runs on the store's thread.
-    private nonisolated static func open(_ directory: URL, _ failures: WriteFailures, fresh: inout Bool, error: inout Error?) -> OpaquePointer? {
+    private static func open(_ directory: URL, fresh: inout Bool, error: inout Error?) -> OpaquePointer? {
         var code: Int32 = 0
         var path = directory.path(percentEncoded: false)
-        let context = unsafe Unmanaged.passUnretained(failures).toOpaque()
         let settings = unsafe path.withUTF8 { path in
-            unsafe lilo_settings_open(path.baseAddress, path.count, { context, code in
-                let failures = unsafe Unmanaged<WriteFailures>.fromOpaque(context!).takeUnretainedValue()
-                // A full disk reads as the rest of the app reports it.
-                let error: Error = code == ENOSPC ? CocoaError(.fileWriteOutOfSpace) : POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-                Task { @MainActor in failures.handler?(error) }
-            }, context, &fresh, &code)
+            unsafe lilo_settings_open(path.baseAddress, path.count, &fresh, &code)
         }
         if unsafe settings == nil { error = POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         return unsafe settings
@@ -390,10 +375,4 @@ import LiloCore
             set("featureFlagOverrides", value: json)
         }
     }
-}
-
-/// Where the store's thread reports a failed write: retained by the store for as long as that thread runs.
-@MainActor
-private final class WriteFailures {
-    var handler: ((Error) -> Void)?
 }

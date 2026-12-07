@@ -16,12 +16,9 @@ use stitch_embed as _;
 #[derive(Debug)]
 pub struct LiloSettings(Settings);
 
-/// Told on the store's thread of a write that failed, with its errno (0 when it has none).
-pub type WriteFailed = extern "C" fn(context: *mut c_void, errno: c_int);
-
 struct Context(*mut c_void);
 
-// SAFETY: lilo_settings_open's caller vouches that its context may be used from the store's thread.
+// SAFETY: lilo_core_open's caller vouches that its context may be used from any thread.
 unsafe impl Send for Context {}
 
 impl Context {
@@ -86,26 +83,20 @@ const unsafe fn copy_out(value: &[u8], buffer: *mut u8, capacity: usize) -> usiz
 }
 
 /// Opens the settings kept in the directory `dir` (path bytes), or null with `*error` set to the errno.
-/// `*fresh` tells whether the directory held none.
+/// `*fresh` tells whether the directory held none. A write that failed reaches each core's change callback.
 ///
 /// # Safety
-/// `dir` names `dir_len` readable bytes, `fresh` and `error` are writable, and `context` may be used from
-/// another thread until lilo_settings_close returns.
+/// `dir` names `dir_len` readable bytes, and `fresh` and `error` are writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_settings_open(
     dir: *const u8,
     dir_len: usize,
-    write_failed: WriteFailed,
-    context: *mut c_void,
     fresh: *mut bool,
     error: *mut c_int,
 ) -> *mut LiloSettings {
     // SAFETY: the caller's contract.
     let dir = Path::new(OsStr::from_bytes(unsafe { bytes(dir, dir_len) }));
-    let context = Context(context);
-    match Settings::open(dir, move |failure| {
-        write_failed(context.get(), failure.raw_os_error().unwrap_or(0));
-    }) {
+    match Settings::open(dir) {
         Ok((settings, was_fresh)) => {
             // SAFETY: the caller's contract.
             unsafe { fresh.write(was_fresh) };
@@ -157,7 +148,7 @@ pub unsafe extern "C" fn lilo_settings_get(
 }
 
 /// Stores `value` at `key`; keys and values are UTF-8, others are dropped. Readers see it at once, the disk
-/// on the store's thread.
+/// on the log writer's thread.
 ///
 /// # Safety
 /// `settings` comes from lilo_settings_open and is not closed; `key` names `key_len` readable bytes and
@@ -196,7 +187,7 @@ pub unsafe extern "C" fn lilo_settings_remove(
     }
 }
 
-/// Writes every setting as one snapshot: a migration's one write after its sets.
+/// Compacts the settings' log: a migration's one write after its sets.
 ///
 /// # Safety
 /// `settings` comes from lilo_settings_open and is not closed.

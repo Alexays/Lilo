@@ -1,7 +1,6 @@
 //! The C interface of the settings, as the Swift app calls it.
 #![allow(unsafe_code, reason = "calls the C interface")]
 
-use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lilo_core::{
@@ -9,27 +8,15 @@ use lilo_core::{
     lilo_settings_remove, lilo_settings_set,
 };
 
-extern "C" fn write_failed(_: *mut c_void, error: c_int) {
-    panic!("write failed: errno {error}");
-}
-
 fn open(name: &str) -> (*mut LiloSettings, bool) {
     let dir = std::env::temp_dir().join(format!("lilo-core-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
     let path = dir.as_os_str().as_encoded_bytes();
     let (mut fresh, mut error) = (false, 0);
-    // SAFETY: the path is readable, the outputs writable, and the context unused.
-    let settings = unsafe {
-        lilo_settings_open(
-            path.as_ptr(),
-            path.len(),
-            write_failed,
-            std::ptr::null_mut(),
-            &raw mut fresh,
-            &raw mut error,
-        )
-    };
+    // SAFETY: the path is readable and the outputs writable.
+    let settings =
+        unsafe { lilo_settings_open(path.as_ptr(), path.len(), &raw mut fresh, &raw mut error) };
     assert!(!settings.is_null(), "open failed: errno {error}");
     (settings, fresh)
 }

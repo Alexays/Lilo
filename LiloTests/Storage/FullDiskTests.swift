@@ -61,6 +61,9 @@ final class FullDiskTests: XCTestCase {
         for profile in first.profileContexts.allContexts { profile.history.flushPendingWrites() }
         close(first)
         try disk.fill()
+        // Heard once, from the first write that fails: the tabs' while browsing, or else the setting's below.
+        let notSaved = XCTNSNotificationExpectation(name: .storesSaved)
+        notSaved.handler = { $0.object as? Bool == false }
 
         let context = BrowserContext(appSupportDirectory: data.path, makeProfileId: { TestProfileIds.next() })
         defer { close(context) }
@@ -74,17 +77,17 @@ final class FullDiskTests: XCTestCase {
         XCTAssertTrue(loaded)
 
         let settings = try XCTUnwrap(context.settingsStore)
-        var failures: [Error] = []
-        settings.writeFailed = { failures.append($0) }
         settings.set("big", value: String(repeating: "x", count: 1 << 20))
-        let failed = await pollUntil { !failures.isEmpty }
-        XCTAssertTrue(failed)
-        XCTAssertEqual((failures.first as? CocoaError)?.code, .fileWriteOutOfSpace)
+        await fulfillment(of: [notSaved])
+        XCTAssertFalse(context.storesSaved)
 
         try disk.free()
+        let savedAgain = XCTNSNotificationExpectation(name: .storesSaved)
+        savedAgain.handler = { $0.object as? Bool == true }
         settings.set("small", value: "1")
+        await fulfillment(of: [savedAgain])
+        XCTAssertTrue(context.storesSaved)
         settings.close()
-        XCTAssertEqual(failures.count, 1)
         let reopened = SettingsStore(directory: data, legacy: nil)
         XCTAssertEqual([reopened.get("big")?.count, reopened.get("small")?.count], [1 << 20, 1])
         let integrity = try await context.dbManager!.pool(for: profileId).read { try String.fetchAll($0, sql: "PRAGMA integrity_check") }
