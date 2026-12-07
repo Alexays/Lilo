@@ -395,7 +395,10 @@ final class StitchTabView: NSView {
         case STITCH_PROCESS_ERROR_CRASHED: "crashed"
         default: "\(reason)"
         }
-        Self.logger.error("helper ended reason=\(name, privacy: .public) host=\(URL(string: page.url)?.host ?? "nil", privacy: .private)")
+        // The engine's message names the check a refused helper failed, with what the page sent in it: private, as the host.
+        Self.logger.error(
+            "helper ended reason=\(name, privacy: .public) message=\(page.failure, privacy: .private) host=\(URL(string: page.url)?.host ?? "nil", privacy: .private)"
+        )
         let now = Date()
         // Off screen it waits to be shown: respawning helpers the system killed under memory pressure would keep that pressure up.
         if unsafe embedder == nil && window == nil
