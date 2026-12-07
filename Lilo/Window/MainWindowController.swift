@@ -466,6 +466,8 @@ final class MainWindowController: NSWindowController {
     var sentTabPatches: [String: [String: Any]] = [:]
     /// Extension rows by id as this window's chrome last received them; `extensionsChanged` ships only the diff.
     var sentExtensionRows: [String: [String: Any]] = [:]
+    /// The space shown when `sentExtensionRows` were built, nil when they may not have reached the chrome.
+    var sentExtensionRowsSpaceId: UUID?
     /// Names this window's chrome to the profiles' lilo-core, which sends it each favicon once.
     var faviconWindow: Int { coreWindowNumber }
     /// The lilo-core told this window shows a space, and that space: its sidebar hears the changes there.
@@ -556,11 +558,22 @@ final class MainWindowController: NSWindowController {
         var payload: [String: Any] = ["space": spaceId.uuidString, "window": coreWindowNumber]
         payload["transitionId"] = transitionId
         payload["profileId"] = profileId?.uuidString
-        guard let state = try? core.handle("tabs.state", payload) else { return }
+        guard var state = try? core.handle("tabs.state", payload) else { return }
         chromeSyncedSpaceIds.insert(spaceId)
-        // A space shown anew brings its extension rows, built for its active tab, in the frame of its state.
-        if profileId != nil { sendExtensionsChangedEvent() }
-        bridgeRouter.send(sequencedJSON: state) { [weak self] in self?.resyncBrowserState(spaceId) }
+        // The state of the space shown carries its extension rows while the chrome holds another space's: both land in
+        // one frame. lilo-core's state ends with its closing brace.
+        if spaceId == tabManager.currentSpaceId, sentExtensionRowsSpaceId != spaceId,
+           let rows = try? JSONSerialization.data(withJSONObject: extensionsChangedData(activeTabId: tabManager.activeTabId)) {
+            state.removeLast()
+            state.append(contentsOf: #","extensions":"#.utf8)
+            state.append(rows)
+            state.append(UInt8(ascii: "}"))
+        }
+        bridgeRouter.send(sequencedJSON: state) { [weak self] in
+            self?.sentExtensionRows = [:]
+            self?.sentExtensionRowsSpaceId = nil
+            self?.resyncBrowserState(spaceId)
+        }
     }
 
     @discardableResult

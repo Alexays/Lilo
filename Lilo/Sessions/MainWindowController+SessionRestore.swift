@@ -269,6 +269,8 @@ extension MainWindowController {
             }
         }
         bindExtensionRegistry(profileContext.extensions, spaceId: space.id)
+        // The chrome holds another profile's rows: the space's next state brings this one's.
+        sentExtensionRowsSpaceId = nil
         return profileContext
     }
 
