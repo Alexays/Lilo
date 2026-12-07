@@ -43,6 +43,8 @@ final class BrowserStateStore {
     var core: (_ spaceId: UUID) -> LiloCore? = { _ in nil }
     /// Every loaded profile's lilo-core.
     var cores: () -> [LiloCore] = { [] }
+    /// The loaded profile's lilo-core holding a tab, nil when none does.
+    var tabCore: (_ tabId: UUID) -> LiloCore? = { _ in nil }
     /// Records each move to another profile until both halves ran; set once bootstrapped.
     var appStore: AppStore?
     /// Whether someone hears the folder changes of a space: only then are its folders read before a command.
@@ -129,14 +131,12 @@ final class BrowserStateStore {
 
     /// A tab and its space as lilo-core keeps it, runtime not applied: the caller owns the overlay.
     func durableTab(for id: UUID) -> (spaceId: UUID, tab: Tab)? {
-        for core in cores() {
-            if let tab = core.tab(id), let spaceId = tab.spaceId { return (spaceId, tab) }
-        }
-        return nil
+        guard let tab = tabCore(id)?.tab(id), let spaceId = tab.spaceId else { return nil }
+        return (spaceId, tab)
     }
 
     func owningSpaceId(forTab id: UUID) -> UUID? {
-        durableTab(for: id)?.spaceId
+        (tabCore(id)?.tab(id, fields: ["spaceId"])?["spaceId"] as? String).flatMap(UUID.init(uuidString:))
     }
 
     func space(_ spaceId: UUID, contains id: UUID) -> Bool {

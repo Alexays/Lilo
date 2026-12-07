@@ -436,6 +436,7 @@ final class HiddenSpaceEngineRetentionTests: XCTestCase {
             let core = try! LiloCore(directory: directory, legacy: nil)
             store.core = { _ in core }
             store.cores = { [core] }
+            store.tabCore = { _ in core }
         }
         let core = store.core(spaceId)!
         _ = try? core.tabs("spaces.remove", ["id": spaceId.uuidString])

@@ -7,6 +7,8 @@ import WebKit
 private let bookmarksChange = Data(#"{"bookmarks":"#.utf8)
 /// How lilo-core reports that the stores stopped being saved, `{"saved":false,"error"}`, or are again.
 private let savedChange = Data(#"{"saved":"#.utf8)
+/// How lilo-core tells the tabs a tabs action added to its tree and removed from it, `{"held":{"added","removed"}}`.
+private let heldChange = Data(#"{"held":"#.utf8)
 private let savedLogger = Logger(liloCategory: "storage")
 
 extension Notification.Name {
@@ -23,6 +25,8 @@ final class ProfileContext {
     let history: LiloCore
     /// Takes each sidebar patch of this profile's tabs, `{"event":"browserStatePatch",...}`, for the window numbered.
     var onSidebarPatch: ((_ window: Int, _ patch: Data) -> Void)?
+    /// Takes each change to the tabs lilo-core holds, `{"held":{"added":[id],"removed":[id]}}`, before the action returns.
+    var onTabsHeld: ((Data) -> Void)?
     private let bookmarkSpotlight: BookmarkSpotlightIndexer
     let downloads: DownloadStore
     let zoom = ZoomStore()
@@ -65,6 +69,10 @@ final class ProfileContext {
             // A tabs action runs on the main thread and its patches come before its reply, in order.
             if let (window, patch) = LiloCore.sidebarPatch(change) {
                 MainActor.assumeIsolated { self?.onSidebarPatch?(window, patch) }
+                return
+            }
+            if change.starts(with: heldChange) {
+                MainActor.assumeIsolated { self?.onTabsHeld?(change) }
                 return
             }
             if change.starts(with: savedChange) {
@@ -112,11 +120,30 @@ final class ProfileContextCache {
 
     func existingContext(for profileId: UUID) -> ProfileContext? { contexts[profileId] }
 
+    /// The profile whose lilo-core holds each tab, for the contexts built: read from each core when its context is built,
+    /// then kept by what each core tells of the tabs it gains and loses. A tab missing here is in no built context.
+    private var tabProfiles: [UUID: UUID] = [:]
+
+    /// The lilo-core holding tab `id`, or nil when no built context does.
+    func core(forTab id: UUID) -> LiloCore? {
+        tabProfiles[id].flatMap { contexts[$0]?.history }
+    }
+
+    private func hold(_ change: Data, in profileId: UUID) {
+        guard let held = (try? JSONSerialization.jsonObject(with: change) as? [String: [String: [String]]])?["held"] else { return }
+        // A move to another profile adds the tab there before it leaves here, or after: only this profile's hold goes.
+        for id in (held["removed"] ?? []).compactMap(UUID.init(uuidString:)) where tabProfiles[id] == profileId {
+            tabProfiles[id] = nil
+        }
+        for id in (held["added"] ?? []).compactMap(UUID.init(uuidString:)) { tabProfiles[id] = profileId }
+    }
+
     /// Drops a deleted profile's context and tears its registry down.
     func removeContext(for profileId: UUID) {
         pinnedProfileIds.remove(profileId)
         if mostRecentUnpinned == profileId { mostRecentUnpinned = nil }
         guard let removed = contexts.removeValue(forKey: profileId) else { return }
+        tabProfiles = tabProfiles.filter { $0.value != profileId }
         removed.extensions.teardown()
     }
 
@@ -127,11 +154,16 @@ final class ProfileContextCache {
         } else {
             context = try makeContext(profileId)
             contexts[profileId] = context
+            context.onTabsHeld = { [weak self] change in self?.hold(change, in: profileId) }
+            let rows = (try? context.history.handle("tabs.list", ["fields": [String]()]))
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]] ?? []
+            for case let id? in rows.map({ ($0["id"] as? String).flatMap(UUID.init(uuidString:)) }) { tabProfiles[id] = profileId }
         }
         if !pinnedProfileIds.contains(profileId) { mostRecentUnpinned = profileId }
         for (id, evicted) in contexts where !pinnedProfileIds.contains(id) && id != mostRecentUnpinned && !isInUse(id) {
             evicted.extensions.teardown()
             contexts.removeValue(forKey: id)
+            tabProfiles = tabProfiles.filter { $0.value != id }
         }
         return context
     }

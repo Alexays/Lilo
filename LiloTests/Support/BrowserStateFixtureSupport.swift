@@ -141,6 +141,7 @@ extension TabManager {
             let core = try! LiloCore(directory: directory, legacy: nil)
             store.core = { _ in core }
             store.cores = { [core] }
+            store.tabCore = { _ in core }
         }
         let core = store.core(fixture.spaceId)!
         _ = try? core.tabs("spaces.remove", ["id": spaceId])
