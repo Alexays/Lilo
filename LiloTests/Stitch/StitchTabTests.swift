@@ -1196,9 +1196,37 @@ final class StitchTabTests: XCTestCase {
                 view.close()
             }
             tabs.forget(id)
+            // The profile's session ends as at quit.
+            StitchSessionRef.end(dataStore.identifier)
             let ended = await pollUntil { !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier } }
-            XCTAssertTrue(ended, "the session ends with its last tab")
+            XCTAssertTrue(ended, "the session ends with the profile's")
         }
+    }
+
+    func testAProfilesSessionOutlivesItsLastTabAndKeepsItsSessionCookies() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-run-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let settings = try XCTUnwrap(browserContext.context.settingsStore)
+        settings.set("emptyWindowOnLaunch", value: "true")
+        let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "persistent:\(UUID().uuidString)")
+        defer { StitchSessionRef.end(dataStore.identifier) }
+        let tabs = StitchTabHost()
+        tabs.settingsStore = settings
+        tabs.appSupportDirectory = folder.path
+        var sessions: [ObjectIdentifier] = []
+        // The last tab closes, then another opens in the same run.
+        for expected in ["none", "session=1"] {
+            let id = UUID()
+            let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
+            sessions.append(ObjectIdentifier(view.session))
+            view.load(url("/session-cookie"))
+            let read = await pollUntil { view.page?.title == expected }
+            XCTAssertTrue(read, "the tab reads \(expected), got \(String(describing: view.page?.title))")
+            view.close()
+            tabs.forget(id)
+        }
+        XCTAssertEqual(Set(sessions).count, 1, "the profile's session is made once")
+        XCTAssertTrue(StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }, "the session outlives its last tab")
     }
 
     func testAProfilesSessionCookiesComeBackOnlyWithItsSession() async throws {
@@ -1221,8 +1249,10 @@ final class StitchTabTests: XCTestCase {
                 view.close()
             }
             tabs.forget(id)
+            // The profile's session ends as at quit.
+            StitchSessionRef.end(dataStore.identifier)
             let ended = await pollUntil { !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier } }
-            XCTAssertTrue(ended, "the session ends with its last tab")
+            XCTAssertTrue(ended, "the session ends with the profile's")
         }
     }
 
@@ -1230,10 +1260,16 @@ final class StitchTabTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-profile-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         for expected in ["none", "kept=1"] {
-            let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: directory)
-            let page = try StitchHostedPage(session: session, url: url("/cookie").absoluteString, width: 64, height: 48, scale: 1)
-            let title = await pollUntil { page.title == expected }
-            XCTAssertTrue(title, "the page reads \(expected), got \(page.title)")
+            let identifier = "test-\(UUID().uuidString)"
+            do {
+                let session = try StitchSessionRef.shared(identifier: identifier, directory: directory)
+                let page = try StitchHostedPage(session: session, url: url("/cookie").absoluteString, width: 64, height: 48, scale: 1)
+                let title = await pollUntil { page.title == expected }
+                XCTAssertTrue(title, "the page reads \(expected), got \(page.title)")
+            }
+            StitchSessionRef.end(identifier)
+            let ended = await pollUntil { !StitchSessionRef.live.contains { $0.identifier == identifier } }
+            XCTAssertTrue(ended, "the session ends with the profile's")
         }
     }
 }

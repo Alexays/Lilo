@@ -885,6 +885,7 @@ extension BrowserContext {
 
     func profileManager(_ manager: ProfileManager, didDeleteProfile profile: Profile) {
         profileContexts.removeContext(for: profile.id)
+        StitchSessionRef.end("persistent:\(profile.id.uuidString)")
         windows.windows.forEach { $0.profileWasDeleted(profile) }
     }
 

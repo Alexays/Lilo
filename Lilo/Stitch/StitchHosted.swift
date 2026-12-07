@@ -6,8 +6,9 @@ import WebKit
 
 private let logger = Logger(liloCategory: "stitch")
 
-/// A profile's network and storage for its Stitch tabs: one per website data store, made with its first tab and destroyed
-/// with its last, so a profile that never opens one pays nothing. Its pages run in sandboxed "Lilo Web Content" processes on
+/// A profile's network and storage for its Stitch tabs: one per website data store, made with its first tab, so a profile
+/// that never opens one pays nothing. A profile's lives until quit or the profile's deletion, as its session does; a private
+/// store's ends with its last tab. Its pages run in sandboxed "Lilo Web Content" processes on
 /// the engine's thread, which pushes what changed to the main queue: nothing runs here between two of its updates.
 @MainActor
 @safe final class StitchSessionRef: StitchProfileRef {
@@ -44,6 +45,8 @@ private let logger = Logger(liloCategory: "stitch")
     /// The realms given credentials, as "<origin> <realm>": asked again, the server refused them.
     private var answeredRealms: Set<String> = []
     private static var sessions: [String: Weak] = [:]
+    /// The profiles' sessions, kept without a tab: a session made again would lose the session cookies of the run.
+    private static var profiles: [String: StitchSessionRef] = [:]
 
     private struct Weak { weak var session: StitchSessionRef? }
     private struct WeakPage { weak var page: StitchHostedPage? }
@@ -200,8 +203,12 @@ private let logger = Logger(liloCategory: "stitch")
         if let session = sessions[identifier]?.session { return session }
         let session = try StitchSessionRef(identifier: identifier, directory: directory, restoreSessionCookies: restoreSessionCookies)
         sessions[identifier] = Weak(session: session)
+        if directory != nil { profiles[identifier] = session }
         return session
     }
+
+    /// The profile of `identifier` is gone: its session ends with its last page.
+    static func end(_ identifier: String) { profiles[identifier] = nil }
 
     private init(identifier: String, directory: URL?, restoreSessionCookies: Bool) throws {
         self.identifier = identifier

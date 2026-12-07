@@ -304,6 +304,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         var n = 30
         for _ in 0..<7 {
             for id in controller.tabManager.allTabs.map(\.id) { tabs.forget(id) }
+            for session in StitchSessionRef.live { StitchSessionRef.end(session.identifier) }
             try await Task.sleep(for: .milliseconds(300))
             XCTAssertTrue(StitchSessionRef.live.isEmpty, "a session outlived its pages")
             n += 1
@@ -431,6 +432,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
                 await waitShown(controller, other.id, 51)
                 if coldRun {
                     for id in controller.tabManager.allTabs.map(\.id) { tabs.forget(id) }
+                    for session in StitchSessionRef.live { StitchSessionRef.end(session.identifier) }
                     let ended = await pollUntil(timeout: 3) { StitchSessionRef.live.isEmpty }
                     XCTAssertTrue(ended, "a session outlived its pages")
                 } else {
@@ -560,6 +562,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
             // The last window's fallback activation (a second after its initial state) lands before the next launch.
             try await Task.sleep(for: .milliseconds(1500))
             for id in context.browserState.allTabIds() { tabs.forget(id) }
+            for session in StitchSessionRef.live { StitchSessionRef.end(session.identifier) }
             // A session running extensions outlives its pages: the launch then finds it live.
             let ended = await pollUntil(timeout: 3) { StitchSessionRef.live.isEmpty }
             context.profileContexts.removeContext(for: profileId)

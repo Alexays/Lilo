@@ -30,6 +30,8 @@ final class TemporaryBrowserContext {
         for window in context.windows.windows { window.window?.close() }
         for tabId in context.browserState.allTabIds() { context.browserState.liveEngine(forTab: tabId)?.teardown() }
         context.stitchTabs.views.keys.forEach(context.stitchTabs.forget)
+        // A profile's Stitch session lives as long as the profile, which this context's end deletes.
+        for profile in context.profileManager?.profiles ?? [] { StitchSessionRef.end("persistent:\(profile.id.uuidString)") }
         for profile in context.profileContexts.allContexts { profile.extensions.teardown() }
         context.engineFactory.dropWarmPool()
         context.settingsStore?.close()
