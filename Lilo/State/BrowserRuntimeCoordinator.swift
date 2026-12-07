@@ -29,7 +29,6 @@ final class BrowserRuntimeCoordinator {
             syncActiveBrowserState()
         }
         let changes = try browserStateStore.mutate(command, window: window())
-        applyChanges(changes.changes)
         // The window that activates a tab selects it; any other command leaves its selection alone.
         switch command {
         case let .activateTab(spaceId, tabId) where tabManager.currentSpaceId == spaceId:
@@ -39,6 +38,7 @@ final class BrowserRuntimeCoordinator {
         default:
             break
         }
+        applyChanges(changes.changes)
         if canReorderTabs(command), let spaceId = tabManager.currentSpaceId, changes.changes.spaces.contains(spaceId) {
             tabManager.emitTabMovedEventsIfNeeded()
         }

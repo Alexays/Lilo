@@ -143,12 +143,13 @@ extension MainWindowController {
             // first, in a folder of the same id, then each page into it.
             let own = profileContext?.history.closedEntries().first { $0.tabs.first?.id == id }
             let pages = rows.compactMap { ($0["id"] as? String).flatMap(UUID.init(uuidString:)) }.filter { $0 != id }
-            for page in pages { _ = try? applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: page)) }
+            // Their pages go first: a window showing one moves on as it closes.
             if let host = context.windows.windows(showing: spaceId).first {
                 pages.forEach(host.tabManager.discardPreparedTabRuntime)
             } else {
                 context.browserState.discardParkedEngines(Set(pages), spaceId: spaceId) { context.discardEngine($0) }
             }
+            for page in pages { _ = try? applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: page)) }
             if let own { _ = try? context.browserState.core(spaceId)?.tabs("closed.raise", ["entry": own.id]) }
             _ = try? applyBrowserCommand(.deleteFolderWithTabs(spaceId: spaceId, folderId: folderId))
         }

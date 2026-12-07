@@ -213,4 +213,34 @@ final class TabClosingTests: XCTestCase {
         XCTAssertEqual(sidebarItem(window, space, tab.id)?.section, .unpinned)
         XCTAssertEqual(window.profileContext?.history.closedEntries().isEmpty, true)
     }
+
+    func testClosingTheFolderOfTheShownTabShowsTheNextTab() async throws {
+        let (window, space) = try makeWindow()
+        let next = try await openTab(window, through: ["data:text/html,next"])
+        let shown = try await openTab(window, through: ["data:text/html,shown"])
+        let folder = TabFolder(spaceId: space.id, name: "Work")
+        try window.applyBrowserCommand(.createFolder(spaceId: space.id, folder: folder, section: .unpinned))
+        try window.applyBrowserCommand(.moveSidebarItem(
+            spaceId: space.id, kind: .tab, itemId: shown.id, parentFolderId: folder.id, section: .unpinned, insert: .index(0)
+        ))
+
+        window.applyContextMenuStateCommands([.deleteFolderWithTabs(spaceId: space.id, folderId: folder.id)])
+
+        let engine = try XCTUnwrap(window.tabManager.engineTab(for: next.id))
+        XCTAssertEqual(window.tabManager.activeTabId, next.id)
+        XCTAssertTrue(window.contentContainerView.subviews.last === engine.view, "the content area shows the tab the window selects")
+    }
+
+    func testMovingTheShownTabToAnotherSpaceShowsTheNextTab() async throws {
+        let (window, space) = try makeWindow()
+        let other = try browserContext.context.spaceManager!.createSpace(name: "Other", profileId: space.profileId)
+        let next = try await openTab(window, through: ["data:text/html,next"])
+        let shown = try await openTab(window, through: ["data:text/html,shown"])
+
+        try window.moveToSpace(.tab, id: shown.id, targetSpaceId: other.id)
+
+        let engine = try XCTUnwrap(window.tabManager.engineTab(for: next.id))
+        XCTAssertEqual(window.tabManager.activeTabId, next.id)
+        XCTAssertTrue(window.contentContainerView.subviews.last === engine.view, "the content area shows the tab the window selects")
+    }
 }

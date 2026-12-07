@@ -42,14 +42,13 @@ extension MainWindowController {
         return context.browserState.history(of: spaceId).last(where: isFree) ?? tabManager.openTabs.first { isFree($0.id) }?.id
     }
 
-    /// Another window closed or moved away the tab this window selects: this window moves on.
-    func moveOnIfSelectionLeft() {
-        guard let selected = tabManager.activeTabId,
-              !tabManager.openTabs.contains(where: { $0.id == selected }) else { return }
-        let openIds = Set(tabManager.openTabs.map(\.id))
-        updateDisplayedTabs(displayedTabIds.intersection(openIds))
+    /// The tab this window selects was closed or moved away, here or in another window: this window shows the next one,
+    /// `preferred` (lilo-core's pick) unless another window shows it.
+    func moveOnIfSelectionLeft(preferring preferred: UUID?) {
+        guard let selected = tabManager.activeTabId, tabManager.activeOpenTabId == nil else { return }
+        updateDisplayedTabs(displayedTabIds.subtracting([selected]))
         if placeholderTabId == selected { showContentPlaceholder(for: nil) }
-        if let next = freeTab(preferring: nil) {
+        if let next = freeTab(preferring: preferred) {
             tabManager.activateTabRuntime(id: next)
         } else if let shownElsewhere = tabManager.openTabs.first?.id {
             select(shownElsewhere, deferringActivation: false)

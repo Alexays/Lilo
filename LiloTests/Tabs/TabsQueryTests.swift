@@ -75,8 +75,7 @@ final class TabsQueryTests: XCTestCase {
     }
 
     private func closeWithBrowserStateStore(_ tabId: UUID) throws {
-        let changes = try tabManager.browserStateStore!.mutate(.closeTab(spaceId: spaceId, tabId: tabId))
-        changes.changes.active.forEach(tabManager.select)
+        try tabManager.browserStateStore!.mutate(.closeTab(spaceId: spaceId, tabId: tabId))
     }
 
     func testTabQueriesReflectLiveDurableStore() throws {

@@ -264,15 +264,6 @@ extension TabManager {
         let removedEngine = engineHost.removeEngine(for: id)
 
         removedEngine?.view.removeFromSuperview()
-
-        if activeTabId == id {
-            if let nextId = adjacentOpenTabId(around: context.index, excluding: id) {
-                activateTabRuntime(id: nextId)
-            } else {
-                activeTabId = nil
-            }
-        }
-
         return (context.tab, removedEngine)
     }
 }

@@ -498,12 +498,14 @@ final class MainWindowController: NSWindowController {
         emitSpaceBrowserChange(spaceId: resolvedSpaceId)
     }
 
-    /// Applies the selection lilo-core gave this window; another window showing a changed space moves on if it lost its tab.
+    /// Each window that lost its selected tab, this one included, shows the one lilo-core picked for it instead.
     func applyTabChanges(_ changes: TabChanges) {
-        for active in changes.active where active.window == coreWindowNumber { tabManager.select(active) }
-        for window in context.windows.windows where window !== self {
-            guard let spaceId = window.tabManager.currentSpaceId, changes.spaces.contains(spaceId) else { continue }
-            window.moveOnIfSelectionLeft()
+        for window in context.windows.windows {
+            guard let spaceId = window.tabManager.currentSpaceId else { continue }
+            let pick = changes.active.first { $0.window == window.coreWindowNumber && $0.space == spaceId }
+            // A pick the window already selects is an activation it shows itself.
+            guard changes.spaces.contains(spaceId) || pick.map({ $0.tab != window.tabManager.activeTabId }) == true else { continue }
+            window.moveOnIfSelectionLeft(preferring: pick?.tab)
         }
     }
 
@@ -526,12 +528,12 @@ final class MainWindowController: NSWindowController {
         do { reply = try context.browserState.forward(json, window: coreWindowNumber, spaceId: spaceId, fields: fields) } catch {
             return Self.logger.error("\(action, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         }
+        if action == "switchTab", let id = reply.result { tabManager.activeTabId = id }
         applyTabChanges(reply.changes)
         switch action {
         case "switchTab":
             guard let id = reply.result else { return }
             activationAnnouncedByCommand = id
-            tabManager.activeTabId = id
             tabManager.activateTabRuntime(id: id)
         case "setTabFolderCollapsed":
             if let id = reply.result, tabManager.discardEngines(inFolder: id, spaceId: spaceId) { persistInteractionStates(forSpace: spaceId) }
@@ -592,19 +594,17 @@ final class MainWindowController: NSWindowController {
         if case let .setPinned(_, tabId, _) = command { wasPinned = tabManager.tab(for: tabId)?.isPinned }
         if case let .setPinned(_, tabId, false) = command, let tab = tabManager.tab(for: tabId), tab.isClosed, tab.isPinned { removedTab = tab }
         if case let .setBookmarked(_, tabId, false) = command, let tab = tabManager.tab(for: tabId), tab.isClosed, tab.isBookmarked { removedTab = tab }
-        var deletedTabs: (spaceId: UUID, ids: Set<UUID>)?
+        // A folder deleted with its tabs takes their pages along, or one a window shows stays on screen. They go before the
+        // command, during which the window showing one moves on: a page still live there would be docked or put in PiP.
         if case let .deleteFolderWithTabs(spaceId, folderId) = command {
-            deletedTabs = (spaceId, Set(context.browserState.tabIds(inFolder: folderId, spaceId: spaceId)))
-        }
-        let changes = try browserRuntimeCoordinator.apply(command)
-        // A folder deleted with its tabs takes their pages along, or one a window shows stays on screen.
-        if let deletedTabs {
-            if let host = context.windows.windows(showing: deletedTabs.spaceId).first {
-                deletedTabs.ids.forEach(host.tabManager.discardPreparedTabRuntime)
+            let ids = Set(context.browserState.tabIds(inFolder: folderId, spaceId: spaceId))
+            if let host = context.windows.windows(showing: spaceId).first {
+                ids.forEach(host.tabManager.discardPreparedTabRuntime)
             } else {
-                context.browserState.discardParkedEngines(deletedTabs.ids, spaceId: deletedTabs.spaceId) { context.discardEngine($0) }
+                context.browserState.discardParkedEngines(ids, spaceId: spaceId) { context.discardEngine($0) }
             }
         }
+        let changes = try browserRuntimeCoordinator.apply(command)
         if let removedTab { announceUndoableClose(of: removedTab) }
         if let closingTerminal, tabManager.tab(for: closingTerminal) == nil { tabManager.terminalHost.forget(closingTerminal) }
         changes.changes.forget.forEach(tabManager.terminalHost.dropScreen)

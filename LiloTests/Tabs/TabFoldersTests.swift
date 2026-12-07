@@ -36,9 +36,7 @@ final class TabFoldersTests: XCTestCase {
             windowController: MainWindowController(),
             stateCommandHandler: { command in
                 capturedCommand?.value = command
-                let changes = try self.tabManager.browserStateStore!.mutate(command)
-                changes.changes.active.forEach(self.tabManager.select)
-                return changes
+                return try self.tabManager.browserStateStore!.mutate(command)
             }
         )
     }

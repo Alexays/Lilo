@@ -202,6 +202,8 @@ extension MainWindowController {
         // the window here would quit the app.
         if isLastOpenTabInSpace && isBlankNewTab { return }
 
+        // The window moves on during the command: the closing page leaves first, never handed to the dock or PiP.
+        closingView?.removeFromSuperview()
         do {
             // A blank tab, a changes view and a tab of a password-protected folder are not restorable.
             let tab = tabContext.tab
@@ -214,15 +216,11 @@ extension MainWindowController {
             readerModeTabs.remove(id)
             if recorded, undoable { announceUndoableClose(of: tab) }
 
-            if id == previousActiveTabId, !shouldOpenReplacementNewTab,
-               let next = freeTab(preferring: changes.changes.active.first { $0.window == coreWindowNumber }?.tab) {
-                tabManager.activateTabRuntime(id: next)
-            } else if shouldOpenReplacementNewTab || id == previousActiveTabId {
-                // Without a replacement, every other tab is on screen in another window.
+            // The window moved on to another tab, unless every other one is on screen in another window.
+            if shouldOpenReplacementNewTab || id == previousActiveTabId
+                && tabManager.activeTabId.flatMap(context.windows.displayingWindow(ofTab:)).map({ $0 !== self }) == true {
                 openBlankTabWithCommandBar()
-                return
             }
-            clearContentViewIfNoActiveTab()
         } catch {
             Self.logger.error("close tab state command failed: \(error.localizedDescription, privacy: .public)")
         }

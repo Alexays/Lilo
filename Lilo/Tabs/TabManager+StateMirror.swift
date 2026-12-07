@@ -39,12 +39,6 @@ extension TabManager {
         browserStateStore?.allTabIds() ?? []
     }
 
-    /// Takes the selection lilo-core gave this window: the tab it activated, or the one that replaces a tab gone.
-    func select(_ active: TabChanges.Active) {
-        guard active.space == currentSpaceId, activeTabId != active.tab else { return }
-        activeTabId = active.tab
-    }
-
     /// Fires `tabs.onMoved` for the current-space tabs a reorder moved: as Chrome reports a drag, the tabs outside
     /// the longest run that kept its order, so the tabs merely shifted by a move hear nothing. Tabs that came or went
     /// (space switch, open/close) are left to onCreated/onRemoved/onActivated: the others keep their order then.
