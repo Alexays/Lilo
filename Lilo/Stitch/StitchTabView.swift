@@ -389,15 +389,13 @@ final class StitchTabView: NSView {
     /// screen, or a second time within the restrike window, it is lost.
     private func pageDidEnd(_ page: StitchHostedPage, reason: Int32) {
         dismissModalDialogs()
-        if session.identifier.hasPrefix("persistent:") {
-            let name = switch reason {
-            case STITCH_PROCESS_ERROR_REFUSED: "refused"
-            case STITCH_PROCESS_ERROR_OUT_OF_MEMORY: "outOfMemory"
-            case STITCH_PROCESS_ERROR_CRASHED: "crashed"
-            default: "\(reason)"
-            }
-            Self.logger.error("helper ended reason=\(name, privacy: .public) host=\(URL(string: page.url)?.host ?? "nil", privacy: .private)")
+        let name = switch reason {
+        case STITCH_PROCESS_ERROR_REFUSED: "refused"
+        case STITCH_PROCESS_ERROR_OUT_OF_MEMORY: "outOfMemory"
+        case STITCH_PROCESS_ERROR_CRASHED: "crashed"
+        default: "\(reason)"
         }
+        Self.logger.error("helper ended reason=\(name, privacy: .public) host=\(URL(string: page.url)?.host ?? "nil", privacy: .private)")
         let now = Date()
         // Off screen it waits to be shown: respawning helpers the system killed under memory pressure would keep that pressure up.
         if unsafe embedder == nil && window == nil
