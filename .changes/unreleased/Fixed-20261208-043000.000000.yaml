@@ -1,0 +1,3 @@
+kind: Fixed
+body: On Stitch tabs, a page that closes itself now closes its tab, and a page that prints opens the print panel.
+time: 2026-12-08T04:30:00.000000+01:00

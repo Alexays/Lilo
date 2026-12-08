@@ -59,6 +59,23 @@ extension MainWindowController {
             context.mediaActivityChanged()
         }
         view.onMayClose = { [weak self] view in self?.closeTabStateFirst(id: view.id, askingPage: false) }
+        view.onPrint = { [weak self] view in self?.printStitchPage(view) }
+    }
+
+    /// The page's viewport as the engine draws it, in the print panel a WebKit tab's `print()` shows, its tab shown.
+    private func printStitchPage(_ view: StitchTabView) {
+        Task { [weak self, weak view] in
+            guard let self, let window, let view, let image = await view.snapshot(scale: window.backingScaleFactor),
+                  let printInfo = NSPrintInfo.shared.copy() as? NSPrintInfo, window.attachedSheet == nil else { return }
+            if tabManager.activeTab?.id != view.id { switchToRecentTab(view.id) }
+            printInfo.isHorizontallyCentered = false; printInfo.isVerticallyCentered = false
+            printInfo.horizontalPagination = .fit
+            let page = NSImageView(image: NSImage(cgImage: image, size: view.bounds.size))
+            page.frame.size = view.bounds.size
+            let op = NSPrintOperation(view: page, printInfo: printInfo)
+            op.showsPrintPanel = true; op.showsProgressPanel = true
+            unsafe op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        }
     }
 
     /// The page's alert, confirm or prompt over its tab, as a WebKit tab's; the confirmation to leave it or to send a

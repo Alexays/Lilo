@@ -59,6 +59,8 @@ final class StitchTabView: NSView {
     var onModalDialogsChange: ((StitchTabView) -> Void)?
     /// The page asked by `askToLeave` may close.
     var onMayClose: ((StitchTabView) -> Void)?
+    /// The page's `print()`: the host shows its print panel for the view.
+    var onPrint: ((StitchTabView) -> Void)?
     /// A server asks the page's credentials: the host answers with `session.answerChallenge`.
     var onCredentials: ((StitchTabView, StitchSessionRef.Challenge) -> Void)?
     /// A secondary press the page did not take asks for its context menu.
@@ -518,6 +520,9 @@ final class StitchTabView: NSView {
                 sharing = nil
                 onShareEnded?(self)
             case UInt32(STITCH_EVENT_CLOSE): onMayClose?(self)
+            // A script-closable page's `close()` closes it as its tab's close does, its beforeunload asked first.
+            case UInt32(STITCH_EVENT_PAGE_ASK) where unsafe event.id == UInt64(STITCH_PAGE_ASK_CLOSE): _ = askToLeave()
+            case UInt32(STITCH_EVENT_PAGE_ASK) where unsafe event.id == UInt64(STITCH_PAGE_ASK_PRINT): onPrint?(self)
             case UInt32(STITCH_EVENT_INSPECTOR):
                 let message = unsafe String(event.data)
                 if let agentSession, unsafe event.id == agentSession.session { agentSession.received(message) }

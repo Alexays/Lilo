@@ -74,6 +74,12 @@ final class StitchTabTests: XCTestCase {
                 "<title>Find</title><p>apple banana apple</p><p>Apple</p>"
             } else if path == "/leave" {
                 "<title>Leave</title><script>onbeforeunload = event => event.preventDefault()</script>"
+            } else if path == "/opens" {
+                "<title>Opens</title><body style='margin:0'><a onclick=\"window.open('/closes')\" style='display:block;height:100vh'>open</a>"
+            } else if path == "/closes" {
+                "<title>Closes</title><script>close()</script>"
+            } else if path == "/print" {
+                "<title>Print</title><script>print()</script>"
             } else if path == "/extension" {
                 "<title>Plain</title><img src='/tracker.png'>"
             } else if path == "/ads" {
@@ -393,6 +399,17 @@ final class StitchTabTests: XCTestCase {
         // Without the user's activation the page's handler asks nothing: it may be left.
         let closed = await pollUntil { window.tabManager.stitchTabs.view(for: tab.id) == nil }
         XCTAssertTrue(closed, "the tab closes once the page lets it")
+    }
+
+    func testAStitchPagesPrintAsksForItsTabsPrintPanel() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/print")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        XCTAssertNotNil(view.onPrint, "the window prints the page")
+        var printed: [UUID] = []
+        view.onPrint = { printed.append($0.id) }
+        let asked = await pollUntil { printed == [tab.id] }
+        XCTAssertTrue(asked, "print() asks for the print panel once: \(printed)")
     }
 
     func testTheFindBarCountsAndStepsThroughAStitchTabsMatches() async throws {
@@ -1504,6 +1521,25 @@ final class StitchTabTests: XCTestCase {
         defer { controller.window?.orderOut(nil) }
         controller.closeCurrentTab(nil)
         try await assertShowsNext(controller, next, after: shown)
+    }
+
+    func testAPageAScriptOpenedClosesItselfAndItsOpenerShows() async throws {
+        let (controller, _, opener) = try await twoShownTabs(shownPath: "/opens")
+        defer { controller.window?.orderOut(nil) }
+        let view = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: opener.id))
+        let loaded = await pollUntil { view.title == "Opens" && !view.isLoading }
+        XCTAssertTrue(loaded)
+        var popup: Tab?
+        let open = view.onOpen
+        view.onOpen = { view, url, request, inBackground, isUser in
+            open?(view, url, request, inBackground, isUser)
+            popup = controller.tabManager.activeTab
+        }
+        try click(view, x: 10, y: 10)
+        let opened = await pollUntil { popup != nil }
+        XCTAssertNotEqual(popup?.id, opener.id, "the click opens the page in a tab in front")
+        XCTAssertTrue(opened)
+        try await assertShowsNext(controller, opener, after: try XCTUnwrap(popup))
     }
 
     func testTheCloseButtonOfAStitchTabShowsTheNextOne() async throws {
