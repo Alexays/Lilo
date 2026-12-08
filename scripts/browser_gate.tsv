@@ -1,14 +1,15 @@
 # The browser gate's baseline (make browser-gate): metric, value, tolerance (a fraction of the value), unit.
-# Lower is better. make browser-gate-accept lowers a value a run beat; raising one is a reviewed hand edit.
-# The tolerances are the run-to-run spread seen on one M-series Mac: startup over 5 launches, tab rows over 7 switches.
-# Memory and counts barely move, so they hold to the 2 % floor or exactly.
-startup.windowShown	196.8	0.05	ms
-startup.chromeVisualReady	322.3	0.05	ms
-startup.firstContentPainted	515.6	0.05	ms
-tab.live	9.4	0.25	ms
-tab.hidden	8.4	0.25	ms
-tab.discarded	13.8	0.25	ms
-tab.launch20	91.1	0.25	ms
+# Lower is better. make browser-gate-accept lowers a count a run beat; raising one is a reviewed hand edit.
+# Wall times are "x base": the median of head / base over interleaved pairs, so load moves both sides alike.
+# Their tolerances are the run-to-run spread seen on one M-series Mac: startup over 5 launches, tab rows over 7
+# switches. Memory and counts barely move, so they hold to the 2 % floor or exactly.
+startup.windowShown	1	0.05	x base
+startup.chromeVisualReady	1	0.05	x base
+startup.firstContentPainted	1	0.05	x base
+tab.live	1	0.25	x base
+tab.hidden	1	0.25	x base
+tab.discarded	1	0.25	x base
+tab.launch20	1	0.25	x base
 background.helpers	9	0	processes
 background.footprint	169.8	0.02	MB
 background.cpu	0.5	1	ms in 10 s

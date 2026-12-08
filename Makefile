@@ -886,16 +886,24 @@ perf-compare:
 perf-summary-test:
 	@python3 scripts/perf_summary_test.py -q
 
-## Gate the browser's speed and memory against scripts/browser_gate.tsv: startup, idle, tab switch, background pages (about 10 min, screen unlocked; RUNS=5; measured with every build token of STITCH_BUILD_SLOTS held)
+## Gate the browser's speed and memory against BASE (default main) and scripts/browser_gate.tsv: startup, idle, tab switch, background pages, base and head in turn, at any machine load (about 20 min, screen unlocked; RUNS=5 PAIRS=3; BASE builds in build/browser-gate/base)
 browser-gate: test-build
-	@scripts/bench_startup.sh --build-only && mkdir -p build/browser-gate && python3 scripts/browser_gate.py hold sh -c \
-		'scripts/bench_startup.sh $(or $(RUNS),5) --no-build > build/browser-gate/startup.txt && scripts/energy_idle_check.sh --no-build \
-		&& $(MAKE) --no-print-directory tab-switch-bench OUT=build/browser-gate/tab-switch.txt >/dev/null' \
-		&& python3 scripts/browser_gate.py check build/browser-gate scripts/browser_gate.tsv
+	@base='$(abspath build/browser-gate/base)'; run='$(abspath build/browser-gate/run)'; \
+	[ -d "$$base" ] || git worktree add --quiet --detach "$$base" '$(or $(BASE),main)'; \
+	git -C "$$base" -c advice.detachedHead=false checkout --quiet --detach '$(or $(BASE),main)' \
+	&& $(MAKE) -C "$$base" --no-print-directory test-build && "$$base/scripts/bench_startup.sh" --build-only \
+	&& scripts/bench_startup.sh --build-only && /bin/rm -rf build/browser-gate/run && mkdir -p "$$run" \
+	&& scripts/bench_startup.sh $(or $(RUNS),5) --no-build --out "$$run/startup" \
+		--variant "base:app=$$base/.derived.noindex/bench/Build/Products/Release/Lilo.app" --variant head: >/dev/null \
+	&& scripts/energy_idle_check.sh --no-build \
+	&& for i in $$(seq 1 $(or $(PAIRS),3)); do \
+		$(MAKE) -C "$$base" --no-print-directory tab-switch-bench OUT="$$run/tab-switch.base.$$i.txt" >/dev/null \
+		&& $(MAKE) --no-print-directory tab-switch-bench OUT="$$run/tab-switch.head.$$i.txt" >/dev/null || exit 1; \
+	done && python3 scripts/browser_gate.py check "$$run" scripts/browser_gate.tsv
 
-## Lower the gate's baseline to what the last make browser-gate run beat
+## Lower the gate's baseline to the counts the last make browser-gate run beat
 browser-gate-accept:
-	@python3 scripts/browser_gate.py accept build/browser-gate scripts/browser_gate.tsv
+	@python3 scripts/browser_gate.py accept build/browser-gate/run scripts/browser_gate.tsv
 
 browser-gate-test:
 	@python3 scripts/browser_gate_test.py -q

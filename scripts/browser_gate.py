@@ -2,46 +2,67 @@
 """Compare a browser-gate run with its baseline; every metric is lower-is-better.
 
     browser_gate.py check RUN_DIR BASELINE   exit 1 when a metric is over its value by more than its tolerance
-    browser_gate.py accept RUN_DIR BASELINE  lower each value the run beat (the ratchet; a raise is a hand edit)
-    browser_gate.py hold COMMAND...          run COMMAND in a quiet window: every build token of $STITCH_BUILD_SLOTS
-                                             held, then the load fallen; exit 1 when it never falls
+    browser_gate.py accept RUN_DIR BASELINE  lower each count the run beat (the ratchet; a raise is a hand edit)
 
-RUN_DIR holds startup.txt (bench_startup.sh's output) and tab-switch.txt (make tab-switch-bench's report).
+RUN_DIR holds startup/ (bench_startup.sh --out of the base and head variants, launched in turn) and
+tab-switch.{base,head}.N.txt (make tab-switch-bench's reports, base and head in turn). Machine load moves wall times,
+not counts: a wall time is the median over pairs of head / base, a count the median over the head's runs.
 """
-import fcntl
-import os
+import glob
+import json
 import re
-import subprocess
+import statistics
 import sys
-import time
 
 TAB_ROWS = {"live background tab": "tab.live", "hidden past trim": "tab.hidden", "discarded tab": "tab.discarded",
             "launch, 20 tabs": "tab.launch20"}
+STARTUP_MARKS = ("windowShown", "chromeVisualReady", "firstContentPainted")
 
 
-def measure(run_dir):
-    metrics = {}
-    section = None
-    with open(f"{run_dir}/startup.txt", encoding="utf-8") as file:
-        for line in file:
-            if line.startswith("== "):
-                section = line.split()[1]
-            elif section == "returning" and (parts := line.split()) and parts[0] in ("windowShown", "chromeVisualReady", "firstContentPainted"):
-                metrics[f"startup.{parts[0]}"] = float(parts[1])
-    with open(f"{run_dir}/tab-switch.txt", encoding="utf-8") as file:
+def tab_report(path):
+    times, counts = {}, {}
+    with open(path, encoding="utf-8") as file:
         for line in file:
             if m := re.match(r"(.+?)\s+n=\s*\d+ swift\s+[\d.]+\s+on screen\s+(-?[\d.]+)", line):
                 if m.group(1) in TAB_ROWS:
-                    # -1 is a switch that never showed its frame: a failure whatever the baseline.
-                    metrics[TAB_ROWS[m.group(1)]] = float(m.group(2)) if float(m.group(2)) >= 0 else float("inf")
+                    # -1 is a switch that never showed its frame: a failure whatever the base.
+                    times[TAB_ROWS[m.group(1)]] = float(m.group(2)) if float(m.group(2)) >= 0 else float("inf")
             elif m := re.match(r"background (\d+) helpers, \d+ tabs: footprint ([\d.]+) MB, cpu ([\d.]+) ms, wakeups (\d+)", line):
-                metrics.update({"background.helpers": float(m.group(1)), "background.footprint": float(m.group(2)),
-                                "background.cpu": float(m.group(3)), "background.wakeups": float(m.group(4))})
+                counts.update({"background.helpers": float(m.group(1)), "background.footprint": float(m.group(2)),
+                               "background.cpu": float(m.group(3)), "background.wakeups": float(m.group(4))})
             elif m := re.match(r"background after trim: footprint ([\d.]+) MB", line):
-                metrics["background.trimmed"] = float(m.group(1))
+                counts["background.trimmed"] = float(m.group(1))
             elif m := re.match(r"after launch, 20 tabs: (\d+) helpers, footprint ([\d.]+) MB", line):
-                metrics.update({"launch20.helpers": float(m.group(1)), "launch20.footprint": float(m.group(2))})
-    return metrics
+                counts.update({"launch20.helpers": float(m.group(1)), "launch20.footprint": float(m.group(2))})
+    return times, counts
+
+
+def startup_marks(path):
+    marks = {}
+    with open(path, encoding="utf-8") as file:
+        for mark in json.load(file)["marks"]:
+            marks.setdefault(mark["event"], mark["totalMilliseconds"])
+    return marks
+
+
+def ratio(head, base):
+    return float("inf") if head == float("inf") else head / base
+
+
+def measure(run_dir):
+    pairs, counts = {}, {}
+    for head_path in sorted(glob.glob(f"{run_dir}/startup/returning.head.*.json")):
+        head, base = startup_marks(head_path), startup_marks(head_path.replace(".head.", ".base."))
+        for mark in STARTUP_MARKS:
+            if mark in head and mark in base:
+                pairs.setdefault(f"startup.{mark}", []).append(ratio(head[mark], base[mark]))
+    for head_path in sorted(glob.glob(f"{run_dir}/tab-switch.head.*.txt")):
+        (head, head_counts), (base, _) = tab_report(head_path), tab_report(head_path.replace(".head.", ".base."))
+        for name in head.keys() & base.keys():
+            pairs.setdefault(name, []).append(ratio(head[name], base[name]))
+        for name, value in head_counts.items():
+            counts.setdefault(name, []).append(value)
+    return {name: statistics.median(values) for name, values in (pairs | counts).items()}
 
 
 def load(path):
@@ -62,8 +83,8 @@ def check(rows, metrics):
         limit = value * (1 + tolerance)
         bad = run is None or run > limit
         failures += bad
-        shown = "missing" if run is None else f"{run:.1f}"
-        print(f"{name:30}{value:11.1f}{shown:>11}{limit:11.1f} {unit}{'  REGRESSED' if bad else ''}")
+        shown = "missing" if run is None else f"{run:.3g}" if unit == "x base" else f"{run:.1f}"
+        print(f"{name:30}{value:11.1f}{shown:>11}{limit:11.3g} {unit}{'  REGRESSED' if bad else ''}")
     return failures
 
 
@@ -73,35 +94,12 @@ def accept(path, rows, metrics):
     with open(path, "w", encoding="utf-8") as file:
         file.writelines(header)
         for name, value, tolerance, unit in rows:
-            run = metrics.get(name, value)
+            # A ratio holds to its base whatever one run did; only counts ratchet.
+            run = value if unit == "x base" else metrics.get(name, value)
             file.write(f"{name}\t{min(value, run):g}\t{tolerance:g}\t{unit}\n")
 
 
-def hold(command):
-    # Each lane build holds one token while it runs: taking them all lets running builds finish their jobs and
-    # starts no new one. The kernel frees them when this process ends, however it ends.
-    slots = os.environ.get("STITCH_BUILD_SLOTS")
-    tokens = sorted(os.listdir(f"{slots}/tokens"), key=int) if slots else []
-    held = [open(f"{slots}/tokens/{name}", "rb") for name in tokens]
-    for file in held:
-        fcntl.flock(file, fcntl.LOCK_EX)
-    start, cores = time.time(), os.cpu_count() or 1
-    # Builds move startup by a fifth and wakeups by double: a run beside them measures them, not Lilo.
-    while (load := os.getloadavg()[0]) > cores / 8:
-        if time.time() - start > 600:
-            print(f"browser-gate: load average still {load:.1f} on {cores} cores after 10 min", file=sys.stderr)
-            return 1
-        time.sleep(5)
-    began = time.strftime("%H:%M:%S")
-    status = subprocess.call(command)
-    print(f"browser-gate: window {began} to {time.strftime('%H:%M:%S')}, {len(held)} tokens held, load {load:.1f}",
-          file=sys.stderr)
-    return status
-
-
 def main(argv):
-    if argv[1:2] == ["hold"] and argv[2:]:
-        return hold(argv[2:])
     if len(argv) != 4 or argv[1] not in ("check", "accept"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
