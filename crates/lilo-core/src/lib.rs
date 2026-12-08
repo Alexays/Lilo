@@ -358,6 +358,104 @@ pub unsafe extern "C" fn lilo_core_zoom(
     core.zoom(host, partition).unwrap_or(f64::NAN)
 }
 
+/// The `(name, blob)` pairs of `packed`: each a name length and a blob length (u32, little endian), the name, UTF-8,
+/// then the blob. A torn or invalid pair ends them.
+fn unpack(mut packed: &[u8]) -> Vec<(&str, &[u8])> {
+    let mut pairs = Vec::new();
+    while let Some(pair) = (|| {
+        let length =
+            |at: usize| Some(u32::from_le_bytes(packed.get(at..at + 4)?.try_into().ok()?) as usize);
+        let (name, rest) = packed.get(8..)?.split_at_checked(length(0)?)?;
+        let (blob, rest) = rest.split_at_checked(length(4)?)?;
+        Some((std::str::from_utf8(name).ok()?, blob, rest))
+    })() {
+        pairs.push((pair.0, pair.1));
+        packed = pair.2;
+    }
+    pairs
+}
+
+fn pack(pairs: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut packed = Vec::with_capacity(
+        pairs
+            .iter()
+            .map(|(name, blob)| 8 + name.len() + blob.len())
+            .sum(),
+    );
+    for (name, blob) in pairs {
+        for length in [name.len(), blob.len()] {
+            packed.extend_from_slice(&u32::try_from(length).unwrap_or(u32::MAX).to_le_bytes());
+        }
+        packed.extend_from_slice(name.as_bytes());
+        packed.extend_from_slice(blob);
+    }
+    packed
+}
+
+/// The errno of a failure that has none.
+const EIO: c_int = 5;
+
+/// Sets `*reply` to the saved page states of `space`'s tabs in the profile directory `dir`, as lilo_core_put_states
+/// takes them, and returns 0, or the errno. It reads the files alone: no core needs to be open.
+///
+/// # Safety
+/// `dir` names `dir_len` readable bytes, `space` `space_len`, and `reply` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_core_load_states(
+    dir: *const u8,
+    dir_len: usize,
+    space: *const u8,
+    space_len: usize,
+    reply: *mut LiloBytes,
+) -> c_int {
+    // SAFETY: the caller's contract.
+    let dir = Path::new(OsStr::from_bytes(unsafe { bytes(dir, dir_len) }));
+    // SAFETY: the caller's contract.
+    let space = std::str::from_utf8(unsafe { bytes(space, space_len) }).unwrap_or_default();
+    let packed = match lilo_store::states::load(dir, space) {
+        Ok(states) => pack(&states),
+        Err(error) => return error.raw_os_error().unwrap_or(EIO),
+    };
+    let out = Box::into_raw(packed.into_boxed_slice());
+    // SAFETY: the caller's contract.
+    unsafe {
+        reply.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
+    0
+}
+
+/// Makes the `packed` `(tab, blob)` pairs the saved page states of `space`'s tabs, writing only the blobs that changed,
+/// and returns 0, or the errno. With `import`, fills a space never written with an older store's, synced.
+///
+/// # Safety
+/// `core` comes from lilo_core_open and is not closed; `space` names `space_len` readable bytes and `packed`
+/// `packed_len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_core_put_states(
+    core: *const LiloCore,
+    space: *const u8,
+    space_len: usize,
+    packed: *const u8,
+    packed_len: usize,
+    import: bool,
+) -> c_int {
+    // SAFETY: the caller's contract.
+    let core = unsafe { &(*core).0 };
+    // SAFETY: the caller's contract.
+    let Ok(space) = std::str::from_utf8(unsafe { bytes(space, space_len) }) else {
+        return EIO;
+    };
+    // SAFETY: the caller's contract.
+    let states = unpack(unsafe { bytes(packed, packed_len) });
+    match core.put_states(space, &states, import) {
+        Ok(()) => 0,
+        Err(error) => error.raw_os_error().unwrap_or(EIO),
+    }
+}
+
 #[derive(Debug)]
 pub struct LiloApp(handler::app::AppCore);
 

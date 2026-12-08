@@ -34,7 +34,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 | `Lilo/Spaces/` | Space model and manager, and a window's space create, delete, move and switch |
 | `Lilo/State/` | BrowserStateStore (in-memory source of truth), browser commands and changes, the sidebar diff sent to the interface |
 | `Lilo/Storage/` | GRDB database, migrations, the history, bookmark, session and window stores, the settings store over lilo-core, the Spotlight bookmark index, persistence coordinator |
-| `crates/` | Rust: `lilo-store` (the settings, history, bookmark, favicon, tab and zoom stores; a profile's site permissions in a settings store of their own) and `lilo-core`, its C interface, which `make core-build` links with the Stitch engine into one library, `Vendor/LiloCore.xcframework` |
+| `crates/` | Rust: `lilo-store` (the settings, history, bookmark, favicon, tab, page state and zoom stores; a profile's site permissions in a settings store of their own) and `lilo-core`, its C interface, which `make core-build` links with the Stitch engine into one library, `Vendor/LiloCore.xcframework` |
 | `Lilo/Tabs/` | SpaceTab state model, TabManager, EngineHost, folders (nested up to five levels, lockable), split layouts, the archive of idle tabs, the recent tabs switcher (`Ctrl+Tab`), tab lifecycle policies |
 | `Lilo/TabShare/` | Tab sharing: screen capture stream, H.264 encoder, session controller, the `lilo-capture://` frame scheme and the bridge handler |
 | `Lilo/Terminal/` | Terminal tabs: libghostty-vt session, Metal renderer, glyph atlas, input handling |

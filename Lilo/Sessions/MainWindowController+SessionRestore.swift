@@ -358,7 +358,9 @@ extension MainWindowController {
         if let cached = context.browserState.space(id: space.id) {
             return cached
         }
-        let persisted = preloaded?.interactionStates ?? loadPersistedInteractionStates(for: space)
+        // Read before the profile's lilo-core first opened, the preload misses the states it then moved in.
+        let persisted = preloaded.flatMap { $0.interactionStates.isEmpty ? nil : $0.interactionStates }
+            ?? loadPersistedInteractionStates(for: space)
         // A Space starting fresh reopens its pinned and bookmarked tabs on their home page, not where they were left.
         let startsFresh = context.startsFresh(space)
         let restorableStateIds = Set(context.browserState.tabs(inSpace: space.id).lazy
@@ -383,7 +385,7 @@ extension MainWindowController {
         if !debounced { Self.flushPendingInteractionStates(context: context, synchronous: synchronous) }
         guard tabManager.currentSpaceId == spaceId,
               let space = context.spaceManager?.space(with: spaceId), !space.isPrivate,
-              let pool = try? context.poolReportingFailure(for: space.profileId) else { return }
+              let core = try? context.profileContexts.context(for: space.profileId).history else { return }
 
         // Every live page, whose count the engine budget bounds, then the most recently discarded ones.
         var states: [UUID: Any] = [:]
@@ -398,7 +400,7 @@ extension MainWindowController {
         guard !states.isEmpty else { return }
 
         guard debounced else {
-            Self.writeInteractionStates(states, spaceId: spaceId, pool: pool, synchronous: synchronous)
+            core.saveInteractionStates(states, space: spaceId, synchronous: synchronous)
             return
         }
         Self.pendingInteractionStates[spaceId] = states
@@ -434,37 +436,15 @@ extension MainWindowController {
         pendingInteractionStates = [:]
         for (spaceId, states) in pending {
             guard let space = context.spaceManager?.space(with: spaceId), !space.isPrivate,
-                  let pool = try? context.poolReportingFailure(for: space.profileId) else { continue }
-            writeInteractionStates(states, spaceId: spaceId, pool: pool, synchronous: synchronous)
-        }
-    }
-
-    private static func writeInteractionStates(_ states: [UUID: Any], spaceId: UUID, pool: DatabasePool, synchronous: Bool) {
-        // Safe to hand across the actor hop below: see persistInteractionStates.
-        nonisolated(unsafe) let capturedStates = states
-        let databasePath = pool.path
-        if synchronous {
-            loggingPersistenceError("interactionStates.\(spaceId.uuidString)") {
-                // Don't wipe previously-persisted rows when archiving happened to yield nothing.
-                let entries = unsafe InteractionStateCodec.encodeAll(capturedStates, spaceId: spaceId)
-                guard !entries.isEmpty else { return }
-                try InteractionStateStore(dbPool: pool).replace(spaceId: spaceId, entries: entries)
-            }
-        } else {
-            pool.asyncWrite({ db in
-                let entries = unsafe InteractionStateCodec.encodeAll(capturedStates, spaceId: spaceId)
-                guard !entries.isEmpty else { return }
-                try InteractionStateStore.writeReplaceOn(db: db, databasePath: databasePath, spaceId: spaceId, entries: entries)
-            }, completion: loggingPersistenceFailure("interactionStates.\(spaceId.uuidString)"))
+                  let core = try? context.profileContexts.context(for: space.profileId).history else { continue }
+            core.saveInteractionStates(states, space: spaceId, synchronous: synchronous)
         }
     }
 
     /// The persisted (still archived) interaction-state blobs for a space.
     func loadPersistedInteractionStates(for space: Space) -> [UUID: Data] {
-        guard !space.isPrivate,
-              let pool = try? context.poolReportingFailure(for: space.profileId),
-              let raw = try? InteractionStateStore(dbPool: pool).load(spaceId: space.id) else { return [:] }
-        return raw
+        guard !space.isPrivate, let core = try? context.profileContexts.context(for: space.profileId).history else { return [:] }
+        return core.interactionStates(of: space.id)
     }
 
     func restorableActiveTabId(preferred preferredTabId: UUID?, in tabs: [Tab]) -> UUID? {

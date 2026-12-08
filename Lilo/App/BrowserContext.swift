@@ -834,20 +834,16 @@ extension BrowserContext {
         }
     }
 
-    /// Drops the saved tab and interaction state of the profile's gone spaces, queued on the writer behind every earlier save.
-    /// A space's row leaves global.db before this runs: a crash in between only leaves rows a later sweep drops.
+    /// Drops the saved interaction states of the profile's gone spaces, queued behind every earlier save. A space's row
+    /// leaves global.db before this runs: a crash in between only leaves states a later sweep drops.
     func deleteOrphanedSpaceStates(inProfile profileId: UUID) {
-        guard let spaceManager, let dbManager else { return }
-        let pool: DatabasePool
-        do { pool = try dbManager.pool(for: profileId) } catch {
+        guard let spaceManager else { return }
+        let core: LiloCore
+        do { core = try profileContexts.context(for: profileId).history } catch {
             Self.logger.error("orphaned space state sweep skipped a profile: \(error.localizedDescription, privacy: .public)")
             return
         }
-        let spaceIds = Set(spaceManager.spaces(for: profileId).filter { !$0.isPrivate }.map(\.id))
-        let databasePath = pool.path
-        pool.asyncWrite({ db in
-            try InteractionStateStore.deleteAllOn(db: db, databasePath: databasePath, exceptSpaces: spaceIds)
-        }, completion: loggingPersistenceFailure("spaceStates.orphanCleanup[\(profileId.uuidString)]"))
+        core.retainInteractionStates(spaces: Set(spaceManager.spaces(for: profileId).filter { !$0.isPrivate }.map(\.id)))
     }
 
     func spaceManager(_ manager: SpaceManager, didUpdateSpace space: Space) {

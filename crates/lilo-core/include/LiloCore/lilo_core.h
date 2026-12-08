@@ -53,7 +53,14 @@ int lilo_core_permission(const LiloCore *core, const uint8_t *origin, size_t ori
  * memory; NaN when none. */
 double lilo_core_zoom(const LiloCore *core, const uint8_t *host, size_t host_len, const uint8_t *partition,
                       size_t partition_len);
-/* Frees a reply of lilo_core_handle or lilo_app_handle. */
+/* Sets *reply to the saved page states of `space`'s tabs in the profile directory `dir`, as (u32 tab length, u32 blob
+ * length, tab, blob) pairs, and returns 0, or the errno. Needs no open core; the reply goes back with lilo_core_free. */
+int lilo_core_load_states(const uint8_t *dir, size_t dir_len, const uint8_t *space, size_t space_len, LiloBytes *reply);
+/* Makes the packed (tab, blob) pairs the saved page states of `space`'s tabs, writing only what changed, and returns 0,
+ * or the errno. With `import`, fills a space never written with an older store's, synced. */
+int lilo_core_put_states(const LiloCore *core, const uint8_t *space, size_t space_len, const uint8_t *packed,
+                         size_t packed_len, bool import);
+/* Frees a reply of lilo_core_handle, lilo_app_handle or lilo_core_load_states. */
 void lilo_core_free(LiloBytes bytes);
 
 typedef struct LiloApp LiloApp;

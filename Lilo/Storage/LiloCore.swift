@@ -93,14 +93,16 @@ struct ClosedEntry {
     var page: Tab? { tabs.count == 1 && tabs[0].kind == .web && !tabs[0].isPinned && !tabs[0].isBookmarked ? tabs[0] : nil }
 }
 
-/// A profile's history, bookmarks, favicons, tabs, site permissions and zoom levels, kept by lilo-core in its directory. Every call is
-/// one `{"action","payload"}` JSON message, run on the caller's thread; visits are queued, so recording one never waits
-/// for a deletion's rebuild.
+/// A profile's history, bookmarks, favicons, tabs, page states, site permissions and zoom levels, kept by lilo-core in its
+/// directory. Every call is one `{"action","payload"}` JSON message, run on the caller's thread; visits are queued, so
+/// recording one never waits for a deletion's rebuild.
 @safe final class LiloCore: @unchecked Sendable {
     /// lilo-store's `MAX_PAGES`: what another browser's import reads at most.
     static let maxRows = 50_000
 
     private let core: OpaquePointer
+    /// The profile's directory, which lilo-core keeps its stores in.
+    let directory: URL
     private let changes = Changes()
     private let writes = DispatchQueue(label: "Lilo.LiloCore.write", qos: .utility)
     private let writeCount = Atomic<UInt64>(0)
@@ -135,6 +137,7 @@ struct ClosedEntry {
         }
         guard let opened = unsafe opened else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         unsafe core = opened
+        self.directory = directory
         guard let legacy else { return }
         do { try moveIn(legacy) } catch {
             coreLogger.error("history move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
@@ -153,6 +156,9 @@ struct ClosedEntry {
         }
         do { try moveInZoom(legacy) } catch {
             coreLogger.error("zoom move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
+        do { try moveInInteractionStates(legacy) } catch {
+            coreLogger.error("page states move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -782,6 +788,103 @@ struct ClosedEntry {
         guard !levels.isEmpty else { return }
         try handle("zoom.import", ["levels": levels])
         try legacy.write { db in try db.execute(sql: "DROP TABLE zoomLevels") }
+    }
+
+    // MARK: - Page states
+
+    /// The saved interaction states of `space`'s tabs in the profile `directory`, read from lilo-core's files alone: an
+    /// open core is not needed, nor the main thread.
+    static func interactionStates(in directory: URL, space: UUID) -> [UUID: Data] {
+        var path = directory.path(percentEncoded: false), space = space.uuidString
+        var reply = unsafe LiloBytes(start: nil, length: 0)
+        let error = unsafe path.withUTF8 { path in
+            unsafe space.withUTF8 { space in
+                unsafe lilo_core_load_states(path.baseAddress, path.count, space.baseAddress, space.count, &reply)
+            }
+        }
+        guard error == 0, let start = unsafe reply.start else {
+            if error != 0 { coreLogger.error("page states read failed: errno \(error, privacy: .public)") }
+            return [:]
+        }
+        let packed = unsafe Data(bytesNoCopy: start, count: unsafe reply.length, deallocator: .custom { start, length in
+            unsafe lilo_core_free(LiloBytes(start: start.assumingMemoryBound(to: UInt8.self), length: length))
+        })
+        let length = { (at: Int) in (0..<4).reduce(0) { $0 | Int(packed[packed.startIndex + at + $1]) << (8 * $1) } }
+        var states: [UUID: Data] = [:]
+        var at = 0
+        while at + 8 <= packed.count {
+            let name = at + 8, blob = name + length(at), end = blob + length(at + 4)
+            guard end <= packed.count else { break }
+            if let tab = String(bytes: packed[name..<blob], encoding: .utf8).flatMap(UUID.init(uuidString:)) { states[tab] = Data(packed[blob..<end]) }
+            at = end
+        }
+        return states
+    }
+
+    /// The saved interaction states of `space`'s tabs.
+    func interactionStates(of space: UUID) -> [UUID: Data] {
+        Self.interactionStates(in: directory, space: space)
+    }
+
+    /// Archives `states` and makes them the saved states of `space`'s tabs on the write queue, behind every earlier save,
+    /// writing only the blobs that changed; `synchronous` waits for it. An archive that yields nothing keeps the saved ones.
+    func saveInteractionStates(_ states: [UUID: Any], space: UUID, synchronous: Bool) {
+        // The snapshot holds no web-view reference: archiving runs off the main thread.
+        nonisolated(unsafe) let states = states
+        let save = {
+            let entries = unsafe InteractionStateCodec.encodeAll(states, spaceId: space)
+            guard !entries.isEmpty else { return }
+            loggingPersistenceError("interactionStates.\(space.uuidString)") { try self.putInteractionStates(entries, space: space) }
+        }
+        if synchronous { writes.sync(execute: save) } else { writes.async(execute: save) }
+    }
+
+    /// Drops the saved states of every space but `spaces`, on the write queue behind every earlier save.
+    func retainInteractionStates(spaces: Set<UUID>) {
+        let message = ["spaces": spaces.map(\.uuidString)]
+        writes.async {
+            loggingPersistenceError("interactionStates.retain") { try self.handle("states.retain", message) }
+        }
+    }
+
+    /// Makes `states` the saved states of `space`'s tabs, or with `import` fills a space never written with them, synced.
+    private func putInteractionStates(_ states: [UUID: Data], space: UUID, import: Bool = false) throws {
+        var packed = Data()
+        packed.reserveCapacity(states.values.reduce(0) { $0 + 44 + $1.count })
+        for (tab, blob) in states {
+            let name = Data(tab.uuidString.utf8)
+            for length in [name.count, blob.count] { packed.append(contentsOf: (0..<4).map { UInt8(truncatingIfNeeded: length >> (8 * $0)) }) }
+            packed.append(name)
+            packed.append(blob)
+        }
+        var space = space.uuidString
+        let error = unsafe space.withUTF8 { space in
+            unsafe packed.withUnsafeBytes { packed in
+                unsafe lilo_core_put_states(core, space.baseAddress, space.count, packed.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                                            packed.count, `import`)
+            }
+        }
+        if error != 0 { throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO) }
+    }
+
+    /// Moves the page states of a profile database from before lilo-core in, space by space, then drops their table; an
+    /// empty one stays untouched. lilo-core fills only a space never written, so after a failed drop the next launch's
+    /// move adds nothing and drops the table again.
+    private func moveInInteractionStates(_ legacy: DatabasePool) throws {
+        let spaces = try legacy.read { db -> [String] in
+            guard try db.tableExists("tabInteractionStates") else { return [] }
+            return try String.fetchAll(db, sql: "SELECT DISTINCT spaceId FROM tabInteractionStates")
+        }
+        guard !spaces.isEmpty else { return }
+        for space in spaces.compactMap(UUID.init(uuidString:)) {
+            let states = try legacy.read { db in
+                try Row.fetchAll(db, sql: "SELECT tabId, state FROM tabInteractionStates WHERE spaceId = ?", arguments: [space.uuidString])
+            }.reduce(into: [UUID: Data]()) { states, row in
+                if let tab = UUID(uuidString: row["tabId"]), let state = row["state"] as Data? { states[tab] = state }
+            }
+            try putInteractionStates(states, space: space, import: true)
+        }
+        try legacy.write { db in try db.execute(sql: "DROP TABLE tabInteractionStates") }
     }
 
     // MARK: - Reads

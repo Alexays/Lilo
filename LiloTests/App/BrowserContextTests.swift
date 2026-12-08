@@ -120,22 +120,21 @@ final class BrowserContextTests: XCTestCase {
         let profileId = try context.profileManager!.createProfile(name: "P").id
         let kept = try context.spaceManager!.createSpace(name: "Kept", profileId: profileId)
         let gone = try context.spaceManager!.createSpace(name: "Gone", profileId: profileId)
-        let pool = try context.dbManager!.pool(for: profileId)
-        let interactionStates = InteractionStateStore(dbPool: pool)
+        let core = try context.profileContexts.context(for: profileId).history
         for space in [kept, gone] {
             try context.browserState.mutate(.createTab(spaceId: space.id, tab: Tab(url: URL(string: "https://a.example/"), title: "A"), activate: false))
         }
-        try interactionStates.replace(spaceId: kept.id, entries: [UUID(): Data([1])])
-        try interactionStates.replace(spaceId: gone.id, entries: [UUID(): Data([2])])
+        core.saveInteractionStates([UUID(): ArchivedInteractionState(data: Data([1]))], space: kept.id, synchronous: true)
+        core.saveInteractionStates([UUID(): ArchivedInteractionState(data: Data([2]))], space: gone.id, synchronous: true)
 
         try context.spaceManager!.deleteSpace(id: gone.id)
-        // The writer queue is serial, so this empty write lands after the delete's.
-        try await pool.write { _ in }
+        // The write queue is serial: this waits for the delete's sweep.
+        core.flushPendingWrites()
 
         XCTAssertNil(context.browserState.core(gone.id)?.activity(of: gone.id))
-        XCTAssertTrue(try interactionStates.load(spaceId: gone.id).isEmpty)
+        XCTAssertTrue(core.interactionStates(of: gone.id).isEmpty)
         XCTAssertEqual(context.browserState.tabs(inSpace: kept.id).count, 1)
-        XCTAssertEqual(try interactionStates.load(spaceId: kept.id).count, 1)
+        XCTAssertEqual(core.interactionStates(of: kept.id).count, 1)
     }
 
     /// `clients.openWindow()` from a service worker: a tab in a Space of the worker's profile, and none for a private store.

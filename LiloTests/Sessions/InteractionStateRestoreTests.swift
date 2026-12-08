@@ -40,8 +40,8 @@ final class InteractionStateRestoreTests: XCTestCase {
 
         window.saveSessionBeforeQuit()
 
-        let pool = try browserContext.context.dbManager!.pool(for: space.profileId)
-        XCTAssertNotNil(try InteractionStateStore(dbPool: pool).load(spaceId: space.id)[background.id])
+        let core = try browserContext.context.profileContexts.context(for: space.profileId).history
+        XCTAssertNotNil(core.interactionStates(of: space.id)[background.id])
     }
 
     /// A crash keeps the URL saved on the last commit but the history saved long before it.

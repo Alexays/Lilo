@@ -303,6 +303,30 @@ final class LiloCoreTests: XCTestCase {
         XCTAssertFalse(try legacy.pool.read { try $0.tableExists("sitePermissions") })
     }
 
+    /// An open moves the database's page states in, space by space, then drops the table; an empty table stays untouched.
+    /// The saved states read from the profile's directory alone, as the launch preload does before a core opens.
+    func testTheMoveDropsTheDatabasePageStatesOnceTheStoreHoldsThem() throws {
+        let legacy = try TemporaryProfileDatabase()
+        addTeardownBlock { legacy.tearDown() }
+        var moved: LiloCore? = try legacy.history()
+        moved = nil
+        XCTAssertTrue(try legacy.pool.read { try $0.tableExists("tabInteractionStates") }, "empty tables stay untouched")
+        let (space, other, tab) = (UUID(), UUID(), UUID())
+        try legacy.pool.write { db in
+            for (spaceId, tabId, state) in [(space, tab, Data([1, 2])), (other, UUID(), Data([3]))] {
+                try db.execute(sql: "INSERT INTO tabInteractionStates (tabId, spaceId, state, updatedAt) VALUES (?, ?, ?, ?)",
+                               arguments: [tabId.uuidString, spaceId.uuidString, state, Date()])
+            }
+        }
+
+        moved = try legacy.history()
+        XCTAssertEqual(moved?.interactionStates(of: space), [tab: Data([1, 2])])
+        XCTAssertEqual(LiloCore.interactionStates(in: URL(filePath: legacy.pool.path + ".history"), space: other).count, 1)
+        XCTAssertFalse(try legacy.pool.read { try $0.tableExists("tabInteractionStates") })
+        moved?.saveInteractionStates([tab: ArchivedInteractionState(data: Data([9]))], space: space, synchronous: true)
+        XCTAssertEqual(moved?.interactionStates(of: space), [tab: Data([9])])
+    }
+
     /// Settings revokes a decision by the id it lists, and tells which origin lost which permission.
     @MainActor
     func testSettingsTellWhichOriginLostWhichPermission() async throws {

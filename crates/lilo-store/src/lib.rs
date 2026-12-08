@@ -6,6 +6,7 @@ pub mod favicons;
 pub mod history;
 mod log;
 pub mod settings;
+pub mod states;
 pub mod tabs;
 pub mod zoom;
 

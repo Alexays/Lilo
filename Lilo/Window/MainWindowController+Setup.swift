@@ -310,7 +310,7 @@ extension MainWindowController {
         guard let pool = try? dbManager.pool(for: space.profileId) else { return nil }
         let interactionStates = space.isPrivate
             ? [:]
-            : ((try? InteractionStateStore(dbPool: pool).load(spaceId: space.id)) ?? [:])
+            : LiloCore.interactionStates(in: URL(filePath: pool.path).deletingLastPathComponent(), space: space.id)
         return PreloadedSpaceRestoreState(
             profileId: space.profileId,
             spaceId: space.id,

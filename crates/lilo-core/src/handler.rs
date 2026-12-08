@@ -11,6 +11,7 @@ mod sidebar;
 pub mod tabs;
 pub mod zoom;
 
+use std::collections::HashSet;
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -22,6 +23,7 @@ use lilo_store::history::{
     DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start, site_host,
 };
 use lilo_store::settings::Settings;
+use lilo_store::states::States;
 use lilo_store::tabs::Tabs;
 use lilo_store::zoom::Zoom;
 use lilo_store::{Listening, listen};
@@ -44,6 +46,7 @@ pub struct Core {
     permissions: Settings,
     zoom: RwLock<Zoom>,
     partitions: zoom::Partitions,
+    states: Mutex<States>,
     changed: Arc<Changed>,
     _saved: Listening,
 }
@@ -262,6 +265,7 @@ impl Core {
             permissions: Settings::open(dir, "permissions")?.0,
             zoom: RwLock::new(Zoom::open(dir)?),
             partitions: zoom::Partitions::default(),
+            states: Mutex::new(States::open(dir)),
             changed,
             _saved: saved,
         })
@@ -275,6 +279,22 @@ impl Core {
     /// The zoom kept for `host`, a private space's over the profile's, from memory: see `zoom::level`.
     pub fn zoom(&self, host: &str, partition: Option<&str>) -> Option<f64> {
         zoom::level(&self.zoom, &self.partitions, host, partition)
+    }
+
+    /// Makes `states` the saved page states of `space`'s tabs, or with `import` fills a space never written with an
+    /// older store's, synced: see `States`.
+    pub fn put_states(
+        &self,
+        space: &str,
+        states: &[(&str, &[u8])],
+        import: bool,
+    ) -> io::Result<()> {
+        let mut store = self.states.lock().unwrap_or_else(PoisonError::into_inner);
+        if import {
+            store.import(space, states)
+        } else {
+            store.replace(space, states)
+        }
     }
 
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed. A `window` beside
@@ -304,6 +324,19 @@ impl Core {
                     result
                 } else if action.starts_with("zoom.") {
                     zoom::run(&self.zoom, &self.partitions, action, payload, &mut out)
+                } else if action == "states.retain" {
+                    // The spaces whose pages' states stay: every other's go.
+                    let spaces: HashSet<&str> = payload
+                        .get("spaces")
+                        .and_then(Value::as_array)
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect();
+                    self.states
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .retain(&spaces)
                 } else if action == "dropPartition" {
                     // A private space closed: its icons and levels go.
                     let partition = text(payload, "partition").unwrap_or_default();

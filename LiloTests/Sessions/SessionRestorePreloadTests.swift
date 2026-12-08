@@ -191,16 +191,15 @@ final class SessionRestorePreloadTests: XCTestCase {
         let profileId = try context.profileManager!.createProfile(name: "P").id
         let kept = try context.spaceManager!.createSpace(name: "Kept", profileId: profileId)
         let gone = UUID()
-        let pool = try context.dbManager!.pool(for: profileId)
-        let store = InteractionStateStore(dbPool: pool)
-        try store.replace(spaceId: kept.id, entries: [UUID(): Data([1])])
-        try store.replace(spaceId: gone, entries: [UUID(): Data([2])])
+        let core = try context.profileContexts.context(for: profileId).history
+        core.saveInteractionStates([UUID(): ArchivedInteractionState(data: Data([1]))], space: kept.id, synchronous: true)
+        core.saveInteractionStates([UUID(): ArchivedInteractionState(data: Data([2]))], space: gone, synchronous: true)
 
         context.deleteOrphanedSpaceStates(inProfile: profileId)
-        try await pool.write { _ in }
+        core.flushPendingWrites()
 
-        XCTAssertTrue(try store.load(spaceId: gone).isEmpty)
-        XCTAssertEqual(try store.load(spaceId: kept.id).count, 1)
+        XCTAssertTrue(core.interactionStates(of: gone).isEmpty)
+        XCTAssertEqual(core.interactionStates(of: kept.id).count, 1)
     }
 
     func testSpaceSwitchHoldsInteractionStatesUntilTheAppResignsActive() async throws {
@@ -210,25 +209,24 @@ final class SessionRestorePreloadTests: XCTestCase {
         let profileId = try context.profileManager!.createProfile(name: "P").id
         let left = try context.spaceManager!.createSpace(name: "Left", profileId: profileId)
         let next = try context.spaceManager!.createSpace(name: "Next", profileId: profileId)
-        let pool = try context.dbManager!.pool(for: profileId)
-        let store = InteractionStateStore(dbPool: pool)
+        let core = try context.profileContexts.context(for: profileId).history
         let window = makeWindow(browserContext)
         window.switchToSpace(left.id)
         let stashedTabId = UUID()
         window.tabManager.engineHost.saveInteractionState("stashed-state" as NSString, for: stashedTabId)
 
         window.switchToSpace(next.id)
-        // The writer queue is serial, so this empty write lands after any write the switch queued.
-        try await pool.write { _ in }
-        XCTAssertNil(try store.load(spaceId: left.id)[stashedTabId], "a space switch holds its capture in memory")
+        // The write queue is serial: this waits for any write the switch queued.
+        core.flushPendingWrites()
+        XCTAssertNil(core.interactionStates(of: left.id)[stashedTabId], "a space switch holds its capture in memory")
 
         NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApplication.shared)
         await pollUntil {
-            _ = try? await pool.write { _ in }
-            return (try? store.load(spaceId: left.id)[stashedTabId]) != nil
+            core.flushPendingWrites()
+            return core.interactionStates(of: left.id)[stashedTabId] != nil
         }
 
-        let data = try XCTUnwrap(try store.load(spaceId: left.id)[stashedTabId], "resigning active writes the held capture")
+        let data = try XCTUnwrap(core.interactionStates(of: left.id)[stashedTabId], "resigning active writes the held capture")
         XCTAssertEqual(InteractionStateCodec.decode(data) as? String, "stashed-state")
     }
 
