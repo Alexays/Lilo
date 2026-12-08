@@ -82,6 +82,28 @@ final class ResponsiveModeTests: XCTestCase {
         XCTAssertTrue(isPhone, "the next page still reads the phone's user agent")
     }
 
+    func testTheChromeFollowsThePreviewOfTheShownTabAcrossTabSwitches() async throws {
+        let browserContext = try await TemporaryBrowserContext()
+        defer { browserContext.tearDown() }
+        let context = browserContext.context
+        let profileId = try context.profileManager!.createProfile(name: "P").id
+        let space = try context.spaceManager!.createSpace(name: "S", profileId: profileId)
+        let window = makeTestWindow(context, showing: space.id)
+        let plain = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank"))).id
+        let other = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank"))).id
+        let previewed = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank"))).id
+        let mode = ResponsiveMode(size: NSSize(width: 375, height: 667))
+        window.setResponsiveMode(mode)
+        XCTAssertEqual(window.sentResponsiveMode, mode)
+
+        window.activateTabStateFirst(id: plain)
+        XCTAssertNil(window.sentResponsiveMode, "a tab without a preview turns the toolbar off")
+        window.activateTabStateFirst(id: other)
+        XCTAssertNil(window.sentResponsiveMode)
+        window.activateTabStateFirst(id: previewed)
+        XCTAssertEqual(window.sentResponsiveMode, mode, "the previewed tab brings its toolbar back")
+    }
+
     private func loadedTab(width: CGFloat, height: CGFloat) async throws -> (WKWebViewTab, NSView) {
         let factory = WKEngineFactory()
         let tab = factory.createTab(configuration: .init(dataStore: factory.defaultDataStore()))

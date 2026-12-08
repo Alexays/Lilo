@@ -267,7 +267,9 @@ extension MainWindowController {
 
     /// Tells the chrome the shown tab's preview, so its device toolbar never shows another tab's.
     func sendResponsiveMode() {
-        let mode = responsiveTarget?.responsiveMode
+        // Every tab switch calls this: only a shown tab with a preview pays responsiveTarget's lilo-core lookups.
+        let shown = tabManager.activeTabId.flatMap(tabManager.engineHost.engine(for:))
+        let mode = shown?.responsiveMode == nil ? nil : responsiveTarget?.responsiveMode
         guard mode != sentResponsiveMode else { return }
         sentResponsiveMode = mode
         guard let mode else { return bridgeRouter.send(latest: "responsiveModeChanged", data: ["active": false]) }
