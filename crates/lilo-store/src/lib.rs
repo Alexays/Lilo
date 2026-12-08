@@ -14,4 +14,4 @@ pub mod states;
 pub mod tabs;
 pub mod zoom;
 
-pub use log::{Listening, listen};
+pub use log::{Listening, drain, listen};

@@ -269,8 +269,10 @@ pub fn import(message: &[u8]) -> Vec<u8> {
 }
 
 impl Core {
-    /// Opens the stores kept in `dir`; `changed` hears each change, on the thread that made it.
+    /// Opens the stores kept in `dir`; `changed` hears each change, on the thread that made it. The files are read once
+    /// every write handed over is written: a profile closed and opened again reads all its writes.
     pub fn open(dir: &Path, changed: impl Fn(&[u8]) + Send + Sync + 'static) -> io::Result<Self> {
+        lilo_store::drain();
         let changed: Arc<Changed> = Arc::new(changed);
         let heard = Arc::clone(&changed);
         let saved = listen(move |error| {
@@ -819,5 +821,26 @@ mod tests {
         drop(changes);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_store_opened_again_at_once_reads_every_write_of_the_one_before() {
+        let dir = std::env::temp_dir().join(format!("lilo-core-reopen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for round in 0..20 {
+            let space = format!("11111111-1111-1111-1111-{round:012}");
+            let core = Core::open(&dir, |_| {}).unwrap();
+            call(
+                &core,
+                "spaces.put",
+                &format!(r#"{{"id":"{space}","name":"Work","sortOrder":0}}"#),
+            );
+            let again = Core::open(&dir, |_| {}).unwrap();
+            let reply = call(&again, "tabs.space", &format!(r#"{{"space":"{space}"}}"#));
+            assert!(reply.starts_with(r#"{"space":"#), "round {round}: {reply}");
+            drop((core, again));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
