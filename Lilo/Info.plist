@@ -31,6 +31,13 @@
     <string>$(LILO_UI_ELEMENT$(LILO_BUNDLE_ID_SUFFIX:identifier))</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
+    <!-- malloc's large cache keeps freed blocks dirty and counted against Lilo (tens to hundreds of MB after a filter
+         compile), out of malloc_zone_pressure_relief's reach: they go back at free. Helpers start with their own environment. -->
+    <key>LSEnvironment</key>
+    <dict>
+        <key>MallocLargeCache</key>
+        <string>0</string>
+    </dict>
     <key>CFBundleName</key>
     <string>$(LILO_APP_NAME)</string>
     <key>CFBundleDisplayName</key>

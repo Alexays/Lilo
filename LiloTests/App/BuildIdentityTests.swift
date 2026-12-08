@@ -49,6 +49,13 @@ final class BuildIdentityTests: XCTestCase {
         XCTAssertTrue(url.hasPrefix(feed + "?check="), url)
     }
 
+    /// LaunchServices starts the app with malloc's large cache off: a filter compile's freed buffers would otherwise stay
+    /// in the footprint, where no pressure relief reaches them.
+    func testTheAppStartsWithMallocsLargeCacheOff() {
+        let environment = Bundle.main.object(forInfoDictionaryKey: "LSEnvironment") as? [String: String]
+        XCTAssertEqual(environment?["MallocLargeCache"], "0")
+    }
+
     func testUpdatesAreCheckedAndDownloadedInTheBackgroundFromTheFirstLaunch() {
         let info = Bundle.main.infoDictionary ?? [:]
         XCTAssertEqual(info["SUEnableAutomaticChecks"] as? Bool, true)
