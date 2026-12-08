@@ -65,7 +65,6 @@ final class SettingsBridgeHandler: BridgeHandler {
     ]
 
     private weak var settingsStore: SettingsStore?
-    private let sitePermissionStoreProvider: @MainActor () -> SitePermissionStore?
     private let zoomStoreProvider: @MainActor () -> ZoomStore?
     private let historyStoreProvider: @MainActor () -> LiloCore?
     private let extensionRegistryProvider: @MainActor () -> ProfileExtensionRegistry?
@@ -98,7 +97,6 @@ final class SettingsBridgeHandler: BridgeHandler {
 
     init(
         settingsStore: SettingsStore,
-        sitePermissionStoreProvider: @escaping @MainActor () -> SitePermissionStore?,
         zoomStoreProvider: @escaping @MainActor () -> ZoomStore?,
         historyStoreProvider: @escaping @MainActor () -> LiloCore?,
         extensionRegistryProvider: @escaping @MainActor () -> ProfileExtensionRegistry?,
@@ -106,7 +104,7 @@ final class SettingsBridgeHandler: BridgeHandler {
         context: BrowserContext?,
         bridgeRouter: BridgeRouter
     ) {
-        self.settingsStore = settingsStore; self.sitePermissionStoreProvider = sitePermissionStoreProvider
+        self.settingsStore = settingsStore
         self.zoomStoreProvider = zoomStoreProvider
         self.historyStoreProvider = historyStoreProvider
         self.extensionRegistryProvider = extensionRegistryProvider
@@ -142,7 +140,7 @@ final class SettingsBridgeHandler: BridgeHandler {
                     await dataStore.removeAllData(modifiedSince: since)
                     // Permissions carry no timestamp, so only an all-time clear drops them.
                     if cutoff == nil {
-                        sitePermissionStoreProvider()?.clearAll()
+                        historyStoreProvider()?.clearPermissions()
                         publishSitePermissions()
                     }
                 } else {
@@ -413,15 +411,15 @@ final class SettingsBridgeHandler: BridgeHandler {
             publishSitePermissions()
 
         case "revokeSitePermission":
-            if let id = message.uuid("id") {
-                if let revoked = sitePermissionStoreProvider()?.revoke(id: id) { onSitePermissionRevoked?(revoked.origin, revoked.type) }
+            if let id = message.string("id") {
+                if let revoked = historyStoreProvider()?.revokePermission(id: id) { onSitePermissionRevoked?(revoked.origin, revoked.type) }
                 publishSitePermissions()
                 bridgeRouter?.sendActionCompleted("settingsActionCompleted", action: "revokeSitePermission", message: "Site permission revoked".localized)
             }
 
         case "setSitePermission":
             if let origin = message.string("origin"), let type = message.string("type") {
-                sitePermissionStoreProvider()?.upsert(origin: origin, type: type, granted: message.bool("allow"))
+                historyStoreProvider()?.setPermission(origin: origin, type: type, granted: message.bool("allow"))
                 if !message.bool("allow") { onSitePermissionRevoked?(origin, type) }
                 publishSitePermissions()
             }
@@ -662,8 +660,8 @@ final class SettingsBridgeHandler: BridgeHandler {
     }
 
     private func publishSitePermissions() {
-        guard let store = sitePermissionStoreProvider() else { return }
-        bridgeRouter?.sendSitePermissionsLoaded(from: store)
+        guard let core = historyStoreProvider() else { return }
+        bridgeRouter?.sendSitePermissionsLoaded(from: core)
     }
 
     private func publishWebsiteData() async {

@@ -25,10 +25,8 @@ final class SettingsBrowsingDataTests: XCTestCase {
         let settingsStore = database.settingsStore()
         let router = BridgeRouter()
         let recorder = BridgeEventRecorder(router)
-        let sitePermissions = SitePermissionStore(dbPool: database.pool)
         let handler = SettingsBridgeHandler(
-            settingsStore: settingsStore, sitePermissionStoreProvider: { sitePermissions },
-            zoomStoreProvider: { nil }, historyStoreProvider: { history }, extensionRegistryProvider: { nil },
+            settingsStore: settingsStore, zoomStoreProvider: { nil }, historyStoreProvider: { history }, extensionRegistryProvider: { nil },
             dataStoreProvider: { dataStore }, context: nil, bridgeRouter: router
         )
         func send(_ action: String, _ payload: [String: Any] = [:]) async throws {

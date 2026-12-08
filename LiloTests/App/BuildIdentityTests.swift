@@ -65,10 +65,8 @@ final class BuildIdentityTests: XCTestCase {
         addTeardownBlock { database.tearDown() }
         let settingsStore = database.settingsStore()
         defer { withExtendedLifetime(settingsStore) {} }
-        let sitePermissions = SitePermissionStore(dbPool: database.pool)
         let handler = SettingsBridgeHandler(
-            settingsStore: settingsStore, sitePermissionStoreProvider: { sitePermissions },
-            zoomStoreProvider: { nil }, historyStoreProvider: { nil }, extensionRegistryProvider: { nil },
+            settingsStore: settingsStore, zoomStoreProvider: { nil }, historyStoreProvider: { nil }, extensionRegistryProvider: { nil },
             dataStoreProvider: { nil }, context: nil, bridgeRouter: BridgeRouter()
         )
         func send(_ action: String) async throws {

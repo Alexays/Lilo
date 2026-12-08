@@ -45,29 +45,29 @@ final class PermissionRequestQueueTests: XCTestCase {
         XCTAssertEqual(microphoneAnswer, false)
         XCTAssertTrue(wc.pendingPermissionRequests.isEmpty)
 
-        XCTAssertEqual(wc.profileContext?.sitePermissions.decision(forOrigin: "https://call.example", type: "camera"), true)
-        XCTAssertEqual(wc.profileContext?.sitePermissions.decision(forOrigin: "https://call.example", type: "microphone"), false)
+        XCTAssertEqual(wc.profileContext?.history.permission(origin: "https://call.example", type: "camera"), true)
+        XCTAssertEqual(wc.profileContext?.history.permission(origin: "https://call.example", type: "microphone"), false)
     }
 
     func testADecisionStaysInItsProfile() throws {
         let work = try browserContext.context.profileManager!.createProfile(name: "Work")
-        let workPermissions = try browserContext.context.profileContexts.context(for: work.id).sitePermissions
+        let workPermissions = try browserContext.context.profileContexts.context(for: work.id).history
         wc.enqueuePermissionRequest(tabId: UUID(), type: "camera", origin: "https://call.example") { _ in }
 
         wc.resolvePermissionRequest(requestId: try XCTUnwrap(wc.pendingPermissionRequests.first?.id), granted: true)
 
-        XCTAssertEqual(wc.profileContext?.sitePermissions.decision(forOrigin: "https://call.example", type: "camera"), true)
-        XCTAssertNil(workPermissions.decision(forOrigin: "https://call.example", type: "camera"), "another profile keeps its own decisions")
+        XCTAssertEqual(wc.profileContext?.history.permission(origin: "https://call.example", type: "camera"), true)
+        XCTAssertNil(workPermissions.permission(origin: "https://call.example", type: "camera"), "another profile keeps its own decisions")
     }
 
     func testAPrivateSpaceInheritsOnlyBlocksAndKeepsItsOwnAnswersForItsLife() throws {
         let context = browserContext.context
         let profileId = try context.profileManager!.createProfile(name: "P").id
         let secret = try context.spaceManager!.createSpace(name: "S", profileId: profileId, isPrivate: true)
-        let permissions = try context.profileContexts.context(for: profileId).sitePermissions
-        permissions.upsert(origin: "https://call.example", type: "camera", granted: true)
-        permissions.upsert(origin: "https://ads.example", type: "location", granted: false)
-        permissions.upsert(origin: "https://call.example", type: "notifications", granted: true)
+        let permissions = try context.profileContexts.context(for: profileId).history
+        permissions.setPermission(origin: "https://call.example", type: "camera", granted: true)
+        permissions.setPermission(origin: "https://ads.example", type: "location", granted: false)
+        permissions.setPermission(origin: "https://call.example", type: "notifications", granted: true)
         let window = makeTestWindow(context, showing: secret.id)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://call.example/"), activate: true))
 
@@ -87,7 +87,7 @@ final class PermissionRequestQueueTests: XCTestCase {
         window.resolvePermissionRequest(requestId: try XCTUnwrap(window.pendingPermissionRequests.first?.id), granted: false)
 
         XCTAssertEqual(window.storedPermissionDecision(type: "camera", origin: "https://call.example", tabId: tab.id), false)
-        XCTAssertEqual(permissions.decision(forOrigin: "https://call.example", type: "camera"), true, "the profile keeps its own decision")
+        XCTAssertEqual(permissions.permission(origin: "https://call.example", type: "camera"), true, "the profile keeps its own decision")
         try context.spaceManager!.deleteSpace(id: secret.id)
         XCTAssertNil(context.privateSitePermissions[secret.id])
     }
@@ -107,7 +107,7 @@ final class PermissionRequestQueueTests: XCTestCase {
         XCTAssertNil(otherAnswer)
         XCTAssertEqual(wc.pendingPermissionRequests.count, 1)
         XCTAssertEqual(wc.pendingPermissionRequests.first?.tabId, otherTab)
-        XCTAssertNil(wc.profileContext?.sitePermissions.decision(forOrigin: "https://a.example", type: "camera"),
+        XCTAssertNil(wc.profileContext?.history.permission(origin: "https://a.example", type: "camera"),
                      "A close-time denial must not be stored as a site decision")
 
         wc.resolvePermissionRequest(requestId: try XCTUnwrap(wc.pendingPermissionRequests.first?.id), granted: true)
@@ -122,7 +122,7 @@ final class PermissionRequestQueueTests: XCTestCase {
 
         XCTAssertEqual(answer, false)
         XCTAssertTrue(wc.pendingPermissionRequests.isEmpty)
-        XCTAssertNil(wc.profileContext?.sitePermissions.decision(forOrigin: "https://maps.example", type: "geolocation"),
+        XCTAssertNil(wc.profileContext?.history.permission(origin: "https://maps.example", type: "geolocation"),
                      "A dismissal denies for now: the site may ask again")
     }
 

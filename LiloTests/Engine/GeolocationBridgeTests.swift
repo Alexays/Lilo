@@ -102,4 +102,28 @@ final class GeolocationBridgeTests: XCTestCase {
         XCTAssertEqual(codes, [1])
         XCTAssertEqual(asked, [])
     }
+
+    func testASitePermissionRequestAsksForLocationForItsOrigin() {
+        let bridge = GeolocationBridge()
+        var requestedType: String?
+        var requestedOrigin: String?
+        bridge.permissionDecisionHandler = { _, type, origin, completion in
+            requestedType = type
+            requestedOrigin = origin
+            completion(false)
+        }
+
+        var granted: Bool?
+        bridge.requestSitePermission(forOrigin: "https://example.com", webView: nil) { granted = $0 }
+
+        XCTAssertEqual(requestedType, "location")
+        XCTAssertEqual(requestedOrigin, "https://example.com")
+        XCTAssertEqual(granted, false)
+    }
+
+    func testLocationIsAllowedWhenNoPermissionHandlerIsInstalled() {
+        var granted: Bool?
+        GeolocationBridge().requestSitePermission(forOrigin: "https://example.com", webView: nil) { granted = $0 }
+        XCTAssertEqual(granted, true)
+    }
 }

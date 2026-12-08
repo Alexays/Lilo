@@ -635,7 +635,7 @@ final class PagePopupTests: XCTestCase {
     func testAnExternalAppDecisionHoldsForItsSchemeOnly() async throws {
         let popup = try await openPopupShowingAPage()
         let popupWindow = try XCTUnwrap(popup.window)
-        try XCTUnwrap(controller.profileContext).sitePermissions.upsert(origin: "https://example.com", type: "external-scheme:zoommtg", granted: false)
+        try XCTUnwrap(controller.profileContext).history.setPermission(origin: "https://example.com", type: "external-scheme:zoommtg", granted: false)
 
         controller.tab(popup.engine, launchExternalURL: try XCTUnwrap(URL(string: "zoommtg://join")), fromOrigin: "https://example.com", userInitiated: false)
         XCTAssertNil(popupWindow.attachedSheet, "the site's answer for Zoom links holds")

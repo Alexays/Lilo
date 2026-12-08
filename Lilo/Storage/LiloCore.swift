@@ -93,8 +93,9 @@ struct ClosedEntry {
     var page: Tab? { tabs.count == 1 && tabs[0].kind == .web && !tabs[0].isPinned && !tabs[0].isBookmarked ? tabs[0] : nil }
 }
 
-/// A profile's history, bookmarks and favicons, kept by lilo-core in its directory. Every call is one `{"action","payload"}`
-/// JSON message, run on the caller's thread; visits are queued, so recording one never waits for a deletion's rebuild.
+/// A profile's history, bookmarks, favicons, tabs and site permissions, kept by lilo-core in its directory. Every call is
+/// one `{"action","payload"}` JSON message, run on the caller's thread; visits are queued, so recording one never waits
+/// for a deletion's rebuild.
 @safe final class LiloCore: @unchecked Sendable {
     /// lilo-store's `MAX_PAGES`: what another browser's import reads at most.
     static let maxRows = 50_000
@@ -146,6 +147,9 @@ struct ClosedEntry {
         }
         do { try moveInTabs(legacy, spaces: spaces) } catch {
             coreLogger.error("tabs move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
+        do { try moveInPermissions(legacy) } catch {
+            coreLogger.error("site permissions move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -669,6 +673,64 @@ struct ClosedEntry {
     /// Adds another browser's icons, newest first, for the sites that have none.
     func importFavicons(_ icons: [ImportedFavicon]) throws {
         try handle("favicons.import", ["icons": icons.map { ["url": "https://\($0.host)/", "dataURL": $0.dataURL] }])
+    }
+
+    // MARK: - Site permissions
+
+    /// The user's decision on `type` for `origin`, from memory; nil when undecided. "camera and microphone" is denied when
+    /// either is, allowed when both are.
+    func permission(origin: String, type: String) -> Bool? {
+        var origin = origin, type = type
+        let decision = unsafe origin.withUTF8 { origin in
+            unsafe type.withUTF8 { type in
+                unsafe lilo_core_permission(core, origin.baseAddress, origin.count, type.baseAddress, type.count)
+            }
+        }
+        return decision < 0 ? nil : decision == 1
+    }
+
+    /// Every decided origin for one permission type, true allowed.
+    func permissions(ofType type: String) -> [String: Bool] {
+        (try? JSONDecoder().decode([String: Bool].self, from: handle("permissions.ofType", ["type": type]))) ?? [:]
+    }
+
+    func setPermission(origin: String, type: String, granted: Bool) {
+        do { try handle("permissions.set", ["origin": origin, "type": type, "allow": granted]) } catch {
+            coreLogger.error("site permission write failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Every decision, latest first, as the chrome lists them: `{id, origin, type, decision, updatedAt}`.
+    func sitePermissions() -> [[String: Any]] {
+        (try? JSONSerialization.jsonObject(with: handle("permissions.list")) as? [[String: Any]]) ?? []
+    }
+
+    /// Removes the decision `id`: the origin and type it was for.
+    @discardableResult
+    func revokePermission(id: String) -> (origin: String, type: String)? {
+        guard let revoked = try? JSONSerialization.jsonObject(with: handle("permissions.revoke", ["id": id])) as? [String: String],
+              let origin = revoked["origin"], let type = revoked["type"] else { return nil }
+        return (origin, type)
+    }
+
+    func clearPermissions() {
+        _ = try? handle("permissions.clear")
+    }
+
+    /// Moves the site permissions of a profile database from before lilo-core in, then drops their table; an empty one
+    /// stays untouched. lilo-core fills only a store never written, so after a failed drop the next launch's move adds
+    /// nothing and drops the table again.
+    private func moveInPermissions(_ legacy: DatabasePool) throws {
+        let permissions = try legacy.read { db -> [[String: Any]] in
+            guard try db.tableExists("sitePermissions") else { return [] }
+            return try Row.fetchAll(db, sql: "SELECT origin, type, decision, updatedAt FROM sitePermissions").map { row in
+                ["origin": row["origin"] as String, "type": row["type"] as String, "decision": row["decision"] as String,
+                 "updatedAt": (row["updatedAt"] as Date).timeIntervalSince1970 * 1000]
+            }
+        }
+        guard !permissions.isEmpty else { return }
+        try handle("permissions.import", ["permissions": permissions])
+        try legacy.write { db in try db.execute(sql: "DROP TABLE sitePermissions") }
     }
 
     // MARK: - Reads

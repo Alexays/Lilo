@@ -128,7 +128,7 @@ final class AgentConsentTests: AgentToolTestCase {
         let router = BridgeRouter()
         let recorder = BridgeEventRecorder(router)
         let handler = SettingsBridgeHandler(
-            settingsStore: context.settingsStore!, sitePermissionStoreProvider: { nil }, zoomStoreProvider: { nil },
+            settingsStore: context.settingsStore!, zoomStoreProvider: { nil },
             historyStoreProvider: { nil }, extensionRegistryProvider: { nil }, dataStoreProvider: { nil }, context: context, bridgeRouter: router
         )
 

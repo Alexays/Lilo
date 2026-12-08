@@ -21,7 +21,7 @@ extension Notification.Name {
 final class ProfileContext {
     let profileId: UUID
     let pool: DatabasePool
-    /// The profile's history, bookmarks and favicons.
+    /// The profile's history, bookmarks, favicons, tabs and site permissions.
     let history: LiloCore
     /// Takes each sidebar patch of this profile's tabs, `{"event":"browserStatePatch",...}`, for the window numbered.
     var onSidebarPatch: ((_ window: Int, _ patch: Data) -> Void)?
@@ -30,7 +30,6 @@ final class ProfileContext {
     private let bookmarkSpotlight: BookmarkSpotlightIndexer
     let downloads: DownloadStore
     let zoom = ZoomStore()
-    let sitePermissions: SitePermissionStore
     let extensions: ProfileExtensionRegistry
     let extensionSettings: ExtensionSettingsStore
     /// Set when a window first binds the profile: its extensions restore then, once.
@@ -54,7 +53,6 @@ final class ProfileContext {
         bookmarkSpotlight = BookmarkSpotlightIndexer(core: history, profileId: profileId)
         downloads = DownloadStore(dbPool: pool, profileId: profileId)
         zoom.useDatabase(pool)
-        sitePermissions = SitePermissionStore(dbPool: pool)
         extensionSettings = ExtensionSettingsStore(pool: pool, profileId: profileId)
         extensions = ProfileExtensionRegistry(
             profileId: profileId,

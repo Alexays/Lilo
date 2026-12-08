@@ -280,6 +280,59 @@ final class LiloCoreTests: XCTestCase {
         moved = try LiloCore(directory: directory, legacy: legacy.pool, spaces: [space])
         try check()
     }
+
+    /// An open moves the database's site permissions in, each with its time, then drops the table; an empty table stays
+    /// untouched.
+    func testTheMoveDropsTheDatabaseSitePermissionsOnceTheStoreHoldsThem() throws {
+        let legacy = try TemporaryProfileDatabase()
+        addTeardownBlock { legacy.tearDown() }
+        var moved: LiloCore? = try legacy.history()
+        moved = nil
+        XCTAssertTrue(try legacy.pool.read { try $0.tableExists("sitePermissions") }, "empty tables stay untouched")
+        try legacy.pool.write { db in
+            try db.execute(sql: """
+                INSERT INTO sitePermissions (id, origin, type, decision, updatedAt) VALUES
+                    (?, 'https://maps.example', 'location', 'allow', ?), (?, 'https://call.example', 'camera', 'deny', ?)
+                """, arguments: [UUID().uuidString, Date(timeIntervalSince1970: 1_700_000_000), UUID().uuidString, Date()])
+        }
+
+        moved = try legacy.history()
+        XCTAssertEqual(moved?.permission(origin: "https://maps.example", type: "location"), true)
+        XCTAssertEqual(moved?.permission(origin: "https://call.example", type: "camera and microphone"), false)
+        XCTAssertEqual(moved?.sitePermissions().last?["updatedAt"] as? Double, 1_700_000_000, "each keeps its time")
+        XCTAssertFalse(try legacy.pool.read { try $0.tableExists("sitePermissions") })
+    }
+
+    /// Settings revokes a decision by the id it lists, and tells which origin lost which permission.
+    @MainActor
+    func testSettingsTellWhichOriginLostWhichPermission() async throws {
+        let settingsDatabase = try TemporaryProfileDatabase(schema: .global)
+        addTeardownBlock { settingsDatabase.tearDown() }
+        let settingsStore = settingsDatabase.settingsStore()
+        defer { withExtendedLifetime(settingsStore) {} }
+        let profile = try TemporaryProfileDatabase()
+        addTeardownBlock { profile.tearDown() }
+        let core = try profile.history()
+        let handler = SettingsBridgeHandler(
+            settingsStore: settingsStore, zoomStoreProvider: { nil }, historyStoreProvider: { core }, extensionRegistryProvider: { nil },
+            dataStoreProvider: { nil }, context: nil, bridgeRouter: BridgeRouter()
+        )
+        var revoked: [String] = []
+        handler.onSitePermissionRevoked = { origin, type in revoked.append("\(type) \(origin)") }
+        core.setPermission(origin: "https://maps.example", type: "location", granted: true)
+        let id = try XCTUnwrap(core.sitePermissions().first?["id"] as? String)
+        func send(_ action: String, _ payload: [String: Any]) async throws {
+            _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": action, "payload": payload])))
+        }
+
+        try await send("revokeSitePermission", ["id": id])
+        try await send("setSitePermission", ["origin": "https://call.example", "type": "camera", "allow": false])
+        try await send("setSitePermission", ["origin": "https://call.example", "type": "microphone", "allow": true])
+
+        XCTAssertEqual(revoked, ["location https://maps.example", "camera https://call.example"])
+        XCTAssertNil(core.permission(origin: "https://maps.example", type: "location"))
+        XCTAssertEqual(core.permissions(ofType: "camera"), ["https://call.example": false])
+    }
 }
 
 /// The shapes the sidebars were saved in before lilo-core, as their Codable types encoded them.

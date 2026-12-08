@@ -477,7 +477,6 @@ extension MainWindowController {
 
         let settingsHandler = SettingsBridgeHandler(
             settingsStore: settingsStore,
-            sitePermissionStoreProvider: { [weak self] in self?.profileContext?.sitePermissions },
             zoomStoreProvider: { [weak self] in self?.profileContext?.zoom },
             historyStoreProvider: { [weak self] in self?.profileContext?.history },
             extensionRegistryProvider: { [weak self] in self?.profileContext?.extensions },

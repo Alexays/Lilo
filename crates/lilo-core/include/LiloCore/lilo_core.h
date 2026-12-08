@@ -46,6 +46,9 @@ void lilo_core_close(LiloCore *core);
 /* Runs the {"action","payload"} JSON message, from any thread, and sets *reply: empty when there is none, {"error"}
  * when it failed. A History page's reply carries, after a NUL, a "site\turl\n" line per row for its favicons. */
 void lilo_core_handle(const LiloCore *core, const uint8_t *message, size_t length, LiloBytes *reply);
+/* The user's decision on the permission type `kind` for `origin`, from memory: 1 allowed, 0 denied, -1 undecided. */
+int lilo_core_permission(const LiloCore *core, const uint8_t *origin, size_t origin_len, const uint8_t *kind,
+                         size_t kind_len);
 /* Frees a reply of lilo_core_handle or lilo_app_handle. */
 void lilo_core_free(LiloBytes bytes);
 

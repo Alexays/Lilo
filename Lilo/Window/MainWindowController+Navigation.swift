@@ -610,7 +610,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
             case "block": return false
             case "ask": return nil
             default:
-                let stored = store?.decision(forOrigin: origin, type: type)
+                let stored = store?.permission(origin: origin, type: type)
                 guard let space, isPrivate, stored != false else { return stored }
                 return context.privateSitePermissions[space.id]?["\(type) \(origin)"]
             }
@@ -722,7 +722,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
             return
         }
         guard let store = sitePermissions(of: space) else { return }
-        store.upsert(origin: origin, type: type, granted: granted)
+        store.setPermission(origin: origin, type: type, granted: granted)
         bridgeRouter.sendSitePermissionsLoaded(from: store)
     }
 
@@ -732,9 +732,9 @@ extension MainWindowController: WKWebViewTab.Delegate {
         return spaceId.flatMap { context.spaceManager?.space(with: $0) }
     }
 
-    private func sitePermissions(of space: Space?) -> SitePermissionStore? {
-        guard let space else { return profileContext?.sitePermissions }
-        return (try? context.profileContexts.context(for: space.profileId))?.sitePermissions
+    private func sitePermissions(of space: Space?) -> LiloCore? {
+        guard let space else { return profileContext?.history }
+        return (try? context.profileContexts.context(for: space.profileId))?.history
     }
 
     /// A page of tab `owner` asks for `type`: the stored answer, else the user's default, else the prompt on the tab;

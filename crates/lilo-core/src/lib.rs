@@ -96,7 +96,7 @@ pub unsafe extern "C" fn lilo_settings_open(
 ) -> *mut LiloSettings {
     // SAFETY: the caller's contract.
     let dir = Path::new(OsStr::from_bytes(unsafe { bytes(dir, dir_len) }));
-    match Settings::open(dir) {
+    match Settings::open(dir, "settings") {
         Ok((settings, was_fresh)) => {
             // SAFETY: the caller's contract.
             unsafe { fresh.write(was_fresh) };
@@ -303,6 +303,32 @@ pub unsafe extern "C" fn lilo_core_handle(
             length: out.len(),
         });
     }
+}
+
+/// The user's decision on the permission type `kind` for `origin`, both UTF-8, from memory: 1 allowed, 0 denied, -1
+/// undecided.
+///
+/// # Safety
+/// `core` comes from lilo_core_open and is not closed; `origin` names `origin_len` readable bytes and `kind`
+/// `kind_len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_core_permission(
+    core: *const LiloCore,
+    origin: *const u8,
+    origin_len: usize,
+    kind: *const u8,
+    kind_len: usize,
+) -> c_int {
+    // SAFETY: the caller's contract.
+    let core = unsafe { &(*core).0 };
+    // SAFETY: the caller's contract.
+    let origin = std::str::from_utf8(unsafe { bytes(origin, origin_len) });
+    // SAFETY: the caller's contract.
+    let kind = std::str::from_utf8(unsafe { bytes(kind, kind_len) });
+    let (Ok(origin), Ok(kind)) = (origin, kind) else {
+        return -1;
+    };
+    core.permission(origin, kind).map_or(-1, c_int::from)
 }
 
 #[derive(Debug)]

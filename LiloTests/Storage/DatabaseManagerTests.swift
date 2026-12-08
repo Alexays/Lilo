@@ -58,12 +58,36 @@ final class DatabaseManagerTests: XCTestCase {
         // A profile database from before: an SQLite file without the table.
         _ = try DatabasePool(path: existingDirectory.appendingPathComponent("lilo.db").path)
 
-        let existingPermissions = SitePermissionStore(dbPool: try manager.pool(for: existing))
-        let createdPermissions = SitePermissionStore(dbPool: try manager.pool(for: created))
+        let decision = { (profileId: UUID) in
+            try manager.pool(for: profileId).read { db in
+                try String.fetchOne(db, sql: "SELECT decision FROM sitePermissions WHERE origin = 'https://maps.example' AND type = 'location'")
+            }
+        }
 
-        XCTAssertEqual(existingPermissions.decision(forOrigin: "https://maps.example", type: "location"), true)
-        XCTAssertNil(createdPermissions.decision(forOrigin: "https://maps.example", type: "location"))
+        XCTAssertEqual(try decision(existing), "allow")
+        XCTAssertNil(try decision(created))
         manager.closeForShutdown()
+    }
+
+    func testUpgradingDropsExternalAppDecisionsThatNamedNoScheme() throws {
+        let path = NSTemporaryDirectory() + UUID().uuidString + ".db"
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) } }
+        let pool = try DatabasePool(path: path)
+        try Migrations.migrateProfile(pool)
+        try pool.write { db in
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v4'")
+            for type in ["external-scheme", "external-scheme:zoommtg", "location"] {
+                try db.execute(
+                    sql: "INSERT INTO sitePermissions (id, origin, type, decision, updatedAt) VALUES (?, 'https://example.com', ?, 'allow', ?)",
+                    arguments: [UUID().uuidString, type, Date()]
+                )
+            }
+        }
+
+        try Migrations.migrateProfile(pool)
+
+        let types = try pool.read { try String.fetchAll($0, sql: "SELECT type FROM sitePermissions ORDER BY type") }
+        XCTAssertEqual(types, ["external-scheme:zoommtg", "location"], "an app decision for every scheme is asked again, per scheme")
     }
 
     func testAnUnreadableDatabaseIsMovedAsideWithItsWalAndReplaced() throws {

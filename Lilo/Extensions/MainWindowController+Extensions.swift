@@ -23,7 +23,7 @@ extension MainWindowController {
         // chrome.contentSettings reads the user's own choice for the types Lilo asks about.
         context.engineFactory.contentSettingsHandler.userSetting = { [weak context] registry, type, origin in
             guard let context, ["camera", "microphone", "location", "notifications", "popups"].contains(type) else { return nil }
-            if let decision = context.profileContexts.existingContext(for: registry.profileId)?.sitePermissions.decision(forOrigin: origin, type: type) {
+            if let decision = context.profileContexts.existingContext(for: registry.profileId)?.history.permission(origin: origin, type: type) {
                 return decision ? "allow" : "block"
             }
             return context.settingsStore?.refusesPermissionRequests(type) != false ? "block" : nil

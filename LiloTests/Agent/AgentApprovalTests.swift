@@ -123,7 +123,7 @@ final class AgentApprovalTests: AgentToolTestCase {
         XCTAssertTrue(free.events.filter { $0.name == "agentControlRequested" }.isEmpty, "the other window's drawer stays free")
 
         let handler = SettingsBridgeHandler(
-            settingsStore: context.settingsStore!, sitePermissionStoreProvider: { nil }, zoomStoreProvider: { nil },
+            settingsStore: context.settingsStore!, zoomStoreProvider: { nil },
             historyStoreProvider: { nil }, extensionRegistryProvider: { nil }, dataStoreProvider: { nil }, context: context,
             bridgeRouter: freeWindow.bridgeRouter
         )

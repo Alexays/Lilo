@@ -6,6 +6,7 @@
 pub mod app;
 mod bookmarks;
 mod favicons;
+pub mod permissions;
 mod sidebar;
 pub mod tabs;
 
@@ -19,6 +20,7 @@ use lilo_store::favicons::{Favicons, List};
 use lilo_store::history::{
     DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start, site_host,
 };
+use lilo_store::settings::Settings;
 use lilo_store::tabs::Tabs;
 use lilo_store::{Listening, listen};
 use stitch_sdk::json::{self, Value};
@@ -37,6 +39,7 @@ pub struct Core {
     bookmarks: Mutex<Bookmarks>,
     favicons: Mutex<Favicons>,
     tabs: Mutex<Tabs>,
+    permissions: Settings,
     changed: Arc<Changed>,
     _saved: Listening,
 }
@@ -252,9 +255,15 @@ impl Core {
             bookmarks: Mutex::new(Bookmarks::open(dir, now_ms())?),
             favicons: Mutex::new(Favicons::open(dir)?),
             tabs: Mutex::new(Tabs::open(dir, now_ms())?),
+            permissions: Settings::open(dir, "permissions")?.0,
             changed,
             _saved: saved,
         })
+    }
+
+    /// The user's decision on `kind` for `origin`, from memory: see `permissions::decision`.
+    pub fn permission(&self, origin: &str, kind: &str) -> Option<bool> {
+        permissions::decision(&self.permissions, origin, kind)
     }
 
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed. A `window` beside
@@ -282,6 +291,8 @@ impl Core {
                     drop(favicons);
                     drop(tabs);
                     result
+                } else if action.starts_with("permissions.") {
+                    permissions::run(&self.permissions, action, payload, &mut out)
                 } else if action.starts_with("favicons.") {
                     let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
                     let result = favicons::run(&mut favicons, window, action, payload, &mut out);

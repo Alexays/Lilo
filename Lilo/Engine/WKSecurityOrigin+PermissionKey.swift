@@ -3,7 +3,7 @@ import WebKit
 
 // MARK: - Permission origin key
 
-/// Origin keys for `SitePermissionStore` and its callers. Default-port origins (`WKSecurityOrigin.port` is 0) must keep the
+/// Origin keys for the site permissions lilo-core keeps. Default-port origins (`WKSecurityOrigin.port` is 0) must keep the
 /// plain `scheme://host` key that stored grants use; a non-default port makes a distinct grant.
 enum PermissionOriginKey {
     /// `scheme://host` when `port` is 0 or the scheme's default (80/http, 443/https), `scheme://host:port` otherwise.

@@ -1,6 +1,7 @@
-//! Settings: string keys to string values, served from memory. Each change is appended to `settings.log` through the
-//! writer thread of `log`, and synced there; once it outgrows twice its last compaction it is handed over whole, and
-//! opening replays it. An older store's snapshot, `settings`, is replayed first, then moves into the log.
+//! String keys to string values, served from memory: the app's settings, and a profile's site permissions. Each change
+//! is appended to the store's log, `<name>.log`, through the writer thread of `log`, and synced there; once it outgrows
+//! twice its last compaction it is handed over whole, and opening replays it. An older store's snapshot, `<name>`, is
+//! replayed first, then moves into the log.
 //!
 //! Record, little endian: key length (u32), value length (u32, `REMOVED` for a removal), key, value.
 
@@ -24,23 +25,25 @@ pub struct Settings(RwLock<State>);
 struct State {
     map: Map,
     log: Log,
+    /// The log was ever written: an older store's import then adds nothing.
+    written: bool,
 }
 
 impl Settings {
-    /// Opens the settings kept in `dir`, and whether it held none.
-    pub fn open(dir: &Path) -> io::Result<(Self, bool)> {
+    /// Opens the store `name` kept in `dir`, and whether it held none.
+    pub fn open(dir: &Path, name: &str) -> io::Result<(Self, bool)> {
         let read = |path: &Path| match std::fs::read(path) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         };
         let mut map = Map::new();
-        let snapshot = dir.join("settings");
+        let snapshot = dir.join(name);
         let older = read(&snapshot)?;
         if let Some(bytes) = &older {
             replay(bytes, &mut map);
         }
-        let path = dir.join("settings.log");
+        let path = dir.join(format!("{name}.log"));
         let bytes = read(&path)?.unwrap_or_default();
         let valid = replay(&bytes, &mut map);
         let fresh = older.is_none() && bytes.is_empty();
@@ -50,7 +53,8 @@ impl Settings {
             log.sync()?;
             std::fs::remove_file(&snapshot)?;
         }
-        Ok((Self(RwLock::new(State { map, log })), fresh))
+        let written = !fresh;
+        Ok((Self(RwLock::new(State { map, log, written })), fresh))
     }
 
     /// Reads `key` under the map's lock: what `read` is given lives only for the call.
@@ -87,6 +91,7 @@ impl Settings {
             None => state.map.remove(key).is_some(),
         };
         if changed {
+            state.written = true;
             state.log.append(true, |out| encode(out, key, value));
             if state.log.due(COMPACT_FLOOR) {
                 let whole = whole(&state.map);
@@ -94,6 +99,25 @@ impl Settings {
             }
         }
         drop(state);
+    }
+
+    /// Fills a store never written with an older store's `entries`, synced, directory included, before it returns: the
+    /// caller may then drop its copy.
+    pub fn import<'a>(
+        &self,
+        entries: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> io::Result<()> {
+        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        if state.written {
+            return Ok(());
+        }
+        state.written = true;
+        for (key, value) in entries {
+            state.map.insert(key.to_owned(), value.to_owned());
+        }
+        let whole = whole(&state.map);
+        state.log.replace(Vec::new(), whole);
+        state.log.sync()
     }
 
     /// Compacts the log: a migration's one write after its sets.
@@ -160,7 +184,7 @@ mod tests {
     use super::*;
 
     fn open(dir: &Path) -> (Settings, bool) {
-        Settings::open(dir).expect("settings open")
+        Settings::open(dir, "settings").expect("settings open")
     }
 
     fn value(settings: &Settings, key: &str) -> Option<String> {

@@ -360,13 +360,13 @@ final class BrowserContext {
         }
         browserState.allowsNotifications = { [weak self] origin, spaceId in
             guard let self, let space = spaceManager?.space(with: spaceId), !space.isPrivate else { return false }
-            return profileContexts.existingContext(for: space.profileId)?.sitePermissions.decision(forOrigin: origin, type: "notifications") == true
+            return profileContexts.existingContext(for: space.profileId)?.history.permission(origin: origin, type: "notifications") == true
         }
         // A profile's store bears its id; a private space's store bears none and gets no table. WebKit asks as a process starts,
         // which must not load or evict a profile.
         engineFactory.notificationStoreDecisionsHandler = { [weak self] store in
             guard let profileId = store.identifier, let profile = self?.profileContexts.existingContext(for: profileId) else { return [:] }
-            return profile.sitePermissions.decisions(ofType: "notifications")
+            return profile.history.permissions(ofType: "notifications")
         }
         // A worker has a profile and no Space: its tab opens in the Space on screen when that one has its profile, else in the profile's first.
         engineFactory.notificationBridge.openWindowHandler = { [weak self] store, url in
