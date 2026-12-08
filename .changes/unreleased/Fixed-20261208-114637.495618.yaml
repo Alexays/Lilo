@@ -1,0 +1,3 @@
+kind: Fixed
+body: On Stitch tabs, opening a closed bookmark or pinned tab now shows its page instead of a blank one.
+time: 2026-12-08T11:46:37.495618+01:00
