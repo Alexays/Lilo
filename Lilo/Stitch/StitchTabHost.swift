@@ -17,6 +17,9 @@ final class StitchTabHost {
     private var webKitTabIds: Set<UUID> = []
     /// The leaf certificates the user went past an error for, by host, for as long as Lilo runs.
     private var certificateExceptions: [String: (error: Int32, leaf: [UInt8])] = [:]
+    /// The persistent profiles prepared this run, and the WebKit loads of each held until WebKit has its session cookies.
+    private var preparedProfiles: Set<String> = []
+    private var heldWebKitLoads: [String: [() -> Void]] = [:]
     static let logger = Logger(liloCategory: "stitch-tab")
 
     /// The settings key of the sites whose tabs always run on WebKit.
@@ -97,29 +100,46 @@ final class StitchTabHost {
             cookies: dataStore.backingStore.httpCookieStore)
     }
 
-    /// Opens the profile's Stitch session for its cookies alone, with no page and no helper, when it restores session
-    /// cookies and Stitch keeps some: a run whose tabs are all on WebKit gets them too.
-    func openCookieSession(of dataStore: WKEngineDataStore) {
-        guard dataStore.identifier.hasPrefix("persistent:"), !appSupportDirectory.isEmpty, settingsStore?.emptyWindowOnLaunch != true,
-              !StitchSessionRef.live.contains(where: { $0.identifier == dataStore.identifier })
-        else { return }
+    /// Prepares a persistent profile's Stitch once per run, off the main thread: the engine when Stitch tabs are on or
+    /// Stitch keeps cookies for the profile, else nothing. With cookies and session cookies restored, it opens the
+    /// profile's session for its cookies alone, with no page and no helper, and holds the profile's WebKit loads until
+    /// WebKit has the session cookies Stitch restored: a run whose tabs are all on WebKit gets them too.
+    func prepareSession(of dataStore: WKEngineDataStore) {
+        let id = dataStore.identifier
+        guard id.hasPrefix("persistent:"), !appSupportDirectory.isEmpty, preparedProfiles.insert(id).inserted else { return }
         // The file Stitch keeps the profile's cookies in: none, or an empty one, has nothing to restore.
         let cookies = URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
-            .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch/cookies")
-        guard ((try? cookies.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 else { return }
-        StartupMetrics.markOnce("stitchCookieSessionStart")
-        _ = try? session(of: dataStore)
+            .appendingPathComponent(String(id.dropFirst("persistent:".count))).appendingPathComponent("Stitch/cookies")
+        let restores = settingsStore?.emptyWindowOnLaunch != true
+            && ((try? cookies.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0
+        guard StitchSessionRef.isAvailable, restores || isEnabled, !StitchSessionRef.live.contains(where: { $0.identifier == id })
+        else { return }
+        if restores { heldWebKitLoads[id] = [] }
+        StartupMetrics.markOnce("stitchPrepareStart")
+        Task { [weak self] in
+            await Task.detached(priority: .userInitiated) { _ = (StitchSessionRef.engine, StitchSessionRef.cookieKey) }.value
+            guard let self, restores else { return }
+            guard let opened = try? session(of: dataStore) else { return releaseWebKitLoads(of: id) }
+            StartupMetrics.markOnce("stitchCookieSessionStart")
+            opened.whenWebKitHasCookies { [weak self] in self?.releaseWebKitLoads(of: id) }
+        }
     }
 
     /// Runs `load`, a WebKit page's request, once WebKit holds the session cookies the profile's Stitch session
-    /// restored, then mirrors WebKit's cookies into it: at once for a profile with no session.
+    /// restored: at once for a profile with none.
     func whenWebKitHasStitchCookies(of dataStore: WKEngineDataStore, _ load: @escaping () -> Void) {
-        openCookieSession(of: dataStore)
-        guard let session = StitchSessionRef.live.first(where: { $0.identifier == dataStore.identifier }) else { return load() }
-        session.whenWebKitHasCookies {
-            load()
-            session.startMirroring()
+        let id = dataStore.identifier
+        prepareSession(of: dataStore)
+        if heldWebKitLoads[id] != nil {
+            heldWebKitLoads[id]?.append(load)
+            return
         }
+        guard let session = StitchSessionRef.live.first(where: { $0.identifier == id }) else { return load() }
+        session.whenWebKitHasCookies(load)
+    }
+
+    private func releaseWebKitLoads(of id: String) {
+        heldWebKitLoads.removeValue(forKey: id)?.forEach { $0() }
     }
 
     /// The tab goes back to WebKit: its Stitch page ends, and its next page is WebKit's.

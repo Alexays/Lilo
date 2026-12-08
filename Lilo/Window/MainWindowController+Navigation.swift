@@ -149,6 +149,8 @@ extension MainWindowController: WKWebViewTab.Delegate {
             // URL and title are durable: without a save here a crash would restore the tab at the page
             // it was last activated on (debounced, and skipped when nothing durable changed).
             if tab.id == tabManager.activeOpenTabId { publishActiveTab() }
+            // The profile's Stitch session reads WebKit's cookies once a load is past its request, which it would slow.
+            if let id = tabManager.dataStore?.identifier { StitchSessionRef.live.first { $0.identifier == id }?.startMirroring() }
         case .started:
             break
         }
