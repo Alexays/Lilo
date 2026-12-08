@@ -240,6 +240,46 @@ extension MainWindowController {
     }
     @objc func toggleWebInspectorPageProfiling(_ sender: Any?) { focusedEngineTab?.toggleWebInspectorPageProfiling() }
 
+    /// The tab whose responsive preview the menu, the device toolbar and the chrome's state all mean: the shown
+    /// tab outside a split. Nil on a tab whose engine has no preview yet (a Stitch tab).
+    var responsiveTarget: WKWebViewTab? { tabManager.activeSplit == nil ? tabManager.activeEngineTab : nil }
+
+    /// Enters or leaves the responsive-design preview of the shown tab, as Safari's Develop menu does.
+    /// It enters at the size the page already has, so nothing jumps until a size is picked.
+    @objc func toggleResponsiveDesignMode(_ sender: Any?) {
+        guard let engine = responsiveTarget else { return }
+        let bounds = contentContainerView.bounds
+        let room = NSSize(
+            width: (bounds.width - 2 * ResponsiveMode.margin).rounded(.down),
+            height: (bounds.height - 2 * ResponsiveMode.margin - ResponsiveMode.toolbarRoom).rounded(.down)
+        )
+        setResponsiveMode(engine.responsiveMode == nil ? ResponsiveMode(size: room) : nil)
+    }
+
+    /// The chrome's device toolbar or the menu changes the preview of the shown tab.
+    func setResponsiveMode(_ mode: ResponsiveMode?) {
+        guard let engine = responsiveTarget else { return }
+        engine.responsiveMode = mode
+        engine.fitView(in: contentContainerView.bounds)
+        (contentContainerView as? ContentContainerView)?.updateStage(under: engine.view, fixedSize: engine.responsiveMode != nil || engine.agentViewport != nil)
+        sendResponsiveMode()
+    }
+
+    /// Tells the chrome the shown tab's preview, so its device toolbar never shows another tab's.
+    func sendResponsiveMode() {
+        let mode = responsiveTarget?.responsiveMode
+        guard mode != sentResponsiveMode else { return }
+        sentResponsiveMode = mode
+        guard let mode else { return bridgeRouter.send(latest: "responsiveModeChanged", data: ["active": false]) }
+        bridgeRouter.send(latest: "responsiveModeChanged", data: [
+            "active": true,
+            "width": Double(mode.size.width),
+            "height": Double(mode.size.height),
+            "deviceScaleFactor": Double(mode.deviceScaleFactor),
+            "mobileUserAgent": mode.mobileUserAgent
+        ])
+    }
+
     @objc func reloadCurrentPageFromOrigin(_ sender: Any?) {
         if let engine = focusedEngineTab, engine !== tabManager.activeEngineTab { return engine.reloadFromOrigin() }
         if let url = tabManager.activeTab?.url, let space = context.spaceManager?.space(with: tabManager.currentSpaceId),
@@ -377,7 +417,7 @@ extension MainWindowController {
             return
         }
         guard let engine = focusedEngineTab else { return }
-        let zoom = engine.pageZoom
+        let zoom = engine.zoom
         let next = zoomIn ? Self.pageZoomLevels.first { $0 > zoom + 0.001 } : Self.pageZoomLevels.last { $0 < zoom - 0.001 }
         if let next { applyUserZoom(next, to: engine) }
     }
@@ -408,7 +448,7 @@ extension MainWindowController {
     private func applyUserZoom(_ zoom: Double, to engine: WKWebViewTab) {
         switch engine.zoomSettings.mode {
         case "disabled": return
-        case "manual": return engine.reportZoomChange(from: engine.pageZoom, to: zoom)
+        case "manual": return engine.reportZoomChange(from: engine.zoom, to: zoom)
         default: engine.setPageZoom(zoom)
         }
         if engine.zoomSettings.scope == "per-origin", let host = engine.currentURL?.host {
@@ -441,7 +481,7 @@ extension MainWindowController {
 
     func handleMonitoredKeyboardEvent(_ event: NSEvent) -> Bool {
         // Every window's monitor sees every key: a browser window handles its own, and the
-        // active one also those of floating panels (extension popovers, panels). Page popups,
+        // active one also those of floating panels (extension popovers, panels, Little windows). Page popups,
         // the detached inspector, sheets and modal panels keep their keys.
         let target = event.window
         guard target === window
@@ -514,6 +554,14 @@ extension MainWindowController {
         }
         // Without a page, as on a terminal tab, these keys go on to the focused view and the menus.
         if focusedEngineTab == nil, ["history.back", "history.forward", "page.print", "page.save"].contains(id) { return false }
+        // A Little window closes, reloads and addresses its own page; its other shortcuts act on this window.
+        if let little = event.window as? LittlePanel, let action = [
+            "tab.close": #selector(closeCurrentTab(_:)), "window.close": #selector(NSWindow.performClose(_:)),
+            "location.open": #selector(openLocation(_:)), "page.reload": #selector(reloadCurrentPage(_:)),
+            "page.copyURL": #selector(copyCurrentURL(_:))
+        ][id] {
+            return little.tryToPerform(action, with: nil)
+        }
         switch id {
         case "tab.new":
             // A blank tab keeps its existing toggle behavior; a page stays visible under the new-tab bar.
@@ -527,6 +575,7 @@ extension MainWindowController {
         case "window.close": window?.performClose(nil)
         case "location.open": openLocation(nil)
         case "devtools.inspector": showWebInspector(nil)
+        case "devtools.responsiveDesign": toggleResponsiveDesignMode(nil)
         case "page.reload": reloadCurrentPage(nil)
         case "page.reloadFromOrigin": reloadCurrentPageFromOrigin(nil)
         case "history.back": goBackInHistory(nil)
@@ -708,6 +757,12 @@ extension MainWindowController: NSUserInterfaceValidations {
         if action == #selector(reloadCurrentPage(_:)) { return focusedEngineTab != nil || stitchView != nil }
         if action == #selector(reportBrokenPage(_:)) { return ["http", "https"].contains(tabManager.activeTab?.url?.scheme) }
         if action == #selector(togglePictureInPicture(_:)) { return tabManager.activeEngineTab != nil }
+        if action == #selector(toggleResponsiveDesignMode(_:)) {
+            let on = responsiveTarget?.responsiveMode != nil
+            (item as? NSMenuItem)?.title = on ? "Exit Responsive Design Mode".localized : "Enter Responsive Design Mode".localized
+            (item as? NSMenuItem)?.state = on ? .on : .off
+            return responsiveTarget != nil
+        }
         if action == #selector(printCurrentPage(_:)) { return focusedEngineTab?.wkWebView.url != nil }
         if action == #selector(toggleReader(_:)) {
             let reading = tabManager.activeOpenTabId.map(readerModeTabs.contains) == true

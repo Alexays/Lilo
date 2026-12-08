@@ -786,6 +786,8 @@ export interface BridgeCommandPayloadMap {
 	translatePage: EmptyPayload;
 	showFindBar: EmptyPayload;
 	toggleReader: EmptyPayload;
+	/** The device toolbar's preview: a size turns it on, no size turns it off. */
+	setResponsiveMode: { width?: number; height?: number; deviceScaleFactor?: number; mobileUserAgent?: boolean };
 	copyPageURL: EmptyPayload;
 	togglePinActiveTab: EmptyPayload;
 	duplicateActiveTab: EmptyPayload;
@@ -1098,6 +1100,8 @@ export interface BridgeEventPayloadMap {
 	/** No color when the sampler is canceled. */
 	screenColorSampled: { color?: string };
 	tabLayoutChanged: { position: TabPosition; address: AddressPlacement };
+	/** The responsive-design preview of the tab on screen, after the Develop menu or the device toolbar changed it. */
+	responsiveModeChanged: { active: boolean; width?: number; height?: number; deviceScaleFactor?: number; mobileUserAgent?: boolean };
 	windowFullscreenChanged: { isFullscreen: boolean };
 	windowFocusChanged: { focused: boolean };
 	cancelDrag: EmptyPayload;

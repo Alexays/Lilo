@@ -12,7 +12,6 @@ final class TabGlanceController {
 
     private let container = GlanceContainerView()
     private var engine: WKWebViewTab?
-    private var restoredZoom: CGFloat = 1
     private var slotRect: NSRect?
     private weak var chromeView: NSView?
     private var inputMonitor: Any?
@@ -41,9 +40,7 @@ final class TabGlanceController {
         if self.engine !== engine {
             end()
             self.engine = engine
-            restoredZoom = engine.wkWebView.pageZoom
             engine.zoomScale = Self.zoomFactor
-            engine.wkWebView.pageZoom = restoredZoom * CGFloat(Self.zoomFactor)
             engine.view.autoresizingMask = [.width, .height]
             engine.view.isHidden = false
             container.addSubview(engine.view)
@@ -70,12 +67,8 @@ final class TabGlanceController {
         let hadFocus = hasFocus
         engine.zoomScale = 1
         container.isHidden = true
-        // A view another window took meanwhile is that window's now, its zoom included.
-        guard unsafe engine.view.superview === container else { return hadFocus }
-        engine.view.removeFromSuperview()
-        // The exact zoom it had, unless a navigation in the card gave the page another site's.
-        let zoom = engine.wkWebView.pageZoom
-        engine.wkWebView.pageZoom = zoom == restoredZoom * CGFloat(Self.zoomFactor) ? restoredZoom : zoom / CGFloat(Self.zoomFactor)
+        // A view another window took meanwhile is that window's now.
+        if unsafe engine.view.superview === container { engine.view.removeFromSuperview() }
         return hadFocus
     }
 
