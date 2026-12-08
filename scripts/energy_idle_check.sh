@@ -63,7 +63,9 @@ for _ in $(seq 1 600); do
     sleep 0.1
 done
 if kill -0 "$SEED_PID" 2>/dev/null; then kill "$SEED_PID"; echo "seed launch timed out" >&2; exit 1; fi
-sqlite3 "$WORK/home/support/global.db" "UPDATE settings SET value = 'true' WHERE key = 'onboardingCompleted'"
+# Appends one record to lilo-core's settings log (key and value lengths as little-endian u32, then key and value).
+python3 -c 'import struct, sys; key, value = b"onboardingCompleted", b"true"
+open(sys.argv[1], "ab").write(struct.pack("<II", len(key), len(value)) + key + value)' "$WORK/home/support/settings.log"
 
 env "${PROFILE[@]}" "$APP/Contents/MacOS/Lilo" >/dev/null 2>&1 &
 APP_PID=$!

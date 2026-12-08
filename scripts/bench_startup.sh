@@ -53,17 +53,19 @@ trap '[ -z "$SERVER_PID" ] || kill "$SERVER_PID" 2>/dev/null || true; [ -z "$KEE
 mkdir -p "$WORK/home" "$WORK/out" "$WORK/site"
 
 # CFFIXED_USER_HOME moves preferences, caches and WebKit data under the throwaway home, and
-# LILO_APP_SUPPORT_DIR the database: the real profile is never read or written.
+# LILO_APP_SUPPORT_DIR the database: the real profile is never read or written. Each variant has its own home, so
+# a build never opens a profile another build wrote.
 launch() {
-    local out="$1" app="$APP" vars=()
-    for token in $2; do
+    local out="$1" home="$WORK/home/${2%%:*}" app="$APP" vars=()
+    for token in ${2#*:}; do
         case "$token" in
             app=*) app="${token#app=}" ;;
             *) vars+=("$token") ;;
         esac
     done
     /bin/rm -f "$out"
-    env CFFIXED_USER_HOME="$WORK/home" LILO_APP_SUPPORT_DIR="$WORK/home/support" \
+    mkdir -p "$home"
+    env CFFIXED_USER_HOME="$home" LILO_APP_SUPPORT_DIR="$home/support" \
         LILO_STARTUP_BENCH_OUT="$out" ${vars[@]+"${vars[@]}"} "$app/Contents/MacOS/Lilo" >/dev/null 2>&1 &
     local pid=$!
     for _ in $(seq 1 600); do
@@ -79,7 +81,7 @@ run_scenario() {
     for i in $(seq 1 "$RUNS"); do
         # Interleaved so machine noise hits every variant alike.
         for variant in "${VARIANTS[@]}"; do
-            launch "$WORK/out/$scenario.${variant%%:*}.$i.json" "${variant#*:}"
+            launch "$WORK/out/$scenario.${variant%%:*}.$i.json" "$variant"
         done
     done
 }
@@ -99,9 +101,15 @@ done
 [ -z "$URL" ] || SEED_URLS+="$URL"$'\n'
 # It lingers so the filter lists download and compile into WebKit's cache, as they would in normal
 # use; quit sooner, every measured launch would recompile them on the main thread.
-LILO_BENCH_SEED_URLS="$SEED_URLS" LILO_STARTUP_BENCH_LINGER=25 launch "$WORK/out/seed.json" ""
+for variant in "${VARIANTS[@]}"; do
+    LILO_BENCH_SEED_URLS="$SEED_URLS" LILO_STARTUP_BENCH_LINGER=25 launch "$WORK/out/seed.${variant%%:*}.json" "$variant"
+done
 run_scenario onboarding
-sqlite3 "$WORK/home/support/global.db" "UPDATE settings SET value = 'true' WHERE key = 'onboardingCompleted'"
+# Appends one record to lilo-core's settings log (key and value lengths as little-endian u32, then key and value).
+for variant in "${VARIANTS[@]}"; do
+    python3 -c 'import struct, sys; key, value = b"onboardingCompleted", b"true"
+open(sys.argv[1], "ab").write(struct.pack("<II", len(key), len(value)) + key + value)' "$WORK/home/${variant%%:*}/support/settings.log"
+done
 run_scenario returning
 
 python3 - "$WORK/out" "$RUNS" "$ALL" "${VARIANTS[@]%%:*}" <<'PY'
