@@ -15,7 +15,7 @@ final class DownloadDestinationChoiceTests: XCTestCase {
     override func setUp() async throws {
         db = try TemporaryProfileDatabase()
         manager = DownloadManager(dockController: nil)
-        store = DownloadStore(dbPool: db.pool)
+        store = try DownloadStore(core: db.history())
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         manager.downloadsFolderProvider = { [folder] in folder }

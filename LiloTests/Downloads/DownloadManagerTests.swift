@@ -1,5 +1,4 @@
 import XCTest
-import GRDB
 import os
 import Network
 import WebKit
@@ -13,7 +12,7 @@ final class DownloadManagerTests: XCTestCase {
 
     override func setUp() async throws {
         db = try TemporaryProfileDatabase()
-        store = DownloadStore(dbPool: db.pool)
+        store = try DownloadStore(core: db.history())
         manager = DownloadManager(dockController: nil)
         manager.attach(store)
     }
@@ -23,26 +22,6 @@ final class DownloadManagerTests: XCTestCase {
         store = nil
         db.tearDown()
         db = nil
-    }
-
-    func testAttachRunsCrashRecovery() throws {
-        // Insert a dangling inProgress item directly in DB before attach
-        var item = DownloadItem(
-            id: nil, url: "https://example.com/a.zip", filename: "a.zip",
-            destinationPath: "/tmp/a.zip", bytesReceived: 0, totalBytes: 100,
-            state: .inProgress, startedAt: Date(), fileMissing: false
-        )
-        item.source = "url"
-        try store.insert(&item)
-
-        // A fresh manager given the same store must run crash recovery.
-        let manager2 = DownloadManager(dockController: nil)
-        manager2.attach(store)
-
-        let fetched = try store.fetch(id: item.id!)
-        XCTAssertEqual(fetched?.state, .interrupted)
-        XCTAssertNotNil(fetched?.endedAt)
-        XCTAssertEqual(try store.fetchAll().count, 1, "the interrupted row waits for Retry instead of restarting as a duplicate")
     }
 
     func testObserversCalledOnCancel() async throws {
@@ -100,8 +79,8 @@ final class DownloadManagerTests: XCTestCase {
     func testADownloadGoesToTheDownloadingTabsProfile() async throws {
         let otherDatabase = try TemporaryProfileDatabase()
         defer { otherDatabase.tearDown() }
-        let windowStore = DownloadStore(dbPool: db.pool, profileId: UUID())
-        let tabStore = DownloadStore(dbPool: otherDatabase.pool, profileId: UUID())
+        let windowStore = DownloadStore(core: store.core, profileId: UUID())
+        let tabStore = try DownloadStore(core: otherDatabase.history(), profileId: UUID())
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -135,7 +114,7 @@ final class DownloadManagerTests: XCTestCase {
     func testCancellingADownloadLeavesAnotherProfilesOfTheSameId() async throws {
         let otherDatabase = try TemporaryProfileDatabase()
         defer { otherDatabase.tearDown() }
-        let otherStore = DownloadStore(dbPool: otherDatabase.pool, profileId: UUID())
+        let otherStore = try DownloadStore(core: otherDatabase.history(), profileId: UUID())
         var item = DownloadItem(
             id: nil, url: "https://example.com/p.zip", filename: "p.zip",
             destinationPath: "/tmp/p.zip", bytesReceived: 10, totalBytes: 100,
@@ -230,7 +209,7 @@ final class DownloadManagerTests: XCTestCase {
         // The download's profile has the session; the active tab browses a private space with its own cookie.
         let profileId = UUID()
         addTeardownBlock { try? await WKWebsiteDataStore.remove(forIdentifier: profileId) }
-        store = DownloadStore(dbPool: db.pool, profileId: profileId)
+        store = DownloadStore(core: store.core, profileId: profileId)
         manager.attach(store)
         let session = try XCTUnwrap(HTTPCookie(properties: [.domain: "localhost", .path: "/", .name: "session", .value: "signed-in"]))
         let profileStore = WKEngineFactory.persistentDataStore(for: profileId)

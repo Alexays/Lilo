@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import WebKit
 import AppKit
 import Stitch
@@ -91,10 +90,7 @@ final class DownloadManager {
         observers.removeAll { $0.token == token }
     }
 
-    /// Profile databases already recovered this run: once attached, their in-progress rows are live downloads.
-    private var recoveredDatabasePaths: Set<String> = []
-
-    /// Readies a profile's store as its profile activates: the downloads its last run left in flight become interrupted.
+    /// Readies a profile's store as its profile activates.
     func attach(_ store: DownloadStore) {
         _ = lane(for: store)
     }
@@ -133,9 +129,6 @@ final class DownloadManager {
             guard let self, !isPrivateDownload(profileId: profileId) else { return nil }
             return await suggestFilename?(item)
         }
-        if recoveredDatabasePaths.insert(store.dbPool.path).inserted {
-            loggingPersistenceError("download.recoverFromCrash") { try store.recoverFromCrash() }
-        }
         return lane
     }
 
@@ -143,25 +136,17 @@ final class DownloadManager {
 
     /// The row goes to `store`, the downloading tab's profile store, or to its private space's memory store.
     func startDownload(_ download: WKDownload, in store: DownloadStore, privateSpaceId: UUID? = nil) {
-        let target: DownloadStore? = if let privateSpaceId { privateStore(forSpace: privateSpaceId) } else { store }
-        guard let store = target else { return download.cancel { _ in } }
+        let store = if let privateSpaceId { privateStore(forSpace: privateSpaceId, of: store) } else { store }
         if let privateSpaceId { download.webView.map { privateDataStores[privateSpaceId] = $0.configuration.websiteDataStore } }
         lane(for: store).wk.startTracking(download)
     }
 
-    /// The private space's memory store, created with its first download. Nil only when SQLite cannot open one.
-    private func privateStore(forSpace spaceId: UUID) -> DownloadStore? {
+    /// The private space's memory store, in the core of `store`, the downloading tab's profile store.
+    private func privateStore(forSpace spaceId: UUID, of store: DownloadStore) -> DownloadStore {
         if let store = privateStores[spaceId] { return store }
-        do {
-            let queue = try DatabaseQueue()
-            try Migrations.migrateProfile(queue)
-            let store = DownloadStore(dbPool: queue, profileId: spaceId)
-            privateStores[spaceId] = store
-            return store
-        } catch {
-            Self.logger.error("private downloads store failed: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
+        let privateStore = DownloadStore(core: store.core, privateSpace: spaceId)
+        privateStores[spaceId] = privateStore
+        return privateStore
     }
 
     /// Cancels the private space's in-flight downloads and drops its store. Files already on disk stay. A download still
@@ -187,12 +172,12 @@ final class DownloadManager {
     /// Saves a download of a web tab on Stitch where a download goes, after the save panel when the user asks for one;
     /// the row goes to `store`, or to the private space's memory store.
     func startStitchDownload(_ download: StitchHostedPage.Download, of session: StitchSessionRef, in store: DownloadStore, privateSpaceId: UUID? = nil) async {
-        let target: DownloadStore? = if let privateSpaceId { privateStore(forSpace: privateSpaceId) } else { store }
+        let store = if let privateSpaceId { privateStore(forSpace: privateSpaceId, of: store) } else { store }
         let name = download.name.isEmpty ? (URL(string: download.url)?.lastPathComponent ?? "download") : download.name
         let proposed = WKBackend.resolveDestination(for: name, in: resolvedDownloadsFolder(downloadsFolderProvider()))
         // A save panel the user cancels saves nothing.
         let chosen: URL? = if let chooseDestination { await chooseDestination(proposed, nil, false) } else { proposed }
-        guard let store = target, let destination = chosen else {
+        guard let destination = chosen else {
             return download.request.answer(.deny)
         }
         do {
@@ -220,8 +205,7 @@ final class DownloadManager {
     func saveData(
         _ data: Data, suggestedFilename: String, mimeType: String, originatingURL: URL, webView: WKWebView? = nil, in store: DownloadStore, privateSpaceId: UUID? = nil
     ) -> Task<Void, Never> {
-        let target: DownloadStore? = if let privateSpaceId { privateStore(forSpace: privateSpaceId) } else { store }
-        guard let store = target else { return Task {} }
+        let store = if let privateSpaceId { privateStore(forSpace: privateSpaceId, of: store) } else { store }
         attach(store)
         let folder = resolvedDownloadsFolder(settingsFolder)
         let name = suggestedFilename.isEmpty ? "download" : suggestedFilename

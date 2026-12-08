@@ -1,5 +1,4 @@
 import XCTest
-import GRDB
 @testable import Lilo
 
 @MainActor
@@ -9,7 +8,7 @@ final class DownloadStoreTests: XCTestCase {
 
     override func setUp() async throws {
         database = try TemporaryProfileDatabase()
-        store = DownloadStore(dbPool: database.pool)
+        store = try DownloadStore(core: database.history())
     }
 
     override func tearDown() async throws {
@@ -75,73 +74,38 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertEqual(all.count, 2)
     }
 
-    func testRecoverFromCrashKeepsTheNewestFinishedRowsAndEveryPausedOne() throws {
-        var paused = makeItem()
-        paused.state = .paused
-        paused.startedAt = .distantPast
-        try store.insert(&paused)
-        try database.pool.write { db in
-            for offset in 0...DownloadStore.maxRows {
-                var item = makeItem()
-                item.state = .complete
-                item.startedAt = Date(timeIntervalSince1970: TimeInterval(offset))
-                try item.insert(db)
-            }
-        }
-
-        try store.recoverFromCrash()
-
-        let remaining = try store.search(limit: DownloadStore.maxRows * 2)
-        XCTAssertEqual(remaining.filter { $0.state == .complete }.count, DownloadStore.maxRows)
-        XCTAssertFalse(remaining.contains { $0.startedAt == Date(timeIntervalSince1970: 0) }, "the oldest finished row goes first")
-        XCTAssertNotNil(try store.fetch(id: paused.id!), "a paused download outlives the cap")
+    /// Opening the profile's core again, as the next launch does.
+    private func reopen() throws {
+        store = nil
+        store = try DownloadStore(core: database.history())
     }
 
-    func testCrashRecoveryMarksInProgressAsInterrupted() throws {
-        var inProgress = makeItem()
-        inProgress.state = .inProgress
+    func testTheNextLaunchInterruptsTheDownloadsLeftInFlightAndKeepsTheirResumeData() throws {
+        var inProgress = makeItem(url: "https://a.example/partial.zip")
+        inProgress.resumeData = Data([1, 2, 3])
         try store.insert(&inProgress)
-
-        var paused = makeItem()
+        var paused = makeItem(url: "https://b.example/paused.zip")
+        paused.source = "url"
         paused.state = .paused
+        paused.resumeData = Data([4, 5, 6])
+        paused.startedAt = Date(timeIntervalSince1970: 1_000_000.5)
         try store.insert(&paused)
-
         var complete = makeItem()
         complete.state = .complete
         try store.insert(&complete)
 
-        try store.recoverFromCrash()
+        try reopen()
 
-        let all = try store.fetchAll()
-        let states = Dictionary(grouping: all, by: { $0.state })
-        XCTAssertEqual(states[.interrupted]?.count, 1)
-        XCTAssertEqual(states[.paused]?.count, 1)
-        XCTAssertEqual(states[.complete]?.count, 1)
-        let fetchedPaused = try store.fetch(id: paused.id!)
-        XCTAssertEqual(fetchedPaused?.state, .paused)
-    }
-
-    func testRecoverFromCrashPreservesResumeData() throws {
-        var wkItem = makeItem(url: "https://a.example/partial.zip")
-        wkItem.source = "wk"
-        wkItem.state = .inProgress
-        wkItem.resumeData = Data([1, 2, 3])
-        try store.insert(&wkItem)
-
-        var pausedItem = makeItem(url: "https://b.example/paused.zip")
-        pausedItem.source = "url"
-        pausedItem.state = .paused
-        pausedItem.resumeData = Data([4, 5, 6])
-        try store.insert(&pausedItem)
-
-        try store.recoverFromCrash()
-
-        let fetchedWk = try store.fetch(id: wkItem.id!)
-        XCTAssertEqual(fetchedWk?.state, .interrupted)
-        XCTAssertEqual(fetchedWk?.resumeData, Data([1, 2, 3]))
-        let fetchedPaused = try store.fetch(id: pausedItem.id!)
-        XCTAssertEqual(fetchedPaused?.state, .paused)
-        XCTAssertEqual(fetchedPaused?.resumeData, Data([4, 5, 6]))
+        let interrupted = try XCTUnwrap(store.fetch(id: inProgress.id!))
+        XCTAssertEqual(interrupted.state, .interrupted)
+        XCTAssertNotNil(interrupted.endedAt)
+        XCTAssertEqual(interrupted.resumeData, Data([1, 2, 3]))
+        let fetchedPaused = try XCTUnwrap(store.fetch(id: paused.id!))
+        XCTAssertEqual(fetchedPaused.state, .paused)
+        XCTAssertEqual(fetchedPaused.source, "url")
+        XCTAssertEqual(fetchedPaused.startedAt, paused.startedAt)
+        XCTAssertEqual(fetchedPaused.resumeData, Data([4, 5, 6]))
+        XCTAssertEqual(try store.fetch(id: complete.id!)?.state, .complete)
     }
 
     func testSearchByState() throws {

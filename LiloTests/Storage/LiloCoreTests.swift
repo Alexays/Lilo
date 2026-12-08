@@ -327,6 +327,37 @@ final class LiloCoreTests: XCTestCase {
         XCTAssertEqual(moved?.interactionStates(of: space), [tab: Data([9])])
     }
 
+    @MainActor
+    func testTheMoveDropsTheDatabaseDownloadsOnceTheStoreHoldsThem() throws {
+        let legacy = try TemporaryProfileDatabase()
+        addTeardownBlock { legacy.tearDown() }
+        var moved: LiloCore? = try legacy.history()
+        moved = nil
+        XCTAssertTrue(try legacy.pool.read { try $0.tableExists("downloads") }, "empty tables stay untouched")
+        let started = Date(timeIntervalSince1970: 1_000_000)
+        try legacy.pool.write { db in
+            try db.execute(sql: """
+                INSERT INTO downloads (id, url, filename, destinationPath, totalBytes, state, resumeData, startedAt, source)
+                VALUES (7, 'https://example.com/a.zip', 'a.zip', '/tmp/a.zip', 10, 'paused', ?, ?, 'url'),
+                       (9, 'https://example.com/b.zip', 'b.zip', '/tmp/b.zip', 10, 'inProgress', NULL, ?, 'wk')
+                """, arguments: [Data([1, 2]), started, started])
+        }
+
+        moved = try legacy.history()
+        let store = try DownloadStore(core: XCTUnwrap(moved))
+        let paused = try XCTUnwrap(store.fetch(id: 7))
+        XCTAssertEqual(paused.state, .paused)
+        XCTAssertEqual(paused.resumeData, Data([1, 2]))
+        XCTAssertEqual(paused.startedAt, started)
+        XCTAssertEqual(paused.source, "url")
+        XCTAssertEqual(try store.fetch(id: 9)?.state, .interrupted, "the last run's download in flight")
+        XCTAssertFalse(try legacy.pool.read { try $0.tableExists("downloads") })
+        var item = paused
+        item.id = nil
+        try store.insert(&item)
+        XCTAssertEqual(item.id, 10, "ids go on from the moved rows")
+    }
+
     /// Settings revokes a decision by the id it lists, and tells which origin lost which permission.
     @MainActor
     func testSettingsTellWhichOriginLostWhichPermission() async throws {

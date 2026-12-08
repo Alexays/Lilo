@@ -5,19 +5,21 @@
 
 pub mod app;
 mod bookmarks;
+mod downloads;
 mod favicons;
 pub mod permissions;
 mod sidebar;
 pub mod tabs;
 pub mod zoom;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lilo_store::bookmarks::Bookmarks;
+use lilo_store::downloads::Downloads;
 use lilo_store::favicons::{Favicons, List};
 use lilo_store::history::{
     DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start, site_host,
@@ -47,6 +49,7 @@ pub struct Core {
     zoom: RwLock<Zoom>,
     partitions: zoom::Partitions,
     states: Mutex<States>,
+    downloads: Mutex<downloads::Lists>,
     changed: Arc<Changed>,
     _saved: Listening,
 }
@@ -266,6 +269,10 @@ impl Core {
             zoom: RwLock::new(Zoom::open(dir)?),
             partitions: zoom::Partitions::default(),
             states: Mutex::new(States::open(dir)),
+            downloads: Mutex::new(downloads::Lists {
+                profile: Downloads::open(dir, downloads::now())?,
+                private: HashMap::new(),
+            }),
             changed,
             _saved: saved,
         })
@@ -346,6 +353,14 @@ impl Core {
                         .unwrap_or_else(PoisonError::into_inner)
                         .drop_partition(partition);
                     Ok(())
+                } else if action.starts_with("downloads.") {
+                    let mut lists = self
+                        .downloads
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    let result = downloads::run(&mut lists, action, payload, &mut out);
+                    drop(lists);
+                    result
                 } else if action.starts_with("permissions.") {
                     permissions::run(&self.permissions, action, payload, &mut out)
                 } else if action.starts_with("favicons.") {

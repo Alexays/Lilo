@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 
 enum DownloadState: String, Codable {
     case inProgress, paused, complete, interrupted
@@ -25,9 +24,7 @@ struct DownloadKey: Hashable {
     let id: Int64
 }
 
-struct DownloadItem: Codable, FetchableRecord, MutablePersistableRecord {
-    static let databaseTableName = "downloads"
-
+struct DownloadItem: Codable {
     var id: Int64?
     var url: String
     var filename: String
@@ -42,36 +39,14 @@ struct DownloadItem: Codable, FetchableRecord, MutablePersistableRecord {
     var mimeType: String?
     var fileMissing: Bool
     var source: String = "wk"
-    /// Set only by DownloadStore snapshot reads, which select `resumeData IS NOT NULL` in place of
-    /// the blob; full-row reads leave it nil and `resumeData` itself answers.
+    /// Set only by DownloadStore searches, which tell whether there is resume data in place of the
+    /// blob; a fetch leaves it nil and `resumeData` itself answers.
     var hasResumeData: Bool?
     /// The profile whose store holds the row, which its events go to. Set by the store, never persisted.
     var profileId: UUID?
 
     var canResume: Bool { state == .paused || hasResumeData ?? (resumeData != nil) }
     var key: DownloadKey? { id.map { DownloadKey(profileId: profileId, id: $0) } }
-
-    mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
-    }
-
-    /// `hasResumeData` has no column, so the persisted columns are listed by hand.
-    func encode(to container: inout PersistenceContainer) throws {
-        container["id"] = id
-        container["url"] = url
-        container["filename"] = filename
-        container["destinationPath"] = destinationPath
-        container["bytesReceived"] = bytesReceived
-        container["totalBytes"] = totalBytes
-        container["state"] = state.rawValue
-        container["error"] = error
-        container["resumeData"] = resumeData
-        container["startedAt"] = startedAt
-        container["endedAt"] = endedAt
-        container["mimeType"] = mimeType
-        container["fileMissing"] = fileMissing
-        container["source"] = source
-    }
 
     // resumeData intentionally excluded: it is a URLSession-internal blob
     // used only by URLSessionBackend for pause/resume and must not cross the JS bridge.

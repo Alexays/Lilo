@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod bookmarks;
+pub mod downloads;
 pub mod favicons;
 pub mod history;
 mod log;

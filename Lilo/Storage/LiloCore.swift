@@ -160,6 +160,9 @@ struct ClosedEntry {
         do { try moveInInteractionStates(legacy) } catch {
             coreLogger.error("page states move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
+        do { try moveInDownloads(legacy) } catch {
+            coreLogger.error("downloads move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Runs once the last scheduled write is done: each holds the store.
@@ -870,6 +873,29 @@ struct ClosedEntry {
     /// Moves the page states of a profile database from before lilo-core in, space by space, then drops their table; an
     /// empty one stays untouched. lilo-core fills only a space never written, so after a failed drop the next launch's
     /// move adds nothing and drops the table again.
+    private func moveInDownloads(_ legacy: DatabasePool) throws {
+        let items = try legacy.read { db -> [[String: Any]] in
+            guard try db.tableExists("downloads") else { return [] }
+            return try Row.fetchAll(db, sql: "SELECT * FROM downloads").compactMap { row in
+                guard let id = row["id"] as Int64?, let url = row["url"] as String?, let startedAt = row["startedAt"] as Date? else { return nil }
+                var item: [String: Any] = [
+                    "id": id, "url": url, "filename": row["filename"] as String? ?? "", "destinationPath": row["destinationPath"] as String? ?? "",
+                    "bytesReceived": row["bytesReceived"] as Int64? ?? 0, "totalBytes": row["totalBytes"] as Int64? ?? -1,
+                    "state": row["state"] as String? ?? "interrupted", "startedAt": startedAt.timeIntervalSince1970,
+                    "fileMissing": row["fileMissing"] as Bool? ?? false, "source": row["source"] as String? ?? "wk"
+                ]
+                item["error"] = row["error"] as String?
+                item["resumeData"] = (row["resumeData"] as Data?)?.base64EncodedString()
+                item["endedAt"] = (row["endedAt"] as Date?)?.timeIntervalSince1970
+                item["mimeType"] = row["mimeType"] as String?
+                return item
+            }
+        }
+        guard !items.isEmpty else { return }
+        try handle("downloads.import", ["items": items])
+        try legacy.write { db in try db.execute(sql: "DROP TABLE downloads") }
+    }
+
     private func moveInInteractionStates(_ legacy: DatabasePool) throws {
         let spaces = try legacy.read { db -> [String] in
             guard try db.tableExists("tabInteractionStates") else { return [] }

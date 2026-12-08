@@ -1,5 +1,4 @@
 import XCTest
-import GRDB
 @testable import Lilo
 
 @MainActor
@@ -11,7 +10,7 @@ final class DownloadsGapAPITests: XCTestCase {
 
     override func setUp() async throws {
         database = try TemporaryProfileDatabase()
-        store = DownloadStore(dbPool: database.pool)
+        store = try DownloadStore(core: database.history())
         manager = DownloadManager(dockController: nil)
         manager.attach(store)
         handler = DownloadsBridgeHandler(
@@ -283,7 +282,7 @@ final class DownloadsGapAPITests: XCTestCase {
     func testAnExtensionChangesItsOwnProfilesDownloadOnly() async throws {
         let otherDatabase = try TemporaryProfileDatabase()
         defer { otherDatabase.tearDown() }
-        let otherStore = DownloadStore(dbPool: otherDatabase.pool)
+        let otherStore = try DownloadStore(core: otherDatabase.history())
         var item = DownloadItem(
             id: nil, url: "https://example.com/g.zip", filename: "g.zip",
             destinationPath: "/tmp/g.zip", bytesReceived: 100, totalBytes: 100,

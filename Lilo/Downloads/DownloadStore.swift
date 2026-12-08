@@ -1,126 +1,80 @@
 import Foundation
-import GRDB
 
-/// Persists download items in the profile GRDB database, or in memory for a private space.
+/// A download list of the profile's lilo-core: the profile's own, or a private space's, kept in memory until its last row
+/// goes so no record of it reaches the disk. Opening the core interrupts the downloads its last run left in flight.
 @MainActor
 final class DownloadStore {
-    let dbPool: any DatabaseWriter
-    /// The profile whose database this is, or the private space whose memory store this is, stamped on the items it
-    /// inserts and fetches.
+    let core: LiloCore
+    /// The profile whose list this is, or the private space whose memory list this is, stamped on the items it inserts and
+    /// fetches.
     let profileId: UUID?
+    private let partition: String?
 
-    init(dbPool: any DatabaseWriter, profileId: UUID? = nil) {
-        self.dbPool = dbPool
-        self.profileId = profileId
+    init(core: LiloCore, profileId: UUID? = nil, privateSpace: UUID? = nil) {
+        self.core = core
+        self.profileId = privateSpace ?? profileId
+        partition = privateSpace?.uuidString
     }
 
-    /// Rows kept by the launch prune; the panel lists the newest 500.
-    static let maxRows = 1000
+    nonisolated private static let encoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        return encoder
+    }()
 
-    /// Marks downloads left in flight by the last run as interrupted (for Retry) and drops finished rows beyond `maxRows`. resumeData
-    /// stays: paused items need it for Resume, and an interrupted row that has it resumes from the partial bytes.
-    func recoverFromCrash() throws {
-        try dbPool.write { db in
-            try db.execute(sql: "UPDATE downloads SET state = 'interrupted', endedAt = ? WHERE state = 'inProgress'", arguments: [Date()])
-            try db.execute(sql: """
-                DELETE FROM downloads
-                WHERE state IN ('complete', 'interrupted')
-                  AND id NOT IN (SELECT id FROM downloads ORDER BY startedAt DESC LIMIT ?)
-                """, arguments: [Self.maxRows])
-        }
+    nonisolated private static let decoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return decoder
+    }()
+
+    @discardableResult
+    nonisolated private func call(_ action: String, _ payload: [String: Any] = [:], item: DownloadItem? = nil) throws -> Data {
+        var payload = payload
+        payload["partition"] = partition
+        if let item { payload["item"] = try JSONSerialization.jsonObject(with: Self.encoder.encode(item)) }
+        return try core.handle(action, payload)
     }
 
     func insert(_ item: inout DownloadItem) throws {
         item.profileId = profileId
-        try dbPool.write { db in
-            try item.insert(db)
-        }
+        let reply = try call("downloads.insert", item: item)
+        item.id = String(bytes: reply, encoding: .utf8).flatMap { Int64($0) }
     }
 
     func update(_ item: DownloadItem) throws {
-        try dbPool.write { db in
-            try item.update(db)
-        }
+        try call("downloads.update", item: item)
     }
 
+    /// The item with its resume data.
     func fetch(id: Int64) throws -> DownloadItem? {
-        var item = try dbPool.read { db in
-            try DownloadItem.fetchOne(db, key: id)
-        }
+        var item = try Self.decoder.decode(DownloadItem?.self, from: call("downloads.get", ["id": id]))
         item?.profileId = profileId
         return item
     }
 
-    /// Snapshot columns for panel/search reads: everything except `resumeData`, whose blobs
-    /// (KBs per paused row) neither the UI nor the Chrome bridge ever reads. Its presence still
-    /// travels, as `hasResumeData`, so the bridge can report `canResume`.
-    nonisolated private static let snapshotColumns =
-        "id, url, filename, destinationPath, bytesReceived, totalBytes, state, error, " +
-        "startedAt, endedAt, mimeType, fileMissing, source, (resumeData IS NOT NULL) AS hasResumeData"
-
-    /// `%`, `_` and the escape character itself are literal in the resulting `LIKE ... ESCAPE '\'` pattern.
-    nonisolated private static func containsPattern(_ term: String) -> String {
-        let escaped = term
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
-        return "%\(escaped)%"
-    }
-
     func fetchAll(limit: Int = 500) throws -> [DownloadItem] {
-        try dbPool.read { db in
-            let sql = "SELECT \(Self.snapshotColumns) FROM downloads ORDER BY startedAt DESC LIMIT ?"
-            return try DownloadItem.fetchAll(db, sql: sql, arguments: [limit])
-        }
+        try search(limit: limit)
     }
 
     func delete(id: Int64) throws {
-        try dbPool.write { db in
-            try db.execute(sql: "DELETE FROM downloads WHERE id = ?", arguments: [id])
-        }
+        try call("downloads.delete", ["id": id])
     }
 
-    /// Search with Chrome's DownloadQuery filters: any of `states`, every `query` term in the url or the
-    /// destination path (a "-term" in neither), the exact `url` and destination path `filename`, and `id`.
-    /// Returns items newest-first, limited to `limit` (default 1000). Safe off the main actor.
+    /// Search with Chrome's DownloadQuery filters: any of `states`, every `query` term in the url or the destination path
+    /// (a "-term" in neither), any case, the exact `url` and destination path `filename`, and `id`. Returns items
+    /// newest-first, limited to `limit`, with only whether they have resume data. Safe off the main actor.
     nonisolated func search(states: [DownloadState] = [], query: [String] = [],
                             url: String? = nil, filename: String? = nil,
                             id: Int64? = nil, limit: Int = 1000) throws -> [DownloadItem] {
-        try dbPool.read { db in
-            var sql = "SELECT \(Self.snapshotColumns) FROM downloads WHERE 1=1"
-            var args: [DatabaseValueConvertible] = []
-            if let id {
-                sql += " AND id = ?"
-                args.append(id)
-            }
-            if !states.isEmpty {
-                sql += " AND state IN (\(Array(repeating: "?", count: states.count).joined(separator: ",")))"
-                for state in states { args.append(state.rawValue) }
-            }
-            for term in query where !term.isEmpty && term != "-" {
-                let excluded = term.hasPrefix("-")
-                let pattern = Self.containsPattern(excluded ? String(term.dropFirst()) : term)
-                sql += " AND \(excluded ? "NOT " : "")(url LIKE ? ESCAPE '\\' OR destinationPath LIKE ? ESCAPE '\\')"
-                args.append(pattern)
-                args.append(pattern)
-            }
-            if let url {
-                sql += " AND url = ?"
-                args.append(url)
-            }
-            if let filename {
-                sql += " AND destinationPath = ?"
-                args.append(filename)
-            }
-            sql += " ORDER BY startedAt DESC LIMIT ?"
-            args.append(limit)
-            return try DownloadItem.fetchAll(db, sql: sql, arguments: StatementArguments(args))
-        }
+        var payload: [String: Any] = ["states": states.map(\.rawValue), "query": query, "limit": limit]
+        payload["url"] = url
+        payload["filename"] = filename
+        payload["id"] = id
+        return try Self.decoder.decode([DownloadItem].self, from: call("downloads.search", payload))
     }
 
     func markFileMissing(id: Int64) throws {
-        try dbPool.write { db in
-            try db.execute(sql: "UPDATE downloads SET fileMissing = 1 WHERE id = ?", arguments: [id])
-        }
+        try call("downloads.fileMissing", ["id": id])
     }
 }

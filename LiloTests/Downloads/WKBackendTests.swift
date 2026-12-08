@@ -13,7 +13,7 @@ final class WKBackendTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let database = try TemporaryProfileDatabase()
         defer { database.tearDown() }
-        let store = DownloadStore(dbPool: database.pool)
+        let store = try DownloadStore(core: database.history())
         let backend = WKBackend()
         backend.store = store
         backend.downloadsFolderProvider = { folder }
@@ -44,7 +44,7 @@ final class WKBackendTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let database = try TemporaryProfileDatabase()
         defer { database.tearDown() }
-        let store = DownloadStore(dbPool: database.pool)
+        let store = try DownloadStore(core: database.history())
         let backend = WKBackend()
         backend.store = store
         backend.downloadsFolderProvider = { folder }
@@ -80,7 +80,7 @@ final class WKBackendTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let database = try TemporaryProfileDatabase()
         defer { database.tearDown() }
-        let store = DownloadStore(dbPool: database.pool)
+        let store = try DownloadStore(core: database.history())
         let backend = WKBackend()
         backend.store = store
         backend.downloadsFolderProvider = { folder }
