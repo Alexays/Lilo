@@ -27,7 +27,7 @@
 		064A5AB02CF29B011B3AA8AA /* SplitPaneChromePressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14E58A0A08E9FB06A4BB77A8 /* SplitPaneChromePressTests.swift */; };
 		065A22042826A2D12C45B35D /* SpeedometerBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A092BFAA00A2246E685E3CD0 /* SpeedometerBenchmarkTests.swift */; };
 		065AFC84B5E000C6EC025732 /* ChromeMasquerade.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6CF8BC122165D6C530F812A /* ChromeMasquerade.swift */; };
-		0686B8F23554B02148FBF17F /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B99882422E6612B227F35C07 /* GRDB */; };
+		0686B8F23554B02148FBF17F /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 08E231B1094824DBAC0E1A79 /* Sparkle */; };
 		084EFC50F5B5E55D274B7437 /* TerminalFrameBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83F8BBE4125B799917D70D9 /* TerminalFrameBuilder.swift */; };
 		0895DED29DCBB64C9A776105 /* DownloadQuarantine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 703F0C3F0406152DF9CBBCEC /* DownloadQuarantine.swift */; };
 		08EF56B47698A69D37705159 /* LiloPowerHelper in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 4107E9FC2AD331BBE3DE1A6B /* LiloPowerHelper */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -113,7 +113,6 @@
 		2A6360E1C866886FC4AA63F6 /* SerialBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F55389E4BB74A48A7D401AF /* SerialBridgeTests.swift */; };
 		2AC2DBE49B804888AC26434F /* SpaceSwitchCoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47F730E9008A06E81679672D /* SpaceSwitchCoverTests.swift */; };
 		2B365F7BE79667D4495926B4 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9B73AA345818CD0EFCCBBE /* EngineHost.swift */; };
-		2B93CF084638B110FA2ACAD8 /* Stitch in Frameworks */ = {isa = PBXBuildFile; productRef = 4D07A3488F22819113AB60E7 /* Stitch */; };
 		2C69DF5F0C6887CE5DBA541F /* NotificationsBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A552C76FFE45FCB22E962E2 /* NotificationsBridgeHandler.swift */; };
 		2CA4BAED18CE02C21DADD363 /* ChromeInteractionZoneStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A37478AFB6EED6CEA14186 /* ChromeInteractionZoneStoreTests.swift */; };
 		2CEB9D11DCC0160386AA8094 /* MainWindowController+TabClosing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 249217E9C1F9A274BAABFE48 /* MainWindowController+TabClosing.swift */; };
@@ -483,7 +482,7 @@
 		A709BC82F5507A4AF5DF8E39 /* StartupMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95FBBE6257717CF53BCEF12A /* StartupMetrics.swift */; };
 		A7100FD36275605AB072CF66 /* AgentInspector.js in Resources */ = {isa = PBXBuildFile; fileRef = 65873D942ABF75B23ECC55ED /* AgentInspector.js */; };
 		A75FFB42294DB9565254BCDA /* PageCaptureGapAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F16D548E0872FC4E3336367D /* PageCaptureGapAPITests.swift */; };
-		A7C3521F1A11BB99EC51F337 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 08E231B1094824DBAC0E1A79 /* Sparkle */; };
+		A7C3521F1A11BB99EC51F337 /* Stitch in Frameworks */ = {isa = PBXBuildFile; productRef = 4D07A3488F22819113AB60E7 /* Stitch */; };
 		A7DDCF9AE940BA806290B310 /* TerminalFont.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BD134CB98261CE30B3F2B64 /* TerminalFont.swift */; };
 		A7F78CF632AB095240952A42 /* ExtensionControllerDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99125D1239CB69A1C1CF265E /* ExtensionControllerDelegate.swift */; };
 		A87A301DC8739DDB6C4FAA7C /* MainWindowController+Downloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC0BA8B1233291906B027737 /* MainWindowController+Downloads.swift */; };
@@ -787,17 +786,6 @@
 		95383EF8512724869F46FB2B /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Library/LaunchDaemons;
-			dstSubfolderSpec = 1;
-			files = (
-				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
-				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 6;
 			files = (
@@ -805,6 +793,17 @@
 				B72C14881F0ACAB35A523A42 /* Lilo Media in CopyFiles */,
 				3CFBBA7A5CE93B97E3CBF68E /* Lilo Web Content in CopyFiles */,
 				2359B1FC75563200B5DC3B72 /* Lilo WebRTC in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
+			files = (
+				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
+				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1578,9 +1577,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0686B8F23554B02148FBF17F /* GRDB in Frameworks */,
-				A7C3521F1A11BB99EC51F337 /* Sparkle in Frameworks */,
-				2B93CF084638B110FA2ACAD8 /* Stitch in Frameworks */,
+				0686B8F23554B02148FBF17F /* Sparkle in Frameworks */,
+				A7C3521F1A11BB99EC51F337 /* Stitch in Frameworks */,
 				1F490AAACE5908EA3D543088 /* GhosttyVt.xcframework in Frameworks */,
 				46EFA14A8C5721AAC0D51F8B /* LiloCore.xcframework in Frameworks */,
 			);
@@ -3031,7 +3029,6 @@
 			);
 			name = Lilo;
 			packageProductDependencies = (
-				B99882422E6612B227F35C07 /* GRDB */,
 				08E231B1094824DBAC0E1A79 /* Sparkle */,
 				4D07A3488F22819113AB60E7 /* Stitch */,
 			);
@@ -3119,7 +3116,6 @@
 			mainGroup = F277CE87AC325D974E6FBF32;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				3AA2E79B5D91863472B59EFF /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				85BA4E7D9C600A27DD0CDAFB /* XCRemoteSwiftPackageReference "Sparkle" */,
 				2BC7DC64E15A9F54FFE5D88F /* XCLocalSwiftPackageReference "Vendor/StitchEmbed/sdk/swift" */,
 			);
@@ -4304,14 +4300,6 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		3AA2E79B5D91863472B59EFF /* XCRemoteSwiftPackageReference "GRDB.swift" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/groue/GRDB.swift.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 7.10.0;
-			};
-		};
 		85BA4E7D9C600A27DD0CDAFB /* XCRemoteSwiftPackageReference "Sparkle" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/sparkle-project/Sparkle";
@@ -4331,11 +4319,6 @@
 		4D07A3488F22819113AB60E7 /* Stitch */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Stitch;
-		};
-		B99882422E6612B227F35C07 /* GRDB */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 3AA2E79B5D91863472B59EFF /* XCRemoteSwiftPackageReference "GRDB.swift" */;
-			productName = GRDB;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

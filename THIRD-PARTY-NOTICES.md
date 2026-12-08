@@ -7,11 +7,6 @@ following third-party components, which keep their own licenses.
 
 Declared in `project.yml` and `Package.swift`, pinned in `Package.resolved`.
 
-### GRDB.swift
-
-- https://github.com/groue/GRDB.swift
-- License: MIT - Copyright (c) 2015-2025 Gwendal Roué
-
 ### Sparkle
 
 - https://github.com/sparkle-project/Sparkle, embedded as `Sparkle.framework`

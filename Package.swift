@@ -7,7 +7,6 @@ let package = Package(
         .macOS("26.0")
     ],
     dependencies: [
-        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.10.0"),
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0"),
         .package(path: "Vendor/StitchEmbed/sdk/swift")
     ],
@@ -15,7 +14,6 @@ let package = Package(
         .executableTarget(
             name: "Lilo",
             dependencies: [
-                .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "Sparkle", package: "Sparkle"),
                 "GhosttyVt",
                 "LiloCore",

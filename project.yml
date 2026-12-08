@@ -6,9 +6,6 @@ options:
     macOS: "26.0"
 
 packages:
-  GRDB:
-    url: https://github.com/groue/GRDB.swift.git
-    from: 7.10.0
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     from: 2.10.0
@@ -70,8 +67,6 @@ targets:
             codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime $OTHER_CODE_SIGN_FLAGS "$dir/$program"
           done
     dependencies:
-      - package: GRDB
-        product: GRDB
       - package: Sparkle
         product: Sparkle
       - package: Stitch
