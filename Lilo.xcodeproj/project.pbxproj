@@ -269,6 +269,7 @@
 		5E42EA268ABD060C86792A70 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7E4487725B4DCCB525015C7E /* AppShortcuts.strings */; };
 		5E5441A7AAF5E894CA329E39 /* KeepAwakeBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB3690C88F10B056692F8F83 /* KeepAwakeBridgeHandlerTests.swift */; };
 		5F27C5D6A74210B50D42EECC /* WKWebViewTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7920BD263CD72AE858CF1D5 /* WKWebViewTab.swift */; };
+		5FC419CFC63886F6A3BB7C52 /* ProfileOpenBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A239A9C792ED64B0DBEA1EA6 /* ProfileOpenBenchmarkTests.swift */; };
 		600CAE190CBA6007BDE3BF83 /* I18nBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0D6E27C75E2D74D14974B13 /* I18nBridgeHandler.swift */; };
 		603E48E0FEE41E9D533B6C1E /* LittleWindowBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 884BC28891E188E1C53300F0 /* LittleWindowBridgeHandler.swift */; };
 		60C7C5B67B46EA345AD157A6 /* WKWebViewTabPrintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A54DFDCAE5F4C28B2880DD /* WKWebViewTabPrintTests.swift */; };
@@ -790,17 +791,6 @@
 		95383EF8512724869F46FB2B /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Library/LaunchDaemons;
-			dstSubfolderSpec = 1;
-			files = (
-				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
-				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 6;
 			files = (
@@ -808,6 +798,17 @@
 				B72C14881F0ACAB35A523A42 /* Lilo Media in CopyFiles */,
 				3CFBBA7A5CE93B97E3CBF68E /* Lilo Web Content in CopyFiles */,
 				2359B1FC75563200B5DC3B72 /* Lilo WebRTC in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
+			files = (
+				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
+				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1313,6 +1314,7 @@
 		A032514E234C2D7A8B1D1802 /* IdentityBridgeHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityBridgeHandlerTests.swift; sourceTree = "<group>"; };
 		A092BFAA00A2246E685E3CD0 /* SpeedometerBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedometerBenchmarkTests.swift; sourceTree = "<group>"; };
 		A0C4FD82F55BF0C872341B58 /* Lilo Media */ = {isa = PBXFileReference; path = "Lilo Media"; sourceTree = "<group>"; };
+		A239A9C792ED64B0DBEA1EA6 /* ProfileOpenBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileOpenBenchmarkTests.swift; sourceTree = "<group>"; };
 		A263B852AB99D0CB06AFDD30 /* HTTPAuthKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPAuthKeychain.swift; sourceTree = "<group>"; };
 		A28018FAB5383FD78A7256C3 /* TerminalTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalTheme.swift; sourceTree = "<group>"; };
 		A3326D78F441CB8C649ED83F /* GeolocationBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeolocationBridgeTests.swift; sourceTree = "<group>"; };
@@ -1777,6 +1779,7 @@
 			children = (
 				1F90F7ACF8732054EA48CC71 /* ProfileContextCacheTests.swift */,
 				8430E7F783FE11B45FFB63F2 /* ProfileManagerTests.swift */,
+				A239A9C792ED64B0DBEA1EA6 /* ProfileOpenBenchmarkTests.swift */,
 				70A41242B0F98014425C5992 /* ProfileRemovalTests.swift */,
 			);
 			path = Profiles;
@@ -3830,6 +3833,7 @@
 				FFD570CC9AB0C9D985954D49 /* ProfileContextCacheTests.swift in Sources */,
 				82BA77EE5EEE9B27FF794959 /* ProfileExtensionRegistryTests.swift in Sources */,
 				E5F4BF58A37B471BD9AD79B4 /* ProfileManagerTests.swift in Sources */,
+				5FC419CFC63886F6A3BB7C52 /* ProfileOpenBenchmarkTests.swift in Sources */,
 				F61384D20E9CBE0329904C55 /* ProfileRemovalTests.swift in Sources */,
 				FFA93B990B1CA27D4864D19D /* ProfileSwitchTests.swift in Sources */,
 				E305C9F9252F84C8050AA2DD /* ProgressEmitGateTests.swift in Sources */,
