@@ -69,18 +69,34 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         return (controller, space.id)
     }
 
-    /// Whether the surface's top left pixel is tab `n`'s red.
-    private static func shows(_ surface: IOSurface?, _ n: Int) -> Bool {
-        guard let surface else { return false }
-        unsafe surface.lock(options: .readOnly, seed: nil)
-        defer { unsafe surface.unlock(options: .readOnly, seed: nil) }
-        let row = unsafe surface.baseAddress.advanced(by: 8 * surface.bytesPerRow).assumingMemoryBound(to: UInt8.self)
-        return unsafe row[8 * 4 + 2] == UInt8(n) && row[8 * 4 + 1] == 20
+    /// Whether the stage composites tab `n`'s color (red `n`, green 20) at its center.
+    private static func stacks(_ stage: CALayer, _ n: Int) -> Bool {
+        composited(stage, CGPoint(x: stage.bounds.midX, y: stage.bounds.midY)).map { $0.red == n && $0.green == 20 } == true
     }
 
-    /// Whether a surface stacked under `layer` shows tab `n`.
-    private static func stacks(_ layer: CALayer, _ n: Int) -> Bool {
-        (layer.contents as? IOSurface).map { shows($0, n) } == true || (layer.sublayers ?? []).contains { stacks($0, n) }
+    /// The red and green of the topmost content covering `point` (in `layer`'s coordinates): a surface's pixel unless
+    /// transparent, else a background color, as a solid-color page is presented.
+    private static func composited(_ layer: CALayer, _ point: CGPoint) -> (red: Int, green: Int)? {
+        guard !layer.isHidden, layer.opacity > 0, layer.bounds.contains(point) else { return nil }
+        for sublayer in (layer.sublayers ?? []).reversed() {
+            if let color = composited(sublayer, layer.convert(point, to: sublayer)) { return color }
+        }
+        if let surface = layer.contents as? IOSurface, surface.width > 0, surface.height > 0 {
+            let bounds = layer.bounds
+            let fromTop = layer.contentsAreFlipped() ? point.y - bounds.minY : bounds.maxY - point.y
+            let x = min(Int((point.x - bounds.minX) / bounds.width * CGFloat(surface.width)), surface.width - 1)
+            let y = min(Int(fromTop / bounds.height * CGFloat(surface.height)), surface.height - 1)
+            unsafe surface.lock(options: .readOnly, seed: nil)
+            defer { unsafe surface.unlock(options: .readOnly, seed: nil) }
+            let pixel = unsafe surface.baseAddress.advanced(by: y * surface.bytesPerRow + x * 4).assumingMemoryBound(to: UInt8.self)
+            if unsafe pixel[3] > 0 { return unsafe (Int(pixel[2]), Int(pixel[1])) }
+        }
+        if let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+           let components = layer.backgroundColor?.converted(to: srgb, intent: .defaultIntent, options: nil)?.components,
+           components.count == 4, components[3] > 0 {
+            return (Int((components[0] * 255).rounded()), Int((components[1] * 255).rounded()))
+        }
+        return nil
     }
 
     /// One switch in milliseconds: the synchronous Swift call, then the tab's frame stacked on screen.
