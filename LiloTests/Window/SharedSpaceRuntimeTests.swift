@@ -227,7 +227,6 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         context.windows.add(window)
         window.switchToSpace(spaceS.id)
         context.isTerminating = true
-        context.dbManager!.closeForShutdown()
 
         window.windowWillClose(Notification(name: NSWindow.willCloseNotification))
 

@@ -1,10 +1,9 @@
 import Foundation
-import GRDB
 import os
 import WebKit
 
 /// Manages Profile lifecycle with isolated persistent WebKit data stores,
-/// separate GRDB databases, and per-profile extension state.
+/// separate lilo-core stores, and per-profile extension state.
 @MainActor
 final class ProfileManager {
     private let dbManager: DatabaseManager
@@ -110,7 +109,7 @@ final class ProfileManager {
         let color = color ?? Profile.palette.first { color in !profiles.contains { $0.color == color } }
             ?? Profile.palette[profiles.count % Profile.palette.count]
         let profile = Profile(id: makeProfileId(), name: name, isDefault: isDefault, color: color)
-        try dbManager.globalPool.write { try profile.insert($0) }
+        try dbManager.appStore.setState("profile", profile.id.uuidString, profile.state)
         profiles.append(profile); delegate?.profileManager(self, didCreateProfile: profile); return profile
     }
 
@@ -123,16 +122,14 @@ final class ProfileManager {
         guard delegate?.spaceManager?.spaces(for: id).contains(where: { !$0.isPrivate }) != true else {
             throw ProfileManagerError.profileHasSpaces
         }
-        // The id column stores uuidString: deleteOne(id:) would match a UUID blob, find nothing and let the profile resurrect at next launch.
-        try dbManager.globalPool.write { db in
-            let deletedCount = try Profile
-                .filter(Column("id") == profile.id.uuidString)
-                .deleteAll(db)
-            guard deletedCount == 1 else { throw ProfileManagerError.deleteFailed(profile.id) }
-            if profile.isDefault, let heir {
-                try db.execute(sql: "UPDATE profiles SET isDefault = 1 WHERE id = ?", arguments: [profiles[heir].id.uuidString])
-            }
+        let appStore = dbManager.appStore
+        if profile.isDefault, let heir {
+            var promoted = profiles[heir]
+            promoted.isDefault = true
+            try appStore.setState("profile", promoted.id.uuidString, promoted.state)
         }
+        try appStore.setState("profile", profile.id.uuidString, nil)
+        try appStore.removeState(profile.id.uuidString)
         if profile.isDefault, let heir {
             profiles[heir].isDefault = true
             delegate?.profileManager(self, didUpdateProfile: profiles[heir])
@@ -177,7 +174,7 @@ final class ProfileManager {
         guard let index = profileIndex(id: id) else { return }
         var profile = profiles[index]
         mutate(&profile); profile.modifiedAt = Date()
-        try dbManager.globalPool.write { db in try profile.update(db) }
+        try dbManager.appStore.setState("profile", profile.id.uuidString, profile.state)
         profiles[index] = profile
         delegate?.profileManager(self, didUpdateProfile: profile)
     }
@@ -187,26 +184,21 @@ final class ProfileManager {
         guard activeProfileId != id else { return }
         activeProfileId = id; restoredLastActiveProfileId = id; hasLoadedLastActiveProfileId = true
         defaults.set(id.uuidString, forKey: Self.cachedLastActiveProfileIdKey)
-        dbManager.globalPool.asyncWrite({ db in
-            try db.execute(sql: "INSERT OR REPLACE INTO appState (key, value) VALUES (?, ?)", arguments: ["lastActiveProfileId", id.uuidString])
-        }, completion: { _, result in loggingPersistenceError("profile.lastActive") { try result.get() } })
+        loggingPersistenceError("profile.lastActive") { try dbManager.appStore.setState("app", "lastActiveProfileId", id.uuidString) }
         delegate?.profileManager(self, didActivateProfile: id)
     }
 
     func restoreLastActiveProfileId() -> UUID? {
         if hasLoadedLastActiveProfileId { return restoredLastActiveProfileId }
-        restoredLastActiveProfileId = try? dbManager.globalPool.read { db in
-            let row = try Row.fetchOne(db, sql: "SELECT value FROM appState WHERE key = ?", arguments: ["lastActiveProfileId"])
-            return row.flatMap { UUID(uuidString: $0["value"]) }
-        }
+        restoredLastActiveProfileId = (dbManager.appStore.state("app")["lastActiveProfileId"] as? String).flatMap(UUID.init(uuidString:))
         hasLoadedLastActiveProfileId = true; return restoredLastActiveProfileId
     }
 
     /// Installed extensions per profile id, for the profile pickers.
     func extensionCounts() async throws -> [String: Int] {
-        try await dbManager.globalPool.read { db in
-            try Row.fetchAll(db, sql: "SELECT profile_id, COUNT(*) AS count FROM installed_extensions GROUP BY profile_id")
-                .reduce(into: [String: Int]()) { counts, row in counts[row["profile_id"] as String] = row["count"] as Int }
+        dbManager.appStore.state().keys.reduce(into: [String: Int]()) { counts, key in
+            let parts = key.split(separator: " ", maxSplits: 2)
+            if parts.count == 3, parts[1] == "extension" { counts[String(parts[0]), default: 0] += 1 }
         }
     }
 
@@ -218,5 +210,4 @@ final class ProfileManager {
 private enum ProfileManagerError: Error {
     case defaultProfileDeletionForbidden
     case profileHasSpaces
-    case deleteFailed(UUID)
 }

@@ -1,5 +1,4 @@
 import AppKit
-import GRDB
 import OSLog
 import ScreenCaptureKit
 
@@ -13,7 +12,7 @@ final class BrowserContext {
         let spaces: [Space]
         let lastActiveProfileId: UUID?
         var storedSpaceIdsByProfile: [UUID: [String: UUID]]
-        let windowBackgroundColor: String?
+        var windowBackgroundColor: String?
         /// Read before any window is recorded, so the windows to reopen are never overwritten first.
         var windows: [StoredWindow] = []
     }
@@ -144,14 +143,20 @@ final class BrowserContext {
         weak var weakSelf: BrowserContext?
         profileContexts = ProfileContextCache { profileId in
             guard let dbManager = weakSelf?.dbManager else { throw BrowserContextError.notBootstrapped }
-            let context = try ProfileContext(
-                profileId: profileId, dbManager: dbManager, gapRouter: engineFactory.gapRouter,
-                tabShare: (engineFactory.tabShareBridge, engineFactory.tabShareFrameSchemeHandler),
-                pageBridges: (engineFactory.geolocationBridge, engineFactory.notificationBridge),
-                spaces: weakSelf?.spaceManager?.spaces ?? []
-            )
-            // Deferred: the alert's modal loop runs queued work that may ask for this profile before it is cached.
-            Task { [weak browserContext = weakSelf] in browserContext?.reportMovedAsideDatabases() }
+            let context: ProfileContext
+            do {
+                context = try ProfileContext(
+                    profileId: profileId, dbManager: dbManager, gapRouter: engineFactory.gapRouter,
+                    tabShare: (engineFactory.tabShareBridge, engineFactory.tabShareFrameSchemeHandler),
+                    pageBridges: (engineFactory.geolocationBridge, engineFactory.notificationBridge),
+                    spaces: weakSelf?.spaceManager?.spaces ?? []
+                )
+            } catch {
+                BrowserContext.logger.error("profile stores unavailable for \(profileId.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                // Deferred: the alert's modal loop runs queued work that may ask for this profile again.
+                Task { [weak browserContext = weakSelf] in browserContext?.notifyProfileDatabaseFailure(profileId: profileId, error: error) }
+                throw error
+            }
             context.extensions.settingsStore = weakSelf?.settingsStore
             context.onSidebarPatch = { window, patch in weakSelf?.windows.window(number: window)?.sendSidebarPatch(patch) }
             engineFactory.prepareExtensionRegistry(context.extensions)
@@ -295,10 +300,12 @@ final class BrowserContext {
         let bootstrap = try await StartupBackgroundWork.runBlocking {
             try Self.makeDatabaseBootstrap(appSupportDirectory: appSupportDirectory)
         }
-        let dbManager = bootstrap.dbManager, startupSnapshot = bootstrap.startupSnapshot
+        let dbManager = bootstrap.dbManager
         appStore = bootstrap.appStore
-        let settingsStore = SettingsStore(directory: URL(filePath: appSupportDirectory), legacy: dbManager.globalPool)
+        let settingsStore = SettingsStore(directory: URL(filePath: appSupportDirectory))
         self.dbManager = dbManager
+        var startupSnapshot = bootstrap.startupSnapshot
+        startupSnapshot.windowBackgroundColor = MainWindowController.normalizedCSSColor(settingsStore.get("windowBackgroundColor"))
         self.startupSnapshot = startupSnapshot
         self.settingsStore = settingsStore
         if settingsStore.sessionCleanShutdown { launchAbsence = settingsStore.lastQuitAt.map { Date().timeIntervalSince($0) } }
@@ -391,8 +398,6 @@ final class BrowserContext {
         spaceManager.delegate = self
         browserState.appStore = bootstrap.appStore
         browserState.finishMoves()
-        // After the state above: the alert's modal loop runs queued work that reads it.
-        reportMovedAsideDatabases()
         // Last: an agent may connect at once, and its calls need the profiles and spaces loaded above.
         if settingsStore.get("agentControlEnabled") == "true" {
             agentControl.setEnabled(true)
@@ -622,18 +627,6 @@ final class BrowserContext {
     /// Set by applicationWillTerminate: everything is saved and the databases are closed.
     var isTerminating = false
 
-    /// Opens a profile's pool, surfacing a failure to the user once per launch.
-    func poolReportingFailure(for profileId: UUID) throws -> DatabasePool {
-        guard let dbManager else { throw BrowserContextError.notBootstrapped }
-        do {
-            return try dbManager.pool(for: profileId)
-        } catch {
-            Self.logger.error("profile database unavailable for \(profileId.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            notifyProfileDatabaseFailure(profileId: profileId, error: error)
-            throw error
-        }
-    }
-
     // MARK: - Database alerts
 
     /// Non-fatal cousin of `showFatalDatabaseAlert`: shown at most once per `subject` per launch.
@@ -645,7 +638,7 @@ final class BrowserContext {
         informative: String,
         error: Error
     ) {
-        guard (error as? DatabaseError)?.resultCode != .SQLITE_FULL, (error as? CocoaError)?.code != .fileWriteOutOfSpace,
+        guard (error as? POSIXError)?.code != .ENOSPC, (error as? CocoaError)?.code != .fileWriteOutOfSpace,
               notifiedDegradedDatabaseSubjects.insert(subject).inserted else { return }
         Self.logger.error("degraded database (\(subject, privacy: .public)): \(error.localizedDescription, privacy: .public)")
         // A modal alert would block the test runner until it times out.
@@ -671,25 +664,6 @@ final class BrowserContext {
         )
     }
 
-    /// Tells the user where each database found unreadable, and replaced by an empty one, was moved.
-    private func reportMovedAsideDatabases() {
-        guard let dbManager else { return }
-        for path in dbManager.takeMovedAsideDatabases() where !ProcessInfo.isRunningUnderXCTest {
-            let alert = NSAlert()
-            alert.messageText = "Lilo replaced a damaged database".localized
-            alert.informativeText = unsafe String(
-                format: "The database couldn't be read, so Lilo started a new, empty one. The damaged file is kept at:\n\n%@".localized,
-                path
-            )
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: "OK".localized)
-            alert.addButton(withTitle: "Show in Finder".localized)
-            if alert.runModal() == .alertSecondButtonReturn {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-            }
-        }
-    }
-
     func showFatalDatabaseAlert(_ error: Error) {
         let alert = NSAlert()
         alert.messageText = "Lilo can't open its database".localized
@@ -707,15 +681,11 @@ final class BrowserContext {
 
     nonisolated private static func makeDatabaseBootstrap(appSupportDirectory: String) throws -> DatabaseBootstrap {
         let dbManager = try DatabaseManager(appSupportDirectory: appSupportDirectory)
-        let appStore = try AppStore(directory: URL(fileURLWithPath: appSupportDirectory))
-        do { try appStore.moveIn(dbManager.globalPool) } catch {
-            Logger(liloCategory: "Database").error("spaces and windows move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        let appStore = dbManager.appStore
+        var startupSnapshot = try loadStartupSnapshot(from: appStore)
+        if let profileId = preferredProfileId(from: startupSnapshot) {
+            startupSnapshot.storedSpaceIdsByProfile = [profileId: loadStoredSpaceIds(of: profileId, from: appStore)]
         }
-        var startupSnapshot = try loadStartupSnapshot(from: dbManager.globalPool, store: appStore)
-        startupSnapshot.storedSpaceIdsByProfile = try loadPreferredProfileSpaceIds(
-            from: dbManager,
-            snapshot: startupSnapshot
-        )
         return DatabaseBootstrap(
             dbManager: dbManager,
             appStore: appStore,
@@ -723,42 +693,16 @@ final class BrowserContext {
         )
     }
 
-    nonisolated static func loadStartupSnapshot(from globalPool: DatabasePool, store: AppStore) throws -> StartupSnapshot {
-        let spaces = try store.spaces(), windows = try store.windows()
-        return try globalPool.read { db in
-            let profiles = try Profile.fetchAll(db)
-
-            let windowBackgroundColor = try String.fetchOne(
-                db,
-                sql: "SELECT value FROM settings WHERE key = ?",
-                arguments: ["windowBackgroundColor"]
-            )
-
-            let lastActiveProfileId = try String.fetchOne(
-                db,
-                sql: "SELECT value FROM appState WHERE key = ?",
-                arguments: ["lastActiveProfileId"]
-            ).flatMap(UUID.init(uuidString:))
-
-            return StartupSnapshot(
-                profiles: profiles,
-                spaces: spaces,
-                lastActiveProfileId: lastActiveProfileId,
-                storedSpaceIdsByProfile: [:],
-                windowBackgroundColor: MainWindowController.normalizedCSSColor(windowBackgroundColor),
-                windows: windows
-            )
-        }
-    }
-
-    nonisolated private static func loadPreferredProfileSpaceIds(
-        from dbManager: DatabaseManager,
-        snapshot: StartupSnapshot
-    ) throws -> [UUID: [String: UUID]] {
-        // A profile database that fails to open is reported when the window restores it, as for any other profile.
-        guard let profileId = preferredProfileId(from: snapshot), let pool = try? dbManager.pool(for: profileId) else { return [:] }
-        let ids = try loadStoredSpaceIds(from: pool)
-        return [profileId: ids]
+    /// The window background color is the settings', read once they open.
+    nonisolated static func loadStartupSnapshot(from store: AppStore) throws -> StartupSnapshot {
+        StartupSnapshot(
+            profiles: Profile.all(in: store),
+            spaces: try store.spaces(),
+            lastActiveProfileId: (store.state("app")["lastActiveProfileId"] as? String).flatMap(UUID.init(uuidString:)),
+            storedSpaceIdsByProfile: [:],
+            windowBackgroundColor: nil,
+            windows: try store.windows()
+        )
     }
 
     nonisolated static func preferredProfileId(from snapshot: StartupSnapshot) -> UUID? {
@@ -767,19 +711,11 @@ final class BrowserContext {
             ?? snapshot.profiles.first?.id
     }
 
-    nonisolated static func loadStoredSpaceIds(from pool: DatabasePool) throws -> [String: UUID] {
-        try pool.read { db in
-            let rows = try Row.fetchAll(
-                db,
-                sql: "SELECT key, value FROM appState WHERE key IN (?, ?)",
-                arguments: ["lastActiveSpaceId", "lastPersistentSpaceId"]
-            )
-            return rows.reduce(into: [String: UUID]()) { result, row in
-                guard let key = row["key"] as String?,
-                      let value = row["value"] as String?,
-                      let spaceId = UUID(uuidString: value) else { return }
-                result[key] = spaceId
-            }
+    /// The spaces `profileId` last showed: `lastActiveSpaceId` and `lastPersistentSpaceId`.
+    nonisolated static func loadStoredSpaceIds(of profileId: UUID, from store: AppStore) -> [String: UUID] {
+        store.state(profileId.uuidString).reduce(into: [:]) { ids, entry in
+            guard entry.key.hasSuffix("SpaceId"), let id = (entry.value as? String).flatMap(UUID.init(uuidString:)) else { return }
+            ids[entry.key] = id
         }
     }
 }

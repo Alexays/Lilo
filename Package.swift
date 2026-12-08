@@ -7,7 +7,6 @@ let package = Package(
         .macOS("26.0")
     ],
     dependencies: [
-        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.10.0"),
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0"),
         .package(path: "Vendor/StitchEmbed/sdk/swift")
     ],
@@ -15,7 +14,6 @@ let package = Package(
         .executableTarget(
             name: "Lilo",
             dependencies: [
-                .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "Sparkle", package: "Sparkle"),
                 "GhosttyVt",
                 "LiloCore",
@@ -53,7 +51,8 @@ let package = Package(
             // Mirrors the Xcode target's SWIFT_STRICT_MEMORY_SAFETY and its warning-as-error group.
             swiftSettings: [.unsafeFlags(["-strict-memory-safety", "-Werror", "StrictMemorySafety"])],
             // The engine is in LiloCore (make core-build), not the stitch_embed library Stitch's SDK names.
-            linkerSettings: [.unsafeFlags(["-Xlinker", "-ignore_auto_link_library", "-Xlinker", "stitch_embed"])]
+            // Lilo's Rust in LiloCore reads SQLite files with the system's libsqlite3.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-ignore_auto_link_library", "-Xlinker", "stitch_embed"]), .linkedLibrary("sqlite3")]
         ),
         .binaryTarget(name: "GhosttyVt", path: "Vendor/GhosttyVt.xcframework"),
         .binaryTarget(name: "LiloCore", path: "Vendor/LiloCore.xcframework"),

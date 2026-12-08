@@ -63,26 +63,19 @@ fn states_put_through_a_core_load_from_its_directory_alone() {
     let space = "00000000-0000-4000-8000-000000000001";
     let states = pack(&[("tab-a", b"state a"), ("tab-b", &[0, 1, 2, 255])]);
     // SAFETY: open, and the space and states readable.
-    let put = |packed: &[u8], import: bool| unsafe {
+    let put = |packed: &[u8]| unsafe {
         lilo_core_put_states(
             core,
             space.as_ptr(),
             space.len(),
             packed.as_ptr(),
             packed.len(),
-            import,
         )
     };
-    assert_eq!(put(&states, false), 0);
+    assert_eq!(put(&states), 0);
     let loaded = load(path, space);
     assert_eq!(loaded.len(), states.len());
     assert!(loaded.windows(7).any(|window| window == b"state a"));
-    assert_eq!(
-        put(&pack(&[("tab-b", b"older")]), true),
-        0,
-        "a space written takes no import"
-    );
-    assert_eq!(load(path, space).len(), states.len());
 
     let retain = br#"{"action":"states.retain","payload":{"spaces":[]}}"#;
     let mut reply = LiloBytes {

@@ -1,7 +1,6 @@
 // Session restoration and tab persistence.
 
 import AppKit
-import GRDB
 import os
 import WebKit
 
@@ -311,10 +310,8 @@ extension MainWindowController {
     }
 
     func restoreStoredSpaceIds(for profileId: UUID) async -> [String: UUID] {
-        guard let pool = try? context.poolReportingFailure(for: profileId) else { return [:] }
-        return (try? await BrowserContext.StartupBackgroundWork.runBlocking {
-            try BrowserContext.loadStoredSpaceIds(from: pool)
-        }) ?? [:]
+        guard let appStore = context.appStore else { return [:] }
+        return BrowserContext.loadStoredSpaceIds(of: profileId, from: appStore)
     }
 
     // MARK: - Tab Persistence
@@ -322,21 +319,18 @@ extension MainWindowController {
     /// The selection rows this process last wrote per profile, so a switch back to them skips the write.
     private static var savedSpaceSelectionByProfile: [UUID: [String: UUID]] = [:]
 
-    /// Space switches are a hot gesture: the mirror restorePreferredSpaceId reads is updated
-    /// first, then both rows land in one transaction on the writer queue, off the main actor.
+    /// Space switches are a hot gesture: the mirror restorePreferredSpaceId reads is updated first, then the app store
+    /// keeps what changed, on disk from its writer thread.
     func saveSpaceSelection(_ space: Space) {
-        guard let pool = try? context.poolReportingFailure(for: space.profileId) else { return }
+        guard let appStore = context.appStore else { return }
         let keys = space.isPrivate ? ["lastActiveSpaceId"] : ["lastActiveSpaceId", "lastPersistentSpaceId"]
         for key in keys { restoredStartupSpaceIdsByProfile[space.profileId, default: [:]][key] = space.id }
         // Process-wide rather than the per-window mirror: another window may have written since.
         guard keys.contains(where: { Self.savedSpaceSelectionByProfile[space.profileId]?[$0] != space.id }) else { return }
         for key in keys { Self.savedSpaceSelectionByProfile[space.profileId, default: [:]][key] = space.id }
-        let spaceId = space.id.uuidString
-        pool.asyncWrite({ db in
-            for key in keys {
-                try db.execute(sql: "INSERT OR REPLACE INTO appState (key, value) VALUES (?, ?)", arguments: [key, spaceId])
-            }
-        }, completion: loggingPersistenceFailure("spaceSelection[\(spaceId)]"))
+        loggingPersistenceError("spaceSelection[\(space.id.uuidString)]") {
+            for key in keys { try appStore.setState(space.profileId.uuidString, key, space.id.uuidString) }
+        }
     }
 
     /// One-shot take of the boot preload. Cleared on FIRST call regardless of match, so a later

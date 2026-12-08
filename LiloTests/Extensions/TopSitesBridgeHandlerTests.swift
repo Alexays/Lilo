@@ -1,5 +1,4 @@
 import XCTest
-import GRDB
 @testable import Lilo
 
 @MainActor
@@ -44,14 +43,13 @@ final class TopSitesBridgeHandlerTests: XCTestCase {
     /// whatever profile the window displays.
     func test_get_reads_the_calling_extension_profile_history() async throws {
         let otherDatabase = try TemporaryProfileDatabase()
-        let globalDatabase = try TemporaryProfileDatabase(schema: .global)
-        defer { otherDatabase.tearDown(); globalDatabase.tearDown() }
+        defer { otherDatabase.tearDown() }
         let otherStore = try otherDatabase.history()
         try otherStore.recordVisit(url: "https://other.example", title: "Other")
         try store.recordVisit(url: "https://caller.example", title: "Caller")
         let callerRegistry = ProfileExtensionRegistry(
             profileId: TestProfileIds.next(),
-            extensionStorage: ExtensionStorage(profileId: UUID(), dbPool: globalDatabase.pool),
+            extensionStorage: try makeTestExtensionStorage(profileId: UUID(), in: FileManager.default.temporaryDirectory.appending(path: "top-sites-\(UUID().uuidString)")),
             extensionsBaseDirectory: nil
         )
         let stores = [callerRegistry.profileId: store!]

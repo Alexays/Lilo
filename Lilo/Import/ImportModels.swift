@@ -1,5 +1,5 @@
 import Foundation
-import GRDB
+import LiloCore
 import os
 import Security
 
@@ -90,6 +90,71 @@ struct ImportReadResult: Sendable {
     mutating func attempt(_ kind: ImportKind, _ body: (inout ImportBundle) throws -> Void) {
         do { try body(&bundle) } catch { errors[kind] = ImportError.cause(of: error, "Reading \(kind.rawValue)") }
     }
+
+    /// Runs the lilo-core reader `action` for `kinds` and takes its reply; one that fails fails every kind. Returns the reply.
+    @discardableResult
+    mutating func read(_ action: String, _ payload: [String: Any], kinds: Set<ImportKind>) -> [String: Any] {
+        guard !kinds.isEmpty else { return [:] }
+        do {
+            let reply = try ImportFiles.read(action, payload) as? [String: Any] ?? [:]
+            take(reply)
+            return reply
+        } catch {
+            let cause = ImportError.cause(of: error, "Reading \(action)")
+            for kind in kinds { errors[kind] = cause }
+            return [:]
+        }
+    }
+
+    /// Takes what a lilo-core reader replied: each kind it read, and the cause of each it failed.
+    mutating func take(_ reply: [String: Any]) {
+        func bookmarks(_ key: String) -> [ImportedBookmark]? { (reply[key] as? [[String: Any]])?.map(ImportedBookmark.init(json:)) }
+        bundle.bookmarksBar = bookmarks("bookmarksBar") ?? bundle.bookmarksBar
+        bundle.otherBookmarks = bookmarks("otherBookmarks") ?? bundle.otherBookmarks
+        bundle.favorites = bookmarks("favorites") ?? bundle.favorites
+        bundle.openTabs = bookmarks("openTabs") ?? bundle.openTabs
+        bundle.pinnedTabs = bookmarks("pinnedTabs") ?? bundle.pinnedTabs
+        if let spaces = reply["spaces"] as? [[String: Any]] {
+            bundle.spaces = spaces.map { space in
+                ImportedSpace(name: space["name"] as? String ?? "", icon: space["icon"] as? String, color: space["color"] as? String,
+                              pinned: (space["pinned"] as? [[String: Any]] ?? []).map(ImportedBookmark.init(json:)),
+                              unpinned: (space["unpinned"] as? [[String: Any]] ?? []).map(ImportedBookmark.init(json:)))
+            }
+        }
+        if let history = reply["history"] as? [[String: Any]] {
+            bundle.history = history.map { visit in
+                ImportedVisit(url: visit["url"] as? String ?? "", title: visit["title"] as? String ?? "",
+                              visitCount: visit["visitCount"] as? Int ?? 1,
+                              lastVisitedAt: Date(timeIntervalSince1970: visit["lastVisitedAt"] as? Double ?? 0))
+            }
+        }
+        if let cookies = reply["cookies"] as? [[String: Any]] {
+            bundle.cookies = cookies.map(ImportedCookie.init(json:))
+        }
+        for (name, failure) in reply["errors"] as? [String: [String]] ?? [:] {
+            guard let kind = ImportKind(rawValue: name), let cause = failure.first else { continue }
+            ImportError.logger.error("Reading \(name, privacy: .public) failed: \(failure.last ?? "", privacy: .public)")
+            errors[kind] = cause
+        }
+    }
+}
+
+extension ImportedCookie {
+    /// A cookie as a lilo-core reader replies it, its expiry in seconds since 1970.
+    init(json: [String: Any]) {
+        self.init(domain: json["domain"] as? String ?? "", name: json["name"] as? String ?? "", value: json["value"] as? String ?? "",
+                  path: json["path"] as? String ?? "/", expires: (json["expires"] as? Double).map(Date.init(timeIntervalSince1970:)),
+                  isSecure: json["secure"] as? Bool ?? false, isHTTPOnly: json["httpOnly"] as? Bool ?? false,
+                  sameSite: json["sameSite"] as? String)
+    }
+}
+
+extension ImportedBookmark {
+    /// A bookmark as a lilo-core reader replies it: `{"title","url"}`, or a folder `{"title","children"}`.
+    init(json: [String: Any]) {
+        self.init(title: json["title"] as? String ?? "", url: json["url"] as? String,
+                  children: (json["children"] as? [[String: Any]] ?? []).map(ImportedBookmark.init(json:)))
+    }
 }
 
 struct ImportProfile: Sendable, Equatable, Identifiable {
@@ -120,13 +185,12 @@ enum ImportError: Error, Equatable {
     case keychain(OSStatus)
     case decryption
 
-    private static let logger = Logger(liloCategory: "import")
+    static let logger = Logger(liloCategory: "import")
 
     /// Logs `error` and returns the cause the summary shows: `keychain`, `locked`, `access` or `other`.
     static func cause(of error: Error, _ context: String) -> String {
         logger.error("\(context, privacy: .public) failed: \(String(describing: error), privacy: .public)")
         if case let ImportError.keychain(status) = error, status == errSecAuthFailed || status == errSecUserCanceled { return "keychain" }
-        if let error = error as? DatabaseError { return [ResultCode.SQLITE_BUSY, .SQLITE_LOCKED].contains(error.resultCode) ? "locked" : "other" }
         let nsError = error as NSError
         if nsError.domain == NSCocoaErrorDomain, nsError.code == NSFileReadNoPermissionError { return "access" }
         if nsError.domain == NSPOSIXErrorDomain, nsError.code == Int(EPERM) || nsError.code == Int(EACCES) { return "access" }
@@ -135,24 +199,32 @@ enum ImportError: Error, Equatable {
 }
 
 enum ImportFiles {
-    /// Opens a copy of a SQLite database (with its WAL and SHM sidecars, so rows a running
-    /// browser has not checkpointed yet are included); the copy is deleted afterwards.
-    static func withCopy<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: url.path) else { throw ImportError.missingFile(url.lastPathComponent) }
-        let dir = fm.temporaryDirectory.appendingPathComponent("LiloImport-\(UUID().uuidString)")
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: dir) }
-        let copy = dir.appendingPathComponent(url.lastPathComponent)
-        try fm.copyItem(at: url, to: copy)
-        for suffix in ["-wal", "-shm"] {
-            let sidecar = URL(fileURLWithPath: url.path + suffix)
-            if fm.fileExists(atPath: sidecar.path) {
-                try fm.copyItem(at: sidecar, to: URL(fileURLWithPath: copy.path + suffix))
-            }
+    /// Runs the lilo-core reader `action` (`chromium`, `firefox`, `safari`, or one's `.favicons`) on `payload`.
+    static func read(_ action: String, _ payload: [String: Any]) throws -> Any {
+        let message = try JSONSerialization.data(withJSONObject: ["action": action, "payload": payload])
+        var reply = unsafe LiloBytes(start: nil, length: 0)
+        unsafe message.withUnsafeBytes { bytes in
+            unsafe lilo_import(bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), bytes.count, &reply)
         }
-        let queue = try DatabaseQueue(path: copy.path)
-        return try queue.read(body)
+        guard let start = unsafe reply.start, unsafe reply.length > 0 else { throw ImportError.malformed(action) }
+        let data = unsafe Data(bytesNoCopy: start, count: unsafe reply.length, deallocator: .custom { start, length in
+            unsafe lilo_core_free(LiloBytes(start: start.assumingMemoryBound(to: UInt8.self), length: length))
+        })
+        let object = try JSONSerialization.jsonObject(with: data)
+        if let error = (object as? [String: Any])?["error"] as? String { throw LiloCoreError(errorDescription: error) }
+        return object
+    }
+
+    /// What a reader reads of `kinds` in `dir`.
+    static func payload(_ dir: URL, _ kinds: Set<ImportKind>) -> [String: Any] {
+        ["dir": dir.path(percentEncoded: false), "kinds": kinds.map(\.rawValue), "limit": LiloCore.maxRows]
+    }
+
+    /// The icons another browser keeps for `hosts`, read by the lilo-core reader `action`; none when it fails.
+    static func favicons(_ action: String, dir: URL, hosts: Set<String>) -> [ImportedFavicon] {
+        guard !hosts.isEmpty, let icons = try? read(action, ["dir": dir.path(percentEncoded: false), "hosts": Array(hosts)]) as? [[String: String]]
+        else { return [] }
+        return icons.compactMap { icon in icon["host"].flatMap { host in icon["dataURL"].map { ImportedFavicon(host: host, dataURL: $0) } } }
     }
 
     /// Hosts of every bookmark in a tree, to fetch favicons only for sites the import brings in.
@@ -166,10 +238,5 @@ enum ImportFiles {
         }
         walk(bookmarks)
         return hosts
-    }
-
-    /// Chromium timestamps: microseconds since 1601-01-01.
-    static func chromiumDate(_ micros: Int64) -> Date {
-        Date(timeIntervalSince1970: Double(micros) / 1_000_000 - 11_644_473_600)
     }
 }

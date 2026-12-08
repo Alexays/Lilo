@@ -185,7 +185,7 @@ final class KeyboardShortcutsTests: XCTestCase {
     }
 
     func testASavedOpenFileBindingStillLoads() throws {
-        let database = try TemporaryProfileDatabase(schema: .global)
+        let database = try TemporaryProfileDatabase()
         self.database = database
         let store = database.settingsStore()
         store.set(KeyboardShortcuts.settingsKey, value: #"{"file.open":["⇧⌘o"]}"#)
@@ -255,7 +255,7 @@ final class KeyboardShortcutsTests: XCTestCase {
     }
 
     func testOverridesRoundTripThroughTheSettingsStore() throws {
-        let database = try TemporaryProfileDatabase(schema: .global)
+        let database = try TemporaryProfileDatabase()
         self.database = database
         let store = database.settingsStore()
         KeyboardShortcuts.applyPreset("arc", store: store)

@@ -1,4 +1,3 @@
-import GRDB
 import WebKit
 import XCTest
 @testable import Lilo
@@ -17,7 +16,6 @@ final class UserScriptsBridgeHandlerTests: XCTestCase {
         profileId = TestProfileIds.next()
         tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("user-scripts-\(UUID().uuidString)")
         let dbManager = try DatabaseManager(appSupportDirectory: tempDir.path)
-        try insertTestProfile(profileId, into: dbManager.globalPool)
         let factory = WKEngineFactory()
         factory.suppressWarmPool = true
         self.factory = factory

@@ -20,7 +20,7 @@ final class BrowserContextTests: XCTestCase {
         let context = BrowserContext(appSupportDirectory: tempDir.path, makeProfileId: { TestProfileIds.next() })
         try await context.bootstrap()
 
-        XCTAssertTrue(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent("global.db").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent("state.log").path))
         XCTAssertNotNil(context.settingsStore)
         XCTAssertNotNil(context.profileManager)
         XCTAssertNotNil(context.spaceManager)
@@ -75,15 +75,22 @@ final class BrowserContextTests: XCTestCase {
     func testMigratedSpacesAreInTheSpaceList() async throws {
         let profileId = UUID(), spaceId = UUID()
         do {
-            let seed = try DatabaseManager(appSupportDirectory: tempDir.path)
-            try await seed.globalPool.write { db in
-                try Profile(id: profileId, name: "Moved", isDefault: true).insert(db)
-                try db.execute(sql: """
-                    INSERT INTO spaces (id, name, icon, color, profileId, sortOrder, createdAt, modifiedAt)
-                    VALUES (?, 'Old', 'O', '#123456', ?, 0, ?, ?)
-                    """, arguments: [spaceId.uuidString, profileId.uuidString, Date(), Date()])
-            }
-            seed.closeForShutdown()
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            let seed = try SQLiteFixture(tempDir.appending(path: "global.db"))
+            let now = SQLiteFixture.date(Date())
+            try seed.execute("""
+                CREATE TABLE profiles (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, isDefault BOOLEAN NOT NULL,
+                    createdAt DATETIME NOT NULL, modifiedAt DATETIME NOT NULL, color TEXT NOT NULL);
+                CREATE TABLE spaces (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, icon TEXT NOT NULL, color TEXT NOT NULL,
+                    profileId TEXT NOT NULL, isPrivate BOOLEAN NOT NULL DEFAULT 0, activeTabId TEXT, sortOrder INTEGER NOT NULL,
+                    createdAt DATETIME NOT NULL, modifiedAt DATETIME NOT NULL, archiveAfterHours INTEGER NOT NULL DEFAULT 12);
+                CREATE TABLE windows (sortOrder INTEGER PRIMARY KEY, frame TEXT NOT NULL, spaceId TEXT)
+                """)
+            try seed.insert("INSERT INTO profiles VALUES (?, 'Moved', 1, ?, ?, '#92a8ff')", [[profileId.uuidString, now, now]])
+            try seed.insert("""
+                INSERT INTO spaces (id, name, icon, color, profileId, sortOrder, createdAt, modifiedAt)
+                VALUES (?, 'Old', 'O', '#123456', ?, 0, ?, ?)
+                """, [[spaceId.uuidString, profileId.uuidString, now, now]])
         }
 
         let context = BrowserContext(appSupportDirectory: tempDir.path, makeProfileId: { TestProfileIds.next() })
@@ -93,12 +100,11 @@ final class BrowserContextTests: XCTestCase {
         XCTAssertEqual(context.spaceManager!.space(with: spaceId)?.profileId, profileId)
     }
 
-    /// The last active profile's database opens at bootstrap: an unreadable one is replaced instead of stopping the launch.
-    func testBootstrapReplacesAnUnreadableProfileDatabase() async throws {
+    /// An unreadable profile database from before lilo-core does not stop the launch, and is set aside once.
+    func testBootstrapGoesOnPastAnUnreadableProfileDatabase() async throws {
         let first = BrowserContext(appSupportDirectory: tempDir.path, makeProfileId: { TestProfileIds.next() })
         try await first.bootstrap()
         let profileId = try XCTUnwrap(first.profileManager?.defaultProfile?.id)
-        first.dbManager!.closeForShutdown()
         let profileDirectory = tempDir.appendingPathComponent("Profiles/\(profileId.uuidString)")
         try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
         let garbage = Data((0..<8192).map { _ in UInt8.random(in: .min ... .max) })
@@ -108,9 +114,9 @@ final class BrowserContextTests: XCTestCase {
         try await context.bootstrap()
 
         XCTAssertEqual(context.startupSnapshot!.storedSpaceIdsByProfile[profileId], [:])
-        let files = try FileManager.default.contentsOfDirectory(atPath: profileDirectory.path)
-        let movedAside = try XCTUnwrap(files.first { $0.hasPrefix("lilo.db.corrupt-") && !$0.hasSuffix("-wal") && !$0.hasSuffix("-shm") })
-        XCTAssertEqual(try Data(contentsOf: profileDirectory.appendingPathComponent(movedAside)), garbage)
+        _ = try context.profileContexts.context(for: profileId)
+        XCTAssertEqual(try Data(contentsOf: profileDirectory.appendingPathComponent("lilo.db.unreadable")), garbage, "kept for recovery")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: profileDirectory.appendingPathComponent("lilo.db").path))
     }
 
     /// Deleting a space by any path, agents included, drops its saved tab tree and interaction states.

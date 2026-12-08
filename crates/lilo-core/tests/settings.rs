@@ -8,17 +8,16 @@ use lilo_core::{
     lilo_settings_remove, lilo_settings_set,
 };
 
-fn open(name: &str) -> (*mut LiloSettings, bool) {
+fn open(name: &str) -> *mut LiloSettings {
     let dir = std::env::temp_dir().join(format!("lilo-core-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
     let path = dir.as_os_str().as_encoded_bytes();
-    let (mut fresh, mut error) = (false, 0);
+    let mut error = 0;
     // SAFETY: the path is readable and the outputs writable.
-    let settings =
-        unsafe { lilo_settings_open(path.as_ptr(), path.len(), &raw mut fresh, &raw mut error) };
+    let settings = unsafe { lilo_settings_open(path.as_ptr(), path.len(), &raw mut error) };
     assert!(!settings.is_null(), "open failed: errno {error}");
-    (settings, fresh)
+    settings
 }
 
 struct Shared(*mut LiloSettings);
@@ -29,8 +28,7 @@ unsafe impl Sync for Shared {}
 
 #[test]
 fn a_read_never_sees_a_value_a_concurrent_set_frees() {
-    let (settings, fresh) = open("race");
-    assert!(fresh);
+    let settings = open("race");
     let shared = Shared(settings);
     let (short, long) = ("a".repeat(7), "b".repeat(300));
     let done = AtomicBool::new(false);
@@ -76,7 +74,7 @@ fn a_read_never_sees_a_value_a_concurrent_set_frees() {
 
 #[test]
 fn every_setting_comes_back_as_one_escaped_json_object_after_a_reopen() {
-    let (settings, _) = open("all");
+    let settings = open("all");
     for (key, value) in [("quote", "say \"hi\"\n"), ("removed", "x")] {
         // SAFETY: open, and both texts readable.
         unsafe {

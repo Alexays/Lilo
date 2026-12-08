@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import os
 import WebKit
 
@@ -16,11 +15,10 @@ extension Notification.Name {
     static let storesSaved = Notification.Name("LiloStoresSaved")
 }
 
-/// Everything Lilo keeps per profile: its database and the stores and extension registry built on it.
+/// Everything Lilo keeps per profile: its stores and the extension registry built on them.
 @MainActor
 final class ProfileContext {
     let profileId: UUID
-    let pool: DatabasePool
     /// The profile's history, bookmarks, favicons, tabs, site permissions, zoom levels, page states, downloads and extension settings.
     let history: LiloCore
     /// Takes each sidebar patch of this profile's tabs, `{"event":"browserStatePatch",...}`, for the window numbered.
@@ -41,10 +39,12 @@ final class ProfileContext {
         spaces: [Space] = []
     ) throws {
         self.profileId = profileId
-        pool = try dbManager.pool(for: profileId)
-        // Beside the profile database, whose history and bookmark tables its first open moves in; `spaces` are every profile's.
+        let directory = dbManager.profileDirectory(for: profileId)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // `spaces` are every profile's; the profile's own carry the sidebars its database from before lilo-core kept.
         let own = spaces.filter { $0.profileId == profileId }
-        history = try LiloCore(directory: URL(filePath: pool.path).deletingLastPathComponent(), legacy: pool, spaces: own)
+        history = try LiloCore(directory: directory)
+        history.moveIn(spaces: own)
         history.moveInArchive(
             from: URL(fileURLWithPath: dbManager.appSupportDirectory).appendingPathComponent("ArchivedTabs.json"),
             spaces: Set(own.filter { !$0.isPrivate }.map(\.id)), known: Set(spaces.map(\.id))
@@ -54,7 +54,7 @@ final class ProfileContext {
         extensionSettings = ExtensionSettingsStore(core: history, profileId: profileId)
         extensions = ProfileExtensionRegistry(
             profileId: profileId,
-            extensionStorage: ExtensionStorage(profileId: profileId, dbPool: dbManager.globalPool, profilePool: pool),
+            extensionStorage: ExtensionStorage(profileId: profileId, store: dbManager.appStore, core: history),
             gapRouter: gapRouter,
             tabShare: tabShare,
             pageBridges: pageBridges,

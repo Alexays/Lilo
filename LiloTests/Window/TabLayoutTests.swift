@@ -75,7 +75,7 @@ final class TabLayoutTests: XCTestCase {
     }
 
     private func makeSettingsStore() throws -> SettingsStore {
-        let database = try TemporaryProfileDatabase(schema: .global)
+        let database = try TemporaryProfileDatabase()
         self.database = database
         return database.settingsStore()
     }

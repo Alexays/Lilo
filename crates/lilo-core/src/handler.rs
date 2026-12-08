@@ -6,8 +6,9 @@
 pub mod app;
 mod bookmarks;
 mod downloads;
-mod extension_settings;
 mod favicons;
+mod keyed;
+mod legacy;
 pub mod permissions;
 mod sidebar;
 pub mod tabs;
@@ -15,7 +16,7 @@ pub mod zoom;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -42,12 +43,14 @@ const RESULTS: usize = 24;
 type Changed = dyn Fn(&[u8]) + Send + Sync;
 
 pub struct Core {
+    dir: PathBuf,
     history: Mutex<History>,
     bookmarks: Mutex<Bookmarks>,
     favicons: Mutex<Favicons>,
     tabs: Mutex<Tabs>,
     permissions: Settings,
     extension_settings: Settings,
+    user_scripts: Settings,
     zoom: RwLock<Zoom>,
     partitions: zoom::Partitions,
     states: Mutex<States>,
@@ -246,9 +249,33 @@ fn imported(page: &Value<'_>) -> Option<ImportedPage> {
     })
 }
 
+/// Runs a reader of another browser's files: its reply, or `{"error"}`.
+pub fn import(message: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let result = json::parse(message)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        .and_then(|message| {
+            let action = text(&message, "action").unwrap_or_default();
+            lilo_store::import::run(
+                action,
+                message.get("payload").unwrap_or(&Value::Null),
+                &mut out,
+            )
+        });
+    if let Err(error) = result {
+        out.clear();
+        out.extend_from_slice(b"{\"error\":");
+        json::string(&mut out, &error.to_string());
+        out.push(b'}');
+    }
+    out
+}
+
 impl Core {
-    /// Opens the stores kept in `dir`; `changed` hears each change, on the thread that made it.
+    /// Opens the stores kept in `dir`; `changed` hears each change, on the thread that made it. The files are read once
+    /// every write handed over is written: a profile closed and opened again reads all its writes.
     pub fn open(dir: &Path, changed: impl Fn(&[u8]) + Send + Sync + 'static) -> io::Result<Self> {
+        lilo_store::drain();
         let changed: Arc<Changed> = Arc::new(changed);
         let heard = Arc::clone(&changed);
         let saved = listen(move |error| {
@@ -263,12 +290,14 @@ impl Core {
             heard(&json);
         });
         Ok(Self {
+            dir: dir.to_owned(),
             history: Mutex::new(History::open(dir)?),
             bookmarks: Mutex::new(Bookmarks::open(dir, now_ms())?),
             favicons: Mutex::new(Favicons::open(dir)?),
             tabs: Mutex::new(Tabs::open(dir, now_ms())?),
             permissions: Settings::open(dir, "permissions")?.0,
             extension_settings: Settings::open(dir, "extension-settings")?.0,
+            user_scripts: Settings::open(dir, "user-scripts")?.0,
             zoom: RwLock::new(Zoom::open(dir)?),
             partitions: zoom::Partitions::default(),
             states: Mutex::new(States::open(dir)),
@@ -365,7 +394,11 @@ impl Core {
                     drop(lists);
                     result
                 } else if action.starts_with("extensionSettings.") {
-                    extension_settings::run(&self.extension_settings, action, payload, &mut out)
+                    keyed::run(&self.extension_settings, action, payload, &mut out)
+                } else if action.starts_with("userScripts.") {
+                    keyed::run(&self.user_scripts, action, payload, &mut out)
+                } else if action == "legacy.moveIn" {
+                    self.move_in(payload)
                 } else if action.starts_with("permissions.") {
                     permissions::run(&self.permissions, action, payload, &mut out)
                 } else if action.starts_with("favicons.") {
@@ -797,5 +830,26 @@ mod tests {
         drop(changes);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_store_opened_again_at_once_reads_every_write_of_the_one_before() {
+        let dir = std::env::temp_dir().join(format!("lilo-core-reopen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for round in 0..20 {
+            let space = format!("11111111-1111-1111-1111-{round:012}");
+            let core = Core::open(&dir, |_| {}).unwrap();
+            call(
+                &core,
+                "spaces.put",
+                &format!(r#"{{"id":"{space}","name":"Work","sortOrder":0}}"#),
+            );
+            let again = Core::open(&dir, |_| {}).unwrap();
+            let reply = call(&again, "tabs.space", &format!(r#"{{"space":"{space}"}}"#));
+            assert!(reply.starts_with(r#"{"space":"#), "round {round}: {reply}");
+            drop((core, again));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

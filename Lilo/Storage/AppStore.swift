@@ -1,5 +1,4 @@
 import AppKit
-import GRDB
 import LiloCore
 
 /// A browser window as it reopens at the next launch. Its number names it to lilo-core, which keeps its active tab in each
@@ -78,32 +77,27 @@ struct StoredWindow: Equatable, Sendable {
         ])
     }
 
-    /// Moves in the global database's `spaces` and `windows` tables, then drops them. The import is synced before the drop,
-    /// and one whose drop failed runs again next launch without duplicates.
-    func moveIn(_ global: DatabasePool) throws {
-        guard try global.read({ try $0.tableExists("windows") }) else { return }
-        let (spaces, windows) = try global.read { db in
-            let spaces = try Row.fetchAll(db, sql: "SELECT * FROM spaces ORDER BY sortOrder").map { row -> [String: Any] in
-                let ms = { (date: Date?) in Int64((date ?? Date()).timeIntervalSince1970 * 1000) }
-                return [
-                    "id": row["id"] as String? ?? "", "profileId": row["profileId"] as String? ?? "",
-                    "name": row["name"] as String? ?? "", "icon": row["icon"] as String? ?? "", "color": row["color"] as String? ?? "",
-                    "sortOrder": row["sortOrder"] as Int? ?? 0, "archiveAfterHours": row["archiveAfterHours"] as Int? ?? 12,
-                    "colorMode": row["colorMode"] as String? ?? Space.fixedColorMode, "material": row["material"] as String? ?? Space.solidMaterial,
-                    "createdAt": ms(row["createdAt"]), "modifiedAt": ms(row["modifiedAt"])
-                ]
-            }
-            // The table's order is the restore slot, as a window's number is: the first reopens as window 1.
-            let windows = try Row.fetchAll(db, sql: "SELECT sortOrder, frame, spaceId FROM windows ORDER BY sortOrder")
-                .enumerated().map { slot, row -> [String: Any] in
-                    ["window": slot + 1, "frame": row["frame"] as String? ?? "", "space": row["spaceId"] as String? ?? NSNull()]
-                }
-            return (spaces, windows)
+    /// The app's state kept under `owner`, by key: profiles under `profile`, the last active one under `app`, and a
+    /// profile's selected spaces and installed extensions under its id. Without an owner, every key whole.
+    func state(_ owner: String? = nil) -> [String: Any] {
+        var payload: [String: Any] = [:]
+        payload["owner"] = owner
+        guard let all = (try? JSONSerialization.jsonObject(with: handle("state.list", payload))) as? [String: Any] else { return [:] }
+        guard let owner else { return all }
+        return Dictionary(uniqueKeysWithValues: all.map { (String($0.key.dropFirst(owner.count + 1)), $0.value) })
+    }
+
+    /// Keeps `value`, anything JSON holds, at `key` under `owner`; nil removes it.
+    func setState(_ owner: String, _ key: String, _ value: Any?) throws {
+        var payload: [String: Any] = ["owner": owner, "key": key]
+        if let value {
+            payload["value"] = String(bytes: try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed), encoding: .utf8)
         }
-        try handle("import", ["spaces": spaces, "windows": windows])
-        try global.write { db in
-            try db.execute(sql: "DROP TABLE windows")
-            try db.execute(sql: "DROP TABLE spaces")
-        }
+        try handle("state.set", payload)
+    }
+
+    /// Removes everything kept under `owner`.
+    func removeState(_ owner: String) throws {
+        try handle("state.removeAll", ["owner": owner])
     }
 }

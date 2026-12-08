@@ -17,7 +17,7 @@ final class ProfileManagerTests: XCTestCase {
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
         manager = ProfileManager(dbManager: dbManager, engineFactory: WKEngineFactory(), defaults: defaults)
-        let storedProfiles = try await dbManager.globalPool.read { try Profile.fetchAll($0) }
+        let storedProfiles = Profile.all(in: dbManager.appStore)
         try manager.loadProfiles(storedProfiles, lastActiveProfileId: nil)
     }
 
@@ -36,7 +36,7 @@ final class ProfileManagerTests: XCTestCase {
 
         // The row must be gone from the DB, not just from memory: a silent
         // id-encoding mismatch here resurrects the profile on next launch.
-        let remaining = try dbManager.globalPool.read { try Profile.fetchAll($0) }
+        let remaining = Profile.all(in: dbManager.appStore)
         XCTAssertEqual(remaining.map(\.name), ["Default".localized])
         XCTAssertEqual(manager.profiles.map(\.name), ["Default".localized])
     }
@@ -55,7 +55,7 @@ final class ProfileManagerTests: XCTestCase {
 
         XCTAssertThrowsError(try context.profileManager!.deleteProfile(id: used.id))
 
-        let stillThere = try await context.dbManager!.globalPool.read { try Profile.fetchAll($0) }
+        let stillThere = Profile.all(in: context.dbManager!.appStore)
         XCTAssertTrue(stillThere.contains { $0.id == used.id })
     }
 
@@ -68,7 +68,7 @@ final class ProfileManagerTests: XCTestCase {
         XCTAssertEqual(manager.defaultProfile?.color, Profile.palette[0])
         XCTAssertEqual(work.color, Profile.palette[1])
         XCTAssertEqual(next.color, Profile.palette[1])
-        let stored = try await dbManager.globalPool.read { try Profile.fetchAll($0) }
+        let stored = Profile.all(in: dbManager.appStore)
         let colors = Dictionary(uniqueKeysWithValues: stored.map { ($0.id, $0.color) })
         XCTAssertEqual(colors[work.id], "#f0a8c8")
         XCTAssertEqual(colors[picked.id], "#123456")
@@ -129,7 +129,7 @@ final class ProfileManagerTests: XCTestCase {
     func testDeleteProfileReleasesItsContentController() async throws {
         let engineFactory = WKEngineFactory()
         let scopedManager = ProfileManager(dbManager: dbManager, engineFactory: engineFactory, defaults: defaults)
-        try scopedManager.loadProfiles(try await dbManager.globalPool.read { try Profile.fetchAll($0) }, lastActiveProfileId: nil)
+        try scopedManager.loadProfiles(Profile.all(in: dbManager.appStore), lastActiveProfileId: nil)
         let doomed = try scopedManager.createProfile(name: "Doomed")
         engineFactory.rearmWarmPool(dataStore: scopedManager.dataStore(for: doomed.id), profileId: nil)
         _ = await pollUntil { engineFactory.test_warmPoolCount == 1 }

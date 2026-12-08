@@ -1,0 +1,38 @@
+# `cargo +nightly fuzz run <target>` from crates/lilo-store: one target per browser reader, each seeded from corpus/<target>.
+# `cargo test -p lilo-store` runs the same parsers over those seeds and deterministic random bytes on stable.
+[package]
+name = "lilo-store-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+lilo-store = { path = ".." }
+
+# Out of Lilo's workspace: only cargo-fuzz builds it.
+[workspace]
+
+[[bin]]
+name = "chromium"
+path = "fuzz_targets/chromium.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "firefox"
+path = "fuzz_targets/firefox.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "safari"
+path = "fuzz_targets/safari.rs"
+test = false
+doc = false
+bench = false

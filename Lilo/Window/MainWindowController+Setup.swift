@@ -1,7 +1,6 @@
 // Views, database, bridge and chrome loading.
 
 import AppKit
-import GRDB
 import OSLog
 import QuickLookUI
 import UserNotifications
@@ -307,10 +306,9 @@ extension MainWindowController {
         from dbManager: DatabaseManager,
         space: Space
     ) -> PreloadedSpaceRestoreState? {
-        guard let pool = try? dbManager.pool(for: space.profileId) else { return nil }
         let interactionStates = space.isPrivate
             ? [:]
-            : LiloCore.interactionStates(in: URL(filePath: pool.path).deletingLastPathComponent(), space: space.id)
+            : LiloCore.interactionStates(in: dbManager.profileDirectory(for: space.profileId), space: space.id)
         return PreloadedSpaceRestoreState(
             profileId: space.profileId,
             spaceId: space.id,

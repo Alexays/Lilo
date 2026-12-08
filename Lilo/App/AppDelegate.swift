@@ -362,8 +362,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         browserContext.settingsStore?.lastQuitAt = Date()
         // Last write: a quit that dies while saving must still read as unclean on the next launch.
         browserContext.settingsStore?.sessionCleanShutdown = true
+        // Waits for every store's writes handed over so far, the app store's too: they share one writer.
         browserContext.settingsStore?.close()
-        browserContext.dbManager?.closeForShutdown()
     }
 
     @objc private func handleGetURLEvent(_ event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor) {

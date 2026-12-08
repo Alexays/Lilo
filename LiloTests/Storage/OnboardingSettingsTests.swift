@@ -1,4 +1,3 @@
-import GRDB
 import XCTest
 @testable import Lilo
 
@@ -14,9 +13,7 @@ final class OnboardingSettingsTests: XCTestCase {
     override func tearDown() { try? FileManager.default.removeItem(atPath: path) }
 
     private func makeStore() throws -> SettingsStore {
-        let pool = try DatabasePool(path: path + "/global.db")
-        try Migrations.migrateGlobal(pool)
-        return SettingsStore(directory: URL(filePath: path), legacy: pool)
+        SettingsStore(directory: URL(filePath: path))
     }
 
     func testFreshInstallShowsOnboardingUntilCompleted() throws {
@@ -39,8 +36,9 @@ final class OnboardingSettingsTests: XCTestCase {
     }
 
     func testLoadErrorNeverShowsOnboarding() throws {
-        // No settings table: moving the old settings in fails, as it does when the database cannot be loaded.
-        let store = SettingsStore(directory: URL(filePath: path), legacy: try DatabasePool(path: path + "/global.db"))
+        // A folder where the settings log goes cannot be read.
+        try FileManager.default.createDirectory(atPath: path + "/settings.log", withIntermediateDirectories: true)
+        let store = SettingsStore(directory: URL(filePath: path))
         XCTAssertNotNil(store.initialLoadError)
         store.resolveOnboarding(freshInstall: true)
         XCTAssertFalse(store.shouldShowOnboarding)

@@ -82,26 +82,21 @@ const unsafe fn copy_out(value: &[u8], buffer: *mut u8, capacity: usize) -> usiz
     value.len()
 }
 
-/// Opens the settings kept in the directory `dir` (path bytes), or null with `*error` set to the errno.
-/// `*fresh` tells whether the directory held none. A write that failed reaches each core's change callback.
+/// Opens the settings kept in the directory `dir` (path bytes), or null with `*error` set to the errno. A write that
+/// failed reaches each core's change callback.
 ///
 /// # Safety
-/// `dir` names `dir_len` readable bytes, and `fresh` and `error` are writable.
+/// `dir` names `dir_len` readable bytes, and `error` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_settings_open(
     dir: *const u8,
     dir_len: usize,
-    fresh: *mut bool,
     error: *mut c_int,
 ) -> *mut LiloSettings {
     // SAFETY: the caller's contract.
     let dir = Path::new(OsStr::from_bytes(unsafe { bytes(dir, dir_len) }));
     match Settings::open(dir, "settings") {
-        Ok((settings, was_fresh)) => {
-            // SAFETY: the caller's contract.
-            unsafe { fresh.write(was_fresh) };
-            Box::into_raw(Box::new(LiloSettings(settings)))
-        }
+        Ok((settings, _)) => Box::into_raw(Box::new(LiloSettings(settings))),
         Err(failure) => {
             // SAFETY: the caller's contract.
             unsafe { error.write(failure.raw_os_error().unwrap_or(0)) };
@@ -428,7 +423,7 @@ pub unsafe extern "C" fn lilo_core_load_states(
 }
 
 /// Makes the `packed` `(tab, blob)` pairs the saved page states of `space`'s tabs, writing only the blobs that changed,
-/// and returns 0, or the errno. With `import`, fills a space never written with an older store's, synced.
+/// and returns 0, or the errno.
 ///
 /// # Safety
 /// `core` comes from lilo_core_open and is not closed; `space` names `space_len` readable bytes and `packed`
@@ -440,7 +435,6 @@ pub unsafe extern "C" fn lilo_core_put_states(
     space_len: usize,
     packed: *const u8,
     packed_len: usize,
-    import: bool,
 ) -> c_int {
     // SAFETY: the caller's contract.
     let core = unsafe { &(*core).0 };
@@ -450,7 +444,7 @@ pub unsafe extern "C" fn lilo_core_put_states(
     };
     // SAFETY: the caller's contract.
     let states = unpack(unsafe { bytes(packed, packed_len) });
-    match core.put_states(space, &states, import) {
+    match core.put_states(space, &states, false) {
         Ok(()) => 0,
         Err(error) => error.raw_os_error().unwrap_or(EIO),
     }
@@ -519,10 +513,28 @@ pub unsafe extern "C" fn lilo_app_handle(
     }
 }
 
-/// Frees a reply of lilo_core_handle or lilo_app_handle.
+/// Runs a reader of another browser's files, `{"action","payload"}` (see `lilo_store::import`), and sets `*reply` as
+/// lilo_core_handle does. Needs no open store.
 ///
 /// # Safety
-/// `bytes` is a reply of lilo_core_handle or lilo_app_handle, not freed yet.
+/// `message` names `length` readable bytes and `reply` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_import(message: *const u8, length: usize, reply: *mut LiloBytes) {
+    // SAFETY: the caller's contract.
+    let out = Box::into_raw(handler::import(unsafe { bytes(message, length) }).into_boxed_slice());
+    // SAFETY: the caller's contract.
+    unsafe {
+        reply.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
+}
+
+/// Frees a reply of lilo_core_handle, lilo_app_handle or lilo_import.
+///
+/// # Safety
+/// `bytes` is a reply of lilo_core_handle, lilo_app_handle or lilo_import, not freed yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_core_free(bytes: LiloBytes) {
     // SAFETY: the caller's contract: a boxed slice of that length.

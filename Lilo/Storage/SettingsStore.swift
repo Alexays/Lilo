@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import LiloCore
 
 /// Key-value settings, kept by lilo-core in the app support directory: a read copies the value out under the
@@ -12,29 +11,14 @@ import LiloCore
     /// Set when the stored settings could not be read: every accessor then serves defaults for the session, and
     /// the caller must surface the degradation instead of letting it pass as a fresh install.
     private(set) var initialLoadError: Error?
-    /// Opens the settings kept in `directory`. Their first open moves in the rows of `legacy`'s settings table.
-    init(directory: URL, legacy: DatabasePool?) {
-        var fresh = false
-        var settings = unsafe Self.open(directory, fresh: &fresh, error: &initialLoadError)
-        if fresh, let opened = unsafe settings, let legacy {
-            do {
-                let rows = try legacy.read { try Row.fetchAll($0, sql: "SELECT key, value FROM settings") }
-                for row in rows {
-                    if let key: String = row["key"], let value: String = row["value"] { unsafe Self.write(opened, key: key, value: value) }
-                }
-                unsafe lilo_settings_fold(opened)
-            } catch {
-                // Kept off the real directory, so the next launch tries the move again.
-                unsafe lilo_settings_close(opened)
-                initialLoadError = error
-                unsafe settings = nil
-            }
-        }
+    /// Opens the settings kept in `directory`.
+    init(directory: URL) {
+        var settings = unsafe Self.open(directory, error: &initialLoadError)
         if unsafe settings == nil {
             let scratch = FileManager.default.temporaryDirectory.appending(path: "lilo-settings-\(UUID().uuidString)")
             try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             var unread: Error?
-            unsafe settings = unsafe Self.open(scratch, fresh: &fresh, error: &unread)
+            unsafe settings = unsafe Self.open(scratch, error: &unread)
         }
         unsafe self.settings = unsafe settings
     }
@@ -50,11 +34,11 @@ import LiloCore
         unsafe self.settings = nil
     }
 
-    private static func open(_ directory: URL, fresh: inout Bool, error: inout Error?) -> OpaquePointer? {
+    private static func open(_ directory: URL, error: inout Error?) -> OpaquePointer? {
         var code: Int32 = 0
         var path = directory.path(percentEncoded: false)
         let settings = unsafe path.withUTF8 { path in
-            unsafe lilo_settings_open(path.baseAddress, path.count, &fresh, &code)
+            unsafe lilo_settings_open(path.baseAddress, path.count, &code)
         }
         if unsafe settings == nil { error = POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         return unsafe settings

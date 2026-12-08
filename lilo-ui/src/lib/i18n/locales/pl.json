@@ -2251,8 +2251,6 @@
 		"Delete": "Usuń",
 		"Quit": "Zakończ",
 		"A database error occurred. Check that your disk has free space, then open Lilo again. If it keeps happening, please report this issue.\n\nError: %@": "Wystąpił błąd bazy danych. Sprawdź, czy na dysku jest wolne miejsce, a następnie ponownie otwórz Lilo. Jeśli to się powtarza, zgłoś ten problem.\n\nBłąd: %@",
-		"Lilo replaced a damaged database": "Lilo zastąpiło uszkodzoną bazę danych",
-		"The database couldn't be read, so Lilo started a new, empty one. The damaged file is kept at:\n\n%@": "Nie udało się odczytać bazy danych, więc Lilo utworzyło nową, pustą. Uszkodzony plik zachowano tutaj:\n\n%@",
 		"Select": "Wybierz",
 		"Cancel": "Anuluj",
 		"%@ says": "Komunikat ze strony %@",

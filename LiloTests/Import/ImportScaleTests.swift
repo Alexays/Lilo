@@ -1,4 +1,3 @@
-import GRDB
 import os
 import XCTest
 @testable import Lilo
@@ -12,7 +11,6 @@ final class ImportScaleTests: XCTestCase {
     private var home: URL!
     private var profileId: UUID!
     private var activeSpaceId: UUID!
-    private let commits = CommitCounter()
     private var bridgeEvents: [(name: String, at: UInt64, bytes: Int)] = []
 
     override func setUp() async throws {
@@ -26,9 +24,6 @@ final class ImportScaleTests: XCTestCase {
             let bytes = (try? JSONSerialization.data(withJSONObject: message).count) ?? 0
             bridgeEvents.append((message["event"] as? String ?? "", DispatchTime.now().uptimeNanoseconds, bytes))
         }
-        try await context.dbManager!.pool(for: profileId).barrierWriteWithoutTransaction { _ in }
-        context.dbManager!.globalPool.add(transactionObserver: commits, extent: .observerLifetime)
-        try context.dbManager!.pool(for: profileId).add(transactionObserver: commits, extent: .observerLifetime)
         // The window's own startup events must not count as the import's.
         try await Task.sleep(nanoseconds: 200_000_000)
     }
@@ -97,7 +92,7 @@ final class ImportScaleTests: XCTestCase {
         XCTAssertEqual(tree(of: activeSpaceId).bookmarked.count, live.bookmarked.count)
     }
 
-    /// Transactions and bridge events must not grow with the tabs, nor main-thread work faster than they do.
+    /// Bridge events must not grow with the tabs, nor main-thread work faster than they do.
     func testArcImportWorkStaysFlatWhenTheSidebarDoubles() async throws {
         let selections = Self.arcProfiles.map { BrowserImporter.Selection(sourceId: "arc", profileId: $0, kinds: [.tabs], extensionIds: []) }
         _ = try writeArc(spaces: 10, chains: 2, unpinned: 40)
@@ -107,9 +102,6 @@ final class ImportScaleTests: XCTestCase {
         try await setUp()
         _ = try writeArc(spaces: 10, chains: 4, unpinned: 80)
         let big = await measure("arc 2x", selections, BrowserImportScanner.scan(home: home, isInstalled: { _ in true }))
-        XCTAssertEqual(big.commits, small.commits, "whatever the tab count")
-        // A row per created profile and space, one tree write per profile, and the live Space's session save.
-        XCTAssertLessThanOrEqual(big.commits, 10 + 2 + 2 + 3 + 1)
         XCTAssertEqual(big.bridgeEvents, small.bridgeEvents)
         // CPU time, not wall time, so a loaded machine does not fail it: twice the tabs, at most about twice the main-thread work.
         XCTAssertLessThan(big.mainCPU, small.mainCPU * 3 + 0.05, "main-thread work grows linearly at most")
@@ -117,7 +109,7 @@ final class ImportScaleTests: XCTestCase {
 
     // MARK: - Chromium, Firefox, Safari
 
-    func testHugeHistoriesAndBookmarksImportOffTheMainThreadInFewTransactions() async throws {
+    func testHugeHistoriesAndBookmarksImportOffTheMainThread() async throws {
         try writeChrome(bookmarks: 4000, history: 20_000)
         try writeFirefox(bookmarks: 4000, history: 20_000, cookies: 4000)
         try writeSafari(bookmarks: 4000, history: 20_000)
@@ -131,7 +123,6 @@ final class ImportScaleTests: XCTestCase {
             XCTAssertEqual(run.summary.map(\.error), run.summary.map { _ in nil }, source)
             XCTAssertEqual(run.summary.first { $0.kind == .history }?.imported, visited, source)
             XCTAssertGreaterThanOrEqual(run.summary.first { $0.kind == .bookmarks }?.imported ?? 0, 4000, source)
-            XCTAssertLessThanOrEqual(run.commits, 8, "\(source): a handful of transactions, not one per row")
             // Relative to the import's own CPU time, so a loaded machine does not fail it: on the main thread, one block would hold it all.
             XCTAssertLessThan(run.longestMainBlock, run.cpu / 2, "\(source): the import runs off the main thread")
             let tree = tree(of: activeSpaceId)
@@ -181,12 +172,11 @@ final class ImportScaleTests: XCTestCase {
         var longestMainBlock: Double
         /// CPU seconds the whole process spent during the import.
         var cpu: Double
-        var commits: Int
         var bridgeEvents: Int
     }
 
     /// Prints wall time, CPU time (process and main thread), the longest main-thread block (CPU time between two ticks of a
-    /// 2 ms main-loop timer, so preemption on a loaded machine is not counted), peak footprint, commits and bridge traffic.
+    /// 2 ms main-loop timer, so preemption on a loaded machine is not counted), peak footprint and bridge traffic.
     private func measure(_ label: String, _ selections: [BrowserImporter.Selection], _ sources: [ImportSource]) async -> Run {
         let baseline = ProcessTaskInfoSampler.physicalFootprint(pid: Int(getpid())) ?? 0
         let peak = OSAllocatedUnfairLock(initialState: baseline)
@@ -206,7 +196,6 @@ final class ImportScaleTests: XCTestCase {
         }
         let ticker = Timer(timeInterval: 0.002, repeats: true) { _ in tick() }
         RunLoop.main.add(ticker, forMode: .common)
-        commits.reset()
         bridgeEvents = []
         let processStart = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
         let start = DispatchTime.now().uptimeNanoseconds
@@ -216,7 +205,7 @@ final class ImportScaleTests: XCTestCase {
         tick()
         let mainCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - mainStart
         let processCPU = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - processStart
-        try? await browserContext.context.dbManager!.pool(for: profileId).barrierWriteWithoutTransaction { _ in }
+        browserContext.context.profileContexts.existingContext(for: profileId)?.history.flushPendingWrites()
         // Lets the main-queue work the last turn queued run.
         try? await Task.sleep(nanoseconds: 50_000_000)
         ticker.invalidate()
@@ -225,11 +214,11 @@ final class ImportScaleTests: XCTestCase {
 
         let firstSidebar = bridgeEvents.first { $0.name.hasPrefix("browserState") }.map { Double($0.at - start) / 1e9 }
         print(String(format: "IMPORT-SCALE %@: wall %.2f s, cpu %.2f s, main cpu %.0f ms, longest main block %.0f ms, peak +%.0f MB, "
-                     + "%d commits, %d bridge events (%d KB), first sidebar event %@",
+                     + "%d bridge events (%d KB), first sidebar event %@",
                      label, Double(end - start) / 1e9, Double(processCPU) / 1e9, Double(mainCPU) / 1e6, Double(longest) / 1e6,
-                     Double(peak.withLock { $0 } - min(baseline, peak.withLock { $0 })) / 1_048_576, commits.count, bridgeEvents.count,
+                     Double(peak.withLock { $0 } - min(baseline, peak.withLock { $0 })) / 1_048_576, bridgeEvents.count,
                      bridgeEvents.map(\.bytes).reduce(0, +) / 1024, firstSidebar.map { String(format: "%.0f ms", $0 * 1000) } ?? "none"))
-        return Run(summary: summary, mainCPU: Double(mainCPU) / 1e9, longestMainBlock: Double(longest) / 1e9, cpu: Double(processCPU) / 1e9, commits: commits.count,
+        return Run(summary: summary, mainCPU: Double(mainCPU) / 1e9, longestMainBlock: Double(longest) / 1e9, cpu: Double(processCPU) / 1e9,
                    bridgeEvents: bridgeEvents.count)
     }
 
@@ -246,9 +235,7 @@ final class ImportScaleTests: XCTestCase {
             apply: { [unowned self] in _ = try window.applyBrowserCommand($0) },
             findProfile: { name in context.profileManager!.profiles.first { $0.name == name }?.id },
             createProfile: { [unowned self] name in
-                let id = try context.profileManager!.createProfile(name: name).id
-                try context.dbManager!.pool(for: id).add(transactionObserver: commits, extent: .observerLifetime)
-                return id
+                try context.profileManager!.createProfile(name: name).id
             },
             findSpace: { name, profileId in spaceManager.spaces(for: profileId).first { $0.name == name }?.id },
             createSpace: { name, icon, color, profileId in
@@ -562,34 +549,28 @@ final class ImportScaleTests: XCTestCase {
         let profile = home.appendingPathComponent("Library/Application Support/Google/Chrome/Default")
         try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
         try JSONSerialization.data(withJSONObject: Self.chromiumBookmarks(bookmarks)).write(to: profile.appendingPathComponent("Bookmarks"))
-        try DatabaseQueue(path: profile.appendingPathComponent("History").path).write { db in
-            try db.execute(sql: """
-                CREATE TABLE urls (id INTEGER PRIMARY KEY AUTOINCREMENT, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0 NOT NULL,
-                    typed_count INTEGER DEFAULT 0 NOT NULL, last_visit_time INTEGER NOT NULL, hidden INTEGER DEFAULT 0 NOT NULL);
-                CREATE INDEX urls_url_index ON urls (url);
-                CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER NOT NULL, visit_time INTEGER NOT NULL, from_visit INTEGER, transition INTEGER);
-                """)
-            let urls = try db.makeStatement(sql: "INSERT INTO urls (url, title, visit_count, last_visit_time, hidden) VALUES (?, ?, ?, ?, ?)")
-            let visits = try db.makeStatement(sql: "INSERT INTO visits (url, visit_time, transition) VALUES (?, ?, 0)")
-            for index in 0..<history {
-                let time: Int64 = 13_300_000_000_000_000 + Int64(index) * 1_000_000
-                try urls.execute(arguments: ["https://h\(index % 5000).example.com/page/\(index)", "Visite \(index)", index % 9 + 1, time, index % 50 == 0 ? 1 : 0])
-                try visits.execute(arguments: [index + 1, time])
-            }
-        }
-        try DatabaseQueue(path: profile.appendingPathComponent("Favicons").path).write { db in
-            try db.execute(sql: """
-                CREATE TABLE icon_mapping (id INTEGER PRIMARY KEY, page_url LONGVARCHAR NOT NULL, icon_id INTEGER);
-                CREATE TABLE favicon_bitmaps (id INTEGER PRIMARY KEY, icon_id INTEGER NOT NULL, last_updated INTEGER DEFAULT 0, image_data BLOB,
-                    width INTEGER DEFAULT 0, height INTEGER DEFAULT 0);
-                """)
-            let png = Data([0x89, 0x50, 0x4E, 0x47] + [UInt8](repeating: 7, count: 600))
-            for index in 0..<(bookmarks / 40) {
-                try db.execute(sql: "INSERT INTO icon_mapping (page_url, icon_id) VALUES (?, ?)", arguments: ["https://b\(index).example.com/", index])
-                try db.execute(sql: "INSERT INTO favicon_bitmaps (icon_id, image_data, width, height) VALUES (?, ?, 32, 32)", arguments: [index, png])
-                try db.execute(sql: "INSERT INTO favicon_bitmaps (icon_id, image_data, width, height) VALUES (?, ?, 16, 16)", arguments: [index, png])
-            }
-        }
+        let urls = try SQLiteFixture(profile.appendingPathComponent("History"))
+        try urls.execute("""
+            CREATE TABLE urls (id INTEGER PRIMARY KEY AUTOINCREMENT, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0 NOT NULL,
+                typed_count INTEGER DEFAULT 0 NOT NULL, last_visit_time INTEGER NOT NULL, hidden INTEGER DEFAULT 0 NOT NULL);
+            CREATE INDEX urls_url_index ON urls (url);
+            CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER NOT NULL, visit_time INTEGER NOT NULL, from_visit INTEGER, transition INTEGER);
+            """)
+        let times = (0..<history).map { 13_300_000_000_000_000 + Int64($0) * 1_000_000 }
+        try urls.insert("INSERT INTO urls (url, title, visit_count, last_visit_time, hidden) VALUES (?, ?, ?, ?, ?)", (0..<history).map { index in
+            ["https://h\(index % 5000).example.com/page/\(index)", "Visite \(index)", index % 9 + 1, times[index], index % 50 == 0 ? 1 : 0]
+        })
+        try urls.insert("INSERT INTO visits (url, visit_time, transition) VALUES (?, ?, 0)", (0..<history).map { [$0 + 1, times[$0]] })
+        let favicons = try SQLiteFixture(profile.appendingPathComponent("Favicons"))
+        try favicons.execute("""
+            CREATE TABLE icon_mapping (id INTEGER PRIMARY KEY, page_url LONGVARCHAR NOT NULL, icon_id INTEGER);
+            CREATE TABLE favicon_bitmaps (id INTEGER PRIMARY KEY, icon_id INTEGER NOT NULL, last_updated INTEGER DEFAULT 0, image_data BLOB,
+                width INTEGER DEFAULT 0, height INTEGER DEFAULT 0);
+            """)
+        let png = Data([0x89, 0x50, 0x4E, 0x47] + [UInt8](repeating: 7, count: 600))
+        try favicons.insert("INSERT INTO icon_mapping (page_url, icon_id) VALUES (?, ?)", (0..<(bookmarks / 40)).map { ["https://b\($0).example.com/", $0] })
+        try favicons.insert("INSERT INTO favicon_bitmaps (icon_id, image_data, width, height) VALUES (?, ?, ?, ?)",
+                            (0..<(bookmarks / 40)).flatMap { icon -> [[Any?]] in [[icon, png, 32, 32], [icon, png, 16, 16]] })
     }
 
     private func writeFirefox(bookmarks: Int, history: Int, cookies: Int) throws {
@@ -597,41 +578,39 @@ final class ImportScaleTests: XCTestCase {
         let profile = support.appendingPathComponent("Profiles/p")
         try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
         try Data("[Profile0]\nName=p\nIsRelative=1\nPath=Profiles/p\n".utf8).write(to: support.appendingPathComponent("profiles.ini"))
-        try DatabaseQueue(path: profile.appendingPathComponent("places.sqlite").path).write { db in
-            try db.execute(sql: """
-                CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0,
-                    last_visit_date INTEGER);
-                CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER DEFAULT NULL, parent INTEGER, position INTEGER,
-                    title LONGVARCHAR, guid TEXT);
-                CREATE INDEX moz_places_lastvisitdateindex ON moz_places (last_visit_date);
-                CREATE INDEX moz_bookmarks_itemindex ON moz_bookmarks (fk, type);
-                CREATE INDEX moz_bookmarks_parentindex ON moz_bookmarks (parent, position);
-                INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, 0, '', 'root________');
-                INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 0, 'toolbar', 'toolbar_____');
-                INSERT INTO moz_bookmarks VALUES (3, 2, NULL, 1, 1, 'menu', 'menu________');
-                """)
-            let place = try db.makeStatement(sql: "INSERT INTO moz_places (id, url, title, visit_count, last_visit_date) VALUES (?, ?, ?, ?, ?)")
-            for index in 0..<history {
-                try place.execute(arguments: [index + 1, "https://f\(index % 5000).example.org/\(index)", "Lieu \(index)", index < bookmarks ? 0 : 1 + index % 5,
-                                              index < bookmarks ? nil : 1_700_000_000_000_000 + Int64(index) * 1_000_000])
-            }
-            let mark = try db.makeStatement(sql: "INSERT INTO moz_bookmarks (id, type, fk, parent, position, title, guid) VALUES (?, ?, ?, ?, ?, ?, ?)")
-            var nextId: Int64 = 10
-            for start in stride(from: 0, to: bookmarks, by: 40) {
-                let folder = nextId
+        let places = try SQLiteFixture(profile.appendingPathComponent("places.sqlite"))
+        try places.execute("""
+            CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0,
+                last_visit_date INTEGER);
+            CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER DEFAULT NULL, parent INTEGER, position INTEGER,
+                title LONGVARCHAR, guid TEXT);
+            CREATE INDEX moz_places_lastvisitdateindex ON moz_places (last_visit_date);
+            CREATE INDEX moz_bookmarks_itemindex ON moz_bookmarks (fk, type);
+            CREATE INDEX moz_bookmarks_parentindex ON moz_bookmarks (parent, position);
+            INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, 0, '', 'root________');
+            INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 0, 'toolbar', 'toolbar_____');
+            INSERT INTO moz_bookmarks VALUES (3, 2, NULL, 1, 1, 'menu', 'menu________');
+            """)
+        try places.insert("INSERT INTO moz_places (id, url, title, visit_count, last_visit_date) VALUES (?, ?, ?, ?, ?)", (0..<history).map { index in
+            [index + 1, "https://f\(index % 5000).example.org/\(index)", "Lieu \(index)", index < bookmarks ? 0 : 1 + index % 5,
+             index < bookmarks ? nil : 1_700_000_000_000_000 + Int64(index) * 1_000_000]
+        })
+        var marks: [[Any?]] = []
+        var nextId: Int64 = 10
+        for start in stride(from: 0, to: bookmarks, by: 40) {
+            let folder = nextId
+            nextId += 1
+            marks.append([folder, 2, nil, start < bookmarks / 10 ? 2 : 3, start / 40, "Dossier \(start)", "g\(folder)"])
+            for index in start..<min(start + 40, bookmarks) {
+                marks.append([nextId, 1, index + 1, folder, index - start, "Marque \(index)", "g\(nextId)"])
                 nextId += 1
-                try mark.execute(arguments: [folder, 2, nil, start < bookmarks / 10 ? 2 : 3, start / 40, "Dossier \(start)", "g\(folder)"])
-                for index in start..<min(start + 40, bookmarks) {
-                    try mark.execute(arguments: [nextId, 1, index + 1, folder, index - start, "Marque \(index)", "g\(nextId)"])
-                    nextId += 1
-                }
             }
         }
-        try DatabaseQueue(path: profile.appendingPathComponent("cookies.sqlite").path).write { db in
-            try db.execute(sql: "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)")
-            let cookie = try db.makeStatement(sql: "INSERT INTO moz_cookies VALUES (?, ?, ?, '/', 4102444800000, 1, 0, 1)")
-            for index in 0..<cookies { try cookie.execute(arguments: [".c\(index % 2000).example.net", "n\(index)", "v\(index)"]) }
-        }
+        try places.insert("INSERT INTO moz_bookmarks (id, type, fk, parent, position, title, guid) VALUES (?, ?, ?, ?, ?, ?, ?)", marks)
+        let cookieFile = try SQLiteFixture(profile.appendingPathComponent("cookies.sqlite"))
+        try cookieFile.execute("CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)")
+        try cookieFile.insert("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', 4102444800000, 1, 0, 1)",
+                              (0..<cookies).map { [".c\($0 % 2000).example.net", "n\($0)", "v\($0)"] })
     }
 
     private func writeSafari(bookmarks: Int, history: Int) throws {
@@ -647,32 +626,18 @@ final class ImportScaleTests: XCTestCase {
         }
         let plist: [String: Any] = ["Children": [list("BookmarksBar", 0..<(bookmarks / 10)), list("BookmarksMenu", (bookmarks / 10)..<bookmarks)]]
         try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0).write(to: safari.appendingPathComponent("Bookmarks.plist"))
-        try DatabaseQueue(path: safari.appendingPathComponent("History.db").path).write { db in
-            try db.execute(sql: """
-                CREATE TABLE history_items (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL UNIQUE, domain_expansion TEXT NULL,
-                    visit_count INTEGER NOT NULL);
-                CREATE TABLE history_visits (id INTEGER PRIMARY KEY AUTOINCREMENT, history_item INTEGER NOT NULL, visit_time REAL NOT NULL, title TEXT NULL);
-                CREATE INDEX history_visits__history_item ON history_visits (history_item);
-                CREATE INDEX history_visits__last_visit ON history_visits (visit_time);
-                """)
-            let items = history / 4
-            let item = try db.makeStatement(sql: "INSERT INTO history_items (id, url, visit_count) VALUES (?, ?, 4)")
-            let visit = try db.makeStatement(sql: "INSERT INTO history_visits (history_item, visit_time, title) VALUES (?, ?, ?)")
-            for index in 0..<items { try item.execute(arguments: [index + 1, "https://sh\(index % 5000).example.com/\(index)"]) }
-            for index in 0..<history {
-                try visit.execute(arguments: [index % items + 1, 700_000_000 + Double(index), "Visite Safari \(index)"])
-            }
-        }
+        let file = try SQLiteFixture(safari.appendingPathComponent("History.db"))
+        try file.execute("""
+            CREATE TABLE history_items (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL UNIQUE, domain_expansion TEXT NULL,
+                visit_count INTEGER NOT NULL);
+            CREATE TABLE history_visits (id INTEGER PRIMARY KEY AUTOINCREMENT, history_item INTEGER NOT NULL, visit_time REAL NOT NULL, title TEXT NULL);
+            CREATE INDEX history_visits__history_item ON history_visits (history_item);
+            CREATE INDEX history_visits__last_visit ON history_visits (visit_time);
+            """)
+        let items = history / 4
+        try file.insert("INSERT INTO history_items (id, url, visit_count) VALUES (?, ?, 4)", (0..<items).map { [$0 + 1, "https://sh\($0 % 5000).example.com/\($0)"] })
+        try file.insert("INSERT INTO history_visits (history_item, visit_time, title) VALUES (?, ?, ?)", (0..<history).map { index in
+            [index % items + 1, 700_000_000 + Double(index), "Visite Safari \(index)"]
+        })
     }
-}
-
-/// Counts committed transactions on every pool it observes.
-private final class CommitCounter: TransactionObserver, @unchecked Sendable {
-    private let commits = OSAllocatedUnfairLock(initialState: 0)
-    var count: Int { commits.withLock { $0 } }
-    func reset() { commits.withLock { $0 = 0 } }
-    func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool { false }
-    func databaseDidChange(with event: DatabaseEvent) {}
-    func databaseDidCommit(_ db: Database) { commits.withLock { $0 += 1 } }
-    func databaseDidRollback(_ db: Database) {}
 }

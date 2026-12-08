@@ -3,10 +3,11 @@
 //! replies the space as it is now, or the whole list for a reorder.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use lilo_store::app::{App, IndexedSpace, Move, Window};
+use lilo_store::settings::Settings;
 use lilo_store::tabs::{Id, SpaceProps};
 use stitch_sdk::json::{self, Value};
 
@@ -16,8 +17,14 @@ use super::{now_ms, number, text, time};
 const COLOR_MODES: [&str; 4] = ["fixed", "time", "page", "wallpaper"];
 const MATERIALS: [&str; 3] = ["solid", "glass", "grain"];
 
+/// The app's state, by `keyed` owner: `profile` (a profile by id), `app` (`lastActiveProfileId`), and each profile's
+/// id (`lastActiveSpaceId`, `lastPersistentSpaceId`, `extension <id>` and `access <id>`).
 #[derive(Debug)]
-pub struct AppCore(Mutex<App>);
+pub struct AppCore {
+    app: Mutex<App>,
+    pub(super) state: Settings,
+    pub(super) dir: PathBuf,
+}
 
 fn error(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
@@ -140,7 +147,11 @@ fn imported_window(value: &Value<'_>) -> io::Result<(u64, Window)> {
 
 impl AppCore {
     pub fn open(dir: &Path) -> io::Result<Self> {
-        Ok(Self(Mutex::new(App::open(dir)?)))
+        Ok(Self {
+            app: Mutex::new(App::open(dir)?),
+            state: Settings::open(dir, "state")?.0,
+            dir: dir.to_owned(),
+        })
     }
 
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed.
@@ -149,7 +160,15 @@ impl AppCore {
         let result = json::parse(message)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
             .and_then(|message| {
-                let mut app = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+                let action = text(&message, "action").unwrap_or_default();
+                if action.starts_with("state.") {
+                    let payload = message.get("payload").unwrap_or(&Value::Null);
+                    return super::keyed::run(&self.state, action, payload, &mut out);
+                }
+                if action == "legacy.moveIn" {
+                    return self.move_in();
+                }
+                let mut app = self.app.lock().unwrap_or_else(PoisonError::into_inner);
                 let result = run(&mut app, &message, &mut out);
                 drop(app);
                 result
