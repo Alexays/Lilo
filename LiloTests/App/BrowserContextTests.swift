@@ -17,14 +17,20 @@ final class BrowserContextTests: XCTestCase {
     }
 
     func testBootstrapOpensTheDatabaseUnderItsDirectoryAndLoadsStores() async throws {
-        let context = BrowserContext(appSupportDirectory: tempDir.path, makeProfileId: { TestProfileIds.next() })
-        try await context.bootstrap()
-
+        weak var closed: BrowserContext?
+        do {
+            let context = BrowserContext(appSupportDirectory: tempDir.path, makeProfileId: { TestProfileIds.next() })
+            try await context.bootstrap()
+            XCTAssertNotNil(context.settingsStore)
+            XCTAssertNotNil(context.profileManager)
+            XCTAssertNotNil(context.spaceManager)
+            XCTAssertNotNil(context.startupSnapshot)
+            closed = context
+        }
+        // The stores write on lilo-core's writer thread; closing them waits for what they handed over.
+        for _ in 0..<20 where closed != nil { await Task.yield() }
+        XCTAssertNil(closed)
         XCTAssertTrue(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent("state.log").path))
-        XCTAssertNotNil(context.settingsStore)
-        XCTAssertNotNil(context.profileManager)
-        XCTAssertNotNil(context.spaceManager)
-        XCTAssertNotNil(context.startupSnapshot)
     }
 
     /// Several windows await the same bootstrap: the database opens once.
@@ -102,9 +108,17 @@ final class BrowserContextTests: XCTestCase {
 
     /// An unreadable profile database from before lilo-core does not stop the launch, and is set aside once.
     func testBootstrapGoesOnPastAnUnreadableProfileDatabase() async throws {
-        let first = BrowserContext(appSupportDirectory: tempDir.path, makeProfileId: { TestProfileIds.next() })
-        try await first.bootstrap()
-        let profileId = try XCTUnwrap(first.profileManager?.defaultProfile?.id)
+        weak var closed: BrowserContext?
+        let profileId: UUID
+        do {
+            let first = BrowserContext(appSupportDirectory: tempDir.path, makeProfileId: { TestProfileIds.next() })
+            try await first.bootstrap()
+            profileId = try XCTUnwrap(first.profileManager?.defaultProfile?.id)
+            closed = first
+        }
+        // Its stores write on lilo-core's writer thread: the next launch reads them once they are closed.
+        for _ in 0..<20 where closed != nil { await Task.yield() }
+        XCTAssertNil(closed)
         let profileDirectory = tempDir.appendingPathComponent("Profiles/\(profileId.uuidString)")
         try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
         let garbage = Data((0..<8192).map { _ in UInt8.random(in: .min ... .max) })
