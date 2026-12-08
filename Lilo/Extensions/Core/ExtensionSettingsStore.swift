@@ -1,18 +1,18 @@
 import Foundation
-import GRDB
 
 /// The settings a profile's extensions control (chrome.proxy, chrome.fontSettings,
 /// chrome.contentSettings) and their instance IDs, kept per extension as Chrome keeps them: they outlive
-/// a relaunch and a disable, and go with an uninstall. Values are JSON objects, arrays, strings or numbers.
+/// a relaunch and a disable, and go with an uninstall, in the profile's lilo-core. Values are JSON objects, arrays,
+/// strings or numbers.
 @MainActor
 final class ExtensionSettingsStore {
-    private let pool: DatabasePool
-    /// extensionId -> key -> value, read once: the table holds a few rows per extension.
+    private let core: LiloCore
+    /// extensionId -> key -> value, read once: the store holds a few per extension.
     private var values: [String: [String: Any]]?
     nonisolated(unsafe) private var unloadObserver: Any?
 
-    init(pool: DatabasePool, profileId: UUID) {
-        self.pool = pool
+    init(core: LiloCore, profileId: UUID) {
+        self.core = core
         unsafe unloadObserver = NotificationCenter.default.addObserver(forName: .extensionDidUnload, object: nil, queue: .main) { [weak self] note in
             guard note.userInfo?["uninstalled"] as? Bool == true, note.userInfo?["profileId"] as? UUID == profileId,
                   let extensionId = note.userInfo?["extensionId"] as? String else { return }
@@ -28,10 +28,10 @@ final class ExtensionSettingsStore {
         if let values { return values }
         var read: [String: [String: Any]] = [:]
         loggingPersistenceError("extensionSettings.load") {
-            for row in try pool.read({ try Row.fetchAll($0, sql: "SELECT extensionId, key, value FROM extensionSettings") }) {
-                let json: String = row["value"]
-                guard let value = try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed) else { continue }
-                read[row["extensionId"], default: [:]][row["key"]] = value
+            let all = try JSONSerialization.jsonObject(with: core.handle("extensionSettings.list")) as? [String: Any] ?? [:]
+            for (name, value) in all {
+                guard let space = name.firstIndex(of: " ") else { continue }
+                read[String(name[..<space]), default: [:]][String(name[name.index(after: space)...])] = value
             }
         }
         values = read
@@ -48,17 +48,9 @@ final class ExtensionSettingsStore {
         all[extensionId, default: [:]][key] = value
         values = all
         loggingPersistenceError("extensionSettings.set") {
-            try pool.write { db in
-                if let value {
-                    let json = String(bytes: try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed), encoding: .utf8)
-                    try db.execute(
-                        sql: "INSERT OR REPLACE INTO extensionSettings (extensionId, key, value) VALUES (?, ?, ?)",
-                        arguments: [extensionId, key, json]
-                    )
-                } else {
-                    try db.execute(sql: "DELETE FROM extensionSettings WHERE extensionId = ? AND key = ?", arguments: [extensionId, key])
-                }
-            }
+            var payload: [String: Any] = ["extensionId": extensionId, "key": key]
+            payload["value"] = try value.flatMap { String(bytes: try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed), encoding: .utf8) }
+            try core.handle("extensionSettings.set", payload)
         }
     }
 
@@ -90,7 +82,7 @@ final class ExtensionSettingsStore {
         guard loaded()[extensionId] != nil else { return }
         values?[extensionId] = nil
         loggingPersistenceError("extensionSettings.removeAll") {
-            try pool.write { try $0.execute(sql: "DELETE FROM extensionSettings WHERE extensionId = ?", arguments: [extensionId]) }
+            try core.handle("extensionSettings.removeAll", ["extensionId": extensionId])
         }
     }
 }

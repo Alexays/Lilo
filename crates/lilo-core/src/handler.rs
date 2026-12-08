@@ -6,6 +6,7 @@
 pub mod app;
 mod bookmarks;
 mod downloads;
+mod extension_settings;
 mod favicons;
 pub mod permissions;
 mod sidebar;
@@ -46,6 +47,7 @@ pub struct Core {
     favicons: Mutex<Favicons>,
     tabs: Mutex<Tabs>,
     permissions: Settings,
+    extension_settings: Settings,
     zoom: RwLock<Zoom>,
     partitions: zoom::Partitions,
     states: Mutex<States>,
@@ -266,6 +268,7 @@ impl Core {
             favicons: Mutex::new(Favicons::open(dir)?),
             tabs: Mutex::new(Tabs::open(dir, now_ms())?),
             permissions: Settings::open(dir, "permissions")?.0,
+            extension_settings: Settings::open(dir, "extension-settings")?.0,
             zoom: RwLock::new(Zoom::open(dir)?),
             partitions: zoom::Partitions::default(),
             states: Mutex::new(States::open(dir)),
@@ -361,6 +364,8 @@ impl Core {
                     let result = downloads::run(&mut lists, action, payload, &mut out);
                     drop(lists);
                     result
+                } else if action.starts_with("extensionSettings.") {
+                    extension_settings::run(&self.extension_settings, action, payload, &mut out)
                 } else if action.starts_with("permissions.") {
                     permissions::run(&self.permissions, action, payload, &mut out)
                 } else if action.starts_with("favicons.") {

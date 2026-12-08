@@ -163,6 +163,9 @@ struct ClosedEntry {
         do { try moveInDownloads(legacy) } catch {
             coreLogger.error("downloads move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
+        do { try moveInExtensionSettings(legacy) } catch {
+            coreLogger.error("extension settings move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Runs once the last scheduled write is done: each holds the store.
@@ -873,6 +876,18 @@ struct ClosedEntry {
     /// Moves the page states of a profile database from before lilo-core in, space by space, then drops their table; an
     /// empty one stays untouched. lilo-core fills only a space never written, so after a failed drop the next launch's
     /// move adds nothing and drops the table again.
+    private func moveInExtensionSettings(_ legacy: DatabasePool) throws {
+        let settings = try legacy.read { db -> [[String: Any]] in
+            guard try db.tableExists("extensionSettings") else { return [] }
+            return try Row.fetchAll(db, sql: "SELECT extensionId, key, value FROM extensionSettings").map { row in
+                ["extensionId": row["extensionId"] as String? ?? "", "key": row["key"] as String? ?? "", "value": row["value"] as String? ?? ""]
+            }
+        }
+        guard !settings.isEmpty else { return }
+        try handle("extensionSettings.import", ["settings": settings])
+        try legacy.write { db in try db.execute(sql: "DROP TABLE extensionSettings") }
+    }
+
     private func moveInDownloads(_ legacy: DatabasePool) throws {
         let items = try legacy.read { db -> [[String: Any]] in
             guard try db.tableExists("downloads") else { return [] }

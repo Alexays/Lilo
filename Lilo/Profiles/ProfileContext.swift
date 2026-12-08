@@ -21,7 +21,7 @@ extension Notification.Name {
 final class ProfileContext {
     let profileId: UUID
     let pool: DatabasePool
-    /// The profile's history, bookmarks, favicons, tabs, site permissions, zoom levels, page states and downloads.
+    /// The profile's history, bookmarks, favicons, tabs, site permissions, zoom levels, page states, downloads and extension settings.
     let history: LiloCore
     /// Takes each sidebar patch of this profile's tabs, `{"event":"browserStatePatch",...}`, for the window numbered.
     var onSidebarPatch: ((_ window: Int, _ patch: Data) -> Void)?
@@ -51,7 +51,7 @@ final class ProfileContext {
         )
         bookmarkSpotlight = BookmarkSpotlightIndexer(core: history, profileId: profileId)
         downloads = DownloadStore(core: history, profileId: profileId)
-        extensionSettings = ExtensionSettingsStore(pool: pool, profileId: profileId)
+        extensionSettings = ExtensionSettingsStore(core: history, profileId: profileId)
         extensions = ProfileExtensionRegistry(
             profileId: profileId,
             extensionStorage: ExtensionStorage(profileId: profileId, dbPool: dbManager.globalPool, profilePool: pool),

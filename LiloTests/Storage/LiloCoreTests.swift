@@ -358,6 +358,38 @@ final class LiloCoreTests: XCTestCase {
         XCTAssertEqual(item.id, 10, "ids go on from the moved rows")
     }
 
+    @MainActor
+    func testTheMoveDropsTheDatabaseExtensionSettingsOnceTheStoreHoldsThem() throws {
+        let legacy = try TemporaryProfileDatabase()
+        addTeardownBlock { legacy.tearDown() }
+        var moved: LiloCore? = try legacy.history()
+        moved = nil
+        XCTAssertTrue(try legacy.pool.read { try $0.tableExists("extensionSettings") }, "empty tables stay untouched")
+        try legacy.pool.write { db in
+            try db.execute(sql: """
+                INSERT INTO extensionSettings (extensionId, key, value)
+                VALUES ('abc', 'proxy', '{"mode":"direct"}'), ('abc', 'instanceID', '"id"'), ('def', 'proxy', '{"mode":"system"}')
+                """)
+        }
+
+        moved = try legacy.history()
+        var settings: ExtensionSettingsStore? = try ExtensionSettingsStore(core: XCTUnwrap(moved), profileId: UUID())
+        XCTAssertEqual(settings?.value("proxy", extensionId: "abc") as? [String: String], ["mode": "direct"])
+        XCTAssertEqual(settings?.value("instanceID", extensionId: "abc") as? String, "id")
+        XCTAssertEqual(settings?.controller(of: "proxy", among: ["def", "abc"]), "abc")
+        XCTAssertFalse(try legacy.pool.read { try $0.tableExists("extensionSettings") })
+        settings?.set("instanceID", extensionId: "abc", to: nil)
+        settings?.set("contentSettings.javascript", extensionId: "def", to: [["setting": "block"]])
+        settings = nil
+        moved = nil
+
+        moved = try legacy.history()
+        settings = try ExtensionSettingsStore(core: XCTUnwrap(moved), profileId: UUID())
+        XCTAssertNil(settings?.value("instanceID", extensionId: "abc"), "a value removed stays removed")
+        XCTAssertEqual(settings?.value("contentSettings.javascript", extensionId: "def") as? [[String: String]], [["setting": "block"]])
+        XCTAssertEqual(settings?.keys(withPrefix: "proxy"), ["proxy"])
+    }
+
     /// Settings revokes a decision by the id it lists, and tells which origin lost which permission.
     @MainActor
     func testSettingsTellWhichOriginLostWhichPermission() async throws {
