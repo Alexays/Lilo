@@ -550,6 +550,28 @@ test("tabUpdated keeps an optimistic activation", async () => {
 	assert.equal(getSpaceSidebar(sidebarSpaceId).view.tabsById.get("t1")?.progress, 0.5);
 });
 
+test("a patch activating a closed bookmark it reopens makes it the active tab", async () => {
+	const { applySidebarTabInitialState, getSpaceSidebar, receive } = await makeSidebarEnv();
+
+	applySidebarTabInitialState(sidebarInitialState(
+		[tab("t1", sidebarSpaceId), tab("bookmark", sidebarSpaceId, { isBookmarked: true, isClosed: true })],
+		"t1",
+	));
+	flushSync();
+
+	// As the core writes it: the activation first, then the reopened tab's fields.
+	receive?.({
+		event: "browserStatePatch",
+		operations: [
+			{ kind: "sidebarChanged", spaceId: sidebarSpaceId, activeTabId: "bookmark" },
+			{ kind: "tabUpdated", spaceId: sidebarSpaceId, tab: { id: "bookmark", spaceId: sidebarSpaceId, isClosed: false } },
+		],
+	});
+	flushSync();
+
+	assert.equal(getSpaceSidebar(sidebarSpaceId).activeTabId, "bookmark");
+});
+
 test("tabUpdated that changes nothing keeps the space record", async () => {
 	const { applySidebarTabInitialState, getSpaceSidebar, receive } = await makeSidebarEnv();
 

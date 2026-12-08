@@ -428,19 +428,13 @@ function applyBrowserStatePatch(data: BridgeBrowserStatePatchPayload): void {
 		lastStateSeq = stateSeq;
 	}
 
+	// The host's activeTabId names the tab as the whole patch leaves it, a closed bookmark it reopens included: the
+	// tabs' fields land before it is resolved. The host sends no fields for a tab the patch upserts.
+	const operations = data.operations || [];
 	const pending: PendingTabUpdates = new Map();
-	for (const operation of data.operations || []) {
-		switch (operation.kind) {
-			case "tabUpdated":
-				applyTabUpdated(operation, pending);
-				break;
-			case "sidebarChanged":
-				flushTabUpdates(pending);
-				applySidebarChanged(operation);
-				break;
-		}
-	}
+	for (const operation of operations) if (operation.kind === "tabUpdated") applyTabUpdated(operation, pending);
 	flushTabUpdates(pending);
+	for (const operation of operations) if (operation.kind === "sidebarChanged") applySidebarChanged(operation);
 }
 
 function applyUpserts<T>(
