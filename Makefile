@@ -70,13 +70,16 @@ STITCH_DEPLOYMENT_TARGET := $(shell sed -n 's/^ *macOS: "\(.*\)"$$/\1/p' project
 # Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
 export STITCH_COMMIT
 STITCH_STAMP := Vendor/.stitch-commit
-# Lilo's Rust and the engine (make core-build), linked into the app. Every worktree shares the target directory of a
-# STITCH_COMMIT: set CORE_TARGET_DIR in the environment to move it.
+# Lilo's Rust and the engine (make core-build), linked into the app. Each worktree has its own target directory per
+# STITCH_COMMIT, as two trees' builds would overwrite each other's library: set CORE_TARGET_DIR in the environment to
+# move it.
 CORE_LIB := Vendor/LiloCore.xcframework/Info.plist
 # Its cargo profile: embed's fat LTO for what ships and is measured, dev-link's thin one for test-build.
 CORE_PROFILE ?= embed
 CORE_PROFILE_STAMP := build/lilo-core/profile-$(CORE_PROFILE)-$(subst $() ,-,$(STITCH_ARCHS))
-CORE_TARGET_DIR ?= $(HOME)/Library/Caches/lilo/target-lilo-core-$(shell printf %.9s $(STITCH_COMMIT))
+ifndef CORE_TARGET_DIR
+CORE_TARGET_DIR := $(HOME)/Library/Caches/lilo/target-lilo-core-$(shell printf %.9s $(STITCH_COMMIT))-$(shell printf %s '$(CURDIR)' | shasum | cut -c1-8)
+endif
 CORE_SOURCES := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml $(wildcard .cargo/config.local.toml) $(shell /usr/bin/find crates -type f -not -path '*/examples/*' -not -path '*/tests/*')
 DMGBUILD_DIR := build/dmgbuild
 # The Bitwarden-compatible server ext-e2e-passwords signs into. It publishes no macOS binary: built from this source
@@ -702,10 +705,11 @@ $(CORE_PROFILE_STAMP):
 $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 	@$(CORE_STITCH); \
 	pinned=" $$(git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r tree; do \
-		sed -n 's/^STITCH_COMMIT := \(.\{9\}\).*/\1/p' "$$tree/Makefile" 2>/dev/null; done | tr '\n' ' ')"; \
+		pin=$$(sed -n 's/^STITCH_COMMIT := \(.\{9\}\).*/\1/p' "$$tree/Makefile" 2>/dev/null); \
+		[ -z "$$pin" ] || echo "$$pin $$pin-$$(printf %s "$$tree" | shasum | cut -c1-8)"; done | tr '\n' ' ')"; \
 	for dir in '$(dir $(CORE_TARGET_DIR))'target-lilo-core-*; do \
-		[ -d "$$dir" ] || continue; case "$$pinned" in *" $${dir##*-} "*) continue;; esac; \
-		echo "make core-build: removing $$dir: no worktree pins Stitch $${dir##*-} any more." >&2; /bin/rm -rf "$$dir"; \
+		key=$${dir##*/target-lilo-core-}; [ -d "$$dir" ] || continue; case "$$pinned" in *" $$key "*) continue;; esac; \
+		echo "make core-build: removing $$dir: no worktree builds Stitch $$key any more." >&2; /bin/rm -rf "$$dir"; \
 	done; \
 	for arch in $(STITCH_ARCHS); do \
 		($(STITCH_ENV); cargo rustc -p lilo-core --profile $(CORE_PROFILE) --locked $(CORE_CONFIG) --crate-type staticlib --target $$arch-apple-darwin); \
