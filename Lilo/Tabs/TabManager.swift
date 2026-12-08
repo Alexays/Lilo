@@ -235,13 +235,14 @@ final class TabManager {
     // MARK: - Lifecycle
 
     /// `nativeConfiguration` is a popup's, from WebKit, which loads it; otherwise `loadPreparedTab`
-    /// loads `url` once the tab is attached.
+    /// loads `url` once the tab is attached. `onWebKit` keeps the page on WebKit, as its opener's engine.
     func prepareTabRuntime(
         url: URL? = nil,
         isPinned: Bool = false,
-        nativeConfiguration: WKWebViewConfiguration? = nil
+        nativeConfiguration: WKWebViewConfiguration? = nil,
+        onWebKit: Bool = false
     ) -> Tab {
-        if nativeConfiguration == nil, stitchTabs.isEnabled, url?.scheme?.lowercased() != "chrome-extension", !stitchTabs.prefersWebKit(url) {
+        if nativeConfiguration == nil, !onWebKit, stitchTabs.isEnabled, url?.scheme?.lowercased() != "chrome-extension", !stitchTabs.prefersWebKit(url) {
             // The page loads in `loadPreparedTab`, once the tab is in the tree.
             var tab = Tab(url: url, title: Tab.fallbackTitle(for: url), isPinned: isPinned, spaceId: currentSpaceId)
             if url != nil { tab.isLoading = true }

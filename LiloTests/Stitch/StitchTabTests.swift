@@ -208,6 +208,17 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNotNil(window.tabManager.engineTab(for: tab.id))
     }
 
+    /// A tab an extension's WebKit side opens stays where that side can message and script it, page after page.
+    func testATabOpenedOnWebKitStaysThereWithStitchTabsOn() async throws {
+        let window = try makeWindow(stitch: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/"), onWebKit: true))
+        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id))
+        XCTAssertNotNil(window.tabManager.engineTab(for: tab.id))
+        window.tabManager.load(url("/b"), inTab: tab.id)
+        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id), "its next page stays on WebKit")
+        XCTAssertFalse(window.tabManager.stitchTabs.runsOnStitch(tab.id))
+    }
+
     func testAStitchTabLoadsNavigatesOpensPopupsAsTabsAndCloses() async throws {
         let window = try makeWindow(stitch: true)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))

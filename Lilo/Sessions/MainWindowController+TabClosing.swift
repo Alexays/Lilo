@@ -32,6 +32,7 @@ extension MainWindowController {
 
     /// `opener` is the tab extensions see as the new tab's `openerTabId`; `interactionState` gives it `url` with its history.
     /// A `spaceId` no window shows gets the tab unloaded and inactive, for the window that shows it later to load.
+    /// `onWebKit` keeps the tab on WebKit for as long as Lilo runs: a tab opened by what runs there, which must reach it.
     @discardableResult
     func createTabStateFirst(
         url: URL?,
@@ -43,13 +44,15 @@ extension MainWindowController {
         interactionState: Any? = nil,
         sidebarParentFolderId: UUID? = nil,
         sidebarSection: TabTreeItem.Section? = nil,
-        sidebarIndex: Int? = nil
+        sidebarIndex: Int? = nil,
+        onWebKit: Bool = false
     ) -> Tab? {
         guard let spaceId = spaceId ?? tabManager.currentSpaceId else { return nil }
         let isShown = spaceId == tabManager.currentSpaceId
         let tab = !isShown ? Tab(url: url, title: Tab.fallbackTitle(for: url), spaceId: spaceId)
             : adoptedEngine.map(tabManager.prepareTabRuntime(adopting:))
-            ?? tabManager.prepareTabRuntime(url: url, nativeConfiguration: nativeConfiguration)
+            ?? tabManager.prepareTabRuntime(url: url, nativeConfiguration: nativeConfiguration, onWebKit: onWebKit)
+        if onWebKit { tabManager.stitchTabs.moveToWebKit(tab.id) }
 
         do {
             try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: activate && isShown))
