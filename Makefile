@@ -135,7 +135,7 @@ TEST_WORKERS = $(shell sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl
 .PHONY: help site-release-import validate validate-ui swiftlint project-sync ui-build ui-watch ui-dev ui-lint ui-test e2e e2e-energy \
 	swift-test swift-test-slow blocker-coverage blocker-bench script-bench speedometer-bench page-bench preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
 	chrome-contracts chrome-smoke public-suffix-list app install install-debug xcode-build xcode-build-release \
-	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source devtools-frontend stitch-zip stitch-clean profile-open-bench tab-switch-bench space-swipe-bench bootstrap bootstrap-test ui-preview check-commits startup-bench browser-gate browser-gate-accept browser-gate-test ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test check-summary-test agent-app agent-app-stop agent-app-restart agent-call agent-eval agent-eval-test \
+	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source devtools-frontend stitch-zip stitch-clean profile-open-bench tab-switch-bench space-swipe-bench bootstrap bootstrap-test ui-preview check-commits startup-bench browser-gate browser-gate-test ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test check-summary-test agent-app agent-app-stop agent-app-restart agent-call agent-eval agent-eval-test \
 	logs logs-stream site-dev site-dev-stop site-preview site-native-preview site-generate site-check site-fix site-test site-e2e site-release-capture site-capture-server site-capture-deps site-lock site-audit site-add-svelte site-playground-deps site-demo-icons site-deploy site-deploy-check emoji-data password-manager-icons \
 	docs-dev docs-build docs-check docs-test docs-preview docs-deploy-check docs-deploy docs-translate docs-eval docs-lock \
 	hooks-install hooks-test lint-commit-message lint-commits \
@@ -890,7 +890,7 @@ perf-compare:
 perf-summary-test:
 	@python3 scripts/perf_summary_test.py -q
 
-## Gate the browser's speed and memory against BASE (default main) and scripts/browser_gate.tsv: startup, idle, tab switch, background pages, base and head in turn, at any machine load (about 20 min, screen unlocked; RUNS=5 PAIRS=3; BASE builds in build/browser-gate/base)
+## Gate the browser's speed and memory against BASE (default main) within scripts/browser_gate.tsv's limits: startup, idle, tab switch, background pages, base and head in turn, at any machine load (about 20 min, screen unlocked; RUNS=5 PAIRS=3; BASE builds in build/browser-gate/base)
 browser-gate: test-build
 	@base='$(abspath build/browser-gate/base)'; run='$(abspath build/browser-gate/run)'; \
 	[ -d "$$base" ] || git worktree add --quiet --detach "$$base" '$(or $(BASE),main)'; \
@@ -904,10 +904,6 @@ browser-gate: test-build
 		$(MAKE) -C "$$base" --no-print-directory tab-switch-bench OUT="$$run/tab-switch.base.$$i.txt" >/dev/null \
 		&& $(MAKE) --no-print-directory tab-switch-bench OUT="$$run/tab-switch.head.$$i.txt" >/dev/null || exit 1; \
 	done && python3 scripts/browser_gate.py check "$$run" scripts/browser_gate.tsv
-
-## Lower the gate's baseline to the counts the last make browser-gate run beat
-browser-gate-accept:
-	@python3 scripts/browser_gate.py accept build/browser-gate/run scripts/browser_gate.tsv
 
 browser-gate-test:
 	@python3 scripts/browser_gate_test.py -q
