@@ -441,7 +441,7 @@ extension MainWindowController {
         let defaultZoom = context.settingsStore?.defaultZoom ?? 1
         view.setZoom(abs(zoom - defaultZoom) < 0.01 ? nil : zoom)
         let isPrivate = tabManager.tab(for: view.id)?.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate != false
-        if !isPrivate, let host = view.url?.host { profileContext?.zoom.setZoom(zoom, forHost: host, default: defaultZoom) }
+        if !isPrivate, let host = view.url?.host { profileContext?.history.setZoom(zoom, forHost: host, default: defaultZoom) }
         bridgeRouter.send(event: "zoomChanged", data: ["level": zoom])
     }
 
@@ -454,7 +454,8 @@ extension MainWindowController {
         default: engine.setPageZoom(zoom)
         }
         if engine.zoomSettings.scope == "per-origin", let host = engine.currentURL?.host {
-            profileContext?.zoom.setZoom(zoom, forHost: host, default: context.settingsStore?.defaultZoom ?? 1, of: engine)
+            profileContext?.history.setZoom(zoom, forHost: host, default: context.settingsStore?.defaultZoom ?? 1,
+                                            partition: privateSpaceId(of: engine)?.uuidString)
         }
         bridgeRouter.send(event: "zoomChanged", data: ["level": zoom])
         if let adapter = tabManager.tabAdapter(for: engine.id), let registry = tabManager.extensionRegistry, registry.hasLoadedExtensions {

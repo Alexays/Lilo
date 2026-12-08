@@ -26,7 +26,7 @@ final class SettingsBrowsingDataTests: XCTestCase {
         let router = BridgeRouter()
         let recorder = BridgeEventRecorder(router)
         let handler = SettingsBridgeHandler(
-            settingsStore: settingsStore, zoomStoreProvider: { nil }, historyStoreProvider: { history }, extensionRegistryProvider: { nil },
+            settingsStore: settingsStore, historyStoreProvider: { history }, extensionRegistryProvider: { nil },
             dataStoreProvider: { dataStore }, context: nil, bridgeRouter: router
         )
         func send(_ action: String, _ payload: [String: Any] = [:]) async throws {

@@ -809,7 +809,7 @@ extension BrowserContext {
         )
         if space.isPrivate {
             profileManager?.releaseEphemeralDataStore(for: space.id)
-            profileContexts.existingContext(for: space.profileId)?.history.dropFavicons(partition: space.id.uuidString)
+            profileContexts.existingContext(for: space.profileId)?.history.dropPartition(space.id.uuidString)
             downloadManager.forgetPrivateDownloads(inSpace: space.id)
             privateSitePermissions[space.id] = nil
         } else {

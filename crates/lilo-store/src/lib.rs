@@ -7,5 +7,6 @@ pub mod history;
 mod log;
 pub mod settings;
 pub mod tabs;
+pub mod zoom;
 
 pub use log::{Listening, listen};

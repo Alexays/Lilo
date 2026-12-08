@@ -314,7 +314,7 @@ final class LiloCoreTests: XCTestCase {
         addTeardownBlock { profile.tearDown() }
         let core = try profile.history()
         let handler = SettingsBridgeHandler(
-            settingsStore: settingsStore, zoomStoreProvider: { nil }, historyStoreProvider: { core }, extensionRegistryProvider: { nil },
+            settingsStore: settingsStore, historyStoreProvider: { core }, extensionRegistryProvider: { nil },
             dataStoreProvider: { nil }, context: nil, bridgeRouter: BridgeRouter()
         )
         var revoked: [String] = []

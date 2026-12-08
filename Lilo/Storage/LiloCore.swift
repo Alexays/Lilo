@@ -93,7 +93,7 @@ struct ClosedEntry {
     var page: Tab? { tabs.count == 1 && tabs[0].kind == .web && !tabs[0].isPinned && !tabs[0].isBookmarked ? tabs[0] : nil }
 }
 
-/// A profile's history, bookmarks, favicons, tabs and site permissions, kept by lilo-core in its directory. Every call is
+/// A profile's history, bookmarks, favicons, tabs, site permissions and zoom levels, kept by lilo-core in its directory. Every call is
 /// one `{"action","payload"}` JSON message, run on the caller's thread; visits are queued, so recording one never waits
 /// for a deletion's rebuild.
 @safe final class LiloCore: @unchecked Sendable {
@@ -150,6 +150,9 @@ struct ClosedEntry {
         }
         do { try moveInPermissions(legacy) } catch {
             coreLogger.error("site permissions move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+        }
+        do { try moveInZoom(legacy) } catch {
+            coreLogger.error("zoom move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -660,12 +663,12 @@ struct ClosedEntry {
         }
     }
 
-    /// Forgets which icons `window` holds: it closed, or its chrome reloaded.
-    /// Frees a private space's icons: it closed.
-    func dropFavicons(partition: String) {
-        _ = try? handle("favicons.dropPartition", ["partition": partition])
+    /// Frees a private space's icons and zoom levels: it closed.
+    func dropPartition(_ partition: String) {
+        _ = try? handle("dropPartition", ["partition": partition])
     }
 
+    /// Forgets which icons `window` holds: it closed, or its chrome reloaded.
     func forgetFavicons(window: Int) {
         _ = try? handle("favicons.forget", window: window)
     }
@@ -731,6 +734,54 @@ struct ClosedEntry {
         guard !permissions.isEmpty else { return }
         try handle("permissions.import", ["permissions": permissions])
         try legacy.write { db in try db.execute(sql: "DROP TABLE sitePermissions") }
+    }
+
+    // MARK: - Zoom
+
+    /// The zoom kept for `host`, from memory: the private space's of `partition` over the profile's; nil for none.
+    func zoom(forHost host: String, partition: String? = nil) -> Double? {
+        var host = host, partition = partition ?? ""
+        let level = unsafe host.withUTF8 { host in
+            unsafe partition.withUTF8 { partition in
+                unsafe lilo_core_zoom(core, host.baseAddress, host.count, partition.baseAddress, partition.count)
+            }
+        }
+        return level.isNaN ? nil : level
+    }
+
+    /// Keeps `zoom` for `host`: any level in the private space of `partition`, none at `defaultZoom` in the profile.
+    func setZoom(_ zoom: Double, forHost host: String, default defaultZoom: Double, partition: String? = nil) {
+        var payload: [String: Any] = ["host": host, "zoom": zoom, "default": defaultZoom]
+        payload["partition"] = partition
+        do { try handle("zoom.set", payload) } catch {
+            coreLogger.error("zoom write failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Resets the profile's zoom for `host` to the default.
+    func removeZoom(forHost host: String) {
+        _ = try? handle("zoom.remove", ["host": host])
+    }
+
+    /// Every host the profile keeps a zoom for.
+    func zoomLevels() -> [String: Double] {
+        (try? JSONDecoder().decode([String: Double].self, from: handle("zoom.list"))) ?? [:]
+    }
+
+    /// Moves the zoom levels of a profile database from before lilo-core in, then drops their table; an empty one stays
+    /// untouched. lilo-core fills only a store never written, so after a failed drop the next launch's move adds nothing
+    /// and drops the table again.
+    private func moveInZoom(_ legacy: DatabasePool) throws {
+        let levels = try legacy.read { db -> [[String: Any]] in
+            guard try db.tableExists("zoomLevels") else { return [] }
+            return try Row.fetchAll(db, sql: "SELECT host, zoom FROM zoomLevels").compactMap { row in
+                guard let host = row["host"] as String?, let zoom = row["zoom"] as Double? else { return nil }
+                return ["host": host, "zoom": zoom]
+            }
+        }
+        guard !levels.isEmpty else { return }
+        try handle("zoom.import", ["levels": levels])
+        try legacy.write { db in try db.execute(sql: "DROP TABLE zoomLevels") }
     }
 
     // MARK: - Reads

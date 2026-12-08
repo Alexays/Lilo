@@ -9,10 +9,11 @@ mod favicons;
 pub mod permissions;
 mod sidebar;
 pub mod tabs;
+pub mod zoom;
 
 use std::io::{self, Write as _};
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lilo_store::bookmarks::Bookmarks;
@@ -22,6 +23,7 @@ use lilo_store::history::{
 };
 use lilo_store::settings::Settings;
 use lilo_store::tabs::Tabs;
+use lilo_store::zoom::Zoom;
 use lilo_store::{Listening, listen};
 use stitch_sdk::json::{self, Value};
 
@@ -40,6 +42,8 @@ pub struct Core {
     favicons: Mutex<Favicons>,
     tabs: Mutex<Tabs>,
     permissions: Settings,
+    zoom: RwLock<Zoom>,
+    partitions: zoom::Partitions,
     changed: Arc<Changed>,
     _saved: Listening,
 }
@@ -256,6 +260,8 @@ impl Core {
             favicons: Mutex::new(Favicons::open(dir)?),
             tabs: Mutex::new(Tabs::open(dir, now_ms())?),
             permissions: Settings::open(dir, "permissions")?.0,
+            zoom: RwLock::new(Zoom::open(dir)?),
+            partitions: zoom::Partitions::default(),
             changed,
             _saved: saved,
         })
@@ -264,6 +270,11 @@ impl Core {
     /// The user's decision on `kind` for `origin`, from memory: see `permissions::decision`.
     pub fn permission(&self, origin: &str, kind: &str) -> Option<bool> {
         permissions::decision(&self.permissions, origin, kind)
+    }
+
+    /// The zoom kept for `host`, a private space's over the profile's, from memory: see `zoom::level`.
+    pub fn zoom(&self, host: &str, partition: Option<&str>) -> Option<f64> {
+        zoom::level(&self.zoom, &self.partitions, host, partition)
     }
 
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed. A `window` beside
@@ -291,6 +302,17 @@ impl Core {
                     drop(favicons);
                     drop(tabs);
                     result
+                } else if action.starts_with("zoom.") {
+                    zoom::run(&self.zoom, &self.partitions, action, payload, &mut out)
+                } else if action == "dropPartition" {
+                    // A private space closed: its icons and levels go.
+                    let partition = text(payload, "partition").unwrap_or_default();
+                    zoom::drop_partition(&self.partitions, partition);
+                    self.favicons
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .drop_partition(partition);
+                    Ok(())
                 } else if action.starts_with("permissions.") {
                     permissions::run(&self.permissions, action, payload, &mut out)
                 } else if action.starts_with("favicons.") {
@@ -675,10 +697,7 @@ mod tests {
         assert_eq!(call(&core, "favicons.put", private), "");
         let get_private = r#"{"urls":["https://example.org/"],"partition":"space"}"#;
         assert_ne!(call(&core, "favicons.get", get_private), "{}");
-        assert_eq!(
-            call(&core, "favicons.dropPartition", r#"{"partition":"space"}"#),
-            ""
-        );
+        assert_eq!(call(&core, "dropPartition", r#"{"partition":"space"}"#), "");
         assert_eq!(
             call(&core, "favicons.get", get_private),
             "{}",

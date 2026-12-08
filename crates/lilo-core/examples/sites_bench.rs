@@ -1,7 +1,7 @@
-//! `sites_bench <dir>` keeps 1,200 site permissions (300 origins, four types each) through the app's entry point, then
-//! reports the median time of a permission lookup over 15 runs of 100,000 (an allowed type, an undecided origin, and
-//! camera with microphone, in turn), with the memory they add to a process that opens them. The data and the lookups match the Swift
-//! store's bench.
+//! `sites_bench <dir>` keeps 1,200 site permissions (300 origins, four types each) and 250 zoom levels (of 500 hosts)
+//! through the app's entry point, then reports the median time of a lookup over 15 runs of 100,000, with the memory each
+//! store adds to a process that opens it. Permissions are asked for an allowed type, an undecided origin, and camera with
+//! microphone, in turn; zoom for each host. The data and the lookups match the Swift stores' bench.
 #![allow(
     unsafe_code,
     reason = "reads the process usage, as the Swift bench does"
@@ -18,10 +18,13 @@ const LOOKUPS: u32 = 100_000;
 
 unsafe extern "C" {
     fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
+    fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
 }
 
-/// `ri_phys_footprint` of `rusage_info_v4`, in KB.
+/// `ri_phys_footprint` of `rusage_info_v4`, in KB, once the allocator gave back its free pages.
 fn footprint_kb() -> u64 {
+    // SAFETY: a plain call, for every zone.
+    unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
     let mut info = [0u64; 64];
     let pid = i32::try_from(std::process::id()).unwrap_or(0);
     // SAFETY: the buffer is larger than `rusage_info_v4`.
@@ -67,11 +70,14 @@ fn main() -> io::Result<()> {
         return writeln!(io::stdout().lock(), "{added}");
     }
     let _ = std::fs::remove_dir_all(dir);
-    std::fs::create_dir_all(dir.join("empty"))?;
+    let (empty, permissions, zoom) = (dir.join("empty"), dir.join("permissions"), dir.join("zoom"));
+    for dir in [&empty, &permissions, &zoom] {
+        std::fs::create_dir_all(dir)?;
+    }
     let origins: Vec<String> = (0..300)
         .map(|at| format!("https://site{at}.example.com"))
         .collect();
-    let core = Core::open(dir, |_| {})?;
+    let core = Core::open(&permissions, |_| {})?;
     for (at, origin) in origins.iter().enumerate() {
         for kind in ["camera", "microphone", "location", "notifications"] {
             let allow = at % 3 != 0;
@@ -84,8 +90,21 @@ fn main() -> io::Result<()> {
         }
     }
     drop(core);
-    let added = opened(dir)?.saturating_sub(opened(&dir.join("empty"))?);
-    let core = Core::open(dir, |_| {})?;
+    let hosts: Vec<String> = (0..500).map(|at| format!("site{at}.example.com")).collect();
+    let core = Core::open(&zoom, |_| {})?;
+    for (at, host) in hosts.iter().enumerate().filter(|(at, _)| at % 2 == 0) {
+        let level = 1.1 + f64::from(u32::try_from(at % 5).unwrap_or(0)) / 10.0;
+        core.handle(
+            format!(r#"{{"action":"zoom.set","payload":{{"host":"{host}","zoom":{level},"default":1}}}}"#)
+                .as_bytes(),
+        );
+    }
+    drop(core);
+    let base = opened(&empty)?;
+    let permissions_kb = opened(&permissions)?.saturating_sub(base);
+    let zoom_kb = opened(&zoom)?.saturating_sub(base);
+
+    let core = Core::open(&permissions, |_| {})?;
     let asked = ["camera", "location", "camera and microphone"];
     let permission = median_ns(|at| {
         let origin = &origins[(at as usize * 7) % origins.len()];
@@ -93,8 +112,14 @@ fn main() -> io::Result<()> {
         let origin = if at % 3 == 1 { undecided } else { origin };
         black_box(core.permission(black_box(origin), asked[at as usize % 3]));
     });
+    drop(core);
+    let core = Core::open(&zoom, |_| {})?;
+    let zoomed = median_ns(|at| {
+        let host = &hosts[(at as usize * 7) % hosts.len()];
+        black_box(core.zoom(black_box(host), None).unwrap_or(1.0));
+    });
     writeln!(
         io::stdout().lock(),
-        "permission {permission:.0} ns (+{added} KB)"
+        "permission {permission:.0} ns (+{permissions_kb} KB), zoom {zoomed:.0} ns (+{zoom_kb} KB)"
     )
 }

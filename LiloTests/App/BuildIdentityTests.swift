@@ -66,7 +66,7 @@ final class BuildIdentityTests: XCTestCase {
         let settingsStore = database.settingsStore()
         defer { withExtendedLifetime(settingsStore) {} }
         let handler = SettingsBridgeHandler(
-            settingsStore: settingsStore, zoomStoreProvider: { nil }, historyStoreProvider: { nil }, extensionRegistryProvider: { nil },
+            settingsStore: settingsStore, historyStoreProvider: { nil }, extensionRegistryProvider: { nil },
             dataStoreProvider: { nil }, context: nil, bridgeRouter: BridgeRouter()
         )
         func send(_ action: String) async throws {

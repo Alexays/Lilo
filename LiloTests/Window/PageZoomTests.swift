@@ -22,8 +22,8 @@ final class PageZoomTests: XCTestCase {
         super.tearDown()
     }
 
-    private var zoomStore: ZoomStore {
-        get throws { try browserContext.context.profileContexts.context(for: profileId).zoom }
+    private var zoomLevels: [String: Double] {
+        get throws { try browserContext.context.profileContexts.context(for: profileId).history.zoomLevels() }
     }
 
     private func makeWindow(isPrivate: Bool = false) throws -> MainWindowController {
@@ -68,7 +68,7 @@ final class PageZoomTests: XCTestCase {
         window.zoomInCurrentPage(nil)
 
         XCTAssertEqual(engine.pageZoom, 1.1, accuracy: 0.001)
-        XCTAssertTrue(try zoomStore.allZoomLevels.isEmpty)
+        XCTAssertTrue(try zoomLevels.isEmpty)
     }
 
     func testActualSizeIsTheDefaultZoomAndOnlyOtherLevelsAreKept() async throws {
@@ -78,18 +78,18 @@ final class PageZoomTests: XCTestCase {
         XCTAssertEqual(engine.pageZoom, 1.25, accuracy: 0.001)
 
         window.zoomInCurrentPage(nil)
-        XCTAssertEqual(try zoomStore.allZoomLevels["example.com"] ?? 0, 1.5, accuracy: 0.001)
+        XCTAssertEqual(try zoomLevels["example.com"] ?? 0, 1.5, accuracy: 0.001)
         window.resetCurrentPageZoom(nil)
 
         XCTAssertEqual(engine.pageZoom, 1.25, accuracy: 0.001)
-        XCTAssertNil(try zoomStore.allZoomLevels["example.com"])
+        XCTAssertNil(try zoomLevels["example.com"])
 
         window.zoomOutCurrentPage(nil)
         window.zoomOutCurrentPage(nil)
         try await load("https://example.com/next", in: window)
 
         XCTAssertEqual(engine.pageZoom, 1, accuracy: 0.001)
-        XCTAssertEqual(try zoomStore.allZoomLevels["example.com"] ?? 0, 1, accuracy: 0.001)
+        XCTAssertEqual(try zoomLevels["example.com"] ?? 0, 1, accuracy: 0.001)
     }
 
     func testAPrivateSpaceKeepsItsZoomInMemoryOverTheProfiles() async throws {
@@ -104,6 +104,6 @@ final class PageZoomTests: XCTestCase {
         try await load("https://example.com/next", in: privateWindow)
 
         XCTAssertEqual(engine.pageZoom, 1.25, accuracy: 0.001)
-        XCTAssertEqual(try zoomStore.allZoomLevels, ["example.com": 1.1])
+        XCTAssertEqual(try zoomLevels, ["example.com": 1.1])
     }
 }

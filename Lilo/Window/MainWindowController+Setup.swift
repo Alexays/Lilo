@@ -477,7 +477,6 @@ extension MainWindowController {
 
         let settingsHandler = SettingsBridgeHandler(
             settingsStore: settingsStore,
-            zoomStoreProvider: { [weak self] in self?.profileContext?.zoom },
             historyStoreProvider: { [weak self] in self?.profileContext?.history },
             extensionRegistryProvider: { [weak self] in self?.profileContext?.extensions },
             // The profile's own store, never a private space's ephemeral one: the clear-data page acts on the profile.
@@ -950,7 +949,7 @@ extension MainWindowController {
         // An agent tab may live in another profile than this window's: its zoom stays what the agent measures with.
         if !engine.isAgentControlled {
             if let settingsStore = context.settingsStore {
-            profileContext?.zoom.applyZoom(to: engine, forURL: engine.currentURL, default: settingsStore.defaultZoom)
+            applyStoredZoom(to: engine, url: engine.currentURL, default: settingsStore.defaultZoom)
         }
         }
     }

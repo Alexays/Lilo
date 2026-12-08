@@ -99,8 +99,6 @@ pub(super) fn run(
                 favicons.forget(window);
             }
         }
-        // A private space closed.
-        "favicons.dropPartition" => favicons.drop_partition(partition.unwrap_or_default()),
         // The app's: another browser's icons, or an older store's, newest first, `[{url, dataURL, color, checked}]`. An
         // icon keeps when it was fetched, else counts as fetched now: a move never sends every site's icon again at once.
         "favicons.import" => favicons.import(

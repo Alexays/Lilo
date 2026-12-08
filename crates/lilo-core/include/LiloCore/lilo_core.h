@@ -49,6 +49,10 @@ void lilo_core_handle(const LiloCore *core, const uint8_t *message, size_t lengt
 /* The user's decision on the permission type `kind` for `origin`, from memory: 1 allowed, 0 denied, -1 undecided. */
 int lilo_core_permission(const LiloCore *core, const uint8_t *origin, size_t origin_len, const uint8_t *kind,
                          size_t kind_len);
+/* The zoom kept for `host`, a private space's of `partition` over the profile's (none when partition_len is 0), from
+ * memory; NaN when none. */
+double lilo_core_zoom(const LiloCore *core, const uint8_t *host, size_t host_len, const uint8_t *partition,
+                      size_t partition_len);
 /* Frees a reply of lilo_core_handle or lilo_app_handle. */
 void lilo_core_free(LiloBytes bytes);
 

@@ -65,7 +65,6 @@ final class SettingsBridgeHandler: BridgeHandler {
     ]
 
     private weak var settingsStore: SettingsStore?
-    private let zoomStoreProvider: @MainActor () -> ZoomStore?
     private let historyStoreProvider: @MainActor () -> LiloCore?
     private let extensionRegistryProvider: @MainActor () -> ProfileExtensionRegistry?
     private let dataStoreProvider: @MainActor () -> WKEngineDataStore?
@@ -97,7 +96,6 @@ final class SettingsBridgeHandler: BridgeHandler {
 
     init(
         settingsStore: SettingsStore,
-        zoomStoreProvider: @escaping @MainActor () -> ZoomStore?,
         historyStoreProvider: @escaping @MainActor () -> LiloCore?,
         extensionRegistryProvider: @escaping @MainActor () -> ProfileExtensionRegistry?,
         dataStoreProvider: @escaping @MainActor () -> WKEngineDataStore?,
@@ -105,7 +103,6 @@ final class SettingsBridgeHandler: BridgeHandler {
         bridgeRouter: BridgeRouter
     ) {
         self.settingsStore = settingsStore
-        self.zoomStoreProvider = zoomStoreProvider
         self.historyStoreProvider = historyStoreProvider
         self.extensionRegistryProvider = extensionRegistryProvider
         self.dataStoreProvider = dataStoreProvider
@@ -452,7 +449,7 @@ final class SettingsBridgeHandler: BridgeHandler {
 
         case "resetZoomLevel":
             if let host = message.string("host") {
-                zoomStoreProvider()?.removeZoom(forHost: host)
+                historyStoreProvider()?.removeZoom(forHost: host)
                 onZoomLevelReset?(host)
                 publishZoomLevels()
             }
@@ -677,7 +674,7 @@ final class SettingsBridgeHandler: BridgeHandler {
     }
 
     private func publishZoomLevels() {
-        let levels = (zoomStoreProvider()?.allZoomLevels ?? [:]).sorted { $0.key < $1.key }.map { ["host": $0.key, "zoom": $0.value] as [String: Any] }
+        let levels = (historyStoreProvider()?.zoomLevels() ?? [:]).sorted { $0.key < $1.key }.map { ["host": $0.key, "zoom": $0.value] as [String: Any] }
         bridgeRouter?.send(event: "zoomLevelsLoaded", data: ["levels": levels])
     }
 

@@ -510,7 +510,7 @@ extension MainWindowController {
         // A page of another site takes that site's zoom, as a WebKit tab does.
         if urlChanged, let host = view.url?.host?.lowercased() {
             let isPrivate = updated.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate != false
-            view.setZoom(isPrivate ? nil : profileContext?.zoom.allZoomLevels[host])
+            view.setZoom(isPrivate ? nil : profileContext?.history.zoom(forHost: host))
         }
         enqueueVisibleTabUpdate(updated)
         if urlChanged {

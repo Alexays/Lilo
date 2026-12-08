@@ -331,6 +331,33 @@ pub unsafe extern "C" fn lilo_core_permission(
     core.permission(origin, kind).map_or(-1, c_int::from)
 }
 
+/// The zoom kept for the host `host`, UTF-8, from memory: the private space's of `partition` over the profile's, the
+/// profile's alone when `partition_len` is 0; NaN when none.
+///
+/// # Safety
+/// `core` comes from lilo_core_open and is not closed; `host` names `host_len` readable bytes and `partition`
+/// `partition_len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_core_zoom(
+    core: *const LiloCore,
+    host: *const u8,
+    host_len: usize,
+    partition: *const u8,
+    partition_len: usize,
+) -> f64 {
+    // SAFETY: the caller's contract.
+    let core = unsafe { &(*core).0 };
+    // SAFETY: the caller's contract.
+    let Ok(host) = std::str::from_utf8(unsafe { bytes(host, host_len) }) else {
+        return f64::NAN;
+    };
+    // SAFETY: the caller's contract.
+    let partition = std::str::from_utf8(unsafe { bytes(partition, partition_len) })
+        .ok()
+        .filter(|partition| !partition.is_empty());
+    core.zoom(host, partition).unwrap_or(f64::NAN)
+}
+
 #[derive(Debug)]
 pub struct LiloApp(handler::app::AppCore);
 

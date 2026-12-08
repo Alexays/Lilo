@@ -79,7 +79,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
             profileContext?.extensions.access.tabDidCommitNavigation(tab.id, url: committedURL)
             // An agent tab stays at the zoom the agent measures with, whatever this window's profile keeps for the site.
             if !tab.isAgentControlled {
-                profileContext?.zoom.applyZoom(to: tab, forURL: committedURL, default: context.settingsStore?.defaultZoom ?? 1)
+                applyStoredZoom(to: tab, url: committedURL, default: context.settingsStore?.defaultZoom ?? 1)
             }
             if let scheme = committedURL?.scheme, let host = committedURL?.host {
                 denyPermissionRequests(forTab: tab.id, notFromOrigin: PermissionOriginKey.build(scheme: scheme, host: host, port: committedURL?.port ?? 0))
@@ -643,10 +643,17 @@ extension MainWindowController: WKWebViewTab.Delegate {
         )
     }
 
-    /// The tab's space id when it browses privately, so its downloads can be forgotten with the space.
-    private func privateSpaceId(of tab: WKWebViewTab) -> UUID? {
+    /// The tab's space id when it browses privately, so its downloads and zoom levels can be forgotten with the space.
+    func privateSpaceId(of tab: WKWebViewTab) -> UUID? {
         guard tab.isPrivateBrowsing else { return nil }
         return tabManager.tab(for: tab.id)?.spaceId ?? tabManager.currentSpaceId
+    }
+
+    /// Sets the zoom the window's profile, or the tab's private space over it, keeps for `url`'s site, else `defaultZoom`.
+    func applyStoredZoom(to engine: WKWebViewTab, url: URL?, default defaultZoom: Double) {
+        guard let core = profileContext?.history else { return }
+        let partition = privateSpaceId(of: engine)?.uuidString
+        engine.setPageZoom(url?.host.flatMap { core.zoom(forHost: $0, partition: partition) } ?? defaultZoom)
     }
 
     /// The downloads of the tab's own profile, not the window's: a tab of a background Space may belong to another.
