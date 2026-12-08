@@ -92,7 +92,7 @@ On 2026-10-24, past their popups and signed out: ColorZilla's eyedropper samples
 | Kami | not verified | its options page renders nothing in 20 seconds, where Chrome's shows its settings; nothing else it does was tested |
 | Momentum, Bonjourr | works | nothing measured (new tab override) |
 | NordPass | works | nothing measured: it marks or decorates the login form |
-| Dashlane | works with limits | it decorates the login form as in Chrome, but logs an error at startup: while its settings are not yet populated, its device info falls back to a command it does not have (`getCommonAppSetting: a is not a function`); in Chrome they are by then |
+| Dashlane | works with limits | it decorates the login form as in Chrome; at startup it logs `a is not a function` from its device info, as Chrome's recording does too. Its login asks for a Cloudflare Turnstile token from a `check.dashlane.com` tab its worker opens and messages: with every site on Stitch, that tab runs on Stitch, where neither reaches the other (see [Extensions in Stitch tabs](#extensions-in-stitch-tabs)); signing in was not tested |
 | Proton Pass | works | nothing measured: it injects its form UI into the login form |
 | Bitwarden | works | signed out, it changes the login form in neither browser; some runs, its badge update meets a tab the test closed meanwhile (`No tab with id`) |
 | KeePassXC-Browser | works | it adds its element to the login form, as in Chrome; its desktop app, reached over native messaging, was not tested |
@@ -115,6 +115,7 @@ Web tabs on Stitch (the experimental engine setting) run the profile's enabled e
 - An extension's data is its own on each engine: what it stores while serving Stitch tabs is not what its WebKit side stores, and Stitch keeps it only while the profile has Stitch tabs open.
 - The sites the user limited an extension to are not applied: it reaches every site its manifest asks for.
 - An extension installed before this support waits for its next update, or a reinstall, to run in Stitch tabs.
+- A tab an extension's WebKit side opens (`tabs.create`) runs on Stitch like any web tab, so that side can neither message nor script it, and the content scripts there talk to the Stitch side. A flow that opens a page and waits for its content script's answer, as Dashlane's sign-in does, cannot finish (read from its code, not run).
 - The built-in content blocker blocks requests in Stitch tabs, but does not hide elements nor run scriptlets there yet.
 
 ### User agent and the Chrome Web Store

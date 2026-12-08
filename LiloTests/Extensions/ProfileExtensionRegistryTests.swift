@@ -811,6 +811,25 @@ final class ProfileExtensionRegistryTests: XCTestCase {
         withExtendedLifetime(settings) {}
     }
 
+    /// A store copy loads from a working clone outside the extensions folder, and is still checked for updates.
+    func testUpdateCheckAsksForTheLoadedStoreCopies() async throws {
+        let id = "abcdefghijklmnopabcdefghijklmnop"
+        let extDir = tempDir.appendingPathComponent(id)
+        try FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+        try """
+        {"manifest_version":3,"name":"Store","version":"1.0","update_url":"https://clients2.google.com/service/update2/crx"}
+        """.write(to: extDir.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
+        try await registry.load(from: extDir)
+        XCTAssertNotEqual(registry.loadedExtensions.first?.sourcePath, registry.loadedExtensions.first?.installPath)
+
+        URLProtocol.registerClass(UpdateServiceStub.self)
+        defer { URLProtocol.unregisterClass(UpdateServiceStub.self) }
+        UpdateServiceStub.requested.withLock { $0 = [] }
+        await registry.updater.checkForUpdates()
+
+        XCTAssertTrue(UpdateServiceStub.requested.withLock { $0 }.contains { $0.contains("id%3D\(id)") })
+    }
+
     func testRestoreLoadsExtensionsInTheirStoredOrder() async throws {
         for index in 0..<4 {
             try await registry.load(from: try createMinimalExtension(named: "ordered_\(index)", displayName: "Ordered \(index)", in: tempDir))
@@ -1846,4 +1865,22 @@ final class ProfileExtensionRegistryTests: XCTestCase {
 
 private final class KeyWindowStub: NSWindow {
     override var isKeyWindow: Bool { true }
+}
+
+/// Answers Google's update service with no update, recording the URLs asked for.
+private final class UpdateServiceStub: URLProtocol {
+    static let requested = OSAllocatedUnfairLock<[String]>(initialState: [])
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "clients2.google.com" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else { return }
+        Self.requested.withLock { $0.append(url.absoluteString) }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("<gupdate/>".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

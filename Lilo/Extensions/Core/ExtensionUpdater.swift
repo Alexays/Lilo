@@ -161,7 +161,7 @@ final class ExtensionUpdater {
     private func candidates(of registry: ProfileExtensionRegistry) -> [(id: String, version: String)] {
         var candidates: [(id: String, version: String)] = registry.loadedExtensions.compactMap { loaded in
             let webExtension = loaded.context.webExtension
-            guard isStoreCopy(id: loaded.id, path: loaded.sourcePath, manifest: webExtension.manifest) else { return nil }
+            guard isStoreCopy(id: loaded.id, path: loaded.installPath, manifest: webExtension.manifest) else { return nil }
             return (loaded.id, webExtension.version ?? "0")
         }
         for stored in registry.disabledStoredExtensions {
@@ -231,7 +231,7 @@ final class ExtensionUpdater {
         guard let registry, let loaded = registry.loadedExtensions.first(where: { $0.id == extensionId }) else { return noUpdate }
         let webExtension = loaded.context.webExtension
         let current = webExtension.version ?? "0"
-        guard isStoreCopy(id: extensionId, path: loaded.sourcePath, manifest: webExtension.manifest),
+        guard isStoreCopy(id: extensionId, path: loaded.installPath, manifest: webExtension.manifest),
               let url = ExtensionUpdateChecker.updateCheckURL(extensions: [(extensionId, current)]) else { return noUpdate }
         var request = URLRequest(url: url)
         request.setValue(ChromeMasquerade.chromeUserAgent, forHTTPHeaderField: "User-Agent")
