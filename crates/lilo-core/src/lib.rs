@@ -519,10 +519,28 @@ pub unsafe extern "C" fn lilo_app_handle(
     }
 }
 
-/// Frees a reply of lilo_core_handle or lilo_app_handle.
+/// Runs a reader of another browser's files, `{"action","payload"}` (see `lilo_store::import`), and sets `*reply` as
+/// lilo_core_handle does. Needs no open store.
 ///
 /// # Safety
-/// `bytes` is a reply of lilo_core_handle or lilo_app_handle, not freed yet.
+/// `message` names `length` readable bytes and `reply` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_import(message: *const u8, length: usize, reply: *mut LiloBytes) {
+    // SAFETY: the caller's contract.
+    let out = Box::into_raw(handler::import(unsafe { bytes(message, length) }).into_boxed_slice());
+    // SAFETY: the caller's contract.
+    unsafe {
+        reply.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
+}
+
+/// Frees a reply of lilo_core_handle, lilo_app_handle or lilo_import.
+///
+/// # Safety
+/// `bytes` is a reply of lilo_core_handle, lilo_app_handle or lilo_import, not freed yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_core_free(bytes: LiloBytes) {
     // SAFETY: the caller's contract: a boxed slice of that length.

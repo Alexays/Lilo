@@ -246,6 +246,28 @@ fn imported(page: &Value<'_>) -> Option<ImportedPage> {
     })
 }
 
+/// Runs a reader of another browser's files: its reply, or `{"error"}`.
+pub fn import(message: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let result = json::parse(message)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        .and_then(|message| {
+            let action = text(&message, "action").unwrap_or_default();
+            lilo_store::import::run(
+                action,
+                message.get("payload").unwrap_or(&Value::Null),
+                &mut out,
+            )
+        });
+    if let Err(error) = result {
+        out.clear();
+        out.extend_from_slice(b"{\"error\":");
+        json::string(&mut out, &error.to_string());
+        out.push(b'}');
+    }
+    out
+}
+
 impl Core {
     /// Opens the stores kept in `dir`; `changed` hears each change, on the thread that made it.
     pub fn open(dir: &Path, changed: impl Fn(&[u8]) + Send + Sync + 'static) -> io::Result<Self> {

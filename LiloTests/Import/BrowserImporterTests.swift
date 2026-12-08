@@ -149,12 +149,11 @@ final class BrowserImporterTests: XCTestCase {
         try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
         try Data("[Profile0]\nName=p\nIsRelative=1\nPath=Profiles/p\n".utf8)
             .write(to: home.appendingPathComponent("Library/Application Support/Firefox/profiles.ini"))
-        let queue = try DatabaseQueue(path: profile.appendingPathComponent("cookies.sqlite").path)
-        try await queue.write { db in
-            try db.execute(sql: "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)")
-            try db.execute(sql: "INSERT INTO moz_cookies VALUES ('.a.example', 'old', '1', '/', 1000, 0, 0, 0)")
-            try db.execute(sql: "INSERT INTO moz_cookies VALUES ('.a.example', 'new', '2', '/', 4102444800, 1, 1, 1)")
-        }
+        try SQLiteFixture(profile.appendingPathComponent("cookies.sqlite")).execute("""
+            CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER);
+            INSERT INTO moz_cookies VALUES ('.a.example', 'old', '1', '/', 1000, 0, 0, 0);
+            INSERT INTO moz_cookies VALUES ('.a.example', 'new', '2', '/', 4102444800, 1, 1, 1);
+            """)
         let summary = await importer().run([.init(sourceId: "firefox", profileId: "p", kinds: [.cookies], extensionIds: [])],
                                            sources: BrowserImportScanner.scan(home: home, isInstalled: { _ in true })) { _ in }
         XCTAssertEqual(cookies.map(\.name), ["new"])
@@ -201,13 +200,10 @@ final class BrowserImporterTests: XCTestCase {
         let profile = arcRoot.appendingPathComponent("User Data/Default")
         try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: profile.appendingPathComponent("Bookmarks"))
-        let favicons = try DatabaseQueue(path: profile.appendingPathComponent("Favicons").path)
-        try await favicons.write { db in
-            try db.execute(sql: "CREATE TABLE icon_mapping (page_url TEXT, icon_id INTEGER)")
-            try db.execute(sql: "CREATE TABLE favicon_bitmaps (icon_id INTEGER, image_data BLOB, width INTEGER)")
-            try db.execute(sql: "INSERT INTO icon_mapping VALUES ('https://board.example/home', 1)")
-            try db.execute(sql: "INSERT INTO favicon_bitmaps VALUES (1, ?, 32)", arguments: [Data("PNG".utf8)])
-        }
+        let favicons = try SQLiteFixture(profile.appendingPathComponent("Favicons"))
+        try favicons.execute("CREATE TABLE icon_mapping (page_url TEXT, icon_id INTEGER); CREATE TABLE favicon_bitmaps (icon_id INTEGER, image_data BLOB, width INTEGER)")
+        try favicons.insert("INSERT INTO icon_mapping VALUES (?, 1)", [["https://board.example/home"]])
+        try favicons.insert("INSERT INTO favicon_bitmaps VALUES (1, ?, 32)", [[Data("PNG".utf8)]])
         try Data("""
         {"sidebar": {"containers": [{"global": {}}, {
           "spaces": ["s1", {"id": "s1", "title": "Work", "containerIDs": ["pinned", "p1", "unpinned", "u1"]}],

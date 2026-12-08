@@ -60,7 +60,7 @@ int lilo_core_load_states(const uint8_t *dir, size_t dir_len, const uint8_t *spa
  * or the errno. With `import`, fills a space never written with an older store's, synced. */
 int lilo_core_put_states(const LiloCore *core, const uint8_t *space, size_t space_len, const uint8_t *packed,
                          size_t packed_len, bool import);
-/* Frees a reply of lilo_core_handle, lilo_app_handle or lilo_core_load_states. */
+/* Frees a reply of lilo_core_handle, lilo_app_handle, lilo_import or lilo_core_load_states. */
 void lilo_core_free(LiloBytes bytes);
 
 typedef struct LiloApp LiloApp;
@@ -71,5 +71,9 @@ LiloApp *lilo_app_open(const uint8_t *dir, size_t dir_len, int *error);
 void lilo_app_close(LiloApp *app);
 /* Runs the {"action","payload"} JSON message, from any thread, and sets *reply as lilo_core_handle does. */
 void lilo_app_handle(const LiloApp *app, const uint8_t *message, size_t length, LiloBytes *reply);
+
+/* Runs a reader of another browser's files, the {"action","payload"} JSON message, from any thread, and sets *reply as
+ * lilo_core_handle does. Needs no open store. */
+void lilo_import(const uint8_t *message, size_t length, LiloBytes *reply);
 
 #endif

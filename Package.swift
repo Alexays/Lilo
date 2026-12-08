@@ -53,7 +53,8 @@ let package = Package(
             // Mirrors the Xcode target's SWIFT_STRICT_MEMORY_SAFETY and its warning-as-error group.
             swiftSettings: [.unsafeFlags(["-strict-memory-safety", "-Werror", "StrictMemorySafety"])],
             // The engine is in LiloCore (make core-build), not the stitch_embed library Stitch's SDK names.
-            linkerSettings: [.unsafeFlags(["-Xlinker", "-ignore_auto_link_library", "-Xlinker", "stitch_embed"])]
+            // Lilo's Rust in LiloCore reads SQLite files with the system's libsqlite3.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-ignore_auto_link_library", "-Xlinker", "stitch_embed"]), .linkedLibrary("sqlite3")]
         ),
         .binaryTarget(name: "GhosttyVt", path: "Vendor/GhosttyVt.xcframework"),
         .binaryTarget(name: "LiloCore", path: "Vendor/LiloCore.xcframework"),

@@ -1,20 +1,18 @@
 import Foundation
-import GRDB
 
 enum ChromiumReader {
-    /// `arc` is Arc's sidebar file and the ids of every scanned Arc profile.
+    /// `arc` is Arc's sidebar file and the ids of every scanned Arc profile. Bookmarks, history and cookies are lilo-core's to
+    /// read; the session, an Arc sidebar and the extensions are read here, and the cookies decrypted with the Keychain's key.
     static func read(profile: ImportProfile, kinds: Set<ImportKind>, arc: (sidebar: URL, profiles: [String])?,
                      password: () throws -> String) -> ImportReadResult {
         var result = ImportReadResult()
         let dir = profile.url
-        if kinds.contains(.bookmarks) {
-            result.attempt(.bookmarks) { bundle in
-                let data = try Data(contentsOf: dir.appendingPathComponent("Bookmarks"))
-                guard let roots = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["roots"] as? [String: Any] else {
-                    throw ImportError.malformed("Bookmarks")
-                }
-                bundle.bookmarksBar = children(of: roots["bookmark_bar"])
-                bundle.otherBookmarks = children(of: roots["other"]) + children(of: roots["synced"])
+        let read = kinds.intersection([.bookmarks, .history, .cookies])
+        let reply = result.read("chromium", ImportFiles.payload(dir, read), kinds: read)
+        if let cookies = reply["cookies"] as? [[String: Any]] {
+            result.bundle.cookies = []
+            result.attempt(.cookies) { bundle in
+                bundle.cookies = try decrypt(cookies, version: reply["cookieVersion"] as? Int ?? 0, password: password)
             }
         }
         if kinds.contains(.tabs) {
@@ -29,55 +27,6 @@ enum ChromiumReader {
                 }
             }
         }
-        if kinds.contains(.history) {
-            result.attempt(.history) { bundle in
-                bundle.history = try ImportFiles.withCopy(dir.appendingPathComponent("History")) { db in
-                    try Row.fetchAll(db, sql: """
-                        SELECT url, title, visit_count, last_visit_time FROM urls
-                        WHERE hidden = 0 AND (url LIKE 'http://%' OR url LIKE 'https://%')
-                        ORDER BY last_visit_time DESC LIMIT ?
-                        """, arguments: [LiloCore.maxRows]).map {
-                        ImportedVisit(url: $0["url"], title: $0["title"] ?? "", visitCount: $0["visit_count"],
-                                      lastVisitedAt: ImportFiles.chromiumDate($0["last_visit_time"]))
-                    }
-                }
-            }
-        }
-        if kinds.contains(.cookies) {
-            result.attempt(.cookies) { bundle in
-                let network = dir.appendingPathComponent("Network/Cookies")
-                let url = FileManager.default.fileExists(atPath: network.path) ? network : dir.appendingPathComponent("Cookies")
-                let decryptor = ChromiumCookieDecryptor(password: try password())
-                // A key that opens no encrypted cookie at all is the wrong key, not a few bad rows.
-                var encryptedCount = 0, undecryptedCount = 0
-                bundle.cookies = try ImportFiles.withCopy(url) { db in
-                    let version = Int(try String.fetchOne(db, sql: "SELECT value FROM meta WHERE key = 'version'") ?? "0") ?? 0
-                    // A partitioned (CHIPS) cookie would land as a first-party one, possibly over the site's own cookie of the same
-                    // name. Profiles from before CHIPS have no partition column.
-                    let partitioned = try db.columns(in: "cookies").contains { $0.name == "top_frame_site_key" }
-                    return try Row.fetchAll(db, sql: """
-                        SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies
-                        """ + (partitioned ? " WHERE top_frame_site_key = ''" : "")).compactMap { row -> ImportedCookie? in
-                        let host: String = row["host_key"]
-                        let plain: String = row["value"] ?? ""
-                        let encrypted: Data = row["encrypted_value"] ?? Data()
-                        let value = plain.isEmpty ? (try? decryptor.decrypt(encrypted, hostKey: host, stripsDomainHash: version >= 24)) : plain
-                        if plain.isEmpty { encryptedCount += 1 }
-                        guard let value else {
-                            undecryptedCount += 1
-                            return nil
-                        }
-                        let expires: Int64 = row["expires_utc"]
-                        let sameSite: Int = row["samesite"]
-                        return ImportedCookie(domain: host, name: row["name"], value: value, path: row["path"],
-                                              expires: expires == 0 ? nil : ImportFiles.chromiumDate(expires),
-                                              isSecure: row["is_secure"], isHTTPOnly: row["is_httponly"],
-                                              sameSite: [0: "none", 1: "lax", 2: "strict"][sameSite])
-                    }
-                }
-                if encryptedCount > 0, undecryptedCount == encryptedCount { throw ImportError.decryption }
-            }
-        }
         if kinds.contains(.extensions) {
             result.attempt(.extensions) { bundle in
                 bundle.extensions = extensions(in: dir)
@@ -89,10 +38,33 @@ enum ChromiumReader {
         }
         let hosts = ImportFiles.hosts(in: result.bundle.bookmarksBar + result.bundle.otherBookmarks + result.bundle.pinnedTabs + result.bundle.openTabs
             + result.bundle.favorites + result.bundle.spaces.flatMap { $0.pinned + $0.unpinned })
-        if !hosts.isEmpty {
-            result.bundle.favicons = (try? favicons(dir: dir, hosts: hosts)) ?? []
-        }
+        result.bundle.favicons = ImportFiles.favicons("chromium.favicons", dir: dir, hosts: hosts)
         return result
+    }
+
+    /// The cookies with their encrypted values decrypted: the Keychain is asked only when one is. A key that opens no
+    /// encrypted cookie at all is the wrong key, not a few bad rows.
+    private static func decrypt(_ cookies: [[String: Any]], version: Int, password: () throws -> String) throws -> [ImportedCookie] {
+        var decryptor: ChromiumCookieDecryptor?
+        var encryptedCount = 0, undecryptedCount = 0
+        var decrypted: [ImportedCookie] = []
+        for row in cookies {
+            var cookie = ImportedCookie(json: row)
+            guard let encrypted = (row["encrypted"] as? String).flatMap({ Data(base64Encoded: $0) }) else {
+                decrypted.append(cookie)
+                continue
+            }
+            encryptedCount += 1
+            if decryptor == nil { decryptor = ChromiumCookieDecryptor(password: try password()) }
+            guard let value = try? decryptor?.decrypt(encrypted, hostKey: cookie.domain, stripsDomainHash: version >= 24) else {
+                undecryptedCount += 1
+                continue
+            }
+            cookie.value = value
+            decrypted.append(cookie)
+        }
+        if encryptedCount > 0, undecryptedCount == encryptedCount { throw ImportError.decryption }
+        return decrypted
     }
 
     /// Web Store extensions only (their manifest keeps Google's update URL): those are the ones
@@ -123,38 +95,6 @@ enum ChromiumReader {
                 }
             }
             return ImportedExtension(id: id, name: name)
-        }
-    }
-
-    private static func children(of node: Any?) -> [ImportedBookmark] {
-        guard let items = (node as? [String: Any])?["children"] as? [[String: Any]] else { return [] }
-        return items.compactMap { child -> ImportedBookmark? in
-            let title = child["name"] as? String ?? ""
-            switch child["type"] as? String {
-            case "url":
-                guard let url = child["url"] as? String, url.hasPrefix("http") else { return nil }
-                return ImportedBookmark(title: title, url: url)
-            case "folder":
-                return ImportedBookmark(title: title, url: nil, children: children(of: child))
-            default:
-                return nil
-            }
-        }
-    }
-
-    private static func favicons(dir: URL, hosts: Set<String>) throws -> [ImportedFavicon] {
-        try ImportFiles.withCopy(dir.appendingPathComponent("Favicons")) { db in
-            var entries: [String: ImportedFavicon] = [:]
-            let rows = try Row.fetchCursor(db, sql: """
-                SELECT m.page_url, b.image_data FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id
-                WHERE b.width <= 64 ORDER BY b.width DESC
-                """)
-            while let row = try rows.next(), entries.count < ImportedFavicon.maxCount {
-                guard let host = URL(string: row["page_url"])?.host?.lowercased(), hosts.contains(host), entries[host] == nil,
-                      let png: Data = row["image_data"] else { continue }
-                entries[host] = ImportedFavicon(host: host, dataURL: "data:image/png;base64," + png.base64EncodedString())
-            }
-            return Array(entries.values)
         }
     }
 }

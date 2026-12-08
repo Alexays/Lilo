@@ -562,34 +562,28 @@ final class ImportScaleTests: XCTestCase {
         let profile = home.appendingPathComponent("Library/Application Support/Google/Chrome/Default")
         try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
         try JSONSerialization.data(withJSONObject: Self.chromiumBookmarks(bookmarks)).write(to: profile.appendingPathComponent("Bookmarks"))
-        try DatabaseQueue(path: profile.appendingPathComponent("History").path).write { db in
-            try db.execute(sql: """
-                CREATE TABLE urls (id INTEGER PRIMARY KEY AUTOINCREMENT, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0 NOT NULL,
-                    typed_count INTEGER DEFAULT 0 NOT NULL, last_visit_time INTEGER NOT NULL, hidden INTEGER DEFAULT 0 NOT NULL);
-                CREATE INDEX urls_url_index ON urls (url);
-                CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER NOT NULL, visit_time INTEGER NOT NULL, from_visit INTEGER, transition INTEGER);
-                """)
-            let urls = try db.makeStatement(sql: "INSERT INTO urls (url, title, visit_count, last_visit_time, hidden) VALUES (?, ?, ?, ?, ?)")
-            let visits = try db.makeStatement(sql: "INSERT INTO visits (url, visit_time, transition) VALUES (?, ?, 0)")
-            for index in 0..<history {
-                let time: Int64 = 13_300_000_000_000_000 + Int64(index) * 1_000_000
-                try urls.execute(arguments: ["https://h\(index % 5000).example.com/page/\(index)", "Visite \(index)", index % 9 + 1, time, index % 50 == 0 ? 1 : 0])
-                try visits.execute(arguments: [index + 1, time])
-            }
-        }
-        try DatabaseQueue(path: profile.appendingPathComponent("Favicons").path).write { db in
-            try db.execute(sql: """
-                CREATE TABLE icon_mapping (id INTEGER PRIMARY KEY, page_url LONGVARCHAR NOT NULL, icon_id INTEGER);
-                CREATE TABLE favicon_bitmaps (id INTEGER PRIMARY KEY, icon_id INTEGER NOT NULL, last_updated INTEGER DEFAULT 0, image_data BLOB,
-                    width INTEGER DEFAULT 0, height INTEGER DEFAULT 0);
-                """)
-            let png = Data([0x89, 0x50, 0x4E, 0x47] + [UInt8](repeating: 7, count: 600))
-            for index in 0..<(bookmarks / 40) {
-                try db.execute(sql: "INSERT INTO icon_mapping (page_url, icon_id) VALUES (?, ?)", arguments: ["https://b\(index).example.com/", index])
-                try db.execute(sql: "INSERT INTO favicon_bitmaps (icon_id, image_data, width, height) VALUES (?, ?, 32, 32)", arguments: [index, png])
-                try db.execute(sql: "INSERT INTO favicon_bitmaps (icon_id, image_data, width, height) VALUES (?, ?, 16, 16)", arguments: [index, png])
-            }
-        }
+        let urls = try SQLiteFixture(profile.appendingPathComponent("History"))
+        try urls.execute("""
+            CREATE TABLE urls (id INTEGER PRIMARY KEY AUTOINCREMENT, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0 NOT NULL,
+                typed_count INTEGER DEFAULT 0 NOT NULL, last_visit_time INTEGER NOT NULL, hidden INTEGER DEFAULT 0 NOT NULL);
+            CREATE INDEX urls_url_index ON urls (url);
+            CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER NOT NULL, visit_time INTEGER NOT NULL, from_visit INTEGER, transition INTEGER);
+            """)
+        let times = (0..<history).map { 13_300_000_000_000_000 + Int64($0) * 1_000_000 }
+        try urls.insert("INSERT INTO urls (url, title, visit_count, last_visit_time, hidden) VALUES (?, ?, ?, ?, ?)", (0..<history).map { index in
+            ["https://h\(index % 5000).example.com/page/\(index)", "Visite \(index)", index % 9 + 1, times[index], index % 50 == 0 ? 1 : 0]
+        })
+        try urls.insert("INSERT INTO visits (url, visit_time, transition) VALUES (?, ?, 0)", (0..<history).map { [$0 + 1, times[$0]] })
+        let favicons = try SQLiteFixture(profile.appendingPathComponent("Favicons"))
+        try favicons.execute("""
+            CREATE TABLE icon_mapping (id INTEGER PRIMARY KEY, page_url LONGVARCHAR NOT NULL, icon_id INTEGER);
+            CREATE TABLE favicon_bitmaps (id INTEGER PRIMARY KEY, icon_id INTEGER NOT NULL, last_updated INTEGER DEFAULT 0, image_data BLOB,
+                width INTEGER DEFAULT 0, height INTEGER DEFAULT 0);
+            """)
+        let png = Data([0x89, 0x50, 0x4E, 0x47] + [UInt8](repeating: 7, count: 600))
+        try favicons.insert("INSERT INTO icon_mapping (page_url, icon_id) VALUES (?, ?)", (0..<(bookmarks / 40)).map { ["https://b\($0).example.com/", $0] })
+        try favicons.insert("INSERT INTO favicon_bitmaps (icon_id, image_data, width, height) VALUES (?, ?, ?, ?)",
+                            (0..<(bookmarks / 40)).flatMap { icon -> [[Any?]] in [[icon, png, 32, 32], [icon, png, 16, 16]] })
     }
 
     private func writeFirefox(bookmarks: Int, history: Int, cookies: Int) throws {
@@ -597,41 +591,39 @@ final class ImportScaleTests: XCTestCase {
         let profile = support.appendingPathComponent("Profiles/p")
         try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
         try Data("[Profile0]\nName=p\nIsRelative=1\nPath=Profiles/p\n".utf8).write(to: support.appendingPathComponent("profiles.ini"))
-        try DatabaseQueue(path: profile.appendingPathComponent("places.sqlite").path).write { db in
-            try db.execute(sql: """
-                CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0,
-                    last_visit_date INTEGER);
-                CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER DEFAULT NULL, parent INTEGER, position INTEGER,
-                    title LONGVARCHAR, guid TEXT);
-                CREATE INDEX moz_places_lastvisitdateindex ON moz_places (last_visit_date);
-                CREATE INDEX moz_bookmarks_itemindex ON moz_bookmarks (fk, type);
-                CREATE INDEX moz_bookmarks_parentindex ON moz_bookmarks (parent, position);
-                INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, 0, '', 'root________');
-                INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 0, 'toolbar', 'toolbar_____');
-                INSERT INTO moz_bookmarks VALUES (3, 2, NULL, 1, 1, 'menu', 'menu________');
-                """)
-            let place = try db.makeStatement(sql: "INSERT INTO moz_places (id, url, title, visit_count, last_visit_date) VALUES (?, ?, ?, ?, ?)")
-            for index in 0..<history {
-                try place.execute(arguments: [index + 1, "https://f\(index % 5000).example.org/\(index)", "Lieu \(index)", index < bookmarks ? 0 : 1 + index % 5,
-                                              index < bookmarks ? nil : 1_700_000_000_000_000 + Int64(index) * 1_000_000])
-            }
-            let mark = try db.makeStatement(sql: "INSERT INTO moz_bookmarks (id, type, fk, parent, position, title, guid) VALUES (?, ?, ?, ?, ?, ?, ?)")
-            var nextId: Int64 = 10
-            for start in stride(from: 0, to: bookmarks, by: 40) {
-                let folder = nextId
+        let places = try SQLiteFixture(profile.appendingPathComponent("places.sqlite"))
+        try places.execute("""
+            CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0,
+                last_visit_date INTEGER);
+            CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER DEFAULT NULL, parent INTEGER, position INTEGER,
+                title LONGVARCHAR, guid TEXT);
+            CREATE INDEX moz_places_lastvisitdateindex ON moz_places (last_visit_date);
+            CREATE INDEX moz_bookmarks_itemindex ON moz_bookmarks (fk, type);
+            CREATE INDEX moz_bookmarks_parentindex ON moz_bookmarks (parent, position);
+            INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, 0, '', 'root________');
+            INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 0, 'toolbar', 'toolbar_____');
+            INSERT INTO moz_bookmarks VALUES (3, 2, NULL, 1, 1, 'menu', 'menu________');
+            """)
+        try places.insert("INSERT INTO moz_places (id, url, title, visit_count, last_visit_date) VALUES (?, ?, ?, ?, ?)", (0..<history).map { index in
+            [index + 1, "https://f\(index % 5000).example.org/\(index)", "Lieu \(index)", index < bookmarks ? 0 : 1 + index % 5,
+             index < bookmarks ? nil : 1_700_000_000_000_000 + Int64(index) * 1_000_000]
+        })
+        var marks: [[Any?]] = []
+        var nextId: Int64 = 10
+        for start in stride(from: 0, to: bookmarks, by: 40) {
+            let folder = nextId
+            nextId += 1
+            marks.append([folder, 2, nil, start < bookmarks / 10 ? 2 : 3, start / 40, "Dossier \(start)", "g\(folder)"])
+            for index in start..<min(start + 40, bookmarks) {
+                marks.append([nextId, 1, index + 1, folder, index - start, "Marque \(index)", "g\(nextId)"])
                 nextId += 1
-                try mark.execute(arguments: [folder, 2, nil, start < bookmarks / 10 ? 2 : 3, start / 40, "Dossier \(start)", "g\(folder)"])
-                for index in start..<min(start + 40, bookmarks) {
-                    try mark.execute(arguments: [nextId, 1, index + 1, folder, index - start, "Marque \(index)", "g\(nextId)"])
-                    nextId += 1
-                }
             }
         }
-        try DatabaseQueue(path: profile.appendingPathComponent("cookies.sqlite").path).write { db in
-            try db.execute(sql: "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)")
-            let cookie = try db.makeStatement(sql: "INSERT INTO moz_cookies VALUES (?, ?, ?, '/', 4102444800000, 1, 0, 1)")
-            for index in 0..<cookies { try cookie.execute(arguments: [".c\(index % 2000).example.net", "n\(index)", "v\(index)"]) }
-        }
+        try places.insert("INSERT INTO moz_bookmarks (id, type, fk, parent, position, title, guid) VALUES (?, ?, ?, ?, ?, ?, ?)", marks)
+        let cookieFile = try SQLiteFixture(profile.appendingPathComponent("cookies.sqlite"))
+        try cookieFile.execute("CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)")
+        try cookieFile.insert("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', 4102444800000, 1, 0, 1)",
+                              (0..<cookies).map { [".c\($0 % 2000).example.net", "n\($0)", "v\($0)"] })
     }
 
     private func writeSafari(bookmarks: Int, history: Int) throws {
@@ -647,22 +639,19 @@ final class ImportScaleTests: XCTestCase {
         }
         let plist: [String: Any] = ["Children": [list("BookmarksBar", 0..<(bookmarks / 10)), list("BookmarksMenu", (bookmarks / 10)..<bookmarks)]]
         try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0).write(to: safari.appendingPathComponent("Bookmarks.plist"))
-        try DatabaseQueue(path: safari.appendingPathComponent("History.db").path).write { db in
-            try db.execute(sql: """
-                CREATE TABLE history_items (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL UNIQUE, domain_expansion TEXT NULL,
-                    visit_count INTEGER NOT NULL);
-                CREATE TABLE history_visits (id INTEGER PRIMARY KEY AUTOINCREMENT, history_item INTEGER NOT NULL, visit_time REAL NOT NULL, title TEXT NULL);
-                CREATE INDEX history_visits__history_item ON history_visits (history_item);
-                CREATE INDEX history_visits__last_visit ON history_visits (visit_time);
-                """)
-            let items = history / 4
-            let item = try db.makeStatement(sql: "INSERT INTO history_items (id, url, visit_count) VALUES (?, ?, 4)")
-            let visit = try db.makeStatement(sql: "INSERT INTO history_visits (history_item, visit_time, title) VALUES (?, ?, ?)")
-            for index in 0..<items { try item.execute(arguments: [index + 1, "https://sh\(index % 5000).example.com/\(index)"]) }
-            for index in 0..<history {
-                try visit.execute(arguments: [index % items + 1, 700_000_000 + Double(index), "Visite Safari \(index)"])
-            }
-        }
+        let file = try SQLiteFixture(safari.appendingPathComponent("History.db"))
+        try file.execute("""
+            CREATE TABLE history_items (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL UNIQUE, domain_expansion TEXT NULL,
+                visit_count INTEGER NOT NULL);
+            CREATE TABLE history_visits (id INTEGER PRIMARY KEY AUTOINCREMENT, history_item INTEGER NOT NULL, visit_time REAL NOT NULL, title TEXT NULL);
+            CREATE INDEX history_visits__history_item ON history_visits (history_item);
+            CREATE INDEX history_visits__last_visit ON history_visits (visit_time);
+            """)
+        let items = history / 4
+        try file.insert("INSERT INTO history_items (id, url, visit_count) VALUES (?, ?, 4)", (0..<items).map { [$0 + 1, "https://sh\($0 % 5000).example.com/\($0)"] })
+        try file.insert("INSERT INTO history_visits (history_item, visit_time, title) VALUES (?, ?, ?)", (0..<history).map { index in
+            [index % items + 1, 700_000_000 + Double(index), "Visite Safari \(index)"]
+        })
     }
 }
 

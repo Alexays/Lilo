@@ -739,6 +739,7 @@
 		F88992996C7E64388BE76139 /* WKWebViewTab+Configuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03896996B8F742A26C2FFDCC /* WKWebViewTab+Configuration.swift */; };
 		F8C4D3E4F7A13C0C68C89831 /* IdentityBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A032514E234C2D7A8B1D1802 /* IdentityBridgeHandlerTests.swift */; };
 		F8C8A353ECBEA102B04B8F00 /* WKExtensionAPIAuditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC75FECC2F2B242F8F8504A /* WKExtensionAPIAuditTests.swift */; };
+		FA1053825226787AEF39FDE1 /* SQLiteFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A2B7329A9A59B70ED237BA3 /* SQLiteFixture.swift */; };
 		FBA85C355F5CE58C11897363 /* ChromeStaticRules.js in Resources */ = {isa = PBXBuildFile; fileRef = DDF98B2040C2CE587A054357 /* ChromeStaticRules.js */; };
 		FBDCECA2A481FDEDE6DA505D /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 585A1CE3451EE726F20A8405 /* InfoPlist.strings */; };
 		FC6AF11FC5C58F31E42160B7 /* WhatsNewBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37CB100BCC82E895202E432A /* WhatsNewBridgeHandler.swift */; };
@@ -1293,6 +1294,7 @@
 		99125D1239CB69A1C1CF265E /* ExtensionControllerDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionControllerDelegate.swift; sourceTree = "<group>"; };
 		9A2A2A1513222EB74ED41E38 /* OnboardingSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSettingsTests.swift; sourceTree = "<group>"; };
 		9A2B09C4879799B25F4316ED /* CaptureBridgeHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureBridgeHandlerTests.swift; sourceTree = "<group>"; };
+		9A2B7329A9A59B70ED237BA3 /* SQLiteFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteFixture.swift; sourceTree = "<group>"; };
 		9A2C16B992C837464EC221E8 /* ProfileManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileManager.swift; sourceTree = "<group>"; };
 		9A6B4B22F615E0081122FB33 /* AgentRetentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRetentionTests.swift; sourceTree = "<group>"; };
 		9A6C133268E79C157E6C2D45 /* PerfSignposts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerfSignposts.swift; sourceTree = "<group>"; };
@@ -2461,6 +2463,7 @@
 				22AD4BA8211AEC8D9AB6672F /* GapCallSupport.swift */,
 				BCD9451EC70341A9EF6226B4 /* LogStream.swift */,
 				5135E1934C469BB54C50A03D /* SidebarState.swift */,
+				9A2B7329A9A59B70ED237BA3 /* SQLiteFixture.swift */,
 				431ABDDD13D3442436E79EA8 /* TemporaryBrowserContext.swift */,
 				2BF2A6D8AA9663C63227724B /* TemporaryProfileDatabase.swift */,
 				AEBB7A5A6633D26F9EAC4A0E /* TestProfileIds.swift */,
@@ -3847,6 +3850,7 @@
 				98DFE6A65911C687B0589B99 /* RestoredTabActivationTests.swift in Sources */,
 				7A9B959DF963EBE1C2776DBE /* RuntimeGapAPITests.swift in Sources */,
 				A2580731CDA533BBD2F4EA79 /* RuntimeTabProjectionTests.swift in Sources */,
+				FA1053825226787AEF39FDE1 /* SQLiteFixture.swift in Sources */,
 				B67EA44A4050B595AE0D9125 /* SafariReaderTests.swift in Sources */,
 				3146A91BA422CDD949BECBED /* SchemaExtensionsTests.swift in Sources */,
 				30E79B4FA95607C15888C8A2 /* SchemaIndexesTests.swift in Sources */,
@@ -4072,7 +4076,7 @@
 				LILO_APP_NAME = "Lilo Debug";
 				LILO_BUNDLE_ID_SUFFIX = .debug;
 				LILO_UI_ELEMENT_tests = YES;
-				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -Wl,-ignore_auto_link_library,stitch_embed -framework CoreText -liconv";
+				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -Wl,-ignore_auto_link_library,stitch_embed -framework CoreText -liconv -lsqlite3";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;
@@ -4136,7 +4140,7 @@
 				);
 				LILO_APP_NAME = Lilo;
 				LILO_UI_ELEMENT_tests = YES;
-				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -Wl,-ignore_auto_link_library,stitch_embed -framework CoreText -liconv";
+				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -Wl,-ignore_auto_link_library,stitch_embed -framework CoreText -liconv -lsqlite3";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
 				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;

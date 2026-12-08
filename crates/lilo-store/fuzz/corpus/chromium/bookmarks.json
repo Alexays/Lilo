@@ -1,0 +1,1 @@
+{"roots": {"bookmark_bar": {"children": [{"type": "url", "name": "Mail", "url": "https://mail.example/"}, {"type": "folder", "name": "Work", "children": [{"type": "url", "name": "Docs", "url": "https://docs.example/"}]}]}, "other": {"children": [{"type": "url", "name": "Recipe", "url": "https://food.example/"}]}, "synced": {"children": []}}}

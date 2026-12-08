@@ -1,5 +1,4 @@
 import Compression
-import GRDB
 import XCTest
 @testable import Lilo
 
@@ -16,15 +15,14 @@ final class FirefoxReaderTests: XCTestCase {
     private var profile: ImportProfile { ImportProfile(id: "x.default", name: "default", url: dir, kinds: ImportKind.allCases, extensions: []) }
 
     func testReadsToolbarBookmarksAndHistory() throws {
-        let queue = try DatabaseQueue(path: dir.appendingPathComponent("places.sqlite").path)
-        try queue.write { db in
-            try db.execute(sql: "CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, hidden INTEGER, last_visit_date INTEGER)")
-            try db.execute(sql: "CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, guid TEXT)")
-            try db.execute(sql: "INSERT INTO moz_places VALUES (1, 'https://dev.example/', 'Dev', 4, 0, 1700000000000000)")
-            try db.execute(sql: "INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, 0, '', 'root________')")
-            try db.execute(sql: "INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 0, 'toolbar', 'toolbar_____')")
-            try db.execute(sql: "INSERT INTO moz_bookmarks VALUES (3, 1, 1, 2, 0, 'Dev', 'aaaaaaaaaaaa')")
-        }
+        try SQLiteFixture(dir.appendingPathComponent("places.sqlite")).execute("""
+            CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, hidden INTEGER, last_visit_date INTEGER);
+            CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, guid TEXT);
+            INSERT INTO moz_places VALUES (1, 'https://dev.example/', 'Dev', 4, 0, 1700000000000000);
+            INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, 0, '', 'root________');
+            INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 0, 'toolbar', 'toolbar_____');
+            INSERT INTO moz_bookmarks VALUES (3, 1, 1, 2, 0, 'Dev', 'aaaaaaaaaaaa');
+            """)
         let result = FirefoxReader.read(profile: profile, kinds: [.bookmarks, .history])
         XCTAssertEqual(result.bundle.bookmarksBar, [ImportedBookmark(title: "Dev", url: "https://dev.example/")])
         XCTAssertEqual(result.bundle.history.first?.visitCount, 4)
@@ -105,12 +103,11 @@ final class FirefoxReaderTests: XCTestCase {
     }
 
     func testNullCookieColumnsAreSkippedNotFatal() throws {
-        let queue = try DatabaseQueue(path: dir.appendingPathComponent("cookies.sqlite").path)
-        try queue.write { db in
-            try db.execute(sql: "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)")
-            try db.execute(sql: "INSERT INTO moz_cookies VALUES (NULL, 'a', '1', '/', 4102444800, 0, 0, 0)")
-            try db.execute(sql: "INSERT INTO moz_cookies VALUES ('.b.example', 'b', NULL, NULL, NULL, NULL, NULL, NULL)")
-        }
+        try SQLiteFixture(dir.appendingPathComponent("cookies.sqlite")).execute("""
+            CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER);
+            INSERT INTO moz_cookies VALUES (NULL, 'a', '1', '/', 4102444800, 0, 0, 0);
+            INSERT INTO moz_cookies VALUES ('.b.example', 'b', NULL, NULL, NULL, NULL, NULL, NULL);
+            """)
         let result = FirefoxReader.read(profile: profile, kinds: [.cookies])
         XCTAssertNil(result.errors[.cookies])
         XCTAssertEqual(result.bundle.cookies.map(\.name), ["b"])
