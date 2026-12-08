@@ -22,6 +22,8 @@ struct Stmt {
 const OK: c_int = 0;
 const BUSY: c_int = 5;
 const LOCKED: c_int = 6;
+const CORRUPT: c_int = 11;
+const NOTADB: c_int = 26;
 const ROW: c_int = 100;
 const DONE: c_int = 101;
 const NULL: c_int = 5;
@@ -102,6 +104,8 @@ impl Db {
             .into_owned();
         let kind = match code & 0xff {
             BUSY | LOCKED => io::ErrorKind::ResourceBusy,
+            // The file itself is damaged: reading it again fails again.
+            CORRUPT | NOTADB => io::ErrorKind::InvalidData,
             _ => io::ErrorKind::Other,
         };
         io::Error::new(kind, message)

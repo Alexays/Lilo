@@ -1,4 +1,3 @@
-import GRDB
 import XCTest
 @testable import Lilo
 
@@ -8,7 +7,7 @@ final class SettingsStoreTests: XCTestCase {
     private var database: TemporaryProfileDatabase!
 
     override func setUpWithError() throws {
-        database = try TemporaryProfileDatabase(schema: .global)
+        database = try TemporaryProfileDatabase()
     }
 
     override func tearDown() {
@@ -61,18 +60,27 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertNil(database.settingsStore().get("searchEngine"))
     }
 
-    func testTheFirstOpenMovesTheOldSettingsTableInOnce() throws {
-        let long = String(repeating: "é", count: 100)
-        try database.pool.write { db in
-            try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('theme', 'dark'), ('long', ?)", arguments: [long])
+    func testTheFirstLaunchMovesTheOldSettingsTableInOnce() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "settings-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func writeGlobal(theme: String) throws {
+            let global = try SQLiteFixture(directory.appending(path: "global.db"))
+            try global.execute("CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+            try global.insert("INSERT INTO settings (key, value) VALUES (?, ?)", [["theme", theme], ["long", long]])
         }
-        let store = database.settingsStore()
+        let long = String(repeating: "é", count: 100)
+        try writeGlobal(theme: "dark")
+        _ = try DatabaseManager(appSupportDirectory: directory.path)
+        let store = SettingsStore(directory: directory)
         XCTAssertEqual(store.get("theme"), "dark")
         XCTAssertEqual(store.get("long"), long, "a value longer than the first read's buffer")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appending(path: "global.db").path))
         store.set("theme", value: "light")
         store.close()
 
-        try database.pool.write { db in try db.execute(sql: "UPDATE settings SET value = 'old' WHERE key = 'theme'") }
-        XCTAssertEqual(database.settingsStore().get("theme"), "light")
+        try writeGlobal(theme: "old")
+        _ = try DatabaseManager(appSupportDirectory: directory.path)
+        XCTAssertEqual(SettingsStore(directory: directory).get("theme"), "light")
     }
 }

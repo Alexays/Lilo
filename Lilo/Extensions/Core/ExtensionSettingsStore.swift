@@ -48,7 +48,7 @@ final class ExtensionSettingsStore {
         all[extensionId, default: [:]][key] = value
         values = all
         loggingPersistenceError("extensionSettings.set") {
-            var payload: [String: Any] = ["extensionId": extensionId, "key": key]
+            var payload: [String: Any] = ["owner": extensionId, "key": key]
             payload["value"] = try value.flatMap { String(bytes: try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed), encoding: .utf8) }
             try core.handle("extensionSettings.set", payload)
         }
@@ -82,7 +82,7 @@ final class ExtensionSettingsStore {
         guard loaded()[extensionId] != nil else { return }
         values?[extensionId] = nil
         loggingPersistenceError("extensionSettings.removeAll") {
-            try core.handle("extensionSettings.removeAll", ["extensionId": extensionId])
+            try core.handle("extensionSettings.removeAll", ["owner": extensionId])
         }
     }
 }

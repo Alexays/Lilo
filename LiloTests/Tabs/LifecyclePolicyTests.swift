@@ -1,5 +1,4 @@
 import XCTest
-import GRDB
 @testable import Lilo
 
 final class LifecyclePolicyTests: XCTestCase {
@@ -108,7 +107,7 @@ final class LifecyclePolicyTests: XCTestCase {
 
     @MainActor
     private func makeSettingsStore() throws -> SettingsStore {
-        let database = try TemporaryProfileDatabase(schema: .global)
+        let database = try TemporaryProfileDatabase()
         self.database = database
         return database.settingsStore()
     }

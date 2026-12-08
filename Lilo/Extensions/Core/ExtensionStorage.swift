@@ -1,59 +1,8 @@
 import Foundation
-import GRDB
 
-private struct StoredExtension: Codable, FetchableRecord, PersistableRecord {
-    static let databaseTableName = "installed_extensions"
-
-    var id: String
-    var profileId: String
-    var name: String
-    var version: String
-    var enabled: Int  // Store as Int (0 or 1) in database
-    var installType: String
-    var installDate: Date
-    var path: String
-
-    enum Columns {
-        static let id = Column(CodingKeys.id)
-        static let profileId = Column(CodingKeys.profileId)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case profileId = "profile_id"
-        case name
-        case version
-        case enabled
-        case installType = "install_type"
-        case installDate = "install_date"
-        case path
-    }
-
-    // MARK: - Custom initializer for convenience
-
-    init(id: String, profileId: String, name: String, version: String, enabled: Bool, installType: String, installDate: Date, path: String) {
-        self.id = id
-        self.profileId = profileId
-        self.name = name
-        self.version = version
-        self.enabled = enabled ? 1 : 0
-        self.installType = installType
-        self.installDate = installDate
-        self.path = path
-    }
-
-    var installedExtension: ExtensionStorage.InstalledExtension {
-        ExtensionStorage.InstalledExtension(
-            id: id,
-            name: name,
-            version: version,
-            path: path,
-            isEnabled: enabled != 0
-        )
-    }
-}
-
-/// Manages storage of installed extensions with per-profile isolation.
+/// A profile's installed extensions, kept in the app store under the profile's id: `extension <id>` the install,
+/// `access <id>` what the user decided about it, so an install or update never rewrites that. Its `chrome.userScripts`
+/// registrations are in the profile's own store.
 final class ExtensionStorage: @unchecked Sendable {
     struct InstalledExtension: Sendable, Equatable {
         let id: String
@@ -64,76 +13,68 @@ final class ExtensionStorage: @unchecked Sendable {
     }
 
     private let profileId: UUID
-    private let dbPool: DatabasePool
-    /// The profile's own database, which holds its `chrome.userScripts` registrations; without it they
-    /// last for the session only.
-    private let profilePool: DatabasePool?
+    private let appStore: AppStore
+    /// The profile's stores, which hold its `chrome.userScripts` registrations; without them they last for the session only.
+    private let core: LiloCore?
+    /// Held around each read and write back of an install, so two of them never lose one's change.
+    private let lock = NSLock()
 
-    init(profileId: UUID, dbPool: DatabasePool, profilePool: DatabasePool? = nil) {
+    init(profileId: UUID, store: AppStore, core: LiloCore? = nil) {
         self.profileId = profileId
-        self.dbPool = dbPool
-        self.profilePool = profilePool
+        self.appStore = store
+        self.core = core
+    }
+
+    private var owner: String { profileId.uuidString }
+
+    private func installed() -> [String: [String: Any]] {
+        appStore.state(owner).reduce(into: [:]) { installs, entry in
+            guard entry.key.hasPrefix("extension "), let install = entry.value as? [String: Any] else { return }
+            installs[String(entry.key.dropFirst("extension ".count))] = install
+        }
+    }
+
+    private static func installedExtension(id: String, _ install: [String: Any]) -> InstalledExtension {
+        InstalledExtension(id: id, name: install["name"] as? String ?? "", version: install["version"] as? String ?? "",
+                           path: install["path"] as? String ?? "", isEnabled: install["enabled"] as? Bool ?? true)
     }
 
     // MARK: - CRUD Operations
 
-    /// Store a new extension in the database.
+    /// Store a new extension, or replace an installed one's version and path.
     func store(id: String, name: String, version: String, path: String, enabled: Bool) async throws {
-        try await dbPool.write { db in
-            let ext = StoredExtension(
-                id: id,
-                profileId: self.profileId.uuidString,
-                name: name,
-                version: version,
-                enabled: enabled,
-                installType: "normal",
-                installDate: Date(),
-                path: path
-            )
-            try ext.save(db)
+        try lock.withLock {
+            try appStore.setState(owner, "extension \(id)", [
+                "name": name, "version": version, "path": path, "enabled": enabled, "installDate": Int64(Date().timeIntervalSince1970 * 1000)
+            ])
         }
     }
 
     /// Load a specific extension by ID for the current profile.
     func load(id: String) async throws -> InstalledExtension? {
-        try await dbPool.read { db in
-            try StoredExtension
-                .filter(StoredExtension.Columns.id == id && StoredExtension.Columns.profileId == self.profileId.uuidString)
-                .fetchOne(db)
-                .map(\.installedExtension)
-        }
+        installed()[id].map { Self.installedExtension(id: id, $0) }
     }
 
-    /// Load all extensions for the current profile.
+    /// Load all extensions for the current profile, by id.
     func loadAll() async throws -> [InstalledExtension] {
-        try await dbPool.read { db in
-            try StoredExtension
-                .filter(StoredExtension.Columns.profileId == self.profileId.uuidString)
-                .fetchAll(db)
-                .map(\.installedExtension)
-        }
+        installed().sorted { $0.key < $1.key }.map { Self.installedExtension(id: $0.key, $0.value) }
     }
 
-    /// Delete an extension by ID from the current profile, with its user scripts.
+    /// Delete an extension by ID from the current profile, with what the user decided about it and its user scripts.
     func delete(id: String) async throws {
-        try await dbPool.write { db in
-            _ = try StoredExtension
-                .filter(StoredExtension.Columns.id == id && StoredExtension.Columns.profileId == self.profileId.uuidString)
-                .deleteAll(db)
+        try lock.withLock {
+            try appStore.setState(owner, "extension \(id)", nil)
+            try appStore.setState(owner, "access \(id)", nil)
         }
-        try await profilePool?.write { db in
-            try db.execute(sql: "DELETE FROM registeredUserScripts WHERE extensionId = ?", arguments: [id])
-            try db.execute(sql: "DELETE FROM userScriptWorldConfigs WHERE extensionId = ?", arguments: [id])
-        }
+        try core?.handle("userScripts.removeAll", ["owner": id])
     }
 
     /// Update the enabled flag for an extension.
     func setEnabled(id: String, enabled: Bool) async throws {
-        try await dbPool.write { db in
-            try db.execute(
-                sql: "UPDATE installed_extensions SET enabled = ? WHERE id = ? AND profile_id = ?",
-                arguments: [enabled ? 1 : 0, id, self.profileId.uuidString]
-            )
+        try lock.withLock {
+            guard var install = installed()[id] else { return }
+            install["enabled"] = enabled
+            try appStore.setState(owner, "extension \(id)", install)
         }
     }
 
@@ -169,28 +110,20 @@ final class ExtensionStorage: @unchecked Sendable {
     }
 
     func loadAccessStates() async throws -> [String: AccessState] {
-        try await dbPool.read { db in
-            let rows = try Row.fetchAll(
-                db,
-                sql: "SELECT id, site_access FROM installed_extensions WHERE profile_id = ? AND site_access <> ''",
-                arguments: [self.profileId.uuidString]
-            )
-            let decoder = JSONDecoder()
-            return rows.reduce(into: [:]) { map, row in
-                guard let id: String = row["id"], let raw: String = row["site_access"],
-                      let state = try? decoder.decode(AccessState.self, from: Data(raw.utf8)) else { return }
-                map[id] = state
-            }
+        appStore.state(owner).reduce(into: [:]) { states, entry in
+            guard entry.key.hasPrefix("access "),
+                  let data = try? JSONSerialization.data(withJSONObject: entry.value),
+                  let state = try? JSONDecoder().decode(AccessState.self, from: data) else { return }
+            states[String(entry.key.dropFirst("access ".count))] = state
         }
     }
 
+    /// Kept only for an installed extension; an empty state is none.
     func setAccessState(id: String, _ state: AccessState) async throws {
-        let encoded = state.isEmpty ? "" : (String(data: try JSONEncoder().encode(state), encoding: .utf8) ?? "")
-        try await dbPool.write { db in
-            try db.execute(
-                sql: "UPDATE installed_extensions SET site_access = ? WHERE id = ? AND profile_id = ?",
-                arguments: [encoded, id, self.profileId.uuidString]
-            )
+        let encoded: Any? = state.isEmpty ? nil : try JSONSerialization.jsonObject(with: JSONEncoder().encode(state))
+        try lock.withLock {
+            guard installed()[id] != nil else { return }
+            try appStore.setState(owner, "access \(id)", encoded)
         }
     }
 
@@ -223,79 +156,38 @@ final class ExtensionStorage: @unchecked Sendable {
         var messaging: Bool?
     }
 
-    /// Registration order is kept: each change rewrites the extension's rows in order.
+    /// Registration order is kept: each change rewrites the extension's list in order.
     func loadUserScripts(extensionId: String) async throws -> (scripts: [UserScript], worlds: [UserScriptWorld]) {
-        guard let profilePool else { return ([], []) }
-        return try await profilePool.read { db in
-            func strings(_ raw: String?) -> [String]? {
-                raw.flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) }
-            }
-            let scripts = try Row.fetchAll(
-                db,
-                sql: "SELECT * FROM registeredUserScripts WHERE extensionId = ? ORDER BY rowid",
-                arguments: [extensionId]
-            ).map { row in
-                let js: String = row["js"]
-                return UserScript(
-                    id: row["id"],
-                    matches: strings(row["matches"]),
-                    excludeMatches: strings(row["excludeMatches"]),
-                    includeGlobs: strings(row["includeGlobs"]),
-                    excludeGlobs: strings(row["excludeGlobs"]),
-                    js: try? JSONDecoder().decode([UserScript.Source].self, from: Data(js.utf8)),
-                    allFrames: row["allFrames"],
-                    runAt: row["runAt"],
-                    world: row["world"],
-                    worldId: (row["worldId"] as String?).flatMap { $0.isEmpty ? nil : $0 }
-                )
-            }
-            let worlds = try Row.fetchAll(
-                db,
-                sql: "SELECT * FROM userScriptWorldConfigs WHERE extensionId = ? ORDER BY rowid",
-                arguments: [extensionId]
-            ).map { row in
-                UserScriptWorld(
-                    worldId: (row["worldId"] as String?).flatMap { $0.isEmpty ? nil : $0 },
-                    csp: row["csp"],
-                    messaging: row["messaging"]
-                )
-            }
-            return (scripts, worlds)
+        guard let core else { return ([], []) }
+        let lists = try JSONSerialization.jsonObject(with: core.handle("userScripts.list", ["owner": extensionId])) as? [String: Any] ?? [:]
+        func decode<T: Decodable>(_ key: String) -> [T] {
+            lists["\(extensionId) \(key)"].flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                .flatMap { try? JSONDecoder().decode([T].self, from: $0) } ?? []
         }
+        return (decode("scripts"), decode("worlds"))
     }
 
+    /// Kept complete, Chrome's defaults filled in.
     func setUserScripts(_ scripts: [UserScript], extensionId: String) async throws {
-        try await profilePool?.write { db in
-            func json(_ value: some Encodable) -> String? {
-                (try? JSONEncoder().encode(value)).flatMap { String(data: $0, encoding: .utf8) }
-            }
-            try db.execute(sql: "DELETE FROM registeredUserScripts WHERE extensionId = ?", arguments: [extensionId])
-            for script in scripts {
-                try db.execute(
-                    sql: """
-                        INSERT INTO registeredUserScripts
-                            (id, extensionId, matches, excludeMatches, includeGlobs, excludeGlobs, js, allFrames, runAt, world, worldId)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                    arguments: [
-                        script.id, extensionId, json(script.matches ?? []), script.excludeMatches.flatMap { json($0) },
-                        script.includeGlobs.flatMap { json($0) }, script.excludeGlobs.flatMap { json($0) }, json(script.js ?? []),
-                        script.allFrames ?? false, script.runAt ?? "document_idle", script.world ?? "USER_SCRIPT", script.worldId ?? ""
-                    ]
-                )
-            }
-        }
+        try setUserScriptList("scripts", scripts.map { script in
+            var script = script
+            script.matches = script.matches ?? []
+            script.js = script.js ?? []
+            script.allFrames = script.allFrames ?? false
+            script.runAt = script.runAt ?? "document_idle"
+            script.world = script.world ?? "USER_SCRIPT"
+            script.worldId = script.worldId == "" ? nil : script.worldId
+            return script
+        }, extensionId: extensionId)
     }
 
     func setUserScriptWorlds(_ worlds: [UserScriptWorld], extensionId: String) async throws {
-        try await profilePool?.write { db in
-            try db.execute(sql: "DELETE FROM userScriptWorldConfigs WHERE extensionId = ?", arguments: [extensionId])
-            for world in worlds {
-                try db.execute(
-                    sql: "INSERT INTO userScriptWorldConfigs (extensionId, worldId, csp, messaging) VALUES (?, ?, ?, ?)",
-                    arguments: [extensionId, world.worldId ?? "", world.csp, world.messaging ?? false]
-                )
-            }
-        }
+        try setUserScriptList("worlds", worlds.map { world in
+            UserScriptWorld(worldId: world.worldId == "" ? nil : world.worldId, csp: world.csp, messaging: world.messaging ?? false)
+        }, extensionId: extensionId)
+    }
+
+    private func setUserScriptList(_ key: String, _ list: some Encodable, extensionId: String) throws {
+        try core?.handle("userScripts.set", ["owner": extensionId, "key": key, "value": String(bytes: JSONEncoder().encode(list), encoding: .utf8) as Any])
     }
 }

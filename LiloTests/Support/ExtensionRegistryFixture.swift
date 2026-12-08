@@ -1,26 +1,27 @@
 import Foundation
-import GRDB
 @testable import Lilo
 
-/// Adds the profile row installed extensions reference; without it a restore finds nothing.
-func insertTestProfile(_ profileId: UUID, into dbPool: DatabasePool) throws {
-    try dbPool.write { db in
-        try db.execute(
-            sql: "INSERT INTO profiles (id, name, isDefault, createdAt, modifiedAt) VALUES (?, ?, ?, ?, ?)",
-            arguments: [profileId.uuidString, "Test Profile", false, Date(), Date()]
-        )
+/// Extension storage over an app store under `directory`, one per directory: a store is opened once.
+func makeTestExtensionStorage(profileId: UUID, in directory: URL) throws -> ExtensionStorage {
+    ExtensionStorage(profileId: profileId, store: try testAppStore(in: directory))
+}
+
+private let testAppStores = NSLock()
+nonisolated(unsafe) private var openTestAppStores: [URL: AppStore] = [:]
+
+/// The app store under `directory`, opened on first use and kept for the test run.
+func testAppStore(in directory: URL) throws -> AppStore {
+    try testAppStores.withLock {
+        if let store = openTestAppStores[directory] { return store }
+        let folder = directory.appending(path: "app-store", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = try AppStore(directory: folder)
+        openTestAppStores[directory] = store
+        return store
     }
 }
 
-/// Extension storage over a migrated global database under `directory`, with its profile row in place.
-func makeTestExtensionStorage(profileId: UUID, in directory: URL) throws -> ExtensionStorage {
-    let dbPool = try DatabasePool(path: directory.appendingPathComponent("\(profileId.uuidString)-global.db").path)
-    try Migrations.migrateGlobal(dbPool)
-    try insertTestProfile(profileId, into: dbPool)
-    return ExtensionStorage(profileId: profileId, dbPool: dbPool)
-}
-
-/// A registry whose database and installed extensions both live under `directory`, never the user's
+/// A registry whose app store and installed extensions both live under `directory`, never the user's
 /// real Application Support.
 @MainActor
 func makeTestExtensionRegistry(profileId: UUID? = nil, in directory: URL) throws -> ProfileExtensionRegistry {

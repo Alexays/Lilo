@@ -1,4 +1,3 @@
-import GRDB
 import os
 import XCTest
 @testable import Lilo
@@ -12,7 +11,6 @@ final class ImportScaleTests: XCTestCase {
     private var home: URL!
     private var profileId: UUID!
     private var activeSpaceId: UUID!
-    private let commits = CommitCounter()
     private var bridgeEvents: [(name: String, at: UInt64, bytes: Int)] = []
 
     override func setUp() async throws {
@@ -26,9 +24,6 @@ final class ImportScaleTests: XCTestCase {
             let bytes = (try? JSONSerialization.data(withJSONObject: message).count) ?? 0
             bridgeEvents.append((message["event"] as? String ?? "", DispatchTime.now().uptimeNanoseconds, bytes))
         }
-        try await context.dbManager!.pool(for: profileId).barrierWriteWithoutTransaction { _ in }
-        context.dbManager!.globalPool.add(transactionObserver: commits, extent: .observerLifetime)
-        try context.dbManager!.pool(for: profileId).add(transactionObserver: commits, extent: .observerLifetime)
         // The window's own startup events must not count as the import's.
         try await Task.sleep(nanoseconds: 200_000_000)
     }
@@ -97,7 +92,7 @@ final class ImportScaleTests: XCTestCase {
         XCTAssertEqual(tree(of: activeSpaceId).bookmarked.count, live.bookmarked.count)
     }
 
-    /// Transactions and bridge events must not grow with the tabs, nor main-thread work faster than they do.
+    /// Bridge events must not grow with the tabs, nor main-thread work faster than they do.
     func testArcImportWorkStaysFlatWhenTheSidebarDoubles() async throws {
         let selections = Self.arcProfiles.map { BrowserImporter.Selection(sourceId: "arc", profileId: $0, kinds: [.tabs], extensionIds: []) }
         _ = try writeArc(spaces: 10, chains: 2, unpinned: 40)
@@ -107,9 +102,6 @@ final class ImportScaleTests: XCTestCase {
         try await setUp()
         _ = try writeArc(spaces: 10, chains: 4, unpinned: 80)
         let big = await measure("arc 2x", selections, BrowserImportScanner.scan(home: home, isInstalled: { _ in true }))
-        XCTAssertEqual(big.commits, small.commits, "whatever the tab count")
-        // A row per created profile and space, one tree write per profile, and the live Space's session save.
-        XCTAssertLessThanOrEqual(big.commits, 10 + 2 + 2 + 3 + 1)
         XCTAssertEqual(big.bridgeEvents, small.bridgeEvents)
         // CPU time, not wall time, so a loaded machine does not fail it: twice the tabs, at most about twice the main-thread work.
         XCTAssertLessThan(big.mainCPU, small.mainCPU * 3 + 0.05, "main-thread work grows linearly at most")
@@ -117,7 +109,7 @@ final class ImportScaleTests: XCTestCase {
 
     // MARK: - Chromium, Firefox, Safari
 
-    func testHugeHistoriesAndBookmarksImportOffTheMainThreadInFewTransactions() async throws {
+    func testHugeHistoriesAndBookmarksImportOffTheMainThread() async throws {
         try writeChrome(bookmarks: 4000, history: 20_000)
         try writeFirefox(bookmarks: 4000, history: 20_000, cookies: 4000)
         try writeSafari(bookmarks: 4000, history: 20_000)
@@ -131,7 +123,6 @@ final class ImportScaleTests: XCTestCase {
             XCTAssertEqual(run.summary.map(\.error), run.summary.map { _ in nil }, source)
             XCTAssertEqual(run.summary.first { $0.kind == .history }?.imported, visited, source)
             XCTAssertGreaterThanOrEqual(run.summary.first { $0.kind == .bookmarks }?.imported ?? 0, 4000, source)
-            XCTAssertLessThanOrEqual(run.commits, 8, "\(source): a handful of transactions, not one per row")
             // Relative to the import's own CPU time, so a loaded machine does not fail it: on the main thread, one block would hold it all.
             XCTAssertLessThan(run.longestMainBlock, run.cpu / 2, "\(source): the import runs off the main thread")
             let tree = tree(of: activeSpaceId)
@@ -181,12 +172,11 @@ final class ImportScaleTests: XCTestCase {
         var longestMainBlock: Double
         /// CPU seconds the whole process spent during the import.
         var cpu: Double
-        var commits: Int
         var bridgeEvents: Int
     }
 
     /// Prints wall time, CPU time (process and main thread), the longest main-thread block (CPU time between two ticks of a
-    /// 2 ms main-loop timer, so preemption on a loaded machine is not counted), peak footprint, commits and bridge traffic.
+    /// 2 ms main-loop timer, so preemption on a loaded machine is not counted), peak footprint and bridge traffic.
     private func measure(_ label: String, _ selections: [BrowserImporter.Selection], _ sources: [ImportSource]) async -> Run {
         let baseline = ProcessTaskInfoSampler.physicalFootprint(pid: Int(getpid())) ?? 0
         let peak = OSAllocatedUnfairLock(initialState: baseline)
@@ -206,7 +196,6 @@ final class ImportScaleTests: XCTestCase {
         }
         let ticker = Timer(timeInterval: 0.002, repeats: true) { _ in tick() }
         RunLoop.main.add(ticker, forMode: .common)
-        commits.reset()
         bridgeEvents = []
         let processStart = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
         let start = DispatchTime.now().uptimeNanoseconds
@@ -216,7 +205,7 @@ final class ImportScaleTests: XCTestCase {
         tick()
         let mainCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - mainStart
         let processCPU = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - processStart
-        try? await browserContext.context.dbManager!.pool(for: profileId).barrierWriteWithoutTransaction { _ in }
+        browserContext.context.profileContexts.existingContext(for: profileId)?.history.flushPendingWrites()
         // Lets the main-queue work the last turn queued run.
         try? await Task.sleep(nanoseconds: 50_000_000)
         ticker.invalidate()
@@ -225,11 +214,11 @@ final class ImportScaleTests: XCTestCase {
 
         let firstSidebar = bridgeEvents.first { $0.name.hasPrefix("browserState") }.map { Double($0.at - start) / 1e9 }
         print(String(format: "IMPORT-SCALE %@: wall %.2f s, cpu %.2f s, main cpu %.0f ms, longest main block %.0f ms, peak +%.0f MB, "
-                     + "%d commits, %d bridge events (%d KB), first sidebar event %@",
+                     + "%d bridge events (%d KB), first sidebar event %@",
                      label, Double(end - start) / 1e9, Double(processCPU) / 1e9, Double(mainCPU) / 1e6, Double(longest) / 1e6,
-                     Double(peak.withLock { $0 } - min(baseline, peak.withLock { $0 })) / 1_048_576, commits.count, bridgeEvents.count,
+                     Double(peak.withLock { $0 } - min(baseline, peak.withLock { $0 })) / 1_048_576, bridgeEvents.count,
                      bridgeEvents.map(\.bytes).reduce(0, +) / 1024, firstSidebar.map { String(format: "%.0f ms", $0 * 1000) } ?? "none"))
-        return Run(summary: summary, mainCPU: Double(mainCPU) / 1e9, longestMainBlock: Double(longest) / 1e9, cpu: Double(processCPU) / 1e9, commits: commits.count,
+        return Run(summary: summary, mainCPU: Double(mainCPU) / 1e9, longestMainBlock: Double(longest) / 1e9, cpu: Double(processCPU) / 1e9,
                    bridgeEvents: bridgeEvents.count)
     }
 
@@ -246,9 +235,7 @@ final class ImportScaleTests: XCTestCase {
             apply: { [unowned self] in _ = try window.applyBrowserCommand($0) },
             findProfile: { name in context.profileManager!.profiles.first { $0.name == name }?.id },
             createProfile: { [unowned self] name in
-                let id = try context.profileManager!.createProfile(name: name).id
-                try context.dbManager!.pool(for: id).add(transactionObserver: commits, extent: .observerLifetime)
-                return id
+                try context.profileManager!.createProfile(name: name).id
             },
             findSpace: { name, profileId in spaceManager.spaces(for: profileId).first { $0.name == name }?.id },
             createSpace: { name, icon, color, profileId in
@@ -653,15 +640,4 @@ final class ImportScaleTests: XCTestCase {
             [index % items + 1, 700_000_000 + Double(index), "Visite Safari \(index)"]
         })
     }
-}
-
-/// Counts committed transactions on every pool it observes.
-private final class CommitCounter: TransactionObserver, @unchecked Sendable {
-    private let commits = OSAllocatedUnfairLock(initialState: 0)
-    var count: Int { commits.withLock { $0 } }
-    func reset() { commits.withLock { $0 = 0 } }
-    func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool { false }
-    func databaseDidChange(with event: DatabaseEvent) {}
-    func databaseDidCommit(_ db: Database) { commits.withLock { $0 += 1 } }
-    func databaseDidRollback(_ db: Database) {}
 }

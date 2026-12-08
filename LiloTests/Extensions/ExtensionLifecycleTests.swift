@@ -15,7 +15,7 @@ final class ExtensionLifecycleTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        database = try TemporaryProfileDatabase(schema: .global)
+        database = try TemporaryProfileDatabase()
         settings = database.settingsStore()
         lifecycle = makeLifecycle()
     }

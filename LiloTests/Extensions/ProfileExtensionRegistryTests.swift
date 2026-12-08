@@ -1,7 +1,6 @@
 import Network
 import os
 import XCTest
-import GRDB
 import WebKit
 @testable import Lilo
 
@@ -742,7 +741,7 @@ final class ProfileExtensionRegistryTests: XCTestCase {
 
     /// The first check waits for what is left of the interval since the saved check, from 90s to 5h.
     func testFirstUpdateCheckWaitsForTheRestOfTheIntervalSinceTheSavedCheck() async throws {
-        let database = try TemporaryProfileDatabase(schema: .global)
+        let database = try TemporaryProfileDatabase()
         defer { database.tearDown() }
         let settings = database.settingsStore()
         registry.settingsStore = settings
@@ -772,7 +771,7 @@ final class ProfileExtensionRegistryTests: XCTestCase {
     }
 
     func testSavedUpdateCheckTimeIsShownBeforeTheFirstCheckOfTheLaunch() throws {
-        let database = try TemporaryProfileDatabase(schema: .global)
+        let database = try TemporaryProfileDatabase()
         defer { database.tearDown() }
         let settings = database.settingsStore()
         registry.settingsStore = settings
@@ -788,7 +787,7 @@ final class ProfileExtensionRegistryTests: XCTestCase {
 
     /// Profiles share the check: one whose wait ends right after another profile's check waits for the next one.
     func testAnUpdateCheckAnotherProfileJustMadeIsNotRepeated() async throws {
-        let database = try TemporaryProfileDatabase(schema: .global)
+        let database = try TemporaryProfileDatabase()
         defer { database.tearDown() }
         let settings = database.settingsStore()
         registry.settingsStore = settings

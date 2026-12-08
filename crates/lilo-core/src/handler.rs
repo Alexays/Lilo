@@ -6,8 +6,9 @@
 pub mod app;
 mod bookmarks;
 mod downloads;
-mod extension_settings;
 mod favicons;
+mod keyed;
+mod legacy;
 pub mod permissions;
 mod sidebar;
 pub mod tabs;
@@ -15,7 +16,7 @@ pub mod zoom;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -42,12 +43,14 @@ const RESULTS: usize = 24;
 type Changed = dyn Fn(&[u8]) + Send + Sync;
 
 pub struct Core {
+    dir: PathBuf,
     history: Mutex<History>,
     bookmarks: Mutex<Bookmarks>,
     favicons: Mutex<Favicons>,
     tabs: Mutex<Tabs>,
     permissions: Settings,
     extension_settings: Settings,
+    user_scripts: Settings,
     zoom: RwLock<Zoom>,
     partitions: zoom::Partitions,
     states: Mutex<States>,
@@ -287,12 +290,14 @@ impl Core {
             heard(&json);
         });
         Ok(Self {
+            dir: dir.to_owned(),
             history: Mutex::new(History::open(dir)?),
             bookmarks: Mutex::new(Bookmarks::open(dir, now_ms())?),
             favicons: Mutex::new(Favicons::open(dir)?),
             tabs: Mutex::new(Tabs::open(dir, now_ms())?),
             permissions: Settings::open(dir, "permissions")?.0,
             extension_settings: Settings::open(dir, "extension-settings")?.0,
+            user_scripts: Settings::open(dir, "user-scripts")?.0,
             zoom: RwLock::new(Zoom::open(dir)?),
             partitions: zoom::Partitions::default(),
             states: Mutex::new(States::open(dir)),
@@ -389,7 +394,11 @@ impl Core {
                     drop(lists);
                     result
                 } else if action.starts_with("extensionSettings.") {
-                    extension_settings::run(&self.extension_settings, action, payload, &mut out)
+                    keyed::run(&self.extension_settings, action, payload, &mut out)
+                } else if action.starts_with("userScripts.") {
+                    keyed::run(&self.user_scripts, action, payload, &mut out)
+                } else if action == "legacy.moveIn" {
+                    self.move_in(payload)
                 } else if action.starts_with("permissions.") {
                     permissions::run(&self.permissions, action, payload, &mut out)
                 } else if action.starts_with("favicons.") {

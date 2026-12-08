@@ -1,4 +1,3 @@
-import GRDB
 import WebKit
 import XCTest
 @testable import Lilo
@@ -48,7 +47,7 @@ final class ChromeAPIShimTests: XCTestCase {
     }
 
     func testSearchEngineMissingFromTheListFallsBackToItsFirstLikeTheOmnibox() throws {
-        let database = try TemporaryProfileDatabase(schema: .global)
+        let database = try TemporaryProfileDatabase()
         defer { database.tearDown() }
         let settings = database.settingsStore()
         settings.set("searchEngine", value: "bing")
@@ -61,7 +60,7 @@ final class ChromeAPIShimTests: XCTestCase {
         XCTAssertEqual(SearchQueryBridgeHandler.imageSearchEngine(settings: settings).name, "Bing")
         settings.set("searchEngine", value: "duckduckgo")
         XCTAssertEqual(SearchQueryBridgeHandler.imageSearchEngine(settings: settings).name, "Google Lens", "an engine without image search")
-        try database.pool.write { _ in } // waits for the queued writes
+        settings.close()
     }
 
     func testSidePanelBehaviorPersistsAcrossHandlers() async throws {

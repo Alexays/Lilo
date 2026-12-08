@@ -53,7 +53,7 @@ final class ProfileRemovalTests: XCTestCase {
         try await remove(defaultId, moveTo: work)
 
         XCTAssertEqual(context.profileManager!.defaultProfile?.id, work)
-        let stored = try await context.dbManager!.globalPool.read { try Profile.fetchAll($0) }
+        let stored = Profile.all(in: context.dbManager!.appStore)
         XCTAssertEqual(stored.filter(\.isDefault).map(\.id), [work])
     }
 }

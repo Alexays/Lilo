@@ -1,7 +1,6 @@
 // Space create, delete, move and switch, and the space delegate.
 
 import AppKit
-import GRDB
 import os
 import WebKit
 
@@ -179,7 +178,7 @@ extension MainWindowController {
         if let message { try spaceManager.deleteSpace(message) } else { try spaceManager.deleteSpace(id: id) }
         InteractionStateCodec.archives.withLockUnchecked { $0[id] = nil }
         // A write queued before the delete would archive the space again: clear once more behind it.
-        (try? context.dbManager?.pool(for: sourceProfileId))?.asyncWriteWithoutTransaction { _ in
+        context.profileContexts.existingContext(for: sourceProfileId)?.history.afterQueuedWrites {
             InteractionStateCodec.archives.withLockUnchecked { $0[id] = nil }
         }
     }
@@ -473,8 +472,7 @@ extension MainWindowController {
 
         // Resolved before parking: a profile that cannot load leaves the current space untouched, and
         // activateProfileContext below then finds it cached.
-        guard (try? context.poolReportingFailure(for: targetSpace.profileId)) != nil,
-              (try? context.profileContexts.context(for: targetSpace.profileId)) != nil else { return }
+        guard (try? context.profileContexts.context(for: targetSpace.profileId)) != nil else { return }
         laps?.lap("profileCheck")
 
         var leavingView: NSView?

@@ -1,9 +1,8 @@
-import GRDB
 import XCTest
 @testable import Lilo
 
 /// A profile saved before lilo-core, in the shapes the app then wrote, opens through the app's own path with nothing lost,
-/// and opening it again, its old tables back as after a failed drop or not, adds nothing.
+/// and opening it again, its old databases back as after a failed removal or not, adds nothing.
 @MainActor
 final class LegacyProfileMigrationTests: XCTestCase {
     private var root: URL!
@@ -35,27 +34,25 @@ final class LegacyProfileMigrationTests: XCTestCase {
         XCTAssertEqual(first.settings, fixture.settings)
         XCTAssertEqual(first.windows, fixture.windows)
         XCTAssertEqual(first.spaces, fixture.spaces.map(\.name))
-        XCTAssertEqual(first.globalTablesLeft, [], "the spaces and windows tables are dropped")
-        XCTAssertEqual(first.legacyTables, [], "every moved table is dropped")
+        XCTAssertFalse(first.globalLeft, "the app database is removed")
+        XCTAssertFalse(first.legacyLeft, "the profile database is removed")
         XCTAssertEqual(first.archiveFileLeft, false)
-        XCTAssertEqual(first.crashCopy, first.dump, "what was moved was on disk when its table dropped")
+        XCTAssertEqual(first.crashCopy, first.dump, "what was moved was on disk when its database went")
 
-        // As after a failed drop: the old tables and archive file come back beside the moved store.
+        // As after a failed removal: the old databases and archive file come back beside the moved stores.
         for name in try FileManager.default.contentsOfDirectory(atPath: pristine.path) where name.hasPrefix("lilo.db") {
             let target = profileDirectory.appendingPathComponent(name)
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.copyItem(at: pristine.appendingPathComponent(name), to: target)
         }
         try archiveBlob.write(to: archiveFile)
-        let global = try DatabaseManager(appSupportDirectory: appSupport.path)
-        try writeLegacyGlobal(spaces: fixture.spaces, windows: fixture.windows, actives: [:], global.globalPool)
-        global.closeForShutdown()
+        try writeLegacyGlobal(spaces: fixture.spaces, windows: fixture.windows, actives: [:])
         let second = try open(fixture)
         XCTAssertEqual(second.dump, first.dump, "moving again adds nothing")
         XCTAssertEqual(second.windows, first.windows)
         XCTAssertEqual(second.spaces, first.spaces)
-        XCTAssertEqual(second.globalTablesLeft, [])
-        XCTAssertEqual(second.legacyTables, [])
+        XCTAssertFalse(second.globalLeft)
+        XCTAssertFalse(second.legacyLeft)
         XCTAssertEqual(second.archiveFileLeft, false)
 
         let third = try open(fixture)
@@ -70,18 +67,18 @@ final class LegacyProfileMigrationTests: XCTestCase {
         var settings: [String: String]
         var windows: [StoredWindow]
         var spaces: [String]
-        var globalTablesLeft: [String]
-        var legacyTables: [String]
+        var globalLeft: Bool
+        var legacyLeft: Bool
         var archiveFileLeft: Bool
         var crashCopy: [String]
     }
 
-    /// Opens the directory as a launch does: the databases, the settings, then the profile, which moves its data in.
+    /// Opens the directory as a launch does: the app store, which moves the app database in, the settings, then the
+    /// profile, which moves its own in.
     private func open(_ fixture: Fixture) throws -> Opened {
         let dbManager = try DatabaseManager(appSupportDirectory: appSupport.path)
-        let appStore = try AppStore(directory: appSupport)
-        try appStore.moveIn(dbManager.globalPool)
-        let settingsStore = SettingsStore(directory: appSupport, legacy: dbManager.globalPool)
+        let appStore = dbManager.appStore
+        let settingsStore = SettingsStore(directory: appSupport)
         XCTAssertNil(settingsStore.initialLoadError)
         var context: ProfileContext? = try ProfileContext(profileId: fixture.profileId, dbManager: dbManager, gapRouter: factory.gapRouter, spaces: appStore.spaces())
         let profileDirectory = appSupport.appendingPathComponent("Profiles/\(fixture.profileId.uuidString)")
@@ -89,17 +86,15 @@ final class LegacyProfileMigrationTests: XCTestCase {
         // A copy taken while the store is still open holds what a crash would leave.
         let crash = root.appendingPathComponent("crash-\(UUID().uuidString)")
         try FileManager.default.copyItem(at: profileDirectory, to: crash)
-        let crashCopy = try dump(LiloCore(directory: crash, legacy: nil), fixture)
+        let crashCopy = try dump(LiloCore(directory: crash), fixture)
 
-        let legacy = ["spaceTabStates", "spaceTabStatesQuarantine", "history", "historyVisit", "historyFts", "chromeBookmarks", "favicons"]
-        let pool = try dbManager.pool(for: fixture.profileId)
         let opened = try Opened(
             dump: dump(XCTUnwrap(context?.history), fixture),
             settings: settingsStore.allSettings().filter { fixture.settings[$0.key] != nil },
             windows: appStore.windows(),
             spaces: appStore.spaces().map(\.name),
-            globalTablesLeft: dbManager.globalPool.read { db in try ["spaces", "windows"].filter { try db.tableExists($0) } },
-            legacyTables: pool.read { db in try legacy.filter { try db.tableExists($0) } },
+            globalLeft: FileManager.default.fileExists(atPath: appSupport.appendingPathComponent("global.db").path),
+            legacyLeft: FileManager.default.fileExists(atPath: profileDirectory.appendingPathComponent("lilo.db").path),
             archiveFileLeft: FileManager.default.fileExists(atPath: appSupport.appendingPathComponent("ArchivedTabs.json").path),
             crashCopy: crashCopy
         )
@@ -108,33 +103,30 @@ final class LegacyProfileMigrationTests: XCTestCase {
         context = nil
         XCTAssertNil(released, "the store closes with its profile, before the next open")
         settingsStore.close()
-        dbManager.closeForShutdown()
         return opened
     }
 
-    /// The spaces and windows rows as the global database held them before the app store, their tables made again if dropped.
-    private func writeLegacyGlobal(spaces: [Space], windows: [StoredWindow], actives: [UUID: UUID], _ pool: DatabasePool) throws {
-        try pool.write { db in
-            try db.execute(sql: """
-                CREATE TABLE IF NOT EXISTS spaces (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, icon TEXT NOT NULL,
-                    color TEXT NOT NULL, profileId TEXT NOT NULL, isPrivate BOOLEAN NOT NULL DEFAULT 0, activeTabId TEXT,
-                    sortOrder INTEGER NOT NULL DEFAULT 0, createdAt DATETIME NOT NULL, modifiedAt DATETIME NOT NULL,
-                    archiveAfterHours INTEGER NOT NULL DEFAULT 12, colorMode TEXT NOT NULL DEFAULT 'fixed',
-                    material TEXT NOT NULL DEFAULT 'solid');
-                CREATE TABLE IF NOT EXISTS windows (sortOrder INTEGER PRIMARY KEY, frame TEXT NOT NULL, spaceId TEXT)
-                """)
-            for space in spaces {
-                try db.execute(sql: """
-                    INSERT INTO spaces (id, name, icon, color, profileId, activeTabId, sortOrder, createdAt, modifiedAt)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, arguments: [space.id.uuidString, space.name, space.icon, space.color, space.profileId.uuidString,
-                                     actives[space.id]?.uuidString, space.sortOrder, space.createdAt, space.modifiedAt])
-            }
-            for (slot, window) in windows.enumerated() {
-                try db.execute(sql: "INSERT INTO windows (sortOrder, frame, spaceId) VALUES (?, ?, ?)",
-                               arguments: [slot, NSStringFromRect(window.frame), window.spaceId?.uuidString])
-            }
-        }
+    /// The spaces and windows rows as the global database held them before the app store, their tables made again if gone.
+    private func writeLegacyGlobal(spaces: [Space], windows: [StoredWindow], actives: [UUID: UUID]) throws {
+        let global = try SQLiteFixture(appSupport.appendingPathComponent("global.db"))
+        try global.execute("""
+            CREATE TABLE IF NOT EXISTS spaces (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, icon TEXT NOT NULL,
+                color TEXT NOT NULL, profileId TEXT NOT NULL, isPrivate BOOLEAN NOT NULL DEFAULT 0, activeTabId TEXT,
+                sortOrder INTEGER NOT NULL DEFAULT 0, createdAt DATETIME NOT NULL, modifiedAt DATETIME NOT NULL,
+                archiveAfterHours INTEGER NOT NULL DEFAULT 12, colorMode TEXT NOT NULL DEFAULT 'fixed',
+                material TEXT NOT NULL DEFAULT 'solid');
+            CREATE TABLE IF NOT EXISTS windows (sortOrder INTEGER PRIMARY KEY, frame TEXT NOT NULL, spaceId TEXT)
+            """)
+        try global.insert("""
+            INSERT INTO spaces (id, name, icon, color, profileId, activeTabId, sortOrder, createdAt, modifiedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, spaces.map { space -> [Any?] in
+                [space.id.uuidString, space.name, space.icon, space.color, space.profileId.uuidString, actives[space.id]?.uuidString,
+                 space.sortOrder, SQLiteFixture.date(space.createdAt), SQLiteFixture.date(space.modifiedAt)]
+            })
+        try global.insert("INSERT INTO windows (sortOrder, frame, spaceId) VALUES (?, ?, ?)", windows.enumerated().map { slot, window -> [Any?] in
+            [slot, NSStringFromRect(window.frame), window.spaceId?.uuidString]
+        })
     }
 
     /// Everything the profile's store holds that the fixture wrote, one line each, in order.
@@ -313,43 +305,59 @@ final class LegacyProfileMigrationTests: XCTestCase {
             ("news.example.com", "data:image/png;base64,TkVXUw==", nil, base.addingTimeInterval(day))
         ]
 
-        let dbManager = try DatabaseManager(appSupportDirectory: appSupport.path)
-        try dbManager.globalPool.write { db in
-            try Profile(id: profileId, name: "Default", isDefault: true).insert(db)
-            for (key, value) in settings { try db.execute(sql: "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arguments: [key, value]) }
-        }
-        try writeLegacyGlobal(spaces: spaces, windows: windows, actives: [spaces[0].id: workActive, spaces[1].id: tabId(homeFirst)], dbManager.globalPool)
+        let global = try SQLiteFixture(appSupport.appendingPathComponent("global.db"))
+        try global.execute("""
+            CREATE TABLE profiles (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL DEFAULT 'Default', isDefault BOOLEAN NOT NULL,
+                createdAt DATETIME NOT NULL, modifiedAt DATETIME NOT NULL, color TEXT NOT NULL DEFAULT '#92a8ff');
+            CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)
+            """)
+        try global.insert("INSERT INTO profiles (id, name, isDefault, createdAt, modifiedAt) VALUES (?, 'Default', 1, ?, ?)",
+                          [[profileId.uuidString, SQLiteFixture.date(base), SQLiteFixture.date(base)]])
+        try global.insert("INSERT INTO settings (key, value) VALUES (?, ?)", settings.map { [$0.key, $0.value] })
+        try writeLegacyGlobal(spaces: spaces, windows: windows, actives: [spaces[0].id: workActive, spaces[1].id: tabId(homeFirst)])
+        let profileDirectory = appSupport.appendingPathComponent("Profiles/\(profileId.uuidString)")
+        try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
+        let profile = try SQLiteFixture(profileDirectory.appendingPathComponent("lilo.db"))
+        try profile.execute("""
+            CREATE TABLE spaceTabStates (spaceId TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL, codec TEXT NOT NULL,
+                state BLOB NOT NULL, updatedAt DATETIME NOT NULL);
+            CREATE TABLE history (id TEXT PRIMARY KEY NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+                visitCount INTEGER NOT NULL DEFAULT 1, lastVisitedAt DATETIME NOT NULL, openedFrom TEXT, host TEXT NOT NULL DEFAULT '');
+            CREATE TABLE historyVisit (id INTEGER PRIMARY KEY, pageId TEXT NOT NULL, visitedAt DATETIME NOT NULL, openedFrom TEXT);
+            CREATE TABLE chromeBookmarks (id TEXT PRIMARY KEY, parentId TEXT, index_ INTEGER, url TEXT, title TEXT NOT NULL DEFAULT '',
+                dateAdded INTEGER, dateGroupModified INTEGER);
+            INSERT INTO chromeBookmarks (id, parentId, index_, title) VALUES
+                ('0', NULL, NULL, 'Bookmarks'), ('1', '0', 0, 'Bookmarks bar'), ('2', '0', 1, 'Other bookmarks');
+            CREATE TABLE favicons (host TEXT PRIMARY KEY NOT NULL, dataURL TEXT NOT NULL, dominantColor TEXT, updatedAt DATETIME NOT NULL)
+            """)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        try dbManager.pool(for: profileId).write { db in
-            for (space, state) in zip(spaces, [workState, homeState]) {
-                try db.execute(sql: "INSERT INTO spaceTabStates (spaceId, version, codec, state, updatedAt) VALUES (?, 1, 'bplist', ?, ?)",
-                               arguments: [space.id.uuidString, encoder.encode(state), base])
-            }
-            for page in pages {
-                let pageId = UUID()
-                try db.execute(sql: "INSERT INTO history (id, url, title, visitCount, lastVisitedAt, openedFrom, host) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                               arguments: [pageId, page.url, page.title, page.visits.count, page.visits.max(), page.openedFrom,
-                                           URL(string: page.url)?.host() ?? ""])
-                for visit in page.visits {
-                    try db.execute(sql: "INSERT INTO historyVisit (pageId, visitedAt, openedFrom) VALUES (?, ?, ?)",
-                                   arguments: [pageId, visit, visit == page.visits.max() ? page.openedFrom : nil])
-                }
-            }
-            try db.execute(sql: """
-                INSERT INTO chromeBookmarks (id, parentId, index_, url, title, dateAdded, dateGroupModified) VALUES
-                    ('10', '1', 0, NULL, 'Work links', 1700000000000, 1700000500000),
-                    ('11', '10', 1, 'https://wiki.example.com/', 'Wiki', 1700000100000, NULL),
-                    ('12', '10', 0, NULL, 'Team', 1700000200000, 1700000300000),
-                    ('13', '12', 0, 'https://team.example.com/', 'Team page', 1700000300000, NULL),
-                    ('14', '1', 1, 'https://example.com/', 'Example', 1700000400000, NULL),
-                    ('15', '2', 0, 'https://other.example.com/', 'Other', 1700000600000, NULL)
-                """)
-            for icon in icons {
-                try db.execute(sql: "INSERT INTO favicons (host, dataURL, dominantColor, updatedAt) VALUES (?, ?, ?, ?)",
-                               arguments: [icon.host, icon.dataURL, icon.color, icon.updatedAt])
-            }
-        }
+        try profile.insert("INSERT INTO spaceTabStates (spaceId, version, codec, state, updatedAt) VALUES (?, 1, 'bplist', ?, ?)",
+                           zip(spaces, [workState, homeState]).map { space, state -> [Any?] in
+                               [space.id.uuidString, try encoder.encode(state), SQLiteFixture.date(base)]
+                           })
+        var visits: [[Any?]] = []
+        try profile.insert("INSERT INTO history (id, url, title, visitCount, lastVisitedAt, openedFrom, host) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           pages.map { page -> [Any?] in
+                               let pageId = UUID().uuidString
+                               for visit in page.visits {
+                                   visits.append([pageId, SQLiteFixture.date(visit), visit == page.visits.max() ? page.openedFrom : nil])
+                               }
+                               return [pageId, page.url, page.title, page.visits.count, SQLiteFixture.date(page.visits.max()!), page.openedFrom,
+                                       URL(string: page.url)?.host() ?? ""]
+                           })
+        try profile.insert("INSERT INTO historyVisit (pageId, visitedAt, openedFrom) VALUES (?, ?, ?)", visits)
+        try profile.execute("""
+            INSERT INTO chromeBookmarks (id, parentId, index_, url, title, dateAdded, dateGroupModified) VALUES
+                ('10', '1', 0, NULL, 'Work links', 1700000000000, 1700000500000),
+                ('11', '10', 1, 'https://wiki.example.com/', 'Wiki', 1700000100000, NULL),
+                ('12', '10', 0, NULL, 'Team', 1700000200000, 1700000300000),
+                ('13', '12', 0, 'https://team.example.com/', 'Team page', 1700000300000, NULL),
+                ('14', '1', 1, 'https://example.com/', 'Example', 1700000400000, NULL),
+                ('15', '2', 0, 'https://other.example.com/', 'Other', 1700000600000, NULL)
+            """)
+        try profile.insert("INSERT INTO favicons (host, dataURL, dominantColor, updatedAt) VALUES (?, ?, ?, ?)",
+                           icons.map { [$0.host, $0.dataURL, $0.color, SQLiteFixture.date($0.updatedAt)] })
         let archived = [
             LegacyArchived(id: id("archived old"), spaceId: spaces[0].id, url: URL(string: "https://old.example.com/")!, title: "Old",
                            archivedAt: base, index: nil),
@@ -359,7 +367,6 @@ final class LegacyProfileMigrationTests: XCTestCase {
                            archivedAt: base.addingTimeInterval(2 * day), index: 0)
         ]
         try JSONEncoder().encode(archived).write(to: appSupport.appendingPathComponent("ArchivedTabs.json"))
-        dbManager.closeForShutdown()
 
         func tabLine(_ tab: LegacyTab) -> String {
             let values: [String: String] = [

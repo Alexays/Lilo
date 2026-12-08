@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 
 /// A Profile provides full session isolation: separate cookies, cache, storage, and database.
 struct Profile: Sendable, Identifiable {
@@ -28,13 +27,26 @@ struct Profile: Sendable, Identifiable {
     }
 }
 
-// MARK: - GRDB
+// MARK: - App state
 
-extension Profile: Codable, FetchableRecord, PersistableRecord {
-    static let databaseTableName = "profiles"
+extension Profile {
+    /// A profile as the app store keeps it under `profile`, its id the key; dates in ms.
+    init?(id: String, state: Any) {
+        guard let id = UUID(uuidString: id), let state = state as? [String: Any] else { return nil }
+        self.init(id: id, name: state["name"] as? String ?? "Default", isDefault: state["isDefault"] as? Bool ?? false,
+                  color: state["color"] as? String ?? Profile.palette[0])
+        createdAt = Date(timeIntervalSince1970: (state["createdAt"] as? Double ?? 0) / 1000)
+        modifiedAt = Date(timeIntervalSince1970: (state["modifiedAt"] as? Double ?? 0) / 1000)
+    }
 
-    // The id column persists as TEXT so filters like `Column("id") == id.uuidString` keep matching.
-    static func databaseUUIDEncodingStrategy(for column: String) -> DatabaseUUIDEncodingStrategy {
-        .uppercaseString
+    var state: [String: Any] {
+        ["name": name, "isDefault": isDefault, "color": color,
+         "createdAt": Int64(createdAt.timeIntervalSince1970 * 1000), "modifiedAt": Int64(modifiedAt.timeIntervalSince1970 * 1000)]
+    }
+
+    /// Every profile the app store keeps, oldest first.
+    static func all(in store: AppStore) -> [Profile] {
+        store.state("profile").compactMap { Profile(id: $0.key, state: $0.value) }
+            .sorted { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }
     }
 }

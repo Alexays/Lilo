@@ -433,7 +433,7 @@ final class HiddenSpaceEngineRetentionTests: XCTestCase {
         if store.core(spaceId) == nil {
             let directory = FileManager.default.temporaryDirectory.appending(path: "lilo-core-tests-\(UUID().uuidString)")
             try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let core = try! LiloCore(directory: directory, legacy: nil)
+            let core = try! LiloCore(directory: directory)
             store.core = { _ in core }
             store.cores = { [core] }
             store.tabCore = { _ in core }

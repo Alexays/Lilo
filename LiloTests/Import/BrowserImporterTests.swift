@@ -1,4 +1,3 @@
-import GRDB
 import XCTest
 @testable import Lilo
 
@@ -29,17 +28,15 @@ final class BrowserImporterTests: XCTestCase {
           {"type": "folder", "name": "Work", "children": [{"type": "url", "name": "Docs", "url": "https://docs.example/"}]}]},
           "other": {"children": [{"type": "url", "name": "Recipe", "url": "https://food.example/"}]}}}
         """.utf8).write(to: profile.appendingPathComponent("Bookmarks"))
-        dbPath = NSTemporaryDirectory() + UUID().uuidString + ".db"
-        let pool = try DatabasePool(path: dbPath)
-        try Migrations.migrateProfile(pool)
+        dbPath = NSTemporaryDirectory() + UUID().uuidString
         try FileManager.default.createDirectory(atPath: dbPath + ".history", withIntermediateDirectories: true)
-        history = try LiloCore(directory: URL(filePath: dbPath + ".history"), legacy: pool)
+        history = try LiloCore(directory: URL(filePath: dbPath + ".history"))
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: home)
         history = nil
-        for suffix in ["", "-wal", "-shm", ".history"] { try? FileManager.default.removeItem(atPath: dbPath + suffix) }
+        try? FileManager.default.removeItem(atPath: dbPath + ".history")
     }
 
     private func importer() -> BrowserImporter {

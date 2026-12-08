@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import LiloCore
 import os
 import Synchronization
@@ -121,9 +120,8 @@ struct ClosedEntry {
         set { changes.handler = newValue }
     }
 
-    /// Opens the history kept in `directory`. A first open moves in the rows of `legacy`'s history tables, then drops them;
-    /// `spaces` are the profile's, whose saved sidebars move in the same way.
-    init(directory: URL, legacy: DatabasePool?, spaces: [Space] = []) throws {
+    /// Opens the stores kept in `directory`.
+    init(directory: URL) throws {
         var code: Int32 = 0
         var path = directory.path(percentEncoded: false)
         let context = unsafe Unmanaged.passUnretained(changes).toOpaque()
@@ -138,34 +136,20 @@ struct ClosedEntry {
         guard let opened = unsafe opened else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         unsafe core = opened
         self.directory = directory
-        guard let legacy else { return }
-        do { try moveIn(legacy) } catch {
-            coreLogger.error("history move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
+    }
+
+    /// Moves in the profile database the app kept in the directory before lilo-core, then removes it; `spaces` are the
+    /// profile's, whose saved sidebars move in with them. A failure keeps it for the next launch, whose move adds nothing
+    /// the stores already hold.
+    func moveIn(spaces: [Space]) {
+        do { try handle("legacy.moveIn", ["spaces": spaces.filter { !$0.isPrivate }.map(\.coreProps)]) } catch {
+            coreLogger.error("profile database move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
-        do { try moveInBookmarks(legacy) } catch {
-            coreLogger.error("bookmarks move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
-        }
-        do { try moveInFavicons(legacy) } catch {
-            coreLogger.error("favicons move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
-        }
-        do { try moveInTabs(legacy, spaces: spaces) } catch {
-            coreLogger.error("tabs move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
-        }
-        do { try moveInPermissions(legacy) } catch {
-            coreLogger.error("site permissions move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
-        }
-        do { try moveInZoom(legacy) } catch {
-            coreLogger.error("zoom move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
-        }
-        do { try moveInInteractionStates(legacy) } catch {
-            coreLogger.error("page states move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
-        }
-        do { try moveInDownloads(legacy) } catch {
-            coreLogger.error("downloads move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
-        }
-        do { try moveInExtensionSettings(legacy) } catch {
-            coreLogger.error("extension settings move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
-        }
+    }
+
+    /// Runs `body` on the write queue, behind every write scheduled so far.
+    func afterQueuedWrites(_ body: @escaping @Sendable () -> Void) {
+        writes.async(execute: body)
     }
 
     /// Runs once the last scheduled write is done: each holds the store.
@@ -486,140 +470,6 @@ struct ClosedEntry {
         try handle("import", ["pages": pages])
     }
 
-    /// Moves the rows of the history tables of a profile database from before lilo-core in, then drops the tables; empty
-    /// ones stay untouched. A failed drop leaves the rows for the next launch, whose import finds them already there.
-    private func moveIn(_ legacy: DatabasePool) throws {
-        let pages = try legacy.read { db -> [[String: Any]] in
-            guard try db.tableExists("history") else { return [] }
-            var visits: [DatabaseValue: [[String: Any]]] = [:]
-            if try db.tableExists("historyVisit") {
-                for row in try Row.fetchAll(db, sql: "SELECT pageId, visitedAt, openedFrom FROM historyVisit") {
-                    var visit: [String: Any] = ["time": (row["visitedAt"] as Date).timeIntervalSince1970 * 1000]
-                    if let openedFrom = row["openedFrom"] as String? { visit["openedFrom"] = openedFrom }
-                    visits[row["pageId"] as DatabaseValue, default: []].append(visit)
-                }
-            }
-            return try Row.fetchAll(db, sql: "SELECT id, url, title, visitCount, lastVisitedAt, openedFrom FROM history").map { row in
-                var page: [String: Any] = [
-                    "url": row["url"] as String, "title": row["title"] as String, "visitCount": row["visitCount"] as Int,
-                    "lastVisitTime": (row["lastVisitedAt"] as Date).timeIntervalSince1970 * 1000,
-                    "visits": visits[row["id"] as DatabaseValue] ?? []
-                ]
-                if let openedFrom = row["openedFrom"] as String? { page["openedFrom"] = openedFrom }
-                return page
-            }
-        }
-        guard !pages.isEmpty else { return }
-        try handle("import", ["pages": pages])
-        try legacy.write { db in
-            try db.execute(sql: """
-                DROP TRIGGER IF EXISTS history_ai; DROP TRIGGER IF EXISTS history_ad; DROP TRIGGER IF EXISTS history_au;
-                DROP TABLE IF EXISTS historyFts; DROP TABLE IF EXISTS historyVisit; DROP TABLE history;
-                """)
-        }
-    }
-
-    /// Moves the bookmarks of a profile database from before lilo-core in, then drops their table; one holding only the
-    /// permanent folders stays untouched. lilo-core fills only a bookmark store never written, so after a failed drop the
-    /// next launch's move adds nothing and drops the table again.
-    private func moveInBookmarks(_ legacy: DatabasePool) throws {
-        let nodes = try legacy.read { db -> [[String: Any]] in
-            guard try db.tableExists("chromeBookmarks"),
-                  try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM chromeBookmarks WHERE id NOT IN ('0', '1', '2'))") == true
-            else { return [] }
-            return try Row.fetchAll(db, sql: "SELECT id, parentId, index_, url, title, dateAdded, dateGroupModified FROM chromeBookmarks")
-                .map { row in
-                    var node: [String: Any] = ["id": row["id"] as String, "title": row["title"] as String]
-                    if let parentId = row["parentId"] as String? { node["parentId"] = parentId }
-                    if let index = row["index_"] as Int? { node["index"] = index }
-                    if let url = row["url"] as String? { node["url"] = url }
-                    if let added = row["dateAdded"] as Int64? { node["dateAdded"] = added }
-                    if let modified = row["dateGroupModified"] as Int64? { node["dateGroupModified"] = modified }
-                    return node
-                }
-        }
-        guard !nodes.isEmpty else { return }
-        try handle("bookmarks.import", ["nodes": nodes])
-        try legacy.write { db in try db.execute(sql: "DROP TABLE chromeBookmarks") }
-    }
-
-    /// Moves the favicons of a profile database from before lilo-core in, newest first, then drops their table; an empty
-    /// one stays untouched. lilo-core adds only the sites it has no icon for, so after a failed drop the next launch's move
-    /// adds nothing and drops the table again.
-    private func moveInFavicons(_ legacy: DatabasePool) throws {
-        let icons = try legacy.read { db -> [[String: Any]] in
-            guard try db.tableExists("favicons") else { return [] }
-            return try Row.fetchAll(db, sql: "SELECT host, dataURL, dominantColor, updatedAt FROM favicons ORDER BY updatedAt DESC").map { row in
-                var icon: [String: Any] = ["url": "https://\(row["host"] as String)/", "dataURL": row["dataURL"] as String,
-                                           "checked": (row["updatedAt"] as Date).timeIntervalSince1970 * 1000]
-                if let color = row["dominantColor"] as String? { icon["color"] = color }
-                return icon
-            }
-        }
-        guard !icons.isEmpty else { return }
-        try handle("favicons.import", ["icons": icons])
-        try legacy.write { db in try db.execute(sql: "DROP TABLE favicons") }
-    }
-
-    /// Moves the sidebars saved per space before lilo-core in, with `spaces`' props, then drops their tables. lilo-core
-    /// fills only a tab store never written, so after a failed drop the next launch's move adds nothing and drops them again.
-    private func moveInTabs(_ legacy: DatabasePool, spaces: [Space]) throws {
-        guard let states = try legacy.read({ db -> [String: Any]? in
-            guard try db.tableExists("spaceTabStates") else { return nil }
-            var states: [String: Any] = [:]
-            for row in try Row.fetchAll(db, sql: "SELECT spaceId, state FROM spaceTabStates WHERE codec = 'bplist' AND version <= 1") {
-                states[row["spaceId"] as String] = try? unsafe PropertyListSerialization.propertyList(from: row["state"] as Data, format: nil)
-            }
-            return states
-        }) else { return }
-        let imported = spaces.filter { !$0.isPrivate }.map { space -> [String: Any] in
-            var entry = space.coreProps
-            let state = states[space.id.uuidString] as? [String: Any] ?? [:]
-            let tree = state["tree"] as? [String: Any] ?? [:]
-            // A dictionary keyed by UUID encodes as an array of keys and values in turn.
-            let viewedAt = state["viewedAt"] as? [Any] ?? []
-            var viewed: [String: Int64] = [:]
-            for at in stride(from: 0, to: viewedAt.count - 1, by: 2) {
-                guard let id = viewedAt[at] as? String, let date = viewedAt[at + 1] as? Date else { continue }
-                viewed[id] = Int64(date.timeIntervalSince1970 * 1000)
-            }
-            var importedState: [String: Any] = [
-                "activationHistory": state["activationHistory"] as? [String] ?? [],
-                "viewedAt": viewed,
-                "tree": ["pinned", "unpinned", "bookmarked"].reduce(into: [String: Any]()) { sections, section in
-                    sections[section] = (tree[section] as? [Any] ?? []).compactMap(Self.legacyNode)
-                }
-            ]
-            importedState["activeTabId"] = state["activeTabId"] as? String
-            entry["state"] = importedState
-            return entry
-        }
-        if !imported.isEmpty { try handle("tabs.importLegacy", ["spaces": imported]) }
-        try legacy.write { db in try db.execute(sql: "DROP TABLE spaceTabStates; DROP TABLE IF EXISTS spaceTabStatesQuarantine") }
-    }
-
-    /// A sidebar node of a saved space as lilo-core imports it, from the plist of its Codable enum: `{"tab":{"_0":tab}}`
-    /// or `{"folder":{"_0":folder}}`, whose fields lilo-core reads by the same names.
-    private static func legacyNode(_ value: Any) -> [String: Any]? {
-        guard let node = value as? [String: Any] else { return nil }
-        if let tab = (node["tab"] as? [String: Any])?["_0"] as? [String: Any] { return tab }
-        guard var folder = (node["folder"] as? [String: Any])?["_0"] as? [String: Any] else { return nil }
-        folder["children"] = (folder["children"] as? [Any] ?? []).compactMap(legacyNode)
-        folder["splitLayout"] = folder["splitLayout"].flatMap(legacyLayout)
-        return folder
-    }
-
-    /// `{"pane":{"tabId"}}` or `{"split":{vertical, ratio, first, second}}` as lilo-core reads a layout.
-    private static func legacyLayout(_ value: Any) -> [String: Any]? {
-        guard let layout = value as? [String: Any] else { return nil }
-        if let pane = layout["pane"] as? [String: Any] { return pane }
-        guard var split = layout["split"] as? [String: Any],
-              let first = split["first"].flatMap(legacyLayout), let second = split["second"].flatMap(legacyLayout) else { return nil }
-        split["first"] = first
-        split["second"] = second
-        return split
-    }
-
     // MARK: - Favicons
 
     /// A site's icon as lilo-core keeps it, a PNG up to 64 px or an SVG as a `data:` URL; `checked` is when it was last
@@ -732,22 +582,6 @@ struct ClosedEntry {
         _ = try? handle("permissions.clear")
     }
 
-    /// Moves the site permissions of a profile database from before lilo-core in, then drops their table; an empty one
-    /// stays untouched. lilo-core fills only a store never written, so after a failed drop the next launch's move adds
-    /// nothing and drops the table again.
-    private func moveInPermissions(_ legacy: DatabasePool) throws {
-        let permissions = try legacy.read { db -> [[String: Any]] in
-            guard try db.tableExists("sitePermissions") else { return [] }
-            return try Row.fetchAll(db, sql: "SELECT origin, type, decision, updatedAt FROM sitePermissions").map { row in
-                ["origin": row["origin"] as String, "type": row["type"] as String, "decision": row["decision"] as String,
-                 "updatedAt": (row["updatedAt"] as Date).timeIntervalSince1970 * 1000]
-            }
-        }
-        guard !permissions.isEmpty else { return }
-        try handle("permissions.import", ["permissions": permissions])
-        try legacy.write { db in try db.execute(sql: "DROP TABLE sitePermissions") }
-    }
-
     // MARK: - Zoom
 
     /// The zoom kept for `host`, from memory: the private space's of `partition` over the profile's; nil for none.
@@ -778,22 +612,6 @@ struct ClosedEntry {
     /// Every host the profile keeps a zoom for.
     func zoomLevels() -> [String: Double] {
         (try? JSONDecoder().decode([String: Double].self, from: handle("zoom.list"))) ?? [:]
-    }
-
-    /// Moves the zoom levels of a profile database from before lilo-core in, then drops their table; an empty one stays
-    /// untouched. lilo-core fills only a store never written, so after a failed drop the next launch's move adds nothing
-    /// and drops the table again.
-    private func moveInZoom(_ legacy: DatabasePool) throws {
-        let levels = try legacy.read { db -> [[String: Any]] in
-            guard try db.tableExists("zoomLevels") else { return [] }
-            return try Row.fetchAll(db, sql: "SELECT host, zoom FROM zoomLevels").compactMap { row in
-                guard let host = row["host"] as String?, let zoom = row["zoom"] as Double? else { return nil }
-                return ["host": host, "zoom": zoom]
-            }
-        }
-        guard !levels.isEmpty else { return }
-        try handle("zoom.import", ["levels": levels])
-        try legacy.write { db in try db.execute(sql: "DROP TABLE zoomLevels") }
     }
 
     // MARK: - Page states
@@ -853,8 +671,8 @@ struct ClosedEntry {
         }
     }
 
-    /// Makes `states` the saved states of `space`'s tabs, or with `import` fills a space never written with them, synced.
-    private func putInteractionStates(_ states: [UUID: Data], space: UUID, import: Bool = false) throws {
+    /// Makes `states` the saved states of `space`'s tabs, synced.
+    private func putInteractionStates(_ states: [UUID: Data], space: UUID) throws {
         var packed = Data()
         packed.reserveCapacity(states.values.reduce(0) { $0 + 44 + $1.count })
         for (tab, blob) in states {
@@ -867,65 +685,10 @@ struct ClosedEntry {
         let error = unsafe space.withUTF8 { space in
             unsafe packed.withUnsafeBytes { packed in
                 unsafe lilo_core_put_states(core, space.baseAddress, space.count, packed.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                                            packed.count, `import`)
+                                            packed.count)
             }
         }
         if error != 0 { throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO) }
-    }
-
-    /// Moves the page states of a profile database from before lilo-core in, space by space, then drops their table; an
-    /// empty one stays untouched. lilo-core fills only a space never written, so after a failed drop the next launch's
-    /// move adds nothing and drops the table again.
-    private func moveInExtensionSettings(_ legacy: DatabasePool) throws {
-        let settings = try legacy.read { db -> [[String: Any]] in
-            guard try db.tableExists("extensionSettings") else { return [] }
-            return try Row.fetchAll(db, sql: "SELECT extensionId, key, value FROM extensionSettings").map { row in
-                ["extensionId": row["extensionId"] as String? ?? "", "key": row["key"] as String? ?? "", "value": row["value"] as String? ?? ""]
-            }
-        }
-        guard !settings.isEmpty else { return }
-        try handle("extensionSettings.import", ["settings": settings])
-        try legacy.write { db in try db.execute(sql: "DROP TABLE extensionSettings") }
-    }
-
-    private func moveInDownloads(_ legacy: DatabasePool) throws {
-        let items = try legacy.read { db -> [[String: Any]] in
-            guard try db.tableExists("downloads") else { return [] }
-            return try Row.fetchAll(db, sql: "SELECT * FROM downloads").compactMap { row in
-                guard let id = row["id"] as Int64?, let url = row["url"] as String?, let startedAt = row["startedAt"] as Date? else { return nil }
-                var item: [String: Any] = [
-                    "id": id, "url": url, "filename": row["filename"] as String? ?? "", "destinationPath": row["destinationPath"] as String? ?? "",
-                    "bytesReceived": row["bytesReceived"] as Int64? ?? 0, "totalBytes": row["totalBytes"] as Int64? ?? -1,
-                    "state": row["state"] as String? ?? "interrupted", "startedAt": startedAt.timeIntervalSince1970,
-                    "fileMissing": row["fileMissing"] as Bool? ?? false, "source": row["source"] as String? ?? "wk"
-                ]
-                item["error"] = row["error"] as String?
-                item["resumeData"] = (row["resumeData"] as Data?)?.base64EncodedString()
-                item["endedAt"] = (row["endedAt"] as Date?)?.timeIntervalSince1970
-                item["mimeType"] = row["mimeType"] as String?
-                return item
-            }
-        }
-        guard !items.isEmpty else { return }
-        try handle("downloads.import", ["items": items])
-        try legacy.write { db in try db.execute(sql: "DROP TABLE downloads") }
-    }
-
-    private func moveInInteractionStates(_ legacy: DatabasePool) throws {
-        let spaces = try legacy.read { db -> [String] in
-            guard try db.tableExists("tabInteractionStates") else { return [] }
-            return try String.fetchAll(db, sql: "SELECT DISTINCT spaceId FROM tabInteractionStates")
-        }
-        guard !spaces.isEmpty else { return }
-        for space in spaces.compactMap(UUID.init(uuidString:)) {
-            let states = try legacy.read { db in
-                try Row.fetchAll(db, sql: "SELECT tabId, state FROM tabInteractionStates WHERE spaceId = ?", arguments: [space.uuidString])
-            }.reduce(into: [UUID: Data]()) { states, row in
-                if let tab = UUID(uuidString: row["tabId"]), let state = row["state"] as Data? { states[tab] = state }
-            }
-            try putInteractionStates(states, space: space, import: true)
-        }
-        try legacy.write { db in try db.execute(sql: "DROP TABLE tabInteractionStates") }
     }
 
     // MARK: - Reads

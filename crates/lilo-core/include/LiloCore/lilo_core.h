@@ -3,15 +3,14 @@
 #ifndef LILO_CORE_H
 #define LILO_CORE_H
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 
 typedef struct LiloSettings LiloSettings;
 
-/* The settings kept in the directory `dir`, or NULL with *error set; *fresh tells whether it held none. */
-LiloSettings *lilo_settings_open(const uint8_t *dir, size_t dir_len, bool *fresh, int *error);
+/* The settings kept in the directory `dir`, or NULL with *error set. */
+LiloSettings *lilo_settings_open(const uint8_t *dir, size_t dir_len, int *error);
 /* Writes what is still queued, then frees `settings`. */
 void lilo_settings_close(LiloSettings *settings);
 /* The value's length, copied into `buffer` when at most `capacity`; -1 when there is none. */
@@ -57,9 +56,9 @@ double lilo_core_zoom(const LiloCore *core, const uint8_t *host, size_t host_len
  * length, tab, blob) pairs, and returns 0, or the errno. Needs no open core; the reply goes back with lilo_core_free. */
 int lilo_core_load_states(const uint8_t *dir, size_t dir_len, const uint8_t *space, size_t space_len, LiloBytes *reply);
 /* Makes the packed (tab, blob) pairs the saved page states of `space`'s tabs, writing only what changed, and returns 0,
- * or the errno. With `import`, fills a space never written with an older store's, synced. */
+ * or the errno. */
 int lilo_core_put_states(const LiloCore *core, const uint8_t *space, size_t space_len, const uint8_t *packed,
-                         size_t packed_len, bool import);
+                         size_t packed_len);
 /* Frees a reply of lilo_core_handle, lilo_app_handle, lilo_import or lilo_core_load_states. */
 void lilo_core_free(LiloBytes bytes);
 

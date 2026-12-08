@@ -2251,8 +2251,6 @@
 		"Delete": "Видалити",
 		"Quit": "Вийти",
 		"A database error occurred. Check that your disk has free space, then open Lilo again. If it keeps happening, please report this issue.\n\nError: %@": "Сталася помилка бази даних. Переконайтеся, що на диску є вільне місце, і знову відкрийте Lilo. Якщо помилка повторюється, повідомте про цю проблему.\n\nПомилка: %@",
-		"Lilo replaced a damaged database": "Lilo замінив пошкоджену базу даних",
-		"The database couldn't be read, so Lilo started a new, empty one. The damaged file is kept at:\n\n%@": "Не вдалося прочитати базу даних, тому Lilo створив нову, порожню. Пошкоджений файл збережено тут:\n\n%@",
 		"Select": "Вибрати",
 		"Cancel": "Скасувати",
 		"%@ says": "Сайт %@ повідомляє",

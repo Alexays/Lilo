@@ -33,8 +33,8 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 | `Lilo/Sessions/` | A window's session restore, and its tab create, close and reopen |
 | `Lilo/Spaces/` | Space model and manager, and a window's space create, delete, move and switch |
 | `Lilo/State/` | BrowserStateStore (in-memory source of truth), browser commands and changes, the sidebar diff sent to the interface |
-| `Lilo/Storage/` | GRDB database, migrations, the history, bookmark, session and window stores, the settings store over lilo-core, the Spotlight bookmark index, persistence coordinator |
-| `crates/` | Rust: `lilo-store` (the settings, history, bookmark, favicon, tab, page state, zoom and download stores; a profile's site permissions and its extensions' settings in settings stores of their own) and `lilo-core`, its C interface, which `make core-build` links with the Stitch engine into one library, `Vendor/LiloCore.xcframework` |
+| `Lilo/Storage/` | The app's data folder (`DatabaseManager`), the app store (windows, spaces, profiles and per-profile state), the profile and settings stores over lilo-core, the Spotlight bookmark index |
+| `crates/` | Rust: `lilo-store` (the settings, history, bookmark, favicon, tab, page state, zoom and download stores; a profile's site permissions, its extensions' settings and user scripts in settings stores of their own; the readers of other browsers' files, over the system's libsqlite3) and `lilo-core`, its C interface, which `make core-build` links with the Stitch engine into one library, `Vendor/LiloCore.xcframework` |
 | `Lilo/Tabs/` | SpaceTab state model, TabManager, EngineHost, folders (nested up to five levels, lockable), split layouts, the archive of idle tabs, the recent tabs switcher (`Ctrl+Tab`), tab lifecycle policies |
 | `Lilo/TabShare/` | Tab sharing: screen capture stream, H.264 encoder, session controller, the `lilo-capture://` frame scheme and the bridge handler |
 | `Lilo/Terminal/` | Terminal tabs: libghostty-vt session, Metal renderer, glyph atlas, input handling |
@@ -122,7 +122,7 @@ Why the chrome is web technology rather than native, what it costs (measured) an
 
 ## Windows and shared state
 
-`BrowserContext` (`Lilo/App/`) owns everything that exists once per app: the databases, settings, profiles and spaces, the engine factory, downloads, the content blocker, terminal sessions and `BrowserStateStore`. Per-profile data (history, bookmarks, zoom, favicons, session persistence, extension registry) lives in a `ProfileContext`, built on demand and cached: profiles a window shows stay loaded, plus the most recently left one.
+`BrowserContext` (`Lilo/App/`) owns everything that exists once per app: the app store, settings, profiles and spaces, the engine factory, downloads, the content blocker, terminal sessions and `BrowserStateStore`. Per-profile data (history, bookmarks, zoom, favicons, session persistence, extension registry) lives in a `ProfileContext`, built on demand and cached: profiles a window shows stay loaded, plus the most recently left one.
 
 Each `MainWindowController` is one window: its overlay and bridge, its own selection (space and active tab) and its content area. Spaces are shared by every window:
 
@@ -131,7 +131,7 @@ Each `MainWindowController` is one window: its overlay and bridge, its own selec
 - **Relayed state.** A state mutation in one window reaches every window showing the changed space, each with its own active tab. Space and profile changes reach every window through `BrowserContext`, the single `SpaceManager` and `ProfileManager` delegate.
 - **Routing.** App-wide events (extension tab control and permissions, download gap events, factory permission handlers, terminal callbacks) are installed once and resolve the window that shows the tab or page, else the active window.
 - **App-wide settings.** The engine factory takes its stored settings (privacy, HTTPS-only, fonts, autoplay, refresh rate, feature flags) once, in `BrowserContext`'s bootstrap. Each window's `SettingsBridgeHandler` applies a change through the context directly, and keeps closures only for what belongs to its window: its profile's stores, its tabs, its layout and terminals.
-- **Persistence.** The global `windows` table keeps each window's frame and space; the first window opens before the database from its cached frame, the others reopen behind it.
+- **Persistence.** The app store keeps each window's frame and space; the first window opens before the stores from its cached frame, the others reopen behind it.
 
 ## Bridge message flow
 
@@ -175,7 +175,7 @@ Each browser profile owns a `ProfileExtensionRegistry`, which manages a `WKWebEx
 | `ExtensionUpdater` | Periodic and `runtime.requestUpdateCheck` checks, then the download, review and swap of a newer version |
 | `ExtensionAccess` | Grants applied at load, the user's site and private access, command shortcuts and declined updates, optional permissions obtained at runtime, and `permissions.addHostAccessRequest`s |
 | `ExtensionUserScripts` | `chrome.userScripts` registrations and the `WKUserScript`s they install in the profile's tabs |
-| `ExtensionStorage`, `ExtensionFiles` | The installed records and access states (database), and the installed copies on disk |
+| `ExtensionStorage`, `ExtensionFiles` | The installed records and access states (app store), and the installed copies on disk |
 
 ### Extension lifecycle state machine
 

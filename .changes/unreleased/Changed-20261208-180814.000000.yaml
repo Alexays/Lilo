@@ -1,0 +1,3 @@
+kind: Changed
+body: 'The "Lilo replaced a damaged database" alert is gone: Lilo keeps its data in its own stores, and a damaged database from an older version is kept beside it, renamed with ".unreadable", and never read again'
+time: 2026-12-08T18:08:14.000000000Z

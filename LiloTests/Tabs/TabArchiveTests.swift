@@ -108,8 +108,8 @@ final class TabArchiveTests: XCTestCase {
 
         XCTAssertFalse(openTabIds(window).contains(idle.id))
         XCTAssertEqual(archivedURLs(window, space), ["https://secret.example/"])
-        let pool = try XCTUnwrap(window.profileContext?.pool)
-        let log = (try? Data(contentsOf: URL(filePath: pool.path).deletingLastPathComponent().appending(path: "tabs.log"))) ?? Data()
+        let directory = try XCTUnwrap(window.profileContext?.history.directory)
+        let log = (try? Data(contentsOf: directory.appending(path: "tabs.log"))) ?? Data()
         XCTAssertNil(log.range(of: Data("secret.example".utf8)), "a private space never reaches the log")
     }
 

@@ -1,45 +1,25 @@
 import XCTest
-import GRDB
 @testable import Lilo
 
 final class ExtensionStorageTests: XCTestCase {
 
-    private var dbPool: DatabasePool!
-    private var tempFile: String!
+    private var directory: URL!
+    private var appStore: AppStore!
     private var profileId: UUID!
     private var storage: ExtensionStorage!
 
-    override func setUp() {
-        super.setUp()
-        do {
-            let fileName = UUID().uuidString + ".db"
-            tempFile = NSTemporaryDirectory() + fileName
-            dbPool = try DatabasePool(path: tempFile)
-            try Migrations.migrateGlobal(dbPool)
-
-            // Create a test profile
-            profileId = UUID()
-            try dbPool.write { db in
-                try db.execute(
-                    sql: "INSERT INTO profiles (id, name, isDefault, createdAt, modifiedAt) VALUES (?, ?, ?, ?, ?)",
-                    arguments: [profileId.uuidString, "Test Profile", false, Date(), Date()]
-                )
-            }
-
-            storage = ExtensionStorage(profileId: profileId, dbPool: dbPool)
-        } catch {
-            XCTFail("Failed to set up test database: \(error)")
-        }
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory.appending(path: "extension-storage-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        appStore = try AppStore(directory: directory)
+        profileId = UUID()
+        storage = ExtensionStorage(profileId: profileId, store: appStore)
     }
 
     override func tearDown() {
         storage = nil
-        dbPool = nil
-        if let tempFile = tempFile {
-            try? FileManager.default.removeItem(atPath: tempFile)
-            try? FileManager.default.removeItem(atPath: tempFile + "-shm")
-            try? FileManager.default.removeItem(atPath: tempFile + "-wal")
-        }
+        appStore = nil
+        try? FileManager.default.removeItem(at: directory)
         super.tearDown()
     }
 
@@ -79,12 +59,7 @@ final class ExtensionStorageTests: XCTestCase {
 
     func testAccessStateWrittenBeforePrivateAccessAndShortcutsStillReads() async throws {
         try await storage.store(id: "ext-sites", name: "Sites", version: "1.0", path: "/tmp/sites", enabled: true)
-        try await dbPool.write { db in
-            try db.execute(
-                sql: "UPDATE installed_extensions SET site_access = ? WHERE id = ?",
-                arguments: [#"{"hosts":["example.com"],"optionalPermissions":[],"optionalMatchPatterns":[]}"#, "ext-sites"]
-            )
-        }
+        try appStore.setState(profileId.uuidString, "access ext-sites", ["hosts": ["example.com"], "optionalPermissions": [], "optionalMatchPatterns": []])
         let access = try await storage.loadAccessStates()
         XCTAssertEqual(access["ext-sites"], ExtensionStorage.AccessState(hosts: ["example.com"]))
     }
@@ -95,23 +70,6 @@ final class ExtensionStorageTests: XCTestCase {
 
         let access = try await storage.loadAccessStates()
         XCTAssertEqual(access["ext-sites"]?.hosts, [], "no site is a restriction, not the manifest's hosts")
-    }
-
-    func testAccessStateStoredWithAnEmptyHostListMigratesToTheManifestHosts() async throws {
-        try await storage.store(id: "ext-all", name: "All", version: "1.0", path: "/tmp/all", enabled: true)
-        try await storage.store(id: "ext-sites", name: "Sites", version: "1.0", path: "/tmp/sites", enabled: true)
-        try await dbPool.write { db in
-            let update = "UPDATE installed_extensions SET site_access = ? WHERE id = ?"
-            try db.execute(sql: update, arguments: [#"{"hosts":[],"optionalPermissions":["tabs"],"optionalMatchPatterns":[]}"#, "ext-all"])
-            try db.execute(sql: update, arguments: [#"{"hosts":["example.com"],"optionalPermissions":[],"optionalMatchPatterns":[]}"#, "ext-sites"])
-            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v4'")
-        }
-
-        try Migrations.migrateGlobal(dbPool)
-
-        let access = try await storage.loadAccessStates()
-        XCTAssertEqual(access["ext-all"], ExtensionStorage.AccessState(optionalPermissions: ["tabs"]))
-        XCTAssertEqual(access["ext-sites"]?.hosts, ["example.com"])
     }
 
     func testAccessStateSurvivesAnExtensionUpdate() async throws {
@@ -178,16 +136,7 @@ final class ExtensionStorageTests: XCTestCase {
     // MARK: - Per-Profile Isolation Tests
 
     func testPerProfileIsolation() async throws {
-        // Create another profile
-        let profile2Id = UUID()
-        try await dbPool.write { db in
-            try db.execute(
-                sql: "INSERT INTO profiles (id, name, isDefault, createdAt, modifiedAt) VALUES (?, ?, ?, ?, ?)",
-                arguments: [profile2Id.uuidString, "Test Profile 2", false, Date(), Date()]
-            )
-        }
-
-        let storage2 = ExtensionStorage(profileId: profile2Id, dbPool: dbPool)
+        let storage2 = ExtensionStorage(profileId: UUID(), store: appStore)
 
         // Store extensions in profile 1
         try await storage.store(id: "ext-profile1", name: "Extension 1", version: "1.0.0", path: "/path1", enabled: true)
@@ -215,16 +164,7 @@ final class ExtensionStorageTests: XCTestCase {
     }
 
     func testPerProfileIsolationDelete() async throws {
-        // Create another profile
-        let profile2Id = UUID()
-        try await dbPool.write { db in
-            try db.execute(
-                sql: "INSERT INTO profiles (id, name, isDefault, createdAt, modifiedAt) VALUES (?, ?, ?, ?, ?)",
-                arguments: [profile2Id.uuidString, "Test Profile 2", false, Date(), Date()]
-            )
-        }
-
-        let storage2 = ExtensionStorage(profileId: profile2Id, dbPool: dbPool)
+        let storage2 = ExtensionStorage(profileId: UUID(), store: appStore)
 
         // Store extension in both profiles
         try await storage.store(id: "ext-same-id", name: "Extension 1", version: "1.0.0", path: "/path1", enabled: true)
@@ -244,16 +184,7 @@ final class ExtensionStorageTests: XCTestCase {
     }
 
     func testPerProfileIsolationSetEnabled() async throws {
-        // Create another profile
-        let profile2Id = UUID()
-        try await dbPool.write { db in
-            try db.execute(
-                sql: "INSERT INTO profiles (id, name, isDefault, createdAt, modifiedAt) VALUES (?, ?, ?, ?, ?)",
-                arguments: [profile2Id.uuidString, "Test Profile 2", false, Date(), Date()]
-            )
-        }
-
-        let storage2 = ExtensionStorage(profileId: profile2Id, dbPool: dbPool)
+        let storage2 = ExtensionStorage(profileId: UUID(), store: appStore)
 
         // Store extension in both profiles with same ID
         try await storage.store(id: "ext-same-id", name: "Extension 1", version: "1.0.0", path: "/path1", enabled: true)
