@@ -321,8 +321,8 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         for _ in 0..<7 {
             for id in controller.tabManager.allTabs.map(\.id) { tabs.forget(id) }
             for session in StitchSessionRef.live { StitchSessionRef.end(session.identifier) }
-            try await Task.sleep(for: .milliseconds(300))
-            XCTAssertTrue(StitchSessionRef.live.isEmpty, "a session outlived its pages")
+            let ended = await pollUntil(timeout: 3) { StitchSessionRef.live.isEmpty }
+            XCTAssertTrue(ended, "a session outlived its pages")
             n += 1
             var first: UUID?
             let url1 = url(n)
@@ -622,6 +622,9 @@ final class TabSwitchBenchmarkTests: XCTestCase {
             launches.append(launch)
             await controller.profileContext?.extensions.restore()
         }
+        // Extensions keep their session live: the next test ends every session and expects none.
+        let extensions = try context.profileContexts.context(for: profileId).extensions
+        for loaded in extensions.loadedExtensions { await extensions.unload(extensionId: loaded.id) }
         func median(_ key: KeyPath<Launch, Double>) -> String {
             let values = launches.map { $0[keyPath: key] }.filter { $0 >= 0 }.sorted()
             return values.isEmpty ? "     -" : String(format: "%7.1f", values[values.count / 2])
