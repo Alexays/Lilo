@@ -61,8 +61,10 @@ DEVTOOLS_FRONTEND_STAMP := Vendor/.devtools-frontend-sha256
 # [patch."https://github.com/Alexays/Stitch.git"] in the git-ignored .cargo/config.local.toml.
 STITCH_DIR ?= $(abspath $(shell git rev-parse --path-format=absolute --git-common-dir)/../../Stitch)
 STITCH_TARGET_DIR ?=
-# The architectures core-build and stitch-build-source compile: STITCH_ARCHS=aarch64 builds this Mac's alone, in half the time, for a local build.
-STITCH_ARCHS ?= aarch64 x86_64
+# The architectures core-build and stitch-build-source compile: this Mac's alone, in half the time and disk, except for
+# the goals that ship or zip a universal app.
+STITCH_UNIVERSAL_GOALS := release release-notarize release-archive xcode-build-release stitch-zip
+STITCH_ARCHS ?= $(if $(filter $(STITCH_UNIVERSAL_GOALS),$(MAKECMDGOALS)),aarch64 x86_64,$(shell uname -m | sed s/arm64/aarch64/))
 # The app's minimum macOS (project.yml): the library's C objects otherwise target the build machine's macOS.
 STITCH_DEPLOYMENT_TARGET := $(shell sed -n 's/^ *macOS: "\(.*\)"$$/\1/p' project.yml)
 # Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
@@ -73,7 +75,7 @@ STITCH_STAMP := Vendor/.stitch-commit
 CORE_LIB := Vendor/LiloCore.xcframework/Info.plist
 # Its cargo profile: embed's fat LTO for what ships and is measured, dev-link's thin one for test-build.
 CORE_PROFILE ?= embed
-CORE_PROFILE_STAMP := build/lilo-core/profile-$(CORE_PROFILE)
+CORE_PROFILE_STAMP := build/lilo-core/profile-$(CORE_PROFILE)-$(subst $() ,-,$(STITCH_ARCHS))
 CORE_TARGET_DIR ?= $(HOME)/Library/Caches/lilo/target-lilo-core-$(shell printf %.9s $(STITCH_COMMIT))
 CORE_SOURCES := Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml $(wildcard .cargo/config.local.toml) $(shell /usr/bin/find crates -type f -not -path '*/examples/*' -not -path '*/tests/*')
 DMGBUILD_DIR := build/dmgbuild
@@ -683,7 +685,8 @@ CORE_STITCH = command -v cargo >/dev/null || { echo "make: Lilo's Rust needs rus
 		| sed 's|^"manifest_path":"||; s|/crates/stitch-embed/Cargo.toml"$$||')
 
 # One cargo link unit, lilo-core and the engine, in CORE_PROFILE: one Rust std, one library exporting stitch_* and
-# lilo_*. A library of the other profile makes it again.
+# lilo_*. A library of another profile or other architectures makes it again. First goes every target directory of a
+# Stitch commit no worktree pins any more: each holds about 14 GB.
 ## Build lilo-core and the engine into Vendor/LiloCore.xcframework (STITCH_ARCHS, CORE_PROFILE) when their sources changed
 core-build: $(CORE_LIB)
 
@@ -692,6 +695,12 @@ $(CORE_PROFILE_STAMP):
 
 $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 	@$(CORE_STITCH); \
+	pinned=" $$(git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r tree; do \
+		sed -n 's/^STITCH_COMMIT := \(.\{9\}\).*/\1/p' "$$tree/Makefile" 2>/dev/null; done | tr '\n' ' ')"; \
+	for dir in '$(dir $(CORE_TARGET_DIR))'target-lilo-core-*; do \
+		[ -d "$$dir" ] || continue; case "$$pinned" in *" $${dir##*-} "*) continue;; esac; \
+		echo "make core-build: removing $$dir: no worktree pins Stitch $${dir##*-} any more." >&2; /bin/rm -rf "$$dir"; \
+	done; \
 	for arch in $(STITCH_ARCHS); do \
 		($(STITCH_ENV); cargo rustc -p lilo-core --profile $(CORE_PROFILE) --locked $(CORE_CONFIG) --crate-type staticlib --target $$arch-apple-darwin); \
 	done; \
@@ -705,12 +714,14 @@ core-test:
 	cargo fmt --check && cargo clippy --profile core-test --locked $(CORE_CONFIG) --all-targets -q -- -D warnings \
 		&& cargo test --profile core-test --locked $(CORE_CONFIG) -q
 
-# A no-op once the stamp matches STITCH_COMMIT. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
+# A no-op once the stamp names STITCH_COMMIT and every architecture of STITCH_ARCHS. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
 # pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.
 # The archive's library is not linked: core-build builds the engine with Lilo's Rust.
 ## Download Stitch's prebuilt helper programs, header and Swift SDK (Vendor/StitchEmbed) for the pinned STITCH_COMMIT
 stitch-build:
-	@[ "$$(cat $(STITCH_STAMP) 2>/dev/null)" = "$(STITCH_COMMIT)" ] && [ -f Vendor/StitchEmbed/sdk/swift/Package.swift ] && exit 0; \
+	@stamp=" $$(cat $(STITCH_STAMP) 2>/dev/null) "; held=1; \
+	for word in $(STITCH_COMMIT) $(STITCH_ARCHS); do case "$$stamp" in *" $$word "*) ;; *) held=;; esac; done; \
+	[ -n "$$held" ] && [ -f Vendor/StitchEmbed/sdk/swift/Package.swift ] && exit 0; \
 	{ [ "$(STITCH_FROM_SOURCE)" = 1 ] || [ -z "$(STITCH_EMBED_SHA256)" ]; } && exec $(MAKE) --no-print-directory stitch-build-source; \
 	zip=build/StitchEmbed-$(STITCH_COMMIT).zip; mkdir -p build Vendor; \
 	if ! curl -fsSL --retry 2 -o "$$zip" "$(STITCH_EMBED_URL)"; then \
@@ -722,7 +733,7 @@ stitch-build:
 		echo "make stitch-build: $(STITCH_EMBED_URL) has sha256 $$(shasum -a 256 "$$zip" | cut -d' ' -f1), not STITCH_EMBED_SHA256, building it from source instead." >&2; \
 		/bin/rm -f "$$zip"; exec $(MAKE) --no-print-directory stitch-build-source; \
 	fi; \
-	/bin/rm -rf Vendor/StitchEmbed && unzip -q "$$zip" -d Vendor && /bin/rm -rf "$$zip" Vendor/StitchEmbed/lib && echo $(STITCH_COMMIT) > $(STITCH_STAMP)
+	/bin/rm -rf Vendor/StitchEmbed && unzip -q "$$zip" -d Vendor && /bin/rm -rf "$$zip" Vendor/StitchEmbed/lib && echo $(STITCH_COMMIT) aarch64 x86_64 > $(STITCH_STAMP)
 
 # STITCH_DIR is a Stitch checkout given to this build: a clean one is checked out at STITCH_COMMIT. Each build takes one
 # of Stitch's build slots when STITCH_BUILD_SLOTS names their directory. Each program takes the name Activity Monitor
@@ -754,7 +765,7 @@ stitch-build-source:
 	/bin/cp -f '$(STITCH_DIR)/crates/stitch-embed/include/stitch.h' Vendor/StitchEmbed/include/; \
 	mkdir -p Vendor/StitchEmbed/sdk && /bin/cp -RL '$(STITCH_DIR)/sdk/swift' Vendor/StitchEmbed/sdk/; \
 	/bin/cp -f '$(STITCH_DIR)/LICENSE' '$(STITCH_DIR)/THIRD-PARTY-NOTICES.md' Vendor/StitchEmbed/; \
-	echo $(STITCH_COMMIT) > $(STITCH_STAMP)
+	echo $(STITCH_COMMIT) $(STITCH_ARCHS) > $(STITCH_STAMP)
 
 # Fixed timestamps and file order, so one build always zips to the same bytes.
 ## Build Stitch's library from source and zip it to build/StitchEmbed.zip, the asset stitch-build downloads
