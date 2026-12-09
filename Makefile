@@ -890,11 +890,12 @@ perf-compare:
 perf-summary-test:
 	@python3 scripts/perf_summary_test.py -q
 
-## Gate the browser's speed and memory against BASE (default main) within scripts/browser_gate.tsv's limits: startup, idle, tab switch, background pages, base and head in turn, at any machine load (about 20 min, screen unlocked; RUNS=5 PAIRS=3; BASE builds in build/browser-gate/base)
+## Gate the browser's speed and memory against BASE (default main) within scripts/browser_gate.tsv's limits: startup, idle, tab switch, background pages, base and head in turn with the head's tab bench, at any machine load (about 20 min, screen unlocked; RUNS=5 PAIRS=3; BASE builds in build/browser-gate/base)
 browser-gate: test-build
 	@base='$(abspath build/browser-gate/base)'; run='$(abspath build/browser-gate/run)'; \
 	[ -d "$$base" ] || git worktree add --quiet --detach "$$base" '$(or $(BASE),main)'; \
-	git -C "$$base" -c advice.detachedHead=false checkout --quiet --detach '$(or $(BASE),main)' \
+	git -C "$$base" -c advice.detachedHead=false checkout --quiet --force --detach '$(or $(BASE),main)' \
+	&& /bin/cp -f LiloTests/Stitch/TabSwitchBenchmarkTests.swift "$$base/LiloTests/Stitch/" \
 	&& $(MAKE) -C "$$base" --no-print-directory test-build && "$$base/scripts/bench_startup.sh" --build-only \
 	&& scripts/bench_startup.sh --build-only && /bin/rm -rf build/browser-gate/run && mkdir -p "$$run" \
 	&& scripts/bench_startup.sh $(or $(RUNS),5) --no-build --out "$$run/startup" \

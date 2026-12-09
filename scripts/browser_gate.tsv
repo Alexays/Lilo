@@ -11,8 +11,8 @@ tab.discarded	0.25	x base
 tab.launch20	0.25	x base
 background.helpers	0	processes
 background.footprint	0.02	MB
-background.cpu	1	ms in 10 s
-background.wakeups	0	in 10 s
+background.cpu	1	ms in 30 s
+background.wakeups	0	in 30 s
 background.trimmed	0.02	MB
 launch20.helpers	0	processes
 launch20.footprint	0.02	MB

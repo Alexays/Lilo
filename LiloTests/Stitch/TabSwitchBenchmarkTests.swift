@@ -188,16 +188,16 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         }
         add("live background tab", live)
 
-        // Background cost: every tab but one hidden, for ten seconds.
+        // Background cost: every tab but one hidden, for thirty seconds, so its few wakeups are a count, not chance.
         let before = Self.helpers()
-        try await Task.sleep(for: .seconds(10))
+        try await Task.sleep(for: .seconds(30))
         let after = Self.helpers()
-        report += String(format: "background %d helpers, %d tabs: footprint %.1f MB, cpu %.1f ms, wakeups %llu, energy %.2f mJ over 10 s\n",
+        report += String(format: "background %d helpers, %d tabs: footprint %.1f MB, cpu %.1f ms, wakeups %llu, energy %.2f mJ over 30 s\n",
                          after.count, tabCount, Double(after.footprint) / 1e6, Double(after.cpu - before.cpu) / 1e6,
                          after.wakeups - before.wakeups, Double(after.energy - before.energy) / 1e6)
 
         // Hidden past the trim: what a hidden page keeps is freed a minute after it went.
-        try await Task.sleep(for: .seconds(62))
+        try await Task.sleep(for: .seconds(42))
         report += String(format: "background after trim: footprint %.1f MB\n", Double(Self.helpers().footprint) / 1e6)
         var trimmed: [Sample] = []
         for n in 1..<tabCount {

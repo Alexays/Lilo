@@ -10,29 +10,29 @@ from browser_gate import check, load, measure
 
 BASE_TABS = """live background tab n=23 swift    2.31  on screen   10.00  max   12.50 ms (median)
 discarded tab n= 7 swift    1.83  on screen   14.00  max   16.00 ms (median)
-background 9 helpers, 8 tabs: footprint 999.0 MB, cpu 9.0 ms, wakeups 9, energy 6.38 mJ over 10 s
+background 9 helpers, 8 tabs: footprint 999.0 MB, cpu 9.0 ms, wakeups 9, energy 6.38 mJ over 30 s
 """
 HEAD_TABS = [
     """live background tab n=23 swift    2.31  on screen    9.00  max   12.50 ms (median)
 discarded tab n= 7 swift    1.83  on screen   -1.00  max   -1.00 ms (median)
-background 9 helpers, 8 tabs: footprint 170.0 MB, cpu 0.5 ms, wakeups 2, energy 6.38 mJ over 10 s
+background 9 helpers, 8 tabs: footprint 170.0 MB, cpu 0.5 ms, wakeups 2, energy 6.38 mJ over 30 s
 after launch, 20 tabs: 2 helpers, footprint 30.0 MB
 """,
     """live background tab n=23 swift    2.31  on screen   12.00  max   12.50 ms (median)
 discarded tab n= 7 swift    1.83  on screen   -1.00  max   -1.00 ms (median)
-background 9 helpers, 8 tabs: footprint 172.0 MB, cpu 0.4 ms, wakeups 2, energy 6.38 mJ over 10 s
+background 9 helpers, 8 tabs: footprint 172.0 MB, cpu 0.4 ms, wakeups 2, energy 6.38 mJ over 30 s
 after launch, 20 tabs: 2 helpers, footprint 30.0 MB
 """,
     """live background tab n=23 swift    2.31  on screen    8.00  max   12.50 ms (median)
 discarded tab n= 7 swift    1.83  on screen   -1.00  max   -1.00 ms (median)
-background 9 helpers, 8 tabs: footprint 171.0 MB, cpu 0.6 ms, wakeups 2, energy 6.38 mJ over 10 s
+background 9 helpers, 8 tabs: footprint 171.0 MB, cpu 0.6 ms, wakeups 2, energy 6.38 mJ over 30 s
 after launch, 20 tabs: 2 helpers, footprint 30.0 MB
 """,
 ]
 # Each pair's base is slowed by a different load; the head stays at half of it.
 STARTUP = [(400.0, 200.0), (800.0, 400.0), (1000.0, 520.0)]
 LIMITS = ("# header\nstartup.firstContentPainted\t0.05\tx base\ntab.live\t0.25\tx base\n"
-          "tab.discarded\t0.25\tx base\nbackground.wakeups\t0\tin 10 s\nbackground.footprint\t0.02\tMB\n")
+          "tab.discarded\t0.25\tx base\nbackground.wakeups\t0\tin 30 s\nbackground.footprint\t0.02\tMB\n")
 
 
 class BrowserGateTests(unittest.TestCase):
