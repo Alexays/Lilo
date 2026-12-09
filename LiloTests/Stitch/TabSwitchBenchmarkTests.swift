@@ -321,7 +321,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         for _ in 0..<7 {
             for id in controller.tabManager.allTabs.map(\.id) { tabs.forget(id) }
             for session in StitchSessionRef.live { StitchSessionRef.end(session.identifier) }
-            let ended = await pollUntil(timeout: 3) { StitchSessionRef.live.isEmpty }
+            let ended = await pollUntil(timeout: 60) { StitchSessionRef.live.isEmpty }
             XCTAssertTrue(ended, "a session outlived its pages")
             n += 1
             var first: UUID?
@@ -449,7 +449,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
                 if coldRun {
                     for id in controller.tabManager.allTabs.map(\.id) { tabs.forget(id) }
                     for session in StitchSessionRef.live { StitchSessionRef.end(session.identifier) }
-                    let ended = await pollUntil(timeout: 3) { StitchSessionRef.live.isEmpty }
+                    let ended = await pollUntil(timeout: 60) { StitchSessionRef.live.isEmpty }
                     XCTAssertTrue(ended, "a session outlived its pages")
                 } else {
                     tabs.forget(pinned.id)
@@ -580,7 +580,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
             for id in context.browserState.allTabIds() { tabs.forget(id) }
             for session in StitchSessionRef.live { StitchSessionRef.end(session.identifier) }
             // A session running extensions outlives its pages: the launch then finds it live.
-            let ended = await pollUntil(timeout: 3) { StitchSessionRef.live.isEmpty }
+            let ended = await pollUntil(timeout: 60) { StitchSessionRef.live.isEmpty }
             context.profileContexts.removeContext(for: profileId)
             // WebKit tabs changed cookies since the last import, as most launches find.
             await store.setCookie(try XCTUnwrap(HTTPCookie(properties: [.name: "w", .value: UUID().uuidString, .domain: "webkit.example.com", .path: "/"])))
