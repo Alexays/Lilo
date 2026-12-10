@@ -2562,7 +2562,8 @@
 		"Hide Pages": "Сховати сторінки",
 		"Close Conversation": "Закрити розмову",
 		"Pasted image": "Вставлене зображення",
-		"Copied Lilo's entry": "Запис Lilo скопійовано"
+		"Copied Lilo's entry": "Запис Lilo скопійовано",
+		"Enter Responsive Design Mode": "Увімкнути режим адаптивної верстки"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
@@ -3025,5 +3026,16 @@
 				}
 			}
 		}
+	},
+	"responsiveDesign": {
+		"preset": "Пресет пристрою",
+		"customSize": "Свій розмір",
+		"width": "Ширина в пунктах",
+		"height": "Висота в пунктах",
+		"rotate": "Повернути вікно перегляду",
+		"pixelRatio": "Співвідношення пікселів",
+		"dprDefault": "Авто",
+		"mobileUserAgent": "Мобільний User-Agent",
+		"close": "Вийти з режиму адаптивної верстки"
 	}
 }

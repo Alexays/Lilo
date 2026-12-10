@@ -226,10 +226,22 @@ final class WKWebViewTab: NSObject {
     var pendingAgentUploads: [URL]?
     /// The viewport an agent set with resize_window: it stays through every move of the view.
     var agentViewport: NSSize?
+    /// The responsive-design preview of this tab, set from the Develop menu or the chrome's device
+    /// toolbar. It owns the view's size and the page's zoom, DPR and user agent while it is on.
+    var responsiveMode: ResponsiveMode? {
+        didSet {
+            guard responsiveMode != oldValue else { return }
+            applyResponsiveMode()
+        }
+    }
 
     /// Fills `bounds`, or keeps the agent's viewport: centered on an axis it is smaller on, like a device
     /// preview, else from the top left.
     func fitView(in bounds: NSRect) {
+        if let mode = responsiveMode {
+            fitResponsiveView(mode, in: bounds)
+            return
+        }
         guard let size = agentViewport else {
             view.frame = bounds
             view.autoresizingMask = [.width, .height]
@@ -247,6 +259,58 @@ final class WKWebViewTab: NSObject {
         let x = narrower ? (bounds.midX - size.width / 2).rounded() : bounds.minX
         let y = shorter ? (bounds.midY - size.height / 2).rounded() : bounds.maxY - size.height
         view.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    // MARK: - Responsive design
+
+    /// The scale at which the chosen viewport fits the window: at most 1, so the preview is never
+    /// blown up past its own pixels.
+    static func responsiveScale(viewport: NSSize, in bounds: NSRect) -> CGFloat {
+        guard viewport.width > 0, viewport.height > 0, bounds.width > 0, bounds.height > 0 else { return 1 }
+        return min(1, bounds.width / viewport.width, bounds.height / viewport.height)
+    }
+
+    /// Draws the page at the chosen viewport, scaled to fit the window and centered in it, as a device
+    /// preview sits on a desk.
+    private func fitResponsiveView(_ mode: ResponsiveMode, in bounds: NSRect) {
+        let scale = Self.responsiveScale(viewport: mode.size, in: bounds)
+        let width = (mode.size.width * scale).rounded()
+        let height = (mode.size.height * scale).rounded()
+        view.wantsLayer = true
+        view.layer?.cornerRadius = WindowFrameView.contentCornerRadius
+        view.layer?.masksToBounds = true
+        view.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        view.frame = NSRect(
+            x: (bounds.midX - width / 2).rounded(),
+            y: (bounds.midY - height / 2).rounded(),
+            width: width,
+            height: height
+        )
+    }
+
+    /// Applies the preview to the page: the zoom that makes the viewport fit the drawn size, the
+    /// device pixel ratio and the user agent.
+    func applyResponsiveMode() {
+        guard let mode = responsiveMode else {
+            webView.customUserAgent = nil
+            setResponsiveDeviceScaleFactor(0)
+            return
+        }
+        let scale = Self.responsiveScale(viewport: mode.size, in: unsafe view.superview?.bounds ?? .zero)
+        // The page's zoom is the inverse of the drawn scale: a viewport drawn at half its size is
+        // zoomed in twice, so the page's CSS viewport stays the chosen one.
+        webView.pageZoom = CGFloat(1 / scale)
+        setResponsiveDeviceScaleFactor(mode.deviceScaleFactor)
+        webView.customUserAgent = mode.mobileUserAgent ? ResponsiveMode.mobileUserAgent : nil
+    }
+
+    /// The tab's forced device pixel ratio; 0 when the screen's applies. A private WebKit API: a
+    /// macOS without it keeps the screen's ratio.
+    private func setResponsiveDeviceScaleFactor(_ factor: CGFloat) {
+        let selector = NSSelectorFromString("_setOverrideDeviceScaleFactor:")
+        guard webView.responds(to: selector) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, CGFloat) -> Void
+        unsafe unsafeBitCast(webView.method(for: selector), to: Setter.self)(webView, selector, factor)
     }
 
     var effectivePermissionUsageState: WebPermissionUsageState {

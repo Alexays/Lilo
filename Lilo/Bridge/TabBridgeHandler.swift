@@ -119,6 +119,7 @@ final class TabBridgeHandler: BridgeHandler {
         "translatePage",
         "showFindBar",
         "toggleReader",
+        "setResponsiveMode",
         "copyPageURL",
         "togglePinActiveTab",
         "duplicateActiveTab",
@@ -326,6 +327,9 @@ final class TabBridgeHandler: BridgeHandler {
 
         case "toggleReader":
             windowController?.toggleReader(nil)
+
+        case "setResponsiveMode":
+            windowController?.setResponsiveMode(responsiveMode(from: message))
 
         case "copyPageURL":
             windowController?.copyCurrentURL(nil)
@@ -593,6 +597,17 @@ final class TabBridgeHandler: BridgeHandler {
     private func withTabContext(_ message: BridgeMessage, _ body: (Tab, UUID) -> Void) {
         guard let id = message.uuid("id"), let (tab, spaceId) = tabManager?.context(for: id) else { return }
         body(tab, spaceId)
+    }
+
+    /// The chrome's device toolbar: a width and height make a preview, no size turns it off.
+    private func responsiveMode(from message: BridgeMessage) -> ResponsiveMode? {
+        guard let width = message.cgFloat("width"), let height = message.cgFloat("height"),
+              width >= 100, height >= 100 else { return nil }
+        return ResponsiveMode(
+            size: NSSize(width: width, height: height),
+            deviceScaleFactor: message.cgFloat("deviceScaleFactor") ?? 0,
+            mobileUserAgent: message.bool("mobileUserAgent")
+        )
     }
 
     /// Resolve the folder named by the message's `id` and run `body` (which applies the state

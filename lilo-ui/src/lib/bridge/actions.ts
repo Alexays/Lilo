@@ -121,6 +121,8 @@ export const tabActions = {
 	translatePage: emitEmpty("translatePage"),
 	showFindBar: emitEmpty("showFindBar"),
 	toggleReader: emitEmpty("toggleReader"),
+	setResponsiveMode: (mode?: { width: number; height: number; deviceScaleFactor?: number; mobileUserAgent?: boolean }): void =>
+		emit("setResponsiveMode", mode ?? {}),
 	copyPageURL: emitEmpty("copyPageURL"),
 	togglePinActive: emitEmpty("togglePinActiveTab"),
 	duplicateActive: emitEmpty("duplicateActiveTab"),

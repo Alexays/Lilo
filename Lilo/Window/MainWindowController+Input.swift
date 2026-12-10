@@ -235,6 +235,37 @@ extension MainWindowController {
     @objc func showWebInspectorResources(_ sender: Any?) { focusedEngineTab?.showWebInspectorResources() }
     @objc func toggleWebInspectorPageProfiling(_ sender: Any?) { focusedEngineTab?.toggleWebInspectorPageProfiling() }
 
+    /// Enters or leaves the responsive-design preview of the focused tab, as Safari's Develop menu does.
+    @objc func toggleResponsiveDesignMode(_ sender: Any?) {
+        guard let engine = focusedEngineTab else { return }
+        if engine.responsiveMode != nil {
+            responsiveDesign.apply(nil, to: engine)
+        } else {
+            // A phone's size, so the mode is on at once; the chrome's toolbar then picks the size.
+            responsiveDesign.apply(ResponsiveMode(size: ResponsiveMode.presets[1].size), to: engine)
+        }
+        bridgeRouter.send(event: "responsiveModeChanged", data: responsiveModePayload())
+    }
+
+    /// The chrome's device toolbar changes the preview of the tab on screen.
+    func setResponsiveMode(_ mode: ResponsiveMode?) {
+        guard let engine = tabManager.activeEngineTab else { return }
+        responsiveDesign.apply(mode, to: engine)
+        bridgeRouter.send(event: "responsiveModeChanged", data: responsiveModePayload())
+    }
+
+    /// The preview the chrome shows, for the tab on screen.
+    func responsiveModePayload() -> [String: Any] {
+        guard let mode = responsiveDesign.currentMode else { return ["active": false] }
+        return [
+            "active": true,
+            "width": Double(mode.size.width),
+            "height": Double(mode.size.height),
+            "deviceScaleFactor": Double(mode.deviceScaleFactor),
+            "mobileUserAgent": mode.mobileUserAgent
+        ]
+    }
+
     @objc func reloadCurrentPageFromOrigin(_ sender: Any?) {
         if let engine = focusedEngineTab, engine !== tabManager.activeEngineTab { return engine.reloadFromOrigin() }
         if let host = tabManager.activeTab?.url?.faviconKey, let space = context.spaceManager?.space(with: tabManager.currentSpaceId) {
@@ -503,6 +534,7 @@ extension MainWindowController {
         case "window.close": window?.performClose(nil)
         case "location.open": openLocation(nil)
         case "devtools.inspector": showWebInspector(nil)
+        case "devtools.responsiveDesign": toggleResponsiveDesignMode(nil)
         case "page.reload": reloadCurrentPage(nil)
         case "page.reloadFromOrigin": reloadCurrentPageFromOrigin(nil)
         case "history.back": goBackInHistory(nil)
