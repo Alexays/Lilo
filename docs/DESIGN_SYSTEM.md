@@ -945,9 +945,11 @@ The page card holds the conversation; the sidebar is unchanged (the agent's row 
 | Plan tray | max 696, radius `--radius-box` top corners only, `--bg-hover`, `--separator` ring, padding 0 6 4, overlaps the composer by 4. Header 32, 12 px: icon, "Plan" 600, "2/4" `--text-muted`, the current step ellipsis `--text-muted`, a 64 x 4 progress bar (width on `--motion-duration-overlay` spring). Open list: padding 2 8 12 28, gap 8, 12 px. Steps: todo 12 circle ring 1.5 `--border`, `--text-secondary`; doing 12 spinner, `--text-primary` 500; done 12 `--accent` disc with an 8 white check (pops in), `--text-muted` struck through |
 | Composer | max 720, radius `--radius-xl`, `--bg-secondary`, `--elev-2`, padding 12 12 8 14; input 13, placeholder "Reply, @ to add an item, / for commands"; toolbar margin-top 10, gap 4: attach 24, model chip (14 provider swatch radius `--radius-xs`), mode chip "Mode: Edit", spacer, send 28 radius `--radius-sm` (`--accent` + white with a draft, else `--bg-hover` + `--text-muted`, `--motion-duration-fast`) |
 
+A conversation without a project (the agent works in a folder Lilo made for it) is for research and questions: no project, branch, "Separate Copy" or context gauge in the header, no mode or effort chip in the composer, only the model; placeholder "Ask a follow-up, @ to add a tab"; the empty conversation suggests "Research a topic...", "Compare options..." and "Explain a concept...".
+
 Agent question (asked in the conversation): radius `--radius-xl`, padding 14: mascot with the amber badge, the question 500, attention pill "Waiting for You"; options padding 8 10, radius `--radius-md`, with a radio, title + detail, keycaps 1 to 9; buttons right: "Skip" ghost with an esc keycap, "Reply" primary with a Return keycap.
 
-Ask bar (new conversation): radius `--radius-xl`, padding 12 12 10, `--elev-2`: placeholder 14 `--text-muted` "Ask an agent, @ to add an item"; toolbar: project ghost, spacer, provider and model ghosts with chevrons, 28 round send (`--accent`).
+Ask bar (new conversation): radius `--radius-xl`, padding 12 12 10, `--elev-2`: placeholder 14 `--text-muted` "Ask an agent, @ to add an item"; toolbar: project ghost (only with "Work in a project folder" on), spacer, provider and model ghosts with chevrons, 28 round send (`--accent`).
 
 ### 9.2 Mascot
 
@@ -1116,6 +1118,7 @@ No "Smoother scrolling" or refresh-rate option, ever: pages always render at the
 |---|---|---|
 | Conversations | Conversations with your agents | toggle |
 | | (nested) Notify when an agent is done | toggle |
+| | (nested) Work in a project folder | toggle, off |
 | | (nested) System prompt: two choice cards (Lilo, The agent's own), each a radio + 3 lines of 12 px with 12 icons | choice cards |
 | | (nested, Lilo's prompt chosen) Lilo's prompt | `sm` "Edit..." |
 | Agents that use Lilo | Let agents use Lilo | toggle |

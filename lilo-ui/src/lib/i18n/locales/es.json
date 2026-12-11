@@ -617,6 +617,11 @@
 				"description": "Una notificación cuando termina una conversación que no estás mirando.",
 				"keywords": "agente notificación alerta hecho terminado"
 			},
+			"agentsProjectFolders": {
+				"title": "Trabajar en una carpeta de proyecto",
+				"description": "Los agentes pueden trabajar en una carpeta que elijas, con su rama, cambios, modos y esfuerzo. Desactivado, te ayudan a investigar y responder preguntas.",
+				"keywords": "proyecto carpeta código worktree rama diff modo esfuerzo desarrollador"
+			},
 			"agentSystemPrompt": {
 				"title": "Prompt del sistema",
 				"description": "Lo que se dice a los agentes al empezar cada conversación.",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "Escribir al agente",
 			"placeholder": "Responde, @ para añadir algo, / para comandos",
+			"placeholderResearch": "Haz otra pregunta, @ para añadir una pestaña",
 			"addContext": "Añadir contexto",
 			"send": "Enviar",
 			"removeAttachment": "Quitar {label}",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "Investigar un tema...",
+					"prompt": "Investiga "
+				},
+				"compare": {
+					"label": "Comparar opciones...",
+					"prompt": "Compara "
+				},
+				"explainConcept": {
+					"label": "Explicar un concepto...",
+					"prompt": "Explica "
+				},
 				"explain": {
 					"label": "Explicar este proyecto",
 					"prompt": "Explica cómo está organizado este proyecto: sus partes principales, cómo encajan entre sí y por dónde empezar a leer."

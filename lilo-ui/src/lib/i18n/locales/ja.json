@@ -617,6 +617,11 @@
 				"description": "表示していない会話が完了したときに通知します。",
 				"keywords": "エージェント 通知 アラート 完了 終了"
 			},
+			"agentsProjectFolders": {
+				"title": "プロジェクトフォルダで作業",
+				"description": "エージェントが選んだフォルダで作業し、ブランチ、変更、モード、思考量を表示します。オフにすると、調べものや質問への回答を手伝います。",
+				"keywords": "プロジェクト フォルダ コード ワークツリー ブランチ 差分 モード 開発者"
+			},
 			"agentSystemPrompt": {
 				"title": "システムプロンプト",
 				"description": "各会話の最初にエージェントへ伝える内容です。",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "エージェントへのメッセージ",
 			"placeholder": "返信、@ で追加、/ でコマンド",
+			"placeholderResearch": "続けて質問、@ でタブを追加",
 			"addContext": "コンテキストを追加",
 			"send": "送信",
 			"removeAttachment": "{label} を削除",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "トピックを調べる...",
+					"prompt": "次について調べて: "
+				},
+				"compare": {
+					"label": "選択肢を比較...",
+					"prompt": "次を比較して: "
+				},
+				"explainConcept": {
+					"label": "概念を説明...",
+					"prompt": "次を説明して: "
+				},
 				"explain": {
 					"label": "このプロジェクトを説明",
 					"prompt": "このプロジェクトの構成を説明してください: 主な部分、それらの関係、どこから読み始めればよいか。"

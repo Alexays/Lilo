@@ -617,6 +617,11 @@
 				"description": "你未在檢視的對話完成時發出通知。",
 				"keywords": "代理程式 通知 提醒 完成 結束"
 			},
+			"agentsProjectFolders": {
+				"title": "在專案資料夾中工作",
+				"description": "代理程式可在你選擇的資料夾中工作，並顯示其分支、變更、模式與思考強度。關閉後，它們協助你研究資料與回答問題。",
+				"keywords": "專案 資料夾 程式碼 工作樹 分支 差異 模式 開發者"
+			},
 			"agentSystemPrompt": {
 				"title": "系統提示詞",
 				"description": "每次對話開始時告訴代理的內容。",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "傳訊息給代理程式",
 			"placeholder": "回覆，@ 加入內容，/ 使用指令",
+			"placeholderResearch": "繼續提問，輸入 @ 加入分頁",
 			"addContext": "加入脈絡",
 			"send": "傳送",
 			"removeAttachment": "移除 {label}",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "研究一個主題...",
+					"prompt": "研究一下："
+				},
+				"compare": {
+					"label": "比較選項...",
+					"prompt": "比較："
+				},
+				"explainConcept": {
+					"label": "解釋一個概念...",
+					"prompt": "解釋："
+				},
 				"explain": {
 					"label": "解釋這個專案",
 					"prompt": "解釋這個專案是如何組織的：它的主要部分、這些部分如何搭配，以及應該從哪裡開始閱讀。"

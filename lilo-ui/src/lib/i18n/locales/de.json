@@ -617,6 +617,11 @@
 				"description": "Eine Mitteilung, wenn eine Unterhaltung fertig ist, die du gerade nicht ansiehst.",
 				"keywords": "agent mitteilung benachrichtigung fertig abgeschlossen"
 			},
+			"agentsProjectFolders": {
+				"title": "In einem Projektordner arbeiten",
+				"description": "Agenten können in einem Ordner Ihrer Wahl arbeiten, mit Branch, Änderungen, Modi und Aufwand. Aus: Sie helfen beim Recherchieren und Beantworten von Fragen.",
+				"keywords": "projekt ordner code worktree branch diff modus aufwand entwickler"
+			},
 			"agentSystemPrompt": {
 				"title": "Systemprompt",
 				"description": "Was Agenten zu Beginn jeder Unterhaltung gesagt wird.",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "Nachricht an den Agenten",
 			"placeholder": "Antworten, @ zum Hinzufügen, / für Befehle",
+			"placeholderResearch": "Nachfrage stellen, @ um einen Tab hinzuzufügen",
 			"addContext": "Kontext hinzufügen",
 			"send": "Senden",
 			"removeAttachment": "{label} entfernen",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "Ein Thema recherchieren...",
+					"prompt": "Recherchiere "
+				},
+				"compare": {
+					"label": "Optionen vergleichen...",
+					"prompt": "Vergleiche "
+				},
+				"explainConcept": {
+					"label": "Einen Begriff erklären...",
+					"prompt": "Erkläre "
+				},
 				"explain": {
 					"label": "Dieses Projekt erklären",
 					"prompt": "Erkläre, wie dieses Projekt aufgebaut ist: seine Hauptteile, wie sie zusammenspielen und wo man mit dem Lesen anfängt."

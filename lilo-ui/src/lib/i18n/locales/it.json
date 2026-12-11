@@ -617,6 +617,11 @@
 				"description": "Una notifica quando termina una conversazione che non stai guardando.",
 				"keywords": "agente notifica avviso fatto terminato"
 			},
+			"agentsProjectFolders": {
+				"title": "Lavorare in una cartella di progetto",
+				"description": "Gli agenti possono lavorare in una cartella che scegli, con il suo branch, le modifiche, le modalità e l'impegno. Disattivato, ti aiutano a fare ricerche e rispondere alle domande.",
+				"keywords": "progetto cartella codice worktree branch diff modalità impegno sviluppatore"
+			},
 			"agentSystemPrompt": {
 				"title": "Prompt di sistema",
 				"description": "Cosa viene detto agli agenti all'inizio di ogni conversazione.",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "Scrivi all'agente",
 			"placeholder": "Rispondi, @ per aggiungere qualcosa, / per i comandi",
+			"placeholderResearch": "Fai un'altra domanda, @ per aggiungere una scheda",
 			"addContext": "Aggiungi contesto",
 			"send": "Invia",
 			"removeAttachment": "Rimuovi {label}",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "Fare ricerche su un tema...",
+					"prompt": "Fai una ricerca su "
+				},
+				"compare": {
+					"label": "Confrontare opzioni...",
+					"prompt": "Confronta "
+				},
+				"explainConcept": {
+					"label": "Spiegare un concetto...",
+					"prompt": "Spiega "
+				},
 				"explain": {
 					"label": "Spiega questo progetto",
 					"prompt": "Spiega come è organizzato questo progetto: le parti principali, come si collegano tra loro e da dove iniziare a leggere."

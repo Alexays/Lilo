@@ -36,7 +36,7 @@ test("picking an agent from the ask bar's menu selects it and keeps the bar open
 
 test("a conversation starts without a folder, the agent working in one of its own", async ({ page }) => {
 	const bar = await openAskBar(page);
-	await expect(bar.getByRole("button", { name: "Project", exact: true })).toContainText("No Folder");
+	await expect(bar.getByRole("button", { name: "Project", exact: true })).toHaveCount(0);
 	await bar.getByRole("combobox").fill("Summarize this page");
 	await bar.getByRole("button", { name: "Start" }).click();
 
@@ -174,4 +174,37 @@ test("a slash typed before the agent listed its commands starts it, and the comm
 		updates: [{ sessionUpdate: "available_commands_update", availableCommands: [{ name: "review", description: "Review the changes" }] }],
 	}]);
 	await expect(page.getByRole("option", { name: /review/ })).toBeVisible();
+});
+
+test("a conversation without a project shows no modes, while one in a project does", async ({ page }) => {
+	const world = initialWorld();
+	const space = world.activeSpaceId;
+	world.tabsBySpace[space].push(tab("tab-agent", space, { title: "Sleep and memory", kind: "agent" } as never));
+	world.activeTabBySpace[space] = "tab-agent";
+	await bootChrome(page, world);
+	const session = {
+		sessionUpdate: "lilo_session",
+		modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Ask before edits" }, { id: "plan", name: "Plan" }] },
+	};
+	const open = (cwd: string) => receive(page, [
+		{ event: "conversationOpened", tabId: "tab-agent", agentId: "claude-acp", cwd, state: "idle", checkpoints: [], updates: [session] },
+	]);
+	await receive(page, [
+		{ event: "settingsLoaded", settings: { agentsEnabled: "true" } },
+		{ event: "agentCatalog", agents, projects: [], home: "/Users/example" },
+		{
+			event: "conversationsChanged",
+			conversations: [{ tabId: "tab-agent", agentId: "claude-acp", title: "Sleep and memory", state: "idle", unread: false, spaceId: space, spaceName: "Work", running: true }],
+		},
+	]);
+	const composer = page.getByRole("combobox", { name: "Message the agent" });
+	const mode = page.getByRole("button", { name: "Mode", exact: true });
+
+	await open("/Users/example/Library/Application Support/Lilo/Agents/Folders/ab12cd34");
+	await expect(composer).toHaveAttribute("placeholder", "Ask a follow-up, @ to add a tab");
+	await expect(mode).toHaveCount(0);
+
+	await open("/Users/example/Code/acme");
+	await expect(mode).toContainText("Ask before edits");
+	await expect(composer).toHaveAttribute("placeholder", "Reply, @ to add something, / for commands");
 });

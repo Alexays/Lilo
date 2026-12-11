@@ -617,6 +617,11 @@
 				"description": "A notification when a conversation you are not looking at is done.",
 				"keywords": "agent notification alert done finished"
 			},
+			"agentsProjectFolders": {
+				"title": "Work in a project folder",
+				"description": "Agents can work in a folder you choose, with its branch, changes, modes and effort. Off, they help you research and answer questions.",
+				"keywords": "project folder code worktree branch diff mode effort developer"
+			},
 			"agentSystemPrompt": {
 				"title": "System prompt",
 				"description": "What agents are told at the start of each conversation.",
@@ -2796,6 +2801,7 @@
 		"composer": {
 			"label": "Message the agent",
 			"placeholder": "Reply, @ to add something, / for commands",
+			"placeholderResearch": "Ask a follow-up, @ to add a tab",
 			"addContext": "Add context",
 			"send": "Send",
 			"removeAttachment": "Remove {label}",
@@ -2998,6 +3004,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "Research a topic...",
+					"prompt": "Research "
+				},
+				"compare": {
+					"label": "Compare options...",
+					"prompt": "Compare "
+				},
+				"explainConcept": {
+					"label": "Explain a concept...",
+					"prompt": "Explain "
+				},
 				"explain": {
 					"label": "Explain this project",
 					"prompt": "Explain how this project is organized: its main parts, how they fit together, and where to start reading."

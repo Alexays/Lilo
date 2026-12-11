@@ -617,6 +617,11 @@
 				"description": "你未在查看的对话完成时发送通知。",
 				"keywords": "智能体 通知 提醒 完成 结束"
 			},
+			"agentsProjectFolders": {
+				"title": "在项目文件夹中工作",
+				"description": "智能体可以在你选择的文件夹中工作，并显示其分支、更改、模式和思考强度。关闭后，它们帮助你研究资料和回答问题。",
+				"keywords": "项目 文件夹 代码 工作树 分支 差异 模式 开发者"
+			},
 			"agentSystemPrompt": {
 				"title": "系统提示词",
 				"description": "每次对话开始时告诉代理的内容。",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "给智能体发消息",
 			"placeholder": "回复，@ 添加内容，/ 使用命令",
+			"placeholderResearch": "继续提问，输入 @ 添加标签页",
 			"addContext": "添加上下文",
 			"send": "发送",
 			"removeAttachment": "移除 {label}",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "研究一个主题...",
+					"prompt": "研究一下："
+				},
+				"compare": {
+					"label": "比较选项...",
+					"prompt": "比较："
+				},
+				"explainConcept": {
+					"label": "解释一个概念...",
+					"prompt": "解释："
+				},
 				"explain": {
 					"label": "解释这个项目",
 					"prompt": "解释这个项目是如何组织的：它的主要部分、这些部分如何配合，以及应该从哪里开始阅读。"

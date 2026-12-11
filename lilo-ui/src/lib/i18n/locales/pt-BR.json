@@ -617,6 +617,11 @@
 				"description": "Uma notificação quando uma conversa que você não está vendo termina.",
 				"keywords": "agente notificação alerta concluído finalizado"
 			},
+			"agentsProjectFolders": {
+				"title": "Trabalhar em uma pasta de projeto",
+				"description": "Os agentes podem trabalhar em uma pasta que você escolher, com seu branch, alterações, modos e esforço. Desativado, eles ajudam você a pesquisar e responder perguntas.",
+				"keywords": "projeto pasta código worktree branch diff modo esforço desenvolvedor"
+			},
 			"agentSystemPrompt": {
 				"title": "Prompt do sistema",
 				"description": "O que os agentes ouvem no início de cada conversa.",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "Mensagem para o agente",
 			"placeholder": "Responda, @ para adicionar algo, / para comandos",
+			"placeholderResearch": "Faça outra pergunta, @ para adicionar uma aba",
 			"addContext": "Adicionar contexto",
 			"send": "Enviar",
 			"removeAttachment": "Remover {label}",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "Pesquisar um tema...",
+					"prompt": "Pesquise sobre "
+				},
+				"compare": {
+					"label": "Comparar opções...",
+					"prompt": "Compare "
+				},
+				"explainConcept": {
+					"label": "Explicar um conceito...",
+					"prompt": "Explique "
+				},
 				"explain": {
 					"label": "Explicar este projeto",
 					"prompt": "Explique como este projeto está organizado: suas partes principais, como elas se encaixam e por onde começar a ler."

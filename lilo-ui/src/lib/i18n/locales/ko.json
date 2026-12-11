@@ -617,6 +617,11 @@
 				"description": "보고 있지 않은 대화가 끝나면 알려 줍니다.",
 				"keywords": "에이전트 알림 경고 완료 종료"
 			},
+			"agentsProjectFolders": {
+				"title": "프로젝트 폴더에서 작업",
+				"description": "에이전트가 선택한 폴더에서 작업하며 브랜치, 변경 사항, 모드, 노력 수준을 표시합니다. 끄면 조사와 질문 답변을 돕습니다.",
+				"keywords": "프로젝트 폴더 코드 워크트리 브랜치 변경 모드 개발자"
+			},
 			"agentSystemPrompt": {
 				"title": "시스템 프롬프트",
 				"description": "각 대화를 시작할 때 에이전트에게 전하는 내용입니다.",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "에이전트에게 메시지 보내기",
 			"placeholder": "답장, @로 항목 추가, /로 명령",
+			"placeholderResearch": "이어서 질문하기, @로 탭 추가",
 			"addContext": "컨텍스트 추가",
 			"send": "보내기",
 			"removeAttachment": "{label} 제거",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "주제 조사하기...",
+					"prompt": "다음 주제를 조사해 줘: "
+				},
+				"compare": {
+					"label": "옵션 비교하기...",
+					"prompt": "다음을 비교해 줘: "
+				},
+				"explainConcept": {
+					"label": "개념 설명하기...",
+					"prompt": "다음을 설명해 줘: "
+				},
 				"explain": {
 					"label": "이 프로젝트 설명",
 					"prompt": "이 프로젝트의 구성을 설명해 주세요: 주요 부분, 서로 어떻게 연결되는지, 어디서부터 읽기 시작하면 좋은지."

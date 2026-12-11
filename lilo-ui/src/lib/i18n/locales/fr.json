@@ -617,6 +617,11 @@
 				"description": "Une notification quand une conversation que vous ne regardez pas est terminée.",
 				"keywords": "agent notification alerte terminé fini"
 			},
+			"agentsProjectFolders": {
+				"title": "Travailler dans un dossier de projet",
+				"description": "Les agents peuvent travailler dans un dossier que vous choisissez, avec sa branche, ses modifications, ses modes et son effort. Désactivé, ils vous aident à chercher et à répondre à vos questions.",
+				"keywords": "projet dossier code worktree branche diff mode effort développeur"
+			},
 			"agentSystemPrompt": {
 				"title": "Prompt système",
 				"description": "Ce qu'on dit aux agents au début de chaque conversation.",
@@ -2796,6 +2801,7 @@
 		"composer": {
 			"label": "Écrire à l'agent",
 			"placeholder": "Répondre, @ pour ajouter un élément, / pour les commandes",
+			"placeholderResearch": "Une autre question, @ pour ajouter un onglet",
 			"addContext": "Ajouter du contexte",
 			"send": "Envoyer",
 			"removeAttachment": "Retirer {label}",
@@ -2998,6 +3004,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "Faire une recherche sur...",
+					"prompt": "Fais une recherche sur "
+				},
+				"compare": {
+					"label": "Comparer des options...",
+					"prompt": "Compare "
+				},
+				"explainConcept": {
+					"label": "Expliquer une notion...",
+					"prompt": "Explique "
+				},
 				"explain": {
 					"label": "Expliquer ce projet",
 					"prompt": "Explique comment ce projet est organisé : ses parties principales, comment elles s'articulent et par où commencer la lecture."

@@ -7,6 +7,11 @@
     { key: "fixBug", icon: "bug" },
     { key: "tests", icon: "flask" },
   ];
+  const RESEARCH_SUGGESTIONS: { key: string; icon: IconName }[] = [
+    { key: "research", icon: "search" },
+    { key: "compare", icon: "sliders" },
+    { key: "explainConcept", icon: "book" },
+  ];
 
   /** What was typed and not sent, by conversation: the view goes when its tab is not shown. */
   const drafts: Record<string, { text: string; attachments: AttachmentDraft[] }> = {};
@@ -300,12 +305,15 @@
   const header = $derived.by(() => {
     void version;
     const thread = conversation?.thread;
-    const cwd = conversation?.cwd ?? "";
-    const modes = conversation?.modes ?? [];
+    const cwd = conversation?.cwd ?? tab?.cwd ?? "";
+    // Without a project the agent works in a folder Lilo made for it: a research conversation, with
+    // no project, modes, effort or context to show, only the model.
+    const research = !cwd || cwd.includes("/Agents/Folders/");
+    const modes = research ? [] : (conversation?.modes ?? []);
     // The model, and the mode when the agent has no session modes, get their own picker; the rest
     // goes in one menu under their names. A mode the agent also lists as an option shows once.
     const options = (thread?.configOptions ?? []).filter(
-      (config) => config.options.length > 1 && !(config.category === "mode" && modes.length > 1),
+      (config) => config.options.length > 1 && !(config.category === "mode" && modes.length > 1) && (!research || config.category === "model"),
     );
     const configs = options.filter((config) => config.category === "model" || (config.category === "mode" && modes.length <= 1));
     const extraConfigs = options.filter((config) => !configs.includes(config));
@@ -314,7 +322,8 @@
       title: tabDisplayTitle(tab?.title ?? "") || thread?.title || getConversationSummary(tabId)?.title,
       agentId,
       agentName: getAgent(agentId)?.name || agentId,
-      project: cwd.split("/").filter(Boolean).pop() ?? "",
+      research,
+      project: research ? "" : (cwd.split("/").filter(Boolean).pop() ?? ""),
       cwd,
       ownCopy: cwd.includes("/Worktrees/"),
       branch: tab?.gitBranch ?? "",
@@ -329,7 +338,7 @@
       })(),
       modeId: thread?.modeId ?? "",
       configs,
-      usage: thread?.usage && thread.usage.size > 0 ? thread.usage : null,
+      usage: !research && thread?.usage && thread.usage.size > 0 ? thread.usage : null,
       queued: conversation?.queued ?? 0,
       error: conversation?.error ?? null,
       authMethods: conversation?.authMethods ?? [],
@@ -715,7 +724,7 @@
               <span class="hero-status">{t("agents.conversation.starting")}</span>
             {/if}
             <div class="suggestions">
-              {#each SUGGESTIONS as suggestion (suggestion.key)}
+              {#each header.research ? RESEARCH_SUGGESTIONS : SUGGESTIONS as suggestion (suggestion.key)}
                 <button
                   type="button"
                   class="suggestion"
@@ -896,7 +905,7 @@
           bind:this={field}
           bind:text
           bind:attachments
-          placeholder={t("agents.composer.placeholder")}
+          placeholder={t(header.research ? "agents.composer.placeholderResearch" : "agents.composer.placeholder")}
           ariaLabel={t("agents.composer.label")}
           {pageTabId}
           cwd={header.cwd}

@@ -31,6 +31,7 @@
   const CHOOSE = "lilo:choose-folder";
 
   const open = $derived(isAskBarOpen());
+  const projectFolders = $derived(getSetting("agentsProjectFolders", "false") === "true");
   let text = $state("");
   let attachments = $state.raw<AttachmentDraft[]>([]);
   let agentId = $state("");
@@ -65,7 +66,7 @@
               : []),
           ]
         : [];
-      project = getSetting("agentsLastProject", "");
+      project = projectFolders ? getSetting("agentsLastProject", "") : "";
       refreshed = false;
       catalogLoaded = false;
       catalogAtOpen = getAgents();
@@ -154,7 +155,7 @@
       ...(model && { model }),
     });
     setSetting("agentsLastAgent", agentId);
-    setSetting("agentsLastProject", project);
+    if (projectFolders) setSetting("agentsLastProject", project);
     closeAskBar();
   }
 
@@ -195,12 +196,14 @@
         onsubmit={start}
       />
       <div class="ask-controls">
-        <MenuPicker value={project} options={projectOptions} ariaLabel={t("agents.ask.project")} onchange={pickProject}>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <path d="M2 4.5h4l1.5 1.5H14v6.5H2z" />
-          </svg>
-          <span class="picker-label" class:quiet={!project}>{project ? projectName(project) : t("agents.ask.noFolder")}</span>
-        </MenuPicker>
+        {#if projectFolders}
+          <MenuPicker value={project} options={projectOptions} ariaLabel={t("agents.ask.project")} onchange={pickProject}>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M2 4.5h4l1.5 1.5H14v6.5H2z" />
+            </svg>
+            <span class="picker-label" class:quiet={!project}>{project ? projectName(project) : t("agents.ask.noFolder")}</span>
+          </MenuPicker>
+        {/if}
         <span class="spacer"></span>
         <MenuPicker
           value={agentId}

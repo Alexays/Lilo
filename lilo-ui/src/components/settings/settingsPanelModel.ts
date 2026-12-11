@@ -110,6 +110,7 @@ export type SettingId =
   | "agentsEnabled"
   | "agentConversationPlacement"
   | "agentsNotifyDone"
+  | "agentsProjectFolders"
   | "agentSystemPrompt"
   | "agentSystemPromptText"
   | "agentList"
@@ -171,6 +172,7 @@ export const SETTING_TOGGLES: Partial<Record<SettingId, { key: string; fallback:
   autoUpdateExtensions: { key: "autoUpdateExtensions", fallback: true },
   agentsEnabled: { key: "agentsEnabled", fallback: false },
   agentsNotifyDone: { key: "agentsNotifyDone", fallback: true },
+  agentsProjectFolders: { key: "agentsProjectFolders", fallback: false },
   agentControl: { key: "agentControlEnabled", fallback: false },
   agentAskBeforeActions: { key: "agentAskBeforeActions", fallback: true },
   agentActionLog: { key: "agentActionLog", fallback: true },
@@ -250,6 +252,7 @@ export const SETTINGS: SettingModel[] = [
   { id: "agentsEnabled", section: "agents", groupKey: "settings.groups.agentConversations" },
   { id: "agentConversationPlacement", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
   { id: "agentsNotifyDone", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
+  { id: "agentsProjectFolders", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
   { id: "agentSystemPrompt", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
   { id: "agentSystemPromptText", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },
   { id: "agentList", section: "agents", groupKey: "settings.groups.agentConversations", requires: "agentsEnabled" },

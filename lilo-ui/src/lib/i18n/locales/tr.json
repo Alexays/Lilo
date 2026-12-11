@@ -617,6 +617,11 @@
 				"description": "Bakmadığınız bir sohbet bittiğinde bildirim.",
 				"keywords": "ajan bildirim uyarı bitti tamamlandı"
 			},
+			"agentsProjectFolders": {
+				"title": "Bir proje klasöründe çalışma",
+				"description": "Ajanlar seçtiğiniz bir klasörde dalı, değişiklikleri, modları ve çabasıyla çalışabilir. Kapalıyken araştırma yapmanıza ve soruları yanıtlamanıza yardım ederler.",
+				"keywords": "proje klasör kod worktree dal diff mod çaba geliştirici"
+			},
 			"agentSystemPrompt": {
 				"title": "Sistem istemi",
 				"description": "Her sohbetin başında ajanlara söylenenler.",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "Ajana mesaj yazın",
 			"placeholder": "Yanıtlayın, bir şey eklemek için @, komutlar için /",
+			"placeholderResearch": "Bir soru daha sorun, sekme eklemek için @",
 			"addContext": "Bağlam ekle",
 			"send": "Gönder",
 			"removeAttachment": "{label} öğesini kaldır",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "Bir konuyu araştır...",
+					"prompt": "Şu konuyu araştır: "
+				},
+				"compare": {
+					"label": "Seçenekleri karşılaştır...",
+					"prompt": "Şunları karşılaştır: "
+				},
+				"explainConcept": {
+					"label": "Bir kavramı açıkla...",
+					"prompt": "Şunu açıkla: "
+				},
 				"explain": {
 					"label": "Bu projeyi açıkla",
 					"prompt": "Bu projenin nasıl düzenlendiğini açıkla: ana parçaları, bunların birbirine nasıl bağlandığını ve okumaya nereden başlanacağını."

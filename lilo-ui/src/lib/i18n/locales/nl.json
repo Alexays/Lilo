@@ -617,6 +617,11 @@
 				"description": "Een melding als een gesprek waar je niet naar kijkt klaar is.",
 				"keywords": "agent melding notificatie klaar afgerond"
 			},
+			"agentsProjectFolders": {
+				"title": "In een projectmap werken",
+				"description": "Agents kunnen werken in een map die je kiest, met zijn branch, wijzigingen, modi en inspanning. Uit: ze helpen je onderzoeken en vragen beantwoorden.",
+				"keywords": "project map code worktree branch diff modus inspanning ontwikkelaar"
+			},
 			"agentSystemPrompt": {
 				"title": "Systeemprompt",
 				"description": "Wat agenten aan het begin van elk gesprek te horen krijgen.",
@@ -2804,6 +2809,7 @@
 		"composer": {
 			"label": "Bericht aan de agent",
 			"placeholder": "Antwoord, @ om iets toe te voegen, / voor opdrachten",
+			"placeholderResearch": "Stel een vervolgvraag, @ om een tabblad toe te voegen",
 			"addContext": "Context toevoegen",
 			"send": "Verstuur",
 			"removeAttachment": "Verwijder {label}",
@@ -3006,6 +3012,18 @@
 		},
 		"empty": {
 			"suggestions": {
+				"research": {
+					"label": "Een onderwerp onderzoeken...",
+					"prompt": "Onderzoek "
+				},
+				"compare": {
+					"label": "Opties vergelijken...",
+					"prompt": "Vergelijk "
+				},
+				"explainConcept": {
+					"label": "Een begrip uitleggen...",
+					"prompt": "Leg uit: "
+				},
 				"explain": {
 					"label": "Leg dit project uit",
 					"prompt": "Leg uit hoe dit project is opgebouwd: de belangrijkste onderdelen, hoe ze samenhangen en waar je moet beginnen met lezen."
