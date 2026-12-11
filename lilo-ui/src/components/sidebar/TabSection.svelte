@@ -1835,10 +1835,6 @@
     padding-bottom: 0;
   }
 
-  .pinned-section.has-tabs .pinned-section-body {
-    padding-bottom: 0;
-  }
-
   .pinned-list {
     --sidebar-zone-color: var(--color-pin);
     position: relative;
@@ -2406,12 +2402,15 @@
   }
 
   /* Sticks to the top of the shared scroller so the pinned/unpinned boundary stays
-     legible once the pinned rows have scrolled away. */
+     legible once the pinned rows have scrolled away. Keep 4px clear above (via
+     .pinned-section-body) and below (margin-bottom) so an adjacent open folder's 3px
+     shadow rim is never painted over by this opaque band. */
   .pinned-tab-divider-shell {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    padding: 4px 0;
+    padding: 0;
+    margin-bottom: 4px;
     position: sticky;
     /* Below the favorites while they are pinned to the same scroller. */
     top: var(--favorites-pinned-height, 0px);
@@ -2454,6 +2453,7 @@
   .pinned-tab-divider-shell.collapsed {
     min-height: 0;
     padding: 0;
+    margin-bottom: 0;
   }
 
   .pinned-tab-divider-shell.pinned-transfer-gate {
