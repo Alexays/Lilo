@@ -98,13 +98,15 @@ final class BlankTabLoadingTests: XCTestCase {
     /// A tab whose engine goes while it loads stops loading in the interface too, or its row would spin forever.
     func testDiscardingALoadingTabTellsTheInterfaceItStopped() throws {
         let window = try makeWindow()
-        var shownLoading: [String: Bool] = [:]
-        window.bridgeRouter.javaScriptSink = { message, _ in
-            for operation in message["operations"] as? [[String: Any]] ?? [] {
+        let chrome = try ChromeEventTap(window: window.coreWindowNumber)
+        var shownLoading: [String: Bool] {
+            var shown: [String: Bool] = [:]
+            for operation in chrome.events.flatMap({ $0["operations"] as? [[String: Any]] ?? [] }) {
                 for tab in [operation["tab"] as? [String: Any]].compactMap({ $0 }) + (operation["upsertTabs"] as? [[String: Any]] ?? []) {
-                    if let id = tab["id"] as? String, let loading = tab["isLoading"] as? Bool { shownLoading[id] = loading }
+                    if let id = tab["id"] as? String, let loading = tab["isLoading"] as? Bool { shown[id] = loading }
                 }
             }
+            return shown
         }
         window.createTabStateFirst(url: nil)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:9/"), activate: false))

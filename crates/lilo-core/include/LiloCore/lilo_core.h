@@ -1,8 +1,9 @@
 /* Lilo's Rust stores, for the Swift app. Each function's contract is the doc comment of its Rust definition in
- * crates/lilo-core/src/lib.rs. In its own directory: Xcode copies every library's headers into one. */
+ * crates/lilo-core/src (lib.rs, chrome.rs). In its own directory: Xcode copies every library's headers into one. */
 #ifndef LILO_CORE_H
 #define LILO_CORE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
@@ -74,5 +75,13 @@ void lilo_app_handle(const LiloApp *app, const uint8_t *message, size_t length, 
 /* Runs a reader of another browser's files, the {"action","payload"} JSON message, from any thread, and sets *reply as
  * lilo_core_handle does. Needs no open store. */
 void lilo_import(const uint8_t *message, size_t length, LiloBytes *reply);
+
+/* Makes the Stitch page `page` the chrome of lilo-core's window `window`, 0 to unlink it: lilo-core posts the window's
+ * sidebar events there, numbered. On the Stitch thread, as every lilo_chrome_ call. */
+void lilo_chrome_attach(uint64_t window, uint64_t page);
+/* Hides or shows `window`'s chrome; true when shown again after skipping an event: the host sends the whole state. */
+bool lilo_chrome_hide(uint64_t window, bool hidden);
+/* Posts a sidebar event, a JSON object, to `window`'s chrome, numbered after lilo-core's own. */
+void lilo_chrome_post(uint64_t window, const uint8_t *json, size_t length);
 
 #endif

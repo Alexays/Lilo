@@ -158,7 +158,6 @@ final class BrowserContext {
                 throw error
             }
             context.extensions.settingsStore = weakSelf?.settingsStore
-            context.onSidebarPatch = { window, patch in weakSelf?.windows.window(number: window)?.sendSidebarPatch(patch) }
             engineFactory.prepareExtensionRegistry(context.extensions)
             let blockerExtension = weakSelf?.blockerExtensionURL
             Task { await context.extensions.loadBlockerExtension(at: blockerExtension) }

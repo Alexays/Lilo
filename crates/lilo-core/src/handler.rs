@@ -341,7 +341,7 @@ impl Core {
     pub fn handle(&self, message: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut changed = Vec::new();
-        let mut sidebars = Vec::new();
+        let mut held = Vec::new();
         let result = match json::parse(message) {
             Ok(message) => {
                 let action = text(&message, "action").unwrap_or_default();
@@ -356,8 +356,7 @@ impl Core {
                 {
                     let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
                     let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
-                    let result =
-                        tabs::run(&mut tabs, &mut favicons, &message, &mut out, &mut sidebars);
+                    let result = tabs::run(&mut tabs, &mut favicons, &message, &mut out, &mut held);
                     drop(favicons);
                     drop(tabs);
                     result
@@ -446,8 +445,8 @@ impl Core {
         } else if !changed.is_empty() {
             (self.changed)(&changed);
         }
-        for sidebar in &sidebars {
-            (self.changed)(sidebar);
+        for notice in &held {
+            (self.changed)(notice);
         }
         out
     }

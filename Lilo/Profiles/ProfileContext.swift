@@ -21,8 +21,6 @@ final class ProfileContext {
     let profileId: UUID
     /// The profile's history, bookmarks, favicons, tabs, site permissions, zoom levels, page states, downloads and extension settings.
     let history: LiloCore
-    /// Takes each sidebar patch of this profile's tabs, `{"event":"browserStatePatch",...}`, for the window numbered.
-    var onSidebarPatch: ((_ window: Int, _ patch: Data) -> Void)?
     /// Takes each change to the tabs lilo-core holds, `{"held":{"added":[id],"removed":[id]}}`, before the action returns.
     var onTabsHeld: ((Data) -> Void)?
     private let bookmarkSpotlight: BookmarkSpotlightIndexer
@@ -62,11 +60,7 @@ final class ProfileContext {
         )
         // Weak: the indexer holds the store, which holds this closure.
         history.onChange = { [weak self, weak registry = extensions, weak spotlight = bookmarkSpotlight, profileId] change in
-            // A tabs action runs on the main thread and its patches come before its reply, in order.
-            if let (window, patch) = LiloCore.sidebarPatch(change) {
-                MainActor.assumeIsolated { self?.onSidebarPatch?(window, patch) }
-                return
-            }
+            // A tabs action runs on the main thread and its notices come before its reply, in order.
             if change.starts(with: heldChange) {
                 MainActor.assumeIsolated { self?.onTabsHeld?(change) }
                 return

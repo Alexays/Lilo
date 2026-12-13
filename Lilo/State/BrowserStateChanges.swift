@@ -6,30 +6,6 @@ struct BrowserChangeSet {
     let changes: TabChanges
 }
 
-enum BrowserChangePresenter {
-    struct Event {
-        let name: String
-        let data: [String: Any]
-    }
-
-    /// Carries no selection: activation reaches the chrome through sidebarChanged and full state only.
-    static func tabUpdatedEvent(tabPayload: [String: Any], spaceId: UUID) -> Event {
-        patchEvent(
-            spaceId: spaceId,
-            operation: [
-                "kind": "tabUpdated",
-                "spaceId": spaceId.uuidString,
-                "tab": tabPayload
-            ]
-        )
-    }
-
-    /// `changedSpaceId` names the space whose full state a hidden window sends once shown.
-    private static func patchEvent(spaceId: UUID, operation: [String: Any]) -> Event {
-        Event(name: "browserStatePatch", data: ["changedSpaceId": spaceId.uuidString, "operations": [operation]])
-    }
-}
-
 enum SidebarInsertPosition: Sendable, Equatable {
     case index(Int)
     case anchored(fallbackIndex: Int, insertBeforeId: UUID?, insertAfterId: UUID?)

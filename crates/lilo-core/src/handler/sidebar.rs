@@ -479,8 +479,8 @@ fn fields(
     sites
 }
 
-/// What `changes` did to `space` as `window` sees it: `{"window":N,"event":"browserStatePatch",...}`, or nothing
-/// when it did nothing there.
+/// What `changes` did to `space` as `window` sees it: `{"event":"browserStatePatch",...}`, or nothing when it did
+/// nothing there.
 pub(super) fn patch(
     out: &mut Vec<u8>,
     tabs: &Tabs,
@@ -571,9 +571,7 @@ pub(super) fn patch(
         || !removed_tabs.is_empty()
         || !removed_folders.is_empty();
     let start = out.len();
-    out.extend_from_slice(b"{\"window\":");
-    json::integer(out, window);
-    out.extend_from_slice(b",\"event\":\"browserStatePatch\",\"changedSpaceId\":");
+    out.extend_from_slice(b"{\"event\":\"browserStatePatch\",\"changedSpaceId\":");
     write_id(out, space);
     out.extend_from_slice(b",\"operations\":[");
     let mut any = false;

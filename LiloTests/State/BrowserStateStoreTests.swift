@@ -37,13 +37,30 @@ final class BrowserStateStoreTests: XCTestCase {
 
     func testTheWindowShowingTheSpaceHearsItsSidebarPatch() throws {
         let (window, space) = try makeWindow()
-        let recorder = BridgeEventRecorder(window.bridgeRouter)
+        let chrome = try ChromeEventTap(window: window.coreWindowNumber)
         let tab = Tab(url: URL(string: "https://a.example/"), title: "A")
 
         try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: tab, activate: false))
 
-        let patches = recorder.events.filter { $0.name == "browserStatePatch" }.map(\.data)
+        let patches = chrome.events.filter { $0["event"] as? String == "browserStatePatch" }
         XCTAssertTrue(patches.contains { ($0["changedSpaceId"] as? String) == space.id.uuidString })
+    }
+
+    func testAHiddenChromeSkipsSidebarEventsAndGetsTheWholeStateOnceShown() throws {
+        let (window, space) = try makeWindow()
+        let chrome = try ChromeEventTap(window: window.coreWindowNumber)
+        window.emitSpaceBrowserChange(spaceId: space.id)
+        window.bridgeRouter.send(state: ["event": "browserStatePatch", "progress": Double.nan])
+        window.bridgeRouter.isHidden = true
+        try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: Tab(url: URL(string: "https://a.example/")), activate: false))
+        XCTAssertEqual(chrome.events.map { $0["event"] as? String }, ["browserStateChanged"], "a malformed event and a hidden chrome post nothing")
+
+        window.bridgeRouter.isHidden = false
+        window.bridgeRouter.isHidden = true
+        window.bridgeRouter.isHidden = false
+        let events = chrome.events
+        XCTAssertEqual(events.map { $0["event"] as? String }, ["browserStateChanged", "browserStateChanged"], "once")
+        XCTAssertEqual(events.map { $0["stateSeq"] as? Int }, [1, 2], "numbered without a gap")
     }
 
     func testATabGoneForGoodTakesItsRuntimeAlong() throws {

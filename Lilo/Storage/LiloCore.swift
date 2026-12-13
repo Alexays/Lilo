@@ -52,13 +52,6 @@ struct TabChanges: Decodable {
         archive = try container.decodeIfPresent([UUID].self, forKey: .archive) ?? []
         forget = try container.decodeIfPresent([UUID].self, forKey: .forget) ?? []
     }
-
-    /// Each changed tab's changed fields with their value now, read on demand: most callers need only the rest.
-    var tabs: [UUID: [String: Any]] {
-        guard let object = try? JSONSerialization.jsonObject(with: reply) as? [String: Any],
-              let tabs = (object["changed"] as? [String: Any])?["tabs"] as? [String: [String: Any]] else { return [:] }
-        return Dictionary(uniqueKeysWithValues: tabs.compactMap { id, fields in UUID(uuidString: id).map { ($0, fields) } })
-    }
 }
 
 /// A recently closed entry as lilo-core lists it: the tabs that left the tree with their last durable record, or a closed
@@ -200,7 +193,7 @@ struct ClosedEntry {
     private struct ChangedReply: Decodable { let changed: TabChanges? }
 
     /// Runs a tabs, folders, spaces, windows, closed or archive action: what it changed. Each window showing a space it
-    /// touched hears its sidebar patch through `onChange` first, on this thread.
+    /// touched gets its sidebar patch first.
     @discardableResult
     func tabs(_ action: String, _ payload: [String: Any] = [:]) throws -> TabChanges {
         let reply = try handle(action, payload)
@@ -258,7 +251,6 @@ struct ClosedEntry {
     }
 
     private static let changedPrefix = Data(#"{"changed":"#.utf8)
-    private static let sidebarPrefix = Data(#"{"window":"#.utf8)
 
     /// Folders nest this deep at most, a root folder being at depth 1.
     nonisolated static let maxFolderDepth = 5
@@ -414,15 +406,6 @@ struct ClosedEntry {
         "homeFaviconDominantColor", "kind", "cwd", "resumeCommand", "customTitle", "pageColor", "agentId", "agentSessionId",
         "isClosed", "neverSleep"
     ]
-
-    /// A change that is a window's sidebar patch: the window's number and the patch, `{"event":"browserStatePatch",...}`.
-    static func sidebarPatch(_ change: Data) -> (window: Int, patch: Data)? {
-        guard change.starts(with: sidebarPrefix),
-              let comma = change[change.startIndex.advanced(by: sidebarPrefix.count)...].firstIndex(of: UInt8(ascii: ",")),
-              let window = String(bytes: change[change.startIndex.advanced(by: sidebarPrefix.count)..<comma], encoding: .utf8).flatMap({ Int($0) })
-        else { return nil }
-        return (window, Data("{".utf8) + change[comma.advanced(by: 1)...])
-    }
 
     // MARK: - Recording
 

@@ -9,6 +9,7 @@ use std::ptr;
 
 use lilo_store::settings::Settings;
 
+pub mod chrome;
 pub mod handler;
 // Linked for its C interface, which the app calls through the same static library.
 use stitch_embed as _;

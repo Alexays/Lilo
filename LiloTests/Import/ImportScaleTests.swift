@@ -11,7 +11,8 @@ final class ImportScaleTests: XCTestCase {
     private var home: URL!
     private var profileId: UUID!
     private var activeSpaceId: UUID!
-    private var bridgeEvents: [(name: String, at: UInt64, bytes: Int)] = []
+    private var bridgeEvents: [(name: String, bytes: Int)] = []
+    private var chrome: ChromeEventTap!
 
     override func setUp() async throws {
         home = FileManager.default.temporaryDirectory.appendingPathComponent("import-scale-\(UUID().uuidString)")
@@ -22,8 +23,9 @@ final class ImportScaleTests: XCTestCase {
         window = makeTestWindow(context, showing: activeSpaceId)
         window.bridgeRouter.javaScriptSink = { [unowned self] message, _ in
             let bytes = (try? JSONSerialization.data(withJSONObject: message).count) ?? 0
-            bridgeEvents.append((message["event"] as? String ?? "", DispatchTime.now().uptimeNanoseconds, bytes))
+            bridgeEvents.append((message["event"] as? String ?? "", bytes))
         }
+        chrome = try ChromeEventTap(window: window.coreWindowNumber)
         // The window's own startup events must not count as the import's.
         try await Task.sleep(nanoseconds: 200_000_000)
     }
@@ -197,6 +199,7 @@ final class ImportScaleTests: XCTestCase {
         let ticker = Timer(timeInterval: 0.002, repeats: true) { _ in tick() }
         RunLoop.main.add(ticker, forMode: .common)
         bridgeEvents = []
+        let sidebarBefore = chrome.events.count
         let processStart = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
         let start = DispatchTime.now().uptimeNanoseconds
 
@@ -212,14 +215,14 @@ final class ImportScaleTests: XCTestCase {
         sampling.withLock { $0 = false }
         let longest = ticks.withLock { $0.longest }
 
-        let firstSidebar = bridgeEvents.first { $0.name.hasPrefix("browserState") }.map { Double($0.at - start) / 1e9 }
+        let sidebarEvents = chrome.events.count - sidebarBefore
         print(String(format: "IMPORT-SCALE %@: wall %.2f s, cpu %.2f s, main cpu %.0f ms, longest main block %.0f ms, peak +%.0f MB, "
-                     + "%d bridge events (%d KB), first sidebar event %@",
+                     + "%d bridge events (%d KB), %d sidebar events",
                      label, Double(end - start) / 1e9, Double(processCPU) / 1e9, Double(mainCPU) / 1e6, Double(longest) / 1e6,
                      Double(peak.withLock { $0 } - min(baseline, peak.withLock { $0 })) / 1_048_576, bridgeEvents.count,
-                     bridgeEvents.map(\.bytes).reduce(0, +) / 1024, firstSidebar.map { String(format: "%.0f ms", $0 * 1000) } ?? "none"))
+                     bridgeEvents.map(\.bytes).reduce(0, +) / 1024, sidebarEvents))
         return Run(summary: summary, mainCPU: Double(mainCPU) / 1e9, longestMainBlock: Double(longest) / 1e9, cpu: Double(processCPU) / 1e9,
-                   bridgeEvents: bridgeEvents.count)
+                   bridgeEvents: bridgeEvents.count + sidebarEvents)
     }
 
     /// The production sink of `MainWindowController.setupBridgeLate`, on this test's window and context.

@@ -204,7 +204,9 @@ final class MainWindowController: NSWindowController {
     var profileContext: ProfileContext?
     /// This window's number in lilo-core, its restore slot plus one: what the core's sidebar patches name it by. 0 until
     /// the window registry gives it one.
-    var coreWindowNumber = 0
+    var coreWindowNumber = 0 {
+        didSet { chromeView.coreWindow = coreWindowNumber }
+    }
     /// While its import runs and until its page closes, tabs extensions open on their own stay in the background.
     var holdsExtensionTabsInBackground = false
     /// Tabs this window's content area shows (the active tab, or every pane of its split).
@@ -409,8 +411,10 @@ final class MainWindowController: NSWindowController {
             }
         }
         sentTabPatches[id, default: [:]].merge(tabPayload) { $1 }
-        let event = BrowserChangePresenter.tabUpdatedEvent(tabPayload: patch, spaceId: spaceId)
-        bridgeRouter.send(stream: event.name, id: spaceId.uuidString, data: event.data) { [weak self] in self?.resyncBrowserState(spaceId) }
+        // Carries no selection: activation reaches the chrome through sidebarChanged and full state only.
+        bridgeRouter.send(state: ["event": "browserStatePatch", "changedSpaceId": spaceId.uuidString, "operations": [
+            ["kind": "tabUpdated", "spaceId": spaceId.uuidString, "tab": patch]
+        ]])
     }
 
     /// Discards every engine but the visible tab, split panes, and tabs the lifecycle protects
@@ -548,36 +552,25 @@ final class MainWindowController: NSWindowController {
         }
     }
 
-    /// Sends lilo-core's sidebar patch for this window; a hidden window sends its space's whole state once shown.
-    func sendSidebarPatch(_ patch: Data) {
-        bridgeRouter.send(sequencedJSON: patch) { [weak self] in
-            guard let self, let spaceId = tabManager.currentSpaceId else { return }
-            emitSpaceBrowserChange(spaceId: spaceId)
-        }
-    }
-
-    /// Sends the space's whole sidebar as lilo-core keeps it, with the icons this window's chrome lacks.
+    /// Has lilo-core send the space's whole sidebar as it keeps it, with the icons this window's chrome lacks.
     func emitSpaceBrowserChange(spaceId: UUID, transitionId: String? = nil, profileId: UUID? = nil) {
         guard let core = context.browserState.core(spaceId) else { return }
         var payload: [String: Any] = ["space": spaceId.uuidString, "window": coreWindowNumber]
         payload["transitionId"] = transitionId
         payload["profileId"] = profileId?.uuidString
-        guard var state = try? core.handle("tabs.state", payload) else { return }
+        guard (try? core.handle("tabs.state", payload)) != nil else { return }
         chromeSyncedSpaceIds.insert(spaceId)
-        // The state of the space shown carries its extension rows while the chrome holds another space's: both land in
-        // one frame. lilo-core's state ends with its closing brace.
-        if spaceId == tabManager.currentSpaceId, sentExtensionRowsSpaceId != spaceId,
-           let rows = try? JSONSerialization.data(withJSONObject: extensionsChangedData(activeTabId: tabManager.activeTabId)) {
-            state.removeLast()
-            state.append(contentsOf: #","extensions":"#.utf8)
-            state.append(rows)
-            state.append(UInt8(ascii: "}"))
+        // The space shown brings its extension rows while the chrome holds another space's: both land in one frame.
+        if spaceId == tabManager.currentSpaceId, sentExtensionRowsSpaceId != spaceId {
+            bridgeRouter.send(event: "extensionsChanged", data: extensionsChangedData(activeTabId: tabManager.activeTabId))
         }
-        bridgeRouter.send(sequencedJSON: state) { [weak self] in
-            self?.sentExtensionRows = [:]
-            self?.sentExtensionRowsSpaceId = nil
-            self?.resyncBrowserState(spaceId)
-        }
+    }
+
+    /// The chrome, shown again, skipped sidebar events while hidden: each space it holds goes to it whole.
+    func resyncSkippedBrowserState() {
+        sentExtensionRows = [:]
+        sentExtensionRowsSpaceId = nil
+        for spaceId in chromeSyncedSpaceIds { emitSpaceBrowserChange(spaceId: spaceId) }
     }
 
     @discardableResult
@@ -651,6 +644,7 @@ final class MainWindowController: NSWindowController {
         window.delegate = self
         placeTrafficLights()
         bridgeRouter.chrome = chromeView
+        bridgeRouter.resyncState = { [weak self] in self?.resyncSkippedBrowserState() }
         chromeView.onMessage = { [weak bridgeRouter] in bridgeRouter?.receive(json: $0) }
         chromeView.openURL = { [weak self] url, inBackground in self?.createTabStateFirst(url: url, activate: !inBackground) }
         chromeView.onFailure = { [weak self] in self?.chromePageFailed() }
@@ -981,6 +975,7 @@ extension MainWindowController: NSWindowDelegate {
         let close = Data(#"{"action":"windows.close","payload":{"window":\#(coreWindowNumber),"recent":\#(context.windows.windows.count > 1)}}"#.utf8)
         for core in context.browserState.cores() { _ = try? core.handle(close) }
         showInCore(nil)
+        chromeView.coreWindow = 0
         context.forgetFavicons(window: faviconWindow)
         documentPiP.close()
         endTabGlance()

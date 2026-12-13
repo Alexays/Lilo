@@ -1,4 +1,5 @@
 import Foundation
+import LiloCore
 import OSLog
 
 /// Routes incoming bridge messages from the Svelte chrome to the appropriate handler.
@@ -11,7 +12,6 @@ final class BridgeRouter: NSObject {
     private(set) var handlers: [String: any BridgeHandler] = [:]
     /// The chrome page's view, whose `lilo` channel is the only way in: the page has no frames and loads nothing remote.
     weak var chrome: ChromeView?
-    private var lastSeq = 0
     /// The engine key of each latest-value event: a call with a key replaces the waiting call of that key.
     private var keys: [String: UInt64] = [:]
     /// The resync of each stream that skipped an event while the window was hidden, by stream.
@@ -20,9 +20,14 @@ final class BridgeRouter: NSObject {
     /// handlers the window registers once its database is open, and reach them then. Nil once every handler is in.
     private var waitingMessages: [BridgeMessage]? = []
 
-    /// While the window is hidden, streams post nothing; once shown, each that skipped an event resyncs once.
+    /// Sends the sidebar's whole state again once the window is shown after skipping one of its events.
+    var resyncState: (@MainActor () -> Void)?
+
+    /// While the window is hidden, streams and the sidebar's events post nothing; once shown, each that skipped an event
+    /// resyncs once.
     var isHidden = false {
         didSet {
+            if lilo_chrome_hide(UInt64(chrome?.coreWindow ?? 0), isHidden) { resyncState?() }
             guard oldValue, !isHidden, !skippedStreams.isEmpty else { return }
             let resyncs = skippedStreams
             skippedStreams = [:]
@@ -127,30 +132,18 @@ final class BridgeRouter: NSObject {
         chrome.deliver(json)
     }
 
-    /// Sends a state-sync event lilo-core wrote, `{"event":"browserStatePatch"|"browserStateChanged",...}`, stamped with
-    /// the next `stateSeq`. A hidden window posts none: once shown, `resync` sends the whole state.
-    func send(sequencedJSON json: Data, resync: @escaping @MainActor () -> Void) {
-        guard !isHidden else {
-            skippedStreams["browserState"] = resync
-            return
+    /// Sends a sidebar event, `{"event":"browserStatePatch",...}`, through lilo-core, which numbers the window's sidebar
+    /// events; a hidden window skips it.
+    func send(state event: [String: Any]) {
+        guard JSONSerialization.isValidJSONObject(event), let json = try? JSONSerialization.data(withJSONObject: event) else {
+            return Self.logger.fault("a sidebar event is not JSON and is dropped")
         }
-        lastSeq += 1
-        var message = json.dropLast()
-        message.append(contentsOf: #","stateSeq":\#(lastSeq)}"#.utf8)
-        send(json: Data(message))
+        unsafe json.withUnsafeBytes { unsafe lilo_chrome_post(UInt64(chrome?.coreWindow ?? 0), $0.baseAddress, $0.count) }
     }
-
-    /// State-sync events the UI sequences to detect a lost message (gap) and request a resync.
-    private static let sequencedEvents: Set<String> = ["browserStatePatch", "browserStateChanged"]
 
     private func post(event: String, data: [String: Any], key: UInt64) {
         var message = data
         message["event"] = event
-        // Keyed events are never sequenced: a replaced one leaves no gap.
-        if Self.sequencedEvents.contains(event) {
-            lastSeq += 1
-            message["stateSeq"] = lastSeq
-        }
         if let javaScriptSink { return javaScriptSink(message, key) }
         guard let chrome else { return }
         // The page takes JSON only: a non-finite number cannot cross.

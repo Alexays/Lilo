@@ -49,10 +49,8 @@ extension MainWindowController {
         guard let url = tab.url?.absoluteString, let (spaceId, store) = faviconStore(of: tab) else { return }
         for window in context.windows.windows(showing: spaceId) {
             let icons = store.core.joinFavicons(of: [url], list: "sidebar", partition: store.partition, window: window.coreWindowNumber)
-            guard !icons.isEmpty, let patch = try? JSONSerialization.data(withJSONObject: [
-                "event": "browserStatePatch", "changedSpaceId": spaceId.uuidString, "operations": [], "favicons": icons
-            ]) else { continue }
-            window.sendSidebarPatch(patch)
+            guard !icons.isEmpty else { continue }
+            window.bridgeRouter.send(state: ["event": "browserStatePatch", "changedSpaceId": spaceId.uuidString, "operations": [], "favicons": icons])
         }
     }
 }

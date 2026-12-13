@@ -1,5 +1,6 @@
 import AppKit
 import IOSurface
+import LiloCore
 import OSLog
 import QuartzCore
 import Stitch
@@ -19,9 +20,19 @@ final class ChromeView: NSView {
     /// The most recent left-mouse-down: a window drag starts from it.
     private(set) var lastMouseDownEvent: NSEvent?
 
+    /// lilo-core's number for the window, 0 for none: lilo-core posts the window's sidebar events to the page itself.
+    var coreWindow = 0 {
+        didSet {
+            lilo_chrome_attach(UInt64(oldValue), 0)
+            lilo_chrome_attach(UInt64(coreWindow), page?.handle ?? 0)
+        }
+    }
+
     private(set) var page: StitchPageRef? {
         didSet {
-            guard oldValue !== page, let accessibility else { return }
+            guard oldValue !== page else { return }
+            lilo_chrome_attach(UInt64(coreWindow), page?.handle ?? 0)
+            guard let accessibility else { return }
             // An assistive app reading the old page's tree reads the new one's.
             if let root = accessibility.root { unsafe NSAccessibility.post(element: root, notification: .uiElementDestroyed) }
             self.accessibility = page.map { ChromeAccessibility(view: self, page: $0) }

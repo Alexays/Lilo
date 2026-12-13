@@ -16,13 +16,11 @@ final class BridgeRouterSendTests: XCTestCase {
 
     private var events: [String] { posted.map { $0.message["event"] as? String ?? "" } }
 
-    func testEventsPostAtOnceInOrderAndOnlyStateSyncTakesASequence() {
-        router.send(stream: "browserStatePatch", id: "s", data: ["operations": []]) {}
+    func testEventsPostAtOnceInOrder() {
+        router.send(stream: "conversationUpdate", id: "s", data: ["updates": []]) {}
         router.send(event: "urlCopied")
-        router.send(event: "browserStateChanged", data: ["states": []])
-        XCTAssertEqual(events, ["browserStatePatch", "urlCopied", "browserStateChanged"])
-        XCTAssertEqual(posted.map { $0.message["stateSeq"] as? Int }, [1, nil, 2])
-        XCTAssertEqual(posted.map(\.key), [0, 0, 0])
+        XCTAssertEqual(events, ["conversationUpdate", "urlCopied"])
+        XCTAssertEqual(posted.map(\.key), [0, 0])
     }
 
     func testALatestValueTakesOneKeyPerEventAndId() {
@@ -36,16 +34,15 @@ final class BridgeRouterSendTests: XCTestCase {
         XCTAssertEqual(Set(keys).count, 3)
         XCTAssertEqual(keys[3], keys[0])
         XCTAssertEqual(keys[4], keys[1])
-        XCTAssertNil(posted[0].message["stateSeq"])
     }
 
     func testAHiddenWindowSkipsStreamsAndResyncsEachOnceWhenShown() {
         var resyncs: [String] = []
         router.isHidden = true
         for _ in 0..<3 {
-            router.send(stream: "browserStatePatch", id: "s1", data: [:]) { resyncs.append("s1") }
+            router.send(stream: "conversationUpdate", id: "s1", data: [:]) { resyncs.append("s1") }
         }
-        router.send(stream: "browserStatePatch", id: "s2", data: [:]) { resyncs.append("s2") }
+        router.send(stream: "conversationUpdate", id: "s2", data: [:]) { resyncs.append("s2") }
         router.send(event: "openSettings")
         router.send(latest: "agentActivity", data: [:])
         XCTAssertEqual(events, ["openSettings", "agentActivity"], "one-off and latest events post while hidden")
@@ -56,8 +53,6 @@ final class BridgeRouterSendTests: XCTestCase {
         router.isHidden = true
         router.isHidden = false
         XCTAssertEqual(resyncs.count, 2, "a resync runs once")
-        router.send(stream: "browserStatePatch", id: "s1", data: [:]) {}
-        XCTAssertEqual(posted.last?.message["stateSeq"] as? Int, 1, "a skipped patch takes no sequence")
     }
 }
 

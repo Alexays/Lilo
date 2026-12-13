@@ -299,9 +299,7 @@ export interface BridgeBrowserStateChangedPayload {
 	states: BridgeSpaceBrowserStatePayload[];
 	/** The icons of the tabs' sites this window does not hold yet, by site. */
 	favicons?: Record<string, string>;
-	/** The extension rows of the space shown, when the chrome held another space's. */
-	extensions?: BridgeEventPayloadMap["extensionsChanged"];
-	/** Wire-order sequence number stamped by `StateSequencer` in Swift. Absent on pre-seq messages. */
+	/** Wire-order sequence number lilo-core stamps on each window's sidebar events. */
 	stateSeq?: number;
 }
 
@@ -335,7 +333,7 @@ export interface BridgeBrowserStatePatchPayload {
 	operations: BridgeBrowserStatePatchOperation[];
 	/** The icons of the tabs' sites this window does not hold yet, by site. */
 	favicons?: Record<string, string>;
-	/** Wire-order sequence number stamped by `StateSequencer` in Swift. Absent on pre-seq messages. */
+	/** Wire-order sequence number lilo-core stamps on each window's sidebar events. */
 	stateSeq?: number;
 }
 

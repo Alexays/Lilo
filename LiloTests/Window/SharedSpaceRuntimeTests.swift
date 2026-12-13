@@ -574,21 +574,17 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         XCTAssertTrue(store.liveHost(for: spaceT.id) === window.tabManager.engineHost)
     }
 
-    func testTabUpdatesShipOnlyChangedFieldsThroughAFullState() async {
+    func testTabUpdatesShipOnlyChangedFieldsThroughAFullState() async throws {
         let window = makeWindow()
         window.switchToSpace(spaceS.id)
         // Not in the tab manager: no engine emits patches of its own for it.
         var tab = Tab(url: URL(string: "https://a.example"), spaceId: spaceS.id)
-        var patches: [[String: Any]] = []
-        window.bridgeRouter.javaScriptSink = { message, _ in
-            for operation in message["operations"] as? [[String: Any]] ?? [] where operation["kind"] as? String == "tabUpdated" {
-                if let payload = operation["tab"] as? [String: Any], payload["id"] as? String == tab.id.uuidString { patches.append(payload) }
-            }
-        }
+        let chrome = try ChromeEventTap(window: window.coreWindowNumber)
+        var shipped: [[String: Any]] { chrome.tabUpdates.map(\.tab).filter { $0["id"] as? String == tab.id.uuidString } }
         // Each emit waits for the patch it sends.
         func emit(shipping count: Int) async {
             window.emitVisibleTabUpdate(tab, spaceId: spaceS.id)
-            _ = await pollUntil(timeout: 5) { patches.count >= count }
+            _ = await pollUntil(timeout: 5) { shipped.count >= count }
         }
 
         await emit(shipping: 1)
@@ -603,6 +599,7 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         window.emitVisibleTabUpdate(tab, spaceId: spaceS.id)
 
         // A missing patch fails the test; subscripting past it would crash the whole test host.
+        let patches = shipped
         guard patches.count == 3 else { return XCTFail("a patch that changes nothing is not sent: got \(patches.count) patches") }
         XCTAssertEqual(patches[0].count, tab.runtimePatchData.count, "the first patch carries every field")
         XCTAssertEqual(Set(patches[1].keys), ["id", "isLoading"])
@@ -617,14 +614,8 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
         window.tab(engine, didUpdateLoading: true)
         window.switchToSpace(spaceT.id)
-        var patches: [(spaceId: String?, tab: [String: Any])] = []
-        window.bridgeRouter.javaScriptSink = { message, _ in
-            for operation in message["operations"] as? [[String: Any]] ?? [] where operation["kind"] as? String == "tabUpdated" {
-                if let payload = operation["tab"] as? [String: Any], payload["id"] as? String == tab.id.uuidString {
-                    patches.append((operation["spaceId"] as? String, payload))
-                }
-            }
-        }
+        let chrome = try ChromeEventTap(window: window.coreWindowNumber)
+        var patches: [(spaceId: String?, tab: [String: Any])] { chrome.tabUpdates.filter { $0.tab["id"] as? String == tab.id.uuidString } }
 
         window.tab(engine, didUpdateLoading: false)
         _ = await pollUntil(timeout: 5) { patches.contains { $0.tab["isLoading"] as? Bool == false } }

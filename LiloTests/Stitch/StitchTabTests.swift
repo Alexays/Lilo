@@ -242,16 +242,19 @@ final class StitchTabTests: XCTestCase {
 
         let before = Set(window.tabManager.openTabs.map(\.id))
         // The interface's view of the tabs, patch by patch: an active tab without a URL is a blank one, under the command bar.
-        var shownURLs: [String: String] = [:]
-        var activatedBlank: [String] = []
-        window.bridgeRouter.javaScriptSink = { message, _ in
-            guard message["event"] as? String == "browserStatePatch" else { return }
-            for operation in message["operations"] as? [[String: Any]] ?? [] {
-                let tabs = operation["upsertTabs"] as? [[String: Any]] ?? (operation["tab"] as? [String: Any]).map { [$0] } ?? []
-                for tab in tabs { if let id = tab["id"] as? String, let url = tab["url"] as? String { shownURLs[id] = url } }
-                if let active = operation["activeTabId"] as? String, let id = UUID(uuidString: active), !before.contains(id),
-                   shownURLs[active, default: ""].isEmpty { activatedBlank.append(active) }
+        let chrome = try ChromeEventTap(window: window.coreWindowNumber)
+        var activatedBlank: [String] {
+            var shownURLs: [String: String] = [:]
+            var activatedBlank: [String] = []
+            for message in chrome.events where message["event"] as? String == "browserStatePatch" {
+                for operation in message["operations"] as? [[String: Any]] ?? [] {
+                    let tabs = operation["upsertTabs"] as? [[String: Any]] ?? (operation["tab"] as? [String: Any]).map { [$0] } ?? []
+                    for tab in tabs { if let id = tab["id"] as? String, let url = tab["url"] as? String { shownURLs[id] = url } }
+                    if let active = operation["activeTabId"] as? String, let id = UUID(uuidString: active), !before.contains(id),
+                       shownURLs[active, default: ""].isEmpty { activatedBlank.append(active) }
+                }
             }
+            return activatedBlank
         }
         try click(view, x: 10, y: Float(view.bounds.height) * 0.75)
         let opened = await pollUntil { window.tabManager.openTabs.contains { !before.contains($0.id) && $0.title == "Popup" } }
@@ -259,6 +262,7 @@ final class StitchTabTests: XCTestCase {
         let popup = try XCTUnwrap(window.tabManager.openTabs.first { !before.contains($0.id) })
         XCTAssertEqual(popup.url, url("/popup"))
         XCTAssertEqual(window.tabManager.activeTabId, popup.id, "the opened tab comes to the front")
+        XCTAssertFalse(chrome.events.isEmpty, "the chrome heard the popup's tab")
         XCTAssertEqual(activatedBlank, [], "the opened tab is never shown active and blank, which opens the command bar over its page")
         XCTAssertNotNil(window.tabManager.stitchTabs.view(for: popup.id), "the opened page runs on Stitch too")
 

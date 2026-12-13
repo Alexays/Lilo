@@ -584,14 +584,14 @@ fn imported_archive(value: &Value<'_>) -> Option<Archived> {
     })
 }
 
-/// Runs a tabs action; a change ends its reply with what it changed, and adds each touched window's sidebar patch to
-/// `sidebars`, then the tabs the tree gained and lost, `{"held":{"added":[...],"removed":[...]}}`.
+/// Runs a tabs action; a change ends its reply with what it changed, posts each touched window's sidebar patch to its
+/// page, then adds to `held` the tabs the tree gained and lost, `{"held":{"added":[...],"removed":[...]}}`.
 pub(super) fn run(
     tabs: &mut Tabs,
     favicons: &mut Favicons,
     message: &Value<'_>,
     out: &mut Vec<u8>,
-    sidebars: &mut Vec<Vec<u8>>,
+    held: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
     let now = now_ms();
     let action = text(message, "action").unwrap_or_default();
@@ -607,10 +607,10 @@ pub(super) fn run(
         let mut patch = Vec::new();
         super::sidebar::patch(&mut patch, tabs, favicons, &changes, window, space);
         if !patch.is_empty() {
-            sidebars.push(patch);
+            crate::chrome::post(window, patch);
         }
     }
-    held(tabs, &changes, sidebars);
+    self::held(tabs, &changes, held);
     result?;
     if matches!(
         action,
@@ -805,8 +805,8 @@ fn act(
                 now,
             );
         }
-        // The space's whole sidebar as the window shows it, the `browserStateChanged` event; `transitionId` and
-        // `profileId` go in as given.
+        // Posts the window's chrome the space's whole sidebar as the window shows it, the `browserStateChanged` event;
+        // `transitionId` and `profileId` go in as given.
         "tabs.state" => {
             let space = required(payload, "space")?;
             if tabs.space(space).is_none() {
@@ -816,14 +816,10 @@ fn act(
                 .into_iter()
                 .filter_map(|key| Some((key, text(payload, key)?)))
                 .collect();
-            super::sidebar::state(
-                out,
-                tabs,
-                favicons,
-                window(payload).unwrap_or(0),
-                space,
-                &extra,
-            );
+            let window = window(payload).unwrap_or(0);
+            let mut state = Vec::new();
+            super::sidebar::state(&mut state, tabs, favicons, window, space, &extra);
+            crate::chrome::post(window, state);
         }
         // The sidebar fields of the chrome's initial state, as `tabs.state` writes them, with no braces around; each tab
         // takes the fields `runtime` holds for it.
@@ -1778,17 +1774,17 @@ mod tests {
             "windows.show",
             &format!(r#"{{"window":8,"space":"{OTHER}"}}"#),
         );
+        for window in [7, 8] {
+            crate::chrome::lilo_chrome_attach(window, window);
+        }
         heard.lock().unwrap().clear();
         (core, dir, heard)
     }
 
-    /// The sidebar patches heard, the tabs held left out.
-    fn take(heard: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
-        let heard = std::mem::take(&mut *heard.lock().unwrap());
-        heard
-            .into_iter()
-            .filter(|change| !change.starts_with(r#"{"held""#))
-            .collect()
+    /// The sidebar patches posted since, with their page (its window's number), after dropping what was heard.
+    fn take(heard: &std::sync::Mutex<Vec<String>>) -> Vec<(u64, String)> {
+        heard.lock().unwrap().clear();
+        crate::chrome::take_posted()
     }
 
     /// The tabs held notices heard, in order.
@@ -1913,7 +1909,8 @@ mod tests {
             1,
             "the window showing the space: {patches:?}"
         );
-        assert!(patches[0].starts_with(r#"{"window":7,"event":"browserStatePatch""#));
+        assert_eq!(patches[0].0, 7);
+        assert!(patches[0].1.starts_with(r#"{"event":"browserStatePatch""#));
         let folders = call(&core, "folders.list", &format!(r#"{{"space":"{SPACE}"}}"#));
         assert!(
             folders.starts_with(&format!(
@@ -1940,7 +1937,7 @@ mod tests {
 
     #[test]
     fn a_full_state_holds_the_sidebar_and_the_icons_the_window_lacks() {
-        let (core, dir, _) = sidebar_core("state");
+        let (core, dir, heard) = sidebar_core("state");
         let icon = r#"{"url":"https://site1.example.com/","dataURL":"data:image/png;base64,QQ"}"#;
         call(&core, "favicons.put", icon);
         call(
@@ -1948,11 +1945,13 @@ mod tests {
             "tabs.activate",
             &format!(r#"{{"window":7,"space":"{SPACE}","tab":"{}"}}"#, tab_id(2)),
         );
-        let state = call(
+        take(&heard);
+        call(
             &core,
             "tabs.state",
             &format!(r#"{{"window":7,"space":"{SPACE}","transitionId":"t1"}}"#),
         );
+        let state = take(&heard).pop().unwrap().1;
         let parsed = json::parse(&state).unwrap();
         assert_eq!(
             parsed.get("event").and_then(Value::as_str),
@@ -1995,14 +1994,17 @@ mod tests {
             "{state}"
         );
         assert!(
-            state.ends_with(r#""favicons":{"site1.example.com":"data:image/png;base64,QQ=="}}"#),
+            state.contains(
+                r#""favicons":{"site1.example.com":"data:image/png;base64,QQ=="},"stateSeq""#
+            ),
             "{state}"
         );
-        let again = call(
+        call(
             &core,
             "tabs.state",
             &format!(r#"{{"window":7,"space":"{SPACE}"}}"#),
         );
+        let again = take(&heard).pop().unwrap().1;
         assert!(
             !again.contains("favicons"),
             "an icon crosses once per window: {again}"
@@ -2057,6 +2059,7 @@ mod tests {
             "tabs.state",
             &format!(r#"{{"window":7,"space":"{SPACE}"}}"#),
         );
+        take(&heard);
         assert_eq!(join(7, "sidebar"), "{}", "window 7 holds it");
         call(
             &core,
@@ -2094,9 +2097,12 @@ mod tests {
         );
         assert_eq!(
             take(&heard),
-            [format!(
-                r#"{{"window":7,"event":"browserStatePatch","changedSpaceId":"{SPACE}","operations":[{{"kind":"sidebarChanged","spaceId":"{SPACE}","activeTabId":"{}"}}]}}"#,
-                tab_id(3)
+            [(
+                7,
+                format!(
+                    r#"{{"event":"browserStatePatch","changedSpaceId":"{SPACE}","operations":[{{"kind":"sidebarChanged","spaceId":"{SPACE}","activeTabId":"{}"}}],"stateSeq":1}}"#,
+                    tab_id(3)
+                )
             )]
         );
         drop(core);
@@ -2113,9 +2119,12 @@ mod tests {
         );
         assert_eq!(
             take(&heard),
-            [format!(
-                r#"{{"window":7,"event":"browserStatePatch","changedSpaceId":"{SPACE}","operations":[{{"kind":"tabUpdated","spaceId":"{SPACE}","tab":{{"id":"{}","title":"Renamed","url":"https://site1.example.com/"}}}}]}}"#,
-                tab_id(1)
+            [(
+                7,
+                format!(
+                    r#"{{"event":"browserStatePatch","changedSpaceId":"{SPACE}","operations":[{{"kind":"tabUpdated","spaceId":"{SPACE}","tab":{{"id":"{}","title":"Renamed","url":"https://site1.example.com/"}}}}],"stateSeq":1}}"#,
+                    tab_id(1)
+                )
             )]
         );
         drop(core);
@@ -2136,7 +2145,7 @@ mod tests {
         );
         let heard = take(&heard);
         assert_eq!(heard.len(), 1, "{heard:?}");
-        let patch = json::parse(&heard[0]).unwrap();
+        let patch = json::parse(&heard[0].1).unwrap();
         let operation = &patch.get("operations").and_then(Value::as_array).unwrap()[0];
         let upserts = operation
             .get("upsertTabs")
@@ -2151,7 +2160,7 @@ mod tests {
             .get("upsertTreeItems")
             .and_then(Value::as_array)
             .unwrap();
-        assert_eq!(items.len(), 1, "{}", heard[0]);
+        assert_eq!(items.len(), 1, "{}", heard[0].1);
         assert_eq!(items[0].get("sortOrder").and_then(Value::as_i64), Some(3));
         assert!(operation.get("removedTreeItemIds").is_none());
         drop(core);
@@ -2169,7 +2178,7 @@ mod tests {
         let mut heard = take(&heard);
         heard.sort();
         assert_eq!(heard.len(), 2, "{heard:?}");
-        let left = json::parse(&heard[0]).unwrap();
+        let left = json::parse(&heard[0].1).unwrap();
         let left = &left.get("operations").and_then(Value::as_array).unwrap()[0];
         assert_eq!(
             left.get("removedTabIds")
@@ -2192,8 +2201,8 @@ mod tests {
                 .len(),
             4
         );
-        let entered = json::parse(&heard[1]).unwrap();
-        assert_eq!(entered.get("window").and_then(Value::as_i64), Some(8));
+        assert_eq!(heard[1].0, 8);
+        let entered = json::parse(&heard[1].1).unwrap();
         let entered = &entered.get("operations").and_then(Value::as_array).unwrap()[0];
         assert_eq!(
             entered
@@ -2239,7 +2248,7 @@ mod tests {
         );
         let heard = take(&heard);
         assert_eq!(heard.len(), 1, "{heard:?}");
-        let patch = json::parse(&heard[0]).unwrap();
+        let patch = json::parse(&heard[0].1).unwrap();
         let operation = &patch.get("operations").and_then(Value::as_array).unwrap()[0];
         assert_eq!(
             operation
@@ -2257,7 +2266,7 @@ mod tests {
             .get("upsertTreeItems")
             .and_then(Value::as_array)
             .unwrap();
-        assert_eq!(items.len(), 1, "only the tab after it shifts: {}", heard[0]);
+        assert_eq!(items.len(), 1, "{}", heard[0].1);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -216,10 +216,6 @@ function applyExtensionsChanged(data: BridgeEventPayloadMap["extensionsChanged"]
 
 export function initExtensionStore(): void {
 	on("extensionsChanged", applyExtensionsChanged);
-	// A space shown anew brings its rows inside its state: the address bar swaps them in the frame the sidebar does.
-	on("browserStateChanged", (data) => {
-		if (data.extensions) applyExtensionsChanged(data.extensions);
-	});
 	on("profileExtensionsLoaded", (data) => {
 		if (data.profileId !== _shownProfileId) return;
 		const extensions = (Array.isArray(data.extensions) ? data.extensions : []).map((e) => ({
