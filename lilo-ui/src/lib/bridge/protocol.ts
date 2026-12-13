@@ -416,6 +416,14 @@ export interface BridgeHistoryFilter {
 }
 
 /** One page on one local day; times are epoch milliseconds. */
+export interface BridgeHistorySidebar {
+	today: number;
+	yesterday: number;
+	last7Days: number;
+	sites: { host: string; visits: number }[];
+	terminals: { openedFrom: string; visits: number }[];
+}
+
 export interface BridgeHistoryDayRow {
 	pageId: string;
 	url: string;
@@ -865,7 +873,6 @@ export interface BridgeCommandPayloadMap {
 	preloadTopHit: { url: string };
 	deleteHistoryEntry: { url: string; query: string };
 	loadHistoryPage: { requestId: number; before?: number } & BridgeHistoryFilter;
-	loadHistorySidebar: EmptyPayload;
 	deleteHistoryRows: { rows: { pageId: string; dayStart: number }[]; openedFrom?: string };
 	deleteHistorySite: { host: string };
 	closeHistoryPage: EmptyPayload;
@@ -1229,22 +1236,26 @@ export interface BridgeEventPayloadMap {
 
 	/** `favicons`: stored icons by site (host with any port, `www.` dropped), each sent once per window. */
 	historyResults: { query?: string; results: BridgeHistoryResultSnapshot[]; favicons: Record<string, string> };
+	/** `seq` numbers each `historyPage` and `historyDiff` a window is sent, in the order lilo-core made them. */
 	historyPage: {
 		requestId: number;
+		seq: number;
 		rows: BridgeHistoryDayRow[];
 		/** Continues the list; absent once nothing older matches. */
 		nextBefore?: number;
+		/** With a first batch. */
+		sidebar?: BridgeHistorySidebar;
 		/** Favicon data URLs by site, each sent once per window. */
 		favicons: Record<string, string>;
 	};
-	historySidebar: {
-		today: number;
-		yesterday: number;
-		last7Days: number;
-		sites: { host: string; visits: number }[];
-		terminals: { openedFrom: string; visits: number }[];
+	/** The shown rows that came or changed, and those that went or changed. */
+	historyDiff: {
+		seq: number;
+		rows: BridgeHistoryDayRow[];
+		removed: BridgeHistoryDayRow[];
+		sidebar?: BridgeHistorySidebar;
+		favicons: Record<string, string>;
 	};
-	historyChanged: EmptyPayload;
 	historyRowMenuAction: { key: string; action: "open" | "openInNewTab" | "delete" | "deleteSite" };
 	searchSuggestions: { query?: string; suggestions: string[] };
 	omniboxSuggestions: {

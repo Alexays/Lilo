@@ -1,15 +1,13 @@
 import { on } from "../lib/bridge";
 import { historyActions, tabActions } from "../lib/bridge/actions";
 import type {
-	BridgeEventPayloadMap,
 	BridgeHistoryDayRow,
 	BridgeHistoryFilter,
 	BridgeHistoryPeriod,
+	BridgeHistorySidebar,
 } from "../lib/bridge/protocol";
 import { keysBetween, rowKey } from "../components/history/historyPageModel";
-import { closeHistoryShell, isHistoryShellOpen, openHistoryShell } from "./panels.svelte";
-
-type Sidebar = BridgeEventPayloadMap["historySidebar"];
+import { closeHistoryShell, openHistoryShell } from "./panels.svelte";
 
 const EMPTY_FILTER: BridgeHistoryFilter = { query: "", period: "all" };
 /** Typing pauses this long before a search reaches the database. */
@@ -23,13 +21,15 @@ let _rows = $state.raw<BridgeHistoryDayRow[]>([]);
 let _nextBefore = $state<number | undefined>(undefined);
 let _loading = false;
 let _loaded = $state(false);
-let _sidebar = $state.raw<Sidebar | null>(null);
+let _sidebar = $state.raw<BridgeHistorySidebar | null>(null);
 let _favicons = $state.raw<Record<string, string>>({});
 let _selection = $state.raw<ReadonlySet<string>>(new Set());
 let _anchor: string | null = null;
 let _requestId = 0;
 let _appending = false;
-let _batches = 0;
+/** The `seq` of the last message applied, and the newest heard: a diff not applied makes the page reload. */
+let _seq = 0;
+let _heard = 0;
 let _queryTimer: ReturnType<typeof setTimeout> | null = null;
 let _listening = false;
 
@@ -38,7 +38,7 @@ export const getShownHistoryFilter = (): BridgeHistoryFilter => _shownFilter;
 export const getHistoryRows = (): BridgeHistoryDayRow[] => _rows;
 export const hasMoreHistory = (): boolean => _nextBefore !== undefined;
 export const isHistoryLoaded = (): boolean => _loaded;
-export const getHistorySidebar = (): Sidebar | null => _sidebar;
+export const getHistorySidebar = (): BridgeHistorySidebar | null => _sidebar;
 export const getHistoryFavicon = (host: string): string | undefined => _favicons[host];
 export const getHistorySelection = (): ReadonlySet<string> => _selection;
 
@@ -46,6 +46,7 @@ function request(before?: number): void {
 	_requestId += 1;
 	_appending = before !== undefined;
 	_loading = true;
+	if (before === undefined) _heard = 0;
 	// A next batch continues the rows on screen, whatever search is still being typed.
 	_requestedFilter = before === undefined ? _filter : _shownFilter;
 	historyActions.loadPage({ ..._requestedFilter, requestId: _requestId, before });
@@ -68,13 +69,18 @@ function setSelection(selection: ReadonlySet<string>): void {
 	if (selection.size === 0) _anchor = null;
 }
 
+function keepShownSelection(): void {
+	if (!_selection.size) return;
+	const keys = new Set(_rows.map(rowKey));
+	setSelection(new Set([..._selection].filter((key) => keys.has(key))));
+}
+
 export function openHistory(filter: Partial<BridgeHistoryFilter> = {}): void {
 	initHistoryStore();
 	_filter = { ...EMPTY_FILTER, ...filter };
 	setSelection(new Set());
 	openHistoryShell();
 	reload();
-	historyActions.loadSidebar();
 }
 
 export function closeHistory(): void {
@@ -170,7 +176,7 @@ export function openSelectedHistory(): void {
 	if (urls.length) closeHistory();
 }
 
-/** Deletes `keys`' visits; the rows go at once, the store reloads the rest on `historyChanged`. */
+/** Deletes `keys`' visits; the rows go with the next `historyDiff`. */
 export function deleteHistoryRows(keys: ReadonlySet<string>): void {
 	const rows = _rows.filter((row) => keys.has(rowKey(row)));
 	if (!rows.length) return;
@@ -178,14 +184,10 @@ export function deleteHistoryRows(keys: ReadonlySet<string>): void {
 		rows: rows.map((row) => ({ pageId: row.pageId, dayStart: row.dayStart })),
 		openedFrom: _shownFilter.openedFrom,
 	});
-	_rows = _rows.filter((row) => !keys.has(rowKey(row)));
-	setSelection(new Set([..._selection].filter((key) => !keys.has(key))));
 }
 
 export function deleteHistorySite(host: string): void {
 	historyActions.deleteSite(host);
-	_rows = _rows.filter((row) => row.host !== host);
-	setSelection(new Set([..._selection].filter((key) => _rows.some((row) => rowKey(row) === key))));
 }
 
 /** Listens once, on the first open: the page asks before any of its replies can arrive. */
@@ -196,27 +198,37 @@ function initHistoryStore(): void {
 	on("historyPage", (data) => {
 		// The native side sends each favicon once, so a stale reply's icons are still kept.
 		if (Object.keys(data.favicons).length) _favicons = { ..._favicons, ...data.favicons };
+		const missed = data.seq !== _seq + 1;
+		_seq = data.seq;
 		if (data.requestId !== _requestId) return;
 		_shownFilter = _requestedFilter;
 		_rows = _appending ? [..._rows, ...data.rows] : data.rows;
-		_batches = _appending ? _batches + 1 : 1;
+		if (data.sidebar) _sidebar = data.sidebar;
 		_nextBefore = data.nextBefore;
 		_loading = false;
 		_loaded = true;
-		if (!_appending && _selection.size) {
-			const keys = new Set(_rows.map(rowKey));
-			setSelection(new Set([..._selection].filter((key) => keys.has(key))));
+		if (!_appending) keepShownSelection();
+		// A diff came before this reply, or between the rows on screen and an appended batch.
+		if (_heard > _seq || (_appending && missed)) reload();
+	});
+
+	// Rows apply in `seq` order: one out of order reloads the page.
+	on("historyDiff", (data) => {
+		if (Object.keys(data.favicons).length) _favicons = { ..._favicons, ...data.favicons };
+		_heard = Math.max(_heard, data.seq);
+		if (data.seq !== _seq + 1) {
+			if (data.seq > _seq + 1 && !_loading) reload();
+			return;
 		}
-	});
-
-	on("historySidebar", (data) => {
-		_sidebar = data;
-	});
-
-	// New visits or a deletion: the counts follow, and the list too unless the user scrolled into older batches.
-	on("historyChanged", () => {
-		if (!isHistoryShellOpen()) return;
-		historyActions.loadSidebar();
-		if (_batches <= 1) reload();
+		_seq = data.seq;
+		if (data.sidebar) _sidebar = data.sidebar;
+		const removed = new Set(data.removed.map(rowKey));
+		const rows = _rows.filter((row) => !removed.has(rowKey(row)));
+		for (const row of data.rows) {
+			const at = rows.findIndex((shown) => shown.lastVisitAt < row.lastVisitAt);
+			rows.splice(at === -1 ? rows.length : at, 0, row);
+		}
+		_rows = rows;
+		keepShownSelection();
 	});
 }

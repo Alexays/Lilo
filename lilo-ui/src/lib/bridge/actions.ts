@@ -337,7 +337,6 @@ export const searchActions = {
 
 export const historyActions = {
 	loadPage: (payload: BridgeCommandPayloadMap["loadHistoryPage"]): void => emit("loadHistoryPage", payload),
-	loadSidebar: emitEmpty("loadHistorySidebar"),
 	deleteRows: (payload: BridgeCommandPayloadMap["deleteHistoryRows"]): void => emit("deleteHistoryRows", payload),
 	deleteSite: (host: string): void => emit("deleteHistorySite", { host }),
 	close: emitEmpty("closeHistoryPage"),

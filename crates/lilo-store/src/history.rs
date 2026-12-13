@@ -74,10 +74,12 @@ pub struct Filter {
     pub period: Period,
     pub host: Option<String>,
     pub opened_from: Option<String>,
+    /// The oldest day shown: no row before it.
+    pub since: Option<i64>,
 }
 
 /// A History page row: one page on one local day, over the visits the filter keeps.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DayRow {
     pub page_id: u64,
     pub url: String,
@@ -1107,15 +1109,15 @@ impl History {
         let this = &*self;
         let today = day_start(now_ms);
         let days_ago = |days: usize| (0..days).fold(today, |day, _| day_start(day - 1));
-        let (mut lower, mut upper) = (None, before);
+        let (mut lower, mut upper) = (filter.since, before);
         match filter.period {
             Period::All => {}
-            Period::Today => lower = Some(today),
+            Period::Today => lower = lower.max(Some(today)),
             Period::Yesterday => {
-                lower = Some(days_ago(1));
+                lower = lower.max(Some(days_ago(1)));
                 upper = Some(upper.map_or(today, |upper| upper.min(today)));
             }
-            Period::Last7Days => lower = Some(days_ago(6)),
+            Period::Last7Days => lower = lower.max(Some(days_ago(6))),
             Period::Older => {
                 let older = days_ago(6);
                 upper = Some(upper.map_or(older, |upper| upper.min(older)));
@@ -1773,6 +1775,16 @@ mod tests {
         );
         let (rows, next) = history.day_rows(&all, next, 1, now, utc_day);
         assert_eq!((rows.len(), rows[0].day_start_ms, next), (1, 2 * DAY, None));
+        let since = Filter {
+            since: Some(9 * DAY),
+            ..Filter::default()
+        };
+        let (rows, next) = history.day_rows(&since, None, usize::MAX, now, utc_day);
+        assert_eq!(
+            (rows.len(), next),
+            (3, None),
+            "no row before the oldest day shown"
+        );
         let filtered = |filter: Filter, history: &mut History| {
             history
                 .day_rows(&filter, None, 100, now, utc_day)

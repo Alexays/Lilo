@@ -138,6 +138,8 @@ export const createDemoHost = (
       visitedAt: Date.now(),
     }));
 
+  let historySeq = 0;
+
   const archived: (BridgeArchivedTab & { spaceId: string; index: number })[] =
     [];
 
@@ -2298,16 +2300,23 @@ export const createDemoHost = (
               }))
               .filter((row) => !host || row.host === host);
 
-      emit("historyPage", { favicons: {}, requestId, rows });
+      historySeq += 1;
+      emit("historyPage", {
+        favicons: {},
+        requestId,
+        rows,
+        seq: historySeq,
+        sidebar: before
+          ? undefined
+          : {
+              last7Days: visited.length,
+              sites: [],
+              terminals: [],
+              today: visited.length,
+              yesterday: 0,
+            },
+      });
     },
-    loadHistorySidebar: () =>
-      emit("historySidebar", {
-        last7Days: visited.length,
-        sites: [],
-        terminals: [],
-        today: visited.length,
-        yesterday: 0,
-      }),
     lockTabFolder: ({ id }) => lockFolder(id),
     moveSpace: ({ id, toIndex }) => {
       const index = world.spaces.findIndex((space) => space.id === id);

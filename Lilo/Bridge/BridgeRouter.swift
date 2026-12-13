@@ -9,6 +9,7 @@ final class BridgeRouter: NSObject {
 
     nonisolated private static let logger = Logger(liloCategory: "bridge")
 
+    private let reads = DispatchQueue(label: "lilo.bridge.reads", qos: .userInitiated)
     private(set) var handlers: [String: any BridgeHandler] = [:]
     /// The chrome page's view, whose `lilo` channel is the only way in: the page has no frames and loads nothing remote.
     weak var chrome: ChromeView?
@@ -77,23 +78,24 @@ final class BridgeRouter: NSObject {
 
     /// The history page's and the command bar's history reads, which lilo-core runs off the main thread.
     static let historyActions: Set<String> = [
-        "loadHistoryPage", "loadHistorySidebar", "deleteHistoryRows", "deleteHistorySite", "closeHistoryPage",
+        "loadHistoryPage", "deleteHistoryRows", "deleteHistorySite", "closeHistoryPage",
         "searchHistory", "getRecentHistory", "deleteHistoryEntry"
     ]
 
     /// Runs a history message the chrome posted on the `core` channel in `core`, as posted, naming `window`, off the main
-    /// thread after the visits still being written: its reply is an event, which goes to the chrome as it is.
+    /// thread after the visits still being written: its reply is an event, which goes to the chrome as it is. Messages
+    /// run and reply in the order posted, as lilo-core keeps what the window's page last asked for.
     func read(_ json: Data, in core: LiloCore?, window: Int) {
         guard let core else { return }
-        Task {
-            let reply = await Task.detached(priority: .userInitiated) { () -> Data? in
-                core.flushPendingWrites()
-                do { return try core.handle(json, window: window) } catch {
-                    Self.logger.error("history read failed: \(error.localizedDescription, privacy: .public)")
-                    return nil
-                }
-            }.value
-            if let reply, !reply.isEmpty { send(json: reply) }
+        reads.async { [weak self] in
+            core.flushPendingWrites()
+            do {
+                let reply = try core.handle(json, window: window)
+                guard !reply.isEmpty else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.send(json: reply) } }
+            } catch {
+                Self.logger.error("history read failed: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 

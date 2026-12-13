@@ -108,11 +108,13 @@ function extensionDiagnostics() {
 
 export function systemReplies(spaceId: string): Record<string, (payload: Record<string, unknown>) => Record<string, unknown>> {
 	return {
-		loadHistoryPage: ({ requestId }) => ({ event: "historyPage", requestId, rows: historyRows(), favicons: {} }),
-		loadHistorySidebar: () => ({
-			event: "historySidebar", today: 24, yesterday: 41, last7Days: 118,
-			sites: [{ host: "github.com", visits: 40 }, { host: "svelte.dev", visits: 22 }, { host: "developer.mozilla.org", visits: 9 }],
-			terminals: [{ openedFrom: "~/Projects/acme", visits: 4 }],
+		loadHistoryPage: ({ requestId }) => ({
+			event: "historyPage", requestId, seq: Number(requestId), rows: historyRows(), favicons: {},
+			sidebar: {
+				today: 24, yesterday: 41, last7Days: 118,
+				sites: [{ host: "github.com", visits: 40 }, { host: "svelte.dev", visits: 22 }, { host: "developer.mozilla.org", visits: 9 }],
+				terminals: [{ openedFrom: "~/Projects/acme", visits: 4 }],
+			},
 		}),
 		requestDownloadsSnapshot: () => ({ event: "downloadsSnapshot", items: downloads() }),
 		getProcessSnapshot: () => ({ event: "processSnapshotUpdated", ...processes(spaceId) }),

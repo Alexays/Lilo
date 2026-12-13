@@ -24,7 +24,7 @@ use lilo_store::bookmarks::Bookmarks;
 use lilo_store::downloads::Downloads;
 use lilo_store::favicons::{Favicons, List};
 use lilo_store::history::{
-    DayRow, Entry, Filter, History, ImportedPage, Period, local_day_start, site_host,
+    DayRow, Entry, Filter, History, ImportedPage, Period, Sidebar, local_day_start, site_host,
 };
 use lilo_store::settings::Settings;
 use lilo_store::states::States;
@@ -38,6 +38,9 @@ const MAX_SEARCH_RESULTS: i64 = 1000;
 const DAY_MS: i64 = 86_400_000;
 /// The command bar's candidates: it re-ranks them by match quality and frecency, then keeps 8.
 const RESULTS: usize = 24;
+
+/// What a History page shows: its filter, rows and sidebar.
+type Shown = (Filter, Vec<DayRow>, Sidebar);
 
 /// Hears each change, as JSON.
 type Changed = dyn Fn(&[u8]) + Send + Sync;
@@ -55,8 +58,8 @@ pub struct Core {
     partitions: zoom::Partitions,
     states: Mutex<States>,
     downloads: Mutex<downloads::Lists>,
-    /// The windows whose history page read the history since they last heard it changed: each hears it once.
-    history_readers: Mutex<HashSet<u64>>,
+    /// Each window's History page: what it shows, and the number of the last message it was sent.
+    history_readers: Mutex<HashMap<u64, (u64, Option<Shown>)>>,
     changed: Arc<Changed>,
     _saved: Listening,
 }
@@ -145,19 +148,19 @@ fn removed(changed: &mut Vec<u8>, all: bool, urls: &[String]) {
     changed.extend_from_slice(b"]}}");
 }
 
-/// A History page deletion that removed no whole page tells the page itself: no change reaches it otherwise.
-fn page_deleted(out: &mut Vec<u8>, changed: &mut Vec<u8>, urls: &[String]) {
-    if urls.is_empty() {
-        out.extend_from_slice(b"{\"event\":\"historyChanged\"}");
-    }
+/// A History page deletion that removed no whole page still changes what the pages show.
+fn page_deleted(changed: &mut Vec<u8>, urls: &[String]) {
     removed(changed, false, urls);
+    if changed.is_empty() {
+        changed.extend_from_slice(b"{}");
+    }
 }
 
-fn day_rows(out: &mut Vec<u8>, request_id: i64, rows: &[DayRow], next_before: Option<i64>) {
-    out.extend_from_slice(b"{\"event\":\"historyPage\",\"requestId\":");
-    time(out, request_id);
-    out.extend_from_slice(b",\"rows\":[");
-    for (at, row) in rows.iter().enumerate() {
+fn day_rows<'r>(out: &mut Vec<u8>, key: &str, rows: impl IntoIterator<Item = &'r DayRow>) {
+    out.extend_from_slice(b",\"");
+    out.extend_from_slice(key.as_bytes());
+    out.extend_from_slice(b"\":[");
+    for (at, row) in rows.into_iter().enumerate() {
         if at > 0 {
             out.push(b',');
         }
@@ -178,10 +181,18 @@ fn day_rows(out: &mut Vec<u8>, request_id: i64, rows: &[DayRow], next_before: Op
         out.push(b'}');
     }
     out.push(b']');
-    if let Some(next) = next_before {
-        out.extend_from_slice(b",\"nextBefore\":");
-        time(out, next);
-    }
+}
+
+fn sidebar(out: &mut Vec<u8>, sidebar: &Sidebar) {
+    out.extend_from_slice(b",\"sidebar\":{\"today\":");
+    json::integer(out, sidebar.today as u64);
+    out.extend_from_slice(b",\"yesterday\":");
+    json::integer(out, sidebar.yesterday as u64);
+    out.extend_from_slice(b",\"last7Days\":");
+    json::integer(out, sidebar.last_7_days as u64);
+    counts(out, "sites", &sidebar.sites);
+    counts(out, "terminals", &sidebar.terminals);
+    out.push(b'}');
 }
 
 /// The command bar's `historyResults` but its favicons.
@@ -412,19 +423,16 @@ impl Core {
                     self.history_readers
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .remove(&window.unwrap_or(0));
+                        .entry(window.unwrap_or(0))
+                        .or_default()
+                        .1 = None;
                     Ok(())
                 } else if action == "history.changed" {
                     // Told on the chrome's thread, where its pages are.
-                    let readers = std::mem::take(
-                        &mut *self
-                            .history_readers
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner),
-                    );
-                    for reader in readers {
-                        crate::chrome::send(reader, b"{\"event\":\"historyChanged\"}");
-                    }
+                    self.send_history_diffs();
+                    Ok(())
+                } else if action == "loadHistoryPage" {
+                    self.load_history_page(window, payload, &mut out);
                     Ok(())
                 } else if action.starts_with("bookmarks.") {
                     let mut bookmarks = self
@@ -436,31 +444,13 @@ impl Core {
                     drop(bookmarks);
                     result
                 } else {
-                    if let ("loadHistoryPage" | "loadHistorySidebar", Some(window)) =
-                        (action, window)
-                    {
-                        self.history_readers
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .insert(window);
-                    }
                     let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
                     let result = run(&mut history, action, payload, &mut out, &mut changed);
                     drop(history);
                     result.map(|join| {
-                        let Some((list, sites)) = join else { return };
-                        let mut favicons =
-                            self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
-                        out.extend_from_slice(b",\"favicons\":");
-                        favicons.join(
-                            &mut out,
-                            window,
-                            list,
-                            None,
-                            sites.iter().map(String::as_str),
-                        );
-                        drop(favicons);
-                        out.push(b'}');
+                        if let Some((list, sites)) = join {
+                            self.favicons(&mut out, window, list, sites.iter().map(String::as_str));
+                        }
                     })
                 }
             }
@@ -478,6 +468,115 @@ impl Core {
             (self.changed)(notice);
         }
         out
+    }
+
+    /// Replies with the page's rows (a first batch adds the sidebar) and keeps what the page shows.
+    fn load_history_page(&self, window: Option<u64>, payload: &Value<'_>, out: &mut Vec<u8>) {
+        let mut readers = self
+            .history_readers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (seq, page) = readers.entry(window.unwrap_or(0)).or_default();
+        let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut filter = Filter {
+            query: text(payload, "query").unwrap_or_default().to_owned(),
+            period: match text(payload, "period").unwrap_or_default() {
+                "today" => Period::Today,
+                "yesterday" => Period::Yesterday,
+                "last7Days" => Period::Last7Days,
+                "older" => Period::Older,
+                _ => Period::All,
+            },
+            host: text(payload, "host").map(str::to_owned),
+            opened_from: text(payload, "openedFrom").map(str::to_owned),
+            since: None,
+        };
+        let before = number(payload.get("before"));
+        let now = now_ms();
+        let (rows, next) = history.day_rows(&filter, before, 200, now, local_day_start);
+        filter.since = next;
+        *seq += 1;
+        out.extend_from_slice(b"{\"event\":\"historyPage\",\"requestId\":");
+        time(out, number(payload.get("requestId")).unwrap_or(0));
+        out.extend_from_slice(b",\"seq\":");
+        json::integer(out, *seq);
+        day_rows(out, "rows", &rows);
+        if let Some(next) = next {
+            out.extend_from_slice(b",\"nextBefore\":");
+            time(out, next);
+        }
+        if before.is_none() {
+            let shown = history.sidebar(now, local_day_start);
+            sidebar(out, &shown);
+            *page = Some((Filter::default(), Vec::new(), shown));
+        }
+        drop(history);
+        let sites = rows.iter().map(|row| row.host.as_str());
+        self.favicons(out, window, List::HistoryPage, sites);
+        if let Some((shown, shown_rows, _)) = page {
+            *shown = filter;
+            shown_rows.extend(rows);
+        }
+        drop(readers);
+    }
+
+    /// Sends each open History page the rows that changed, went or came, numbered after the last message it was sent.
+    /// A window this core no longer shows (closed, or on another profile) drops its page.
+    fn send_history_diffs(&self) {
+        let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+        let windows: HashSet<u64> = tabs.shown().map(|(window, _)| window).collect();
+        drop(tabs);
+        let mut readers = self
+            .history_readers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        readers.retain(|window, _| windows.contains(window));
+        for (&window, (seq, page)) in readers.iter_mut() {
+            let Some((filter, rows, shown)) = page else {
+                continue;
+            };
+            let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+            let now = now_ms();
+            let (now_rows, _) = history.day_rows(filter, None, usize::MAX, now, local_day_start);
+            let now_sidebar = history.sidebar(now, local_day_start);
+            drop(history);
+            // A changed row is both gone and new.
+            let (old, new): (HashSet<_>, HashSet<_>) =
+                (rows.iter().collect(), now_rows.iter().collect());
+            let changed: Vec<_> = now_rows.iter().filter(|row| !old.contains(row)).collect();
+            let gone: Vec<_> = rows.iter().filter(|row| !new.contains(row)).collect();
+            if changed.is_empty() && gone.is_empty() && now_sidebar == *shown {
+                continue;
+            }
+            *seq += 1;
+            let mut out = b"{\"event\":\"historyDiff\",\"seq\":".to_vec();
+            json::integer(&mut out, *seq);
+            day_rows(&mut out, "rows", changed.iter().copied());
+            day_rows(&mut out, "removed", gone);
+            if now_sidebar != *shown {
+                sidebar(&mut out, &now_sidebar);
+            }
+            let sites = changed.iter().map(|row| row.host.as_str());
+            self.favicons(&mut out, Some(window), List::HistoryPage, sites);
+            crate::chrome::send(window, &out);
+            *rows = now_rows;
+            *shown = now_sidebar;
+        }
+    }
+
+    /// Ends a reply with the icons of `sites` the window's `list` does not hold yet.
+    fn favicons<'s>(
+        &self,
+        out: &mut Vec<u8>,
+        window: Option<u64>,
+        list: List,
+        sites: impl IntoIterator<Item = &'s str>,
+    ) {
+        out.extend_from_slice(b",\"favicons\":");
+        let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
+        favicons.join(out, window, list, None, sites);
+        drop(favicons);
+        out.push(b'}');
     }
 }
 
@@ -610,50 +709,6 @@ fn run(
             let sites = found.iter().map(|entry| site_host(&entry.url)).collect();
             return Ok(Some((List::HistoryResults, sites)));
         }
-        "loadHistoryPage" => {
-            let period = match text(payload, "period").unwrap_or_default() {
-                "today" => Period::Today,
-                "yesterday" => Period::Yesterday,
-                "last7Days" => Period::Last7Days,
-                "older" => Period::Older,
-                _ => Period::All,
-            };
-            let filter = Filter {
-                query: text(payload, "query").unwrap_or_default().to_owned(),
-                period,
-                host: text(payload, "host").map(str::to_owned),
-                opened_from: text(payload, "openedFrom").map(str::to_owned),
-            };
-            let minimum =
-                number(payload.get("minimumRows")).map_or(200, |n| usize::try_from(n).unwrap_or(0));
-            let (rows, next) = history.day_rows(
-                &filter,
-                number(payload.get("before")),
-                minimum,
-                now,
-                local_day_start,
-            );
-            day_rows(
-                out,
-                number(payload.get("requestId")).unwrap_or(0),
-                &rows,
-                next,
-            );
-            let sites = rows.into_iter().map(|row| row.host).collect();
-            return Ok(Some((List::HistoryPage, sites)));
-        }
-        "loadHistorySidebar" => {
-            let sidebar = history.sidebar(now, local_day_start);
-            out.extend_from_slice(b"{\"event\":\"historySidebar\",\"today\":");
-            json::integer(out, sidebar.today as u64);
-            out.extend_from_slice(b",\"yesterday\":");
-            json::integer(out, sidebar.yesterday as u64);
-            out.extend_from_slice(b",\"last7Days\":");
-            json::integer(out, sidebar.last_7_days as u64);
-            counts(out, "sites", &sidebar.sites);
-            counts(out, "terminals", &sidebar.terminals);
-            out.push(b'}');
-        }
         "deleteHistoryRows" => {
             let rows: Vec<(u64, i64)> = payload
                 .get("rows")
@@ -669,7 +724,7 @@ fn run(
                 .collect();
             let urls =
                 history.delete_day_rows(&rows, text(payload, "openedFrom"), local_day_start)?;
-            page_deleted(out, changed, &urls);
+            page_deleted(changed, &urls);
         }
         "deleteHistorySite" => {
             let host = text(payload, "host").unwrap_or_default();
@@ -678,7 +733,7 @@ fn run(
             } else {
                 history.delete_site(host)?
             };
-            page_deleted(out, changed, &urls);
+            page_deleted(changed, &urls);
         }
         _ => {
             return Err(io::Error::new(
@@ -775,7 +830,17 @@ mod tests {
         assert_eq!(parsed.get("requestId").and_then(Value::as_i64), Some(7));
         let rows = parsed.get("rows").and_then(Value::as_array).unwrap();
         assert_eq!(rows[0].get("visits").and_then(Value::as_i64), Some(2));
-        // A window that read its page hears of a change once, until it reads again; a closed page hears nothing.
+        assert!(
+            page.contains(r#""sidebar":{"today":1,"#)
+                && page.contains(r#""sites":[{"host":"example.com","visits":2}]"#),
+            "{page}"
+        );
+        // An open page hears what changed on it, numbered after its third reply; a closed page hears nothing, nor does
+        // a window this core no longer shows.
+        let show = r#"{"action":"windows.show","payload":{"window":W,"space":S}}"#;
+        let space = r#""11111111-1111-1111-1111-111111111111""#;
+        core.handle(show.replace('W', "1").replace('S', space).as_bytes());
+        core.handle(show.replace('W', "2").replace('S', space).as_bytes());
         crate::chrome::lilo_chrome_attach(1, 11);
         crate::chrome::lilo_chrome_attach(2, 12);
         let changed = br#"{"action":"history.changed","payload":{}}"#;
@@ -784,12 +849,23 @@ mod tests {
                 .is_empty()
         );
         assert!(core.handle(changed).is_empty());
+        assert!(crate::chrome::take_posted().is_empty(), "nothing changed");
+        call(&core, "visit", r#"{"url":"https://example.org/"}"#);
         assert!(core.handle(changed).is_empty());
-        let heard = (11, r#"{"event":"historyChanged"}"#.to_owned());
-        assert_eq!(crate::chrome::take_posted(), std::slice::from_ref(&heard));
-        open(1);
+        let [(11, diff)] = &crate::chrome::take_posted()[..] else {
+            panic!()
+        };
+        let new_row = r#"{"event":"historyDiff","seq":4,"rows":[{"pageId":"#;
+        let row = r#""url":"https://example.org/","title":"","#;
+        assert!(diff.starts_with(new_row) && diff.contains(row), "{diff}");
+        assert!(
+            diff.contains(r#""removed":[],"sidebar":{"today":2,"#),
+            "{diff}"
+        );
+        core.handle(show.replace('W', "1").replace('S', "null").as_bytes());
+        call(&core, "visit", r#"{"url":"https://example.org/b"}"#);
         assert!(core.handle(changed).is_empty());
-        assert_eq!(crate::chrome::take_posted(), [heard]);
+        assert!(crate::chrome::take_posted().is_empty(), "window 1 left");
         let results = call(&core, "searchHistory", r#"{"query":"caf"}"#);
         let results = json::parse(&results).unwrap();
         assert_eq!(
@@ -832,20 +908,10 @@ mod tests {
             "{}",
             "a closed private space frees its icons"
         );
-        let sidebar = call(&core, "loadHistorySidebar", "{}");
-        assert!(
-            sidebar.contains(r#""today":1,"#)
-                && sidebar.contains(r#""sites":[{"host":"example.com","visits":2}]"#),
-            "{sidebar}"
-        );
-
-        // A row of another day removes no page: the page hears it from the reply, extensions from no change.
+        // A row of another day removes no page: still a change, for the pages, that no extension hears.
         let page_id = rows[0].get("pageId").and_then(Value::as_str).unwrap();
         let other_day = r#"{"rows":[{"pageId":"PAGE","dayStart":0}]}"#.replace("PAGE", page_id);
-        assert_eq!(
-            call(&core, "deleteHistoryRows", &other_day),
-            r#"{"event":"historyChanged"}"#
-        );
+        assert_eq!(call(&core, "deleteHistoryRows", &other_day), "");
         assert_eq!(
             call(&core, "deleteHistorySite", r#"{"host":"example.com"}"#),
             ""
@@ -862,14 +928,15 @@ mod tests {
         );
 
         let changes = changes.lock().unwrap();
-        assert_eq!(changes.len(), 4, "{changes:?}");
+        assert_eq!(changes.len(), 7, "{changes:?}");
         assert!(changes[0].starts_with(r#"{"visited":{"id":"#));
         assert!(changes[1].contains(r#""visitCount":2,"#));
+        assert_eq!(changes[4], "{}");
         assert_eq!(
-            changes[2],
+            changes[5],
             r#"{"removed":{"allHistory":false,"urls":["https://example.com/a"]}}"#
         );
-        assert_eq!(changes[3], r#"{"removed":{"allHistory":true,"urls":[]}}"#);
+        assert_eq!(changes[6], r#"{"removed":{"allHistory":true,"urls":[]}}"#);
         drop(changes);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
