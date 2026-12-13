@@ -31,6 +31,8 @@ private let logger = Logger(liloCategory: "stitch")
     /// The loads under way, by their tag, for Lilo's id.
     private var extensionLoads: [UInt64: String] = [:]
     private var nextTag: UInt64 = 1
+    /// Clears asked, by tag, waiting for their files to be on the drive.
+    private var clears: [UInt64: CheckedContinuation<Void, Never>] = [:]
     /// The observers that keep `extensions` in step with the profile's.
     var extensionObservers: [NSObjectProtocol] = []
     /// The profile whose extensions the session runs.
@@ -314,9 +316,25 @@ private let logger = Logger(liloCategory: "stitch")
         }
     }
 
-    /// A tagged call ended: an extension's load, or the profile's build (tag 0).
+    /// Forgets every cookie, storage and cache entry of the profile, returning once its files are on the drive.
+    func clearAllData() async {
+        let tag = nextTag
+        nextTag += 1
+        await withCheckedContinuation { continuation in
+            var clear = unsafe StitchClearData()
+            unsafe clear.kinds = UInt32(STITCH_CLEAR_COOKIES | STITCH_CLEAR_STORAGE | STITCH_CLEAR_CACHE)
+            guard unsafe stitch_profile_clear_data(handle, &clear, tag) == .ok else { return continuation.resume() }
+            clears[tag] = continuation
+        }
+    }
+
+    /// A tagged call ended: a clear, an extension's load, or the profile's build (tag 0).
     private func done(_ event: StitchEvent) {
         let failed = unsafe event.error.domain != UInt32(STITCH_ERROR_DOMAIN_NONE)
+        if let clear = unsafe clears.removeValue(forKey: event.id) {
+            if failed { logger.error("stitch clear: \(unsafe String(event.error.message), privacy: .public)") }
+            return clear.resume()
+        }
         guard let id = unsafe extensionLoads.removeValue(forKey: event.id) else {
             if unsafe event.id == 0, failed { logger.error("stitch profile could not be built: \(unsafe String(event.error.message), privacy: .public)") }
             return

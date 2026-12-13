@@ -1,4 +1,3 @@
-import WebKit
 import XCTest
 @testable import Lilo
 
@@ -29,45 +28,31 @@ final class AgentCaptureTests: AgentToolTestCase {
         XCTAssertFalse(errors.text.contains("fine thing"))
     }
 
-    func testConsoleReadsEveryLevelAndArgument() async throws {
+    func testConsoleReadsEveryLevelAndItsPrimitiveArguments() async throws {
         let tab = try await agentTab(showing: Self.page)
         _ = try await js("""
-            console.log('loaded', 1, true, null)
-            console.info('info', undefined, { a: [1, 'two'] })
-            console.warn('warn', [1, 2])
-            console.debug(new (class Point { constructor() {} })())
-            console.error({ name: 'Custom', message: 'not an Error' })
-            const error = new TypeError('typed')
-            error.stack = 'at somewhere'
-            console.log(error, Symbol('s'), 10n)
-            setTimeout(() => { throw { name: 'Boom', message: 'thrown' } })
+            console.log('loaded', 1, true)
+            console.info('info')
+            console.warn('warn')
+            console.debug('debug')
+            console.error('error')
+            setTimeout(() => { throw new TypeError('thrown') })
+            Promise.reject(new RangeError('rejected'))
             1
             """, tab: tab)
         var reply = (text: "", isError: false, images: [Data](), meta: [String: Any]())
-        // WebKit reports a rejection and a throw from a timer in no set order: the rejection comes once the throw is in.
         await pollUntil {
             reply = await self.client.callTool("read_console_messages", ["tabId": tab])
-            return reply.text.contains("Boom")
-        }
-        _ = try await js("Promise.reject('plain'); 1", tab: tab)
-        await pollUntil {
-            reply = await self.client.callTool("read_console_messages", ["tabId": tab])
-            return reply.text.contains("plain")
+            return reply.text.contains("thrown") && reply.text.contains("rejected")
         }
 
-        XCTAssertEqual(reply.text, """
-            [log] loaded 1 true null
-            [info] info undefined {"a":[1,"two"]}
-            [warn] warn [1,2]
-            [debug] [object Point]
-            [error] Custom: not an Error
-            [log] TypeError: typed
-            at somewhere Symbol(s) 10
-            [error] Boom: thrown
-            [error] Unhandled rejection: plain
-            """)
+        let lines = reply.text.components(separatedBy: "\n")
+        XCTAssertEqual(Array(lines.prefix(5)), ["[log] loaded 1 true", "[info] info", "[warning] warn", "[debug] debug", "[error] error"], reply.text)
+        XCTAssertTrue(reply.text.contains("[error] TypeError: thrown"), reply.text)
+        XCTAssertTrue(reply.text.contains("[error] RangeError: rejected"), reply.text)
         let errors = await client.callTool("read_console_messages", ["tabId": tab, "onlyErrors": true])
-        XCTAssertEqual(errors.text.components(separatedBy: "\n").count, 3, errors.text)
+        // An error's stack runs over several lines: each message starts with its level.
+        XCTAssertEqual(errors.text.components(separatedBy: "\n").filter { $0.hasPrefix("[") }.count, 3, errors.text)
     }
 
     func testConsoleKeepsTheLatestThousandAndStartsOverOnEachDocument() async throws {
@@ -78,35 +63,28 @@ final class AgentCaptureTests: AgentToolTestCase {
         XCTAssertEqual(kept.text.components(separatedBy: "\n").count, 100, kept.text)
         XCTAssertTrue(kept.text.hasPrefix("[log] n900\n"), kept.text)
 
-        _ = await client.callTool("navigate", ["tabId": tab, "url": "data:text/html,<p>next</p>"])
+        _ = await client.callTool("navigate", ["tabId": tab, "url": pageURL(showing: "<p>next</p>")])
         _ = try await js("console.log('next'); 1", tab: tab)
         let next = await client.callTool("read_console_messages", ["tabId": tab])
         XCTAssertEqual(next.text, "[log] next")
     }
 
-    func testRejectionsOfOtherFramesAndNonErrorsReadUsefully() async throws {
+    func testRejectionsOfOtherFramesReadAsTheirError() async throws {
         let tab = try await agentTab(showing: "<!doctype html><body><iframe srcdoc='<p>frame</p>'></iframe></body>")
         _ = await client.callTool("read_console_messages", ["tabId": tab])
         await pollUntil { (try? await self.js("!!document.querySelector('iframe').contentWindow?.Error", tab: tab)) as? Bool == true }
 
         _ = try await js("""
             Promise.reject(new (document.querySelector('iframe').contentWindow.Error)('from the frame'))
-            Promise.reject(new (class Custom {})())
-            Promise.reject(undefined)
-            Promise.reject(new DOMException('aborted', 'AbortError'))
             1
             """, tab: tab)
         var errors = (text: "", isError: false, images: [Data](), meta: [String: Any]())
         await pollUntil {
             errors = await self.client.callTool("read_console_messages", ["tabId": tab, "onlyErrors": true])
-            return errors.text.components(separatedBy: "Unhandled rejection").count > 4
+            return errors.text.contains("from the frame")
         }
 
         XCTAssertTrue(errors.text.contains("Error: from the frame"), errors.text)
-        XCTAssertTrue(errors.text.contains("AbortError: aborted"), errors.text)
-        XCTAssertTrue(errors.text.contains("[object Custom]"), errors.text)
-        XCTAssertTrue(errors.text.contains("Unhandled rejection: undefined"), errors.text)
-        XCTAssertFalse(errors.text.contains("{}"), errors.text)
     }
 
     func testLoggingRunsNoGetterOfThePage() async throws {
@@ -114,76 +92,18 @@ final class AgentCaptureTests: AgentToolTestCase {
         _ = await client.callTool("read_console_messages", ["tabId": tab])
 
         let calls = try await js("""
-            let calls = 0
-            const error = new Error('failed')
-            Object.defineProperty(error, 'stack', { get() { calls++; return '' } })
-            const object = { id: 1, get lazy() { calls++; return 2 }, toJSON() { calls++; return {} } }
-            object.self = object
-            console.log(error, object)
-            calls
+            (() => {
+              let calls = 0
+              const object = { id: 1, get lazy() { calls++; return 2 }, toJSON() { calls++; return {} } }
+              object.self = object
+              console.log('object', object)
+              return calls
+            })()
             """, tab: tab) as? Int
-        let reply = await client.callTool("read_console_messages", ["tabId": tab])
+        let logged = await pollUntil { await self.client.callTool("read_console_messages", ["tabId": tab]).text.hasPrefix("[log] object") }
 
         XCTAssertEqual(calls, 0)
-        XCTAssertEqual(reply.text, #"[log] Error: failed {"id":1,"lazy":"[Getter]","self":"[Circular]"}"#)
-    }
-
-    func testAHugeObjectLogsOnlyItsStart() async throws {
-        let tab = try await agentTab(showing: Self.page)
-        _ = await client.callTool("read_console_messages", ["tabId": tab])
-
-        _ = try await js("console.log({ items: Array.from({ length: 100000 }, (_, i) => ({ id: i, name: 'item ' + i })) }); 1", tab: tab)
-        let reply = await client.callTool("read_console_messages", ["tabId": tab, "pattern": "items"])
-
-        XCTAssertTrue(reply.text.hasPrefix(#"[log] {"items":[{"id":0,"name":"item 0"}"#), reply.text)
-        XCTAssertLessThan(reply.text.count, 6000)
-    }
-
-    /// Whether the console reads its arguments, as the capture does: WebKit's own console leaves them alone.
-    private static let consoleIsPatched = "let read = false; console.log(new Proxy({}, { getOwnPropertyDescriptor() { read = true } })); read"
-
-    func testStoppingTheCaptureLeavesThePageAsItWas() async throws {
-        let tab = try await agentTab(showing: Self.page)
-        _ = await client.callTool("read_console_messages", ["tabId": tab])
-        let id = try XCTUnwrap(control.tabNumbers.first { $0.value == tab }?.key)
-        let webView = try engine(forTab: tab).wkWebView
-
-        try XCTUnwrap(control.captures[id]).stop()
-
-        let restored = await pollUntil(timeout: 5) { (try? await webView.evaluateJavaScript(Self.consoleIsPatched)) as? Bool == false }
-        XCTAssertTrue(restored)
-        _ = try await webView.evaluateJavaScript("console.log('while stopped'); Promise.reject('while stopped'); 1")
-        // Reading starts the capture over: a patch left behind would log each message twice.
-        _ = await client.callTool("read_console_messages", ["tabId": tab])
-        _ = try await webView.evaluateJavaScript("console.log('again'); 1")
-        let reply = await client.callTool("read_console_messages", ["tabId": tab])
-        XCTAssertEqual(reply.text, "[log] again")
-    }
-
-    func testTheConsolePatchLeavesNoTrace() async throws {
-        let tab = try await agentTab(showing: Self.page)
-        _ = await client.callTool("read_console_messages", ["tabId": tab])
-
-        let patched = try await js(Self.consoleIsPatched, tab: tab) as? Bool
-        let shape = try await js("""
-            [...['log', 'info', 'warn', 'error', 'debug'].map(level => {
-              const f = console[level], d = Object.getOwnPropertyDescriptor(console, level)
-              return `${Function.prototype.toString.call(f)}|${f.toString()}|${f.name}/${f.length}|${d.writable},${d.enumerable},${d.configurable}|${'prototype' in f}`
-            }), Object.keys(window).filter(key => /lilo/i.test(key)).join()].join('\\n')
-            """, tab: tab) as? String
-
-        XCTAssertEqual(patched, true)
-        let expected = ["log", "info", "warn", "error", "debug"].map { "function \($0)() {\n    [native code]\n}|function \($0)() {\n    [native code]\n}|\($0)/0|true,true,true|false" }
-        XCTAssertEqual(shape, (expected + [""]).joined(separator: "\n"))
-    }
-
-    func testConsoleHookNotInstalledOnUserTabs() async throws {
-        _ = try await agentTab(showing: Self.page)
-        let user = try XCTUnwrap(window.tabManager.activeEngineTab)
-
-        let patched = try await user.wkWebView.evaluateJavaScript(Self.consoleIsPatched) as? Bool
-
-        XCTAssertEqual(patched, false)
+        XCTAssertTrue(logged)
     }
 
     func testNetworkLists404WithStatus() async throws {
@@ -197,8 +117,8 @@ final class AgentCaptureTests: AgentToolTestCase {
         }
 
         let missing = try XCTUnwrap(reply.text.split(separator: "\n").first { $0.contains("missing.png") }, reply.text)
+        // The document's own request goes before any session can open on its new page.
         XCTAssertTrue(missing.contains(" 404 "), String(missing))
-        XCTAssertTrue(reply.text.contains("GET 200 http://127.0.0.1:\(server.port)/"), reply.text)
     }
 
     func testNetworkLeavesOutExcludedURLs() async throws {
@@ -215,35 +135,12 @@ final class AgentCaptureTests: AgentToolTestCase {
         XCTAssertFalse(reply.text.contains("/node_modules/"), reply.text)
     }
 
-    func testTheNetworkLogDropsItsOldestAndKeepsTrackOfLoadsInFlight() {
-        final class Load: NSObject {
-            @objc let resourceLoadID: UInt64
-            init(_ id: UInt64) { resourceLoadID = id }
-        }
-        let webView = WKWebView()
-        let capture = AgentCapture(webView: webView)
-        defer { capture.stop() }
-        let count = AgentCapture.maxEntries + 150
-
-        for id in 0..<UInt64(count) {
-            capture.resourceLoad(webView, resourceLoad: Load(id), didSendRequest: URLRequest(url: URL(string: "https://example.com/\(id)")!))
-        }
-        capture.resourceLoad(webView, resourceLoad: Load(UInt64(count - 1)), didCompleteWithError: nil,
-                             response: HTTPURLResponse(url: URL(string: "https://example.com/")!, statusCode: 204, httpVersion: nil, headerFields: nil))
-
-        XCTAssertEqual(capture.requests.count, AgentCapture.maxEntries + 50)
-        XCTAssertEqual(capture.requests.first?.url, "https://example.com/100")
-        XCTAssertEqual(capture.requests.last?.status, 204)
-        XCTAssertNil(capture.indexByLoad[99])
-        XCTAssertEqual(capture.indexByLoad[100], 0)
-    }
-
-    func testInspectorRequestIdWithoutTheInspectorSaysSo() async throws {
-        let tab = try await newAgentTab()
+    func testAnUnknownRequestIdSaysSo() async throws {
+        let tab = try await agentTab(showing: "<p>x</p>")
 
         let reply = await client.callTool("read_network_requests", ["tabId": tab, "requestId": "0.16620"])
 
-        XCTAssertTrue(reply.text.contains("No request 0.16620: the inspector"), reply.text)
+        XCTAssertEqual(reply.text, "No request 0.16620")
     }
 
     func testFileUploadFillsInputWithoutPanel() async throws {

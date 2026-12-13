@@ -18,7 +18,24 @@ final class RealExtensionSmokeTests: XCTestCase {
     override func tearDown() {
         browserContext.tearDown()
         browserContext = nil
+        parking?.close()
+        parking = nil
         super.tearDown()
+    }
+
+    private var parking: NSWindow?
+
+    /// Shows `engine`'s page in an offscreen window: WebKit runs no animation frame for a page no window shows.
+    private func park(_ engine: WKWebViewTab) {
+        guard unsafe engine.view.window == nil else { return }
+        let window = parking ?? NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 1280, height: 800), styleMask: .borderless, backing: .buffered, defer: false)
+        parking = window
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        engine.setWindowOcclusionDetection(false)
+        engine.fitView(in: window.contentView?.bounds ?? .zero)
+        engine.view.isHidden = false
+        window.contentView?.addSubview(engine.view)
     }
 
     /// Opens `url` in a tab and returns its text once `isReady` holds, or after `timeout`. A page showing a
@@ -31,7 +48,7 @@ final class RealExtensionSmokeTests: XCTestCase {
             // On screen, as a popup: WebKit runs no animation frame for a page no window shows. Unattended,
             // as the agent's tabs: a dialog's sheet would hold the page.
             if let engine {
-                self.browserContext.context.agentControl.attach(engine, to: nil)
+                self.park(engine)
                 engine.agentDialogHandler = { _ in true }
             }
             let page = engine?.view as? WKWebView
@@ -165,7 +182,7 @@ final class RealExtensionSmokeTests: XCTestCase {
             if !window.tabManager.openTabs.contains(where: { $0.id == tab.id }) { return (tokens, false, true, nil) }
             guard let engine = window.tabManager.engineTab(for: tab.id) else { continue }
             // As pageText: on screen, as a popup, and unattended.
-            browserContext.context.agentControl.attach(engine, to: nil)
+            park(engine)
             engine.agentDialogHandler = { _ in true }
             let page = engine.view as? WKWebView
             let sampled = Set(await evaluate("(\(probes)).fingerprint()", in: page) as? [String] ?? [])
@@ -574,7 +591,7 @@ final class RealExtensionSmokeTests: XCTestCase {
                 }
                 let tab = try XCTUnwrap(window.createTabStateFirst(url: pageURL))
                 let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
-                browserContext.context.agentControl.attach(engine, to: nil)
+                park(engine)
                 let page = try XCTUnwrap(engine.view as? WKWebView)
                 func leaves(_ items: [NSMenuItem]) -> Int {
                     items.reduce(0) { $0 + ($1.isSeparatorItem ? 0 : $1.submenu.map { leaves($0.items) } ?? 1) }
@@ -795,7 +812,7 @@ final class RealExtensionSmokeTests: XCTestCase {
             }
             let tab = try XCTUnwrap(window.createTabStateFirst(url: url))
             let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
-            browserContext.context.agentControl.attach(engine, to: nil)
+            park(engine)
             let page = try XCTUnwrap(engine.view as? WKWebView)
             let holds = { (check: String) in await pollUntil(timeout: 20) { (try? await page.evaluateJavaScript(check)) as? Bool == true } }
             if feature.click {

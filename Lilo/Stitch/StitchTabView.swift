@@ -87,6 +87,10 @@ final class StitchTabView: NSView {
     private(set) var devTools: StitchDevTools?
     /// An agent's session on the page, from its first use of the tab until the page goes.
     var agentSession: AgentStitchSession?
+    /// Set while an agent drives the tab: answers each dialog itself, given its note, so none waits on the user.
+    var agentDialogHandler: ((String) -> Bool)?
+    /// The URL whose own sign-in was last sent: refused, it is not sent again.
+    var urlSignInTried: URL?
     /// The snapshots asked, by tag, answered by the page's STITCH_EVENT_SNAPSHOT.
     private var snapshots: [UInt64: CheckedContinuation<CGImage?, Never>] = [:]
     private var awaitingFrame: [@MainActor () -> Void] = []
@@ -207,7 +211,10 @@ final class StitchTabView: NSView {
         extensionTab = nil
         session.extensionTabsChanged()
         attachPage()
-        zoom = nil
+        // The tab's zoom goes on with its new page.
+        if zoom != nil { setZoom(zoom) }
+        // An agent's session opens with the page, before its first request: the network log has the document's own.
+        if agentDialogHandler != nil { _ = try? AgentStitch.session(self) }
     }
 
     /// The page's own zoom, nil to follow the session's default.
@@ -562,6 +569,16 @@ final class StitchTabView: NSView {
     private func dialog(_ event: StitchEvent) {
         dialogRequest = unsafe StitchReplyRef(event.reply)
         let dialog = unsafe StitchHostedPage.Dialog(kind: event.dialog, message: String(event.text), defaultText: String(event.name))
+        if let agentDialogHandler {
+            let (note, accepted) = switch dialog.kind {
+            case UInt32(STITCH_DIALOG_KIND_ALERT): ("alert(\(dialog.message)) dismissed", true)
+            case UInt32(STITCH_DIALOG_KIND_CONFIRM): ("confirm(\(dialog.message)) accepted", true)
+            case UInt32(STITCH_DIALOG_KIND_PROMPT): ("prompt(\(dialog.message)) answered with its default", true)
+            case UInt32(STITCH_DIALOG_KIND_LEAVE): ("beforeunload: left the page", true)
+            default: ("a reload would send the page's form again: cancelled", false)
+            }
+            if agentDialogHandler(note) { return answerDialog(accepted: accepted, text: dialog.defaultText) }
+        }
         if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
     }
 
@@ -590,9 +607,9 @@ final class StitchTabView: NSView {
         }
     }
 
+    /// The closed session stays: the agent's next one on the new page takes over what it set.
     private func endAgentSession() {
         agentSession?.close()
-        agentSession = nil
         for waiter in snapshots.values { waiter.resume(returning: nil) }
         snapshots = [:]
     }

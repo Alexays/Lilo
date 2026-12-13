@@ -1,5 +1,5 @@
+import os
 import XCTest
-import WebKit
 @testable import Lilo
 
 /// A Lilo window showing a space, agent control on a private socket, and one connected MCP client.
@@ -19,12 +19,22 @@ class AgentToolTestCase: XCTestCase {
     // sun_path holds 104 bytes: the test temporary directory is too deep for it.
     let socketURL = URL(fileURLWithPath: "/tmp/lilo-agent-\(UUID().uuidString.prefix(8)).sock")
 
+    /// Serves each page a test shows at its own path: a Stitch tab loads http, never a data: URL.
+    private(set) var pages: TinyHTTPServer!
+    private let served = OSAllocatedUnfairLock(initialState: [String: String]())
+
     var context: BrowserContext { browserContext.context }
     /// The app's settle times, for a test of the settling itself: the others settle in a fraction of them.
     let productSettle = AgentTools.settleQuiet
 
     override func setUp() async throws {
         try await super.setUp()
+        let served = served
+        pages = try await TinyHTTPServer { request in
+            let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+            return served.withLock { $0[path] }.map { ("200 OK", ["Content-Type: text/html; charset=utf-8"], Data($0.utf8)) }
+                ?? ("404 Not Found", ["Content-Type: text/plain"], Data())
+        }
         browserContext = try await TemporaryBrowserContext()
         let profileId = try context.profileManager!.createProfile(name: "P").id
         space = try context.spaceManager!.createSpace(name: "S", profileId: profileId)
@@ -40,6 +50,7 @@ class AgentToolTestCase: XCTestCase {
         context.windows.add(window)
         window.switchToSpace(space.id)
         window.createTabStateFirst(url: URL(string: "about:blank"))
+        context.settingsStore!.set("stitchWebTabs", value: "true")
         context.settingsStore!.set("agentAllowedClients", value: Self.allowedClientsJSON)
         // A disconnect ends the session at once, as when no bridge reconnects.
         AgentControl.reconnectGrace = .zero
@@ -53,6 +64,7 @@ class AgentToolTestCase: XCTestCase {
 
     override func tearDown() {
         AgentTools.settleQuiet = productSettle
+        pages = nil
         client = nil
         control.setEnabled(false)
         // A real close: leaving the registry, its space and its event monitors lets the window go.
@@ -71,19 +83,24 @@ class AgentToolTestCase: XCTestCase {
         return try XCTUnwrap(reply.text.split(separator: " ").last.flatMap { Int($0) })
     }
 
+    /// The URL of a page showing `html`, served by the test's local server.
+    func pageURL(showing html: String) -> String {
+        let path = "/page/\(UUID().uuidString)"
+        served.withLock { $0[path] = html }
+        return "http://127.0.0.1:\(pages.port)\(path)"
+    }
+
     /// Creates an agent tab showing `html`, and returns its number.
     func agentTab(showing html: String) async throws -> Int {
         let tabId = try await newAgentTab()
-        let encoded = try XCTUnwrap(html.addingPercentEncoding(withAllowedCharacters: .alphanumerics))
-        let reply = await client.callTool("navigate", ["tabId": tabId, "url": "data:text/html;charset=utf-8,\(encoded)"])
+        let reply = await client.callTool("navigate", ["tabId": tabId, "url": pageURL(showing: html)])
         XCTAssertFalse(reply.isError, reply.text)
         return tabId
     }
 
-    func engine(forTab number: Int) throws -> WKWebViewTab {
+    func view(forTab number: Int) throws -> StitchTabView {
         let id = try XCTUnwrap(control.tabNumbers.first { $0.value == number }?.key)
-        return try XCTUnwrap(window.tabManager.engineTab(for: id)
-            ?? context.browserState.owningSpaceId(forTab: id).flatMap { context.browserState.engine(tabId: id, spaceId: $0) })
+        return try XCTUnwrap(context.stitchTabs.view(for: id))
     }
 
     /// The Agents space of the agents' own profile, where agents work by default, once the first one opened a tab.
@@ -101,8 +118,14 @@ class AgentToolTestCase: XCTestCase {
         return await switching.value
     }
 
+    /// The value of `script` in the page's own world, its promise awaited.
     func js(_ script: String, tab: Int) async throws -> Any? {
-        try await engine(forTab: tab).wkWebView.evaluateJavaScript(script)
+        let reply = try await AgentStitch.session(try view(forTab: tab)).call("Runtime.evaluate", [
+            "expression": script, "returnByValue": true, "awaitPromise": true
+        ])
+        if let details = reply["exceptionDetails"] as? [String: Any] { throw AgentToolError(AgentStitchSession.describe(details)) }
+        let value = (reply["result"] as? [String: Any])?["value"]
+        return value is NSNull ? nil : value
     }
 
     func availableTabs(_ client: AgentTestClient? = nil) async throws -> [[String: Any]] {

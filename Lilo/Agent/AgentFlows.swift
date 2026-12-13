@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import WebKit
 
 /// Saved flows: an agent records a run of its own tool calls with `flow_start`, saves it with `flow_save` and
 /// replays it with `flow_run`. A flow is JSONL: a header line, then one step per line whose `target` is a stable
@@ -161,8 +160,8 @@ enum AgentFlows {
                 args["action"] = action
                 if let param = arguments["flowParam"] as? String {
                     args["text"] = ["param": param]
-                } else if action != "key", let (_, engine) = try? control.agentTab(arguments["tabId"], session: session),
-                          (try? await AgentTools.page(engine, "focusedSecret", [:])) as? Bool != false {
+                } else if action != "key", let (_, view, _) = try? await control.agentTab(arguments["tabId"], session: session),
+                          (try? await AgentStitch.session(view).page("focusedSecret")) as? Bool != false {
                     args["text"] = ["param": "secret"]
                 } else {
                     args["text"] = arguments["text"]
@@ -195,16 +194,12 @@ enum AgentFlows {
 
     /// The element `ref` points at, as a recorded locator: role and name as read_page gives them, its ordinal
     /// among the shown elements sharing both, and whether its value is a secret (password, card, one-time code),
-    /// which `AgentPage.js` answers for the element's own frame. A frame's element is left out: its frame prefix
-    /// is per-document, so no locator can name it across loads.
+    /// which `AgentPage.js` answers.
     private static func locate(
         _ ref: String, arguments: [String: Any], session: AgentSession, control: AgentControl
     ) async throws -> (target: [String: Any], sensitive: Bool, paramName: String) {
-        let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
-        if try await AgentTools.frame(holding: ref, in: engine) != nil {
-            throw AgentToolError("frame element")
-        }
-        let answer = try await AgentTools.page(engine, "locate", ["ref": ref]) as? [String: Any] ?? [:]
+        let (_, view, _) = try await control.agentTab(arguments["tabId"], session: session)
+        let answer = try await AgentStitch.session(view).page("locate", ["ref": ref]) as? [String: Any] ?? [:]
         var target: [String: Any] = ["role": answer["role"] ?? "generic", "name": answer["name"] ?? ""]
         if let nth = (answer["nth"] as? NSNumber)?.intValue, nth > 0 { target["nth"] = nth }
         let sensitive = answer["sensitive"] as? Bool ?? false
@@ -376,8 +371,8 @@ enum AgentFlows {
             }
             // The step's locator becomes the ref the tool knows; a miss or a renamed element stops the run.
             if let target = args["target"] as? [String: Any] {
-                let (_, engine) = try control.agentTab(tabId, session: session)
-                guard let resolved = try? await AgentTools.page(engine, "resolveTarget", target) as? [String: Any],
+                let (_, view, _) = try await control.agentTab(tabId, session: session)
+                guard let resolved = try? await AgentStitch.session(view).page("resolveTarget", target) as? [String: Any],
                       let ref = resolved["ref"] as? String else {
                     return [.text(runResult(header, completed: completed, failedStep: index + 1,
                                             reason: "No element matches \(AgentTools.json(target)): the page no longer matches the recording"))]

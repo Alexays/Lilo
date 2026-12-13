@@ -65,7 +65,11 @@
     if (labelled) return clip(labelled.split(' ').map(id => el.ownerDocument.getElementById(id)?.innerText ?? '').join(' '))
     const direct = el.getAttribute('aria-label') || el.getAttribute('alt') || el.getAttribute('title')
     if (direct) return clip(direct)
-    if (el.labels?.length) return clip([...el.labels].map(l => l.innerText).join(' '))
+    // Stitch has no `labels` yet: the label wrapping the control, or naming its id.
+    const labels = el.labels ?? (el.matches('button, input, meter, output, progress, select, textarea')
+      ? [el.closest('label'), ...(el.id ? el.ownerDocument.querySelectorAll(`label[for="${CSS.escape(el.id)}"]`) : [])].filter(Boolean)
+      : [])
+    if (labels.length) return clip([...new Set(labels)].map(l => l.innerText).join(' '))
     if (el.placeholder) return clip(el.placeholder)
     // Landmarks and containers are named by their label only: their text shows as their children.
     if (!nameFromContent.has(role(el))) return ''
@@ -293,10 +297,18 @@
     return { role: r, name: n, nth, sensitive: credential(el) }
   }
 
-  // Whether keys sent now would land in a secret field. A frame's field is out of reach: counted as one.
-  const focusedSecret = () => {
+  // The focused element, into open shadow roots and the frames this world reaches; another origin's frame stays itself.
+  const focusedElement = () => {
     let el = document.activeElement
-    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
+    for (let inner = el?.shadowRoot?.activeElement ?? el?.contentDocument?.activeElement; inner; inner = el.shadowRoot?.activeElement ?? el.contentDocument?.activeElement) {
+      el = inner
+    }
+    return el
+  }
+
+  // Whether keys sent now would land in a secret field. Another origin's frame is out of reach: counted as one.
+  const focusedSecret = () => {
+    const el = focusedElement()
     return ['IFRAME', 'FRAME'].includes(el?.tagName) || !!el && credential(el)
   }
 
@@ -322,8 +334,7 @@
   const untyped = new Set(['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'range', 'file', 'hidden', 'color'])
   // The text field keys would land in; null when none has focus and they would go to the page, its shortcuts included.
   const focusedField = () => {
-    let el = document.activeElement
-    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
+    const el = focusedElement()
     if (['IFRAME', 'FRAME'].includes(el?.tagName)) return { inFrame: true }
     const typed = el?.tagName === 'TEXTAREA' || el?.tagName === 'INPUT' && !untyped.has(el.type) || el?.isContentEditable ||
       ['textbox', 'searchbox', 'combobox'].includes(el?.getAttribute('role'))
@@ -459,23 +470,28 @@
   const scrollState = point => { const el = scroller(point); return `${el.scrollLeft},${el.scrollTop}` }
   const scrollBy = ({ x, y, dx, dy }) => { scroller({ x, y }).scrollBy(dx, dy); return scrollState({ x, y }) }
 
-  const dropFile = ({ ref: id, x, y, name: fileName, type, base64 }) => {
-    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
-    const file = new File([bytes], fileName, { type })
+  // A file input takes the files as the user picking them would; a label or a button wrapping one stands for it.
+  const dropFile = ({ ref: id, x, y, files, input }) => {
     const transfer = new DataTransfer()
-    transfer.items.add(file)
-    const target = id ? element(id) : document.elementFromPoint(x, y)
+    for (const { name, type, base64 } of files) {
+      transfer.items.add(new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], name, { type }))
+    }
+    const names = files.map(file => file.name).join(', ')
+    let target = id ? element(id) : document.elementFromPoint(x, y)
     if (!target) throw new Error('No element at that point')
-    if (target.tagName === 'INPUT' && target.type === 'file') {
+    const isFileInput = el => el?.tagName === 'INPUT' && el.type === 'file'
+    if (input && !isFileInput(target)) target = [target.control, target.closest('label')?.control, target.querySelector('input[type=file]')].find(isFileInput)
+    if (input && !target) throw new Error('The element holds no file input: pass the ref of an <input type=file>')
+    if (isFileInput(target)) {
       target.files = transfer.files
       target.dispatchEvent(new Event('input', { bubbles: true }))
       target.dispatchEvent(new Event('change', { bubbles: true }))
-      return `Set ${fileName} on the file input`
+      return `Uploaded ${names}`
     }
     for (const type of ['dragenter', 'dragover', 'drop']) {
       target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }))
     }
-    return `Dropped ${fileName}`
+    return `Dropped ${names}`
   }
 
   // In a frame, coordinates are the frame's own and not the tab's: its elements get DOM events instead
@@ -601,9 +617,14 @@
   // can be an icon, or in any language.
   const consequential = ({ ref: id, x, y, enter }) => {
     const controls = 'button, a[href], input[type=submit], input[type=button], input[type=image], [role=button], [role=link], [role=menuitem]'
-    const focused = document.activeElement
-    // The focused field is in a frame's own document, out of reach from here: Lilo asks the frames.
-    if (enter && ['IFRAME', 'FRAME'].includes(focused?.tagName)) return { inFrame: true }
+    const focused = focusedElement()
+    const frameLabel = frame => {
+      let host = ''
+      try { host = new URL(frame.src, location.href).host } catch {}
+      return { label: clip(frame.title) || host || frame.tagName.toLowerCase(), sensitive: true }
+    }
+    // Enter in another origin's frame does what that page decides, unknown here: the user decides.
+    if (enter && ['IFRAME', 'FRAME'].includes(focused?.tagName)) return frameLabel(focused)
     let start = enter ? focused : id ? element(id) : document.elementFromPoint(x, y)
     // A click on a frame lands on what the frame shows there (a click by ref, at its center): the point follows
     // into each frame's own viewport, past its border and padding.
@@ -616,11 +637,7 @@
         px -= box.left + start.clientLeft + parseFloat(style.paddingLeft)
         py -= box.top + start.clientTop + parseFloat(style.paddingTop)
         // Another origin's document is out of reach: what the click does there is unknown, so the user decides.
-        if (!start.contentDocument) {
-          let host = ''
-          try { host = new URL(start.src, location.href).host } catch {}
-          return { label: clip(start.title) || host || start.tagName.toLowerCase(), sensitive: true }
-        }
+        if (!start.contentDocument) return frameLabel(start)
         start = start.contentDocument.elementFromPoint(px, py)
       }
     }

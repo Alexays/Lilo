@@ -7,8 +7,7 @@ final class AgentIsolationTests: AgentToolTestCase {
     private func privateTab(showing marker: String) async throws -> (tab: Tab, number: Int) {
         let privateSpace = try context.spaceManager!.createSpace(name: "Private", profileId: space.profileId, isPrivate: true)
         window.switchToSpace(privateSpace.id)
-        let encoded = try XCTUnwrap("<p>\(marker)</p>".addingPercentEncoding(withAllowedCharacters: .alphanumerics))
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "data:text/html,\(encoded)")))
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: pageURL(showing: "<p>\(marker)</p>"))))
         return (tab, control.number(for: tab.id))
     }
 
@@ -35,7 +34,7 @@ final class AgentIsolationTests: AgentToolTestCase {
     }
 
     func testAPrivateTabMovedIntoTheAgentsFolderStaysOffLimits() async throws {
-        let agentTab = try await newAgentTab()
+        let agentTab = try await agentTab(showing: "<p>own</p>")
         let (tab, number) = try await privateTab(showing: "private-marker")
         let privateSpaceId = try XCTUnwrap(context.browserState.owningSpaceId(forTab: tab.id))
         let agentsSpace = try XCTUnwrap(agentsSpaceId)

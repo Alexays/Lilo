@@ -1,26 +1,24 @@
 import Foundation
-import WebKit
 
-/// Devtools beyond Claude in Chrome's set, mostly through the tab's own Web Inspector.
+/// Devtools beyond Claude in Chrome's set, over the tab's page's own Chrome DevTools Protocol.
 @MainActor
 enum AgentDevTools {
     static let definitions: [[String: Any]] = [
         AgentTools.tool("devtools_command", """
-            Send a command of WebKit's Web Inspector protocol to a tab (not the Chrome DevTools Protocol: \
-            domains and commands differ). Returns the result as JSON. Without method, lists every command \
-            this WebKit supports. Events of the domains you send commands to are kept for devtools_events. \
+            Send a command of the Chrome DevTools Protocol to a tab's page. Returns the result as JSON. Events of the \
+            domains you send commands to are kept for devtools_events. \
             The user's approval covers clicks, Enter and fetch, not these commands: never use them to do what the \
             user denied or has not allowed yet.
             """, [
                 "method": AgentTools.prop("string", "Domain.command, for example Runtime.evaluate or DOM.getDocument."),
                 "params": ["type": "object", "description": "The command's parameters."],
                 "tabId": AgentTools.prop("number", "The tab.")
-            ], required: ["tabId"]),
+            ], required: ["method", "tabId"]),
         AgentTools.tool("devtools_events", """
-            Read the Web Inspector protocol events of a tab, oldest first, as JSON lines. Only events of \
+            Read the Chrome DevTools Protocol events of a tab, oldest first, as JSON lines. Only events of \
             domains you sent a command to with devtools_command are kept (send Domain.enable first).
             """, [
-                "prefix": AgentTools.prop("string", "Only events whose name starts with this, like Network. or Console.messageAdded."),
+                "prefix": AgentTools.prop("string", "Only events whose name starts with this, like Network. or Runtime.consoleAPICalled."),
                 "limit": AgentTools.prop("number", "Most recent events to return, 50 by default."),
                 "clear": AgentTools.prop("boolean", "Empty the buffer after reading."),
                 "tabId": AgentTools.prop("number", "The tab.")
@@ -33,10 +31,7 @@ enum AgentDevTools {
             first, it exempts them from the rules after it. Read-only browsing: allow the reads you need, like \
             {urlPattern: "/api/search", methods: ["POST"]}, then fail the rest of the writes with \
             {urlPattern: "^https://api\\.example\\.com/", methods: ["POST", "PUT", "PATCH", "DELETE"], error: "AccessControl"}. \
-            WebKit intercepts by URL only: methods filters after, so a GET the pattern matches is intercepted too, and an \
-            intercepted <link rel=preload> fires error. Keep urlPattern to the API, never the page's own files. bodyPattern \
-            and bodyJson filter after too, on the body as WebKit shows it: text from fetch, XHR, sendBeacon and form posts \
-            (strings, JSON, URLSearchParams, FormData's text fields). A Blob or File body, or a file part, is not in it.
+            bodyPattern and bodyJson match the request body as text.
             """, [
                 "action": ["type": "string", "enum": ["add", "remove", "list", "clear"]],
                 "id": AgentTools.prop("number", "The rule to remove."),
@@ -63,11 +58,11 @@ enum AgentDevTools {
                 "tabId": AgentTools.prop("number", "The tab.")
             ], required: ["action", "tabId"]),
         AgentTools.tool("network_response", """
-            Requests of a tab in full: method, status, headers, request body, timings, sizes, cache source and \
+            Requests of a tab in full: method, status, headers, request body, timings, sizes and \
             response body. ttfbMs runs from the request's start to its first response byte and durationMs to its \
             last, both as the network saw them; startMs is when it started after the first listed. One request by \
             default, the most recent matching or requestId; all lists every matching one, oldest first; har saves \
-            them as a HAR file. Only requests made after the first devtools tool on the tab are known: reload to \
+            them as a HAR file. Only requests made after the agent's first call on the tab are known: reload to \
             capture them.
             """, [
                 "url": AgentTools.prop("string", "The URL, or part of it; for one request, the most recent with exactly this URL wins, else the most recent containing it."),
@@ -77,8 +72,7 @@ enum AgentDevTools {
                 "all": AgentTools.prop("boolean", "Every matching request (the last 200), not just the most recent."),
                 "har": AgentTools.prop("boolean", "Save every matching request, bodies whole, as a HAR file and return its path."),
                 "max_chars": AgentTools.prop("number", """
-                    Maximum characters of each body (default 5000 for one request, 2000 with all). A longer JSON body \
-                    also comes with bodyShape: its keys and types, and each array's length.
+                    Maximum characters of each body (default 5000 for one request, 2000 with all).
                     """),
                 "tabId": AgentTools.prop("number", "The tab.")
             ], required: ["tabId"]),
@@ -100,8 +94,7 @@ enum AgentDevTools {
         AgentTools.tool("emulate", """
             Make a tab look like another environment. Only the fields you pass change, null resets one, \
             reset: true resets all; everything resets when the tab leaves your folder. Returns what is set. \
-            The viewport size is resize_window. For a cold load, set cache: false then navigate reload. WebKit has \
-            no CPU or bandwidth throttling: network_mock with delayMs adds latency to the requests it matches.
+            The viewport size is resize_window. network_mock with delayMs adds latency to the requests it matches.
             """, [
                 "userAgent": ["type": ["string", "null"], "description": "The User-Agent header and navigator.userAgent, from the next load."],
                 "deviceScaleFactor": ["type": ["number", "null"], "description": "devicePixelRatio, like 2 or 3."],
@@ -111,208 +104,50 @@ enum AgentDevTools {
                 "contrast": ["type": ["string", "null"], "enum": ["more", "no-preference", NSNull()] as [Any],
                              "description": "prefers-contrast: more for a high contrast theme, with either colorScheme."],
                 "media": ["type": ["string", "null"], "enum": ["print", "screen", NSNull()] as [Any], "description": "The CSS media type."],
-                "javascript": ["type": ["boolean", "null"], "description": "false runs pages without JavaScript."],
-                "images": ["type": ["boolean", "null"], "description": "false loads no images."],
-                "cache": ["type": ["boolean", "null"], "description": "false bypasses the HTTP cache."],
-                "extraHeaders": ["type": ["object", "null"], "description": "Headers added to every request, by name."],
-                "initScript": ["type": ["string", "null"], "description": """
-                    JavaScript run in the main frame of every page before its own scripts, from the next load \
-                    (navigate reload; a single-page app's route change is no load): performance observers, timing \
-                    marks, API stubs.
-                    """],
-                "textReplace": ["type": ["array", "null"], "items": ["type": "array", "items": ["type": "string"]], "description": """
-                    [[pattern, replacement], ...] kept applied as the page renders, for anonymized captures: text, field \
-                    values, placeholder, title, alt and aria-label, shadow DOM, every frame and the tab title, now and at each \
-                    load. A pattern is literal text matched as whole words in any case, or /a regex/flags ($1 in the \
-                    replacement). Text split across elements, canvas and images are not reached. null puts the page's text back.
-                    """],
-                "textReplaceGuard": ["type": ["boolean", "array", "null"], "items": ["type": "string"], "description": """
-                    true, or more patterns that must not show, like the first name alone: computer screenshot and zoom fail \
-                    while a textReplace or guard pattern matches the rendered text, a name split by markup included, or a field.
-                    """],
-                "frozen": ["type": ["boolean", "null"], "description": """
-                    true freezes the tab as Lilo freezes a user's tab left in the background (page suspended, told it \
-                    is hidden, media paused). Your next call on the tab wakes it, as the user coming back to it.
-                    """],
                 "reset": AgentTools.prop("boolean", "Undo every emulation of the tab."),
                 "tabId": AgentTools.prop("number", "The tab.")
             ], required: ["tabId"]),
         AgentTools.tool("performance", """
             Measure a tab. Your tabs render and run timers at full rate, even unseen. metrics: load and paint \
-            timings, LCP, CLS and long tasks (null where WebKit lacks the API: stop lists long tasks), DOM size, \
-            visibility, and the tab's process memory with its breakdown (JavaScript, JIT, images, layers, page). \
-            start, then act, then stop: a timeline profile (JavaScript samples, layout, style, paint, CPU, memory) \
-            saved as a JSON file, with a summary: functions with their callers, inclusive time, time by file and by \
-            origin (first party, third party, extension), long tasks (50 ms or more) with the functions running \
-            in them and the main thread's CPU (low: a record WebKit left open, or a wait), and the sections \
-            between console.timeStamp marks. summary: the last profile again over fromMs to toMs, or with focus. A cross-site navigation moves the page to a new process: the profile \
-            follows it, but the samples taken before are lost, so start on the loaded page or right before \
-            navigating. Records' totalMs is the time covered by records of that type. heap_snapshot: collects \
-            garbage, then saves the JavaScript heap as a file, with the biggest classes, the growth since the \
-            previous snapshot, the DOM trees detached from every document and what keeps them, and with \
-            className what retains that class. gc: collect garbage. Extensions of a user's profile run in its \
-            pages: the Agents profile has none. A tab that runs on Stitch takes metrics, and start then stop for a \
-            CPU profile of its JavaScript; unseen, it runs at full rate during your calls and while it records.
+            timings, LCP, CLS and long tasks (null where the engine lacks the entry type), DOM size and visibility. \
+            start, then act, then stop: a CPU profile of the page's JavaScript saved as a JSON file, with a summary \
+            of the functions that took the time.
             """, [
-                "action": ["type": "string", "enum": ["metrics", "start", "stop", "summary", "heap_snapshot", "gc"]],
-                "fromMs": AgentTools.prop("number", "stop, summary: only what happened from this many ms after the start."),
-                "toMs": AgentTools.prop("number", "stop, summary: only what happened until this many ms after the start."),
-                "focus": AgentTools.prop("string", "stop, summary: the call paths leading to functions whose name contains this, like appendChild."),
-                "screenshots": AgentTools.prop("boolean", "start: also record a screenshot each frame, which costs the page time (off by default)."),
-                "className": AgentTools.prop("string", "heap_snapshot: list what retains objects of this class, and a path to one from a root."),
+                "action": ["type": "string", "enum": ["metrics", "start", "stop"]],
                 "tabId": AgentTools.prop("number", "The tab.")
             ], required: ["action", "tabId"])
     ]
 
     static func call(
-        _ name: String, arguments: [String: Any], session: AgentSession, control: AgentControl
+        _ name: String, arguments: [String: Any], tab: Tab, view: StitchTabView, session: AgentSession, control: AgentControl
     ) async throws -> [AgentContent]? {
         switch name {
-        case "devtools_command":
-            let inspector = try await inspector(arguments, session: session, control: control)
-            guard let method = arguments["method"] as? String, !method.isEmpty else {
-                return [.text(try await inspector.script("commands") as? String ?? "")]
-            }
-            let result = try await inspector.command(method, arguments["params"] as? [String: Any] ?? [:])
-            return [.text(AgentTools.json(result))]
         case "devtools_events":
-            let inspector = try await inspector(arguments, session: session, control: control)
-            var options: [String: Any] = ["prefix": arguments["prefix"] as? String ?? "", "clear": arguments["clear"] as? Bool ?? false]
-            options["limit"] = arguments["limit"] as? NSNumber
-            let events = try await inspector.script("events", options) as? String ?? ""
-            return [.text(events.isEmpty ? "No events" : events)]
-        case "network_mock":
-            let inspector = try await inspector(arguments, session: session, control: control)
-            switch arguments["action"] as? String {
-            case "add":
-                var rule = arguments.filter {
-                    ["urlPattern", "methods", "bodyPattern", "bodyJson", "stage", "response", "error", "modify", "delayMs"].contains($0.key)
-                }
-                if var response = rule["response"] as? [String: Any], let path = response["path"] as? String {
-                    let template = (path as NSString).expandingTildeInPath
-                    guard template.hasPrefix("/") else { throw AgentToolError("path must be absolute: \(path)") }
-                    // With groups, what may be served is the folder holding the path's fixed part.
-                    let folder = template.firstIndex(of: "$").map { String(template[..<(template[..<$0].lastIndex(of: "/") ?? template.startIndex)]) }
-                    let root = URL(fileURLWithPath: folder ?? template).standardizedFileURL.path
-                    guard FileManager.default.fileExists(atPath: root) else { throw AgentToolError("No file at \(root)") }
-                    let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
-                    _ = try await control.approveUpload(URL(fileURLWithPath: root), engine: engine, session: session)
-                    inspector.serve(folder == nil ? root : root + "/")
-                    response["path"] = template
-                    rule["response"] = response
-                }
-                let id = try await inspector.script("addRule", rule)
-                var reply = "Added rule \((id as? NSNumber)?.intValue ?? 0)"
-                if let methods = rule["methods"] as? [String], !methods.contains(where: { ["GET", "HEAD"].contains($0.uppercased()) }),
-                   let pattern = rule["urlPattern"] as? String, pattern.isEmpty || [".*", "^.*", ".+", "^"].contains(pattern) {
-                    reply += "\nWarning: WebKit intercepts every URL this pattern matches, GETs included: the page's preloads will fire error. Narrow urlPattern to the API."
-                }
-                return [.text(reply)]
-            case "remove":
-                _ = try await inspector.script("removeRule", ["id": arguments["id"] ?? 0])
-                return [.text("Removed rule \(arguments["id"] ?? "")")]
-            case "list":
-                return [.text(AgentTools.json(try await inspector.script("rules") ?? []))]
-            case "clear":
-                _ = try await inspector.script("clearRules")
-                return [.text("Removed every rule")]
-            default:
-                throw AgentToolError("action must be add, remove, list or clear")
-            }
+            let stitch = try AgentStitch.session(view)
+            let prefix = arguments["prefix"] as? String ?? ""
+            let limit = Int(min(max(AgentInteractionTools.number(arguments["limit"]) ?? 50, 0), 1000))
+            let lines = stitch.events.filter { $0.hasPrefix("{\"method\":\"" + prefix) }.suffix(limit)
+            if arguments["clear"] as? Bool == true { stitch.events = [] }
+            return [.text(lines.isEmpty ? "No events" : lines.joined(separator: "\n"))]
         case "network_response":
-            let inspector = try await inspector(arguments, session: session, control: control)
-            var options: [String: Any] = ["url": arguments["url"] as? String ?? "", "all": arguments["all"] as? Bool ?? false]
-            let har = arguments["har"] as? Bool ?? false
-            options["har"] = har
-            options["method"] = arguments["method"] as? String
-            options["responseBody"] = arguments["responseBody"] as? Bool ?? true
-            if let id = arguments["requestId"], !(id is NSNull) { options["requestId"] = "\(id)" }
-            options["maxChars"] = arguments["max_chars"] as? NSNumber
-            let result = try await inspector.script("response", options) as? String ?? ""
-            guard har else { return [.text(result)] }
-            let url = try await Task.detached { try save(Data(result.utf8), prefix: "network", extension: "har") }.value
-            return [.text("Saved the requests to \(url.path)")]
+            return [.text(try await networkResponse(arguments, stitch: try AgentStitch.session(view)))]
+        case "network_mock":
+            return [.text(try await networkMock(arguments, tab: tab, view: view, session: session, control: control))]
         case "cookies":
-            let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
             let (space, _) = try control.agentSpace(for: session)
             let tabs = session.folders.values.flatMap { control.tabs(inFolder: $0, spaceId: space.id) } + control.isolatedTabs(of: session)
             var hosts = Set(tabs.compactMap { $0.url?.host() })
-            if let host = engine.currentURL?.host() { hosts.insert(host) }
-            return [.text(try await cookies(arguments, store: engine.wkWebView.configuration.websiteDataStore.httpCookieStore, hosts: hosts))]
+            if let host = view.url?.host() { hosts.insert(host) }
+            return [.text(try await cookies(arguments, stitch: try AgentStitch.session(view), hosts: hosts))]
         case "emulate":
-            let (tab, engine) = try control.agentTab(arguments["tabId"], session: session)
-            let inspector = try await control.inspector(for: tab.id, engine: engine)
-            let fields = [
-                "userAgent", "colorScheme", "reducedMotion", "contrast", "media", "javascript", "images", "cache", "extraHeaders", "initScript",
-                "textReplace", "textReplaceGuard"
-            ]
-            var changes = arguments.filter { fields.contains($0.key) }
-            var scale = (arguments["deviceScaleFactor"] as? NSNumber).map { CGFloat($0.doubleValue) }
-            if arguments.keys.contains("deviceScaleFactor"), scale == nil { scale = 0 }
-            if arguments["reset"] as? Bool == true {
-                changes = Dictionary(uniqueKeysWithValues: fields.map { ($0, NSNull() as Any) })
-                scale = 0
-            }
-            if let scale, !(0...10).contains(scale) { throw AgentToolError("deviceScaleFactor goes from 0 (the screen's) to 10") }
-            // The page fields go first: they are all validated before any applies, the scale is set only after.
-            var state = try await inspector.script("emulate", changes) as? [String: Any] ?? [:]
-            inspector.guardsText = state["textReplaceGuard"] as? Bool ?? (state["textReplaceGuard"] is [Any])
-            if let scale {
-                guard engine.isAgentControlled else { throw AgentToolError("The tab left your tab group") }
-                inspector.deviceScaleFactor = scale
-            }
-            if inspector.deviceScaleFactor != 0 { state["deviceScaleFactor"] = Double(inspector.deviceScaleFactor) }
-            if arguments["frozen"] as? Bool == true {
-                engine.freeze()
-                state["frozen"] = engine.isFrozen
-            }
-            return [.text(state.isEmpty ? "No emulation" : AgentTools.json(state))]
-        case "performance":
-            let (tab, engine) = try control.agentTab(arguments["tabId"], session: session)
-            let action = arguments["action"] as? String
-            if action != "summary" { try await ensureResponsive(engine) }
-            switch action {
-            case "metrics":
-                var result = try await metrics(engine)
-                let memory = try? await control.inspector(for: tab.id, engine: engine).script("memory") as? [String: Any]
-                if let memory, !memory.isEmpty { result["memoryMB"] = memory }
-                return [.text(AgentTools.json(result))]
-            case "start":
-                let screenshots = arguments["screenshots"] as? Bool ?? false
-                _ = try await control.inspector(for: tab.id, engine: engine).script("startProfile", ["screenshots": screenshots])
-                control.profilingTabIds.insert(tab.id)
-                return [.text("Profiling: act on the page, then call performance stop")]
-            case "stop", "summary":
-                var options = arguments.filter { ["fromMs", "toMs", "focus"].contains($0.key) }
-                options["pageURL"] = engine.currentURL?.absoluteString ?? ""
-                let inspector = try await control.inspector(for: tab.id, engine: engine)
-                guard action == "stop" else {
-                    return [.text(AgentTools.json(try await inspector.script("summarizeProfile", options) ?? [:]))]
-                }
-                let hidden = try? await engine.wkWebView.evaluateJavaScript("document.visibilityState") as? String == "hidden"
-                var summary = try await inspector.script("stopProfile", options) as? [String: Any] ?? [:]
-                control.profilingTabIds.remove(tab.id)
-                if hidden == true { summary["warning"] = "The page was hidden: rendering and timers ran throttled, timings are off" }
-                let url = try await saveRaw(of: inspector, prefix: "profile")
-                return [.text("Saved the profile to \(url.path)\n" + AgentTools.json(summary))]
-            case "heap_snapshot":
-                let inspector = try await control.inspector(for: tab.id, engine: engine)
-                let summary = try await inspector.script("heapSnapshot", ["className": arguments["className"] as? String ?? ""]) ?? [:]
-                let url = try await saveRaw(of: inspector, prefix: "heap")
-                return [.text("Saved the heap snapshot to \(url.path)\n" + AgentTools.json(summary))]
-            case "gc":
-                _ = try await control.inspector(for: tab.id, engine: engine).script("collectGarbage")
-                return [.text("Collected garbage")]
-            default:
-                throw AgentToolError("action must be metrics, start, stop, summary, heap_snapshot or gc")
-            }
+            return [.text(try await emulate(arguments, stitch: try AgentStitch.session(view)))]
         default:
             return nil
         }
     }
 
     static let metricsScript = """
-        // WebKit ignores a type it lacks instead of failing: it would read as none happened.
+        // An engine ignores a type it lacks instead of failing: it would read as none happened.
         const supported = PerformanceObserver.supportedEntryTypes ?? []
         const observed = type => !supported.includes(type) ? Promise.resolve(null) : new Promise(resolve => {
           try {
@@ -334,63 +169,15 @@ enum AgentDevTools {
           largestContentfulPaintMs: lcp?.length ? Math.round(lcp.at(-1).startTime) : null,
           cumulativeLayoutShift: shifts ? Math.round(shifts.filter(e => !e.hadRecentInput).reduce((sum, e) => sum + e.value, 0) * 1000) / 1000 : null,
           longTasks: longTasks ? { count: longTasks.length, totalMs: Math.round(longTasks.reduce((sum, e) => sum + e.duration, 0)) } : null,
-          // A bare null reads as a failed measure: the reply says which entries WebKit never reports.
-          entryTypesWebKitLacks: types.filter(type => !supported.includes(type)),
+          // A bare null reads as a failed measure: the reply says which entries the engine never reports.
+          entryTypesUnsupported: types.filter(type => !supported.includes(type)),
           domNodes: document.getElementsByTagName('*').length,
           visibility: document.visibilityState,
           resources: performance.getEntriesByType('resource').length,
           // The browser keeps 250 by default: a full buffer undercounts.
-          resourceTimingFull: performance.getEntriesByType('resource').length >= 250,
-          memoryCovers: 'the whole web content process, which other tabs of the same site can share'
+          resourceTimingFull: performance.getEntriesByType('resource').length >= 250
         }
         """
-
-    /// What the page knows of its own speed, plus the memory of the tab's web process.
-    private static func metrics(_ engine: WKWebViewTab) async throws -> [String: Any] {
-        let webView = engine.wkWebView
-        var result = try await webView.callAsyncJavaScript(metricsScript, arguments: [:], contentWorld: AgentInput.world) as? [String: Any] ?? [:]
-        let pidSelector = NSSelectorFromString("_webProcessIdentifier")
-        if webView.responds(to: pidSelector), let pid = (webView.value(forKey: "_webProcessIdentifier") as? NSNumber)?.int32Value, pid > 0 {
-            var usage = rusage_info_v4()
-            let status = withUnsafeMutablePointer(to: &usage) {
-                unsafe $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { unsafe proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
-            }
-            if status == 0 { result["memoryFootprintMB"] = (Double(usage.ri_phys_footprint) / 1_048_576 * 10).rounded() / 10 }
-        }
-        return result
-    }
-
-    /// The heap and timeline commands wait for the page's thread: a script holding it would hang them unseen.
-    private static func ensureResponsive(_ engine: WKWebViewTab) async throws {
-        let answered = await withCheckedContinuation { continuation in
-            var done = false
-            let finish = { (value: Bool) in
-                guard !done else { return }
-                done = true
-                continuation.resume(returning: value)
-            }
-            engine.wkWebView.evaluateJavaScript("0") { _, _ in finish(true) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish(false) }
-        }
-        guard answered else {
-            throw AgentToolError("The page's thread is busy: a script has held it for 3 s or more. Wait for it, or reload the tab")
-        }
-    }
-
-    /// The JSON of the profile or snapshot the inspector just took, fetched in pieces: whole, it can be too
-    /// big to come back from the frontend.
-    private static func saveRaw(of inspector: AgentInspector, prefix: String) async throws -> URL {
-        var data = Data()
-        var from = 0
-        while true {
-            let piece = try await inspector.script("rawChunk", ["from": from, "length": 8_000_000]) as? [String: Any] ?? [:]
-            let text = piece["text"] as? String ?? ""
-            guard !text.isEmpty, let next = (piece["next"] as? NSNumber)?.intValue else { break }
-            data.append(contentsOf: text.utf8)
-            from = next
-        }
-        return try await Task.detached { [data] in try save(data, prefix: prefix) }.value
-    }
 
     nonisolated static func save(_ contents: Data, prefix: String, extension: String = "json") throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "lilo-agent")
@@ -407,26 +194,31 @@ enum AgentDevTools {
     }
 
     /// `hosts`: the sites the agent's tabs show; get, delete and clear reach only the cookies sent to them.
-    private static func cookies(_ arguments: [String: Any], store: WKHTTPCookieStore, hosts: Set<String>) async throws -> String {
+    private static func cookies(_ arguments: [String: Any], stitch: AgentStitchSession, hosts: Set<String>) async throws -> String {
         // A cookie's domain covers its subdomains; a leading dot changes nothing.
         let bare = { (domain: String) in domain.hasPrefix(".") ? String(domain.dropFirst()) : domain }
         func covers(_ domain: String, _ host: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
         let domain = (arguments["domain"] as? String).map(bare)
-        let reachable = { (cookie: HTTPCookie) in hosts.contains { covers(bare(cookie.domain), $0) } }
+        let all = { () async throws -> [[String: Any]] in
+            (try await stitch.call("Network.getAllCookies")["cookies"] as? [[String: Any]] ?? []).filter { cookie in
+                hosts.contains { covers(bare(cookie["domain"] as? String ?? ""), $0) }
+            }
+        }
         switch arguments["action"] as? String {
         case "get":
             let host = (arguments["url"] as? String).flatMap { URL(string: $0)?.host() }
-            let cookies = await store.allCookies().filter { cookie in
-                guard reachable(cookie) else { return false }
-                if let host, !covers(bare(cookie.domain), host) { return false }
-                if let domain, !covers(domain, bare(cookie.domain)) { return false }
+            let cookies = try await all().filter { cookie in
+                let cookieDomain = bare(cookie["domain"] as? String ?? "")
+                if let host, !covers(cookieDomain, host) { return false }
+                if let domain, !covers(domain, cookieDomain) { return false }
                 return true
             }
             return AgentTools.json(cookies.map { cookie in
-                [
-                    "name": cookie.name, "value": cookie.value, "domain": cookie.domain, "path": cookie.path,
-                    "expires": cookie.expiresDate.map { Int($0.timeIntervalSince1970) } ?? NSNull(),
-                    "httpOnly": cookie.isHTTPOnly, "secure": cookie.isSecure, "sameSite": cookie.sameSitePolicy?.rawValue ?? NSNull()
+                let expires = (cookie["expires"] as? NSNumber)?.doubleValue ?? -1
+                return [
+                    "name": cookie["name"] ?? "", "value": cookie["value"] ?? "", "domain": cookie["domain"] ?? "", "path": cookie["path"] ?? "/",
+                    "expires": cookie["session"] as? Bool == true || expires < 0 ? NSNull() : Int(expires) as Any,
+                    "httpOnly": cookie["httpOnly"] ?? false, "secure": cookie["secure"] ?? false, "sameSite": cookie["sameSite"] ?? NSNull()
                 ] as [String: Any]
             })
         case "set":
@@ -434,17 +226,16 @@ enum AgentDevTools {
                   let value = fields["value"] as? String, let cookieDomain = fields["domain"] as? String else {
                 throw AgentToolError("cookie needs name, value and domain")
             }
-            var properties: [HTTPCookiePropertyKey: Any] = [.name: name, .value: value, .domain: cookieDomain, .path: fields["path"] as? String ?? "/"]
-            if let expires = fields["expires"] as? NSNumber { properties[.expires] = Date(timeIntervalSince1970: expires.doubleValue) }
-            if fields["secure"] as? Bool == true { properties[.secure] = "TRUE" }
-            if fields["httpOnly"] as? Bool == true { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
-            switch (fields["sameSite"] as? String)?.lowercased() {
-            case "lax": properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteLax
-            case "strict": properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteStrict
-            default: break
-            }
-            guard let cookie = HTTPCookie(properties: properties) else { throw AgentToolError("Invalid cookie") }
-            await store.setCookie(cookie)
+            var cookie: [String: Any] = [
+                "name": name, "value": value, "path": fields["path"] as? String ?? "/",
+                "secure": fields["secure"] as? Bool ?? false, "httpOnly": fields["httpOnly"] as? Bool ?? false
+            ]
+            // An IP address takes no domain cookie: the cookie is its host's alone, as Chrome makes it.
+            let isAddress = cookieDomain.contains(":") || cookieDomain.allSatisfy { $0.isNumber || $0 == "." }
+            cookie[isAddress ? "url" : "domain"] = isAddress ? "http://\(cookieDomain.contains(":") ? "[\(cookieDomain)]" : cookieDomain)/" : cookieDomain
+            cookie["expires"] = fields["expires"] as? NSNumber
+            if let sameSite = (fields["sameSite"] as? String)?.capitalized, ["Lax", "Strict", "None"].contains(sameSite) { cookie["sameSite"] = sameSite }
+            _ = try await stitch.call("Network.setCookie", cookie)
             return "Set cookie \(name) for \(cookieDomain)"
         case "delete", "clear":
             guard let domain else { throw AgentToolError("\(arguments["action"] as? String ?? "") needs a domain") }
@@ -452,24 +243,171 @@ enum AgentDevTools {
             guard domain.contains(".") || domain == "localhost" else { throw AgentToolError("\(domain) is not a site's domain") }
             let name = arguments["name"] as? String
             if arguments["action"] as? String == "delete", name == nil { throw AgentToolError("delete needs a name") }
-            let doomed = await store.allCookies().filter { cookie in
-                reachable(cookie) && covers(domain, bare(cookie.domain)) && (name == nil || cookie.name == name)
+            let doomed = try await all().filter { cookie in
+                covers(domain, bare(cookie["domain"] as? String ?? "")) && (name == nil || cookie["name"] as? String == name)
             }
-            for cookie in doomed { await store.deleteCookie(cookie) }
+            for cookie in doomed {
+                _ = try await stitch.call("Network.deleteCookies", ["name": cookie["name"] ?? "", "domain": cookie["domain"] ?? "", "path": cookie["path"] ?? "/"])
+            }
             return "Deleted \(doomed.count) cookies"
         default:
             throw AgentToolError("action must be get, set, delete or clear")
         }
     }
 
-    /// Throws while emulate's textReplaceGuard finds a textReplace pattern still on the tab's page.
-    static func refuseTextLeaks(tabId: UUID, control: AgentControl) async throws {
-        guard let inspector = control.inspectors[tabId], inspector.guardsText else { return }
-        if let leak = try await inspector.script("textLeaks") as? String { throw AgentToolError(leak) }
+    /// The media features emulate sets, by its field: the protocol's feature name and the values it takes.
+    static let mediaFeatures = [
+        "colorScheme": ("prefers-color-scheme", ["light", "dark"]), "reducedMotion": ("prefers-reduced-motion", ["reduce", "no-preference"]),
+        "contrast": ("prefers-contrast", ["more", "no-preference"])
+    ]
+
+    /// Every field is checked before any applies; the session keeps what is set, which ends with it.
+    private static func emulate(_ arguments: [String: Any], stitch: AgentStitchSession) async throws -> String {
+        var state = arguments["reset"] as? Bool == true ? [:] : stitch.emulation
+        for field in ["userAgent", "deviceScaleFactor", "media"] + mediaFeatures.keys where arguments.keys.contains(field) {
+            let value = arguments[field]
+            guard let value, !(value is NSNull) else {
+                state[field] = nil
+                continue
+            }
+            if let (_, allowed) = mediaFeatures[field], !allowed.contains(value as? String ?? "") {
+                throw AgentToolError("\(field) is one of \(allowed.joined(separator: ", ")) or null")
+            }
+            if field == "media", !["print", "screen"].contains(value as? String ?? "") { throw AgentToolError("media is print, screen or null") }
+            if field == "userAgent", !(value is String) { throw AgentToolError("userAgent is a string or null") }
+            if field == "deviceScaleFactor" {
+                guard let scale = (value as? NSNumber)?.doubleValue, (0...10).contains(scale) else {
+                    throw AgentToolError("deviceScaleFactor goes from 0 (the screen's) to 10")
+                }
+                state[field] = scale == 0 ? nil : scale
+                continue
+            }
+            state[field] = value
+        }
+        stitch.emulation = state
+        try await stitch.applyEmulation()
+        return state.isEmpty ? "No emulation" : AgentTools.json(state)
     }
 
-    private static func inspector(_ arguments: [String: Any], session: AgentSession, control: AgentControl) async throws -> AgentInspector {
-        let (tab, engine) = try control.agentTab(arguments["tabId"], session: session)
-        return try await control.inspector(for: tab.id, engine: engine)
+    /// The requests the session saw, in full: one by default, every matching one with all, as a HAR file with har.
+    private static func networkResponse(_ arguments: [String: Any], stitch: AgentStitchSession) async throws -> String {
+        let url = arguments["url"] as? String ?? ""
+        let method = (arguments["method"] as? String)?.uppercased()
+        var matching = stitch.requests.filter { request in
+            (url.isEmpty || request.url.contains(url)) && (method == nil || request.method == method)
+        }
+        if let id = arguments["requestId"], !(id is NSNull) { matching = matching.filter { $0.id == "\(id)" } }
+        let har = arguments["har"] as? Bool ?? false
+        let all = har || arguments["all"] as? Bool == true
+        if !all, !url.isEmpty, let exact = matching.last(where: { $0.url == url }) { matching = [exact] }
+        matching = all ? Array(matching.suffix(200)) : matching.suffix(1).map { $0 }
+        guard let first = matching.first else {
+            throw AgentToolError("No request matches: only requests made after the agent's first call on the tab are known, reload to capture them")
+        }
+        let maxChars = har ? Int.max : Int(AgentInteractionTools.number(arguments["max_chars"]) ?? (all ? 2000 : 5000))
+        var entries: [[String: Any]] = []
+        for request in matching {
+            var entry: [String: Any] = [
+                "requestId": request.id, "method": request.method, "url": request.url, "type": request.type,
+                "startMs": Int(((request.started - first.started) * 1000).rounded()),
+                "requestHeaders": request.requestHeaders ?? [:]
+            ]
+            entry["status"] = request.status
+            entry["statusText"] = request.statusText
+            entry["mimeType"] = request.mimeType
+            entry["responseHeaders"] = request.responseHeaders
+            entry["ttfbMs"] = request.headersMs.map { Int($0.rounded()) }
+            entry["durationMs"] = request.ended.map { Int((($0 - request.started) * 1000).rounded()) }
+            entry["size"] = request.size
+            entry["failure"] = request.failure
+            entry["requestBody"] = request.postData.map { String($0.prefix(maxChars)) }
+            if arguments["responseBody"] as? Bool != false, request.ended != nil, request.failure == nil,
+               let reply = try? await stitch.call("Network.getResponseBody", ["requestId": request.id]) {
+                var encoded = reply["base64Encoded"] as? Bool == true
+                var body = reply["body"] as? String ?? ""
+                // A text body in another charset comes as its bytes: it reads in that charset.
+                let type = request.responseHeaders?.first { $0.key.lowercased() == "content-type" }?.value as? String ?? ""
+                if encoded, let charset = type.lowercased().components(separatedBy: "charset=").dropFirst().first?.split(separator: ";").first,
+                   case let cfEncoding = CFStringConvertIANACharSetNameToEncoding(String(charset).trimmingCharacters(in: .whitespaces) as CFString),
+                   cfEncoding != kCFStringEncodingInvalidId, let data = Data(base64Encoded: body),
+                   let text = String(data: data, encoding: String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cfEncoding))) {
+                    (encoded, body) = (false, text)
+                }
+                entry[encoded ? "bodyBase64" : "body"] = String(body.prefix(maxChars))
+                if body.count > maxChars { entry["bodyTruncated"] = true }
+            }
+            entries.append(entry)
+        }
+        guard har else { return AgentTools.json(all ? entries : entries[0]) }
+        let log: [String: Any] = ["log": ["version": "1.2", "creator": ["name": "Lilo", "version": "1"], "entries": entries.map { entry in
+            [
+                "startedDateTime": "", "time": entry["durationMs"] ?? 0,
+                "request": ["method": entry["method"] ?? "", "url": entry["url"] ?? "", "headers": headers(entry["requestHeaders"]),
+                            "postData": entry["requestBody"].map { ["text": $0] } ?? [:]],
+                "response": ["status": entry["status"] ?? 0, "statusText": entry["statusText"] ?? "", "headers": headers(entry["responseHeaders"]),
+                             "content": ["mimeType": entry["mimeType"] ?? "", "text": entry["body"] ?? entry["bodyBase64"] ?? "",
+                                         "encoding": entry["bodyBase64"] == nil ? "" : "base64"]],
+                "timings": ["wait": entry["ttfbMs"] ?? 0]
+            ] as [String: Any]
+        }]]
+        let file = try save(try JSONSerialization.data(withJSONObject: log), prefix: "network", extension: "har")
+        return "Saved the requests to \(file.path)"
+    }
+
+    private static func headers(_ value: Any?) -> [[String: String]] {
+        (value as? [String: Any] ?? [:]).map { ["name": $0.key, "value": "\($0.value)"] }
+    }
+
+    // MARK: Network mocking, through the protocol's Fetch domain
+
+    private static func networkMock(
+        _ arguments: [String: Any], tab: Tab, view: StitchTabView, session: AgentSession, control: AgentControl
+    ) async throws -> String {
+        let stitch = try AgentStitch.session(view)
+        switch arguments["action"] as? String {
+        case "add":
+            var rule = AgentStitchSession.MockRule(id: stitch.nextRuleId, fields: arguments.filter {
+                ["urlPattern", "methods", "bodyPattern", "bodyJson", "stage", "response", "error", "modify", "delayMs"].contains($0.key)
+            })
+            for (field, pattern) in [("urlPattern", rule.fields["urlPattern"]), ("bodyPattern", rule.fields["bodyPattern"])] {
+                guard let pattern = pattern as? String else { continue }
+                guard let regex = try? NSRegularExpression(pattern: pattern) else { throw AgentToolError("\(field) is not a valid regex: \(pattern)") }
+                if field == "urlPattern" { rule.url = regex } else { rule.body = regex }
+            }
+            if let error = rule.fields["error"] as? String, AgentStitchSession.MockRule.errorReasons[error] == nil {
+                throw AgentToolError("error is General, AccessControl, Cancellation or Timeout")
+            }
+            if let path = (rule.fields["response"] as? [String: Any])?["path"] as? String {
+                let template = (path as NSString).expandingTildeInPath
+                guard template.hasPrefix("/") else { throw AgentToolError("path must be absolute: \(path)") }
+                // With groups, what may be served is the folder holding the path's fixed part.
+                let folder = template.firstIndex(of: "$").map { String(template[..<(template[..<$0].lastIndex(of: "/") ?? template.startIndex)]) }
+                let root = URL(fileURLWithPath: folder ?? template).standardizedFileURL.path
+                guard FileManager.default.fileExists(atPath: root) else { throw AgentToolError("No file at \(root)") }
+                _ = try await control.approveUpload(URL(fileURLWithPath: root), tabId: tab.id, view: view, session: session)
+                rule.servedRoot = folder == nil ? root : root + "/"
+                rule.pathTemplate = template
+            }
+            stitch.nextRuleId += 1
+            stitch.mockRules.append(rule)
+            try await stitch.interceptRequests()
+            return "Added rule \(rule.id)"
+        case "remove":
+            let id = (arguments["id"] as? NSNumber)?.intValue
+            guard let index = stitch.mockRules.firstIndex(where: { $0.id == id }) else { throw AgentToolError("No rule \(arguments["id"] ?? "")") }
+            stitch.mockRules.remove(at: index)
+            try await stitch.interceptRequests()
+            return "Removed rule \(id ?? 0)"
+        case "list":
+            return AgentTools.json(stitch.mockRules.map { rule in
+                rule.fields.merging(["id": rule.id, "hits": rule.hits, "lastError": rule.lastError ?? NSNull()]) { $1 }
+            })
+        case "clear":
+            stitch.mockRules = []
+            try await stitch.interceptRequests()
+            return "Removed every rule"
+        default:
+            throw AgentToolError("action must be add, remove, list or clear")
+        }
     }
 }

@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 
 /// The agents' color in Lilo (the sidebar's activity dot).
 private let agentColor = NSColor(srgbRed: 0x79 / 255, green: 0x5C / 255, blue: 0xEB / 255, alpha: 1)
@@ -77,7 +76,7 @@ final class AgentCursorView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     /// A press jumps there, so the arrow is on the spot as the click lands; a hover glides.
-    static func show(in webView: WKWebView, at point: CGPoint, pressed: Bool = false, animated: Bool = false) {
+    static func show(in webView: NSView, at point: CGPoint, pressed: Bool = false, animated: Bool = false) {
         let cursor = webView.subviews.lazy.compactMap { $0 as? AgentCursorView }.first ?? {
             let cursor = AgentCursorView(frame: webView.bounds)
             cursor.autoresizingMask = [.width, .height]
@@ -184,7 +183,7 @@ final class AgentCursorView: NSView {
         }
     }
 
-    static func setMood(_ mood: Mood?, in webView: WKWebView) {
+    static func setMood(_ mood: Mood?, in webView: NSView) {
         guard let cursor = webView.subviews.lazy.compactMap({ $0 as? AgentCursorView }).first, cursor.mood != mood else { return }
         cursor.mood = mood
         cursor.body.removeAnimation(forKey: "mood")
@@ -407,7 +406,7 @@ final class AgentFrameView: NSView {
     }
 
     /// Frames `webView` for `agentName`; the cursor stays above the frame.
-    static func show(on webView: WKWebView, agentName: String) {
+    static func show(on webView: NSView, agentName: String) {
         guard !webView.subviews.contains(where: { $0 is AgentFrameView }) else { return }
         let frame = AgentFrameView(frame: webView.bounds, agentName: agentName)
         frame.autoresizingMask = [.width, .height]
@@ -415,7 +414,7 @@ final class AgentFrameView: NSView {
         webView.addSubview(frame, positioned: cursor == nil ? .above : .below, relativeTo: cursor)
     }
 
-    static func remove(from webView: WKWebView) {
+    static func remove(from webView: NSView) {
         webView.subviews.filter { $0 is AgentFrameView || $0 is AgentCursorView }.forEach { $0.removeFromSuperview() }
         webView.layer?.mask = nil
     }

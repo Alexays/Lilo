@@ -34,7 +34,8 @@ final class DownloadManager {
     var downloadsFolderProvider: () -> URL? = { nil }
     var settingsFolder: URL? { downloadsFolderProvider() }
 
-    var chooseDestination: ((URL, WKWebView?, _ prompts: Bool) async -> URL?)?
+    /// The destination of a download, asked over `page`, the view of the page that downloads.
+    var chooseDestination: ((URL, _ page: NSView?, _ prompts: Bool) async -> URL?)?
 
     /// chrome.downloads.onDeterminingFilename for a browser download about to start, never asked for a private space's.
     var suggestFilename: ((DownloadItem) async -> FilenameSuggestion?)?
@@ -171,12 +172,14 @@ final class DownloadManager {
 
     /// Saves a download of a web tab on Stitch where a download goes, after the save panel when the user asks for one;
     /// the row goes to `store`, or to the private space's memory store.
-    func startStitchDownload(_ download: StitchHostedPage.Download, of session: StitchSessionRef, in store: DownloadStore, privateSpaceId: UUID? = nil) async {
+    func startStitchDownload(
+        _ download: StitchHostedPage.Download, of session: StitchSessionRef, in store: DownloadStore, privateSpaceId: UUID? = nil, page: NSView? = nil
+    ) async {
         let store = if let privateSpaceId { privateStore(forSpace: privateSpaceId, of: store) } else { store }
         let name = download.name.isEmpty ? (URL(string: download.url)?.lastPathComponent ?? "download") : download.name
         let proposed = WKBackend.resolveDestination(for: name, in: resolvedDownloadsFolder(downloadsFolderProvider()))
         // A save panel the user cancels saves nothing.
-        let chosen: URL? = if let chooseDestination { await chooseDestination(proposed, nil, false) } else { proposed }
+        let chosen: URL? = if let chooseDestination { await chooseDestination(proposed, page, false) } else { proposed }
         guard let destination = chosen else {
             return download.request.answer(.deny)
         }

@@ -1,5 +1,6 @@
 import AppKit
 import Stitch
+import UniformTypeIdentifiers
 
 /// An agent's session on a Stitch tab's page: the page's own inspector session, shared with DevTools, opened on the
 /// agent's first use of the tab and closed with its page. Its scripts run in an isolated world of the page, which the
@@ -17,10 +18,64 @@ final class AgentStitchSession {
     private var isClosed = false
     /// A CPU profile records, from performance start to stop.
     var isProfiling = false
-    private(set) var console: [(level: String, text: String)] = []
+    var console: [(level: String, text: String)] = []
     private(set) var requests: [Request] = []
     private var requestIndex: [String: Int] = [:]
     private(set) var lastNetworkActivity = ContinuousClock.now
+    /// The domains the agent enabled through devtools_command, whose events devtools_events reads, as their JSON.
+    var eventDomains: Set<String> = []
+    var events: [String] = []
+    /// What emulate set, by its field.
+    var emulation: [String: Any] = [:]
+    var mockRules: [MockRule] = []
+    var nextRuleId = 1
+    /// The stages Fetch takes requests at now: none while no rule is set.
+    private var intercepting: Set<String> = []
+
+    /// A network_mock rule: the first one matching a request decides it; one with no outcome lets it through.
+    struct MockRule {
+        static let errorReasons = ["General": "Failed", "AccessControl": "AccessDenied", "Cancellation": "Aborted", "Timeout": "TimedOut"]
+        let id: Int
+        /// As the agent gave them, which list shows.
+        let fields: [String: Any]
+        var url: NSRegularExpression?
+        var body: NSRegularExpression?
+        var pathTemplate: String?
+        /// The file or folder the user allowed it to serve.
+        var servedRoot: String?
+        var hits = 0
+        var lastError: String?
+
+        var stage: String { fields["stage"] as? String == "response" ? "Response" : "Request" }
+
+        /// nil when the rule does not take `request`; else urlPattern's match, nil without one, for a path's groups.
+        func match(_ request: [String: Any]) -> NSTextCheckingResult?? {
+            let url = request["url"] as? String ?? ""
+            var groups: NSTextCheckingResult?
+            if let pattern = self.url {
+                guard let found = pattern.firstMatch(in: url, range: NSRange(url.startIndex..., in: url)) else { return nil }
+                groups = found
+            }
+            if let methods = fields["methods"] as? [String], !methods.contains(where: { $0.uppercased() == request["method"] as? String }) { return nil }
+            let body = request["postData"] as? String ?? ""
+            if let pattern = self.body, pattern.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)) == nil { return nil }
+            if let wanted = fields["bodyJson"] as? [String: Any] {
+                let parsed = try? JSONSerialization.jsonObject(with: Data(body.utf8))
+                let items = (parsed as? [Any] ?? [parsed as Any]).compactMap { $0 as? [String: Any] }
+                guard items.contains(where: { item in wanted.allSatisfy { Self.matches(item[$0.key], $0.value) } }) else { return nil }
+            }
+            return .some(groups)
+        }
+
+        private static func matches(_ value: Any?, _ wanted: Any) -> Bool {
+            guard let value else { return false }
+            if let pattern = wanted as? String {
+                let text = value as? String ?? "\(value)"
+                return text.range(of: pattern, options: .regularExpression) != nil
+            }
+            return (value as AnyObject).isEqual(wanted)
+        }
+    }
 
     struct Request {
         let id: String
@@ -36,6 +91,10 @@ final class AgentStitchSession {
         var ended: Double?
         var size: Int?
         var failure: String?
+        var requestHeaders: [String: Any]?
+        var postData: String?
+        var statusText: String?
+        var responseHeaders: [String: Any]?
     }
 
     var pendingRequests: Int { requests.lazy.filter { $0.ended == nil }.count }
@@ -65,7 +124,7 @@ final class AgentStitchSession {
             self?.waiting.removeValue(forKey: id)?.resume(throwing: AgentToolError("The page did not answer \(method) in time"))
         }
         defer { timer.cancel() }
-        return try await withCheckedThrowingContinuation { continuation in
+        let reply = try await withCheckedThrowingContinuation { continuation in
             waiting[id] = continuation
             do {
                 try page.sendInspector(session, message)
@@ -73,6 +132,24 @@ final class AgentStitchSession {
                 waiting.removeValue(forKey: id)?.resume(throwing: AgentToolError("The tab's page could not be reached: \(error)"))
             }
         }
+        // A call answered as the session closed did nothing that lasts: closing undid it.
+        guard !isClosed else { throw AgentToolError("The tab's page went away") }
+        return reply
+    }
+
+    /// Sets what `emulation` holds, every field at once: the viewport, the scale, the user agent and the media.
+    func applyEmulation() async throws {
+        _ = try await call("Emulation.setUserAgentOverride", ["userAgent": emulation["userAgent"] as? String ?? ""])
+        if emulation["width"] != nil || emulation["deviceScaleFactor"] != nil {
+            _ = try await call("Emulation.setDeviceMetricsOverride", [
+                "width": emulation["width"] ?? 0, "height": emulation["height"] ?? 0, "deviceScaleFactor": emulation["deviceScaleFactor"] ?? 0,
+                "mobile": false
+            ])
+        } else {
+            _ = try await call("Emulation.clearDeviceMetricsOverride")
+        }
+        let features = AgentDevTools.mediaFeatures.compactMap { field, feature in (emulation[field] as? String).map { ["name": feature.0, "value": $0] } }
+        _ = try await call("Emulation.setEmulatedMedia", ["media": emulation["media"] as? String ?? "", "features": features])
     }
 
     /// Takes a message of the agent's session: a reply resumes its call, an event is noted.
@@ -97,7 +174,13 @@ final class AgentStitchSession {
         guard let event = Self.parse(message), let method = event["method"] as? String, let params = event["params"] as? [String: Any] else {
             return
         }
+        if let domain = method.split(separator: ".").first, eventDomains.contains(String(domain)) {
+            if events.count >= 1000 { events.removeFirst(500) }
+            events.append(message)
+        }
         switch method {
+        case "Fetch.requestPaused":
+            Task { await paused(params) }
         case "Runtime.consoleAPICalled":
             let type = params["type"] as? String ?? "log"
             let text = (params["args"] as? [[String: Any]] ?? []).map(Self.text).joined(separator: " ")
@@ -109,9 +192,9 @@ final class AgentStitchSession {
             let entry = params["entry"] as? [String: Any] ?? [:]
             note(entry["level"] as? String ?? "log", entry["text"] as? String ?? "")
         case "Runtime.executionContextsCleared":
-            // A new document: the console is the current page's, and the world is made again in it.
+            // A new document: the world is made again in it, and the console is its own, past Lilo's notes on the tab.
             world = nil
-            console = []
+            console.removeAll { $0.level != "info" }
         case "Runtime.executionContextDestroyed":
             if params["executionContextId"] as? Int == world { world = nil }
         case "Network.requestWillBeSent":
@@ -123,6 +206,8 @@ final class AgentStitchSession {
             if method == "Network.responseReceived" {
                 let response = params["response"] as? [String: Any] ?? [:]
                 requests[at].status = response["status"] as? Int
+                requests[at].statusText = response["statusText"] as? String
+                requests[at].responseHeaders = response["headers"] as? [String: Any]
                 requests[at].mimeType = (response["mimeType"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 requests[at].headersMs = (response["timing"] as? [String: Any])?["receiveHeadersEnd"] as? Double
             } else {
@@ -134,7 +219,7 @@ final class AgentStitchSession {
         }
     }
 
-    private func note(_ level: String, _ text: String) {
+    func note(_ level: String, _ text: String) {
         if console.count >= 1000 { console.removeFirst(500) }
         console.append((level, text))
     }
@@ -154,8 +239,79 @@ final class AgentStitchSession {
         requestIndex[id] = requests.count
         requests.append(Request(
             id: id, method: request["method"] as? String ?? "GET", url: url, type: params["type"] as? String ?? "",
-            started: params["timestamp"] as? Double ?? 0
+            started: params["timestamp"] as? Double ?? 0, requestHeaders: request["headers"] as? [String: Any], postData: request["postData"] as? String
         ))
+    }
+
+    /// Takes the requests of the stages the rules name, and none without a rule: an unmocked page pays nothing.
+    func interceptRequests() async throws {
+        let stages = Set(mockRules.map(\.stage))
+        guard stages != intercepting else { return }
+        intercepting = stages
+        if stages.isEmpty {
+            _ = try await call("Fetch.disable")
+        } else {
+            _ = try await call("Fetch.enable", ["patterns": stages.sorted().map { ["urlPattern": "*", "requestStage": $0] }])
+        }
+    }
+
+    /// Decides a request Fetch holds by the first rule matching it, letting it go on unchanged without one.
+    private func paused(_ params: [String: Any]) async {
+        guard let id = params["requestId"] as? String, let request = params["request"] as? [String: Any] else { return }
+        let stage = params["responseStatusCode"] == nil && params["responseErrorReason"] == nil ? "Request" : "Response"
+        let goOn = stage == "Request" ? "Fetch.continueRequest" : "Fetch.continueResponse"
+        guard let index = mockRules.firstIndex(where: { $0.stage == stage && $0.match(request) != nil }),
+              let groups = mockRules[index].match(request) else {
+            _ = try? await call(goOn, ["requestId": id])
+            return
+        }
+        let rule = mockRules[index]
+        mockRules[index].hits += 1
+        if let delay = AgentInteractionTools.number(rule.fields["delayMs"]), delay > 0 { try? await Task.sleep(for: .milliseconds(min(delay, 600_000))) }
+        do {
+            if let error = rule.fields["error"] as? String {
+                _ = try await call("Fetch.failRequest", ["requestId": id, "errorReason": MockRule.errorReasons[error] ?? "Failed"])
+            } else if let response = rule.fields["response"] as? [String: Any] {
+                var status = (response["status"] as? NSNumber)?.intValue ?? 200
+                var body = (response["bodyBase64"] as? String).flatMap { Data(base64Encoded: $0) } ?? Data((response["body"] as? String ?? "").utf8)
+                var mimeType = response["mimeType"] as? String
+                if let template = rule.pathTemplate, let root = rule.servedRoot {
+                    let url = request["url"] as? String ?? ""
+                    let path = groups.map { match in
+                        (1..<match.numberOfRanges).reversed().reduce(template) { path, group in
+                            path.replacingOccurrences(of: "$\(group)", with: Range(match.range(at: group), in: url).map { String(url[$0]).removingPercentEncoding ?? "" } ?? "")
+                        }
+                    } ?? template
+                    let file = URL(fileURLWithPath: path).standardizedFileURL
+                    // A group may not climb out of the folder the user allowed.
+                    if root.hasSuffix("/") ? file.path.hasPrefix(root) : file.path == root, let data = FileManager.default.contents(atPath: file.path) {
+                        body = data
+                        mimeType = mimeType ?? UTType(filenameExtension: file.pathExtension)?.preferredMIMEType
+                    } else {
+                        (status, body) = (404, Data())
+                    }
+                }
+                var headers = (response["headers"] as? [String: Any] ?? [:]).map { ["name": $0.key, "value": "\($0.value)"] }
+                if !headers.contains(where: { ($0["name"])?.lowercased() == "content-type" }) {
+                    headers.append(["name": "Content-Type", "value": mimeType ?? "text/plain"])
+                }
+                var answer: [String: Any] = ["requestId": id, "responseCode": status, "responseHeaders": headers, "body": body.base64EncodedString()]
+                answer["responsePhrase"] = response["statusText"] as? String
+                _ = try await call("Fetch.fulfillRequest", answer)
+            } else if let modify = rule.fields["modify"] as? [String: Any], stage == "Request" {
+                var changed: [String: Any] = ["requestId": id]
+                changed["url"] = modify["url"] as? String
+                changed["method"] = modify["method"] as? String
+                changed["postData"] = (modify["postData"] as? String).map { Data($0.utf8).base64EncodedString() }
+                changed["headers"] = (modify["headers"] as? [String: Any])?.map { ["name": $0.key, "value": "\($0.value)"] }
+                _ = try await call("Fetch.continueRequest", changed)
+            } else {
+                _ = try await call(goOn, ["requestId": id])
+            }
+        } catch {
+            if let at = mockRules.firstIndex(where: { $0.id == rule.id }) { mockRules[at].lastError = "\(error)" }
+            _ = try? await call(goOn, ["requestId": id])
+        }
     }
 
     /// The agent's world in the current document, made on first use.
@@ -214,28 +370,39 @@ final class AgentStitchSession {
     }
 }
 
-/// The agent's tools on a tab that runs on Stitch, over the page's own DevTools protocol; a tab on WebKit keeps
-/// `AgentTools`' path.
+/// The agent's tools on a tab, over its page's own DevTools protocol.
 @MainActor
 enum AgentStitch {
-    /// An unshown tab's viewport, as a WebKit agent tab's.
+    /// An unshown tab's viewport.
     static let viewport = NSSize(width: 1280, height: 800)
 
-    /// The tab's session, opened on first use and made again for a new page.
+    /// The tab's session, opened on first use and made again for a new page, which keeps what the agent set on the last
+    /// one: its emulation, mocks, event domains and console.
     static func session(_ view: StitchTabView) throws -> AgentStitchSession {
         guard let page = view.page else { throw AgentToolError("The tab has no page yet: navigate it first") }
         if let session = view.agentSession, session.page === page { return session }
-        view.agentSession?.close()
+        let previous = view.agentSession
+        previous?.close()
         let session = try AgentStitchSession(page: page)
         view.agentSession = session
         // Sent at once, answered in order before any later call: the console's past comes with Runtime.enable.
         for method in ["Runtime.enable", "Network.enable", "Log.enable"] { Task { _ = try? await session.call(method) } }
+        if let previous {
+            session.console = previous.console
+            session.eventDomains = previous.eventDomains
+            for domain in session.eventDomains { Task { _ = try? await session.call(domain + ".enable") } }
+            (session.emulation, session.mockRules, session.nextRuleId) = (previous.emulation, previous.mockRules, previous.nextRuleId)
+            Task {
+                if !session.emulation.isEmpty { try? await session.applyEmulation() }
+                try? await session.interceptRequests()
+            }
+        }
         return session
     }
 
     static func call(
         _ name: String, arguments: [String: Any], tab: Tab, view: StitchTabView, manager: TabManager?, session: AgentSession, control: AgentControl
-    ) async throws -> [AgentContent] {
+    ) async throws -> [AgentContent]? {
         switch name {
         case "navigate":
             return try await navigate(arguments, tab: tab, view: view, manager: manager, session: session, control: control)
@@ -266,11 +433,9 @@ enum AgentStitch {
         case "get_page_text":
             return [.text(try await self.session(view).page("text", ["maxChars": arguments["max_chars"] ?? 50000]) as? String ?? "")]
         case "form_input":
-            let stitch = try self.session(view)
-            _ = try? await stitch.page("snapshot")
-            var reply = try await stitch.page("setValue", ["ref": arguments["ref"] as? String ?? "", "value": arguments["value"] ?? ""]) as? String ?? ""
-            reply += "\n" + ((try? await stitch.page("delta") as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "No page changes")
-            return [.text(reply)]
+            return [.text(try await withDelta(view) {
+                try await $0.page("setValue", ["ref": arguments["ref"] as? String ?? "", "value": arguments["value"] ?? ""]) as? String ?? ""
+            })]
         case "wait_for":
             return [.text(try await waitFor(arguments, view: view))]
         case "performance":
@@ -278,20 +443,67 @@ enum AgentStitch {
         case "devtools_command":
             // The page's own Chrome DevTools Protocol, the subset Stitch serves.
             guard let method = arguments["method"] as? String, !method.isEmpty else {
-                throw AgentToolError("method is required: on a tab that runs on Stitch, commands are the Chrome DevTools Protocol's")
+                throw AgentToolError("method is required: a command of the Chrome DevTools Protocol")
             }
-            return [.text(AgentTools.json(try await self.session(view).call(method, arguments["params"] as? [String: Any] ?? [:])))]
+            let stitch = try self.session(view)
+            if method.hasSuffix(".enable") { stitch.eventDomains.insert(String(method.dropLast(".enable".count))) }
+            return [.text(AgentTools.json(try await stitch.call(method, arguments["params"] as? [String: Any] ?? [:])))]
         case "resize_window":
             guard let width = AgentInteractionTools.number(arguments["width"]), let height = AgentInteractionTools.number(arguments["height"]),
                   (100...16384).contains(width), (100...16384).contains(height) else {
                 throw AgentToolError("width and height go from 100 to 16384")
             }
-            guard unsafe view.window == nil else { throw AgentToolError("The tab is shown in a window, whose size it takes") }
-            view.setFrameSize(NSSize(width: width, height: height))
+            // The page's own viewport, shown or not: the window keeps its size.
+            let stitch = try self.session(view)
+            (stitch.emulation["width"], stitch.emulation["height"]) = (Int(width), Int(height))
+            try await stitch.applyEmulation()
             return [.text("Resized the viewport to \(Int(width))x\(Int(height))")]
+        case "fetch":
+            return [.text(try await fetch(arguments, tab: tab, view: view, session: session, control: control))]
         default:
-            throw AgentToolError("\(name) is not available on a tab that runs on Stitch yet")
+            return try await AgentDevTools.call(name, arguments: arguments, tab: tab, view: view, session: session, control: control)
         }
+    }
+
+    /// fetch() from the agent's world goes out as the page's own request: its origin, its CORS rules, its cookies.
+    private static func fetch(
+        _ arguments: [String: Any], tab: Tab, view: StitchTabView, session: AgentSession, control: AgentControl
+    ) async throws -> String {
+        guard let url = arguments["url"] as? String, !url.isEmpty else { throw AgentToolError("url is required") }
+        let method = (arguments["method"] as? String ?? "GET").uppercased()
+        // In one of the user's profiles the request carries their cookies: it may act for them, as a click does.
+        if !["GET", "HEAD"].contains(method), session.profileId != nil, tab.spaceId != session.isolatedSpaceId {
+            let page = view.url
+            let target = URL(string: url, relativeTo: page)?.absoluteString ?? url
+            // A DELETE, or a request handing the user's data to another origin, asks every agent.
+            let crossOrigin = URL(string: target).map { ($0.scheme, $0.host(), $0.port) != (page?.scheme, page?.host(), page?.port) } ?? true
+            try await control.approveConsequentialAction(
+                "fetch", label: "\(method) \(target)", sensitive: crossOrigin || method == "DELETE", tabId: tab.id, view: view, session: session
+            )
+        }
+        var options: [String: Any] = [
+            "url": url, "method": method,
+            "maxBytes": min(max((arguments["maxBytes"] as? NSNumber)?.intValue ?? 1 << 20, 1), 10 << 20)
+        ]
+        options["headers"] = arguments["headers"] as? [String: Any]
+        options["credentials"] = arguments["credentials"] as? String
+        options["responseType"] = arguments["responseType"] as? String
+        if let body = arguments["body"], !(body is NSNull) { options["body"] = body as? String ?? AgentTools.json(body) }
+        if !["GET", "HEAD", "OPTIONS"].contains(method) { AgentCallSent.current?.write = true }
+        let seconds = min(max((arguments["timeout"] as? NSNumber)?.doubleValue ?? 55, 1), 600)
+        return AgentTools.json(try await AgentStitch.session(view).page("request", options, timeout: .seconds(seconds)) ?? [:])
+    }
+
+    /// `body`'s reply on the tab's page, with what it changed there: the page's new URL and its structure's delta.
+    static func withDelta(_ view: StitchTabView, _ body: (AgentStitchSession) async throws -> String) async throws -> String {
+        let stitch = try session(view)
+        _ = try? await stitch.page("snapshot")
+        let urlBefore = view.url
+        let reply = try await body(stitch)
+        var parts: [String] = []
+        if view.url != urlBefore, let url = view.url { parts.append("The page is now at \(url.absoluteString)") }
+        if let delta = try? await stitch.page("delta") as? String, !delta.isEmpty { parts.append(delta) }
+        return reply + "\n" + (parts.isEmpty ? "No page changes" : parts.joined(separator: "\n"))
     }
 
     // MARK: Navigation
@@ -301,6 +513,8 @@ enum AgentStitch {
     ) async throws -> [AgentContent] {
         let target = (arguments["url"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let before = view.url
+        // The network log has the document's own request only once Network.enable is answered.
+        if view.page != nil { _ = try? await self.session(view).call("Network.enable") }
         switch target {
         case "back": view.goBack()
         case "forward": view.goForward()
@@ -310,14 +524,6 @@ enum AgentStitch {
             let isLocal = ["localhost", "127.0.0.1", "[::1]"].contains { target.hasPrefix($0) }
             guard !target.isEmpty, let url = URL(string: hasScheme ? target : (isLocal ? "http://" : "https://") + target) else {
                 throw AgentToolError("Invalid URL: \(target)")
-            }
-            // A site the user keeps on WebKit loads there, as their own tabs of it do.
-            if control.context?.stitchTabs.prefersWebKit(url) == true {
-                if let manager { manager.load(url, inTab: tab.id) } else { control.context?.stitchTabs.forget(tab.id) }
-                let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
-                if manager == nil { engine.loadURL(url) }
-                await AgentTools.waitForLoad(engine, capture: control.captures[tab.id])
-                return [.text("Navigated to \(engine.currentURL?.absoluteString ?? "") - \(engine.currentTitle ?? "") (on WebKit, as the user keeps this site)")]
             }
             view.load(url)
         }
@@ -357,7 +563,7 @@ enum AgentStitch {
         return [.text(body.map { reply + "\n\n" + $0 } ?? reply)]
     }
 
-    /// Waits for the page to settle, as `AgentTools.waitForLoad` does on WebKit: the engine done loading, no request
+    /// Waits for the page to settle: the engine done loading, no request
     /// in flight and the DOM still for a moment. Up to 30 s for the loads and 5 s past the last one; false past that.
     @discardableResult
     static func waitForLoad(_ view: StitchTabView, _ stitch: AgentStitchSession) async -> Bool {
@@ -391,7 +597,7 @@ enum AgentStitch {
         return false
     }
 
-    /// As wait_for on WebKit: the page's own check for a text, selector or role, the tab's URL for a url.
+    /// The page's own check for a text, selector or role, the tab's URL for a url.
     private static func waitFor(_ arguments: [String: Any], view: StitchTabView) async throws -> String {
         let given = { (key: String) in (arguments[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
         let text = given("text"), selector = given("selector"), role = given("role"), name = given("name"), url = given("url")
@@ -436,8 +642,6 @@ enum AgentStitch {
         switch arguments["action"] as? String {
         case "metrics":
             var result = try await stitch.evaluate("(async () => { \(AgentDevTools.metricsScript) })()") as? [String: Any] ?? [:]
-            result["entryTypesStitchLacks"] = result.removeValue(forKey: "entryTypesWebKitLacks")
-            result["memoryCovers"] = nil
             let heap = try await stitch.call("Runtime.getHeapUsage")
             if let used = heap["usedSize"] as? Double, let total = heap["totalSize"] as? Double {
                 result["javaScriptHeapMB"] = ["used": (used / 104_857.6).rounded() / 10, "total": (total / 104_857.6).rounded() / 10]
@@ -596,7 +800,6 @@ enum AgentStitch {
                 )
             }
         }
-        if action == "screenshot" || action == "zoom" { try await AgentDevTools.refuseTextLeaks(tabId: tab.id, control: control) }
         if pressesEnter || ["left_click", "double_click", "triple_click"].contains(action) { AgentCallSent.current?.write = true }
         let requestsBefore = Set(stitch.requests.map(\.id))
         let reportsDelta = AgentInteractionTools.deltaActions.contains(action)
@@ -610,6 +813,7 @@ enum AgentStitch {
             let hit = await hitAt(point, stitch)
             let (button, held) = action == "right_click" ? ("right", 1 << 1) : ("left", 1)
             try await mouse(stitch, "mouseMoved", point, modifiers: modifiers)
+            AgentCursorView.show(in: view, at: CGPoint(x: point.x * zoom, y: point.y * zoom), pressed: true)
             for count in 1...(["double_click": 2, "triple_click": 3][action] ?? 1) {
                 try await mouse(stitch, "mousePressed", point, button: button, buttons: held, clicks: count, modifiers: modifiers)
                 try await mouse(stitch, "mouseReleased", point, button: button, clicks: count, modifiers: modifiers)
@@ -619,6 +823,7 @@ enum AgentStitch {
             let zoom = try await zoom(view, stitch)
             let point = try await point(of: arguments, zoom: zoom, stitch)
             try await mouse(stitch, "mouseMoved", point, modifiers: modifiers)
+            AgentCursorView.show(in: view, at: CGPoint(x: point.x * zoom, y: point.y * zoom), animated: true)
             reply = "Hovered \(await hitAt(point, stitch))at \(shown(point, zoom))"
         case "type":
             for character in text { try await typeKey(stitch, String(character)) }
@@ -656,14 +861,15 @@ enum AgentStitch {
             guard let from = AgentInteractionTools.coordinate(arguments["start_coordinate"]) else { throw AgentToolError("start_coordinate is required") }
             let start = CGPoint(x: from.x / zoom, y: from.y / zoom)
             let end = try await point(of: arguments, zoom: zoom, stitch)
-            try await mouse(stitch, "mouseMoved", start, modifiers: modifiers)
             try await mouse(stitch, "mousePressed", start, button: "left", buttons: 1, clicks: 1, modifiers: modifiers)
+            AgentCursorView.show(in: view, at: CGPoint(x: start.x * zoom, y: start.y * zoom), pressed: true)
             for step in 1...10 {
                 let t = CGFloat(step) / 10
                 let at = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
                 try await mouse(stitch, "mouseMoved", at, buttons: 1, modifiers: modifiers)
             }
             try await mouse(stitch, "mouseReleased", end, button: "left", clicks: 1, modifiers: modifiers)
+            AgentCursorView.show(in: view, at: CGPoint(x: end.x * zoom, y: end.y * zoom))
             reply = "Dragged from \(shown(start, zoom)) to \(shown(end, zoom))"
         case "scroll_to":
             _ = try await point(of: arguments, zoom: 1, stitch)
@@ -703,6 +909,7 @@ enum AgentStitch {
             reply += "\n" + (parts.isEmpty ? "No page changes" : parts.joined(separator: "\n"))
         }
         if allowed { reply += " (the user allowed it in Lilo)" }
+        if control.recordingTabs.contains(tab.id) { await AgentInteractionTools.recordFrame(view, tabId: tab.id, control: control) }
         return [.text(reply)]
     }
 
@@ -777,7 +984,7 @@ enum AgentStitch {
     /// The editor commands macOS's key bindings give the keys that type nothing, by key code, as the page's key down
     /// carries them from a real key. Home, End and the Page keys alone scroll by their own default action.
     private static let commands: [UInt16: (plain: String, shift: String)] = [
-        51: ("deleteBackward", "deleteBackward"), 117: ("deleteForward", "deleteForward"), 53: ("cancelOperation", "cancelOperation"),
+        36: ("insertNewline", "insertNewline"), 76: ("insertNewline", "insertNewline"), 51: ("deleteBackward", "deleteBackward"), 117: ("deleteForward", "deleteForward"), 53: ("cancelOperation", "cancelOperation"),
         123: ("moveLeft", "moveLeftAndModifySelection"), 124: ("moveRight", "moveRightAndModifySelection"),
         125: ("moveDown", "moveDownAndModifySelection"), 126: ("moveUp", "moveUpAndModifySelection"),
         115: ("", "moveToBeginningOfDocumentAndModifySelection"), 119: ("", "moveToEndOfDocumentAndModifySelection"),

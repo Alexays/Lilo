@@ -16,15 +16,16 @@ extension MainWindowController {
 
     func setupDownloads() {
         context.downloadManager.downloadsFolderProvider = { [weak context] in context?.settingsStore?.downloadsFolder }
-        context.downloadManager.chooseDestination = { [weak context] proposed, webView, prompts in
+        context.downloadManager.chooseDestination = { [weak context] proposed, page, prompts in
             guard prompts || context?.settingsStore?.askDownloadLocation == true else { return proposed }
             // An agent's download lands in the folder: no panel over the user's window.
-            if (webView?.uiDelegate as? WKWebViewTab)?.agentDialogHandler?("Download saved to \(proposed.path)") == true { return proposed }
+            let agent = (page as? StitchTabView)?.agentDialogHandler ?? ((page as? WKWebView)?.uiDelegate as? WKWebViewTab)?.agentDialogHandler
+            if agent?("Download saved to \(proposed.path)") == true { return proposed }
             let panel = NSSavePanel()
             panel.directoryURL = proposed.deletingLastPathComponent()
             panel.nameFieldStringValue = proposed.lastPathComponent
             // On the window of the page that downloads, not whichever window is key.
-            guard let window = unsafe webView?.window ?? NSApp.keyWindow else { return panel.runModal() == .OK ? panel.url : nil }
+            guard let window = unsafe page?.window ?? NSApp.keyWindow else { return panel.runModal() == .OK ? panel.url : nil }
             return await panel.beginSheetModal(for: window) == .OK ? panel.url : nil
         }
         context.downloadManager.suggestFilename = { [weak context] item in

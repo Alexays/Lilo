@@ -180,7 +180,7 @@ final class PagePopupTests: XCTestCase {
 
     /// A real press on the opener's page, whose own click handlers open a tab as X's trending list does. Sent to the web
     /// view directly, the press never reaches the window's monitor: the test records the release it would have.
-    private func clickOpener(_ button: AgentInput.MouseButton, modifiers: NSEvent.ModifierFlags = []) async throws {
+    private func clickOpener(middle: Bool = false, modifiers: NSEvent.ModifierFlags = []) async throws {
         let engine = try XCTUnwrap(controller.tabManager.engineTab(for: opener.id))
         let window = try XCTUnwrap(controller.window)
         if engine.view.window == nil {
@@ -193,22 +193,22 @@ final class PagePopupTests: XCTestCase {
         _ = try await engine.wkWebView.evaluateJavaScript("document.documentElement.style.height = '100%'; onclick = onauxclick = () => open(''); true")
         let tabs = openTabCount
         controller.lastClick = WKWebViewTab.Click(
-            uptime: ProcessInfo.processInfo.systemUptime, buttonNumber: button == .middle ? 2 : 0, modifierFlags: modifiers
+            uptime: ProcessInfo.processInfo.systemUptime, buttonNumber: middle ? 2 : 0, modifierFlags: modifiers
         )
-        await AgentInput.click(engine.wkWebView, at: CGPoint(x: 100, y: 100), button: button, modifiers: modifiers)
+        sendClick(engine.wkWebView, at: CGPoint(x: 100, y: 100), middle: middle, modifiers: modifiers)
         await pollUntil { self.openTabCount > tabs }
     }
 
     func testATabAPageOpensFromAMiddleOrCommandClickOpensBehind() async throws {
-        try await clickOpener(.middle)
+        try await clickOpener(middle: true)
         XCTAssertEqual(controller.tabManager.activeTabId, opener.id)
 
-        try await clickOpener(.left, modifiers: .command)
+        try await clickOpener(modifiers: .command)
         XCTAssertEqual(controller.tabManager.activeTabId, opener.id)
     }
 
     func testATabAPageOpensFromAPlainClickOrOutsideAClickHandlerComesForward() async throws {
-        try await clickOpener(.left)
+        try await clickOpener()
         XCTAssertNotEqual(controller.tabManager.activeTabId, opener.id)
 
         controller.tabManager.activateTabRuntime(id: opener.id)

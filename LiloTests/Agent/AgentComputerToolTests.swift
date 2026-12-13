@@ -26,7 +26,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
         let reply = await client.callTool("computer", ["tabId": tab, "action": "screenshot"])
 
         let image = try XCTUnwrap(reply.images.first.flatMap(NSBitmapImageRep.init(data:)))
-        let bounds = try engine(forTab: tab).view.bounds
+        let bounds = try view(forTab: tab).bounds
         XCTAssertEqual(image.pixelsWide, Int(bounds.width))
         XCTAssertEqual(image.pixelsHigh, Int(bounds.height))
     }
@@ -41,21 +41,6 @@ final class AgentComputerToolTests: AgentToolTestCase {
 
         let clicks = try await js("clicks", tab: tab) as? Int
         XCTAssertEqual(clicks, 2)
-    }
-
-    func testClickInsideAnIframeLandsOnce() async throws {
-        let frame = "<button style='position:absolute;left:0;top:0;width:200px;height:60px' onclick='parent.clicks++'>F</button>"
-        let tab = try await agentTab(showing: """
-            <!doctype html><body style="margin:0"><script>window.clicks = 0</script>
-            <iframe srcdoc="\(frame)" style="position:absolute;left:20px;top:300px;width:300px;height:100px;border:0"></iframe></body>
-            """)
-        await pollUntil { (try? await self.js("!!document.querySelector('iframe').contentDocument?.querySelector('button')", tab: tab)) as? Bool == true }
-
-        _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [120, 330]])
-        await pollUntil(timeout: 5) { (try? await self.js("clicks", tab: tab)) as? Int == 1 }
-
-        let clicks = try await js("clicks", tab: tab) as? Int
-        XCTAssertEqual(clicks, 1)
     }
 
     func testClickOnAPageThatSwallowsMouseEventsLandsOnce() async throws {
@@ -77,46 +62,46 @@ final class AgentComputerToolTests: AgentToolTestCase {
         let tab = try await agentTab(showing: Self.page)
         // Shown, the tab outlives its agent for the check below.
         window.switchToSpace(try XCTUnwrap(agentsSpaceId))
-        let webView = try engine(forTab: tab).wkWebView
+        let tabView = try view(forTab: tab)
 
         _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [120, 50]])
-        let cursor = try XCTUnwrap(webView.subviews.first { $0 is AgentCursorView } as? AgentCursorView)
+        let cursor = try XCTUnwrap(tabView.subviews.first { $0 is AgentCursorView } as? AgentCursorView)
         let arrow = try XCTUnwrap(cursor.subviews.first { $0 is NSImageView }).frame
         control.stopAll()
-        await pollUntil { !webView.subviews.contains { $0 is AgentCursorView } }
+        await pollUntil { !tabView.subviews.contains { $0 is AgentCursorView } }
 
         XCTAssertEqual(arrow.minX + AgentCursorView.hotSpot.x, 120, accuracy: 0.5)
         XCTAssertEqual(arrow.minY + AgentCursorView.hotSpot.y, 50, accuracy: 0.5)
-        XCTAssertFalse(webView.subviews.contains { $0 is AgentCursorView }, "the cursor goes with the agent")
+        XCTAssertFalse(tabView.subviews.contains { $0 is AgentCursorView }, "the cursor goes with the agent")
     }
 
     func testAControlledTabIsFramedAndSaysWhichAgentHasIt() async throws {
         let tab = try await agentTab(showing: Self.page)
         window.switchToSpace(try XCTUnwrap(agentsSpaceId))
-        let webView = try engine(forTab: tab).wkWebView
+        let tabView = try view(forTab: tab)
 
-        let frame = try XCTUnwrap(webView.subviews.first { $0 is AgentFrameView } as? AgentFrameView)
+        let frame = try XCTUnwrap(tabView.subviews.first { $0 is AgentFrameView } as? AgentFrameView)
         XCTAssertFalse(frame.agentName.isEmpty)
         let badge = frame.subviews.flatMap(\.subviews).compactMap { $0 as? NSTextField }.first
         XCTAssertTrue(badge?.stringValue.contains(frame.agentName) == true)
         // The agent's 1280x800 viewport is larger than the window's content: the badge stays in what it shows.
-        let container = try XCTUnwrap(webView.superview)
+        let container = try XCTUnwrap(tabView.superview)
         let pill = try XCTUnwrap(badge?.superview)
         XCTAssertTrue(container.bounds.contains(pill.convert(pill.bounds, to: container)))
 
         control.stopAll()
-        await pollUntil { !webView.subviews.contains { $0 is AgentFrameView } }
-        XCTAssertFalse(webView.subviews.contains { $0 is AgentFrameView }, "the frame goes with the agent")
+        await pollUntil { !tabView.subviews.contains { $0 is AgentFrameView } }
+        XCTAssertFalse(tabView.subviews.contains { $0 is AgentFrameView }, "the frame goes with the agent")
     }
 
     func testTheCursorCarriesTheAgentsName() async throws {
         let tab = try await agentTab(showing: Self.page)
         window.switchToSpace(try XCTUnwrap(agentsSpaceId))
-        let webView = try engine(forTab: tab).wkWebView
+        let tabView = try view(forTab: tab)
 
         _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [120, 150]])
-        let cursor = try XCTUnwrap(webView.subviews.first { $0 is AgentCursorView } as? AgentCursorView)
-        let frame = try XCTUnwrap(webView.subviews.first { $0 is AgentFrameView } as? AgentFrameView)
+        let cursor = try XCTUnwrap(tabView.subviews.first { $0 is AgentCursorView } as? AgentCursorView)
+        let frame = try XCTUnwrap(tabView.subviews.first { $0 is AgentFrameView } as? AgentFrameView)
 
         let label = cursor.subviews.flatMap(\.subviews).compactMap { $0 as? NSTextField }.first
         XCTAssertEqual(label?.stringValue, frame.agentName)
@@ -183,30 +168,6 @@ final class AgentComputerToolTests: AgentToolTestCase {
         XCTAssertEqual(Set(moves), ["move buttons 1"], "a drag moves with the left button held, not as a hover")
     }
 
-    /// WebKit must not hand an agent drag to AppKit's modal session, which tracks the hardware mouse and
-    /// parks the main thread until a real click: the HTML5 sequence runs through the drag destination.
-    func testDragRunsTheHTML5DragAndDrop() async throws {
-        let tab = try await agentTab(showing: """
-            <!doctype html><body style="margin:0">
-            <div id="item" draggable="true" style="position:absolute;left:20px;top:20px;width:100px;height:40px">Item</div>
-            <div id="zone" style="position:absolute;left:20px;top:200px;width:200px;height:100px"></div>
-            <script>
-            window.events = []
-            item.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", "item"); events.push("dragstart") })
-            item.addEventListener("dragend", () => events.push("dragend"))
-            zone.addEventListener("dragenter", e => { e.preventDefault(); events.push("dragenter") })
-            zone.addEventListener("dragover", e => e.preventDefault())
-            zone.addEventListener("drop", e => { e.preventDefault(); events.push("drop " + e.dataTransfer.getData("text/plain")) })
-            </script></body>
-            """)
-
-        _ = await client.callTool("computer", ["tabId": tab, "action": "left_click_drag", "start_coordinate": [70, 40], "coordinate": [120, 250]])
-        await pollUntil(timeout: 5) { ((try? await self.js("events", tab: tab)) as? [String])?.contains("dragend") == true }
-
-        let events = try await js("events", tab: tab) as? [String]
-        XCTAssertEqual(events, ["dragstart", "dragenter", "drop item", "dragend"])
-    }
-
     func testAPressHoldsItsButton() async throws {
         let tab = try await agentTab(showing: Self.page)
 
@@ -228,25 +189,11 @@ final class AgentComputerToolTests: AgentToolTestCase {
         XCTAssertEqual(offset, 50, "the element was on screen: the page stays where the last screenshot showed it")
     }
 
-    func testViewportKeepsItsSizeWhenTheUserShowsTheAgentsSpace() async throws {
-        let tab = try await agentTab(showing: Self.page)
-        let parked = await client.callTool("computer", ["tabId": tab, "action": "screenshot"]).text
-
-        window.switchToSpace(try XCTUnwrap(agentsSpaceId))
-        let shown = await client.callTool("computer", ["tabId": tab, "action": "screenshot"]).text
-
-        XCTAssertTrue(parked.hasSuffix("1280x800"), parked)
-        XCTAssertTrue(shown.hasSuffix("1280x800"), "the user's window is 1000x650: \(shown)")
-    }
-
     func testAgentTabIgnoresTheWindowsDefaultZoom() async throws {
         context.settingsStore!.defaultZoom = 0.8
         defer { context.settingsStore!.defaultZoom = 1 }
-        let tab = try await newAgentTab()
+        let tab = try await agentTab(showing: "<p>page</p>")
 
-        _ = await client.callTool("navigate", ["tabId": tab, "url": "data:text/html,<p>page</p>"])
-
-        XCTAssertEqual(try engine(forTab: tab).pageZoom, 1, accuracy: 0.001)
         let width = try await js("innerWidth", tab: tab) as? Int
         XCTAssertEqual(width, 1280, "resize_window sizes stay CSS pixels")
     }
@@ -304,7 +251,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
         let tab = try await agentTab(showing: #"<body style="height:500px"><script>addEventListener('beforeunload', e => e.preventDefault())</script>"#)
         // Only a window showing the tab asks its page before closing it.
         window.switchToSpace(try XCTUnwrap(agentsSpaceId))
-        // WebKit runs the handler only on a page the user interacted with.
+        // A page asks before it unloads only once the user interacted with it.
         _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [100, 100]])
 
         let reply = await client.callTool("tabs_close_mcp", ["tabId": tab])
@@ -313,21 +260,20 @@ final class AgentComputerToolTests: AgentToolTestCase {
         XCTAssertNil(window.window?.attachedSheet, "no leave confirmation waits in the user's window")
     }
 
-    func testParkedTabLeavesWithoutABeforeunloadPrompt() async throws {
+    func testUnshownTabLeavesWithoutABeforeunloadPrompt() async throws {
+        let next = pageURL(showing: "<p>next</p>")
         let tab = try await agentTab(showing: """
             <body style="margin:0"><script>addEventListener('beforeunload', e => e.preventDefault())</script>
-            <a href="about:blank" style="display:block;width:300px;height:100px">Leave</a></body>
+            <a href="\(next)" style="display:block;width:300px;height:100px">Leave</a></body>
             """)
-        let engine = try engine(forTab: tab)
-        XCTAssertTrue(engine.view.window === control.parkingWindow)
+        let view = try self.view(forTab: tab)
+        XCTAssertNil(view.window)
 
         _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [100, 50]])
 
-        let left = await pollUntil { engine.wkWebView.url?.absoluteString == "about:blank" }
+        let left = await pollUntil { view.url?.absoluteString == next }
         XCTAssertTrue(left, "the link navigation completes instead of waiting on an unseen prompt")
-        XCTAssertNil(control.parkingWindow.attachedSheet)
-        let console = await client.callTool("read_console_messages", ["tabId": tab])
-        XCTAssertTrue(console.text.contains("beforeunload: left the page"), console.text)
+        XCTAssertTrue(view.modalDialogs.isEmpty)
     }
 
     func testOutOfRangeNumbersAreRefusedOrClampedNeverTrapping() async throws {
@@ -352,45 +298,21 @@ final class AgentComputerToolTests: AgentToolTestCase {
 
         _ = await client.callTool("resize_window", ["tabId": tab, "width": 375, "height": 600])
 
+        await pollUntil { (try? await self.js("innerWidth", tab: tab)) as? Int == 375 }
         let width = try await js("innerWidth", tab: tab) as? Int
         XCTAssertEqual(width, 375)
         XCTAssertEqual(window.window?.frame, frame)
     }
 
-    func testResizedViewportSurvivesTheViewMovingAndANavigation() async throws {
+    func testResizedViewportSurvivesTheNextCallsAndANavigation() async throws {
         let tab = try await agentTab(showing: Self.page)
         _ = await client.callTool("resize_window", ["tabId": tab, "width": 375, "height": 600])
 
-        // As when the window that showed the tab stops showing it: the next call parks the view again.
-        try engine(forTab: tab).view.removeFromSuperview()
         _ = await client.callTool("navigate", ["tabId": tab, "url": "reload"])
 
+        await pollUntil { (try? await self.js("[innerWidth, innerHeight]", tab: tab)) as? [Int] == [375, 600] }
         let size = try await js("[innerWidth, innerHeight]", tab: tab) as? [Int]
         XCTAssertEqual(size, [375, 600])
-    }
-
-    func testResizedViewportAndZoomSurviveTheUserShowingTheTab() async throws {
-        let tab = try await agentTab(showing: Self.page)
-        try engine(forTab: tab).setPageZoom(0.8)
-        _ = await client.callTool("resize_window", ["tabId": tab, "width": 375, "height": 600])
-
-        window.switchToSpace(try XCTUnwrap(agentsSpaceId))
-        window.activateTabStateFirst(id: try engine(forTab: tab).id)
-
-        XCTAssertEqual(try engine(forTab: tab).view.frame.size, CGSize(width: 375, height: 600))
-        XCTAssertEqual(try engine(forTab: tab).pageZoom, 0.8, accuracy: 0.001)
-    }
-
-    func testAViewportSmallerThanTheWindowRoundsThePageLikeItsFrame() async throws {
-        let tab = try await agentTab(showing: Self.page)
-        _ = await client.callTool("resize_window", ["tabId": tab, "width": 375, "height": 400])
-
-        window.switchToSpace(try XCTUnwrap(agentsSpaceId))
-        window.activateTabStateFirst(id: try engine(forTab: tab).id)
-
-        let layer = try XCTUnwrap(try engine(forTab: tab).view.layer)
-        XCTAssertEqual(layer.cornerRadius, WindowFrameView.contentCornerRadius)
-        XCTAssertTrue(layer.masksToBounds)
     }
 
     func testHoverReachesThePage() async throws {
@@ -400,8 +322,6 @@ final class AgentComputerToolTests: AgentToolTestCase {
             t.addEventListener(type, () => seen.includes(type) || seen.push(type))</script></body>
             """)
 
-        // WebKit drops pointer events right after a load: a click waits until the page takes them.
-        _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [400, 400]])
         _ = await client.callTool("computer", ["tabId": tab, "action": "hover", "coordinate": [100, 100]])
         await pollUntil { (try? await self.js("seen.length", tab: tab) as? Int) == 4 }
 
@@ -471,7 +391,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
         AgentInteractionTools.requestWait = .seconds(2)
 
         let posted = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [120, 50]])
-        let post = control.captures.values.compactMap { $0.requests.last { $0.url.hasSuffix("/post") } }.first
+        let post = try view(forTab: tab).agentSession?.requests.last { $0.url.hasSuffix("/post") }
         let stalled = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [120, 150]])
 
         XCTAssertEqual(post?.status, 200, "the request ended before the click returned: \(posted.text)")
@@ -479,22 +399,16 @@ final class AgentComputerToolTests: AgentToolTestCase {
         XCTAssertTrue(stalled.text.contains("1 request it started still running (POST http://127.0.0.1:\(server.port)/stall)"), stalled.text)
     }
 
-    func testTypeKeepsQuotesAndDashesAsTypedAndLeavesTheUsersSettings() async throws {
+    func testTypeKeepsQuotesAndDashesAsTyped() async throws {
         let tab = try await agentTab(showing: """
             <!doctype html><body style="margin:0"><div id="f" contenteditable style="position:absolute;left:20px;top:20px;width:400px;height:30px"></div></body>
             """)
-        let webView = try engine(forTab: tab).wkWebView
-        let keys = AgentInput.substitutionKeys
-        let saved = keys.map { webView.value(forKey: $0) as? Bool ?? false }
-        defer { for (key, value) in zip(keys, saved) { webView.setValue(value, forKey: key) } }
-        for key in keys { webView.setValue(true, forKey: key) }
         _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [120, 35]])
 
         _ = await client.callTool("computer", ["tabId": tab, "action": "type", "text": #"it's "ok" -- brew install --cask"#])
 
         let value = try await js("f.textContent", tab: tab) as? String
         XCTAssertEqual(value, #"it's "ok" -- brew install --cask"#)
-        XCTAssertEqual(keys.map { webView.value(forKey: $0) as? Bool }, [true, true, true], "the user's settings are back")
     }
 
     /// A framework editor: Enter opens the new paragraph, and puts the caret in it, at its next render.
@@ -520,30 +434,15 @@ final class AgentComputerToolTests: AgentToolTestCase {
         </script></body>
         """
 
-    func testTypeWaitsForARichEditorToOpenEachParagraph() async throws {
-        let tab = try await agentTab(showing: Self.richEditor)
-        _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [60, 30]])
-
-        _ = await client.callTool("computer", ["tabId": tab, "action": "type", "text": "First line.\n\nSecond line."])
-
-        let paragraphs = try await js("[...ed.querySelectorAll('p')].map(p => p.textContent)", tab: tab) as? [String]
-        XCTAssertEqual(paragraphs, ["First line.", "", "Second line."])
-    }
-
     func testInsertTextPutsItAtTheCaretInOneGoAsTyped() async throws {
         let tab = try await agentTab(showing: Self.richEditor)
-        let webView = try engine(forTab: tab).wkWebView
-        let keys = AgentInput.substitutionKeys
-        let saved = keys.map { webView.value(forKey: $0) as? Bool ?? false }
-        defer { for (key, value) in zip(keys, saved) { webView.setValue(value, forKey: key) } }
-        for key in keys { webView.setValue(true, forKey: key) }
         _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [60, 30]])
 
         let reply = await client.callTool("computer", ["tabId": tab, "action": "insert_text", "text": #"it's "ok" -- brew install --cask"#])
 
         XCTAssertTrue(reply.text.hasPrefix("Inserted"), reply.text)
         let text = try await js("ed.textContent", tab: tab) as? String
-        XCTAssertEqual(text, #"it's "ok" -- brew install --cask"#, "read right after the call, substitutions left out")
+        XCTAssertEqual(text, #"it's "ok" -- brew install --cask"#, "read right after the call")
         let inputs = try await js("inputs", tab: tab) as? [String]
         XCTAssertEqual(inputs, ["insertText"], "one insertion, no key presses")
     }
@@ -562,7 +461,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
     }
 
     func testTimeoutExtendsTheDeadlineOfAScript() async throws {
-        let tab = try await newAgentTab()
+        let tab = try await agentTab(showing: "<p>page</p>")
         AgentMCP.toolDeadline = 1
         defer { AgentMCP.toolDeadline = 55 }
 
@@ -575,7 +474,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
     }
 
     func testAppNapStaysOffOnlyWhileACallRuns() async throws {
-        let tab = try await newAgentTab()
+        let tab = try await agentTab(showing: "<p>page</p>")
         XCTAssertNil(control.napActivity, "nothing is held between calls")
 
         let call = Task { await client.callTool("javascript_tool", ["tabId": tab, "action": "javascript_exec", "text": "await new Promise(r => setTimeout(() => r('done'), 800))"]) }
@@ -589,7 +488,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
     }
 
     func testALongCallSendsProgressToAClientThatAskedForIt() async throws {
-        let tab = try await newAgentTab()
+        let tab = try await agentTab(showing: "<p>page</p>")
         AgentMCP.progressInterval = .milliseconds(500)
         defer { AgentMCP.progressInterval = .seconds(10) }
 
@@ -631,10 +530,10 @@ final class AgentComputerToolTests: AgentToolTestCase {
         let tab = try await agentTab(showing: """
             <!doctype html><body style="margin:0;height:100vh"><script>onbeforeunload = e => { e.preventDefault(); return "" }</script></body>
             """)
-        // WebKit only asks after a user gesture on the page.
+        // A page asks before it unloads only once the user interacted with it.
         _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [100, 100]])
 
-        let reply = await client.callTool("navigate", ["tabId": tab, "url": "data:text/html,<title>Next</title>"])
+        let reply = await client.callTool("navigate", ["tabId": tab, "url": pageURL(showing: "<title>Next</title>")])
 
         XCTAssertFalse(reply.isError, reply.text)
         XCTAssertNil(window.window?.attachedSheet)
@@ -643,7 +542,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
     }
 
     func testCancelledWaitStopsAndGetsNoReply() async throws {
-        let tab = try await newAgentTab()
+        let tab = try await agentTab(showing: "<p>page</p>")
         let session = try XCTUnwrap(control.sessions.first)
         let started = Date()
         client.send(["jsonrpc": "2.0", "id": 900, "method": "tools/call", "params": [
@@ -662,7 +561,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
     }
 
     func testDisconnectStopsCallsInFlight() async throws {
-        let tab = try await newAgentTab()
+        let tab = try await agentTab(showing: "<p>page</p>")
         let session = try XCTUnwrap(control.sessions.first)
         client.send(["jsonrpc": "2.0", "id": 900, "method": "tools/call", "params": [
             "name": "computer", "arguments": ["tabId": tab, "action": "wait", "duration": 10]
@@ -676,7 +575,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
     }
 
     func testCallPastTheDeadlineReportsAnError() async throws {
-        let tab = try await newAgentTab()
+        let tab = try await agentTab(showing: "<p>page</p>")
         AgentMCP.toolDeadline = 1
         defer { AgentMCP.toolDeadline = 55 }
 

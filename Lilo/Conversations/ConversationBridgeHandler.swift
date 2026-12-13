@@ -205,23 +205,24 @@ final class ConversationBridgeHandler: BridgeHandler {
                 continue
             }
             guard let url = tab.url else { continue }
-            let engine = window.tabManager.engineTab(for: tab.id)
+            // A tab's page is read in the agents' world over its own DevTools protocol, a session closed after unless an agent drives it.
+            let view = window.context.stitchTabs.view(for: tab.id)
+            let stitch = view.flatMap { try? AgentStitch.session($0) }
+            defer { if let view, !tab.isAgentControlled { view.agentSession?.close(); view.agentSession = nil } }
             switch kind {
             case "selection":
-                guard let engine, let selection = try? await engine.wkWebView.callAsyncJavaScript(
-                    "return String(getSelection())", arguments: [:], in: nil, contentWorld: AgentInput.world
-                ) as? String, !selection.isEmpty else { continue }
+                guard let selection = try? await stitch?.evaluate("String(getSelection())") as? String, !selection.isEmpty else { continue }
                 blocks.append(["type": "resource", "resource": ["uri": url.absoluteString, "text": selection, "mimeType": "text/plain"]])
             case "screenshot":
-                guard let engine, let pixels = await engine.takeSnapshot(width: 1280)?.snapshotPixels,
+                guard let image = await view?.snapshot(scale: 1),
                       let base64 = await Task.detached(priority: .userInitiated, operation: {
-                          ScreenshotImageCodec.pngData(pixels)?.base64EncodedString()
+                          ScreenshotImageCodec.pngData(image)?.base64EncodedString()
                       }).value
                 else { continue }
                 blocks.append(["type": "image", "data": base64, "mimeType": "image/png", "uri": url.absoluteString])
             default:
-                // A page's text when its engine is alive; a link the agent can open with Lilo's tools otherwise.
-                if let engine, let pageText = try? await AgentTools.page(engine, "text", ["maxChars": 50_000]) as? String, !pageText.isEmpty {
+                // A page's text when it is loaded; a link the agent can open with Lilo's tools otherwise.
+                if let pageText = try? await stitch?.page("text", ["maxChars": 50_000]) as? String, !pageText.isEmpty {
                     blocks.append(["type": "resource", "resource": ["uri": url.absoluteString, "text": "# \(tab.title)\n\n\(pageText)", "mimeType": "text/markdown"]])
                 } else {
                     blocks.append(["type": "resource_link", "uri": url.absoluteString, "name": tab.title])

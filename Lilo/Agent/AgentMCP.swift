@@ -114,9 +114,7 @@ enum AgentMCP {
                         control.callsInFlight -= 1
                         session.tabCalls[callId] = nil
                         control.publishActivity()
-                        if let tab { control.sleepWhenIdle(tabNumber: tab) }
                     }
-                    if let tab { await control.wake(tabNumber: tab) }
                     return try await AgentTools.call(name, arguments: arguments, session: session, control: control)
                 }
             }
@@ -147,10 +145,12 @@ enum AgentMCP {
             // Cancelled once the call ends, so it stops holding the call's result.
             var timer: Task<Void, Never>?
             defer { timer?.cancel() }
+            // The page's host before the call: a navigation logs where it left from.
+            let host = control.actionHost(arguments, session: session)
             let record = { (ok: Bool, code: String?) in
                 guard control.context?.settingsStore?.get(AgentActionLog.settingKey) != "false", AgentTools.toolNames.contains(name) else { return }
                 control.actionLog.record(
-                    tool: name, arguments: arguments, session: session, host: control.actionHost(arguments, session: session),
+                    tool: name, arguments: arguments, session: session, host: host,
                     ok: ok, code: code, possibleCommit: sent.write, startedAt: startedAt
                 )
             }

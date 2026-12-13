@@ -32,7 +32,6 @@ final class DebuggerBridgeHandler: NSObject, GapHandler, BridgeHandler, WKScript
         var urlObservation: NSKeyValueObservation?
         var scaled = false
         /// A `rawKeyDown` that types, sent with the `char` that follows it so the text goes in once.
-        var pendingKey: (key: String, keyCode: UInt16?, modifiers: NSEvent.ModifierFlags)?
         /// The emulation commands sent, the last one per setting, and the new-document scripts: a new
         /// frontend starts without them.
         var overrides: [(key: String, method: String, params: [String: Any])] = []
@@ -299,10 +298,6 @@ final class DebuggerBridgeHandler: NSObject, GapHandler, BridgeHandler, WKScript
             session.inspector.deviceScaleFactor = CGFloat(scale)
             session.scaled = scale != 0
             return [String: Any]()
-        case "Input.dispatchMouseEvent":
-            return await dispatchMouse(params, to: webView)
-        case "Input.dispatchKeyEvent":
-            return await dispatchKey(params, to: webView, in: session)
         case "Page.addScriptToEvaluateOnNewDocument":
             let identifier = String(session.nextScript)
             session.nextScript += 1
@@ -397,112 +392,6 @@ final class DebuggerBridgeHandler: NSObject, GapHandler, BridgeHandler, WKScript
     private func setScripts(of inspector: AgentInspector) async {
         let sources = sessions.filter { $0.inspector.frontend === inspector.frontend }.flatMap { $0.scripts.map(\.source) }
         _ = try? await inspector.script("cdpScripts", ["sources": sources])
-    }
-
-    /// CDP's modifiers bit field: Alt 1, Ctrl 2, Meta 4, Shift 8.
-    private static func modifiers(_ params: [String: Any]) -> NSEvent.ModifierFlags {
-        let bits = (params["modifiers"] as? NSNumber)?.intValue ?? 0
-        let flags: [(bit: Int, flag: NSEvent.ModifierFlags)] = [(1, .option), (2, .control), (4, .command), (8, .shift)]
-        return NSEvent.ModifierFlags(flags.filter { bits & $0.bit != 0 }.map(\.flag))
-    }
-
-    /// Waits until the page saw the `type` DOM event `send` causes, a third of a second at most (one
-    /// that never comes, in a frame): Chrome answers an Input command once the page handled it, and
-    /// WebKit queues key events, so a later command could overtake them.
-    private static func untilPageSees(_ type: String, in webView: WKWebView, _ send: () -> Void) async {
-        await withCheckedContinuation { (seen: CheckedContinuation<Void, Never>) in
-            // Armed by a call that goes out before the event: WebKit keeps that order.
-            webView.callAsyncJavaScript("""
-                return await new Promise(resolve => {
-                    const done = () => { clearTimeout(timer); removeEventListener(type, done, true); resolve() }
-                    const timer = setTimeout(done, 300)
-                    addEventListener(type, done, true)
-                })
-                """, arguments: ["type": type], in: nil, in: AgentInput.world) { _ in seen.resume() }
-            send()
-        }
-    }
-
-    private func dispatchMouse(_ params: [String: Any], to webView: WKWebView) async -> Any? {
-        // CDP points are CSS pixels of the viewport, AgentInput's are the web view's.
-        let zoom = webView.pageZoom
-        let point = CGPoint(x: ((params["x"] as? NSNumber)?.doubleValue ?? 0) * zoom, y: ((params["y"] as? NSNumber)?.doubleValue ?? 0) * zoom)
-        let button = params["button"] as? String ?? "none"
-        let clickCount = (params["clickCount"] as? NSNumber)?.intValue ?? 1
-        let modifiers = Self.modifiers(params)
-        let type: NSEvent.EventType
-        switch (params["type"] as? String ?? "", button) {
-        case ("mousePressed", "right"): type = .rightMouseDown
-        case ("mousePressed", "middle"): type = .otherMouseDown
-        case ("mousePressed", _): type = .leftMouseDown
-        case ("mouseReleased", "right"): type = .rightMouseUp
-        case ("mouseReleased", "middle"): type = .otherMouseUp
-        case ("mouseReleased", _): type = .leftMouseUp
-        case ("mouseMoved", _): type = ((params["buttons"] as? NSNumber)?.intValue ?? 0) & 1 != 0 || button == "left" ? .leftMouseDragged : .mouseMoved
-        case ("mouseWheel", _):
-            let delta = { (key: String) in CGFloat((params[key] as? NSNumber)?.doubleValue ?? 0) * zoom }
-            await Self.untilPageSees("wheel", in: webView) {
-                AgentInput.scroll(webView, at: point, deltaX: delta("deltaX"), deltaY: delta("deltaY"), showsCursor: false)
-            }
-            return [String: Any]()
-        default:
-            return Self.protocolError(-32602, "Invalid parameters: type")
-        }
-        let domEvent = switch type {
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown: "mousedown"
-        case .leftMouseUp, .rightMouseUp, .otherMouseUp: "mouseup"
-        default: "mousemove"
-        }
-        await Self.untilPageSees(domEvent, in: webView) {
-            AgentInput.mouseEvent(type, webView, at: point, clickCount: clickCount, modifiers: modifiers)
-        }
-        return [String: Any]()
-    }
-
-    private func dispatchKey(_ params: [String: Any], to webView: WKWebView, in session: Session) async -> Any? {
-        let key = params["key"] as? String ?? ""
-        let text = params["text"] as? String ?? ""
-        let keyCode = (params["nativeVirtualKeyCode"] as? NSNumber).map { UInt16(truncatingIfNeeded: $0.intValue) }
-        let modifiers = Self.modifiers(params)
-        let type = params["type"] as? String ?? ""
-        // No char follows a shortcut or Tab: its keydown goes out, textless, before the next event.
-        if type != "char", let pending = session.pendingKey {
-            session.pendingKey = nil
-            await Self.untilPageSees("keydown", in: webView) {
-                AgentInput.keyEvent(webView, down: true, key: pending.key, text: "", keyCode: pending.keyCode, modifiers: pending.modifiers)
-            }
-        }
-        switch type {
-        case "keyDown":
-            await Self.untilPageSees("keydown", in: webView) {
-                AgentInput.keyEvent(webView, down: true, key: key, text: text, keyCode: keyCode, modifiers: modifiers)
-            }
-        case "rawKeyDown":
-            // A key that types waits for its char; one that does not (arrows, Backspace) goes now.
-            if key.count == 1 || key == "Enter" || key == "Tab" {
-                session.pendingKey = (key, keyCode, modifiers)
-            } else {
-                await Self.untilPageSees("keydown", in: webView) {
-                    AgentInput.keyEvent(webView, down: true, key: key, text: "", keyCode: keyCode, modifiers: modifiers)
-                }
-            }
-        case "char":
-            if let pending = session.pendingKey {
-                await Self.untilPageSees("keydown", in: webView) {
-                    AgentInput.keyEvent(webView, down: true, key: pending.key, text: text, keyCode: pending.keyCode, modifiers: modifiers)
-                }
-            } else {
-                await AgentInput.type(webView, text: text)
-            }
-            session.pendingKey = nil
-        case "keyUp":
-            await Self.untilPageSees("keyup", in: webView) {
-                AgentInput.keyEvent(webView, down: false, key: key, text: text, keyCode: keyCode, modifiers: modifiers)
-            }
-        default:
-            return Self.protocolError(-32602, "Invalid parameters: type")
-        }
-        return [String: Any]()
     }
 
     // MARK: - getTargets

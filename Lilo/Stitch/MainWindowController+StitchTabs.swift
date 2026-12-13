@@ -108,6 +108,14 @@ extension MainWindowController {
     /// The page's requests through the prompt and the site decisions of WebKit tabs; camera and microphone of one site
     /// share one prompt, as WebKit asks them.
     private func askStitchPermissions(_ requests: [StitchHostedPage.PermissionRequest], of view: StitchTabView) {
+        if let agent = view.agentDialogHandler {
+            for request in requests {
+                let type = request.name == "geolocation" ? "location" : request.name
+                _ = agent("\(type) permission for \(request.origin) denied: agent tabs never ask the user")
+                request.request.answer(.deny)
+            }
+            return
+        }
         var asks: [(requests: [StitchReplyRef], type: String, origin: String?)] = []
         for request in requests {
             let type = request.name == "geolocation" ? "location" : request.name
@@ -275,6 +283,14 @@ extension MainWindowController {
         let profile = identifier.hasPrefix("persistent:") ? UUID(uuidString: String(identifier.dropFirst("persistent:".count))) : nil
         let method = NSURLAuthenticationMethodHTTPBasic
         let host = challenge.url.host() ?? ""
+        // The request's URL may carry its own sign-in, which goes first, as in Chrome; refused once, the user decides.
+        if !challenge.isProxy, view.urlSignInTried != challenge.url, let user = challenge.url.user(percentEncoded: false) {
+            view.urlSignInTried = challenge.url
+            return session.answerChallenge(challenge, user: user, password: challenge.url.password(percentEncoded: false) ?? "")
+        }
+        if view.agentDialogHandler?("\(host) asks for a sign-in: open https://user:password@\(host)/ to give it") == true {
+            return session.answerChallenge(challenge, user: nil, password: "")
+        }
         let port = challenge.url.port ?? (challenge.url.scheme == "https" ? 443 : 80)
         let space = challenge.isProxy
             ? URLProtectionSpace(proxyHost: host, port: port, type: NSURLProtectionSpaceHTTPProxy, realm: challenge.realm, authenticationMethod: method)
@@ -297,7 +313,7 @@ extension MainWindowController {
     /// Saves the download in the tab's profile, or its private space, as a WebKit tab's.
     private func saveStitchDownload(_ download: StitchHostedPage.Download, of view: StitchTabView) {
         guard let (store, privateSpaceId) = stitchDownloadStore(of: view) else { return download.request.answer(.deny) }
-        Task { await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId) }
+        Task { await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId, page: view) }
     }
 
     /// The download store of the view's profile, and its private space's id when it is in one.
@@ -507,10 +523,10 @@ extension MainWindowController {
         guard let updated else { return }
         // The page that asked is gone: its prompts go with it.
         if urlChanged, let origin = PermissionOriginKey.of(view.url) { denyPermissionRequests(forTab: view.id, notFromOrigin: origin) }
-        // A page of another site takes that site's zoom, as a WebKit tab does.
+        // A page of another site takes that site's zoom; an agent's keeps CSS pixels, which its coordinates are in.
         if urlChanged, let host = view.url?.host?.lowercased() {
             let isPrivate = updated.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate != false
-            view.setZoom(isPrivate ? nil : profileContext?.history.zoom(forHost: host))
+            view.setZoom(view.agentDialogHandler != nil ? 1 : isPrivate ? nil : profileContext?.history.zoom(forHost: host))
         }
         enqueueVisibleTabUpdate(updated)
         if urlChanged {

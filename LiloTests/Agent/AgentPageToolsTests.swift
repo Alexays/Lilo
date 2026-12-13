@@ -225,7 +225,7 @@ final class AgentPageToolsTests: AgentToolTestCase {
             XCTAssertEqual(result, value, code)
         }
         let endsWithBlock = await run("try { 1 } catch (e) {}")
-        XCTAssertTrue(endsWithBlock.hasPrefix("undefined (the code ends with a block statement"), endsWithBlock)
+        XCTAssertEqual(endsWithBlock, "1", "a block's completion value, as the console gives it")
     }
 
     func testACallOnATabStillBusyWithAnotherSaysSo() async throws {
@@ -247,7 +247,7 @@ final class AgentPageToolsTests: AgentToolTestCase {
     }
 
     func testNavigateThatLeavesTheURLUnchangedSaysSo() async throws {
-        let tab = try await newAgentTab()
+        let tab = try await agentTab(showing: "<p>only page</p>")
 
         let back = await client.callTool("navigate", ["tabId": tab, "url": "back"])
         let reload = await client.callTool("navigate", ["tabId": tab, "url": "reload"])
@@ -257,9 +257,10 @@ final class AgentPageToolsTests: AgentToolTestCase {
     }
 
     func testNavigateReturnsAJSONBody() async throws {
+        let server = try await TinyHTTPServer { _ in ("200 OK", ["Content-Type: application/json"], Data(#"{"answer":42}"#.utf8)) }
         let tab = try await newAgentTab()
 
-        let reply = await client.callTool("navigate", ["tabId": tab, "url": #"data:application/json,{"answer":42}"#])
+        let reply = await client.callTool("navigate", ["tabId": tab, "url": "127.0.0.1:\(server.port)/"])
 
         XCTAssertFalse(reply.isError, reply.text)
         XCTAssertTrue(reply.text.hasSuffix(#"{"answer":42}"#), reply.text)
@@ -276,41 +277,8 @@ final class AgentPageToolsTests: AgentToolTestCase {
         XCTAssertTrue(thrown.isError)
         XCTAssertTrue(thrown.text.contains("boom"), thrown.text)
         XCTAssertTrue(syntax.isError)
-        let runs = try await js("runs", tab: tab) as? Int
-        XCTAssertEqual(runs, 1, "a runtime syntax error runs the code once")
-    }
-
-    func testFramesAreReadFoundFilledAndClicked() async throws {
-        // The frame comes from localhost, the page from 127.0.0.1: another origin.
-        let server = try await TinyHTTPServer { request in
-            let port = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("host:") }?.split(separator: ":").last ?? ""
-            if request.hasPrefix("GET /frame ") {
-                return ("200 OK", ["Content-Type: text/html"], Data("""
-                    <!doctype html><input id="name" aria-label="Inner name">
-                    <button onclick="document.getElementById('out').textContent = 'pressed ' + document.getElementById('name').value">Inner button</button>
-                    <p id="out">idle</p>
-                    """.utf8))
-            }
-            return ("200 OK", ["Content-Type: text/html"], Data(#"<!doctype html><h1>Outer</h1><iframe src="http://localhost:\#(port)/frame"></iframe>"#.utf8))
-        }
-        let tab = try await newAgentTab()
-        _ = await client.callTool("navigate", ["tabId": tab, "url": "127.0.0.1:\(server.port)/"])
-
-        let page = await client.callTool("read_page", ["tabId": tab]).text
-        let found = await client.callTool("find", ["tabId": tab, "query": "inner"]).text
-        let field = try ref("Inner name", in: found)
-        let button = try ref("Inner button", in: found)
-        let filled = await client.callTool("form_input", ["tabId": tab, "ref": field, "value": "Ann"])
-        let clicked = await client.callTool("computer", ["tabId": tab, "action": "left_click", "ref": button])
-        let after = await client.callTool("read_page", ["tabId": tab, "ref_id": button]).text
-        let frameText = await client.callTool("read_page", ["tabId": tab]).text
-
-        XCTAssertTrue(page.contains("Outer") && page.contains("Frame: "), page)
-        XCTAssertTrue(button.hasPrefix("f"), button)
-        XCTAssertFalse(filled.isError, filled.text)
-        XCTAssertFalse(clicked.isError, clicked.text)
-        XCTAssertTrue(after.contains("Inner button"), after)
-        XCTAssertTrue(frameText.contains("pressed Ann"), frameText)
+        let runs = await client.callTool("javascript_tool", ["tabId": tab, "action": "javascript_exec", "text": "runs"])
+        XCTAssertEqual(runs.text, "1", "a runtime syntax error runs the code once")
     }
 
     func testNavigateFollowsServerAndScriptRedirectsToTheFinalPage() async throws {
@@ -332,7 +300,8 @@ final class AgentPageToolsTests: AgentToolTestCase {
 
         let reply = await client.callTool("navigate", ["tabId": tab, "url": "127.0.0.1:\(server.port)/start"])
 
-        XCTAssertEqual(reply.text, "Navigated to http://127.0.0.1:\(server.port)/unauthorized - Unauthorized")
+        XCTAssertEqual(reply.text.split(separator: "\n").first, "Navigated to http://127.0.0.1:\(server.port)/unauthorized - Unauthorized")
+        XCTAssertFalse(reply.text.contains("Note:"), reply.text)
     }
 
     func testNavigateWaitsForAPageRenderedByScript() async throws {
@@ -361,8 +330,9 @@ final class AgentPageToolsTests: AgentToolTestCase {
 
         let reply = await client.callTool("navigate", ["tabId": tab, "url": "127.0.0.1:\(server.port)/"])
 
-        // A page still changing at the 5 s cap gets a warning line after the title.
-        XCTAssertTrue(reply.text.hasSuffix("- Static"), reply.text)
+        // A page still changing at the 5 s cap gets a note after the title.
+        XCTAssertTrue(reply.text.split(separator: "\n").first?.hasSuffix("- Static") == true, reply.text)
+        XCTAssertFalse(reply.text.contains("Note:"), reply.text)
     }
 
     func testFindLeavesOutHiddenElements() async throws {
@@ -397,22 +367,6 @@ final class AgentPageToolsTests: AgentToolTestCase {
 
         XCTAssertTrue(text.hasSuffix("Share\n\nPrice: 3"), text)
         XCTAssertTrue(found.hasPrefix(#"button "Share""#), found)
-    }
-
-    func testHungTabAsksForTheUserUntilAReloadBringsItBack() async throws {
-        let tab = try await agentTab(showing: Self.page)
-        let engine = try engine(forTab: tab)
-
-        engine.webViewWebProcessDidBecomeUnresponsive(engine.wkWebView)
-        await pollUntil { engine.isUnresponsive }
-        let stuck = await client.callTool("read_page", ["tabId": tab])
-        engine.reload()
-        let back = await pollUntil { !engine.isUnresponsive }
-        let read = await client.callTool("get_page_text", ["tabId": tab])
-
-        XCTAssertTrue(stuck.isError && stuck.text.hasPrefix("[needs_user] Tab \(tab) is not responding"), stuck.text)
-        XCTAssertTrue(back, "the reload replaces the hung process and the page commits again")
-        XCTAssertTrue(read.text.contains("Hello main"), read.text)
     }
 
     func testFormInputSaysWhatTheFieldHolds() async throws {

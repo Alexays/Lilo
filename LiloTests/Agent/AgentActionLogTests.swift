@@ -29,7 +29,8 @@ final class AgentActionLogTests: AgentToolTestCase {
         XCTAssertEqual((last["args"] as? [String: Any])?["ref"] as? String, "ref_missing")
         let navigate = try XCTUnwrap(entries[1])
         XCTAssertEqual(navigate["ok"] as? Bool, true)
-        XCTAssertEqual(navigate["host"] as? String, nil, "a data URL has no host")
+        XCTAssertNil(navigate["host"] as? String, "the host is the page's before the call: the new tab had none")
+        XCTAssertEqual(entries[2]["host"] as? String, "127.0.0.1")
         let raw = try String(contentsOf: logFile, encoding: .utf8)
         XCTAssertFalse(raw.contains("hunter2"), "typed text is never stored")
     }

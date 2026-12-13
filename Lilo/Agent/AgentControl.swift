@@ -1,7 +1,6 @@
 import AppKit
 import Security
 import UserNotifications
-import WebKit
 import os
 
 /// How the user's answer to a consent question ended: allowed, declined, or no answer at all (the question
@@ -40,23 +39,6 @@ final class AgentControl {
     /// Tabs currently flagged `isAgentControlled`, to clear the ones that left a folder.
     var controlledTabIds: Set<UUID> = []
     let backgroundHost = AgentBackgroundHost()
-    /// Hosts agent tabs of a space no window shows: off screen, transparent, never key, out of
-    /// Mission Control, and clickless for the user.
-    lazy var parkingWindow: NSWindow = {
-        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 1280, height: 800), styleMask: [.borderless], backing: .buffered, defer: false)
-        // Never on screen, yet VoiceOver names it.
-        window.title = "Agent Tabs".localized
-        window.alphaValue = 0
-        window.ignoresMouseEvents = true
-        window.collectionBehavior = [.transient, .ignoresCycle, .stationary]
-        window.isReleasedWhenClosed = false
-        window.orderFrontRegardless()
-        return window
-    }()
-    /// How long a parked tab the agent leaves alone keeps drawing.
-    static var sleepDelay: TimeInterval = 10
-    /// Parked tabs put to sleep, woken by the agent's next call on them.
-    var sleepingTabIds: Set<UUID> = []
     /// Agent calls running, across sessions. While any runs, App Nap stays off: a hidden Lilo would stretch
     /// the call's timers and script round trips. The Mac can still idle-sleep, and nothing is held between calls.
     var callsInFlight = 0 {
@@ -74,12 +56,6 @@ final class AgentControl {
     var profilingTabIds: Set<UUID> = []
     /// The per-call record of what agents did, in the app's support folder.
     lazy var actionLog = AgentActionLog(directory: URL(fileURLWithPath: context?.appSupportDirectory ?? BuildIdentity.appSupportDirectory).appending(path: "Agents/Actions"))
-    /// Console and network capture of each controlled tab.
-    var captures: [UUID: AgentCapture] = [:]
-    /// The inspector of each tab a devtools tool ran on.
-    var inspectors: [UUID: AgentInspector] = [:]
-    /// Inspectors of tabs that left the agent, still undoing their changes before closing the frontend.
-    var inspectorReleases: [UUID: Task<Void, Never>] = [:]
     /// Frames of each tab `gif_creator` recorded, and the tabs still recording.
     var recordings: [UUID: [CGImage]] = [:]
     var recordingTabs: Set<UUID> = []
@@ -90,27 +66,6 @@ final class AgentControl {
     init(context: BrowserContext, socketURL: URL = AgentControl.defaultSocketURL) {
         self.context = context
         self.socketURL = socketURL
-    }
-
-    func inspector(for tabId: UUID, engine: WKWebViewTab) async throws -> AgentInspector {
-        // The user closing the inspector they opened on the tab ends this connection too, and reopening
-        // it gives the tab a new frontend.
-        if let inspector = inspectors[tabId], inspector.isCurrent { return inspector }
-        // A release still running would close the frontend this connection picks up.
-        await inspectorReleases[tabId]?.value
-        let inspector = try await AgentInspector.connect(to: engine.wkWebView)
-        // The tab may have left the agent while the inspector started: nothing may reach it now.
-        guard engine.isAgentControlled else {
-            await inspector.release()
-            throw AgentToolError("The tab left your tab group")
-        }
-        // Another call may have connected while this one waited: keep the first.
-        if let existing = inspectors[tabId], existing.isCurrent {
-            inspector.disconnect()
-            return existing
-        }
-        inspectors[tabId] = inspector
-        return inspector
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -219,8 +174,8 @@ final class AgentControl {
                     if let space, call.startedAt >= spaceMoods[space]?.startedAt ?? .distantPast { spaceMoods[space] = (mood, call.startedAt) }
                 }
             }
-            for (id, capture) in captures {
-                guard let webView = capture.webView else { continue }
+            for id in controlledTabIds {
+                guard let webView = context.stitchTabs.view(for: id) else { continue }
                 if let mood = tabNumbers[id].flatMap({ moods[$0]?.mood }) {
                     AgentCursorView.setMood(mood, in: webView)
                 } else if !actingTabIds.contains(id) {
@@ -519,24 +474,14 @@ final class AgentControl {
     @discardableResult
     func approveConsequentialAction(
         _ kind: String, target: [String: Any] = [:], label: String? = nil, sensitive: Bool = false,
-        frame: WKFrameInfo?, engine: WKWebViewTab, session: AgentSession
+        tabId: UUID, view: StitchTabView, session: AgentSession
     ) async throws -> Bool {
-        let site = engine.currentURL?.host() ?? ""
+        let site = view.url?.host() ?? ""
         guard asksBeforeActions(on: site) else { return false }
         var found = label.map { ($0, sensitive) }
-        if found == nil {
-            let answer = try await AgentTools.page(engine, "consequential", target, in: frame)
-            found = Self.classified(answer)
-            // Focus inside a frame (an embedded payment form): the frame holding the field says what Enter submits.
-            if found == nil, (answer as? [String: Any])?["inFrame"] != nil {
-                for (_, subframe) in await AgentTools.subframes(of: engine) {
-                    found = (try? await AgentTools.page(engine, "consequential", target, in: subframe)).flatMap(Self.classified)
-                    if found != nil { break }
-                }
-            }
-        }
+        if found == nil { found = Self.classified(try await AgentStitch.session(view).page("consequential", target)) }
         guard let (label, sensitive) = found else { return false }
-        return try await approve(kind, label: label, sensitive: sensitive, site: site, title: engine.currentTitle ?? "", tabId: engine.id, session: session)
+        return try await approve(kind, label: label, sensitive: sensitive, site: site, title: view.title, tabId: tabId, session: session)
     }
 
     /// Whether a consequential action on `site` may wait for the user: not when they turned asking off, or allow the site.
@@ -593,12 +538,12 @@ final class AgentControl {
 
     /// Asks the user before a page receives one of their files, whatever the setting above: an agent could
     /// otherwise hand any file it can name to any site. Returns the file, its symbolic links resolved.
-    func approveUpload(_ url: URL, engine: WKWebViewTab, session: AgentSession) async throws -> URL {
+    func approveUpload(_ url: URL, tabId: UUID, view: StitchTabView, session: AgentSession) async throws -> URL {
         let file = url.resolvingSymlinksInPath()
-        let site = engine.currentURL?.host() ?? ""
+        let site = view.url?.host() ?? ""
         let path = (file.path as NSString).abbreviatingWithTildeInPath
-        let action = ["kind": "upload", "label": path, "site": site, "tab": engine.currentTitle ?? ""]
-        switch await askAboutAction(action, tabId: engine.id, session: session) {
+        let action = ["kind": "upload", "label": path, "site": site, "tab": view.title]
+        switch await askAboutAction(action, tabId: tabId, session: session) {
         case .allowed:
             break
         case .denied:

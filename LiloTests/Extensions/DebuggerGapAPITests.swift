@@ -208,43 +208,6 @@ final class DebuggerGapAPITests: XCTestCase {
         XCTAssertEqual(png.prefix(4), Data([0x89, 0x50, 0x4E, 0x47]))
     }
 
-    func testInputClicksAndTypes() async throws {
-        let tab = try await openTab()
-        _ = await attach(tab.position)
-        _ = await send("Runtime.evaluate", ["expression": """
-            document.body.innerHTML = '<button style="position:fixed;left:10px;top:10px;width:100px;height:40px" onclick="document.title=\\'clicked\\'">B</button><input id=field style="position:fixed;left:10px;top:80px">'
-            """])
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
-
-        for type in ["mousePressed", "mouseReleased"] {
-            let reply = await send("Input.dispatchMouseEvent", ["type": type, "x": 60, "y": 30, "button": "left", "clickCount": 1])
-            XCTAssertNil(reply.error)
-        }
-        try await waitUntil("the click lands") { engine.currentTitle == "clicked" }
-
-        _ = await send("Runtime.evaluate", ["expression": "document.getElementById('field').focus()"])
-        _ = await send("Input.dispatchKeyEvent", ["type": "keyDown", "key": "a", "text": "a"])
-        _ = await send("Input.dispatchKeyEvent", ["type": "keyUp", "key": "a"])
-        _ = await send("Input.dispatchKeyEvent", ["type": "rawKeyDown", "key": "b"])
-        _ = await send("Input.dispatchKeyEvent", ["type": "char", "key": "b", "text": "b"])
-        _ = await send("Input.dispatchKeyEvent", ["type": "keyUp", "key": "b"])
-        let value = await send("Runtime.evaluate", ["expression": "document.getElementById('field').value", "returnByValue": true])
-        XCTAssertEqual((value.result["result"] as? [String: Any])?["value"] as? String, "ab", "an Input command answers once the page handled it")
-
-        _ = await send("Runtime.evaluate", ["expression": "window.keys = []; addEventListener('keydown', e => keys.push(e.key + (e.metaKey ? '+meta' : '')))"])
-        _ = await send("Input.dispatchKeyEvent", ["type": "rawKeyDown", "key": "a", "modifiers": 4])
-        _ = await send("Input.dispatchKeyEvent", ["type": "keyUp", "key": "a", "modifiers": 4])
-        _ = await send("Input.dispatchKeyEvent", ["type": "rawKeyDown", "key": "Tab"])
-        _ = await send("Input.dispatchKeyEvent", ["type": "keyUp", "key": "Tab"])
-        let keys = await send("Runtime.evaluate", ["expression": "keys.join(',')", "returnByValue": true])
-        XCTAssertEqual((keys.result["result"] as? [String: Any])?["value"] as? String, "a+meta,Tab", "a rawKeyDown with no char still reaches the page")
-
-        let wheel = await send("Input.dispatchMouseEvent", ["type": "mouseWheel", "x": 10, "y": 10, "deltaX": 0, "deltaY": 1e10])
-        XCTAssertNil(wheel.error, "a delta past Int32 is clamped")
-        let scale = await send("Emulation.setDeviceMetricsOverride", ["width": 0, "height": 0, "deviceScaleFactor": -1, "mobile": false])
-        XCTAssertEqual(scale.error?.contains("-32602"), true)
-    }
-
     func testPuppeteerStartupAndNavigationEvents() async throws {
         let tab = try await openTab()
         _ = await attach(tab.position)

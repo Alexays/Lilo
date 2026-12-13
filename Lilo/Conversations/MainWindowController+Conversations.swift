@@ -216,7 +216,7 @@ extension MainWindowController {
         }
         Task {
             let selection = (try? await engine.wkWebView.callAsyncJavaScript(
-                "return String(getSelection()).trim()", arguments: [:], in: nil, contentWorld: AgentInput.world
+                "return String(getSelection()).trim()", arguments: [:], in: nil, contentWorld: .defaultClient
             )) as? String ?? ""
             bridgeRouter.send(event: "openAskBar", data: ["selection": String(selection.prefix(200))])
         }

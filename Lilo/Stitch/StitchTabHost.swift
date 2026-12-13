@@ -90,7 +90,7 @@ final class StitchTabHost {
 
     /// The profile's session, made now if it has none. Its session cookies come back as the tabs do: unless a launch
     /// opens on no tab.
-    private func session(of dataStore: WKEngineDataStore) throws -> StitchSessionRef {
+    func session(of dataStore: WKEngineDataStore) throws -> StitchSessionRef {
         let directory = dataStore.identifier.hasPrefix("persistent:") && !appSupportDirectory.isEmpty
             ? URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
                 .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch")

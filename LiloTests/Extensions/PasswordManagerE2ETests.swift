@@ -82,12 +82,11 @@ final class PasswordManagerE2ETests: XCTestCase {
         return (window, try context.profileContexts.context(for: profileId).extensions)
     }
 
-    /// Opens `url` in an active tab, attached and unattended as the agent's tabs are, once loaded.
+    /// Opens `url` in an active tab that answers its own dialogs, once loaded.
     private func openPage(_ window: MainWindowController, _ url: URL) async throws -> WKWebView {
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url))
         window.activateTabStateFirst(id: tab.id)
         let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
-        context.agentControl.attach(engine, to: nil)
         engine.agentDialogHandler = { _ in true }
         let page = try XCTUnwrap(engine.view as? WKWebView)
         _ = await pollUntil(timeout: 10) { !page.isLoading && page.url != nil }
@@ -223,8 +222,9 @@ final class PasswordManagerE2ETests: XCTestCase {
             return [box.x + box.width / 2, box.y + box.height / 2];
             """, in: page) as? [Double]
             let center = try XCTUnwrap(box)
-            await AgentInput.click(page, at: CGPoint(x: center[0], y: center[1]))
-            await AgentInput.type(page, text: text)
+            sendClick(page, at: CGPoint(x: center[0], y: center[1]))
+            sendKeys(page, text)
+            try await Task.sleep(for: .milliseconds(100))
         }
         let offered = await holds("return location.pathname === '/welcome' && !!document.querySelector('bit-notification-bar-root');", in: page)
         // Lets Bitwarden's storage writes land before the process ends: the relaunch reads them.

@@ -29,7 +29,9 @@ extension AgentControl {
         let agentsSpaces = context.settingsStore?.agentsSpaceIds ?? []
         // A private space keeps its data in memory, never in the profile.
         guard spaceManager.spaces(for: id).allSatisfy({ agentsSpaces.contains($0.id) || $0.isPrivate }) else { return false }
-        await profileManager.dataStore(for: id).removeAllData(modifiedSince: .distantPast)
+        let dataStore = profileManager.dataStore(for: id)
+        await dataStore.removeAllData(modifiedSince: .distantPast)
+        await (try? context.stitchTabs.session(of: dataStore))?.clearAllData()
         if let history = try? context.profileContexts.context(for: id).history {
             try? await Task.detached { try history.clearAll() }.value
         }
@@ -74,8 +76,7 @@ extension AgentControl {
         }
         for folderId in session.folders.values {
             for tab in tabs(inFolder: folderId, spaceId: space.id) {
-                (context?.windows.window(forTab: tab.id)?.tabManager.engineTab(for: tab.id)
-                    ?? context?.browserState.engine(tabId: tab.id, spaceId: space.id))?.reload()
+                context?.stitchTabs.view(for: tab.id)?.reload()
             }
         }
         return "The Agents profile is reset: no cookie, storage, cache or history left, and your tabs reloaded."

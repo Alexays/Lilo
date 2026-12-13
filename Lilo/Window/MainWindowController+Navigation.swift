@@ -374,11 +374,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func tab(_ tab: WKWebViewTab, didCreateNewTab url: URL?, inBackground: Bool) {
-        // An agent's new tab joins its folder in the background: the user's shown tab stays put.
-        guard !tab.isAgentControlled else {
-            context.agentControl.openTab(from: tab, url: url)
-            return
-        }
         // A Little window's new tab is another Little window, not a tab of the window behind.
         if let little = littleWindows[tab.id] {
             openLittleWindow(url: url, opener: little)
@@ -413,10 +408,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
     func tab(_ tab: WKWebViewTab, searchImage url: URL) {
         let template = SearchQueryBridgeHandler.imageSearchEngine(settings: context.settingsStore).urlTemplate
         self.tab(tab, didCreateNewTab: URL(string: SearchQueryBridgeHandler.searchURL(for: url.absoluteString, template: template)), inBackground: false)
-    }
-
-    func tab(_ tab: WKWebViewTab, openAgentPopupWith configuration: WKWebViewConfiguration, url: URL?) -> WKWebView? {
-        context.agentControl.openTab(from: tab, url: url, configuration: configuration)
     }
 
     /// `webNavigation.onCreatedNavigationTarget` for a page that opened `url` in a new tab.
