@@ -50,8 +50,6 @@ final class BrowserContext {
     /// Set by the first window: the terminal host is shared, so one observer serves every window.
     var terminalAppearanceObservation: NSKeyValueObservation?
     var terminalActivityPending = false
-    /// The terminals last sent to each window, so an unchanged list costs no bridge message.
-    var sentTerminalActivity: [ObjectIdentifier: NSArray] = [:]
     /// Tabs playing media, or paused from the sidebar's media card, for that card.
     /// A tab paused from it (`Tab.pausedFromCardAt`) stays there, ready to play again, until it plays or closes.
     var mediaTabIds: Set<UUID> = []

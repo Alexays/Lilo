@@ -181,13 +181,11 @@ extension MainWindowController {
     /// Terminals waiting for an answer first, each named with its Space.
     func populateTerminalsMenu(_ menu: NSMenu) {
         menu.removeAllItems()
-        let terminals = terminalSummaries().sorted { ($0["awaitingInputSince"] as? Double ?? 0) > ($1["awaitingInputSince"] as? Double ?? 0) }
+        let terminals = terminalSummaries().sorted { $0.awaitingInputSince > $1.awaitingInputSince }
         if terminals.isEmpty { menu.addItem(withTitle: "No Terminals".localized, action: nil, keyEquivalent: "") }
         for terminal in terminals {
-            guard let id = (terminal["tabId"] as? String).flatMap(UUID.init(uuidString:)) else { continue }
-            let item = menu.addItem(terminal["title"] as? String ?? "") { [weak self] in self?.revealTerminal(id) }
-            let waiting = (terminal["awaitingInputSince"] as? Double ?? 0) > 0
-            item.subtitle = [waiting ? "Waiting for your answer".localized : "", terminal["spaceName"] as? String ?? ""]
+            let item = menu.addItem(terminal.title) { [weak self] in self?.revealTerminal(terminal.tabId) }
+            item.subtitle = [terminal.awaitingInputSince > 0 ? "Waiting for your answer".localized : "", terminal.spaceName]
                 .filter { !$0.isEmpty }.joined(separator: ", ")
         }
     }

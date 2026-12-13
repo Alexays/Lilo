@@ -218,48 +218,36 @@ extension MainWindowController {
 
     /// Every started terminal of every window and Space, for the command bar's overview. Private
     /// Spaces other than the current one stay out of it.
-    func terminalSummaries() -> [[String: Any]] {
+    func terminalSummaries() -> [TerminalSummary] {
         let host = tabManager.terminalHost
-        return host.liveTabIds.compactMap { id -> [String: Any]? in
+        return host.liveTabIds.compactMap { id in
             guard let status = host.view(for: id)?.session.status,
                   let spaceId = context.browserState.durableTab(for: id)?.spaceId,
                   let space = context.spaceManager?.space(with: spaceId),
                   !space.isPrivate || spaceId == tabManager.currentSpaceId else { return nil }
-            return [
-                "tabId": id.uuidString,
-                "title": Self.terminalTitle(for: status),
-                "command": status.command,
-                "state": status.state == .busy && !status.printing ? "waiting" : status.state.rawValue,
-                "awaitingInputSince": (status.awaitingInputSince?.timeIntervalSince1970 ?? 0) * 1000,
-                "startedAt": (status.commandStarted?.timeIntervalSince1970 ?? 0) * 1000,
-                "exitCode": Double(status.lastExitCode ?? 0),
-                "duration": status.lastDuration ?? 0,
-                "gitBranch": status.gitBranch ?? "",
-                "spaceId": spaceId.uuidString,
-                "spaceName": space.name
-            ]
+            return TerminalSummary(
+                tabId: id, title: Self.terminalTitle(for: status), command: status.command,
+                state: status.state == .busy && !status.printing ? "waiting" : status.state.rawValue,
+                awaitingInputSince: (status.awaitingInputSince?.timeIntervalSince1970 ?? 0) * 1000,
+                startedAt: (status.commandStarted?.timeIntervalSince1970 ?? 0) * 1000,
+                exitCode: Double(status.lastExitCode ?? 0), duration: status.lastDuration ?? 0,
+                gitBranch: status.gitBranch ?? "", spaceId: spaceId, spaceName: space.name
+            )
         }
     }
 
     /// This profile's closed terminals newest first, numbered as `restoreClosedTerminal(at:)` counts them, for the
     /// command bar. Those of private Spaces other than the current one keep their number, unnamed.
-    func closedTerminalSummaries() -> [[String: Any]] {
-        var index = 0
-        return closedTerminals().compactMap { entry, tab -> [String: Any]? in
-            defer { index += 1 }
+    func closedTerminalSummaries() -> [ClosedTerminalSummary] {
+        closedTerminals().enumerated().compactMap { index, closed in
+            let (entry, tab) = closed
             let space = tab.spaceId.flatMap { context.spaceManager?.space(with: $0) }
             guard space?.isPrivate != true || tab.spaceId == tabManager.currentSpaceId else { return nil }
-            let cwd = tab.cwd ?? NSHomeDirectory()
-            return [
-                "index": index,
-                "title": tab.title,
-                "resumeCommand": tab.resumeCommand ?? "",
-                "gitBranch": tab.gitBranch,
-                "folder": Self.folderLabel(cwd),
-                "closedAt": entry.closedAt.timeIntervalSince1970 * 1000,
-                "hasScreen": tabManager.terminalHost.hasScreen(tab.id),
-                "spaceName": space?.name ?? ""
-            ]
+            return ClosedTerminalSummary(
+                index: index, title: tab.title, resumeCommand: tab.resumeCommand ?? "", gitBranch: tab.gitBranch,
+                folder: Self.folderLabel(tab.cwd ?? NSHomeDirectory()), closedAt: entry.closedAt.timeIntervalSince1970 * 1000,
+                hasScreen: tabManager.terminalHost.hasScreen(tab.id), spaceName: space?.name ?? ""
+            )
         }
     }
 
@@ -514,6 +502,19 @@ extension MainWindowController {
     }
 }
 
+/// A started terminal as the command bar, the Terminals menu and the chrome's `terminalActivity` list it.
+struct TerminalSummary: Encodable, Equatable {
+    let tabId: UUID, title: String, command: String, state: String
+    let awaitingInputSince: Double, startedAt: Double, exitCode: Double, duration: Double
+    let gitBranch: String, spaceId: UUID, spaceName: String
+}
+
+/// A closed terminal as the command bar lists it, `index` its place in `closedTerminals()`.
+struct ClosedTerminalSummary: Encodable {
+    let index: Int, title: String, resumeCommand: String, gitBranch: String, folder: String
+    let closedAt: Double, hasScreen: Bool, spaceName: String
+}
+
 extension BrowserContext {
     /// Sends every window its terminals when they changed and puts the number waiting for an answer
     /// on the Dock icon. One pass per main-thread turn, however many terminals changed in it.
@@ -526,19 +527,14 @@ extension BrowserContext {
             let waiting = terminalHost.liveTabIds.count(where: { terminalHost.view(for: $0)?.session.status.awaitingInputSince != nil })
             let badge = waiting > 0 ? String(waiting) : nil
             if NSApp.dockTile.badgeLabel != badge { NSApp.dockTile.badgeLabel = badge }
-            var sent: [ObjectIdentifier: NSArray] = [:]
             for window in windows.windows {
-                let router = window.bridgeRouter
-                let key = ObjectIdentifier(window)
                 let terminals = window.terminalSummaries()
-                let bridged = terminals as NSArray
-                sent[key] = bridged
-                let unchanged = sentTerminalActivity[key]?.isEqual(bridged) == true
+                let unchanged = window.sentTerminals == terminals
                 PerfSignposts.energy.emitEvent("terminalActivity", "\(unchanged ? "skipped" : "sent")")
                 guard !unchanged else { continue }
-                router.send(latest: "terminalActivity", data: ["terminals": terminals])
+                window.sentTerminals = terminals
+                window.bridgeRouter.send(event: "terminalActivity", latest: "", body: ["terminals": terminals])
             }
-            sentTerminalActivity = sent
         }
     }
 }

@@ -411,9 +411,8 @@ extension MainWindowController {
 
         bridgeRouter.register(handler: ConversationBridgeHandler(window: self))
         bridgeRouter.register(handler: KeepAwakeBridgeHandler(powerKeeper: context.powerKeeper, bridgeRouter: bridgeRouter) { [weak self] in
-            guard let self else { return }
-            context.sentTerminalActivity[ObjectIdentifier(self)] = nil
-            context.terminalActivityChanged()
+            self?.sentTerminals = nil
+            self?.context.terminalActivityChanged()
         })
 
         bridgeRouter.register(handler: SearchBridgeHandler(

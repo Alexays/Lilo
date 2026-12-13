@@ -380,10 +380,10 @@ final class TerminalReopenTests: XCTestCase {
         window.closeTabStateFirst(id: newer.id)
         window.closeTabStateFirst(id: page.id)
 
-        XCTAssertEqual(window.closedTerminalSummaries().compactMap { $0["folder"] as? String }, ["usr", "tmp"], "newest first, pages left out")
+        XCTAssertEqual(window.closedTerminalSummaries().map(\.folder), ["usr", "tmp"], "newest first, pages left out")
         let reopened = try XCTUnwrap(window.restoreClosedTerminal(at: 1))
 
         XCTAssertEqual(reopened.cwd, "/tmp")
-        XCTAssertEqual(window.closedTerminalSummaries().compactMap { $0["folder"] as? String }, ["usr"])
+        XCTAssertEqual(window.closedTerminalSummaries().map(\.folder), ["usr"])
     }
 }

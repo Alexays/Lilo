@@ -296,17 +296,12 @@ final class TabBridgeHandler: BridgeHandler {
                 let items = await TerminalCompletions.shared.complete(query)
                 // The empty query carries the terminal lists, so a newer keystroke never drops it.
                 guard query.isEmpty || !Task.isCancelled, let windowController = self?.windowController else { return }
-                var data: [String: Any] = [
-                    "query": query,
-                    "items": items.map { ["command": $0.command, "source": $0.source.rawValue] }
-                ]
                 // The chrome asks for the terminal lists once per opening, with an empty query, and
                 // filters them itself while the user types.
-                if query.isEmpty {
-                    data["terminals"] = windowController.terminalSummaries()
-                    data["closedTerminals"] = windowController.closedTerminalSummaries()
-                }
-                windowController.bridgeRouter.send(event: "terminalCompletionResults", data: data)
+                windowController.bridgeRouter.send(event: "terminalCompletionResults", body: CompletionResults(
+                    query: query, items: items.map { ["command": $0.command, "source": $0.source.rawValue] },
+                    terminals: query.isEmpty ? windowController.terminalSummaries() : nil,
+                    closedTerminals: query.isEmpty ? windowController.closedTerminalSummaries() : nil))
             }
             await inFlightCompletionsTask?.value
 
@@ -676,4 +671,9 @@ final class TabBridgeHandler: BridgeHandler {
         guard CGImageDestinationFinalize(destination) else { return nil }
         return "data:image/jpeg;base64," + (data as Data).base64EncodedString()
     }
+}
+
+/// The `terminalCompletionResults` event; only the empty query's carries the terminal lists.
+private struct CompletionResults: Encodable {
+    let query: String, items: [[String: String]], terminals: [TerminalSummary]?, closedTerminals: [ClosedTerminalSummary]?
 }

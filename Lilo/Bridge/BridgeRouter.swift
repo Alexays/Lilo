@@ -108,13 +108,24 @@ final class BridgeRouter: NSObject {
     /// Sends the latest value of `event`, a whole state (of the entity `id`, when several live at once): it replaces the
     /// value still waiting for the chrome's next frame.
     func send(latest event: String, id: String = "", data: [String: Any]) {
-        let name = "\(event)/\(id)"
-        let key = keys[name] ?? {
-            let key = UInt64(keys.count + 1)
-            keys[name] = key
-            return key
-        }()
-        post(event: event, data: data, key: key)
+        post(event: event, data: data, key: key(for: "\(event)/\(id)"))
+    }
+
+    /// Sends `event` with the fields of `body`, a keyed value: as `send(event:data:)` does, or as `send(latest:id:data:)`
+    /// does when `latest` names the entity ("" when one lives at a time).
+    func send(event: String, latest id: String? = nil, body: some Encodable) {
+        guard chrome != nil || javaScriptSink != nil else { return }
+        guard var json = try? JSONEncoder().encode(body), json.first == UInt8(ascii: "{") else {
+            return Self.logger.fault("\(event, privacy: .public): an event is not a JSON object and is dropped")
+        }
+        json.replaceSubrange(0..<1, with: Data(#"{"event":"\#(event)"\#(json.count > 2 ? "," : "")"#.utf8))
+        send(json: json, event: event, key: id.map { key(for: "\(event)/\($0)") } ?? 0)
+    }
+
+    private func key(for name: String) -> UInt64 {
+        let key = keys[name] ?? UInt64(keys.count + 1)
+        keys[name] = key
+        return key
     }
 
     /// Sends an event of a stream, which emits again on each change of its state (of the entity `id`): a hidden window
@@ -127,15 +138,16 @@ final class BridgeRouter: NSObject {
         post(event: event, data: data, key: 0)
     }
 
-    /// Sends a one-off event a store wrote as JSON, `{"event", ...}`, as `send(event:)` does.
-    func send(json: Data) {
+    /// Sends an event written as JSON, `{"event", ...}`, as `send(event:)` does, or replacing the one of `key` still waiting.
+    func send(json: Data, event: String = "json", key: UInt64 = 0) {
         if let javaScriptSink {
-            if let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] { javaScriptSink(message, 0) }
+            if let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any] { javaScriptSink(message, key) }
             return
         }
         guard let chrome else { return }
-        chrome.frameTrace?.hostEvent("json", bytes: json.count)
-        chrome.deliver(json)
+        if PerfSignposts.bridge.isEnabled { PerfSignposts.bridge.emitEvent("send", "\(event): \(json.count) bytes") }
+        chrome.frameTrace?.hostEvent(event, bytes: json.count)
+        chrome.deliver(json, key: key)
     }
 
     /// Sends a sidebar event, `{"event":"browserStatePatch",...}`, through lilo-core, which numbers the window's sidebar

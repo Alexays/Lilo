@@ -132,8 +132,7 @@ final class ConversationBridgeHandler: BridgeHandler {
         guard let window else { return [] }
         var seen = Set<String>()
         let active = window.tabManager.activeTab.flatMap { $0.kind == .terminal || $0.kind == .agent ? $0.cwd : nil }
-        let terminals = window.terminalSummaries().compactMap { ($0["tabId"] as? String).flatMap(UUID.init(uuidString:)) }
-            .compactMap { window.context.browserState.durableTab(for: $0)?.tab.cwd }
+        let terminals = window.terminalSummaries().compactMap { window.context.browserState.durableTab(for: $0.tabId)?.tab.cwd }
         let conversations = window.context.conversations.conversations.values.map(\.cwd)
             .filter { !$0.hasPrefix(BuildIdentity.appSupportDirectory) }
         return ([active].compactMap { $0 } + terminals + conversations).filter { seen.insert($0).inserted }.prefix(7).map { $0 }
