@@ -216,7 +216,7 @@
         <path
           class="nav-morph-stroke nav-reload-arrow"
           pathLength="1"
-          d="M13.5 2.5v3h-3"
+          d="M11 7v-3h3M11 4Q13.5 6.5 13.5 8"
           stroke="currentColor"
           stroke-width="1.5"
           stroke-linecap="round"
