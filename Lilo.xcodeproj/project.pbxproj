@@ -14,7 +14,6 @@
 		01A51E03A9CD6AFC87580413 /* PowerMonitors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E2856031D050920A21C0296 /* PowerMonitors.swift */; };
 		0202B000435436DE1D48B1CE /* DownloadStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50161F1234611D849C5A3968 /* DownloadStoreTests.swift */; };
 		02362E91F2D579C8F5B3B0F1 /* PortBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7C2A4421CE9CB432CE18A8 /* PortBenchmarkTests.swift */; };
-		025D9F1A7703A305D8832F3C /* PasswordManagerE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE4CA38BF00084A379C5229D /* PasswordManagerE2ETests.swift */; };
 		0294B8FFC358DBFE43BE7A91 /* TrafficLightAnimatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 605FBF4BD0309F504D311B07 /* TrafficLightAnimatorTests.swift */; };
 		02DB604FC9A0B8298FC1DA69 /* AgentPageToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 736ACF6B00681014E3F04757 /* AgentPageToolsTests.swift */; };
 		02F93963D58B59C74ECAB785 /* NavigationFailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0B5CA865E43CD6C982D534 /* NavigationFailureTests.swift */; };
@@ -93,10 +92,10 @@
 		2359B1FC75563200B5DC3B72 /* Lilo WebRTC in CopyFiles */ = {isa = PBXBuildFile; fileRef = 053B5D6FAB8C1AC921CF2FF0 /* Lilo WebRTC */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		23C94015C3A3C78D999970CB /* FirefoxReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34A9B1610C9483B1D981342 /* FirefoxReader.swift */; };
 		23D0E3EF924518EC6D2DAD84 /* ExtensionBackgroundPreparer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B4870907772C4F74BBDA94 /* ExtensionBackgroundPreparer.swift */; };
+		23E16450A2170DFE31B9C832 /* StitchTabDialogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF5157D95A3F9C827603B6EE /* StitchTabDialogTests.swift */; };
 		2411A4E1BCA83C7F9D685BE8 /* ACPConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 380EA58FDE9F1A1B3EF905D0 /* ACPConnection.swift */; };
 		245492795F640E3D34A269EB /* GapRouterStoreProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B372698E19B945C1C6562A90 /* GapRouterStoreProviderTests.swift */; };
 		24ED340B62981E217FEC0FA5 /* ClientCertificateChallengeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A614E35792F6C5E59AB4DFD /* ClientCertificateChallengeHandler.swift */; };
-		251013A3A82F4F5DEDD395F9 /* MediaCardRetentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E25B8353B9467CB320CC1F0A /* MediaCardRetentionTests.swift */; };
 		25C0A8DA80D86D9CD9758253 /* LifecyclePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0EE00A972B566901110BF43 /* LifecyclePolicy.swift */; };
 		25C35555C5DBB8156DA4EACE /* ImportModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 204901723B65B91075146379 /* ImportModels.swift */; };
 		274956564919F00D2FF41105 /* ExtensionPreparationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7020E7D702359AC145EA4D11 /* ExtensionPreparationTests.swift */; };
@@ -111,7 +110,6 @@
 		292C0F63A400DED65617B83B /* WKWebViewTabDelegateSpy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4311ADDEB86FC366DB1A4BE5 /* WKWebViewTabDelegateSpy.swift */; };
 		29555149B8C5134841E9F8E0 /* ExtensionRegistryFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01838BCE08BCAEA786362E06 /* ExtensionRegistryFixture.swift */; };
 		2A6360E1C866886FC4AA63F6 /* SerialBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F55389E4BB74A48A7D401AF /* SerialBridgeTests.swift */; };
-		2AC2DBE49B804888AC26434F /* SpaceSwitchCoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47F730E9008A06E81679672D /* SpaceSwitchCoverTests.swift */; };
 		2B365F7BE79667D4495926B4 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9B73AA345818CD0EFCCBBE /* EngineHost.swift */; };
 		2C69DF5F0C6887CE5DBA541F /* NotificationsBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A552C76FFE45FCB22E962E2 /* NotificationsBridgeHandler.swift */; };
 		2CA4BAED18CE02C21DADD363 /* ChromeInteractionZoneStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A37478AFB6EED6CEA14186 /* ChromeInteractionZoneStoreTests.swift */; };
@@ -130,7 +128,6 @@
 		30848CB63B82DE64D76EDC87 /* FrameLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C58287C140A0DBB502B4ADA /* FrameLink.swift */; };
 		30919A97BF66012B58014D98 /* FilterListConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759D738119077B180B51C5C8 /* FilterListConverter.swift */; };
 		30F4222373D8BA7C8DB3051F /* BuildIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2FC4FD4EE6A9E10207D978B /* BuildIdentity.swift */; };
-		3101CE91992B4D29ACA9A484 /* UnloadedTabExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5C123AC409F170A0833828 /* UnloadedTabExtensionTests.swift */; };
 		31C4AC4B0109B7AFF35DF472 /* NativeMessagingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1F4CBD4121CDCA409DB864A /* NativeMessagingTests.swift */; };
 		31F51A70C4FC14AE7CC4A22C /* ArcSidebarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77A9F93F481F043DDE4203B1 /* ArcSidebarTests.swift */; };
 		3210C7F5D873036F4F065E9C /* AgentStitchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4085E87DDFED7DB291AADF9 /* AgentStitchTests.swift */; };
@@ -311,7 +308,6 @@
 		70D08C1CCA01AB0B13F6614B /* BridgeEventRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF5F4AFB0C021C061B8906E5 /* BridgeEventRecorder.swift */; };
 		70F4AD3EC63069401C8691CA /* BridgeRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE1DEF333D02A932AD84ED0A /* BridgeRouterTests.swift */; };
 		71393DAB603A712EF14BD52D /* PageWorldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8074AC7DF9DEC16F56B5BFB3 /* PageWorldTests.swift */; };
-		714A318DC9BFE492C65D0DB1 /* InteractionStateRestoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA71CC882B7A32DDBC90DF1 /* InteractionStateRestoreTests.swift */; };
 		717E773EBC0116FE4EB837C3 /* ExtensionUpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F99A7333A1D83DE4DE198A1A /* ExtensionUpdateChecker.swift */; };
 		7184FE5D8274DC0CF5F15450 /* CaptureUsageObserverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36638B06A4A888385340A81E /* CaptureUsageObserverTests.swift */; };
 		71B491631AF1AD332B5153DE /* ChromeFrameTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87923C87302A7B92230AC7B /* ChromeFrameTrace.swift */; };
@@ -341,7 +337,6 @@
 		7A9B959DF963EBE1C2776DBE /* RuntimeGapAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB779EF73598ABBDB5152BF /* RuntimeGapAPITests.swift */; };
 		7ABAA4C5CED4F3EA01AB1109 /* AgentToolTestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72FA1EA663EF8AEA149C5674 /* AgentToolTestCase.swift */; };
 		7AEC13943E5F0C5E10426A10 /* OffscreenBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B88ACB1E8D3A57A3ED0F5B0D /* OffscreenBridgeHandler.swift */; };
-		7AF2C33D32037C5570EECB05 /* WKWebViewTabDialogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C94999EE51194B9498EE4D42 /* WKWebViewTabDialogTests.swift */; };
 		7B6D92F69613247428C331D4 /* MainWindowController+Lifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F14093D648D0F3628ECB11 /* MainWindowController+Lifecycle.swift */; };
 		7C75B96D5878B27255A61694 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 24E3B6F77D81561B6D762C71 /* AppShortcuts.strings */; };
 		7CD2EF821FB392625D386646 /* WindowFrameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2F642480C82D8687332852C /* WindowFrameView.swift */; };
@@ -414,7 +409,6 @@
 		92E37AF860E6672876D98983 /* HiddenSpaceEngineRetentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16AC66C51473570F628D3681 /* HiddenSpaceEngineRetentionTests.swift */; };
 		92EEC1B82AD32C22CCCF0BA9 /* TerminalSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7F0849CF874FB6EA1FBE58E /* TerminalSessionTests.swift */; };
 		9358B45753D2AF3919B969A6 /* ChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF59FA943F792C5E3F23A869 /* ChangesView.swift */; };
-		93B3CDCEAB76699A3BC93F9D /* TopHitPreloadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B6F150DD168680406DBA9AE /* TopHitPreloadTests.swift */; };
 		9461BE291A169E4B6256392C /* KeepAwakeBridgeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC7223C298DFFD2FC2523D85 /* KeepAwakeBridgeHandler.swift */; };
 		95584475A73795C7B9EDFEC0 /* StartupBackgroundWorkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B27A9D1ED07D37BB7BE90 /* StartupBackgroundWorkTests.swift */; };
 		95DBFC0A6BCD82A7D2CCE23B /* DownloadItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 887AEA1D4F639D4E565A6EC6 /* DownloadItem.swift */; };
@@ -741,7 +735,6 @@
 		FCC51E3271FD742CF260EA82 /* DownloadDestinationChoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75229D94443E8838EE532205 /* DownloadDestinationChoiceTests.swift */; };
 		FD30B020C19724C61B90943C /* ChromeUIResourcesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 345E2E453A02DAC2E7C9C5CC /* ChromeUIResourcesTests.swift */; };
 		FD4DEC0E8C494C63632B2272 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 87236B92D9966CACFC083D60 /* AppShortcuts.strings */; };
-		FD7BC839D0B83FDA47BD2717 /* WebstoreInstallHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF7117041CE128545835AF81 /* WebstoreInstallHandlerTests.swift */; };
 		FD897649FCA5D5684DC84F5B /* SessionsBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56D7CB14DA66713EBFEFE3D2 /* SessionsBridgeHandlerTests.swift */; };
 		FDB9428CC70280C4F16B747C /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92DFA3E32B1E1FE2AFDE455A /* SettingsStore.swift */; };
 		FE462C14B89EA745A8C4D032 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 61CD97756567E0B8F5F9DA05 /* InfoPlist.strings */; };
@@ -1037,7 +1030,6 @@
 		47012AB9C09AC4E8830AD61D /* TabBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabBridgeHandler.swift; sourceTree = "<group>"; };
 		478FEB428FC0A3BAF7E125C0 /* PageLoadBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageLoadBenchmarkTests.swift; sourceTree = "<group>"; };
 		47B16C04BF2BF41B09F5677A /* LiloIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiloIntents.swift; sourceTree = "<group>"; };
-		47F730E9008A06E81679672D /* SpaceSwitchCoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceSwitchCoverTests.swift; sourceTree = "<group>"; };
 		482190A08F468259D549D557 /* FaviconCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaviconCoordinator.swift; sourceTree = "<group>"; };
 		494A472BB2397DE4A3984289 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = ko.lproj/Localizable.strings; sourceTree = "<group>"; };
 		49602D5C5808DF067D6D5562 /* shell-integration */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "shell-integration"; path = "Lilo/Resources/shell-integration"; sourceTree = SOURCE_ROOT; };
@@ -1089,7 +1081,6 @@
 		5B1BA9B9CF2570DAFD17722B /* ProfileExtensionRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileExtensionRegistry.swift; sourceTree = "<group>"; };
 		5B24DC9C85408005BBB82542 /* DeviceSetupController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSetupController.swift; sourceTree = "<group>"; };
 		5B3B9EA1B93450FD316461DC /* TabShareEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabShareEncoder.swift; sourceTree = "<group>"; };
-		5B6F150DD168680406DBA9AE /* TopHitPreloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopHitPreloadTests.swift; sourceTree = "<group>"; };
 		5BAAFA57FE539F2CCD4E28EF /* ACPAgentCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ACPAgentCatalogTests.swift; sourceTree = "<group>"; };
 		5BC9EBCFF90134D8239518B9 /* SystemBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemBridgeHandler.swift; sourceTree = "<group>"; };
 		5BEAD9B42965B43CA70233F8 /* ACPAgentReadinessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ACPAgentReadinessTests.swift; sourceTree = "<group>"; };
@@ -1099,7 +1090,6 @@
 		5D72B3E33445B63A003F70B0 /* ChangesHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesHost.swift; sourceTree = "<group>"; };
 		5DBF17D32BB4F1F2E2524061 /* ChromeUIAssets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeUIAssets.swift; sourceTree = "<group>"; };
 		5E6E4C686494304EB3C12561 /* TraditionalChineseLocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraditionalChineseLocalizationTests.swift; sourceTree = "<group>"; };
-		5EA71CC882B7A32DDBC90DF1 /* InteractionStateRestoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractionStateRestoreTests.swift; sourceTree = "<group>"; };
 		5EB779EF73598ABBDB5152BF /* RuntimeGapAPITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeGapAPITests.swift; sourceTree = "<group>"; };
 		5EC75FECC2F2B242F8F8504A /* WKExtensionAPIAuditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WKExtensionAPIAuditTests.swift; sourceTree = "<group>"; };
 		5ED18CBF566C8BA6B5753F0C /* ChromeAPIShimTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeAPIShimTests.swift; sourceTree = "<group>"; };
@@ -1424,7 +1414,6 @@
 		C873960171BC93D435797521 /* InteractionStateCodecTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractionStateCodecTests.swift; sourceTree = "<group>"; };
 		C8D9C610E724A45D92920876 /* AgentFetchRunTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFetchRunTests.swift; sourceTree = "<group>"; };
 		C94939646982F5F7F8056F33 /* PerfRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerfRecorder.swift; sourceTree = "<group>"; };
-		C94999EE51194B9498EE4D42 /* WKWebViewTabDialogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WKWebViewTabDialogTests.swift; sourceTree = "<group>"; };
 		C989F8C73AF90F446FE6EB8C /* WKWebViewTabFileAccessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WKWebViewTabFileAccessTests.swift; sourceTree = "<group>"; };
 		C9A260F56CEDEE08CA24D8BF /* InfoPlist.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = tr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		CA99A5E788DD3CE711BB0DEF /* SearchQueryBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchQueryBridgeHandler.swift; sourceTree = "<group>"; };
@@ -1469,7 +1458,6 @@
 		D9CB34945B36D2B0DE4706F9 /* DutchLocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DutchLocalizationTests.swift; sourceTree = "<group>"; };
 		DA0B491588CDFD138D534C43 /* SpaceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceManager.swift; sourceTree = "<group>"; };
 		DA1AD9B409543FFF3B8614E5 /* ChromeAPIAugmentation.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = ChromeAPIAugmentation.js; sourceTree = "<group>"; };
-		DB5C123AC409F170A0833828 /* UnloadedTabExtensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnloadedTabExtensionTests.swift; sourceTree = "<group>"; };
 		DC0BA8B1233291906B027737 /* MainWindowController+Downloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+Downloads.swift"; sourceTree = "<group>"; };
 		DC99C9CE70D02A396B27C9F3 /* ChromeViewEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeViewEditingTests.swift; sourceTree = "<group>"; };
 		DD0B5CA865E43CD6C982D534 /* NavigationFailureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationFailureTests.swift; sourceTree = "<group>"; };
@@ -1477,7 +1465,6 @@
 		DDF98B2040C2CE587A054357 /* ChromeStaticRules.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = ChromeStaticRules.js; sourceTree = "<group>"; };
 		DE3D5E36EBC55ADB9E61B266 /* WindowFrameGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowFrameGeometryTests.swift; sourceTree = "<group>"; };
 		DE47ED3009C13BD2C4C4E7D7 /* InfoPlist.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		DE4CA38BF00084A379C5229D /* PasswordManagerE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordManagerE2ETests.swift; sourceTree = "<group>"; };
 		DE7E43A224B337727C1D71B6 /* ExtensionPageTabTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionPageTabTests.swift; sourceTree = "<group>"; };
 		DE864D3FF8865FB6179D8C03 /* ChromeInteractionRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeInteractionRouting.swift; sourceTree = "<group>"; };
 		DEF6F9CA5924443C5AF9BCBC /* ChromiumReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromiumReader.swift; sourceTree = "<group>"; };
@@ -1490,7 +1477,6 @@
 		E14371EF9A67A0183B9C68E5 /* ExtensionSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionSettingsStore.swift; sourceTree = "<group>"; };
 		E1AED8A7FC48C223B972A227 /* WindowChromeLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowChromeLayoutTests.swift; sourceTree = "<group>"; };
 		E1F4CBD4121CDCA409DB864A /* NativeMessagingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMessagingTests.swift; sourceTree = "<group>"; };
-		E25B8353B9467CB320CC1F0A /* MediaCardRetentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaCardRetentionTests.swift; sourceTree = "<group>"; };
 		E27A0DA12433A44408AC3DF5 /* InfoPlist.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = es.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		E2BB2B4A39CF22F206F58DC9 /* ChromeWebStoreShim.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = ChromeWebStoreShim.js; sourceTree = "<group>"; };
 		E2E12EF75B28B9B90FADAFF3 /* RuntimeTabProjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeTabProjectionTests.swift; sourceTree = "<group>"; };
@@ -1566,8 +1552,8 @@
 		FF00A9029C20B80F88D6D39E /* WKWebViewTabTrackingPreventionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WKWebViewTabTrackingPreventionTests.swift; sourceTree = "<group>"; };
 		FF05C3092216E493A88600BA /* LocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationTests.swift; sourceTree = "<group>"; };
 		FF3EA5172838EE61F815CAF0 /* SidePanelBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidePanelBridgeHandler.swift; sourceTree = "<group>"; };
+		FF5157D95A3F9C827603B6EE /* StitchTabDialogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StitchTabDialogTests.swift; sourceTree = "<group>"; };
 		FF59FA943F792C5E3F23A869 /* ChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesView.swift; sourceTree = "<group>"; };
-		FF7117041CE128545835AF81 /* WebstoreInstallHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebstoreInstallHandlerTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1671,7 +1657,6 @@
 				3B4D0EE5722E43A281A69A3A /* TabRenameTests.swift */,
 				BF1360B23CFB74B9AB68AB26 /* TabsQueryTests.swift */,
 				0F4E893A28E577ABED8A0602 /* TopHitPreloadBenchmarkTests.swift */,
-				5B6F150DD168680406DBA9AE /* TopHitPreloadTests.swift */,
 			);
 			path = Tabs;
 			sourceTree = "<group>";
@@ -1802,6 +1787,7 @@
 			children = (
 				F95B2E826FD0C41555A22F0D /* StitchDisplayMediaTests.swift */,
 				FCB80956007B1D1C5936B6D7 /* StitchHostedTests.swift */,
+				FF5157D95A3F9C827603B6EE /* StitchTabDialogTests.swift */,
 				C5B1791567BEDE1E49504888 /* StitchTabTests.swift */,
 				2BCAFD44726C57EDDC071C41 /* TabSwitchBenchmarkTests.swift */,
 			);
@@ -1847,7 +1833,6 @@
 				E1F4CBD4121CDCA409DB864A /* NativeMessagingTests.swift */,
 				04E0966448D618E19E820E08 /* NotificationsBridgeHandlerTests.swift */,
 				F16D548E0872FC4E3336367D /* PageCaptureGapAPITests.swift */,
-				DE4CA38BF00084A379C5229D /* PasswordManagerE2ETests.swift */,
 				BE7C2A4421CE9CB432CE18A8 /* PortBenchmarkTests.swift */,
 				0A3249054A8F9E2EAF249E9E /* PrivateSpaceExtensionTests.swift */,
 				EF4E8A8698086ADA28DE3B64 /* ProfileExtensionRegistryTests.swift */,
@@ -1866,10 +1851,8 @@
 				11B87F530FE20EA5E1178C96 /* top-manifests.json */,
 				56926E17D2D6CE0E7EB001A5 /* TopManifestTests.swift */,
 				ED2AE93E1D8AA6911F61120A /* TopSitesBridgeHandlerTests.swift */,
-				DB5C123AC409F170A0833828 /* UnloadedTabExtensionTests.swift */,
 				C4760886D036D3E2DD98DF68 /* UserScriptsBridgeHandlerTests.swift */,
 				AE1C1A77F1C3408FD1C89D61 /* WebKitGapTests.swift */,
-				FF7117041CE128545835AF81 /* WebstoreInstallHandlerTests.swift */,
 				BBD06A0A69230BDB140C509B /* WindowExtensionAdapterTests.swift */,
 				BA192BE18B410553D2A4AEDE /* WindowGapAPITests.swift */,
 				5EC75FECC2F2B242F8F8504A /* WKExtensionAPIAuditTests.swift */,
@@ -1962,7 +1945,6 @@
 		4BA4217C8D163F93ED914079 /* Sessions */ = {
 			isa = PBXGroup;
 			children = (
-				5EA71CC882B7A32DDBC90DF1 /* InteractionStateRestoreTests.swift */,
 				947CC450B0D91201DCD69180 /* RestoredTabActivationTests.swift */,
 				57AEC88F04C1DC1D3BF3EBFC /* SessionRestorePreloadTests.swift */,
 				04401EEF80AB6F0D56B687F8 /* TabClosingTests.swift */,
@@ -1998,7 +1980,6 @@
 		53FB6BC26F9A5F2E1B6A4AC7 /* Spaces */ = {
 			isa = PBXGroup;
 			children = (
-				47F730E9008A06E81679672D /* SpaceSwitchCoverTests.swift */,
 				F3B5053BE20F338ADFB3C924 /* WallpaperColorTests.swift */,
 			);
 			path = Spaces;
@@ -2668,7 +2649,6 @@
 				7D4AC96189C4E3704464B180 /* WKEngineFactoryWarmHistoryTests.swift */,
 				CD580195B559238125EA0500 /* WKEngineFactoryWarmPoolTests.swift */,
 				682D3D1F1970F982CF1B53DE /* WKWebViewTabCommitTests.swift */,
-				C94999EE51194B9498EE4D42 /* WKWebViewTabDialogTests.swift */,
 				10101FD8B39CCC3941A061E0 /* WKWebViewTabDownloadReferrerTests.swift */,
 				C989F8C73AF90F446FE6EB8C /* WKWebViewTabFileAccessTests.swift */,
 				24395920E5020A85C239D981 /* WKWebViewTabLoggingTests.swift */,
@@ -2962,7 +2942,6 @@
 				86904AA0C37B0F3F6F91D8FF /* LinkTabPlacementTests.swift */,
 				709B1B6FB5C95CA7E23226B1 /* MainWindowControllerFocusTests.swift */,
 				E807867BF68ACB54326B758C /* MainWindowControllerPowerModeTests.swift */,
-				E25B8353B9467CB320CC1F0A /* MediaCardRetentionTests.swift */,
 				CA9D2C3A98A2424ABB5BB417 /* MenuValidationTests.swift */,
 				3B132999217708CB269B684B /* NavigationHistoryTests.swift */,
 				857CC4EE3AA04D16AB3FD769 /* PagePopupTests.swift */,
@@ -3752,7 +3731,6 @@
 				177D8B9236E02C600185E430 /* InitialStateCommandBarTests.swift in Sources */,
 				9F575C7A5DB240BC0B070255 /* InjectedScriptsBenchmarkTests.swift in Sources */,
 				354A043C6ED28EFC108A49CE /* InteractionStateCodecTests.swift in Sources */,
-				714A318DC9BFE492C65D0DB1 /* InteractionStateRestoreTests.swift in Sources */,
 				F1AB7E6994363208511270C5 /* ItalianLocalizationTests.swift in Sources */,
 				92C7182161DFA096A7489A2A /* JapaneseLocalizationTests.swift in Sources */,
 				5E5441A7AAF5E894CA329E39 /* KeepAwakeBridgeHandlerTests.swift in Sources */,
@@ -3770,7 +3748,6 @@
 				6B5B4CFFCAFF30B568622533 /* MainWindowControllerFocusTests.swift in Sources */,
 				C0698C2057F742A9BC3320E6 /* MainWindowControllerPowerModeTests.swift in Sources */,
 				C21CEE914A50DB9A19062C91 /* ManagementBridgeHandlerTests.swift in Sources */,
-				251013A3A82F4F5DEDD395F9 /* MediaCardRetentionTests.swift in Sources */,
 				CA9E43603B0838982C3C79D8 /* MediaControlTests.swift in Sources */,
 				2DAD777CCC81C5A041AA4447 /* MeetingControllerTests.swift in Sources */,
 				D446962FEF3F45C7BC0B2FD1 /* MenuIconTests.swift in Sources */,
@@ -3793,7 +3770,6 @@
 				445805C243121CE3AE409BDF /* PageTranslatorTests.swift in Sources */,
 				71393DAB603A712EF14BD52D /* PageWorldTests.swift in Sources */,
 				8741E81CCCB438EE0C52ECF6 /* PageZoomTests.swift in Sources */,
-				025D9F1A7703A305D8832F3C /* PasswordManagerE2ETests.swift in Sources */,
 				EEF1FC3889B39DD78003189D /* PerfRecorderTests.swift in Sources */,
 				922031823FE499EB77C4FEC8 /* PermissionOriginKeyTests.swift in Sources */,
 				7D7988BEE1D150754F30CDF8 /* PermissionRequestQueueTests.swift in Sources */,
@@ -3839,7 +3815,6 @@
 				BFAFA9F6790074808C1A9CE7 /* SidebarState.swift in Sources */,
 				D12538EE0E87B395D7CCBFDF /* SpaceBridgeHandlerTests.swift in Sources */,
 				4855D86FA90D04E5D4622F17 /* SpaceSwipeBenchmarkTests.swift in Sources */,
-				2AC2DBE49B804888AC26434F /* SpaceSwitchCoverTests.swift in Sources */,
 				065A22042826A2D12C45B35D /* SpeedometerBenchmarkTests.swift in Sources */,
 				C6614F25C52FE416C5BAFA5D /* SplitLayoutTests.swift in Sources */,
 				064A5AB02CF29B011B3AA8AA /* SplitPaneChromePressTests.swift in Sources */,
@@ -3850,6 +3825,7 @@
 				410062A023F652230701D9D0 /* StateSyncBridgeHandlerTests.swift in Sources */,
 				BB733E1F64EB60AEDC996744 /* StitchDisplayMediaTests.swift in Sources */,
 				60ECC3A676329231591E088B /* StitchHostedTests.swift in Sources */,
+				23E16450A2170DFE31B9C832 /* StitchTabDialogTests.swift in Sources */,
 				5C7882BC68B7314BFABBE1C8 /* StitchTabTests.swift in Sources */,
 				A4DBCB00568014220103F4C2 /* SystemLidActionsTests.swift in Sources */,
 				3D16ADF977472CA519777960 /* TabArchiveTests.swift in Sources */,
@@ -3885,14 +3861,12 @@
 				BA3F767C66ACD31520D70C97 /* TinyCONNECTProxy.swift in Sources */,
 				282E2D74385E5D55BD437F9D /* TinyHTTPServer.swift in Sources */,
 				1ABD5832E75656F0B474AC28 /* TopHitPreloadBenchmarkTests.swift in Sources */,
-				93B3CDCEAB76699A3BC93F9D /* TopHitPreloadTests.swift in Sources */,
 				90820755D7E584E668A98202 /* TopManifestTests.swift in Sources */,
 				9220811C57048FBA4BC744AD /* TopSitesBridgeHandlerTests.swift in Sources */,
 				720EEDBF9BC1B4E69E487858 /* TraditionalChineseLocalizationTests.swift in Sources */,
 				0294B8FFC358DBFE43BE7A91 /* TrafficLightAnimatorTests.swift in Sources */,
 				843E2DC8E45C46D940DE9475 /* TurkishLocalizationTests.swift in Sources */,
 				3D9441684CF203340CB67150 /* UkrainianLocalizationTests.swift in Sources */,
-				3101CE91992B4D29ACA9A484 /* UnloadedTabExtensionTests.swift in Sources */,
 				D3E260C1DA6F5B50D54FF02E /* UserScriptsBridgeHandlerTests.swift in Sources */,
 				0BC201A4D2126D96035815D7 /* VTTerminalTests.swift in Sources */,
 				B5F731674A028E02852FC795 /* ViewSourceSchemeHandlerTests.swift in Sources */,
@@ -3906,7 +3880,6 @@
 				F88992996C7E64388BE76139 /* WKWebViewTab+Configuration.swift in Sources */,
 				9F25E508E4E60060142B1564 /* WKWebViewTabCommitTests.swift in Sources */,
 				292C0F63A400DED65617B83B /* WKWebViewTabDelegateSpy.swift in Sources */,
-				7AF2C33D32037C5570EECB05 /* WKWebViewTabDialogTests.swift in Sources */,
 				1183D139C654F426AC44554B /* WKWebViewTabDownloadReferrerTests.swift in Sources */,
 				58B9E18E2805822BF212FFBD /* WKWebViewTabFileAccessTests.swift in Sources */,
 				B2A7CD0EC82D30EA10A1E0D7 /* WKWebViewTabLoggingTests.swift in Sources */,
@@ -3921,7 +3894,6 @@
 				8F11135AB1781461D345AFA0 /* WebKitGapTests.swift in Sources */,
 				E9CDAD23603609FB47A0F9A5 /* WebViewInput.swift in Sources */,
 				AE46206E6B4741992AD43060 /* WebViewPrivateAccessorsTests.swift in Sources */,
-				FD7BC839D0B83FDA47BD2717 /* WebstoreInstallHandlerTests.swift in Sources */,
 				50A19D2EDAC8BA1E5998A8E1 /* WhatsNewPresentationTests.swift in Sources */,
 				9A48253F546D9ECEB2DD18BA /* WhatsNewStateTests.swift in Sources */,
 				AA3A3578AC5689268E862067 /* WindowChromeColorTests.swift in Sources */,

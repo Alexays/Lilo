@@ -41,9 +41,6 @@ final class TabBridgeHandler: BridgeHandler {
         "reload",
         "showCachedCopy",
         "reportUnresponsivePage",
-        "reloadInWebKit",
-        "reloadInStitch",
-        "setAlwaysWebKit",
         "getPageMetrics",
         "stopLoading",
         "screenshotPage",
@@ -230,15 +227,6 @@ final class TabBridgeHandler: BridgeHandler {
 
         case "reportUnresponsivePage":
             windowController?.reportUnresponsivePage()
-
-        case "reloadInWebKit":
-            windowController?.reloadActiveTabInWebKit(always: message.bool("always"))
-
-        case "reloadInStitch":
-            tabManager.reloadActiveTabInStitch()
-
-        case "setAlwaysWebKit":
-            windowController?.setActiveSiteAlwaysWebKit(message.bool("always"))
 
         case "getPageMetrics":
             windowController?.sendPageMetrics()

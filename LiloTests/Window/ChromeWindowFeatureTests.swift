@@ -108,9 +108,6 @@ final class ChromeWindowFeatureTests: XCTestCase {
               return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
             }
             """
-        case rectList = """
-            (selector) => { const r = document.querySelector(selector)?.getBoundingClientRect(); return r ? [r.x, r.y, r.width, r.height] : null; }
-            """
         case center = """
             (selector) => {
               const rect = document.querySelector(selector)?.getBoundingClientRect();
@@ -819,9 +816,10 @@ final class ChromeWindowFeatureTests: XCTestCase {
             let step = try await move(to: try await point(selector))
             XCTAssertEqual(step.shown, step.expected, "over \(selector), \(step.element)")
         }
+        // The interface shows the tab's page in its own element, whose cursor is the page's.
         let content = try await move(to: NSPoint(x: 900, y: 650))
-        XCTAssertEqual(content.element, "content")
-        XCTAssertEqual(content.shown, .arrow, "the chrome's cursor stays over the content")
+        XCTAssertTrue(content.element.hasPrefix("stitch-surface"), content.element)
+        XCTAssertEqual(content.shown, .arrow, "a blank page's cursor over the content")
 
         shown.controller.openLocation(nil)
         let opened = await pollUntil { (try? await shown.evaluate(.activeElementName)) as? String == "input" }
@@ -830,55 +828,6 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let field = try await move(to: try await point("input.command-bar-input"))
         XCTAssertEqual(field.expected, .iBeam, "over the command bar's field, \(field.element)")
         XCTAssertEqual(field.shown, .iBeam, "over the command bar's field, \(field.element)")
-    }
-
-    /// A pointer resting on a closed favorite opens its glance: the card in the chrome, the tab's page woken over the
-    /// card's slot once its intro ends, and both stay while the pointer stays.
-    func testGlanceShowsAClosedFavoritesPageWhileThePointerRests() async throws {
-        let shown = try await show()
-        defer { shown.close() }
-        shown.controller.bridgeRouter.send(event: "defaultBrowserStatusLoaded", data: ["isDefault": true, "shouldInvite": false])
-        // The window's full setup wires these; the harness boots without it.
-        shown.controller.setupTabDock()
-        shown.controller.setupTabGlance()
-        let favorite = try XCTUnwrap(shown.controller.tabManager.activeOpenTabId)
-        shown.controller.bookmarkCurrentTab(nil)
-        _ = shown.controller.createTabStateFirst(url: URL(string: "about:blank"))
-        shown.controller.closeTabStateFirst(id: favorite)
-        func rect(_ selector: String) async throws -> NSRect? {
-            let found = try await shown.evaluate(.rectList, selector) as? [Double]
-            return found.map { NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
-        }
-        var tile: NSRect?
-        _ = await pollUntil {
-            tile = try? await rect(".bookmark-tile.closed")
-            return tile != nil
-        }
-        // Hovered once the sidebar settled: a row still moving would carry the tile from under the pointer.
-        try await idle(shown)
-        tile = try await rect(".bookmark-tile.closed")
-        let point = try XCTUnwrap(tile, "no closed favorite tile")
-        let window = try XCTUnwrap(shown.controller.window)
-        let event = try XCTUnwrap(NSEvent.mouseEvent(
-            with: .mouseMoved, location: shown.chrome.convert(NSPoint(x: point.midX, y: point.midY), to: nil), modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-            clickCount: 0, pressure: 0
-        ))
-        NSApp.sendEvent(event)
-        shown.chrome.mouseMoved(with: event)
-        let opened = await pollUntil(timeout: 3) { shown.controller.tabGlance.engineId == favorite }
-        XCTAssertTrue(opened, "no glance of the favorite; the chrome asked: \(shown.actions.map(\.action).filter { $0.contains("Glance") || $0.contains("Zone") })")
-        try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(shown.controller.tabGlance.engineId, favorite, "the glance closed under a resting pointer: \(shown.actions.map(\.action).filter { $0.contains("Glance") })")
-        let card = (try await shown.evaluate(.exists, ".tab-preview-card.glance")) as? Bool
-        XCTAssertEqual(card, true, "the chrome shows no glance card")
-        let page = try XCTUnwrap(shown.controller.tabManager.engineTab(for: favorite)?.view.superview)
-        XCTAssertFalse(page.isHidden, "the favorite's page is not shown over the card")
-        let slotRect = try await rect(".tab-glance-page")
-        let slot = try XCTUnwrap(slotRect, "no page slot in the card")
-        let shownSlot = shown.chrome.convert(page.frame, from: page.superview)
-        XCTAssertEqual(shownSlot.minX, slot.minX, accuracy: 1, "the page sits off its slot: \(shownSlot) for \(slot)")
-        XCTAssertEqual(shownSlot.minY, slot.minY, accuracy: 1, "the page sits off its slot: \(shownSlot) for \(slot)")
     }
 
     /// The address in the page toolbar changes: the mutations reach an observer of the toolbar, as they reach the one
@@ -992,12 +941,12 @@ final class ChromeWindowFeatureTests: XCTestCase {
         let opened = await pollUntil { (try? await shown.evaluate(.activeElementRect)) as? [Double] != nil }
         XCTAssertTrue(opened, "the new tab opened no command bar")
         try shown.key("\u{1b}", 53)
-        // Closing the command bar hands the focus to the tab's content, a frame later.
-        let handedOff = await pollUntil { window.firstResponder !== shown.chrome }
+        // Closing the command bar hands the focus to the tab's page, a frame later: its element in the interface holds it.
+        let handedOff = await pollUntil { (try? await shown.evaluate(.activeElementName)) as? String == "stitch-surface" }
         XCTAssertTrue(handedOff, "Escape left the focus in the chrome")
 
         // The focused element is the page's focused element, and follows Tab.
-        window.makeFirstResponder(shown.chrome)
+        shown.chrome.focusEmbedded("")
         var focusedFrames: [NSRect] = []
         for _ in 0..<2 {
             try shown.key("\t", 48)

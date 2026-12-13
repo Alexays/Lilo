@@ -95,70 +95,27 @@ final class TabShareBridgeTests: XCTestCase {
         XCTAssertEqual(sdp, [true, false], "the flag would hold a VP8 screen share at 5 fps and 1 Mbps")
     }
 
-    func testThePickerOffersTheCallingTabOnlyWhenThePageAsks() async throws {
-        let browserContext = try await TemporaryBrowserContext()
-        defer { browserContext.tearDown() }
-        let context = browserContext.context
+    /// A window showing a Stitch tab of a local call page, and that tab's view, loaded.
+    private func callTab(in context: BrowserContext, server: TinyHTTPServer) async throws -> (MainWindowController, Tab, StitchTabView) {
         let space = try context.spaceManager!.createSpace(name: "S", profileId: try context.profileManager!.createProfile(name: "P").id)
         let window = makeTestWindow(context, showing: space.id)
-        defer { window.window?.close() }
-        var requests: [[String: Any]] = []
-        window.bridgeRouter.javaScriptSink = { message, _ in
-            if message["event"] as? String == "tabSharePickerRequested" { requests.append(message) }
-        }
-        let other = try XCTUnwrap(window.createTabStateFirst(url: nil))
-        let caller = try XCTUnwrap(window.createTabStateFirst(url: nil))
-        let webView = try XCTUnwrap(window.tabManager.engineTab(for: caller.id)).wkWebView
-        webView.loadHTMLString("<p>call</p>", baseURL: URL(string: "https://example.com/"))
-        await pollUntil { !webView.isLoading && webView.url != nil }
-
-        func offered(_ options: String) async throws -> (shareable: Set<String>, suggested: [String]) {
-            requests = []
-            _ = try await webView.evaluateJavaScript("window.share = navigator.mediaDevices.getDisplayMedia({ video: true\(options) }).catch(() => {}); true")
-            await pollUntil { !requests.isEmpty }
-            let request = try XCTUnwrap(requests.first)
-            window.resolveTabSharePicker(requestId: try XCTUnwrap(request["requestId"] as? String), choice: .cancel)
-            _ = try await webView.callAsyncJavaScript("await window.share", contentWorld: .page)
-            return (Set(request["shareableTabIds"] as? [String] ?? []), request["suggestedTabIds"] as? [String] ?? [])
-        }
-
-        let plain = try await offered("")
-        XCTAssertFalse(plain.shareable.contains(caller.id.uuidString), "Chrome leaves the calling tab out by default")
-        XCTAssertTrue(plain.shareable.contains(other.id.uuidString))
-        let included = try await offered(", selfBrowserSurface: 'include'")
-        XCTAssertTrue(included.shareable.contains(caller.id.uuidString))
-        let preferred = try await offered(", preferCurrentTab: true")
-        XCTAssertEqual(preferred.suggested.first, caller.id.uuidString, "selected first")
-
-        let contradiction = try await webView.callAsyncJavaScript("""
-            try { await navigator.mediaDevices.getDisplayMedia({ video: true, preferCurrentTab: true, selfBrowserSurface: 'exclude' }); } catch (e) { return e.name; }
-            """, contentWorld: .page) as? String
-        XCTAssertEqual(contradiction, "TypeError")
+        let caller = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: caller.id))
+        let loaded = await pollUntil { !view.isLoading && view.page?.paint.load ?? 0 > 0 }
+        XCTAssertTrue(loaded)
+        return (window, caller, view)
     }
 
-    func testAScreenCaptureThatCannotStartIsNotReadableRatherThanRefused() async throws {
-        let browserContext = try await TemporaryBrowserContext()
-        defer { browserContext.tearDown() }
-        let context = browserContext.context
-        let space = try context.spaceManager!.createSpace(name: "S", profileId: try context.profileManager!.createProfile(name: "P").id)
-        let window = makeTestWindow(context, showing: space.id)
-        defer { window.window?.close() }
-        context.engineFactory.tabShareBridge.screenStarter = { _, _, _ in ["mode": "failed"] }
-        let caller = try XCTUnwrap(window.createTabStateFirst(url: nil))
-        let webView = try XCTUnwrap(window.tabManager.engineTab(for: caller.id)).wkWebView
-        webView.loadHTMLString("<p>call</p>", baseURL: URL(string: "https://example.com/"))
-        await pollUntil { !webView.isLoading && webView.url != nil }
-
-        _ = try await webView.evaluateJavaScript(
-            "window.share = navigator.mediaDevices.getDisplayMedia({ video: true }).then(() => 'started', e => e.name); true"
-        )
-        // The picker opens from a main actor task, which only runs while this test suspends.
-        await pollUntil { !window.pendingTabSharePickerRequests.isEmpty }
-        window.resolveTabSharePicker(requestId: try XCTUnwrap(window.pendingTabSharePickerRequests.keys.first), choice: .system(audio: false))
-
-        let name = try await webView.callAsyncJavaScript("return await window.share", contentWorld: .page) as? String
-        XCTAssertEqual(name, "NotReadableError")
+    /// The value of `script` in the page's own world, its promise awaited, run as from a click.
+    @discardableResult
+    private func js(_ script: String, in view: StitchTabView) async throws -> Any? {
+        let reply = try await AgentStitch.session(view).call("Runtime.evaluate", [
+            "expression": script, "returnByValue": true, "awaitPromise": true, "userGesture": true
+        ])
+        let value = (reply["result"] as? [String: Any])?["value"]
+        return value is NSNull ? nil : value
     }
+
 }
 
 @MainActor

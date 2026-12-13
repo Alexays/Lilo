@@ -91,6 +91,10 @@ final class StitchTabView: NSView {
     var agentDialogHandler: ((String) -> Bool)?
     /// The URL whose own sign-in was last sent: refused, it is not sent again.
     var urlSignInTried: URL?
+    /// A page opened the tab: a first navigation that leaves for a download closes it, as in Chrome.
+    var isOpenedByPage = false
+    /// The address last recorded as a visit, the title it carries and how many more titles it takes, until when.
+    var visit: (url: URL, title: String, changesLeft: Int, renamableUntil: ContinuousClock.Instant?)?
     /// The snapshots asked, by tag, answered by the page's STITCH_EVENT_SNAPSHOT.
     private var snapshots: [UInt64: CheckedContinuation<CGImage?, Never>] = [:]
     private var awaitingFrame: [@MainActor () -> Void] = []
@@ -453,7 +457,7 @@ final class StitchTabView: NSView {
         }
         let next = (
             url: page.url.isEmpty ? url : URL(string: page.url) ?? url, title: page.title, loading: page.isLoading, progress: Double(page.progress),
-            back: page.history.index > 0, forward: page.history.index + 1 < page.history.count, failure: page.failure
+            back: page.history.index > 0, forward: page.history.index + 1 < page.history.urls.count, failure: page.failure
         )
         if (next.url, next.title, next.loading, next.progress) != (url, title, isLoading, progress)
             || (next.back, next.forward, next.failure) != (canGoBack, canGoForward, failure) || isPageLost != wasLost {

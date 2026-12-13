@@ -44,7 +44,6 @@ final class TabSwitchBenchmarkTests: XCTestCase {
     /// A window with its interface up, ordered front without taking focus.
     private func makeWindow() async throws -> (MainWindowController, UUID) {
         let context = browserContext.context
-        context.settingsStore?.set("stitchWebTabs", value: "true")
         context.settingsStore?.didPromptDefaultBrowser = true
         let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
         let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)

@@ -64,25 +64,6 @@ final class WindowChromeColorTests: XCTestCase {
         XCTAssertEqual(grey, derived.cssHexString)
     }
 
-    func testANewColorReachesEveryPaneOfTheSplit() throws {
-        let context = browserContext.context
-        let space = try context.spaceManager!.createSpace(name: "S", profileId: try context.profileManager!.createProfile(name: "P").id)
-        let window = makeTestWindow(context, showing: space.id)
-        window.contentContainerView.wantsLayer = true
-        window.didCompleteSessionRestore = true
-        let first = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank")))
-        let second = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank"), activate: false))
-        window.splitTab(second.id, at: first.id, vertical: false, before: false)
-        XCTAssertEqual(window.displayedTabIds, [first.id, second.id])
-
-        window.applyWindowChromeColors("#841b23")
-        // Its persistence would land in the next test's first-frame cache.
-        window.pendingWindowBackgroundPersistWork?.cancel()
-
-        let colors = try [first.id, second.id].map { try XCTUnwrap(window.tabManager.engineTab(for: $0)).wkWebView.underPageBackgroundColor }
-        XCTAssertEqual(colors[0], colors[1], "the pane out of focus shows the new color under its page too")
-    }
-
     /// The gap between split panes paints the frame's color: the Space color on solid, its glass wash on glass.
     func testSplitDividersTakeTheFrameColorOnGlassAndSolid() throws {
         let context = browserContext.context

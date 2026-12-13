@@ -153,7 +153,6 @@
 			"protection": "Protection",
 			"browsingData": "Données de navigation",
 			"tools": "Outils de développement",
-			"webEngine": "Moteur web",
 			"permissions": "Permissions",
 			"zoom": "Zoom",
 			"hiddenElements": "Éléments masqués",
@@ -463,11 +462,6 @@
 				"title": "Diagnostics",
 				"description": "Métriques de démarrage, cycle de vie des onglets et journaux des extensions.",
 				"keywords": "debug journaux métriques"
-			},
-			"stitchWebTabs": {
-				"title": "Afficher les pages avec Stitch",
-				"description": "Aperçu. Les onglets que vous ouvrez, et ceux qui se réveillent, chargent leurs pages avec le moteur de Lilo au lieu de WebKit. Les onglets déjà ouverts gardent le leur.",
-				"keywords": "stitch webkit moteur aperçu expérimental rendu"
 			},
 			"developMenu": {
 				"title": "Afficher le menu Développement",
@@ -1653,9 +1647,6 @@
 		"defaultBrowserSetFailed": "Lilo n'a pas été défini comme navigateur par défaut. Vous pouvez le modifier dans Réglages Système.",
 		"defaultBrowserBannerText": "Définir Lilo comme navigateur par défaut ?",
 		"details": {
-			"engine": "Moteur",
-			"stitchPreview": "Stitch (aperçu)",
-			"reloadInWebKit": "Recharger avec WebKit",
 			"branch": "Branche",
 			"command": "Commande",
 			"lastCommand": "Dernière commande",
@@ -2657,8 +2648,6 @@
 		}
 	},
 	"siteDrawer": {
-		"alwaysWebKit": "Toujours utiliser WebKit pour ce site",
-		"reloadInStitch": "Recharger avec Stitch",
 		"firstByte": "Premier octet",
 		"downloaded": "Téléchargé",
 		"browser": "Navigateur",

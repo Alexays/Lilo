@@ -11,12 +11,11 @@
   import "../../lib/i18n/settingsCatalog";
   import { sitePermissionRows } from "../../lib/sitePermissions";
   import { openSettings, setSettingsQuery } from "../../stores/panels.svelte";
-  import { getHiddenElements, getSetting, getSitePermissions, getZoomLevels, setHiddenElements } from "../../stores/settings.svelte";
+  import { getHiddenElements, getSitePermissions, getZoomLevels, setHiddenElements } from "../../stores/settings.svelte";
   import { getActiveTab } from "../../stores/tabs.svelte";
   import { getPageZoom, setSiteDrawerOpen } from "../../stores/urlBarDrawer.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import UiSelect from "../ui/UiSelect.svelte";
-  import UiToggle from "../ui/UiToggle.svelte";
   import { formatByteSize } from "../../lib/format";
   import type { DetailLocation, DetailRow } from "./URLDetailsCard.svelte";
   import URLDrawerIcon from "./URLDrawerIcon.svelte";
@@ -55,19 +54,8 @@
   const zoomed = $derived(Math.abs(zoom - 1) > 0.001);
   const percent = $derived(new Intl.NumberFormat(getFormatLocale(), { style: "percent" }));
 
-  // The engine card, while Stitch runs web tabs: which engine shows the page and how fast it loaded there.
-  const onStitch = $derived(tab?.isOnStitch ?? false);
-  const showsEngine = $derived(onStitch || getSetting("stitchWebTabs", "false") === "true");
-  const alwaysWebKit = $derived.by(() => {
-    let sites: string[];
-    try {
-      sites = JSON.parse(getSetting("stitchWebKitSites", "") || "[]");
-    } catch {
-      return false;
-    }
-    const name = host.toLowerCase();
-    return sites.some((site) => name === site || name.endsWith(`.${site}`));
-  });
+  // The load card of a Stitch page: how fast it loaded.
+  const showsEngine = $derived(tab?.isOnStitch ?? false);
 
   // Read when the drawer opens and once more when the page finishes loading: nothing polls.
   const tabId = $derived(tab?.id ?? "");
@@ -165,32 +153,6 @@
 
 {#if showsEngine}
   <div class="box">
-    <div class="box-row">
-      <div class="row-text">
-        <div class="row-label">{t("urlBar.details.engine")}</div>
-        <div class="row-detail">{onStitch ? t("urlBar.details.stitchPreview") : "WebKit"}</div>
-      </div>
-      {#if onStitch}
-        <button
-          type="button"
-          class="box-button"
-          onclick={() => {
-            setSiteDrawerOpen(false);
-            tabActions.reloadInWebKit(false);
-          }}>{t("urlBar.details.reloadInWebKit")}</button
-        >
-      {:else}
-        <button
-          type="button"
-          class="box-button"
-          disabled={alwaysWebKit}
-          onclick={() => {
-            setSiteDrawerOpen(false);
-            postMessage("reloadInStitch");
-          }}>{t("siteDrawer.reloadInStitch")}</button
-        >
-      {/if}
-    </div>
     <div class="metrics">
       <div class="timeline" aria-hidden="true">
         {#if span > 0}
@@ -214,18 +176,6 @@
           </div>
         {/each}
       </dl>
-    </div>
-    <div class="box-row">
-      <div class="row-text"><div class="row-label">{t("siteDrawer.alwaysWebKit")}</div></div>
-      <UiToggle
-        checked={alwaysWebKit}
-        ariaLabel={t("siteDrawer.alwaysWebKit")}
-        onchange={(always) => {
-          if (!onStitch || !always) return postMessage("setAlwaysWebKit", { always });
-          setSiteDrawerOpen(false);
-          tabActions.reloadInWebKit(true);
-        }}
-      />
     </div>
   </div>
 {/if}

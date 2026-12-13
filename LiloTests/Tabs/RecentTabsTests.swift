@@ -1,4 +1,5 @@
 import AppKit
+import Stitch
 import XCTest
 @testable import Lilo
 
@@ -81,14 +82,27 @@ final class RecentTabsTests: XCTestCase {
         XCTAssertEqual(Array(rowIds(window).prefix(2)), [c, b].map(\.uuidString), "the Space switch's own tab never comes between them")
     }
 
-    func testABackgroundTabComesRightAfterTheCurrentTab() throws {
+    func testABackgroundTabComesRightAfterTheCurrentTab() async throws {
+        let server = try await TinyHTTPServer(index: "<title>Links</title><body style='margin:0'><a href='/background' style='display:block;height:100vh'>open</a>")
         let window = makeWindow()
         window.switchToSpace(work.id)
         let a = try openTab("a", in: window)
-        let b = try openTab("b", in: window)
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: b))
+        let b = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/"))).id
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: b))
+        let loaded = await pollUntil { view.title == "Links" && !view.isLoading }
+        XCTAssertTrue(loaded)
 
-        window.tab(engine, didCreateNewTab: URL(string: "https://background.example"), inBackground: true)
+        // A Command-click on the link opens it in a background tab.
+        let page = try XCTUnwrap(view.page)
+        for kind in [STITCH_INPUT_KIND_POINTER_DOWN, STITCH_INPUT_KIND_POINTER_UP] {
+            var input = unsafe StitchInput()
+            unsafe (input.kind, input.modifiers, input.time_ns, input.x, input.y) = (kind, StitchModifiers.meta.rawValue, StitchPageRef.now, 10, 10)
+            unsafe (input.click_count, input.buttons) = (1, kind == STITCH_INPUT_KIND_POINTER_DOWN ? 1 : 0)
+            try unsafe page.input(input)
+        }
+        let opened = await pollUntil { window.tabManager.openTabs.count == 3 }
+        XCTAssertTrue(opened, "the link opens a tab")
+        XCTAssertEqual(window.tabManager.activeTabId, b, "behind the current tab")
 
         let rows = rowIds(window)
         XCTAssertEqual(rows.count, 3)

@@ -30,27 +30,6 @@ final class TabDockControllerTests: XCTestCase {
         XCTAssertFalse(window.tabDock.isDocking)
     }
 
-    func testClickingTheDockFromAnotherSpaceReturnsToItsTab() async throws {
-        let browserContext = try await TemporaryBrowserContext()
-        defer { browserContext.tearDown() }
-        let context = browserContext.context
-        let profileId = try context.profileManager!.createProfile(name: "P").id
-        let callSpace = try context.spaceManager!.createSpace(name: "Call", profileId: profileId)
-        let otherSpace = try context.spaceManager!.createSpace(name: "Other", profileId: profileId)
-        let window = makeTestWindow(context, showing: callSpace.id)
-        window.setupTabDock()
-        let call = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://call.example/")))
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: call.id))
-        window.tabDock.dock(engine, logicalSize: .zero, in: window.contentContainerView, above: nil, chromeView: window.chromeView)
-        window.switchToSpace(otherSpace.id)
-
-        window.tabDock.onReturnToTab?(call.id)
-
-        XCTAssertEqual(window.tabManager.currentSpaceId, callSpace.id)
-        XCTAssertEqual(window.tabManager.activeOpenTabId, call.id)
-        XCTAssertFalse(window.tabDock.isDocking)
-    }
-
     func testDockPositionsContainerFromZoneRect() {
         let controller = TabDockController()
         controller.sidebarWidth = 240
@@ -185,22 +164,6 @@ final class TabDockControllerTests: XCTestCase {
         XCTAssertTrue(webView.window is NSPanel)
         let marker = try await webView.evaluateJavaScript("window.marker") as? Int
         XCTAssertEqual(marker, 1, "the PiP page was never reloaded")
-    }
-
-    func testClosingTheLiloWindowClosesItsPiP() async throws {
-        let browserContext = try await TemporaryBrowserContext()
-        defer { browserContext.tearDown() }
-        let context = browserContext.context
-        let profileId = try context.profileManager!.createProfile(name: "P").id
-        let space = try context.spaceManager!.createSpace(name: "Call", profileId: profileId)
-        let window = makeTestWindow(context, showing: space.id)
-        let call = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://call.example/")))
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: call.id))
-        _ = window.documentPiP.open(configuration: WKWebViewConfiguration(), size: NSSize(width: 300, height: 300), opener: engine)
-
-        window.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: window.window))
-
-        XCTAssertNil(window.documentPiP.webView, "no PiP window outlives its browser window")
     }
 
     func testSlotVanishingBeforeFirstRectIsNotSlotLost() {

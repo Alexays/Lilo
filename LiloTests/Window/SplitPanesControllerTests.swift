@@ -7,75 +7,55 @@ import XCTest
 final class SplitPanesControllerTests: XCTestCase {
     private var browser: TemporaryBrowserContext!
     private var controller: MainWindowController!
+    private var server: TinyHTTPServer!
 
     override func setUp() async throws {
         browser = try await TemporaryBrowserContext()
+        server = try await TinyHTTPServer(index: "<title>Pane</title>")
         let context = browser.context
         let space = try context.spaceManager!.createSpace(name: "Work", profileId: try context.profileManager!.createProfile(name: "Test").id)
-        // Wide enough for WebKit to dock an inspector in half of it.
+        // Wide enough for DevTools to dock in half of it.
         controller = makeTestWindow(context, showing: space.id, size: NSSize(width: 1400, height: 800))
     }
 
     override func tearDown() async throws {
         browser.tearDown()
+        server = nil
     }
 
     private func openTab(_ name: String) throws -> UUID {
-        try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "data:text/html,\(name)"), activate: false)).id
+        try XCTUnwrap(controller.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/\(name)"), activate: false)).id
     }
 
     private func view(_ id: UUID) throws -> NSView {
         try XCTUnwrap(controller.tabManager.loadedContentView(forTabId: id))
     }
 
-    /// Opens the Web Inspector on a tab and returns its view once WebKit has docked it.
-    private func dockInspector(on id: UUID) async throws -> NSView {
-        let engine = try XCTUnwrap(controller.tabManager.engineTab(for: id))
-        XCTAssertTrue(engine.showWebInspector())
-        addTeardownBlock { @MainActor in _ = WebInspectorSupport.close(for: engine.wkWebView) }
-        let inspector = try XCTUnwrap(WebInspectorSupport.connect(for: engine.wkWebView))
-        for _ in 0..<250 where unsafe !engine.isWebInspectorVisible || inspector.superview == nil {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        XCTAssertTrue(engine.isWebInspectorVisible)
-        return inspector
-    }
-
-    func testASplitShowsOverThePageKeptForItsInspector() async throws {
-        let inspected = try openTab("inspected"), left = try openTab("left"), right = try openTab("right")
-        controller.activateTabStateFirst(id: left)
-        controller.dropTab(right, at: nil, side: .edge(vertical: false, before: false))
-        controller.activateTabStateFirst(id: inspected)
-        let inspector = try await dockInspector(on: inspected)
-
-        controller.activateTabStateFirst(id: left)
-
-        let stack = controller.contentContainerView.subviews
-        let kept = try [inspector, view(inspected)].map { view in try XCTUnwrap(stack.firstIndex { $0 === view }) }
-        let panes = try [left, right].map { id in try XCTUnwrap(stack.firstIndex { $0 === (try? view(id)) }) }
-        XCTAssertLessThan(try XCTUnwrap(kept.max()), try XCTUnwrap(panes.min()), "the kept page and its inspector stay under both panes")
-    }
-
-    func testAnInspectorDocksInsideItsPane() async throws {
+    func testDevToolsDockInsideTheirPane() async throws {
         let inspected = try openTab("inspected"), other = try openTab("other")
         controller.activateTabStateFirst(id: inspected)
         controller.dropTab(other, at: nil, side: .edge(vertical: false, before: false))
         controller.activateTabStateFirst(id: inspected)
-        let pane = try view(inspected).frame
+        let page = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: inspected))
+        let loaded = await pollUntil { page.page != nil }
+        XCTAssertTrue(loaded)
+        let pane = page.frame
 
-        let inspector = try await dockInspector(on: inspected)
-
+        controller.showWebInspector(nil)
+        let devTools = try XCTUnwrap(page.devTools)
+        addTeardownBlock { @MainActor in devTools.close() }
+        XCTAssertTrue(devTools.isDocked)
         let container: NSView = controller.contentContainerView
-        let inspectorFrame = unsafe container.convert(inspector.frame, from: inspector.superview)
-        XCTAssertTrue(pane.contains(inspectorFrame), "\(inspectorFrame) leaves the pane \(pane)")
-        XCTAssertTrue(pane.contains(try view(inspected).frame))
-        XCTAssertFalse(try view(inspected).frame.intersects(inspectorFrame))
-        XCTAssertFalse(try view(other).frame.intersects(inspectorFrame))
+        let docked = try XCTUnwrap(container.subviews.first { $0 is WKWebView }, "DevTools dock in the window's content")
+        XCTAssertEqual(docked.frame, pane, "DevTools take the pane's frame, under its page")
+        XCTAssertTrue(pane.contains(page.frame))
+        XCTAssertFalse(try view(other).frame.intersects(docked.frame))
 
         controller.closeSplitView(nil)
 
-        XCTAssertTrue(unsafe inspector.superview === container, "the inspector docks beside the page again")
-        XCTAssertTrue(controller.splitPanes.docks.isEmpty)
+        XCTAssertTrue(unsafe docked.superview === container, "DevTools stay docked in the tab once the split closes")
+        XCTAssertEqual(docked.frame, container.bounds, "the tab's frame is the whole container again")
+        XCTAssertTrue(container.bounds.contains(page.frame))
     }
 
     func testCloseSplitPaneDissolvesATwoPaneSplitOnTheOtherPane() throws {

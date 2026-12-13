@@ -153,7 +153,6 @@
 			"protection": "Proteção",
 			"browsingData": "Dados de navegação",
 			"tools": "Ferramentas de desenvolvedor",
-			"webEngine": "Mecanismo web",
 			"permissions": "Permissões",
 			"zoom": "Zoom",
 			"hiddenElements": "Elementos ocultos",
@@ -463,11 +462,6 @@
 				"title": "Diagnóstico",
 				"description": "Métricas de inicialização, ciclo de vida das abas e registros de extensões.",
 				"keywords": "depuração registros métricas desempenho"
-			},
-			"stitchWebTabs": {
-				"title": "Exibir páginas com o Stitch",
-				"description": "Prévia. As abas que você abrir, e as que forem reativadas, carregam suas páginas com o mecanismo próprio do Lilo em vez do WebKit. As abas já abertas mantêm o delas.",
-				"keywords": "stitch webkit mecanismo prévia experimental renderização"
 			},
 			"developMenu": {
 				"title": "Mostrar o menu Desenvolvedor",
@@ -1653,9 +1647,6 @@
 		"defaultBrowserSetSuccess": "O Lilo agora é seu navegador padrão.",
 		"defaultBrowserSetFailed": "O Lilo não foi definido como navegador padrão. Você pode alterar isso nos Ajustes do Sistema.",
 		"details": {
-			"engine": "Motor",
-			"stitchPreview": "Stitch (prévia)",
-			"reloadInWebKit": "Recarregar com o WebKit",
 			"branch": "Branch",
 			"command": "Comando",
 			"lastCommand": "Último comando",
@@ -2665,8 +2656,6 @@
 		}
 	},
 	"siteDrawer": {
-		"alwaysWebKit": "Sempre usar o WebKit neste site",
-		"reloadInStitch": "Recarregar com o Stitch",
 		"firstByte": "Primeiro byte",
 		"downloaded": "Baixado",
 		"browser": "Navegador",

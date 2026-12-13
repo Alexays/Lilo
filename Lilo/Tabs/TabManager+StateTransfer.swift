@@ -246,6 +246,12 @@ extension TabManager {
     }
 
     func discardEngine(_ id: UUID) {
+        if stitchTabs.view(for: id) != nil {
+            stitchTabs.forget(id)
+            if let adapter = tabAdapter(for: id) { reportExtensionTabChange(of: adapter, ["discarded"]) }
+            runtimeOverlay.discardRuntimeState(for: id)
+            return
+        }
         // removeEngine first (it clears any stale saved state for this id); the engine object is still
         // alive until the deferred teardown, so read its live interaction state and stash it now.
         guard let engine = engineHost.removeEngine(for: id) else { return }

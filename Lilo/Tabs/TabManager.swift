@@ -170,36 +170,17 @@ final class TabManager {
         }
     }
 
-    /// The tab's page again on WebKit, at the address it shows, for as long as Lilo runs.
-    func reloadInWebKit(_ id: UUID) {
-        guard let view = stitchTabs.view(for: id) else { return }
-        let url = view.url ?? tab(for: id)?.url
-        stitchTabs.moveToWebKit(id)
-        if let url { load(url, inTab: id) }
-    }
-
-    /// The active tab's page again, on Stitch, from its WebKit engine's address.
-    func reloadActiveTabInStitch() {
-        guard let id = activeTabId, stitchTabs.isEnabled, stitchTabs.view(for: id) == nil,
-              let url = engineHost.engine(for: id)?.currentURL ?? tab(for: id)?.url, !stitchTabs.prefersWebKit(url) else { return }
-        stitchTabs.moveToStitch(id)
-        discardEngine(id)
-        ensureStitchView(forTabId: id, url: url)
-        activateTabRuntime(id: id)
-    }
-
-    /// The tab's Stitch page, made and loaded with the tab's page when the tab runs on Stitch and has none: nil for a
-    /// tab on WebKit. An extension's page stays on WebKit, whose APIs it needs.
+    /// The tab's Stitch page, made and loaded with the tab's page when it has none: nil for an extension's page, which
+    /// stays on WebKit, whose APIs it needs.
     @discardableResult
     func ensureStitchView(forTabId id: UUID, url requestedURL: URL? = nil) -> StitchTabView? {
         if let view = stitchTabs.view(for: id) {
             bindStitchView?(view)
             return view
         }
-        guard engineHost.engine(for: id) == nil, stitchTabs.runsOnStitch(id), let tab = tab(for: id), tab.kind == .web
-        else { return nil }
+        guard engineHost.engine(for: id) == nil, let tab = tab(for: id), tab.kind == .web else { return nil }
         let url = requestedURL ?? ((tab.isPinned || tab.isBookmarked) ? (tab.homeURL ?? tab.url) : tab.url)
-        guard url?.scheme?.lowercased() != "chrome-extension", !stitchTabs.prefersWebKit(url),
+        guard url?.scheme?.lowercased() != "chrome-extension",
               let view = stitchTabs.ensureView(
                   for: id, dataStore: dataStore ?? engineFactory.defaultDataStore(), extensions: extensionRegistry, url: url
               ) else { return nil }
@@ -235,14 +216,9 @@ final class TabManager {
     // MARK: - Lifecycle
 
     /// `nativeConfiguration` is a popup's, from WebKit, which loads it; otherwise `loadPreparedTab`
-    /// loads `url` once the tab is attached. `onWebKit` keeps the page on WebKit, as its opener's engine.
-    func prepareTabRuntime(
-        url: URL? = nil,
-        isPinned: Bool = false,
-        nativeConfiguration: WKWebViewConfiguration? = nil,
-        onWebKit: Bool = false
-    ) -> Tab {
-        if nativeConfiguration == nil, !onWebKit, stitchTabs.isEnabled, url?.scheme?.lowercased() != "chrome-extension", !stitchTabs.prefersWebKit(url) {
+    /// loads `url` once the tab is attached.
+    func prepareTabRuntime(url: URL? = nil, isPinned: Bool = false, nativeConfiguration: WKWebViewConfiguration? = nil) -> Tab {
+        if nativeConfiguration == nil, url?.scheme?.lowercased() != "chrome-extension" {
             // The page loads in `loadPreparedTab`, once the tab is in the tree.
             var tab = Tab(url: url, title: Tab.fallbackTitle(for: url), isPinned: isPinned, spaceId: currentSpaceId)
             if url != nil { tab.isLoading = true }
@@ -284,11 +260,8 @@ final class TabManager {
         if nativeConfiguration == nil, engineHost.engine(for: tab.id) == nil, ensureStitchView(forTabId: tab.id) != nil { return }
         guard nativeConfiguration == nil, let url = tab.url, let engine = engineHost.engine(for: tab.id) else { return }
         // An extension page loads fresh, as a woken one does: its history may name a stale extension host.
-        stitchTabs.whenWebKitHasStitchCookies(of: dataStore ?? engineFactory.defaultDataStore()) { [weak self, weak engine] in
-            guard let engine, self?.engineHost.engine(for: tab.id) === engine else { return }
-            if let interactionState, engine.extensionHost == nil, engine.restoreInteractionState(interactionState) { return }
-            engine.loadURL(url)
-        }
+        if let interactionState, engine.extensionHost == nil, engine.restoreInteractionState(interactionState) { return }
+        engine.loadURL(url)
     }
 
     func discardPreparedTabRuntime(for id: UUID) {
@@ -489,7 +462,8 @@ final class TabManager {
     func ensureLiveEngine(forTabId id: UUID) -> WKWebViewTab? {
         if let tab = tab(for: id), tab.kind != .web || protectingFolder(of: tab)?.isLocked == true { return nil }
         // A tab on Stitch has no WebKit page: what needs one is unavailable there, never a second page beside it.
-        if engineHost.engine(for: id) == nil, stitchTabs.view(for: id) != nil || (stitchTabs.runsOnStitch(id) && tab(for: id)?.isAgentControlled != true) {
+        if engineHost.engine(for: id) == nil, let tab = tab(for: id),
+           stitchTabs.view(for: id) != nil || tab.url?.scheme?.lowercased() != "chrome-extension" {
             return nil
         }
         if engineHost.engine(for: id)?.isPageLost == true {
@@ -506,7 +480,7 @@ final class TabManager {
     /// pages, or between two extensions, rebuilds the engine in the configuration `url` needs.
     func load(_ url: URL, inTab id: UUID) {
         guard let tab = tab(for: id), tab.kind == .web, protectingFolder(of: tab)?.isLocked != true else { return }
-        if url.scheme?.lowercased() == "chrome-extension" || stitchTabs.prefersWebKit(url) {
+        if url.scheme?.lowercased() == "chrome-extension" {
             stitchTabs.forget(id)
         } else if let view = stitchTabs.view(for: id) {
             bindStitchView?(view)
@@ -698,15 +672,12 @@ final class TabManager {
         // An extension tab reloads its page fresh: its saved history may name a stale extension host.
         // A state with no page (a blank tab, or a page whose first load failed) loads the tab's URL instead.
         let savedState = engineHost.consumeSavedInteractionState(for: id)
-        stitchTabs.whenWebKitHasStitchCookies(of: dataStore ?? engineFactory.defaultDataStore()) { [weak self, weak engine] in
-            guard let self, let engine, engineHost.engine(for: id) === engine else { return }
-            if let savedState, requestedURL == nil, engine.extensionHost == nil, engine.restoreInteractionState(savedState) {
-                // A state saved before a crash can stop short of the tab's page: that page loads on top of its history.
-                if let url = tab.url, engine.wkWebView.backForwardList.currentItem?.url != url { engine.loadURL(url) }
-                updateTab(id: id) { $0.isLoading = engine.isLoading }
-            } else if let url = loadURL {
-                engine.loadURL(url); updateTab(id: id) { $0.isLoading = true }
-            }
+        if let savedState, requestedURL == nil, engine.extensionHost == nil, engine.restoreInteractionState(savedState) {
+            // A state saved before a crash can stop short of the tab's page: that page loads on top of its history.
+            if let url = tab.url, engine.wkWebView.backForwardList.currentItem?.url != url { engine.loadURL(url) }
+            updateTab(id: id) { $0.isLoading = engine.isLoading }
+        } else if let url = loadURL {
+            engine.loadURL(url); updateTab(id: id) { $0.isLoading = true }
         }
 
         return engine

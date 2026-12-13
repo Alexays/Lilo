@@ -63,7 +63,7 @@ extension MainWindowController {
     }
 
     /// The page's viewport as the engine draws it, in the print panel a WebKit tab's `print()` shows, its tab shown.
-    private func printStitchPage(_ view: StitchTabView) {
+    func printStitchPage(_ view: StitchTabView) {
         Task { [weak self, weak view] in
             guard let self, let window, let view, let image = await view.snapshot(scale: window.backingScaleFactor),
                   let printInfo = NSPrintInfo.shared.copy() as? NSPrintInfo, window.attachedSheet == nil else { return }
@@ -314,6 +314,10 @@ extension MainWindowController {
     private func saveStitchDownload(_ download: StitchHostedPage.Download, of view: StitchTabView) {
         guard let (store, privateSpaceId) = stitchDownloadStore(of: view) else { return download.request.answer(.deny) }
         Task { await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId, page: view) }
+        // A download replaces no document: a tab a page opened whose document never had a response closes, as in Chrome.
+        if view.isOpenedByPage, (view.page?.paint.firstByte ?? 0) == 0 {
+            DispatchQueue.main.async { [weak self] in self?.closeTabStateFirst(id: view.id, undoable: false) }
+        }
     }
 
     /// The download store of the view's profile, and its private space's id when it is in one.
@@ -345,22 +349,6 @@ extension MainWindowController {
         ]
         let handshake = ["SslProtocolError", "SslVersionOrCipherMismatch", "QuicHandshakeFailed"].contains(name)
         return (codes[name] ?? NSURLErrorUnknown, name, String(failure[..<colon.lowerBound]), handshake)
-    }
-
-    /// The active tab's page again, on WebKit, and its site always on WebKit when `always`.
-    func reloadActiveTabInWebKit(always: Bool) {
-        guard let tab = tabManager.activeTab, tabManager.stitchTabs.view(for: tab.id) != nil else { return }
-        if always { setActiveSiteAlwaysWebKit(true) }
-        tabManager.reloadInWebKit(tab.id)
-        updateAndEmit(tab.id) { $0.isOnStitch = false }
-    }
-
-    /// Keeps the active tab's site on WebKit, or lets it run on Stitch again; every window's chrome sees the change.
-    func setActiveSiteAlwaysWebKit(_ always: Bool) {
-        guard let url = tabManager.activeTab?.url, let settingsStore = context.settingsStore else { return }
-        tabManager.stitchTabs.setPrefersWebKit(always, for: url)
-        let data: [String: Any] = ["settings": settingsStore.allSettings()]
-        context.windows.windows.forEach { $0.bridgeRouter.send(event: "settingsLoaded", data: data) }
     }
 
     /// The active tab's load times in ms from the person's action, or from its navigation start for one the page made,
@@ -504,6 +492,7 @@ extension MainWindowController {
             if urlChanged { tab.hasBlockedPopup = false }
             tab.url = view.url ?? tab.url
             tab.title = resolvedTabTitle(currentTitle: view.title, url: tab.url, existingTitle: tab.title, pageLoaded: loaded)
+            if loaded || !view.title.isEmpty, tab.matchesHomeURL(tab.url) { tab.homeTitle = tab.title }
             tab.isLoading = view.isLoading
             tab.estimatedProgress = view.isLoading ? view.progress : 1
             tab.canGoBack = view.canGoBack
@@ -521,12 +510,14 @@ extension MainWindowController {
             tab.navigationErrorRedirectedFrom = ""
         }
         guard let updated else { return }
-        // The page that asked is gone: its prompts go with it.
+        // The page that asked is gone: its prompts and dialogs go with it.
+        if urlChanged { view.dismissModalDialogs() }
         if urlChanged, let origin = PermissionOriginKey.of(view.url) { denyPermissionRequests(forTab: view.id, notFromOrigin: origin) }
         // A page of another site takes that site's zoom; an agent's keeps CSS pixels, which its coordinates are in.
         if urlChanged, let host = view.url?.host?.lowercased() {
-            let isPrivate = updated.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate != false
-            view.setZoom(view.agentDialogHandler != nil ? 1 : isPrivate ? nil : profileContext?.history.zoom(forHost: host))
+            let space = updated.spaceId.flatMap { context.spaceManager?.space(with: $0) }
+            let partition = space?.isPrivate == true ? space?.id.uuidString : nil
+            view.setZoom(view.agentDialogHandler != nil ? 1 : profileContext?.history.zoom(forHost: host, partition: partition))
         }
         enqueueVisibleTabUpdate(updated)
         if urlChanged {
@@ -536,15 +527,25 @@ extension MainWindowController {
             syncPageBar()
             publishActiveTab()
         }
-        if loaded, let url = view.url { recordStitchVisit(url: url, title: view.title, state: updated) }
+        if loaded, let url = view.url { recordStitchVisit(of: view, url: url, state: updated, urlChanged: urlChanged) }
     }
 
-    /// The page's visit in the profile's history, as a WebKit tab records one: never for a Private Space or a locked folder.
-    private func recordStitchVisit(url: URL, title: String, state: Tab) {
+    /// One visit per address the page commits or moves to; the title it sets after takes the visit's name up to five
+    /// times, within five seconds for an address within the page. Never for a Private Space or a locked folder.
+    private func recordStitchVisit(of view: StitchTabView, url: URL, state: Tab, urlChanged: Bool) {
+        let title = view.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let visit = view.visit, visit.url == url {
+            guard !title.isEmpty, title != visit.title, visit.changesLeft > 0,
+                  visit.renamableUntil.map({ ContinuousClock.now < $0 }) ?? true else { return }
+            view.visit = (url, title, visit.changesLeft - 1, visit.renamableUntil)
+            profileContext?.history.scheduleUpdateTitle(url: url.absoluteString, title: title)
+            return
+        }
         let isPublicSpace = state.spaceId.flatMap { context.spaceManager?.space(with: $0) }.map { !$0.isPrivate } ?? false
         guard isPublicSpace, tabManager.protectingFolder(of: state) == nil, let history = profileContext?.history,
               url.scheme == "https" || url.scheme == "http" else { return }
         history.scheduleRecordVisit(url: url.absoluteString, title: title, openedFrom: nil)
+        view.visit = (url, title, 5, urlChanged ? .now + .seconds(5) : nil)
     }
 
     /// A link or window of the page for another browsing context: a tab right after the page, in its folder, its page the
@@ -555,12 +556,15 @@ extension MainWindowController {
             return updateAndEmit(view.id) { $0.hasBlockedPopup = true }
         }
         guard ["http", "https"].contains(url.scheme?.lowercased()) else { return }
-        let beside = sidebarItemBeside(view.id)
+        let previous = lastTabOpenedFromLink.flatMap { $0.openerId == view.id ? sidebarItemBeside($0.tabId) : nil }
+        let beside = previous ?? sidebarItemBeside(view.id)
         // Activated once its page gives it a URL: an active tab without one is a blank tab, which opens the command bar.
         guard let created = createTabStateFirst(
             url: nil, activate: false, opener: view.id, sidebarParentFolderId: beside?.parentFolderId,
             sidebarSection: beside?.section, sidebarIndex: beside.map { $0.sortOrder + 1 }
         ), let target = tabManager.ensureStitchView(forTabId: created.id) else { return }
+        lastTabOpenedFromLink = (view.id, created.id)
+        target.isOpenedByPage = true
         target.open(request, url: url)
         if inBackground { noteBackgroundTab(created.id) } else { activateTabStateFirst(id: created.id) }
     }

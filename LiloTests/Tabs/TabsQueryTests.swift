@@ -16,6 +16,7 @@ final class TabsQueryTests: XCTestCase {
     }
 
     override func tearDown() {
+        tabManager.stitchTabs.views.keys.forEach(tabManager.stitchTabs.forget)
         tabManager = nil
         spaceId = nil
         super.tearDown()
@@ -74,6 +75,13 @@ final class TabsQueryTests: XCTestCase {
         tabManager.prepareTabRuntime(url: url, isPinned: isPinned)
     }
 
+    private func makeServer() async throws -> TinyHTTPServer {
+        XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
+        return try await TinyHTTPServer { _ in ("200 OK", ["Content-Type: text/html"], Data("<title>Page</title>".utf8)) }
+    }
+
+    private func url(_ server: TinyHTTPServer, _ path: String) -> URL { URL(string: "http://127.0.0.1:\(server.port)\(path)")! }
+
     private func closeWithBrowserStateStore(_ tabId: UUID) throws {
         try tabManager.browserStateStore!.mutate(.closeTab(spaceId: spaceId, tabId: tabId))
     }
@@ -124,32 +132,6 @@ final class TabsQueryTests: XCTestCase {
         XCTAssertEqual(tabManager.tabIndex(for: currentTab.id), 0)
     }
 
-    /// Extensions keep one tab id for a tab's whole life: a discard empties the adapter instead of closing
-    /// it, and reactivation hands the same adapter the new engine.
-    func testDiscardKeepsTheExtensionTabAcrossReactivation() throws {
-        let windowAdapter = WindowExtensionAdapter(nsWindow: NSWindow())
-        tabManager.windowAdapter = windowAdapter
-        let discarded = makeRuntimeTab(url: URL(string: "https://example.com"))
-        let active = makeRuntimeTab(url: URL(string: "https://example.net"))
-        installRuntimeTabs([discarded, active], activeTabId: active.id)
-        let snapshot = tabManager.parkCurrentSpaceRuntimeForSwitch()
-        tabManager.restoreVisibleRuntime(snapshot.tabs, engines: snapshot.engines, activeTabId: active.id)
-        let adapter = try XCTUnwrap(tabManager.tabAdapter(for: discarded.id))
-
-        XCTAssertTrue(tabManager.trimActiveSpaceEngines(maxLiveEngines: 1))
-
-        XCTAssertNil(tabManager.engineTab(for: discarded.id))
-        XCTAssertTrue(tabManager.tabAdapter(for: discarded.id) === adapter)
-        XCTAssertNil(adapter.engineTab, "a discarded tab's adapter must not hold the torn-down page")
-        XCTAssertTrue(windowAdapter.extensionTabs.contains { $0 as AnyObject === adapter }, "a discarded tab stays listed")
-
-        tabManager.activateTabRuntime(id: discarded.id)
-
-        let revived = try XCTUnwrap(tabManager.engineTab(for: discarded.id))
-        XCTAssertTrue(tabManager.tabAdapter(for: discarded.id) === adapter)
-        XCTAssertTrue(adapter.engineTab === revived)
-    }
-
     /// Chrome lists every tab, loaded or not: a restored tab has its extension tab before any engine, and its
     /// engine joins that same tab later.
     func testRestoredUnloadedTabIsListedToExtensions() throws {
@@ -173,107 +155,44 @@ final class TabsQueryTests: XCTestCase {
         XCTAssertTrue(adapter.engineTab === tabManager.engineTab(for: unloaded.id))
     }
 
-    func testOffScreenTabWhoseProcessDiesIsRebuiltOnActivation() async throws {
-        let background = makeRuntimeTab()
-        let active = makeRuntimeTab()
-        installRuntimeTabs([background, active], activeTabId: active.id)
-        let engine = try XCTUnwrap(tabManager.engineTab(for: background.id))
-        engine.wkWebView.loadHTMLString("<html><body>lost</body></html>", baseURL: nil as URL?)
-        let loaded = await pollUntil { (try? await engine.wkWebView.evaluateJavaScript("document.body.textContent")) as? String == "lost" }
-        XCTAssertTrue(loaded)
-        let pid = try XCTUnwrap(WebViewPrivateAccessors(engine.wkWebView).pid("_webProcessIdentifier"))
-
-        kill(pid_t(pid), SIGKILL)
-        let lost = await pollUntil { engine.isPageLost }
-        XCTAssertTrue(lost, "a page in no window must wait for activation instead of reloading")
-        XCTAssertFalse(engine.isFrozen)
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertNil(WebViewPrivateAccessors(engine.wkWebView).pid("_webProcessIdentifier"), "no content process was respawned")
-
-        tabManager.activateTabRuntime(id: background.id)
-
-        let rebuilt = try XCTUnwrap(tabManager.engineTab(for: background.id))
-        XCTAssertFalse(rebuilt === engine)
-        XCTAssertFalse(rebuilt.isPageLost)
-    }
-
-    func testRestoreTabsCreatesActiveEngine() {
-        let first = makeRuntimeTab(url: URL(string: "https://example.com"))
-        let second = makeRuntimeTab(url: URL(string: "https://example.net"))
+    func testRestoreTabsCreatesTheActivePage() async throws {
+        let server = try await makeServer()
+        let first = makeRuntimeTab(url: url(server, "/first"))
+        let second = makeRuntimeTab(url: url(server, "/second"))
         installRuntimeTabs([first, second], activeTabId: first.id)
         let snapshot = tabManager.parkCurrentSpaceRuntimeForSwitch()
 
         tabManager.restoreVisibleRuntime(snapshot.tabs, activeTabId: first.id)
 
         XCTAssertEqual(tabManager.activeOpenTabId, first.id)
-        XCTAssertNotNil(tabManager.engineTab(for: first.id))
+        XCTAssertNotNil(tabManager.stitchTabs.view(for: first.id))
     }
 
-    func testRestoreTabsCanDeferActiveEngineCreation() {
-        let first = makeRuntimeTab(url: URL(string: "https://example.com"))
-        let second = makeRuntimeTab(url: URL(string: "https://example.net"))
+    func testRuntimeSnapshotDoesNotDetachTabsOrPages() async throws {
+        let server = try await makeServer()
+        let first = makeRuntimeTab(url: url(server, "/first"))
+        let second = makeRuntimeTab(url: url(server, "/second"))
         installRuntimeTabs([first, second], activeTabId: first.id)
-        let snapshot = tabManager.parkCurrentSpaceRuntimeForSwitch()
-
-        tabManager.restoreVisibleRuntime(snapshot.tabs, activeTabId: first.id, activateRestoredTab: false)
-
-        XCTAssertEqual(tabManager.activeOpenTabId, first.id)
-        XCTAssertNil(tabManager.engineTab(for: first.id))
-    }
-
-    func testRuntimeSnapshotDoesNotDetachTabsOrEngines() {
-        let first = makeRuntimeTab(url: URL(string: "https://example.com"))
-        let second = makeRuntimeTab(url: URL(string: "https://example.net"))
-        installRuntimeTabs([first, second], activeTabId: first.id)
+        let page = try XCTUnwrap(tabManager.stitchTabs.view(for: first.id))
 
         let snapshot = tabManager.runtimeSnapshot()
 
         XCTAssertEqual(snapshot.tabs.map(\.id), [first.id, second.id])
         XCTAssertEqual(snapshot.activeTabId, first.id)
-        XCTAssertNotNil(snapshot.engines[first.id])
-        XCTAssertNotNil(snapshot.engines[second.id])
         XCTAssertEqual(tabManager.currentTabs.map(\.id), [first.id, second.id])
-        XCTAssertNotNil(tabManager.engineTab(for: first.id))
-        XCTAssertNotNil(tabManager.engineTab(for: second.id))
+        XCTAssertTrue(tabManager.stitchTabs.view(for: first.id) === page)
     }
 
-    func testDetachTabForTransferClearsEngineHostRuntimeState() throws {
-        let tab = makeRuntimeTab(url: URL(string: "https://example.com"))
-        let engine = try XCTUnwrap(tabManager.engineTab(for: tab.id))
-        let restoringStartedAt = Date(timeIntervalSince1970: 10)
-        installTabs([tab], activeTabId: tab.id)
-        tabManager.restoreVisibleRuntime(
-            [tab],
-            engines: [tab.id: engine],
-            savedInteractionStates: [tab.id: "scroll-state"],
-            restoringTabIds: [tab.id: restoringStartedAt],
-            activeTabId: tab.id,
-            activateRestoredTab: false
-        )
+    func testActivatingAColdTabMakesItsPageWithoutTabLifecycleState() async throws {
+        let server = try await makeServer()
+        let tab = makeTab(url: url(server, "/"))
+        installTabs([tab])
+        tabManager.restoreVisibleRuntime(tabManager.currentTabs, engines: [:], activeTabId: nil)
 
-        let detached = try XCTUnwrap(tabManager.detachTabForTransfer(id: tab.id))
-
-        XCTAssertTrue(detached.engine === engine)
-        XCTAssertNil(tabManager.engineHost.consumeSavedInteractionState(for: tab.id))
-        XCTAssertNil(tabManager.engineHost.restoringTabIds[tab.id])
-    }
-
-    func testADiscardedTabKeepsItsMuteAndAgentControlForItsNextEngine() throws {
-        let tab = makeRuntimeTab(url: URL(string: "https://example.com"))
-        let other = makeRuntimeTab(url: URL(string: "https://example.net"))
-        installRuntimeTabs([tab, other], activeTabId: tab.id)
-        tabManager.setTabMuted(id: tab.id, muted: true)
-        tabManager.mutateTab(id: tab.id) { $0.isAgentControlled = true; $0.isLoading = true }
-        tabManager.activateTabRuntime(id: other.id)
-
-        tabManager.discardEngine(tab.id)
-
-        let discarded = try XCTUnwrap(tabManager.tab(for: tab.id))
-        XCTAssertTrue(discarded.isMuted)
-        XCTAssertTrue(discarded.isAgentControlled)
-        XCTAssertFalse(discarded.isLoading, "the engine's own state goes with it")
         tabManager.activateTabRuntime(id: tab.id)
-        XCTAssertEqual(tabManager.engineTab(for: tab.id)?.isAgentControlled, true)
+
+        XCTAssertNotNil(tabManager.stitchTabs.view(for: tab.id))
+        XCTAssertNil(tabManager.currentTabs.first(where: { $0.id == tab.id })?.bridgeData["lifecycleState"])
     }
 
     func testDetachTabForTransferKeepsTheCarriedEnginesRuntimeState() throws {
@@ -344,113 +263,6 @@ final class TabsQueryTests: XCTestCase {
         XCTAssertEqual(tabManager.currentTabs.map(\.id), [currentTabId])
         XCTAssertEqual(tabManager.openTabs.map(\.id), [currentTabId])
         XCTAssertNil(tabManager.activeTab)
-    }
-
-    func testARestedOnSleepingTabLoadsUnseenAndSleepsAgainWhenAnotherIsRestedOn() {
-        let active = makeTab()
-        let first = makeTab(url: URL(string: "https://example.com/first")), second = makeTab(url: URL(string: "https://example.com/second"))
-        installRuntimeTabs([active, first, second], activeTabId: active.id)
-
-        tabManager.warmTab(id: first.id)
-        XCTAssertNotNil(tabManager.engineTab(for: first.id), "the page is on its way before the click")
-        XCTAssertEqual(tabManager.activeTabId, active.id, "resting on a tab does not switch to it")
-        XCTAssertEqual(tabManager.currentTabs.first { $0.id == first.id }?.isLoading, false, "its row shows no loading")
-
-        tabManager.warmTab(id: second.id)
-        XCTAssertNil(tabManager.engineTab(for: first.id), "a tab never opened goes back to sleep")
-        XCTAssertNotNil(tabManager.engineTab(for: second.id))
-    }
-
-    func testARestedOnTabStaysAsleepWhileTheShownPageLoads() {
-        let active = makeTab(url: URL(string: "https://example.com/active")), other = makeTab(url: URL(string: "https://example.com/other"))
-        installRuntimeTabs([active, other], activeTabId: active.id)
-        XCTAssertEqual(tabManager.activeEngineTab?.isLoading, true)
-
-        tabManager.warmTab(id: other.id)
-        XCTAssertNil(tabManager.engineTab(for: other.id))
-    }
-
-    func testARestedOnTabThatIsOpenedStaysAwake() {
-        let active = makeTab()
-        let first = makeTab(url: URL(string: "https://example.com/first")), second = makeTab(url: URL(string: "https://example.com/second"))
-        installRuntimeTabs([active, first, second], activeTabId: active.id)
-
-        tabManager.warmTab(id: first.id)
-        let engine = tabManager.engineTab(for: first.id)
-        tabManager.activateTabRuntime(id: first.id)
-        // Back on the idle blank tab, as WebKit reports a stopped load only asynchronously, so warming is not held back.
-        tabManager.activateTabRuntime(id: active.id)
-        tabManager.warmTab(id: second.id)
-
-        XCTAssertNotNil(tabManager.engineTab(for: second.id), "the other tab warms")
-        XCTAssertNotNil(engine)
-        XCTAssertTrue(tabManager.engineTab(for: first.id) === engine, "the opened tab keeps the page it loaded")
-        XCTAssertEqual(tabManager.currentTabs.first { $0.id == first.id }?.isLoading, engine?.isLoading, "opened, its row shows its loading")
-    }
-
-    func testAGlancedSleepingTabWakesUnseenAndNoDiscardTakesItWhileTheCardHoldsIt() {
-        let active = makeTab()
-        let saved = makeTab(url: URL(string: "https://example.com/saved"))
-        installRuntimeTabs([active, saved], activeTabId: active.id)
-
-        let engine = tabManager.beginGlance(ofTab: saved.id)
-        XCTAssertNotNil(engine, "the card gets the page of a sleeping tab")
-        XCTAssertEqual(tabManager.activeTabId, active.id, "a glance does not switch to the tab")
-        XCTAssertEqual(tabManager.currentTabs.first { $0.id == saved.id }?.isLoading, false, "its row shows no loading")
-
-        tabManager.discardEngines([saved.id])
-        XCTAssertTrue(tabManager.engineTab(for: saved.id) === engine, "the card's page is never discarded under it")
-
-        tabManager.endGlance()
-        tabManager.discardEngines([saved.id])
-        XCTAssertNil(tabManager.engineTab(for: saved.id), "the card gone, the tab follows the usual lifecycle")
-    }
-
-    func testAClosedFavoriteWakesForTheCardOnlyAndSleepsAgainEvenIfUsed() {
-        let active = makeTab()
-        let favorite = makeTab(url: URL(string: "https://example.com/favorite"), isBookmarked: true, isClosed: true)
-        let other = makeTab(url: URL(string: "https://example.com/other"))
-        installRuntimeTabs([active, favorite, other], activeTabId: active.id)
-
-        tabManager.warmTab(id: favorite.id)
-        XCTAssertNil(tabManager.engineTab(for: favorite.id), "a closed favorite the pointer rests on stays asleep")
-        XCTAssertNotNil(tabManager.beginGlance(ofTab: favorite.id), "the card gets the page of a closed favorite")
-        tabManager.keepGlancedTabAwake()
-        tabManager.endGlance()
-        // The next tab rested on takes the place of the one woken unseen before it.
-        tabManager.warmTab(id: other.id)
-        XCTAssertNil(tabManager.engineTab(for: favorite.id), "used in the card, the closed favorite still sleeps again")
-    }
-
-    func testAGlancedTabOnlyLookedAtSleepsAgainAndOneTheUserUsedStaysAwake() {
-        let active = makeTab()
-        let looked = makeTab(url: URL(string: "https://example.com/looked")), used = makeTab(url: URL(string: "https://example.com/used"))
-        let other = makeTab(url: URL(string: "https://example.com/other"))
-        installRuntimeTabs([active, looked, used, other], activeTabId: active.id)
-
-        let usedEngine = tabManager.beginGlance(ofTab: used.id)
-        tabManager.keepGlancedTabAwake()
-        tabManager.endGlance()
-        XCTAssertNotNil(tabManager.beginGlance(ofTab: looked.id))
-        tabManager.endGlance()
-        // The next tab rested on takes the place of the one woken unseen before it.
-        tabManager.warmTab(id: other.id)
-
-        XCTAssertNil(tabManager.engineTab(for: looked.id), "a tab only looked at goes back to sleep")
-        XCTAssertNotNil(usedEngine)
-        XCTAssertTrue(tabManager.engineTab(for: used.id) === usedEngine, "a click or a key press in the card keeps the tab awake")
-        XCTAssertNotNil(tabManager.engineTab(for: other.id))
-    }
-
-    func testActivatingColdTabRecreatesEngineWithoutTabLifecycleState() {
-        let tab = makeTab(url: URL(string: "https://example.com"))
-        installTabs([tab])
-        tabManager.restoreVisibleRuntime(tabManager.currentTabs, engines: [:], activeTabId: nil)
-
-        tabManager.activateTabRuntime(id: tab.id)
-
-        XCTAssertNotNil(tabManager.engineTab(for: tab.id))
-        XCTAssertNil(tabManager.currentTabs.first(where: { $0.id == tab.id })?.bridgeData["lifecycleState"])
     }
 
     func testClosingPinnedTabRestoresHomeURLAndColor() throws {

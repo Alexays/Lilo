@@ -133,7 +133,7 @@ final class ExtensionControllerDelegate: NSObject, WKWebExtensionControllerDeleg
             let urls = configuration.tabURLs.isEmpty ? [windowController.profileContext?.extensions.activeNewTabOverrideURL] : configuration.tabURLs.map(Optional.some)
             for (index, url) in urls.enumerated() {
                 guard let tab = windowController.createTabStateFirst(
-                    url: url, activate: index == 0 && configuration.shouldBeFocused, onWebKit: true
+                    url: url, activate: index == 0 && configuration.shouldBeFocused
                 ) else { continue }
                 spaceWindow.tabIdsOpenedAsWindow.append(tab.id)
             }
@@ -240,8 +240,7 @@ final class ExtensionControllerDelegate: NSObject, WKWebExtensionControllerDeleg
               let (target, tab) = openTab(
                   url: configuration.url, activate: configuration.shouldBeActive, in: space, for: context,
                   opener: (configuration.parentTab as? TabExtensionAdapter)?.tabId,
-                  index: configuration.shouldBePinned ? nil : configuration.index,
-                  onWebKit: true
+                  index: configuration.shouldBePinned ? nil : configuration.index
               ) else {
             completionHandler(nil, Self.extensionError("Window controller not available")); return
         }
@@ -279,11 +278,9 @@ final class ExtensionControllerDelegate: NSObject, WKWebExtensionControllerDeleg
     }
 
     /// Opens `url` in `space`, shown first as `browserWindow` allows. In a space no window shows, the tab waits unloaded,
-    /// already open to extensions. `index` lands it just before the tab shown there, in that tab's folder. `onWebKit`: a
-    /// tab the extension's WebKit side opens runs there, where that side can message and script it.
+    /// already open to extensions. `index` lands it just before the tab shown there, in that tab's folder.
     func openTab(
-        url: URL?, activate: Bool, in space: WindowExtensionAdapter, for context: WKWebExtensionContext, opener: UUID? = nil, index: Int? = nil,
-        onWebKit: Bool = false
+        url: URL?, activate: Bool, in space: WindowExtensionAdapter, for context: WKWebExtensionContext, opener: UUID? = nil, index: Int? = nil
     ) -> (window: MainWindowController, tab: Tab)? {
         guard let registry, let spaceId = space.spaceId,
               let target = browserWindow(
@@ -308,8 +305,7 @@ final class ExtensionControllerDelegate: NSObject, WKWebExtensionControllerDeleg
             inSpace: spaceId,
             sidebarParentFolderId: placement?.folderId,
             sidebarSection: placement?.section,
-            sidebarIndex: placement?.index,
-            onWebKit: onWebKit
+            sidebarIndex: placement?.index
         ) else { return nil }
         if tabManager.currentSpaceId != spaceId {
             let adapter = TabExtensionAdapter(tabId: tab.id, engineTab: nil, extensionWindow: space, profileId: registry.profileId)

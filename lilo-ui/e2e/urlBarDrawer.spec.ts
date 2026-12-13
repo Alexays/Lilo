@@ -132,14 +132,14 @@ test("no refused pop-up means no pop-up button", async ({ page }) => {
 	await expect(page.locator(".popup-blocked-btn")).toHaveCount(0);
 });
 
-test("with Stitch on, the Site drawer's engine card reads the page's load times once and keeps its site on WebKit", async ({ page }) => {
-	await bootChrome(page, worldWithActiveCamera());
-	await receive(page, { event: "settingsLoaded", settings: { stitchWebTabs: "true" } });
+test("on Stitch, the Site drawer's load card reads the page's load times once", async ({ page }) => {
+	const world = worldWithActiveCamera();
+	world.tabsBySpace[SPACE_1].find((tab) => tab.id === "tab-alpha")!.isOnStitch = true;
+	await bootChrome(page, world);
 	await page.locator(".permissions-btn").click();
 
 	const drawer = page.locator(".url-drawer.open");
 	const values = drawer.locator(".metric dd");
-	await expect(drawer).toContainText("WebKit");
 	await expect(values).toHaveText(Array(12).fill("-"));
 	expect((await sentCommands(page)).filter((c) => c.action === "getPageMetrics")).toHaveLength(1);
 
@@ -154,8 +154,4 @@ test("with Stitch on, the Site drawer's engine card reads the page's load times 
 		cpuMs: 1234,
 	});
 	await expect(values).toHaveText([...Array(6).fill("-"), "120 ms", "180 ms", "420 ms", "900 ms", "84 MB", "1,234 ms"]);
-
-	await drawer.locator(".ui-toggle", { has: page.getByRole("checkbox", { name: "Always use WebKit for this site" }) }).click();
-	const set = (await sentCommands(page)).find((c) => c.action === "setAlwaysWebKit");
-	expect(set?.payload).toEqual({ always: true });
 });

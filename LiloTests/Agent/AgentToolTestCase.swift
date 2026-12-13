@@ -50,7 +50,6 @@ class AgentToolTestCase: XCTestCase {
         context.windows.add(window)
         window.switchToSpace(space.id)
         window.createTabStateFirst(url: URL(string: "about:blank"))
-        context.settingsStore!.set("stitchWebTabs", value: "true")
         context.settingsStore!.set("agentAllowedClients", value: Self.allowedClientsJSON)
         // A disconnect ends the session at once, as when no bridge reconnects.
         AgentControl.reconnectGrace = .zero

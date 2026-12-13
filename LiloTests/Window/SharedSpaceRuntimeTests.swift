@@ -108,40 +108,28 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         XCTAssertTrue(makeWindow().tabManager.terminalHost === makeWindow().tabManager.terminalHost)
     }
 
-    /// One window trimming the shared runtime never discards the tab another window displays.
-    func testTrimKeepsATabDisplayedInAnotherWindow() throws {
-        let first = makeWindow(), second = makeWindow()
-        first.switchToSpace(spaceS.id)
-        second.switchToSpace(spaceS.id)
-        let shown = first.tabManager.prepareTabRuntime(url: URL(string: "https://shown.example"))
-        first.tabManager.attachPreparedTabRuntime(for: shown)
-        let engine = try XCTUnwrap(first.tabManager.ensureLiveEngine(forTabId: shown.id))
-        browserContext.context.browserState.displayedTabIds = [shown.id]
-
-        first.tabManager.discardEngines([shown.id])
-
-        XCTAssertTrue(second.tabManager.engineTab(for: shown.id) === engine)
-    }
-
-    /// Showing a tab another window shows moves its web view; the other window keeps its selection.
-    func testShowingATabShownElsewhereTakesItAndTheOtherWindowLetsGo() throws {
+    /// Showing a tab another window shows moves its page view; the other window keeps its selection.
+    func testShowingATabShownElsewhereTakesItAndTheOtherWindowLetsGo() async throws {
+        let server = try await TinyHTTPServer(index: "<title>Shown</title>")
         let first = makeWindow(), second = makeWindow()
         browserContext.context.windows.add(first)
         browserContext.context.windows.add(second)
         first.switchToSpace(spaceS.id)
         second.switchToSpace(spaceS.id)
-        let shown = try XCTUnwrap(first.createTabStateFirst(url: URL(string: "https://shown.example")))
-        let engine = try XCTUnwrap(first.tabManager.engineTab(for: shown.id))
+        let shown = try XCTUnwrap(first.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/")))
+        let view = try XCTUnwrap(first.tabManager.stitchTabs.view(for: shown.id))
         XCTAssertTrue(browserContext.context.windows.displayingWindow(ofTab: shown.id) === first)
+        XCTAssertTrue(view.isDescendant(of: first.contentContainerView))
 
         second.tabManager.activateTabRuntime(id: shown.id)
 
         XCTAssertTrue(browserContext.context.windows.displayingWindow(ofTab: shown.id) === second)
-        XCTAssertTrue(engine.view.isDescendant(of: second.contentContainerView))
-        XCTAssertTrue(engine.delegate === second, "navigation and dialogs follow the window that shows the page")
+        XCTAssertTrue(view.isDescendant(of: second.contentContainerView))
         XCTAssertFalse(first.displayedTabIds.contains(shown.id))
-        XCTAssertTrue(browserContext.context.windows.window(for: engine.wkWebView) === second, "page events reach the window that shows the page")
         XCTAssertEqual(first.tabManager.activeTabId, shown.id, "the window that lost the tab keeps its selection")
+        // The window bound last gets the page's events: the first, still selecting the tab, would take its view back.
+        view.onLatePage?(view)
+        XCTAssertTrue(view.isDescendant(of: second.contentContainerView), "page events reach the window that shows the page")
     }
 
     func testTheWindowThatLostItsTabOffersItBackAndTakesItOnRequest() throws {
@@ -606,48 +594,27 @@ final class SharedSpaceRuntimeTests: XCTestCase {
 
     /// The pager keeps the rows of a Space it does not show: they follow their tabs, so showing the Space changes none.
     func testATabOfAParkedSpaceStillPatchesItsRow() async throws {
+        // The page answers once the Space is parked, so its load ends there.
+        let answer = DispatchSemaphore(value: 0)
+        let server = try await TinyHTTPServer { _ in
+            _ = answer.wait(timeout: .now() + 30)
+            return ("200 OK", ["Content-Type: text/html"], Data("<title>Parked</title>".utf8))
+        }
+        defer { answer.signal() }
         let window = makeWindow()
         window.switchToSpace(spaceS.id)
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://parked.example")))
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
-        window.tab(engine, didUpdateLoading: true)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/")))
+        let loading = await pollUntil { window.tabManager.tab(for: tab.id)?.isLoading == true }
+        XCTAssertTrue(loading)
         window.switchToSpace(spaceT.id)
         let chrome = try ChromeEventTap(window: window.coreWindowNumber)
         var patches: [(spaceId: String?, tab: [String: Any])] { chrome.tabUpdates.filter { $0.tab["id"] as? String == tab.id.uuidString } }
 
-        window.tab(engine, didUpdateLoading: false)
-        _ = await pollUntil(timeout: 5) { patches.contains { $0.tab["isLoading"] as? Bool == false } }
+        answer.signal()
+        _ = await pollUntil(timeout: 10) { patches.contains { $0.tab["isLoading"] as? Bool == false } }
 
         let patch = try XCTUnwrap(patches.last { $0.tab["isLoading"] as? Bool == false }, "a parked tab's load ships to the pager")
         XCTAssertEqual(patch.spaceId, spaceS.id.uuidString)
         XCTAssertNil(patch.tab["faviconDataURL"], "a runtime patch carries no favicon")
     }
-
-    func testProgressReachesTheActiveTabInVisibleStepsAndABackgroundTabOnlyWhenDone() throws {
-        let window = makeWindow()
-        window.switchToSpace(spaceS.id)
-        let background = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://background.example")))
-        let backgroundEngine = try XCTUnwrap(window.tabManager.engineTab(for: background.id))
-        let active = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://active.example")))
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: active.id))
-        func progress(_ id: UUID) -> Double? { window.tabManager.tab(for: id)?.estimatedProgress }
-
-        window.tab(engine, didUpdateProgress: 0.3)
-        window.tab(engine, didUpdateProgress: 0.32)
-        XCTAssertEqual(progress(active.id), 0.3, "a step too small to see is not shipped")
-        window.tab(engine, didUpdateProgress: 0.4)
-        XCTAssertEqual(progress(active.id), 0.4)
-        window.tab(engine, didUpdateProgress: 0.98)
-        window.tab(engine, didUpdateProgress: 1)
-        XCTAssertEqual(progress(active.id), 1, "the end of a load always ships")
-        window.tab(engine, didUpdateProgress: 0)
-        XCTAssertEqual(progress(active.id), 0, "the start of a load always ships")
-
-        let backgroundProgress = progress(background.id)
-        window.tab(backgroundEngine, didUpdateProgress: 0.5)
-        XCTAssertEqual(progress(background.id), backgroundProgress)
-        window.tab(backgroundEngine, didUpdateProgress: 1)
-        XCTAssertEqual(progress(background.id), 1)
-    }
 }
-

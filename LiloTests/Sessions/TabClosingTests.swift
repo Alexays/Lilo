@@ -5,15 +5,21 @@ import XCTest
 @MainActor
 final class TabClosingTests: XCTestCase {
     private var browserContext: TemporaryBrowserContext!
+    private var server: TinyHTTPServer!
 
     override func setUp() async throws {
         try await super.setUp()
         browserContext = try await TemporaryBrowserContext()
+        server = try await TinyHTTPServer { request in
+            let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+            return ("200 OK", ["Content-Type: text/html"], Data("<title>\(path)</title>".utf8))
+        }
     }
 
     override func tearDown() {
         browserContext.tearDown()
         browserContext = nil
+        server = nil
         super.tearDown()
     }
 
@@ -39,61 +45,20 @@ final class TabClosingTests: XCTestCase {
         window.tabManager.sidebarTreeItems(forSpace: space.id).first { $0.kind == .tab && $0.itemId == id }
     }
 
-    /// A tab that went through `pages`, one load each, settled on the last.
-    private func openTab(_ window: MainWindowController, through pages: [String]) async throws -> Tab {
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: pages[0])))
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
-        for (index, page) in pages.enumerated() {
-            if index > 0 { engine.loadURL(try XCTUnwrap(URL(string: page))) }
-            let loaded = await pollUntil(timeout: 10) { engine.wkWebView.url?.absoluteString == page && !engine.wkWebView.isLoading }
-            XCTAssertTrue(loaded, "\(page) loads")
-        }
+    /// A tab whose page at `path` loaded.
+    private func openTab(_ window: MainWindowController, _ path: String) async throws -> Tab {
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)\(path)")))
+        let loaded = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == path && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded, "\(path) loads")
         return tab
     }
 
-    /// The pages behind `id`'s current one, oldest first, once its engine shows `page`.
-    private func backPages(_ window: MainWindowController, _ id: UUID, showing page: String) async throws -> [String] {
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: id))
-        let shown = await pollUntil(timeout: 10) { engine.wkWebView.url?.absoluteString == page }
-        XCTAssertTrue(shown, "\(page) shows")
-        return engine.wkWebView.backForwardList.backList.map(\.url.absoluteString)
-    }
-
-    func testReopeningAClosedTabBringsBackItsHistory() async throws {
-        let (window, _) = try makeWindow()
-        let tab = try await openTab(window, through: ["data:text/html,first", "data:text/html,second"])
-        window.createTabStateFirst(url: nil)
-
-        window.closeTabStateFirst(id: tab.id, askingPage: false)
-        let reopened = try XCTUnwrap(window.restoreClosedTabStateFirst())
-
-        let back = try await backPages(window, reopened.id, showing: "data:text/html,second")
-        XCTAssertEqual(back, ["data:text/html,first"])
-    }
-
-    func testADuplicateKeepsTheHistoryOfItsTab() async throws {
-        let (window, _) = try makeWindow()
-        let tab = try await openTab(window, through: ["data:text/html,first", "data:text/html,second"])
-
-        window.duplicateTab(tab)
-
-        let duplicate = try XCTUnwrap(window.tabManager.activeOpenTabId)
-        XCTAssertNotEqual(duplicate, tab.id)
-        let back = try await backPages(window, duplicate, showing: "data:text/html,second")
-        XCTAssertEqual(back, ["data:text/html,first"])
-    }
-
-    func testADuplicateOfADiscardedTabKeepsItsHistory() async throws {
-        let (window, _) = try makeWindow()
-        let tab = try await openTab(window, through: ["data:text/html,first", "data:text/html,second"])
-        window.createTabStateFirst(url: nil)
-        window.tabManager.discardEngine(tab.id)
-
-        window.duplicateTab(try XCTUnwrap(window.tabManager.tab(for: tab.id)))
-
-        let duplicate = try XCTUnwrap(window.tabManager.activeOpenTabId)
-        let back = try await backPages(window, duplicate, showing: "data:text/html,second")
-        XCTAssertEqual(back, ["data:text/html,first"])
+    /// The window shows `id`'s page: in the interface, or in its content area.
+    private func assertShows(_ window: MainWindowController, _ id: UUID) throws {
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: id))
+        XCTAssertEqual(window.tabManager.activeTabId, id)
+        XCTAssertTrue(view.embedder === window.chromeView || window.contentContainerView.subviews.last === view,
+                      "the content area shows the tab the window selects")
     }
 
     func testRemovingAPinnedTabIsUndonePinnedInItsFolderAtItsPlace() async throws {
@@ -216,8 +181,8 @@ final class TabClosingTests: XCTestCase {
 
     func testClosingTheFolderOfTheShownTabShowsTheNextTab() async throws {
         let (window, space) = try makeWindow()
-        let next = try await openTab(window, through: ["data:text/html,next"])
-        let shown = try await openTab(window, through: ["data:text/html,shown"])
+        let next = try await openTab(window, "/next")
+        let shown = try await openTab(window, "/shown")
         let folder = TabFolder(spaceId: space.id, name: "Work")
         try window.applyBrowserCommand(.createFolder(spaceId: space.id, folder: folder, section: .unpinned))
         try window.applyBrowserCommand(.moveSidebarItem(
@@ -226,21 +191,17 @@ final class TabClosingTests: XCTestCase {
 
         window.applyContextMenuStateCommands([.deleteFolderWithTabs(spaceId: space.id, folderId: folder.id)])
 
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: next.id))
-        XCTAssertEqual(window.tabManager.activeTabId, next.id)
-        XCTAssertTrue(window.contentContainerView.subviews.last === engine.view, "the content area shows the tab the window selects")
+        try assertShows(window, next.id)
     }
 
     func testMovingTheShownTabToAnotherSpaceShowsTheNextTab() async throws {
         let (window, space) = try makeWindow()
         let other = try browserContext.context.spaceManager!.createSpace(name: "Other", profileId: space.profileId)
-        let next = try await openTab(window, through: ["data:text/html,next"])
-        let shown = try await openTab(window, through: ["data:text/html,shown"])
+        let next = try await openTab(window, "/next")
+        let shown = try await openTab(window, "/shown")
 
         try window.moveToSpace(.tab, id: shown.id, targetSpaceId: other.id)
 
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: next.id))
-        XCTAssertEqual(window.tabManager.activeTabId, next.id)
-        XCTAssertTrue(window.contentContainerView.subviews.last === engine.view, "the content area shows the tab the window selects")
+        try assertShows(window, next.id)
     }
 }

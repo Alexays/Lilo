@@ -394,8 +394,8 @@ final class ExtensionPageTabTests: XCTestCase {
         window.setupExtensions()
         let router = browserContext.context.engineFactory.gapRouter
         func discard(_ id: UUID) async throws -> String? {
-            let page = try XCTUnwrap(window.tabManager.engineTab(for: id)?.view as? WKWebView)
-            let position = try XCTUnwrap(registry.tabPosition(of: page, extensionId: extensionId))
+            let adapter = try XCTUnwrap(window.tabManager.tabAdapter(for: id))
+            let position = try XCTUnwrap(registry.tabPosition(of: adapter, extensionId: extensionId))
             return await router.route(
                 namespace: "tabs", method: "discard", params: ["tabs": [position]], extensionId: extensionId, fromWorker: true, registry: registry
             ).error
@@ -408,7 +408,7 @@ final class ExtensionPageTabTests: XCTestCase {
         XCTAssertNil(window.tabManager.engineTab(for: tabId))
         XCTAssertNotNil(window.tabManager.tab(for: tabId), "the tab stays, without its page")
         XCTAssertNotNil(onScreenError)
-        XCTAssertNotNil(window.tabManager.engineTab(for: otherId))
+        XCTAssertNotNil(window.tabManager.stitchTabs.view(for: otherId))
     }
 
     func testATabTheExtensionMayNotAccessHasNoURLOrTitle() async throws {
@@ -496,7 +496,9 @@ final class ExtensionPageTabTests: XCTestCase {
     func testCredentialedFetchesCarryTheSiteCookiesAsInChrome() async throws {
         let server = try await TinyHTTPServer { request in
             if request.hasPrefix("GET /set ") {
-                return ("200 OK", ["Content-Type: text/html", "Set-Cookie: plain=1; Path=/", "Set-Cookie: lax=1; Path=/; SameSite=Lax", "Set-Cookie: strict=1; Path=/; SameSite=Strict"], Data("<title>set</title>".utf8))
+                // The site's own fetch titles the page with the cookies it sent.
+                let html = "<title>set</title><script>fetch('/echo', { cache: 'no-store' }).then((r) => r.text()).then((t) => { document.title = t })</script>"
+                return ("200 OK", ["Content-Type: text/html", "Set-Cookie: plain=1; Path=/", "Set-Cookie: lax=1; Path=/; SameSite=Lax", "Set-Cookie: strict=1; Path=/; SameSite=Strict"], Data(html.utf8))
             }
             let cookie = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("cookie:") }.map(String.init) ?? "no cookie"
             return ("200 OK", ["Content-Type: text/plain"], Data(cookie.utf8))
@@ -516,7 +518,16 @@ final class ExtensionPageTabTests: XCTestCase {
         let context = try XCTUnwrap(registry.context(for: id))
         _ = await registry.backgrounds.load(id)
         let site = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/set")))
-        _ = await pollUntil { window.tabManager.engineTab(for: site.id)?.currentTitle == "set" }
+        var fromSite: String?
+        let fetched = await pollUntil {
+            fromSite = window.tabManager.tab(for: site.id)?.title
+            return fromSite?.hasPrefix("Cookie: ") == true || fromSite == "no cookie"
+        }
+        XCTAssertTrue(fetched, "the site fetches: \(fromSite ?? "nil")")
+        // The site's tab runs on Stitch, whose cookies reach WebKit's store, which the extension's pages and worker use.
+        let store = WKWebsiteDataStore(forIdentifier: registry.profileId).httpCookieStore
+        let mirrored = await pollUntil { Set(["plain", "lax", "strict"]).isSubset(of: Set(await store.allCookies().map(\.name))) }
+        XCTAssertTrue(mirrored, "the site's cookies reach WebKit's store")
         let pageTab = try XCTUnwrap(window.createTabStateFirst(url: context.baseURL.appendingPathComponent("page.html")))
         _ = await pollUntil { window.tabManager.engineTab(for: pageTab.id)?.currentTitle == "page" }
         let page = try XCTUnwrap(window.tabManager.engineTab(for: pageTab.id)?.view as? WKWebView)
@@ -533,8 +544,6 @@ final class ExtensionPageTabTests: XCTestCase {
               xhr.send();
             })
             """, arguments: ["url": echo], in: nil, contentWorld: .page)
-        let siteTab = try XCTUnwrap(window.tabManager.engineTab(for: site.id)?.view as? WKWebView)
-        let fromSite = try await siteTab.callAsyncJavaScript("return await fetch('/echo', { cache: 'no-store' }).then((r) => r.text())", arguments: [:], in: nil, contentWorld: .page)
         let cookies = { (echoed: Any?) in Set(((echoed as? String) ?? "").replacingOccurrences(of: "Cookie: ", with: "").components(separatedBy: "; ")) }
         XCTAssertEqual(cookies(fromSite), ["lax=1", "plain=1", "strict=1"])
         XCTAssertEqual(cookies(fromPage), ["lax=1", "plain=1", "strict=1"], "an extension page's fetch")
@@ -725,29 +734,6 @@ final class ExtensionPageTabTests: XCTestCase {
         let background = context.value(forKey: "_backgroundWebView") as? WKWebView
         XCTAssertNotEqual(page?.value(forKey: "_webProcessIdentifier") as? Int, background?.value(forKey: "_webProcessIdentifier") as? Int)
         XCTAssertEqual(context.action(for: nil)?.label, "heard", "the page gets the worker's message on the port it opened back")
-    }
-
-    /// Chrome runs nothing more of a content script once its tab closes: no callback of a message it sent, and so no
-    /// unchecked lastError, though WebKit fails the messages it still sends meanwhile (Immersive Translate).
-    func testAContentScriptOfAClosedTabReportsNothing() async throws {
-        let server = try await TinyHTTPServer(index: "<title>Page</title>")
-        let (window, registry, id) = try await loadClosingExtension([
-            "manifest.json": #"{"manifest_version": 3, "name": "Messaging", "version": "1.0", "host_permissions": ["http://127.0.0.1/*"], "action": {"default_title": "waiting"}, "background": {"service_worker": "worker.js"}, "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["content.js"]}]}"#,
-            "worker.js": "chrome.runtime.onMessage.addListener((message, sender, sendResponse) => { chrome.action.setTitle({ title: 'heard' }); sendResponse(1); });",
-            "content.js": """
-                const send = () => chrome.runtime.sendMessage('ping', () => { if (chrome.runtime.lastError) return; setTimeout(send, 0); });
-                send();
-                """
-        ])
-        let context = try XCTUnwrap(registry.context(for: id))
-
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/")))
-        let heard = await pollUntil { context.action(for: nil)?.label == "heard" }
-        XCTAssertTrue(heard, "the content script messages the worker")
-        window.closeTabStateFirst(id: tab.id, undoable: false)
-
-        try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(context.errors.map(\.localizedDescription), [])
     }
 
     /// WebKit's own executeScript, under way on a tab that closes itself, ends without taking the app

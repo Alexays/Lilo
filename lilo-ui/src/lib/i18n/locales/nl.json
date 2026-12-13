@@ -153,7 +153,6 @@
 			"protection": "Bescherming",
 			"browsingData": "Browsegegevens",
 			"tools": "Ontwikkelaarstools",
-			"webEngine": "Webengine",
 			"permissions": "Bevoegdheden",
 			"zoom": "Zoom",
 			"hiddenElements": "Verborgen elementen",
@@ -463,11 +462,6 @@
 				"title": "Diagnostiek",
 				"description": "Opstartmetingen, levenscyclus van tabbladen en extensielogboeken.",
 				"keywords": "debug logboeken metingen prestaties"
-			},
-			"stitchWebTabs": {
-				"title": "Webpagina's weergeven met Stitch",
-				"description": "Voorvertoning. Tabbladen die je opent, en tabbladen die ontwaken, laden hun pagina's met Lilo's eigen engine in plaats van WebKit. Al geopende tabbladen houden de hunne.",
-				"keywords": "stitch webkit engine voorvertoning experimenteel weergave"
 			},
 			"developMenu": {
 				"title": "Toon het Ontwikkel-menu",
@@ -1653,9 +1647,6 @@
 		"defaultBrowserSetSuccess": "Lilo is nu je standaardbrowser.",
 		"defaultBrowserSetFailed": "Lilo is niet ingesteld als standaardbrowser. Je kunt dit wijzigen in Systeeminstellingen.",
 		"details": {
-			"engine": "Engine",
-			"stitchPreview": "Stitch (preview)",
-			"reloadInWebKit": "Opnieuw laden met WebKit",
 			"branch": "Branch",
 			"command": "Commando",
 			"lastCommand": "Laatste commando",
@@ -2665,8 +2656,6 @@
 		}
 	},
 	"siteDrawer": {
-		"alwaysWebKit": "Altijd WebKit gebruiken voor deze site",
-		"reloadInStitch": "Opnieuw laden met Stitch",
 		"firstByte": "Eerste byte",
 		"downloaded": "Gedownload",
 		"browser": "Browser",

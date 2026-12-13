@@ -324,7 +324,7 @@ final class TabBridgeHandlerTests: XCTestCase {
             "urls": [pages[3].absoluteString], "tabId": below.uuidString,
         ]))
         XCTAssertEqual(windowController.tabManager.activeTabId, below)
-        let loaded = await pollUntil { windowController.tabManager.engineTab(for: below)?.currentURL == pages[3] }
+        let loaded = await pollUntil { windowController.tabManager.stitchTabs.view(for: below)?.url == pages[3] }
         XCTAssertTrue(loaded)
         XCTAssertEqual(order(.unpinned).count, 4)
     }

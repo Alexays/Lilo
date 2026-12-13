@@ -99,20 +99,10 @@ final class TabGroupsBridgeHandler: GapHandler {
             return ungroupTabs(context: context, tabs: tabAdapters(call))
 
         case "tabs.discard":
-            guard let adapter = tabAdapters(call).first, adapter.engineTab != nil, let store = tabManager.browserStateStore,
-                  let spaceId = store.owningSpaceId(forTab: adapter.tabId) else {
-                return BridgeError("Cannot discard a tab that is not loaded")
-            }
-            // A window showing the tab's space hosts its engine, whichever window is active; a hidden space parks it in the store.
-            if store.liveHost(for: spaceId) != nil {
-                adapter.tabManager?.discardEngines([adapter.tabId])
-            } else {
-                store.discardParkedEngines([adapter.tabId], spaceId: spaceId) { engine in
-                    defer { engine.teardown() }
-                    return engine.interactionState
-                }
-            }
-            return adapter.engineTab == nil ? nil : BridgeError("Cannot discard a tab on screen")
+            let isLoaded = { (adapter: TabExtensionAdapter) in adapter.engineTab != nil || adapter.tabManager?.stitchTabs.view(for: adapter.tabId) != nil }
+            guard let adapter = tabAdapters(call).first, isLoaded(adapter) else { return BridgeError("Cannot discard a tab that is not loaded") }
+            adapter.tabManager?.discardEngines([adapter.tabId])
+            return isLoaded(adapter) ? BridgeError("Cannot discard a tab on screen") : nil
 
         default:
             return BridgeError("Unhandled tabGroups action \(call.action)")
@@ -301,7 +291,7 @@ final class TabGroupsBridgeHandler: GapHandler {
         let engine = adapter.engineTab
         return TabFacts(
             groupId: tab.groupId.map(groupId(forFolder:)) ?? Self.tabGroupIdNone,
-            discarded: engine == nil,
+            discarded: adapter.tabManager?.stitchTabs.view(for: adapter.tabId) == nil,
             frozen: engine?.isFrozen ?? false,
             lastAccessed: (tab.lastActiveAt ?? engine?.createdAt).map { $0.timeIntervalSince1970 * 1000 },
             favicon: tab.faviconURL

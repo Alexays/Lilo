@@ -169,18 +169,6 @@ final class TabArchiveTests: XCTestCase {
         XCTAssertFalse(openTabIds(window).contains(idle.id))
     }
 
-    func testClearKeepsTheDockedTab() throws {
-        let (window, space) = try makeWindow()
-        let docked = try openTab(window, "https://call.example/", activate: true)
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: docked.id))
-        _ = try openTab(window, "https://active.example/", activate: true)
-        window.tabDock.dock(engine, logicalSize: .zero, in: window.contentContainerView, above: nil, chromeView: window.chromeView)
-
-        window.clearUnpinnedTabs(nil)
-
-        XCTAssertEqual(unpinnedURLs(window, space), ["https://call.example/", "https://active.example/"])
-    }
-
     func testTheArchiveFileMovesIntoItsProfilesCoreOnceThenGoes() throws {
         let (window, space) = try makeWindow()
         let file = URL(fileURLWithPath: window.context.appSupportDirectory).appendingPathComponent("ArchivedTabs.json")

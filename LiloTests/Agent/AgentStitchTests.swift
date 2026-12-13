@@ -19,7 +19,6 @@ final class AgentStitchTests: AgentToolTestCase {
     override func setUp() async throws {
         try await super.setUp()
         XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
-        context.settingsStore?.set("stitchWebTabs", value: "true")
         let pageLoads = pageLoads
         server = try await TinyHTTPServer { request in
             if request.hasPrefix("GET / ") { pageLoads.withLock { $0 += 1 } }

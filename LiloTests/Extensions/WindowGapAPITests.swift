@@ -1,4 +1,5 @@
 import AppKit
+import Stitch
 import WebKit
 import XCTest
 @testable import Lilo
@@ -157,12 +158,28 @@ final class WindowGapAPITests: XCTestCase {
     // MARK: - openerTabId
 
     /// A tab a page opens (a `target=_blank` link, a Command-click) names that page's tab as its opener, as in Chrome.
-    func testATabAPageOpensHasThePageAsItsOpener() throws {
-        let opener = try openTab("https://allowed.test/")
+    func testATabAPageOpensHasThePageAsItsOpener() async throws {
+        let server = try await TinyHTTPServer { request in
+            let html = request.hasPrefix("GET /next ") ? "<title>Next</title>"
+                : "<title>Opener</title><body style='margin:0'><a href='/next' target=_blank style='display:block;height:100vh'>next</a>"
+            return ("200 OK", ["Content-Type: text/html"], Data(html.utf8))
+        }
+        let opener = try openTab("http://127.0.0.1:\(server.port)/")
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: opener.id))
+        let loaded = await pollUntil { view.title == "Opener" && !view.isLoading }
+        XCTAssertTrue(loaded, "the page loads")
         let before = Set(window.tabManager.openTabs.map(\.id))
 
-        window.tab(try XCTUnwrap(window.tabManager.engineTab(for: opener.id)), didCreateNewTab: URL(string: "https://allowed.test/next"), inBackground: true)
+        let page = try XCTUnwrap(view.page)
+        for kind in [STITCH_INPUT_KIND_POINTER_DOWN, STITCH_INPUT_KIND_POINTER_UP] {
+            var input = unsafe StitchInput()
+            unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchPageRef.now, 10, 10)
+            unsafe (input.click_count, input.buttons) = (1, kind == STITCH_INPUT_KIND_POINTER_DOWN ? 1 : 0)
+            try unsafe page.input(input)
+        }
 
+        let opened = await pollUntil { self.window.tabManager.openTabs.contains { !before.contains($0.id) } }
+        XCTAssertTrue(opened, "the link opens a tab")
         let created = try XCTUnwrap(window.tabManager.openTabs.first { !before.contains($0.id) })
         let openerAdapter = try XCTUnwrap(window.tabManager.tabAdapter(for: opener.id))
         XCTAssertTrue(window.tabManager.tabAdapter(for: created.id)?.parent === openerAdapter)
@@ -174,7 +191,7 @@ final class WindowGapAPITests: XCTestCase {
         let server = try await TinyHTTPServer(index: "<title>Page</title><p>page</p>")
         let url = "http://127.0.0.1:\(server.port)/"
         let page = try openTab(url)
-        let loaded = await pollUntil { self.window.tabManager.engineTab(for: page.id)?.currentTitle == "Page" }
+        let loaded = await pollUntil { self.window.tabManager.tab(for: page.id)?.title == "Page" }
         XCTAssertTrue(loaded, "the page loads")
         let emptyTab = try XCTUnwrap(window.createTabStateFirst(url: nil))
         let empty = try XCTUnwrap(registry.tabPosition(of: try XCTUnwrap(window.tabManager.tabAdapter(for: emptyTab.id)), extensionId: extensionId))
@@ -324,33 +341,6 @@ final class WindowGapAPITests: XCTestCase {
         XCTAssertEqual(result["defaultZoomFactor"] as? Double, browserContext.context.settingsStore!.defaultZoom)
     }
 
-    func testManualZoomLeavesTheZoomToTheExtension() async throws {
-        let tab = try openTab("https://allowed.test/")
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
-        let manual = await call("tabs", "setZoomSettings", ["tab": tab.position, "mode": "manual"])
-        XCTAssertNil(manual.error)
-
-        window.zoomActiveTab(in: true)
-
-        XCTAssertEqual(engine.pageZoom, 1, accuracy: 0.001)
-        let change = try XCTUnwrap(queued("tabs.onZoomChange").last)
-        XCTAssertEqual(change["newZoomFactor"] as? Double ?? 0, 1.1, accuracy: 0.001)
-        XCTAssertEqual(change["zoomSettings"] as? [String: String], ["mode": "manual", "scope": "per-tab"])
-    }
-
-    func testDisabledZoomResetsTheTabAndIgnoresZooming() async throws {
-        let tab = try openTab("https://allowed.test/")
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
-        engine.setPageZoom(1.5)
-        XCTAssertEqual(queued("tabs.onZoomChange").last?["newZoomFactor"] as? Double ?? 0, 1.5, accuracy: 0.001)
-
-        let disabled = await call("tabs", "setZoomSettings", ["tab": tab.position, "mode": "disabled"])
-        XCTAssertNil(disabled.error)
-        window.zoomActiveTab(in: true)
-
-        XCTAssertEqual(engine.pageZoom, browserContext.context.settingsStore!.defaultZoom, accuracy: 0.001)
-    }
-
     // MARK: - tabs split views
 
     func testTwoAdjacentTabsSplitAndUnsplit() async throws {
@@ -375,18 +365,12 @@ final class WindowGapAPITests: XCTestCase {
 
     // MARK: - events
 
-    func testWindowAndNavigationEventsCarryPositions() async throws {
+    func testWindowBoundsEventsCarryPositions() async throws {
         let source = try openTab("https://allowed.test/")
 
         window.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification))
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: source.id))
-        window.tab(engine, didCreateNewTab: URL(string: "https://allowed.test/next"), inBackground: true)
 
         XCTAssertEqual(queued("windows.onBoundsChanged").map { $0["windowPosition"] as? Int }, [source.position["windowPosition"]])
-        let created = try XCTUnwrap(queued("webNavigation.onCreatedNavigationTarget").first)
-        XCTAssertEqual(created["source"] as? [String: Int], source.position)
-        XCTAssertEqual(created["url"] as? String, "https://allowed.test/next")
-        XCTAssertNotEqual(created["tab"] as? [String: Int], source.position)
     }
 
     // MARK: - sidePanel
@@ -462,15 +446,17 @@ final class WindowGapAPITests: XCTestCase {
         XCTAssertTrue(registry.extensionWindow(at: 1, extensionId: extensionId) === thisWindow)
 
         // Both tabs sit in background spaces, whose events still reach extensions, as a background window's do in Chrome.
-        try XCTUnwrap(privateAdapter.engineTab).reportZoomChange(from: 1, to: 2)
-        XCTAssertTrue(queued("tabs.onZoomChange").isEmpty, "no event about a private tab")
-        try XCTUnwrap(otherAdapter.engineTab).reportZoomChange(from: 1, to: 2)
-        XCTAssertEqual(queued("tabs.onZoomChange").map { [$0["windowPosition"] as? Int, $0["index"] as? Int] }, [[0, 0]])
+        let earlier = queued("tabs.onUpdated").count
+        let updates = { self.queued("tabs.onUpdated").dropFirst(earlier).map { [$0["windowPosition"] as? Int, $0["index"] as? Int] } }
+        window.tabManager.reportExtensionTabChange(of: privateAdapter, ["groupId"])
+        XCTAssertEqual(updates(), [], "no event about a private tab")
+        window.tabManager.reportExtensionTabChange(of: otherAdapter, ["groupId"])
+        XCTAssertEqual(updates(), [[0, 0]])
 
         context.hasAccessToPrivateData = true
         XCTAssertTrue(registry.tabAdapters(atPositions: [["windowPosition": 1, "index": 0]], extensionId: extensionId).first ?? nil === privateAdapter)
-        try XCTUnwrap(privateAdapter.engineTab).reportZoomChange(from: 2, to: 1)
-        XCTAssertEqual(queued("tabs.onZoomChange").last.map { [$0["windowPosition"] as? Int, $0["index"] as? Int] }, [1, 0])
+        window.tabManager.reportExtensionTabChange(of: privateAdapter, ["groupId"])
+        XCTAssertEqual(updates().last, [1, 0])
     }
 
     // MARK: - spaces

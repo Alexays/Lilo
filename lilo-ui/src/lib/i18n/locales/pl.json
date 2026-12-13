@@ -153,7 +153,6 @@
 			"protection": "Ochrona",
 			"browsingData": "Dane przeglądania",
 			"tools": "Narzędzia deweloperskie",
-			"webEngine": "Silnik WWW",
 			"permissions": "Uprawnienia",
 			"zoom": "Powiększenie",
 			"hiddenElements": "Ukryte elementy",
@@ -463,11 +462,6 @@
 				"title": "Diagnostyka",
 				"description": "Pomiary uruchamiania, cykl życia kart i dzienniki rozszerzeń.",
 				"keywords": "debugowanie dzienniki pomiary wydajność"
-			},
-			"stitchWebTabs": {
-				"title": "Wyświetlaj strony za pomocą Stitch",
-				"description": "Podgląd. Otwierane karty i karty wybudzane ze snu wczytują strony własnym silnikiem Lilo zamiast WebKit. Już otwarte karty zachowują swój.",
-				"keywords": "stitch webkit silnik podgląd eksperymentalny renderowanie"
 			},
 			"developMenu": {
 				"title": "Pokazuj menu Programowanie",
@@ -1653,9 +1647,6 @@
 		"defaultBrowserSetSuccess": "Lilo jest teraz domyślną przeglądarką.",
 		"defaultBrowserSetFailed": "Nie ustawiono Lilo jako domyślnej przeglądarki. Możesz to zmienić w Ustawieniach systemowych.",
 		"details": {
-			"engine": "Silnik",
-			"stitchPreview": "Stitch (wersja zapoznawcza)",
-			"reloadInWebKit": "Załaduj ponownie w WebKit",
 			"branch": "Gałąź",
 			"command": "Polecenie",
 			"lastCommand": "Ostatnie polecenie",
@@ -2665,8 +2656,6 @@
 		}
 	},
 	"siteDrawer": {
-		"alwaysWebKit": "Zawsze używaj WebKit dla tej witryny",
-		"reloadInStitch": "Załaduj ponownie w Stitch",
 		"firstByte": "Pierwszy bajt",
 		"downloaded": "Pobrano",
 		"browser": "Przeglądarka",

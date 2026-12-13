@@ -151,8 +151,6 @@ final class SidePanelTests: XCTestCase {
 
         let surface = window.currentContentSurfaceColor.cssHexString
         XCTAssertEqual(panel.layer?.backgroundColor.flatMap(NSColor.init(cgColor:))?.cssHexString, surface, "the header band")
-        let tabPage = try XCTUnwrap(window.tabManager.activeEngineTab).wkWebView.underPageBackgroundColor
-        XCTAssertEqual(panel.engine.wkWebView.underPageBackgroundColor, tabPage, "under the page, as under the tab's")
     }
 
     /// The gap beside the panel is the frame's own band: the divider leaves it clear and takes
@@ -556,31 +554,6 @@ final class SidePanelTests: XCTestCase {
         XCTAssertEqual(window.sidePanel.webView?.title, "worker:ok", "the site's own policy, not the extension's, decides")
     }
 
-    func testASiteThePanelFramesKeepsItsOwnLocalStorage() async throws {
-        let server = try await TinyHTTPServer { request in
-            let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? ""
-            if path == "/store" { return ("200 OK", ["Content-Type: text/html"], Data("<script>localStorage.setItem('k','v'); document.title='stored'</script>".utf8)) }
-            return ("200 OK", ["Content-Type: text/html"], Data("<script>parent.postMessage('read:' + localStorage.getItem('k'), '*')</script>".utf8))
-        }
-        let dir = tempDir.appendingPathComponent("Store")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try #"{"manifest_version":3,"name":"Store","version":"1.0","permissions":["sidePanel"],"host_permissions":["<all_urls>"],"side_panel":{"default_path":"p.html"}}"#.write(to: dir.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
-        try "addEventListener('message', (e) => { document.title = e.data; });".write(to: dir.appendingPathComponent("p.js"), atomically: true, encoding: .utf8)
-        try #"<title>w</title><script src="p.js"></script><iframe src="http://127.0.0.1:\#(server.port)/read"></iframe>"#.write(to: dir.appendingPathComponent("p.html"), atomically: true, encoding: .utf8)
-        let before = Set(registry.loadedExtensions.map(\.id))
-        try await registry.load(from: dir)
-        let id = try XCTUnwrap(registry.loadedExtensions.map(\.id).first { !before.contains($0) })
-        let policy = registry.context(for: id)?.webViewConfiguration?.preferences.value(forKey: "storageBlockingPolicy") as? Int
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/store"))?.id)
-        _ = await pollUntil { self.window.tabManager.engineTab(for: tab)?.currentTitle == "stored" }
-        window.sidePanel.open(id, tabSpecific: false, in: nil)
-        let read = await pollUntil { self.window.sidePanel.webView?.title?.hasPrefix("read:") == true }
-        XCTAssertTrue(read)
-        XCTAssertEqual(window.sidePanel.webView?.title, "read:v", "what the site stored in its tab, as in Chrome")
-        let after = registry.context(for: id)?.webViewConfiguration?.preferences.value(forKey: "storageBlockingPolicy") as? Int
-        XCTAssertEqual(after, policy, "the extension's other pages keep WebKit's policy, and so their processes")
-    }
-
     /// A site that sets cookies at /set and /later and serves at /page a page that opens a WebSocket to /socket and fetches
     /// /sub, recording each request's cookies.
     private final class CookieSite: @unchecked Sendable {
@@ -645,10 +618,14 @@ final class SidePanelTests: XCTestCase {
         return try XCTUnwrap(registry.loadedExtensions.map(\.id).first { !before.contains($0) })
     }
 
-    private func visit(_ path: String, on site: CookieSite) async throws {
+    /// Loads `path` in a tab, then waits until WebKit's store, which the panel's frames use, holds the `cookies` it set.
+    private func visit(_ path: String, on site: CookieSite, setting cookies: Set<String>) async throws {
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "\(site.base)\(path)"))?.id)
-        let loaded = await pollUntil { self.window.tabManager.engineTab(for: tab)?.currentTitle == String(path.dropFirst()) }
+        let loaded = await pollUntil { self.window.tabManager.tab(for: tab)?.title == String(path.dropFirst()) }
         XCTAssertTrue(loaded)
+        let store = WKWebsiteDataStore(forIdentifier: registry.profileId).httpCookieStore
+        let mirrored = await pollUntil { cookies.isSubset(of: Set(await store.allCookies().map(\.name))) }
+        XCTAssertTrue(mirrored, "the tab's cookies reach WebKit's store")
     }
 
     func testASiteThePanelFramesGetsItsSameSiteCookiesWhenTheExtensionMayAccessIt() async throws {
@@ -663,7 +640,7 @@ final class SidePanelTests: XCTestCase {
         }
         let allowed = try await installFramer("Allowed", hostPermissions: #"["<all_urls>"]"#, framing: site)
         let denied = try await installFramer("Denied", hostPermissions: "[]", framing: site)
-        try await visit("/set", on: site)
+        try await visit("/set", on: site, setting: ["plain", "lax"])
         let partitioned = try XCTUnwrap(HTTPCookie(properties: [
             .name: "lax", .value: "elsewhere", .domain: "127.0.0.1", .path: "/", HTTPCookiePropertyKey("StoragePartition"): "http://other.test"
         ]))
@@ -679,7 +656,7 @@ final class SidePanelTests: XCTestCase {
         XCTAssertTrue(socket)
         XCTAssertEqual(site.cookies("/socket"), "lax=1; plain=1", "its WebSocket too")
 
-        try await visit("/later", on: site)
+        try await visit("/later", on: site, setting: ["later"])
         let second = await frame(in: allowed)
         XCTAssertEqual(second, ["later=1; lax=1; plain=1", "later=1; lax=1; plain=1"], "a cookie set since reaches the next load")
 
@@ -695,10 +672,15 @@ final class SidePanelTests: XCTestCase {
         store.proxyConfigurations = [try XCTUnwrap(site.proxyConfiguration)]
         defer { store.proxyConfigurations = [] }
         let extensionId = try await installFramer("Tracked", hostPermissions: #"["<all_urls>"]"#, framing: site)
-        try await visit("/set", on: site)
-        // What Cloudflare leaves after challenging the frame as a third party: its cookie again, partitioned under the extension.
-        for (name, value, domain, partition) in [("plain", "stale", "framed.test", extensionId), ("clearance", "real", ".framed.test", nil), ("clearance", "stale", ".framed.test", extensionId)] {
-            var properties: [HTTPCookiePropertyKey: Any] = [.name: name, .value: value, .domain: domain, .path: "/", .sameSitePolicy: "none"]
+        // What a visit to /set leaves, then what Cloudflare leaves after challenging the frame as a third party: its
+        // cookie again, partitioned under the extension. Only WebKit reaches framed.test, through its proxy.
+        let cookies: [(String, String, String, String?, String)] = [
+            ("plain", "1", "framed.test", nil, "none"), ("lax", "1", "framed.test", nil, "lax"),
+            ("plain", "stale", "framed.test", extensionId, "none"), ("clearance", "real", ".framed.test", nil, "none"),
+            ("clearance", "stale", ".framed.test", extensionId, "none")
+        ]
+        for (name, value, domain, partition, sameSite) in cookies {
+            var properties: [HTTPCookiePropertyKey: Any] = [.name: name, .value: value, .domain: domain, .path: "/", .sameSitePolicy: sameSite]
             if let partition { properties[HTTPCookiePropertyKey("StoragePartition")] = "chrome-extension://\(partition)" }
             await store.httpCookieStore.setCookie(try XCTUnwrap(HTTPCookie(properties: properties)))
         }
@@ -751,7 +733,7 @@ final class SidePanelTests: XCTestCase {
     func testAnOffscreenDocumentsFrameGetsItsSiteCookies() async throws {
         let site = try await CookieSite()
         let extensionId = try await installFramer("Offscreen", hostPermissions: #"["<all_urls>"]"#, framing: site)
-        try await visit("/set", on: site)
+        try await visit("/set", on: site, setting: ["plain", "lax"])
 
         _ = await router.route(namespace: "offscreen", method: "createDocument", params: ["url": "framer.html"], extensionId: extensionId, fromWorker: true, registry: registry)
         let framed = await pollUntil { site.cookies("/sub") != nil }

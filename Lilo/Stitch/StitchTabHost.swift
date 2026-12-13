@@ -2,9 +2,8 @@ import AppKit
 import OSLog
 import Stitch
 
-/// The views of web tabs that run on Stitch, keyed by tab id, app-wide like the tabs they serve. Whether a tab runs on
-/// Stitch is decided when its page is made: the setting then, read again for each tab that wakes. It gives each
-/// session the user's settings when the session is made and when they change.
+/// The views of web tabs, keyed by tab id, app-wide like the tabs they serve. It gives each session the user's settings
+/// when the session is made and when they change.
 @MainActor
 final class StitchTabHost {
     private(set) var views: [UUID: StitchTabView] = [:]
@@ -13,57 +12,17 @@ final class StitchTabHost {
     weak var settingsStore: SettingsStore?
     /// The app's data folder: a persistent profile's Stitch cache lives in its folder there.
     var appSupportDirectory = ""
-    /// Tabs the user moved back to WebKit, for as long as Lilo runs.
-    private var webKitTabIds: Set<UUID> = []
     /// The leaf certificates the user went past an error for, by host, for as long as Lilo runs.
     private var certificateExceptions: [String: (error: Int32, leaf: [UInt8])] = [:]
-    /// The persistent profiles prepared this run, and the WebKit loads of each held until WebKit has its session cookies.
+    /// The persistent profiles prepared this run.
     private var preparedProfiles: Set<String> = []
-    private var heldWebKitLoads: [String: [() -> Void]] = [:]
     static let logger = Logger(liloCategory: "stitch-tab")
-
-    /// The settings key of the sites whose tabs always run on WebKit.
-    static let webKitSitesKey = "stitchWebKitSites"
-
-    /// Whether a web tab made now runs on Stitch.
-    var isEnabled: Bool { settingsStore?.stitchWebTabs == true && StitchSessionRef.isAvailable }
 
     func view(for id: UUID) -> StitchTabView? { views[id] }
 
     /// Takes every tab but `id` back from the interface `chrome` shows them in.
     func unembed(from chrome: ChromeView, except id: UUID?) {
         for view in views.values where view.id != id && view.embedder === chrome { view.unembed(from: chrome, as: "page") }
-    }
-
-    /// Whether a page made now for the tab runs on Stitch.
-    func runsOnStitch(_ id: UUID) -> Bool { views[id] != nil || (isEnabled && !webKitTabIds.contains(id)) }
-
-    /// The sites the user keeps on WebKit, hosts as "example.com".
-    var webKitSites: Set<String> {
-        guard let json = settingsStore?.get(Self.webKitSitesKey), let data = json.data(using: .utf8),
-              let sites = try? JSONDecoder().decode([String].self, from: data) else { return [] }
-        return Set(sites)
-    }
-
-    /// Whether a page of `url` loads on WebKit by the user's choice for its site or a parent domain.
-    func prefersWebKit(_ url: URL?) -> Bool {
-        guard var host = url?.host?.lowercased() else { return false }
-        let sites = webKitSites
-        guard !sites.isEmpty else { return false }
-        while true {
-            if sites.contains(host) { return true }
-            guard let dot = host.firstIndex(of: ".") else { return false }
-            host = String(host[host.index(after: dot)...])
-        }
-    }
-
-    /// Keeps the site of `url` on WebKit from now on, or lets it run on Stitch again.
-    func setPrefersWebKit(_ prefers: Bool, for url: URL) {
-        guard let host = url.host?.lowercased() else { return }
-        var sites = webKitSites
-        if prefers { sites.insert(host) } else { sites = sites.filter { $0 != host && !host.hasSuffix("." + $0) } }
-        let json = (try? JSONEncoder().encode(sites.sorted())).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-        settingsStore?.set(Self.webKitSitesKey, value: sites.isEmpty ? "" : json)
     }
 
     /// The tab's Stitch view in the session of `dataStore`, made empty if it has none; nil when Stitch cannot run. A new
@@ -100,57 +59,13 @@ final class StitchTabHost {
             cookies: dataStore.backingStore.httpCookieStore)
     }
 
-    /// Prepares a persistent profile's Stitch once per run, off the main thread: the engine when Stitch tabs are on or
-    /// Stitch keeps cookies for the profile, else nothing. With cookies and session cookies restored, it opens the
-    /// profile's session for its cookies alone, with no page and no helper, and holds the profile's WebKit loads until
-    /// WebKit has the session cookies Stitch restored: a run whose tabs are all on WebKit gets them too.
+    /// Starts a persistent profile's engine once per run, off the main thread, ahead of its first page.
     func prepareSession(of dataStore: WKEngineDataStore) {
         let id = dataStore.identifier
-        guard id.hasPrefix("persistent:"), !appSupportDirectory.isEmpty, preparedProfiles.insert(id).inserted else { return }
-        // The file Stitch keeps the profile's cookies in: none, or an empty one, has nothing to restore.
-        let cookies = URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
-            .appendingPathComponent(String(id.dropFirst("persistent:".count))).appendingPathComponent("Stitch/cookies")
-        let restores = settingsStore?.emptyWindowOnLaunch != true
-            && ((try? cookies.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0
-        guard StitchSessionRef.isAvailable, restores || isEnabled, !StitchSessionRef.live.contains(where: { $0.identifier == id })
-        else { return }
-        if restores { heldWebKitLoads[id] = [] }
+        guard id.hasPrefix("persistent:"), !appSupportDirectory.isEmpty, StitchSessionRef.isAvailable, preparedProfiles.insert(id).inserted,
+              !StitchSessionRef.live.contains(where: { $0.identifier == id }) else { return }
         StartupMetrics.markOnce("stitchPrepareStart")
-        Task { [weak self] in
-            await Task.detached(priority: .userInitiated) { _ = (StitchSessionRef.engine, StitchSessionRef.cookieKey) }.value
-            guard let self, restores else { return }
-            guard let opened = try? session(of: dataStore) else { return releaseWebKitLoads(of: id) }
-            StartupMetrics.markOnce("stitchCookieSessionStart")
-            opened.whenWebKitHasCookies { [weak self] in self?.releaseWebKitLoads(of: id) }
-        }
-    }
-
-    /// Runs `load`, a WebKit page's request, once WebKit holds the session cookies the profile's Stitch session
-    /// restored: at once for a profile with none.
-    func whenWebKitHasStitchCookies(of dataStore: WKEngineDataStore, _ load: @escaping () -> Void) {
-        let id = dataStore.identifier
-        prepareSession(of: dataStore)
-        if heldWebKitLoads[id] != nil {
-            heldWebKitLoads[id]?.append(load)
-            return
-        }
-        guard let session = StitchSessionRef.live.first(where: { $0.identifier == id }) else { return load() }
-        session.whenWebKitHasCookies(load)
-    }
-
-    private func releaseWebKitLoads(of id: String) {
-        heldWebKitLoads.removeValue(forKey: id)?.forEach { $0() }
-    }
-
-    /// The tab goes back to WebKit: its Stitch page ends, and its next page is WebKit's.
-    func moveToWebKit(_ id: UUID) {
-        webKitTabIds.insert(id)
-        forget(id)
-    }
-
-    /// The tab may run on Stitch again: its next page is Stitch's.
-    func moveToStitch(_ id: UUID) {
-        webKitTabIds.remove(id)
+        Task.detached(priority: .userInitiated) { _ = (StitchSessionRef.engine, StitchSessionRef.cookieKey) }
     }
 
     func forget(_ id: UUID) {

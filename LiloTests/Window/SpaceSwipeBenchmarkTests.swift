@@ -40,7 +40,6 @@ final class SpaceSwipeBenchmarkTests: XCTestCase {
     func testSwipeFrames() async throws {
         executionTimeAllowance = 600
         let context = browserContext.context
-        context.settingsStore?.set("stitchWebTabs", value: "true")
         context.settingsStore?.didPromptDefaultBrowser = true
         let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
         let spaces = try (0..<2).map { try XCTUnwrap(context.spaceManager).createSpace(name: "S\($0)", profileId: profileId) }

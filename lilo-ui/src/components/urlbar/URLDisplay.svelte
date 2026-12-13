@@ -257,10 +257,8 @@
     untrack(closeDetails);
   });
 
-  // With Stitch on, the Site drawer's engine card reads the page's memory and CPU once instead.
-  const showsEngine = $derived(
-    activeKind === "web" && (getActiveTab()?.isOnStitch || getSetting("stitchWebTabs", "false") === "true"),
-  );
+  // On Stitch, the Site drawer's load card reads the page's memory and CPU once instead.
+  const showsEngine = $derived(activeKind === "web" && (getActiveTab()?.isOnStitch ?? false));
 
   $effect(() => {
     if ((!detailsOpen && !isSiteDrawerOpen()) || showsEngine) return;

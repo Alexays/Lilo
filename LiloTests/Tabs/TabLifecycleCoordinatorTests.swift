@@ -716,15 +716,13 @@ final class TabLifecycleCoordinatorTests: XCTestCase {
         let windowAdapter = WindowExtensionAdapter(nsWindow: NSWindow())
         manager.windowAdapter = windowAdapter
         let tab = manager.prepareTabRuntime()
-        manager.attachPreparedTabRuntime(for: tab)
-        manager.restoreVisibleRuntime([tab], engines: [tab.id: manager.engineTab(for: tab.id)!], activeTabId: tab.id)
+        manager.restoreVisibleRuntime([tab], activeTabId: tab.id, activateRestoredTab: false)
 
         let adapter = manager.tabAdapter(for: tab.id)
+        XCTAssertNotNil(adapter)
         let snapshot = manager.parkCurrentSpaceRuntimeForSwitch()
 
-        XCTAssertNotNil(snapshot.engines[tab.id])
         XCTAssertTrue(snapshot.tabAdapters[tab.id] === adapter)
-        XCTAssertNil(manager.engineTab(for: tab.id))
         XCTAssertNil(manager.tabAdapter(for: tab.id))
         XCTAssertTrue(windowAdapter.extensionTabs.contains { $0 as AnyObject === adapter })
     }

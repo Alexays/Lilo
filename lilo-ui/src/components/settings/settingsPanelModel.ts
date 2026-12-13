@@ -83,7 +83,6 @@ export type SettingId =
   | "peekPinnedTabLinks"
   | "tabGlance"
   | "meetingCard"
-  | "stitchWebTabs"
   | "developMenu"
   | "contentBlocker"
   | "blockerTrackers"
@@ -176,7 +175,6 @@ export const SETTING_TOGGLES: Partial<Record<SettingId, { key: string; fallback:
   agentControl: { key: "agentControlEnabled", fallback: false },
   agentAskBeforeActions: { key: "agentAskBeforeActions", fallback: true },
   agentActionLog: { key: "agentActionLog", fallback: true },
-  stitchWebTabs: { key: "stitchWebTabs", fallback: false },
   agentBackgroundHost: { key: "agentBackgroundHost", fallback: false },
   developMenu: { key: "showDevelopMenu", fallback: true },
 };
@@ -269,7 +267,6 @@ export const SETTINGS: SettingModel[] = [
   { id: "designSystem", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "loadUnpacked", section: "advanced", groupKey: "settings.groups.tools" },
   { id: "replayOnboarding", section: "advanced", groupKey: "settings.groups.tools" },
-  { id: "stitchWebTabs", section: "advanced", groupKey: "settings.groups.webEngine" },
 ];
 
 export function settingTitleKey(id: SettingId): string {

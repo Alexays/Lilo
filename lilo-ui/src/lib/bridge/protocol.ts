@@ -758,9 +758,6 @@ export interface BridgeCommandPayloadMap {
 	reload: EmptyPayload;
 	showCachedCopy: EmptyPayload;
 	reportUnresponsivePage: EmptyPayload;
-	reloadInWebKit: { always: boolean };
-	reloadInStitch: EmptyPayload;
-	setAlwaysWebKit: { always: boolean };
 	getPageMetrics: EmptyPayload;
 	stopLoading: EmptyPayload;
 	zoomIn: EmptyPayload;

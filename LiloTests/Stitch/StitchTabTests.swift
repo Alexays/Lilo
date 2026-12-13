@@ -116,10 +116,9 @@ final class StitchTabTests: XCTestCase {
 
     private func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(server.port)\(path)")! }
 
-    private func makeWindow(stitch: Bool) throws -> MainWindowController {
+    private func makeWindow() throws -> MainWindowController {
         XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
         let context = browserContext.context
-        if stitch { context.settingsStore?.set("stitchWebTabs", value: "true") }
         let profileId = try context.profileManager!.createProfile(name: "P").id
         let space = try context.spaceManager!.createSpace(name: "S", profileId: profileId, isPrivate: false)
         let window = makeTestWindow(context, showing: space.id)
@@ -168,7 +167,7 @@ final class StitchTabTests: XCTestCase {
     /// history goes. AppKit reads "Swipe between pages" once per process, so the test follows the Mac's setting.
     func testATrackpadSwipeTheTabsPageLeavesGoesBackAndForward() async throws {
         try XCTSkipUnless(NSEvent.isSwipeTrackingFromScrollEventsEnabled, "Swipe between pages is off on this Mac")
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         let title = { window.tabManager.tab(for: tab.id)?.title }
@@ -201,26 +200,8 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, false)
     }
 
-    func testTheSettingOffKeepsNewTabsOnWebKit() async throws {
-        let window = try makeWindow(stitch: false)
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
-        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id))
-        XCTAssertNotNil(window.tabManager.engineTab(for: tab.id))
-    }
-
-    /// A tab an extension's WebKit side opens stays where that side can message and script it, page after page.
-    func testATabOpenedOnWebKitStaysThereWithStitchTabsOn() async throws {
-        let window = try makeWindow(stitch: true)
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/"), onWebKit: true))
-        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id))
-        XCTAssertNotNil(window.tabManager.engineTab(for: tab.id))
-        window.tabManager.load(url("/b"), inTab: tab.id)
-        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id), "its next page stays on WebKit")
-        XCTAssertFalse(window.tabManager.stitchTabs.runsOnStitch(tab.id))
-    }
-
     func testAStitchTabLoadsNavigatesOpensPopupsAsTabsAndCloses() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         XCTAssertNil(window.tabManager.engineTab(for: tab.id), "no WebKit page for a Stitch tab")
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
@@ -273,7 +254,7 @@ final class StitchTabTests: XCTestCase {
     func testABuiltProfileLogsNoError() async throws {
         let log = try LogStream(category: "stitch")
         _ = try await log.mark()
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" }
         XCTAssertTrue(loaded)
@@ -283,7 +264,7 @@ final class StitchTabTests: XCTestCase {
 
     /// A traversal that loads its page again logs why the back/forward cache did not keep it, and never the page's URL.
     func testATraversalNotRestoredFromTheBackForwardCacheLogsWhy() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/uncached")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Uncached" && window.tabManager.tab(for: tab.id)?.isLoading == false }
@@ -303,7 +284,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAPerformanceRecordingFollowsTheStitchPagesHelper() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         let started = await pollUntil { view.page?.helperPid ?? 0 > 0 }
@@ -314,7 +295,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAStitchTabShowsItsPagesIconFromTheSharedFaviconStore() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         for path in ["/icon", "/scripted-icon", "/"] {
             let tab = try XCTUnwrap(window.createTabStateFirst(url: url(path)))
             XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id))
@@ -329,7 +310,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAStitchTabsDialogsCoverItsPageAndAnswerItsScript() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/dialogs")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         for (message, typed) in [("a", nil), ("b", nil), ("c", "typed")] as [(String, String?)] {
@@ -350,7 +331,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAStitchTabAsksPermissionsWithLilosPromptAndKeepsTheSitesAnswer() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let origin = "http://127.0.0.1:\(server.port)"
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/notify")))
         var asked = await pollUntil { window.pendingPermissionRequests.contains { $0.tabId == tab.id } }
@@ -382,7 +363,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAStitchPageSharesAnotherStitchTabFromLilosTabPicker() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let shared = try XCTUnwrap(window.createTabStateFirst(url: url("/pulse")))
         let call = try XCTUnwrap(window.createTabStateFirst(url: url("/popup")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: call.id))
@@ -405,7 +386,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testClosingAStitchTabRunsItsBeforeunloadThenCloses() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/leave")))
         let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Leave" && window.tabManager.tab(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
@@ -417,7 +398,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAStitchPagesPrintAsksForItsTabsPrintPanel() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/print")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         XCTAssertNotNil(view.onPrint, "the window prints the page")
@@ -428,7 +409,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testTheFindBarCountsAndStepsThroughAStitchTabsMatches() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         var results: [[String: Any]] = []
         window.bridgeRouter.javaScriptSink = { message, _ in
             if message["event"] as? String == "findInPageResult" { results.append(message) }
@@ -454,7 +435,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAnInputMethodComposesInlineThenCommitsInTheFocusedField() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/compose")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Compose" && window.tabManager.tab(for: tab.id)?.isLoading == false }
@@ -479,7 +460,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAStitchTabSignsInThroughTheLoginSheet() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/auth")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         let asked = await pollUntil { view.modalDialogs.first.map { self.texts(in: $0).contains("Authentication Required") } == true }
@@ -496,7 +477,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testASecondaryPressOnALinkAsksForItsContextMenu() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
@@ -520,7 +501,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testDevToolsOpenTheTabsInspectorSessionWithTheirWindowAndCloseItWithIt() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
@@ -570,7 +551,7 @@ final class StitchTabTests: XCTestCase {
             cache.storeCachedResponse(CachedURLResponse(response: response, data: Data(list.utf8)), for: URLRequest(url: source))
         }
         defer { cache.removeAllCachedResponses() }
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/ads")))
         let session = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id)).session
         XCTAssertEqual(session.filtersHash, "", "the lists are read off the main thread, the page waiting for them")
@@ -592,7 +573,7 @@ final class StitchTabTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let manager = browserContext.context.downloadManager
         manager.downloadsFolderProvider = { folder }
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let store = try XCTUnwrap(window.downloadStore)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/download")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
@@ -609,7 +590,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testATypedURLNavigatesTheTabsPageInsteadOfCreatingANewOne() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
@@ -627,7 +608,7 @@ final class StitchTabTests: XCTestCase {
     /// The site drawer's engine card gets a Stitch tab's request, response, DOM ready and load times, and its helper's memory
     /// and CPU time.
     func testTheSiteDrawerGetsAStitchTabsLoadTimesMemoryAndCPU() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         var metrics: [String: Any]?
         window.bridgeRouter.javaScriptSink = { message, _ in
             if message["event"] as? String == "pageMetricsLoaded" { metrics = message }
@@ -758,7 +739,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAFailedLoadShowsTheErrorPageWithTheNetworkError() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         // A port a server listened on, and nothing since.
         var closed: TinyHTTPServer? = try await TinyHTTPServer(index: "")
         let address = "http://127.0.0.1:\(try XCTUnwrap(closed).port)/"
@@ -770,50 +751,12 @@ final class StitchTabTests: XCTestCase {
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.navigationErrorURL, address)
     }
 
-    func testReloadInWebKitMovesTheTabAndAlwaysKeepsItsSiteThere() async throws {
-        let window = try makeWindow(stitch: true)
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.isOnStitch == true && window.tabManager.tab(for: tab.id)?.isLoading == false }
-        XCTAssertTrue(loaded)
-
-        window.reloadActiveTabInWebKit(always: true)
-        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id))
-        XCTAssertNotNil(window.tabManager.engineTab(for: tab.id), "the page loads on WebKit")
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.isOnStitch, false)
-
-        let other = try XCTUnwrap(window.createTabStateFirst(url: url("/b")))
-        XCTAssertNil(window.tabManager.stitchTabs.view(for: other.id), "the site stays on WebKit")
-        XCTAssertNotNil(window.tabManager.engineTab(for: other.id))
-    }
-
-    func testReloadInStitchMovesAWebKitTabBackUnlessItsSiteStaysOnWebKit() async throws {
-        let window = try makeWindow(stitch: true)
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.isOnStitch == true && window.tabManager.tab(for: tab.id)?.isLoading == false }
-        XCTAssertTrue(loaded)
-        window.reloadActiveTabInWebKit(always: false)
-        XCTAssertNotNil(window.tabManager.engineTab(for: tab.id))
-
-        window.tabManager.reloadActiveTabInStitch()
-        XCTAssertNil(window.tabManager.engineTab(for: tab.id), "the WebKit engine goes")
-        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
-        XCTAssertEqual(view.url, url("/"))
-        let back = await pollUntil { window.tabManager.tab(for: tab.id)?.isOnStitch == true }
-        XCTAssertTrue(back)
-
-        window.reloadActiveTabInWebKit(always: true)
-        window.tabManager.reloadActiveTabInStitch()
-        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id), "a site kept on WebKit stays there")
-        XCTAssertNotNil(window.tabManager.engineTab(for: tab.id))
-    }
-
     /// With the interface loaded, the active Stitch tab shows in its page element: the tab is attached to a view over the
     /// content area, rounded as the frame around it, and a click there reaches the tab through the chrome.
     /// A window on screen showing `spaceId`, whose interface embeds its active Stitch tab, with `script` run after its
     /// bootstrap.
     private func makeInterfaceWindow(showing spaceId: UUID, script: String = "") async throws -> MainWindowController {
         let context = browserContext.context
-        context.settingsStore?.set("stitchWebTabs", value: "true")
         context.settingsStore?.didPromptDefaultBrowser = true
         let controller = MainWindowController(context: context)
         let window = try XCTUnwrap(controller.window)
@@ -1068,7 +1011,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAStitchSessionStartsWithWebKitsCookies() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let store = try XCTUnwrap(window.tabManager.dataStore).backingStore.httpCookieStore
         let host = try XCTUnwrap(url("/").host)
         let later = Date().addingTimeInterval(3600)
@@ -1116,7 +1059,7 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAnInstalledExtensionRunsInStitchTabsAndLeavesWithItsUninstall() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
         let folder = try makeExtension()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1137,13 +1080,14 @@ final class StitchTabTests: XCTestCase {
         window.tabManager.reloadActiveTab()
         ran = await pollUntil { self.requests.withLock { $0.contains("/tracker.png") } }
         XCTAssertTrue(ran, "an uninstalled extension blocks nothing in the pages loaded after")
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.title, "Plain", "nor runs its content script")
+        let plain = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Plain" }
+        XCTAssertTrue(plain, "nor runs its content script")
     }
 
     /// The extension calls a Stitch tab leaves to Lilo: tabs and windows through Lilo's commands, the action badge and the
     /// context menu items its background sets, and the clicks on them as its events.
     func testAStitchTabsExtensionDrivesLilosTabsToolbarAndContextMenu() async throws {
-        let window = try makeWindow(stitch: true)
+        let window = try makeWindow()
         let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
         let folder = try makeExtension([
             "manifest.json": """
@@ -1363,72 +1307,6 @@ final class StitchTabTests: XCTestCase {
         let same = await pollUntil { await self.webKitCookies(dataStore) == expected }
         let inWebKit = await webKitCookies(dataStore)
         XCTAssertTrue(same, "WebKit gets Stitch's restored session cookie back, got \(inWebKit)")
-    }
-
-    func testAWebKitListSitesFirstLoadAfterARelaunchSendsTheSessionCookiesStitchRestored() async throws {
-        let context = browserContext.context
-        let settings = try XCTUnwrap(context.settingsStore)
-        settings.set("stitchWebTabs", value: "true")
-        settings.set("emptyWindowOnLaunch", value: "false")
-        // No window before the relaunch: this run's first WebKit load is the relaunched one.
-        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
-        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId, isPrivate: false)
-        let dataStore = try XCTUnwrap(context.profileManager?.dataStore(for: profileId))
-        defer { StitchSessionRef.end(dataStore.identifier) }
-        let tabs = try stitchTabs(in: URL(fileURLWithPath: context.appSupportDirectory))
-        let id = UUID()
-        do {
-            let view = try XCTUnwrap(tabs.ensureView(for: id, dataStore: dataStore))
-            view.load(url("/session-cookie"))
-            let mirrored = await pollUntil { await self.webKitCookies(dataStore).contains("session=1") }
-            XCTAssertTrue(mirrored, "WebKit has Stitch's session cookie")
-            view.close()
-        }
-        tabs.forget(id)
-        await quit(dataStore)
-
-        // A quit's process ends once Stitch has written its cookies, which the engine does on its own thread.
-        let file = URL(fileURLWithPath: context.appSupportDirectory).appendingPathComponent("Profiles")
-            .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch/cookies")
-        let written = await pollUntil { ((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 }
-        XCTAssertTrue(written, "Stitch writes the profile's cookies as its session ends")
-
-        // The relaunch restores the space, and its tab on a site the user keeps on WebKit.
-        tabs.setPrefersWebKit(true, for: url("/"))
-        let relaunched = MainWindowController(context: context)
-        relaunched.contentContainerView = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-        context.windows.add(relaunched)
-        try relaunched.restoreSpaceContext(space)
-        relaunched.setupBridgeLate()
-        let tab = try XCTUnwrap(relaunched.createTabStateFirst(url: url("/echo-cookie")))
-        XCTAssertNil(relaunched.tabManager.stitchTabs.view(for: tab.id), "the tab is on WebKit")
-        let title = { relaunched.tabManager.tab(for: tab.id)?.title ?? "" }
-        let loaded = await pollUntil { title().hasPrefix("cookies:") }
-        XCTAssertTrue(loaded, "the WebKit tab loads, got \(title())")
-        XCTAssertEqual(title(), "cookies: session=1", "its first load sends the session cookie Stitch restored")
-        let session = StitchSessionRef.live.first { $0.identifier == dataStore.identifier }
-        XCTAssertEqual(session?.isConfigured, false, "the session is opened for its cookies alone")
-    }
-
-    func testAWebKitTabOpensNoStitchSessionWhenStitchKeepsNoCookies() async throws {
-        try XCTUnwrap(browserContext.context.settingsStore).set("emptyWindowOnLaunch", value: "false")
-        // An empty cookie file has nothing to restore, as a missing one.
-        for empty in [false, true] {
-            let window = try makeWindow(stitch: false)
-            let dataStore = try XCTUnwrap(window.tabManager.dataStore)
-            defer { StitchSessionRef.end(dataStore.identifier) }
-            if empty {
-                let folder = URL(fileURLWithPath: browserContext.context.appSupportDirectory).appendingPathComponent("Profiles")
-                    .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch")
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                FileManager.default.createFile(atPath: folder.appendingPathComponent("cookies").path, contents: Data())
-            }
-            let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/echo-cookie?\(empty)")))
-            let title = { window.tabManager.tab(for: tab.id)?.title ?? "" }
-            let loaded = await pollUntil { title().hasPrefix("cookies \(empty):") }
-            XCTAssertTrue(loaded, "the WebKit tab loads, got \(title())")
-            XCTAssertFalse(StitchSessionRef.live.contains { $0.identifier == dataStore.identifier }, "no Stitch session opens")
-        }
     }
 
     func testAProfilesSessionOutlivesItsLastTabAndKeepsItsSessionCookies() async throws {

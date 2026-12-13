@@ -153,7 +153,6 @@
 			"protection": "保护",
 			"browsingData": "浏览数据",
 			"tools": "开发者工具",
-			"webEngine": "网页引擎",
 			"permissions": "权限",
 			"zoom": "缩放",
 			"hiddenElements": "已隐藏的元素",
@@ -463,11 +462,6 @@
 				"title": "诊断",
 				"description": "启动指标、标签页生命周期和扩展日志。",
 				"keywords": "调试 日志 指标 性能"
-			},
-			"stitchWebTabs": {
-				"title": "使用 Stitch 显示网页",
-				"description": "预览版。新打开的标签页以及唤醒的标签页会使用 Lilo 自己的引擎而非 WebKit 载入页面。已打开的标签页保持原引擎。",
-				"keywords": "stitch webkit 引擎 预览 实验 渲染"
 			},
 			"developMenu": {
 				"title": "显示“开发”菜单",
@@ -1653,9 +1647,6 @@
 		"defaultBrowserSetSuccess": "Lilo 现已设为默认浏览器。",
 		"defaultBrowserSetFailed": "未能将 Lilo 设为默认浏览器。你可以在“系统设置”中更改。",
 		"details": {
-			"engine": "引擎",
-			"stitchPreview": "Stitch（预览版）",
-			"reloadInWebKit": "使用 WebKit 重新载入",
 			"branch": "分支",
 			"command": "命令",
 			"lastCommand": "上一条命令",
@@ -2665,8 +2656,6 @@
 		}
 	},
 	"siteDrawer": {
-		"alwaysWebKit": "此网站始终使用 WebKit",
-		"reloadInStitch": "使用 Stitch 重新载入",
 		"firstByte": "首字节",
 		"downloaded": "下载完成",
 		"browser": "浏览器",

@@ -153,7 +153,6 @@
 			"protection": "보호",
 			"browsingData": "인터넷 사용 기록",
 			"tools": "개발자 도구",
-			"webEngine": "웹 엔진",
 			"permissions": "권한",
 			"zoom": "확대/축소",
 			"hiddenElements": "숨긴 요소",
@@ -463,11 +462,6 @@
 				"title": "진단",
 				"description": "시작 지표, 탭 수명 주기, 확장 프로그램 로그.",
 				"keywords": "디버그 로그 지표 성능"
-			},
-			"stitchWebTabs": {
-				"title": "Stitch로 웹 페이지 표시",
-				"description": "미리 보기. 새로 여는 탭과 다시 깨어나는 탭은 WebKit 대신 Lilo 자체 엔진으로 페이지를 불러옵니다. 이미 열린 탭은 기존 엔진을 유지합니다.",
-				"keywords": "stitch webkit 엔진 미리 보기 실험 렌더링"
 			},
 			"developMenu": {
 				"title": "개발자용 메뉴 보기",
@@ -1653,9 +1647,6 @@
 		"defaultBrowserSetSuccess": "이제 Lilo가 기본 브라우저입니다.",
 		"defaultBrowserSetFailed": "Lilo가 기본 브라우저로 설정되지 않았습니다. 시스템 설정에서 변경할 수 있습니다.",
 		"details": {
-			"engine": "엔진",
-			"stitchPreview": "Stitch (미리 보기)",
-			"reloadInWebKit": "WebKit으로 다시 로드",
 			"branch": "브랜치",
 			"command": "명령",
 			"lastCommand": "마지막 명령",
@@ -2665,8 +2656,6 @@
 		}
 	},
 	"siteDrawer": {
-		"alwaysWebKit": "이 사이트에서 항상 WebKit 사용",
-		"reloadInStitch": "Stitch로 다시 로드",
 		"firstByte": "첫 바이트",
 		"downloaded": "다운로드 완료",
 		"browser": "브라우저",

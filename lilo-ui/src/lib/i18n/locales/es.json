@@ -153,7 +153,6 @@
 			"protection": "Protección",
 			"browsingData": "Datos de navegación",
 			"tools": "Herramientas para desarrolladores",
-			"webEngine": "Motor web",
 			"permissions": "Permisos",
 			"zoom": "Zoom",
 			"hiddenElements": "Elementos ocultos",
@@ -463,11 +462,6 @@
 				"title": "Diagnóstico",
 				"description": "Métricas de inicio, ciclo de vida de pestañas y registros de extensiones.",
 				"keywords": "depuración registros métricas rendimiento"
-			},
-			"stitchWebTabs": {
-				"title": "Mostrar las páginas con Stitch",
-				"description": "Vista previa. Las pestañas que abras, y las que se reactiven, cargan sus páginas con el motor propio de Lilo en lugar de WebKit. Las pestañas ya abiertas conservan el suyo.",
-				"keywords": "stitch webkit motor vista previa experimental renderizado"
 			},
 			"developMenu": {
 				"title": "Mostrar el menú Desarrollo",
@@ -1653,9 +1647,6 @@
 		"defaultBrowserSetSuccess": "Lilo es ahora tu navegador por omisión.",
 		"defaultBrowserSetFailed": "No se ha establecido Lilo como navegador por omisión. Puedes cambiarlo en Ajustes del Sistema.",
 		"details": {
-			"engine": "Motor",
-			"stitchPreview": "Stitch (vista previa)",
-			"reloadInWebKit": "Volver a cargar con WebKit",
 			"branch": "Rama",
 			"command": "Comando",
 			"lastCommand": "Último comando",
@@ -2665,8 +2656,6 @@
 		}
 	},
 	"siteDrawer": {
-		"alwaysWebKit": "Usar siempre WebKit en este sitio",
-		"reloadInStitch": "Volver a cargar con Stitch",
 		"firstByte": "Primer byte",
 		"downloaded": "Descargado",
 		"browser": "Navegador",

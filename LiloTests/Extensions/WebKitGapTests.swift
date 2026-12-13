@@ -552,36 +552,6 @@ final class WebKitGapTests: XCTestCase {
         XCTAssertFalse(context.errors.isEmpty, "WebKit no longer reports a refused native connection as an extension error: ExtensionNativeMessaging can refuse unmarked ports again")
     }
 
-    func testTabsWithoutHostAccessReportEmptyURLAndTitle() async throws {
-        let server = try await TinyHTTPServer(index: "<title>Page</title><p>page</p>")
-        let browserContext = try await TemporaryBrowserContext()
-        defer { browserContext.tearDown() }
-        let (window, registry) = try browserContext.makeExtensionWindow()
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/")))
-        let loaded = await pollUntil { window.tabManager.engineTab(for: tab.id)?.currentTitle == "Page" }
-        XCTAssertTrue(loaded, "the page loads")
-
-        let folder = try writeExtension([
-            "manifest_version": 3, "name": "Tabs", "version": "1.0", "action": [String: Any](),
-            "background": ["service_worker": "background.js"]
-        ], files: ["background.js": """
-        const query = chrome.tabs.query.__liloUnwrapped ?? chrome.tabs.query;
-        query.call(chrome.tabs, {}).then((tabs) => chrome.action.setTitle({
-          title: tabs.length && tabs.every((tab) => tab.url === '' && tab.title === '') ? 'empty strings' : JSON.stringify(tabs.map((tab) => [tab.url, tab.title])),
-        }));
-        """])
-        try await registry.load(from: folder)
-        let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
-        let context = try XCTUnwrap(registry.context(for: id))
-        _ = await registry.backgrounds.load(id)
-        await pollUntil(timeout: 10) { context.action(for: nil)?.label != "Tabs" }
-
-        XCTAssertEqual(
-            context.action(for: nil)?.label, "empty strings",
-            "WebKit now leaves out a withheld tab url and title: drop the withholding from tabPatches, windowPatches and tabStandIns (augmentation/tabs.ts)"
-        )
-    }
-
     func testActionHasNoBadgeBackgroundColor() {
         XCTAssertTrue(WKWebExtension.Action.instancesRespond(to: NSSelectorFromString("badgeText")))
         XCTAssertFalse(
@@ -955,42 +925,6 @@ final class WebKitGapTests: XCTestCase {
         XCTAssertTrue(
             title?.contains("cannot be itself or another ancestor") == true,
             "WebKit now takes the current parent in menus.update (\(title ?? "nil")): drop the parentId retry of contextMenusPatches.update (chrome-leniency.ts)"
-        )
-    }
-
-    func testExecuteScriptInjectsIntoALoadingDocumentAtOnce() async throws {
-        // The page stays loading while its script is held back.
-        let server = try await TinyHTTPServer { request in
-            if request.hasPrefix("GET /slow ") {
-                Thread.sleep(forTimeInterval: 3)
-                return ("200 OK", ["Content-Type: text/javascript"], Data())
-            }
-            return ("200 OK", ["Content-Type: text/html"], Data(#"<p>start</p><script src="/slow"></script><p>end</p>"#.utf8))
-        }
-        let browserContext = try await TemporaryBrowserContext()
-        defer { browserContext.tearDown() }
-        let (window, registry) = try browserContext.makeExtensionWindow()
-        let folder = try writeExtension([
-            "manifest_version": 3, "name": "Inject", "version": "1.0", "action": [String: Any](), "permissions": ["scripting"],
-            "host_permissions": ["<all_urls>"], "background": ["service_worker": "background.js"],
-            "content_scripts": [["matches": ["http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_start"]]
-        ], files: ["content.js": "chrome.runtime.sendMessage('started');", "background.js": """
-        chrome.runtime.onMessage.addListener((message, sender) => {
-          const execute = chrome.scripting.executeScript.__liloUnwrapped ?? chrome.scripting.executeScript;
-          execute.call(chrome.scripting, { target: { tabId: sender.tab.id }, func: () => document.readyState })
-            .then(([injection]) => chrome.action.setTitle({ title: injection.result }));
-        });
-        """])
-        try await registry.load(from: folder)
-        let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
-        let context = try XCTUnwrap(registry.context(for: id))
-        _ = await registry.backgrounds.load(id)
-        _ = window.createTabStateFirst(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")))
-        await pollUntil(timeout: 10) { context.action(for: nil)?.label != "Inject" }
-
-        XCTAssertEqual(
-            context.action(for: nil)?.label, "loading",
-            "WebKit now waits for the document to load unless injectImmediately: drop the executeScript patch (chrome-leniency.ts)"
         )
     }
 

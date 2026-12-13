@@ -39,17 +39,7 @@ final class RestoredTabActivationTests: XCTestCase {
         return (windowController, tab.id)
     }
 
-    func testRestoreLeavesTheActiveTabUnbuiltUntilTheChromeIsReady() throws {
-        let (windowController, tabId) = try makeRestoredController()
-
-        windowController.finishSessionRestore()
-
-        XCTAssertTrue(windowController.didCompleteSessionRestore)
-        XCTAssertNil(windowController.tabManager.engineTab(for: tabId))
-    }
-
     func testARestoredStitchTabLoadsAtTheRestoreAndShowsWithTheChromesFirstPaint() async throws {
-        browserContext.context.settingsStore?.set("stitchWebTabs", value: "true")
         let (windowController, tabId) = try makeRestoredController()
         let tabs = windowController.tabManager.stitchTabs
         defer { tabs.forget(tabId) }
@@ -62,22 +52,5 @@ final class RestoredTabActivationTests: XCTestCase {
         XCTAssertNil(view.superview ?? view.embedder, "shown only once the chrome painted")
         windowController.restoreExtensionsThenActiveTab()
         XCTAssertNotNil(view.superview ?? view.embedder, "the tab shows without waiting for the extensions")
-    }
-
-    func testTheChromeFirstPaintBuildsTheActiveTabOnceTheExtensionsAreRestored() async throws {
-        let (windowController, tabId) = try makeRestoredController()
-        windowController.finishSessionRestore()
-        let handler = ChromeBridgeHandler(interactiveZoneStore: ChromeInteractiveZoneStore(), windowController: windowController)
-        func send(_ action: String) async throws {
-            XCTAssertTrue(handler.handledActions.contains(action), "the router only delivers declared actions")
-            _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": action, "payload": [:]])))
-        }
-
-        try await send("initialStateApplied")
-        XCTAssertNil(windowController.tabManager.engineTab(for: tabId), "the first paint and the extensions come first")
-
-        try await send("chromeVisualReady")
-        let built = await pollUntil(timeout: 5) { windowController.tabManager.engineTab(for: tabId) != nil }
-        XCTAssertTrue(built)
     }
 }

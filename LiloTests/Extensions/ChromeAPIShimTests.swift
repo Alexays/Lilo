@@ -28,6 +28,20 @@ final class ChromeAPIShimTests: XCTestCase {
         return url
     }
 
+    /// Opens `url` in a Stitch tab and returns the title extension `id`'s background gives its action there: `expected`
+    /// once it is, else the last one after 15 s.
+    private func actionTitle(
+        of id: String, opening url: URL, in window: MainWindowController, registry: ProfileExtensionRegistry, expected: String
+    ) async throws -> String? {
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url))
+        XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id), "the page runs on Stitch")
+        let title = {
+            registry.extensionBridgePayloads(activeTab: window.tabManager.tabAdapter(for: tab.id)).first { $0["id"] as? String == id }?["actionLabel"] as? String
+        }
+        await pollUntil(timeout: 15) { title() == expected }
+        return title()
+    }
+
     private func message(_ action: String, _ payload: [String: Any] = [:]) -> BridgeMessage {
         BridgeMessage(dictionary: ["action": action, "payload": payload])!
     }
@@ -466,56 +480,6 @@ final class ChromeAPIShimTests: XCTestCase {
         XCTAssertEqual(rounds, "done")
     }
 
-    /// A script `executeScript` injects runs the content compat: `tabs.sendMessage` tells its listener from none,
-    /// and `insertCSS` reaches the frame named.
-    func testScriptedContentScriptsAnswerAsChrome() async throws {
-        let server = try await TinyHTTPServer { request in
-            let body = request.hasPrefix("GET /frame ") ? "<p>frame</p>" : #"<p>top</p><iframe src="/frame"></iframe>"#
-            return ("200 OK", ["Content-Type: text/html"], Data(body.utf8))
-        }
-        let browserContext = try await TemporaryBrowserContext()
-        defer { browserContext.tearDown() }
-        let (window, registry) = try browserContext.makeExtensionWindow()
-        let folder = try writeExtension([
-            "manifest.json": """
-            {"manifest_version": 3, "name": "Scripted", "version": "1.0", "action": {}, "background": {"service_worker": "sw.js"},
-             "permissions": ["scripting", "webNavigation"], "host_permissions": ["<all_urls>"]}
-            """,
-            "content.js": "chrome.runtime.onMessage.addListener((message, sender, reply) => { if (message === 'ping') reply('pong'); });",
-            "sw.js": """
-            let ran = false;
-            chrome.tabs.onUpdated.addListener(async (tabId, change) => {
-              if (change.status !== 'complete' || ran) return;
-              ran = true;
-              const outcome = (sent) => sent.then((answer) => String(answer), (error) => error.message);
-              const results = [await outcome(chrome.tabs.sendMessage(tabId, 'ping'))];
-              await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content.js'] });
-              results.push(await outcome(chrome.tabs.sendMessage(tabId, 'ping')), await outcome(chrome.tabs.sendMessage(tabId, 'quiet')));
-              results.push(await new Promise((resolve) => chrome.tabs.sendMessage(tabId, 'quiet', () => resolve(chrome.runtime.lastError?.message))));
-              const frames = await chrome.webNavigation.getAllFrames({ tabId });
-              const child = frames.find((frame) => frame.frameId !== 0).frameId;
-              await chrome.scripting.insertCSS({ target: { tabId, frameIds: [child] }, css: 'p { color: rgb(1, 2, 3) }' });
-              const colors = await chrome.scripting.executeScript({
-                target: { tabId, allFrames: true }, func: () => getComputedStyle(document.querySelector('p')).color,
-              });
-              results.push(colors.map((color) => `${color.frameId === 0 ? 'top' : 'child'} ${color.result}`).sort().join(', '));
-              chrome.action.setTitle({ title: results.join(' | ') });
-            });
-            """
-        ])
-        try await registry.load(from: folder)
-        let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
-        let context = try XCTUnwrap(registry.context(for: id))
-        _ = await registry.backgrounds.load(id)
-        _ = window.createTabStateFirst(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")))
-        await pollUntil(timeout: 15) { context.action(for: nil)?.label != "Scripted" }
-
-        XCTAssertEqual(context.action(for: nil)?.label, [
-            "Could not establish connection. Receiving end does not exist.", "pong", "undefined",
-            "The message port closed before a response was received.", "child rgb(1, 2, 3), top rgb(0, 0, 0)"
-        ].joined(separator: " | "))
-    }
-
     /// The extension's own pages a tab shows hear `tabs.sendMessage`, which WebKit delivers to them, and `tabs.connect`,
     /// which Lilo relays to them: only the tab's page answers.
     func testTabsMessagesReachTheExtensionsPagesATabShows() async throws {
@@ -600,14 +564,13 @@ final class ChromeAPIShimTests: XCTestCase {
             """
         ]))
         let sender = try XCTUnwrap(registry.loadedExtensions.map(\.id).first { $0 != target })
-        let context = try XCTUnwrap(registry.context(for: sender))
-        _ = await registry.backgrounds.load(target)
-        _ = await registry.backgrounds.load(sender)
-        await pollUntil { registry.gapEvents.reportedListeners(of: target) != nil && registry.gapEvents.reportedListeners(of: sender) != nil }
-        _ = window.createTabStateFirst(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/page")))
-        await pollUntil(timeout: 15) { context.action(for: nil)?.label != "Sender" }
+        let expected = "ping from tab set frame 0 /page | tunnel hi"
 
-        XCTAssertEqual(context.action(for: nil)?.label, "ping from tab set frame 0 /page | tunnel hi")
+        let title = try await actionTitle(
+            of: sender, opening: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/page")), in: window, registry: registry, expected: expected
+        )
+
+        XCTAssertEqual(title, expected)
     }
 
     /// A port to another extension's page disconnects once that page's tab closes.
@@ -684,12 +647,12 @@ final class ChromeAPIShimTests: XCTestCase {
         ])
         try await registry.load(from: folder)
         let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
-        let context = try XCTUnwrap(registry.context(for: id))
-        _ = await registry.backgrounds.load(id)
-        _ = window.createTabStateFirst(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")))
-        await pollUntil(timeout: 15) { context.action(for: nil)?.label != "Filler" }
 
-        XCTAssertEqual(context.action(for: nil)?.label, "me@example.com")
+        let title = try await actionTitle(
+            of: id, opening: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")), in: window, registry: registry, expected: "me@example.com"
+        )
+
+        XCTAssertEqual(title, "me@example.com")
     }
 
     /// A content script whose page its host permission and its own matches both cover runs once, as in Chrome.
@@ -712,12 +675,12 @@ final class ChromeAPIShimTests: XCTestCase {
         ])
         try await registry.load(from: folder)
         let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
-        let context = try XCTUnwrap(registry.context(for: id))
-        _ = await registry.backgrounds.load(id)
-        _ = window.createTabStateFirst(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")))
-        await pollUntil(timeout: 15) { context.action(for: nil)?.label != "Counter" }
 
-        XCTAssertEqual(context.action(for: nil)?.label, "1")
+        let title = try await actionTitle(
+            of: id, opening: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")), in: window, registry: registry, expected: "1"
+        )
+
+        XCTAssertEqual(title, "1")
     }
 }
 

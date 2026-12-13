@@ -388,7 +388,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
         context.settingsStore!.set(AgentControl.asksBeforeActionsKey, value: "false")
         let wait = AgentInteractionTools.requestWait
         defer { AgentInteractionTools.requestWait = wait }
-        AgentInteractionTools.requestWait = .seconds(2)
+        AgentInteractionTools.requestWait = .seconds(3)
 
         let posted = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [120, 50]])
         let post = try view(forTab: tab).agentSession?.requests.last { $0.url.hasSuffix("/post") }

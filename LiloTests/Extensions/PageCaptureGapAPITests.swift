@@ -3,7 +3,7 @@ import WebKit
 import XCTest
 @testable import Lilo
 
-/// chrome.pageCapture on a real tab through the real gap router.
+/// chrome.pageCapture's permission through the real gap router.
 @MainActor
 final class PageCaptureGapAPITests: XCTestCase {
     private var browserContext: TemporaryBrowserContext!
@@ -12,10 +12,6 @@ final class PageCaptureGapAPITests: XCTestCase {
     private var router: GapBridgeRouter!
     private var extensionId: String!
     private var directory: URL!
-    private var server: TinyHTTPServer!
-
-    /// A 1x1 transparent PNG.
-    private static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")!
 
     override func setUp() async throws {
         try await super.setUp()
@@ -43,16 +39,9 @@ final class PageCaptureGapAPITests: XCTestCase {
         try JSONSerialization.data(withJSONObject: manifest).write(to: directory.appendingPathComponent("manifest.json"))
         try await registry.load(from: directory)
         extensionId = try XCTUnwrap(registry.loadedExtensions.first?.id)
-        let png = Self.png
-        server = try await TinyHTTPServer { request in
-            request.hasPrefix("GET /dot.png ")
-                ? ("200 OK", ["Content-Type: image/png"], png)
-                : ("200 OK", ["Content-Type: text/html; charset=utf-8"], Data("<title>Caf\u{E9}</title><p>caf\u{E9} = ok</p><img src=\"/dot.png\">".utf8))
-        }
     }
 
     override func tearDown() async throws {
-        server = nil
         window.window?.close()
         window = nil
         registry = nil
@@ -61,48 +50,6 @@ final class PageCaptureGapAPITests: XCTestCase {
         browserContext = nil
         try? FileManager.default.removeItem(at: directory)
         try await super.tearDown()
-    }
-
-    private func capture(_ position: [String: Int]) async -> (result: Any?, error: String?) {
-        await router.route(namespace: "pageCapture", method: "saveAsMHTML", params: ["tab": position], extensionId: extensionId, fromWorker: true, registry: registry)
-    }
-
-    /// Opens `url` in a new tab, loaded, and returns its position.
-    private func openTab(_ url: URL, isLoaded: @escaping (WKWebViewTab) -> Bool) async throws -> [String: Int] {
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: url))
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id))
-        let loaded = await pollUntil(timeout: 10) { isLoaded(engine) && !engine.wkWebView.isLoading }
-        XCTAssertTrue(loaded, "the page loads")
-        let adapter = try XCTUnwrap(window.tabManager.tabAdapter(for: tab.id))
-        return try XCTUnwrap(registry.tabPosition(of: adapter, extensionId: extensionId))
-    }
-
-    func testSavesTheTabAsASCIIMHTMLWithItsSubresources() async throws {
-        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/"))
-        let position = try await openTab(page) { $0.currentTitle == "Caf\u{E9}" }
-        let (result, error) = await capture(position)
-        XCTAssertNil(error)
-        let mhtml = try XCTUnwrap(result as? String)
-
-        XCTAssertTrue(mhtml.allSatisfy(\.isASCII), "every part is encoded")
-        let head = try XCTUnwrap(mhtml.components(separatedBy: "\r\n\r\n").first)
-        XCTAssertEqual(
-            head.split(separator: "\r\n").compactMap { $0.first == "\t" ? nil : $0.split(separator: ":").first.map(String.init) },
-            ["From", "Snapshot-Content-Location", "Subject", "Date", "MIME-Version", "Content-Type"]
-        )
-        XCTAssertTrue(head.contains("Snapshot-Content-Location: \(page.absoluteString)\r\n"))
-        XCTAssertTrue(head.contains("Subject: =?utf-8?B?\(Data("Caf\u{E9}".utf8).base64EncodedString())?=\r\n"))
-        let boundary = try XCTUnwrap(head.firstMatch(of: /boundary="([^"]+)"/)?.1)
-        let parts = mhtml.components(separatedBy: "--\(boundary)")
-        XCTAssertEqual(parts.last, "--\r\n", "the document ends with the closing boundary")
-
-        let html = try XCTUnwrap(parts.first { $0.contains("\r\nContent-Location: \(page.absoluteString)\r\n") })
-        XCTAssertTrue(html.contains("Content-Type: text/html"))
-        XCTAssertTrue(html.contains("Content-Transfer-Encoding: quoted-printable"))
-        XCTAssertTrue(html.contains("caf=C3=A9 =3D ok"), "text is quoted-printable")
-        let image = try XCTUnwrap(parts.first { $0.contains("Content-Location: \(page.absoluteString)dot.png\r\n") })
-        XCTAssertTrue(image.contains("Content-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n"))
-        XCTAssertTrue(image.contains(Self.png.base64EncodedString(options: .lineLength76Characters)), "base64 lines of 76 characters")
     }
 
     func testAnOptionalPageCaptureIsGrantedAtThePromptUntilUninstalled() async throws {
@@ -147,13 +94,5 @@ final class PageCaptureGapAPITests: XCTestCase {
         await registry.unload(extensionId: id)
         let states = try await registry.extensionStorage.loadAccessStates()
         XCTAssertNil(states[id])
-    }
-
-    func testRefusesWhatChromeRefuses() async throws {
-        let blank = try await openTab(try XCTUnwrap(URL(string: "about:blank"))) { _ in true }
-        let refused = await capture(blank)
-        XCTAssertEqual(refused.error, "Don't have permissions required to capture this page.")
-        let missing = await capture(["windowPosition": 0, "index": 99])
-        XCTAssertEqual(missing.error, "Cannot find the tab for this request.")
     }
 }

@@ -1,4 +1,3 @@
-import WebKit
 import XCTest
 @testable import Lilo
 
@@ -18,17 +17,26 @@ final class TabRenameTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makePinnedTab() throws -> (MainWindowController, TabBridgeHandler, UUID, Tab) {
+    private func makePinnedTab(home: URL? = URL(string: "https://mail.example/inbox")) throws -> (MainWindowController, TabBridgeHandler, UUID, Tab) {
         let context = browserContext.context
         let profileId = try context.profileManager!.createProfile(name: "P").id
         let space = try context.spaceManager!.createSpace(name: "S", profileId: profileId)
         let window = makeTestWindow(context, showing: space.id)
         let handler = TabBridgeHandler(tabManager: window.tabManager, windowController: window, stateCommandHandler: window.applyBrowserCommand)
-        let home = URL(string: "https://mail.example/inbox")
         let tab = Tab(url: home, title: "Inbox (3)", isPinned: true, homeURL: home, homeTitle: "Inbox (3)")
         try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: tab, activate: false))
         return (window, handler, profileId, tab)
     }
+
+    /// Serves each path as a page titled with it.
+    private func makeServer() async throws -> TinyHTTPServer {
+        try await TinyHTTPServer { request in
+            let path = request.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+            return ("200 OK", ["Content-Type: text/html"], Data("<title>\(path)</title>".utf8))
+        }
+    }
+
+    private func url(_ server: TinyHTTPServer, _ path: String) -> URL { URL(string: "http://127.0.0.1:\(server.port)\(path)")! }
 
     /// Posts a chrome message as the window routes it: one the handler takes there, any other to lilo-core.
     private func send(_ window: MainWindowController, _ handler: TabBridgeHandler, _ action: String, _ payload: [String: Any]) async throws {
@@ -100,29 +108,32 @@ final class TabRenameTests: XCTestCase {
     }
 
     func testReturningHomeLoadsTheHomePage() async throws {
-        let (window, handler, _, tab) = try makePinnedTab()
-        window.updateRuntimeTab(id: tab.id) { $0.url = URL(string: "https://other.example/") }
+        let server = try await makeServer()
+        let (window, handler, _, tab) = try makePinnedTab(home: url(server, "/inbox"))
+        window.updateRuntimeTab(id: tab.id) { $0.url = url(server, "/other") }
 
         try await send(window, handler, "returnTabHome", ["id": tab.id.uuidString])
 
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id), "the home page loads in the tab")
-        let loading = await pollUntil(timeout: 10) { (engine.view as? WKWebView)?.url?.host == "mail.example" }
-        XCTAssertTrue(loading)
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id), "the home page loads in the tab")
+        let loaded = await pollUntil(timeout: 10) { view.url?.path == "/inbox" && view.title == "/inbox" }
+        XCTAssertTrue(loaded)
         window.updateRuntimeTab(id: tab.id) { $0.url = tab.homeURL }
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.bridgeData["homeTitle"] as? String, "", "back home, the slash goes")
     }
 
     func testATypedHomeURLTakesATabAtHomeThereWithoutThePreviousTitle() async throws {
-        let (window, handler, _, tab) = try makePinnedTab()
+        let server = try await makeServer()
+        let (window, handler, _, tab) = try makePinnedTab(home: url(server, "/inbox"))
+        let week = url(server, "/week")
 
-        try await send(window, handler, "setTabHomeURL", ["id": tab.id.uuidString, "url": "https://calendar.example/week"])
+        try await send(window, handler, "setTabHomeURL", ["id": tab.id.uuidString, "url": week.absoluteString])
 
         let moved = try XCTUnwrap(window.tabManager.tab(for: tab.id))
-        XCTAssertEqual(moved.homeURL?.absoluteString, "https://calendar.example/week")
+        XCTAssertEqual(moved.homeURL, week)
         XCTAssertNil(moved.homeTitle, "the inbox's title does not name the calendar")
-        let engine = try XCTUnwrap(window.tabManager.engineTab(for: tab.id), "the tab follows its home")
-        let loading = await pollUntil(timeout: 10) { (engine.view as? WKWebView)?.url?.host == "calendar.example" }
-        XCTAssertTrue(loading)
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id), "the tab follows its home")
+        let loaded = await pollUntil(timeout: 10) { view.url?.path == "/week" && view.title == "/week" }
+        XCTAssertTrue(loaded)
     }
 
     func testATypedHomeURLLeavesATabAwayFromHomeOnItsPage() async throws {
@@ -132,7 +143,7 @@ final class TabRenameTests: XCTestCase {
         try await send(window, handler, "setTabHomeURL", ["id": tab.id.uuidString, "url": "https://calendar.example/week"])
 
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.homeURL?.absoluteString, "https://calendar.example/week")
-        XCTAssertNil(window.tabManager.engineTab(for: tab.id), "nothing loads")
+        XCTAssertNil(window.tabManager.stitchTabs.view(for: tab.id), "nothing loads")
     }
 
     func testAHomeURLMustBeAWebOrFileAddress() async throws {

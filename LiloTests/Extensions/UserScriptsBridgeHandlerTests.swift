@@ -180,7 +180,7 @@ final class UserScriptsBridgeHandlerTests: XCTestCase {
     }
 }
 
-/// chrome.userScripts.execute and runtime.connect ports, in a real window's tab.
+/// chrome.userScripts.execute and runtime.connect ports from a background, in a real window's tab.
 @MainActor
 final class UserScriptsExecuteTests: XCTestCase {
     private var browserContext: TemporaryBrowserContext!
@@ -200,8 +200,12 @@ final class UserScriptsExecuteTests: XCTestCase {
         super.tearDown()
     }
 
-    /// A window whose tab shows an https://example.com page, and an extension allowed to script it.
-    private func scriptedPage(_ html: String = "<title>Page</title>") async throws -> (registry: ProfileExtensionRegistry, extensionId: String, page: WKWebView) {
+    /// Opens `html` in a window's tab with an extension allowed user scripts whose background runs `scripting(tabId)` once
+    /// the tab loaded and titles its action with what it returns. Returns that title once it is `expected` (else the last
+    /// one after 15 s) and the tab.
+    private func scriptedPage(
+        _ html: String = "<title>Page</title>", background scripting: String, expected: String
+    ) async throws -> (title: String?, window: MainWindowController, tab: UUID) {
         let context = browserContext.context
         let profileId = try context.profileManager!.createProfile(name: "P").id
         let space = try context.spaceManager!.createSpace(name: "S", profileId: profileId)
@@ -209,106 +213,34 @@ final class UserScriptsExecuteTests: XCTestCase {
         let dir = tempDir.appendingPathComponent("scripts", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let manifest: [String: Any] = [
-            "manifest_version": 3, "name": "Scripts", "version": "1.0",
-            "permissions": ["userScripts"], "host_permissions": ["*://example.com/*"]
+            "manifest_version": 3, "name": "Scripts", "version": "1.0", "action": [String: Any](),
+            "permissions": ["userScripts"], "host_permissions": ["http://127.0.0.1/*"], "background": ["service_worker": "sw.js"]
         ]
         try JSONSerialization.data(withJSONObject: manifest).write(to: dir.appendingPathComponent("manifest.json"))
+        try """
+        const scripting = \(scripting);
+        let ran = false;
+        chrome.tabs.onUpdated.addListener(async (tabId, change) => {
+          if (change.status !== 'complete' || ran) return;
+          ran = true;
+          chrome.action.setTitle({ title: await scripting(tabId).catch((error) => 'error: ' + error.message) });
+        });
+        """.write(to: dir.appendingPathComponent("sw.js"), atomically: true, encoding: .utf8)
         try await registry.load(from: dir)
         let extensionId = try XCTUnwrap(registry.loadedExtensions.first?.id)
         await registry.setUserScriptsAllowed(extensionId: extensionId, allowed: true)
 
+        let server = try await TinyHTTPServer(index: html)
+        addTeardownBlock { _ = server }
         let window = makeTestWindow(context, showing: space.id)
-        let tab = try XCTUnwrap(window.createTabStateFirst(url: nil))
-        let page = try XCTUnwrap(window.tabManager.engineTab(for: tab.id)?.view as? WKWebView)
-        page.loadHTMLString(html, baseURL: URL(string: "https://example.com/"))
-        let loaded = await pollUntil { page.title == "Page" }
-        XCTAssertTrue(loaded)
-        return (registry, extensionId, page)
-    }
-
-    private func call(_ method: String, _ params: [String: Any], as extensionId: String, in registry: ProfileExtensionRegistry) async throws -> (Any?, String?) {
-        let router = browserContext.context.engineFactory.gapRouter
-        return await router.route(namespace: "userScripts", method: method, params: params, extensionId: extensionId, fromWorker: true, registry: registry)
-    }
-
-    func testExecuteRunsInTheTabAndReturnsTheResult() async throws {
-        let (registry, extensionId, page) = try await scriptedPage()
-        let position = try XCTUnwrap(registry.tabPosition(of: page, extensionId: extensionId))
-        let injection: [String: Any] = ["target": ["tabId": 1], "js": [["code": "document.title + ' ' + (6 * 7)"]]]
-
-        let (result, error) = try await call("execute", ["injection": injection, "tabs": [position]], as: extensionId, in: registry)
-        let (_, mainWithWorldId) = try await call(
-            "execute", ["injection": injection.merging(["world": "MAIN", "worldId": "w"]) { $1 }, "tabs": [position]], as: extensionId, in: registry
-        )
-
-        XCTAssertNil(error)
-        XCTAssertEqual((result as? [[String: Any]])?.first?["result"] as? String, "Page 42")
-        XCTAssertNotNil(mainWithWorldId, "a worldId has no meaning in the MAIN world")
-    }
-
-    func testAUserScriptPortRelaysMessagesBothWays() async throws {
-        let (registry, extensionId, page) = try await scriptedPage()
-        let position = try XCTUnwrap(registry.tabPosition(of: page, extensionId: extensionId))
-        _ = try await call("configureWorld", ["properties": ["messaging": true]], as: extensionId, in: registry)
-        let connect = """
-            const port = chrome.runtime.connect({ name: "chat" });
-            port.onMessage.addListener((message) => { window.fromExtension = message; });
-            port.postMessage("hello");
-            port.name
-            """
-
-        let (result, error) = try await call(
-            "execute", ["injection": ["target": ["tabId": 1], "js": [["code": connect]]], "tabs": [position]], as: extensionId, in: registry
-        )
-        XCTAssertNil(error)
-        XCTAssertEqual((result as? [[String: Any]])?.first?["result"] as? String, "chat")
-
-        var events: [GapEventEnvelope] = []
-        let delivered = await pollUntil {
-            events = registry.gapEvents.undelivered(to: extensionId).filter { $0.event == "onUserScriptConnect" }
-            return events.count == 2
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/")))
+        XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id), "the page runs on Stitch")
+        let title = {
+            registry.extensionBridgePayloads(activeTab: window.tabManager.tabAdapter(for: tab.id))
+                .first { $0["id"] as? String == extensionId }?["actionLabel"] as? String
         }
-        XCTAssertTrue(delivered, "the extension hears the connect, then the port's message")
-        XCTAssertEqual(events.map { $0.args.first as? String }, ["connect", "message"])
-        XCTAssertEqual(events.first?.args[2] as? String, "chat")
-        XCTAssertEqual(events.last?.args[2] as? String, "hello")
-        let portId = try XCTUnwrap(events.first?.args[1] as? String)
-
-        _ = try await call("portPost", ["portId": portId, "message": ["reply": 1]], as: extensionId, in: registry)
-
-        let world = WKContentWorld.world(name: ExtensionUserScripts.worldName(extensionId: extensionId, worldId: nil))
-        let reply = try await page.evaluateJavaScript("window.fromExtension?.reply ?? null", in: nil, contentWorld: world)
-        XCTAssertEqual(reply as? Int, 1, "the extension's port message reaches the user script")
-    }
-
-    func testExecuteReachesTheFramesAskedForAndAwaitsPromises() async throws {
-        let html = #"<meta http-equiv="Content-Security-Policy" content="script-src 'self'"><title>Page</title><iframe srcdoc="<title>Child</title>"></iframe>"#
-        let (registry, extensionId, page) = try await scriptedPage(html)
-        let childLoaded = await pollUntil {
-            (try? await page.evaluateJavaScript("frames[0]?.document?.title ?? ''") as? String) == "Child"
-        }
-        XCTAssertTrue(childLoaded)
-        let position = try XCTUnwrap(registry.tabPosition(of: page, extensionId: extensionId))
-        func execute(_ code: String, _ target: [String: Any], world: String? = nil) async throws -> [[String: Any]] {
-            var injection: [String: Any] = ["target": target.merging(["tabId": 1]) { $1 }, "js": [["code": code]]]
-            injection["world"] = world
-            let (result, error) = try await call("execute", ["injection": injection, "tabs": [position]], as: extensionId, in: registry)
-            XCTAssertNil(error)
-            return result as? [[String: Any]] ?? []
-        }
-
-        let everywhere = try await execute("Promise.resolve(document.title)", ["allFrames": true])
-        XCTAssertEqual(everywhere.compactMap { $0["result"] as? String }.sorted(), ["Child", "Page"], "every frame answers, its promise awaited")
-        XCTAssertEqual(everywhere.first { $0["result"] as? String == "Page" }?["frameId"] as? Int, 0)
-        let childId = try XCTUnwrap(everywhere.first { $0["result"] as? String == "Child" }?["frameId"] as? Int)
-        XCTAssertNotEqual(childId, 0)
-
-        let childOnly = try await execute("document.title", ["frameIds": [childId]])
-        XCTAssertEqual(childOnly.map { $0["result"] as? String }, ["Child"])
-
-        // The page's CSP refuses eval in its own world: the script still runs, unawaited.
-        let main = try await execute("window.ranInMain = true; 1 + 1", [:], world: "MAIN")
-        XCTAssertEqual(main.first?["result"] as? Int, 2)
+        await pollUntil(timeout: 15) { title() == expected }
+        return (title(), window, tab.id)
     }
 
     func testAnExtensionPageDetectsTheUserScriptsSwitchAtOnce() async throws {

@@ -150,7 +150,9 @@ extension MainWindowController {
         bridgeRouter.send(event: didCopy ? "urlCopied" : "urlCopyFailed")
     }
 
-    @objc func printCurrentPage(_ sender: Any?) { focusedEngineTab?.printPage(in: window) }
+    @objc func printCurrentPage(_ sender: Any?) {
+        if let view = tabManager.activeStitchView { printStitchPage(view) } else { focusedEngineTab?.printPage(in: window) }
+    }
 
     @objc func savePageAs(_ sender: Any?) {
         guard let window, let webView = focusedEngineTab?.wkWebView, let pageURL = webView.url else { return }
@@ -305,10 +307,10 @@ extension MainWindowController {
 
     /// The active tab's previous or next page in a new tab, as Cmd- or middle-clicking Back and Forward does in Chrome and Safari.
     func openHistoryInNewTab(forward: Bool, inBackground: Bool) {
-        guard let engine = tabManager.activeEngineTab else { return }
-        let list = engine.wkWebView.backForwardList
-        guard let item = forward ? list.forwardItem : list.backItem,
-              let created = createTabStateFirst(url: item.url, activate: !inBackground, opener: engine.id) else { return }
+        guard let view = tabManager.activeStitchView, let history = view.page?.history else { return }
+        let index = history.index + (forward ? 1 : -1)
+        guard history.urls.indices.contains(index), let url = history.urls[index],
+              let created = createTabStateFirst(url: url, activate: !inBackground, opener: view.id) else { return }
         if inBackground { noteBackgroundTab(created.id) }
     }
     @objc func reloadCurrentPage(_ sender: Any?) {
@@ -436,12 +438,14 @@ extension MainWindowController {
         applyUserZoom(context.settingsStore?.defaultZoom ?? 1, to: engine)
     }
 
-    /// A zoom the user asked for on a Stitch tab, kept for its site as a WebKit tab's, but in a Private Space.
+    /// A zoom the user asked for on a Stitch tab, kept for its site; a Private Space keeps it in memory over the profile's.
     private func applyUserZoom(_ zoom: Double, to view: StitchTabView) {
         let defaultZoom = context.settingsStore?.defaultZoom ?? 1
         view.setZoom(abs(zoom - defaultZoom) < 0.01 ? nil : zoom)
-        let isPrivate = tabManager.tab(for: view.id)?.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate != false
-        if !isPrivate, let host = view.url?.host { profileContext?.history.setZoom(zoom, forHost: host, default: defaultZoom) }
+        let space = tabManager.tab(for: view.id)?.spaceId.flatMap { context.spaceManager?.space(with: $0) }
+        if let host = view.url?.host {
+            profileContext?.history.setZoom(zoom, forHost: host, default: defaultZoom, partition: space?.isPrivate == true ? space?.id.uuidString : nil)
+        }
         bridgeRouter.send(event: "zoomChanged", data: ["level": zoom])
     }
 
@@ -766,7 +770,7 @@ extension MainWindowController: NSUserInterfaceValidations {
             (item as? NSMenuItem)?.state = on ? .on : .off
             return responsiveTarget != nil
         }
-        if action == #selector(printCurrentPage(_:)) { return focusedEngineTab?.wkWebView.url != nil }
+        if action == #selector(printCurrentPage(_:)) { return focusedEngineTab?.wkWebView.url != nil || stitchView?.url != nil }
         if action == #selector(toggleReader(_:)) {
             let reading = tabManager.activeOpenTabId.map(readerModeTabs.contains) == true
             (item as? NSMenuItem)?.title = reading ? "Hide Reader".localized : "Show Reader".localized
