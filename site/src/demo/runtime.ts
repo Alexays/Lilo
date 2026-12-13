@@ -188,6 +188,14 @@ export const startDemo = async (
 
   window.webkit = {
     messageHandlers: {
+      core: {
+        postMessage: ({ action, payload }) =>
+          // SAFETY: the production UI's typed bridge is the only caller of this in-memory handler.
+          host.dispatch(
+            action as BridgeCommandName,
+            payload as BridgeCommandPayloadMap[BridgeCommandName]
+          ),
+      },
       lilo: {
         postMessage: ({ action, payload }) => {
           if (action === "deleteTabFolder") {

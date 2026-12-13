@@ -48,6 +48,7 @@ declare global {
     webkit?: {
       messageHandlers?: {
         lilo?: LiloMessageHandler;
+        core?: LiloMessageHandler;
       };
     };
   }
@@ -68,12 +69,21 @@ export function isBridgeReady(): boolean {
   return Boolean(window.webkit?.messageHandlers?.lilo);
 }
 
+/** The commands lilo-core runs as posted: they go on its own `core` channel. */
+const coreCommands = new Set([
+  "switchTab", "renameTab", "commitSidebarDrop", "updateTabFolder", "setTabFolderCollapsed",
+  "createSpace", "updateSpace", "moveSpace", "deleteSpace",
+  "loadHistoryPage", "loadHistorySidebar", "deleteHistoryRows", "deleteHistorySite", "closeHistoryPage",
+  "searchHistory", "getRecentHistory", "deleteHistoryEntry",
+]);
+
 /** Send a typed command to the native host. */
 export function postMessage<K extends OptionalPayloadCommandName>(action: K, payload?: BridgeCommandPayloadMap[K]): void;
 export function postMessage<K extends RequiredPayloadCommandName>(action: K, payload: BridgeCommandPayloadMap[K]): void;
 export function postMessage(action: string, payload: UnknownBridgePayload = {}): void {
-  window.webkit?.messageHandlers?.lilo?.postMessage({ action, payload });
+  window.webkit?.messageHandlers?.[coreCommands.has(action) ? "core" : "lilo"]?.postMessage({ action, payload });
 }
+
 
 /** Subscribe to typed events from the native host. Returns an unsubscribe function. */
 export function on<K extends BridgeEventName>(event: K, handler: (data: BridgeEventEnvelope<K>) => void): () => void;

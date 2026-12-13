@@ -199,10 +199,10 @@ final class BrowserStateStore {
 
     /// Runs a sidebar action the chrome of the window numbered `window` posted, as posted, in the lilo-core of `spaceId`,
     /// the space that window shows: what it changed, and the id its reply names.
-    func forward(_ message: Data, window: Int, spaceId: UUID, fields: String = "") throws -> (changes: TabChanges, result: UUID?) {
+    func forward(_ message: Data, window: Int, spaceId: UUID) throws -> (changes: TabChanges, result: UUID?) {
         guard let core = core(spaceId) else { throw BrowserMutationError.missingSpace(spaceId) }
         let foldersBefore = observesFolders(spaceId) ? [(spaceId, folders(of: spaceId))] : []
-        let reply = try core.tabs(message, fields: #""window":\#(window),"space":"\#(spaceId.uuidString)","# + fields)
+        let reply = try core.tabs(message, window: window)
         apply(reply.changes, foldersBefore: foldersBefore)
         return reply
     }

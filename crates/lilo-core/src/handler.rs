@@ -55,6 +55,8 @@ pub struct Core {
     partitions: zoom::Partitions,
     states: Mutex<States>,
     downloads: Mutex<downloads::Lists>,
+    /// The windows whose history page read the history since they last heard it changed: each hears it once.
+    history_readers: Mutex<HashSet<u64>>,
     changed: Arc<Changed>,
     _saved: Listening,
 }
@@ -305,6 +307,7 @@ impl Core {
                 profile: Downloads::open(dir, downloads::now())?,
                 private: HashMap::new(),
             }),
+            history_readers: Mutex::default(),
             changed,
             _saved: saved,
         })
@@ -405,6 +408,24 @@ impl Core {
                     let result = favicons::run(&mut favicons, window, action, payload, &mut out);
                     drop(favicons);
                     result
+                } else if action == "closeHistoryPage" {
+                    self.history_readers
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(&window.unwrap_or(0));
+                    Ok(())
+                } else if action == "history.changed" {
+                    // Told on the chrome's thread, where its pages are.
+                    let readers = std::mem::take(
+                        &mut *self
+                            .history_readers
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner),
+                    );
+                    for reader in readers {
+                        crate::chrome::send(reader, b"{\"event\":\"historyChanged\"}");
+                    }
+                    Ok(())
                 } else if action.starts_with("bookmarks.") {
                     let mut bookmarks = self
                         .bookmarks
@@ -415,6 +436,14 @@ impl Core {
                     drop(bookmarks);
                     result
                 } else {
+                    if let ("loadHistoryPage" | "loadHistorySidebar", Some(window)) =
+                        (action, window)
+                    {
+                        self.history_readers
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .insert(window);
+                    }
                     let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
                     let result = run(&mut history, action, payload, &mut out, &mut changed);
                     drop(history);
@@ -746,6 +775,21 @@ mod tests {
         assert_eq!(parsed.get("requestId").and_then(Value::as_i64), Some(7));
         let rows = parsed.get("rows").and_then(Value::as_array).unwrap();
         assert_eq!(rows[0].get("visits").and_then(Value::as_i64), Some(2));
+        // A window that read its page hears of a change once, until it reads again; a closed page hears nothing.
+        crate::chrome::lilo_chrome_attach(1, 11);
+        crate::chrome::lilo_chrome_attach(2, 12);
+        let changed = br#"{"action":"history.changed","payload":{}}"#;
+        assert!(
+            core.handle(br#"{"window":2,"action":"closeHistoryPage","payload":{}}"#)
+                .is_empty()
+        );
+        assert!(core.handle(changed).is_empty());
+        assert!(core.handle(changed).is_empty());
+        let heard = (11, r#"{"event":"historyChanged"}"#.to_owned());
+        assert_eq!(crate::chrome::take_posted(), std::slice::from_ref(&heard));
+        open(1);
+        assert!(core.handle(changed).is_empty());
+        assert_eq!(crate::chrome::take_posted(), [heard]);
         let results = call(&core, "searchHistory", r#"{"query":"caf"}"#);
         let results = json::parse(&results).unwrap();
         assert_eq!(

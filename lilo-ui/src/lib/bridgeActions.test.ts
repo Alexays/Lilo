@@ -9,17 +9,10 @@ type PostedMessage = {
 const postedMessages: PostedMessage[] = [];
 
 function installBridgeWindow() {
+	const handler = { postMessage: (message: PostedMessage) => postedMessages.push(message) };
 	(globalThis as { window?: unknown }).window = {
 		__liloBootstrapEvents: [],
-		webkit: {
-			messageHandlers: {
-				lilo: {
-					postMessage(message: PostedMessage) {
-						postedMessages.push(message);
-					},
-				},
-			},
-		},
+		webkit: { messageHandlers: { lilo: handler, core: handler } },
 	};
 }
 

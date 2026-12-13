@@ -208,10 +208,10 @@ struct ClosedEntry {
         let result: UUID?
     }
 
-    /// Runs a message the chrome posted, as posted, with `fields` (`"key":value,` each) beside its action: what it changed,
-    /// and the id its reply names. Each window showing a space it touched hears its sidebar patch first.
-    func tabs(_ message: Data, fields: String) throws -> (changes: TabChanges, result: UUID?) {
-        let reply = try handle(Data("{\(fields)".utf8) + message.dropFirst())
+    /// Runs a message the chrome of `window` posted, as posted: what it changed, and the id its reply names. Each window
+    /// showing a space it touched hears its sidebar patch first.
+    func tabs(_ message: Data, window: Int) throws -> (changes: TabChanges, result: UUID?) {
+        let reply = try handle(message, window: window)
         let forwarded = try JSONDecoder().decode(ForwardedReply.self, from: reply)
         var changes = forwarded.changed ?? TabChanges()
         changes.reply = reply

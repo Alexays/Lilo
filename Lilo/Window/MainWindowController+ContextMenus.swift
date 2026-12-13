@@ -527,7 +527,7 @@ extension MainWindowController {
     }
 
     /// The folder takes the place of the first of `tabs`, which follow one another inside it.
-    private func createFolder(named name: String, holding tabs: [Tab], spaceId: UUID) {
+    func createFolder(named name: String, holding tabs: [Tab], spaceId: UUID) {
         let folder = TabFolder(spaceId: spaceId, name: name, color: "#5865f2")
         let folderIndex = context.browserState.core(spaceId)?.children(of: nil, inSpace: spaceId)
             .filter { $0.section == .unpinned }

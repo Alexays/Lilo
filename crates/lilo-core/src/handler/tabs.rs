@@ -677,7 +677,7 @@ fn held(tabs: &Tabs, changes: &Changes, notices: &mut Vec<Vec<u8>>) {
     notices.push(notice);
 }
 
-/// The chrome's sidebar actions, its messages as posted, with `window` and the `space` it shows beside the payload.
+/// The chrome's sidebar actions, its messages as posted with its `window` beside the payload.
 pub(super) const SIDEBAR_ACTIONS: [&str; 5] = [
     "switchTab",
     "renameTab",
@@ -686,8 +686,8 @@ pub(super) const SIDEBAR_ACTIONS: [&str; 5] = [
     "setTabFolderCollapsed",
 ];
 
-/// Runs a sidebar action on what the window's space holds, anything else being ignored. The reply's `result` is the tab
-/// `switchTab` activated, or the folder `setTabFolderCollapsed` collapsed.
+/// Runs a sidebar action on what the space the window shows holds, by lilo-core's own record of it, anything else being
+/// ignored. The reply's `result` is the tab `switchTab` activated, or the folder `setTabFolderCollapsed` collapsed.
 fn sidebar_action(
     tabs: &mut Tabs,
     action: &str,
@@ -696,7 +696,10 @@ fn sidebar_action(
     out: &mut Vec<u8>,
     now: i64,
 ) -> io::Result<()> {
-    let space = required(message, "space")?;
+    let window = window(message).unwrap_or(0);
+    let Some((_, space)) = tabs.shown().find(|&(shown, _)| shown == window) else {
+        return Ok(());
+    };
     let here = |tabs: &Tabs, id: Id| tabs.node(id).is_some_and(|node| node.space == space);
     let tab_here = |tabs: &Tabs, id: Id| {
         here(tabs, id) && tabs.node(id).is_some_and(|node| node.tab().is_some())
@@ -708,7 +711,7 @@ fn sidebar_action(
         ("switchTab", _) => {
             let id = required(payload, "id")?;
             if tab_here(tabs, id) {
-                tabs.activate(window(message).unwrap_or(0), space, id, now)?;
+                tabs.activate(window, space, id, now)?;
                 write_id(out, id);
             }
         }
@@ -737,23 +740,6 @@ fn sidebar_action(
             })?;
             if collapse == Some(true) {
                 write_id(out, id);
-            }
-        }
-        // Two tabs into a new folder, `newFolder` `{id, name}` beside the payload.
-        ("commitSidebarDrop", Some("group")) => {
-            let (source, target) = (
-                required(payload, "sourceTabId")?,
-                required(payload, "targetTabId")?,
-            );
-            if tab_here(tabs, source) && tab_here(tabs, target) {
-                let folder = message.get("newFolder").unwrap_or(&Value::Null);
-                let name = text(folder, "name").unwrap_or_default();
-                tabs.group(
-                    source,
-                    target,
-                    (required(folder, "id")?, name, "#5865f2"),
-                    now,
-                )?;
             }
         }
         // `{kind, id, section, parentFolderId?, fallbackIndex, insertBeforeId?, insertAfterId?}`: the bookmarks take a
@@ -1703,7 +1689,6 @@ mod tests {
     const OTHER: &str = "0A1B2C3D-0000-4000-8000-000000000002";
     const FOLDER_A: &str = "0A1B2C3D-0000-4000-8000-0000000000F1";
     const FOLDER_B: &str = "0A1B2C3D-0000-4000-8000-0000000000F2";
-    const FOLDER_C: &str = "0A1B2C3D-0000-4000-8000-0000000000F3";
 
     fn tab_id(n: u32) -> String {
         format!("0A1B2C3D-0000-4000-8000-{n:012X}")
@@ -1856,10 +1841,9 @@ mod tests {
     #[test]
     fn a_sidebar_action_runs_as_the_chrome_posted_it_on_the_windows_space_only() {
         let (core, dir, heard) = sidebar_core("actions");
-        let post = |space: &str, action: &str, payload: &str| {
-            let message = format!(
-                r#"{{"window":7,"space":"{space}","newFolder":{{"id":"{FOLDER_C}","name":"New"}},"action":"{action}","payload":{payload}}}"#
-            );
+        let post = |window: u64, action: &str, payload: &str| {
+            let message =
+                format!(r#"{{"window":{window},"action":"{action}","payload":{payload}}}"#);
             String::from_utf8(core.handle(message.as_bytes())).unwrap()
         };
         let (one, two, three, five) = (tab_id(1), tab_id(2), tab_id(3), tab_id(5));
@@ -1869,19 +1853,19 @@ mod tests {
             &format!(r#"{{"tab":"{three}","pinned":true}}"#),
         );
         assert_eq!(
-            post(SPACE, "switchTab", &format!(r#"{{"id":"{two}"}}"#)),
+            post(7, "switchTab", &format!(r#"{{"id":"{two}"}}"#)),
             format!(
                 r#"{{"changed":{{"active":[{{"window":7,"space":"{SPACE}","tab":"{two}"}}]}},"result":"{two}"}}"#
             )
         );
         assert_eq!(
-            post(OTHER, "switchTab", &format!(r#"{{"id":"{one}"}}"#)),
+            post(8, "switchTab", &format!(r#"{{"id":"{one}"}}"#)),
             r#"{"changed":{}}"#,
-            "a tab of another space"
+            "a window showing no space"
         );
         assert_eq!(
             post(
-                SPACE,
+                7,
                 "renameTab",
                 &format!(r#"{{"id":"{three}","title":"Mine"}}"#)
             ),
@@ -1889,7 +1873,7 @@ mod tests {
         );
         assert_eq!(
             post(
-                SPACE,
+                7,
                 "setTabFolderCollapsed",
                 &format!(r#"{{"id":"{FOLDER_A}","collapsed":true}}"#)
             ),
@@ -1900,7 +1884,7 @@ mod tests {
         );
         take(&heard);
         assert_eq!(
-            post(SPACE, "commitSidebarDrop", &insert),
+            post(7, "commitSidebarDrop", &insert),
             format!(r#"{{"changed":{{"spaces":["{SPACE}"]}}}}"#)
         );
         let patches = take(&heard);
@@ -1925,11 +1909,6 @@ mod tests {
                 &format!(r#"{{"tab":"{one}","fields":["parentFolderId","split"]}}"#)
             ),
             format!(r#"{{"id":"{one}","parentFolderId":"{FOLDER_B}","split":null}}"#)
-        );
-        let group = format!(r#"{{"type":"group","sourceTabId":"{two}","targetTabId":"{five}"}}"#);
-        assert_eq!(
-            post(SPACE, "commitSidebarDrop", &group),
-            format!(r#"{{"changed":{{"spaces":["{SPACE}"]}}}}"#)
         );
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();

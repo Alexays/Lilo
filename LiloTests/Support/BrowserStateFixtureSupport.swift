@@ -168,7 +168,8 @@ extension TabManager {
 
     /// Runs a sidebar action as the window of `currentSpaceId` numbered 0 posts it, in lilo-core only.
     func postSidebarActionForTests(_ message: BridgeMessage) {
-        _ = try? browserStateStore?.forward(message.json, window: 0, spaceId: currentSpaceId!, fields: #""newFolder":{"id":"\#(UUID().uuidString)","name":"New Folder"},"#)
+        _ = try? browserStateStore?.core(currentSpaceId!)?.tabs("windows.show", ["window": 0, "space": currentSpaceId!.uuidString])
+        _ = try? browserStateStore?.forward(message.json, window: 0, spaceId: currentSpaceId!)
     }
 
     @discardableResult

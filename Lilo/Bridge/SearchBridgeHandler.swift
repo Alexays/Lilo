@@ -1,6 +1,6 @@
 import Foundation
 
-/// Handles the command bar's search suggestions and top-hit preloads; its history results go through `HistoryPageRelay`.
+/// Handles the command bar's search suggestions and top-hit preloads; its history results are lilo-core's own replies.
 @MainActor
 final class SearchBridgeHandler: BridgeHandler {
 

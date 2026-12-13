@@ -363,6 +363,7 @@ export async function installFakeHost(
 		window.webkit = {
 			messageHandlers: {
 				lilo: { postMessage: handle },
+				core: { postMessage: handle },
 			},
 		};
 		window.__liloBootstrapEvents = structuredClone([

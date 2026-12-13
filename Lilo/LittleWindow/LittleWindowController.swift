@@ -82,12 +82,11 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         bridgeRouter.register(handler: LittleWindowBridgeHandler(little: self))
         bridgeRouter.register(handler: makeSearchHandler(owner: owner))
         let profileId = owner.context.spaceManager?.space(with: spaceId)?.profileId
-        let historyPageRelay = HistoryPageRelay(
-            profileContextProvider: { [context = owner.context] in profileId.flatMap { try? context.profileContexts.context(for: $0) } },
-            bridgeRouter: bridgeRouter,
-            window: faviconWindow
-        )
-        bridgeRouter.forward(HistoryPageRelay.actions, to: historyPageRelay.receive)
+        chromeView.coreWindow = faviconWindow
+        chromeView.onCoreMessage = { [weak bridgeRouter, context = owner.context, faviconWindow] json in
+            let core = profileId.flatMap { try? context.profileContexts.context(for: $0) }?.history
+            bridgeRouter?.read(json, in: core, window: faviconWindow)
+        }
         bridgeRouter.handlersReady()
         observations = [
             engine.wkWebView.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.refreshTitle() } },

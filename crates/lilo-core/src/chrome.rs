@@ -74,6 +74,15 @@ pub fn post(window: u64, mut event: Vec<u8>) {
     });
 }
 
+/// Sends `event` to `window`'s chrome outside the sidebar's numbering, hidden or not: a hidden page runs it once shown.
+pub fn send(window: u64, event: &[u8]) {
+    WINDOWS.with_borrow(|windows| {
+        if let Some(window) = windows.get(&window) {
+            deliver(window.page, event);
+        }
+    });
+}
+
 #[cfg(not(test))]
 fn deliver(page: u64, event: &[u8]) {
     unsafe extern "C" {

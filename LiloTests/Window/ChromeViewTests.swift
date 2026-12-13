@@ -312,13 +312,15 @@ final class ChromeViewTests: XCTestCase {
         controller.setupBridgeLate()
         let chrome = controller.chromeView
         var actions: [(action: String, payload: [String: Any])] = []
-        let route = chrome.onMessage
-        chrome.onMessage = { json in
+        // Both channels: the sidebar's and the history's messages go on lilo-core's.
+        let (route, routeCore) = (chrome.onMessage, chrome.onCoreMessage)
+        let record = { (json: Data) in
             if let message = try? JSONSerialization.jsonObject(with: json) as? [String: Any], let action = message["action"] as? String {
                 actions.append((action, message["payload"] as? [String: Any] ?? [:]))
             }
-            route?(json)
         }
+        chrome.onMessage = { record($0); route?($0) }
+        chrome.onCoreMessage = { record($0); routeCore?($0) }
         // Answers the host with an element's rect, the focused element and the keys the page saw: the host has no other
         // way into the page's DOM.
         let probe = """

@@ -832,39 +832,7 @@ export const createDemoHost = (
     return id;
   };
 
-  const groupTabs = (sourceId: string, targetId: string) => {
-    if (lockedFolderFor(sourceId) || lockedFolderFor(targetId)) {
-      return;
-    }
-
-    const folderId = addFolder();
-    const target = world.tabs.find((tab) => tab.id === targetId);
-    const section = target?.isPinned ? "pinned" : "unpinned";
-
-    const folderItem = world.treeItems.find((item) => item.itemId === folderId);
-
-    if (folderItem) {
-      folderItem.section = section;
-    }
-
-    for (const id of [sourceId, targetId]) {
-      changeSection(id, section);
-
-      const item = world.treeItems.find((candidate) => candidate.itemId === id);
-
-      if (item) {
-        item.parentFolderId = folderId;
-      }
-    }
-  };
-
   const drop = (payload: BridgeSidebarDropPayload) => {
-    if (payload.type === "group") {
-      groupTabs(payload.sourceTabId, payload.targetTabId);
-
-      return;
-    }
-
     const item = world.treeItems.find(
       (candidate) => candidate.itemId === payload.id
     );

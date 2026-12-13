@@ -141,12 +141,7 @@ export type BridgeSidebarBookmarkInsertPayload = BridgeSidebarDropAnchors & {
 export type BridgeSidebarDropPayload =
 	| BridgeSidebarRootInsertPayload
 	| BridgeSidebarFolderInsertPayload
-	| BridgeSidebarBookmarkInsertPayload
-	| {
-			type: "group";
-			sourceTabId: string;
-			targetTabId: string;
-	  };
+	| BridgeSidebarBookmarkInsertPayload;
 
 /** What a prompt carries besides its text; Lilo turns each into ACP content blocks. */
 export type BridgeConversationAttachment =

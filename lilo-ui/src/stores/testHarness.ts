@@ -23,19 +23,12 @@ export interface PostedMessage {
  */
 export function stubBridgeWindow(options: { document?: boolean } = {}): PostedMessage[] {
 	const posted: PostedMessage[] = [];
+	const handler = { postMessage: (message: PostedMessage) => posted.push(message) };
 	(globalThis as { window?: unknown }).window = {
 		__liloBootstrapEvents: [],
 		addEventListener() {},
 		removeEventListener() {},
-		webkit: {
-			messageHandlers: {
-				lilo: {
-					postMessage(message: PostedMessage) {
-						posted.push(message);
-					},
-				},
-			},
-		},
+		webkit: { messageHandlers: { lilo: handler, core: handler } },
 	};
 	if (options.document) {
 		(globalThis as { document?: unknown }).document = {

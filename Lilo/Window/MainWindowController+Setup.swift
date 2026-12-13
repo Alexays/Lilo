@@ -386,8 +386,6 @@ extension MainWindowController {
                 return try self.applyBrowserCommand(command)
             }
         ))
-        bridgeRouter.forward(Self.sidebarActions) { [weak self] action, json in self?.receiveSidebarAction(action, json) }
-        bridgeRouter.forward(Self.spaceActions) { [weak self] action, json in self?.receiveSpaceAction(action, json) }
         bridgeRouter.register(handler: TabShareBridgeHandler(resolve: { [weak self] requestId, choice in
             self?.resolveTabSharePicker(requestId: requestId, choice: choice)
         }))
@@ -428,13 +426,6 @@ extension MainWindowController {
                 tabManager.preloadTopHit(context.hiddenSpaceLifecycle.isConstrainedPower ? nil : url)
             }
         ))
-
-        let historyPageRelay = HistoryPageRelay(
-            profileContextProvider: { [weak self] in self?.profileContext },
-            bridgeRouter: bridgeRouter,
-            window: faviconWindow
-        )
-        bridgeRouter.forward(HistoryPageRelay.actions, to: historyPageRelay.receive)
 
         // chrome.omnibox spans both bridges: the address bar sends omniboxInput* here, and the
         // extension's suggest()/setDefaultSuggestion replies arrive via the app-wide gap relay, which

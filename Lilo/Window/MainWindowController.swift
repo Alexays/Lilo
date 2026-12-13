@@ -480,8 +480,7 @@ final class MainWindowController: NSWindowController {
 
     /// Tells the profile's lilo-core which space this window shows, and the previous profile's that it shows none there.
     func showInCore(_ spaceId: UUID?) {
-        let core = spaceId.flatMap { context.spaceManager?.space(with: $0) }
-            .flatMap { context.profileContexts.existingContext(for: $0.profileId)?.history }
+        let core = spaceId.flatMap(context.browserState.core)
         if let shown = coreShownSpace, shown.core !== core || spaceId == nil {
             _ = try? shown.core.handle(Data(#"{"action":"windows.show","payload":{"window":\#(coreWindowNumber),"space":null}}"#.utf8))
         }
@@ -514,23 +513,15 @@ final class MainWindowController: NSWindowController {
         }
     }
 
-    /// The chrome's sidebar actions, which lilo-core runs as posted.
-    static let sidebarActions: Set<String> = ["switchTab", "renameTab", "commitSidebarDrop", "updateTabFolder", "setTabFolderCollapsed"]
+    private static let actionPrefix = Data(#"{"action":""#.utf8)
 
-    /// Hands a sidebar action to the lilo-core of the space this window shows, as the chrome posted it, then does what
-    /// needs AppKit from what it changed.
+    /// Hands a sidebar action to the lilo-core of the space this window shows, as the chrome posted it on the `core`
+    /// channel, then does what needs AppKit from what it changed.
     func receiveSidebarAction(_ action: String, _ json: Data) {
         guard let spaceId = tabManager.currentSpaceId else { return }
-        var fields = ""
-        if action == "commitSidebarDrop" {
-            // A drop on a tab groups the two in a new folder, named in the user's language.
-            let name = (try? JSONSerialization.data(withJSONObject: "New Folder".localized, options: .fragmentsAllowed))
-                .flatMap { String(bytes: $0, encoding: .utf8) } ?? ""
-            fields = #""newFolder":{"id":"\#(UUID().uuidString)","name":\#(name)},"#
-            syncActiveBrowserState()
-        }
+        if action == "commitSidebarDrop" { syncActiveBrowserState() }
         let reply: (changes: TabChanges, result: UUID?)
-        do { reply = try context.browserState.forward(json, window: coreWindowNumber, spaceId: spaceId, fields: fields) } catch {
+        do { reply = try context.browserState.forward(json, window: coreWindowNumber, spaceId: spaceId) } catch {
             return Self.logger.error("\(action, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         }
         if action == "switchTab", let id = reply.result { tabManager.activeTabId = id }
@@ -646,6 +637,19 @@ final class MainWindowController: NSWindowController {
         bridgeRouter.chrome = chromeView
         bridgeRouter.resyncState = { [weak self] in self?.resyncSkippedBrowserState() }
         chromeView.onMessage = { [weak bridgeRouter] in bridgeRouter?.receive(json: $0) }
+        chromeView.onCoreMessage = { [weak self] json in
+            // The chrome writes the action first.
+            guard let self,
+                  let action = String(bytes: json.dropFirst(Self.actionPrefix.count).prefix { $0 != UInt8(ascii: "\"") }, encoding: .utf8)
+            else { return }
+            if Self.spaceActions.contains(action) {
+                receiveSpaceAction(action, json)
+            } else if BridgeRouter.historyActions.contains(action) {
+                bridgeRouter.read(json, in: profileContext?.history, window: coreWindowNumber)
+            } else {
+                receiveSidebarAction(action, json)
+            }
+        }
         chromeView.openURL = { [weak self] url, inBackground in self?.createTabStateFirst(url: url, activate: !inBackground) }
         chromeView.onFailure = { [weak self] in self?.chromePageFailed() }
         chromeView.routesDragToChrome = { [weak self] in self?.splitPanes.isLinkDrag($0) ?? false }

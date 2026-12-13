@@ -13,6 +13,8 @@ import Stitch
 final class ChromeView: NSView {
     /// A message the chrome posted to the `lilo` channel, as JSON.
     var onMessage: ((Data) -> Void)?
+    /// A message the chrome posted to the `core` channel, as JSON: one lilo-core runs as posted.
+    var onCoreMessage: ((Data) -> Void)?
     /// Called once after a Stitch call failed, a panic included, and the page stopped: the window loads a new one.
     var onFailure: (() -> Void)?
     /// Opens a link the chrome page follows itself (one its script does not route over the bridge) in a tab.
@@ -163,7 +165,7 @@ final class ChromeView: NSView {
         }
         let page = try unsafe StitchPageRef(
             context: StitchContextRef.acquire(), source: .url(url),
-            scripts: [("lilo-host.js", Self.hostScript), ("lilo-bootstrap.js", bootstrap)], channels: ["lilo"],
+            scripts: [("lilo-host.js", Self.hostScript), ("lilo-bootstrap.js", bootstrap)], channels: ["lilo", "core"],
             width: Int(bounds.width), height: Int(bounds.height),
             scale: unsafe window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2,
             languages: [Locale.preferredLanguages.first ?? "en-US"], timeZone: TimeZone.current.identifier,
@@ -201,12 +203,12 @@ final class ChromeView: NSView {
 
     /// Takes what the page's script posted: after every call that ran script.
     private func drain() {
-        var messages: [Data] = []
+        var messages: [(channel: Int, json: Data)] = []
         var navigations: [StitchPageRef.Navigation] = []
         var errors: [String] = []
         var requests: [(id: UInt64, url: String)] = []
         run {
-            try unsafe page?.takeMessages { channel, json in if channel == 0, onMessage != nil { unsafe messages.append(Data(json)) } }
+            try unsafe page?.takeMessages { channel, json in unsafe messages.append((channel, Data(json))) }
             navigations = try page?.takeNavigations() ?? []
             errors = try page?.takeErrors() ?? []
             requests = try page?.takeRequests() ?? []
@@ -214,7 +216,7 @@ final class ChromeView: NSView {
         for request in requests { answer(request) }
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }
         for navigation in navigations { follow(navigation) }
-        if let onMessage { for message in messages { onMessage(message) } }
+        for message in messages { (message.channel == 0 ? onMessage : onCoreMessage)?(message.json) }
         var clipboard: [(read: UInt64, text: String, activated: Bool, plain: Bool, script: Bool)] = []
         run {
             clipboard = try page?.takeClipboard() ?? []

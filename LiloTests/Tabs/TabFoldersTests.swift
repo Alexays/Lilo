@@ -45,13 +45,12 @@ final class TabFoldersTests: XCTestCase {
         tabManager.sidebarTreeItems(forSpace: spaceId).filter { $0.parentFolderId == folderId }.map(\.itemId)
     }
 
-    /// Runs a chrome message as the window does: a sidebar action in lilo-core as posted, any other in the handler.
+    /// Runs a chrome message as the window does: one the handler takes there, any other in lilo-core as posted.
     private func post(_ message: BridgeMessage) async {
-        guard MainWindowController.sidebarActions.contains(message.action) else {
-            _ = await bridgeHandler?.handle(message: message)
-            return
+        guard let bridgeHandler, bridgeHandler.handledActions.contains(message.action) else {
+            return tabManager.postSidebarActionForTests(message)
         }
-        tabManager.postSidebarActionForTests(message)
+        _ = await bridgeHandler.handle(message: message)
     }
 
     private func sidebarDropMessage(_ payload: [String: Any]) -> BridgeMessage {
@@ -783,29 +782,5 @@ final class TabFoldersTests: XCTestCase {
         await post(message)
 
         XCTAssertTrue(tabManager.currentTabs.first(where: { $0.id == tab.id })?.isBookmarked ?? false)
-    }
-
-    func testBridgeCommitSidebarGroupUsesStateCommandPipeline() async throws {
-        let spaceId = UUID()
-        tabManager.currentSpaceId = spaceId
-        let source = try installTab(url: URL(string: "https://source.example"))
-        let target = try installTab(url: URL(string: "https://target.example"))
-        bridgeHandler = makeStateBridgeHandler(
-            state: try currentState(spaceId: spaceId, activeTabId: source.id)
-        )
-        let message = BridgeMessage(dictionary: [
-            "action": "commitSidebarDrop",
-            "payload": [
-                "type": "group",
-                "sourceTabId": source.id.uuidString,
-                "targetTabId": target.id.uuidString
-            ]
-        ])!
-
-        await post(message)
-
-        XCTAssertEqual(tabManager.folders(forSpace: spaceId).count, 1)
-        XCTAssertEqual(tabManager.currentTabs.first(where: { $0.id == source.id })?.groupId, tabManager.folders(forSpace: spaceId)[0].id)
-        XCTAssertEqual(tabManager.currentTabs.first(where: { $0.id == target.id })?.groupId, tabManager.folders(forSpace: spaceId)[0].id)
     }
 }

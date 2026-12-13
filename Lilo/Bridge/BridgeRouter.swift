@@ -7,7 +7,7 @@ import OSLog
 @MainActor
 final class BridgeRouter: NSObject {
 
-    private static let logger = Logger(liloCategory: "bridge")
+    nonisolated private static let logger = Logger(liloCategory: "bridge")
 
     private(set) var handlers: [String: any BridgeHandler] = [:]
     /// The chrome page's view, whose `lilo` channel is the only way in: the page has no frames and loads nothing remote.
@@ -41,27 +41,11 @@ final class BridgeRouter: NSObject {
         handler.handledActions.forEach { handlers[$0] = handler }
     }
 
-    /// Hands `actions`' messages to `receive` as the chrome posted them, unparsed: a store that reads JSON itself parses
-    /// them once.
-    func forward(_ actions: Set<String>, to receive: @escaping @MainActor (_ action: String, _ json: Data) -> Void) {
-        actions.forEach { forwards[$0] = receive }
-    }
-
-    private var forwards: [String: @MainActor (String, Data) -> Void] = [:]
-    private static let actionPrefix = Data(#"{"action":""#.utf8)
-
     // MARK: - Svelte to Swift
 
     /// A message the chrome posted, `{action, payload}` as JSON: parsed and routed in the same turn. The Task exists
     /// only because handlers are async.
     func receive(json: Data) {
-        // The chrome serializes the action first: its name is read off the head, and a forwarded message goes on unparsed.
-        if json.starts(with: Self.actionPrefix),
-           let end = json[(json.startIndex + Self.actionPrefix.count)...].firstIndex(of: UInt8(ascii: "\"")),
-           let action = String(bytes: json[(json.startIndex + Self.actionPrefix.count)..<end], encoding: .utf8),
-           let forward = forwards[action] {
-            return forward(action, json)
-        }
         guard let body = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
               let bridgeMessage = BridgeMessage(dictionary: body) else {
             return
@@ -88,6 +72,28 @@ final class BridgeRouter: NSObject {
                 Self.logger.error("\(bridgeMessage.action, privacy: .public) failed: \(error.message, privacy: .public)")
             }
             PerfSignposts.bridge.endInterval("handle", signpost)
+        }
+    }
+
+    /// The history page's and the command bar's history reads, which lilo-core runs off the main thread.
+    static let historyActions: Set<String> = [
+        "loadHistoryPage", "loadHistorySidebar", "deleteHistoryRows", "deleteHistorySite", "closeHistoryPage",
+        "searchHistory", "getRecentHistory", "deleteHistoryEntry"
+    ]
+
+    /// Runs a history message the chrome posted on the `core` channel in `core`, as posted, naming `window`, off the main
+    /// thread after the visits still being written: its reply is an event, which goes to the chrome as it is.
+    func read(_ json: Data, in core: LiloCore?, window: Int) {
+        guard let core else { return }
+        Task {
+            let reply = await Task.detached(priority: .userInitiated) { () -> Data? in
+                core.flushPendingWrites()
+                do { return try core.handle(json, window: window) } catch {
+                    Self.logger.error("history read failed: \(error.localizedDescription, privacy: .public)")
+                    return nil
+                }
+            }.value
+            if let reply, !reply.isEmpty { send(json: reply) }
         }
     }
 

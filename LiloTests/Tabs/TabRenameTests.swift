@@ -30,14 +30,11 @@ final class TabRenameTests: XCTestCase {
         return (window, handler, profileId, tab)
     }
 
-    /// Posts a chrome message as the window routes it: a sidebar action to lilo-core, any other to the handler.
+    /// Posts a chrome message as the window routes it: one the handler takes there, any other to lilo-core.
     private func send(_ window: MainWindowController, _ handler: TabBridgeHandler, _ action: String, _ payload: [String: Any]) async throws {
         let message = try XCTUnwrap(BridgeMessage(dictionary: ["action": action, "payload": payload]))
-        guard MainWindowController.sidebarActions.contains(action) else {
-            _ = await handler.handle(message: message)
-            return
-        }
-        window.receiveSidebarAction(action, message.json)
+        guard handler.handledActions.contains(action) else { return window.receiveSidebarAction(action, message.json) }
+        _ = await handler.handle(message: message)
     }
 
     func testANameOutlivesTitleChangesNavigationsAndARelaunch() async throws {

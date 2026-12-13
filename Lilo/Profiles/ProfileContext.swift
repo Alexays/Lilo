@@ -59,7 +59,7 @@ final class ProfileContext {
             extensionsBaseDirectory: URL(fileURLWithPath: dbManager.appSupportDirectory)
         )
         // Weak: the indexer holds the store, which holds this closure.
-        history.onChange = { [weak self, weak registry = extensions, weak spotlight = bookmarkSpotlight, profileId] change in
+        history.onChange = { [weak self, weak registry = extensions, weak spotlight = bookmarkSpotlight] change in
             // A tabs action runs on the main thread and its notices come before its reply, in order.
             if change.starts(with: heldChange) {
                 MainActor.assumeIsolated { self?.onTabsHeld?(change) }
@@ -81,7 +81,7 @@ final class ProfileContext {
             }
             Task { @MainActor in
                 if let registry { HistoryBridgeHandler.emit(change, to: registry) }
-                NotificationCenter.default.post(name: .historyChanged, object: profileId)
+                _ = try? self?.history.handle(Data(#"{"action":"history.changed"}"#.utf8))
             }
         }
     }

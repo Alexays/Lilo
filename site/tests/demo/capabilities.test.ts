@@ -57,11 +57,6 @@ test("locked content cannot be exposed by deleting, regrouping or moving its fol
     section: "pinned",
     type: "insert",
   });
-  host.dispatch("commitSidebarDrop", {
-    sourceTabId: "travel",
-    targetTabId: "notes",
-    type: "group",
-  });
   host.dispatch("moveTabToSpace", { spaceId: "work", tabId: "travel" });
   assert.ok(
     host.snapshot().folders.find((folder) => folder.id === "trips")?.isLocked

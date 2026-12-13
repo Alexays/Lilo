@@ -80,9 +80,7 @@ final class TabArchiveTests: XCTestCase {
         let driven = try openTab(window, "https://agent.example/")
         let shown = try openTab(window, "https://shown.example/")
         try window.applyBrowserCommand(.setPinned(spaceId: space.id, tabId: pinned.id, isPinned: true))
-        window.receiveSidebarAction("commitSidebarDrop", try XCTUnwrap(BridgeMessage(dictionary: [
-            "action": "commitSidebarDrop", "payload": ["type": "group", "sourceTabId": grouped.id.uuidString, "targetTabId": groupedPeer.id.uuidString]
-        ])).json)
+        window.createFolder(named: "Folder", holding: [grouped, groupedPeer], spaceId: space.id)
         window.tabManager.updateTab(id: playing.id) { $0.isAudioPlaying = true }
         window.tabManager.updateTab(id: calling.id) { $0.isMicrophoneActive = true }
         window.tabManager.updateTab(id: driven.id) { $0.isAgentControlled = true }

@@ -2561,61 +2561,6 @@ impl Tabs {
         Ok(())
     }
 
-    /// Drops one tab on another: into the target's folder, or the target into the source's, or both into a new folder
-    /// `folder` last in the target's section. Never a split or a bookmark.
-    pub fn group(
-        &mut self,
-        source: Id,
-        target: Id,
-        folder: (Id, &str, &str),
-        now: i64,
-    ) -> io::Result<()> {
-        if source == target {
-            return Ok(());
-        }
-        self.unlocked(&[source, target])?;
-        let (source_node, target_node) = (self.open_tab_node(source)?, self.open_tab_node(target)?);
-        let space = target_node.space;
-        if source_node.space != space
-            || source_node.section == Section::Bookmarked
-            || target_node.section == Section::Bookmarked
-            || self.split_of(source).is_some()
-            || self.split_of(target).is_some()
-        {
-            return Ok(());
-        }
-        let section = target_node.section;
-        if let Some(parent) = target_node.parent {
-            let index = self.children(space, Some(parent), section).len();
-            return self.move_item(source, Some(parent), section, Insert::Index(index), now);
-        }
-        if let Some(parent) = source_node.parent {
-            let section = source_node.section;
-            let index = self.children(space, Some(parent), section).len();
-            return self.move_item(target, Some(parent), section, Insert::Index(index), now);
-        }
-        let index = self.spaces[&space].roots(section).len();
-        let (id, name, color) = folder;
-        self.insert(
-            id,
-            Node {
-                space,
-                parent: None,
-                section,
-                viewed_at: None,
-                kind: Kind::Folder(Folder {
-                    name: name.into(),
-                    color: color.into(),
-                    ..Folder::default()
-                }),
-            },
-            index,
-        );
-        self.move_to(source, space, Some(id), section, 0, now);
-        self.move_to(target, space, Some(id), section, 1, now);
-        Ok(())
-    }
-
     /// Puts `id` beside `target` by halving the target's pane (`id` first when `before`), or forms a new split `folder`
     /// where the target was. Splits never nest; bookmarks never join; a full split takes no new tab.
     pub fn split(
