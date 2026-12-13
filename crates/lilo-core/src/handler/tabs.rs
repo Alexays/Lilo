@@ -1443,65 +1443,6 @@ mod tests {
     }
 
     #[test]
-    fn each_shown_window_hears_its_terminals_when_they_change() {
-        const PRIVATE: &str = "0A1B2C3D-0000-4000-8000-000000000002";
-        let dir = std::env::temp_dir().join(format!("lilo-core-terminals-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let core = Core::open(&dir, |_| {}).unwrap();
-        for (id, name, private) in [(SPACE, "Work", false), (PRIVATE, "Secret", true)] {
-            let space =
-                format!(r#"{{"id":"{id}","name":"{name}","sortOrder":0,"isPrivate":{private}}}"#);
-            call(&core, "spaces.put", &space);
-        }
-        for (space, id) in [(SPACE, FIRST), (PRIVATE, SECOND)] {
-            call(
-                &core,
-                "tabs.create",
-                &format!(r#"{{"space":"{space}","tab":{{"id":"{id}"}}}}"#),
-            );
-        }
-        let show = |window, space| format!(r#"{{"window":{window},"space":"{space}"}}"#);
-        call(&core, "windows.show", &show(1, SPACE));
-        call(&core, "windows.show", &show(2, PRIVATE));
-        crate::chrome::lilo_chrome_attach(1, 11);
-        crate::chrome::lilo_chrome_attach(2, 12);
-        let status = format!(
-            r#"{{"terminals":[{{"tabId":"{FIRST}","exitCode":0.5}},{{"tabId":"{SECOND}"}}]}}"#
-        );
-        call(&core, "terminals.status", &status);
-        let work = format!(
-            r#"{{"tabId":"{FIRST}","exitCode":0.5,"spaceId":"{SPACE}","spaceName":"Work"}}"#
-        );
-        let secret =
-            format!(r#"{{"tabId":"{SECOND}","spaceId":"{PRIVATE}","spaceName":"Secret"}}"#);
-        let event = |list: &str| format!(r#"{{"event":"terminalActivity","terminals":[{list}]}}"#);
-        let mut posted = crate::chrome::take_posted();
-        posted.sort();
-        let both = event(&format!("{work},{secret}"));
-        assert_eq!(
-            posted,
-            [(11, event(&work)), (12, both.clone())],
-            "a private space's in its window only"
-        );
-        call(&core, "terminals.status", &status);
-        assert!(crate::chrome::take_posted().is_empty(), "unchanged");
-        call(&core, "windows.show", &show(1, PRIVATE));
-        assert_eq!(
-            crate::chrome::take_posted(),
-            [(11, both)],
-            "the window's list changed with its space"
-        );
-        let listed = core.handle(br#"{"window":1,"action":"terminals.list","payload":{}}"#);
-        assert_eq!(
-            String::from_utf8(listed).unwrap(),
-            format!("[{work},{secret}]")
-        );
-        drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
     fn actions_reply_with_what_they_changed() {
         let dir = std::env::temp_dir().join(format!("lilo-core-tabs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

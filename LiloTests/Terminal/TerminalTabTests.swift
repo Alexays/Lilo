@@ -266,26 +266,6 @@ final class TerminalTabTests: XCTestCase {
         XCTAssertNil(window.tabManager.terminalHost.view(for: terminal.id))
     }
 
-    func testLiloCoreSendsTheWindowItsTerminalsAndListsThemWithTheirSpace() async throws {
-        let browserContext = try await TemporaryBrowserContext()
-        defer { browserContext.tearDown() }
-        let context = browserContext.context
-        let space = try context.spaceManager!.createSpace(name: "S", profileId: try context.profileManager!.createProfile(name: "P").id)
-        let window = makeTestWindow(context, showing: space.id)
-        window.didCompleteSessionRestore = true
-        let chrome = try ChromeEventTap(window: window.coreWindowNumber)
-        let terminal = try XCTUnwrap(window.createTerminalTab(cwd: NSTemporaryDirectory()))
-        defer { window.tabManager.terminalHost.terminate(terminal.id) }
-
-        context.terminalActivityChanged()
-
-        let listed = { chrome.events.last { $0["event"] as? String == "terminalActivity" }?["terminals"] as? [[String: Any]] }
-        await pollUntil { listed()?.count == 1 }
-        XCTAssertEqual(listed()?.first?["tabId"] as? String, terminal.id.uuidString)
-        XCTAssertEqual(listed()?.first?["spaceName"] as? String, "S")
-        XCTAssertEqual(window.terminalSummaries().map(\.spaceName), ["S"])
-    }
-
     func testHostStartsAShellOnFirstUseAndEndsItWhenTheTabGoes() async throws {
         let host = TerminalHost()
         let tab = Tab(title: "tmp", kind: .terminal, cwd: NSTemporaryDirectory())

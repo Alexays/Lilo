@@ -113,14 +113,15 @@ final class BridgeRouter: NSObject {
         post(event: event, data: data, key: key(for: "\(event)/\(id)"))
     }
 
-    /// Sends `event` with the fields of `body`, a keyed value, as `send(event:data:)` does.
-    func send(event: String, body: some Encodable) {
+    /// Sends `event` with the fields of `body`, a keyed value: as `send(event:data:)` does, or as `send(latest:id:data:)`
+    /// does when `latest` names the entity ("" when one lives at a time).
+    func send(event: String, latest id: String? = nil, body: some Encodable) {
         guard chrome != nil || javaScriptSink != nil else { return }
         guard var json = try? JSONEncoder().encode(body), json.first == UInt8(ascii: "{") else {
             return Self.logger.fault("\(event, privacy: .public): an event is not a JSON object and is dropped")
         }
         json.replaceSubrange(0..<1, with: Data(#"{"event":"\#(event)"\#(json.count > 2 ? "," : "")"#.utf8))
-        send(json: json, event: event, key: 0)
+        send(json: json, event: event, key: id.map { key(for: "\(event)/\($0)") } ?? 0)
     }
 
     private func key(for name: String) -> UInt64 {

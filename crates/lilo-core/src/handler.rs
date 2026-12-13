@@ -28,7 +28,7 @@ use lilo_store::history::{
 };
 use lilo_store::settings::Settings;
 use lilo_store::states::States;
-use lilo_store::tabs::{Id, Tabs};
+use lilo_store::tabs::Tabs;
 use lilo_store::zoom::Zoom;
 use lilo_store::{Listening, listen};
 use stitch_sdk::json::{self, Value};
@@ -60,8 +60,6 @@ pub struct Core {
     downloads: Mutex<downloads::Lists>,
     /// Each window's History page: what it shows, and the number of the last message it was sent.
     history_readers: Mutex<HashMap<u64, (u64, Option<Shown>)>>,
-    /// Each started terminal's status as its host last told it, in its order.
-    terminals: Mutex<Vec<(Id, Value<'static>)>>,
     changed: Arc<Changed>,
     _saved: Listening,
 }
@@ -321,7 +319,6 @@ impl Core {
                 private: HashMap::new(),
             }),
             history_readers: Mutex::default(),
-            terminals: Mutex::default(),
             changed,
             _saved: saved,
         })
@@ -376,9 +373,6 @@ impl Core {
                     let result = tabs::run(&mut tabs, &mut favicons, &message, &mut out, &mut held);
                     drop(favicons);
                     drop(tabs);
-                    if action == "windows.show" {
-                        self.send_terminals();
-                    }
                     result
                 } else if action.starts_with("zoom.") {
                     zoom::run(&self.zoom, &self.partitions, action, payload, &mut out)
@@ -436,28 +430,6 @@ impl Core {
                 } else if action == "history.changed" {
                     // Told on the chrome's thread, where its pages are: each asks for its diff, read off it.
                     self.tell_history_readers();
-                    Ok(())
-                } else if action == "terminals.status" {
-                    // Told on the chrome's thread, where its pages are.
-                    let statuses = payload.get("terminals").and_then(Value::as_array);
-                    *self
-                        .terminals
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner) = statuses
-                        .unwrap_or_default()
-                        .iter()
-                        .filter_map(|status| {
-                            let tab = tabs::parse_id(text(status, "tabId")?)?;
-                            Some((tab, status.clone().into_owned()))
-                        })
-                        .collect();
-                    self.send_terminals();
-                    Ok(())
-                } else if action == "terminals.list" {
-                    let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-                    let shown = tabs.shown().find(|&(shown, _)| Some(shown) == window);
-                    drop(tabs);
-                    self.terminals(&mut out, shown.map(|(_, space)| space));
                     Ok(())
                 } else if action == "loadHistoryDiff" {
                     self.history_diff(window, &mut out);
@@ -619,61 +591,6 @@ impl Core {
         *rows = now_rows;
         *shown = now_sidebar;
         drop(readers);
-    }
-
-    /// Sends each window this core shows its terminals, unless unchanged since the last ones its chrome got.
-    fn send_terminals(&self) {
-        let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-        let shown: Vec<(u64, Id)> = tabs.shown().collect();
-        drop(tabs);
-        for (window, space) in shown {
-            let mut terminals = Vec::new();
-            self.terminals(&mut terminals, Some(space));
-            crate::chrome::send_terminals(window, terminals);
-        }
-    }
-
-    /// The started terminals as a window showing `space` lists them, each with its space: a private space's only there.
-    fn terminals(&self, out: &mut Vec<u8>, space: Option<Id>) {
-        let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-        let terminals = self
-            .terminals
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        out.push(b'[');
-        for (tab, status) in terminals.iter() {
-            let Some((owner, props)) = tabs
-                .node(*tab)
-                .and_then(|node| Some((node.space, &tabs.space(node.space)?.props)))
-            else {
-                continue;
-            };
-            if props.private && Some(owner) != space {
-                continue;
-            }
-            if out.last() != Some(&b'[') {
-                out.push(b',');
-            }
-            out.push(b'{');
-            // A status's fields are strings and numbers.
-            for (key, field) in status.as_object().unwrap_or_default() {
-                json::string(out, key);
-                out.push(b':');
-                match field {
-                    Value::String(text) => json::string(out, text),
-                    field => json::number(out, field.as_f64().unwrap_or(0.0)),
-                }
-                out.push(b',');
-            }
-            out.extend_from_slice(b"\"spaceId\":");
-            tabs::write_id(out, owner);
-            out.extend_from_slice(b",\"spaceName\":");
-            json::string(out, &props.name);
-            out.push(b'}');
-        }
-        drop(terminals);
-        drop(tabs);
-        out.push(b']');
     }
 
     /// Ends a reply with the icons of `sites` the window's `list` does not hold yet.

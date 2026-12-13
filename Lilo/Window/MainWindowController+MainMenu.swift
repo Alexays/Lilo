@@ -185,7 +185,7 @@ extension MainWindowController {
         if terminals.isEmpty { menu.addItem(withTitle: "No Terminals".localized, action: nil, keyEquivalent: "") }
         for terminal in terminals {
             let item = menu.addItem(terminal.title) { [weak self] in self?.revealTerminal(terminal.tabId) }
-            item.subtitle = [terminal.awaitingInputSince > 0 ? "Waiting for your answer".localized : "", terminal.spaceName ?? ""]
+            item.subtitle = [terminal.awaitingInputSince > 0 ? "Waiting for your answer".localized : "", terminal.spaceName]
                 .filter { !$0.isEmpty }.joined(separator: ", ")
         }
     }
