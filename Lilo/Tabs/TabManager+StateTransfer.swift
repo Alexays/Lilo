@@ -201,7 +201,7 @@ extension TabManager {
         guard spaceId == currentSpaceId,
               let folderTabIds = browserStateStore?.tabIds(inFolder: folderId, spaceId: spaceId),
               !folderTabIds.isEmpty else { return false }
-        var toDiscard = engineHost.liveEngineIds.intersection(folderTabIds)
+        var toDiscard = engineHost.liveEngineIds.union(stitchTabs.views.keys).intersection(folderTabIds)
         if let activeTabId { toDiscard.remove(activeTabId) }
         guard !toDiscard.isEmpty else { return false }
 
@@ -228,7 +228,9 @@ extension TabManager {
     func discardEngines(_ ids: Set<UUID>) {
         // A tab on screen in any window, in its content area or its hover card, keeps its engine, whichever window asked for the discard.
         let onScreen = (browserStateStore?.displayedTabIds ?? []).union(browserStateStore?.glancedTabIds ?? [])
-        for id in ids.subtracting(onScreen) { discardEngine(id) }
+        let ids = ids.subtracting(onScreen)
+        releaseStitchPages?(ids)
+        for id in ids { discardEngine(id) }
     }
 
     /// Rebuilds each tab built before its extension loaded, once `extensionRegistry` resolves its page.
@@ -246,12 +248,7 @@ extension TabManager {
     }
 
     func discardEngine(_ id: UUID) {
-        if stitchTabs.view(for: id) != nil {
-            stitchTabs.forget(id)
-            if let adapter = tabAdapter(for: id) { reportExtensionTabChange(of: adapter, ["discarded"]) }
-            runtimeOverlay.discardRuntimeState(for: id)
-            return
-        }
+        if stitchTabs.view(for: id) != nil { return releaseStitchPages?([id]) ?? stitchTabs.forget(id) }
         // removeEngine first (it clears any stale saved state for this id); the engine object is still
         // alive until the deferred teardown, so read its live interaction state and stash it now.
         guard let engine = engineHost.removeEngine(for: id) else { return }

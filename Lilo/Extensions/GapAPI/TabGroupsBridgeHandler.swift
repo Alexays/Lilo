@@ -291,7 +291,7 @@ final class TabGroupsBridgeHandler: GapHandler {
         let engine = adapter.engineTab
         return TabFacts(
             groupId: tab.groupId.map(groupId(forFolder:)) ?? Self.tabGroupIdNone,
-            discarded: adapter.tabManager?.stitchTabs.view(for: adapter.tabId) == nil,
+            discarded: engine == nil && adapter.tabManager?.stitchTabs.view(for: adapter.tabId) == nil,
             frozen: engine?.isFrozen ?? false,
             lastAccessed: (tab.lastActiveAt ?? engine?.createdAt).map { $0.timeIntervalSince1970 * 1000 },
             favicon: tab.faviconURL

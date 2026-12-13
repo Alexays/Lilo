@@ -313,10 +313,12 @@ extension MainWindowController {
     /// Saves the download in the tab's profile, or its private space, as a WebKit tab's.
     private func saveStitchDownload(_ download: StitchHostedPage.Download, of view: StitchTabView) {
         guard let (store, privateSpaceId) = stitchDownloadStore(of: view) else { return download.request.answer(.deny) }
-        Task { await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId, page: view) }
-        // A download replaces no document: a tab a page opened whose document never had a response closes, as in Chrome.
-        if view.isOpenedByPage, (view.page?.paint.firstByte ?? 0) == 0 {
-            DispatchQueue.main.async { [weak self] in self?.closeTabStateFirst(id: view.id, undoable: false) }
+        // A download replaces no document: a tab a page opened whose document never had a response closes, as in Chrome, once
+        // the download is answered (its save panel is the tab's).
+        let closes = view.isOpenedByPage && (view.page?.paint.firstByte ?? 0) == 0
+        Task { [weak self, context] in
+            await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId, page: view)
+            if closes { self?.closeTabStateFirst(id: view.id, undoable: false) }
         }
     }
 

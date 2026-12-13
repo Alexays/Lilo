@@ -605,6 +605,7 @@ final class MainWindowController: NSWindowController {
         // Closing a tab, a folder or a whole space ends the shells it held.
         tabManager.terminalHost.prune { id in tabManager.tab(for: id).map { !$0.isClosed } ?? false }
         tabManager.changesHost.prune { id in tabManager.tab(for: id).map { !$0.isClosed } ?? false }
+        context.releaseClosedStitchPages()
         if !context.conversations.conversations.isEmpty { pruneConversations() }
         discardCollapsedFolderEngines(after: command)
         // Activation lays the split out through showContentView; other commands can form or break one.
@@ -669,6 +670,7 @@ final class MainWindowController: NSWindowController {
         tabManager.onSpaceChange = { [weak self] in self.map { $0.showInCore($0.tabManager.currentSpaceId) } }
         tabManager.engineDelegate = self
         tabManager.bindStitchView = { [weak self] view in self?.bindStitchView(view) }
+        tabManager.releaseStitchPages = { [weak context] ids in context?.releaseStitchPages(ids) }
         tabManager.pageContainer = contentContainerView
         setupTerminalHost()
         guard !ProcessInfo.isRunningUnderXCTest else { return }

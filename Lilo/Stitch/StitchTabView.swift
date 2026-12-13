@@ -10,6 +10,8 @@ import Stitch
 @MainActor
 final class StitchTabView: NSView {
     let id: UUID
+    /// When the page was made: a tab never shown since counts as active then.
+    let createdAt = Date()
     let session: StitchSessionRef
     private(set) var page: StitchHostedPage?
     private(set) var url: URL?
@@ -457,7 +459,7 @@ final class StitchTabView: NSView {
         }
         let next = (
             url: page.url.isEmpty ? url : URL(string: page.url) ?? url, title: page.title, loading: page.isLoading, progress: Double(page.progress),
-            back: page.history.index > 0, forward: page.history.index + 1 < page.history.urls.count, failure: page.failure
+            back: page.history.index > 0, forward: page.history.index + 1 < page.history.count, failure: page.failure
         )
         if (next.url, next.title, next.loading, next.progress) != (url, title, isLoading, progress)
             || (next.back, next.forward, next.failure) != (canGoBack, canGoForward, failure) || isPageLost != wasLost {

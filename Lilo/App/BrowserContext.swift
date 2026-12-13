@@ -517,6 +517,63 @@ final class BrowserContext {
         for engine in engines { engine.teardown() }
     }
 
+    /// Releases the Stitch pages of every space past the windows' budget, least recently active first, and those idle past
+    /// the discard threshold, but the lifecycle's protected tabs (pinned, restoring, with unsaved data). A released tab keeps
+    /// its place and loads its page again when shown.
+    func trimStitchPages(policy: TabLifecycleCoordinator.Policy, cap: Int?) {
+        releaseClosedStitchPages()
+        let live = Set(stitchTabs.views.keys)
+        guard !live.isEmpty else { return }
+        let tabs = live.compactMap(openTab)
+        let kept = stitchPagesInUse
+            .union(TabLifecycleCoordinator(config: lifecycleConfig).idleDiscardProtectedEngineIds(tabs: tabs, availableEngineIds: live))
+        let activeAt = { (tab: Tab) in tab.lastActiveAt ?? self.stitchTabs.view(for: tab.id)?.createdAt ?? .distantPast }
+        let candidates = tabs.filter { !kept.contains($0.id) }.sorted { activeAt($0) > activeAt($1) }
+        let budget = windows.windows.reduce(0) { $0 + $1.activeSpaceTrimBudget(policy: policy, cap: cap) }
+        let room = budget - (live.count - candidates.count)
+        let idleSince = Date().addingTimeInterval(-lifecycleConfig.discardThreshold)
+        var released: Set<UUID> = []
+        for (index, tab) in candidates.enumerated() where index >= room || activeAt(tab) < idleSince {
+            released.insert(tab.id)
+        }
+        releaseStitchPages(released)
+    }
+
+    /// Ends the pages of `ids`: the one path a tab's Stitch page is released by. An open tab in use (on screen, about to be
+    /// shown, in Picture in Picture, in a call or shared) keeps its page; a released one stays open to extensions,
+    /// discarded, under the same id.
+    func releaseStitchPages(_ ids: Set<UUID>) {
+        let ids = ids.filter { stitchTabs.view(for: $0) != nil }
+        guard !ids.isEmpty else { return }
+        let inUse = stitchPagesInUse
+        for id in ids {
+            let isOpen = openTab(id) != nil
+            if isOpen, inUse.contains(id) { continue }
+            stitchTabs.forget(id)
+            guard isOpen else { continue }
+            browserState.runtimeOverlay.discardRuntimeState(for: id)
+            if let adapter = browserState.tabAdapter(forTab: id) { adapter.tabManager?.reportExtensionTabChange(of: adapter, ["discarded"]) }
+        }
+    }
+
+    private var stitchPagesInUse: Set<UUID> {
+        // The tabs a page shares with getDisplayMedia, by their page's handle.
+        let shared = Set(stitchTabs.views.values.compactMap { $0.sharing.flatMap { $0.surface == .browser ? $0.key : nil } })
+        return browserState.displayedTabIds.union(browserState.glancedTabIds).union(browserState.pictureInPictureOpenerIds)
+            .union(windows.windows.flatMap { [$0.tabManager.activeTabId, $0.preparedSpaceTab?.id].compactMap { $0 } })
+            .union(callTabIds)
+            .union(stitchTabs.views.values.filter { $0.page.map { shared.contains($0.handle.raw) } == true }.map(\.id))
+    }
+
+    /// Ends the pages of tabs closed, archived or gone with their space.
+    func releaseClosedStitchPages() {
+        releaseStitchPages(Set(stitchTabs.views.keys.filter { openTab($0) == nil }))
+    }
+
+    private func openTab(_ id: UUID) -> Tab? {
+        browserState.durableTab(for: id).map { browserState.runtimeOverlay.applied(to: $0.tab) }.flatMap { $0.isClosed ? nil : $0 }
+    }
+
     @discardableResult
     func discardEngine(_ engine: WKWebViewTab) -> Any? {
         let state = engine.interactionState
@@ -566,6 +623,7 @@ final class BrowserContext {
             syncActiveState: { [weak self] in self?.windows.windows.forEach { $0.syncActiveBrowserState() } },
             trimActiveSpaceEngines: { [weak self] policy, cap, freezes in
                 self?.windows.windows.forEach { $0.trimActiveSpace(policy: policy, cap: cap, freezesExcessEngines: freezes) }
+                self?.trimStitchPages(policy: policy, cap: cap)
             }
         )
         controller.onConstrainedPowerChange = { [weak self] constrained in
@@ -740,6 +798,7 @@ extension BrowserContext {
             discardEngine: showingWindows.isEmpty ? { [self] in discardEngine($0) } : nil,
             discardTabAdapter: discardTabAdapter
         )
+        releaseClosedStitchPages()
         if space.isPrivate {
             profileManager?.releaseEphemeralDataStore(for: space.id)
             profileContexts.existingContext(for: space.profileId)?.history.dropPartition(space.id.uuidString)

@@ -50,6 +50,8 @@ final class TabManager {
     let stitchTabs: StitchTabHost
     /// Wires a Stitch tab's view to the window whose tabs it serves, each time this manager hands it out.
     var bindStitchView: ((StitchTabView) -> Void)?
+    /// The context's one release of tabs' Stitch pages.
+    var releaseStitchPages: ((Set<UUID>) -> Void)?
 
     /// Delegate for tab lifecycle events.
     weak var delegate: Delegate?

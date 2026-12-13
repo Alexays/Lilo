@@ -145,7 +145,6 @@ extension AgentControl {
             guard let commander = context.windows.activeWindow else { return }
             endedTabNumbers.formUnion(tabs.compactMap { tabNumbers[$0.id] })
             _ = try? commander.applyBrowserCommand(.deleteFolderWithTabs(spaceId: spaceId, folderId: folderId))
-            for tab in tabs { context.stitchTabs.forget(tab.id) }
         }
     }
 

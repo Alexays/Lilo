@@ -897,7 +897,8 @@ struct StitchExtensionLoad: Equatable {
     private(set) var title = ""
     private(set) var isLoading = false
     private(set) var progress: Float = 0
-    private(set) var history = (index: 0, urls: [URL?]())
+    /// The current entry of the session history, the entries' count and the URLs of the entries either side of it.
+    private(set) var history = (index: 0, count: 0, back: URL?.none, forward: URL?.none)
     /// Why the last navigation failed, "<url>: <net error>", or why the helper ended; empty once one commits.
     private(set) var failure = ""
     /// The helper ended (crashed, hung, refused): nothing runs until the next load.
@@ -952,7 +953,10 @@ struct StitchExtensionLoad: Equatable {
         if changed & UInt32(STITCH_CHANGED_TITLE) != 0 { title = unsafe String(update.title) }
         if changed & UInt32(STITCH_CHANGED_LOADING) != 0 { (isLoading, progress) = unsafe (update.loading, update.progress) }
         if changed & UInt32(STITCH_CHANGED_HISTORY) != 0 {
-            history = unsafe (Int(update.history_index), UnsafeBufferPointer(start: update.history, count: update.history_count).map { unsafe URL(string: String($0.url)) })
+            let entries = unsafe UnsafeBufferPointer(start: update.history, count: update.history_count)
+            let index = Int(unsafe update.history_index)
+            let url = { (at: Int) in entries.indices.contains(at) ? unsafe URL(string: String(entries[at].url)) : nil }
+            history = (index, entries.count, url(index - 1), url(index + 1))
         }
         if changed & UInt32(STITCH_CHANGED_ERROR) != 0 {
             hasEnded = unsafe update.error.domain == UInt32(STITCH_ERROR_DOMAIN_PROCESS)

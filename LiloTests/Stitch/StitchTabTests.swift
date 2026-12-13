@@ -76,6 +76,8 @@ final class StitchTabTests: XCTestCase {
                 "<title>Leave</title><script>onbeforeunload = event => event.preventDefault()</script>"
             } else if path == "/opens" {
                 "<title>Opens</title><body style='margin:0'><a onclick=\"window.open('/closes')\" style='display:block;height:100vh'>open</a>"
+            } else if path == "/download-tab" {
+                "<title>Download tab</title><body style='margin:0'><a href='/file.bin' target=_blank style='display:block;height:100vh'>file</a>"
             } else if path == "/spoofs" {
                 "<title>Spoofs</title><body style='margin:0'><a onclick=\"window.open('/slow').document.write('<title>Fake</title>')\" style='display:block;height:100vh'>open</a>"
             } else if path == "/slow" {
@@ -278,6 +280,142 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNotEqual(window.tabManager.tab(for: popup.id)?.url, url("/slow"), "the blank document is not shown under the address it waits for")
         let committed = await pollUntil(timeout: 10) { window.tabManager.tab(for: popup.id)?.url == self.url("/slow") }
         XCTAssertTrue(committed, "the page's address shows once it commits")
+    }
+
+    /// A window's active tab with its page loaded, and tabs of `paths` loaded behind it in the same space and in another the
+    /// window showed before; the window shows its first space again.
+    private func liveTabs(behind paths: [String], elsewhere: [String]) async throws -> (MainWindowController, shown: Tab, behind: [Tab], elsewhere: [Tab], otherSpace: UUID) {
+        let window = try makeWindow()
+        let context = browserContext.context
+        let firstSpace = try XCTUnwrap(window.tabManager.currentSpaceId)
+        let profileId = try XCTUnwrap(context.spaceManager?.space(with: firstSpace)?.profileId)
+        let otherSpace = try context.spaceManager!.createSpace(name: "Other", profileId: profileId).id
+        window.switchToSpace(otherSpace)
+        let away = try elsewhere.map { try XCTUnwrap(window.createTabStateFirst(url: url($0))) }
+        window.switchToSpace(firstSpace)
+        let behind = try paths.map { try XCTUnwrap(window.createTabStateFirst(url: url($0), activate: false)) }
+        let shown = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let loaded = await pollUntil { (away + behind + [shown]).allSatisfy { context.stitchTabs.view(for: $0.id)?.page?.helperPid ?? 0 > 0 } }
+        XCTAssertTrue(loaded, "every page runs")
+        return (window, shown, behind, away, otherSpace)
+    }
+
+    func testATrimReleasesTheStitchPagesOffScreenPastTheBudgetInEverySpace() async throws {
+        let (_, shown, behind, elsewhere, _) = try await liveTabs(behind: ["/b"], elsewhere: ["/popup"])
+        let context = browserContext.context
+
+        context.hiddenSpaceLifecycle.forceTrim()
+
+        XCTAssertNotNil(context.stitchTabs.view(for: shown.id), "the shown tab keeps its page")
+        for tab in behind + elsewhere { XCTAssertNil(context.stitchTabs.view(for: tab.id), "a tab off screen past the budget is released") }
+        XCTAssertEqual(context.browserState.durableTab(for: behind[0].id)?.tab.url, url("/b"), "a released tab stays, with its address")
+    }
+
+    func testATabOpenedBehindKeepsItsPageUntilItIdlesPastTheThreshold() async throws {
+        let (_, _, behind, _, _) = try await liveTabs(behind: ["/b"], elsewhere: [])
+        let context = browserContext.context
+        context.lifecycleConfig.discardThreshold = 600
+
+        context.trimStitchPages(policy: .foreground, cap: nil)
+
+        XCTAssertNotNil(context.stitchTabs.view(for: behind[0].id), "a tab never shown is as recent as its page")
+    }
+
+    func testATrimKeepsTheStitchPageOfATabInACall() async throws {
+        let (_, _, behind, _, _) = try await liveTabs(behind: ["/b"], elsewhere: [])
+        let context = browserContext.context
+        context.callTabIds.insert(behind[0].id)
+
+        context.hiddenSpaceLifecycle.forceTrim()
+
+        XCTAssertNotNil(context.stitchTabs.view(for: behind[0].id))
+    }
+
+    func testCollapsingAFolderKeepsTheStitchPageOfATabInACall() async throws {
+        let (window, _, behind, _, _) = try await liveTabs(behind: ["/b"], elsewhere: [])
+        let context = browserContext.context
+        context.callTabIds.insert(behind[0].id)
+        let spaceId = try XCTUnwrap(window.tabManager.currentSpaceId)
+        let folder = TabFolder(spaceId: spaceId, name: "Calls")
+        window.applyContextMenuStateCommands([
+            .createFolder(spaceId: spaceId, folder: folder, section: .unpinned),
+            .moveSidebarItem(spaceId: spaceId, kind: .tab, itemId: behind[0].id, parentFolderId: folder.id, section: .unpinned, insert: .index(0))
+        ])
+
+        _ = try window.applyBrowserCommand(.setFolderCollapsed(spaceId: spaceId, folderId: folder.id, isCollapsed: true))
+
+        XCTAssertNotNil(context.stitchTabs.view(for: behind[0].id))
+    }
+
+    func testDeletingASpaceFromTheSpaceManagerEndsItsStitchPages() async throws {
+        let (_, _, _, elsewhere, otherSpace) = try await liveTabs(behind: [], elsewhere: ["/b"])
+
+        try browserContext.context.spaceManager!.deleteSpace(id: otherSpace)
+
+        XCTAssertNil(browserContext.context.stitchTabs.view(for: elsewhere[0].id))
+    }
+
+    func testCollapsingAFolderReleasesItsTabsStitchPages() async throws {
+        let (window, _, behind, _, _) = try await liveTabs(behind: ["/b"], elsewhere: [])
+        let spaceId = try XCTUnwrap(window.tabManager.currentSpaceId)
+        let folder = TabFolder(spaceId: spaceId, name: "Reading")
+        window.applyContextMenuStateCommands([
+            .createFolder(spaceId: spaceId, folder: folder, section: .unpinned),
+            .moveSidebarItem(spaceId: spaceId, kind: .tab, itemId: behind[0].id, parentFolderId: folder.id, section: .unpinned, insert: .index(0))
+        ])
+
+        _ = try window.applyBrowserCommand(.setFolderCollapsed(spaceId: spaceId, folderId: folder.id, isCollapsed: true))
+
+        XCTAssertNil(browserContext.context.stitchTabs.view(for: behind[0].id))
+    }
+
+    func testDeletingASpaceEndsItsStitchPages() async throws {
+        let (window, _, _, elsewhere, otherSpace) = try await liveTabs(behind: [], elsewhere: ["/b"])
+
+        try window.deleteSpace(id: otherSpace)
+
+        XCTAssertNil(browserContext.context.stitchTabs.view(for: elsewhere[0].id))
+    }
+
+    func testArchivingATabOfASpaceNoWindowShowsEndsItsStitchPage() async throws {
+        let (window, _, _, elsewhere, otherSpace) = try await liveTabs(behind: [], elsewhere: ["/b"])
+
+        _ = try window.applyBrowserCommand(.archiveTabs(spaceId: otherSpace, tabIds: [elsewhere[0].id], keepsIndex: false))
+
+        XCTAssertNil(browserContext.context.stitchTabs.view(for: elsewhere[0].id))
+    }
+
+    func testAReleasedTabComesBackWithItsBackHistory() async throws {
+        throw XCTSkip("Stitch's Swift SDK makes no page from a saved history (StitchViewRef.init has no session_state)")
+    }
+
+    func testATabADownloadOpenedClosesOnlyOnceTheDownloadIsAnswered() async throws {
+        let (window, _, opener) = try await twoShownTabs(shownPath: "/download-tab")
+        defer { window.window?.orderOut(nil) }
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: opener.id))
+        let loaded = await pollUntil { view.title == "Download tab" && !view.isLoading }
+        XCTAssertTrue(loaded)
+        let downloads = browserContext.context.downloadManager
+        var answer: CheckedContinuation<URL?, Never>?
+        downloads.chooseDestination = { _, _, _ in await withCheckedContinuation { answer = $0 } }
+        defer { downloads.chooseDestination = nil }
+        var opened: UUID?
+        let open = view.onOpen
+        view.onOpen = { view, url, request, inBackground, isUser in
+            open?(view, url, request, inBackground, isUser)
+            opened = window.tabManager.activeTabId
+        }
+
+        try click(view, x: 10, y: 10)
+        let asked = await pollUntil { answer != nil }
+        XCTAssertTrue(asked, "the download asks where to save")
+        let tab = try XCTUnwrap(opened)
+        XCTAssertNotEqual(tab, opener.id)
+        XCTAssertNotNil(window.tabManager.tab(for: tab), "the tab stays while its save panel is up")
+
+        answer?.resume(returning: nil)
+        let closed = await pollUntil { window.tabManager.tab(for: tab) == nil || window.tabManager.tab(for: tab)?.isClosed == true }
+        XCTAssertTrue(closed, "the tab closes once the download is answered")
     }
 
     func testACertificateExceptionStaysInTheSessionThatMadeIt() async throws {

@@ -308,8 +308,7 @@ extension MainWindowController {
     /// The active tab's previous or next page in a new tab, as Cmd- or middle-clicking Back and Forward does in Chrome and Safari.
     func openHistoryInNewTab(forward: Bool, inBackground: Bool) {
         guard let view = tabManager.activeStitchView, let history = view.page?.history else { return }
-        let index = history.index + (forward ? 1 : -1)
-        guard history.urls.indices.contains(index), let url = history.urls[index], ["http", "https"].contains(url.scheme?.lowercased()),
+        guard let url = forward ? history.forward : history.back, ["http", "https"].contains(url.scheme?.lowercased()),
               let created = createTabStateFirst(url: url, activate: !inBackground, opener: view.id) else { return }
         if inBackground { noteBackgroundTab(created.id) }
     }
