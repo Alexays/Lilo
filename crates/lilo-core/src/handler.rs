@@ -428,8 +428,11 @@ impl Core {
                         .1 = None;
                     Ok(())
                 } else if action == "history.changed" {
-                    // Told on the chrome's thread, where its pages are.
-                    self.send_history_diffs();
+                    // Told on the chrome's thread, where its pages are: each asks for its diff, read off it.
+                    self.tell_history_readers();
+                    Ok(())
+                } else if action == "loadHistoryDiff" {
+                    self.history_diff(window, &mut out);
                     Ok(())
                 } else if action == "loadHistoryPage" {
                     self.load_history_page(window, payload, &mut out);
@@ -520,9 +523,9 @@ impl Core {
         drop(readers);
     }
 
-    /// Sends each open History page the rows that changed, went or came, numbered after the last message it was sent.
-    /// A window this core no longer shows (closed, or on another profile) drops its page.
-    fn send_history_diffs(&self) {
+    /// Tells each open History page the history changed. A window this core no longer shows (closed, or on another
+    /// profile) drops its page.
+    fn tell_history_readers(&self) {
         let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
         let windows: HashSet<u64> = tabs.shown().map(|(window, _)| window).collect();
         drop(tabs);
@@ -531,37 +534,63 @@ impl Core {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         readers.retain(|window, _| windows.contains(window));
-        for (&window, (seq, page)) in readers.iter_mut() {
-            let Some((filter, rows, shown)) = page else {
-                continue;
-            };
-            let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
-            let now = now_ms();
-            let (now_rows, _) = history.day_rows(filter, None, usize::MAX, now, local_day_start);
-            let now_sidebar = history.sidebar(now, local_day_start);
-            drop(history);
-            // A changed row is both gone and new.
-            let (old, new): (HashSet<_>, HashSet<_>) =
-                (rows.iter().collect(), now_rows.iter().collect());
-            let changed: Vec<_> = now_rows.iter().filter(|row| !old.contains(row)).collect();
-            let gone: Vec<_> = rows.iter().filter(|row| !new.contains(row)).collect();
-            if changed.is_empty() && gone.is_empty() && now_sidebar == *shown {
-                continue;
+        for (&window, (_, page)) in readers.iter() {
+            if page.is_some() {
+                crate::chrome::send(window, b"{\"event\":\"historyChanged\"}");
             }
-            *seq += 1;
-            let mut out = b"{\"event\":\"historyDiff\",\"seq\":".to_vec();
-            json::integer(&mut out, *seq);
-            day_rows(&mut out, "rows", changed.iter().copied());
-            day_rows(&mut out, "removed", gone);
-            if now_sidebar != *shown {
-                sidebar(&mut out, &now_sidebar);
-            }
-            let sites = changed.iter().map(|row| row.host.as_str());
-            self.favicons(&mut out, Some(window), List::HistoryPage, sites);
-            crate::chrome::send(window, &out);
-            *rows = now_rows;
-            *shown = now_sidebar;
         }
+    }
+
+    /// Replies with the rows of the window's History page that changed, went or came, numbered after the last message
+    /// it was sent; nothing when none did. The walk runs without the readers lock, which the main thread takes.
+    fn history_diff(&self, window: Option<u64>, out: &mut Vec<u8>) {
+        let window = window.unwrap_or(0);
+        let readers = || {
+            self.history_readers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        // Only this window's read queue changes its page: the rows are back before its next message runs.
+        let Some((filter, rows, shown)) = readers()
+            .get_mut(&window)
+            .and_then(|(_, page)| page.as_mut())
+            .map(|(filter, rows, shown)| (filter.clone(), std::mem::take(rows), shown.clone()))
+        else {
+            return;
+        };
+        let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = now_ms();
+        let (now_rows, _) = history.day_rows(&filter, None, usize::MAX, now, local_day_start);
+        let now_sidebar = history.sidebar(now, local_day_start);
+        drop(history);
+        // A changed row is both gone and new.
+        let (old, new): (HashSet<_>, HashSet<_>) =
+            (rows.iter().collect(), now_rows.iter().collect());
+        let changed: Vec<_> = now_rows.iter().filter(|row| !old.contains(row)).collect();
+        let gone: Vec<_> = rows.iter().filter(|row| !new.contains(row)).collect();
+        let mut body = Vec::new();
+        if !changed.is_empty() || !gone.is_empty() || now_sidebar != shown {
+            day_rows(&mut body, "rows", changed.iter().copied());
+            day_rows(&mut body, "removed", gone);
+            if now_sidebar != shown {
+                sidebar(&mut body, &now_sidebar);
+            }
+        }
+        let sites: Vec<&str> = changed.iter().map(|row| row.host.as_str()).collect();
+        let mut readers = readers();
+        let Some((seq, Some((_, rows, shown)))) = readers.get_mut(&window) else {
+            return;
+        };
+        if !body.is_empty() {
+            *seq += 1;
+            out.extend_from_slice(b"{\"event\":\"historyDiff\",\"seq\":");
+            json::integer(out, *seq);
+            out.append(&mut body);
+            self.favicons(out, Some(window), List::HistoryPage, sites);
+        }
+        *rows = now_rows;
+        *shown = now_sidebar;
+        drop(readers);
     }
 
     /// Ends a reply with the icons of `sites` the window's `list` does not hold yet.
@@ -835,8 +864,8 @@ mod tests {
                 && page.contains(r#""sites":[{"host":"example.com","visits":2}]"#),
             "{page}"
         );
-        // An open page hears what changed on it, numbered after its third reply; a closed page hears nothing, nor does
-        // a window this core no longer shows.
+        // An open page hears the history changed and reads what changed on it, numbered after its third reply; a closed
+        // page hears nothing, nor does a window this core no longer shows.
         let show = r#"{"action":"windows.show","payload":{"window":W,"space":S}}"#;
         let space = r#""11111111-1111-1111-1111-111111111111""#;
         core.handle(show.replace('W', "1").replace('S', space).as_bytes());
@@ -848,13 +877,13 @@ mod tests {
             core.handle(br#"{"window":2,"action":"closeHistoryPage","payload":{}}"#)
                 .is_empty()
         );
-        assert!(core.handle(changed).is_empty());
-        assert!(crate::chrome::take_posted().is_empty(), "nothing changed");
+        let read_diff = br#"{"window":1,"action":"loadHistoryDiff","payload":{}}"#;
+        assert!(core.handle(read_diff).is_empty(), "nothing changed");
         call(&core, "visit", r#"{"url":"https://example.org/"}"#);
         assert!(core.handle(changed).is_empty());
-        let [(11, diff)] = &crate::chrome::take_posted()[..] else {
-            panic!()
-        };
+        let told = (11, r#"{"event":"historyChanged"}"#.to_owned());
+        assert_eq!(crate::chrome::take_posted(), [told]);
+        let diff = String::from_utf8(core.handle(read_diff)).unwrap();
         let new_row = r#"{"event":"historyDiff","seq":4,"rows":[{"pageId":"#;
         let row = r#""url":"https://example.org/","title":"","#;
         assert!(diff.starts_with(new_row) && diff.contains(row), "{diff}");

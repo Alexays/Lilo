@@ -73,7 +73,7 @@ export function isBridgeReady(): boolean {
 const coreCommands = new Set([
   "switchTab", "renameTab", "commitSidebarDrop", "updateTabFolder", "setTabFolderCollapsed",
   "createSpace", "updateSpace", "moveSpace", "deleteSpace",
-  "loadHistoryPage", "deleteHistoryRows", "deleteHistorySite", "closeHistoryPage",
+  "loadHistoryPage", "loadHistoryDiff", "deleteHistoryRows", "deleteHistorySite", "closeHistoryPage",
   "searchHistory", "getRecentHistory", "deleteHistoryEntry",
 ]);
 

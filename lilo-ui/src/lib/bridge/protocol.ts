@@ -873,6 +873,7 @@ export interface BridgeCommandPayloadMap {
 	preloadTopHit: { url: string };
 	deleteHistoryEntry: { url: string; query: string };
 	loadHistoryPage: { requestId: number; before?: number } & BridgeHistoryFilter;
+	loadHistoryDiff: EmptyPayload;
 	deleteHistoryRows: { rows: { pageId: string; dayStart: number }[]; openedFrom?: string };
 	deleteHistorySite: { host: string };
 	closeHistoryPage: EmptyPayload;
@@ -1248,6 +1249,8 @@ export interface BridgeEventPayloadMap {
 		/** Favicon data URLs by site, each sent once per window. */
 		favicons: Record<string, string>;
 	};
+	/** The history changed: an open page asks for its `historyDiff`. */
+	historyChanged: EmptyPayload;
 	/** The shown rows that came or changed, and those that went or changed. */
 	historyDiff: {
 		seq: number;

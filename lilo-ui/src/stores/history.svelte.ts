@@ -212,6 +212,8 @@ function initHistoryStore(): void {
 		if (_heard > _seq || (_appending && missed)) reload();
 	});
 
+	on("historyChanged", historyActions.loadDiff);
+
 	// Rows apply in `seq` order: one out of order reloads the page.
 	on("historyDiff", (data) => {
 		if (Object.keys(data.favicons).length) _favicons = { ..._favicons, ...data.favicons };

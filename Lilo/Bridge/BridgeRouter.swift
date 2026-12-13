@@ -78,7 +78,7 @@ final class BridgeRouter: NSObject {
 
     /// The history page's and the command bar's history reads, which lilo-core runs off the main thread.
     static let historyActions: Set<String> = [
-        "loadHistoryPage", "deleteHistoryRows", "deleteHistorySite", "closeHistoryPage",
+        "loadHistoryPage", "loadHistoryDiff", "deleteHistoryRows", "deleteHistorySite", "closeHistoryPage",
         "searchHistory", "getRecentHistory", "deleteHistoryEntry"
     ]
 
