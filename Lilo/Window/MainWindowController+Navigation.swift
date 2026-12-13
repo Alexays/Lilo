@@ -278,12 +278,13 @@ extension MainWindowController: WKWebViewTab.Delegate {
     /// Records a user-approved certificate exception for `host` in the active tab's profile or private Space (on the
     /// failed URL's port, pinned to the certificate that failed) and reloads so the page can load.
     func allowInsecureTrust(forHost host: String) {
-        if let view = tabManager.activeStitchView { return tabManager.stitchTabs.allowCertificate(of: view, host: host) }
         let normalized = host.lowercased()
         var hostURL = URLComponents()
         (hostURL.scheme, hostURL.host) = ("https", normalized)
         // As in Chrome, a host that requires HTTPS (HSTS) gets no exception, whatever the error page asks.
-        guard !normalized.isEmpty, hostURL.url.map(Self.isKnownHSTSHost) == false, let activeTab = tabManager.activeTab, let engineTab = tabManager.activeEngineTab else { return }
+        guard !normalized.isEmpty, hostURL.url.map(Self.isKnownHSTSHost) == false else { return }
+        if let view = tabManager.activeStitchView { return tabManager.stitchTabs.allowCertificate(of: view, host: normalized) }
+        guard let activeTab = tabManager.activeTab, let engineTab = tabManager.activeEngineTab else { return }
         let failedURL = URL(string: activeTab.navigationErrorURL) ?? activeTab.url
         let exceptions = context.engineFactory.insecureTrustExceptions(for: engineTab.wkWebView.configuration.websiteDataStore)
         exceptions["\(normalized):\(failedURL?.port ?? 443)"] = engineTab.lastServerTrust.flatMap(Self.leafCertificateFingerprint) ?? ""

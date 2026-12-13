@@ -21,6 +21,8 @@ import LiloCore
             unsafe settings = unsafe Self.open(scratch, error: &unread)
         }
         unsafe self.settings = unsafe settings
+        // Settings of the WebKit tab engine: no reader is left.
+        for key in ["stitchWebTabs", "stitchWebKitSites"] { remove(key) }
     }
 
     isolated deinit {

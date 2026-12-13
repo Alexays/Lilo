@@ -26,6 +26,15 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.allSettings(), SettingsStore.defaults.merging(["theme": "dark"]) { $1 })
     }
 
+    func testSettingsWithNoReaderAreDroppedOnOpen() throws {
+        let store = database.settingsStore()
+        store.set("stitchWebTabs", value: "true")
+        store.set("stitchWebKitSites", value: "example.com")
+        store.close()
+
+        XCTAssertEqual(database.settingsStore().allSettings(), SettingsStore.defaults)
+    }
+
     func testADefaultIsServedUntilChangedAndComesBackWhenCleared() throws {
         let store = database.settingsStore()
         XCTAssertEqual(store.get("agentSystemPrompt"), "lilo")

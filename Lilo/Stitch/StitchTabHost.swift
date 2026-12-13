@@ -12,8 +12,6 @@ final class StitchTabHost {
     weak var settingsStore: SettingsStore?
     /// The app's data folder: a persistent profile's Stitch cache lives in its folder there.
     var appSupportDirectory = ""
-    /// The leaf certificates the user went past an error for, by host, for as long as Lilo runs.
-    private var certificateExceptions: [String: (error: Int32, leaf: [UInt8])] = [:]
     /// The persistent profiles prepared this run.
     private var preparedProfiles: Set<String> = []
     static let logger = Logger(liloCategory: "stitch-tab")
@@ -75,12 +73,12 @@ final class StitchTabHost {
         view.close()
     }
 
-    /// The user went past the certificate error of `view`'s page on `host`: connections to it take that leaf from now on.
+    /// The user went past the certificate error of `view`'s page on `host`, the page's own: connections of its session to it
+    /// take that leaf from now on.
     func allowCertificate(of view: StitchTabView, host: String) {
-        let host = host.lowercased()
-        guard !host.isEmpty, let certificate = view.page?.certificate, certificate.error != 0 else { return }
-        certificateExceptions[host] = certificate
-        for session in StitchSessionRef.live where session.isConfigured { applyPolicies(to: session) }
+        guard !host.isEmpty, host == view.url?.host?.lowercased(), let certificate = view.page?.certificate, certificate.error != 0 else { return }
+        view.session.certificateExceptions[host] = certificate
+        applyPolicies(to: view.session)
         view.reload()
     }
 
@@ -139,7 +137,7 @@ final class StitchTabHost {
         for site in settingsStore.contentBlockerAllowlist.map({ $0.lowercased() }) {
             sites[site, default: unsafe StitchSitePolicy()].content_filter = UInt32(STITCH_POLICY_OFF)
         }
-        for (host, certificate) in certificateExceptions {
+        for (host, certificate) in session.certificateExceptions {
             var site = sites[host, default: unsafe StitchSitePolicy()]
             site.certificate_error = certificate.error
             unsafe withUnsafeMutableBytes(of: &site.certificate) { bytes in

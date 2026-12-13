@@ -309,7 +309,7 @@ extension MainWindowController {
     func openHistoryInNewTab(forward: Bool, inBackground: Bool) {
         guard let view = tabManager.activeStitchView, let history = view.page?.history else { return }
         let index = history.index + (forward ? 1 : -1)
-        guard history.urls.indices.contains(index), let url = history.urls[index],
+        guard history.urls.indices.contains(index), let url = history.urls[index], ["http", "https"].contains(url.scheme?.lowercased()),
               let created = createTabStateFirst(url: url, activate: !inBackground, opener: view.id) else { return }
         if inBackground { noteBackgroundTab(created.id) }
     }
@@ -442,9 +442,9 @@ extension MainWindowController {
     private func applyUserZoom(_ zoom: Double, to view: StitchTabView) {
         let defaultZoom = context.settingsStore?.defaultZoom ?? 1
         view.setZoom(abs(zoom - defaultZoom) < 0.01 ? nil : zoom)
-        let space = tabManager.tab(for: view.id)?.spaceId.flatMap { context.spaceManager?.space(with: $0) }
-        if let host = view.url?.host {
-            profileContext?.history.setZoom(zoom, forHost: host, default: defaultZoom, partition: space?.isPrivate == true ? space?.id.uuidString : nil)
+        // A tab whose space is unknown keeps its zoom nowhere: only a known public space writes the profile's.
+        if let host = view.url?.host, let space = tabManager.tab(for: view.id)?.spaceId.flatMap({ context.spaceManager?.space(with: $0) }) {
+            profileContext?.history.setZoom(zoom, forHost: host, default: defaultZoom, partition: space.isPrivate ? space.id.uuidString : nil)
         }
         bridgeRouter.send(event: "zoomChanged", data: ["level": zoom])
     }

@@ -280,6 +280,8 @@ extension MainWindowController {
                 if kind == .tab { return }
                 continue
             }
+            // A page belongs to its profile's or private space's session: crossing to another ends it.
+            if !canCarryTabEngineBetweenSpaces(from: sourceSpace, to: targetSpace) { context.stitchTabs.forget(tabId) }
             let adapter = tabManager.engineHost.removeTabAdapter(for: tabId)
             if targetWindow == nil, let adapter { registry?.controller.didCloseTab(adapter, windowIsClosing: false) }
             let transfer = resolveTabTransfer(engine: detached.engine, from: sourceSpace, to: targetSpace)

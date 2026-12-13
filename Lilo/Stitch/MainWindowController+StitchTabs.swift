@@ -516,8 +516,8 @@ extension MainWindowController {
         // A page of another site takes that site's zoom; an agent's keeps CSS pixels, which its coordinates are in.
         if urlChanged, let host = view.url?.host?.lowercased() {
             let space = updated.spaceId.flatMap { context.spaceManager?.space(with: $0) }
-            let partition = space?.isPrivate == true ? space?.id.uuidString : nil
-            view.setZoom(view.agentDialogHandler != nil ? 1 : profileContext?.history.zoom(forHost: host, partition: partition))
+            let zoom = space.flatMap { profileContext?.history.zoom(forHost: host, partition: $0.isPrivate ? $0.id.uuidString : nil) }
+            view.setZoom(view.agentDialogHandler != nil ? 1 : zoom)
         }
         enqueueVisibleTabUpdate(updated)
         if urlChanged {
@@ -533,17 +533,17 @@ extension MainWindowController {
     /// One visit per address the page commits or moves to; the title it sets after takes the visit's name up to five
     /// times, within five seconds for an address within the page. Never for a Private Space or a locked folder.
     private func recordStitchVisit(of view: StitchTabView, url: URL, state: Tab, urlChanged: Bool) {
+        let isPublicSpace = state.spaceId.flatMap { context.spaceManager?.space(with: $0) }.map { !$0.isPrivate } ?? false
+        guard isPublicSpace, tabManager.protectingFolder(of: state) == nil, let history = profileContext?.history else { return }
         let title = view.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if let visit = view.visit, visit.url == url {
             guard !title.isEmpty, title != visit.title, visit.changesLeft > 0,
                   visit.renamableUntil.map({ ContinuousClock.now < $0 }) ?? true else { return }
             view.visit = (url, title, visit.changesLeft - 1, visit.renamableUntil)
-            profileContext?.history.scheduleUpdateTitle(url: url.absoluteString, title: title)
+            history.scheduleUpdateTitle(url: url.absoluteString, title: title)
             return
         }
-        let isPublicSpace = state.spaceId.flatMap { context.spaceManager?.space(with: $0) }.map { !$0.isPrivate } ?? false
-        guard isPublicSpace, tabManager.protectingFolder(of: state) == nil, let history = profileContext?.history,
-              url.scheme == "https" || url.scheme == "http" else { return }
+        guard url.scheme == "https" || url.scheme == "http" else { return }
         history.scheduleRecordVisit(url: url.absoluteString, title: title, openedFrom: nil)
         view.visit = (url, title, 5, urlChanged ? .now + .seconds(5) : nil)
     }

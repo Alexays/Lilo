@@ -20,6 +20,8 @@ private let logger = Logger(liloCategory: "stitch")
     private var downloads: [UInt64: (StitchEvent) -> Void] = unsafe [:]
     /// The sites whose policy Lilo set, so a site the settings no longer name gets its policy removed.
     var policySites: Set<String> = []
+    /// The leaf certificates the user went past an error for in this session, by host: they end with it.
+    var certificateExceptions: [String: (error: Int32, leaf: [UInt8])] = [:]
     /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
     var filtersHash = ""
     /// The filter list reads asked for, and the last one applied: a read that ends after a later one is dropped.

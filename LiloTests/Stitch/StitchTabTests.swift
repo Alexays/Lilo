@@ -76,6 +76,10 @@ final class StitchTabTests: XCTestCase {
                 "<title>Leave</title><script>onbeforeunload = event => event.preventDefault()</script>"
             } else if path == "/opens" {
                 "<title>Opens</title><body style='margin:0'><a onclick=\"window.open('/closes')\" style='display:block;height:100vh'>open</a>"
+            } else if path == "/spoofs" {
+                "<title>Spoofs</title><body style='margin:0'><a onclick=\"window.open('/slow').document.write('<title>Fake</title>')\" style='display:block;height:100vh'>open</a>"
+            } else if path == "/slow" {
+                { Thread.sleep(forTimeInterval: 3); return "<title>Slow</title>" }()
             } else if path == "/closes" {
                 "<title>Closes</title><script>close()</script>"
             } else if path == "/print" {
@@ -249,6 +253,56 @@ final class StitchTabTests: XCTestCase {
 
         window.closeTabStateFirst(id: popup.id, undoable: false, askingPage: false)
         XCTAssertNil(window.tabManager.stitchTabs.view(for: popup.id), "closing the tab ends its page")
+    }
+
+    func testAWindowThePageOpensShowsNoAddressBeforeItsPageCommitsOne() async throws {
+        throw XCTSkip("Stitch reports a page's pending URL as its url while its opener writes into the blank document")
+        let (window, _, opener) = try await twoShownTabs(shownPath: "/spoofs")
+        defer { window.window?.orderOut(nil) }
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: opener.id))
+        let loaded = await pollUntil { view.title == "Spoofs" && !view.isLoading }
+        XCTAssertTrue(loaded)
+        var opened: StitchTabView?
+        let open = view.onOpen
+        view.onOpen = { view, url, request, inBackground, isUser in
+            open?(view, url, request, inBackground, isUser)
+            opened = window.tabManager.activeTab.flatMap { window.tabManager.stitchTabs.view(for: $0.id) }
+        }
+
+        try click(view, x: 10, y: 10)
+        let didOpen = await pollUntil { opened != nil }
+        XCTAssertTrue(didOpen, "the click opens a tab")
+        let popup = try XCTUnwrap(opened)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+
+        XCTAssertNotEqual(window.tabManager.tab(for: popup.id)?.url, url("/slow"), "the blank document is not shown under the address it waits for")
+        let committed = await pollUntil(timeout: 10) { window.tabManager.tab(for: popup.id)?.url == self.url("/slow") }
+        XCTAssertTrue(committed, "the page's address shows once it commits")
+    }
+
+    func testACertificateExceptionStaysInTheSessionThatMadeIt() async throws {
+        let secure = try await TinyHTTPServer(tls: true) { _ in ("200 OK", ["Content-Type: text/html"], Data("<title>Secure</title>".utf8)) }
+        let address = try XCTUnwrap(URL(string: "https://127.0.0.1:\(secure.port)/"))
+        let context = browserContext.context
+        let profileId = try context.profileManager!.createProfile(name: "P").id
+        let windows = try [true, false].map { isPrivate in
+            makeTestWindow(context, showing: try context.spaceManager!.createSpace(name: "S", profileId: profileId, isPrivate: isPrivate).id)
+        }
+        func failure(in window: MainWindowController) async throws -> (StitchTabView, String) {
+            let tab = try XCTUnwrap(window.createTabStateFirst(url: address))
+            let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+            _ = await pollUntil(timeout: 10) { !view.isLoading && (!view.failure.isEmpty || view.title == "Secure") }
+            return (view, view.failure)
+        }
+        let (privateView, privateFailure) = try await failure(in: windows[0])
+        XCTAssertFalse(privateFailure.isEmpty, "an untrusted certificate fails the load")
+
+        context.stitchTabs.allowCertificate(of: privateView, host: "127.0.0.1")
+        let allowed = await pollUntil(timeout: 10) { privateView.title == "Secure" }
+        XCTAssertTrue(allowed, "the private tab goes past the error the user allowed")
+
+        let (_, profileFailure) = try await failure(in: windows[1])
+        XCTAssertFalse(profileFailure.isEmpty, "the profile's session never takes the private session's exception")
     }
 
     func testABuiltProfileLogsNoError() async throws {
