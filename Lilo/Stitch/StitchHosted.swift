@@ -263,6 +263,8 @@ private let logger = Logger(liloCategory: "stitch")
         var options: Options = [.remote, .askCredentials, .extensionHost]
         if restoreSessionCookies { options.insert(.restoreSessionCookies) }
         if cookies != nil { options.insert(.cookieChanges) }
+        // A private space's profile is Chrome's incognito one: extensions see it only with the user's incognito access.
+        if directory == nil { options.insert(.incognito) }
         // A profile in memory reads no file, so no cookies loaded are told.
         stitchLoaded = directory == nil
         // A mirroring profile's own updates come on its queue, which copies the cookies told and takes only them to main.
