@@ -12,6 +12,8 @@ struct Window {
     seq: u64,
     hidden: bool,
     skipped: bool,
+    /// The terminal list the page shows: none on load.
+    terminals: Vec<u8>,
 }
 
 thread_local! {
@@ -27,6 +29,7 @@ pub extern "C" fn lilo_chrome_attach(window: u64, page: u64) {
             window,
             Window {
                 page,
+                terminals: b"[]".to_vec(),
                 ..Window::default()
             },
         )),
@@ -79,6 +82,21 @@ pub fn send(window: u64, event: &[u8]) {
     WINDOWS.with_borrow(|windows| {
         if let Some(window) = windows.get(&window) {
             deliver(window.page, event);
+        }
+    });
+}
+
+/// Sends `window`'s chrome `terminals`, its whole terminal list, as `send` does, unless the page shows that list already.
+pub fn send_terminals(window: u64, terminals: Vec<u8>) {
+    WINDOWS.with_borrow_mut(|windows| {
+        if let Some(window) = windows.get_mut(&window)
+            && window.terminals != terminals
+        {
+            let mut event = b"{\"event\":\"terminalActivity\",\"terminals\":".to_vec();
+            event.extend_from_slice(&terminals);
+            event.push(b'}');
+            deliver(window.page, &event);
+            window.terminals = terminals;
         }
     });
 }

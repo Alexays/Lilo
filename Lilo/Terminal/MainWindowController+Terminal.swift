@@ -216,24 +216,12 @@ extension MainWindowController {
         createTerminalTab()
     }
 
-    /// Every started terminal of every window and Space, for the command bar's overview. Private
-    /// Spaces other than the current one stay out of it.
+    /// The started terminals of this window's profile as lilo-core lists them for the window: a private Space's only
+    /// while the window shows it.
     func terminalSummaries() -> [TerminalSummary] {
-        let host = tabManager.terminalHost
-        return host.liveTabIds.compactMap { id in
-            guard let status = host.view(for: id)?.session.status,
-                  let spaceId = context.browserState.durableTab(for: id)?.spaceId,
-                  let space = context.spaceManager?.space(with: spaceId),
-                  !space.isPrivate || spaceId == tabManager.currentSpaceId else { return nil }
-            return TerminalSummary(
-                tabId: id, title: Self.terminalTitle(for: status), command: status.command,
-                state: status.state == .busy && !status.printing ? "waiting" : status.state.rawValue,
-                awaitingInputSince: (status.awaitingInputSince?.timeIntervalSince1970 ?? 0) * 1000,
-                startedAt: (status.commandStarted?.timeIntervalSince1970 ?? 0) * 1000,
-                exitCode: Double(status.lastExitCode ?? 0), duration: status.lastDuration ?? 0,
-                gitBranch: status.gitBranch ?? "", spaceId: spaceId, spaceName: space.name
-            )
-        }
+        guard let core = tabManager.currentSpaceId.flatMap(context.browserState.core),
+              let json = try? core.handle("terminals.list", window: coreWindowNumber) else { return [] }
+        return (try? JSONDecoder().decode([TerminalSummary].self, from: json)) ?? []
     }
 
     /// This profile's closed terminals newest first, numbered as `restoreClosedTerminal(at:)` counts them, for the
@@ -502,11 +490,13 @@ extension MainWindowController {
     }
 }
 
-/// A started terminal as the command bar, the Terminals menu and the chrome's `terminalActivity` list it.
-struct TerminalSummary: Encodable, Equatable {
+/// A started terminal as the command bar, the Terminals menu and the chrome's `terminalActivity` list it. lilo-core,
+/// which knows each tab's Space, adds the Space's fields.
+struct TerminalSummary: Codable {
     let tabId: UUID, title: String, command: String, state: String
     let awaitingInputSince: Double, startedAt: Double, exitCode: Double, duration: Double
-    let gitBranch: String, spaceId: UUID, spaceName: String
+    let gitBranch: String
+    var spaceId: UUID?, spaceName: String?
 }
 
 /// A closed terminal as the command bar lists it, `index` its place in `closedTerminals()`.
@@ -516,25 +506,32 @@ struct ClosedTerminalSummary: Encodable {
 }
 
 extension BrowserContext {
-    /// Sends every window its terminals when they changed and puts the number waiting for an answer
-    /// on the Dock icon. One pass per main-thread turn, however many terminals changed in it.
+    /// Tells every profile's lilo-core the terminals' statuses, which sends each window its list when it changed, and
+    /// puts the number waiting for an answer on the Dock icon. One pass per main-thread turn, however many changed.
     func terminalActivityChanged() {
         guard !terminalActivityPending else { return }
         terminalActivityPending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             terminalActivityPending = false
-            let waiting = terminalHost.liveTabIds.count(where: { terminalHost.view(for: $0)?.session.status.awaitingInputSince != nil })
+            let terminals = terminalHost.liveTabIds.compactMap { id in
+                terminalHost.view(for: id).map(\.session.status).map { status in
+                    TerminalSummary(
+                        tabId: id, title: MainWindowController.terminalTitle(for: status), command: status.command,
+                        state: status.state == .busy && !status.printing ? "waiting" : status.state.rawValue,
+                        awaitingInputSince: (status.awaitingInputSince?.timeIntervalSince1970 ?? 0) * 1000,
+                        startedAt: (status.commandStarted?.timeIntervalSince1970 ?? 0) * 1000,
+                        exitCode: Double(status.lastExitCode ?? 0), duration: status.lastDuration ?? 0,
+                        gitBranch: status.gitBranch ?? ""
+                    )
+                }
+            }
+            let waiting = terminals.count { $0.awaitingInputSince > 0 }
             let badge = waiting > 0 ? String(waiting) : nil
             if NSApp.dockTile.badgeLabel != badge { NSApp.dockTile.badgeLabel = badge }
-            for window in windows.windows {
-                let terminals = window.terminalSummaries()
-                let unchanged = window.sentTerminals == terminals
-                PerfSignposts.energy.emitEvent("terminalActivity", "\(unchanged ? "skipped" : "sent")")
-                guard !unchanged else { continue }
-                window.sentTerminals = terminals
-                window.bridgeRouter.send(event: "terminalActivity", latest: "", body: ["terminals": terminals])
-            }
+            guard let json = try? JSONEncoder().encode(terminals) else { return }
+            let message = Data(#"{"action":"terminals.status","payload":{"terminals":"#.utf8) + json + Data("}}".utf8)
+            for core in browserState.cores() { _ = try? core.handle(message) }
         }
     }
 }

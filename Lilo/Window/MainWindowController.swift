@@ -279,8 +279,6 @@ final class MainWindowController: NSWindowController {
     var readerModeTabs: Set<UUID> = []
     /// The responsive preview the chrome shows, so a tab switch that keeps it sends nothing.
     var sentResponsiveMode: ResponsiveMode?
-    /// The terminals last sent to the chrome, so an unchanged list costs no bridge message.
-    var sentTerminals: [TerminalSummary]?
     lazy var pageTranslator = PageTranslator()
     lazy var splitPanes = SplitPanesController(controller: self)
     /// Last observed Command-key state, used to push hover-pill "open in background" hints.
