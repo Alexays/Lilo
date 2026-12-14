@@ -5,7 +5,7 @@
 
 pub mod app;
 mod bookmarks;
-mod copy;
+pub(crate) mod copy;
 mod downloads;
 mod favicons;
 mod keyed;

@@ -2496,10 +2496,10 @@
 		"Exit Responsive Design Mode": "レスポンシブデザインモードを終了",
 		"Re-import from Lilo...": "Lilo から再読み込み...",
 		"Re-import from Lilo?": "Lilo から再読み込みしますか？",
-		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly は再起動し、Lilo のスペース、タブ、ブックマーク、履歴、設定、拡張機能を自身のものと置き換えてもう一度コピーします。Lilo 本体は読み取るだけです。Web サイトのログインは Lilo に残ります。WebKit は他のアプリが読めない場所にそれを保存しています。",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies again, in place of its own. Lilo itself is only read. Session cookies and site storage are not copied, so some websites may ask you to sign in again.": "Lilo Nightly は再起動し、Lilo のスペース、タブ、ブックマーク、履歴、設定、拡張機能、Web サイトの Cookie を自身のものの代わりにもう一度コピーします。Lilo は読み取られるだけです。セッション Cookie とサイトのストレージはコピーされないため、一部の Web サイトで再度サインインが必要になる場合があります。",
 		"Import and Relaunch": "読み込んで再起動",
 		"Imported from Lilo": "Lilo から読み込みました",
-		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "Lilo のスペース、タブ、ブックマーク、履歴、設定、拡張機能をコピーしました。Lilo は変更されていません。Web サイトのログインは Lilo に残ります。WebKit は他のアプリが読めない場所にそれを保存しているため、ここで改めてサインインしてください。",
+		"Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies are copied, and Lilo is unchanged. Session cookies and site storage (local storage, databases, caches) are not copied, so some websites may ask you to sign in again.": "Lilo のスペース、タブ、ブックマーク、履歴、設定、拡張機能、Web サイトの Cookie がコピーされました。Lilo は変更されていません。セッション Cookie とサイトのストレージ (ローカルストレージ、データベース、キャッシュ) はコピーされないため、一部の Web サイトで再度サインインが必要になる場合があります。",
 		"Lilo's data could not be copied.": "Lilo のデータをコピーできませんでした。"
 	},
 	"whatsNew": {

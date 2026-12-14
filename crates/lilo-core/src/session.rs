@@ -2,14 +2,18 @@
 //! as they are written, and it keeps the certificate exceptions the user allowed in it until it ends.
 
 use std::collections::{HashMap, HashSet};
+use std::io;
+use std::path::Path;
 use std::ptr;
 use std::sync::{Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use lilo_store::settings::Settings;
 use stitch_embed::{
-    STITCH_COOKIES_ALLOW, STITCH_COOKIES_BLOCK_THIRD_PARTY, STITCH_HTTPS_FIRST, STITCH_HTTPS_ONLY,
-    STITCH_POLICY_OFF, StitchFonts, StitchProfile, StitchProfileSettings, StitchSitePolicy,
-    StitchStatus, StitchText,
+    STITCH_COOKIE_HOST_ONLY, STITCH_COOKIE_HTTP_ONLY, STITCH_COOKIE_SECURE, STITCH_COOKIES_ALLOW,
+    STITCH_COOKIES_BLOCK_THIRD_PARTY, STITCH_HTTPS_FIRST, STITCH_HTTPS_ONLY, STITCH_POLICY_OFF,
+    STITCH_SAME_SITE_UNSPECIFIED, StitchCookie, StitchFonts, StitchProfile, StitchProfileSettings,
+    StitchSitePolicy, StitchStatus, StitchText,
 };
 use stitch_sdk::json;
 
@@ -55,6 +59,64 @@ pub fn end(profile: u64) {
     if let Some(sessions) = sessions.as_mut() {
         sessions.remove(&profile);
     }
+}
+
+/// The import's DONE tag, which none of the host's own calls use: Swift numbers its clears and loads from 1, the build is 0.
+const IMPORT_TAG: u64 = u64::MAX;
+
+/// Hands the profile `profile` the website cookies a copy of the installed Lilo left for the profile folder `folder`, once,
+/// for the engine to take each as it would a Set-Cookie line; replies how many it was handed.
+pub fn import_cookies(profile: u64, folder: &Path) -> io::Result<usize> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64());
+    crate::handler::copy::cookies_to_import(folder, now, |cookies| {
+        let list: Vec<StitchCookie> = cookies
+            .iter()
+            .map(|cookie| StitchCookie {
+                name: text(&cookie.name),
+                value: text(&cookie.value),
+                domain: text(&cookie.domain),
+                path: text(&cookie.path),
+                partition: text(""),
+                expiry: cookie.expires.unwrap_or_default(),
+                // WebKit keeps a domain cookie's domain with its leading dot, a host-only one's without.
+                flags: if cookie.secure {
+                    STITCH_COOKIE_SECURE
+                } else {
+                    0
+                } | if cookie.http_only {
+                    STITCH_COOKIE_HTTP_ONLY
+                } else {
+                    0
+                } | if cookie.domain.starts_with('.') {
+                    0
+                } else {
+                    STITCH_COOKIE_HOST_ONLY
+                },
+                // The file keeps no SameSite: unspecified is Lax by default, as a Set-Cookie line without it.
+                same_site: STITCH_SAME_SITE_UNSPECIFIED,
+                created: 0.0,
+            })
+            .collect();
+        // SAFETY: the list and the texts it points to live through the call.
+        let status = unsafe {
+            stitch_embed::stitch_profile_import_cookies(
+                StitchProfile { raw: profile },
+                list.as_ptr(),
+                list.len(),
+                IMPORT_TAG,
+            )
+        };
+        if status == StitchStatus::Ok {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "cookie import: status {}",
+                status as i32
+            )))
+        }
+    })
 }
 
 /// Lets the profile's connections to `host` through with the leaf of SHA-256 `leaf` despite `error`.

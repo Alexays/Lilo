@@ -32,6 +32,9 @@ void lilo_session_configure(const LiloSettings *settings, uint64_t profile, cons
 /* Lets the profile's connections to `host` through with the 32-byte leaf SHA-256 `leaf` despite `error`. */
 void lilo_session_allow_certificate(const LiloSettings *settings, uint64_t profile, const uint8_t *host,
                                     size_t host_len, int32_t error, const uint8_t *leaf);
+/* Hands the Stitch profile `profile` the website cookies a copy of the installed Lilo left for its Lilo profile folder
+ * `folder` (UTF-8), once: how many it was handed, or -1 when the import failed. */
+int64_t lilo_session_import_cookies(uint64_t profile, const uint8_t *folder, size_t folder_len);
 /* The Stitch profile `profile` is destroyed: what lilo_session_configure kept of it goes. */
 void lilo_session_end(uint64_t profile);
 

@@ -97,51 +97,49 @@ pub fn tabs(bytes: &[u8]) -> io::Result<Vec<Bookmark>> {
         .collect())
 }
 
-/// `cook`, the page count and sizes, big endian, then pages of little-endian cookie records whose strings are at
-/// offsets from the record's start; dates are seconds since 2001.
+/// `cook`, the page count and sizes, big endian, then pages of little-endian cookie records, each starting with its
+/// size, whose strings are at offsets from the record's start; dates are seconds since 2001. Every page lies in the
+/// file, every record in its page after the one before, every string in its record: what the cookies hold grows linearly
+/// with the file.
 pub fn cookies(bytes: &[u8]) -> io::Result<Vec<Cookie>> {
-    let bad = || malformed("Cookies.binarycookies");
-    let word = |at: usize, big: bool| -> io::Result<usize> {
-        let word: [u8; 4] = at
-            .checked_add(4)
+    fn slice(bytes: &[u8], at: usize, length: usize) -> io::Result<&[u8]> {
+        at.checked_add(length)
             .and_then(|end| bytes.get(at..end))
-            .and_then(|word| word.try_into().ok())
-            .ok_or_else(bad)?;
+            .ok_or_else(|| malformed("Cookies.binarycookies"))
+    }
+    let bad = || malformed("Cookies.binarycookies");
+    let add = |a: usize, b: usize| a.checked_add(b).ok_or_else(bad);
+    let word = |bytes: &[u8], at: usize, big: bool| -> io::Result<usize> {
+        let word: [u8; 4] = slice(bytes, at, 4)?.try_into().map_err(|_| bad())?;
         Ok(if big {
             u32::from_be_bytes(word)
         } else {
             u32::from_le_bytes(word)
         } as usize)
     };
-    let double = |at: usize| -> io::Result<f64> {
-        let bytes: [u8; 8] = at
-            .checked_add(8)
-            .and_then(|end| bytes.get(at..end))
-            .and_then(|bytes| bytes.try_into().ok())
-            .ok_or_else(bad)?;
-        Ok(f64::from_le_bytes(bytes))
-    };
-    let string = |at: usize| -> io::Result<String> {
-        let rest = bytes.get(at..).ok_or_else(bad)?;
-        let end = rest.iter().position(|&byte| byte == 0).ok_or_else(bad)?;
-        String::from_utf8(rest[..end].to_vec()).map_err(|_| bad())
-    };
-    let add = |a: usize, b: usize| a.checked_add(b).ok_or_else(bad);
     if !bytes.starts_with(b"cook") {
         return Err(bad());
     }
-    let pages = word(4, true)?;
-    let mut page = add(8, pages.checked_mul(4).ok_or_else(bad)?)?;
+    let pages = word(bytes, 4, true)?;
+    let mut start = add(8, pages.checked_mul(4).ok_or_else(bad)?)?;
     let mut cookies = Vec::new();
     for index in 0..pages {
-        let size = word(8 + index * 4, true)?;
-        let count = word(add(page, 4)?, false)?;
-        for record in 0..count {
-            let record = add(page, word(add(page, 8 + record * 4)?, false)?)?;
-            let flags = word(add(record, 8)?, false)?;
-            let expiry = double(add(record, 40)?)?;
+        let size = word(bytes, 8 + index * 4, true)?;
+        let page = slice(bytes, start, size)?;
+        let mut free = 0;
+        for record in 0..word(page, 4, false)? {
+            let at = word(page, add(8, record * 4)?, false)?;
+            if at < free {
+                return Err(bad());
+            }
+            let record = slice(page, at, word(page, at, false)?)?;
+            free = at + record.len();
+            let flags = word(record, 8, false)?;
+            let expiry = f64::from_le_bytes(slice(record, 40, 8)?.try_into().map_err(|_| bad())?);
             let field = |at: usize| -> io::Result<String> {
-                string(add(record, word(add(record, at)?, false)?)?)
+                let rest = record.get(word(record, at, false)?..).ok_or_else(bad)?;
+                let end = rest.iter().position(|&byte| byte == 0).ok_or_else(bad)?;
+                String::from_utf8(rest[..end].to_vec()).map_err(|_| bad())
             };
             cookies.push(Cookie {
                 domain: field(16)?,
@@ -154,7 +152,7 @@ pub fn cookies(bytes: &[u8]) -> io::Result<Vec<Cookie>> {
                 ..Cookie::default()
             });
         }
-        page = add(page, size)?;
+        start += size;
     }
     Ok(cookies)
 }
@@ -368,6 +366,23 @@ mod tests {
             )
         );
         assert!(cookies(b"cook\0\0\0\x01").is_err());
+        let file = binary_cookies([".example.com", "sid", "/", "v"], 5, 800_000_000.0);
+        for cut in 0..file.len() {
+            assert!(cookies(&file[..cut]).is_err(), "cut at {cut}");
+        }
+        // The page's offset table made two entries long, both naming its one record: records may not overlap, so a
+        // file cannot repeat its bytes.
+        let twice = |count: u32| {
+            let mut file = file.clone();
+            file[16..20].copy_from_slice(&count.to_le_bytes());
+            file[20..24].copy_from_slice(&20u32.to_le_bytes());
+            file.splice(24..24, 20u32.to_le_bytes());
+            let size = u32::try_from(file.len() - 12).unwrap();
+            file[8..12].copy_from_slice(&size.to_be_bytes());
+            file
+        };
+        assert_eq!(cookies(&twice(1)).unwrap().len(), 1);
+        assert!(cookies(&twice(2)).is_err());
     }
 
     #[test]

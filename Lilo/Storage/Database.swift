@@ -29,7 +29,12 @@ final class DatabaseManager: Sendable {
         // Before any store opens: the copies replace this folder's.
         copiedInLilo = BuildIdentity.liloToCopyIn.flatMap { source -> Bool? in
             do {
-                let reply = try ImportFiles.read("lilo.copyIn", ["source": source, "target": appSupportDirectory]) as? [String: Any]
+                let reply = try ImportFiles.read("lilo.copyIn", [
+                    "source": source, "target": appSupportDirectory,
+                    // The installed Lilo's WebKit stores, by profile: their cookies are imported, their site storage is not.
+                    "webkit": FileManager.default.homeDirectoryForCurrentUser
+                        .appendingPathComponent("Library/WebKit/fr.arouillard.lilo/WebsiteDataStore").path(percentEncoded: false)
+                ]) as? [String: Any]
                 return reply?["skipped"] == nil ? reply?["found"] as? Bool == true : nil
             } catch {
                 storageLogger.error("copy from Lilo failed: \(error.localizedDescription, privacy: .public)")

@@ -277,6 +277,13 @@ private let logger = Logger(liloCategory: "stitch")
             engine: engine, directory: directory?.path ?? "", options: options, cookieKey: directory == nil ? [] : Self.cookieKey,
             updates: updates)
         link.session = self
+        if let directory {
+            // The website cookies a copy of the installed Lilo left for this profile, once.
+            var folder = directory.deletingLastPathComponent().path(percentEncoded: false)
+            if unsafe folder.withUTF8({ unsafe lilo_session_import_cookies(handle.raw, $0.baseAddress, $0.count) }) < 0 {
+                logger.error("cookie import from Lilo failed")
+            }
+        }
         guard let cookies else { return }
         // Stitch's own cookies come as one loaded event, read from its disk before any change; WebKit's are copied in
         // once read, before the first page.

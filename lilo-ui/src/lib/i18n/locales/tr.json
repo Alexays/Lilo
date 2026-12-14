@@ -2496,10 +2496,10 @@
 		"Exit Responsive Design Mode": "Duyarlı tasarım modundan çık",
 		"Re-import from Lilo...": "Lilo'dan yeniden içe aktar...",
 		"Re-import from Lilo?": "Lilo'dan yeniden içe aktarılsın mı?",
-		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly yeniden başlar ve Lilo'nun alanlarını, sekmelerini, yer imlerini, geçmişini, ayarlarını ve uzantılarını kendininkilerin yerine yeniden kopyalar. Lilo'nun kendisi yalnızca okunur. Web sitesi oturum açmaları Lilo'da kalır: WebKit bunları başka hiçbir uygulamanın okuyamadığı bir depoda tutar.",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies again, in place of its own. Lilo itself is only read. Session cookies and site storage are not copied, so some websites may ask you to sign in again.": "Lilo Nightly yeniden başlar ve Lilo'nun alanlarını, sekmelerini, yer imlerini, geçmişini, ayarlarını, uzantılarını ve web sitesi çerezlerini kendi verilerinin yerine yeniden kopyalar. Lilo yalnızca okunur. Oturum çerezleri ve site depolaması kopyalanmaz, bu yüzden bazı web siteleri yeniden oturum açmanızı isteyebilir.",
 		"Import and Relaunch": "İçe aktar ve yeniden başlat",
 		"Imported from Lilo": "Lilo'dan içe aktarıldı",
-		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "Lilo'nun alanları, sekmeleri, yer imleri, geçmişi, ayarları ve uzantıları kopyalandı; Lilo değişmedi. Web sitesi oturum açmaları Lilo'da kalır: WebKit bunları başka hiçbir uygulamanın okuyamadığı bir depoda tutar, bu yüzden sitelerde burada yeniden oturum açın.",
+		"Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies are copied, and Lilo is unchanged. Session cookies and site storage (local storage, databases, caches) are not copied, so some websites may ask you to sign in again.": "Lilo'nun alanları, sekmeleri, yer imleri, geçmişi, ayarları, uzantıları ve web sitesi çerezleri kopyalandı, Lilo değişmedi. Oturum çerezleri ve site depolaması (yerel depolama, veritabanları, önbellekler) kopyalanmaz, bu yüzden bazı web siteleri yeniden oturum açmanızı isteyebilir.",
 		"Lilo's data could not be copied.": "Lilo'nun verileri kopyalanamadı."
 	},
 	"whatsNew": {

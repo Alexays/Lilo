@@ -2496,10 +2496,10 @@
 		"Exit Responsive Design Mode": "반응형 디자인 모드 종료",
 		"Re-import from Lilo...": "Lilo에서 다시 가져오기...",
 		"Re-import from Lilo?": "Lilo에서 다시 가져올까요?",
-		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly가 재시작하면서 Lilo의 스페이스, 탭, 북마크, 방문 기록, 설정, 확장 프로그램을 다시 복사해 자신의 것을 대체합니다. Lilo 자체는 읽기만 합니다. 웹사이트 로그인은 Lilo에 남습니다. WebKit은 다른 앱이 읽을 수 없는 저장소에 이를 보관합니다.",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies again, in place of its own. Lilo itself is only read. Session cookies and site storage are not copied, so some websites may ask you to sign in again.": "Lilo Nightly가 다시 시작되며 Lilo의 공간, 탭, 북마크, 방문 기록, 설정, 확장 프로그램, 웹사이트 쿠키를 자체 데이터 대신 다시 복사합니다. Lilo는 읽기만 합니다. 세션 쿠키와 사이트 저장소는 복사되지 않으므로 일부 웹사이트에서 다시 로그인하라는 요청이 있을 수 있습니다.",
 		"Import and Relaunch": "가져오고 재시작",
 		"Imported from Lilo": "Lilo에서 가져옴",
-		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "Lilo의 스페이스, 탭, 북마크, 방문 기록, 설정, 확장 프로그램을 복사했으며 Lilo는 변경되지 않았습니다. 웹사이트 로그인은 Lilo에 남습니다. WebKit은 다른 앱이 읽을 수 없는 저장소에 이를 보관하므로 여기서 다시 로그인하세요.",
+		"Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies are copied, and Lilo is unchanged. Session cookies and site storage (local storage, databases, caches) are not copied, so some websites may ask you to sign in again.": "Lilo의 공간, 탭, 북마크, 방문 기록, 설정, 확장 프로그램, 웹사이트 쿠키가 복사되었으며 Lilo는 변경되지 않았습니다. 세션 쿠키와 사이트 저장소(로컬 저장소, 데이터베이스, 캐시)는 복사되지 않으므로 일부 웹사이트에서 다시 로그인하라는 요청이 있을 수 있습니다.",
 		"Lilo's data could not be copied.": "Lilo의 데이터를 복사할 수 없습니다."
 	},
 	"whatsNew": {

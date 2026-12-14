@@ -247,6 +247,25 @@ pub unsafe extern "C" fn lilo_session_allow_certificate(
     session::allow_certificate(&settings.0, profile, host, error, leaf);
 }
 
+/// Hands the Stitch profile `profile` the website cookies a copy of the installed Lilo left for its Lilo profile folder
+/// `folder` (UTF-8), once. Replies how many it was handed, or -1 when the import failed.
+///
+/// # Safety
+/// `folder` names `folder_len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_session_import_cookies(
+    profile: u64,
+    folder: *const u8,
+    folder_len: usize,
+) -> i64 {
+    // SAFETY: the caller's contract.
+    let Ok(folder) = std::str::from_utf8(unsafe { bytes(folder, folder_len) }) else {
+        return -1;
+    };
+    session::import_cookies(profile, Path::new(folder))
+        .map_or(-1, |count| i64::try_from(count).unwrap_or(i64::MAX))
+}
+
 /// The Stitch profile `profile` is destroyed: lilo_session_configure's state of it goes.
 #[unsafe(no_mangle)]
 pub extern "C" fn lilo_session_end(profile: u64) {

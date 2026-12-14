@@ -1613,6 +1613,59 @@ final class StitchTabTests: XCTestCase {
         return try XCTUnwrap(HTTPCookie(properties: [.name: name, .value: "1", .domain: host, .path: "/", .expires: Date().addingTimeInterval(3600)]))
     }
 
+    /// A one-page file in WebKit's `Cookies.binarycookies` layout of host-only cookies of `host`, expiries since 2001.
+    private func binaryCookies(_ cookies: [(name: String, expiry: Double)], host: String) -> Data {
+        var records = Data()
+        var offsets: [UInt32] = []
+        for cookie in cookies {
+            offsets.append(UInt32(12 + cookies.count * 4 + records.count))
+            let strings = [host, cookie.name, "/", "1"]
+            var words = [UInt32](repeating: 0, count: 10)
+            var at: UInt32 = 56
+            for (index, text) in strings.enumerated() {
+                words[4 + index] = at
+                at += UInt32(text.utf8.count + 1)
+            }
+            words[0] = at
+            for word in words { withUnsafeBytes(of: word.littleEndian) { records.append(contentsOf: $0) } }
+            for _ in 0..<2 { withUnsafeBytes(of: cookie.expiry.bitPattern.littleEndian) { records.append(contentsOf: $0) } }
+            for text in strings { records.append(contentsOf: Array(text.utf8) + [0]) }
+        }
+        var page = Data([0, 0, 1, 0])
+        for word in [UInt32(cookies.count)] + offsets + [0] { withUnsafeBytes(of: word.littleEndian) { page.append(contentsOf: $0) } }
+        page.append(records)
+        var file = Data("cook".utf8)
+        for word in [UInt32(1), UInt32(page.count)] { withUnsafeBytes(of: word.bigEndian) { file.append(contentsOf: $0) } }
+        file.append(page)
+        return file
+    }
+
+    func testACopyOfLiloImportsItsLastingWebKitCookiesOnceAndMirrorsThem() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-copy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let id = UUID().uuidString
+        let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "persistent:\(id)")
+        let profile = folder.appendingPathComponent("Profiles").appendingPathComponent(id)
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("Cookies.binarycookies")
+        let now = Date().timeIntervalSinceReferenceDate
+        let bytes = binaryCookies([("lilo", now + 3600), ("session", 0), ("expired", now - 3600)], host: try XCTUnwrap(url("/").host))
+        try bytes.write(to: source)
+        let pending = profile.appendingPathComponent("cookies-from-lilo")
+        try Data(source.path(percentEncoded: false).utf8).write(to: pending)
+
+        let tabs = try stitchTabs(in: folder)
+        let tabId = UUID()
+        defer { tabs.forget(tabId); StitchSessionRef.end(dataStore.identifier) }
+        let view = try XCTUnwrap(tabs.ensureView(for: tabId, dataStore: dataStore))
+        let inStitch = await sent(by: view)
+        XCTAssertEqual(inStitch, ["lilo=1"], "the lasting cookie is in, the session and expired ones are not")
+        let mirrored = await pollUntil { await self.webKitCookies(dataStore) == ["lilo=1"] }
+        XCTAssertTrue(mirrored, "WebKit gets the imported cookie through the mirror")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pending.path), "the import runs once")
+        XCTAssertEqual(try Data(contentsOf: source), bytes, "the source is only read")
+    }
+
     func testCookiesAndTheirDeletionsMirrorBothWaysWhileTheSessionLives() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-mirror-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

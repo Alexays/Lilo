@@ -345,7 +345,7 @@ extension AppDelegate {
     @objc private func copyInLilo(_ sender: Any?) {
         let confirm = NSAlert()
         confirm.messageText = "Re-import from Lilo?".localized
-        confirm.informativeText = "Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.".localized
+        confirm.informativeText = "Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies again, in place of its own. Lilo itself is only read. Session cookies and site storage are not copied, so some websites may ask you to sign in again.".localized
         confirm.addButton(withTitle: "Import and Relaunch".localized)
         confirm.addButton(withTitle: "Cancel".localized)
         guard confirm.runModal() == .alertFirstButtonReturn else { return }
@@ -367,7 +367,7 @@ extension AppDelegate {
         let alert = NSAlert()
         if copied {
             alert.messageText = "Imported from Lilo".localized
-            alert.informativeText = "Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.".localized
+            alert.informativeText = "Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies are copied, and Lilo is unchanged. Session cookies and site storage (local storage, databases, caches) are not copied, so some websites may ask you to sign in again.".localized
         } else {
             alert.messageText = "Lilo's data could not be copied.".localized
         }

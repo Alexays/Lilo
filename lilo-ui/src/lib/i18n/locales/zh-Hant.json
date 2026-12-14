@@ -2496,10 +2496,10 @@
 		"Exit Responsive Design Mode": "退出響應式設計模式",
 		"Re-import from Lilo...": "從 Lilo 重新匯入...",
 		"Re-import from Lilo?": "要從 Lilo 重新匯入嗎？",
-		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly 會重新啟動，並再次拷貝 Lilo 的空間、標籤頁、書籤、瀏覽記錄、設定和延伸功能以取代自己的。Lilo 本身只會被讀取。網站登入會留在 Lilo 中：WebKit 將它們儲存在其他 App 無法讀取的位置。",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies again, in place of its own. Lilo itself is only read. Session cookies and site storage are not copied, so some websites may ask you to sign in again.": "Lilo Nightly 將重新啟動，並再次拷貝 Lilo 的空間、分頁、書籤、瀏覽記錄、設定、延伸功能和網站 Cookie，取代其自身的資料。Lilo 本身只會被讀取。工作階段 Cookie 和網站儲存空間不會被拷貝，因此部分網站可能會要求你重新登入。",
 		"Import and Relaunch": "匯入並重新啟動",
 		"Imported from Lilo": "已從 Lilo 匯入",
-		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "已拷貝 Lilo 的空間、標籤頁、書籤、瀏覽記錄、設定和延伸功能，Lilo 保持不變。網站登入會留在 Lilo 中：WebKit 將它們儲存在其他 App 無法讀取的位置，因此請在這裡重新登入網站。",
+		"Lilo's spaces, tabs, bookmarks, history, settings, extensions and website cookies are copied, and Lilo is unchanged. Session cookies and site storage (local storage, databases, caches) are not copied, so some websites may ask you to sign in again.": "Lilo 的空間、分頁、書籤、瀏覽記錄、設定、延伸功能和網站 Cookie 已拷貝，Lilo 保持不變。工作階段 Cookie 和網站儲存空間（本機儲存空間、資料庫、快取）不會被拷貝，因此部分網站可能會要求你重新登入。",
 		"Lilo's data could not be copied.": "無法拷貝 Lilo 的資料。"
 	},
 	"whatsNew": {
