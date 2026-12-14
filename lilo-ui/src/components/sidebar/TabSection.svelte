@@ -2015,7 +2015,9 @@
   }
 
   /* A stack or a tray as the animated list draws it: one block like a folder, tinted whole. */
+  /* A formatting context of its own keeps its contents shell's negative bottom margin inside it. */
   .group-block {
+    display: flow-root;
     min-width: 0;
     border-radius: var(--radius-md);
     transition: background var(--motion-duration-normal) ease;
@@ -2075,6 +2077,7 @@
   }
 
   .folder-drop-zone {
+    display: flow-root;
     border-radius: var(--radius-md);
     transition:
       background var(--motion-duration-normal) var(--motion-ease-spring),
@@ -2111,20 +2114,25 @@
     box-shadow: inset 0 0 0 1.5px var(--accent-ring);
   }
 
-  /* The rows are in place from the opening's first frame: the clip reveals them as it grows, with no fade. */
+  /* The rows are in place from the opening's first frame: the clip reveals them as it grows, with no fade.
+     The clip reaches 3px into the well's rim, so a row's ring and shadow are not cut; the rows do not move. */
   .folder-contents-shell {
     display: grid;
     grid-template-rows: 0fr;
+    margin-inline: -3px;
     transform: translateY(-3px);
     transform-origin: top;
     transition:
       grid-template-rows var(--folder-collapse-duration, 230ms) var(--motion-ease-spring),
+      margin-bottom var(--folder-collapse-duration, 230ms) var(--motion-ease-spring),
       transform var(--folder-collapse-duration, 230ms) var(--motion-ease-spring);
     overflow: hidden;
   }
 
+  /* The margin cancels the bottom padding of the contents at every step of the grid's growth. */
   .folder-contents-shell.open {
     grid-template-rows: 1fr;
+    margin-bottom: -3px;
     transform: translateY(0);
   }
 
@@ -2141,7 +2149,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--sidebar-tab-row-gap);
-    padding-top: var(--sidebar-tab-row-gap);
+    padding: var(--sidebar-tab-row-gap) 3px 3px;
     min-width: 0;
     overflow: hidden;
   }
