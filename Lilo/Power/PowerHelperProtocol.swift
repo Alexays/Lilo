@@ -16,7 +16,7 @@ enum PowerHelperIdentity {
     /// A Debug build registers and talks to a daemon of its own, so it never replaces the installed app's.
     static let machService = BuildIdentity.appIdentifier + ".power"
     static let plistName = machService + ".plist"
-    static let helperIdentifier = "fr.arouillard.lilo.power-helper"
+    static let helperIdentifier = BuildIdentity.powerHelperIdentifier
 
     /// Requirement for a peer signed by this process's team; nil for an ad-hoc build, which has none.
     static func requirement(forIdentifier identifier: String) -> String? {

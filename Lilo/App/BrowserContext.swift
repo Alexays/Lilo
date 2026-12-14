@@ -298,6 +298,7 @@ final class BrowserContext {
         appStore = bootstrap.appStore
         let settingsStore = SettingsStore(directory: URL(filePath: appSupportDirectory))
         self.dbManager = dbManager
+        if let copied = dbManager.copiedInLilo { Task { @MainActor in AppDelegate.reportCopyIn(copied) } }
         var startupSnapshot = bootstrap.startupSnapshot
         startupSnapshot.windowBackgroundColor = MainWindowController.normalizedCSSColor(settingsStore.get("windowBackgroundColor"))
         self.startupSnapshot = startupSnapshot

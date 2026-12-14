@@ -134,7 +134,7 @@ TEST_WORKERS = $(shell sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl
 
 .PHONY: help site-release-import validate validate-ui swiftlint project-sync ui-build ui-watch ui-dev ui-lint ui-test e2e e2e-energy \
 	swift-test swift-test-slow preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
-	chrome-contracts chrome-smoke public-suffix-list app install install-debug xcode-build xcode-build-release \
+	chrome-contracts chrome-smoke public-suffix-list app install install-debug nightly nightly-install xcode-build xcode-build-release \
 	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source devtools-frontend stitch-zip stitch-clean profile-open-bench tab-switch-bench space-swipe-bench bootstrap bootstrap-test ui-preview check-commits startup-bench browser-gate browser-gate-test ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test check-summary-test agent-app agent-app-stop agent-app-restart agent-call agent-eval agent-eval-test \
 	logs logs-stream site-dev site-dev-stop site-preview site-native-preview site-generate site-check site-fix site-test site-e2e site-release-capture site-capture-server site-capture-deps site-lock site-audit site-add-svelte site-playground-deps site-demo-icons site-deploy site-deploy-check emoji-data password-manager-icons \
 	docs-dev docs-build docs-check docs-test docs-preview docs-deploy-check docs-deploy docs-translate docs-eval docs-lock \
@@ -503,6 +503,14 @@ install: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDG
 ## Install the debug app to ~/Applications/Lilo.app
 install-debug: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh debug install
+
+## Build Lilo Nightly (the Nightly configuration, this Mac only) under build/nightly
+nightly: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+	@scripts/build-app.sh nightly
+
+## Build Lilo Nightly and install it as /Applications/Lilo Nightly.app, beside Lilo
+nightly-install: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
+	@scripts/build-app.sh nightly install
 
 ## Run the Debug xcodebuild directly
 xcode-build: vt-build stitch-build $(CORE_LIB) devtools-frontend $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)

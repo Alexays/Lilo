@@ -446,6 +446,7 @@
 		A7C3521F1A11BB99EC51F337 /* Stitch in Frameworks */ = {isa = PBXBuildFile; productRef = 4D07A3488F22819113AB60E7 /* Stitch */; };
 		A7DDCF9AE940BA806290B310 /* TerminalFont.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BD134CB98261CE30B3F2B64 /* TerminalFont.swift */; };
 		A7F78CF632AB095240952A42 /* ExtensionControllerDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99125D1239CB69A1C1CF265E /* ExtensionControllerDelegate.swift */; };
+		A86AE621C7F786AF177ABA4E /* fr.arouillard.lilo.nightly.power.plist in CopyFiles */ = {isa = PBXBuildFile; fileRef = 7B0F11B27C525CB723C2A942 /* fr.arouillard.lilo.nightly.power.plist */; };
 		A87A301DC8739DDB6C4FAA7C /* MainWindowController+Downloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC0BA8B1233291906B027737 /* MainWindowController+Downloads.swift */; };
 		A87AF17993E94F26E2EDF9C7 /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF05C3092216E493A88600BA /* LocalizationTests.swift */; };
 		A89AC46BFC4067E1D6149A58 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7EA841484278F8E85A37CBF3 /* AppShortcuts.strings */; };
@@ -544,6 +545,7 @@
 		C800A406BCAD12718A007802 /* ExtensionFrameCookies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0118441A04967077AEFB597B /* ExtensionFrameCookies.swift */; };
 		C8168E697B338520898C5BA4 /* ImportScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DADCFC04A3D6F96E7BE1D91 /* ImportScaleTests.swift */; };
 		C897FB9E6281DB359B8EE5A6 /* WKEngineFactoryWarmPoolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD580195B559238125EA0500 /* WKEngineFactoryWarmPoolTests.swift */; };
+		C947AE454655F816F2609A24 /* Nightly.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D62B2BE689CD8613FD90DC27 /* Nightly.xcassets */; };
 		C95A3CDD757233233ED5343B /* ProgressEmitGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B0ADA4FA130D5616136D531 /* ProgressEmitGate.swift */; };
 		C9AFDED31F32818635E25A13 /* TabManager+StateTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB6BC59507E9DFB64C31C177 /* TabManager+StateTransfer.swift */; };
 		CA85FE07697F6DBC262BFE49 /* PageTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B58EC4BEF2F7C1E51083F21E /* PageTranslator.swift */; };
@@ -747,6 +749,7 @@
 			dstSubfolderSpec = 1;
 			files = (
 				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
+				A86AE621C7F786AF177ABA4E /* fr.arouillard.lilo.nightly.power.plist in CopyFiles */,
 				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -811,6 +814,7 @@
 		0FE7D786B57EA99CAF5C3AE0 /* InstanceIDBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstanceIDBridgeHandler.swift; sourceTree = "<group>"; };
 		104DADCADD6B7B7671BDAE0F /* PowerBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerBridgeHandler.swift; sourceTree = "<group>"; };
 		109B659A3E52D5C364945814 /* BrowserLifecycleDiagnosticsBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserLifecycleDiagnosticsBuilder.swift; sourceTree = "<group>"; };
+		10F8CF83A1D76E8BBFE2AE9C /* Nightly.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Nightly.xcconfig; sourceTree = "<group>"; };
 		112A7F6D9131240AA2BD0EB4 /* ManagementBridgeHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagementBridgeHandlerTests.swift; sourceTree = "<group>"; };
 		1134CBF5CABB9D4D77282B9A /* PageSnapshotExpansion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageSnapshotExpansion.swift; sourceTree = "<group>"; };
 		1173316C270557291A2CFA26 /* ProcessTaskInfoSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessTaskInfoSampler.swift; sourceTree = "<group>"; };
@@ -1102,6 +1106,7 @@
 		7A078E5673FAFEBAE71181B5 /* AgentBackgroundHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentBackgroundHost.swift; sourceTree = "<group>"; };
 		7A3D97C68ECC17D5A7E28123 /* TabFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabFolder.swift; sourceTree = "<group>"; };
 		7A45CDBFF79AD5325787E198 /* chrome-contract-differences.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "chrome-contract-differences.txt"; sourceTree = "<group>"; };
+		7B0F11B27C525CB723C2A942 /* fr.arouillard.lilo.nightly.power.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = fr.arouillard.lilo.nightly.power.plist; sourceTree = "<group>"; };
 		7B339380C5D542BEFA8692BD /* HarnessDefinition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarnessDefinition.swift; sourceTree = "<group>"; };
 		7B8665FE92312D6517A8FC89 /* AgentCursorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentCursorView.swift; sourceTree = "<group>"; };
 		7C5A63DD73D3B6D7E5BB7E77 /* PermissionRequestQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionRequestQueueTests.swift; sourceTree = "<group>"; };
@@ -1361,6 +1366,7 @@
 		D52C44088C17BF760DDEF92E /* AgentUnattendedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUnattendedTests.swift; sourceTree = "<group>"; };
 		D53A1D55B9E8F09450C2FE7E /* WKWebViewTabPageColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WKWebViewTabPageColorTests.swift; sourceTree = "<group>"; };
 		D60B75922411FCFFF5381318 /* BridgeRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeRouter.swift; sourceTree = "<group>"; };
+		D62B2BE689CD8613FD90DC27 /* Nightly.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Nightly.xcassets; sourceTree = "<group>"; };
 		D6A559C549D5921A92A75791 /* WKFeatureFlags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WKFeatureFlags.swift; sourceTree = "<group>"; };
 		D6AFEA4B3E0284BCA2AA51D8 /* LiloTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LiloTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D6EA6C4BB38824ACC3E73DA9 /* BookmarkSpotlightIndexer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkSpotlightIndexer.swift; sourceTree = "<group>"; };
@@ -1615,6 +1621,7 @@
 			isa = PBXGroup;
 			children = (
 				79A5723DF4A4CDEF65E81429 /* Base.xcconfig */,
+				10F8CF83A1D76E8BBFE2AE9C /* Nightly.xcconfig */,
 				4656FEC628965639BB621024 /* Release.xcconfig */,
 			);
 			path = Configs;
@@ -2304,6 +2311,7 @@
 			isa = PBXGroup;
 			children = (
 				AF174A69E20B976CAC9392BA /* fr.arouillard.lilo.debug.power.plist */,
+				7B0F11B27C525CB723C2A942 /* fr.arouillard.lilo.nightly.power.plist */,
 				B325E86E7858E5725C968570 /* fr.arouillard.lilo.power.plist */,
 				8C59BD19569C28D371A40FB5 /* main.swift */,
 			);
@@ -2550,6 +2558,7 @@
 				AA30DE33890C95CED361423B /* Localizable.strings */,
 				6D3A233DC95A12F65152F801 /* Localizable.strings */,
 				9B3396B3C0B786201D65762F /* Localizable.strings */,
+				D62B2BE689CD8613FD90DC27 /* Nightly.xcassets */,
 				49602D5C5808DF067D6D5562 /* shell-integration */,
 			);
 			path = Resources;
@@ -3006,6 +3015,7 @@
 				003FF4EF974CDEBEF3AACE54 /* Localizable.strings in Resources */,
 				67C7C8E3B49796AC06BA065B /* Localizable.strings in Resources */,
 				4E516E7495E803D7FC38FE92 /* Localizable.strings in Resources */,
+				C947AE454655F816F2609A24 /* Nightly.xcassets in Resources */,
 				BCF3D934FEC15EE3702404FD /* Readability.js in Resources */,
 				2EE67E3DF384AFF54D8B80AD /* ReaderView.js in Resources */,
 				A14A29891133AE338BFDEB3C /* bundled-filters.txt in Resources */,
@@ -3799,7 +3809,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Lilo/Lilo.Debug.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				EXCLUDED_SOURCE_FILE_NAMES = fr.arouillard.lilo.power.plist;
+				EXCLUDED_SOURCE_FILE_NAMES = "fr.arouillard.lilo.power.plist fr.arouillard.lilo.nightly.power.plist Nightly.xcassets";
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"Vendor\"",
@@ -3821,6 +3831,42 @@
 			};
 			name = Debug;
 		};
+		4A52A80F5BC82E4B963C1E7B /* Nightly */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSPrincipalClass = LiloTestRunCleanup;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Lilo.app/Contents/MacOS/Lilo";
+			};
+			name = Nightly;
+		};
+		4D3B25E618ABAAD9F027D5A0 /* Nightly */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 10F8CF83A1D76E8BBFE2AE9C /* Nightly.xcconfig */;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo.nightly.power-helper";
+				PRODUCT_NAME = LiloPowerHelper;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Nightly;
+		};
 		63AA156372321D68642560E5 /* Release */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 4656FEC628965639BB621024 /* Release.xcconfig */;
@@ -3838,6 +3884,24 @@
 				SKIP_INSTALL = YES;
 			};
 			name = Release;
+		};
+		7093E0C0DBC7FC2DD04B0717 /* Nightly */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 10F8CF83A1D76E8BBFE2AE9C /* Nightly.xcconfig */;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fr.arouillard.lilo.nightly.mcp;
+				PRODUCT_NAME = "lilo-mcp";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Nightly;
 		};
 		855A2E8161C7A22111570C83 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -3857,6 +3921,91 @@
 			};
 			name = Debug;
 		};
+		93EC3F8FEC5E2EF1779EB681 /* Nightly */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 10F8CF83A1D76E8BBFE2AE9C /* Nightly.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon-Nightly";
+				CODE_SIGN_ENTITLEMENTS = Lilo/Lilo.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = "fr.arouillard.lilo.power.plist fr.arouillard.lilo.debug.power.plist AppIcon.icon AppIcons";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"Vendor\"",
+				);
+				INFOPLIST_FILE = Lilo/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LILO_APP_NAME = "Lilo Nightly";
+				LILO_BUNDLE_ID_SUFFIX = .nightly;
+				LILO_UI_ELEMENT_tests = YES;
+				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200 -Wl,-ignore_auto_link_library,stitch_embed -framework CoreText -liconv -lsqlite3";
+				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
+				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
+				PRODUCT_NAME = Lilo;
+				SDKROOT = macosx;
+				SWIFT_STRICT_MEMORY_SAFETY = YES;
+			};
+			name = Nightly;
+		};
+		AA1347016E3E459945687EB1 /* Nightly */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Nightly;
+		};
 		AE3FB61C9AB92BA42A9ED517 /* Release */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 4656FEC628965639BB621024 /* Release.xcconfig */;
@@ -3864,7 +4013,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Lilo/Lilo.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				EXCLUDED_SOURCE_FILE_NAMES = fr.arouillard.lilo.debug.power.plist;
+				EXCLUDED_SOURCE_FILE_NAMES = "fr.arouillard.lilo.debug.power.plist fr.arouillard.lilo.nightly.power.plist Nightly.xcassets";
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"Vendor\"",
@@ -4009,6 +4158,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				855A2E8161C7A22111570C83 /* Debug */,
+				4D3B25E618ABAAD9F027D5A0 /* Nightly */,
 				E8B55D3B322013D1F0DEAAF4 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -4018,6 +4168,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				2BBF6950D4ED691951AE3694 /* Debug */,
+				7093E0C0DBC7FC2DD04B0717 /* Nightly */,
 				63AA156372321D68642560E5 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -4027,6 +4178,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				44BC02C461F9CA0218AA0832 /* Debug */,
+				93EC3F8FEC5E2EF1779EB681 /* Nightly */,
 				AE3FB61C9AB92BA42A9ED517 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -4036,6 +4188,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				B71C4F382FE5BEF31F5E92DD /* Debug */,
+				AA1347016E3E459945687EB1 /* Nightly */,
 				2C837E3B8D0C608E513F76A3 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -4045,6 +4198,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				C5E5E5311912DDE160F93DD2 /* Debug */,
+				4A52A80F5BC82E4B963C1E7B /* Nightly */,
 				E0B7BC0136BCD19342DCD3EC /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;

@@ -24,6 +24,10 @@ extension AppDelegate {
             let item = appMenu.add("Check for Updates…".localized, #selector(SPUStandardUpdaterController.checkForUpdates(_:)), icon: .checkForUpdates)
             item.target = updaterController
         }
+        if BuildIdentity.liloToCopyIn != nil {
+            // Not `add`: the website's menu demo mirrors every `add` row, and has no Nightly.
+            appMenu.addItem(SymbolMenuItem(title: "Re-import from Lilo...".localized, action: #selector(copyInLilo(_:)), keyEquivalent: ""))
+        }
         appMenu.addItem(.separator())
         appMenu.add("Settings…".localized, #selector(MainWindowController.openSettings(_:)), icon: .options, shortcut: "app.settings")
         dynamicMenus[.extensions] = submenu("Extensions".localized, in: appMenu, icon: .extensions)
@@ -336,6 +340,39 @@ extension AppDelegate {
         menu.addItem(.separator())
         menu.add("Manage Extensions".localized, #selector(MainWindowController.manageExtensions(_:)), icon: .manageExtensions)
         menu.add("Check for Extension Updates".localized, #selector(checkForExtensionUpdates(_:)), icon: .checkForUpdates).target = self
+    }
+
+    /// Has the next launch copy the installed Lilo's folder in again, before any store opens, then relaunches.
+    @objc private func copyInLilo(_ sender: Any?) {
+        let confirm = NSAlert()
+        confirm.messageText = "Re-import from Lilo?".localized
+        confirm.informativeText = "Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.".localized
+        confirm.addButton(withTitle: "Import and Relaunch".localized)
+        confirm.addButton(withTitle: "Cancel".localized)
+        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            _ = try ImportFiles.read("lilo.copyInAgain", ["target": BuildIdentity.appSupportDirectory])
+            // Relaunches once this process is gone, so the copy never meets an open store.
+            let relaunch = Process()
+            relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+            relaunch.arguments = ["-c", #"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; open "$2""#, "sh", String(getpid()), Bundle.main.bundlePath]
+            try relaunch.run()
+            NSApp.terminate(nil)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    /// Tells what this launch copied from the installed Lilo, and what it cannot.
+    static func reportCopyIn(_ copied: Bool) {
+        let alert = NSAlert()
+        if copied {
+            alert.messageText = "Imported from Lilo".localized
+            alert.informativeText = "Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.".localized
+        } else {
+            alert.messageText = "Lilo's data could not be copied.".localized
+        }
+        alert.runModal()
     }
 
     /// Opens the extensions settings, where the check's progress and outcome show.

@@ -2506,7 +2506,14 @@
 		"Pasted image": "Pasted image",
 		"Copied Lilo's entry": "Copied Lilo's entry",
 		"Enter Responsive Design Mode": "Enter Responsive Design Mode",
-		"Exit Responsive Design Mode": "Exit Responsive Design Mode"
+		"Exit Responsive Design Mode": "Exit Responsive Design Mode",
+		"Re-import from Lilo...": "Re-import from Lilo...",
+		"Re-import from Lilo?": "Re-import from Lilo?",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.",
+		"Import and Relaunch": "Import and Relaunch",
+		"Imported from Lilo": "Imported from Lilo",
+		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.",
+		"Lilo's data could not be copied.": "Lilo's data could not be copied."
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",

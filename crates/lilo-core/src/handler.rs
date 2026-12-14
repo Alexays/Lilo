@@ -5,6 +5,7 @@
 
 pub mod app;
 mod bookmarks;
+mod copy;
 mod downloads;
 mod favicons;
 mod keyed;
@@ -269,11 +270,11 @@ pub fn import(message: &[u8]) -> Vec<u8> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
         .and_then(|message| {
             let action = text(&message, "action").unwrap_or_default();
-            lilo_store::import::run(
-                action,
-                message.get("payload").unwrap_or(&Value::Null),
-                &mut out,
-            )
+            let payload = message.get("payload").unwrap_or(&Value::Null);
+            if action.starts_with("lilo.") {
+                return copy::run(action, payload, &mut out);
+            }
+            lilo_store::import::run(action, payload, &mut out)
         });
     if let Err(error) = result {
         out.clear();

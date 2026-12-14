@@ -15,6 +15,7 @@ final class BuildIdentityTests: XCTestCase {
         XCTAssertEqual(BuildIdentity.appSupportDirectory, support.appending(path: "Lilo-Debug").path)
         XCTAssertEqual(AgentControl.defaultSocketURL.deletingLastPathComponent().lastPathComponent, "Lilo-Debug")
         XCTAssertEqual(PowerHelperIdentity.machService, "fr.arouillard.lilo.debug.power")
+        XCTAssertNil(BuildIdentity.liloToCopyIn, "only a Nightly reads the installed Lilo's folder")
 
         setenv("LILO_APP_SUPPORT_DIR", "/tmp/lilo-elsewhere", 1)
         XCTAssertEqual(BuildIdentity.appSupportDirectory, "/tmp/lilo-elsewhere")

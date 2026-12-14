@@ -26,9 +26,9 @@ enum AgentClientConfig {
     /// below `at`, the indentation of its first line.
     private static func liloMember(_ entry: HarnessDefinition.Entry, colon: String, newline: String, indent: String, at: String?) -> String {
         let fields = entry.fields(jsonString(helperPath)).map { "\(jsonString($0.key))\(colon)\($0.value)" }
-        guard let at else { return "\"lilo\"\(colon){\(fields.joined(separator: ", "))}" }
+        guard let at else { return "\"\(BuildIdentity.mcpServerName)\"\(colon){\(fields.joined(separator: ", "))}" }
         let body = fields.map { newline + at + indent + $0 }.joined(separator: ",")
-        return "\"lilo\"\(colon){\(body)\(newline)\(at)}"
+        return "\"\(BuildIdentity.mcpServerName)\"\(colon){\(body)\(newline)\(at)}"
     }
 
     /// Writes the client's configuration and says what it did, for the settings page.
@@ -38,11 +38,11 @@ enum AgentClientConfig {
             // Its installers' places first: Lilo, started from the Finder, has no terminal PATH, and a login
             // shell leaves out what .zshrc adds (~/.local/bin included).
             guard let claude = await claudeBinary(client, home: home) else {
-                throw unsafe AgentToolError(String(format: "Claude Code is not installed. Once it is, run: %@".localized, "claude mcp add --scope user lilo -- \(helperPath)"))
+                throw unsafe AgentToolError(String(format: "Claude Code is not installed. Once it is, run: %@".localized, "claude mcp add --scope user \(BuildIdentity.mcpServerName) -- \(helperPath)"))
             }
             // `add` refuses a name already taken, by this Lilo or one that moved.
-            _ = await run(claude, ["mcp", "remove", "--scope", "user", "lilo"], timeout: 15)
-            let added = await run(claude, ["mcp", "add", "--scope", "user", "lilo", "--", helperPath], timeout: 15)
+            _ = await run(claude, ["mcp", "remove", "--scope", "user", BuildIdentity.mcpServerName], timeout: 15)
+            let added = await run(claude, ["mcp", "add", "--scope", "user", BuildIdentity.mcpServerName, "--", helperPath], timeout: 15)
             guard added.status == 0 else { throw unsafe AgentToolError(String(format: "Claude Code refused the server: %@".localized, added.output ?? "")) }
         case .json, .toml:
             try register(client, home: home)
@@ -55,7 +55,7 @@ enum AgentClientConfig {
     static func remove(_ client: Client, home: URL) async throws {
         if case .claudeCLI = client.config {
             guard let claude = await claudeBinary(client, home: home) else { return }
-            _ = await run(claude, ["mcp", "remove", "--scope", "user", "lilo"], timeout: 15)
+            _ = await run(claude, ["mcp", "remove", "--scope", "user", BuildIdentity.mcpServerName], timeout: 15)
         } else if let change = try edit(client, home: home, remove: true) {
             try write(Data(change.after.utf8), to: change.url)
         }
@@ -85,7 +85,7 @@ enum AgentClientConfig {
         let display = "~/" + client.config.path
         let snippet = remove ? "" : manualSnippet(client)
         if case .claudeCLI = client.config {
-            let command = remove ? "claude mcp remove --scope user lilo" : "claude mcp add --scope user lilo -- \(helperPath)"
+            let command = remove ? "claude mcp remove --scope user \(BuildIdentity.mcpServerName)" : "claude mcp add --scope user \(BuildIdentity.mcpServerName) -- \(helperPath)"
             return Preview(path: display, command: command, lines: [], after: "", snippet: snippet, blocked: nil)
         }
         do {
@@ -101,7 +101,7 @@ enum AgentClientConfig {
     /// What the user pastes into the client's file themselves.
     static func manualSnippet(_ client: Client) -> String {
         switch client.config {
-        case .claudeCLI: "claude mcp add --scope user lilo -- \(helperPath)"
+        case .claudeCLI: "claude mcp add --scope user \(BuildIdentity.mcpServerName) -- \(helperPath)"
         case .json(_, let key, let entry): newJSON(key: key, entry: entry)
         case .toml: (String(bytes: tomlTable([10]) + [10], encoding: .utf8) ?? "")
         }
@@ -217,7 +217,7 @@ enum AgentClientConfig {
         case .claudeCLI: break
         case .toml: return nil
         }
-        return (config[key] as? [String: Any])?["lilo"] as? [String: Any]
+        return (config[key] as? [String: Any])?[BuildIdentity.mcpServerName] as? [String: Any]
     }
 
     /// Writes through a symlink, so a dotfiles link stays one, and keeps the file's permissions, which may guard keys.
@@ -235,7 +235,7 @@ enum AgentClientConfig {
 
     /// The table Codex reads, with the file's own line ending.
     private static func tomlTable(_ newline: [UInt8]) -> [UInt8] {
-        Array("[mcp_servers.lilo]".utf8) + newline + Array("command = \"\(helperPath)\"".utf8)
+        Array("[mcp_servers.\(BuildIdentity.mcpServerName)]".utf8) + newline + Array("command = \"\(helperPath)\"".utf8)
     }
 
     /// Adds, replaces or removes Lilo's table and nothing else: Connect then Remove gives the file back byte for byte,
@@ -267,7 +267,7 @@ enum AgentClientConfig {
     /// Lilo's table and its sub-tables, from the header at the start of a line through the line ending of its last
     /// line that is not blank; the blank lines before the next table are not its own.
     private static func liloTable(_ text: [UInt8]) -> Range<Int>? {
-        let header = Array("[mcp_servers.lilo]".utf8)
+        let header = Array("[mcp_servers.\(BuildIdentity.mcpServerName)]".utf8)
         guard let start = text.indices.first(where: { index in
             (index == 0 || text[index - 1] == UInt8(ascii: "\n")) && text[index...].starts(with: header)
         }) else { return nil }
@@ -275,7 +275,7 @@ enum AgentClientConfig {
         var line = start
         while let newline = text[line...].firstIndex(of: UInt8(ascii: "\n")) {
             line = newline + 1
-            if line < text.count, text[line] == UInt8(ascii: "["), !text[line...].starts(with: Array("[mcp_servers.lilo.".utf8)) {
+            if line < text.count, text[line] == UInt8(ascii: "["), !text[line...].starts(with: Array("[mcp_servers.\(BuildIdentity.mcpServerName).".utf8)) {
                 end = line
                 break
             }
@@ -310,7 +310,7 @@ enum AgentClientConfig {
         }
         guard text[servers.valueStart] == UInt8(ascii: "{") else { throw CocoaError(.fileReadCorruptFile) }
         let object = jsonObject(text, open: servers.valueStart)
-        guard let index = object.members.firstIndex(where: { $0.key == "lilo" }) else {
+        guard let index = object.members.firstIndex(where: { $0.key == BuildIdentity.mcpServerName }) else {
             return remove ? nil : insert(text, into: object, newline: newline, indent: indent, member: lilo)
         }
         let member = object.members[index]

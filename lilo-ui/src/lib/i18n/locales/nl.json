@@ -2506,7 +2506,14 @@
 		"Pasted image": "Geplakte afbeelding",
 		"Copied Lilo's entry": "Vermelding van Lilo gekopieerd",
 		"Enter Responsive Design Mode": "Responsive ontwerpmodus inschakelen",
-		"Exit Responsive Design Mode": "Responsive ontwerpmodus uitschakelen"
+		"Exit Responsive Design Mode": "Responsive ontwerpmodus uitschakelen",
+		"Re-import from Lilo...": "Opnieuw importeren uit Lilo...",
+		"Re-import from Lilo?": "Opnieuw importeren uit Lilo?",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly start opnieuw op en kopieert de spaces, tabbladen, bladwijzers, geschiedenis, instellingen en extensies van Lilo opnieuw, in plaats van de eigen. Lilo zelf wordt alleen gelezen. Aanmeldingen bij websites blijven in Lilo: WebKit bewaart ze in een opslag die geen andere app kan lezen.",
+		"Import and Relaunch": "Importeren en opnieuw starten",
+		"Imported from Lilo": "Geïmporteerd uit Lilo",
+		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "De spaces, tabbladen, bladwijzers, geschiedenis, instellingen en extensies van Lilo zijn gekopieerd en Lilo is ongewijzigd. Aanmeldingen bij websites blijven in Lilo: WebKit bewaart ze in een opslag die geen andere app kan lezen, dus meld je hier opnieuw aan bij websites.",
+		"Lilo's data could not be copied.": "De gegevens van Lilo konden niet worden gekopieerd."
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",

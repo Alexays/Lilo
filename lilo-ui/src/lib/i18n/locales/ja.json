@@ -2506,7 +2506,14 @@
 		"Pasted image": "貼り付けた画像",
 		"Copied Lilo's entry": "Liloの項目をコピーしました",
 		"Enter Responsive Design Mode": "レスポンシブデザインモードに入る",
-		"Exit Responsive Design Mode": "レスポンシブデザインモードを終了"
+		"Exit Responsive Design Mode": "レスポンシブデザインモードを終了",
+		"Re-import from Lilo...": "Lilo から再読み込み...",
+		"Re-import from Lilo?": "Lilo から再読み込みしますか？",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly は再起動し、Lilo のスペース、タブ、ブックマーク、履歴、設定、拡張機能を自身のものと置き換えてもう一度コピーします。Lilo 本体は読み取るだけです。Web サイトのログインは Lilo に残ります。WebKit は他のアプリが読めない場所にそれを保存しています。",
+		"Import and Relaunch": "読み込んで再起動",
+		"Imported from Lilo": "Lilo から読み込みました",
+		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "Lilo のスペース、タブ、ブックマーク、履歴、設定、拡張機能をコピーしました。Lilo は変更されていません。Web サイトのログインは Lilo に残ります。WebKit は他のアプリが読めない場所にそれを保存しているため、ここで改めてサインインしてください。",
+		"Lilo's data could not be copied.": "Lilo のデータをコピーできませんでした。"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",

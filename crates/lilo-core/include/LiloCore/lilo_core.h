@@ -80,8 +80,8 @@ void lilo_app_close(LiloApp *app);
 /* Runs the {"action","payload"} JSON message, from any thread, and sets *reply as lilo_core_handle does. */
 void lilo_app_handle(const LiloApp *app, const uint8_t *message, size_t length, LiloBytes *reply);
 
-/* Runs a reader of another browser's files, the {"action","payload"} JSON message, from any thread, and sets *reply as
- * lilo_core_handle does. Needs no open store. */
+/* Runs a reader of another browser's files, or copies another Lilo's folder in (lilo.copyIn), the {"action","payload"}
+ * JSON message, from any thread, and sets *reply as lilo_core_handle does. Needs no open store. */
 void lilo_import(const uint8_t *message, size_t length, LiloBytes *reply);
 
 /* Makes the Stitch page `page` the chrome of lilo-core's window `window`, 0 to unlink it: lilo-core posts the window's

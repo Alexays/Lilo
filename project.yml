@@ -1,5 +1,11 @@
 name: Lilo
 
+# Nightly: a Release build that installs beside Lilo, with its own identity (BuildIdentity), data, icon and no updates.
+configs:
+  Debug: debug
+  Release: release
+  Nightly: release
+
 options:
   createIntermediateGroups: true
   deploymentTarget:
@@ -20,6 +26,7 @@ targets:
     configFiles: &configFiles
       Debug: Xcode/Configs/Base.xcconfig
       Release: Xcode/Configs/Release.xcconfig
+      Nightly: Xcode/Configs/Nightly.xcconfig
     settings:
       base:
         INFOPLIST_FILE: Lilo/Info.plist
@@ -48,11 +55,18 @@ targets:
           LILO_BUNDLE_ID_SUFFIX: .debug
           # Named apart in Privacy & Security and the Dock, where it would sit beside the installed Lilo.
           LILO_APP_NAME: Lilo Debug
-          # Each build ships only the launch daemon its PowerHelperIdentity registers.
-          EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.power.plist
+          # Each build ships only the launch daemon its PowerHelperIdentity registers, and only its own icon.
+          EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.power.plist fr.arouillard.lilo.nightly.power.plist Nightly.xcassets
         Release:
           CODE_SIGN_ENTITLEMENTS: Lilo/Lilo.entitlements
-          EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.debug.power.plist
+          EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.debug.power.plist fr.arouillard.lilo.nightly.power.plist Nightly.xcassets
+        Nightly:
+          CODE_SIGN_ENTITLEMENTS: Lilo/Lilo.entitlements
+          LILO_BUNDLE_ID_SUFFIX: .nightly
+          LILO_APP_NAME: Lilo Nightly
+          ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon-Nightly
+          # Lilo's icons, the alternate ones included, never replace the Stitch icon.
+          EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.power.plist fr.arouillard.lilo.debug.power.plist AppIcon.icon AppIcons
     # Under the hardened runtime (Release), the page helper runs V8 with JIT: it gets allow-jit, which the app keeps too
     # for the interface's own scripts. Xcode signs the app after this, sealing the helpers as they are.
     postBuildScripts:
@@ -105,6 +119,11 @@ targets:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchDaemons
+      - path: LiloPowerHelper/fr.arouillard.lilo.nightly.power.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchDaemons
       # The sandboxed processes of web tabs on Stitch, built with the library (make stitch-build).
       - path: Vendor/StitchEmbed/bin/Lilo Web Content
         attributes: [CodeSignOnCopy]
@@ -141,6 +160,7 @@ targets:
         buildPhase: resources
         includes:
           - "AppIcon.icon"
+          - "Nightly.xcassets"
           - "Lilo.sdef"
           - "fr.lproj"
           - "es.lproj"
@@ -182,6 +202,10 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         SKIP_INSTALL: YES
+      configs:
+        # BuildIdentity.powerHelperIdentifier
+        Nightly:
+          PRODUCT_BUNDLE_IDENTIFIER: fr.arouillard.lilo.nightly.power-helper
     sources:
       - path: LiloPowerHelper/main.swift
       - path: Lilo/App/BuildIdentity.swift
@@ -202,6 +226,9 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         SKIP_INSTALL: YES
+      configs:
+        Nightly:
+          PRODUCT_BUNDLE_IDENTIFIER: fr.arouillard.lilo.nightly.mcp
     sources:
       - path: LiloMCP/main.swift
       - path: Lilo/App/BuildIdentity.swift

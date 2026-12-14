@@ -2506,7 +2506,14 @@
 		"Pasted image": "粘贴的图片",
 		"Copied Lilo's entry": "已拷贝 Lilo 的条目",
 		"Enter Responsive Design Mode": "进入响应式设计模式",
-		"Exit Responsive Design Mode": "退出响应式设计模式"
+		"Exit Responsive Design Mode": "退出响应式设计模式",
+		"Re-import from Lilo...": "从 Lilo 重新导入...",
+		"Re-import from Lilo?": "要从 Lilo 重新导入吗？",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly 会重新启动，并再次复制 Lilo 的空间、标签页、书签、历史记录、设置和扩展以取代自己的。Lilo 本身只会被读取。网站登录会留在 Lilo 中：WebKit 将它们保存在其他 App 无法读取的位置。",
+		"Import and Relaunch": "导入并重新启动",
+		"Imported from Lilo": "已从 Lilo 导入",
+		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "已复制 Lilo 的空间、标签页、书签、历史记录、设置和扩展，Lilo 保持不变。网站登录会留在 Lilo 中：WebKit 将它们保存在其他 App 无法读取的位置，因此请在这里重新登录网站。",
+		"Lilo's data could not be copied.": "无法复制 Lilo 的数据。"
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",

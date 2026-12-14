@@ -4,12 +4,15 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: scripts/build-app.sh [debug|release] [install] [notarize]
+Usage: scripts/build-app.sh [debug|release|nightly] [install] [notarize]
 
 Arguments:
-  debug|release   Select the Xcode configuration to build. Defaults to debug.
+  debug|release|nightly
+                  Select the Xcode configuration to build. Defaults to debug. Nightly is a release
+                  signed as one, for this Mac only, that installs beside Lilo as Lilo Nightly.app.
   install         Copy the exported app into place: a release replaces /Applications/Lilo.app,
-                  where the DMG installs it; a debug build goes to ~/Applications/Lilo.app.
+                  where the DMG installs it, a nightly /Applications/Lilo Nightly.app; a debug
+                  build goes to ~/Applications/Lilo.app.
                   Builds this Mac's architecture only, unless notarizing.
   notarize        Submit the exported release app to notarytool, wait, and staple.
 
@@ -33,7 +36,7 @@ Architecture:
 
 Artifacts:
   build/<config>/archive/Lilo.xcarchive   (Developer ID signing only)
-  build/<config>/export/Lilo.app
+  build/<config>/export/Lilo.app          (Lilo Nightly.app for nightly)
   build/<config>/dist/Lilo-<config>.zip
   build/release/dist/Lilo-dSYMs.zip       (the symbols of that exact build, for crash reports)
 EOF
@@ -44,7 +47,7 @@ INSTALL=false
 NOTARIZE=false
 for arg in "$@"; do
     case "$arg" in
-        debug|release) CONFIG="$arg" ;;
+        debug|release|nightly) CONFIG="$arg" ;;
         install) INSTALL=true ;;
         notarize) NOTARIZE=true ;;
         help|-h|--help) usage; exit 0 ;;
@@ -58,7 +61,9 @@ DERIVED_DATA_DIR="$ROOT/.derived.noindex/build-app"
 OUT_DIR="$ROOT/build/$CONFIG"
 ARCHIVE_PATH="$OUT_DIR/archive/Lilo.xcarchive"
 EXPORT_DIR="$OUT_DIR/export"
-APP="$EXPORT_DIR/Lilo.app"
+APP_NAME="Lilo"
+[ "$CONFIG" = "nightly" ] && APP_NAME="Lilo Nightly"
+APP="$EXPORT_DIR/$APP_NAME.app"
 ZIP="$OUT_DIR/dist/Lilo-$CONFIG.zip"
 DSYMS="$OUT_DIR/dist/Lilo-dSYMs.zip"
 
@@ -70,11 +75,13 @@ DEBUG_IDENTITY="${LILO_DEBUG_CODE_SIGN_IDENTITY:-Apple Development}"
 XCODE_CONFIGURATION="Debug"
 if [ "$CONFIG" = "release" ]; then
     XCODE_CONFIGURATION="Release"
+elif [ "$CONFIG" = "nightly" ]; then
+    XCODE_CONFIGURATION="Nightly"
 fi
 
 # A release without Developer ID falls back to development signing: ad-hoc would change the
 # designated requirement on every install, so macOS re-prompts for camera, microphone and keychain.
-if [ "$CONFIG" = "release" ] && [ -n "$TEAM_ID" ]; then
+if [ "$CONFIG" != "debug" ] && [ -n "$TEAM_ID" ]; then
     SIGNING="distribution"
     SIGNING_SETTINGS=("DEVELOPMENT_TEAM=$TEAM_ID" "CODE_SIGN_IDENTITY=$IDENTITY" "ENABLE_HARDENED_RUNTIME=YES")
     SIGNING_LABEL="$IDENTITY ($TEAM_ID)"
@@ -97,13 +104,18 @@ if [ "$CONFIG" = "release" ] && [ "$INSTALL" != true ] \
     exit 1
 fi
 
+if [ "$NOTARIZE" = true ] && [ "$CONFIG" = "nightly" ]; then
+    echo "A nightly is for this Mac only: it is never notarized." >&2
+    exit 1
+fi
+
 if [ "$NOTARIZE" = true ] && [ "$SIGNING" != "distribution" ]; then
     echo "Notarization needs a release build with LILO_TEAM_ID and a Developer ID Application certificate." >&2
     exit 1
 fi
 
 # A local install runs only on this Mac: building the other architecture doubles the compile.
-if { [ "$INSTALL" = true ] && [ "$NOTARIZE" != true ]; } || [ "${LILO_NATIVE_ARCH:-}" = 1 ]; then
+if { [ "$INSTALL" = true ] && [ "$NOTARIZE" != true ]; } || [ "$CONFIG" = "nightly" ] || [ "${LILO_NATIVE_ARCH:-}" = 1 ]; then
     SIGNING_SETTINGS+=("ARCHS=$(uname -m)")
 fi
 
@@ -173,6 +185,8 @@ EOF
 </plist>
 EOF
     xcodebuild -exportArchive -archivePath "$ARCHIVE_PATH" -exportPath "$EXPORT_DIR" -exportOptionsPlist "$EXPORT_OPTIONS"
+    # Renaming the bundle keeps its signature: the executable inside is still Lilo.
+    [ "$APP" = "$EXPORT_DIR/Lilo.app" ] || mv -f "$EXPORT_DIR/Lilo.app" "$APP"
 else
     ditto "$BUILT_APP" "$APP"
 fi
@@ -232,7 +246,10 @@ fi
 if [ "$INSTALL" = true ]; then
     # A release shares its identity and data with the DMG's copy: one copy, in its place, so macOS never
     # opens links or Spotlight results with the other.
-    if [ "$CONFIG" = "release" ]; then
+    if [ "$CONFIG" = "nightly" ]; then
+        # Its own bundle, identity and data: the installed Lilo is never touched.
+        INSTALLED="/Applications/Lilo Nightly.app"
+    elif [ "$CONFIG" = "release" ]; then
         INSTALLED="/Applications/Lilo.app"
         STRAY="$HOME/Applications/Lilo.app"
         if [ "$(defaults read "$STRAY/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "fr.arouillard.lilo" ]; then

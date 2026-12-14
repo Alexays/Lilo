@@ -19,11 +19,23 @@ func loggingPersistenceError(_ operation: String, _ body: () throws -> Void) {
 final class DatabaseManager: Sendable {
     let appSupportDirectory: String
     let appStore: AppStore
+    /// Whether this launch copied the installed Lilo's folder in (false when that failed), nil when it copied nothing.
+    let copiedInLilo: Bool?
 
     /// Opens the app store, moving in the databases the app kept before lilo-core on the first launch that finds them.
     init(appSupportDirectory: String = BuildIdentity.appSupportDirectory) throws {
         self.appSupportDirectory = appSupportDirectory
         try FileManager.default.createDirectory(atPath: appSupportDirectory, withIntermediateDirectories: true)
+        // Before any store opens: the copies replace this folder's.
+        copiedInLilo = BuildIdentity.liloToCopyIn.flatMap { source -> Bool? in
+            do {
+                let reply = try ImportFiles.read("lilo.copyIn", ["source": source, "target": appSupportDirectory]) as? [String: Any]
+                return reply?["skipped"] == nil ? reply?["found"] as? Bool == true : nil
+            } catch {
+                storageLogger.error("copy from Lilo failed: \(error.localizedDescription, privacy: .public)")
+                return false
+            }
+        }
         appStore = try AppStore(directory: URL(fileURLWithPath: appSupportDirectory))
         do { try appStore.handle("legacy.moveIn") } catch {
             storageLogger.error("app database move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")

@@ -2506,7 +2506,14 @@
 		"Pasted image": "Вставлене зображення",
 		"Copied Lilo's entry": "Запис Lilo скопійовано",
 		"Enter Responsive Design Mode": "Увімкнути режим адаптивної верстки",
-		"Exit Responsive Design Mode": "Вимкнути режим адаптивної верстки"
+		"Exit Responsive Design Mode": "Вимкнути режим адаптивної верстки",
+		"Re-import from Lilo...": "Імпортувати з Lilo знову...",
+		"Re-import from Lilo?": "Імпортувати з Lilo знову?",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly перезапускається й знову копіює простори, вкладки, закладки, історію, налаштування та розширення Lilo замість своїх. Сам Lilo лише читається. Входи на сайти залишаються в Lilo: WebKit зберігає їх там, де їх не може прочитати інша програма.",
+		"Import and Relaunch": "Імпортувати й перезапустити",
+		"Imported from Lilo": "Імпортовано з Lilo",
+		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "Простори, вкладки, закладки, історію, налаштування та розширення Lilo скопійовано, а сам Lilo не змінено. Входи на сайти залишаються в Lilo: WebKit зберігає їх там, де їх не може прочитати інша програма, тож увійдіть на сайти тут знову.",
+		"Lilo's data could not be copied.": "Не вдалося скопіювати дані Lilo."
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",

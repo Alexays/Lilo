@@ -410,7 +410,8 @@ const ENTRY_FIELDS = {
 export function parseHarnesses(source, definition, file = SOURCES.harnesses) {
   for (const line of ENTRY_SOURCE) if (!source.includes(line)) fail(file, `\`Entry.fields\` no longer reads \`${line}\`: update ENTRY_SOURCE and ENTRY_FIELDS in docs-site/scripts/generate.mjs with it`);
   if (!definition.includes("Contents/MacOS/lilo-mcp")) fail(SOURCES.clientConfig, "helperPath no longer ends in Contents/MacOS/lilo-mcp");
-  for (const snippet of ['"claude mcp add --scope user lilo -- \\(helperPath)"', 'tomlTable([10])', 'newJSON(key: key, entry: entry)', '"command = \\"\\(helperPath)\\""', '"[mcp_servers.lilo]"']) {
+  // The entry's name is BuildIdentity.mcpServerName: `lilo`, as the reference writes it, but in a Nightly build.
+  for (const snippet of ['"claude mcp add --scope user \\(BuildIdentity.mcpServerName) -- \\(helperPath)"', 'tomlTable([10])', 'newJSON(key: key, entry: entry)', '"command = \\"\\(helperPath)\\""', '"[mcp_servers.\\(BuildIdentity.mcpServerName)]"']) {
     if (!definition.includes(snippet)) fail(SOURCES.clientConfig, `manualSnippet changed (no \`${snippet}\`): update parseHarnesses in docs-site/scripts/generate.mjs`);
   }
   const all = source.match(/static let all = \[([^\]]*)\]/u)?.[1].split(",").map((name) => name.trim()) ?? fail(file, "no `static let all = [...]`");

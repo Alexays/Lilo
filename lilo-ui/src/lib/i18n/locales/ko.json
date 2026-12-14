@@ -2506,7 +2506,14 @@
 		"Pasted image": "붙여넣은 이미지",
 		"Copied Lilo's entry": "Lilo 항목을 복사했습니다",
 		"Enter Responsive Design Mode": "반응형 디자인 모드로 전환",
-		"Exit Responsive Design Mode": "반응형 디자인 모드 종료"
+		"Exit Responsive Design Mode": "반응형 디자인 모드 종료",
+		"Re-import from Lilo...": "Lilo에서 다시 가져오기...",
+		"Re-import from Lilo?": "Lilo에서 다시 가져올까요?",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly가 재시작하면서 Lilo의 스페이스, 탭, 북마크, 방문 기록, 설정, 확장 프로그램을 다시 복사해 자신의 것을 대체합니다. Lilo 자체는 읽기만 합니다. 웹사이트 로그인은 Lilo에 남습니다. WebKit은 다른 앱이 읽을 수 없는 저장소에 이를 보관합니다.",
+		"Import and Relaunch": "가져오고 재시작",
+		"Imported from Lilo": "Lilo에서 가져옴",
+		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "Lilo의 스페이스, 탭, 북마크, 방문 기록, 설정, 확장 프로그램을 복사했으며 Lilo는 변경되지 않았습니다. 웹사이트 로그인은 Lilo에 남습니다. WebKit은 다른 앱이 읽을 수 없는 저장소에 이를 보관하므로 여기서 다시 로그인하세요.",
+		"Lilo's data could not be copied.": "Lilo의 데이터를 복사할 수 없습니다."
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",

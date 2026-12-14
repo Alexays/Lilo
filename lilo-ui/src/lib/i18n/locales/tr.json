@@ -2506,7 +2506,14 @@
 		"Pasted image": "Yapıştırılan görsel",
 		"Copied Lilo's entry": "Lilo'nun girdisi kopyalandı",
 		"Enter Responsive Design Mode": "Duyarlı tasarım moduna gir",
-		"Exit Responsive Design Mode": "Duyarlı tasarım modundan çık"
+		"Exit Responsive Design Mode": "Duyarlı tasarım modundan çık",
+		"Re-import from Lilo...": "Lilo'dan yeniden içe aktar...",
+		"Re-import from Lilo?": "Lilo'dan yeniden içe aktarılsın mı?",
+		"Lilo Nightly relaunches and copies Lilo's spaces, tabs, bookmarks, history, settings and extensions again, in place of its own. Lilo itself is only read. Website logins stay in Lilo: WebKit keeps them in a store no other app can read.": "Lilo Nightly yeniden başlar ve Lilo'nun alanlarını, sekmelerini, yer imlerini, geçmişini, ayarlarını ve uzantılarını kendininkilerin yerine yeniden kopyalar. Lilo'nun kendisi yalnızca okunur. Web sitesi oturum açmaları Lilo'da kalır: WebKit bunları başka hiçbir uygulamanın okuyamadığı bir depoda tutar.",
+		"Import and Relaunch": "İçe aktar ve yeniden başlat",
+		"Imported from Lilo": "Lilo'dan içe aktarıldı",
+		"Lilo's spaces, tabs, bookmarks, history, settings and extensions are copied, and Lilo is unchanged. Website logins stay in Lilo: WebKit keeps them in a store no other app can read, so sign in to websites again here.": "Lilo'nun alanları, sekmeleri, yer imleri, geçmişi, ayarları ve uzantıları kopyalandı; Lilo değişmedi. Web sitesi oturum açmaları Lilo'da kalır: WebKit bunları başka hiçbir uygulamanın okuyamadığı bir depoda tutar, bu yüzden sitelerde burada yeniden oturum açın.",
+		"Lilo's data could not be copied.": "Lilo'nun verileri kopyalanamadı."
 	},
 	"whatsNew": {
 		"version": "Lilo {version}",
