@@ -355,6 +355,19 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNil(browserContext.context.stitchTabs.view(for: elsewhere[0].id))
     }
 
+    func testCollapsingAFolderOfASpaceNoWindowShowsReleasesItsTabsStitchPages() async throws {
+        let (window, _, _, elsewhere, otherSpace) = try await liveTabs(behind: [], elsewhere: ["/b"])
+        let folder = TabFolder(spaceId: otherSpace, name: "Reading")
+        window.applyContextMenuStateCommands([
+            .createFolder(spaceId: otherSpace, folder: folder, section: .unpinned),
+            .moveSidebarItem(spaceId: otherSpace, kind: .tab, itemId: elsewhere[0].id, parentFolderId: folder.id, section: .unpinned, insert: .index(0))
+        ])
+
+        _ = try window.applyBrowserCommand(.setFolderCollapsed(spaceId: otherSpace, folderId: folder.id, isCollapsed: true))
+
+        XCTAssertNil(browserContext.context.stitchTabs.view(for: elsewhere[0].id))
+    }
+
     func testCollapsingAFolderReleasesItsTabsStitchPages() async throws {
         let (window, _, behind, _, _) = try await liveTabs(behind: ["/b"], elsewhere: [])
         let spaceId = try XCTUnwrap(window.tabManager.currentSpaceId)

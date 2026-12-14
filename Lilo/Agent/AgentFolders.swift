@@ -184,7 +184,6 @@ extension AgentControl {
         guard let commander = context.windows.activeWindow else { throw AgentToolError("Open a Lilo window so agents can work in it", code: "needs_user") }
         context.browserState.discardParkedEngines([tab.id], spaceId: spaceId) { context.discardEngine($0) }
         _ = try commander.applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: tab.id))
-        context.stitchTabs.forget(tab.id)
     }
 
     /// Open tabs of a folder, or of the space's top level for nil, in sidebar order.

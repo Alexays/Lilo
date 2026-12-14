@@ -197,9 +197,8 @@ extension TabManager {
     /// pinned, unsaved form data) stay live. Returns whether anything was discarded.
     @discardableResult
     func discardEngines(inFolder folderId: UUID, spaceId: UUID) -> Bool {
-        // Engines only ever exist for the visible space; a hidden space's are already parked.
-        guard spaceId == currentSpaceId,
-              let folderTabIds = browserStateStore?.tabIds(inFolder: folderId, spaceId: spaceId),
+        // A hidden space's WebKit engines are parked, out of reach here; its Stitch pages are not.
+        guard let folderTabIds = browserStateStore?.tabIds(inFolder: folderId, spaceId: spaceId),
               !folderTabIds.isEmpty else { return false }
         var toDiscard = engineHost.liveEngineIds.union(stitchTabs.views.keys).intersection(folderTabIds)
         if let activeTabId { toDiscard.remove(activeTabId) }
@@ -208,7 +207,7 @@ extension TabManager {
         // Grace periods are identical across every LifecyclePreset, so .default matches the active one.
         let coordinator = TabLifecycleCoordinator(config: .default)
         toDiscard.subtract(coordinator.idleDiscardProtectedEngineIds(
-            tabs: openTabs,
+            tabs: folderTabIds.compactMap(tab(for:)),
             availableEngineIds: toDiscard,
             restoringTabIds: engineHost.restoringTabIds
         ))

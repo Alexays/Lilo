@@ -533,7 +533,8 @@ final class BrowserContext {
         let room = budget - (live.count - candidates.count)
         let idleSince = Date().addingTimeInterval(-lifecycleConfig.discardThreshold)
         var released: Set<UUID> = []
-        for (index, tab) in candidates.enumerated() where index >= room || activeAt(tab) < idleSince {
+        // Past the budget a page goes, loading or not; idle, only once it is done loading.
+        for (index, tab) in candidates.enumerated() where index >= room || (activeAt(tab) < idleSince && !tab.isLoading) {
             released.insert(tab.id)
         }
         releaseStitchPages(released)
