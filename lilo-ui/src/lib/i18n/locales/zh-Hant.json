@@ -3035,7 +3035,6 @@
 		"rotate": "旋轉視窗",
 		"pixelRatio": "像素比",
 		"dprDefault": "自動",
-		"mobileUserAgent": "行動版 User-Agent",
 		"close": "結束響應式設計模式"
 	}
 }

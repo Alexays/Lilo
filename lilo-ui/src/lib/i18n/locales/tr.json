@@ -3035,7 +3035,6 @@
 		"rotate": "Görüntü alanını döndür",
 		"pixelRatio": "Piksel oranı",
 		"dprDefault": "Otomatik",
-		"mobileUserAgent": "Mobil kullanıcı aracısı",
 		"close": "Duyarlı tasarım modundan çık"
 	}
 }

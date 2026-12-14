@@ -3035,7 +3035,6 @@
 		"rotate": "ビューポートを回転",
 		"pixelRatio": "ピクセル比",
 		"dprDefault": "自動",
-		"mobileUserAgent": "モバイルのユーザーエージェント",
 		"close": "レスポンシブデザインを終了"
 	}
 }

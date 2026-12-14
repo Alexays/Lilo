@@ -3027,7 +3027,6 @@
 		"rotate": "Rotate viewport",
 		"pixelRatio": "Pixel ratio",
 		"dprDefault": "Auto",
-		"mobileUserAgent": "Mobile user agent",
 		"close": "Leave responsive design mode"
 	}
 }

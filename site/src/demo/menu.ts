@@ -319,7 +319,6 @@ export const demoMenus: DemoMenuItem[] = [
     separator,
     mac("Show Reader", "page.reader"),
     mac("Translate Page", "page.translate"),
-    mac("Picture in Picture", "page.pictureInPicture"),
     separator,
     mac("Show Changes", "terminal.showChanges", "⌃⌘G"),
   ]),

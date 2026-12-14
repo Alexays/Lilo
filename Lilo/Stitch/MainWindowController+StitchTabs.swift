@@ -218,7 +218,6 @@ extension MainWindowController {
             // Not offered on Stitch tabs yet.
             onOpenInSplitView: { _ in },
             onOpenInLittleWindow: { _ in },
-            onTogglePiP: nil,
             onBookmark: { [weak self, weak view] in if let self, view === tabManager.activeStitchView { bookmarkCurrentTab(nil) } },
             onTranslate: nil,
             onDownload: nil,

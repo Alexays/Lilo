@@ -45,14 +45,13 @@ final class ResponsiveModeTests: XCTestCase {
         try await assertViewport(of: tab, is: NSSize(width: 1440, height: 900))
     }
 
-    func testExitRestoresFrameZoomAndUserAgent() async throws {
+    func testExitRestoresFrameAndZoom() async throws {
         let (tab, container) = try await loadedTab(width: 1200, height: 900)
         defer { tab.teardown() }
         tab.setPageZoom(1.25)
         tab.fitView(in: container.bounds)
-        let userAgent = try await tab.wkWebView.evaluateJavaScript("navigator.userAgent") as? String
 
-        tab.responsiveMode = ResponsiveMode(size: NSSize(width: 375, height: 667), mobileUserAgent: true)
+        tab.responsiveMode = ResponsiveMode(size: NSSize(width: 375, height: 667))
         tab.fitView(in: container.bounds)
         tab.setPageZoom(1.5)
         XCTAssertEqual(tab.pageZoom, 1, accuracy: 0.001, "the user's zoom does not break the preview's viewport")
@@ -61,11 +60,6 @@ final class ResponsiveModeTests: XCTestCase {
         tab.fitView(in: container.bounds)
         XCTAssertEqual(tab.view.frame, container.bounds)
         XCTAssertEqual(tab.pageZoom, 1.5, accuracy: 0.001, "the zoom set meanwhile comes back")
-        XCTAssertTrue(tab.wkWebView.customUserAgent?.isEmpty ?? true)
-        let restored = await pollUntil(timeout: 5) {
-            (try? await tab.wkWebView.evaluateJavaScript("navigator.userAgent") as? String) == userAgent
-        }
-        XCTAssertTrue(restored, "the page gets its own user agent back")
     }
 
     private func loadedTab(width: CGFloat, height: CGFloat) async throws -> (WKWebViewTab, NSView) {

@@ -65,12 +65,6 @@
     ariaLabel={t("responsiveDesign.pixelRatio")}
     onchange={(value) => setResponsiveMode({ deviceScaleFactor: Number(value) })}
   />
-  <UiIconButton
-    icon="smartphone"
-    label={t("responsiveDesign.mobileUserAgent")}
-    aria-pressed={mode.mobileUserAgent}
-    onclick={() => setResponsiveMode({ mobileUserAgent: !mode.mobileUserAgent })}
-  />
   <span class="divider" aria-hidden="true"></span>
   <UiIconButton icon="close" label={t("responsiveDesign.close")} shortcut="⌥⌘R" onclick={clearResponsiveMode} />
 </div>

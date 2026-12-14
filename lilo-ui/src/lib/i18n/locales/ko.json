@@ -3035,7 +3035,6 @@
 		"rotate": "뷰포트 회전",
 		"pixelRatio": "픽셀 비율",
 		"dprDefault": "자동",
-		"mobileUserAgent": "모바일 사용자 에이전트",
 		"close": "반응형 디자인 모드 종료"
 	}
 }
