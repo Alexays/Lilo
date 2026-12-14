@@ -324,6 +324,12 @@
 				"keywords": "ajouter créer profil",
 				"action": "Créer"
 			},
+			"newTabPosition": {
+				"title": "Position des nouveaux onglets",
+				"description": "Où ouvrir les nouveaux onglets dans la liste des onglets non épinglés.",
+				"keywords": "haut bas après actif actuel ordre emplacement",
+				"afterActive": "Après l’onglet actif"
+			},
 			"lifecyclePreset": {
 				"title": "Onglets inactifs",
 				"description": "Rapidité avec laquelle les onglets inactifs sont gelés puis déchargés.",

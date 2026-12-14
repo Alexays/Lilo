@@ -324,6 +324,12 @@
 				"keywords": "追加 作成 プロファイル ワークスペース",
 				"action": "作成"
 			},
+			"newTabPosition": {
+				"title": "新しいタブの位置",
+				"description": "固定されていないタブの一覧で、新しいタブを開く位置を選びます。",
+				"keywords": "上 下 先頭 末尾 アクティブ 現在のタブの後 順序",
+				"afterActive": "アクティブなタブの後"
+			},
 			"lifecyclePreset": {
 				"title": "使っていないタブ",
 				"description": "使っていないタブを一時停止し、メモリから解放するまでの時間。",

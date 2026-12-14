@@ -94,6 +94,36 @@ final class SpaceTabMutationTests: XCTestCase {
         XCTAssertEqual(session.state.activeTabId, secondId)
     }
 
+    func testNewTabsStayBelowPinsAndFollowTheSelectedRow() throws {
+        var session = SpaceTab(spaceId: UUID(), state: SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty))
+        let pin = Tab(isPinned: true)
+        let first = Tab(), last = Tab(), top = Tab(), next = Tab()
+        session.createTab(pin, activate: true)
+        session.createTab(last, activate: false)
+        session.createTab(first, activate: false, placement: .after(pin.id))
+        session.createTab(top, activate: false, placement: .top)
+        XCTAssertEqual(session.rootNodeIds(in: .pinned), [pin.id])
+        XCTAssertEqual(session.rootNodeIds(in: .unpinned), [top.id, first.id, last.id])
+        XCTAssertEqual(session.state.activeTabId, pin.id)
+
+        session.groupTabs(sourceTabId: first.id, targetTabId: last.id)
+        let folder = try XCTUnwrap(session.index.parentFolderId(for: first.id))
+        session.createTab(next, activate: true, placement: .after(first.id))
+        XCTAssertEqual(session.tabIds(inFolder: folder), [first.id, next.id, last.id])
+        XCTAssertEqual(session.state.activeTabId, next.id)
+    }
+
+    func testNewTabAfterAPaneFollowsTheWholeSplit() throws {
+        var session = SpaceTab(spaceId: UUID(), state: SpaceTabState(activeTabId: nil, activationHistory: [], tree: .empty))
+        let left = Tab(), right = Tab(), last = Tab(), next = Tab()
+        for tab in [left, right, last] { session.createTab(tab, activate: false) }
+        session.splitTab(right.id, at: left.id, vertical: false, before: false)
+        let split = try XCTUnwrap(session.splitGroup(containing: left.id))
+        session.createTab(next, activate: true, placement: .after(left.id))
+        XCTAssertEqual(session.rootNodeIds(in: .unpinned), [split.folderId, next.id, last.id])
+        XCTAssertEqual(session.splitGroup(containing: left.id), split)
+    }
+
     func testMoveChildIntoFolderChangesTreeShape() {
         let tabId = UUID()
         let folderId = UUID()

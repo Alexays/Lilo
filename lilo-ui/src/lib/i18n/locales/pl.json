@@ -324,6 +324,12 @@
 				"keywords": "dodaj utwórz profil przestrzeń robocza",
 				"action": "Utwórz"
 			},
+			"newTabPosition": {
+				"title": "Położenie nowej karty",
+				"description": "Gdzie na liście nieprzypiętych kart otwierać nowe karty.",
+				"keywords": "góra dół za aktywną bieżącą kolejność pozycja",
+				"afterActive": "Za aktywną kartą"
+			},
 			"lifecyclePreset": {
 				"title": "Nieaktywne karty",
 				"description": "Jak szybko nieaktywne karty są wstrzymywane i usuwane z pamięci.",

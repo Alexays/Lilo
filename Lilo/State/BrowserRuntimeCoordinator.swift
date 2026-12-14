@@ -35,7 +35,7 @@ final class BrowserRuntimeCoordinator {
         switch command {
         case let .activateTab(spaceId, tabId) where tabManager.currentSpaceId == spaceId:
             tabManager.activeTabId = tabId
-        case let .createTab(spaceId, tab, true) where tabManager.currentSpaceId == spaceId:
+        case let .createTab(spaceId, tab, true, _) where tabManager.currentSpaceId == spaceId:
             tabManager.activeTabId = tab.id
         default:
             break

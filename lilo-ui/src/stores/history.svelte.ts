@@ -8,6 +8,7 @@ import type {
 } from "../lib/bridge/protocol";
 import { keysBetween, rowKey } from "../components/history/historyPageModel";
 import { closeHistoryShell, isHistoryShellOpen, openHistoryShell } from "./panels.svelte";
+import { getSetting } from "./settings.svelte";
 
 type Sidebar = BridgeEventPayloadMap["historySidebar"];
 
@@ -165,9 +166,16 @@ export function openHistoryRowInNewTab(row: BridgeHistoryDayRow): void {
 
 /** The selected rows in list order: the first in front, the others behind it. */
 export function openSelectedHistory(): void {
-	const urls = _rows.filter((row) => _selection.has(rowKey(row))).map((row) => row.url);
-	urls.forEach((url, index) => tabActions.create(url, false, index > 0));
-	if (urls.length) closeHistory();
+	const [first, ...rest] = _rows.filter((row) => _selection.has(rowKey(row)));
+	if (!first) return;
+	// Inserts at a fixed position stack in reverse. At the top the first row goes in last,
+	// while after the active tab it goes in first to anchor the rest.
+	const position = getSetting("newTabPosition", "bottom");
+	if (position !== "top") tabActions.create(first.url, false);
+	if (position === "top" || position === "afterActive") rest.reverse();
+	for (const row of rest) tabActions.create(row.url, false, true);
+	if (position === "top") tabActions.create(first.url, false);
+	closeHistory();
 }
 
 /** Deletes `keys`' visits; the rows go at once, the store reloads the rest on `historyChanged`. */

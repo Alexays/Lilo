@@ -324,6 +324,12 @@
 				"keywords": "hinzufügen erstellen profil arbeitsbereich",
 				"action": "Erstellen"
 			},
+			"newTabPosition": {
+				"title": "Position neuer Tabs",
+				"description": "Wo neue Tabs in der Liste der nicht angehefteten Tabs geöffnet werden.",
+				"keywords": "oben unten nach aktiv aktuell Reihenfolge",
+				"afterActive": "Nach aktivem Tab"
+			},
 			"lifecyclePreset": {
 				"title": "Inaktive Tabs",
 				"description": "Wie schnell inaktive Tabs eingefroren und entladen werden.",

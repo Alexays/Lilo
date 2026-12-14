@@ -324,6 +324,12 @@
 				"keywords": "添加 创建 个人资料 工作空间",
 				"action": "创建"
 			},
+			"newTabPosition": {
+				"title": "新标签页的位置",
+				"description": "在未固定的标签页列表中打开新标签页的位置。",
+				"keywords": "顶部 底部 活动 当前标签页之后 顺序",
+				"afterActive": "当前标签页之后"
+			},
 			"lifecyclePreset": {
 				"title": "闲置标签页",
 				"description": "不活跃的标签页在多久后冻结和卸载。",

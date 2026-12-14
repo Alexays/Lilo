@@ -324,6 +324,12 @@
 				"keywords": "추가 생성 프로필 작업 공간",
 				"action": "생성"
 			},
+			"newTabPosition": {
+				"title": "새 탭 위치",
+				"description": "고정되지 않은 탭 목록에서 새 탭이 열리는 위치를 선택합니다.",
+				"keywords": "위 아래 맨 앞 맨 뒤 활성 현재 탭 다음 순서",
+				"afterActive": "활성 탭 다음"
+			},
 			"lifecyclePreset": {
 				"title": "사용하지 않는 탭",
 				"description": "비활성 탭을 일시 정지하고 메모리에서 내리는 속도입니다.",

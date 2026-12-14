@@ -218,9 +218,9 @@ final class BrowserStateStore {
             }
             noteTabActivated(tabId, leaving: previousTabId)
             return result
-        case let .createTab(spaceId, tab, activate):
+        case let .createTab(spaceId, tab, activate, placement):
             return try mutateSpaceTab(spaceId: spaceId) { session in
-                session.createTab(tab, activate: activate)
+                session.createTab(tab, activate: activate, placement: placement)
             }
         case let .closeTab(spaceId, tabId):
             guard let snapshot = spaces[spaceId] else { throw BrowserMutationError.missingSpace(spaceId) }

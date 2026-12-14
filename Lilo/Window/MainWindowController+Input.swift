@@ -7,11 +7,21 @@ import WebKit
 extension MainWindowController {
     // MARK: - Menu Actions
 
+    /// Only user-created tabs follow this preference. Links, restores and extensions supply their own positions.
+    func createUserTab(url: URL?, activate: Bool = true) {
+        let placement: NewTabPlacement = switch context.settingsStore?.get("newTabPosition") {
+        case "top": .top
+        case "afterActive": tabManager.activeOpenTabId.map(NewTabPlacement.after) ?? .bottom
+        default: .bottom
+        }
+        createTabStateFirst(url: url, activate: activate, placement: placement)
+    }
+
     @objc func newTab(_ sender: Any?) {
         // A chrome_url_overrides.newtab extension replaces the blank new tab (only this user-facing
         // path, never session-restore or programmatic tab creation).
         if let url = newTabOverrideURL {
-            createTabStateFirst(url: url)
+            createUserTab(url: url)
         } else {
             focusChrome()
             bridgeRouter.send(event: "openCommandBar", data: ["createOnSubmit": true])
@@ -24,7 +34,7 @@ extension MainWindowController {
     }
 
     func openBlankTabWithCommandBar() {
-        createTabStateFirst(url: nil)
+        createUserTab(url: nil)
         bridgeRouter.send(event: "openCommandBar", data: ["newTab": true])
     }
     @objc func newPrivateSpace(_ sender: Any?) {

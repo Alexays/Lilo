@@ -324,6 +324,12 @@
 				"keywords": "add create profile workspace",
 				"action": "Create"
 			},
+			"newTabPosition": {
+				"title": "New tab position",
+				"description": "Where new tabs open in the list of unpinned tabs.",
+				"keywords": "top bottom after active current order placement",
+				"afterActive": "After active tab"
+			},
 			"lifecyclePreset": {
 				"title": "Idle tabs",
 				"description": "How quickly inactive tabs are frozen and unloaded.",

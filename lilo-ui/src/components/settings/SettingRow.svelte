@@ -365,6 +365,17 @@
         ariaLabel={title}
         onchange={(value) => setSetting("folderAutoLockMinutes", value)}
       />
+    {:else if id === "newTabPosition"}
+      <UiSegmented
+        value={getSetting("newTabPosition", "bottom")}
+        options={[
+          { value: "top", label: t("settings.tabPosition.top") },
+          { value: "bottom", label: t("settings.tabPosition.bottom") },
+          { value: "afterActive", label: t("settings.items.newTabPosition.afterActive") },
+        ]}
+        ariaLabel={title}
+        onchange={(value) => setSetting("newTabPosition", value)}
+      />
     {:else if id === "lifecyclePreset"}
       <UiSegmented
         value={lifecyclePreset}

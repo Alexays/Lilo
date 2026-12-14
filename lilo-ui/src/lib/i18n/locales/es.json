@@ -324,6 +324,12 @@
 				"keywords": "añadir crear perfil espacio trabajo",
 				"action": "Crear"
 			},
+			"newTabPosition": {
+				"title": "Posición de las pestañas nuevas",
+				"description": "Dónde se abren las pestañas nuevas en la lista de pestañas sin fijar.",
+				"keywords": "arriba abajo después activa actual orden ubicación",
+				"afterActive": "Después de la activa"
+			},
 			"lifecyclePreset": {
 				"title": "Pestañas inactivas",
 				"description": "Cuánto tardan las pestañas inactivas en pausarse y descargarse de la memoria.",
