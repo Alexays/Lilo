@@ -547,9 +547,8 @@ final class SettingsBridgeHandler: BridgeHandler {
         if let status = context?.contentBlockerStatus { bridgeRouter?.send(event: "contentBlockerStatus", data: status) }
     }
 
-    /// The sessions stand down for the new list, then the tab given, if any, reloads.
+    /// The tab given, if any, reloads: the sessions took the new list with the store's write.
     private func blockerAllowlistChanged(reloadTabId: UUID?) {
-        context?.stitchTabs.settingChanged("contentBlockerAllowlist")
         if let reloadTabId { onReloadTab?(reloadTabId) }
     }
 

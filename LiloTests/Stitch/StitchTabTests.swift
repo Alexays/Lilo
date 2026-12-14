@@ -890,7 +890,6 @@ final class StitchTabTests: XCTestCase {
         window.tabManager.load(url("/embeds"), inTab: tab.id)
 
         browserContext.context.settingsStore?.set("preventCrossSiteTracking", value: "false")
-        window.tabManager.stitchTabs.settingChanged("preventCrossSiteTracking")
         done = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == "third: third=1; framed=1" }
         XCTAssertTrue(done, "with tracking prevention off the embedded site reads its cookies")
     }
@@ -903,7 +902,6 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(done, "without a minimum, 6px text renders smaller than 20px text")
 
         browserContext.context.settingsStore?.set("minimumFontSize", value: "20")
-        window.tabManager.stitchTabs.settingChanged("minimumFontSize")
         window.tabManager.load(url("/fonts?again"), inTab: tab.id)
         done = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == "same" }
         XCTAssertTrue(done, "with a 20px minimum, 6px text renders at 20px: \(window.tabManager.tab(for: tab.id)?.title ?? "")")

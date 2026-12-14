@@ -97,6 +97,24 @@ import LiloCore
         }
     }
 
+    /// Keeps the Stitch profile `profile` in step with the settings: its languages, fonts and site policies.
+    func configure(session profile: UInt64, languages: [String]) {
+        guard let settings = unsafe settings else { return }
+        var languages = languages.joined(separator: "\n")
+        unsafe languages.withUTF8 { unsafe lilo_session_configure(settings, profile, $0.baseAddress, $0.count) }
+    }
+
+    /// The user went past `error` on the certificate of SHA-256 `leaf` of `host` in the Stitch profile `profile`.
+    func allowCertificate(session profile: UInt64, host: String, error: Int32, leaf: [UInt8]) {
+        guard let settings = unsafe settings, leaf.count == 32 else { return }
+        var host = host
+        unsafe host.withUTF8 { host in
+            unsafe leaf.withUnsafeBufferPointer { leaf in
+                unsafe lilo_session_allow_certificate(settings, profile, host.baseAddress, host.count, error, leaf.baseAddress)
+            }
+        }
+    }
+
     func allSettings() -> [String: String] {
         var stored: [String: String] = [:]
         if let settings = unsafe settings {

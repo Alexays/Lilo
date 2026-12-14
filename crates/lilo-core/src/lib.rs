@@ -11,6 +11,7 @@ use lilo_store::settings::Settings;
 
 pub mod chrome;
 pub mod handler;
+pub mod session;
 // Linked for its C interface, which the app calls through the same static library.
 use stitch_embed as _;
 
@@ -144,7 +145,7 @@ pub unsafe extern "C" fn lilo_settings_get(
 }
 
 /// Stores `value` at `key`; keys and values are UTF-8, others are dropped. Readers see it at once, the disk
-/// on the log writer's thread.
+/// on the log writer's thread, the Stitch sessions it drives with the call.
 ///
 /// # Safety
 /// `settings` comes from lilo_settings_open and is not closed; `key` names `key_len` readable bytes and
@@ -164,6 +165,7 @@ pub unsafe extern "C" fn lilo_settings_set(
     // SAFETY: the caller's contract.
     if let Ok(value) = std::str::from_utf8(unsafe { bytes(value, value_len) }) {
         settings.set(key, Some(value));
+        session::changed(settings, key);
     }
 }
 
@@ -180,6 +182,7 @@ pub unsafe extern "C" fn lilo_settings_remove(
     // SAFETY: the caller's contract.
     if let Some((settings, key)) = unsafe { self::key(settings, key, key_len) } {
         settings.set(key, None);
+        session::changed(settings, key);
     }
 }
 
@@ -191,6 +194,63 @@ pub unsafe extern "C" fn lilo_settings_remove(
 pub unsafe extern "C" fn lilo_settings_fold(settings: *const LiloSettings) {
     // SAFETY: the caller's contract.
     unsafe { &(*settings).0 }.fold();
+}
+
+/// Gives the Stitch profile `profile` the settings' languages (`languages`, BCP 47 tags joined by newlines, most
+/// preferred first), fonts and site policies, and keeps them in step with the settings until the profile is gone.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed; `languages` names `languages_len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_session_configure(
+    settings: *const LiloSettings,
+    profile: u64,
+    languages: *const u8,
+    languages_len: usize,
+) {
+    // SAFETY: the caller's contract.
+    let settings = unsafe { &*settings };
+    // SAFETY: the caller's contract.
+    let languages = String::from_utf8_lossy(unsafe { bytes(languages, languages_len) });
+    let languages = languages
+        .lines()
+        .filter(|tag| !tag.is_empty())
+        .take(16)
+        .map(str::to_owned)
+        .collect();
+    session::configure(&settings.0, profile, languages);
+}
+
+/// Lets the connections of the configured profile `profile` to `host` (UTF-8) through with the leaf certificate of
+/// SHA-256 `leaf` despite the net error `error`, until the profile is gone.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed; `host` names `host_len` readable bytes and `leaf` 32.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_session_allow_certificate(
+    settings: *const LiloSettings,
+    profile: u64,
+    host: *const u8,
+    host_len: usize,
+    error: i32,
+    leaf: *const u8,
+) {
+    // SAFETY: the caller's contract.
+    let settings = unsafe { &*settings };
+    // SAFETY: the caller's contract.
+    let (Ok(host), Ok(leaf)) = (
+        std::str::from_utf8(unsafe { bytes(host, host_len) }),
+        <[u8; 32]>::try_from(unsafe { bytes(leaf, 32) }),
+    ) else {
+        return;
+    };
+    session::allow_certificate(&settings.0, profile, host, error, leaf);
+}
+
+/// The Stitch profile `profile` is destroyed: lilo_session_configure's state of it goes.
+#[unsafe(no_mangle)]
+pub extern "C" fn lilo_session_end(profile: u64) {
+    session::end(profile);
 }
 
 /// Every setting as one JSON object of strings: its length, copied into `buffer` when it is at most

@@ -49,8 +49,7 @@ final class StitchTabHost {
         if !session.isConfigured {
             session.isConfigured = true
             StartupMetrics.markOnce("stitchSessionCreated")
-            applySettings(to: session)
-            applyPolicies(to: session)
+            settingsStore?.configure(session: session.handle.raw, languages: Array(Locale.preferredLanguages.prefix(16)))
             // Before the filters: the engine drops a preconnect while they compile.
             if let url, url.scheme == "https" || url.scheme == "http" { run { try session.preconnect(url.absoluteString) } }
             applyFilters(to: session, new: true)
@@ -98,23 +97,15 @@ final class StitchTabHost {
     /// take that leaf from now on.
     func allowCertificate(of view: StitchTabView, host: String) {
         guard !host.isEmpty, host == view.url?.host?.lowercased(), let certificate = view.page?.certificate, certificate.error != 0 else { return }
-        view.session.certificateExceptions[host] = certificate
-        applyPolicies(to: view.session)
+        settingsStore?.allowCertificate(session: view.session.handle.raw, host: host, error: certificate.error, leaf: certificate.leaf)
         view.reload()
     }
 
     // MARK: Settings
 
-    /// The settings a key names reach every session.
+    /// The filter settings a key names reach every session: a list turned off leaves at once; one turned on comes once
+    /// the refresh the change starts has fetched it. The settings store keeps the sessions' other settings in step.
     func settingChanged(_ key: String) {
-        let sessions = StitchSessionRef.live.filter(\.isConfigured)
-        guard !sessions.isEmpty else { return }
-        switch key {
-        case "minimumFontSize": sessions.forEach(applySettings)
-        case "httpsOnly", "defaultZoom", "preventCrossSiteTracking", "contentBlockerAllowlist": sessions.forEach(applyPolicies)
-        default: break
-        }
-        // A list turned off leaves at once; one turned on comes once the refresh the change starts has fetched it.
         if ["contentBlockerAllowedDomains", "contentBlockerEnabled", SettingsStore.hiddenElementsKey].contains(key)
             || SettingsBridgeHandler.filterListKeys.contains(key) {
             filtersChanged()
@@ -141,38 +132,6 @@ final class StitchTabHost {
         session.extensionObservers = [Notification.Name.extensionRuntimeLoaded, .extensionDidUnload].map {
             NotificationCenter.default.addObserver(forName: $0, object: registry, queue: .main) { _ in MainActor.assumeIsolated(sync) }
         }
-    }
-
-    private func applySettings(to session: StitchSessionRef) {
-        run {
-            try session.setSettings(languages: Array(Locale.preferredLanguages.prefix(16)), minimumFontSize: Int(settingsStore?.minimumFontSize ?? 0))
-        }
-    }
-
-    /// The session's own policy (HTTPS, zoom, third-party cookies) and each site's: the blocker off for the sites the user turned it off
-    /// for, the certificates the user went past.
-    private func applyPolicies(to session: StitchSessionRef) {
-        guard let settingsStore else { return }
-        var own = unsafe StitchSitePolicy()
-        own.https = UInt32(settingsStore.httpsOnly ? STITCH_HTTPS_ONLY : STITCH_HTTPS_FIRST)
-        own.cookies = UInt32(settingsStore.preventCrossSiteTracking ? STITCH_COOKIES_BLOCK_THIRD_PARTY : STITCH_COOKIES_ALLOW)
-        let zoom = Int((settingsStore.defaultZoom * 100).rounded())
-        own.zoom_percent = zoom == 100 ? 0 : UInt32(min(max(zoom, 25), 500))
-        var sites: [String: StitchSitePolicy] = ["": own]
-        for site in settingsStore.contentBlockerAllowlist.map({ $0.lowercased() }) {
-            sites[site, default: unsafe StitchSitePolicy()].content_filter = UInt32(STITCH_POLICY_OFF)
-        }
-        for (host, certificate) in session.certificateExceptions {
-            var site = sites[host, default: unsafe StitchSitePolicy()]
-            site.certificate_error = certificate.error
-            unsafe withUnsafeMutableBytes(of: &site.certificate) { bytes in
-                for (index, byte) in certificate.leaf.prefix(32).enumerated() { unsafe bytes[index] = byte }
-            }
-            sites[host] = site
-        }
-        for site in session.policySites.subtracting(sites.keys) { run { try session.setSitePolicy(site, nil) } }
-        for (site, policy) in sites { run { try session.setSitePolicy(site, policy) } }
-        session.policySites = Set(sites.keys)
     }
 
     /// Lilo's filter lists as last fetched, read from their HTTP cache off the main thread, then compiled into the

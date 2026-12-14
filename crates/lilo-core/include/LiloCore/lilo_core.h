@@ -26,6 +26,14 @@ void lilo_settings_remove(const LiloSettings *settings, const uint8_t *key, size
 void lilo_settings_fold(const LiloSettings *settings);
 /* Every setting as one JSON object of strings: its length, copied into `buffer` when at most `capacity`. */
 size_t lilo_settings_all(const LiloSettings *settings, uint8_t *buffer, size_t capacity);
+/* Keeps the Stitch profile `profile` in step with the settings: `languages` are BCP 47 tags joined by newlines. */
+void lilo_session_configure(const LiloSettings *settings, uint64_t profile, const uint8_t *languages,
+                            size_t languages_len);
+/* Lets the profile's connections to `host` through with the 32-byte leaf SHA-256 `leaf` despite `error`. */
+void lilo_session_allow_certificate(const LiloSettings *settings, uint64_t profile, const uint8_t *host,
+                                    size_t host_len, int32_t error, const uint8_t *leaf);
+/* The Stitch profile `profile` is destroyed: what lilo_session_configure kept of it goes. */
+void lilo_session_end(uint64_t profile);
 
 typedef struct LiloCore LiloCore;
 

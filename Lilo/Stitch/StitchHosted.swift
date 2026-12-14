@@ -1,4 +1,5 @@
 import AppKit
+import LiloCore
 import OSLog
 import Security
 import Stitch
@@ -18,10 +19,6 @@ private let logger = Logger(liloCategory: "stitch")
     private var pages: [UInt64: WeakPage] = [:]
     /// What each saved download is told when the engine reports its progress.
     private var downloads: [UInt64: (StitchEvent) -> Void] = unsafe [:]
-    /// The sites whose policy Lilo set, so a site the settings no longer name gets its policy removed.
-    var policySites: Set<String> = []
-    /// The leaf certificates the user went past an error for in this session, by host: they end with it.
-    var certificateExceptions: [String: (error: Int32, leaf: [UInt8])] = [:]
     /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
     var filtersHash = 0
     /// The filter list reads asked for, and the last one applied: a read that ends after a later one is dropped.
@@ -291,6 +288,7 @@ private let logger = Logger(liloCategory: "stitch")
     }
 
     isolated deinit {
+        lilo_session_end(handle.raw)
         extensionObservers.forEach(NotificationCenter.default.removeObserver)
         if let cookieObserver { cookieStore?.remove(cookieObserver) }
     }
@@ -652,29 +650,6 @@ private let logger = Logger(liloCategory: "stitch")
             extensionTabsSyncScheduled = false
             syncExtensionTabs?(self)
         }
-    }
-
-    /// The policy of `site` and its subdomains, the session's own for an empty site; nil removes it.
-    func setSitePolicy(_ site: String, _ policy: StitchSitePolicy?) throws {
-        let status = if var policy {
-            unsafe stitch_profile_set_site_policy(handle, site, site.utf8.count, &policy)
-        } else {
-            unsafe stitch_profile_set_site_policy(handle, site, site.utf8.count, nil)
-        }
-        try StitchError.check(status)
-    }
-
-    /// The user's languages, BCP 47 tags, most preferred first, and minimum font size; preloading stays on, as Chrome's.
-    func setSettings(languages: [String], minimumFontSize: Int) throws {
-        let status = unsafe languages.withStitchTexts { texts in
-            var settings = unsafe StitchProfileSettings()
-            unsafe settings.languages = texts.baseAddress
-            unsafe settings.language_count = texts.count
-            unsafe settings.fonts.minimum_size = UInt32(min(max(minimumFontSize, 0), 72))
-            unsafe settings.preload = true
-            return unsafe stitch_profile_set_settings(handle, &settings)
-        }
-        try StitchError.check(status)
     }
 
     /// Writes `download` to a new file at `path`; `progress` hears each change the engine reports, until it ends.
