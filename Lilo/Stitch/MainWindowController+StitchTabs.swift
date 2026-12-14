@@ -366,27 +366,6 @@ extension MainWindowController {
         }
     }
 
-    /// The engine's failure, "<url>: <net error>", as the error page reads a WebKit one: the URL error codes it knows
-    /// for the network errors it explains, Chrome's code otherwise.
-    static func stitchNavigationError(_ failure: String) -> (code: Int, name: String, url: String, noCertificate: Bool)? {
-        guard let colon = failure.range(of: ": ", options: .backwards) else { return nil }
-        let name = String(failure[colon.upperBound...])
-        let codes: [String: Int] = [
-            "NameNotResolved": NSURLErrorCannotFindHost, "AddressInvalid": NSURLErrorCannotFindHost,
-            "TimedOut": NSURLErrorTimedOut, "ConnectionTimedOut": NSURLErrorTimedOut,
-            "ConnectionRefused": NSURLErrorCannotConnectToHost, "ConnectionFailed": NSURLErrorCannotConnectToHost,
-            "AddressUnreachable": NSURLErrorCannotConnectToHost, "ConnectionClosed": NSURLErrorNetworkConnectionLost,
-            "ConnectionReset": NSURLErrorNetworkConnectionLost, "ConnectionAborted": NSURLErrorNetworkConnectionLost,
-            "EmptyResponse": NSURLErrorNetworkConnectionLost, "InternetDisconnected": NSURLErrorNotConnectedToInternet,
-            "CertDateInvalid": NSURLErrorServerCertificateHasBadDate, "CertAuthorityInvalid": NSURLErrorServerCertificateHasUnknownRoot,
-            "CertCommonNameInvalid": NSURLErrorServerCertificateUntrusted, "CertInvalid": NSURLErrorServerCertificateUntrusted,
-            "CertRevoked": NSURLErrorServerCertificateUntrusted, "SslProtocolError": NSURLErrorSecureConnectionFailed,
-            "SslVersionOrCipherMismatch": NSURLErrorSecureConnectionFailed, "QuicHandshakeFailed": NSURLErrorSecureConnectionFailed
-        ]
-        let handshake = ["SslProtocolError", "SslVersionOrCipherMismatch", "QuicHandshakeFailed"].contains(name)
-        return (codes[name] ?? NSURLErrorUnknown, name, String(failure[..<colon.lowerBound]), handshake)
-    }
-
     /// The active tab's load times in ms from the person's action, or from its navigation start for one the page made,
     /// and its content process's memory and CPU time, read once for the site drawer. A value the engine does not tell is
     /// left out.
@@ -598,23 +577,9 @@ extension MainWindowController {
             tab.url = view.url ?? tab.url
             tab.title = resolvedTabTitle(currentTitle: view.title, url: tab.url, existingTitle: tab.title, pageLoaded: loaded)
             if loaded || !view.title.isEmpty, tab.matchesHomeURL(tab.url) { tab.homeTitle = tab.title }
-            tab.isLoading = view.isLoading
-            tab.estimatedProgress = view.isLoading ? view.progress : 1
-            tab.canGoBack = view.canGoBack
-            tab.canGoForward = view.canGoForward
-            let lost = (code: NSURLErrorCannotLoadFromNetwork, name: view.failure, url: view.url?.absoluteString ?? "", noCertificate: false)
-            let error = view.isLoading ? nil : view.isPageLost ? lost : Self.stitchNavigationError(view.failure)
-            tab.hasNavigationError = error != nil
-            tab.navigationErrorCode = error?.code ?? 0
-            tab.navigationErrorDomain = error == nil ? "" : "Stitch"
-            tab.navigationErrorDescription = error?.name ?? ""
-            tab.navigationErrorURL = error?.url ?? ""
-            tab.navigationErrorNoCertificate = error?.noCertificate ?? false
-            // The engine lets no one past a revoked certificate.
-            tab.navigationErrorUsesHSTS = error?.name == "CertRevoked"
-            tab.navigationErrorRedirectedFrom = ""
         }
         guard let updated else { return }
+        context.profileContexts.core(forTab: view.id)?.pageChanged(view.id, lost: view.isPageLost ? view.url : nil)
         // The page that asked is gone: its prompts and dialogs go with it.
         if urlChanged { view.dismissModalDialogs() }
         if urlChanged, let origin = PermissionOriginKey.of(view.url) { denyPermissionRequests(forTab: view.id, notFromOrigin: origin) }

@@ -829,7 +829,7 @@ extension MainWindowController: TabManager.Delegate {
                     .union(context.browserState.displayedTabIds)
                     .union(context.windows.windows.compactMap { $0 === self ? nil : $0.tabManager.activeTabId })
                 for tab in manager.openTabs where tab.id != id && !keep.contains(tab.id) && tab.kind == .web
-                    && tab.url == nil && !tab.isLoading && !tab.isPinned && !tab.isBookmarked {
+                    && tab.url == nil && manager.stitchTabs.view(for: tab.id)?.isLoading != true && !tab.isPinned && !tab.isBookmarked {
                     closeTabStateFirst(id: tab.id, undoable: false)
                 }
             }

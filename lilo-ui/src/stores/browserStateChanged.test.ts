@@ -626,13 +626,13 @@ async function bootOneSpace() {
 	return { receive, fullState, update, tabA, faviconOf };
 }
 
-test("a full state keeps a loading tab loading", async () => {
+test("a full state keeps the app's runtime fields and takes the page's from lilo-core", async () => {
 	const { fullState, update, tabA } = await bootOneSpace();
-	update({ isLoading: true, progress: 0.3 });
+	update({ isLoading: true, progress: 0.3, isAudioPlaying: true });
 	fullState({ title: "Renamed" });
 	assert.equal(tabA().title, "Renamed");
-	assert.equal(tabA().isLoading, true);
-	assert.equal(tabA().progress, 0.3);
+	assert.equal(tabA().isAudioPlaying, true);
+	assert.equal(tabA().isLoading, false, "lilo-core's state carries the page's loading, here none");
 });
 
 test("a closed tab loses its runtime fields", async () => {

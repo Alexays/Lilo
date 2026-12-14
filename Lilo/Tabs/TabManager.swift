@@ -186,16 +186,7 @@ final class TabManager {
         guard url?.scheme?.lowercased() != "chrome-extension" else { return nil }
         guard let view = stitchTabs.ensureView(
             for: id, dataStore: dataStore ?? engineFactory.defaultDataStore(), extensions: extensionRegistry, url: url
-        ) else {
-            // No WebKit page stands in for a web page: the tab shows the error page.
-            if let url, let failed = updateTab(id: id, mutate: { t in
-                (t.isLoading, t.hasNavigationError, t.navigationErrorCode) = (false, true, NSURLErrorUnknown)
-                (t.navigationErrorDomain, t.navigationErrorDescription, t.navigationErrorURL) = ("Stitch", "EngineUnavailable", url.absoluteString)
-            }) {
-                delegate?.tabManager(self, didUpdateTab: failed)
-            }
-            return nil
-        }
+        ) else { return nil }
         if let pageContainer { view.frame = pageContainer.bounds }
         bindStitchView?(view)
         if let url { view.load(url, history: requestedURL == nil ? history : nil) }
@@ -232,9 +223,7 @@ final class TabManager {
     func prepareTabRuntime(url: URL? = nil, isPinned: Bool = false, nativeConfiguration: WKWebViewConfiguration? = nil) -> Tab {
         if nativeConfiguration == nil, url?.scheme?.lowercased() != "chrome-extension" {
             // The page loads in `loadPreparedTab`, once the tab is in the tree.
-            var tab = Tab(url: url, title: Tab.fallbackTitle(for: url), isPinned: isPinned, spaceId: currentSpaceId)
-            if url != nil { tab.isLoading = true }
-            return tab
+            return Tab(url: url, title: Tab.fallbackTitle(for: url), isPinned: isPinned, spaceId: currentSpaceId)
         }
         let (engine, url) = makeEngine(tabId: nil, loading: url, nativeConfiguration: nativeConfiguration)
 
@@ -254,9 +243,7 @@ final class TabManager {
         stitchTabs.adopt(view)
         if let pageContainer { view.frame = pageContainer.bounds }
         let url = view.url
-        var tab = Tab(id: view.id, url: url, title: view.title.isEmpty ? Tab.fallbackTitle(for: url) : view.title, spaceId: currentSpaceId)
-        tab.isLoading = view.isLoading
-        return tab
+        return Tab(id: view.id, url: url, title: view.title.isEmpty ? Tab.fallbackTitle(for: url) : view.title, spaceId: currentSpaceId)
     }
 
     /// Opens `tab` to extensions, loaded or not, as Chrome lists every tab; `opener` is its `openerTabId`.
@@ -385,7 +372,10 @@ final class TabManager {
             changed.insert(.URL)
         }
         if new.title != old.title { changed.insert(.title) }
-        if new.isLoading != old.isLoading { changed.insert(.loading) }
+        if adapter.isLoading != adapter.reportedLoading {
+            adapter.reportedLoading.toggle()
+            changed.insert(.loading)
+        }
         if new.isAudioPlaying != old.isAudioPlaying { changed.insert(.playingAudio) }
         if new.isMuted != old.isMuted { changed.insert(.muted) }
         if new.isPinned != old.isPinned { changed.insert(.pinned) }

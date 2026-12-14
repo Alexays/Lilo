@@ -574,12 +574,12 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         }
 
         await emit(shipping: 1)
-        tab.isLoading = true
+        tab.isOnStitch = true
         await emit(shipping: 2)
         window.emitVisibleTabUpdate(tab, spaceId: spaceS.id)
         // The new tab's structural patch ships whatever the unchanged one queued apart, before the next diff.
         _ = window.createTabStateFirst(url: URL(string: "https://b.example"))
-        tab.isLoading = false
+        tab.isOnStitch = false
         await emit(shipping: 3)
         window.emitSpaceBrowserChange(spaceId: spaceS.id)
         window.emitVisibleTabUpdate(tab, spaceId: spaceS.id)
@@ -588,8 +588,8 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         let patches = shipped
         guard patches.count == 3 else { return XCTFail("a patch that changes nothing is not sent: got \(patches.count) patches") }
         XCTAssertEqual(patches[0].count, tab.runtimePatchData.count, "the first patch carries every field")
-        XCTAssertEqual(Set(patches[1].keys), ["id", "isLoading"])
-        XCTAssertEqual(Set(patches[2].keys), ["id", "isLoading"], "a sidebar patch for another tab leaves this one's diff alone")
+        XCTAssertEqual(Set(patches[1].keys), ["id", "isOnStitch"])
+        XCTAssertEqual(Set(patches[2].keys), ["id", "isOnStitch"], "a sidebar patch for another tab leaves this one's diff alone")
     }
 
     /// The pager keeps the rows of a Space it does not show: they follow their tabs, so showing the Space changes none.
@@ -604,7 +604,7 @@ final class SharedSpaceRuntimeTests: XCTestCase {
         let window = makeWindow()
         window.switchToSpace(spaceS.id)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/")))
-        let loading = await pollUntil { window.tabManager.tab(for: tab.id)?.isLoading == true }
+        let loading = await pollUntil { window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == true }
         XCTAssertTrue(loading)
         window.switchToSpace(spaceT.id)
         let chrome = try ChromeEventTap(window: window.coreWindowNumber)

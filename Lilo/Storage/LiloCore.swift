@@ -565,6 +565,15 @@ struct ClosedEntry {
         _ = try? handle("permissions.clear")
     }
 
+    /// Posts the loading, history and error of tab `id`'s page to the chrome, as lilo-core reads them from the engine; a
+    /// tab without a page shows lost at `lost`, loaded when nil.
+    func pageChanged(_ id: UUID, lost: URL? = nil) {
+        var lost = lost?.absoluteString ?? ""
+        unsafe withUnsafeBytes(of: id.uuid) { tab in
+            unsafe lost.withUTF8 { unsafe lilo_tab_page_changed(core, tab.baseAddress?.assumingMemoryBound(to: UInt8.self), $0.baseAddress, $0.count) }
+        }
+    }
+
     // MARK: - Zoom
 
     /// The zoom kept for `host`, from memory: the private space's of `partition` over the profile's; nil for none.

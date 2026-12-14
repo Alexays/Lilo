@@ -308,7 +308,12 @@ struct Tab: Sendable, Equatable {
     /// The runtime fields only: lilo-core sends the durable ones, and the chrome keeps these apart from them.
     var runtimePatchData: [String: Any] { bridgeData(excluding: Self.runtimeExcluded) }
     /// A patch names its tab: the id rides along with the runtime fields.
-    private static let runtimeExcluded = TabBridgeField.durable.subtracting([.id])
+    private static let runtimeExcluded = TabBridgeField.durable.subtracting([.id]).union(pageFields)
+    /// What lilo-core reads from the tab's page and sends the chrome itself.
+    static let pageFields: Set<TabBridgeField> = [
+        .isLoading, .progress, .canGoBack, .canGoForward, .hasNavigationError, .navigationErrorCode, .navigationErrorDomain,
+        .navigationErrorDescription, .navigationErrorURL, .navigationErrorUsesHSTS, .navigationErrorNoCertificate, .navigationErrorRedirectedFrom
+    ]
 }
 
 private struct TabRuntimeState: Equatable, Sendable {

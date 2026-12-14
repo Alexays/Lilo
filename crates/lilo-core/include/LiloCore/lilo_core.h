@@ -87,6 +87,13 @@ void lilo_app_handle(const LiloApp *app, const uint8_t *message, size_t length, 
  * JSON message, from any thread, and sets *reply as lilo_core_handle does. Needs no open store. */
 void lilo_import(const uint8_t *message, size_t length, LiloBytes *reply);
 
+/* Makes the Stitch view `view` the page of the tab whose UUID is the 16 bytes at `tab`, in place of `replaced`; 0 unlinks
+ * `replaced` unless another view took its place. lilo-core reads the loading, history and error the chrome shows from
+ * it. On the Stitch thread. */
+void lilo_tab_page_attach(const uint8_t *tab, uint64_t view, uint64_t replaced);
+/* Posts the loading, history and error of the tab's page to the chrome, read from the engine; a tab without a page shows
+ * lost at the UTF-8 URL `lost`, loaded when empty. On the Stitch thread. */
+void lilo_tab_page_changed(const LiloCore *core, const uint8_t *tab, const uint8_t *lost, size_t lost_len);
 /* Makes the Stitch page `page` the chrome of lilo-core's window `window`, 0 to unlink it: lilo-core posts the window's
  * sidebar events there, numbered. On the Stitch thread, as every lilo_chrome_ call. */
 void lilo_chrome_attach(uint64_t window, uint64_t page);

@@ -21,6 +21,9 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
     let profileId: UUID?
     /// The url last reported to WebKit as changed, so a navigation reports each new url once.
     var reportedURL: URL?
+    /// The loading last reported to WebKit, so a load reports its start and end once each.
+    var reportedLoading = false
+    var isLoading: Bool { engineTab?.isLoading ?? (page ?? tabManager?.stitchTabs.view(for: tabId))?.isLoading ?? false }
 
     private static let discardedError = NSError(domain: "LiloExtension", code: 0, userInfo: [NSLocalizedDescriptionKey: "The tab is discarded"])
     private static let windowUnavailableError = NSError(domain: "LiloExtension", code: 0, userInfo: [NSLocalizedDescriptionKey: "The tab's window is unavailable"])
@@ -96,7 +99,7 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
 
     // MARK: - State
 
-    func isLoadingComplete(for context: WKWebExtensionContext) -> Bool { !(engineTab?.isLoading ?? false) }
+    func isLoadingComplete(for context: WKWebExtensionContext) -> Bool { !isLoading }
     func pendingURL(for context: WKWebExtensionContext) -> URL? { engineTab?.provisionalURL }
     func size(for context: WKWebExtensionContext) -> CGSize { engineTab?.view.bounds.size ?? .zero }
     func zoomFactor(for context: WKWebExtensionContext) -> Double { engineTab?.zoom ?? 1 }

@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage
 import IOSurface
+import LiloCore
 import OSLog
 import QuartzCore
 import Stitch
@@ -13,19 +14,27 @@ final class StitchTabView: NSView {
     /// When the page was made: a tab never shown since counts as active then.
     let createdAt = Date()
     let session: StitchSessionRef
-    private(set) var page: StitchHostedPage?
+    /// lilo-core reads the loading, history and error the chrome shows from the tab's page.
+    private(set) var page: StitchHostedPage? {
+        didSet {
+            withUnsafeBytes(of: id.uuid) {
+                unsafe lilo_tab_page_attach($0.baseAddress?.assumingMemoryBound(to: UInt8.self), page?.handle.raw ?? 0, oldValue?.handle.raw ?? 0)
+            }
+        }
+    }
     private(set) var url: URL?
     private(set) var title = ""
     /// A request its page made while nothing could answer it (a preload): a dialog, a permission, a download, a clipboard
     /// read, a screen share, a sign-in, a pop-up, a print or its own close, refused or left to the engine's default.
     var missedAsk = false
-    private(set) var isLoading = false
+    /// A load Lilo asked is under way from the ask, before the engine starts it, as one waiting on its session.
+    var isLoading: Bool { askedAt > 0 || (page?.isLoading ?? (pending != nil)) }
     /// The load's progress from 0 to 1, as Chrome estimates it.
-    private(set) var progress = 1.0
-    private(set) var canGoBack = false
-    private(set) var canGoForward = false
+    var progress: Double { page.map { Double($0.progress) } ?? 1 }
+    var canGoBack: Bool { (page?.history.index ?? 0) > 0 }
+    var canGoForward: Bool { page.map { $0.history.index + 1 < $0.history.count } ?? false }
     /// Why the helper stopped or the last navigation failed, empty while it shows a page.
-    private(set) var failure = ""
+    var failure: String { page?.failure ?? "" }
     /// The helper ended off screen, or again within the restrike window: the error page shows instead of its last frame
     /// until the page loads again.
     private(set) var isPageLost = false
@@ -168,7 +177,6 @@ final class StitchTabView: NSView {
             if navigated {
                 pendingAsk = (from, false)
                 self.url = url
-                isLoading = true
                 onChange?(self)
                 return
             }
@@ -190,7 +198,6 @@ final class StitchTabView: NSView {
         }
         waited = true
         self.url = url
-        isLoading = true
         onChange?(self)
     }
 
@@ -205,7 +212,6 @@ final class StitchTabView: NSView {
         }
         pendingAsk = ("about:blank", true)
         self.url = url
-        isLoading = true
         onChange?(self)
     }
 
@@ -217,13 +223,12 @@ final class StitchTabView: NSView {
         do {
             page = try make()
             StartupMetrics.markOnce("stitchPageCreated")
-            failure = ""
             isPageLost = false
             page?.tab = self
             unsafe page?.onUpdate = { [weak self] update in unsafe self?.pageDidUpdate(update) }
         } catch {
             page = nil
-            failure = String(describing: error)
+            isPageLost = true
             Self.logger.error("stitch tab could not load: \(String(describing: error), privacy: .public)")
             runAwaitingFrame()
             return
@@ -462,11 +467,9 @@ final class StitchTabView: NSView {
         let shown = unsafe String(state.url)
         let failed = unsafe state.error.domain == UInt32(STITCH_ERROR_DOMAIN_NONE) ? "" : String(state.error.message)
         if let ask = pendingAsk, unsafe shown != ask.from || !state.loading && (ask.byPage || failed.isEmpty) { pendingAsk = nil }
-        let next = unsafe (
-            url: pendingAsk != nil || shown.isEmpty ? url : URL(string: shown) ?? url, title: String(state.title), loading: state.loading,
-            progress: Double(state.progress), back: state.history_index > 0, forward: Int(state.history_index) + 1 < state.history_count,
-            failure: failed
-        )
+        let next = unsafe (url: pendingAsk != nil || shown.isEmpty ? url : URL(string: shown) ?? url, title: String(state.title))
+        let shownChanged = unsafe update.changed & (UInt32(STITCH_CHANGED_LOADING) | UInt32(STITCH_CHANGED_HISTORY) | UInt32(STITCH_CHANGED_ERROR)) != 0
+        let loading = unsafe state.loading
         let wasLost = isPageLost
         if unsafe update.changed & UInt32(STITCH_CHANGED_ERROR) != 0 {
             if hasEnded { unsafe pageDidEnd(page, reason: state.error.code) } else { isPageLost = false }
@@ -487,16 +490,18 @@ final class StitchTabView: NSView {
                 onPageColor?(self, stops.map { unsafe String(format: "#%06x", $0 >> 8) }.joined(separator: ","))
             }
         }
-        if (next.url, next.title, next.loading, next.progress) != (url, title, isLoading, progress)
-            || (next.back, next.forward, next.failure) != (canGoBack, canGoForward, failure) || isPageLost != wasLost {
-            (url, title, isLoading, progress, canGoBack, canGoForward, failure)
-                = (next.url, next.title, next.loading, next.progress, next.back, next.forward, next.failure)
-            onChange?(self)
-            if !next.loading, next.failure.isEmpty { StartupMetrics.markOnce("firstContentFinished") }
-        }
+        // Before the change goes out: an ask the update both started and ended reads as loaded then.
+        let wasAsking = askedAt > 0
+        // An ask that fails before its navigation starts is over too.
+        if !failed.isEmpty, paint.start < askedAt { askedAt = 0 }
         if askedAt > 0, paint.start >= askedAt {
             asked = (askedAt, paint.start)
             askedAt = 0
+        }
+        if (next.url, next.title) != (url, title) || shownChanged || isPageLost != wasLost || wasAsking != (askedAt > 0) {
+            (url, title) = (next.url, next.title)
+            onChange?(self)
+            if !loading, failed.isEmpty { StartupMetrics.markOnce("firstContentFinished") }
         }
         if !Self.firstLoadMarked, paint.firstByte > 0 {
             let epoch = { (at: UInt64) in Date().timeIntervalSince1970 * 1000 - Double(StitchPageRef.now &- at) / 1_000_000 }

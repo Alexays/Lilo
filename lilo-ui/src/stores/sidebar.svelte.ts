@@ -71,6 +71,21 @@ function putSpaceSidebar(spaceId: string, state: SpaceSidebarState): void {
 // The app's runtime fields by tab id. lilo-core's states never carry them, so a state that rebuilds a tab merges them
 // back: a tab loading before a full state is still loading after it.
 const runtimeById = new Map<string, Partial<BridgeTabSnapshot>>();
+// What lilo-core reads from a tab's page: its states carry them, as they are then.
+const PAGE_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([
+	"isLoading",
+	"progress",
+	"canGoBack",
+	"canGoForward",
+	"hasNavigationError",
+	"navigationErrorCode",
+	"navigationErrorDomain",
+	"navigationErrorDescription",
+	"navigationErrorURL",
+	"navigationErrorUsesHSTS",
+	"navigationErrorNoCertificate",
+	"navigationErrorRedirectedFrom",
+]);
 const TAB_DEFAULTS = coerceTabSnapshot({ id: "" });
 
 function withRuntime(tab: BridgeTabSnapshot): BridgeTabSnapshot {
@@ -80,7 +95,7 @@ function withRuntime(tab: BridgeTabSnapshot): BridgeTabSnapshot {
 
 function keepRuntime(id: string, fields: Partial<BridgeTabSnapshot>): void {
 	for (const key of Object.keys(fields) as (keyof BridgeTabSnapshot)[]) {
-		if (!RUNTIME_TAB_KEYS.has(key)) continue;
+		if (!RUNTIME_TAB_KEYS.has(key) || PAGE_TAB_KEYS.has(key)) continue;
 		const held = runtimeById.get(id) ?? {};
 		(held as Record<string, unknown>)[key] = fields[key];
 		runtimeById.set(id, held);

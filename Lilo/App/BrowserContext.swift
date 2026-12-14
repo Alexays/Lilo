@@ -473,7 +473,7 @@ final class BrowserContext {
         let idleSince = Date().addingTimeInterval(-lifecycleConfig.discardThreshold)
         var released: Set<UUID> = []
         // Past the budget a page goes, loading or not; idle, only once it is done loading.
-        for (index, tab) in candidates.enumerated() where index >= room || (activeAt(tab) < idleSince && !tab.isLoading) {
+        for (index, tab) in candidates.enumerated() where index >= room || (activeAt(tab) < idleSince && stitchTabs.view(for: tab.id)?.isLoading != true) {
             released.insert(tab.id)
         }
         releaseStitchPages(released)
@@ -492,6 +492,7 @@ final class BrowserContext {
             if isOpen { stitchTabs.histories[id] = try? stitchTabs.view(for: id)?.page?.saveHistory() }
             stitchTabs.forget(id)
             guard isOpen else { continue }
+            profileContexts.core(forTab: id)?.pageChanged(id)
             browserState.runtimeOverlay.discardRuntimeState(for: id)
             if let adapter = browserState.tabAdapter(forTab: id) { adapter.tabManager?.reportExtensionTabChange(of: adapter, ["discarded"]) }
         }

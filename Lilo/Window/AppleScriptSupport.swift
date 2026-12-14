@@ -41,7 +41,7 @@ final class ScriptTab: NSObject {
 
     @objc var uniqueID: String { tabId?.uuidString ?? "" }
     @objc var scriptTitle: String { tab?.title ?? "" }
-    @objc var scriptLoading: Bool { tab?.isLoading ?? false }
+    @objc var scriptLoading: Bool { tabId.flatMap { owner?.tabManager.stitchTabs.view(for: $0) }?.isLoading ?? false }
 
     @objc var scriptURL: String {
         get { tab?.url?.absoluteString ?? pendingURL?.absoluteString ?? "" }

@@ -11,6 +11,7 @@ use lilo_store::settings::Settings;
 
 pub mod chrome;
 pub mod handler;
+pub mod page;
 pub mod session;
 // Linked for its C interface, which the app calls through the same static library.
 use stitch_embed as _;
@@ -378,6 +379,30 @@ pub unsafe extern "C" fn lilo_core_handle(
             length: out.len(),
         });
     }
+}
+
+/// Posts the loading, history and error of tab `tab`'s page (lilo_tab_page_attach), the 16 bytes of its UUID, to the
+/// chrome, read from the engine; a tab without a page shows lost at the UTF-8 URL `lost`, loaded when empty. On the
+/// Stitch thread.
+///
+/// # Safety
+/// `core` comes from lilo_core_open and is not closed; `tab` names 16 readable bytes and `lost` `lost_len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_tab_page_changed(
+    core: *const LiloCore,
+    tab: *const u8,
+    lost: *const u8,
+    lost_len: usize,
+) {
+    // SAFETY: the caller's contract.
+    let core = unsafe { &(*core).0 };
+    // SAFETY: the caller's contract.
+    let lost = std::str::from_utf8(unsafe { bytes(lost, lost_len) }).unwrap_or_default();
+    // SAFETY: the caller's contract.
+    core.page_changed(
+        u128::from_be_bytes(unsafe { tab.cast::<[u8; 16]>().read_unaligned() }),
+        lost,
+    );
 }
 
 /// The user's decision on the permission type `kind` for `origin`, both UTF-8, from memory: 1 allowed, 0 denied, -1

@@ -351,6 +351,40 @@ impl Core {
         }
     }
 
+    /// Posts the loading, history and error of `tab`'s page, read from the engine, to every window's chrome: a tab
+    /// without one shows loaded, or lost at `lost` when not empty. A chrome that does not hold the tab drops it.
+    pub fn page_changed(&self, tab: lilo_store::tabs::Id, lost: &str) {
+        let (space, windows): (_, Vec<u64>) = {
+            let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(space) = store.node(tab).map(|node| node.space) else {
+                return;
+            };
+            (space, store.shown().map(|(window, _)| window).collect())
+        };
+        let mut patch = b"{\"event\":\"browserStatePatch\",\"changedSpaceId\":".to_vec();
+        tabs::write_id(&mut patch, space);
+        patch.extend_from_slice(b",\"operations\":[{\"kind\":\"tabUpdated\",\"spaceId\":");
+        tabs::write_id(&mut patch, space);
+        patch.extend_from_slice(b",\"tab\":{\"id\":");
+        tabs::write_id(&mut patch, tab);
+        if !crate::page::write_runtime(&mut patch, tab) {
+            let lost = crate::page::Page {
+                url: lost,
+                error_domain: if lost.is_empty() {
+                    stitch_embed::STITCH_ERROR_DOMAIN_NONE
+                } else {
+                    stitch_embed::STITCH_ERROR_DOMAIN_PROCESS
+                },
+                ..crate::page::NONE
+            };
+            crate::page::runtime(&mut patch, &lost);
+        }
+        patch.extend_from_slice(b"}}]}");
+        for window in windows {
+            crate::chrome::post(window, patch.clone());
+        }
+    }
+
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed. A `window` beside
     /// the action names the window the reply goes to: the favicons joined in are those it does not hold yet.
     pub fn handle(&self, message: &[u8]) -> Vec<u8> {

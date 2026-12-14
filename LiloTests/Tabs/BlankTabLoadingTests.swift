@@ -27,7 +27,8 @@ final class BlankTabLoadingTests: XCTestCase {
     }
 
     private func isLoading(_ window: MainWindowController, _ id: UUID) throws -> Bool {
-        try XCTUnwrap(window.tabManager.tab(for: id)).isLoading
+        _ = try XCTUnwrap(window.tabManager.tab(for: id))
+        return window.tabManager.stitchTabs.view(for: id)?.isLoading ?? false
     }
 
     func testANewBlankTabIsNotLoading() throws {

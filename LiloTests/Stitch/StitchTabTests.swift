@@ -193,10 +193,10 @@ final class StitchTabTests: XCTestCase {
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
         let title = { window.tabManager.tab(for: tab.id)?.title }
-        var loaded = await pollUntil { title() == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        var loaded = await pollUntil { title() == "First" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded, "the first page loads")
         try click(view, x: 10, y: 10)
-        loaded = await pollUntil { title() == "Second" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        loaded = await pollUntil { title() == "Second" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded, "the link loads the second page")
         // Wheels reach the view in a window, which is never shown.
         let host = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -205,10 +205,10 @@ final class StitchTabTests: XCTestCase {
         defer { host.contentView = nil }
         loaded = try await swipe(view) { title() == "First" }
         XCTAssertTrue(loaded, "a swipe the page leaves goes back")
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, true)
-        loaded = try await swipe(view, back: false) { title() == "Second" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertEqual(window.tabManager.stitchTabs.view(for: tab.id)?.canGoForward, true)
+        loaded = try await swipe(view, back: false) { title() == "Second" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded, "a swipe the other way goes forward")
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, false)
+        XCTAssertEqual(window.tabManager.stitchTabs.view(for: tab.id)?.canGoForward, false)
         let asked = requests.withLock { $0.count }
         // The momentum of a swipe that goes nowhere: polled for a while, it never navigates.
         var momentum = 0
@@ -218,8 +218,8 @@ final class StitchTabTests: XCTestCase {
         }
         XCTAssertEqual(title(), "Second", "no entry forward: the swipe goes nowhere")
         XCTAssertEqual(requests.withLock { $0.count }, asked)
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoBack, true)
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, false)
+        XCTAssertEqual(window.tabManager.stitchTabs.view(for: tab.id)?.canGoBack, true)
+        XCTAssertEqual(window.tabManager.stitchTabs.view(for: tab.id)?.canGoForward, false)
     }
 
     func testAStitchTabLoadsNavigatesOpensPopupsAsTabsAndCloses() async throws {
@@ -228,7 +228,7 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNil(window.tabManager.engineTab(for: tab.id), "no WebKit page for a Stitch tab")
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
 
-        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded, "the tab shows the page's title once loaded")
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.url, url("/"))
 
@@ -236,12 +236,12 @@ final class StitchTabTests: XCTestCase {
         loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Second" }
         XCTAssertTrue(loaded, "a link for the page itself loads in its tab")
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.url, url("/b"))
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoBack, true)
+        XCTAssertEqual(window.tabManager.stitchTabs.view(for: tab.id)?.canGoBack, true)
 
         view.goBack()
         loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" }
         XCTAssertTrue(loaded, "back returns to the first page")
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoForward, true)
+        XCTAssertEqual(window.tabManager.stitchTabs.view(for: tab.id)?.canGoForward, true)
 
         let before = Set(window.tabManager.openTabs.map(\.id))
         // The interface's view of the tabs, patch by patch: an active tab without a URL is a blank one, under the command bar.
@@ -502,7 +502,7 @@ final class StitchTabTests: XCTestCase {
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/uncached")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
-        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Uncached" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Uncached" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         try click(view, x: 10, y: 10)
         loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Second" }
@@ -694,7 +694,7 @@ final class StitchTabTests: XCTestCase {
     func testClosingAStitchTabRunsItsBeforeunloadThenCloses() async throws {
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/leave")))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Leave" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Leave" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         window.closeTabStateFirst(id: tab.id)
         XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id), "the page is asked first")
@@ -739,7 +739,7 @@ final class StitchTabTests: XCTestCase {
             if message["event"] as? String == "findInPageResult" { results.append(message) }
         }
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/find")))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Find" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Find" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         let handler = TabBridgeHandler(tabManager: window.tabManager, windowController: window, stateCommandHandler: window.applyBrowserCommand)
         let steps: [(String, [String: Any], Int?)] = [
@@ -762,7 +762,7 @@ final class StitchTabTests: XCTestCase {
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/compose")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Compose" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Compose" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         let none = NSRange(location: NSNotFound, length: 0)
         // The view Stitch attaches over the tab's is the input method's client.
@@ -804,7 +804,7 @@ final class StitchTabTests: XCTestCase {
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         XCTAssertNotNil(view.onContextMenu, "the window shows the page's menu")
         // The window's menu tracks the mouse on screen: the test reads what it would show instead.
@@ -828,7 +828,7 @@ final class StitchTabTests: XCTestCase {
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         XCTAssertNil(view.devTools)
 
@@ -879,7 +879,7 @@ final class StitchTabTests: XCTestCase {
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/ads")))
         let session = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id)).session
         XCTAssertEqual(session.filtersHash, 0, "the lists are read off the main thread, the page waiting for them")
-        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Ads" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Ads" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         XCTAssertFalse(requests.withLock { $0.contains("/ad.png") }, "the first page of a new session already blocks")
 
@@ -979,7 +979,7 @@ final class StitchTabTests: XCTestCase {
         defer { store.hiddenElements = [:] }
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/hidden")))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Hidden" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Hidden" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         let session = try AgentStitch.session(try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id)))
         let display = { (id: String) in try? await session.evaluate("getComputedStyle(document.querySelector('\(id)')).display") as? String }
@@ -1022,7 +1022,7 @@ final class StitchTabTests: XCTestCase {
         let store = try XCTUnwrap(window.downloadStore)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/download")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
-        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Download" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Download" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
 
         try click(view, x: 10, y: 10)
@@ -1038,7 +1038,7 @@ final class StitchTabTests: XCTestCase {
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
-        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "First" && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         let page = try XCTUnwrap(view.page)
 
@@ -1047,7 +1047,7 @@ final class StitchTabTests: XCTestCase {
         loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Second" }
         XCTAssertTrue(loaded)
         XCTAssertEqual(window.tabManager.tab(for: tab.id)?.url, url("/b"))
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.canGoBack, true, "the navigation adds a history entry")
+        XCTAssertEqual(window.tabManager.stitchTabs.view(for: tab.id)?.canGoBack, true, "the navigation adds a history entry")
     }
 
     /// The site drawer's engine card gets a Stitch tab's request, response, DOM ready and load times, and its helper's memory
@@ -1092,7 +1092,8 @@ final class StitchTabTests: XCTestCase {
         defer { controller.window?.orderOut(nil) }
         let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(context.stitchTabs.view(for: tab.id))
-        let state = { controller.tabManager.tab(for: tab.id) }
+        let chrome = try ChromeEventTap(window: controller.coreWindowNumber)
+        let state = { chrome.tabUpdates.map(\.tab).last { $0["id"] as? String == tab.id.uuidString } }
         var pid = 0
         let loaded = await pollUntil {
             pid = view.page?.helperPid ?? 0
@@ -1104,16 +1105,16 @@ final class StitchTabTests: XCTestCase {
         let reloaded = await pollUntil { (view.page?.helperPid ?? 0) > 0 && view.page?.helperPid != pid && view.page?.paint.load ?? 0 > 0 }
         XCTAssertTrue(reloaded, "the page loads again in a new helper")
         XCTAssertFalse(view.isPageLost)
-        XCTAssertEqual(state()?.hasNavigationError, false)
+        XCTAssertEqual(state()?["hasNavigationError"] as? Bool, false)
 
         XCTAssertEqual(kill(pid_t(try XCTUnwrap(view.page?.helperPid)), SIGKILL), 0)
-        let lost = await pollUntil { view.isPageLost && state()?.hasNavigationError == true }
+        let lost = await pollUntil { view.isPageLost && state()?["hasNavigationError"] as? Bool == true }
         XCTAssertTrue(lost, "a second end shows the lost page")
-        XCTAssertEqual(state()?.navigationErrorCode, NSURLErrorCannotLoadFromNetwork)
-        XCTAssertEqual(state()?.navigationErrorURL, url("/").absoluteString)
+        XCTAssertEqual(state()?["navigationErrorCode"] as? Int, NSURLErrorCannotLoadFromNetwork)
+        XCTAssertEqual(state()?["navigationErrorURL"] as? String, url("/").absoluteString)
 
         view.reload()
-        let back = await pollUntil { !view.isPageLost && state()?.hasNavigationError == false && view.page?.paint.load ?? 0 > 0 }
+        let back = await pollUntil { !view.isPageLost && state()?["hasNavigationError"] as? Bool == false && view.page?.paint.load ?? 0 > 0 }
         XCTAssertTrue(back, "Try Again loads the page")
     }
 
@@ -1189,11 +1190,13 @@ final class StitchTabTests: XCTestCase {
         var closed: TinyHTTPServer? = try await TinyHTTPServer(index: "")
         let address = "http://127.0.0.1:\(try XCTUnwrap(closed).port)/"
         closed = nil
+        let chrome = try ChromeEventTap(window: window.coreWindowNumber)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: address)))
-        let failed = await pollUntil { window.tabManager.tab(for: tab.id)?.hasNavigationError == true }
+        var failure: [String: Any]? { chrome.tabUpdates.map(\.tab).last { $0["id"] as? String == tab.id.uuidString && $0["hasNavigationError"] as? Bool == true } }
+        let failed = await pollUntil { failure != nil }
         XCTAssertTrue(failed)
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.navigationErrorCode, NSURLErrorCannotConnectToHost)
-        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.navigationErrorURL, address)
+        XCTAssertEqual(failure?["navigationErrorCode"] as? Int, NSURLErrorCannotConnectToHost)
+        XCTAssertEqual(failure?["navigationErrorURL"] as? String, address)
     }
 
     /// With the interface loaded, the active Stitch tab shows in its page element: the tab is attached to a view over the
@@ -1884,7 +1887,7 @@ final class StitchTabTests: XCTestCase {
         let shown = try XCTUnwrap(controller.createTabStateFirst(url: url(shownPath)))
         let loaded = await pollUntil {
             [next, shown].allSatisfy { context.stitchTabs.view(for: $0.id)?.page?.helperPid ?? 0 > 0 }
-                && controller.tabManager.tab(for: next.id)?.isLoading == false
+                && controller.tabManager.stitchTabs.view(for: next.id)?.isLoading == false
         }
         XCTAssertTrue(loaded)
         XCTAssertEqual(controller.tabManager.activeTabId, shown.id)

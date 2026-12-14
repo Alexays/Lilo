@@ -1,6 +1,6 @@
 //! The chrome's sidebar as lilo-core writes it: a space's full state (`browserStateChanged`) and, after a change, a patch
-//! (`browserStatePatch`) for each window showing a space it touched. Tabs carry their durable fields only, never the
-//! runtime ones the chrome keeps apart; the favicons the window does not hold yet go beside them by site.
+//! (`browserStatePatch`) for each window showing a space it touched. Tabs carry their durable fields and their page's
+//! runtime ones, which the chrome keeps apart; the favicons the window does not hold yet go beside them by site.
 
 use std::collections::{HashMap, HashSet};
 
@@ -178,6 +178,7 @@ fn tab_snapshot(out: &mut Vec<u8>, id: Id, node: &Node, tab: &Tab) {
         tab.get(Field::FaviconColor).unwrap_or_default(),
     );
     string_field(out, "kind", tab.get(Field::Kind).unwrap_or("web"));
+    crate::page::write_runtime(out, id);
     out.push(b'}');
 }
 
