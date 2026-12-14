@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import WebKit
 import os
@@ -45,7 +44,7 @@ final class WKEngineFactory {
 
     private var contentControllersByKey: [ContentControllerKey: WKUserContentController] = [:]
     /// Every content controller handed out, cached or since dropped from the cache: a web view keeps
-    /// its controller for life, so rule-list and filter-script changes must reach all of them.
+    /// its controller for life, so extension user-script changes must reach all of them.
     private let liveContentControllers = NSHashTable<WKUserContentController>.weakObjects()
     /// The profile and privacy of each live controller's tabs, for that profile's extension user scripts.
     private final class ContentControllerOwner {
@@ -104,45 +103,7 @@ final class WKEngineFactory {
         didSet { documentPiPBridge.onPrepare = documentPiPHandler }
     }
 
-    /// The compiled filter rules, split in parts when they exceed what one list may hold.
-    private var contentRuleLists: [WKContentRuleList] = []
-    private var contentBlockerEnabled = true
-    /// Bumped by each compile request; a compile that finishes behind a newer one drops its result.
-    private var blockerGeneration = 0
-    /// Converted remote filter rules (EasyList) from `FilterListService`, replacing the bundled list; `tag` keys the compiled cache.
-    /// Held only until the next compile succeeds (the JSON runs to several MB); a later miss re-reads the service's cache file.
-    private var externalFilterRulesJSON: String?
-    /// Outlives the released JSON: later rebuilds (allowlist edits) must keep compiling the external set.
-    private var externalFilterRulesTag = "bundled"
-    /// Bundle JS templates are immutable; memoized so rescript passes stop re-reading them from disk.
     private var templateSourceByResource: [String: String] = [:]
-    /// Identifies the filter tables last applied: `filterTables` holds the only copy kept of them.
-    private var filterScriptsHash = FilterScripts().hashValue
-    /// A filter script's tables as web processes get them. WebKit copies a user script source of 16 KB or more for each page
-    /// and web process it starts, so the multi-MB tables stay out of the scripts.
-    private struct FilterTables {
-        let name: String
-        /// The bridge-world script that reads the tables, and the page-world one it hands a frame's entries to.
-        let bridgeScript: String
-        let pageScript: String?
-        let mainFrameOnly: Bool
-        /// The JavaScript expression of each table, by its placeholder in `bridgeScript`.
-        var slices: [String: String] = [:]
-        /// The tables in a buffer of the bridge world, which every web process maps once (macOS 27 and later).
-        var buffer: Data?
-        /// Without buffers, a script setting the tables as a global of the bridge world.
-        var script: WKUserScript?
-    }
-    private var filterTables: [FilterTables] = []
-    /// One per filter script: its tables' buffer, or global, goes by it.
-    private static let filterTableNames = ["liloGenericCosmetics", "liloProcedural", "liloScriptlets"]
-    /// The filter scripts installed on every live controller (none while the blocker is off), one shared set. A change removes
-    /// exactly these, so the rest of a controller's scripts (extension content scripts included) stays put.
-    private var installedFilterUserScripts: [WKUserScript] = []
-    /// Hosts the blocker stands down for; spliced into the filter scripts, which stand down too.
-    private var blockerAllowlist: [String] = []
-    /// The elements the user hid, as the JSON literal spliced into the generic cosmetics script.
-    private var hiddenElementsLiteral = #""{}""#
     /// Read per navigation by every live tab, so a change applies to open tabs without a reload.
     private(set) static var httpsOnlyEnabled = false
     /// Smallest font size pages render with, in points; 0 leaves page fonts alone.
@@ -529,22 +490,6 @@ final class WKEngineFactory {
         return pool
     }()
 
-    /// Removes `old` and adds `new` across every live content controller.
-    private func swapRuleLists(old: [WKContentRuleList], new: [WKContentRuleList]) {
-        liveContentControllers.allObjects.forEach { c in
-            old.forEach(c.remove)
-            new.forEach(c.add)
-        }
-    }
-
-    /// The rule list and the filter scripts swap on every live controller; open pages pick the
-    /// scripts up on their next load.
-    func applyBlockerChange(enabled: Bool) {
-        contentBlockerEnabled = enabled
-        swapRuleLists(old: enabled ? [] : contentRuleLists, new: enabled ? contentRuleLists : [])
-        reinstallFilterUserScripts()
-    }
-
     /// Applies to web views built afterwards; the warm view is discarded. WebKit binds preferences at
     /// web-view creation, so existing tabs keep theirs until reloaded.
     func setFeatureFlagOverrides(_ overrides: [String: Bool]) {
@@ -620,299 +565,6 @@ final class WKEngineFactory {
         guard Self.httpsOnlyEnabled != enabled else { return }
         Self.httpsOnlyEnabled = enabled
         dropWarmPool()
-    }
-
-    /// First 8 bytes of SHA-256 as hex: a process-stable cache tag (unlike `hashValue`, which is
-    /// per-launch randomized and would force a full recompile on every launch).
-    nonisolated static func stableHash8(_ s: String) -> String {
-        SHA256.hash(data: Data(s.utf8)).prefix(8).map { unsafe String(format: "%02x", $0) }.joined()
-    }
-
-    /// Each filter script's tables in one string, nil when they are absent or empty: a line of `placeholder:length` pairs
-    /// (lengths in UTF-16 units), then the tables in that order.
-    struct FilterScripts: Hashable, Sendable {
-        var genericCosmetics: String?
-        var procedural: String?
-        var scriptlets: String?
-    }
-
-    /// Re-encodes a few hundred KB of per-host JSON, so callers run it off the main actor.
-    nonisolated static func makeFilterScripts(cosmetic: String?, sites: String?, scriptlets: String?, procedural: String?) -> FilterScripts {
-        func joined(_ values: [String: String]?) -> String? {
-            values.map { values in
-                let sorted = values.sorted { $0.key < $1.key }
-                return sorted.map { "\($0.key):\($0.value.utf16.count)" }.joined(separator: " ") + "\n" + sorted.map(\.value).joined()
-            }
-        }
-        // A keyed table goes by __LILO_<name>_INDEX__, _GROUPS__ and _TABLE__, with the scriptlets' _NAMES__ for FilterLookup.js.
-        func hostTable(_ json: String?, name: String) -> [String: String]? {
-            json.flatMap(Self.hostTable(for:)).map {
-                var values = ["__LILO_\(name)_INDEX__": $0.index, "__LILO_\(name)_GROUPS__": $0.groups, "__LILO_\(name)_TABLE__": $0.entries]
-                if name == "LOOKUP" { values["__LILO_LOOKUP_NAMES__"] = $0.names }
-                return values
-            }
-        }
-        // The generic and per-site cosmetics share one script; either table may be missing.
-        let generic = cosmetic.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }
-        func json(_ key: String) -> String? {
-            (generic?[key] as? [String: [String]]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
-                .flatMap { String(data: $0, encoding: .utf8) }
-        }
-        // Complex selectors keyed by `.class` or `#id`: buckets tell a token has some, the table lists them.
-        let keyedKeys = (generic?["keyed"] as? [String: [String]])?.keys ?? [:].keys
-        var cosmeticValues = [
-            "__LILO_COSMETIC_CLASSES__": tokenBuckets(generic?["classes"] as? String ?? ""),
-            "__LILO_COSMETIC_IDS__": tokenBuckets(generic?["ids"] as? String ?? ""),
-            "__LILO_KEYED_CLASSES__": tokenBuckets(keyedKeys.filter { $0.hasPrefix(".") }.map { String($0.dropFirst()) }.joined(separator: " ")),
-            "__LILO_KEYED_IDS__": tokenBuckets(keyedKeys.filter { $0.hasPrefix("#") }.map { String($0.dropFirst()) }.joined(separator: " "))
-        ]
-        for name in ["SITE", "LINK", "KEYED"] {
-            for part in ["INDEX", "GROUPS", "TABLE"] { cosmeticValues["__LILO_\(name)_\(part)__"] = "" }
-        }
-        let siteTable = hostTable(sites, name: "SITE")
-        let linkTable = hostTable(json("links"), name: "LINK")
-        let keyedTable = hostTable(json("keyed"), name: "KEYED")
-        for table in [siteTable, linkTable, keyedTable] { cosmeticValues.merge(table ?? [:]) { $1 } }
-        let hasGeneric = cosmeticValues["__LILO_COSMETIC_CLASSES__"]?.isEmpty == false || cosmeticValues["__LILO_COSMETIC_IDS__"]?.isEmpty == false
-        let cosmetics = hasGeneric || siteTable != nil || linkTable != nil || keyedTable != nil ? cosmeticValues : nil
-        return FilterScripts(genericCosmetics: joined(cosmetics), procedural: joined(hostTable(procedural, name: "LOOKUP")),
-                             scriptlets: joined(hostTable(scriptlets, name: "LOOKUP")))
-    }
-
-    /// `rulesTag` (nil = bundled) keys the compiled cache; with nil `rules` a miss reads `FilterListService.cacheURL`. A script change
-    /// rescripts live controllers once, so warm views survive with fresh tables; tabs pick new scripts up on their next navigation.
-    func setFilterTables(rulesTag: String?, rules: String?, scripts: FilterScripts) {
-        externalFilterRulesJSON = rulesTag == nil ? nil : rules
-        externalFilterRulesTag = rulesTag.map { "ext-\($0)" } ?? "bundled"
-
-        let hash = scripts.hashValue
-        guard hash != filterScriptsHash else { return }
-        filterScriptsHash = hash
-        // Cosmetics are main frame only: the network rule list already catches subframe ads. The bridge world holds
-        // the cosmetics' sheet handler, and keeps their fallback sheet clear of the page's CSP.
-        let kinds: [(tables: String?, bridgeScript: String, pageScript: String?, mainFrameOnly: Bool)] = [
-            (scripts.genericCosmetics, "GenericCosmetics", nil, true), (scripts.procedural, "FilterLookup", "ProceduralCosmetics", true),
-            (scripts.scriptlets, "FilterLookup", "Scriptlets", false)
-        ]
-        filterTables = zip(Self.filterTableNames, kinds).compactMap { name, kind in
-            kind.tables.flatMap {
-                makeFilterTables($0, FilterTables(name: name, bridgeScript: kind.bridgeScript, pageScript: kind.pageScript,
-                                                  mainFrameOnly: kind.mainFrameOnly))
-            }
-        }
-        reinstallFilterUserScripts()
-    }
-
-    /// Nil for tables without the line that tells them apart.
-    private func makeFilterTables(_ joined: String, _ tables: FilterTables) -> FilterTables? {
-        guard let lineEnd = joined.utf16.firstIndex(of: 0x0A) else { return nil }
-        var tables = tables
-        var reader = tables.name
-        if #available(macOS 27.0, *) {
-            // The tables are escape-free Latin-1 but for a class or id token outside it.
-            let latin1 = joined.data(using: .isoLatin1)
-            tables.buffer = latin1 ?? joined.data(using: .utf16LittleEndian)
-            reader = "webkit.buffers.\(tables.name).\(latin1 == nil ? "asUTF16String" : "asLatin1String")()"
-        } else {
-            tables.script = WKUserScript(source: "var \(tables.name) = \(Self.jsStringLiteral(joined));", injectionTime: .atDocumentStart,
-                                         forMainFrameOnly: tables.mainFrameOnly, in: PageWorld.bridgeWorld)
-        }
-        var offset = joined.utf16.distance(from: joined.utf16.startIndex, to: lineEnd) + 1
-        for pair in joined[..<lineEnd].split(separator: " ") {
-            guard let colon = pair.lastIndex(of: ":"), let length = Int(pair[pair.index(after: colon)...]) else { return nil }
-            tables.slices[String(pair[..<colon])] = "\(reader).substr(\(offset), \(length))"
-            offset += length
-        }
-        return tables
-    }
-
-    /// The filter scripts as the tables, the allowlist and the hidden elements stand: the tables' own, then the script
-    /// reading them and the page-world one it serves.
-    private func makeFilterUserScripts() -> [WKUserScript] {
-        let allowlist = Self.jsStringLiteral("|" + blockerAllowlist.joined(separator: "|") + "|")
-        var scripts: [WKUserScript?] = []
-        for tables in filterTables {
-            func script(_ resource: String, _ values: [String: String], in world: WKContentWorld) -> WKUserScript? {
-                guard var source = bundledTemplate(resource) else {
-                    Self.logger.error("\(resource, privacy: .public).js not found in bundle - injection disabled")
-                    return nil
-                }
-                for (placeholder, value) in values { source = source.replacingOccurrences(of: placeholder, with: value) }
-                return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: tables.mainFrameOnly, in: world)
-            }
-            // A table's two scripts find each other by event types of their own, random per launch as the page-world channel.
-            let events = ["__LILO_FILTER_LOOKUP__": PageWorld.channel + tables.name + "l",
-                          "__LILO_FILTER_ENTRIES__": PageWorld.channel + tables.name + "e"]
-            let values = tables.slices.merging(events) { $1 }
-                .merging(["__LILO_ALLOWLIST__": allowlist, "__LILO_HIDDEN__": hiddenElementsLiteral]) { $1 }
-            scripts += [tables.script, script(tables.bridgeScript, values, in: PageWorld.bridgeWorld),
-                        tables.pageScript.flatMap { script($0, events, in: .page) }]
-        }
-        return scripts.compactMap { $0 }
-    }
-
-    /// Selectors by host without `www.`, applied by the generic cosmetics script from the next page on, allowlisted sites included.
-    func setHiddenElements(_ elements: [String: [String]]) {
-        let data = (try? JSONSerialization.data(withJSONObject: elements, options: .sortedKeys)) ?? Data("{}".utf8)
-        let literal = Self.jsStringLiteral(String(data: data, encoding: .utf8) ?? "{}")
-        guard literal != hiddenElementsLiteral else { return }
-        hiddenElementsLiteral = literal
-        reinstallFilterUserScripts()
-    }
-
-    /// Swaps the filter scripts on every live controller. `removeAllUserScripts` would also drop the
-    /// content scripts WebKit installed there for extensions, which it never re-adds to a controller
-    /// it already knows; it is only the fallback should the SPI go away.
-    private func reinstallFilterUserScripts() {
-        let previous = installedFilterUserScripts
-        installedFilterUserScripts = contentBlockerEnabled ? makeFilterUserScripts() : []
-        let removeSelector = NSSelectorFromString("_removeUserScript:")
-        for controller in liveContentControllers.allObjects {
-            if controller.responds(to: removeSelector) {
-                previous.forEach { _ = unsafe controller.perform(removeSelector, with: $0) }
-                installFilterBuffers(on: controller)
-                installedFilterUserScripts.forEach { controller.addUserScript($0) }
-            } else {
-                controller.removeAllUserScripts()
-                installUserScripts(on: controller)
-            }
-        }
-    }
-
-    private func setBlockerAllowlist(_ allowlist: [String]) {
-        guard allowlist != blockerAllowlist else { return }
-        blockerAllowlist = allowlist
-        reinstallFilterUserScripts()
-    }
-
-    func rebuildBlocker(allowlist: BlockerAllowlist) async {
-        blockerGeneration += 1
-        setBlockerAllowlist(allowlist.sites)
-        guard contentBlockerEnabled else { return }
-        // Already attached (launch applies the cached rules ahead of the scripts, then both): a swap
-        // would resend the same list to every web process. The source compile would release goes too.
-        guard contentRuleLists.first?.identifier != ruleListIdentifier(allowlist: allowlist) + ".p0" else {
-            externalFilterRulesJSON = nil
-            return
-        }
-        // Keep the currently applied rules if the new set fails to compile (e.g. a too-large external
-        // list hits WebKit's rule limit): never regress to no blocking.
-        guard let newLists = await compile(allowlist: allowlist, generation: blockerGeneration) else { return }
-        let old = contentRuleLists
-        contentRuleLists = newLists
-        // Turned off meanwhile (applyBlockerChange): kept for when it comes back on.
-        if contentBlockerEnabled { swapRuleLists(old: old, new: newLists) }
-    }
-
-    private static let ruleListIdentifierPrefix = "fr.arouillard.lilo.content-blocker."
-
-    private func ruleListIdentifier(allowlist: BlockerAllowlist) -> String {
-        let sitesTag = allowlist.sites.isEmpty ? "" : ".al-\(Self.stableHash8(allowlist.sites.sorted().joined(separator: "|")))"
-        let domainsTag = allowlist.domains.isEmpty ? "" : ".ad-\(Self.stableHash8(allowlist.domains.sorted().joined(separator: "|")))"
-        return "\(Self.ruleListIdentifierPrefix)v4.\(externalFilterRulesTag)\(sitesTag)\(domainsTag)"
-    }
-
-    /// WebKit rejects a list past 150,000 rules.
-    private nonisolated static let maxRulesPerList = 140_000
-
-    /// The rule lists for the current rules and allowlist, `<id>.p0` onwards. Parts compile last to first,
-    /// so a stored `p0` means the whole set is there. nil once a newer compile has been requested.
-    private func compile(allowlist: BlockerAllowlist, generation: Int) async -> [WKContentRuleList]? {
-        let id = ruleListIdentifier(allowlist: allowlist)
-        guard let store = WKContentRuleListStore.default() else { return nil }
-        if let first = try? await store.contentRuleList(forIdentifier: id + ".p0") {
-            var lists = [first]
-            while let next = try? await store.contentRuleList(forIdentifier: id + ".p\(lists.count)") { lists.append(next) }
-            guard generation == blockerGeneration else { return nil }
-            externalFilterRulesJSON = nil
-            return lists
-        }
-
-        // Cache miss: the multi-MB JSON is read, split and patched off the main actor; external rules already released from memory
-        // come back from FilterListService's cache file.
-        let externalJSON = externalFilterRulesJSON
-        let externalSourceURL = externalFilterRulesTag == "bundled" ? nil : FilterListService.cacheURL
-        let parts = await Task.detached(priority: .utility) { () -> [String]? in
-            var external = externalJSON
-            if external == nil, let externalSourceURL {
-                // Never compile the bundled fallback under an external tag: keep the current list.
-                guard let fromDisk = try? String(contentsOf: externalSourceURL, encoding: .utf8),
-                      !fromDisk.isEmpty else { return nil }
-                external = fromDisk
-            }
-            guard let json = external
-                ?? Bundle.appResourceURL("content-blocker-rules", extension: "json").flatMap({ try? String(contentsOf: $0, encoding: .utf8) }),
-                  let parts = Self.ruleListParts(json, limit: Self.maxRulesPerList) else { return nil }
-            return parts.compactMap { Self.appendingAllowlistRule($0, allowlist: allowlist) }
-        }.value
-        guard let parts, !parts.isEmpty else { return nil }
-
-        var lists: [WKContentRuleList] = []
-        for (index, json) in parts.enumerated().reversed() {
-            guard let list = try? await store.compileContentRuleList(forIdentifier: id + ".p\(index)", encodedContentRuleList: json) else {
-                return nil
-            }
-            lists.insert(list, at: 0)
-        }
-        guard generation == blockerGeneration else { return nil }
-        // The multi-MB source is only needed on a compile cache miss; holding it for the process
-        // lifetime wastes memory, so it is released once compiled lists exist.
-        externalFilterRulesJSON = nil
-        await removeStaleRuleLists(keeping: Set(lists.compactMap(\.identifier)), from: store, generation: generation)
-        return generation == blockerGeneration ? lists : nil
-    }
-
-    /// Every rules refresh and allowlist edit compiles under a new identifier, and the store keeps
-    /// each compiled list on disk until removed: several MB a day otherwise. Stops once a newer compile
-    /// starts, whose parts would otherwise look stale.
-    private func removeStaleRuleLists(keeping ids: Set<String>, from store: WKContentRuleListStore, generation: Int) async {
-        let identifiers = await withCheckedContinuation { (continuation: CheckedContinuation<[String], Never>) in
-            store.getAvailableContentRuleListIdentifiers { continuation.resume(returning: $0 ?? []) }
-        }
-        for stale in identifiers where stale.hasPrefix(Self.ruleListIdentifierPrefix) && !ids.contains(stale) {
-            guard generation == blockerGeneration else { return }
-            try? await store.removeContentRuleList(forIdentifier: stale)
-        }
-    }
-
-    /// Splits a rule array ordered blocks (and cosmetics), then exceptions and `$important` blocks, into
-    /// parts of at most `limit` rules. An exception only overrides rules of its own list, so every part
-    /// carries the whole exception tail after its share of blocks. nil when the JSON is not a rule array.
-    nonisolated static func ruleListParts(_ json: String, limit: Int) -> [String]? {
-        guard let rules = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]] else { return nil }
-        guard rules.count > limit else { return [json] }
-        let tailStart = rules.firstIndex { ($0["action"] as? [String: Any])?["type"] as? String == "ignore-previous-rules" } ?? rules.count
-        let tail = rules[tailStart...]
-        let share = limit - tail.count
-        guard share > 0 else { return nil }
-        let head = rules[..<tailStart]
-        return stride(from: head.startIndex, to: head.endIndex, by: share).compactMap { start in
-            let part = Array(head[start..<min(start + share, head.endIndex)]) + tail
-            return (try? JSONSerialization.data(withJSONObject: part)).flatMap { String(data: $0, encoding: .utf8) }
-        }
-    }
-
-    /// The rule JSON plus trailing allowlist rules: one per allowed request domain (`url-filter` has no
-    /// alternation), bot-defense vendors' included, then one for the sites. A per-rule `unless-top-url` fails
-    /// to compile next to `if-domain` triggers and makes WebKit rebuild cosmetic rules per page.
-    nonisolated static func appendingAllowlistRule(_ json: String, allowlist: BlockerAllowlist) -> String? {
-        guard let close = json.lastIndex(of: "]") else { return nil }
-        var rules: [[String: Any]] = (allowlist.domains + BlockerAllowlist.botDefenseDomains).map {
-            ["trigger": ["url-filter": "^[a-z-]+://([^/]+\\.)?\($0.replacingOccurrences(of: ".", with: "\\."))[/:]"],
-             "action": ["type": "ignore-previous-rules"]]
-        }
-        if !allowlist.sites.isEmpty {
-            // Anchored at both ends of the host, or `example.co` would also stand down on example.com and on any page whose
-            // URL merely contains the site.
-            let patterns = allowlist.sites.map { "^https?://(www\\.)?\($0.replacingOccurrences(of: ".", with: "\\."))[:/]" }
-            rules.append(["trigger": ["url-filter": ".*", "if-top-url": patterns], "action": ["type": "ignore-previous-rules"]])
-        }
-        guard let rulesData = try? JSONSerialization.data(withJSONObject: rules),
-              let rulesJSON = String(data: rulesData, encoding: .utf8) else { return nil }
-        let head = json[..<close]
-        let separator = head.last(where: { !$0.isWhitespace }) == "[" ? "" : ","
-        // The rules' own brackets come off: they join the list's array.
-        return String(head) + separator + rulesJSON.dropFirst().dropLast() + "]"
     }
 
     /// Safari's version, which ships with the system WebKit, as Safari states it: a point release (27.0.1) shows, and a user
@@ -1051,18 +703,13 @@ final class WKEngineFactory {
         contentController.add(formDirtyBridge, contentWorld: world, name: FormDirtyBridge.messageHandlerName)
         contentController.add(callControlsBridge, contentWorld: world, name: CallControlsBridge.messageHandlerName)
         contentController.addScriptMessageHandler(tabShareBridge, contentWorld: world, name: TabShareBridge.messageHandlerName)
-        if CosmeticStyleSheets.isSupported {
-            contentController.add(CosmeticStyleSheets.shared, contentWorld: world, name: CosmeticStyleSheets.messageHandlerName)
-        }
         installUserScripts(on: contentController)
-        if contentBlockerEnabled { contentRuleLists.forEach(contentController.add) }
         contentControllersByKey[key] = contentController
         liveContentControllers.add(contentController)
         return contentController
     }
 
-    /// The full user-script set for a content controller. Also used to rescript a live controller
-    /// after an injection-table change (message handlers and the rule list are managed separately).
+    /// The user scripts every content controller starts with.
     private func installUserScripts(on contentController: WKUserContentController) {
         // First, so the store shim below finds the store's transport.
         PageWorld.install([
@@ -1079,18 +726,6 @@ final class WKEngineFactory {
         } else {
             Self.logger.error("ChromeWebStoreShim.js not found in bundle: Chrome Web Store install will not work")
         }
-        installFilterBuffers(on: contentController)
-        installedFilterUserScripts.forEach { contentController.addUserScript($0) }
-    }
-
-    /// Before the scripts, which read them at document start.
-    private func installFilterBuffers(on contentController: WKUserContentController) {
-        guard #available(macOS 27.0, *) else { return }
-        Self.filterTableNames.forEach { contentController.removeBuffer(named: $0, from: PageWorld.bridgeWorld) }
-        guard contentBlockerEnabled else { return }
-        for tables in filterTables {
-            tables.buffer.map { contentController.addBuffer($0.bytes, name: tables.name, to: PageWorld.bridgeWorld) }
-        }
     }
 
     /// Bundle JS templates are immutable; each resource is read once per factory lifetime.
@@ -1100,121 +735,6 @@ final class WKEngineFactory {
               let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         templateSourceByResource[resource] = source
         return source
-    }
-
-    /// U+2028/U+2029 need no escaping: they are legal inside JS string literals since ES2019.
-    nonisolated private static func jsStringLiteral(_ value: String) -> String {
-        "\"" + value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
-            .replacingOccurrences(of: "\r", with: "\\r") + "\""
-    }
-
-    /// Tokens hashed into buckets (`FNV-1a(token) % count` holds `|token|...|`, comma-joined) so a page tests a class or id against
-    /// a handful of tokens instead of building huge sets. Only `[A-Za-z0-9_-]` tokens are kept, so the literal needs no escape.
-    nonisolated static func tokenBuckets(_ tokens: String) -> String {
-        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".utf8)
-        let list = tokens.split(separator: " ").filter { $0.utf8.allSatisfy(allowed.contains) }
-        guard !list.isEmpty else { return "" }
-        var count = 16
-        while count * 16 < list.count { count *= 2 }
-        var buckets = [[Substring]](repeating: [], count: count)
-        for token in list {
-            var hash: UInt32 = 2_166_136_261
-            for unit in token.utf16 { hash = (hash ^ UInt32(unit)) &* 16_777_619 }
-            buckets[Int(hash % UInt32(count))].append(token)
-        }
-        return buckets.map { $0.isEmpty ? "" : "|" + $0.joined(separator: "|") + "|" }.joined(separator: ",")
-    }
-
-    /// Sortable base-64 digits: their character codes rise with their values.
-    nonisolated private static let sortableDigits = Array("+/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
-
-    /// A key's 48-bit hash (two FNV-1a passes over its UTF-16 units) in 8 sortable digits, as the
-    /// scripts compute it. 48 bits keep a false match among the tables' keys out of reach.
-    nonisolated static func keyHash(_ key: String) -> String {
-        var a: UInt32 = 2_166_136_261
-        var b: UInt32 = 0x9747_B28C
-        for unit in key.utf16 {
-            a = (a ^ UInt32(unit)) &* 16_777_619
-            b = (b ^ UInt32(unit)) &* 16_777_619
-        }
-        let value = UInt64(a) << 16 | UInt64(b >> 16)
-        return String((0..<8).reversed().map { sortableDigits[Int(value >> (6 * UInt64($0)) & 63)] })
-    }
-
-    /// A keyed table (hosts, `.class`/`#id`) the injected scripts binary-search: sorted `index` records point into shared `groups`,
-    /// which list offsets into `entries`. All escape-free Latin-1, a byte per character in a buffer and fast for JSC to lex as a literal;
-    /// non-ASCII keys are dropped (hostname is punycode).
-    /// A scriptlet entry names its scriptlet by a base-36 index into `names`, the most used first.
-    nonisolated static func hostTable(for tableJSON: String) -> (index: String, groups: String, entries: String, names: String)? {
-        guard let table = (try? JSONSerialization.jsonObject(with: Data(tableJSON.utf8))) as? [String: [Any]] else { return nil }
-        var uses: [String: Int] = [:]
-        for keyEntries in table.values {
-            for case let scriptlet as [Any] in keyEntries {
-                if let name = (scriptlet.first as? String)?.drop(while: { $0 == "@" }), !name.isEmpty { uses[String(name), default: 0] += 1 }
-            }
-        }
-        let names = uses.keys.sorted { (uses[$0, default: 0], $1) > (uses[$1, default: 0], $0) }
-        let nameRefs = Dictionary(uniqueKeysWithValues: names.enumerated().map { ($1, String($0, radix: 36)) })
-        func encoded(_ text: String) -> String {
-            var out = String.UnicodeScalarView()
-            for unit in text.utf16 {
-                switch unit {
-                case 0x5C: out.append("¤")
-                case 0x22: out.append("¬")
-                case 0x0A, 0x0D: out.append("¶")
-                case 0x20...0x7E, 0xA0...0xA3, 0xA5, 0xA8...0xAB, 0xAD...0xB4, 0xB7...0xFF: out.append(Unicode.Scalar(UInt8(unit)))
-                default: unsafe out.append(contentsOf: String(format: "µ%04x", unit).unicodeScalars)
-                }
-            }
-            return String(out)
-        }
-        var entries = ""
-        var entriesLength = 0
-        var refByEntry: [String: String] = [:]
-        var groups = ""
-        var groupOffsetByList: [String: Int] = [:]
-        var records: [(hash: String, group: Int)] = []
-        for (key, keyEntries) in table where key.allSatisfy(\.isASCII) {
-            var refs: [String] = []
-            for value in keyEntries {
-                let parts: [String]
-                if let string = value as? String {
-                    parts = [string]
-                } else if let scriptlet = value as? [Any], let name = scriptlet.first as? String,
-                          case let bare = String(name.drop { $0 == "@" }), let ref = bare.isEmpty ? "" : nameRefs[bare] {
-                    // An exception keeps its `@`, and `@` alone excepts every scriptlet.
-                    parts = [(name.hasPrefix("@") ? "@" : "") + ref] + (scriptlet.dropFirst().first as? [String] ?? [])
-                } else {
-                    continue
-                }
-                let entry = parts.map(encoded).joined(separator: "¦")
-                if let ref = refByEntry[entry] {
-                    refs.append(ref)
-                    continue
-                }
-                let ref = String(entriesLength, radix: 36)
-                refByEntry[entry] = ref
-                refs.append(ref)
-                entries += entry + "§"
-                entriesLength += entry.utf16.count + 1
-            }
-            guard !refs.isEmpty else { continue }
-            let list = refs.joined(separator: ",")
-            let offset = groupOffsetByList[list] ?? groups.utf16.count
-            if groupOffsetByList[list] == nil {
-                groupOffsetByList[list] = offset
-                groups += list + "|"
-            }
-            records.append((keyHash(key), offset))
-        }
-        guard !records.isEmpty else { return nil }
-        let index = records.sorted { $0.hash < $1.hash }.map { record in
-            record.hash + String((0..<4).reversed().map { sortableDigits[record.group >> (6 * $0) & 63] })
-        }.joined()
-        return (index, groups, entries, names.joined(separator: " "))
     }
 
     /// Private spaces release their ephemeral data store when the space closes; without this the cache

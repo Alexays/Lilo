@@ -90,6 +90,8 @@ final class StitchTabTests: XCTestCase {
                 "<title>Plain</title><img src='/tracker.png'>"
             } else if path == "/ads" {
                 "<title>Ads</title><img src='/ad.png'>"
+            } else if path == "/hidden" {
+                "<title>Hidden</title><div id=banner>banner</div><main>main</main>"
             } else if path == "/download" {
                 "<title>Download</title><body style='margin:0'><a href='/file.bin' style='display:block;height:100vh'>file</a>"
             } else if path == "/pulse" {
@@ -504,9 +506,12 @@ final class StitchTabTests: XCTestCase {
         for path in ["/icon", "/scripted-icon", "/"] {
             let tab = try XCTUnwrap(window.createTabStateFirst(url: url(path)))
             XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id))
-            let shown = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id).flatMap(window.faviconDataURL(of:))?.hasPrefix("data:image/png") == true }
-            XCTAssertTrue(shown, "\(path): a declared icon, one a script adds, or the /favicon.ico fallback")
-            XCTAssertNotNil(window.tabManager.tab(for: tab.id)?.faviconDominantColor)
+            // The store holds the icon before the tab gets its color.
+            let shown = await pollUntil(timeout: 10) {
+                let shown = window.tabManager.tab(for: tab.id)
+                return shown.flatMap(window.faviconDataURL(of:))?.hasPrefix("data:image/png") == true && shown?.faviconDominantColor != nil
+            }
+            XCTAssertTrue(shown, "\(path): a declared icon, one a script adds, or the /favicon.ico fallback, and its color")
             let space = try XCTUnwrap(window.tabManager.tab(for: tab.id)?.spaceId.flatMap { browserContext.context.spaceManager?.space(with: $0) })
             let store = try XCTUnwrap(browserContext.context.faviconStore(for: space.dataStoreId))
             XCTAssertFalse(store.core.favicons(of: [url(path).absoluteString], partition: store.partition).isEmpty, "the shared store")
@@ -759,7 +764,7 @@ final class StitchTabTests: XCTestCase {
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/ads")))
         let session = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id)).session
-        XCTAssertEqual(session.filtersHash, "", "the lists are read off the main thread, the page waiting for them")
+        XCTAssertEqual(session.filtersHash, 0, "the lists are read off the main thread, the page waiting for them")
         var loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Ads" && window.tabManager.tab(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded)
         XCTAssertFalse(requests.withLock { $0.contains("/ad.png") }, "the first page of a new session already blocks")
@@ -770,6 +775,23 @@ final class StitchTabTests: XCTestCase {
         window.tabManager.reloadActiveTab()
         loaded = await pollUntil { self.requests.withLock { $0.contains("/ad.png") } }
         XCTAssertTrue(loaded, "with the blocker off the image loads")
+    }
+
+    func testAnElementTheUserHidStaysHiddenOnItsHost() async throws {
+        let store = try XCTUnwrap(browserContext.context.settingsStore)
+        // A selector cannot carry another rule, nor a host-less entry hide on every site.
+        store.hiddenElements = ["127.0.0.1": ["#banner", "aside\n127.0.0.1##main"], "": ["main"]]
+        defer { store.hiddenElements = [:] }
+        let window = try makeWindow()
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/hidden")))
+        let loaded = await pollUntil { window.tabManager.tab(for: tab.id)?.title == "Hidden" && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        XCTAssertTrue(loaded)
+        let session = try AgentStitch.session(try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id)))
+        let display = { (id: String) in try? await session.evaluate("getComputedStyle(document.querySelector('\(id)')).display") as? String }
+        let hidden = await pollUntil { await display("#banner") == "none" }
+        XCTAssertTrue(hidden, "the element hides with the lists the session compiles, none fetched yet")
+        let main = await display("main")
+        XCTAssertEqual(main, "block")
     }
 
     func testADownloadOfAStitchTabLandsInTheDownloadsFolder() async throws {

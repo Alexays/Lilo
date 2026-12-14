@@ -10,7 +10,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 | `Lilo/App/` | AppDelegate, the main menu and its SF Symbol icons, BrowserContext (app-wide services), keyboard shortcuts and their presets, App Intents (Shortcuts actions, Focus filter), startup metrics, logging, localization, theme and app icon preferences, default-browser and device setup |
 | `Lilo/Bridge/` | JS/Swift bridge: router plus the handlers of cross-cutting UI domains (tabs, spaces, settings, profiles, omnibox, search, history page, feature flags, state sync), and the `lilo-chrome://` scheme handler serving the chrome UI |
 | `Lilo/Changes/` | Changes tabs: a repository's changed files and their git diff |
-| `Lilo/ContentBlocker/` | Filter list download and conversion to WebKit content rules, the cosmetic and scriptlet runtimes, the bundled fallback block list, and the stand-ins served for `$redirect` filters |
+| `Lilo/ContentBlocker/` | Filter list download and caching; Stitch's sessions compile the lists |
 | `Lilo/Conversations/` | Agent conversations over ACP: the agent registry (`ACPAgentCatalog`), the connection to an agent process, checkpoints, project files, the host and its bridge handler, and the window's conversation behavior |
 | `Lilo/Diagnostics/` | Process Manager snapshots and its bridge handler, lifecycle diagnostics |
 | `Lilo/Downloads/` | Download manager, backends, dock progress, the downloads bridge handler |
@@ -375,17 +375,6 @@ Lilo/Extensions/
 The five `Chrome*.js` files are build artifacts of `bridge-src/` and are checked into git so the Xcode build works without a Node toolchain; CI fails if they drift from `bridge-src/`. Never hand-edit them - regenerate with `make ext-bridge-build`.
 
 ```text
-Lilo/ContentBlocker/
-├── FilterListService.swift        - filter list download, caching and rule application
-├── FilterListConverter.swift      - filter list syntax to WebKit content rules and script tables
-├── GenericCosmetics.js            - hand-written; generic cosmetic filtering
-├── FilterLookup.js                - hand-written; finds a frame's entries in a filter table for the two scripts below
-├── ProceduralCosmetics.js         - hand-written; procedural cosmetic filtering
-├── Scriptlets.js                  - hand-written; scriptlet injection for filter-list rules
-├── content-blocker-rules.json     - bundled fallback block list until filter lists download
-└── BlockerResources/              - stand-in resources the content blocker's built-in extension
-                                     serves for `$redirect` filters (empty scripts, media, ad SDK stubs)
-
 Lilo/Reader/
 ├── ReaderMode.swift               - injects the two scripts below into the page
 ├── Readability.js                 - vendored Mozilla Readability (see THIRD-PARTY-NOTICES.md)
@@ -435,7 +424,6 @@ Main users:
 | `Lilo/Engine/WKFeatureFlags.swift` | experimental and internal feature flags |
 | `Lilo/Engine/WebInspectorSupport.swift` | showing the Web Inspector and its panels |
 | `Lilo/Engine/PiPController.swift`, `CaptureUsageObserver.swift`, `ContextMenuBuilder.swift` | PiP toggle, display-capture state, context-menu hit-test URLs |
-| `Lilo/ContentBlocker/CosmeticStyleSheets.swift` | `_WKUserStyleSheet` scoped to one web view and `_addUserStyleSheet:` / `_removeUserStyleSheet:` for cosmetic filtering |
 | `Lilo/TabShare/TabShareFrameSchemeHandler.swift` | registering `lilo-capture://` as a secure scheme |
 | `Lilo/Extensions/Core/ProfileExtensionRegistry.swift` | background web view launch for extension service workers |
 | `Lilo/Extensions/Core/BackgroundSupervisor.swift` | in-place restart of an extension service worker WebKit wrongly believes loaded |

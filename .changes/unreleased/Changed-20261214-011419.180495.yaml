@@ -1,0 +1,3 @@
+kind: Changed
+body: Hide Element leaves the View and page menus until Stitch pages can pick an element; the elements you hid before stay hidden, on Stitch pages too
+time: 2026-12-14T01:14:19.180495+01:00

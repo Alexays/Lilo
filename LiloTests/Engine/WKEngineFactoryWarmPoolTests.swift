@@ -85,32 +85,6 @@ final class WKEngineFactoryWarmPoolTests: XCTestCase {
         XCTAssertEqual(factory.test_warmPoolCount, 0, "a real change still drops the pool (preferences bind at web-view creation)")
     }
 
-    /// Injection-table updates rescript the live content controllers in place, so the warm view
-    /// survives the boot-time cached-table arrival AND a post-refresh table change.
-    func testWarmPoolSurvivesInjectionTableArrivalAndChange() async {
-        let factory = WKEngineFactory()
-        // Built before the warm view, so it consumes no warm slot and its deferred refill finds one in place.
-        let controller = factory.createTab(configuration: .init()).wkWebView.configuration.userContentController
-        await warm(factory, factory.defaultDataStore())
-
-        factory.setFilterTables(rulesTag: nil, rules: nil, scripts: WKEngineFactory.makeFilterScripts(cosmetic: nil, sites: nil, scriptlets: "{\"example.com\":[[\"json-prune\",[\"a\"]]]}", procedural: nil))
-        XCTAssertEqual(factory.test_warmPoolCount, 1, "cached tables arriving at boot must not drop the warm pool")
-        let arrived = await controller.test_filterSources()
-        XCTAssertTrue(arrived.contains(WKEngineFactory.keyHash("example.com")), "the live controller must carry the newly arrived table")
-
-        factory.setFilterTables(rulesTag: nil, rules: nil, scripts: WKEngineFactory.makeFilterScripts(cosmetic: nil, sites: nil, scriptlets: "{\"example.com\":[[\"json-prune\",[\"a\"]]]}", procedural: nil))
-        XCTAssertEqual(factory.test_warmPoolCount, 1, "re-applying an identical table is a no-op")
-
-        factory.setFilterTables(rulesTag: nil, rules: nil, scripts: WKEngineFactory.makeFilterScripts(cosmetic: nil, sites: nil, scriptlets: "{\"example.org\":[[\"json-prune\",[\"b\"]]]}", procedural: nil))
-        XCTAssertEqual(factory.test_warmPoolCount, 1, "a table change rescripts in place instead of dropping the pool")
-        let sources = await controller.test_filterSources()
-        XCTAssertTrue(sources.contains(WKEngineFactory.keyHash("example.org")))
-        XCTAssertFalse(sources.contains(WKEngineFactory.keyHash("example.com")), "the old table must not linger after the rescript")
-        let warmTab = factory.createTab(configuration: .init())
-        XCTAssertTrue(warmTab.wkWebView.configuration.userContentController === controller,
-                      "the warm view carries the rescripted live controller")
-    }
-
     /// A web view binds its extension controller at creation, so a warm view of one profile must
     /// never serve another: that tab would run the wrong profile's extensions.
     func testWarmWebViewIsNeverReusedAcrossProfiles() async throws {

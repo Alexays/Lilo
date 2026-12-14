@@ -23,7 +23,7 @@ private let logger = Logger(liloCategory: "stitch")
     /// The leaf certificates the user went past an error for in this session, by host: they end with it.
     var certificateExceptions: [String: (error: Int32, leaf: [UInt8])] = [:]
     /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
-    var filtersHash = ""
+    var filtersHash = 0
     /// The filter list reads asked for, and the last one applied: a read that ends after a later one is dropped.
     var filterReads = (asked: 0, applied: 0)
     /// The extensions loaded, by Lilo's id, as last loaded; Stitch's own id for each, empty while it loads.

@@ -573,7 +573,7 @@ final class WebKitGapTests: XCTestCase {
             let compiled = (try? await store.compileContentRuleList(forIdentifier: UUID().uuidString, encodedContentRuleList: list)) != nil
             XCTAssertEqual(
                 compiled, rule.compiles,
-                "WebKit now compiles \(rule.name) differently: revisit dnr-rules.ts and FilterListConverter.swift"
+                "WebKit now compiles \(rule.name) differently: revisit dnr-rules.ts"
             )
         }
     }

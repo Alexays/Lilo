@@ -133,7 +133,7 @@ TEST_RETRY := $(if $(CI),-retry-tests-on-failure -test-iterations 2)
 TEST_WORKERS = $(shell sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl -n hw.ncpu)
 
 .PHONY: help site-release-import validate validate-ui swiftlint project-sync ui-build ui-watch ui-dev ui-lint ui-test e2e e2e-energy \
-	swift-test swift-test-slow blocker-coverage blocker-bench script-bench speedometer-bench page-bench preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
+	swift-test swift-test-slow preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
 	chrome-contracts chrome-smoke public-suffix-list app install install-debug xcode-build xcode-build-release \
 	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source devtools-frontend stitch-zip stitch-clean profile-open-bench tab-switch-bench space-swipe-bench bootstrap bootstrap-test ui-preview check-commits startup-bench browser-gate browser-gate-test ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test check-summary-test agent-app agent-app-stop agent-app-restart agent-call agent-eval agent-eval-test \
 	logs logs-stream site-dev site-dev-stop site-preview site-native-preview site-generate site-check site-fix site-test site-e2e site-release-capture site-capture-server site-capture-deps site-lock site-audit site-add-svelte site-playground-deps site-demo-icons site-deploy site-deploy-check emoji-data password-manager-icons \
@@ -386,48 +386,6 @@ swift-test-slow: test-build
 		|| { echo "SLOW_TESTS names $$t, which LiloTests does not have" >&2; exit 1; }; done
 	@$(TEST) $(addprefix -only-testing:LiloTests/,$(SLOW_TESTS)) -parallel-testing-enabled YES \
 		$(TEST_RETRY) $(if $(RESULT_BUNDLE),-resultBundlePath '$(RESULT_BUNDLE)')
-
-## Report what the converter keeps of the default filter lists, by kind and skip reason (network; OUT=build/blocker-coverage.txt)
-blocker-coverage: test-build
-	@out="$(abspath $(or $(OUT),build/blocker-coverage.txt))"; mkdir -p "$$(dirname "$$out")"; /bin/rm -f "$$out"; \
-	log=$$(mktemp); TEST_RUNNER_LILO_BLOCKER_COVERAGE="$$out" $(TEST) -only-testing:LiloTests/FilterListCoverageTests > "$$log" 2>&1 \
-		|| { cat "$$log"; /bin/rm -f "$$log"; exit 1; }; /bin/rm -f "$$log"; cat "$$out"
-
-## Report what an image load costs a page with and without the default filter lists (network; OUT=build/blocker-bench.txt)
-blocker-bench: test-build
-	@out="$(abspath $(or $(OUT),build/blocker-bench.txt))"; mkdir -p "$$(dirname "$$out")"; /bin/rm -f "$$out"; \
-	log=$$(mktemp); TEST_RUNNER_LILO_BLOCKER_BENCH="$$out" $(TEST) -only-testing:LiloTests/ContentBlockerBenchmarkTests > "$$log" 2>&1 \
-		|| { cat "$$log"; /bin/rm -f "$$log"; exit 1; }; /bin/rm -f "$$log"; cat "$$out"
-
-## Report what the injected scripts cost a page: load with frames, a growing feed (TABLES=filter tables the app built; OUT=build/script-bench.txt)
-script-bench: test-build
-	@out="$(abspath $(or $(OUT),build/script-bench.txt))"; mkdir -p "$$(dirname "$$out")"; /bin/rm -f "$$out"; \
-	log=$$(mktemp); TEST_RUNNER_LILO_SCRIPT_BENCH="$$out" TEST_RUNNER_LILO_SCRIPT_BENCH_TABLES="$(or $(TABLES),$(HOME)/Library/Application Support/Lilo)" \
-		$(TEST) -only-testing:LiloTests/InjectedScriptsBenchmarkTests > "$$log" 2>&1 || { cat "$$log"; /bin/rm -f "$$log"; exit 1; }; /bin/rm -f "$$log"; cat "$$out"
-
-## Report Speedometer 3.1 in a plain web view, with Lilo's bridges, and with all it injects (network; ROUNDS=4 TABLES=filter tables the app built; OUT=build/speedometer-bench.txt)
-speedometer-bench: test-build
-	@out="$(abspath $(or $(OUT),build/speedometer-bench.txt))"; mkdir -p "$$(dirname "$$out")"; /bin/rm -f "$$out"; \
-	for round in $$(seq 0 $$(($(or $(ROUNDS),4) - 1))); do \
-		log=$$(mktemp); TEST_RUNNER_LILO_SPEEDOMETER_BENCH="$$out" TEST_RUNNER_LILO_SPEEDOMETER_ROUND=$$round \
-			TEST_RUNNER_LILO_SPEEDOMETER_BENCH_TABLES="$(or $(TABLES),$(HOME)/Library/Application Support/Lilo)" \
-			$(TEST) -only-testing:LiloTests/SpeedometerBenchmarkTests > "$$log" 2>&1 || { cat "$$log"; /bin/rm -f "$$log"; exit 1; }; /bin/rm -f "$$log"; \
-	done; \
-	python3 -I -c 'import statistics as s, sys; rows = [list(map(float, l.split())) for l in open(sys.argv[1])]; \
-		print("Speedometer 3.1, 5 iterations, rounds:", len(rows)); print("        plain  bridges  lilo"); \
-		[print(f"round  {r[0]:6.1f} {r[1]:8.1f} {r[2]:5.1f}") for r in rows]; m = [s.median(c) for c in zip(*rows)]; \
-		print(f"median {m[0]:6.1f} {m[1]:8.1f} {m[2]:5.1f}")' "$$out"
-
-## Report real pages loaded cold in a plain web view, with only the network rule list, and in a Lilo tab (network; URLS="https://..." ROUNDS=6 TABLES=filter tables the app built; OUT=build/page-bench.txt)
-page-bench: test-build
-	@test -n "$(URLS)" || { echo "usage: make page-bench URLS=\"https://example.com/ ...\""; exit 1; }
-	@out="$(abspath $(or $(OUT),build/page-bench.txt))"; mkdir -p "$$(dirname "$$out")"; /bin/rm -f "$$out"; \
-	for round in $$(seq 0 $$(($(or $(ROUNDS),6) - 1))); do \
-		log=$$(mktemp); TEST_RUNNER_LILO_PAGE_BENCH="$$out" TEST_RUNNER_LILO_PAGE_BENCH_URLS="$(URLS)" TEST_RUNNER_LILO_PAGE_BENCH_ROUND=$$round \
-			TEST_RUNNER_LILO_PAGE_BENCH_TABLES="$(or $(TABLES),$(HOME)/Library/Application Support/Lilo)" \
-			$(TEST) -only-testing:LiloTests/PageLoadBenchmarkTests > "$$log" 2>&1 || { cat "$$log"; /bin/rm -f "$$log"; exit 1; }; /bin/rm -f "$$log"; \
-	done; \
-	python3 -I scripts/page_bench_report.py "$$out"
 
 ## Report Enter to first paint of a page whose server pauses, with and without a top-hit preload (OUT=build/preload-bench.txt)
 preload-bench: test-build

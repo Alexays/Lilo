@@ -75,8 +75,6 @@ final class ProfileExtensionRegistry {
     }
 
     private var loadedRuntimes: [LoadedExtensionRuntime] = []
-    /// The content blocker's built-in extension: loaded beside the user's, never listed among them.
-    private var blockerContext: WKWebExtensionContext?
     /// Installed but disabled records, so the UI can list them and re-enable; a load removes its entry.
     private(set) var disabledStoredExtensions: [ExtensionStorage.InstalledExtension] = []
     /// Enabled records that failed to load at restore, listed with the error instead of vanishing.
@@ -1101,8 +1099,6 @@ final class ProfileExtensionRegistry {
             delegate.closeActionPopups(of: runtime.context)
             _ = try? controller.unload(runtime.context)
         }
-        if let blockerContext { _ = try? controller.unload(blockerContext) }
-        blockerContext = nil
         let ids = loadedRuntimes.map(\.id)
         loadedRuntimes = []
         ids.forEach { lifecycle.unloaded($0, disabled: false, purge: false) }
@@ -1110,26 +1106,6 @@ final class ProfileExtensionRegistry {
         for id in ids {
             userScripts.unloaded(id)
             postDidUnload(extensionId: id, uninstalled: false)
-        }
-    }
-
-    /// Replaces the content blocker's built-in extension with the one at `url`; nil leaves none.
-    func loadBlockerExtension(at url: URL?) async {
-        if let blockerContext { _ = try? controller.unload(blockerContext) }
-        blockerContext = nil
-        guard let url, let webExtension = try? await WKWebExtension(resourceBaseURL: url) else { return }
-        let context = WKWebExtensionContext(for: webExtension)
-        context.uniqueIdentifier = "lilo-content-blocker"
-        context.baseURL = URL(string: "chrome-extension://lilo-content-blocker")!
-        webExtension.requestedPermissions.forEach { context.setPermissionStatus(.grantedExplicitly, for: $0) }
-        webExtension.allRequestedMatchPatterns.forEach { context.setPermissionStatus(.grantedExplicitly, for: $0) }
-        // The content blocker filters private spaces too: WebKit applies no rule of a context without this to an ephemeral store.
-        context.hasAccessToPrivateData = true
-        do {
-            try controller.load(context)
-            blockerContext = context
-        } catch {
-            Self.logger.error("content blocker extension failed to load: \(error.localizedDescription, privacy: .public)")
         }
     }
 

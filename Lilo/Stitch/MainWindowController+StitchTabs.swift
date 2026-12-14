@@ -203,7 +203,6 @@ extension MainWindowController {
             onOpenInLittleWindow: { _ in },
             onTogglePiP: nil,
             onBookmark: { [weak self] in self?.bookmarkCurrentTab(nil) },
-            onHideElement: {},
             onTranslate: nil,
             onDownload: nil,
             onSearchWeb: { [weak self] in

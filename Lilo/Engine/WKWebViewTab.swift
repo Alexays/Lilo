@@ -102,10 +102,6 @@ final class WKWebViewTab: NSObject {
         func tab(_ tab: WKWebViewTab, saveData data: Data, suggestedFilename: String, mimeType: String, originatingURL: URL)
         /// The user asked to bookmark the current page (page context menu / Cmd+D).
         func tabRequestsBookmark(_ tab: WKWebViewTab)
-        /// The content blocker runs, so the page's context menu offers Hide Element.
-        var hidesElements: Bool { get }
-        /// The user asked to pick an element of the page to hide (page context menu).
-        func tabRequestsHideElement(_ tab: WKWebViewTab)
         /// The user asked to translate the page, or to restore it when translated (page context menu).
         func tabRequestsTranslation(_ tab: WKWebViewTab)
         /// A non-web scheme (mailto:, tel:, slack:, ...) wants to open in an external app, pending user confirmation.
@@ -319,7 +315,6 @@ final class WKWebViewTab: NSObject {
         onOpenInLittleWindow: { [weak self] url in if let self { delegate?.tab(self, openLinkInLittleWindow: url) } },
         onTogglePiP: { [weak self] in self?.togglePictureInPicture() },
         onBookmark: { [weak self] in if let self { delegate?.tabRequestsBookmark(self) } },
-        onHideElement: { [weak self] in if let self { delegate?.tabRequestsHideElement(self) } },
         onTranslate: { [weak self] in if let self { delegate?.tabRequestsTranslation(self) } },
         onDownload: { [weak self] url in self?.startContextMenuDownload(from: url) },
         onSearchWeb: { [weak self] in
@@ -1166,13 +1161,11 @@ final class WKWebViewTab: NSObject {
     /// Stop media, halt loading, detach the view and close the page through its handlers. Ends the engine for good.
     func teardown() {
         NotificationCenter.default.post(name: .webViewTabWillTearDown, object: self)
-        CosmeticStyleSheets.shared.removeSheets(of: webView)
         documentPiPCloser?()
         cancelPendingDocumentPiP()
         let wasUnresponsive = isUnresponsive
         isUnresponsive = false
         cancelRegionSelection()
-        cancelElementPicker()
         // A suspended page is neither loading nor playing (freeze paused its media).
         if !isFrozen {
             webView.stopLoading()
@@ -1810,8 +1803,6 @@ extension WKWebViewTab.Delegate {
     func tabDidWake(_ tab: WKWebViewTab) {}
     func tab(_ tab: WKWebViewTab, saveData data: Data, suggestedFilename: String, mimeType: String, originatingURL: URL) {}
     func tabRequestsBookmark(_ tab: WKWebViewTab) {}
-    var hidesElements: Bool { false }
-    func tabRequestsHideElement(_ tab: WKWebViewTab) {}
     func tabRequestsTranslation(_ tab: WKWebViewTab) {}
     func tab(_ tab: WKWebViewTab, launchExternalURL url: URL, fromOrigin origin: String?, userInitiated: Bool) {}
     func tab(_ tab: WKWebViewTab, offersIcons icons: [WKWebViewTab.LinkIcon]) { icons.forEach { $0.decide(nil) } }
@@ -2046,15 +2037,13 @@ extension WKWebViewTab: WKNavigationDelegate {
             tab.showsFailureOverPage = false
             tab.preconnectLearnedOrigins()
             tab.delegate?.tab(tab, didNavigate: .started(tab.currentURL))
-            // A pending region selection or element pick is one of the outgoing page.
+            // A pending region selection is one of the outgoing page.
             tab.cancelRegionSelection()
-            tab.cancelElementPicker()
         }
     }
 
     nonisolated func webView(_ webView: WKWebView, didCommit navigation: WKNavigation?) {
         onMain { tab in
-            CosmeticStyleSheets.shared.removeSheets(of: webView)
             // A dialog of the page that left must not cover the new one, which a process swap commits while the old
             // page still waits on it.
             tab.dismissModalDialogs()
@@ -2558,7 +2547,7 @@ extension WKWebViewTab: WKUIDelegate {
             let linkURL = unsafe ContextMenuBuilder.linkURL(from: element)
             contextMenuTarget = unsafe (ContextMenuBuilder.frameInfo(from: element), linkURL)
             unsafe adoptExtensionContextMenuItems?(menu)
-            unsafe contextMenuBuilder.build(menu, linkURL: linkURL, imageURL: ContextMenuBuilder.imageURL(from: element) ?? ContextMenuBuilder.mediaURL(from: element), element: element, offersNewWindow: !(delegate?.prefersSingleWindow ?? false), offersSplitView: delegate?.tabOffersSplitView(self) ?? false, offersLittleWindow: delegate?.tabOffersLittleWindow(self) ?? false, offersHideElement: delegate?.hidesElements ?? false, searchEngineName: delegate?.searchEngineName, imageSearchEngineName: delegate?.imageSearchEngineName)
+            unsafe contextMenuBuilder.build(menu, linkURL: linkURL, imageURL: ContextMenuBuilder.imageURL(from: element) ?? ContextMenuBuilder.mediaURL(from: element), element: element, offersNewWindow: !(delegate?.prefersSingleWindow ?? false), offersSplitView: delegate?.tabOffersSplitView(self) ?? false, offersLittleWindow: delegate?.tabOffersLittleWindow(self) ?? false, searchEngineName: delegate?.searchEngineName, imageSearchEngineName: delegate?.imageSearchEngineName)
             unsafe completionHandler(menu)
         }
     }

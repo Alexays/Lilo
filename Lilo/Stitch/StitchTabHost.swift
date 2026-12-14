@@ -93,8 +93,11 @@ final class StitchTabHost {
         case "httpsOnly", "defaultZoom", "contentBlockerAllowlist": sessions.forEach(applyPolicies)
         default: break
         }
-        // A change of lists reaches the sessions once the refresh it starts has fetched them.
-        if ["contentBlockerAllowlist", "contentBlockerAllowedDomains", "contentBlockerEnabled"].contains(key) { filtersChanged() }
+        // A list turned off leaves at once; one turned on comes once the refresh the change starts has fetched it.
+        if ["contentBlockerAllowedDomains", "contentBlockerEnabled", SettingsStore.hiddenElementsKey].contains(key)
+            || SettingsBridgeHandler.filterListKeys.contains(key) {
+            filtersChanged()
+        }
     }
 
     /// The filter lists, or the blocker's switches, changed: each session blocks with them again.
@@ -151,19 +154,19 @@ final class StitchTabHost {
     }
 
     /// Lilo's filter lists as last fetched, read from their HTTP cache off the main thread, then compiled into the
-    /// session; the user's allowed domains as exceptions. Nothing with the blocker off. A `new` session's pages wait for
-    /// them, so its first request is already filtered.
+    /// session; the elements the user hid as cosmetic rules, the allowed domains as exceptions. Nothing with the blocker
+    /// off. A `new` session's pages wait for them, so its first request is already filtered.
     private func applyFilters(to session: StitchSessionRef, new: Bool = false) {
         guard let settingsStore else { return }
         let enabled = settingsStore.contentBlockerEnabled
         let sources = FilterListService.sources(for: settingsStore.filterListSelection)
         let domains = settingsStore.blockerAllowlist.domains + BlockerAllowlist.botDefenseDomains
-        let read = { @Sendable () -> ([String], String) in
-            guard enabled else { return ([], "") }
-            var lists = FilterListService.cachedListTexts(for: sources)
-            guard !lists.isEmpty else { return ([], "") }
-            lists.append(domains.map { "@@||\($0)^" }.joined(separator: "\n"))
-            return (lists, WKEngineFactory.stableHash8(lists.joined(separator: "\n")))
+        let hidden = settingsStore.hiddenElements.flatMap { host, selectors in selectors.map { host + "##" + $0 } }
+            .filter { !$0.hasPrefix("##") && !$0.contains(where: \.isNewline) }
+        let read = { @Sendable () -> ([String], Int) in
+            guard enabled else { return ([], 0) }
+            let lists = FilterListService.cachedListTexts(for: sources) + [(hidden + domains.map { "@@||\($0)^" }).joined(separator: "\n")]
+            return (lists, lists.hashValue)
         }
         session.filterReads.asked += 1
         let index = session.filterReads.asked

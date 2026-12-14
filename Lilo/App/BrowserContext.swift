@@ -118,7 +118,7 @@ final class BrowserContext {
     /// The windows that reopen and every profile's spaces; set by bootstrap().
     private(set) var appStore: AppStore?
     private(set) var startupSnapshot: StartupSnapshot?
-    /// Keeps the content blocker's rules current from remote filter lists (EasyList). See FilterListService.
+    /// Keeps the content blocker's filter lists current. See FilterListService.
     private(set) var filterListService: FilterListService?
     /// One degraded-database alert per subject (profile id, "settings", "session" or "conversations") per launch.
     private var notifiedDegradedDatabaseSubjects: Set<String> = []
@@ -157,8 +157,6 @@ final class BrowserContext {
             }
             context.extensions.settingsStore = weakSelf?.settingsStore
             engineFactory.prepareExtensionRegistry(context.extensions)
-            let blockerExtension = weakSelf?.blockerExtensionURL
-            Task { await context.extensions.loadBlockerExtension(at: blockerExtension) }
             return context
         }
         weakSelf = self
@@ -404,72 +402,14 @@ final class BrowserContext {
         }
     }
 
-    /// At launch, and when the blocker is turned on in a session that launched with it off (nothing
-    /// was compiled and the list service never started then).
-    func startContentBlocker() async {
-        guard let settingsStore else { return }
-        engineFactory.setHiddenElements(settingsStore.hiddenElements)
-        let enabled = settingsStore.contentBlockerEnabled
-        // With a usable FilterListService cache the bundled list would be compiled only to be
-        // replaced moments later by the cached external rules; the bundled compile is the
-        // no-cache (first-run) fallback.
-        if !enabled {
-            engineFactory.applyBlockerChange(enabled: false)
-        } else if !FilterListService.hasUsableCache {
-            await engineFactory.rebuildBlocker(allowlist: settingsStore.blockerAllowlist)
-        }
-        // Upgrade the small bundled list to the full EasyList in the background (cache, then network).
-        guard enabled, filterListService == nil else { return }
-        let service = FilterListService(
-            engineFactory: engineFactory,
-            allowlistProvider: { [weak self] in self?.settingsStore?.blockerAllowlist ?? BlockerAllowlist() }
-        )
+    /// Keeps the filter lists current while the blocker is on: at launch, or once it is turned on.
+    func startContentBlocker() {
+        guard settingsStore?.contentBlockerEnabled == true, filterListService == nil else { return }
+        let service = FilterListService()
         service.listSelection = { [weak self] in self?.settingsStore?.filterListSelection ?? .init() }
-        service.onBlockerExtensionChanged = { [weak self] in self?.reloadBlockerExtension() }
         service.onListsFetched = { [weak self] in self?.stitchTabs.filtersChanged() }
         filterListService = service
         service.start()
-    }
-
-    /// The blocker was switched on or off in settings.
-    func setContentBlockerEnabled(_ enabled: Bool) {
-        engineFactory.applyBlockerChange(enabled: enabled)
-        // Allowlist edits made while the blocker was off were never compiled.
-        if enabled, let settingsStore {
-            Task { await engineFactory.rebuildBlocker(allowlist: settingsStore.blockerAllowlist) }
-        }
-        reloadBlockerExtension()
-        if enabled, filterListService == nil {
-            Task { await startContentBlocker() }
-        }
-    }
-
-    /// Keeps `selector` hidden on `host`'s pages from their next load, and tells every window's settings.
-    func hideElement(_ selector: String, onHost host: String) {
-        guard let settingsStore else { return }
-        var elements = settingsStore.hiddenElements
-        guard elements[host]?.contains(selector) != true else { return }
-        elements[host, default: []].append(selector)
-        settingsStore.hiddenElements = elements
-        engineFactory.setHiddenElements(settingsStore.hiddenElements)
-        let data: [String: Any] = ["settings": settingsStore.allSettings()]
-        windows.windows.forEach { $0.bridgeRouter.send(event: "settingsLoaded", data: data) }
-    }
-
-    /// The content blocker's built-in extension, while the blocker runs and once written.
-    var blockerExtensionURL: URL? {
-        let url = FilterListService.blockerExtensionURL
-        guard settingsStore?.contentBlockerEnabled == true,
-              FileManager.default.fileExists(atPath: url.appendingPathComponent("manifest.json").path) else { return nil }
-        return url
-    }
-
-    /// Loads the built-in extension into every profile anew, or removes it while the blocker is off.
-    func reloadBlockerExtension() {
-        let url = blockerExtensionURL
-        for context in profileContexts.allContexts {
-            Task { await context.extensions.loadBlockerExtension(at: url) }
-        }
     }
 
     /// The content blocker's state for the settings page.
@@ -480,7 +420,7 @@ final class BrowserContext {
         return state
     }
 
-    /// Fetches and converts the lists now; nothing while the blocker is off.
+    /// Fetches the lists now; nothing while the blocker is off.
     func updateFilterLists() async {
         await filterListService?.refreshNow()
     }

@@ -90,12 +90,8 @@ targets:
           - Info.plist
           - "*.entitlements"
           - Extensions/bridge-src
-          - ContentBlocker/BlockerResources
           - Generated
           - Resources
-      # Copied whole into the content blocker's built-in extension: kept as one folder.
-      - path: Lilo/ContentBlocker/BlockerResources
-        type: folder
       # Build products of make ui-build / bridge-gen; gitignored, so a fresh checkout may lack them.
       - path: Lilo/Generated
         optional: true

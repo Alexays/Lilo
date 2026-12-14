@@ -558,7 +558,7 @@ Still open, with no workaround in Lilo: gaps 1, 14, 35, 36, 71, 74, 80, 84, 108,
 ### 21. Content blocker regexes are a subset, ASCII only
 
 - **Gap:** WebKit compiles each rule into one content blocker regex without alternation, `\w`, `{n}` or an inner `$`, rejects a whole list over one non-ASCII `url-filter` or domain, and cannot turn off one static rule. Chrome takes RE2 and IDN domains.
-- **Lilo:** rewrites a `regexFilter` into that subset where it means the same, and keeps a rule it cannot express inert under its id, the original stored beside it for `get*Rules` ([dnr-rules.ts] `webKitRegex`, `webKitRule`, `toWebKit`). `webKitRule` also maps a redirect to an extension URL onto `extensionPath` and drops modified headers WebKit does not know. Filter lists skip non-ASCII domains and filters ([FilterListConverter.swift] `applyDomainOption`).
+- **Lilo:** rewrites a `regexFilter` into that subset where it means the same, and keeps a rule it cannot express inert under its id, the original stored beside it for `get*Rules` ([dnr-rules.ts] `webKitRegex`, `webKitRule`, `toWebKit`). `webKitRule` also maps a redirect to an extension URL onto `extensionPath` and drops modified headers WebKit does not know.
 - **Check:** `testContentRuleListsRejectAlternationAndNonASCII`. Repro: compile `[{"trigger":{"url-filter":"a|b"},"action":{"type":"block"}}]`, or `"url-filter":"exämple"`. Expected: compiles. Actual: fails.
 
 ### 37. `updateEnabledRulesets` counts rulesets that do not change
@@ -737,7 +737,6 @@ Still open, with no workaround in Lilo: gaps 1, 14, 35, 36, 71, 74, 80, 84, 108,
 [PermissionsBridgeHandler.swift]: ../Lilo/Extensions/GapAPI/PermissionsBridgeHandler.swift
 [WebSocketBridgeHandler.swift]: ../Lilo/Extensions/GapAPI/WebSocketBridgeHandler.swift
 [GapEvents.swift]: ../Lilo/Extensions/GapAPI/GapEvents.swift
-[FilterListConverter.swift]: ../Lilo/ContentBlocker/FilterListConverter.swift
 [EngineFreezer.swift]: ../Lilo/Engine/EngineFreezer.swift
 [WKEngineFactory.swift]: ../Lilo/Engine/WKEngineFactory.swift
 [WKWebViewTab.swift]: ../Lilo/Engine/WKWebViewTab.swift

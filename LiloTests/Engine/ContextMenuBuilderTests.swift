@@ -18,7 +18,6 @@ final class ContextMenuBuilderTests: XCTestCase {
             onOpenInLittleWindow: onOpenInLittleWindow,
             onTogglePiP: {},
             onBookmark: {},
-            onHideElement: {},
             onTranslate: onTranslate,
             onDownload: onDownload,
             onSearchWeb: onSearchWeb,

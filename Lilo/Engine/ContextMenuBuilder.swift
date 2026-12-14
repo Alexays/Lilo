@@ -30,7 +30,6 @@ final class ContextMenuBuilder: NSObject {
     private let onOpenInLittleWindow: (URL) -> Void
     private let onTogglePiP: (() -> Void)?
     private let onBookmark: () -> Void
-    private let onHideElement: () -> Void
     private let onTranslate: (() -> Void)?
     private let onDownload: ((URL) -> Void)?
     private let onSearchWeb: () -> Void
@@ -46,7 +45,6 @@ final class ContextMenuBuilder: NSObject {
         onOpenInLittleWindow: @escaping (URL) -> Void,
         onTogglePiP: (() -> Void)?,
         onBookmark: @escaping () -> Void,
-        onHideElement: @escaping () -> Void,
         onTranslate: (() -> Void)?,
         onDownload: ((URL) -> Void)?,
         onSearchWeb: @escaping () -> Void,
@@ -61,7 +59,6 @@ final class ContextMenuBuilder: NSObject {
         self.onOpenInLittleWindow = onOpenInLittleWindow
         self.onTogglePiP = onTogglePiP
         self.onBookmark = onBookmark
-        self.onHideElement = onHideElement
         self.onTranslate = onTranslate
         self.onDownload = onDownload
         self.onSearchWeb = onSearchWeb
@@ -92,7 +89,7 @@ final class ContextMenuBuilder: NSObject {
     /// `element` is the clicked `_WKContextMenuElementInfo`, whose hit test tells a text field or the selection.
     func build(
         _ menu: NSMenu, linkURL: URL?, imageURL: URL? = nil, element: NSObject? = nil,
-        offersNewWindow: Bool = true, offersSplitView: Bool = false, offersLittleWindow: Bool = false, offersHideElement: Bool = false,
+        offersNewWindow: Bool = true, offersSplitView: Bool = false, offersLittleWindow: Bool = false,
         searchEngineName: String? = nil, imageSearchEngineName: String? = nil, isTextTarget textTarget: Bool = false
     ) {
         let page = page()
@@ -150,18 +147,8 @@ final class ContextMenuBuilder: NSObject {
             }
         }
 
-        // Last in every menu but a text field's: ads are often links and images.
-        func addHideElement() {
-            guard offersHideElement, !isTextTarget, ["http", "https"].contains(page.url?.scheme) else { return }
-            menu.addItem(.separator())
-            menu.addItem(makeMenuItem("Hide Element…", icon: .hideElement, action: #selector(contextMenuHideElement)))
-        }
-
         // As Chrome, the page's own items stay out of a link, media, selection or text field menu: a stray Back loses typed text.
-        guard linkURL == nil, imageURL == nil, !isTextTarget else {
-            addHideElement()
-            return menu.showItemImages()
-        }
+        guard linkURL == nil, imageURL == nil, !isTextTarget else { return menu.showItemImages() }
         menu.addItem(.separator())
         menu.addItem(makeMenuItem("Back", icon: .back, action: #selector(contextMenuBack), isEnabled: page.canGoBack))
         menu.addItem(makeMenuItem("Forward", icon: .forward, action: #selector(contextMenuForward), isEnabled: page.canGoForward))
@@ -178,7 +165,6 @@ final class ContextMenuBuilder: NSObject {
         if onTranslate != nil || onTogglePiP != nil { menu.addItem(.separator()) }
         if onTranslate != nil { menu.addItem(makeMenuItem("Translate Page", icon: .translate, action: #selector(contextMenuTranslate))) }
         if onTogglePiP != nil { menu.addItem(makeMenuItem("Picture in Picture", icon: .pictureInPicture, action: #selector(contextMenuTogglePiP))) }
-        addHideElement()
         // Inspect Element is left to WebKit's own default item.
         menu.showItemImages()
     }
@@ -291,6 +277,5 @@ final class ContextMenuBuilder: NSObject {
 
     @objc private func contextMenuTogglePiP() { onTogglePiP?() }
     @objc private func contextMenuBookmark() { onBookmark() }
-    @objc private func contextMenuHideElement() { onHideElement() }
     @objc private func contextMenuTranslate() { onTranslate?() }
 }

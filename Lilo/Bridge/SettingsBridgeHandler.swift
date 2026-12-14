@@ -189,9 +189,7 @@ final class SettingsBridgeHandler: BridgeHandler {
                 store.set(key, value: value)
                 context?.stitchTabs.settingChanged(key)
                 let engineFactory = context?.engineFactory
-                if key == "contentBlockerEnabled" { context?.setContentBlockerEnabled(value == "true") }
-                if key == "contentBlockerAllowedDomains" { blockerAllowlistChanged(reloadTabId: nil) }
-                if key == SettingsStore.hiddenElementsKey { engineFactory?.setHiddenElements(store.hiddenElements) }
+                if key == "contentBlockerEnabled", value == "true" { context?.startContentBlocker() }
                 if key == "sendGPC" { engineFactory?.setGlobalPrivacyControl(value == "true") }
                 if key == "preventCrossSiteTracking" { engineFactory?.setTrackingPrevention(value == "true") }
                 if key == "httpsOnly" { engineFactory?.setHTTPSOnly(value == "true") }
@@ -533,7 +531,7 @@ final class SettingsBridgeHandler: BridgeHandler {
     }
 
     /// Settings choosing which filter lists the content blocker merges.
-    private static let filterListKeys: Set<String> = [
+    static let filterListKeys: Set<String> = [
         "blockerTrackers", "blockerCookieNotices", "blockerAnnoyances", "blockerBadware", "blockerRegional"
     ]
 
@@ -551,15 +549,10 @@ final class SettingsBridgeHandler: BridgeHandler {
         if let status = context?.contentBlockerStatus { bridgeRouter?.send(event: "contentBlockerStatus", data: status) }
     }
 
-    /// Rebuilds the blocker, then reloads the tab given, if any.
+    /// The sessions stand down for the new list, then the tab given, if any, reloads.
     private func blockerAllowlistChanged(reloadTabId: UUID?) {
-        guard let context, let store = settingsStore else { return }
-        context.stitchTabs.settingChanged("contentBlockerAllowlist")
-        Task {
-            await context.engineFactory.rebuildBlocker(allowlist: store.blockerAllowlist)
-            if let reloadTabId { onReloadTab?(reloadTabId) }
-        }
-        Task { await context.filterListService?.installBlockerExtension() }
+        context?.stitchTabs.settingChanged("contentBlockerAllowlist")
+        if let reloadTabId { onReloadTab?(reloadTabId) }
     }
 
     /// A change reaches every window, or the others keep searching with the old engine, the old language.

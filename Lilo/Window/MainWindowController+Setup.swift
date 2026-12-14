@@ -266,7 +266,7 @@ extension MainWindowController {
         }
         context.applyLifecyclePreset(settingsStore.lifecyclePreset)
         applyTerminalSettings()
-        Task { @MainActor [context] in await context.startContentBlocker() }
+        context.startContentBlocker()
         let permissionDecisionHandler: GeolocationBridge.PermissionDecisionHandler = { [weak context] webView, type, origin, completion in
             if context?.engineFactory.extensionDeclares(type == "location" ? "geolocation" : type, origin: origin, webView: webView) == true {
                 return completion(true)
