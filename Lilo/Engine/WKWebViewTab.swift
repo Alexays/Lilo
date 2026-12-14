@@ -188,10 +188,6 @@ final class WKWebViewTab: NSObject {
     /// Set while an agent drives this tab: true when it took the page dialog, answered at once
     /// instead of opening a sheet on the user's window.
     var agentDialogHandler: ((String) -> Bool)?
-    /// What the next file panel of this tab answers, without showing it: an agent's upload.
-    var pendingAgentUploads: [URL]?
-    /// The viewport an agent set with resize_window: it stays through every move of the view.
-    var agentViewport: NSSize?
     /// The responsive-design preview of this tab. It owns the view's frame, the page's zoom and its pixel ratio
     /// while it is on; it moves with the tab between windows.
     var responsiveMode: ResponsiveMode? {
@@ -210,8 +206,7 @@ final class WKWebViewTab: NSObject {
     /// The zoom at which the shown preview keeps its CSS viewport, set by the last fit.
     private var responsiveZoom: Double?
 
-    /// Fills `bounds`, or keeps the agent's viewport: centered on an axis it is smaller on, like a device
-    /// preview, else from the top left. A responsive preview fits itself in `bounds` and refits when they change.
+    /// Fills `bounds`; a responsive preview fits itself in `bounds` and refits when they change.
     func fitView(in bounds: NSRect) {
         if let mode = responsiveMode {
             let (frame, zoom) = mode.layout(in: bounds)
@@ -229,23 +224,9 @@ final class WKWebViewTab: NSObject {
             applyPageZoom()
             return
         }
-        guard let size = agentViewport else {
-            view.frame = bounds
-            view.autoresizingMask = [.width, .height]
-            view.layer?.cornerRadius = 0
-            return
-        }
-        // Centered in the stage, the page sits away from the window frame's corner bites: it rounds its own.
-        view.wantsLayer = true
-        view.layer?.cornerRadius = WindowFrameView.contentCornerRadius
-        view.layer?.masksToBounds = true
-        let narrower = size.width < bounds.width, shorter = size.height < bounds.height
-        var mask: NSView.AutoresizingMask = narrower ? [.minXMargin, .maxXMargin] : .maxXMargin
-        mask.formUnion(shorter ? [.minYMargin, .maxYMargin] : .minYMargin)
-        view.autoresizingMask = mask
-        let x = narrower ? (bounds.midX - size.width / 2).rounded() : bounds.minX
-        let y = shorter ? (bounds.midY - size.height / 2).rounded() : bounds.maxY - size.height
-        view.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
+        view.frame = bounds
+        view.autoresizingMask = [.width, .height]
+        view.layer?.cornerRadius = 0
     }
 
     /// The page's pixel ratio; 0 gives it the screen's. A private WebKit API: without it the page keeps the screen's.
@@ -2622,13 +2603,8 @@ extension WKWebViewTab: WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping @MainActor ([URL]?) -> Void
     ) {
-        onMain { tab in
-            if let uploads = tab.pendingAgentUploads {
-                tab.pendingAgentUploads = nil
-                completionHandler(uploads)
-            } else {
-                JSDialogPresenter.runOpenPanel(in: webView, parameters: parameters, completion: completionHandler)
-            }
+        onMain { _ in
+            JSDialogPresenter.runOpenPanel(in: webView, parameters: parameters, completion: completionHandler)
         }
     }
 }

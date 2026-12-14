@@ -258,7 +258,7 @@ extension MainWindowController {
         guard let engine = responsiveTarget else { return }
         engine.responsiveMode = mode
         engine.fitView(in: contentContainerView.bounds)
-        (contentContainerView as? ContentContainerView)?.updateStage(under: engine.view, fixedSize: engine.responsiveMode != nil || engine.agentViewport != nil)
+        (contentContainerView as? ContentContainerView)?.updateStage(under: engine.view, fixedSize: engine.responsiveMode != nil)
         sendResponsiveMode()
     }
 

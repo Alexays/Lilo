@@ -881,7 +881,7 @@ extension MainWindowController {
         if !isSplitPane, contentContainerView.subviews.last !== nextView {
             contentContainerView.addSubview(nextView, positioned: .above, relativeTo: nil)
         }
-        (contentContainerView as? ContentContainerView)?.updateStage(under: nextView, fixedSize: !isSplitPane && (engine.agentViewport != nil || engine.responsiveMode != nil))
+        (contentContainerView as? ContentContainerView)?.updateStage(under: nextView, fixedSize: !isSplitPane && engine.responsiveMode != nil)
 
         processOutgoingContentViews(outgoingViews)
         nextView.isHidden = false
