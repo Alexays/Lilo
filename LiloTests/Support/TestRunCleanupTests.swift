@@ -1,8 +1,17 @@
 import AppKit
 import Foundation
 import XCTest
+@testable import Lilo
 
 final class TestRunCleanupTests: XCTestCase {
+    @MainActor
+    func testARefusedActionAndAKeyNoResponderTakesStaySilent() {
+        let before = TestRunCleanup.beeps.withLock { $0 }
+        MainWindowController().showChanges(nil)
+        NSResponder().noResponder(for: #selector(NSResponder.keyDown(with:)))
+        XCTAssertGreaterThanOrEqual(TestRunCleanup.beeps.withLock { $0 }, before + 2)
+    }
+
     @MainActor
     func testAWindowATestShowsStaysOutOfSightAndMissionControl() async {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)

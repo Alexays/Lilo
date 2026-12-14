@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import MachO
+import os
 import WebKit
 import XCTest
 @testable import Lilo
@@ -26,6 +28,7 @@ final class TestRunCleanup: NSObject, XCTestObservation {
         self.init(webKitRoot: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/WebKit/\(host)"),
                   keepsExisting: !host.hasSuffix(".tests"))
         XCTestObservationCenter.shared.addTestObserver(self)
+        Self.keepBeepsSilent()
         // The windows tests open stay out of sight, the pointer, Mission Control and the window cycle: parallel hosts open
         // hundreds of them. They still lay out, draw and take the events tests send. A release media capture is the
         // exception: it needs its window on screen.
@@ -108,6 +111,37 @@ final class TestRunCleanup: NSObject, XCTestObservation {
             return false
         }
         method_setImplementation(popUp, imp_implementationWithBlock(untracked))
+    }
+
+    /// The beeps a refused action or a key no responder takes would have played: the test host counts them, silent.
+    static let beeps = OSAllocatedUnfairLock(initialState: 0)
+
+    /// AppKit beeps in `noResponder(for:)` and in `NSSound.beep()`, which the app calls through its images' GOT: both
+    /// go to the counter. Beeps of AppKit's own controls still sound, as no test reaches one.
+    private static func keepBeepsSilent() {
+        if let noResponder = class_getInstanceMethod(NSResponder.self, #selector(NSResponder.noResponder(for:))) {
+            let silent: @convention(block) (NSResponder, Selector) -> Void = { _, eventSelector in
+                if eventSelector == #selector(NSResponder.keyDown(with:)) { beeps.withLock { $0 += 1 } }
+            }
+            method_setImplementation(noResponder, imp_implementationWithBlock(silent))
+        }
+        guard let beep = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "$sSo7NSSoundC6AppKitE4beepyyFZ") else { return }
+        let silent: @convention(c) () -> Void = { TestRunCleanup.beeps.withLock { $0 += 1 } }
+        let page = Int(getpagesize())
+        for index in 0..<_dyld_image_count() {
+            // System images are in the shared cache (MH_DYLIB_IN_CACHE) and bind AppKit directly.
+            guard let header = _dyld_get_image_header(index), header.pointee.flags & 0x8000_0000 == 0 else { continue }
+            var size: UInt = 0
+            guard let got = getsectiondata(UnsafeRawPointer(header).assumingMemoryBound(to: mach_header_64.self), "__DATA_CONST", "__got", &size)
+            else { continue }
+            let slots = UnsafeMutableRawPointer(got).bindMemory(to: UnsafeMutableRawPointer?.self, capacity: Int(size) / 8)
+            for slot in 0..<Int(size) / 8 where slots[slot] == beep {
+                let start = UnsafeMutableRawPointer(bitPattern: Int(bitPattern: slots + slot) & ~(page - 1))
+                mprotect(start, page, PROT_READ | PROT_WRITE)
+                slots[slot] = unsafeBitCast(silent, to: UnsafeMutableRawPointer.self)
+                mprotect(start, page, PROT_READ)
+            }
+        }
     }
 
     /// Sends SIGKILL to every process `shouldEnd` picks from its pid, its responsible process's pid and its executable path.
