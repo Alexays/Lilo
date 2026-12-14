@@ -151,6 +151,7 @@ extension MainWindowController {
     }
 
     @objc func savePageAs(_ sender: Any?) {
+        if let view = focusedStitchView { return saveStitchPageAsPDF(view) }
         guard let window, let webView = focusedEngineTab?.wkWebView, let pageURL = webView.url else { return }
         let page = WebViewPrivateAccessors(webView)
         // A PDF, an image or any other document WebKit shows as is saves as the bytes it loaded, under its own name.
@@ -762,7 +763,7 @@ extension MainWindowController: NSUserInterfaceValidations {
             return tabManager.activeEngineTab?.wkWebView.url != nil
         }
         if action == #selector(shareCurrentPage(_:)) || action == #selector(showQRCode(_:)) { return shareableURL() != nil }
-        if action == #selector(savePageAs(_:)) { return focusedEngineTab?.wkWebView.url != nil }
+        if action == #selector(savePageAs(_:)) { return focusedEngineTab?.wkWebView.url != nil || stitchView?.url != nil }
         if action == #selector(translatePage(_:)) { return focusedEngineTab?.wkWebView.url != nil }
         if action == #selector(newSplitView(_:)) {
             return tabManager.activeTab != nil && (tabManager.activeSplit?.layout.paneIds.count ?? 0) < SplitLayout.maxPanes

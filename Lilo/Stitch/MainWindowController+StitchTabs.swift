@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import ScreenCaptureKit
 import ScreenTime
 import Stitch
@@ -66,19 +67,42 @@ extension MainWindowController {
         view.onPrint = { [weak self] view in if self?.tabManager.tab(for: view.id) != nil { self?.printStitchPage(view) } }
     }
 
-    /// The page's viewport as the engine draws it, in the print panel a WebKit tab's `print()` shows, its tab shown.
+    /// The page as the engine prints it to a PDF on the paper of the print settings, in the print panel, its tab shown.
     func printStitchPage(_ view: StitchTabView) {
         Task { [weak self, weak view] in
-            guard let self, let window, let view, let image = await view.snapshot(scale: window.backingScaleFactor),
-                  let printInfo = NSPrintInfo.shared.copy() as? NSPrintInfo, window.attachedSheet == nil else { return }
+            guard let self, let view, let printInfo = NSPrintInfo.shared.copy() as? NSPrintInfo,
+                  let pdf = await view.printPDF(on: printInfo).flatMap(PDFDocument.init(data:)), let window, window.attachedSheet == nil
+            else { return }
             if tabManager.activeTab?.id != view.id { switchToRecentTab(view.id) }
-            printInfo.isHorizontallyCentered = false; printInfo.isVerticallyCentered = false
-            printInfo.horizontalPagination = .fit
-            let page = NSImageView(image: NSImage(cgImage: image, size: view.bounds.size))
-            page.frame.size = view.bounds.size
-            let op = NSPrintOperation(view: page, printInfo: printInfo)
+            // The PDF's pages carry the margins and the scale already.
+            (printInfo.topMargin, printInfo.rightMargin, printInfo.bottomMargin, printInfo.leftMargin) = (0, 0, 0, 0)
+            printInfo.scalingFactor = 1
+            guard let op = pdf.printOperation(for: printInfo, scalingMode: .pageScaleDownToFit, autoRotate: false) else { return }
+            op.jobTitle = view.title
             op.showsPrintPanel = true; op.showsProgressPanel = true
             unsafe op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        }
+    }
+
+    /// The page as the engine prints it to a PDF on the paper of the print settings, saved where the user picks.
+    func saveStitchPageAsPDF(_ view: StitchTabView) {
+        guard let window else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        let title = view.title.isEmpty ? view.url?.host() ?? "Page" : view.title
+        panel.nameFieldStringValue = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        panel.beginSheetModal(for: window) { [weak view] response in
+            guard response == .OK, let destination = panel.url, let view else { return }
+            let source = view.url?.absoluteString
+            Task { @MainActor in
+                do {
+                    guard let pdf = await view.printPDF(on: NSPrintInfo.shared) else { throw CocoaError(.fileWriteUnknown) }
+                    try pdf.write(to: destination, options: .atomic)
+                    if let source { DownloadQuarantine.stamp(path: destination.path, source: source) }
+                } catch {
+                    NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+                }
+            }
         }
     }
 

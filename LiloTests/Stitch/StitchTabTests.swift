@@ -1,5 +1,6 @@
 import AppKit
 import IOSurface
+import PDFKit
 import Stitch
 import os
 import WebKit
@@ -97,6 +98,8 @@ final class StitchTabTests: XCTestCase {
                 "<title>Closes</title><script>close()</script>"
             } else if path == "/print" {
                 "<title>Print</title><script>print()</script>"
+            } else if path == "/two-pages" {
+                "<title>Two pages</title><style>p + p { break-before: page }</style><p>One<p>Two"
             } else if path == "/extension" {
                 "<title>Plain</title><img src='/tracker.png'>"
             } else if path == "/ads" {
@@ -709,6 +712,24 @@ final class StitchTabTests: XCTestCase {
         view.onPrint = { printed.append($0.id) }
         let asked = await pollUntil { printed == [tab.id] }
         XCTAssertTrue(asked, "print() asks for the print panel once: \(printed)")
+    }
+
+    func testAStitchTabPrintsItsPageToAPDFOfItsPages() async throws {
+        let window = try makeWindow()
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/two-pages")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let loaded = await pollUntil { view.title == "Two pages" && !view.isLoading }
+        XCTAssertTrue(loaded)
+        let info = NSPrintInfo()
+        info.paperSize = NSSize(width: 612, height: 792)
+        let printed = await view.printPDF(on: info)
+        let data = try XCTUnwrap(printed, "the engine prints the page")
+        let pdf = try XCTUnwrap(PDFDocument(data: data))
+        XCTAssertEqual(pdf.pageCount, 2, "the page break gives two pages")
+        let paper = try XCTUnwrap(pdf.page(at: 0)?.bounds(for: .mediaBox).size)
+        XCTAssertEqual(paper.width, info.paperSize.width, accuracy: 0.01, "on the paper asked")
+        XCTAssertEqual(paper.height, info.paperSize.height, accuracy: 0.01, "on the paper asked")
+        XCTAssertEqual(pdf.page(at: 1)?.string?.trimmingCharacters(in: .whitespacesAndNewlines), "Two", "text stays text")
     }
 
     func testTheFindBarCountsAndStepsThroughAStitchTabsMatches() async throws {

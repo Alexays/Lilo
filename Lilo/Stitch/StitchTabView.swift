@@ -102,8 +102,10 @@ final class StitchTabView: NSView {
     var visit: (url: URL, title: String, changesLeft: Int, renamableUntil: ContinuousClock.Instant?)?
     /// The snapshots asked, by tag, answered by the page's STITCH_EVENT_SNAPSHOT.
     private var snapshots: [UInt64: CheckedContinuation<CGImage?, Never>] = [:]
+    /// The PDFs asked, by tag, answered by the page's STITCH_EVENT_DONE.
+    private var prints: [UInt64: CheckedContinuation<Data?, Never>] = [:]
     private var awaitingFrame: [@MainActor () -> Void] = []
-    private var nextSnapshot: UInt64 = 1
+    private var nextTag: UInt64 = 1
     /// The site of the page that showed the last dialog, and the one whose further dialogs the user stopped.
     var lastDialogOrigin: String?
     var suppressedDialogOrigin: String?
@@ -576,6 +578,11 @@ final class StitchTabView: NSView {
                     return CIContext().createCGImage(image, from: image.extent)
                 }
                 waiter.resume(returning: image ?? nil)
+            case UInt32(STITCH_EVENT_DONE):
+                guard let waiter = unsafe prints.removeValue(forKey: event.id) else { continue }
+                // The PDF is borrowed for the update: its bytes are copied now.
+                let failed = unsafe event.error.domain != UInt32(STITCH_ERROR_DOMAIN_NONE)
+                waiter.resume(returning: failed ? nil : unsafe event.data.text.map { unsafe Data(bytes: $0, count: event.data.length) })
             // Unanswered, a request gets Chrome's default.
             default: break
             }
@@ -623,8 +630,8 @@ final class StitchTabView: NSView {
     /// page or a frame.
     func snapshot(scale: CGFloat) async -> CGImage? {
         guard let page else { return nil }
-        let tag = nextSnapshot
-        nextSnapshot += 1
+        let tag = nextTag
+        nextTag += 1
         // Hidden, a page draws no frame: an unshown one is visible and attached nowhere until its snapshots land.
         let unshown = embedder == nil && !isShown
         if unshown {
@@ -644,11 +651,36 @@ final class StitchTabView: NSView {
         }
     }
 
+    /// The page printed by the engine under the `print` media to a PDF on the paper and margins of `info`, at its scale; nil
+    /// without a page or when the page could not print (left, ended or not loaded).
+    func printPDF(on info: NSPrintInfo) async -> Data? {
+        guard let page else { return nil }
+        let tag = nextTag
+        nextTag += 1
+        // CSS pixels are 96 per inch, points 72.
+        let css = { (points: CGFloat) in Float(points * 4 / 3) }
+        let options = StitchPrintOptions(
+            paper_width: css(info.paperSize.width), paper_height: css(info.paperSize.height), margin_top: css(info.topMargin),
+            margin_right: css(info.rightMargin), margin_bottom: css(info.bottomMargin), margin_left: css(info.leftMargin),
+            scale: Float(min(max(info.scalingFactor, 0.1), 10))
+        )
+        return await withCheckedContinuation { continuation in
+            do {
+                try page.printPDF(options, tag: tag)
+                prints[tag] = continuation
+            } catch {
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+
     /// The closed session stays: the agent's next one on the new page takes over what it set.
     private func endAgentSession() {
         agentSession?.close()
         for waiter in snapshots.values { waiter.resume(returning: nil) }
         snapshots = [:]
+        for waiter in prints.values { waiter.resume(returning: nil) }
+        prints = [:]
     }
 
     /// The page's DevTools window, opened on first call.
