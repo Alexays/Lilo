@@ -565,8 +565,8 @@ struct ClosedEntry {
         _ = try? handle("permissions.clear")
     }
 
-    /// Posts the loading, history and error of tab `id`'s page to the chrome, as lilo-core reads them from the engine; a
-    /// tab without a page shows lost at `lost`, loaded when nil.
+    /// Posts the loading, history and error of tab `id`'s page to the chrome, as lilo-core reads them from the engine;
+    /// `lost` is the URL no page could be made for, which the tab shows lost while it has none.
     func pageChanged(_ id: UUID, lost: URL? = nil) {
         var lost = lost?.absoluteString ?? ""
         unsafe withUnsafeBytes(of: id.uuid) { tab in

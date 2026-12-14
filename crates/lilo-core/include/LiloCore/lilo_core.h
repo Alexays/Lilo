@@ -87,12 +87,21 @@ void lilo_app_handle(const LiloApp *app, const uint8_t *message, size_t length, 
  * JSON message, from any thread, and sets *reply as lilo_core_handle does. Needs no open store. */
 void lilo_import(const uint8_t *message, size_t length, LiloBytes *reply);
 
-/* Makes the Stitch view `view` the page of the tab whose UUID is the 16 bytes at `tab`, in place of `replaced`; 0 unlinks
- * `replaced` unless another view took its place. lilo-core reads the loading, history and error the chrome shows from
- * it. On the Stitch thread. */
+/* Makes the Stitch view `view` the page of the tab whose UUID is the 16 bytes at `tab`, in place of `replaced`; 0 forgets
+ * the tab's page, ask and loss unless another view took `replaced`'s place. lilo-core reads the loading, history and
+ * error the chrome shows from it. On the Stitch thread, as every lilo_tab_ call. */
 void lilo_tab_page_attach(const uint8_t *tab, uint64_t view, uint64_t replaced);
-/* Posts the loading, history and error of the tab's page to the chrome, read from the engine; a tab without a page shows
- * lost at the UTF-8 URL `lost`, loaded when empty. On the Stitch thread. */
+/* Lilo asks the tab to load the UTF-8 URL `url`: it shows loading from now until its page's engine answers.
+ * Navigates the tab's page, false when it has none or the engine refused; an empty `url` only marks the ask, for a page
+ * being made to load it. */
+bool lilo_tab_load(const uint8_t *tab, const uint8_t *url, size_t url_len);
+/* The tab's page delivered an update of `changed`, STITCH_CHANGED_ bits: the first that tells its URL, loading, history or
+ * error answers Lilo's ask, whether the load started, failed, stayed in the document or was refused. */
+void lilo_tab_page_updated(const uint8_t *tab, uint32_t changed);
+/* Whether the tab shows loading: a load Lilo asked the engine has not taken up yet, or its page's. */
+bool lilo_tab_page_loading(const uint8_t *tab);
+/* Posts the loading, history and error of the tab's page to the chrome, read from the engine; `lost` is the UTF-8 URL
+ * no page could be made for, which the tab shows lost while it has none, empty for none. */
 void lilo_tab_page_changed(const LiloCore *core, const uint8_t *tab, const uint8_t *lost, size_t lost_len);
 /* Makes the Stitch page `page` the chrome of lilo-core's window `window`, 0 to unlink it: lilo-core posts the window's
  * sidebar events there, numbered. On the Stitch thread, as every lilo_chrome_ call. */

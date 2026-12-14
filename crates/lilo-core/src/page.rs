@@ -8,29 +8,177 @@ use std::mem::MaybeUninit;
 
 use lilo_store::tabs::Id;
 use stitch_embed::{
-    STITCH_ERROR_DOMAIN_NONE, STITCH_ERROR_DOMAIN_PROCESS, StitchPageState, StitchStatus,
-    StitchText, StitchView, stitch_view_page_state,
+    STITCH_CHANGED_ERROR, STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING, STITCH_CHANGED_URL,
+    STITCH_ERROR_DOMAIN_NONE, STITCH_ERROR_DOMAIN_PROCESS, STITCH_NAVIGATE_KIND_LOAD,
+    StitchNavigate, StitchPageState, StitchStatus, StitchText, StitchView, stitch_view_navigate,
+    stitch_view_page_state,
 };
 use stitch_sdk::json;
 
-thread_local! {
-    static PAGES: RefCell<HashMap<Id, u64>> = RefCell::default();
+/// What lilo-core holds of a tab's page beside the engine's state.
+#[derive(Default)]
+struct Entry {
+    /// The Stitch view, 0 while the tab waits for one.
+    view: u64,
+    /// Lilo asked the page to load and the engine has not answered yet: the tab shows loading.
+    asked: bool,
+    /// The URL no page could be made for, which the tab shows lost while it has no view.
+    lost: String,
 }
 
-/// Makes the Stitch view `view` the page of tab `tab`, the 16 bytes of its UUID, in place of `replaced`; 0 unlinks
-/// `replaced`, unless another view took its place.
+thread_local! {
+    static PAGES: RefCell<HashMap<Id, Entry>> = RefCell::default();
+}
+
+const fn id(tab: *const u8) -> Id {
+    // SAFETY: every caller's contract: `tab` names 16 readable bytes.
+    Id::from_be_bytes(unsafe { tab.cast::<[u8; 16]>().read_unaligned() })
+}
+
+fn state(view: u64) -> Option<StitchPageState> {
+    let mut state = MaybeUninit::<StitchPageState>::uninit();
+    // SAFETY: `state` is writable.
+    let status = unsafe { stitch_view_page_state(StitchView { raw: view }, state.as_mut_ptr()) };
+    // SAFETY: an ok status wrote it.
+    (status == StitchStatus::Ok).then(|| unsafe { state.assume_init() })
+}
+
+/// Makes the Stitch view `view` the page of tab `tab`, the 16 bytes of its UUID, in place of `replaced`; 0 forgets the
+/// tab's page, ask and loss, unless another view took `replaced`'s place.
 ///
 /// # Safety
 /// `tab` names 16 readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_tab_page_attach(tab: *const u8, view: u64, replaced: u64) {
-    // SAFETY: the caller's contract.
-    let tab = Id::from_be_bytes(unsafe { tab.cast::<[u8; 16]>().read_unaligned() });
+    let tab = id(tab);
     PAGES.with_borrow_mut(|pages| match view {
-        0 if pages.get(&tab) == Some(&replaced) => drop(pages.remove(&tab)),
+        0 if pages.get(&tab).is_some_and(|entry| entry.view == replaced) => {
+            drop(pages.remove(&tab));
+        }
         0 => {}
-        _ => drop(pages.insert(tab, view)),
+        _ => pages.entry(tab).or_default().view = view,
     });
+}
+
+/// Lilo asks tab `tab` to load the UTF-8 URL `url`: the tab shows loading from now until its page's engine answers
+/// (lilo_tab_page_updated). Navigates the tab's page, false when it has none or the engine refused; an empty `url` only
+/// marks the ask, for a page being made to load it.
+///
+/// # Safety
+/// `tab` names 16 readable bytes and `url` `url_len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_tab_load(tab: *const u8, url: *const u8, url_len: usize) -> bool {
+    let tab = id(tab);
+    let view = PAGES.with_borrow_mut(|pages| {
+        let entry = pages.entry(tab).or_default();
+        entry.lost.clear();
+        entry.asked = true;
+        entry.view
+    });
+    if view == 0 || url_len == 0 {
+        return false;
+    }
+    let navigate = StitchNavigate {
+        kind: STITCH_NAVIGATE_KIND_LOAD,
+        url: StitchText {
+            text: url,
+            length: url_len,
+        },
+        delta: 0,
+        replace: false,
+    };
+    // SAFETY: `navigate` is readable and its URL is the caller's.
+    unsafe {
+        stitch_view_navigate(StitchView { raw: view }, &raw const navigate) == StitchStatus::Ok
+    }
+}
+
+/// Tab `tab`'s page delivered an update of `changed`, `STITCH_CHANGED_*` bits: the first that tells its URL, loading,
+/// history or error answers Lilo's ask, whether the load started, failed, stayed in the document or was refused.
+///
+/// # Safety
+/// `tab` names 16 readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_tab_page_updated(tab: *const u8, changed: u32) {
+    if changed
+        & (STITCH_CHANGED_URL
+            | STITCH_CHANGED_LOADING
+            | STITCH_CHANGED_HISTORY
+            | STITCH_CHANGED_ERROR)
+        == 0
+    {
+        return;
+    }
+    let tab = id(tab);
+    PAGES.with_borrow_mut(|pages| {
+        if let Some(entry) = pages.get_mut(&tab) {
+            entry.asked = false;
+        }
+    });
+}
+
+/// Whether tab `tab` shows loading: Lilo asked it a load the engine has not taken up yet, or its page loads.
+///
+/// # Safety
+/// `tab` names 16 readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_tab_page_loading(tab: *const u8) -> bool {
+    let mut loading = false;
+    with_page(id(tab), |page| loading = page.loading);
+    loading
+}
+
+/// Keeps `lost`, the URL no page could be made for tab `tab`, empty for none.
+pub fn lose(tab: Id, lost: &str) {
+    PAGES.with_borrow_mut(|pages| match pages.get_mut(&tab) {
+        Some(entry) => lost.clone_into(&mut entry.lost),
+        None if lost.is_empty() => {}
+        None => drop(pages.insert(
+            tab,
+            Entry {
+                lost: lost.to_owned(),
+                ..Entry::default()
+            },
+        )),
+    });
+}
+
+/// Runs `read` on what the chrome shows of `tab`'s page, when lilo-core holds anything of it: the engine's state
+/// for its view, else its loss or the ask waiting for one. An ask the engine took up is forgotten here.
+fn with_page(tab: Id, read: impl FnOnce(&Page<'_>)) -> bool {
+    PAGES.with_borrow_mut(|pages| {
+        let Some(entry) = pages.get_mut(&tab) else {
+            return false;
+        };
+        let Some(state) = state(entry.view) else {
+            let page = match (entry.lost.is_empty(), entry.asked) {
+                (true, true) => Page {
+                    loading: true,
+                    progress: 0.0,
+                    ..NONE
+                },
+                (false, _) => Page {
+                    url: &entry.lost,
+                    error_domain: STITCH_ERROR_DOMAIN_PROCESS,
+                    ..NONE
+                },
+                (true, false) => NONE,
+            };
+            read(&page);
+            return true;
+        };
+        read(&Page {
+            url: text(state.url),
+            loading: state.loading || entry.asked,
+            progress: if state.loading { state.progress } else { 0.0 },
+            back: state.history_index > 0,
+            forward: usize::try_from(state.history_index)
+                .is_ok_and(|index| index + 1 < state.history_count),
+            error_domain: state.error.domain,
+            error: text(state.error.message),
+        });
+        true
+    })
 }
 
 /// What the chrome shows of a page's state.
@@ -66,34 +214,9 @@ fn text(text: StitchText) -> &'static str {
         .unwrap_or_default()
 }
 
-/// Appends the runtime fields of `tab`'s page, `,"isLoading":...`, when it has one the engine still has.
+/// Appends the runtime fields of `tab`'s page, `,"isLoading":...`, when lilo-core holds anything of it.
 pub fn write_runtime(out: &mut Vec<u8>, tab: Id) -> bool {
-    let Some(view) = PAGES.with_borrow(|pages| pages.get(&tab).copied()) else {
-        return false;
-    };
-    let mut state = MaybeUninit::<StitchPageState>::uninit();
-    // SAFETY: `state` is writable.
-    if unsafe { stitch_view_page_state(StitchView { raw: view }, state.as_mut_ptr()) }
-        != StitchStatus::Ok
-    {
-        return false;
-    }
-    // SAFETY: an ok status wrote it.
-    let state = unsafe { state.assume_init() };
-    runtime(
-        out,
-        &Page {
-            url: text(state.url),
-            loading: state.loading,
-            progress: state.progress,
-            back: state.history_index > 0,
-            forward: usize::try_from(state.history_index)
-                .is_ok_and(|index| index + 1 < state.history_count),
-            error_domain: state.error.domain,
-            error: text(state.error.message),
-        },
-    );
-    true
+    with_page(tab, |page| runtime(out, page))
 }
 
 /// The URL error code the error page reads for a net error name, as WebKit's: Chrome's name otherwise.
@@ -224,6 +347,57 @@ mod tests {
             ..LOADED
         });
         assert!(again.contains(r#""hasNavigationError":false"#), "{again}");
+    }
+
+    #[test]
+    fn an_ask_loads_until_a_page_takes_it_and_a_page_never_made_shows_lost() {
+        let tab = 7_u128.to_be_bytes();
+        let url = "https://example.com/";
+        // SAFETY: `tab` and `url` are readable for their lengths.
+        let load = || unsafe { lilo_tab_load(tab.as_ptr(), url.as_ptr(), url.len()) };
+        // SAFETY: `tab` is readable.
+        let forget = || unsafe { lilo_tab_page_attach(tab.as_ptr(), 0, 0) };
+        let written = || {
+            let mut out = Vec::new();
+            write_runtime(&mut out, 7).then(|| String::from_utf8(out).expect("utf-8"))
+        };
+        assert!(!load(), "no page to navigate yet");
+        // SAFETY: `tab` is readable.
+        let loading = unsafe { lilo_tab_page_loading(tab.as_ptr()) };
+        assert!(loading, "the tab loads from the ask");
+        assert!(
+            written().is_some_and(|fields| fields.contains(r#""isLoading":true,"progress":0,"#))
+        );
+        // The page could not be made: the ask goes with it, and the tab shows lost.
+        forget();
+        assert_eq!(written(), None);
+        lose(7, url);
+        let lost = written().expect("a lost page");
+        assert!(
+            lost.contains(r#""isLoading":false,"progress":1,"canGoBack":false,"canGoForward":false,"hasNavigationError":true,"navigationErrorCode":-2000"#)
+                && lost.contains(r#""navigationErrorURL":"https://example.com/""#),
+            "{lost}"
+        );
+        load();
+        assert!(
+            written().is_some_and(|fields| fields.contains(r#""isLoading":true"#)
+                && fields.contains(r#""hasNavigationError":false"#)),
+            "asked again, it loads"
+        );
+        // SAFETY: `tab` is readable.
+        let updated = |changed| unsafe { lilo_tab_page_updated(tab.as_ptr(), changed) };
+        updated(stitch_embed::STITCH_CHANGED_TITLE);
+        assert!(
+            written().is_some_and(|fields| fields.contains(r#""isLoading":true"#)),
+            "a title does not answer the ask"
+        );
+        updated(STITCH_CHANGED_URL);
+        assert!(
+            written().is_some_and(|fields| fields.contains(r#""isLoading":false"#)),
+            "a load within the document does"
+        );
+        forget();
+        assert_eq!(written(), None);
     }
 
     #[test]

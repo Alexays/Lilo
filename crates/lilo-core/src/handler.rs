@@ -351,8 +351,8 @@ impl Core {
         }
     }
 
-    /// Posts the loading, history and error of `tab`'s page, read from the engine, to every window's chrome: a tab
-    /// without one shows loaded, or lost at `lost` when not empty. A chrome that does not hold the tab drops it.
+    /// Posts the loading, history and error of `tab`'s page, read from the engine, to every window's chrome, `lost`
+    /// the URL no page could be made for, empty for none. A chrome that does not hold the tab drops it.
     pub fn page_changed(&self, tab: lilo_store::tabs::Id, lost: &str) {
         let (space, windows): (_, Vec<u64>) = {
             let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
@@ -361,6 +361,7 @@ impl Core {
             };
             (space, store.shown().map(|(window, _)| window).collect())
         };
+        crate::page::lose(tab, lost);
         let mut patch = b"{\"event\":\"browserStatePatch\",\"changedSpaceId\":".to_vec();
         tabs::write_id(&mut patch, space);
         patch.extend_from_slice(b",\"operations\":[{\"kind\":\"tabUpdated\",\"spaceId\":");
@@ -368,16 +369,7 @@ impl Core {
         patch.extend_from_slice(b",\"tab\":{\"id\":");
         tabs::write_id(&mut patch, tab);
         if !crate::page::write_runtime(&mut patch, tab) {
-            let lost = crate::page::Page {
-                url: lost,
-                error_domain: if lost.is_empty() {
-                    stitch_embed::STITCH_ERROR_DOMAIN_NONE
-                } else {
-                    stitch_embed::STITCH_ERROR_DOMAIN_PROCESS
-                },
-                ..crate::page::NONE
-            };
-            crate::page::runtime(&mut patch, &lost);
+            crate::page::runtime(&mut patch, &crate::page::NONE);
         }
         patch.extend_from_slice(b"}}]}");
         for window in windows {

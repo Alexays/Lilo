@@ -1,4 +1,5 @@
 import AppKit
+import LiloCore
 import OSLog
 import Stitch
 
@@ -61,7 +62,8 @@ final class StitchTabHost {
 
     /// `view` becomes the page of the tab of its id, in place of the one it had.
     func adopt(_ view: StitchTabView) {
-        if views[view.id] !== view { forget(view.id) }
+        // Not `forget`: what lilo-core holds of the tab is the new view's now, its ask included.
+        if let old = views[view.id], old !== view { close(old) }
         views[view.id] = view
     }
 
@@ -87,7 +89,13 @@ final class StitchTabHost {
     }
 
     func forget(_ id: UUID) {
+        // A tab that never got a page leaves nothing in lilo-core either; a page's own goes as its view closes.
+        withUnsafeBytes(of: id.uuid) { unsafe lilo_tab_page_attach($0.baseAddress?.assumingMemoryBound(to: UInt8.self), 0, 0) }
         guard let view = views.removeValue(forKey: id) else { return }
+        close(view)
+    }
+
+    private func close(_ view: StitchTabView) {
         if let chrome = view.embedder { view.unembed(from: chrome, as: "page") }
         view.removeFromSuperview()
         view.close()

@@ -186,7 +186,11 @@ final class TabManager {
         guard url?.scheme?.lowercased() != "chrome-extension" else { return nil }
         guard let view = stitchTabs.ensureView(
             for: id, dataStore: dataStore ?? engineFactory.defaultDataStore(), extensions: extensionRegistry, url: url
-        ) else { return nil }
+        ) else {
+            // No WebKit page stands in for a web page: the tab shows the error page.
+            if let url, let spaceId = tab.spaceId { browserStateStore?.core(spaceId)?.pageChanged(id, lost: url) }
+            return nil
+        }
         if let pageContainer { view.frame = pageContainer.bounds }
         bindStitchView?(view)
         if let url { view.load(url, history: requestedURL == nil ? history : nil) }

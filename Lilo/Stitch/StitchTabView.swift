@@ -17,9 +17,8 @@ final class StitchTabView: NSView {
     /// lilo-core reads the loading, history and error the chrome shows from the tab's page.
     private(set) var page: StitchHostedPage? {
         didSet {
-            withUnsafeBytes(of: id.uuid) {
-                unsafe lilo_tab_page_attach($0.baseAddress?.assumingMemoryBound(to: UInt8.self), page?.handle.raw ?? 0, oldValue?.handle.raw ?? 0)
-            }
+            guard page !== oldValue else { return }
+            unsafe withTab { unsafe lilo_tab_page_attach($0, page?.handle.raw ?? 0, oldValue?.handle.raw ?? 0) }
         }
     }
     private(set) var url: URL?
@@ -27,8 +26,8 @@ final class StitchTabView: NSView {
     /// A request its page made while nothing could answer it (a preload): a dialog, a permission, a download, a clipboard
     /// read, a screen share, a sign-in, a pop-up, a print or its own close, refused or left to the engine's default.
     var missedAsk = false
-    /// A load Lilo asked is under way from the ask, before the engine starts it, as one waiting on its session.
-    var isLoading: Bool { askedAt > 0 || (page?.isLoading ?? (pending != nil)) }
+    /// As lilo-core shows it: a load Lilo asked is under way from the ask, before the engine takes it up.
+    var isLoading: Bool { unsafe withTab { unsafe lilo_tab_page_loading($0) } }
     /// The load's progress from 0 to 1, as Chrome estimates it.
     var progress: Double { page.map { Double($0.progress) } ?? 1 }
     var canGoBack: Bool { (page?.history.index ?? 0) > 0 }
@@ -169,17 +168,15 @@ final class StitchTabView: NSView {
     func load(_ url: URL, history: Data? = nil) {
         askedAt = StitchPageRef.now
         StartupMetrics.markOnce("stitchPageAsked")
-        if let page {
-            dismissModalDialogs()
-            var navigated = false
-            let from = page.url
-            run { try page.load(url.absoluteString); navigated = true }
-            if navigated {
-                pendingAsk = (from, false)
-                self.url = url
-                onChange?(self)
-                return
-            }
+        if page != nil { dismissModalDialogs() }
+        let from = page?.url
+        // lilo-core marks the ask as it navigates: a tab whose page is still to be made shows loading too.
+        var text = url.absoluteString
+        if unsafe withTab({ tab in text.withUTF8 { unsafe lilo_tab_load(tab, $0.baseAddress, $0.count) } }), let from {
+            pendingAsk = (from, false)
+            self.url = url
+            onChange?(self)
+            return
         }
         pending = (url, history)
         var waited = false
@@ -194,7 +191,11 @@ final class StitchTabView: NSView {
                     scale: scale, visibility: pageVisibility()
                 )
             }
-            if waited { onLatePage?(self) }
+            // A page made or refused after the ask changes what the tab shows.
+            if waited {
+                onChange?(self)
+                onLatePage?(self)
+            }
         }
         waited = true
         self.url = url
@@ -210,6 +211,8 @@ final class StitchTabView: NSView {
                 visibility: pageVisibility()
             )
         }
+        // The new page loads `url` itself: lilo-core only marks the ask.
+        if page != nil { unsafe withTab { _ = unsafe lilo_tab_load($0, nil, 0) } }
         pendingAsk = ("about:blank", true)
         self.url = url
         onChange?(self)
@@ -281,9 +284,12 @@ final class StitchTabView: NSView {
         onChange?(self)
     }
 
+    /// Also ends Lilo's ask, which the engine leaves unanswered when the page stays (its beforeunload) or nothing differs.
     func stopLoading() {
         dismissModalDialogs()
         run { try page?.stopLoading() }
+        unsafe withTab { unsafe lilo_tab_page_updated($0, UInt32(STITCH_CHANGED_LOADING)) }
+        onChange?(self)
     }
 
     /// Closes the page once its beforeunload handlers let it: false when there is no page to ask, else `onMayClose`
@@ -392,6 +398,8 @@ final class StitchTabView: NSView {
         pending = nil
         dismissModalDialogs()
         endAgentSession()
+        // Its page never made, nothing detaches below: the ask it left in lilo-core goes here.
+        if page == nil { unsafe withTab { unsafe lilo_tab_page_attach($0, 0, 0) } }
         page = nil
         // After the page goes, so that a docked DevTools leaves the closed tab without showing it again.
         devTools?.close()
@@ -457,6 +465,8 @@ final class StitchTabView: NSView {
     private func pageDidUpdate(_ pointer: UnsafePointer<StitchUpdate>) {
         let update = unsafe pointer.pointee
         guard let page else { return }
+        // Before anything reads the tab's loading: this update may answer Lilo's ask.
+        unsafe withTab { unsafe lilo_tab_page_updated($0, update.changed) }
         // One read: its texts stay valid only until the next one, which any page getter or callback below may make.
         let state = unsafe (try? page.pageState()) ?? StitchPageState()
         let hasEnded = unsafe state.error.domain == UInt32(STITCH_ERROR_DOMAIN_PROCESS)
@@ -490,15 +500,13 @@ final class StitchTabView: NSView {
                 onPageColor?(self, stops.map { unsafe String(format: "#%06x", $0 >> 8) }.joined(separator: ","))
             }
         }
-        // Before the change goes out: an ask the update both started and ended reads as loaded then.
-        let wasAsking = askedAt > 0
         // An ask that fails before its navigation starts is over too.
         if !failed.isEmpty, paint.start < askedAt { askedAt = 0 }
         if askedAt > 0, paint.start >= askedAt {
             asked = (askedAt, paint.start)
             askedAt = 0
         }
-        if (next.url, next.title) != (url, title) || shownChanged || isPageLost != wasLost || wasAsking != (askedAt > 0) {
+        if (next.url, next.title) != (url, title) || shownChanged || isPageLost != wasLost {
             (url, title) = (next.url, next.title)
             onChange?(self)
             if !loading, failed.isEmpty { StartupMetrics.markOnce("firstContentFinished") }
@@ -803,6 +811,11 @@ final class StitchTabView: NSView {
     }
 
     // MARK: Engine
+
+    /// Runs `body` with the 16 bytes of the tab's UUID, as lilo-core's calls take it.
+    private func withTab<T>(_ body: (UnsafePointer<UInt8>?) -> T) -> T {
+        withUnsafeBytes(of: id.uuid) { unsafe body($0.baseAddress?.assumingMemoryBound(to: UInt8.self)) }
+    }
 
     /// Runs a Stitch call; a failure is logged and the page goes on, as a call on a page whose helper ended fails until
     /// the next load replaces it.

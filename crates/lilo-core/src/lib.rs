@@ -382,8 +382,8 @@ pub unsafe extern "C" fn lilo_core_handle(
 }
 
 /// Posts the loading, history and error of tab `tab`'s page (lilo_tab_page_attach), the 16 bytes of its UUID, to the
-/// chrome, read from the engine; a tab without a page shows lost at the UTF-8 URL `lost`, loaded when empty. On the
-/// Stitch thread.
+/// chrome, read from the engine; `lost` is the UTF-8 URL no page could be made for, which the tab shows lost while it has
+/// none, empty for none. On the Stitch thread.
 ///
 /// # Safety
 /// `core` comes from lilo_core_open and is not closed; `tab` names 16 readable bytes and `lost` `lost_len`.

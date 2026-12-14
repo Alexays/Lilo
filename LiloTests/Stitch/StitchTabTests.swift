@@ -1093,7 +1093,8 @@ final class StitchTabTests: XCTestCase {
         let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
         let view = try XCTUnwrap(context.stitchTabs.view(for: tab.id))
         let chrome = try ChromeEventTap(window: controller.coreWindowNumber)
-        let state = { chrome.tabUpdates.map(\.tab).last { $0["id"] as? String == tab.id.uuidString } }
+        // The page's fields, as lilo-core last sent them: the app's patches of other fields come in between.
+        let state = { chrome.tabUpdates.map(\.tab).last { $0["id"] as? String == tab.id.uuidString && $0["hasNavigationError"] != nil } }
         var pid = 0
         let loaded = await pollUntil {
             pid = view.page?.helperPid ?? 0
