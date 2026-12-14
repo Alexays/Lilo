@@ -393,7 +393,6 @@ final class TabLifecycleCoordinatorTests: XCTestCase {
         }
         let cases: [Case] = [
             Case(name: "plain", mutate: { _ in }, freezeProtected: false, discardProtected: false, idleDiscardProtected: false),
-            Case(name: "stored loading flag alone", mutate: { $0.isLoading = true }, freezeProtected: false, discardProtected: false, idleDiscardProtected: false),
             Case(name: "agent controlled", mutate: { $0.isAgentControlled = true }, freezeProtected: true, discardProtected: true, idleDiscardProtected: true),
             Case(name: "microphone", mutate: { $0.isMicrophoneActive = true }, freezeProtected: true, discardProtected: true, idleDiscardProtected: true),
             Case(name: "screen sharing", mutate: { $0.isScreenSharing = true }, freezeProtected: true, discardProtected: true, idleDiscardProtected: true),

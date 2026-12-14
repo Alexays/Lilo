@@ -68,14 +68,14 @@ final class BrowserStateStoreTests: XCTestCase {
         let store = window.context.browserState
         let tab = Tab(url: URL(string: "https://a.example/"), title: "A")
         try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: tab, activate: false))
-        var loading = try XCTUnwrap(window.tabManager.tab(for: tab.id))
-        loading.isLoading = true
-        store.runtimeOverlay.setRuntimeState(from: loading)
+        var playing = try XCTUnwrap(window.tabManager.tab(for: tab.id))
+        playing.isAudioPlaying = true
+        store.runtimeOverlay.setRuntimeState(from: playing)
 
         try window.applyBrowserCommand(.closeTab(spaceId: space.id, tabId: tab.id))
 
         XCTAssertNil(store.durableTab(for: tab.id))
-        XCTAssertFalse(store.runtimeOverlay.applied(to: Tab(id: tab.id)).isLoading)
+        XCTAssertFalse(store.runtimeOverlay.applied(to: Tab(id: tab.id)).isAudioPlaying)
     }
 
     func testATabMovesToASpaceOfAnotherProfile() throws {

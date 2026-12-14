@@ -505,7 +505,6 @@
 		B9ECEACFB8360FFB6362D83C /* JSDialogPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B56DCD2782B9C38E7799E0D3 /* JSDialogPresenter.swift */; };
 		BA0F9E5AA9A7DAC0D05705D6 /* AppIconPreferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9FF3B44D875628F5D61C97 /* AppIconPreferenceTests.swift */; };
 		BA3F767C66ACD31520D70C97 /* TinyCONNECTProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4357F14F5A691B934F290395 /* TinyCONNECTProxy.swift */; };
-		BAA8B0FF2C4947C3AAD5F750 /* CertificateRejectionReasonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEFBD55F4EF1951246FF18C6 /* CertificateRejectionReasonTests.swift */; };
 		BABA4012886AFD636CAB981D /* ExtensionManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EC3C84ED5DAB2601F259A69 /* ExtensionManifest.swift */; };
 		BB733E1F64EB60AEDC996744 /* StitchDisplayMediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F95B2E826FD0C41555A22F0D /* StitchDisplayMediaTests.swift */; };
 		BBEA5F5D9AB9DFA0D9D45F38 /* AgentClientPermissionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AF40A7E8655F237652B309D /* AgentClientPermissionsTests.swift */; };
@@ -731,18 +730,6 @@
 		95383EF8512724869F46FB2B /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Library/LaunchDaemons;
-			dstSubfolderSpec = 1;
-			files = (
-				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
-				A86AE621C7F786AF177ABA4E /* fr.arouillard.lilo.nightly.power.plist in CopyFiles */,
-				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 6;
 			files = (
@@ -750,6 +737,18 @@
 				B72C14881F0ACAB35A523A42 /* Lilo Media in CopyFiles */,
 				3CFBBA7A5CE93B97E3CBF68E /* Lilo Web Content in CopyFiles */,
 				2359B1FC75563200B5DC3B72 /* Lilo WebRTC in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B68C3FA796E9BA8A2576BF83 /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
+			files = (
+				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
+				A86AE621C7F786AF177ABA4E /* fr.arouillard.lilo.nightly.power.plist in CopyFiles */,
+				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1384,7 +1383,6 @@
 		DE7E43A224B337727C1D71B6 /* ExtensionPageTabTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionPageTabTests.swift; sourceTree = "<group>"; };
 		DE864D3FF8865FB6179D8C03 /* ChromeInteractionRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeInteractionRouting.swift; sourceTree = "<group>"; };
 		DEF6F9CA5924443C5AF9BCBC /* ChromiumReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromiumReader.swift; sourceTree = "<group>"; };
-		DEFBD55F4EF1951246FF18C6 /* CertificateRejectionReasonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertificateRejectionReasonTests.swift; sourceTree = "<group>"; };
 		DF5F4AFB0C021C061B8906E5 /* BridgeEventRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeEventRecorder.swift; sourceTree = "<group>"; };
 		DF785CC2D1386A8009207812 /* DirectoryListing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectoryListing.swift; sourceTree = "<group>"; };
 		DF9ECB7C136BAC1E08DBF609 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -2772,7 +2770,6 @@
 			children = (
 				7255217EB185C803E3EE0B1E /* AppleScriptSupportTests.swift */,
 				91C5B0C26FF97F4BF43C2820 /* CaptureRetentionIntegrationTests.swift */,
-				DEFBD55F4EF1951246FF18C6 /* CertificateRejectionReasonTests.swift */,
 				928A005F5CAFDA250C900353 /* ChromeBootBenchmarkTests.swift */,
 				7290D769AFE37DB3422B2D72 /* ChromeGlobalEventRoutingTests.swift */,
 				F9A37478AFB6EED6CEA14186 /* ChromeInteractionZoneStoreTests.swift */,
@@ -3461,7 +3458,6 @@
 				E3D68CC883CFE9934755CAB0 /* CaptureBridgeHandlerTests.swift in Sources */,
 				E4946CE59D787E9A51D8277E /* CaptureRetentionIntegrationTests.swift in Sources */,
 				7184FE5D8274DC0CF5F15450 /* CaptureUsageObserverTests.swift in Sources */,
-				BAA8B0FF2C4947C3AAD5F750 /* CertificateRejectionReasonTests.swift in Sources */,
 				4FAD83E623DB0DCABEEE7E70 /* ChromeAPIShimTests.swift in Sources */,
 				ABA8543CD19950BE030982C7 /* ChromeBootBenchmarkTests.swift in Sources */,
 				D1E3649630961013D2E5845F /* ChromeBootstrapScriptTests.swift in Sources */,

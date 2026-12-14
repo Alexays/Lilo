@@ -253,7 +253,7 @@ extension MainWindowController {
         let overlay = tabManager.runtimeOverlay
         var runtime: [String: Any] = [:]
         for id in overlay.tabIds {
-            let fields = overlay.applied(to: Tab(id: id)).snapshotData(excluding: TabBridgeField.durable.union(Tab.pageFields))
+            let fields = overlay.applied(to: Tab(id: id)).snapshotData(excluding: TabBridgeField.durable)
             if !fields.isEmpty { runtime[id.uuidString] = fields }
         }
         let sidebar = tabManager.currentSpaceId.flatMap { spaceId in

@@ -35,7 +35,6 @@ final class BlankTabLoadingTests: XCTestCase {
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: nil))
 
-        XCTAssertFalse(tab.isLoading)
         XCTAssertFalse(try isLoading(window, tab.id))
     }
 

@@ -48,7 +48,7 @@ final class TabClosingTests: XCTestCase {
     /// A tab whose page at `path` loaded.
     private func openTab(_ window: MainWindowController, _ path: String) async throws -> Tab {
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)\(path)")))
-        let loaded = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == path && window.tabManager.tab(for: tab.id)?.isLoading == false }
+        let loaded = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == path && window.tabManager.stitchTabs.view(for: tab.id)?.isLoading == false }
         XCTAssertTrue(loaded, "\(path) loads")
         return tab
     }

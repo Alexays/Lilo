@@ -23,9 +23,6 @@ final class WKWebViewTabDelegateSpy: WKWebViewTab.Delegate {
         onUpdateURL?(url)
     }
     func tab(_ tab: WKWebViewTab, didUpdateLoading isLoading: Bool) {}
-    func tab(_ tab: WKWebViewTab, didUpdateProgress progress: Double) {}
-    func tab(_ tab: WKWebViewTab, didUpdateCanGoBack canGoBack: Bool) {}
-    func tab(_ tab: WKWebViewTab, didUpdateCanGoForward canGoForward: Bool) {}
     func tab(_ tab: WKWebViewTab, didCreateNewTab url: URL?, inBackground: Bool) { newTabs.append(url) }
     func tabDidRequestClose(_ tab: WKWebViewTab) {}
     func tab(_ tab: WKWebViewTab, didStartDownload download: WKDownload) {}

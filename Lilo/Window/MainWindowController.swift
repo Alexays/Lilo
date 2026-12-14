@@ -852,13 +852,8 @@ extension MainWindowController: TabManager.Delegate {
             return
         }
         guard let engine = manager.engineTab(for: id),
-              var tab = manager.activeTab else { return }
+              let tab = manager.activeTab else { return }
         if engine.visitAwaitsShowing { recordVisit(of: engine, state: tab, renamableUntil: engine.isLoading ? nil : .now + .seconds(5)) }
-        // Background loads skip their fractional progress ticks (see didUpdateProgress).
-        if tab.estimatedProgress != engine.estimatedProgress,
-           let synced = updateRuntimeTab(id: id, mutate: { $0.estimatedProgress = engine.estimatedProgress }) {
-            tab = synced
-        }
 
         configureEngineIfNeeded(engine)
         showContentView(for: engine)
@@ -878,9 +873,6 @@ extension MainWindowController: TabManager.Delegate {
         // The command path already told lilo-core; this covers the command-less activations (space transfer, restore).
         if !announcedByCommand, let spaceId = tab.spaceId ?? manager.currentSpaceId {
             activateInCore(tab.id, spaceId: spaceId)
-        } else if tab.isLoading {
-            // A background load's progress never reached the chrome, and the command's diff does not carry it.
-            enqueueVisibleTabUpdate(tab)
         }
     }
 

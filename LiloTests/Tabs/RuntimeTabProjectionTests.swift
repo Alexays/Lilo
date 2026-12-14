@@ -65,19 +65,17 @@ final class RuntimeTabProjectionTests: XCTestCase {
         // A runtime-only mutation writes the shared overlay; every read path must reflect it on
         // demand, with no index rebuild.
         tabManager.mutateTab(id: b.id) {
-            $0.isLoading = true
             $0.isAudioPlaying = true
         }
 
         let fromSpace = tabManager.tabs(forSpace: spaceId).first { $0.id == b.id }
-        XCTAssertEqual(fromSpace?.isLoading, true)
         XCTAssertEqual(fromSpace?.isAudioPlaying, true)
-        XCTAssertEqual(tabManager.tab(for: b.id)?.isLoading, true)
+        XCTAssertEqual(tabManager.tab(for: b.id)?.isAudioPlaying, true)
         XCTAssertEqual(tabManager.tabContext(for: b.id)?.tab.isAudioPlaying, true)
-        XCTAssertEqual(tabManager.allTabs.first { $0.id == b.id }?.isLoading, true)
+        XCTAssertEqual(tabManager.allTabs.first { $0.id == b.id }?.isAudioPlaying, true)
 
         // The untouched tab keeps its default runtime state.
-        XCTAssertEqual(tabManager.tab(for: a.id)?.isLoading, false)
+        XCTAssertEqual(tabManager.tab(for: a.id)?.isAudioPlaying, false)
     }
 
     func testDiscardPreparedTabRuntimeDropsOverlayEntryAtSource() {

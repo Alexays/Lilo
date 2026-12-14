@@ -217,9 +217,7 @@ final class TabBridgeHandler: BridgeHandler {
             tabManager.reloadActiveTab()
 
         case "showCachedCopy":
-            if let s = tabManager.activeTab?.navigationErrorURL, let url = URL(string: s) {
-                tabManager.activeEngineTab?.loadCachedCopy(of: url)
-            }
+            if let url = tabManager.activeTab?.url { tabManager.activeEngineTab?.loadCachedCopy(of: url) }
 
         case "reportUnresponsivePage":
             windowController?.reportUnresponsivePage()

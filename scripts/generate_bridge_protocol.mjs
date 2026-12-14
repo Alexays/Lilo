@@ -108,17 +108,22 @@ export function generateTS(fields) {
     "\treturn out;",
     "}",
     "",
-    "/** The fields only the app knows (loading, media, errors, terminal state): lilo-core's states never carry them. */",
+    "/** The runtime fields: the app's (media, terminal state), which lilo-core's states never carry, and the page's. */",
     "export const RUNTIME_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([",
     ...fields.filter((f) => !f.durable).map((f) => `\t"${f.name}",`),
+    "]);",
+    "",
+    "/** The runtime fields lilo-core reads from the tab's page: its states carry them, as they are then. */",
+    "export const PAGE_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([",
+    ...fields.filter((f) => f.page).map((f) => `\t"${f.name}",`),
     "]);",
     "",
   ].join("\n");
 }
 
 export function generateSwift(fields) {
-  // All fields go into the Swift enum (including windowId which is in bridgeData but not TS)
-  const swiftFields = fields;
+  // The app never writes a page field: lilo-core sends them.
+  const swiftFields = fields.filter((f) => !f.page);
 
   const caseLines = swiftFields.map((f) => `\tcase ${f.name} = "${f.name}"`);
 

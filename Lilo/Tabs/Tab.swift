@@ -18,10 +18,6 @@ struct Tab: Sendable, Equatable {
     var faviconURL: URL?
     /// The solid color along the page's top edge, else hex stops read off that edge.
     var pageColor: String?
-    var isLoading: Bool = false
-    var estimatedProgress: Double = 0
-    var canGoBack: Bool = false
-    var canGoForward: Bool = false
     var isPinned: Bool
     var isBookmarked: Bool
     var isClosed: Bool
@@ -50,14 +46,6 @@ struct Tab: Sendable, Equatable {
     /// `.none` capture-state blips (mute/unmute, device switch, track renegotiation) without being trimmed.
     var lastCaptureStoppedAt: Date?
     var lastActiveAt: Date?
-    var hasNavigationError: Bool = false
-    var navigationErrorCode: Int = 0
-    var navigationErrorDomain: String = ""
-    var navigationErrorDescription: String = ""
-    var navigationErrorURL: String = ""
-    var navigationErrorUsesHSTS = false
-    var navigationErrorNoCertificate = false
-    var navigationErrorRedirectedFrom = ""
     var isNotSecure = false
     /// Web tabs, runtime only: a window the page asked for without a click was refused since it committed.
     var hasBlockedPopup = false
@@ -201,14 +189,6 @@ struct Tab: Sendable, Equatable {
                 } else {
                     put(field, "")
                 }
-            case .isLoading:
-                put(field, isLoading)
-            case .progress:
-                put(field, estimatedProgress)
-            case .canGoBack:
-                put(field, canGoBack)
-            case .canGoForward:
-                put(field, canGoForward)
             case .isPinned:
                 put(field, isPinned)
             case .neverSleep:
@@ -231,22 +211,6 @@ struct Tab: Sendable, Equatable {
                 put(field, isScreenSharing)
             case .hasPopup:
                 put(field, hasPopup)
-            case .hasNavigationError:
-                put(field, hasNavigationError)
-            case .navigationErrorCode:
-                put(field, navigationErrorCode)
-            case .navigationErrorDomain:
-                put(field, navigationErrorDomain)
-            case .navigationErrorDescription:
-                put(field, navigationErrorDescription)
-            case .navigationErrorURL:
-                put(field, navigationErrorURL)
-            case .navigationErrorUsesHSTS:
-                put(field, navigationErrorUsesHSTS)
-            case .navigationErrorNoCertificate:
-                put(field, navigationErrorNoCertificate)
-            case .navigationErrorRedirectedFrom:
-                put(field, navigationErrorRedirectedFrom)
             case .isNotSecure:
                 put(field, isNotSecure)
             case .hasBlockedPopup:
@@ -308,26 +272,16 @@ struct Tab: Sendable, Equatable {
     /// The runtime fields only: lilo-core sends the durable ones, and the chrome keeps these apart from them.
     var runtimePatchData: [String: Any] { bridgeData(excluding: Self.runtimeExcluded) }
     /// A patch names its tab: the id rides along with the runtime fields.
-    private static let runtimeExcluded = TabBridgeField.durable.subtracting([.id]).union(pageFields)
-    /// What lilo-core reads from the tab's page and sends the chrome itself.
-    static let pageFields: Set<TabBridgeField> = [
-        .isLoading, .progress, .canGoBack, .canGoForward, .hasNavigationError, .navigationErrorCode, .navigationErrorDomain,
-        .navigationErrorDescription, .navigationErrorURL, .navigationErrorUsesHSTS, .navigationErrorNoCertificate, .navigationErrorRedirectedFrom
-    ]
+    private static let runtimeExcluded = TabBridgeField.durable.subtracting([.id])
 }
 
 private struct TabRuntimeState: Equatable, Sendable {
     let faviconURL: URL?
-    let isLoading: Bool; let estimatedProgress: Double
-    let canGoBack: Bool; let canGoForward: Bool
     let isAudioPlaying: Bool; let lastAudioStoppedAt: Date?; let pausedFromCardAt: Date?; let isMuted: Bool
     let isMicrophoneActive: Bool; let isMicrophoneMuted: Bool
     let isCameraActive: Bool; let isScreenSharing: Bool; let lastCaptureStoppedAt: Date?; let lastActiveAt: Date?
     let hasPopup: Bool
     let isAgentControlled: Bool
-    let hasNavigationError: Bool; let navigationErrorCode: Int
-    let navigationErrorDomain: String; let navigationErrorDescription: String; let navigationErrorURL: String
-    let navigationErrorUsesHSTS: Bool; let navigationErrorNoCertificate: Bool; let navigationErrorRedirectedFrom: String
     let isNotSecure: Bool
     let hasBlockedPopup: Bool
     let isOnStitch: Bool
@@ -347,17 +301,11 @@ private struct TabRuntimeState: Equatable, Sendable {
 
     init(_ tab: Tab) {
         faviconURL = tab.faviconURL
-        isLoading = tab.isLoading; estimatedProgress = tab.estimatedProgress
-        canGoBack = tab.canGoBack; canGoForward = tab.canGoForward
         isAudioPlaying = tab.isAudioPlaying; lastAudioStoppedAt = tab.lastAudioStoppedAt; pausedFromCardAt = tab.pausedFromCardAt; isMuted = tab.isMuted
         isMicrophoneActive = tab.isMicrophoneActive; isMicrophoneMuted = tab.isMicrophoneMuted
         isCameraActive = tab.isCameraActive; isScreenSharing = tab.isScreenSharing; lastCaptureStoppedAt = tab.lastCaptureStoppedAt; lastActiveAt = tab.lastActiveAt
         hasPopup = tab.hasPopup
         isAgentControlled = tab.isAgentControlled
-        hasNavigationError = tab.hasNavigationError; navigationErrorCode = tab.navigationErrorCode
-        navigationErrorDomain = tab.navigationErrorDomain; navigationErrorDescription = tab.navigationErrorDescription; navigationErrorURL = tab.navigationErrorURL
-        navigationErrorUsesHSTS = tab.navigationErrorUsesHSTS
-        navigationErrorNoCertificate = tab.navigationErrorNoCertificate; navigationErrorRedirectedFrom = tab.navigationErrorRedirectedFrom
         isNotSecure = tab.isNotSecure
         hasBlockedPopup = tab.hasBlockedPopup
         isOnStitch = tab.isOnStitch
@@ -379,17 +327,11 @@ private struct TabRuntimeState: Equatable, Sendable {
     func applied(to tab: Tab) -> Tab {
         var tab = tab
         tab.faviconURL = faviconURL
-        tab.isLoading = isLoading; tab.estimatedProgress = estimatedProgress
-        tab.canGoBack = canGoBack; tab.canGoForward = canGoForward
         tab.isAudioPlaying = isAudioPlaying; tab.lastAudioStoppedAt = lastAudioStoppedAt; tab.pausedFromCardAt = pausedFromCardAt; tab.isMuted = isMuted
         tab.isMicrophoneActive = isMicrophoneActive; tab.isMicrophoneMuted = isMicrophoneMuted
         tab.isCameraActive = isCameraActive; tab.isScreenSharing = isScreenSharing; tab.lastCaptureStoppedAt = lastCaptureStoppedAt; tab.lastActiveAt = lastActiveAt
         tab.hasPopup = hasPopup
         tab.isAgentControlled = isAgentControlled
-        tab.hasNavigationError = hasNavigationError; tab.navigationErrorCode = navigationErrorCode
-        tab.navigationErrorDomain = navigationErrorDomain; tab.navigationErrorDescription = navigationErrorDescription; tab.navigationErrorURL = navigationErrorURL
-        tab.navigationErrorUsesHSTS = navigationErrorUsesHSTS
-        tab.navigationErrorNoCertificate = navigationErrorNoCertificate; tab.navigationErrorRedirectedFrom = navigationErrorRedirectedFrom
         tab.isNotSecure = isNotSecure
         tab.hasBlockedPopup = hasBlockedPopup
         tab.isOnStitch = isOnStitch
@@ -455,11 +397,6 @@ final class RuntimeOverlayStore {
 
     /// The tabs that hold runtime state.
     var tabIds: some Collection<UUID> { states.keys }
-
-    /// Read at WebKit's progress rate, where building the whole tab would cost more than the tick.
-    func estimatedProgress(of id: UUID) -> Double {
-        states[id]?.estimatedProgress ?? 0
-    }
 
     /// Read per tab at the rate extensions query.
     func isMuted(_ id: UUID) -> Bool {

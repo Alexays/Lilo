@@ -41,7 +41,6 @@ enum StartupMetrics {
     private static var marks: [Mark] = []
     private static var traces: [Trace] = []
     private static var runtimeSamples: [String: [Double]] = [:]
-    private static var lastProgressUpdateTime: UInt64?
     private static var onceEvents: Set<String> = []
     /// The main thread's stalls of 50 ms or more, as (end, duration) in ms since launch, for the launch benchmark.
     private static var hangs: [(end: Double, duration: Double)] = []
@@ -209,12 +208,6 @@ enum StartupMetrics {
 
     static func recordDurationSample(_ name: String, startUptime: UInt64) {
         recordSample(name, milliseconds: milliseconds(from: startUptime, to: DispatchTime.now().uptimeNanoseconds))
-    }
-
-    static func recordProgressUpdateSample() {
-        let now = DispatchTime.now().uptimeNanoseconds
-        lastProgressUpdateTime.map { recordSample("progressUpdateInterval", milliseconds: milliseconds(from: $0, to: now)) }
-        lastProgressUpdateTime = now
     }
 
     private static func recordSample(_ name: String, milliseconds: Double) {

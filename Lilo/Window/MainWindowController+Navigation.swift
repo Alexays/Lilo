@@ -109,35 +109,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
             if titleIsThePages, t.matchesHomeURL(resolvedURL) {
                 t.homeTitle = t.title
             }
-            t.isLoading = tab.isLoading && tabManager.warmedTab?.engine !== tab
-            t.canGoBack = tab.canGoBack
-            t.canGoForward = tab.canGoForward
             if case .committed = event { t.hasBlockedPopup = false }
-
-            switch event {
-            case .started, .committed, .finished:
-                if case .started = event { t.estimatedProgress = 0 }
-                (t.hasNavigationError, t.navigationErrorCode) = (false, 0)
-                (t.navigationErrorDomain, t.navigationErrorDescription, t.navigationErrorURL) = ("", "", "")
-                t.navigationErrorUsesHSTS = false
-                (t.navigationErrorNoCertificate, t.navigationErrorRedirectedFrom) = (false, "")
-            case .failed(let url, let error):
-                let nsError = error as NSError
-                let isError = !WKWebViewTab.shouldIgnoreNavigationFailure(error)
-                t.hasNavigationError = isError
-                t.navigationErrorCode = isError ? nsError.code : 0
-                t.navigationErrorDomain = isError ? nsError.domain : ""
-                t.navigationErrorDescription = isError
-                    ? Self.certificateRejectionReason(nsError, trust: tab.lastServerTrust) ?? nsError.localizedDescription : ""
-                let failedURL = url ?? resolvedURL
-                t.navigationErrorURL = isError ? failedURL?.absoluteString ?? "" : ""
-                let isTLSError = isError && nsError.domain == NSURLErrorDomain && (-1204 ... -1200).contains(nsError.code)
-                t.navigationErrorUsesHSTS = isTLSError && failedURL.map(Self.isKnownHSTSHost) == true
-                t.navigationErrorNoCertificate = isTLSError && nsError.userInfo[NSURLErrorFailingURLPeerTrustErrorKey] == nil
-                let requested = tab.requestedMainFrameURL
-                let wasRedirected = requested?.host.map { $0.lowercased() != failedURL?.host?.lowercased() } ?? false
-                t.navigationErrorRedirectedFrom = isError && wasRedirected ? requested?.absoluteString ?? "" : ""
-            }
         }
         // Side effect, kept out of the mutate closure above: the closure must stay a pure
         // field mutation the store can run without observable effects.
@@ -274,9 +246,8 @@ extension MainWindowController: WKWebViewTab.Delegate {
         guard !normalized.isEmpty, hostURL.url.map(Self.isKnownHSTSHost) == false else { return }
         if let view = tabManager.activeStitchView { return tabManager.stitchTabs.allowCertificate(of: view, host: normalized) }
         guard let activeTab = tabManager.activeTab, let engineTab = tabManager.activeEngineTab else { return }
-        let failedURL = URL(string: activeTab.navigationErrorURL) ?? activeTab.url
         let exceptions = context.engineFactory.insecureTrustExceptions(for: engineTab.wkWebView.configuration.websiteDataStore)
-        exceptions["\(normalized):\(failedURL?.port ?? 443)"] = engineTab.lastServerTrust.flatMap(Self.leafCertificateFingerprint) ?? ""
+        exceptions["\(normalized):\(activeTab.url?.port ?? 443)"] = engineTab.lastServerTrust.flatMap(Self.leafCertificateFingerprint) ?? ""
         tabManager.reloadActiveTab()
     }
 
@@ -296,22 +267,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
         return { lookup($0 as CFURL, nil).boolValue }
     }()
 
-    /// macOS's reason for a failed navigation's TLS error: the certificates it blames, else the TLS layer's status.
-    static func certificateRejectionReason(_ error: NSError, trust: SecTrust?) -> String? {
-        guard error.domain == NSURLErrorDomain, (-1204 ... -1200).contains(error.code) else { return nil }
-        if let trust {
-            // Local checks only: this runs on the main thread, and the network process has already fetched what it could.
-            SecTrustSetNetworkFetchAllowed(trust, false)
-            var reason: CFError?
-            if unsafe !SecTrustEvaluateWithError(trust, &reason), let reason { return (reason as Error).localizedDescription }
-        }
-        guard let status = error.userInfo[NSUnderlyingErrorKey] as? NSError, status.domain == NSOSStatusErrorDomain,
-              let code = OSStatus(exactly: status.code), let message = SecCopyErrorMessageString(code, nil) as String? else { return nil }
-        return "\(error.localizedDescription) (\(message), \(code))"
-    }
-
     func tab(_ tab: WKWebViewTab, didUpdateLoading isLoading: Bool) {
-        updateAndEmit(tab.id) { t in t.isLoading = isLoading && self.tabManager.warmedTab?.engine !== tab }
         // The hidden-window freeze skips loading engines.
         if !isLoading { context.hiddenSpaceLifecycle.scheduleHiddenRefreeze() }
     }
@@ -322,35 +278,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
 
     func tab(_ tab: WKWebViewTab, didUpdateNotSecure isNotSecure: Bool) {
         updateAndEmit(tab.id) { t in t.isNotSecure = isNotSecure }
-    }
-
-    func tab(_ tab: WKWebViewTab, didUpdateProgress progress: Double) {
-        let progressUpdateStart = DispatchTime.now().uptimeNanoseconds
-        defer {
-            StartupMetrics.recordDurationSample("progressUpdate", startUptime: progressUpdateStart)
-            StartupMetrics.recordProgressUpdateSample()
-        }
-        // Only the address bar draws progress, and only the active tab's: a background load keeps just
-        // its final value, and activation reads the live one off the engine.
-        guard tab.id == tabManager.activeOpenTabId else {
-            PerfSignposts.energy.emitEvent("progress", "dropped")
-            if progress >= 1 { updateRuntimeTab(id: tab.id) { t in t.estimatedProgress = progress } }
-            return
-        }
-        // The bar cannot show steps finer than this; a load's start and end always ship.
-        let fineStep = progress > 0 && progress < 1
-            && abs(progress - tabManager.runtimeOverlay.estimatedProgress(of: tab.id)) < 0.05
-        PerfSignposts.energy.emitEvent("progress", "\(fineStep ? "dropped" : "sent")")
-        guard !fineStep else { return }
-        updateAndEmit(tab.id) { t in t.estimatedProgress = progress }
-    }
-
-    func tab(_ tab: WKWebViewTab, didUpdateCanGoBack canGoBack: Bool) {
-        updateAndEmit(tab.id) { t in t.canGoBack = canGoBack }
-    }
-
-    func tab(_ tab: WKWebViewTab, didUpdateCanGoForward canGoForward: Bool) {
-        updateAndEmit(tab.id) { t in t.canGoForward = canGoForward }
     }
 
     func tab(_ tab: WKWebViewTab, didUpdatePageColor color: String?) {

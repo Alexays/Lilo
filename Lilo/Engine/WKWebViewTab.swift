@@ -42,9 +42,6 @@ final class WKWebViewTab: NSObject {
             completion: @escaping @MainActor (_ answer: (URLSession.AuthChallengeDisposition, URLCredential?)?) -> Void
         )
         func tab(_ tab: WKWebViewTab, didUpdateLoading isLoading: Bool)
-        func tab(_ tab: WKWebViewTab, didUpdateProgress progress: Double)
-        func tab(_ tab: WKWebViewTab, didUpdateCanGoBack canGoBack: Bool)
-        func tab(_ tab: WKWebViewTab, didUpdateCanGoForward canGoForward: Bool)
         /// See `isNotSecure`.
         func tab(_ tab: WKWebViewTab, didUpdateNotSecure isNotSecure: Bool)
         /// The page's color as a CSS hex, nil when it has none.
@@ -135,15 +132,8 @@ final class WKWebViewTab: NSObject {
         var url: URL?
         var title: String?
         var isLoading: Bool?
-        var estimatedProgress: Double?
-        var canGoBack: Bool?
-        var canGoForward: Bool?
         var isAudioPlaying: Bool?
         var pageColor: String?
-    }
-
-    private enum NavigationEmissionTuning {
-        static let progressStep: Double = 0.05
     }
 
     let id: UUID
@@ -489,8 +479,6 @@ final class WKWebViewTab: NSObject {
     private var navigationSignpost: PerfSignpostState?
     /// Trust presented by the main host on its latest challenge; what "Visit Anyway" pins the exception to.
     private(set) var lastServerTrust: SecTrust?
-    /// The main-frame URL the current navigation started at, before any server redirect.
-    private(set) var requestedMainFrameURL: URL?
     /// The next main-frame load runs without content rule lists: the error page's "Visit Anyway" on a blocked page.
     var bypassesContentBlockersOnce = false
     /// Set once the page itself asked to close (window.close, or beforeunload answered "leave"),
@@ -1059,24 +1047,6 @@ final class WKWebViewTab: NSObject {
             },
             observeNavigationState(\.isLoading, state: \.isLoading) { tab, v in
                 tab.delegate?.tab(tab, didUpdateLoading: v)
-            },
-            webView.observe(\.estimatedProgress, options: [.new]) { [weak self] _, change in
-                guard let v = change.newValue else { return }
-                self?.onMain { tab in
-                    if let last = tab.lastNavigationEmissionState.estimatedProgress,
-                       abs(last - v) < NavigationEmissionTuning.progressStep, v < 1.0, last < 1.0 { return }
-                    guard tab.lastNavigationEmissionState.estimatedProgress != v else { return }
-                    if v >= 1.0 {
-                        StartupMetrics.markOnce("firstContentProgressComplete")
-                    }
-                    tab.lastNavigationEmissionState.estimatedProgress = v; tab.delegate?.tab(tab, didUpdateProgress: v)
-                }
-            },
-            observeNavigationState(\.canGoBack, state: \.canGoBack) { tab, v in
-                tab.delegate?.tab(tab, didUpdateCanGoBack: v)
-            },
-            observeNavigationState(\.canGoForward, state: \.canGoForward) { tab, v in
-                tab.delegate?.tab(tab, didUpdateCanGoForward: v)
             },
             webView.observe(\.hasOnlySecureContent, options: []) { [weak self] _, _ in
                 self?.onMain { $0.updateNotSecure() }
@@ -1812,7 +1782,6 @@ extension WKWebViewTab: WKNavigationDelegate {
             tab.navigationSignpost = PerfSignposts.navigation.beginInterval("load", id: PerfSignposts.navigation.makeSignpostID(from: tab))
             StartupMetrics.markOnce("firstContentNavigationStarted")
             tab.lastServerTrust = nil
-            tab.requestedMainFrameURL = tab.pendingMainFrameURL
             tab.showsFailureOverPage = false
             tab.delegate?.tab(tab, didNavigate: .started(tab.currentURL))
             // A pending region selection is one of the outgoing page.

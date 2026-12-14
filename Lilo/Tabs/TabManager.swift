@@ -211,8 +211,6 @@ final class TabManager {
     func reloadActiveTab(fromOrigin: Bool = false) {
         if let view = activeStitchView {
             view.reload()
-        } else if let s = activeTab?.navigationErrorURL, !s.isEmpty, let url = URL(string: s), activeEngineTab?.pendingMainFrameSendsBody != true {
-            activeEngineTab?.loadURL(url)
         } else if fromOrigin {
             activeEngineTab?.reloadFromOrigin()
         } else {
@@ -231,15 +229,7 @@ final class TabManager {
         }
         let (engine, url) = makeEngine(tabId: nil, loading: url, nativeConfiguration: nativeConfiguration)
 
-        var tab = Tab(
-            id: engine.id,
-            url: url,
-            title: Tab.fallbackTitle(for: url),
-            isPinned: isPinned,
-            spaceId: currentSpaceId
-        )
-        if url != nil { tab.isLoading = true }
-        return tab
+        return Tab(id: engine.id, url: url, title: Tab.fallbackTitle(for: url), isPinned: isPinned, spaceId: currentSpaceId)
     }
 
     /// A tab around a live page from outside the tabs (a peek, a Little window, a preload): its page and history carry over.
@@ -552,7 +542,6 @@ final class TabManager {
         sleepWarmedTab()
         guard let engine = ensureLiveEngine(forTabId: id) else { return nil }
         warmedTab = (id, engine)
-        if let unseen = updateTab(id: id, mutate: { $0.isLoading = false }) { delegate?.tabManager(self, didUpdateTab: unseen) }
         scheduleWarmSleep()
         return engine
     }
@@ -568,11 +557,10 @@ final class TabManager {
         }
     }
 
-    /// A tab woken unseen that the user opens or uses is awake for good: its row shows its loading from here on.
+    /// A tab woken unseen that the user opens or uses is awake for good.
     private func keepAwake(_ id: UUID) {
-        guard let (warmedId, engine) = warmedTab, warmedId == id else { return }
+        guard warmedTab?.id == id else { return }
         warmedTab = nil
-        if let shown = updateTab(id: id, mutate: { $0.isLoading = engine.isLoading }) { delegate?.tabManager(self, didUpdateTab: shown) }
     }
 
     /// Hands a tab's page to the sidebar's hover card. A sleeping tab or a closed favorite wakes unseen, even when
@@ -675,9 +663,8 @@ final class TabManager {
         if let savedState, requestedURL == nil, engine.extensionHost == nil, engine.restoreInteractionState(savedState) {
             // A state saved before a crash can stop short of the tab's page: that page loads on top of its history.
             if let url = tab.url, engine.wkWebView.backForwardList.currentItem?.url != url { engine.loadURL(url) }
-            updateTab(id: id) { $0.isLoading = engine.isLoading }
         } else if let url = loadURL {
-            engine.loadURL(url); updateTab(id: id) { $0.isLoading = true }
+            engine.loadURL(url)
         }
 
         return engine

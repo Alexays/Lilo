@@ -173,7 +173,7 @@ export function coerceTabPatch(data: TabLike): Partial<BridgeTabSnapshot> {
 	return out;
 }
 
-/** The fields only the app knows (loading, media, errors, terminal state): lilo-core's states never carry them. */
+/** The runtime fields: the app's (media, terminal state), which lilo-core's states never carry, and the page's. */
 export const RUNTIME_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([
 	"isLoading",
 	"progress",
@@ -209,4 +209,20 @@ export const RUNTIME_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([
 	"hasUnreadOutput",
 	"hasUnreadNotification",
 	"awaitingInputSince",
+]);
+
+/** The runtime fields lilo-core reads from the tab's page: its states carry them, as they are then. */
+export const PAGE_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([
+	"isLoading",
+	"progress",
+	"canGoBack",
+	"canGoForward",
+	"hasNavigationError",
+	"navigationErrorCode",
+	"navigationErrorDomain",
+	"navigationErrorDescription",
+	"navigationErrorURL",
+	"navigationErrorUsesHSTS",
+	"navigationErrorNoCertificate",
+	"navigationErrorRedirectedFrom",
 ]);

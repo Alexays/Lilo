@@ -14,7 +14,7 @@ import type {
 	BridgeTabSnapshot,
 } from "../lib/bridge/protocol";
 import { coerceTabFolderSnapshot } from "../lib/bridge/coerce";
-import { coerceTabPatch, coerceTabSnapshot, RUNTIME_TAB_KEYS } from "../lib/bridge/tabProtocol.gen";
+import { coerceTabPatch, coerceTabSnapshot, PAGE_TAB_KEYS, RUNTIME_TAB_KEYS } from "../lib/bridge/tabProtocol.gen";
 import { SvelteMap } from "svelte/reactivity";
 import { siteOf } from "../lib/url";
 import {
@@ -71,21 +71,6 @@ function putSpaceSidebar(spaceId: string, state: SpaceSidebarState): void {
 // The app's runtime fields by tab id. lilo-core's states never carry them, so a state that rebuilds a tab merges them
 // back: a tab loading before a full state is still loading after it.
 const runtimeById = new Map<string, Partial<BridgeTabSnapshot>>();
-// What lilo-core reads from a tab's page: its states carry them, as they are then.
-const PAGE_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([
-	"isLoading",
-	"progress",
-	"canGoBack",
-	"canGoForward",
-	"hasNavigationError",
-	"navigationErrorCode",
-	"navigationErrorDomain",
-	"navigationErrorDescription",
-	"navigationErrorURL",
-	"navigationErrorUsesHSTS",
-	"navigationErrorNoCertificate",
-	"navigationErrorRedirectedFrom",
-]);
 const TAB_DEFAULTS = coerceTabSnapshot({ id: "" });
 
 function withRuntime(tab: BridgeTabSnapshot): BridgeTabSnapshot {
