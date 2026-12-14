@@ -473,13 +473,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
 
     func tab(_ tab: WKWebViewTab, didHoverLink href: String?) {
         sendHoveredLink(href ?? "")
-        // A hovered link is the likeliest next navigation: warm its connection so the click skips
-        // DNS and the TLS handshake. Once per host; the page's own host is already connected.
-        if let href, let url = URL(string: href), url.scheme == "https" || url.scheme == "http",
-           let host = url.host, host != lastPreconnectedHost, host != tab.currentURL?.host {
-            lastPreconnectedHost = host
-            tab.preconnect(to: url)
-        }
     }
 
     func sendHoveredLink(_ href: String) {
@@ -709,10 +702,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
         mediaPlaybackChanged(tab, isPlaying: isPlaying)
     }
 
-    func tab(_ tab: WKWebViewTab, didUpdateFormDirty isDirty: Bool) {
-        updateAndEmit(tab.id) { $0.hasUnsavedFormData = isDirty }
-    }
-
     func tab(_ tab: WKWebViewTab, didUpdatePermissionUsage usage: WKWebViewTab.WebPermissionUsageState) {
         let now = Date()
         updateAndEmit(tab.id) { t in
@@ -730,16 +719,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
             }
         }
         callUsageChanged(tab)
-    }
-
-    func tab(_ tab: WKWebViewTab, didUpdateCallControls controls: WKWebViewTab.CallControls) {
-        updateAndEmit(tab.id) { $0.isInCall = controls.isCall }
-        callUsageChanged(tab)
-        if context.callTabIds.contains(tab.id) || context.mediaTabIds.contains(tab.id) { context.mediaActivityChanged() }
-    }
-
-    func tab(_ tab: WKWebViewTab, didUpdatePictureInPicture isInPictureInPicture: Bool) {
-        updateAndEmit(tab.id) { $0.isInPictureInPicture = isInPictureInPicture }
     }
 
     /// On exit the browser window's own occlusion change can still be queued, so the recompute waits for WindowServer

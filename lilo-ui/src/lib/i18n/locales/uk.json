@@ -370,16 +370,6 @@
 				"description": "За 10 хвилин до початку події з календарів вашого Mac з'являється картка, а якщо в події є посилання, то й кнопка «Приєднатися». Lilo просить доступ до календарів, коли ви це вмикаєте, і читає їх лише на цьому Mac.",
 				"keywords": "зустріч календар подія приєднатися відеодзвінок нагадування"
 			},
-			"autoPictureInPicture": {
-				"title": "Автоматичний режим «Кадр у кадрі»",
-				"description": "Переносити виклик або відео, що відтворюється, у плавуче вікно, коли ви залишаєте вкладку або Lilo.",
-				"keywords": "PiP відео виклик плавуче"
-			},
-			"dockCallsInSidebar": {
-				"title": "Дзвінки",
-				"description": "Якщо залишити вкладку, яка використовує камеру, мікрофон або екран, вона закріпиться на бічній панелі замість плавучого вікна.",
-				"keywords": "PiP закріплення виклик бічна панель плавуче"
-			},
 			"contentBlocker": {
 				"title": "Блокувати рекламу й трекери",
 				"description": "Застосовується з наступного завантаження сторінки.",
@@ -857,10 +847,6 @@
 			"advanced": "Для розробки й тестування",
 			"searchMatches": "{count, plural, one{# налаштування відповідає «{query}»} few{# налаштування відповідають «{query}»} many{# налаштувань відповідають «{query}»} other{# налаштування відповідають «{query}»}}"
 		},
-		"callDock": {
-			"sidebar": "На бічній панелі",
-			"floating": "Плаваюче вікно"
-		},
 		"terminalImportCaption": "Імпорт приймає колірний пресет iTerm2 (.itermcolors), колірну тему VS Code (.json) або файл теми Ghostty.",
 		"agentList": {
 			"commands": "Команди",
@@ -919,15 +905,6 @@
 		"show": "Перейти до вкладки",
 		"play": "Відтворити",
 		"pause": "Призупинити",
-		"next": "Наступна доріжка",
-		"previous": "Попередня доріжка",
-		"turnOffCamera": "Вимкнути камеру",
-		"muteMicrophoneInLilo": "Вимкнути мікрофон у Lilo",
-		"unmuteMicrophoneInLilo": "Увімкнути мікрофон у Lilo",
-		"turnOffCameraInLilo": "Вимкнути камеру в Lilo",
-		"turnOnCameraInLilo": "Увімкнути камеру в Lilo",
-		"turnOnCamera": "Увімкнути камеру",
-		"leaveCall": "Завершити виклик",
 		"sharing": "Демонстрація: {title}",
 		"sharingScreen": "Демонстрація екрана",
 		"sharingWindow": "Демонстрація вікна",
@@ -971,8 +948,6 @@
 		"cameraInUse": "Камера використовується",
 		"microphoneInUse": "Мікрофон використовується",
 		"microphoneMuted": "Мікрофон вимкнено",
-		"muteMicrophone": "Вимкнути мікрофон",
-		"unmuteMicrophone": "Увімкнути мікрофон",
 		"sharingScreen": "Демонстрація екрана",
 		"popupOpen": "Спливне вікно відкрите",
 		"mute": "Вимкнути звук",
@@ -2193,7 +2168,6 @@
 		"Open in Split View": "Відкрити в розділеному перегляді",
 		"Split view is full (%lld panes)": "Розділений перегляд заповнений (%lld панелі)",
 		"Click an element or drag an area. Arrow keys change the element, Return captures, Esc cancels.": "Натисніть на елемент або виділіть область. Стрілки змінюють елемент, Return робить знімок, Esc скасовує.",
-		"Picture in Picture": "Кадр у кадрі",
 		"Develop": "Розробка",
 		"Show Web Inspector": "Показати Вебінспектор",
 		"Inspect Element": "Дослідити елемент",
@@ -2321,8 +2295,6 @@
 		"Pin Tab": "Закріпити вкладку",
 		"Unpin Tab": "Відкріпити вкладку",
 		"Unmute Tab": "Увімкнути звук вкладки",
-		"Mute Microphone": "Вимкнути мікрофон",
-		"Unmute Microphone": "Увімкнути мікрофон",
 		"Close Other Tabs": "Закрити інші вкладки",
 		"Move Stack to New Folder": "Перемістити стос до нової папки",
 		"Move Stack to Space": "Перемістити стос до простору",
@@ -3035,7 +3007,6 @@
 		"rotate": "Повернути вікно перегляду",
 		"pixelRatio": "Співвідношення пікселів",
 		"dprDefault": "Авто",
-		"mobileUserAgent": "Мобільний User-Agent",
 		"close": "Вийти з режиму адаптивної верстки"
 	}
 }

@@ -13,8 +13,6 @@ final class ChromeContractTests: XCTestCase {
         )
         let recordedMajor = try XCTUnwrap((recorded["chrome"] as? String)?.split(separator: "/").last?.split(separator: ".").first.flatMap { Int($0) })
         let claimedMajor = try XCTUnwrap(ExtensionUpdateChecker.prodVersion.split(separator: ".").first.flatMap { Int($0) })
-        XCTAssertGreaterThanOrEqual(claimedMajor, recordedMajor - 2, "update ChromeMasquerade.chromeUserAgent and webstorePrivate.ts")
-        let shim = try String(contentsOf: XCTUnwrap(Bundle.appResourceURL("ChromeWebStoreShim", extension: "js")), encoding: .utf8)
-        XCTAssertTrue(shim.contains("\"\(claimedMajor)\""), "the store shim claims the same Chrome as the user agent")
+        XCTAssertGreaterThanOrEqual(claimedMajor, recordedMajor - 2, "update ChromeMasquerade.chromeUserAgent")
     }
 }

@@ -1,41 +1,7 @@
 import WebKit
 
-/// The cooperative half of a freeze, for `PageWorld`: reports a hidden visibility state (firing visibilitychange) so pages throttle
-/// themselves, and pauses media, playing again on resume the media it paused. Unfrozen, it defers to the real visibility state
-/// so native background throttling still works.
-@MainActor
-enum CooperativeFreezer {
-    static let pageModule = #"""
-    function () {
-      if (window.top !== window) return;
-      let forced = false, visibility, paused = [];
-      const fire = () => { try { apply(dispatch, doc, [new NativeEvent('visibilitychange')]); } catch (e) {} };
-      lilo.on('freeze', () => {
-        // Swapped on the first freeze only: pages that never freeze keep WebKit's own getters.
-        visibility = visibility || lilo.accessors(Document.prototype, {
-          get visibilityState() { return forced ? 'hidden' : apply(visibility.visibilityState, this, []); },
-          get hidden() { return forced || apply(visibility.hidden, this, []); },
-        });
-        // visibilitychange fires only when the state the page reads changes: a background tab is already hidden.
-        const wasHidden = forced || apply(visibility.hidden, doc, []);
-        forced = true;
-        if (!wasHidden) fire();
-        try { paused = [...document.querySelectorAll('video, audio')].filter(media => !media.paused); } catch (e) {}
-        paused.forEach(media => { try { media.pause(); } catch (e) {} });
-      });
-      lilo.on('resume', () => {
-        const wasForced = forced;
-        forced = false;
-        if (wasForced && !apply(visibility.hidden, doc, [])) fire();
-        paused.forEach(media => { try { media.play().catch(() => {}); } catch (e) {} });
-        paused = [];
-      });
-    }
-    """#
-}
-
 /// Suspends and resumes a live background engine so a returning tab resumes instantly. `_suspendPage:` does the real work (bfcache);
-/// media pause and the hidden-visibility flip cover pages WebKit declines to suspend.
+/// the media pause covers pages WebKit declines to suspend.
 @MainActor
 final class CompositeFreezer {
     /// Pages WebKit holds suspended: most WKWebView calls on them raise NSInternalInconsistencyException,
@@ -78,11 +44,7 @@ final class CompositeFreezer {
 
     func freeze(_ webView: WKWebView) {
         _ = Self.failsAsyncJavaScriptWhileSuspended
-        // Cooperative: tell the page it is hidden so it self-throttles (rAF/timers gate on visibility), and pause its media.
-        // Sent before the suspension so the page handles it while it can still run, and before the native pause so it still
-        // sees which media were playing, to play them again on resume.
-        WebViewPrivateAccessors(webView).evaluateWithoutUserGesture(PageWorld.push("freeze"), in: nil, in: PageWorld.bridgeWorld)
-        // Native, definitive: stop audio so a frozen tab is silent regardless of page cooperation.
+        // A frozen tab is silent, whether or not WebKit suspends its page.
         webView.pauseAllMediaPlayback()
         // WebKit flips its suspended flag synchronously, before the async reply.
         WebViewPrivateAccessors(webView).invoke("_suspendPage:") { _ in }
@@ -90,9 +52,7 @@ final class CompositeFreezer {
     }
 
     func resume(_ webView: WKWebView, completion: @escaping () -> Void = {}) {
-        // Same IPC channel as the script below, so the page is live again before it runs.
         if !WebViewPrivateAccessors(webView).invoke("_resumePage:", completion: { _ in completion() }) { completion() }
         Self.suspendedWebViews.remove(webView)
-        WebViewPrivateAccessors(webView).evaluateWithoutUserGesture(PageWorld.push("resume"), in: nil, in: PageWorld.bridgeWorld)
     }
 }

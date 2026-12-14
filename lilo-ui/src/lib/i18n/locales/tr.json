@@ -370,16 +370,6 @@
 				"description": "Mac'inizdeki takvimlerden bir etkinlik başlamadan 10 dakika önce bir kart görünür; etkinlikte bağlantı varsa Katıl düğmesiyle. Lilo bunu açtığınızda takvim erişimi ister ve takvimleri yalnızca bu Mac'te okur.",
 				"keywords": "toplantı takvim etkinlik katıl görüntülü arama hatırlatıcı"
 			},
-			"autoPictureInPicture": {
-				"title": "Otomatik resim içinde resim",
-				"description": "Sekmesinden veya Lilo'dan ayrıldığınızda aramayı veya oynayan videoyu yüzen bir pencerede gösterin.",
-				"keywords": "pip video arama yüzen"
-			},
-			"dockCallsInSidebar": {
-				"title": "Aramalar",
-				"description": "Kamera, mikrofon veya ekranınızı kullanan sekmeden ayrıldığınızda sekme, yüzen pencere yerine kenar çubuğuna yerleşir.",
-				"keywords": "pip yerleştir arama kenar çubuğu yüzen"
-			},
 			"contentBlocker": {
 				"title": "Reklamları ve izleyicileri engelle",
 				"description": "Sonraki sayfa yüklemesinden itibaren uygulanır.",
@@ -857,10 +847,6 @@
 			"advanced": "Geliştirme ve test için",
 			"searchMatches": "{count, plural, one{\"{query}\" ile eşleşen # ayar} other{\"{query}\" ile eşleşen # ayar}}"
 		},
-		"callDock": {
-			"sidebar": "Kenar çubuğunda",
-			"floating": "Yüzen pencere"
-		},
 		"terminalImportCaption": "İçe aktarma bir iTerm2 renk ön ayarı (.itermcolors), bir VS Code renk teması (.json) veya bir Ghostty tema dosyası alır.",
 		"agentList": {
 			"commands": "Komutlar",
@@ -919,15 +905,6 @@
 		"show": "Sekmeye git",
 		"play": "Oynat",
 		"pause": "Duraklat",
-		"next": "Sonraki parça",
-		"previous": "Önceki parça",
-		"turnOffCamera": "Kamerayı kapat",
-		"muteMicrophoneInLilo": "Lilo'da mikrofonun sesini kapat",
-		"unmuteMicrophoneInLilo": "Lilo'da mikrofonun sesini aç",
-		"turnOffCameraInLilo": "Lilo'da kamerayı kapat",
-		"turnOnCameraInLilo": "Lilo'da kamerayı aç",
-		"turnOnCamera": "Kamerayı aç",
-		"leaveCall": "Aramadan ayrıl",
 		"sharing": "{title} paylaşılıyor",
 		"sharingScreen": "Ekranınız paylaşılıyor",
 		"sharingWindow": "Bir pencere paylaşılıyor",
@@ -971,8 +948,6 @@
 		"cameraInUse": "Kamera kullanılıyor",
 		"microphoneInUse": "Mikrofon kullanılıyor",
 		"microphoneMuted": "Mikrofonun sesi kapalı",
-		"muteMicrophone": "Mikrofonun sesini kapat",
-		"unmuteMicrophone": "Mikrofonun sesini aç",
 		"sharingScreen": "Ekran paylaşılıyor",
 		"popupOpen": "Açılır pencere açık",
 		"mute": "Sesi kapat",
@@ -2193,7 +2168,6 @@
 		"Open in Split View": "Bölünmüş Görünümde Aç",
 		"Split view is full (%lld panes)": "Bölünmüş görünüm dolu (%lld bölme)",
 		"Click an element or drag an area. Arrow keys change the element, Return captures, Esc cancels.": "Bir öğeye tıklayın veya bir alan sürükleyin. Ok tuşları öğeyi değiştirir, Return yakalar, Esc iptal eder.",
-		"Picture in Picture": "Resim İçinde Resim",
 		"Develop": "Geliştirme",
 		"Show Web Inspector": "Web Denetçisi'ni Göster",
 		"Inspect Element": "Öğeyi Denetle",
@@ -2321,8 +2295,6 @@
 		"Pin Tab": "Sekmeyi Sabitle",
 		"Unpin Tab": "Sekmenin Sabitlemesini Kaldır",
 		"Unmute Tab": "Sekmenin Sesini Aç",
-		"Mute Microphone": "Mikrofonun Sesini Kapat",
-		"Unmute Microphone": "Mikrofonun Sesini Aç",
 		"Close Other Tabs": "Diğer Sekmeleri Kapat",
 		"Move Stack to New Folder": "Yığını Yeni Klasöre Taşı",
 		"Move Stack to Space": "Yığını Alana Taşı",
@@ -3035,7 +3007,6 @@
 		"rotate": "Görüntü alanını döndür",
 		"pixelRatio": "Piksel oranı",
 		"dprDefault": "Otomatik",
-		"mobileUserAgent": "Mobil kullanıcı aracısı",
 		"close": "Duyarlı tasarım modundan çık"
 	}
 }

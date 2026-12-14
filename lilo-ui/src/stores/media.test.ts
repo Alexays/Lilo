@@ -20,14 +20,7 @@ function activity(tabs: Partial<BridgeMediaTab>[], calls: Partial<BridgeCallTab>
 			spaceId: "space",
 			title: "",
 			faviconDataURL: "",
-			hasMicrophone: true,
-			microphoneMuted: false,
 			muted: false,
-			hasCamera: false,
-			cameraOff: true,
-			microphoneInLilo: false,
-			cameraInLilo: false,
-			canHangUp: false,
 			...entry,
 		})),
 		tabs: tabs.map((entry) => ({
@@ -37,7 +30,6 @@ function activity(tabs: Partial<BridgeMediaTab>[], calls: Partial<BridgeCallTab>
 			faviconDataURL: "",
 			playing: true,
 			muted: false,
-			hasTrackControls: false,
 			...entry,
 		})),
 	});

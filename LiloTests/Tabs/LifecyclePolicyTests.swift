@@ -87,16 +87,6 @@ final class LifecyclePolicyTests: XCTestCase {
         XCTAssertEqual(applied.lastActiveAt, stamp)
     }
 
-    @MainActor
-    func testRuntimeOverlayPreservesFormDirty() {
-        let store = RuntimeOverlayStore()
-        let id = UUID()
-        var tab = Tab(id: id)
-        tab.hasUnsavedFormData = true
-        store.setRuntimeState(from: tab)
-        XCTAssertTrue(store.applied(to: Tab(id: id)).hasUnsavedFormData)
-    }
-
     private var database: TemporaryProfileDatabase?
 
     override func tearDown() {

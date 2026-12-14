@@ -39,8 +39,7 @@ enum BrowserProcessSnapshotBuilder {
                         isAudioPlaying: $0.isAudioPlaying,
                         isMicrophoneActive: $0.isMicrophoneActive,
                         isCameraActive: $0.isCameraActive,
-                        isScreenSharing: $0.isScreenSharing,
-                        isPictureInPictureActive: diagnostics.isPictureInPictureActive
+                        isScreenSharing: $0.isScreenSharing
                     )
                 }
 

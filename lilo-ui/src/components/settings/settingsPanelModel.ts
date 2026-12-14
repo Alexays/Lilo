@@ -54,9 +54,7 @@ export type SettingId =
   | "askDownloadLocation"
   | "searchEngines"
   | "downloadsFolder"
-  | "autoPictureInPicture"
   | "autoplay"
-  | "dockCallsInSidebar"
   | "autoDevices"
   | "deviceSetup"
   | "appUpdates"
@@ -145,8 +143,6 @@ export const SETTING_TOGGLES: Partial<Record<SettingId, { key: string; fallback:
   searchSuggestions: { key: "searchSuggestions", fallback: true },
   preloadTopHit: { key: "preloadTopHit", fallback: true },
   askDownloadLocation: { key: "askDownloadLocation", fallback: false },
-  autoPictureInPicture: { key: "autoPictureInPicture", fallback: true },
-  dockCallsInSidebar: { key: "dockCallsInSidebar", fallback: true },
   autoDevices: { key: "autoDeviceSwitching", fallback: false },
   singleWindow: { key: "singleWindow", fallback: false },
   holdToQuit: { key: "holdToQuit", fallback: false },
@@ -198,8 +194,6 @@ export const SETTINGS: SettingModel[] = [
   { id: "searchEngines", section: "general", groupKey: "settings.groups.search" },
   { id: "downloadsFolder", section: "general", groupKey: "settings.groups.downloads" },
   { id: "askDownloadLocation", section: "general", groupKey: "settings.groups.downloads" },
-  { id: "autoPictureInPicture", section: "media", groupKey: "settings.groups.playback" },
-  { id: "dockCallsInSidebar", section: "media", groupKey: "settings.groups.playback", requires: "autoPictureInPicture" },
   { id: "autoplay", section: "media", groupKey: "settings.groups.playback" },
   { id: "autoDevices", section: "media", groupKey: "settings.groups.calls" },
   { id: "deviceSetup", section: "media", groupKey: "settings.groups.calls", requires: "autoDevices" },

@@ -265,17 +265,7 @@
     {:else if id === "seasonalAppIcon" && seasonalPreview}
       <img class="seasonal-preview" src={seasonalPreview} alt="" width="28" height="28" />
     {/if}
-    {#if id === "dockCallsInSidebar"}
-      <UiSegmented
-        value={getSetting("dockCallsInSidebar", "true")}
-        options={[
-          { value: "true", label: t("settings.callDock.sidebar") },
-          { value: "false", label: t("settings.callDock.floating") },
-        ]}
-        ariaLabel={title}
-        onchange={(value) => setSetting("dockCallsInSidebar", value)}
-      />
-    {:else if toggle}
+    {#if toggle}
       <UiToggle
         ariaLabel={title}
         checked={getSetting(toggle.key, String(toggle.fallback)) === "true"}

@@ -6,19 +6,17 @@ import XCTest
 @MainActor
 final class PageWorldTests: XCTestCase {
     func testAPageRestoringItsOwnScrollLeavesTheBackForwardCacheWhereItWasLeft() async throws {
-        let factory = WKEngineFactory()
-        let tab = factory.createTab(configuration: .init(dataStore: factory.defaultDataStore()))
-        defer { tab.teardown() }
-        tab.wkWebView.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        let configuration = WKWebViewConfiguration()
+        PageWorld.install([], on: configuration.userContentController)
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
         // A page loaded from a string has no history entry to carry `scrollRestoration`.
-        tab.wkWebView.load(URLRequest(url: try XCTUnwrap(URL(string: "data:text/html,<p>probe</p>"))))
-        let webView = tab.wkWebView
+        webView.load(URLRequest(url: try XCTUnwrap(URL(string: "data:text/html,<p>probe</p>"))))
         let loaded = await pollUntil(timeout: 10) {
             ((try? await webView.evaluateJavaScript("location.protocol === 'data:' && document.readyState === 'complete'")) as? Bool) == true
         }
         XCTAssertTrue(loaded)
         // The page's own events stand in for the cache: WebKit caches no page loaded from a string.
-        let offsets = try await tab.wkWebView.callAsyncJavaScript("""
+        let offsets = try await webView.callAsyncJavaScript("""
             document.body.style.height = '5000px';
             const leaveAndReturn = (restoration, persisted, returnsAt) => {
               history.scrollRestoration = restoration;
@@ -34,5 +32,4 @@ final class PageWorldTests: XCTestCase {
 
         XCTAssertEqual(offsets, [700, 40, 0, 0], "only a cached page that restores its own scroll and came back at the top is moved")
     }
-
 }

@@ -549,7 +549,6 @@ export interface BridgeProcessTabInfo {
 	isMicrophoneActive: boolean;
 	isCameraActive: boolean;
 	isScreenSharing: boolean;
-	isPictureInPictureActive?: boolean | null;
 }
 
 export interface BridgeProcessInfo {
@@ -737,7 +736,6 @@ export interface BridgeCommandPayloadMap {
 	muteTab: { id: string };
 	unmuteTab: { id: string };
 	controlMedia: { id: string; action: BridgeMediaAction };
-	controlCall: { id: string; action: BridgeCallAction };
 	shareTabInstead: { token: string; tabId: string };
 	stopTabShare: { token: string };
 	getMediaActivity: EmptyPayload;
@@ -785,7 +783,7 @@ export interface BridgeCommandPayloadMap {
 	showFindBar: EmptyPayload;
 	toggleReader: EmptyPayload;
 	/** The device toolbar's preview: a size turns it on, no size turns it off. */
-	setResponsiveMode: { width?: number; height?: number; deviceScaleFactor?: number; mobileUserAgent?: boolean };
+	setResponsiveMode: { width?: number; height?: number; deviceScaleFactor?: number };
 	copyPageURL: EmptyPayload;
 	togglePinActiveTab: EmptyPayload;
 	duplicateActiveTab: EmptyPayload;
@@ -1099,7 +1097,7 @@ export interface BridgeEventPayloadMap {
 	screenColorSampled: { color?: string };
 	tabLayoutChanged: { position: TabPosition; address: AddressPlacement };
 	/** The responsive-design preview of the tab on screen, after the Develop menu or the device toolbar changed it. */
-	responsiveModeChanged: { active: boolean; width?: number; height?: number; deviceScaleFactor?: number; mobileUserAgent?: boolean };
+	responsiveModeChanged: { active: boolean; width?: number; height?: number; deviceScaleFactor?: number };
 	windowFullscreenChanged: { isFullscreen: boolean };
 	windowFocusChanged: { focused: boolean };
 	cancelDrag: EmptyPayload;
@@ -1177,7 +1175,6 @@ export interface BridgeEventPayloadMap {
 	};
 	// The requesting tab closed while its picker was open; native already cancelled the pick.
 	tabSharePickerDismissed: { requestId: string };
-	pipDockChanged: { active: boolean; title?: string; aspectRatio?: number };
 
 	browserStateChanged: BridgeBrowserStateChangedPayload;
 	browserStatePatch: BridgeBrowserStatePatchPayload;
@@ -1577,8 +1574,7 @@ export interface BridgeAgentClient {
 	spaceIds: string[];
 }
 
-export type BridgeMediaAction = "play" | "pause" | "nexttrack" | "previoustrack";
-export type BridgeCallAction = "togglemicrophone" | "togglecamera" | "hangup";
+export type BridgeMediaAction = "pause";
 
 /** A tab playing media, or paused from the sidebar's media card. */
 export interface BridgeMediaTab {
@@ -1588,27 +1584,16 @@ export interface BridgeMediaTab {
 	faviconDataURL: string;
 	playing: boolean;
 	muted: boolean;
-	/** The page registered Media Session next or previous track handlers. */
-	hasTrackControls: boolean;
 }
 
-/** A tab capturing the microphone or camera, for the sidebar's call card. */
+/** A tab in a call (capturing, or sharing a screen, a window or a tab), for the sidebar's call card. */
 export interface BridgeCallTab {
 	id: string;
 	spaceId: string;
 	title: string;
 	faviconDataURL: string;
-	hasMicrophone: boolean;
-	microphoneMuted: boolean;
-	hasCamera: boolean;
-	cameraOff: boolean;
-	/** The page registered no Media Session toggle: the card's button mutes the capture in Lilo, not the page's own button. */
-	microphoneInLilo: boolean;
-	cameraInLilo: boolean;
 	/** The tab's own sound, muted in Lilo. */
 	muted: boolean;
-	/** The page registered a Media Session hangup handler. */
-	canHangUp: boolean;
 	/** What the call shares through Lilo: a tab (`tabId`, `title`), or a screen or window (`surface`). */
 	/** `fixed`: the engine runs the share, which another tab cannot take over. */
 	share?: { token: string; tabId?: string; title?: string; surface?: "monitor" | "window"; fixed?: boolean };

@@ -32,8 +32,7 @@ function isHiddenAndIdle(tab: BridgeProcessTabInfo): boolean {
 		!tab.isAudioPlaying &&
 		!tab.isMicrophoneActive &&
 		!tab.isCameraActive &&
-		!tab.isScreenSharing &&
-		!tab.isPictureInPictureActive
+		!tab.isScreenSharing
 	);
 }
 

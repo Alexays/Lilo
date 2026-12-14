@@ -38,16 +38,10 @@ struct Tab: Sendable, Equatable {
     /// Runtime only: paused from the sidebar media card, which keeps it there ready to play again.
     var pausedFromCardAt: Date?
     var isMuted: Bool = false
-    var hasUnsavedFormData: Bool = false
     var isMicrophoneActive: Bool = false
     var isMicrophoneMuted: Bool = false
     var isCameraActive: Bool = false
     var isScreenSharing: Bool = false
-    /// Runtime only: the page is in a call even without capture: it offers a Media Session hangup or holds a live
-    /// WebRTC connection (Meet's companion mode).
-    var isInCall = false
-    /// Runtime only: a video of the page is in the system PiP window, so lifecycle never freezes or discards it.
-    var isInPictureInPicture = false
     var hasPopup: Bool = false
     /// Runtime only: an agent drives this tab, so lifecycle never freezes or discards it.
     var isAgentControlled = false
@@ -324,8 +318,6 @@ private struct TabRuntimeState: Equatable, Sendable {
     let isAudioPlaying: Bool; let lastAudioStoppedAt: Date?; let pausedFromCardAt: Date?; let isMuted: Bool
     let isMicrophoneActive: Bool; let isMicrophoneMuted: Bool
     let isCameraActive: Bool; let isScreenSharing: Bool; let lastCaptureStoppedAt: Date?; let lastActiveAt: Date?
-    let isInCall: Bool
-    let isInPictureInPicture: Bool
     let hasPopup: Bool
     let isAgentControlled: Bool
     let hasNavigationError: Bool; let navigationErrorCode: Int
@@ -335,7 +327,6 @@ private struct TabRuntimeState: Equatable, Sendable {
     let hasBlockedPopup: Bool
     let isOnStitch: Bool
     let windowId: UUID?
-    let hasUnsavedFormData: Bool
     let gitBranch: String
     let project: String
     let diffAdded: Int
@@ -356,8 +347,6 @@ private struct TabRuntimeState: Equatable, Sendable {
         isAudioPlaying = tab.isAudioPlaying; lastAudioStoppedAt = tab.lastAudioStoppedAt; pausedFromCardAt = tab.pausedFromCardAt; isMuted = tab.isMuted
         isMicrophoneActive = tab.isMicrophoneActive; isMicrophoneMuted = tab.isMicrophoneMuted
         isCameraActive = tab.isCameraActive; isScreenSharing = tab.isScreenSharing; lastCaptureStoppedAt = tab.lastCaptureStoppedAt; lastActiveAt = tab.lastActiveAt
-        isInCall = tab.isInCall
-        isInPictureInPicture = tab.isInPictureInPicture
         hasPopup = tab.hasPopup
         isAgentControlled = tab.isAgentControlled
         hasNavigationError = tab.hasNavigationError; navigationErrorCode = tab.navigationErrorCode
@@ -368,7 +357,6 @@ private struct TabRuntimeState: Equatable, Sendable {
         hasBlockedPopup = tab.hasBlockedPopup
         isOnStitch = tab.isOnStitch
         windowId = tab.windowId
-        hasUnsavedFormData = tab.hasUnsavedFormData
         gitBranch = tab.gitBranch
         project = tab.project
         diffAdded = tab.diffAdded
@@ -391,8 +379,6 @@ private struct TabRuntimeState: Equatable, Sendable {
         tab.isAudioPlaying = isAudioPlaying; tab.lastAudioStoppedAt = lastAudioStoppedAt; tab.pausedFromCardAt = pausedFromCardAt; tab.isMuted = isMuted
         tab.isMicrophoneActive = isMicrophoneActive; tab.isMicrophoneMuted = isMicrophoneMuted
         tab.isCameraActive = isCameraActive; tab.isScreenSharing = isScreenSharing; tab.lastCaptureStoppedAt = lastCaptureStoppedAt; tab.lastActiveAt = lastActiveAt
-        tab.isInCall = isInCall
-        tab.isInPictureInPicture = isInPictureInPicture
         tab.hasPopup = hasPopup
         tab.isAgentControlled = isAgentControlled
         tab.hasNavigationError = hasNavigationError; tab.navigationErrorCode = navigationErrorCode
@@ -403,7 +389,6 @@ private struct TabRuntimeState: Equatable, Sendable {
         tab.hasBlockedPopup = hasBlockedPopup
         tab.isOnStitch = isOnStitch
         tab.windowId = windowId
-        tab.hasUnsavedFormData = hasUnsavedFormData
         tab.gitBranch = gitBranch
         tab.project = project
         tab.diffAdded = diffAdded

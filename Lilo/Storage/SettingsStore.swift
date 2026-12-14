@@ -251,12 +251,6 @@ import LiloCore
     /// The quit shortcut must be held about a second to quit; a tap only shows the HUD.
     var holdToQuit: Bool { self.get("holdToQuit") == "true" }
 
-    /// Auto-enter Picture-in-Picture when leaving a tab with active media (a call or playing video).
-    var autoPictureInPicture: Bool { (get("autoPictureInPicture") ?? "true") == "true" }
-
-    /// While Lilo is in front, a left call docks in the sidebar rather than the floating panel.
-    var dockCallsInSidebar: Bool { (get("dockCallsInSidebar") ?? "true") == "true" }
-
     /// Requests for a new window (New Window, a tab moved out, an extension window) open tabs in the
     /// current window instead.
     var singleWindow: Bool { self.get("singleWindow") == "true" }

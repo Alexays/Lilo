@@ -2,7 +2,6 @@ import { postMessage as emit, type BridgeCommandPayloadMap } from "./index";
 import type {
 	BridgeAgentPermission,
 	BridgeBrowsingDataKind,
-	BridgeCallAction,
 	BridgeCommandName,
 	BridgeControlTabOrder,
 	BridgeLinkDropTarget,
@@ -121,7 +120,7 @@ export const tabActions = {
 	translatePage: emitEmpty("translatePage"),
 	showFindBar: emitEmpty("showFindBar"),
 	toggleReader: emitEmpty("toggleReader"),
-	setResponsiveMode: (mode?: { width: number; height: number; deviceScaleFactor?: number; mobileUserAgent?: boolean }): void =>
+	setResponsiveMode: (mode?: { width: number; height: number; deviceScaleFactor?: number }): void =>
 		emit("setResponsiveMode", mode ?? {}),
 	copyPageURL: emitEmpty("copyPageURL"),
 	togglePinActive: emitEmpty("togglePinActiveTab"),
@@ -360,7 +359,6 @@ export const terminalActions = {
 export const mediaActions = {
 	load: emitEmpty("getMediaActivity"),
 	control: (id: string, action: BridgeMediaAction): void => emit("controlMedia", { id, action }),
-	controlCall: (id: string, action: BridgeCallAction): void => emit("controlCall", { id, action }),
 };
 
 export const agentActions = {

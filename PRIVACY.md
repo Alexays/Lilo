@@ -92,7 +92,7 @@ Besides the pages you open, Lilo contacts these services:
 | Agents for Conversations | `cdn.agentclientprotocol.com` (the ACP registry, kept a day) and the icon addresses it lists; then the chosen agent itself: its package from npm or PyPI, or its archive from the address the registry lists, checked against the registry's SHA-256 | When you pick an agent or start a conversation | Leave "Conversations with your agents" off in Settings > Agents (off by default) |
 | App updates (Sparkle) | `github.com` (the latest release's `appcast.xml`, then the update itself), with Lilo's version in the User-Agent; no system profile | Once an hour, from the first launch | Turn off automatic updates in Settings |
 
-The Chrome Web Store sees Lilo as Chrome, so its install button (relabeled "Add to Lilo") works (see
+Extensions install from the Chrome Web Store through the address bar's install button (see
 [COMPATIBILITY.md](COMPATIBILITY.md#user-agent-and-the-chrome-web-store)). Local and debug builds
 never check for app updates.
 

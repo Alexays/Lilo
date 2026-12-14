@@ -165,16 +165,6 @@ await esbuild.build({
 });
 writeFileSync('../ChromeAPIGapModules.json', `${JSON.stringify(chunks, null, 1)}\n`);
 
-// Store shim for REGULAR tabs (the Chrome Web Store is a normal https tab, not an extension page,
-// so it never receives the augmentation bundle). Self-guards on the store hostname.
-await esbuild.build({
-  ...common,
-  entryPoints: ['src/webstore-entry.ts'],
-  outfile: '../ChromeWebStoreShim.js',
-  format: 'iife',
-  globalName: 'LiloWebStoreShim',
-});
-
 // Compat shim for extension CONTENT SCRIPTS (isolated world). Prepended to each extension's
 // content_scripts via manifest patching so it runs before the vendor scripts.
 await esbuild.build({
@@ -199,6 +189,5 @@ await esbuild.build({
 
 console.log('✓ Built ChromeAPIAugmentation.js for extension page contexts');
 console.log('✓ Built ChromeAPIBackgroundPrelude.js and ChromeAPIGapModules.json for extension background contexts');
-console.log('✓ Built ChromeWebStoreShim.js for regular tab contexts');
 console.log('✓ Built ChromeContentCompat.js for extension content-script contexts');
 console.log('✓ Built ChromeStaticRules.js for static declarativeNetRequest rulesets');

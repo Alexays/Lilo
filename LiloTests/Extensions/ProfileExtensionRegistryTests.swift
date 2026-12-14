@@ -488,7 +488,10 @@ final class ProfileExtensionRegistryTests: XCTestCase {
         registry.teardown()
         registry = ProfileExtensionRegistry(
             profileId: profileId, extensionStorage: try makeTestExtensionStorage(profileId: profileId, in: tempDir),
-            pageBridges: (GeolocationBridge(), NotificationBridge()), extensionsBaseDirectory: tempDir
+            pageBridges: PageWorld.Bridges(
+                geolocation: GeolocationBridge(), notification: NotificationBridge(), tabShare: TabShareBridge(), tabShareFrames: TabShareFrameSchemeHandler()
+            ),
+            extensionsBaseDirectory: tempDir
         )
         let pageWorld = registry.pageScripts.userScripts.filter { $0.source.contains(GeolocationBridge.pageModule) }
         XCTAssertEqual(pageWorld.count, 1)

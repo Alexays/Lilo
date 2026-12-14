@@ -69,8 +69,8 @@ lateral e muda o resto.
   Cada requisição que Lilo faz por conta própria está
   [listada, junto com a forma de desativá-la](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Com extensões do Chrome.** Sair do Chromium geralmente significa deixar suas extensões.
-  No Lilo, as extensões da Chrome Web Store são instaladas com um clique em “Adicionar ao Lilo”,
-  pelo ambiente de execução nativo do WebKit ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+  No Lilo, as extensões da Chrome Web Store são instaladas com um clique no botão de instalação
+  da barra de endereços ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
 - **Seus agentes o controlam; ele não tem IA própria.** Sem chatbot acoplado: os agentes que
   você já executa (Claude Code, Codex, Cursor ou qualquer cliente MCP) usam um navegador real pelo
   servidor MCP integrado, no próprio espaço e em um perfil temporário. Eles pedem sua permissão
@@ -118,8 +118,8 @@ lateral e muda o resto.
   filtragem cosmética e scriptlets.
 - **Capturas de tela**: a captura flutua como um cartão sobre a página, pronta para receber
   anotações, ser salva ou descartada.
-- **E mais**: modo de leitura, Picture-in-Picture (chamadas flutuam em um painel sempre no topo),
-  tradução de páginas, Web Serial, AppleScript, ações do Atalhos e um filtro de Foco.
+- **E mais**: modo de leitura, tradução de páginas, AppleScript, ações do Atalhos e um filtro
+  de Foco.
 
 **Para quem desenvolve**
 

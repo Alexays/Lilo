@@ -656,9 +656,9 @@ Site stack: a row whose icon is up to three 16 tiles offset (+3,-3 at .45 opacit
 
 | Card | Height | Controls |
 |---|---|---|
-| Call | 36 | mic, camera, hang up (danger tone); off state: `--danger-text` slashed icon |
+| Call | 36 | mute |
 | Call while sharing | 36 + 28 | second line: 14 px screen icon `--accent-ring`, "Sharing: <tab>" 12 `--text-secondary` ellipsis, "Share This Tab" ghost 22 when another tab is in view, Stop (`danger`, 22 tall, padding 0 8) |
-| Media | 36 | previous, play or pause, next, mute; equalizer in the favicon slot while playing |
+| Media | 36 | pause while playing, mute; equalizer in the favicon slot while playing |
 | Meeting | min 48 | padding 8 8 8 10, gap 8: calendar icon `--text-secondary`, title 12/500 ellipsis, "In 4 min" 11 `--text-muted` on one line, "Join" `sm` secondary (neutral, not violet); dismiss 18 round button (`--bg-tertiary` + `--elev-1`) at top 4, right 4, on hover only |
 
 Real titles truncate with an ellipsis; nothing wraps.
@@ -1061,9 +1061,7 @@ No "Smoother scrolling" or refresh-rate option, ever: pages always render at the
 
 | Section | Row | Control |
 |---|---|---|
-| Playback | Automatic picture in picture | toggle |
-| | (nested) Calls go | segmented: In the Sidebar, Floating Window |
-| | Autoplay / "Applies to pages opened next." | segmented: Allow All, Block if Sound, Block All |
+| Playback | Autoplay / "Applies to pages opened next." | segmented: Allow All, Block if Sound, Block All |
 | Calls | Match devices to displays | toggle |
 | | (nested) per display combination: title, a grid Camera / Microphone / Output (12, gap 4 12) | ghost "Forget" |
 
@@ -1318,7 +1316,7 @@ Proposals from the boards that are not in Lilo. Implement one only if small; oth
 | Filter chip (3.10) | a screen that needs it |
 | Space editor as a popover (Features board) | Lilo keeps its Sidebar editor; restyle it with these tokens instead |
 | Drawers inline under the address (Features copy) | drawers float with an arrow (8.3) |
-| Live call share line, picture in picture docked in the sidebar, edit-favorite popover, extension pinning, Space editor materials (Plain, Glass, Grain) and time of day | restyle where they exist; do not add them |
+| Live call share line, edit-favorite popover, extension pinning, Space editor materials (Plain, Glass, Grain) and time of day | restyle where they exist; do not add them |
 
 ## 17. Open points
 

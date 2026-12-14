@@ -65,8 +65,8 @@ La maggior parte delle alternative ad Arc è Chromium con una nuova barra latera
   bloccato come in Safari e Global Privacy Control è attivo (macOS 27). Ogni richiesta che Lilo effettua
   autonomamente è [elencata, con le istruzioni per disattivarla](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Con le estensioni Chrome.** Lasciare Chromium di solito significa rinunciare alle sue estensioni.
-  In Lilo, le estensioni del Chrome Web Store si installano con un clic su «Aggiungi a Lilo», nel
-  runtime nativo di WebKit ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+  In Lilo, le estensioni del Chrome Web Store si installano con un clic sul pulsante di installazione
+  della barra degli indirizzi ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
 - **Lo guidano i tuoi agenti, senza una propria IA.** Nessun chatbot aggiunto: gli agenti che usi già
   (Claude Code, Codex, Cursor o qualsiasi client MCP) usano un browser vero tramite il server MCP
   integrato, nel proprio spazio e profilo temporaneo, e chiedono prima di inviare, pagare o eliminare.
@@ -111,9 +111,8 @@ La maggior parte delle alternative ad Arc è Chromium con una nuova barra latera
   filtri cosmetici e scriptlet.
 - **Istantanee**: l'acquisizione appare come una scheda sopra la pagina, pronta da annotare, salvare
   o chiudere.
-- **E altro ancora**: modalità Lettura, Picture in Picture (le chiamate restano in un pannello sempre
-  in primo piano), traduzione delle pagine, Web Serial, AppleScript, azioni di Comandi Rapidi e un
-  filtro per Full immersion.
+- **E altro ancora**: modalità Lettura, traduzione delle pagine, AppleScript, azioni di
+  Comandi Rapidi e un filtro per Full immersion.
 
 **Per chi sviluppa**
 

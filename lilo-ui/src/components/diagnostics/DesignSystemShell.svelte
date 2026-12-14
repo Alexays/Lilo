@@ -325,7 +325,7 @@
                 <UiIconButton size={22} icon="search" label="Search" />
                 <UiIconButton size={20} icon="close" label="Close Tab" />
                 <UiIconButton icon="sliders" label="Options" aria-expanded={true} />
-                <UiIconButton size={24} icon="close" label="Hang Up" tone="danger" />
+                <UiIconButton size={24} icon="close" label="Remove" tone="danger" />
                 <UiIconButton icon="eye" label="Camera Off" tone="off" />
                 <UiIconButton icon="trash" label="Delete" disabled />
               </div>

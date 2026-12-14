@@ -430,12 +430,11 @@
     {/if}
     {#if getCallCardTab()}
       {@const call = getCallCardTab()}
-      <!-- Like the media card, the call card opens from its icon; a muted microphone shows on it. -->
+      <!-- Like the media card, the call card opens from its icon. -->
       <button
         bind:this={callButton}
         class="strip-btn"
         class:on={callOpen}
-        class:off={call?.microphoneMuted}
         aria-label={call?.title}
         aria-expanded={callOpen}
         onclick={() => (callOpen = !callOpen)}
@@ -444,9 +443,6 @@
           <path d="M4 2.8C4 1.8 4.8 1 5.8 1H6.2C7.2 1 8 1.8 8 2.8V5.2C8 6.2 7.2 7 6.2 7H5.8C4.8 7 4 6.2 4 5.2V2.8Z" fill="currentColor" />
           <path d="M2.6 5.2C2.6 7 4.1 8.4 6 8.4C7.9 8.4 9.4 7 9.4 5.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
           <path d="M6 8.4V10.2M4.6 10.2H7.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
-          {#if call?.microphoneMuted}
-            <path d="M2 2L10 10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-          {/if}
         </svg>
       </button>
       {#if callOpen && callButton}
@@ -849,13 +845,6 @@
 
   .strip-btn:hover .download-arrow {
     transform: translateY(1.5px);
-  }
-
-  /* The call card's own off state: the others are not hearing you, even with the card closed. */
-  .strip-btn.off,
-  .strip-btn.off:hover {
-    background: var(--danger);
-    color: var(--on-color);
   }
 
   .archive-btn {

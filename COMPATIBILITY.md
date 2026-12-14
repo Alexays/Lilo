@@ -122,7 +122,7 @@ Web tabs on Stitch (the experimental engine setting) run the profile's enabled e
 Lilo presents itself as Chrome where extensions expect it (`ChromeMasquerade`), and as Safari everywhere else:
 
 - **Web pages** get WebKit's Safari user agent, with no Lilo token, so sites serve their Safari variant.
-- **The Chrome Web Store** (`chromewebstore.google.com`) gets a Chrome user agent and `navigator.userAgentData`, and a `chrome.webstorePrivate` shim, so its install button works; Lilo relabels it "Add to Lilo" and hides the store's prompts to switch to Chrome. The packages and update checks Lilo downloads from `clients2.google.com` send the same Chrome user agent.
+- **The Chrome Web Store** (`chromewebstore.google.com`) is a web page like any other: its own install button does nothing, and the URL-bar install button installs the extension the store page shows. The packages and update checks Lilo downloads from `clients2.google.com` send a Chrome user agent.
 - **Extension code** (extension pages, the background worker and content scripts' isolated world) reads Chrome's `navigator.userAgent`, `appVersion`, `vendor` and `userAgentData`; the page around a content script keeps the Safari one.
 - **Extension requests:** the workers, popups and panels WebKit creates for an extension send Chrome's user agent, so the servers an extension's own requests reach see Chrome.
 - **What it means for you:** extensions install and update from the store as in Chrome, and the pages you visit get Safari's user agent. The store and its terms are made for Chrome, and Google does not endorse Lilo: Google could change the store or its update service so that installs or updates from Lilo stop working.
@@ -143,27 +143,9 @@ Lilo presents itself as Chrome where extensions expect it (`ChromeMasquerade`), 
 - **Print and screen sharing:** only a page in a tab can print or share a screen, window or tab; a link peek, a Little window or an extension's window gets nothing.
 - **HTTP sign-in:** the engine does not say which page asked, so a sign-in prompt shows on a tab of the asking origin, else on a tab still loading; a page that cannot ask (an extension's window, a preloaded result) never shows one, but its request may prompt on such a tab.
 
-`navigator.serial` and `window.EyeDropper` exist only in secure
-contexts, as in Chrome, but Safari has none of them: a page testing for them can tell a Lilo tab from
-Safari, whose user agent Lilo shows.
+### Web Serial API (`navigator.serial`) and EyeDropper API (`window.EyeDropper`)
 
-### Web Serial API (`navigator.serial`)
-- **Status:** Implemented (`Lilo/Engine/SerialBridge.swift`)
-- **WebKit support:** None - Chrome/Edge only; Lilo polyfills it
-- **How:** a page-world polyfill for secure top-level documents (`requestPort` with USB vendor and
-  product filters, `getPorts`, `open` with baud rate, data bits, stop bits, parity and hardware flow
-  control, `readable`/`writable` streams, `setSignals`, `getSignals`, `forget`) over a native bridge
-  to the serial devices IOKit lists. `requestPort` shows a native picker; a port reaches only the
-  origin the user picked it for, for the session. A reloaded or closed page releases its ports.
-- **Limits:** no `connect` event when a device is plugged in (`disconnect` fires when it goes);
-  cross-origin iframes get no `navigator.serial`; reads are not flow-controlled by the page.
-
-### EyeDropper API (`window.EyeDropper`)
-
-- **Status:** Implemented (`Lilo/Engine/EyeDropperBridge.swift`)
-- **WebKit support:** None - Chrome/Edge only; Lilo polyfills it in secure contexts
-- **How:** `open()` shows the system color sampler (the loupe of the macOS color panel) and resolves
-  with `{ sRGBHex }`; Escape rejects with `AbortError`.
+- **Status:** Not supported: Chrome/Edge only, and the engine has neither.
 
 ### File System Access API (`showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker`)
 
@@ -200,7 +182,7 @@ Safari, whose user agent Lilo shows.
   work in them, passkeys and USB/NFC security keys alike. A request WebKit handles fails at once with `NotAllowedError`,
   with no prompt, and reads like a user cancel; an account whose only second factor is a hardware
   key cannot sign in. A password manager extension that answers passkey requests itself, through its hook on
-  `navigator.credentials`, does not go through WebKit's check, and Lilo keeps that hook in place (`PageWorld`);
+  `navigator.credentials`, does not go through WebKit's check;
   whether a given manager's passkeys work in Lilo was not tested. Once granted, release builds carry it through a provisioning profile, see
   [docs/RELEASING.md](docs/RELEASING.md#browser-passkey-entitlement); ad-hoc and Debug builds never do.
 - **Not pursued:** A custom `ASAuthorizationPlatformPublicKeyCredentialProvider` integration would
@@ -235,9 +217,9 @@ Safari, whose user agent Lilo shows.
 
 ### Screen sharing - tab capture (Lilo frame ferry)
 
-- **Tab sharing is supported via a Lilo shim.** WebKit's capture pipeline only enumerates screens
-  and OS windows (tab capture is a Chromium-only `getDisplayMedia` surface), so Lilo intercepts
-  `getDisplayMedia` in the page world: a chrome picker lists the open tabs, and picking one
+- **Tab sharing in extension pages is supported via a Lilo shim.** WebKit's capture pipeline only
+  enumerates screens and OS windows (tab capture is a Chromium-only `getDisplayMedia` surface), so Lilo
+  intercepts `getDisplayMedia` in an extension page's world: a chrome picker lists the open tabs, and picking one
   returns a real `MediaStream` built page-side from a canvas fed by a native frame ferry
   (`TabShareSessionController`: 30 fps snapshots of the shared tab's engine, H.264-encoded in
   hardware and decoded page-side with WebCodecs; identical frames are skipped, so static content
@@ -260,11 +242,10 @@ Safari, whose user agent Lilo shows.
 
 ### Idle tab freezing
 
-- **Spared as in Chrome's freezing policy:** tabs playing or capturing media, loading, allowed to notify, holding a
-  connected `RTCPeerConnection` (data channels alone included) or a Web Lock.
-- **Caveat:** WebKit reports neither peers nor locks to the app, so Lilo tracks peers in the top document's page world
-  and asks the top document for its locks when the tab is due to freeze: a peer or a lock held by a frame or a worker
-  does not keep its tab from freezing.
+- **Spared as in Chrome's freezing policy:** tabs playing or capturing media, loading, allowed to notify or holding a
+  Web Lock.
+- **Caveat:** WebKit does not report locks to the app, so Lilo asks the top document for its locks when the tab is due
+  to freeze: a lock held by a frame or a worker does not keep its tab from freezing.
 
 ---
 

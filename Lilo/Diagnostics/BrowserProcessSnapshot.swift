@@ -17,7 +17,6 @@ struct WebViewProcessDiagnostics: Sendable, Equatable {
     var modelProcessIdentifier: Int?
     var webProcessIsResponsive: Bool?
     var webProcessState: Int?
-    var isPictureInPictureActive: Bool?
     var committedURL: String?
     var mainFrameURL: String?
 }
@@ -34,7 +33,6 @@ struct BrowserProcessTabInfo: Sendable, Equatable {
     var isMicrophoneActive: Bool
     var isCameraActive: Bool
     var isScreenSharing: Bool
-    var isPictureInPictureActive: Bool?
 
     var bridgeData: [String: Any] {
         [
@@ -46,8 +44,7 @@ struct BrowserProcessTabInfo: Sendable, Equatable {
             "isAudioPlaying": isAudioPlaying,
             "isMicrophoneActive": isMicrophoneActive,
             "isCameraActive": isCameraActive,
-            "isScreenSharing": isScreenSharing,
-            "isPictureInPictureActive": isPictureInPictureActive as Any
+            "isScreenSharing": isScreenSharing
         ]
     }
 }

@@ -765,7 +765,7 @@ export const demoFeatures = {
     },
     {
       description:
-        "Explore the sample playlist. Playback, Picture-in-Picture, call panels and protected streaming use the Mac app.",
+        "Explore the sample playlist. Playback and protected streaming use the Mac app.",
       id: "media",
       mac: false,
       title: "Media controls",
@@ -793,7 +793,7 @@ export const demoFeatures = {
     },
     {
       description:
-        "Reader mode, translation, full-page or area screenshots with markup, Picture-in-Picture, FairPlay and 4K HDR.",
+        "Reader mode, translation, full-page or area screenshots with markup, FairPlay and 4K HDR.",
       id: "web",
       mac: true,
       title: "Reading, capture & video",
@@ -807,7 +807,7 @@ export const demoFeatures = {
     },
     {
       description:
-        "Little-window global shortcut, link routing, multiple windows, AppleScript, Shortcuts, Focus filters, Spotlight, Screen Time, Web Serial and EyeDropper.",
+        "Little-window global shortcut, link routing, multiple windows, AppleScript, Shortcuts, Focus filters, Spotlight and Screen Time.",
       id: "mac",
       mac: true,
       title: "macOS integrations",
@@ -921,7 +921,7 @@ export const demoFeatures = {
     },
     {
       description:
-        "Explorez la playlist. Lecture, image dans l’image, appels flottants et streaming protégé utilisent l’app Mac.",
+        "Explorez la playlist. La lecture et le streaming protégé utilisent l’app Mac.",
       id: "media",
       mac: false,
       title: "Commandes multimédias",
@@ -949,7 +949,7 @@ export const demoFeatures = {
     },
     {
       description:
-        "Mode lecture, traduction, captures annotées, image dans l’image, FairPlay et vidéo 4K HDR.",
+        "Mode lecture, traduction, captures annotées, FairPlay et vidéo 4K HDR.",
       id: "web",
       mac: true,
       title: "Lecture, capture et vidéo",
@@ -963,7 +963,7 @@ export const demoFeatures = {
     },
     {
       description:
-        "Raccourci global, règles de liens, fenêtres multiples, AppleScript, Raccourcis, Concentration, Spotlight, Temps d’écran, Web Serial et Pipette.",
+        "Raccourci global, règles de liens, fenêtres multiples, AppleScript, Raccourcis, Concentration, Spotlight et Temps d’écran.",
       id: "mac",
       mac: true,
       title: "Intégrations macOS",

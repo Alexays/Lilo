@@ -370,16 +370,6 @@
 				"description": "A card shows 10 minutes before an event from your Mac's calendars starts, with Join when the event carries a link. Lilo asks for calendar access when you turn this on, and reads it only on this Mac.",
 				"keywords": "meeting calendar event join video call reminder"
 			},
-			"autoPictureInPicture": {
-				"title": "Auto picture-in-picture",
-				"description": "Pop a call or playing video into a floating window when you switch away from its tab or from Lilo.",
-				"keywords": "pip video call floating"
-			},
-			"dockCallsInSidebar": {
-				"title": "Calls go",
-				"description": "A tab using your camera, mic, or screen docks in the sidebar when you switch away, instead of a floating window.",
-				"keywords": "pip dock call sidebar floating"
-			},
 			"contentBlocker": {
 				"title": "Block ads and trackers",
 				"description": "Applies from the next page load.",
@@ -857,10 +847,6 @@
 			"advanced": "For developers and testing",
 			"searchMatches": "{count, plural, one{# setting matches \"{query}\"} other{# settings match \"{query}\"}}"
 		},
-		"callDock": {
-			"sidebar": "In the sidebar",
-			"floating": "Floating window"
-		},
 		"terminalImportCaption": "Import takes an iTerm2 color preset (.itermcolors), a VS Code color theme (.json) or a Ghostty theme file.",
 		"agentList": {
 			"commands": "Commands",
@@ -919,15 +905,6 @@
 		"show": "Go to tab",
 		"play": "Play",
 		"pause": "Pause",
-		"next": "Next track",
-		"previous": "Previous track",
-		"turnOffCamera": "Turn off camera",
-		"muteMicrophoneInLilo": "Mute microphone in Lilo",
-		"unmuteMicrophoneInLilo": "Unmute microphone in Lilo",
-		"turnOffCameraInLilo": "Turn off camera in Lilo",
-		"turnOnCameraInLilo": "Turn on camera in Lilo",
-		"turnOnCamera": "Turn on camera",
-		"leaveCall": "Leave call",
 		"sharing": "Sharing {title}",
 		"sharingScreen": "Sharing your screen",
 		"sharingWindow": "Sharing a window",
@@ -971,8 +948,6 @@
 		"cameraInUse": "Camera in use",
 		"microphoneInUse": "Microphone in use",
 		"microphoneMuted": "Microphone muted",
-		"muteMicrophone": "Mute microphone",
-		"unmuteMicrophone": "Unmute microphone",
 		"sharingScreen": "Sharing screen",
 		"popupOpen": "Popup open",
 		"mute": "Mute",
@@ -2193,7 +2168,6 @@
 		"Open in Split View": "Open in Split View",
 		"Split view is full (%lld panes)": "Split view is full (%lld panes)",
 		"Click an element or drag an area. Arrow keys change the element, Return captures, Esc cancels.": "Click an element or drag an area. Arrow keys change the element, Return captures, Esc cancels.",
-		"Picture in Picture": "Picture in Picture",
 		"Develop": "Develop",
 		"Show Web Inspector": "Show Web Inspector",
 		"Inspect Element": "Inspect Element",
@@ -2321,8 +2295,6 @@
 		"Pin Tab": "Pin Tab",
 		"Unpin Tab": "Unpin Tab",
 		"Unmute Tab": "Unmute Tab",
-		"Mute Microphone": "Mute Microphone",
-		"Unmute Microphone": "Unmute Microphone",
 		"Close Other Tabs": "Close Other Tabs",
 		"Move Stack to New Folder": "Move Stack to New Folder",
 		"Move Stack to Space": "Move Stack to Space",
@@ -3027,7 +2999,6 @@
 		"rotate": "Rotate viewport",
 		"pixelRatio": "Pixel ratio",
 		"dprDefault": "Auto",
-		"mobileUserAgent": "Mobile user agent",
 		"close": "Leave responsive design mode"
 	}
 }

@@ -45,7 +45,7 @@ Besides the pages you open, Lilo contacts these services:
 | App updates (Sparkle) | `github.com` (the latest release's `appcast.xml`, then the update itself), with Lilo's version in the User-Agent; no system profile | Once an hour, from the first launch | Turn off **Install updates automatically** in Settings (it stops the hourly check too; **Check Now** still checks when you ask) |
 | Connection warm-ups | A site's server, contacted to open a connection (address lookup and secure handshake) before you need it; no page is requested | When you point at a link to another site; while you type a search in the address bar, your search engine when it is one of the four built-in ones (Google, DuckDuckGo, Bing, Brave Search), even with **Search suggestions** off; when you open a site, the other servers its pages used earlier in this session | No setting turns them off. Private Spaces do not reuse the servers learned elsewhere |
 
-The Chrome Web Store sees Lilo as Chrome, so its install button (relabeled "Add to Lilo") works. [Extension compatibility](/reference/extension-compatibility) explains how. Local and debug builds never check for app updates.
+Extensions install from the Chrome Web Store through the address bar's install button. [Extension compatibility](/reference/extension-compatibility) explains how. Local and debug builds never check for app updates.
 
 ## Requests WebKit and macOS make
 

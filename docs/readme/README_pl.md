@@ -66,8 +66,8 @@ Większość alternatyw dla Arc to Chromium z nowym paskiem bocznym. Lilo zachow
   tak jak w Safari, a Global Privacy Control jest włączone (macOS 27). Każde żądanie wysyłane przez
   samo Lilo jest [opisane wraz ze sposobem wyłączenia](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Rozszerzenia Chrome nadal działają.** Odejście od Chromium zwykle oznacza rozstanie z rozszerzeniami.
-  W Lilo rozszerzenia z Chrome Web Store instaluje się jednym kliknięciem „Dodaj do Lilo”, w natywnym
-  środowisku WebKit ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+  W Lilo rozszerzenia z Chrome Web Store instaluje się jednym kliknięciem przycisku instalacji na pasku
+  adresu ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
 - **Sterują nim Twoi agenci, nie ma własnej AI.** Bez doklejonego czatbota: agenci, których już używasz
   (Claude Code, Codex, Cursor lub dowolny klient MCP), korzystają z prawdziwej przeglądarki przez
   wbudowany serwer MCP. Pracują we własnej przestrzeni i profilu tymczasowym oraz pytają przed wysłaniem,
@@ -114,8 +114,8 @@ Większość alternatyw dla Arc to Chromium z nowym paskiem bocznym. Lilo zachow
   z ukrywaniem elementów i skryptletami.
 - **Zrzuty ekranu**: zrzut pojawia się jako karta nad stroną, gotowy do edycji z adnotacjami,
   zachowania lub zamknięcia.
-- **I więcej**: tryb czytania, obraz w obrazie (rozmowy w panelu zawsze na wierzchu), tłumaczenie
-  stron, Web Serial, AppleScript, czynności Skrótów i filtr trybu skupienia.
+- **I więcej**: tryb czytania, tłumaczenie stron, AppleScript, czynności Skrótów i filtr trybu
+  skupienia.
 
 **Dla twórców**
 

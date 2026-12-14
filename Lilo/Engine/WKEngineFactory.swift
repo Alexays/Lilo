@@ -89,21 +89,7 @@ final class WKEngineFactory {
     var notificationStoreDecisionsHandler: ((WKWebsiteDataStore) -> [String: Bool])? {
         didSet { notificationBridge.storeDecisionsHandler = notificationStoreDecisionsHandler }
     }
-    /// Reports form-dirty state changes (webView, isDirty, isMainFrame) to the window controller. Set by MainWindowController.
-    var formDirtyHandler: ((WKWebView, Bool, Bool) -> Void)? {
-        didSet { formDirtyBridge.onChange = formDirtyHandler }
-    }
-    /// Reports a page's Media Session call controls to the window controller. Set by MainWindowController.
-    var callControlsHandler: ((WKWebView, WKWebViewTab.CallControls) -> Void)? {
-        didSet { callControlsBridge.onChange = callControlsHandler }
-    }
-    /// Whether a page, with or without a user activation, may open a Document Picture-in-Picture window of the given
-    /// size. Set by MainWindowController.
-    var documentPiPHandler: ((WKWebView, NSSize, Bool) -> Bool)? {
-        didSet { documentPiPBridge.onPrepare = documentPiPHandler }
-    }
 
-    private var templateSourceByResource: [String: String] = [:]
     /// Read per navigation by every live tab, so a change applies to open tabs without a reload.
     private(set) static var httpsOnlyEnabled = false
     /// Smallest font size pages render with, in points; 0 leaves page fonts alone.
@@ -137,10 +123,6 @@ final class WKEngineFactory {
 
     private let tabIdByWebView = NSMapTable<WKWebView, NSUUID>.weakToStrongObjects()
 
-    private let serialBridge = SerialBridge()
-    private let eyeDropperBridge = EyeDropperBridge()
-    private let documentPiPBridge = DocumentPiPBridge()
-
     func dispatchWebNotification(_ type: String, identifier: String) {
         notificationBridge.dispatch(type, identifier: identifier)
     }
@@ -155,23 +137,14 @@ final class WKEngineFactory {
         geolocationBridge.reevaluateWatchers()
     }
 
-    private lazy var formDirtyBridge: FormDirtyBridge = {
-        let bridge = FormDirtyBridge()
-        bridge.onChange = formDirtyHandler
-        return bridge
-    }()
-
-    private lazy var callControlsBridge: CallControlsBridge = {
-        let bridge = CallControlsBridge()
-        bridge.onChange = callControlsHandler
-        return bridge
-    }()
-
     /// getDisplayMedia tab-share surface; the window controller wires its picker and ferry.
     let tabShareBridge = TabShareBridge()
 
     /// Serves ferry frames to pages over lilo-capture://; the window controller wires its provider.
     let tabShareFrameSchemeHandler = TabShareFrameSchemeHandler()
+    var pageBridges: PageWorld.Bridges {
+        PageWorld.Bridges(geolocation: geolocationBridge, notification: notificationBridge, tabShare: tabShareBridge, tabShareFrames: tabShareFrameSchemeHandler)
+    }
     /// chrome.tabCapture and chrome.desktopCapture; `BrowserContext` wires its picker and ferry.
     let captureHandler = CaptureBridgeHandler()
     let viewSourceSchemeHandler = ViewSourceSchemeHandler()
@@ -314,15 +287,6 @@ final class WKEngineFactory {
         router.register(handler: ExtensionUIBridgeHandler())
 
         return router
-    }()
-
-    /// Origin-locked transport for the store's `chrome.webstorePrivate` shim. Separate from the
-    /// hardened gap router (the store is an https origin with no extension identity).
-    private lazy var webstoreInstallHandler: WebstoreInstallHandler = {
-        WebstoreInstallHandler(
-            registryProvider: { [weak self] in self?.resolveRegistry(for: $0) },
-            confirmInstall: { review in review.confirmInstall() }
-        )
     }()
 
     /// Adaptive background color shown before page content renders (avoids white flash in dark mode).
@@ -625,10 +589,11 @@ final class WKEngineFactory {
         // Click Measurement is ad-click attribution, on by default in WebKit. No autoplay
         // out of view, and hidden pages' timers throttled harder the longer they stay hidden. The top
         // edge's color is sampled for the bars over the page, a solid band of 10pt at least, so a hairline does not count.
-        // DNS prefetching is set explicitly, and stays off in a private space.
+        // DNS prefetching is set explicitly, and stays off in a private space. No video picture in picture: Lilo keeps no
+        // tab alive for its window.
         let dataStore = configuration.nativeConfiguration?.websiteDataStore ?? (configuration.dataStore ?? sharedDefaultDataStore).backingStore
         let privateSettings: [(NSObject, String, Any)] = [
-            (wkConfig.preferences, "allowsPictureInPictureMediaPlayback", true), (wkConfig.preferences, "mediaDevicesEnabled", true),
+            (wkConfig.preferences, "allowsPictureInPictureMediaPlayback", false), (wkConfig.preferences, "mediaDevicesEnabled", true),
             (wkConfig.preferences, "DNSPrefetchingEnabled", dataStore.isPersistent),
             (wkConfig.preferences, "privateClickMeasurementEnabled", false), (wkConfig, "invisibleAutoplayNotPermitted", true),
             (wkConfig.preferences, "hiddenPageDOMTimerThrottlingAutoIncreases", true),
@@ -638,13 +603,11 @@ final class WKEngineFactory {
             object.setValue(value, forKey: key)
         }
         wkConfig.suppressesIncrementalRendering = false
-        // Power-constrained, a page renders near 60 FPS and fetches no page the user may never open; an about:config
-        // override still wins.
+        // Power-constrained, a page renders near 60 FPS; an about:config override still wins.
         let rendersNear60FPS = !Self.fullRefreshRate || suppressWarmPool
             || (configuration.profileId != nil && configuration.profileId == agentsProfileId)
-        let prefetches = suppressWarmPool ? ["LinkPrefetchEnabled": false, "SpeculationRulesPrefetchEnabled": false] : [:]
         WKFeatureFlags.apply(
-            [WKFeatureFlags.near60FPSKey: rendersNear60FPS].merging(prefetches) { $1 }.merging(Self.featureFlagOverrides) { $1 },
+            [WKFeatureFlags.near60FPSKey: rendersNear60FPS].merging(Self.featureFlagOverrides) { $1 },
             to: wkConfig.preferences
         )
 
@@ -688,53 +651,11 @@ final class WKEngineFactory {
 
     private func cachedContentController(for key: ContentControllerKey) -> WKUserContentController {
         if let existing = contentControllersByKey[key] { return existing }
-
         let contentController = WKUserContentController()
-        // Never in the page world, which would then expose `window.webkit` to every page.
-        let world = PageWorld.bridgeWorld
-        contentController.addScriptMessageHandler(webstoreInstallHandler, contentWorld: world, name: WebstoreInstallHandler.messageHandlerName)
-        // WKWebView calls the geolocation permission delegate but ships no position provider, so no
-        // coordinates ever arrive after granting. A CoreLocation-backed polyfill is required.
-        contentController.add(geolocationBridge, contentWorld: world, name: GeolocationBridge.messageHandlerName)
-        contentController.add(notificationBridge, contentWorld: world, name: NotificationBridge.messageHandlerName)
-        contentController.addScriptMessageHandler(serialBridge, contentWorld: world, name: SerialBridge.messageHandlerName)
-        contentController.addScriptMessageHandler(eyeDropperBridge, contentWorld: world, name: EyeDropperBridge.messageHandlerName)
-        contentController.addScriptMessageHandler(documentPiPBridge, contentWorld: world, name: DocumentPiPBridge.messageHandlerName)
-        contentController.add(formDirtyBridge, contentWorld: world, name: FormDirtyBridge.messageHandlerName)
-        contentController.add(callControlsBridge, contentWorld: world, name: CallControlsBridge.messageHandlerName)
-        contentController.addScriptMessageHandler(tabShareBridge, contentWorld: world, name: TabShareBridge.messageHandlerName)
-        installUserScripts(on: contentController)
+        pageBridges.install(on: contentController)
         contentControllersByKey[key] = contentController
         liveContentControllers.add(contentController)
         return contentController
-    }
-
-    /// The user scripts every content controller starts with.
-    private func installUserScripts(on contentController: WKUserContentController) {
-        // First, so the store shim below finds the store's transport.
-        PageWorld.install([
-            GeolocationBridge.pageModule, NotificationBridge.pageModule, SerialBridge.pageModule, EyeDropperBridge.pageModule,
-            TabShareBridge.pageModule, WKWebViewTab.mediaControlModule, CooperativeFreezer.pageModule, WebstoreInstallHandler.pageModule,
-            DocumentPiPBridge.pageModule, AgentCapture.consoleModule, WKWebViewTab.liveRateModule
-        ] + (UserDefaults.standard.bool(forKey: "LiloMeetDocumentPiPDisabled") ? [] : [DocumentPiPBridge.meetModule]), on: contentController)
-        // Store shim for regular tabs (the store is a normal https tab without ChromeAPIAugmentation.js), top-level only. Injected
-        // only into the store when the match-pattern SPI exists; it self-guards on the hostname otherwise.
-        if let source = bundledTemplate("ChromeWebStoreShim") {
-            let script = ExtensionUserScripts.makeMatchingUserScript?(source, .atDocumentStart, true, ["*://chromewebstore.google.com/*"], [], .page)
-                ?? WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)
-            contentController.addUserScript(script)
-        } else {
-            Self.logger.error("ChromeWebStoreShim.js not found in bundle: Chrome Web Store install will not work")
-        }
-    }
-
-    /// Bundle JS templates are immutable; each resource is read once per factory lifetime.
-    private func bundledTemplate(_ resource: String) -> String? {
-        if let cached = templateSourceByResource[resource] { return cached }
-        guard let url = Bundle.appResourceURL(resource, extension: "js"),
-              let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        templateSourceByResource[resource] = source
-        return source
     }
 
     /// Private spaces release their ephemeral data store when the space closes; without this the cache
@@ -776,7 +697,7 @@ final class WKEngineFactory {
 
     /// While the system is power-constrained (Low Power Mode, thermal pressure), a speculative
     /// warm WKWebView is a live WebContent process kept around "just in case": not worth it.
-    /// Web views built meanwhile do not prefetch either, and render near 60 FPS.
+    /// Web views built meanwhile render near 60 FPS.
     var suppressWarmPool = false {
         didSet {
             guard suppressWarmPool else { return }

@@ -62,9 +62,8 @@ Arc 将于 2026 年 12 月 22 日停止服务。Lilo 保留了侧边栏式的浏
 - **默认保护隐私。** 无需账户，没有遥测、使用情况分析或服务器：你的任何操作都不会发送给项目。
   默认拦截广告和跟踪器，像 Safari 一样阻止跨站跟踪，并启用 Global Privacy Control（macOS 27）。
   Lilo 自行发出的每一类请求都[列有说明及关闭方法](../../PRIVACY.md#requests-lilo-makes-on-its-own)。
-- **照样使用 Chrome 扩展。** 离开 Chromium 往往意味着放弃扩展。在 Lilo 中，点击“添加到 Lilo”
-  即可通过 WebKit 原生扩展运行时安装 Chrome 应用商店扩展
-  （[COMPATIBILITY.md](../../COMPATIBILITY.md)）。
+- **照样使用 Chrome 扩展。** 离开 Chromium 往往意味着放弃扩展。在 Lilo 中，点击地址栏的安装按钮
+  即可安装 Chrome 应用商店扩展（[COMPATIBILITY.md](../../COMPATIBILITY.md)）。
 - **由你的智能体操控，不内置自己的 AI。** 没有额外塞入的聊天机器人：你已有的智能体
   （Claude Code、Codex、Cursor 或任何 MCP 客户端）通过内置 MCP 服务器使用真正的浏览器，
   在自己的空间和临时配置文件中工作，并在发送、付款或删除前征求你的同意。
@@ -100,8 +99,7 @@ Arc 将于 2026 年 12 月 22 日停止服务。Lilo 保留了侧边栏式的浏
 - **流媒体**：通过 FairPlay 播放受保护的视频和音乐；支持 YouTube 4K HDR。
 - **内容拦截**：持续更新的 EasyList、EasyPrivacy 和 uBlock Origin 规则列表，支持元素隐藏和脚本片段。
 - **截图**：截图以卡片形式悬浮在页面上方，可直接标注、保存或关闭。
-- **更多功能**：阅读模式、画中画（通话悬浮在始终置顶的面板中）、网页翻译、Web Serial、AppleScript、
-  快捷指令操作和专注模式过滤条件。
+- **更多功能**：阅读模式、网页翻译、AppleScript、快捷指令操作和专注模式过滤条件。
 
 **开发者功能**
 

@@ -14,7 +14,6 @@ import {
 import { initExtensionPinsStore } from "./extensionPins.svelte";
 import { applyPagerInitialState, initPagerStore } from "./pager.svelte";
 import { initPanelsStore } from "./panels.svelte";
-import { initPipDockStore } from "./pipDock.svelte";
 import { initPowerStore } from "./power.svelte";
 import { initSavedStore } from "./saved.svelte";
 import { initSidePanelStore } from "./sidePanel";
@@ -95,7 +94,6 @@ const DEFERRED_STORES: StoreInitializer[] = [
 	initUndoToastStore,
 	initArchivedTabsStore,
 	initCaptureCardStore,
-	initPipDockStore,
 	initDownloadsStore,
 ];
 

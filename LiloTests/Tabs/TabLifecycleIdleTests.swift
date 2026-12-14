@@ -124,26 +124,6 @@ final class TabLifecycleIdleTests: XCTestCase {
         XCTAssertFalse(frozenProtected.contains(pinned))
     }
 
-    func testFormDirtyTabExemptFromIdleDiscard() {
-        let active = UUID(); let dirty = UUID()
-        let now = Date()
-        var dirtyTab = Tab(id: dirty)
-        dirtyTab.hasUnsavedFormData = true
-        let coordinator = TabLifecycleCoordinator(policy: .foreground)
-
-        let keep = coordinator.activeSpaceEnginesToKeep(
-            tabs: [Tab(id: active), dirtyTab],
-            availableEngineIds: [active, dirty],
-            activeTabId: active,
-            activationHistory: [active, dirty],
-            maxLiveEngines: 10,
-            lastActiveAt: [dirty: now.addingTimeInterval(-99999)],
-            discardThreshold: 1800,
-            now: now
-        )
-        XCTAssertTrue(keep.contains(dirty))
-    }
-
     func testANeverSleepTabIsNeverFrozen() {
         let flagged = UUID(), other = UUID()
         var flaggedTab = Tab(id: flagged)

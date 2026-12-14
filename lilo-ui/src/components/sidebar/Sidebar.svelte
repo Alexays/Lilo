@@ -4,7 +4,6 @@
   import URLDisplay from "../urlbar/URLDisplay.svelte";
   import SpacePage from "./SpacePage.svelte";
   import BottomBar from "./BottomBar.svelte";
-  import PipDock from "./PipDock.svelte";
   import MediaCard from "./MediaCard.svelte";
   import UndoToast from "../page/UndoToast.svelte";
   import { getCallCardTab } from "../../stores/media.svelte";
@@ -174,7 +173,6 @@
     </div>
 
     <!-- Fixed above the bottom bar: does NOT swipe -->
-    <PipDock />
     <!-- One raised container for the call, media and meeting cards; hidden while none shows. -->
     <div class="live-cards">
       <!-- Loaded with the first call: it costs the chrome's first frame nothing. -->

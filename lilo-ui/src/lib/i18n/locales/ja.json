@@ -370,16 +370,6 @@
 				"description": "Mac のカレンダーにある予定の 10 分前にカードを表示し、予定にリンクがあれば「参加」を表示します。この設定をオンにするとカレンダーへのアクセスを求め、この Mac 上でのみ読み取ります。",
 				"keywords": "ミーティング カレンダー 予定 参加 ビデオ通話 リマインダー meeting calendar"
 			},
-			"autoPictureInPicture": {
-				"title": "自動ピクチャ・イン・ピクチャ",
-				"description": "通話中やビデオ再生中のタブやLiloから離れると、フローティングウインドウに表示します。",
-				"keywords": "PiP ビデオ 通話 フローティング"
-			},
-			"dockCallsInSidebar": {
-				"title": "通話の表示先",
-				"description": "カメラ、マイク、画面を使用中のタブから離れると、フローティングウインドウではなくサイドバーに表示します。",
-				"keywords": "PiP ドッキング 通話 サイドバー フローティング"
-			},
 			"contentBlocker": {
 				"title": "広告とトラッカーをブロック",
 				"description": "次にページを読み込むときから適用します。",
@@ -857,10 +847,6 @@
 			"advanced": "開発とテスト用",
 			"searchMatches": "{count, plural, one{「{query}」に一致する設定 # 件} other{「{query}」に一致する設定 # 件}}"
 		},
-		"callDock": {
-			"sidebar": "サイドバー内",
-			"floating": "フローティングウインドウ"
-		},
 		"terminalImportCaption": "読み込めるのは iTerm2 のカラープリセット (.itermcolors)、VS Code のカラーテーマ (.json)、Ghostty のテーマファイルです。",
 		"agentList": {
 			"commands": "コマンド",
@@ -919,15 +905,6 @@
 		"show": "タブに移動",
 		"play": "再生",
 		"pause": "一時停止",
-		"next": "次のトラック",
-		"previous": "前のトラック",
-		"turnOffCamera": "カメラをオフ",
-		"muteMicrophoneInLilo": "Liloでマイクを消音",
-		"unmuteMicrophoneInLilo": "Liloでマイクの消音を解除",
-		"turnOffCameraInLilo": "Liloでカメラをオフ",
-		"turnOnCameraInLilo": "Liloでカメラをオン",
-		"turnOnCamera": "カメラをオン",
-		"leaveCall": "通話を終了",
 		"sharing": "{title}を共有中",
 		"sharingScreen": "画面を共有中",
 		"sharingWindow": "ウインドウを共有中",
@@ -971,8 +948,6 @@
 		"cameraInUse": "カメラ使用中",
 		"microphoneInUse": "マイク使用中",
 		"microphoneMuted": "マイク消音中",
-		"muteMicrophone": "マイクを消音",
-		"unmuteMicrophone": "マイクの消音を解除",
 		"sharingScreen": "画面を共有中",
 		"popupOpen": "ポップアップ表示中",
 		"mute": "消音",
@@ -2193,7 +2168,6 @@
 		"Open in Split View": "分割表示で開く",
 		"Split view is full (%lld panes)": "分割表示はいっぱいです（%lld ペイン）",
 		"Click an element or drag an area. Arrow keys change the element, Return captures, Esc cancels.": "要素をクリックするか、範囲をドラッグします。矢印キーで要素を変更し、Returnでキャプチャ、Escでキャンセルします。",
-		"Picture in Picture": "ピクチャ・イン・ピクチャ",
 		"Develop": "開発",
 		"Show Web Inspector": "Web インスペクタを表示",
 		"Inspect Element": "要素を調査",
@@ -2321,8 +2295,6 @@
 		"Pin Tab": "タブを固定",
 		"Unpin Tab": "タブの固定を解除",
 		"Unmute Tab": "タブの消音を解除",
-		"Mute Microphone": "マイクを消音",
-		"Unmute Microphone": "マイクの消音を解除",
 		"Close Other Tabs": "ほかのタブを閉じる",
 		"Move Stack to New Folder": "スタックを新規フォルダに移動",
 		"Move Stack to Space": "スタックをスペースに移動",
@@ -3035,7 +3007,6 @@
 		"rotate": "ビューポートを回転",
 		"pixelRatio": "ピクセル比",
 		"dprDefault": "自動",
-		"mobileUserAgent": "モバイルのユーザーエージェント",
 		"close": "レスポンシブデザインを終了"
 	}
 }

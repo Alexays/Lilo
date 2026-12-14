@@ -32,8 +32,7 @@ final class ProfileContext {
 
     init(
         profileId: UUID, dbManager: DatabaseManager, gapRouter: GapBridgeRouter?,
-        tabShare: (bridge: TabShareBridge, frames: TabShareFrameSchemeHandler)? = nil,
-        pageBridges: (geolocation: GeolocationBridge, notification: NotificationBridge)? = nil,
+        pageBridges: PageWorld.Bridges? = nil,
         spaces: [Space] = []
     ) throws {
         self.profileId = profileId
@@ -54,7 +53,6 @@ final class ProfileContext {
             profileId: profileId,
             extensionStorage: ExtensionStorage(profileId: profileId, store: dbManager.appStore, core: history),
             gapRouter: gapRouter,
-            tabShare: tabShare,
             pageBridges: pageBridges,
             extensionsBaseDirectory: URL(fileURLWithPath: dbManager.appSupportDirectory)
         )

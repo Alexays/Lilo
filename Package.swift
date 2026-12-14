@@ -35,7 +35,6 @@ let package = Package(
                 .copy("Extensions/ChromeAPIGapModules.json"),
                 .copy("Extensions/ChromeContentCompat.js"),
                 .copy("Extensions/ChromeStaticRules.js"),
-                .copy("Extensions/ChromeWebStoreShim.js"),
                 .copy("ContentBlocker/bundled-filters.txt"),
                 .copy("Reader/Readability.js"),
                 .copy("Reader/ReaderView.js"),

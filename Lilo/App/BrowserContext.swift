@@ -51,9 +51,9 @@ final class BrowserContext {
     var terminalAppearanceObservation: NSKeyValueObservation?
     var terminalActivityPending = false
     /// Tabs playing media, or paused from the sidebar's media card, for that card.
-    /// A tab paused from it (`Tab.pausedFromCardAt`) stays there, ready to play again, until it plays or closes.
+    /// A tab paused from it (`Tab.pausedFromCardAt`) stays there, to jump back to, until it plays or closes.
     var mediaTabIds: Set<UUID> = []
-    /// Tabs capturing the microphone or camera, for the sidebar's call card.
+    /// Tabs in a call (capturing, or sharing a screen, a window or a tab), for the sidebar's call card.
     var callTabIds: Set<UUID> = []
     var mediaActivityPending = false
     /// The media and call tabs last sent to each window, so unchanged lists cost no bridge message.
@@ -145,8 +145,7 @@ final class BrowserContext {
             do {
                 context = try ProfileContext(
                     profileId: profileId, dbManager: dbManager, gapRouter: engineFactory.gapRouter,
-                    tabShare: (engineFactory.tabShareBridge, engineFactory.tabShareFrameSchemeHandler),
-                    pageBridges: (engineFactory.geolocationBridge, engineFactory.notificationBridge),
+                    pageBridges: engineFactory.pageBridges,
                     spaces: weakSelf?.spaceManager?.spaces ?? []
                 )
             } catch {
@@ -481,7 +480,7 @@ final class BrowserContext {
     }
 
     /// Ends the pages of `ids`: the one path a tab's Stitch page is released by. An open tab in use (on screen, about to be
-    /// shown, in Picture in Picture, in a call or shared) keeps its page; a released one stays open to extensions,
+    /// shown, in a call or shared) keeps its page; a released one stays open to extensions,
     /// discarded, under the same id, and keeps its session history for its next page.
     func releaseStitchPages(_ ids: Set<UUID>) {
         let ids = ids.filter { stitchTabs.view(for: $0) != nil }
@@ -501,7 +500,7 @@ final class BrowserContext {
     private var stitchPagesInUse: Set<UUID> {
         // The tabs a page shares with getDisplayMedia, by their page's handle.
         let shared = Set(stitchTabs.views.values.compactMap { $0.sharing.flatMap { $0.surface == .browser ? $0.key : nil } })
-        return browserState.displayedTabIds.union(browserState.glancedTabIds).union(browserState.pictureInPictureOpenerIds)
+        return browserState.displayedTabIds.union(browserState.glancedTabIds)
             .union(windows.windows.flatMap { [$0.tabManager.activeTabId, $0.preparedSpaceTab?.id].compactMap { $0 } })
             .union(callTabIds)
             .union(stitchTabs.views.values.filter { $0.page.map { shared.contains($0.handle.raw) } == true }.map(\.id))
@@ -583,11 +582,9 @@ final class BrowserContext {
         controller.onMemoryPressure = { [weak self] in self?.engineFactory.dropWarmPool() }
         controller.onBackgrounded = { [weak self] in
             self?.engineFactory.releaseWarmPool(after: .seconds(60))
-            self?.windows.windows.forEach { $0.moveDockedCallToPanel() }
         }
         controller.onForegrounded = { [weak self] in
             guard let self else { return }
-            windows.windows.forEach { $0.moveFloatingCallToDock() }
             let window = windows.activeWindow
             engineFactory.resumeWarmPool(
                 dataStore: window?.tabManager.dataStore ?? engineFactory.defaultDataStore(),

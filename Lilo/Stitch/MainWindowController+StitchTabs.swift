@@ -185,7 +185,7 @@ extension MainWindowController {
     }
 
     /// The page menu of WebKit tabs at the pressed point: the link's, the image's, the selection's or the text field's
-    /// items first, then Lilo's, then Inspect Element. Nothing for downloads, translation or Picture in Picture, which
+    /// items first, then Lilo's, then Inspect Element. Nothing for downloads or translation, which
     /// Stitch tabs lack.
     private func showStitchContextMenu(_ pressed: StitchHostedPage.ContextMenu, of view: StitchTabView) {
         guard view.isShown else { return }
@@ -218,7 +218,6 @@ extension MainWindowController {
             // Not offered on Stitch tabs yet.
             onOpenInSplitView: { _ in },
             onOpenInLittleWindow: { _ in },
-            onTogglePiP: nil,
             onBookmark: { [weak self, weak view] in if let self, view === tabManager.activeStitchView { bookmarkCurrentTab(nil) } },
             onTranslate: nil,
             onDownload: nil,

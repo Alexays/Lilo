@@ -13,8 +13,8 @@ private func isDownloadable(_ url: URL) -> Bool {
 }
 
 /// Builds a tab's context menu from WebKit's: Lilo's tab, window and space actions replace "Open Link in New Window", plus
-/// nav/copy/translate/PiP items. It is the items' `@objc` target, hence `NSObject`; the tab injects the behavior, and
-/// a page without PiP, translation or downloads by URL passes nil for them, which leaves their items out.
+/// nav/copy/translate items. It is the items' `@objc` target, hence `NSObject`; the tab injects the behavior, and
+/// a page without translation or downloads by URL passes nil for them, which leaves their items out.
 @MainActor
 final class ContextMenuBuilder: NSObject {
     private static let logger = Logger(liloCategory: "context-menu")
@@ -28,7 +28,6 @@ final class ContextMenuBuilder: NSObject {
     private let onOpenInNewWindow: (URL) -> Void
     private let onOpenInSplitView: (URL) -> Void
     private let onOpenInLittleWindow: (URL) -> Void
-    private let onTogglePiP: (() -> Void)?
     private let onBookmark: () -> Void
     private let onTranslate: (() -> Void)?
     private let onDownload: ((URL) -> Void)?
@@ -43,7 +42,6 @@ final class ContextMenuBuilder: NSObject {
         onOpenInNewWindow: @escaping (URL) -> Void,
         onOpenInSplitView: @escaping (URL) -> Void,
         onOpenInLittleWindow: @escaping (URL) -> Void,
-        onTogglePiP: (() -> Void)?,
         onBookmark: @escaping () -> Void,
         onTranslate: (() -> Void)?,
         onDownload: ((URL) -> Void)?,
@@ -57,7 +55,6 @@ final class ContextMenuBuilder: NSObject {
         self.onOpenInNewWindow = onOpenInNewWindow
         self.onOpenInSplitView = onOpenInSplitView
         self.onOpenInLittleWindow = onOpenInLittleWindow
-        self.onTogglePiP = onTogglePiP
         self.onBookmark = onBookmark
         self.onTranslate = onTranslate
         self.onDownload = onDownload
@@ -162,9 +159,10 @@ final class ContextMenuBuilder: NSObject {
             menu.addItem(makeMenuItem("Bookmark This Page", icon: .bookmark, action: #selector(contextMenuBookmark)))
         }
 
-        if onTranslate != nil || onTogglePiP != nil { menu.addItem(.separator()) }
-        if onTranslate != nil { menu.addItem(makeMenuItem("Translate Page", icon: .translate, action: #selector(contextMenuTranslate))) }
-        if onTogglePiP != nil { menu.addItem(makeMenuItem("Picture in Picture", icon: .pictureInPicture, action: #selector(contextMenuTogglePiP))) }
+        if onTranslate != nil {
+            menu.addItem(.separator())
+            menu.addItem(makeMenuItem("Translate Page", icon: .translate, action: #selector(contextMenuTranslate)))
+        }
         // Inspect Element is left to WebKit's own default item.
         menu.showItemImages()
     }
@@ -275,7 +273,6 @@ final class ContextMenuBuilder: NSObject {
         if let url = sender.representedObject as? URL { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(url.absoluteString, forType: .string) }
     }
 
-    @objc private func contextMenuTogglePiP() { onTogglePiP?() }
     @objc private func contextMenuBookmark() { onBookmark() }
     @objc private func contextMenuTranslate() { onTranslate?() }
 }

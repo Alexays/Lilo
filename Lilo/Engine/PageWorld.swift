@@ -1,12 +1,28 @@
 import WebKit
 
-/// Lilo's page-world APIs (notifications, geolocation, Web Serial, EyeDropper, tab sharing, media and freeze control),
-/// written to leave a page, and so a bot detector, nothing Safari's own pages would not show: their functions read as
-/// native code, no global appears, and the bridge handlers live in `bridgeWorld`, as a page world with a handler gets
-/// `window.webkit`. The two worlds talk over DOM events whose types are random per launch.
+/// Lilo's page-world APIs for extension pages (notifications, geolocation, tab sharing), written to leave a page, and so
+/// a bot detector, nothing Safari's own pages would not show: their functions read as native code, no global appears, and
+/// the bridge handlers live in `bridgeWorld`, as a page world with a handler gets `window.webkit`. The two worlds talk over
+/// DOM events whose types are random per launch.
 @MainActor
 enum PageWorld {
     static let bridgeWorld = WKContentWorld.world(name: "lilo-bridge")
+
+    /// The bridges and modules every extension page gets, from whichever configuration built its content controller.
+    @MainActor
+    struct Bridges {
+        let geolocation: GeolocationBridge
+        let notification: NotificationBridge
+        let tabShare: TabShareBridge
+        let tabShareFrames: TabShareFrameSchemeHandler
+
+        func install(on controller: WKUserContentController) {
+            controller.add(geolocation, contentWorld: bridgeWorld, name: GeolocationBridge.messageHandlerName)
+            controller.add(notification, contentWorld: bridgeWorld, name: NotificationBridge.messageHandlerName)
+            controller.addScriptMessageHandler(tabShare, contentWorld: bridgeWorld, name: TabShareBridge.messageHandlerName)
+            PageWorld.install([GeolocationBridge.pageModule, NotificationBridge.pageModule, TabShareBridge.pageModule], on: controller)
+        }
+    }
 
     static let channel = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
 
@@ -31,8 +47,7 @@ enum PageWorld {
             .replacingOccurrences(of: "__LILO_SHARE__", with: channel + "s")
     }
 
-    // Form-dirty tracking and scroll keeping ride in the relay's script, so each frame evaluates one script in this world
-    // rather than three; the first stays inert where its handler is not registered.
+    // Scroll keeping rides in the relay's script, so each frame evaluates one script in this world rather than two.
     private static let relaySource = channelSpliced(#"""
     (function () {
       'use strict';
@@ -51,7 +66,7 @@ enum PageWorld {
       // Dispatch is synchronous: the page world's answer to a push arrives before it returns.
       window.push = message => { answer = undefined; send(message); return answer; };
     })();
-    """#) + "\n" + FormDirtyBridge.scriptSource + "\n" + scrollKeepingSource
+    """#) + "\n" + scrollKeepingSource
 
     /// A page that restores its own scroll (`history.scrollRestoration = 'manual'`) leaves the back/forward cache at the top:
     /// it goes back where it was left, unless it has scrolled itself. The page's own `pageshow` listeners run later and win.
@@ -95,9 +110,6 @@ enum PageWorld {
       } catch (e) {}
       masked = masked || new WeakMap();
       apply(listen, doc, ['__LILO_SHARE__', event => { event.detail.masked = masked; }]);
-      // Also holds navigator.credentials for the page's life: WebKit hands out a new one once nothing references it,
-      // without what the page or a password manager's passkey hook set on it.
-      apply(weakSet, masked, [navigator, navigator.credentials]);
       const toString = { toString() {
         const name = typeof this === 'function' ? apply(weakGet, masked, [this]) : undefined;
         return name === undefined ? apply(nativeToString, this, arguments) : 'function ' + name + '() {\n    [native code]\n}';
@@ -176,22 +188,6 @@ enum PageWorld {
             apply(weakSet, attached, [instance, h]);
             for (const type of types) apply(listen, instance, [type, event => { if (h[type]) apply(h[type], instance, [event]); }]);
           };
-        },
-        // A class standing in for a native interface: printed as native code, members enumerable, tagged with its name.
-        nativeClass(cls) {
-          apply(weakSet, masked, [cls, cls.name]);
-          // Interfaces without a constructor operation take no arguments.
-          defineProperty(cls, 'length', { value: 0 });
-          for (const target of [cls, cls.prototype]) {
-            for (const key of ownKeys(target)) {
-              if (key === 'constructor' || key === 'prototype' || key === 'length' || key === 'name') continue;
-              const descriptor = getOwnPropertyDescriptor(target, key);
-              for (const fn of [descriptor.value, descriptor.get, descriptor.set]) if (typeof fn === 'function') apply(weakSet, masked, [fn, key]);
-              if (target === cls.prototype) defineProperty(target, key, { enumerable: true });
-            }
-          }
-          defineProperty(cls.prototype, Symbol.toStringTag, { value: cls.name, configurable: true });
-          return cls;
         },
         // A global as an interface object is one: writable, configurable, not enumerable.
         global(key, value) { defineProperty(window, key, { value, writable: true, enumerable: false, configurable: true }); },

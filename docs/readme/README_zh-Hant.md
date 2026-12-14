@@ -64,7 +64,7 @@ Arc 將於 2026 年 12 月 22 日停止服務。Lilo 保留了側邊欄式的瀏
   預設阻擋廣告與追蹤器，像 Safari 一樣防止跨網站追蹤，並啟用 Global Privacy Control
   （macOS 27）。Lilo 自行發出的每一項要求，都有[清單與關閉方式](../../PRIVACY.md#requests-lilo-makes-on-its-own)。
 - **仍可使用 Chrome 延伸功能。** 離開 Chromium 通常也代表得放棄其延伸功能。在 Lilo 中，
-  Chrome Web Store 延伸功能只需點按「加入 Lilo」，即可安裝至 WebKit 原生執行環境
+  只需點按網址列的安裝按鈕，即可安裝 Chrome Web Store 延伸功能
   （[COMPATIBILITY.md](../../COMPATIBILITY.md)）。
 - **由你的代理程式操作，本身不含 AI。** 沒有額外塞入聊天機器人：你已在執行的代理程式
   （Claude Code、Codex、Cursor 或任何 MCP 用戶端）透過內建 MCP 伺服器使用真正的瀏覽器，
@@ -108,8 +108,7 @@ Arc 將於 2026 年 12 月 22 日停止服務。Lilo 保留了側邊欄式的瀏
 - **內容阻擋**：持續更新 EasyList、EasyPrivacy 與 uBlock Origin 清單，
   支援外觀過濾與小型指令碼。
 - **截圖**：擷取後會以卡片浮在網頁上方，可立即標示編輯、儲存或關閉。
-- **還有更多**：閱讀器模式、子母畫面（通話會浮在永遠置頂的面板中）、網頁翻譯、
-  Web Serial、AppleScript、「捷徑」動作與專注模式過濾條件。
+- **還有更多**：閱讀器模式、網頁翻譯、AppleScript、「捷徑」動作與專注模式過濾條件。
 
 **為開發者打造**
 

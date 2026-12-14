@@ -25,7 +25,6 @@ final class TabBridgeHandler: BridgeHandler {
         "muteTab",
         "unmuteTab",
         "controlMedia",
-        "controlCall",
         "shareTabInstead",
         "stopTabShare",
         "getMediaActivity",
@@ -178,9 +177,6 @@ final class TabBridgeHandler: BridgeHandler {
 
         case "stopTabShare":
             windowController?.stopTabShare(token: message.string("token", default: ""))
-
-        case "controlCall":
-            if let id = message.uuid("id") { windowController?.controlCall(tabId: id, action: message.string("action", default: "")) }
 
         case "getMediaActivity":
             // A loading window has nothing yet: forget what it was sent so it gets the list.
@@ -515,8 +511,7 @@ final class TabBridgeHandler: BridgeHandler {
               width >= 100, height >= 100 else { return nil }
         return ResponsiveMode(
             size: NSSize(width: width, height: height),
-            deviceScaleFactor: message.cgFloat("deviceScaleFactor") ?? 0,
-            mobileUserAgent: message.bool("mobileUserAgent")
+            deviceScaleFactor: message.cgFloat("deviceScaleFactor") ?? 0
         )
     }
 

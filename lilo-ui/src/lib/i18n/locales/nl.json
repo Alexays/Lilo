@@ -370,16 +370,6 @@
 				"description": "Een kaart verschijnt 10 minuten voordat een activiteit uit de agenda's van je Mac begint, met Deelnemen als de activiteit een link bevat. Lilo vraagt toegang tot je agenda's wanneer je dit inschakelt en leest ze alleen op deze Mac.",
 				"keywords": "vergadering agenda activiteit deelnemen videogesprek herinnering"
 			},
-			"autoPictureInPicture": {
-				"title": "Automatisch beeld in beeld",
-				"description": "Toon een gesprek of afspelende video in een zwevend venster wanneer je naar een ander tabblad of een andere app gaat.",
-				"keywords": "pip video gesprek zwevend"
-			},
-			"dockCallsInSidebar": {
-				"title": "Gesprekken gaan",
-				"description": "Een tabblad dat je camera, microfoon of scherm gebruikt, wordt in de navigatiekolom vastgezet wanneer je ergens anders heen gaat, in plaats van in een zwevend venster.",
-				"keywords": "pip vastzetten gesprek navigatiekolom zwevend"
-			},
 			"contentBlocker": {
 				"title": "Blokkeer advertenties en trackers",
 				"description": "Geldt vanaf de volgende keer dat de pagina wordt geladen.",
@@ -857,10 +847,6 @@
 			"advanced": "Voor ontwikkeling en testen",
 			"searchMatches": "{count, plural, one{# instelling past bij \"{query}\"} other{# instellingen passen bij \"{query}\"}}"
 		},
-		"callDock": {
-			"sidebar": "In de zijbalk",
-			"floating": "Zwevend venster"
-		},
 		"terminalImportCaption": "Importeren neemt een iTerm2-kleurvoorinstelling (.itermcolors), een VS Code-kleurthema (.json) of een Ghostty-themabestand.",
 		"agentList": {
 			"commands": "Opdrachten",
@@ -919,15 +905,6 @@
 		"show": "Ga naar tabblad",
 		"play": "Speel af",
 		"pause": "Pauzeer",
-		"next": "Volgend nummer",
-		"previous": "Vorig nummer",
-		"turnOffCamera": "Zet camera uit",
-		"muteMicrophoneInLilo": "Demp microfoon in Lilo",
-		"unmuteMicrophoneInLilo": "Hef dempen van microfoon op in Lilo",
-		"turnOffCameraInLilo": "Zet camera uit in Lilo",
-		"turnOnCameraInLilo": "Zet camera aan in Lilo",
-		"turnOnCamera": "Zet camera aan",
-		"leaveCall": "Verlaat gesprek",
 		"sharing": "Deelt {title}",
 		"sharingScreen": "Je scherm wordt gedeeld",
 		"sharingWindow": "Een venster wordt gedeeld",
@@ -971,8 +948,6 @@
 		"cameraInUse": "Camera in gebruik",
 		"microphoneInUse": "Microfoon in gebruik",
 		"microphoneMuted": "Microfoon gedempt",
-		"muteMicrophone": "Demp microfoon",
-		"unmuteMicrophone": "Hef dempen van microfoon op",
 		"sharingScreen": "Deelt scherm",
 		"popupOpen": "Pop-up geopend",
 		"mute": "Demp",
@@ -2193,7 +2168,6 @@
 		"Open in Split View": "Open in gesplitste weergave",
 		"Split view is full (%lld panes)": "Gesplitste weergave is vol (%lld deelvensters)",
 		"Click an element or drag an area. Arrow keys change the element, Return captures, Esc cancels.": "Klik op een element of sleep een gebied. Met de pijltjestoetsen wijzig je het element, Return legt vast, Esc annuleert.",
-		"Picture in Picture": "Beeld in beeld",
 		"Develop": "Ontwikkel",
 		"Show Web Inspector": "Toon webinfovenster",
 		"Inspect Element": "Inspecteer element",
@@ -2321,8 +2295,6 @@
 		"Pin Tab": "Maak tabblad vast",
 		"Unpin Tab": "Maak tabblad los",
 		"Unmute Tab": "Hef dempen van tabblad op",
-		"Mute Microphone": "Demp microfoon",
-		"Unmute Microphone": "Hef dempen van microfoon op",
 		"Close Other Tabs": "Sluit andere tabbladen",
 		"Move Stack to New Folder": "Verplaats stapel naar nieuwe map",
 		"Move Stack to Space": "Verplaats stapel naar ruimte",
@@ -3035,7 +3007,6 @@
 		"rotate": "Venster draaien",
 		"pixelRatio": "Pixelverhouding",
 		"dprDefault": "Automatisch",
-		"mobileUserAgent": "Mobiele user-agent",
 		"close": "Responsive ontwerpmodus verlaten"
 	}
 }

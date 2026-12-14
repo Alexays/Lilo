@@ -194,7 +194,7 @@ extension TabManager {
 
     /// Release the engines of every tab nested in a folder the user just collapsed, instead of waiting
     /// for the idle sweep. The active tab and the idle-discard exemptions (audio/capture/restoring,
-    /// pinned, unsaved form data) stay live. Returns whether anything was discarded.
+    /// pinned) stay live. Returns whether anything was discarded.
     @discardableResult
     func discardEngines(inFolder folderId: UUID, spaceId: UUID) -> Bool {
         // A hidden space's WebKit engines are parked, out of reach here; its Stitch pages are not.

@@ -1,4 +1,4 @@
-<!-- Now playing in another tab: jump to it, play or pause, skip, mute. Fixed above the bottom bar. -->
+<!-- Now playing in another tab: jump to it, pause, mute. Fixed above the bottom bar. -->
 <script lang="ts">
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import { mediaActions, tabActions, terminalActions } from "../../lib/bridge/actions";
@@ -17,44 +17,17 @@
       <span class="media-title">{tab.title}</span>
     </button>
     <div class="media-controls">
-      {#if tab.hasTrackControls}
+      <!-- A tab paused here stays on the card to jump back to: the page itself plays it again. -->
+      {#if tab.playing}
         <button
           class="media-btn"
-          aria-label={t("mediaCard.previous")}
-          use:tooltip={t("mediaCard.previous")}
-          onclick={() => mediaActions.control(tab.id, "previoustrack")}
+          aria-label={t("mediaCard.pause")}
+          use:tooltip={t("mediaCard.pause")}
+          onclick={() => mediaActions.control(tab.id, "pause")}
         >
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-            <path d="M3 2.5h1.3v7H3zM10 2.8v6.4a.4.4 0 0 1-.6.3L5 6.3a.4.4 0 0 1 0-.6l4.4-3.2a.4.4 0 0 1 .6.3Z" />
-          </svg>
-        </button>
-      {/if}
-      <button
-        class="media-btn"
-        aria-label={t(tab.playing ? "mediaCard.pause" : "mediaCard.play")}
-        use:tooltip={t(tab.playing ? "mediaCard.pause" : "mediaCard.play")}
-        onclick={() => mediaActions.control(tab.id, tab.playing ? "pause" : "play")}
-      >
-        {#if tab.playing}
           <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
             <rect x="2.75" y="2" width="2.3" height="8" rx="0.6" />
             <rect x="6.95" y="2" width="2.3" height="8" rx="0.6" />
-          </svg>
-        {:else}
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-            <path d="M3.5 2.4v7.2a.5.5 0 0 0 .76.43l5.9-3.6a.5.5 0 0 0 0-.86l-5.9-3.6a.5.5 0 0 0-.76.43Z" />
-          </svg>
-        {/if}
-      </button>
-      {#if tab.hasTrackControls}
-        <button
-          class="media-btn"
-          aria-label={t("mediaCard.next")}
-          use:tooltip={t("mediaCard.next")}
-          onclick={() => mediaActions.control(tab.id, "nexttrack")}
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-            <path d="M7.7 2.5H9v7H7.7zM2 2.8v6.4a.4.4 0 0 0 .6.3L7 6.3a.4.4 0 0 0 0-.6L2.6 2.5a.4.4 0 0 0-.6.3Z" />
           </svg>
         </button>
       {/if}

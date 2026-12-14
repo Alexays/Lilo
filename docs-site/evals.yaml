@@ -72,7 +72,7 @@ questions:
     question: How do I install a Chrome extension in Lilo?
     expected:
       - open the Chrome Web Store (Lilo > Extensions > Add Extension…, or Settings > Extensions)
-      - click Add to Lilo on the extension's page, then Install after reviewing its permissions
+      - on the extension's page, click the install button in the address bar, then Install after reviewing its permissions
     routes: /guides/extensions
 
   - id: connect-claude-code

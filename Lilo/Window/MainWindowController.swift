@@ -250,8 +250,6 @@ final class MainWindowController: NSWindowController {
     lazy var chromeView = ChromeView(frame: .zero)
     /// Sized and added to the window by setupViews.
     var contentContainerView: NSView = ContentContainerView()
-    /// Keeps a backgrounded call visible: its web view moves into an always-on-top panel.
-    let floatingTabPanel = FloatingTabPanelController()
     /// Page popups this window opened, keyed by their engine id.
     var pagePopups: [UUID: PagePopupController] = [:]
     /// Little windows this window opened, keyed by their engine id.
@@ -267,13 +265,8 @@ final class MainWindowController: NSWindowController {
     /// program sent with its own notification, used as the body when the screen shows no question.
     var terminalAttentionPending = Set<UUID>()
     var terminalNotificationTexts: [UUID: (title: String, body: String)] = [:]
-    /// Keeps a backgrounded call visible while the app is active: scaled dock in the sidebar.
-    let tabDock = TabDockController()
     /// A pinned tab's or a favorite's live page in the sidebar's hover card.
     let tabGlance = TabGlanceController()
-    let documentPiP = DocumentPiPController()
-    /// The call tab asked for its PiP window on being left, until the window opens or the fallback runs.
-    weak var awaitingDocumentPiP: WKWebViewTab?
     /// getDisplayMedia tab-share frame ferry (one session at a time).
     let tabShareSessions = TabShareSessionController()
     /// Pages awaiting a tab-share picker choice from the chrome UI, keyed by request id.
@@ -343,7 +336,6 @@ final class MainWindowController: NSWindowController {
     /// mouse move, so without this the sidebar would take one bridge message per move for a readout
     /// that only changes when the pointer crosses a link boundary.
     var lastHoveredLinkHref = ""
-    var lastPreconnectedHost: String?
     /// When the chrome page failed and was loaded again: bounds a failure-reload loop.
     var chromeReloadAttempts: [Date] = []
     static let chromeReloadMaxAttempts = 3
@@ -599,7 +591,7 @@ final class MainWindowController: NSWindowController {
         if case let .setPinned(_, tabId, false) = command, let tab = tabManager.tab(for: tabId), tab.isClosed, tab.isPinned { removedTab = tab }
         if case let .setBookmarked(_, tabId, false) = command, let tab = tabManager.tab(for: tabId), tab.isClosed, tab.isBookmarked { removedTab = tab }
         // A folder deleted with its tabs takes their pages along, or one a window shows stays on screen. They go before the
-        // command, during which the window showing one moves on: a page still live there would be docked or put in PiP.
+        // command, during which the window showing one moves on.
         if case let .deleteFolderWithTabs(spaceId, folderId) = command {
             let ids = Set(context.browserState.tabIds(inFolder: folderId, spaceId: spaceId))
             if let host = context.windows.windows(showing: spaceId).first {
@@ -1004,7 +996,6 @@ extension MainWindowController: NSWindowDelegate {
         showInCore(nil)
         chromeView.coreWindow = 0
         context.forgetFavicons(window: faviconWindow)
-        documentPiP.close()
         endTabGlance()
         saveWindowFrame()
         browsingActivity?.invalidate()
@@ -1041,7 +1032,6 @@ extension MainWindowController: NSWindowDelegate {
         teardownTabShare()
         screenshotCaptureId.map(ChromeUIResources.discardScreenshot)
         copiedCaptures.keys.forEach(ChromeUIResources.discardScreenshot)
-        floatingTabPanel.dismiss()
         if let window {
             for profile in context.profileContexts.allContexts { profile.extensions.notifyWindowClosed(for: window) }
         }

@@ -66,8 +66,8 @@ De meeste Arc-alternatieven zijn Chromium met een nieuwe navigatiekolom. Lilo ho
   geblokkeerd zoals in Safari en Global Privacy Control staat aan (macOS 27). Elk verzoek dat Lilo
   zelf doet, staat [vermeld, met uitleg om het uit te schakelen](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Toch Chrome-extensies.** Chromium verlaten betekent meestal ook zijn extensies achterlaten. In
-  Lilo installeer je Chrome Web Store-extensies met één klik op 'Voeg toe aan Lilo', in de native
-  runtime van WebKit ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+  Lilo installeer je Chrome Web Store-extensies met één klik op de installatieknop in de adresbalk
+  ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
 - **Jouw agents bedienen de browser, zelf heeft hij geen AI.** Geen toegevoegde chatbot: de agents die
   je al draait (Claude Code, Codex, Cursor of elke MCP-client) gebruiken een echte browser via de
   ingebouwde MCP-server, in een eigen ruimte en tijdelijk profiel. Ze vragen je voordat ze iets
@@ -114,8 +114,7 @@ De meeste Arc-alternatieven zijn Chromium met een nieuwe navigatiekolom. Lilo ho
   cosmetische filtering en scriptlets.
 - **Schermafbeeldingen**: een opname zweeft als kaart boven de pagina, klaar om te bewerken met
   markeringen, te bewaren of te sluiten.
-- **En meer**: Reader, beeld in beeld (gesprekken zweven in een paneel dat altijd vooraan staat),
-  paginavertaling, Web Serial, AppleScript, Opdrachten-acties en een focusfilter.
+- **En meer**: Reader, paginavertaling, AppleScript, Opdrachten-acties en een focusfilter.
 
 **Voor ontwikkelaars**
 

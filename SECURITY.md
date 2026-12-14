@@ -40,7 +40,6 @@ In scope:
 - The JS bridge between the chrome UI and Swift
 - The Chrome Web Store install pipeline (CRX download, signature verification, extraction)
 - Download quarantine handling
-- The Web Serial bridge (which origin can reach which serial device)
 - AI agent control: the agent socket, `lilo-mcp`, and the consent and approval prompts
 - Browser import (reading and decrypting other browsers' data on this Mac)
 

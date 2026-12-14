@@ -370,16 +370,6 @@
 				"description": "Um cartão aparece 10 minutos antes de um evento dos calendários do seu Mac começar, com Entrar quando o evento tem um link. O Lilo pede acesso aos calendários quando você ativa esta opção e só os lê neste Mac.",
 				"keywords": "reunião calendário evento entrar videochamada lembrete"
 			},
-			"autoPictureInPicture": {
-				"title": "Picture in Picture automático",
-				"description": "Exiba uma chamada ou um vídeo em reprodução em uma janela flutuante ao sair da aba ou do Lilo.",
-				"keywords": "pip vídeo chamada flutuante"
-			},
-			"dockCallsInSidebar": {
-				"title": "As chamadas vão",
-				"description": "Uma aba que usa sua câmera, microfone ou tela fica na barra lateral quando você sai dela, em vez de uma janela flutuante.",
-				"keywords": "pip acoplar chamada barra lateral flutuante"
-			},
 			"contentBlocker": {
 				"title": "Bloquear anúncios e rastreadores",
 				"description": "Aplica-se a partir do próximo carregamento da página.",
@@ -857,10 +847,6 @@
 			"advanced": "Para desenvolvimento e testes",
 			"searchMatches": "{count, plural, one{# ajuste corresponde a \"{query}\"} other{# ajustes correspondem a \"{query}\"}}"
 		},
-		"callDock": {
-			"sidebar": "Na barra lateral",
-			"floating": "Janela flutuante"
-		},
 		"terminalImportCaption": "Importar aceita uma predefinição de cores do iTerm2 (.itermcolors), um tema de cores do VS Code (.json) ou um arquivo de tema do Ghostty.",
 		"agentList": {
 			"commands": "Comandos",
@@ -919,15 +905,6 @@
 		"show": "Ir para a aba",
 		"play": "Reproduzir",
 		"pause": "Pausar",
-		"next": "Próxima faixa",
-		"previous": "Faixa anterior",
-		"turnOffCamera": "Desativar câmera",
-		"muteMicrophoneInLilo": "Silenciar microfone no Lilo",
-		"unmuteMicrophoneInLilo": "Ativar microfone no Lilo",
-		"turnOffCameraInLilo": "Desativar câmera no Lilo",
-		"turnOnCameraInLilo": "Ativar câmera no Lilo",
-		"turnOnCamera": "Ativar câmera",
-		"leaveCall": "Sair da chamada",
 		"sharing": "Compartilhando {title}",
 		"sharingScreen": "Compartilhando sua tela",
 		"sharingWindow": "Compartilhando uma janela",
@@ -971,8 +948,6 @@
 		"cameraInUse": "Câmera em uso",
 		"microphoneInUse": "Microfone em uso",
 		"microphoneMuted": "Microfone silenciado",
-		"muteMicrophone": "Silenciar microfone",
-		"unmuteMicrophone": "Ativar microfone",
 		"sharingScreen": "Compartilhando tela",
 		"popupOpen": "Pop-up aberto",
 		"mute": "Silenciar",
@@ -2193,7 +2168,6 @@
 		"Open in Split View": "Abrir em visualização dividida",
 		"Split view is full (%lld panes)": "A visualização dividida está cheia (%lld painéis)",
 		"Click an element or drag an area. Arrow keys change the element, Return captures, Esc cancels.": "Clique em um elemento ou arraste uma área. As setas mudam o elemento, Return captura e Esc cancela.",
-		"Picture in Picture": "Picture in Picture",
 		"Develop": "Desenvolvedor",
 		"Show Web Inspector": "Mostrar Inspetor Web",
 		"Inspect Element": "Inspecionar elemento",
@@ -2321,8 +2295,6 @@
 		"Pin Tab": "Fixar aba",
 		"Unpin Tab": "Desafixar aba",
 		"Unmute Tab": "Ativar som da aba",
-		"Mute Microphone": "Silenciar microfone",
-		"Unmute Microphone": "Ativar microfone",
 		"Close Other Tabs": "Fechar outras abas",
 		"Move Stack to New Folder": "Mover pilha para nova pasta",
 		"Move Stack to Space": "Mover pilha para Espaço",
@@ -3035,7 +3007,6 @@
 		"rotate": "Girar a janela",
 		"pixelRatio": "Proporção de pixels",
 		"dprDefault": "Auto",
-		"mobileUserAgent": "Agente de usuário móvel",
 		"close": "Sair do modo responsive design"
 	}
 }

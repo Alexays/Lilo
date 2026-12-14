@@ -69,8 +69,8 @@ barre latérale et change le reste.
   est activé (macOS 27). Chaque requête que Lilo effectue de lui-même est
   [répertoriée, avec la façon de la désactiver](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Les extensions Chrome, quand même.** Quitter Chromium signifie souvent abandonner ses
-  extensions. Dans Lilo, les extensions du Chrome Web Store s’installent d’un clic sur « Ajouter
-  à Lilo », via le moteur d’extensions natif de WebKit ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+  extensions. Dans Lilo, les extensions du Chrome Web Store s’installent d’un clic sur le bouton
+  d’installation de la barre d’adresse ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
 - **Vos agents le pilotent, il n’intègre pas sa propre IA.** Aucun chatbot ajouté : les agents que
   vous utilisez déjà (Claude Code, Codex, Cursor ou tout client MCP) accèdent à un vrai navigateur
   grâce au serveur MCP intégré, dans leur propre espace et un profil temporaire. Ils vous demandent
@@ -118,9 +118,8 @@ barre latérale et change le reste.
   filtrage cosmétique et scriptlets.
 - **Captures d’écran** : la capture flotte dans une carte au-dessus de la page, prête à être
   annotée, enregistrée ou fermée.
-- **Et aussi** : mode lecture, Image dans l’image (les appels flottent dans un panneau toujours
-  au premier plan), traduction de pages, Web Serial, AppleScript, actions Raccourcis et filtre
-  de concentration.
+- **Et aussi** : mode lecture, traduction de pages, AppleScript, actions Raccourcis et filtre de
+  concentration.
 
 **Pour les personnes qui développent**
 

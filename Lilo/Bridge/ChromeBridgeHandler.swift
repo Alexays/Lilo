@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import OSLog
 
 /// Handles chrome UI bridge messages: sidebar resize, interactive zones, readiness.
@@ -183,7 +183,11 @@ final class ChromeBridgeHandler: BridgeHandler {
             windowController?.setWallpaperColorWatch(message.bool("enabled"))
 
         case "sampleScreenColor":
-            let color = EyeDropperBridge.sRGBHex(await EyeDropperBridge.showSampler())
+            let picked = await withCheckedContinuation { continuation in NSColorSampler().show { continuation.resume(returning: $0) } }
+            let channel = { (value: CGFloat) in Int((min(max(value, 0), 1) * 255).rounded()) }
+            let color = picked?.usingColorSpace(.sRGB).map {
+                unsafe String(format: "#%02x%02x%02x", channel($0.redComponent), channel($0.greenComponent), channel($0.blueComponent))
+            }
             windowController?.bridgeRouter.send(event: "screenColorSampled", data: color.map { ["color": $0] } ?? [:])
 
         case "sidebarOverlayChanged":

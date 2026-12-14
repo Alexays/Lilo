@@ -370,16 +370,6 @@
 				"description": "Karta pojawia się 10 minut przed rozpoczęciem wydarzenia z kalendarzy na Twoim Macu, z przyciskiem Dołącz, gdy wydarzenie zawiera link. Lilo prosi o dostęp do kalendarzy po włączeniu tej opcji i odczytuje je tylko na tym Macu.",
 				"keywords": "spotkanie kalendarz wydarzenie dołącz rozmowa wideo przypomnienie"
 			},
-			"autoPictureInPicture": {
-				"title": "Automatyczny obraz w obrazie",
-				"description": "Przenieś rozmowę lub odtwarzane wideo do pływającego okna po przejściu do innej karty lub aplikacji.",
-				"keywords": "PiP wideo rozmowa pływające"
-			},
-			"dockCallsInSidebar": {
-				"title": "Połączenia trafiają",
-				"description": "Karta korzystająca z kamery, mikrofonu lub ekranu po opuszczeniu trafia do paska bocznego zamiast do pływającego okna.",
-				"keywords": "PiP zadokuj rozmowa pasek boczny pływające"
-			},
 			"contentBlocker": {
 				"title": "Blokuj reklamy i śledzenie",
 				"description": "Zmiana zacznie działać przy następnym wczytaniu strony.",
@@ -857,10 +847,6 @@
 			"advanced": "Do programowania i testów",
 			"searchMatches": "{count, plural, one{# ustawienie pasuje do „{query}”} few{# ustawienia pasują do „{query}”} many{# ustawień pasuje do „{query}”} other{# ustawienia pasuje do „{query}”}}"
 		},
-		"callDock": {
-			"sidebar": "Na pasku bocznym",
-			"floating": "Pływające okno"
-		},
 		"terminalImportCaption": "Import przyjmuje ustawienie kolorów iTerm2 (.itermcolors), motyw kolorów VS Code (.json) lub plik motywu Ghostty.",
 		"agentList": {
 			"commands": "Polecenia",
@@ -919,15 +905,6 @@
 		"show": "Przejdź do karty",
 		"play": "Odtwarzaj",
 		"pause": "Wstrzymaj",
-		"next": "Następny utwór",
-		"previous": "Poprzedni utwór",
-		"turnOffCamera": "Wyłącz kamerę",
-		"muteMicrophoneInLilo": "Wycisz mikrofon w Lilo",
-		"unmuteMicrophoneInLilo": "Wyłącz wyciszenie mikrofonu w Lilo",
-		"turnOffCameraInLilo": "Wyłącz kamerę w Lilo",
-		"turnOnCameraInLilo": "Włącz kamerę w Lilo",
-		"turnOnCamera": "Włącz kamerę",
-		"leaveCall": "Opuść rozmowę",
 		"sharing": "Udostępnianie: {title}",
 		"sharingScreen": "Udostępnianie ekranu",
 		"sharingWindow": "Udostępnianie okna",
@@ -971,8 +948,6 @@
 		"cameraInUse": "Kamera w użyciu",
 		"microphoneInUse": "Mikrofon w użyciu",
 		"microphoneMuted": "Mikrofon wyciszony",
-		"muteMicrophone": "Wycisz mikrofon",
-		"unmuteMicrophone": "Wyłącz wyciszenie mikrofonu",
 		"sharingScreen": "Udostępnianie ekranu",
 		"popupOpen": "Otwarte wyskakujące okno",
 		"mute": "Wycisz",
@@ -2193,7 +2168,6 @@
 		"Open in Split View": "Otwórz w widoku podzielonym",
 		"Split view is full (%lld panes)": "Widok podzielony jest pełny (%lld panele)",
 		"Click an element or drag an area. Arrow keys change the element, Return captures, Esc cancels.": "Kliknij element lub przeciągnij obszar. Strzałki zmieniają element, Return robi zrzut, Esc anuluje.",
-		"Picture in Picture": "Obraz w obrazie",
 		"Develop": "Programowanie",
 		"Show Web Inspector": "Pokaż Inspektora WWW",
 		"Inspect Element": "Zbadaj element",
@@ -2321,8 +2295,6 @@
 		"Pin Tab": "Przypnij kartę",
 		"Unpin Tab": "Odepnij kartę",
 		"Unmute Tab": "Wyłącz wyciszenie karty",
-		"Mute Microphone": "Wycisz mikrofon",
-		"Unmute Microphone": "Wyłącz wyciszenie mikrofonu",
 		"Close Other Tabs": "Zamknij inne karty",
 		"Move Stack to New Folder": "Przenieś stos do nowego folderu",
 		"Move Stack to Space": "Przenieś stos do przestrzeni",
@@ -3035,7 +3007,6 @@
 		"rotate": "Obróć okno podglądu",
 		"pixelRatio": "Stosunek pikseli",
 		"dprDefault": "Auto",
-		"mobileUserAgent": "Mobilny user agent",
 		"close": "Wyjdź z trybu projektu responsywnego"
 	}
 }

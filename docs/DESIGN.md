@@ -44,7 +44,7 @@ A piece of information takes the form of its family, never another.
 - The page area of a system screen holds its content: a 20 px semibold title top left, a short count or note top right, then the content. It is never left blank or showing an unrelated page.
 - A system screen edits live: no Cancel and Save pair. Its sidebar holds only places; its commands sit behind one "..." button at the end of the page header, a destructive one last, in red, under a separator.
 - A setting that only matters under a switch is a nested row in the same box, indented 38 px, and disappears when the switch is off.
-- A switch whose two states look different (calls docked or floating) is chosen from two thumbnails.
+- A switch whose two states look different (tabs on a side or on top) is chosen from two thumbnails.
 - A visual choice shows itself: a material, theme or layout is picked from thumbnails of the result, as macOS does for Light and Dark, never from a word in a menu. Beside a live preview that already shows the result, a segmented control with a small icon per choice is enough.
 - One object, one row, everywhere: a 32 to 40 px visual (favicon, file icon, image preview), the name, one line of detail under it, and one accessory on the right.
 - Nothing repeats what sits beside it: no initial avatar next to a name, no count next to the items it counts. A profile shows its color as a dot, the same dot everywhere it is chosen.

@@ -14,7 +14,6 @@ final class PrivateDelegateSelectorTests: XCTestCase {
         "_webView:drawHeaderInRect:forPageWithTitle:URL:",
         "_webView:getContextMenuFromProposedMenu:forElement:userInfo:completionHandler:",
         "_webView:getWindowFrameWithCompletionHandler:",
-        "_webView:hasVideoInPictureInPictureDidChange:",
         "_webView:mouseDidMoveOverElement:withFlags:userInfo:",
         "_webView:printFrame:pdfFirstPageSize:completionHandler:",
         "_webView:queryPermission:forOrigin:completionHandler:",
@@ -47,14 +46,6 @@ final class PrivateDelegateSelectorTests: XCTestCase {
         "webView:shouldLoadIconWithParameters:completionHandler:",
     ]
 
-    /// `_WKResourceLoadDelegate`, adopted by the agent capture of a tab's network requests. Like the
-    /// icon delegate, no WebKit class adopts it, so its protocol is not in the runtime to check against.
-    private static let resourceLoadDelegateSelectors = [
-        "webView:resourceLoad:didSendRequest:",
-        "webView:resourceLoad:didReceiveResponse:",
-        "webView:resourceLoad:didCompleteWithError:response:",
-    ]
-
     /// `_WKFindDelegate`, adopted by the find controller for its match counts; no WebKit class adopts it either.
     private static let findDelegateSelectors = [
         "_webView:didFindMatches:forString:withMatchIndex:",
@@ -80,12 +71,6 @@ final class PrivateDelegateSelectorTests: XCTestCase {
         }
     }
 
-    func testAgentCaptureClaimsEveryResourceLoadHook() {
-        for name in Self.resourceLoadDelegateSelectors {
-            XCTAssertTrue(AgentCapture.instancesRespond(to: NSSelectorFromString(name)), "AgentCapture no longer implements \(name)")
-        }
-    }
-
     func testEngineTabClaimsEveryHook() {
         for name in Self.uiDelegateSelectors + Self.navigationDelegateSelectors + Self.iconLoadingDelegateSelectors {
             XCTAssertTrue(
@@ -107,7 +92,6 @@ final class PrivateDelegateSelectorTests: XCTestCase {
             ("WKWebView", ["_displayCaptureState", "_isPlayingAudio", "_setDrawsBackground:", "_setIconLoadingDelegate:", "_setResourceLoadDelegate:", "_inspector", "_setOverrideDeviceScaleFactor:", "_overrideDeviceScaleFactor", "_webProcessIdentifier",
                            "_setFindDelegate:", "_findString:options:maxCount:", "_hideFindUI"]),
             ("_WKInspector", ["connect", "close", "isVisible", "isConnected", "inspectorWebView"]),
-            ("_WKResourceLoadInfo", ["resourceLoadID"]),
             ("_WKLinkIconParameters", ["url", "size", "iconType"]),
             ("WKPreferences", ["_setDeveloperExtrasEnabled:", "_setAllowsPictureInPictureMediaPlayback:", "_setMediaDevicesEnabled:", "_setPrivateClickMeasurementEnabled:",
                               "_setHiddenPageDOMTimerThrottlingEnabled:", "_setHiddenPageDOMTimerThrottlingAutoIncreases:",
@@ -123,7 +107,7 @@ final class PrivateDelegateSelectorTests: XCTestCase {
             ("_WKFrameHandle", ["frameID"]),
             ("_WKFrameTreeNode", ["info", "childFrames"]),
             ("_WKWebsiteDataStoreConfiguration", ["setOriginQuotaRatio:", "setTotalQuotaRatio:", "setFastServerTrustEvaluationEnabled:"]),
-            ("WKWebsiteDataStore", ["_setResourceLoadStatisticsEnabled:", "_resourceLoadStatisticsEnabled", "_clearResourceLoadStatistics:", "_logUserInteraction:completionHandler:",
+            ("WKWebsiteDataStore", ["_setResourceLoadStatisticsEnabled:", "_resourceLoadStatisticsEnabled", "_clearResourceLoadStatistics:",
                                     "_fetchDataRecordsOfTypes:withOptions:completionHandler:", "set_delegate:",
                                     "_processPersistentNotificationClick:completionHandler:"]),
             ("_WKNotificationData", ["title", "body", "tag", "origin", "dictionaryRepresentation"]),

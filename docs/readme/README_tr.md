@@ -67,8 +67,8 @@ Değişen şey motor: Chromium yerine WebKit. Aynı sekmelerle Chrome, Lilo'nun 
   ve Global Privacy Control açıktır (macOS 27). Lilo'nun kendiliğinden yaptığı her istek,
   [kapatma yöntemiyle birlikte listelenir](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Chrome genişletmeleriniz yine sizinle.** Chromium'dan ayrılmak genellikle genişletmelerden de ayrılmak
-  demektir. Lilo'da Chrome Web Mağazası genişletmeleri “Lilo'ya Ekle” düğmesine tek tıklamayla kurulur
-  ve WebKit'in yerel çalışma ortamında çalışır ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+  demektir. Lilo'da Chrome Web Mağazası genişletmeleri adres çubuğundaki yükleme düğmesine tek
+  tıklamayla kurulur ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
 - **Ajanlarınız yönetir; Lilo'nun kendi yapay zekâsı yoktur.** Sonradan eklenmiş bir sohbet botu yoktur.
   Zaten çalıştırdığınız ajanlar (Claude Code, Codex, Cursor veya herhangi bir MCP istemcisi), yerleşik
   MCP sunucusu üzerinden gerçek bir tarayıcı kullanır. Kendi Alanlarında ve geçici profillerinde
@@ -114,8 +114,8 @@ Değişen şey motor: Chromium yerine WebKit. Aynı sekmelerle Chrome, Lilo'nun 
   filtreleme ve küçük betiklerle birlikte.
 - **Ekran resimleri**: Çekilen görüntü sayfanın üzerinde bir kart olarak durur. İşaretleyerek
   düzenleyebilir, kaydedebilir veya kapatabilirsiniz.
-- **Daha fazlası**: Okuyucu modu, Resim İçinde Resim (aramalar her zaman üstte kalan panelde görünür),
-  sayfa çevirisi, Web Serial, AppleScript, Kestirmeler işlemleri ve Odak filtresi.
+- **Daha fazlası**: Okuyucu modu, sayfa çevirisi, AppleScript, Kestirmeler işlemleri ve Odak
+  filtresi.
 
 **Geliştirenler için**
 

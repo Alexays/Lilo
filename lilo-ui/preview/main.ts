@@ -375,8 +375,8 @@ if (params.get("hang") === "1") lilo.receive({ event: "pageResponsivenessChanged
 if (params.get("sharing") === "1") {
 	lilo.receive({
 		event: "mediaActivity", tabs: [],
-		calls: [{ id: "tab-chat", spaceId: WORK, title: "Team chat", faviconDataURL: "", hasMicrophone: true, microphoneMuted: false, hasCamera: true, cameraOff: false,
-			microphoneInLilo: false, cameraInLilo: false, muted: false, canHangUp: true, share: { token: "preview", tabId: "tab-runes", title: "Runes · Svelte docs" } }],
+		calls: [{ id: "tab-chat", spaceId: WORK, title: "Team chat", faviconDataURL: "", muted: false,
+			share: { token: "preview", tabId: "tab-runes", title: "Runes · Svelte docs" } }],
 	});
 }
 // The native side opens the gallery from a debug menu the fake host does not route.

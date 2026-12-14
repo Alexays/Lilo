@@ -67,7 +67,7 @@ Most Arc alternatives are Chromium with a new sidebar. Lilo keeps the sidebar an
   as in Safari, and Global Privacy Control is on (macOS 27). Every request Lilo makes on its own is
   [listed, with how to turn it off](PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Chrome extensions anyway.** Leaving Chromium usually means leaving its extensions. In Lilo,
-  Chrome Web Store extensions install with one click on "Add to Lilo", on WebKit's native runtime
+  Chrome Web Store extensions install with one click on the address bar's install button
   ([COMPATIBILITY.md](COMPATIBILITY.md)).
 - **Your agents drive it, it has no AI of its own.** No chatbot bolted on: the agents you already
   run (Claude Code, Codex, Cursor or any MCP client) use a real browser through the built-in MCP
@@ -113,8 +113,7 @@ Most Arc alternatives are Chromium with a new sidebar. Lilo keeps the sidebar an
   cosmetic filtering and scriptlets.
 - **Screenshots**: a capture floats as a card over the page, ready to edit with markup, save or
   dismiss.
-- **And more**: reader mode, Picture-in-Picture (calls float in an always-on-top panel), page
-  translation, Web Serial, AppleScript, Shortcuts actions and a Focus filter.
+- **And more**: reader mode, page translation, AppleScript, Shortcuts actions and a Focus filter.
 
 **For people who build**
 

@@ -139,8 +139,8 @@ fixtures' pages with their solutions in JavaScript (no native events), which is 
 wanted at all.
 
 What stays outside headless: a system sheet or an alert the app itself raises (a keychain prompt, a file open
-panel, the first notification permission) is modal and takes focus whatever the policy; the Little window,
-Picture in Picture panels and extension popups set their own levels and are not hidden; `HEADLESS=0` is the
+panel, the first notification permission) is modal and takes focus whatever the policy; the Little window
+and extension popups set their own levels and are not hidden; `HEADLESS=0` is the
 way to watch a run. The visible Chromium of `TOOL=playwright` and the Chrome of `TOOL=chrome-devtools`
 (`--isolated` is headed) are other tools' windows, left alone.
 

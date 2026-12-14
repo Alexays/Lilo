@@ -32,7 +32,11 @@ final class RealExtensionSmokeTests: XCTestCase {
         parking = window
         window.isReleasedWhenClosed = false
         window.orderFrontRegardless()
-        engine.setWindowOcclusionDetection(false)
+        let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        if engine.wkWebView.responds(to: occlusion) {
+            typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+            unsafe unsafeBitCast(engine.wkWebView.method(for: occlusion), to: Setter.self)(engine.wkWebView, occlusion, false)
+        }
         engine.fitView(in: window.contentView?.bounds ?? .zero)
         engine.view.isHidden = false
         window.contentView?.addSubview(engine.view)

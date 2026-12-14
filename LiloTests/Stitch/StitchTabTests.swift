@@ -74,6 +74,11 @@ final class StitchTabTests: XCTestCase {
             } else if path == "/compose" {
                 "<title>Compose</title><input id=field><script>field.focus(); field.oninput = () => document.title = 'marked ' + field.value"
                     + "; field.addEventListener('compositionend', () => document.title = 'value ' + field.value)</script>"
+            } else if path.hasPrefix("/fonts") {
+                "<span id=t style='font-size:6px'>xx</span><span id=u style='font-size:20px'>xx</span><script>"
+                    + "const width = id => document.getElementById(id).getBoundingClientRect().width"
+                    + "; const show = () => { document.title = width('t') < width('u') - 0.1 ? 'smaller' : 'same'; requestAnimationFrame(show) }"
+                    + "; show()</script>"
             } else if path == "/edge" {
                 "<title>Edge</title><body style='margin:0;background:#336699'>"
             } else if path == "/find" {
@@ -888,6 +893,20 @@ final class StitchTabTests: XCTestCase {
         window.tabManager.stitchTabs.settingChanged("preventCrossSiteTracking")
         done = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == "third: third=1; framed=1" }
         XCTAssertTrue(done, "with tracking prevention off the embedded site reads its cookies")
+    }
+
+    /// The minimum font size setting reaches the session: the next page renders its small text at least at that size.
+    func testTheMinimumFontSizeEnlargesSmallText() async throws {
+        let window = try makeWindow()
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/fonts")))
+        var done = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == "smaller" }
+        XCTAssertTrue(done, "without a minimum, 6px text renders smaller than 20px text")
+
+        browserContext.context.settingsStore?.set("minimumFontSize", value: "20")
+        window.tabManager.stitchTabs.settingChanged("minimumFontSize")
+        window.tabManager.load(url("/fonts?again"), inTab: tab.id)
+        done = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == "same" }
+        XCTAssertTrue(done, "with a 20px minimum, 6px text renders at 20px: \(window.tabManager.tab(for: tab.id)?.title ?? "")")
     }
 
     /// A Link Peek, a Little window, a top-hit preload and a page an extension page opens are Stitch pages of the

@@ -17,7 +17,7 @@ Lilo runs Chrome extensions from the Chrome Web Store. This page shows how to in
     Open the extension's page in the store.
   </Step>
   <Step title="Add it">
-    Click **Add to Lilo** on the store page, or the install button that appears in the address bar ("Install this Chrome extension").
+    Click the install button that appears in the address bar ("Install this Chrome extension"); the store page's own button does nothing in Lilo.
   </Step>
   <Step title="Review its permissions">
     Lilo asks **Install** followed by the extension's name, and lists what it will be able to do, such as "Read and change all your data on all websites you visit". Click **Install**, or **Cancel**.
@@ -83,7 +83,7 @@ Lilo runs Manifest V3 extensions on WebKit's extension runtime, with additions o
 - `webRequest` can observe requests but not block them. Ad blockers such as uBlock Origin Lite, AdGuard and Adblock Plus do block ads in Lilo's tests.
 - An extension that changes the search engine or the home page has no effect on them.
 - An extension runs in Private Spaces only once you allow it there (**Allow in private Spaces**).
-- The Chrome Web Store sees Lilo as Chrome, so its install button works. Websites see Lilo as Safari. Extensions read a Chrome identity, and the servers an extension's worker, popup or panel contacts see Chrome's user agent. Google does not endorse Lilo and could change the store so that installs or updates from Lilo stop working.
+- The store page's own install button does nothing in Lilo: install with the button in the address bar. Websites see Lilo as Safari. Extensions read a Chrome identity, and the servers an extension's worker, popup or panel contacts see Chrome's user agent. Google does not endorse Lilo and could change the store so that installs or updates from Lilo stop working.
 
 [Extension compatibility](/reference/extension-compatibility) lists every API difference, the extensions tested with their results, and the details of native messaging.
 

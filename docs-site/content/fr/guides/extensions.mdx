@@ -18,7 +18,7 @@ Lilo exécute les extensions Chrome du Chrome Web Store. Cette page explique com
     Ouvrez la page de l'extension dans le store.
   </Step>
   <Step title="Ajoutez-la">
-    Cliquez sur **Ajouter à Lilo** sur la page du store, ou sur le bouton d'installation qui apparaît dans la barre d'adresse (« Installer cette extension Chrome »).
+    Cliquez sur le bouton d'installation qui apparaît dans la barre d'adresse (« Installer cette extension Chrome ») ; le bouton de la page du store ne fait rien dans Lilo.
   </Step>
   <Step title="Vérifiez ses autorisations">
     Lilo demande **Installer** suivi du nom de l'extension, et liste ce qu'elle pourra faire, par exemple « Lire et modifier toutes vos données sur tous les sites que vous visitez ». Cliquez sur **Installer** ou sur **Annuler**.
@@ -84,7 +84,7 @@ Lilo exécute les extensions Manifest V3 sur l'environnement d'exécution d'exte
 - `webRequest` peut observer les requêtes, mais pas les bloquer. Les bloqueurs de publicités comme uBlock Origin Lite, AdGuard et Adblock Plus bloquent bien les publicités dans les tests de Lilo.
 - Une extension qui modifie le moteur de recherche ou la page d'accueil n'a aucun effet sur eux.
 - Une extension ne s'exécute dans les espaces privés qu'une fois que vous l'y avez autorisée (**Autoriser dans les espaces privés**).
-- Le Chrome Web Store voit Lilo comme Chrome, si bien que son bouton d'installation fonctionne. Les sites web voient Lilo comme Safari. Les extensions lisent une identité Chrome, et les serveurs que contacte le worker, le popup ou le panneau d'une extension voient l'agent utilisateur de Chrome. Google ne cautionne pas Lilo et pourrait modifier le store de sorte que les installations ou les mises à jour depuis Lilo cessent de fonctionner.
+- Le bouton d'installation de la page du store ne fait rien dans Lilo : installez avec le bouton de la barre d'adresse. Les sites web voient Lilo comme Safari. Les extensions lisent une identité Chrome, et les serveurs que contacte le worker, le popup ou le panneau d'une extension voient l'agent utilisateur de Chrome. Google ne cautionne pas Lilo et pourrait modifier le store de sorte que les installations ou les mises à jour depuis Lilo cessent de fonctionner.
 
 [Compatibilité des extensions](/reference/extension-compatibility) liste toutes les différences d'API, les extensions testées avec leurs résultats, et les détails de la messagerie native.
 

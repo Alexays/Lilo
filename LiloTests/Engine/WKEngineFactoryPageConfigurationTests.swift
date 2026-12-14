@@ -20,6 +20,26 @@ final class WKEngineFactoryPageConfigurationTests: XCTestCase {
                        "WebKit's own Screen Time client would duplicate Lilo's STWebpageController")
     }
 
+    /// A tab built outside its extension's configuration (one restored before the extension loads) is still an extension page.
+    func testAPageWithoutANativeConfigurationGetsTheNotificationAndLocationBridges() async throws {
+        let factory = WKEngineFactory()
+        factory.suppressWarmPool = true
+        let tab = factory.createTab(configuration: .init(dataStore: factory.defaultDataStore()))
+        defer { tab.teardown() }
+        let webView = tab.wkWebView
+        webView.loadHTMLString("<p>page</p>", baseURL: URL(string: "https://example.com/"))
+        _ = await pollUntil { (try? await webView.evaluateJavaScript("document.readyState")) as? String == "complete" }
+
+        for name in [NotificationBridge.messageHandlerName, GeolocationBridge.messageHandlerName, TabShareBridge.messageHandlerName] {
+            let handler = try await webView.evaluateJavaScript(
+                "typeof window.webkit?.messageHandlers?.\(name)?.postMessage", in: nil, contentWorld: PageWorld.bridgeWorld
+            ) as? String
+            XCTAssertEqual(handler, "function", name)
+        }
+        let notification = try await webView.evaluateJavaScript("typeof Notification.requestPermission") as? String
+        XCTAssertEqual(notification, "function", "the page world sees Notification")
+    }
+
     private func rendersNear60FPS(_ factory: WKEngineFactory, profileId: UUID? = nil) throws -> Bool {
         let tab = factory.createTab(configuration: .init(dataStore: factory.defaultDataStore(), profileId: profileId))
         defer { tab.teardown() }

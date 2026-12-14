@@ -78,7 +78,7 @@ app process.
   did; the host posts each event as a call of `__liloHost.receive`, run at the page's next frame, a
   document-start script that hands it to `window.__lilo` or queues it in `__liloBootstrapEvents`
   until the bundle loads. The chrome reports zones (`registerInteractiveZones`) only where the host needs a rect or
-  a state: the PiP dock's and the glance's slots, which native views fill, and the find bar.
+  a state: the glance's slot, which a native view fills, and the find bar.
 - The page loads `lilo-chrome://ui/index.html` with the host as its loader
   (`stitch_page_load_script_url`): `ChromeView` takes the page's requests and answers them from
   `ChromeUIResources` (`Lilo/Bridge`), which serves the bundle compiled into the binary

@@ -20,7 +20,6 @@ Architecture lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); contributor 
 - Content blocking (EasyList/EasyPrivacy/uBO lists, cosmetic and procedural filtering, scriptlets), paused per site on every layer
 - Command palette with ranking and ghost completion
 - Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar
-- Picture-in-Picture, including Document Picture-in-Picture and Google Meet's compact call view
 - Tab lifecycle and memory management, process manager and diagnostics
 - Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes
 - Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager)
@@ -34,7 +33,6 @@ Architecture lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); contributor 
 - AppleScript dictionary, Shortcuts actions and a Focus filter, bookmarks in Spotlight, Screen Time
 - Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions
 - Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees
-- Web Serial API (`navigator.serial`) and EyeDropper API
 
 ## Next
 

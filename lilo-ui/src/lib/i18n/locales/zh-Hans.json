@@ -370,16 +370,6 @@
 				"description": "Mac 日历中的日程开始前 10 分钟会显示一张卡片，日程带有链接时还会显示“加入”。开启此项时 Lilo 会请求日历访问权限，且只在这台 Mac 上读取。",
 				"keywords": "会议 日历 日程 加入 视频通话 提醒 meeting calendar"
 			},
-			"autoPictureInPicture": {
-				"title": "自动画中画",
-				"description": "切换到其他标签页或其他应用时，将通话或正在播放的视频放入悬浮窗口。",
-				"keywords": "画中画 视频 通话 悬浮"
-			},
-			"dockCallsInSidebar": {
-				"title": "通话显示在",
-				"description": "切换离开使用摄像头、麦克风或屏幕的标签页时，它会停靠在侧边栏中，而不是悬浮窗口。",
-				"keywords": "画中画 停靠 通话 侧边栏 悬浮"
-			},
 			"contentBlocker": {
 				"title": "拦截广告和跟踪器",
 				"description": "从下次载入网页时生效。",
@@ -857,10 +847,6 @@
 			"advanced": "供开发和测试使用",
 			"searchMatches": "{count, plural, one{# 项设置与“{query}”匹配} other{# 项设置与“{query}”匹配}}"
 		},
-		"callDock": {
-			"sidebar": "在边栏中",
-			"floating": "浮动窗口"
-		},
 		"terminalImportCaption": "可导入 iTerm2 颜色预设 (.itermcolors)、VS Code 颜色主题 (.json) 或 Ghostty 主题文件。",
 		"agentList": {
 			"commands": "命令",
@@ -919,15 +905,6 @@
 		"show": "前往标签页",
 		"play": "播放",
 		"pause": "暂停",
-		"next": "下一首",
-		"previous": "上一首",
-		"turnOffCamera": "关闭摄像头",
-		"muteMicrophoneInLilo": "在 Lilo 中静音麦克风",
-		"unmuteMicrophoneInLilo": "在 Lilo 中取消麦克风静音",
-		"turnOffCameraInLilo": "在 Lilo 中关闭摄像头",
-		"turnOnCameraInLilo": "在 Lilo 中开启摄像头",
-		"turnOnCamera": "开启摄像头",
-		"leaveCall": "离开通话",
 		"sharing": "正在共享 {title}",
 		"sharingScreen": "正在共享你的屏幕",
 		"sharingWindow": "正在共享窗口",
@@ -971,8 +948,6 @@
 		"cameraInUse": "摄像头使用中",
 		"microphoneInUse": "麦克风使用中",
 		"microphoneMuted": "麦克风已静音",
-		"muteMicrophone": "静音麦克风",
-		"unmuteMicrophone": "取消麦克风静音",
 		"sharingScreen": "正在共享屏幕",
 		"popupOpen": "弹出窗口已打开",
 		"mute": "静音",
@@ -2193,7 +2168,6 @@
 		"Open in Split View": "在分屏浏览中打开",
 		"Split view is full (%lld panes)": "分屏浏览已满（%lld 个窗格）",
 		"Click an element or drag an area. Arrow keys change the element, Return captures, Esc cancels.": "点按元素或拖移选取区域。方向键可更改元素,按 Return 截图,按 Esc 取消。",
-		"Picture in Picture": "画中画",
 		"Develop": "开发",
 		"Show Web Inspector": "显示网页检查器",
 		"Inspect Element": "检查元素",
@@ -2321,8 +2295,6 @@
 		"Pin Tab": "固定标签页",
 		"Unpin Tab": "取消固定标签页",
 		"Unmute Tab": "取消标签页静音",
-		"Mute Microphone": "静音麦克风",
-		"Unmute Microphone": "取消麦克风静音",
 		"Close Other Tabs": "关闭其他标签页",
 		"Move Stack to New Folder": "将堆叠移到新文件夹",
 		"Move Stack to Space": "将堆叠移至空间",
@@ -3035,7 +3007,6 @@
 		"rotate": "旋转视口",
 		"pixelRatio": "像素比",
 		"dprDefault": "自动",
-		"mobileUserAgent": "移动版 User-Agent",
 		"close": "退出响应式设计模式"
 	}
 }

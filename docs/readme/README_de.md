@@ -68,8 +68,8 @@ Die meisten Arc-Alternativen sind Chromium mit einer neuen Seitenleiste. Lilo be
   (macOS 27). Alle Anfragen, die Lilo selbstständig stellt, sind
   [aufgelistet, einschließlich einer Anleitung zum Abschalten](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Chrome-Erweiterungen bleiben.** Wer Chromium verlässt, muss meist auch auf seine Erweiterungen
-  verzichten. In Lilo lassen sich Erweiterungen aus dem Chrome Web Store mit einem Klick auf
-  „Zu Lilo hinzufügen“ installieren. Sie laufen auf der nativen WebKit-Laufzeitumgebung
+  verzichten. In Lilo lassen sich Erweiterungen aus dem Chrome Web Store mit einem Klick auf die
+  Installationsschaltfläche der Adressleiste installieren
   ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
 - **Deine Agenten steuern Lilo, es hat keine eigene KI.** Kein aufgesetzter Chatbot: Die Agenten,
   die du bereits ausführst (Claude Code, Codex, Cursor oder jeder andere MCP-Client), nutzen über
@@ -118,8 +118,8 @@ Die meisten Arc-Alternativen sind Chromium mit einer neuen Seitenleiste. Lilo be
   kosmetischen Filtern und Scriptlets.
 - **Bildschirmfotos**: Eine Aufnahme schwebt als Karte über der Seite und lässt sich mit Markierungen
   bearbeiten, sichern oder schließen.
-- **Und mehr**: Reader-Modus, Bild-in-Bild (Anrufe schweben in einem dauerhaft sichtbaren Fenster),
-  Seitenübersetzung, Web Serial, AppleScript, Kurzbefehle-Aktionen und ein Fokusfilter.
+- **Und mehr**: Reader-Modus, Seitenübersetzung, AppleScript, Kurzbefehle-Aktionen und ein
+  Fokusfilter.
 
 **Für alle, die entwickeln**
 
