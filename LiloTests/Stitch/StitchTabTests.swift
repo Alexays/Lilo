@@ -559,7 +559,7 @@ final class StitchTabTests: XCTestCase {
         let shown = await pollUntil { view.embedder === chrome && controller.tabManager.tab(for: tab.id)?.title == "First" }
         XCTAssertTrue(shown, "the interface shows the page")
 
-        controller.screenTimeBlocks = true
+        controller.screenTimeBlockedTabIds = [tab.id]
         XCTAssertNil(view.embedder, "the interface stops showing the blocked page")
         XCTAssertNil(view.window, "the blocked page leaves the window, its content area left to Screen Time's block screen")
         XCTAssertFalse(controller.contentContainerView.subviews.contains { $0 is StitchTabView })
@@ -578,8 +578,39 @@ final class StitchTabTests: XCTestCase {
         let followed = await pollUntil(timeout: 1) { controller.tabManager.tab(for: tab.id)?.title == "Second" }
         XCTAssertFalse(followed, "the blocked page gets no click")
 
-        controller.screenTimeBlocks = false
+        controller.screenTimeBlockedTabIds = []
         let back = await pollUntil { view.embedder === chrome }
+        XCTAssertTrue(back, "the page shows again once Screen Time lets it")
+    }
+
+    func testABlockedPageStaysOutOfTheWindowWhenASplitFormsOrBreaks() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = try await makeInterfaceWindow(showing: space.id)
+        defer { controller.window?.orderOut(nil) }
+        let other = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
+        let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: tab.id))
+        let otherView = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: other.id))
+        controller.screenTimeBlockedTabIds = [tab.id]
+        XCTAssertNil(view.window)
+
+        controller.splitTab(other.id, at: tab.id, vertical: false, before: false)
+        let split = await pollUntil { controller.tabManager.activeSplit != nil && otherView.superview === controller.contentContainerView }
+        XCTAssertTrue(split, "the split shows the pane Screen Time lets")
+        XCTAssertNil(view.window, "the blocked page stays out of the split")
+        controller.activateTabStateFirst(id: tab.id)
+        XCTAssertNil(view.window, "focusing the blocked pane does not show its page")
+
+        controller.unsplitTab(other.id)
+        let broken = await pollUntil { controller.tabManager.activeSplit == nil }
+        XCTAssertTrue(broken)
+        XCTAssertNil(view.window, "the blocked page stays out once the split breaks")
+        XCTAssertNil(view.embedder)
+
+        controller.screenTimeBlockedTabIds = []
+        let back = await pollUntil { view.window != nil }
         XCTAssertTrue(back, "the page shows again once Screen Time lets it")
     }
 

@@ -659,6 +659,10 @@ final class SplitPanesController {
             docks[tabId] = nil
         }
         for (tabId, frame) in panes {
+            if let screenTime = controller.screenTime[tabId]?.view {
+                screenTime.autoresizingMask = []
+                screenTime.frame = frame
+            }
             guard let view = tabManager.loadedContentView(forTabId: tabId) else { continue }
             view.autoresizingMask = []
             guard let dock = docks[tabId] ?? (view as? WKWebView).flatMap({ SplitPaneDockView(webView: $0, frame: frame) }) else {
@@ -871,24 +875,27 @@ extension MainWindowController {
     /// Puts every pane of the active tab's split and its dividers on screen, or removes them when
     /// the active tab is not in a split.
     func layoutSplitContent() {
+        reportShownPageToScreenTime()
         guard let activeId = tabManager.activeOpenTabId,
               let activeView = tabManager.loadedContentView(forTabId: activeId) else { return }
         let split = tabManager.activeSplit
         let paneViews = split?.layout.paneIds.compactMap { id in id == activeId ? activeView : tabManager.contentView(forTabId: id) } ?? []
+        let isPane = { (view: NSView) in view is WKWebView || view is TerminalView || view is ChangesView || view is StitchTabView }
         guard let split, paneViews.count == split.layout.paneIds.count else {
             updateDisplayedTabs([activeId])
             guard splitPanes.split != nil else { return }
             splitPanes.clear()
-            processOutgoingContentViews(contentContainerView.subviews.filter {
-                $0 !== activeView && ($0 is WKWebView || $0 is TerminalView || $0 is ChangesView)
-            })
-            if let webView = activeView as? WKWebView, let engine = tabManager.engineTab(forWebView: webView) {
+            // A page Screen Time blocks never joins the window: its place is the block screen's.
+            let shown = screenTimeBlockedTabIds.contains(activeId) ? nil : activeView
+            processOutgoingContentViews(contentContainerView.subviews.filter { $0 !== shown && isPane($0) })
+            guard let shown else { return }
+            if let webView = shown as? WKWebView, let engine = tabManager.engineTab(forWebView: webView) {
                 engine.fitView(in: contentContainerView.bounds)
             } else {
-                activeView.frame = contentContainerView.bounds
-                activeView.autoresizingMask = [.width, .height]
+                shown.frame = contentContainerView.bounds
+                shown.autoresizingMask = [.width, .height]
             }
-            if unsafe activeView.superview !== contentContainerView { contentContainerView.addSubview(activeView) }
+            if unsafe shown.superview !== contentContainerView { contentContainerView.addSubview(shown) }
             return
         }
         updateDisplayedTabs(Set(split.layout.paneIds))
@@ -897,17 +904,17 @@ extension MainWindowController {
             configureEngineIfNeeded(engine)
             engine.applyPageBackgroundColor(currentContentSurfaceColor)
         }
+        let shown = zip(split.layout.paneIds, paneViews).filter { !screenTimeBlockedTabIds.contains($0.0) }.map(\.1)
         // A pane that left the split leaves the screen with it.
-        processOutgoingContentViews(contentContainerView.subviews.filter { view in
-            (view is WKWebView || view is TerminalView || view is ChangesView) && !paneViews.contains { $0 === view }
-        })
+        processOutgoingContentViews(contentContainerView.subviews.filter { view in isPane(view) && !shown.contains { $0 === view } })
         // Frames first: a pane joining the window at another size would size its shell and draw a
         // frame for it.
         splitPanes.show(split)
-        for view in paneViews {
+        for view in shown {
             if unsafe view.superview !== contentContainerView { splitPanes.addPane(view) }
             view.isHidden = false
         }
+        if screenTimeBlockedTabIds.contains(activeId) { focusChrome() }
     }
 
     /// Splits the active tab with a new blank tab that opens the command bar.

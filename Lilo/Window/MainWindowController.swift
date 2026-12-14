@@ -151,15 +151,19 @@ final class MainWindowController: NSWindowController {
     /// them, with the name each saves under.
     var copiedCaptures: [String: (image: URL, filename: String)] = [:]
 
-    /// Screen Time's web usage and its parental limits for the page the window shows; made with the first web page shown.
-    /// Its view sits on top of the content area: it shows the block screen and lets every event through otherwise.
-    var screenTime: STWebpageController?
-    var screenTimeObservation: NSKeyValueObservation?
-    /// Screen Time blocks the shown page: the tab shows only the block screen, and its page gets no input.
-    var screenTimeBlocks = false {
+    /// Screen Time's web usage and its parental limits, one per web page the window shows (the active tab, or each pane of
+    /// its split), keyed by tab. Each view sits over its tab's place: it shows the block screen and lets every event through otherwise.
+    var screenTime: [UUID: STWebpageController] = [:]
+    var screenTimeObservations: [ObjectIdentifier: NSKeyValueObservation] = [:]
+    /// Tabs whose page Screen Time blocks: their view never shows in the window, which leaves their place to the block screen.
+    var screenTimeBlockedTabIds: Set<UUID> = [] {
         didSet {
-            guard screenTimeBlocks != oldValue, let tab = tabManager.activeTab, let view = tabManager.stitchTabs.view(for: tab.id) else { return }
-            showStitchTabView(view, for: tab)
+            guard screenTimeBlockedTabIds != oldValue else { return }
+            if tabManager.activeSplit != nil {
+                layoutSplitContent()
+            } else if let tab = tabManager.activeTab, let view = tabManager.stitchTabs.view(for: tab.id) {
+                showStitchTabView(view, for: tab)
+            }
         }
     }
 
@@ -817,7 +821,7 @@ extension MainWindowController: TabManager.Delegate {
         manager.stitchTabs.unembed(from: chromeView, except: id)
         if let tab = manager.activeTab, let folder = manager.protectingFolder(of: tab), folder.isLocked {
             contentContainerView.subviews.forEach { $0.removeFromSuperview() }
-            screenTime?.url = nil
+            reportShownPageToScreenTime()
             updateDisplayedTabs([])
             showContentPlaceholder(for: tab.id, lockedFolderId: folder.id)
             bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": 0])

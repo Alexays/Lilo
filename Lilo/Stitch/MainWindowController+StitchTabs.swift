@@ -445,14 +445,16 @@ extension MainWindowController {
     func showStitchTabView(_ view: StitchTabView, for tab: Tab) {
         // The interface shows the page in its own element, but for a split, which lays its panes out natively, and for
         // docked DevTools, which shares the tab's frame with the page.
-        let embedded = !screenTimeBlocks && tabManager.activeSplit == nil && view.modalDialogs.isEmpty && view.devTools?.isDocked != true
+        let blocked = screenTimeBlockedTabIds.contains(tab.id)
+        let embedded = !blocked && tabManager.activeSplit == nil && view.modalDialogs.isEmpty && view.devTools?.isDocked != true
             && view.embed(in: chromeView, as: "page")
         // The interface's page surface, over the content area, would take the pointer from a view shown under it.
         bridgeRouter.send(event: "stitchView", data: ["native": !embedded])
-        if screenTimeBlocks {
+        if blocked {
             view.unembed(from: chromeView, as: "page")
-            processOutgoingContentViews(contentContainerView.subviews)
-            if let overlay = screenTime?.view { contentContainerView.addSubview(overlay) }
+            let retained = splitPanes.retainedViews(forTabId: tab.id)
+            processOutgoingContentViews(contentContainerView.subviews.filter { subview in !retained.contains { $0 === subview } })
+            layoutSplitContent()
             focusChrome()
             return
         }
@@ -473,35 +475,54 @@ extension MainWindowController {
     /// Test runs load throwaway pages that must never reach the user's Screen Time.
     static var reportsToScreenTime = !ProcessInfo.isRunningUnderXCTest
 
-    /// Has Screen Time follow the shown tab's web page. Private spaces keep no history, and an agent's browsing is not the
-    /// user's: Screen Time records neither, its limits still apply to both.
+    /// Has Screen Time follow each web page the window shows. Private spaces keep no history, and an agent's browsing is not
+    /// the user's: Screen Time records neither, its limits still apply to both.
     func reportShownPageToScreenTime() {
         guard Self.reportsToScreenTime else { return }
-        guard let tab = tabManager.activeTab, tab.kind == .web, let url = tab.url, url.scheme == "http" || url.scheme == "https" else {
-            screenTime?.url = nil
-            return
+        let locked = tabManager.activeTab.flatMap { tabManager.protectingFolder(of: $0) }?.isLocked == true
+        let shown = locked ? [] : tabManager.activeSplit?.layout.paneIds ?? tabManager.activeOpenTabId.map { [$0] } ?? []
+        var pages: [UUID: (url: URL, suppress: Bool)] = [:]
+        for id in shown {
+            guard let tab = tabManager.tab(for: id), tab.kind == .web, let url = tab.url, url.scheme == "http" || url.scheme == "https" else { continue }
+            pages[id] = (url, tab.isAgentControlled || tab.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate == true)
         }
-        let controller = screenTime ?? {
-            let controller = STWebpageController()
-            screenTimeObservation = controller.observe(\.urlIsBlocked) { [weak self] controller, _ in
-                DispatchQueue.main.async { self?.screenTimeBlocks = controller.urlIsBlocked }
+        // A page no longer shown hands its controller to a newly shown one.
+        var spare = screenTime.filter { pages[$0.key] == nil }.map(\.value)
+        screenTime = screenTime.filter { pages[$0.key] != nil }
+        let split = tabManager.activeSplit != nil
+        for (id, page) in pages {
+            let controller = screenTime[id] ?? spare.popLast() ?? {
+                let controller = STWebpageController()
+                screenTimeObservations[ObjectIdentifier(controller)] = controller.observe(\.urlIsBlocked) { [weak self] _, _ in
+                    DispatchQueue.main.async { self?.updateScreenTimeBlocks() }
+                }
+                return controller
+            }()
+            screenTime[id] = controller
+            if unsafe controller.view.superview !== contentContainerView { contentContainerView.addSubview(controller.view) }
+            // A split's panes take their frames in SplitPanesController.applyFrames.
+            if !split {
+                controller.view.frame = contentContainerView.bounds
+                controller.view.autoresizingMask = [.width, .height]
             }
-            screenTime = controller
-            return controller
-        }()
-        if unsafe controller.view.superview !== contentContainerView {
-            controller.view.frame = contentContainerView.bounds
-            controller.view.autoresizingMask = [.width, .height]
-            contentContainerView.addSubview(controller.view)
+            // The page shown so far must not be recorded under the next page's setting.
+            if controller.suppressUsageRecording != page.suppress {
+                controller.url = nil
+                controller.suppressUsageRecording = page.suppress
+            }
+            if controller.url != page.url { controller.url = page.url }
         }
-        let suppress = tab.isAgentControlled || tab.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate == true
-        // The page shown so far must not be recorded under the next page's setting.
-        if controller.suppressUsageRecording != suppress {
+        for controller in spare {
             controller.url = nil
-            controller.suppressUsageRecording = suppress
+            controller.view.removeFromSuperview()
+            screenTimeObservations[ObjectIdentifier(controller)] = nil
         }
-        controller.url = url
-        screenTimeBlocks = controller.urlIsBlocked
+        if split, splitPanes.split == tabManager.activeSplit { splitPanes.applyFrames(animatesFocus: false) }
+        updateScreenTimeBlocks()
+    }
+
+    private func updateScreenTimeBlocks() {
+        screenTimeBlockedTabIds = Set(screenTime.filter { $0.value.urlIsBlocked }.keys)
     }
 
     /// The cache partition of the tab's space: its profile's, or its own for a private space.
@@ -584,8 +605,10 @@ extension MainWindowController {
         if urlChanged {
             faviconCoordinator.applyCached(tabId: view.id, url: view.url, partition: stitchFaviconPartition(of: view))
         }
+        if urlChanged, tabManager.activeSplit?.layout.paneIds.contains(view.id) ?? (view.id == tabManager.activeOpenTabId) {
+            reportShownPageToScreenTime()
+        }
         if view.id == tabManager.activeOpenTabId {
-            if urlChanged { reportShownPageToScreenTime() }
             syncPageBar()
             publishActiveTab()
         }
