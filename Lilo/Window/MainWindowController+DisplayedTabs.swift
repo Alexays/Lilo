@@ -84,9 +84,11 @@ extension MainWindowController {
         let ids = context.browserState.tabIds(inFolder: folderId, spaceId: spaceId)
         guard !ids.isEmpty else { return }
         let lockedIds = Set(ids)
-        // The hover card and a tab share can host a tab from another space.
+        // The floating panel, the pip dock and a tab share can host a tab from another space.
         for window in context.windows.windows {
             for id in lockedIds {
+                window.floatingTabPanel.dismiss(hosting: id)
+                if window.tabDock.engineId == id { window.tabDock.undock() }
                 if window.tabGlance.engineId == id { window.endTabGlance(notify: true) }
                 window.tabShareSessions.stop(sharing: id)
             }

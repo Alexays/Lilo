@@ -178,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Shows the window hidden by a close while a terminal was still running.
-    /// A panel joining every Space counts for AppKit as a visible window; the Dock click still asks
+    /// The floating PiP panel joins every Space, so AppKit counts it as a visible window; the Dock click still asks
     /// for a browser window, brought forward unless one already shows on this Space.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if browserContext.agentControl.backgroundHost.isOn {

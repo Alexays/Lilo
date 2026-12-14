@@ -481,7 +481,7 @@ final class BrowserContext {
     }
 
     /// Ends the pages of `ids`: the one path a tab's Stitch page is released by. An open tab in use (on screen, about to be
-    /// shown, in a call or shared) keeps its page; a released one stays open to extensions,
+    /// shown, in Picture in Picture, in a call or shared) keeps its page; a released one stays open to extensions,
     /// discarded, under the same id.
     func releaseStitchPages(_ ids: Set<UUID>) {
         let ids = ids.filter { stitchTabs.view(for: $0) != nil }
@@ -500,7 +500,7 @@ final class BrowserContext {
     private var stitchPagesInUse: Set<UUID> {
         // The tabs a page shares with getDisplayMedia, by their page's handle.
         let shared = Set(stitchTabs.views.values.compactMap { $0.sharing.flatMap { $0.surface == .browser ? $0.key : nil } })
-        return browserState.displayedTabIds.union(browserState.glancedTabIds)
+        return browserState.displayedTabIds.union(browserState.glancedTabIds).union(browserState.pictureInPictureOpenerIds)
             .union(windows.windows.flatMap { [$0.tabManager.activeTabId, $0.preparedSpaceTab?.id].compactMap { $0 } })
             .union(callTabIds)
             .union(stitchTabs.views.values.filter { $0.page.map { shared.contains($0.handle.raw) } == true }.map(\.id))
@@ -581,9 +581,11 @@ final class BrowserContext {
         controller.onMemoryPressure = { [weak self] in self?.engineFactory.dropWarmPool() }
         controller.onBackgrounded = { [weak self] in
             self?.engineFactory.releaseWarmPool(after: .seconds(60))
+            self?.windows.windows.forEach { $0.moveDockedCallToPanel() }
         }
         controller.onForegrounded = { [weak self] in
             guard let self else { return }
+            windows.windows.forEach { $0.moveFloatingCallToDock() }
             let window = windows.activeWindow
             engineFactory.resumeWarmPool(
                 dataStore: window?.tabManager.dataStore ?? engineFactory.defaultDataStore(),

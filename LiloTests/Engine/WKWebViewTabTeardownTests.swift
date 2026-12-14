@@ -142,12 +142,61 @@ final class WKWebViewTabTeardownTests: XCTestCase {
         XCTAssertEqual(tab.currentURL, targetURL)
     }
 
+    func testTogglePictureInPictureUsesPageVideoWhenNativeToggleIsUnavailable() async throws {
+        let videoURL = URL(fileURLWithPath: "/System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/newFeaturesVideo-en~mac.mp4")
+        guard FileManager.default.fileExists(atPath: videoURL.path) else {
+            throw XCTSkip("System sample video is unavailable")
+        }
+
+        let htmlURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("lilo-pip-\(UUID().uuidString).html")
+        try Self.pictureInPictureProbeHTML(videoURL: videoURL).write(to: htmlURL, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: htmlURL) }
+
+        let tab = WKEngineFactory().createTab(configuration: WKEngineFactory.Configuration())
+        tab.view.frame = NSRect(x: 0, y: 0, width: 900, height: 520)
+        let window = NSWindow(contentRect: tab.view.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.contentView = tab.view
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            tab.wkWebView.closeAllMediaPresentations(completionHandler: nil)
+            tab.teardown()
+            window.close()
+        }
+
+        tab.wkWebView.loadFileURL(htmlURL, allowingReadAccessTo: URL(fileURLWithPath: "/"))
+        try await waitForJavaScript(tab, "document.getElementById('v')?.readyState >= 3")
+        _ = try await tab.wkWebView.evaluateJavaScript("document.getElementById('v').play(); true")
+        try await waitForJavaScript(tab, "!document.getElementById('v').paused")
+        let initialMode = try await videoPresentationMode(tab)
+        XCTAssertEqual(initialMode, "inline")
+
+        tab.togglePictureInPicture()
+
+        try await waitForJavaScript(tab, "document.getElementById('v').webkitPresentationMode === 'picture-in-picture'")
+        let pictureInPictureMode = try await videoPresentationMode(tab)
+        XCTAssertEqual(pictureInPictureMode, "picture-in-picture")
+    }
+
     private static func boolPreference(_ key: String, in preferences: WKPreferences) -> Bool? {
         let selector = NSSelectorFromString("_\(key)")
         let object = preferences as NSObject
         guard object.responds(to: selector) else { return nil }
         typealias BoolMethod = @convention(c) (NSObject, Selector) -> Bool
         return unsafeBitCast(object.method(for: selector), to: BoolMethod.self)(object, selector)
+    }
+
+    private static func pictureInPictureProbeHTML(videoURL: URL) -> String {
+        """
+        <!doctype html>
+        <body style="margin:0;background:#111">
+          <video id="v" src="\(videoURL.absoluteString)" controls muted autoplay playsinline style="width:900px;height:500px"></video>
+        </body>
+        """
+    }
+
+    private func videoPresentationMode(_ tab: WKWebViewTab) async throws -> String? {
+        try await tab.wkWebView.evaluateJavaScript("document.getElementById('v').webkitPresentationMode") as? String
     }
 
     private func waitForJavaScript(_ tab: WKWebViewTab, _ condition: String, timeout: TimeInterval = 5) async throws {

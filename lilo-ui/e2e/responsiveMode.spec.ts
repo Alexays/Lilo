@@ -8,7 +8,7 @@ async function enterMode(page: Page, width: number, height: number): Promise<voi
 	await expect(async () => {
 		await page.evaluate(
 			([width, height]) =>
-				window.__lilo!.receive({ event: "responsiveModeChanged", active: true, width, height, deviceScaleFactor: 0 }),
+				window.__lilo!.receive({ event: "responsiveModeChanged", active: true, width, height, deviceScaleFactor: 0, mobileUserAgent: false }),
 			[width, height],
 		);
 		await expect(page.getByRole("toolbar", { name: "Responsive Design Mode" })).toBeVisible({ timeout: 200 });
@@ -34,7 +34,7 @@ test("Enter in a size field sends the size once", async ({ page }) => {
 	await width.press("Enter");
 	await width.blur();
 	expect(await sizeCommands(page)).toEqual([
-		{ action: "setResponsiveMode", payload: { width: 600, height: 852, deviceScaleFactor: 0 } },
+		{ action: "setResponsiveMode", payload: { width: 600, height: 852, deviceScaleFactor: 0, mobileUserAgent: false } },
 	]);
 });
 

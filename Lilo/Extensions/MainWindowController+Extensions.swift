@@ -224,6 +224,25 @@ extension MainWindowController {
             guard let self else { return nil }
             return createPopupWebView(configuration: configuration, requestedURL: navigationAction.request.url)
         }
+        engine.documentPiPWebViewProvider = { [weak self, weak engine] configuration, size in
+            guard let self, let engine else { return nil }
+            let webView = documentPiP.open(configuration: configuration, size: size, opener: engine)
+            context.browserState.pictureInPictureOpenerIds.insert(engine.id)
+            if awaitingDocumentPiP === engine {
+                awaitingDocumentPiP = nil
+                documentPiP.wasAutoEntered = true
+                // A late answer: the whole page already went to the dock or the panel. It comes back under the shown
+                // tab, where it keeps drawing its PiP window.
+                floatingTabPanel.dismiss(hosting: engine.id)
+                if tabDock.engineId == engine.id { tabDock.undock() }
+                if unsafe engine.view.superview == nil, tabManager.activeOpenTabId != engine.id {
+                    engine.fitView(in: contentContainerView.bounds)
+                    contentContainerView.addSubview(engine.view, positioned: .below, relativeTo: nil)
+                }
+            }
+            placeDocumentPiP()
+            return webView
+        }
     }
 
     /// Detached popups that WebKit released without a `window.close()`, so their close handlers

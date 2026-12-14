@@ -55,6 +55,8 @@ final class BrowserStateStore {
     private(set) var visibleSpaceIds: Set<UUID> = []
     /// Tabs on screen in some window, maintained by the window registry: never frozen or discarded.
     var displayedTabIds: Set<UUID> = []
+    /// Tabs whose Document PiP window is open: its page runs in theirs.
+    var pictureInPictureOpenerIds: Set<UUID> = []
     /// Tabs whose live page a window's sidebar hover card shows: on screen, outside the content area.
     var glancedTabIds: Set<UUID> = []
     /// Whether an origin may post notifications in a space's profile: an idle freeze spares its tabs, so a messaging app keeps receiving.
@@ -541,7 +543,7 @@ final class BrowserStateStore {
                 availableEngineIds: Set(snapshot.engines.keys),
                 restoringTabIds: snapshot.restoringTabIds,
                 now: now
-            ).union(inspectedEngineIds(in: snapshot.engines)).union(displayedTabIds).union(glancedTabIds)
+            ).union(inspectedEngineIds(in: snapshot.engines)).union(displayedTabIds).union(pictureInPictureOpenerIds).union(glancedTabIds)
             var lastActiveByTab: [UUID: Date] = [:]
             for tab in tabs {
                 if let last = tab.lastActiveAt { lastActiveByTab[tab.id] = last }
@@ -549,6 +551,11 @@ final class BrowserStateStore {
                 if allowsNotifications(PermissionOriginKey.build(scheme: scheme, host: host, port: url.port ?? 0), spaceId) { protectedTabIds.insert(tab.id) }
             }
             for (tabId, engine) in snapshot.engines where !engine.isFrozen {
+                // Closing a peer fires no event: the page reads its peers again, for the call card now and the next sweep.
+                if engine.callControls.hasPeerConnection {
+                    WebViewPrivateAccessors(engine.wkWebView).evaluateWithoutUserGesture(PageWorld.push("peers"), in: nil, in: PageWorld.bridgeWorld)
+                    continue
+                }
                 let last = lastActiveByTab[tabId] ?? engine.createdAt
                 guard !protectedTabIds.contains(tabId), !engine.isLoading, now.timeIntervalSince(last) > freezeThreshold else { continue }
                 freezeParkedEngine(tabId: tabId, spaceId: spaceId, engine: engine, now: now)
@@ -612,12 +619,12 @@ final class BrowserStateStore {
         }
     }
 
-    /// Freezes every live engine of every Space but agent tabs and calls, visible ones included, for a closed lid.
+    /// Freezes every live engine of every Space but agent tabs, calls and PiP videos, visible ones included, for a closed lid.
     /// Returns only the engines this call froze, so a resume leaves the idle-frozen ones frozen.
     func freezeAllEngines() -> [WKWebViewTab] {
         var frozen: [WKWebViewTab] = []
         for snapshot in spaces.values {
-            for engine in snapshot.engines.values where !engine.isFrozen && !engine.isAgentControlled && !engine.hasActiveCapture {
+            for engine in snapshot.engines.values where !engine.isFrozen && !engine.isAgentControlled && !engine.isInCall && !engine.isInPictureInPicture {
                 engine.freeze()
                 frozen.append(engine)
             }
@@ -836,7 +843,7 @@ final class BrowserStateStore {
         var spaceByTab: [UUID: UUID] = [:]
         // Visible spaces are left to the window's own trim, since their EngineHost still holds the engine: a runaway there is frozen in place.
         var visibleEngines: [UUID: WKWebViewTab] = [:]
-        var freezeProtectedTabIds = displayedTabIds.union(glancedTabIds)
+        var freezeProtectedTabIds = displayedTabIds.union(pictureInPictureOpenerIds).union(glancedTabIds)
         let engineSpaces = spaces.filter { !$0.value.engines.isEmpty }
         let tabsBySpace = engineTabs(inSpaces: engineSpaces.keys)
         for (spaceId, snapshot) in engineSpaces {
@@ -898,7 +905,7 @@ final class BrowserStateStore {
             availableEngineIds: Set(snapshot.engines.keys),
             restoringTabIds: snapshot.restoringTabIds,
             now: now
-        ).union(inspectedEngineIds(in: snapshot.engines)).union(displayedTabIds).union(glancedTabIds)
+        ).union(inspectedEngineIds(in: snapshot.engines)).union(displayedTabIds).union(pictureInPictureOpenerIds).union(glancedTabIds)
     }
 
     /// Live engines across all spaces; the idle sweep's footprint hysteresis keys off it.
@@ -975,6 +982,13 @@ extension BrowserStateStore {
     func tabAdapter(forTab id: UUID) -> TabExtensionAdapter? {
         guard let spaceId = owningSpaceId(forTab: id) else { return nil }
         return liveHost(for: spaceId)?.tabAdapter(for: id) ?? spaces[spaceId]?.tabAdapters[id]
+    }
+
+    func parkedEngine(forWebView webView: WKWebView) -> WKWebViewTab? {
+        for snapshot in spaces.values {
+            if let engine = snapshot.engines.values.first(where: { $0.ownsWebView(webView) }) { return engine }
+        }
+        return nil
     }
 
     /// Tabs whose engine is parked live in a hidden space.

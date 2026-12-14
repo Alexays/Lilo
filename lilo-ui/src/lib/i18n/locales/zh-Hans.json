@@ -3035,6 +3035,7 @@
 		"rotate": "旋转视口",
 		"pixelRatio": "像素比",
 		"dprDefault": "自动",
+		"mobileUserAgent": "移动版 User-Agent",
 		"close": "退出响应式设计模式"
 	}
 }

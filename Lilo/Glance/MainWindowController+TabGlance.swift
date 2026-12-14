@@ -11,16 +11,17 @@ extension MainWindowController {
         }
         tabGlance.onUsed = { [weak self] in self?.tabManager.keepGlancedTabAwake() }
         tabGlance.onDismiss = { [weak self] in self?.endTabGlance(notify: true) }
-        chromeInteractiveZones.onZonesChanged = { [weak self] zones in self?.tabGlance.zonesChanged(zones) }
     }
 
-    /// Only a tab whose view nothing else holds: the shown tab, a split pane and a view kept in the window (inspected,
-    /// shared, an agent's) keep theirs.
+    /// Only a tab whose view nothing else holds: the shown tab, a split pane, the call dock, a PiP page and a view kept
+    /// in the window (inspected, shared, an agent's) keep theirs.
     func showTabGlance(_ tabId: UUID) {
         guard tabGlance.engineId != tabId else { return }
         endTabGlance()
         let viewIsFree = unsafe tabManager.engineTab(for: tabId)?.view.superview == nil
-        guard viewIsFree, !context.browserState.displayedTabIds.contains(tabId), let contentView = window?.contentView, let engine = tabManager.beginGlance(ofTab: tabId)
+        guard viewIsFree, !context.browserState.displayedTabIds.contains(tabId),
+              tabDock.engineId != tabId, floatingTabPanel.hostedEngineId != tabId, documentPiP.openerId != tabId,
+              let contentView = window?.contentView, let engine = tabManager.beginGlance(ofTab: tabId)
         else { return bridgeRouter.send(event: "tabGlanceEnded") }
         engine.applyPageBackgroundColor(currentContentSurfaceColor)
         tabGlance.show(engine, in: contentView, above: chromeView)

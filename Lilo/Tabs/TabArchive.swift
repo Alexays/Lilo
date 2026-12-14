@@ -8,11 +8,11 @@ extension BrowserContext {
             || (space.archiveAfterHours > 0 && (launchAbsence ?? 0) > Double(space.archiveAfterHours) * 3600)
     }
 
-    /// A tab playing sound, in a call, holding unsaved input or driven by an agent: neither the idle sweep nor Clear
-    /// takes it.
-    func isBusy(_ tab: Tab) -> Bool {
-        tab.isAudioPlaying || tab.isMicrophoneActive || tab.isCameraActive || tab.isScreenSharing
-            || tab.isAgentControlled || tab.neverSleep || tab.hasUnsavedFormData
+    /// A tab playing sound, in a call or in Picture in Picture, holding unsaved input or driven by an
+    /// agent: neither the idle sweep nor Clear takes it.
+    func isBusy(_ tab: Tab, engine: WKWebViewTab?) -> Bool {
+        tab.isAudioPlaying || tab.isMicrophoneActive || tab.isCameraActive || tab.isScreenSharing || tab.isInCall
+            || tab.isAgentControlled || tab.neverSleep || tab.hasUnsavedFormData || engine?.isInPictureInPicture == true
     }
 
     /// Runs `archiveIdleTabs` every few minutes while Lilo is active, the first pass right after launch: in the
@@ -66,18 +66,21 @@ extension BrowserContext {
         var archived: [Tab] = []
         var shown = browserState.displayedTabIds
         for window in windows.windows {
-            if let id = window.tabManager.activeTabId { shown.insert(id) }
+            for id in [window.tabManager.activeTabId, window.tabDock.engineId, window.floatingTabPanel.hostedEngineId, window.documentPiP.openerId] {
+                if let id { shown.insert(id) }
+            }
         }
         for space in spaceManager.spaces where space.archiveAfterHours > 0 {
-            guard browserState.space(id: space.id) != nil, let core = browserState.core(space.id) else { continue }
+            guard let snapshot = browserState.space(id: space.id), let core = browserState.core(space.id) else { continue }
             let activeTabId = browserState.history(of: space.id).last
             let cutoff = now.addingTimeInterval(-Double(space.archiveAfterHours) * 3600).timeIntervalSince1970 * 1000
+            let host = browserState.liveHost(for: space.id)
             var idle: [Tab] = []
             for (id, fields) in core.tabFields(inSpace: space.id, ["viewedAt"]) {
                 guard let viewedAt = fields["viewedAt"] as? Double, viewedAt < cutoff, id != activeTabId, !shown.contains(id),
                       let stored = core.tab(id), stored.kind == .web, stored.url != nil else { continue }
                 let tab = browserState.runtimeOverlay.applied(to: stored)
-                if !isBusy(tab) { idle.append(tab) }
+                if !isBusy(tab, engine: host?.engine(for: id) ?? snapshot.engines[id]) { idle.append(tab) }
             }
             guard !idle.isEmpty else { continue }
             let ids = idle.map(\.id)

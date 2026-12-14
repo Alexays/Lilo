@@ -1,15 +1,15 @@
 import AppKit
 
 extension MainWindowController {
-    /// Archives the top-level unpinned web tabs of this window's Space, the ones on screen and busy ones aside; the undo
-    /// toast puts them back where they were.
+    /// Archives the top-level unpinned web tabs of this window's Space, the ones on screen (docked or
+    /// floating included) and busy ones aside; the undo toast puts them back where they were.
     @objc func clearUnpinnedTabs(_ sender: Any?) {
         guard let spaceId = tabManager.currentSpaceId, let core = context.browserState.core(spaceId) else { return }
         let unpinned = core.children(of: nil, inSpace: spaceId).filter { $0.section == .unpinned && $0.kind == .tab }
-        let shown = context.browserState.displayedTabIds.union(tabManager.activeTabId.map { [$0] } ?? [])
+        let shown = context.browserState.displayedTabIds.union([tabManager.activeTabId, tabDock.engineId, floatingTabPanel.hostedEngineId, documentPiP.openerId].compactMap { $0 })
         let clearing = unpinned.compactMap { item -> Tab? in
             guard !shown.contains(item.itemId), let tab = tabManager.tab(for: item.itemId), !tab.isClosed, tab.kind == .web, tab.url != nil,
-                  !context.isBusy(tab) else { return nil }
+                  !context.isBusy(tab, engine: tabManager.engineTab(for: tab.id)) else { return nil }
             return tab
         }
         guard let last = clearing.last,

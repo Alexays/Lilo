@@ -3035,6 +3035,7 @@
 		"rotate": "Obróć okno podglądu",
 		"pixelRatio": "Stosunek pikseli",
 		"dprDefault": "Auto",
+		"mobileUserAgent": "Mobilny user agent",
 		"close": "Wyjdź z trybu projektu responsywnego"
 	}
 }

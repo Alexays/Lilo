@@ -16,6 +16,7 @@ final class ContextMenuBuilderTests: XCTestCase {
             onOpenInNewWindow: { _ in },
             onOpenInSplitView: onOpenInSplitView,
             onOpenInLittleWindow: onOpenInLittleWindow,
+            onTogglePiP: {},
             onBookmark: {},
             onTranslate: onTranslate,
             onDownload: onDownload,
@@ -50,7 +51,7 @@ final class ContextMenuBuilderTests: XCTestCase {
         XCTAssertFalse(ContextMenuBuilder.isOpenInNewWindowItem(NSMenuItem()))
     }
 
-    func testBuildAppendsNavigationAndTranslateItems() throws {
+    func testBuildAppendsNavigationTranslateAndPiPItems() throws {
         var translated = false
         let menu = NSMenu()
         let builder = makeBuilder(onTranslate: { translated = true })
@@ -59,6 +60,7 @@ final class ContextMenuBuilderTests: XCTestCase {
         XCTAssertTrue(titles.contains("Back".localized))
         XCTAssertTrue(titles.contains("Forward".localized))
         XCTAssertTrue(titles.contains("Reload".localized))
+        XCTAssertTrue(titles.contains("Picture in Picture".localized))
         XCTAssertFalse(titles.contains("Open Link in New Tab".localized))
 
         let item = try XCTUnwrap(menu.items.first { $0.title == "Translate Page".localized })
@@ -66,9 +68,9 @@ final class ContextMenuBuilderTests: XCTestCase {
         XCTAssertTrue(translated)
     }
 
-    /// As Chrome, a link, media, selection or text field menu has no Back, Reload or page items.
+    /// As Chrome, a link, media, selection or text field menu has no Back, Reload, page or PiP items.
     func testPageItemsStayOutOfLinkMediaSelectionAndFieldMenus() {
-        let pageTitles = ["Back", "Forward", "Reload", "Bookmark This Page", "Translate Page"].map(\.localized)
+        let pageTitles = ["Back", "Forward", "Reload", "Bookmark This Page", "Translate Page", "Picture in Picture"].map(\.localized)
         func titles(linkURL: URL? = nil, imageURL: URL? = nil, element: NSObject? = nil) -> Set<String> {
             let menu = NSMenu()
             makeBuilder().build(menu, linkURL: linkURL, imageURL: imageURL, element: element)
@@ -79,7 +81,7 @@ final class ContextMenuBuilderTests: XCTestCase {
         XCTAssertEqual(titles(imageURL: URL(string: "https://example.com/a.mp4")), [])
         XCTAssertEqual(titles(element: FakeElementInfo(editable: true, selected: false)), [])
         XCTAssertEqual(titles(element: FakeElementInfo(editable: false, selected: true)), [])
-        XCTAssertEqual(titles(element: FakeElementInfo(editable: false, selected: false)).count, 4)
+        XCTAssertEqual(titles(element: FakeElementInfo(editable: false, selected: false)).count, 5)
     }
 
     func testBuildAddsLinkActionsWhenLinkPresent() {

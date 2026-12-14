@@ -76,6 +76,9 @@ final class WKWebViewTab: NSObject {
         func tab(_ tab: WKWebViewTab, requestPermission type: String, forOrigin origin: String, completion: @escaping (Bool) -> Void)
         func tab(_ tab: WKWebViewTab, didUpdatePermissionUsage usage: WebPermissionUsageState)
         func tab(_ tab: WKWebViewTab, didUpdateAudioPlaying isPlaying: Bool)
+        func tab(_ tab: WKWebViewTab, didUpdateFormDirty isDirty: Bool)
+        func tab(_ tab: WKWebViewTab, didUpdateCallControls controls: CallControls)
+        func tab(_ tab: WKWebViewTab, didUpdatePictureInPicture isInPictureInPicture: Bool)
         /// The page entered or left element fullscreen, which moves its view to a window of its own.
         func tabDidChangeFullscreen(_ tab: WKWebViewTab)
         func tab(_ tab: WKWebViewTab, didChangeResponsive responsive: Bool)
@@ -151,9 +154,14 @@ final class WKWebViewTab: NSObject {
     let createdAt = Date()
     private let webView: WKWebView
     private var webInspectorRequestedAt: ContinuousClock.Instant?
+    private var lastLoggedInteraction: (host: String, at: ContinuousClock.Instant)?
+    /// Per profile and site, the other origins its last page fetched from, most used first: a navigation to the site connects
+    /// to them at once instead of when its parser or scripts get to them, as Chrome's loading predictor. In memory only.
+    private static var learnedOrigins: [String: (origins: [URL], at: ContinuousClock.Instant)] = [:]
     private let findController: PageFindController
+    let pip: PiPController
     private var permissionUsageState = WebPermissionUsageState.none {
-        didSet { runsAtFullSpeedHidden = hasActiveCapture || (isAgentControlled && !isAgentSleeping) }
+        didSet { runsAtFullSpeedHidden = isInCall || (isAgentControlled && !isAgentSleeping) }
     }
     /// A call keeps full speed in a hidden tab, as in Chrome: App Nap would move the process that encodes the shared
     /// screen and decodes every participant to the efficiency cores, and its timers would fire once a second or less.
@@ -172,6 +180,10 @@ final class WKWebViewTab: NSObject {
         guard let self, state != self.permissionUsageState else { return }
         self.permissionUsageState = state
         self.delegate?.tab(self, didUpdatePermissionUsage: self.effectivePermissionUsageState)
+        // Hanging up closes the call's peers, which fires no event: the page reads them again.
+        if self.callControls.hasPeerConnection, !self.isFrozen {
+            WebViewPrivateAccessors(self.webView).evaluateWithoutUserGesture(PageWorld.push("peers"), in: nil, in: PageWorld.bridgeWorld)
+        }
     }
 
     /// True while this tab is the source of a getDisplayMedia tab-share ferry. Folded into the
@@ -180,18 +192,18 @@ final class WKWebViewTab: NSObject {
     var isTabShareSource = false {
         didSet {
             guard isTabShareSource != oldValue else { return }
-            runsAtFullSpeedHidden = hasActiveCapture || (isAgentControlled && !isAgentSleeping)
+            runsAtFullSpeedHidden = isInCall || (isAgentControlled && !isAgentSleeping)
             delegate?.tab(self, didUpdatePermissionUsage: effectivePermissionUsageState)
         }
     }
 
     /// True while an agent drives this tab: it stays attached and rendering like a tab-share source.
     var isAgentControlled = false {
-        didSet { runsAtFullSpeedHidden = hasActiveCapture || (isAgentControlled && !isAgentSleeping) }
+        didSet { runsAtFullSpeedHidden = isInCall || (isAgentControlled && !isAgentSleeping) }
     }
     /// An agent tab nobody sees and the agent left idle: it gets a hidden page's throttling back until the next tool wakes it.
     var isAgentSleeping = false {
-        didSet { runsAtFullSpeedHidden = hasActiveCapture || (isAgentControlled && !isAgentSleeping) }
+        didSet { runsAtFullSpeedHidden = isInCall || (isAgentControlled && !isAgentSleeping) }
     }
     /// True while an extension's chrome.debugger session targets this tab: the idle freeze and discards leave it alone.
     var isExtensionDebugged = false
@@ -202,8 +214,8 @@ final class WKWebViewTab: NSObject {
     var pendingAgentUploads: [URL]?
     /// The viewport an agent set with resize_window: it stays through every move of the view.
     var agentViewport: NSSize?
-    /// The responsive-design preview of this tab. It owns the view's frame, the page's zoom and its pixel ratio
-    /// while it is on; it moves with the tab between windows.
+    /// The responsive-design preview of this tab. It owns the view's frame, the page's zoom, its pixel ratio
+    /// and its user agent while it is on; it moves with the tab between windows.
     var responsiveMode: ResponsiveMode? {
         didSet {
             guard responsiveMode != oldValue else { return }
@@ -214,6 +226,11 @@ final class WKWebViewTab: NSObject {
                 responsiveZoom = nil
                 (webView as? PageWebView)?.onSuperviewResize = nil
                 applyPageZoom()
+            }
+            // A user agent reaches the page only through a load, as in Safari.
+            if responsiveMode?.mobileUserAgent != oldValue?.mobileUserAgent {
+                webView.customUserAgent = userAgent(for: webView.url)
+                if webView.url != nil { webView.reload() }
             }
         }
     }
@@ -266,6 +283,12 @@ final class WKWebViewTab: NSObject {
         unsafe unsafeBitCast(webView.method(for: selector), to: Setter.self)(webView, selector, factor)
     }
 
+    /// The one place the user agent is decided: the responsive preview's, then the Chrome Web Store's, then WebKit's.
+    private func userAgent(for url: URL?) -> String? {
+        if responsiveMode?.mobileUserAgent == true { return ResponsiveMode.mobileUserAgentString }
+        return url.map(ChromeMasquerade.isStoreURL) == true ? ChromeMasquerade.chromeUserAgent : nil
+    }
+
     var effectivePermissionUsageState: WebPermissionUsageState {
         var state = permissionUsageState
         state.usesScreen = state.usesScreen || isTabShareSource
@@ -282,6 +305,7 @@ final class WKWebViewTab: NSObject {
         onOpenInNewWindow: { [weak self] url in if let self { delegate?.tab(self, openLinkInNewWindow: url) } },
         onOpenInSplitView: { [weak self] url in if let self { delegate?.tab(self, openLinkInSplitView: url) } },
         onOpenInLittleWindow: { [weak self] url in if let self { delegate?.tab(self, openLinkInLittleWindow: url) } },
+        onTogglePiP: { [weak self] in self?.togglePictureInPicture() },
         onBookmark: { [weak self] in if let self { delegate?.tabRequestsBookmark(self) } },
         onTranslate: { [weak self] in if let self { delegate?.tabRequestsTranslation(self) } },
         onDownload: { [weak self] url in self?.startContextMenuDownload(from: url) },
@@ -375,6 +399,18 @@ final class WKWebViewTab: NSObject {
     /// (see `PageSnapshotExpansion`). Bounded, because an ad-heavy page churns through frames;
     /// entries that have since died are harmless, evaluating against one just throws.
     private(set) var subframes: [WKFrameInfo] = []
+    /// Last form-dirty state reported to the delegate; a committed navigation clears it, since the
+    /// page that held the edits is gone.
+    var isFormDirty = false
+    /// A subframe reported edits: they keep the tab dirty until a committed navigation, whatever the main frame reports.
+    var hasDirtySubframeForm = false
+    /// Last call controls the page reported; a committed navigation clears them with the page's handlers.
+    var callControls = CallControls() {
+        didSet { runsAtFullSpeedHidden = isInCall || (isAgentControlled && !isAgentSleeping) }
+    }
+    /// A video of this page is in the system PiP window, playing or paused. Unlike `pip.isActive`, it counts a video
+    /// the fallback script sent there.
+    private(set) var isInPictureInPicture = false
     private static let maxTrackedSubframes = 32
     private static let supportsIntegrityPolicy = ["_networkConnectionIntegrityPolicy", "_setNetworkConnectionIntegrityPolicy:"]
         .allSatisfy { WKWebpagePreferences.instancesRespond(to: NSSelectorFromString($0)) }
@@ -548,9 +584,14 @@ final class WKWebViewTab: NSObject {
         return event
     }
     var popupWebViewProvider: (@MainActor (WKWebViewConfiguration, WKNavigationAction, WKWindowFeatures) -> WKWebView?)?
+    /// Set when the page asked for a Document Picture-in-Picture window: its next `window.open` becomes that window.
+    var pendingDocumentPiPSize: NSSize?
+    var documentPiPWebViewProvider: (@MainActor (WKWebViewConfiguration, NSSize) -> WKWebView?)?
+    /// Closes the PiP window this page opened: it never outlives the page, which leaves on a commit or a teardown.
+    var documentPiPCloser: (() -> Void)?
 
     /// Off, the page renders and runs timers at full rate though its window is hidden or covered: for a page that
-    /// draws elsewhere, an agent's.
+    /// draws elsewhere, an agent's or a PiP window's.
     func setWindowOcclusionDetection(_ enabled: Bool) {
         let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         guard webView.responds(to: selector) else { return }
@@ -558,6 +599,11 @@ final class WKWebViewTab: NSObject {
         unsafe unsafeBitCast(webView.method(for: selector), to: Setter.self)(webView, selector, enabled)
     }
 
+    /// A PiP request whose `window.open` never came must not outlive the page: its next popup would be taken for
+    /// the PiP window.
+    func cancelPendingDocumentPiP() {
+        pendingDocumentPiPSize = nil
+    }
     /// Called with the proposed context menu, which holds the extensions' items. Set by TabManager.
     var adoptExtensionContextMenuItems: (@MainActor (NSMenu) -> Void)?
     /// Back-reference set by TabManager so extension-tab conformance can query active/tab state.
@@ -618,13 +664,30 @@ final class WKWebViewTab: NSObject {
         )
     }
 
+    func togglePictureInPicture() { pip.toggle() }
+
     /// An ongoing capture: the page is in a call, or the tab is a tab-share source.
     var hasActiveCapture: Bool {
         let usage = effectivePermissionUsageState
         return usage.usesCamera || usage.usesMicrophone || usage.usesScreen
     }
 
-    /// Suspend this engine in place (media pause, then WebKit's page suspension). Idempotent.
+    /// A call, captured or not: a page offering a hangup or holding a live WebRTC connection is in one without mic or
+    /// camera (Meet's companion mode).
+    var isInCall: Bool { hasActiveCapture || callControls.isCall }
+
+    /// Active media on the page: an ongoing capture (call) or audible playback.
+    var hasActiveMedia: Bool {
+        hasActiveCapture || (lastNavigationEmissionState.isAudioPlaying ?? false)
+    }
+
+    /// Auto-enter PiP when the tab is backgrounded, if it has a PiP-able video with active media.
+    func autoEnterPictureInPictureIfEligible() { pip.autoEnterIfEligible(hasActiveMedia: hasActiveMedia) }
+
+    /// Undo only an auto-entered PiP when the tab returns to the foreground (leaves manual PiP alone).
+    func restoreFromAutoPictureInPicture() { pip.restoreFromAuto() }
+
+    /// Suspend this engine in place (cooperative Page-Visibility hide + media pause). Idempotent.
     /// `now` is the idle sweep's clock, so a simulated time also expires an extension's page loan.
     func freeze(now: Date = Date()) {
         guard !isFrozen, lentToExtensionAt.map({ now.timeIntervalSince($0) >= 2 }) ?? true else { return }
@@ -679,6 +742,7 @@ final class WKWebViewTab: NSObject {
         self.webView = webView
         self.snapshotService = PageSnapshotService(webView: webView)
         self.findController = PageFindController(webView: webView)
+        self.pip = PiPController(webView: webView)
         super.init()
 
         WebInspectorSupport.enable(for: webView)
@@ -762,6 +826,14 @@ final class WKWebViewTab: NSObject {
         WebViewPrivateAccessors(webView).setUInt("_setPageMuted:", muted ? 1 : 0)
     }
 
+    func setMicrophoneMuted(_ muted: Bool) {
+        webView.setMicrophoneCaptureState(muted ? .muted : .active, completionHandler: nil)
+    }
+
+    func setCameraMuted(_ muted: Bool, completion: @escaping @MainActor () -> Void) {
+        webView.setCameraCaptureState(muted ? .muted : .active, completionHandler: completion)
+    }
+
     /// Shown under the page until it first paints; from then on WebKit's own, the page's background, shows there,
     /// where it overscrolls too.
     func applyPageBackgroundColor(_ color: NSColor) {
@@ -814,6 +886,71 @@ final class WKWebViewTab: NSObject {
         guard items.indices.contains(index), wake() else { return }
         dismissModalDialogs()
         webView.go(to: items[index])
+    }
+
+    /// Opens a connection (DNS, TCP, TLS) to `url`'s server ahead of a likely navigation.
+    func preconnect(to url: URL) {
+        let selector = NSSelectorFromString("_preconnectToServer:")
+        guard webView.responds(to: selector) else { return }
+        unsafe webView.perform(selector, with: url)
+    }
+
+    /// Forgets the origins learned for every site, as clearing history or the cache does.
+    static func forgetLearnedOrigins() {
+        learnedOrigins.removeAll()
+    }
+
+    /// Nil for a private tab, which neither learns nor uses them.
+    private func learnedOriginsKey(for url: URL?) -> String? {
+        guard !isPrivateBrowsing, let url, url.scheme == "https" || url.scheme == "http", let host = url.host() else { return nil }
+        let store = webView.configuration.websiteDataStore.identifier?.uuidString ?? "default"
+        return "\(store) \(CookiesBridgeHandler.registrableDomain(of: host))"
+    }
+
+    /// A navigation within the committed page's site finds its connections open already.
+    private func preconnectLearnedOrigins() {
+        guard let key = learnedOriginsKey(for: webView.url), key != learnedOriginsKey(for: documentURL) else { return }
+        Self.learnedOrigins[key]?.origins.forEach(preconnect(to:))
+    }
+
+    /// A site's origins are learned again after 10 minutes at most, and only by a tab on screen.
+    private func learnOrigins() {
+        guard let key = learnedOriginsKey(for: webView.url),
+              Self.learnedOrigins[key].map({ ContinuousClock.now - $0.at >= .seconds(600) }) ?? true else { return }
+        let page = webView.url
+        Task { [weak self] in
+            // A feed's images and a player load after the load event, and they are what the next visit waits on.
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, !isFrozen, isOnScreen, webView.url == page else { return }
+            let found = try? await webView.evaluateJavaScript("""
+                (() => { const counts = {};
+                  for (const entry of performance.getEntriesByType('resource')) {
+                    const origin = new URL(entry.name).origin;
+                    if (origin !== location.origin && origin.startsWith('http')) counts[origin] = (counts[origin] || 0) + 1;
+                  }
+                  return Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, 6) })()
+                """, in: nil, contentWorld: PageWorld.bridgeWorld)
+            guard let origins = (found as? [String])?.compactMap(URL.init(string:)) else { return }
+            if Self.learnedOrigins[key] == nil, Self.learnedOrigins.count >= 256, let any = Self.learnedOrigins.keys.first {
+                Self.learnedOrigins[any] = nil
+            }
+            Self.learnedOrigins[key] = (origins, ContinuousClock.now)
+        }
+    }
+
+    /// Records a press on the page as user interaction for tracking prevention, once an hour per site.
+    /// WebKit drops the interactions it sees itself, so its classifier would purge the cookies (and the
+    /// sign-in) of sites the user does use. A no-op while tracking prevention is off.
+    func logUserInteraction() {
+        guard let url = webView.url, let host = url.host else { return }
+        let now = ContinuousClock.now
+        if let last = lastLoggedInteraction, last.host == host, now - last.at < .seconds(3600) { return }
+        lastLoggedInteraction = (host, now)
+        let store = webView.configuration.websiteDataStore
+        let selector = NSSelectorFromString("_logUserInteraction:completionHandler:")
+        guard store.responds(to: selector) else { return }
+        typealias LogUserInteraction = @convention(c) (AnyObject, Selector, NSURL, @escaping @convention(block) () -> Void) -> Void
+        unsafe unsafeBitCast(store.method(for: selector), to: LogUserInteraction.self)(store, selector, url as NSURL) {}
     }
 
     func reload() {
@@ -972,6 +1109,8 @@ final class WKWebViewTab: NSObject {
     /// Stop media, halt loading, detach the view and close the page through its handlers. Ends the engine for good.
     func teardown() {
         NotificationCenter.default.post(name: .webViewTabWillTearDown, object: self)
+        documentPiPCloser?()
+        cancelPendingDocumentPiP()
         let wasUnresponsive = isUnresponsive
         isUnresponsive = false
         cancelRegionSelection()
@@ -1521,6 +1660,13 @@ final class WKWebViewTab: NSObject {
                 committed=\(self.hasCommittedContent, privacy: .public) frozen=\(self.isFrozen, privacy: .public)
                 """)
         }
+        // The Document PiP window shares the page's process: it would stay blank over everything.
+        documentPiPCloser?()
+        // The PiP window closes with the process, which may never report it.
+        if isInPictureInPicture {
+            isInPictureInPicture = false
+            delegate?.tab(self, didUpdatePictureInPicture: false)
+        }
         // WebKit only clears its suspended flag in resume(), which needs a running process. Respawning
         // off-screen pages the system killed under memory pressure would keep that pressure up.
         if unsafe isFrozen || webView.window == nil {
@@ -1590,6 +1736,9 @@ extension WKWebViewTab.Delegate {
     func tab(_ tab: WKWebViewTab, didUpdateAudioPlaying isPlaying: Bool) {}
     func tab(_ tab: WKWebViewTab, didUpdateNotSecure isNotSecure: Bool) {}
     func tab(_ tab: WKWebViewTab, didUpdatePageColor color: String?) {}
+    func tab(_ tab: WKWebViewTab, didUpdateFormDirty isDirty: Bool) {}
+    func tab(_ tab: WKWebViewTab, didUpdateCallControls controls: WKWebViewTab.CallControls) {}
+    func tab(_ tab: WKWebViewTab, didUpdatePictureInPicture isInPictureInPicture: Bool) {}
     func tabDidChangeFullscreen(_ tab: WKWebViewTab) {}
     func tab(_ tab: WKWebViewTab, didChangeResponsive responsive: Bool) {}
     func tab(_ tab: WKWebViewTab, didUpdateAwaitingDialog isAwaiting: Bool) {}
@@ -1763,6 +1912,14 @@ extension WKWebViewTab: WKNavigationDelegate {
             isLoadingCachedCopy = navigationAction.request.cachePolicy == .returnCacheDataDontLoad
         }
 
+        // Set before the document's JS runs, so `navigator.userAgent` agrees with the request. Per-tab by construction.
+        if navigationAction.targetFrame?.isMainFrame == true {
+            let desired = userAgent(for: url)
+            if webView.customUserAgent != desired {
+                webView.customUserAgent = desired
+            }
+        }
+
         // The source loads again with the user's cookies: only the user opens it, as in Chrome.
         if url?.scheme == ViewSourceSchemeHandler.scheme, !isMainFrame || isPageNavigationPending { return .cancel }
 
@@ -1812,6 +1969,7 @@ extension WKWebViewTab: WKNavigationDelegate {
         onMain { tab in
             StartupMetrics.markOnce("firstContentServerRedirected")
             if let url = Self.visibleURL(webViewURL: webView.url, pendingMainFrameURL: tab.pendingMainFrameURL) { tab.pendingMainFrameURL = url }
+            tab.preconnectLearnedOrigins()
         }
     }
 
@@ -1824,6 +1982,7 @@ extension WKWebViewTab: WKNavigationDelegate {
             tab.lastServerTrust = nil
             tab.requestedMainFrameURL = tab.pendingMainFrameURL
             tab.showsFailureOverPage = false
+            tab.preconnectLearnedOrigins()
             tab.delegate?.tab(tab, didNavigate: .started(tab.currentURL))
             // A pending region selection is one of the outgoing page.
             tab.cancelRegionSelection()
@@ -1846,7 +2005,10 @@ extension WKWebViewTab: WKNavigationDelegate {
                 return
             }
             tab.lastCommittedNavigation = navigation
+            tab.documentPiPCloser?()
+            tab.cancelPendingDocumentPiP()
             if tab.navigationSignpost != nil { PerfSignposts.navigation.emitEvent("commit") }
+            if tab.isAgentControlled { WebViewPrivateAccessors(webView).evaluateWithoutUserGesture(AgentCapture.startConsole, in: nil, in: PageWorld.bridgeWorld) }
             // See WKEngineFactory.prepareWarm.
             if !tab.hasCommittedContent, webView.responds(to: NSSelectorFromString("_setDrawsBackground:")) {
                 webView.setValue(true, forKey: "drawsBackground")
@@ -1854,6 +2016,15 @@ extension WKWebViewTab: WKNavigationDelegate {
             tab.hasCommittedContent = true
             tab.isPageLost = false   // a navigation brought an off-screen lost page back on its own
             tab.subframes.removeAll()
+            tab.hasDirtySubframeForm = false
+            if tab.isFormDirty {
+                tab.isFormDirty = false
+                tab.delegate?.tab(tab, didUpdateFormDirty: false)
+            }
+            if tab.callControls != CallControls() {
+                tab.callControls = CallControls()
+                tab.delegate?.tab(tab, didUpdateCallControls: tab.callControls)
+            }
             // Clearing the crash-recency marker makes a later, unrelated termination count as a first failure
             // rather than tripping the died-twice guard.
             tab.lastContentTerminationAt = nil
@@ -1909,6 +2080,7 @@ extension WKWebViewTab: WKNavigationDelegate {
             tab.delegate?.tab(tab, didNavigate: .finished(tab.currentURL))
             tab.showPageBackground()
             tab.emitPageColor(loaded: true)
+            tab.learnOrigins()
             StartupMetrics.markOnce("firstContentFinished")
         }
     }
@@ -2248,6 +2420,15 @@ extension WKWebViewTab: WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         MainActor.assumeIsolated {
+            // Only the shim's own blank open from the main frame: never a link or another frame's popup. The popup
+            // blocker is off meanwhile, so any other popup is refused.
+            if let size = pendingDocumentPiPSize {
+                let url = navigationAction.request.url
+                guard navigationAction.sourceFrame.isMainFrame,
+                      url == nil || url?.absoluteString.isEmpty == true || url?.absoluteString == "about:blank" else { return nil }
+                cancelPendingDocumentPiP()
+                return documentPiPWebViewProvider?(configuration, size)
+            }
             // Any frame within the click's own task, or later while this page has the activation, which the open uses
             // up as in Chrome: one window per click, so a frame the user never touched cannot open a stream of them.
             // A site the user allowed pop-ups for skips the activation, keyed on the page's address as in Chrome, so its
@@ -2278,6 +2459,16 @@ extension WKWebViewTab: WKUIDelegate {
         onMain { tab in
             tab.pageRequestedClose = true
             tab.delegate?.tabDidRequestClose(tab)
+        }
+    }
+
+    // Lifecycle spares the tab while it is set: a freeze or a discard closes the PiP window, even on a paused video.
+    @objc(_webView:hasVideoInPictureInPictureDidChange:)
+    nonisolated func webView(_ webView: WKWebView, hasVideoInPictureInPictureDidChange isInPictureInPicture: Bool) {
+        onMain { tab in
+            guard tab.isInPictureInPicture != isInPictureInPicture else { return }
+            tab.isInPictureInPicture = isInPictureInPicture
+            tab.delegate?.tab(tab, didUpdatePictureInPicture: isInPictureInPicture)
         }
     }
 

@@ -86,11 +86,12 @@ test("tabActions.setResponsiveMode forwards the device toolbar's viewport", asyn
 		width: 393,
 		height: 852,
 		deviceScaleFactor: 2,
+		mobileUserAgent: true,
 	});
 
 	assert.deepEqual(postedMessages.at(-1), {
 		action: "setResponsiveMode",
-		payload: { width: 393, height: 852, deviceScaleFactor: 2 },
+		payload: { width: 393, height: 852, deviceScaleFactor: 2, mobileUserAgent: true },
 	});
 });
 

@@ -3035,6 +3035,7 @@
 		"rotate": "Venster draaien",
 		"pixelRatio": "Pixelverhouding",
 		"dprDefault": "Automatisch",
+		"mobileUserAgent": "Mobiele user-agent",
 		"close": "Responsive ontwerpmodus verlaten"
 	}
 }

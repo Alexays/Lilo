@@ -166,8 +166,11 @@ extension MainWindowController {
         if context.mediaTabIds.remove(id) != nil || context.callTabIds.remove(id) != nil { context.mediaActivityChanged() }
         pagePopups.values.filter { $0.openerTabId == id }.forEach { $0.close() }
         sidePanel.tabWillClose(id)
-        // Detach the out-of-space surfaces first: they can host a tab from another space, and the context lookup below
-        // is current-space only, so cleanup placed after it would never run for those.
+        // Detach the out-of-space surfaces first: they can host a tab from another space (the pip
+        // dock and the floating panel survive space switches), and the context lookup below is
+        // current-space only, so cleanup placed after it would never run for those.
+        floatingTabPanel.dismiss(hosting: id)
+        if tabDock.engineId == id { tabDock.undock() }
         if tabGlance.engineId == id { endTabGlance(notify: true) }
         // Stop the ferry while the engine is still alive, whether the tab is its source or its
         // requester: the page gets its 'ended' event and the capture ends now, not on a watchdog tick.
@@ -207,7 +210,7 @@ extension MainWindowController {
         // the window here would quit the app.
         if isLastOpenTabInSpace && isBlankNewTab { return }
 
-        // The window moves on during the command: the closing page leaves first.
+        // The window moves on during the command: the closing page leaves first, never handed to the dock or PiP.
         closingView?.removeFromSuperview()
         do {
             // A blank tab, a changes view and a tab of a password-protected folder are not restorable.

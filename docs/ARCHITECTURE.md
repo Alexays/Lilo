@@ -14,7 +14,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 | `Lilo/Conversations/` | Agent conversations over ACP: the agent registry (`ACPAgentCatalog`), the connection to an agent process, checkpoints, project files, the host and its bridge handler, and the window's conversation behavior |
 | `Lilo/Diagnostics/` | Process Manager snapshots and its bridge handler, lifecycle diagnostics |
 | `Lilo/Downloads/` | Download manager, backends, dock progress, the downloads bridge handler |
-| `Lilo/Engine/` | WKWebView tab implementation, engine factory, data stores, the web API bridges of extension pages (notifications, geolocation), find in page, page translation, the Chrome Web Store masquerade, private WebKit accessors |
+| `Lilo/Engine/` | WKWebView tab implementation, engine factory, data stores, the web API bridges (notifications, geolocation, Web Serial, EyeDropper), find in page, PiP, page translation, the Chrome Web Store masquerade, private WebKit accessors |
 | `Lilo/Extensions/` | The generated extension bridge bundles (`Chrome*.js`), the bundled Public Suffix List, and the window's extension behavior (`MainWindowController+Extensions.swift`) |
 | `Lilo/Extensions/bridge-src/` | TypeScript source of the generated extension bridge bundles, and its tests |
 | `Lilo/Extensions/Core/` | Extension lifecycle: per-profile registry, controller delegate, tab/window adapters, manifest parsing, service-worker preparation, Chrome Web Store installer, native messaging, update checks |
@@ -24,6 +24,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 | `Lilo/Import/` | Importing from other browsers (Safari, Firefox and Zen, Chromium browsers): bookmarks, open tabs and Spaces (Chromium session files, Arc's sidebar), history, cookies (Chromium cookie decryption) and extensions, and its bridge handler |
 | `Lilo/LittleWindow/` | Little windows: one page in a small panel outside every Space, opening on the command bar (its own chrome view and bridge handler), and the global hot key that opens one |
 | `Lilo/Onboarding/` | The first-run onboarding bridge handler |
+| `Lilo/PictureInPicture/` | An in-call tab kept in view: docked at the bottom of the sidebar, or floated in an always-on-top panel |
 | `Lilo/Power/` | Keep-awake and lid-closed power management, the privileged helper's protocol and its bridge handler |
 | `Lilo/Profiles/` | Profile model and manager, cached per-profile context (stores and extension registry) |
 | `Lilo/Reader/` | Reader mode: the vendored Readability.js and the reader view it renders into |
@@ -282,6 +283,8 @@ For Chrome APIs not natively supported by WebKit, Lilo implements a **Gap API** 
 
 The controller follows Chrome's side panel coordinator: the window has one extension-wide entry and each tab may have its own tab-specific one; a tab switch shows the new tab's open panel, else the shown extension's or the window's extension-wide panel, else hides the panel. `SidePanelBridgeHandler` keeps the options (session-only, per extension and Lilo tab), the persisted `openPanelOnActionClick` behavior, and resolves `open` and `close` to a window and tab; a toolbar click consults it before the popup and `action.onClicked`. `onOpened` (after the panel's first load) and `onClosed` go out through `GapEvents` with the window's position and the tab's index, which the JS resolves to WebKit ids. Only the panel on screen has a web view: a hidden one is released, so a closed or backgrounded panel costs nothing. `open` needs a user gesture, a page's transient activation or a recent action click, command or extension menu item, which the registry records.
 
+`WebstoreInstallHandler` stays off this router on purpose: the Chrome Web Store is an https origin with no extension identity, so its `chrome.webstorePrivate` shim talks to a separate, origin-locked `liloWebstore` message handler, and every install still goes through the native permission review.
+
 ### Extension loading flow
 
 ```text
@@ -341,7 +344,11 @@ The controller follows Chrome's side panel coordinator: the window has one exten
 - **Diagnostics:** `WKWebExtensionContext.errors` are logged with extension label, reason, domain, code, message, and userInfo. Runtime state is tracked separately so UI/bridge consumers can see `loaded`, `backgroundLoaded`, `degraded`, or `failed` without scraping logs.
 
 ### Chrome Web Store integration
-- **Status:** the store is a web page, on Stitch: its own install buttons do nothing in Lilo, and the URL-bar install button installs the extension of the store page shown through the shared `ChromeWebStoreInstaller` CRX3 pipeline and the native consent prompt.
+- **Status:** best-effort. The live store's own install and remove buttons, relabeled "Add to Lilo" and "Remove from Lilo", install and uninstall into Lilo through a shim of the private store API; the URL-bar install button is the fallback.
+- **Chrome masquerade (store-scoped only):** On `chromewebstore.google.com` (and the legacy `chrome.google.com/webstore` path) the tab presents a full Chrome User-Agent and a shimmed `navigator.userAgentData` (incl. `getHighEntropyValues`), so the store renders its normal UI instead of an unsupported-browser state. Every other origin keeps the Safari user agent (no Lilo token). See `ChromeMasquerade`, `WKWebViewTab.policy(for:)`, and what users see in [COMPATIBILITY.md](../COMPATIBILITY.md#user-agent-and-the-chrome-web-store).
+- **Injection scope:** the store is a normal https tab, which does NOT receive the extension-context `ChromeAPIAugmentation.js`. The store shim is a separate bundle `ChromeWebStoreShim.js`, injected into regular-tab content controllers (`WKEngineFactory.cachedContentController`), limited to `chromewebstore.google.com` by the private match-pattern `WKUserScript` initializer, and self-guarded to the store hostname when that initializer is missing.
+- **`chrome.webstorePrivate` (store-scoped JS shim):** `beginInstallWithManifest3`, `completeInstall`, `getExtensionStatus`, `shouldShowEnterprisePromotionBanner`, plus stubs (`getBrowserLogin`, `getWebGLStatus`, `getIsLauncherEnabled`, `isInIncognitoMode`, `getMV2DeprecationStatus`, `getReferrerChain`, `getFullChromeVersion`). Note `getFullChromeVersion` must return BOTH `version` and `version_number` (the store reads `version_number`). Also shims `chrome.management` (`getAll`/`get`/`uninstall` + `onInstalled`/`onUninstalled` events) reflecting the real native registry, and a minimal `chrome.runtime`. Methods are dual-mode (callback or promise). Defined in `bridge-src/src/augmentation/webstorePrivate.ts` - best-effort, iterate as the live store calls new methods.
+- **Native transport:** the shim routes through the `liloWebstore` `WKScriptMessageHandlerWithReply` (`WebstoreInstallHandler.swift`), kept SEPARATE from the hardened `GapBridgeRouter` (the store is an https origin with no extension identity). Actions: `install` (reuses the shared `ChromeWebStoreInstaller` CRX3 pipeline + native consent prompt), `list` (real installed extensions, so the button reflects state on reload), `uninstall` (`registry.unload`). The handler verifies the frame origin natively.
 - **Install consent:** `__MSG_*__` placeholders in the manifest `name` are resolved from `_locales/<default_locale>/messages.json` so the dialog shows the real name.
 
 ## File organization
@@ -358,7 +365,7 @@ Lilo/Extensions/
 ├── ChromeAPIAugmentation.js       - generated; injected into extension page/popup contexts
 ├── ChromeAPIBackgroundPrelude.js  - generated; loaded before extension service workers
 ├── ChromeAPIGapModules.json       - generated; the gap modules a worker's prelude takes per manifest
-├── ChromeWebStoreShim.js          - generated; the store's `chrome.webstorePrivate` shim, which no page loads yet
+├── ChromeWebStoreShim.js          - generated; injected into the Chrome Web Store
 ├── ChromeContentCompat.js         - generated; content-script compatibility layer
 ├── ChromeStaticRules.js           - generated; static declarativeNetRequest ruleset rewriting
 ├── public-suffix-list.dat         - bundled Public Suffix List behind chrome.publicSuffix
@@ -378,11 +385,17 @@ The cosmetic, scriptlet and reader `.js` files are ordinary source files edited 
 
 ## Page-world APIs
 
-Extension pages get what Lilo adds to WebKit (notifications, geolocation, tab sharing) through `Lilo/Engine/PageWorld.swift`. Bridge handlers are registered in `PageWorld.bridgeWorld`, never in the page world, where a handler gives the page `window.webkit`. A page module is a function source passed to `PageWorld.install`: it reaches native code through `lilo.post` / `lilo.send`, native code reaches it through `lilo.on` and `PageWorld.push`, evaluated in `bridgeWorld`, and the two worlds talk over DOM events whose types are random per launch. A module patches WebKit's own prototypes with `lilo.methods` / `lilo.accessors` and adds interfaces with `lilo.global`, so its functions print as native code.
+Web pages get what Lilo adds to WebKit (notifications, geolocation, Web Serial, EyeDropper, tab sharing, media and freeze control) through `Lilo/Engine/PageWorld.swift`, and only through it. A page, and every bot detector on it, compares what it sees with what the user agent claims: Safari, whose pages have no `window.webkit`, no unknown global and no built-in function that prints its source. Any such trace reads as a tampered browser and sites answer it with captchas, so:
+
+- Bridge handlers are registered in `PageWorld.bridgeWorld`, never in the page world: one page-world handler gives every page `window.webkit`, which cannot be deleted.
+- A page module is a function source passed to `PageWorld.install`. It reaches native code through `lilo.post` / `lilo.send`, and native code reaches it through `lilo.on` and `PageWorld.push`, evaluated in `bridgeWorld`. The two worlds talk over DOM events whose types are random per launch.
+- A module patches WebKit's own prototypes with `lilo.methods` / `lilo.accessors` and defines new interfaces with `lilo.nativeClass` / `lilo.global`: functions print as native code (in every same-origin frame), members keep WebIDL's descriptors, and no own property lands on `window`, `navigator` or `document`.
+- A replaced method runs in a user script, and JSC prints that frame (`user-script:N:L:C`) in every stack it is on, which no Safari page without an extension shows; nothing hides it. Replace a method only when no other way exists: read state from `bridgeWorld` (the freeze sweep asks `navigator.locks.query()` there) or from events. The methods replaced today have none: they implement an API WebKit leaves to the app (notifications, geolocation, tab sharing) or observe what WebKit reports nowhere else (`MediaSession` actions and capture, `RTCPeerConnection.setRemoteDescription`, `RTCRtpReceiver` audio levels), or hold a value the page must not read back (`HTMLMediaElement.playbackRate` beside 1 after a live player's catch-up), so their frame stays.
+- `LiloTests/Engine/PageWorldTests.swift` compares a tab with the same engine settings without Lilo's scripts and fails on any added, missing or reshaped property, any function that prints its source, any `window.webkit` and any user-script frame in the stacks it collects. A deliberate new global (a Chrome API pages use) goes in its `addedGlobals`.
 
 ## Private WebKit API
 
-Some features have no public WebKit API: process identifiers and page suspension (tab lifecycle, process manager), page muting, the Web Inspector, WebKit feature flags (`about:config`), and a set of private `WKUIDelegate`/`WKNavigationDelegate` hooks (window frame, print headers and footers, pointer lock, process termination reasons). Lilo reaches them at runtime only, never through private headers or linked private symbols:
+Some features have no public WebKit API: process identifiers and page suspension (tab lifecycle, process manager), page muting, Picture-in-Picture, the Web Inspector, WebKit feature flags (`about:config`), and a set of private `WKUIDelegate`/`WKNavigationDelegate` hooks (window frame, print headers and footers, pointer lock, process termination reasons). Lilo reaches them at runtime only, never through private headers or linked private symbols:
 
 - **Selectors** looked up with `NSSelectorFromString` (classes with `NSClassFromString`) and called through `method(for:)` cast to a `@convention(c)` function type.
 - **KVC** on private keys, such as `value(forKey: "_displayCaptureState")` or private `WKPreferences` keys like `developerExtrasEnabled`.
@@ -405,12 +418,12 @@ Main users:
 | `Lilo/App/AppDelegate.swift` | `+[WKProcessPool _setLinkedOnOrAfterEverything]`: every SDK-aligned behavior, as in Safari, for the user script sources WebKit then shares between web processes |
 | `Lilo/Engine/WKWebViewTab.swift` | private UI and navigation delegate hooks, `_close` / `_tryClose`, diagnostics through `WebViewPrivateAccessors` |
 | `Lilo/Engine/WebViewPrivateAccessors.swift` | typed wrappers: process pids and state, page suspend/resume, muting, PiP state, scripts run without a user gesture (the chrome bridge), alternate HTML for a failed load (a local folder's listing) |
-| `Lilo/Engine/WKEngineFactory.swift` | shared process pool and prewarming, `WKContextSetCacheModel` through `dlsym`, tracking prevention toggle and statistics clearing, user-script removal, private preferences |
+| `Lilo/Engine/WKEngineFactory.swift` | shared process pool and prewarming, `WKContextSetCacheModel` through `dlsym`, tracking prevention toggle and statistics clearing, user-script removal, match-pattern `WKUserScript` initializer (Web Store shim), private preferences |
 | `Lilo/Engine/PageFindController.swift` | `_WKFindDelegate` and `_findString:options:maxCount:` for the find bar's match count, `_hideFindUI` |
 | `Lilo/Engine/EngineFreezer.swift` | replaces `-[WKWebView _callAsyncJavaScript:...]` so a call on a suspended page fails instead of raising |
 | `Lilo/Engine/WKFeatureFlags.swift` | experimental and internal feature flags |
 | `Lilo/Engine/WebInspectorSupport.swift` | showing the Web Inspector and its panels |
-| `Lilo/Engine/CaptureUsageObserver.swift`, `ContextMenuBuilder.swift` | display-capture state, context-menu hit-test URLs |
+| `Lilo/Engine/PiPController.swift`, `CaptureUsageObserver.swift`, `ContextMenuBuilder.swift` | PiP toggle, display-capture state, context-menu hit-test URLs |
 | `Lilo/TabShare/TabShareFrameSchemeHandler.swift` | registering `lilo-capture://` as a secure scheme |
 | `Lilo/Extensions/Core/ProfileExtensionRegistry.swift` | background web view launch for extension service workers |
 | `Lilo/Extensions/Core/BackgroundSupervisor.swift` | in-place restart of an extension service worker WebKit wrongly believes loaded |

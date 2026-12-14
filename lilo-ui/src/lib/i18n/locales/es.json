@@ -3035,6 +3035,7 @@
 		"rotate": "Girar la ventana",
 		"pixelRatio": "Proporción de píxeles",
 		"dprDefault": "Auto",
+		"mobileUserAgent": "Agente de usuario móvil",
 		"close": "Salir del modo responsive design"
 	}
 }

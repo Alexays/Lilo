@@ -285,6 +285,7 @@ extension MainWindowController {
                 ?? (context.settingsStore?.refusesPermissionRequests("notifications") != false ? false : nil)
         }
         setupTabShare()
+        setupTabDock()
         setupTabGlance()
         restoredStartupSpaceIdsByProfile = startupSnapshot.storedSpaceIdsByProfile
         // The database keeps one color for both appearances: it stands in for a missing mirror only in the appearance it was picked in.
@@ -332,6 +333,24 @@ extension MainWindowController {
 
     func setupBridgeEarly() {
         // Factory handlers are shared by every window: each resolves the window that shows the page.
+        context.engineFactory.formDirtyHandler = { [weak context] webView, dirty, isMainFrame in
+            // A space switch parks the engines it hides before their pages report going hidden.
+            guard let context, let tab = context.windows.windowAndEngine(for: webView)?.engine
+                ?? context.browserState.parkedEngine(forWebView: webView) else { return }
+            if !isMainFrame { tab.hasDirtySubframeForm = true }
+            let isDirty = dirty || tab.hasDirtySubframeForm
+            guard isDirty != tab.isFormDirty else { return }
+            tab.isFormDirty = isDirty
+            tab.delegate?.tab(tab, didUpdateFormDirty: isDirty)
+        }
+        context.engineFactory.callControlsHandler = { [weak context] webView, controls in
+            guard let tab = context?.windows.windowAndEngine(for: webView)?.engine, tab.callControls != controls else { return }
+            tab.callControls = controls
+            tab.delegate?.tab(tab, didUpdateCallControls: controls)
+        }
+        context.engineFactory.documentPiPHandler = { [weak context] webView, size, activated in
+            context.map { Self.prepareDocumentPiP(in: $0, webView: webView, size: size, userActivated: activated) } ?? false
+        }
         context.engineFactory.notificationShownHandler = { [weak context] webView in
             guard let (window, engine) = context?.windows.windowAndEngine(for: webView),
                   window.tabManager.activeEngineTab !== engine,
@@ -394,7 +413,7 @@ extension MainWindowController {
         bridgeRouter.register(handler: SearchBridgeHandler(
             bridgeRouter: bridgeRouter,
             suggestionsEnabledProvider: { settingsStore.searchSuggestions },
-            preconnect: { [weak self] url in try? self?.tabManager.activeStitchView?.session.preconnect(url.absoluteString) },
+            preconnect: { [weak self] url in self?.tabManager.activeEngineTab?.preconnect(to: url) },
             // Low Power Mode or a hot Mac: no page loads on a guess.
             preloadTopHit: { [weak self] url in
                 guard let self else { return }
@@ -817,6 +836,8 @@ extension MainWindowController {
     }
 
     func updateContentContainerFrame(animated: Bool) {
+        tabDock.sidebarWidth = sidebarWidth
+        tabDock.sidebarOnRight = tabLayout.position == .right
         let targetFrame = contentFrameRect()
         let edges = contentEdges()
         guard animated, let windowFrameView, let layer = contentContainerView.layer else {
@@ -873,8 +894,15 @@ extension MainWindowController {
         // A freshly created engine otherwise paints WebKit's default white in the gap before content
         // commits, which reads as a broken tab.
         engine.applyPageBackgroundColor(currentContentSurfaceColor)
+        engine.restoreFromAutoPictureInPicture()  // a tab auto-PiP'd on leaving comes back inline
+        floatingTabPanel.dismiss(hosting: engine.id)
+        if tabDock.engineId == engine.id { tabDock.undock() }
         // Any window's hover card lets go first, or its end would pull the view out of this window.
         for window in context.windows.windows where window.tabGlance.engineId == engine.id { window.endTabGlance(notify: true) }
+        if awaitingDocumentPiP === engine { awaitingDocumentPiP = nil }
+        if documentPiP.openerId == engine.id {
+            if documentPiP.wasAutoEntered { documentPiP.close() } else { placeDocumentPiP() }
+        }
         chromeInput.setContentView(nextView)
         syncPageBar()
         let retainedSplitViews = splitPanes.retainedViews(forTabId: engine.id)
@@ -909,6 +937,42 @@ extension MainWindowController {
         }
     }
 
+    /// Keep a backgrounded tab watchable. A call pops out whole (tiles and controls) into the floating
+    /// panel; playback keeps the system PiP window, the better surface for a single video. Returns true
+    /// when the view moved into the panel and must be left where it is.
+    @discardableResult
+    func popOutBackgroundedTab(_ engine: WKWebViewTab) -> Bool {
+        // A tab-share source stays attached under the active view (retained below): the ferry
+        // needs the full-size page layout, which a panel-sized reparent would destroy.
+        if engine.isTabShareSource || engine.isAgentControlled { return false }
+        // Its page's own PiP window stands in for the whole page.
+        if documentPiP.openerId == engine.id {
+            placeDocumentPiP()
+            return false
+        }
+        guard context.settingsStore?.autoPictureInPicture == true else { return false }
+        if engine.isInCall, engine.callControls.hasPictureInPictureAction, !engine.shouldRetainForWebInspector {
+            autoEnterDocumentPiP(engine)
+            return false
+        }
+        return popOutWholePage(engine)
+    }
+
+    /// The whole page in the sidebar dock or the floating panel, for a call; the system PiP window for playback.
+    @discardableResult
+    func popOutWholePage(_ engine: WKWebViewTab) -> Bool {
+        if engine.isInCall, !engine.shouldRetainForWebInspector, NSApp.isActive {
+            dockInCallTab(engine)
+            return true
+        }
+        guard engine.isInCall, !engine.shouldRetainForWebInspector else {
+            engine.autoEnterPictureInPictureIfEligible()
+            return false
+        }
+        floatingTabPanel.float(engine)
+        return true
+    }
+
     func processOutgoingContentViews(_ outgoingViews: [NSView]) {
         for view in outgoingViews {
             // A terminal leaves the window; its shell keeps running in TerminalHost. A Stitch tab's view leaves it too:
@@ -935,18 +999,22 @@ extension MainWindowController {
 
             // The find bar follows the shown tab, so the leaving page's find session ends here.
             outgoingEngine.dismissFind()
+            if popOutBackgroundedTab(outgoingEngine) { continue }
 
-            // Tab-share sources and agent tabs stay in-window like inspector-retained views: WebKit keeps rendering a
-            // covered view, which the frame ferry snapshots.
-            guard outgoingEngine.shouldRetainForWebInspector || outgoingEngine.isTabShareSource || outgoingEngine.isAgentControlled else {
+            // Tab-share sources, agent tabs, calls and the page of a PiP window (open or on its way) stay in-window like
+            // inspector-retained views: WebKit keeps rendering a covered view, which the frame ferry snapshots, the PiP
+            // window's page needs to draw it, and a call needs for the camera pipeline it runs on timers and frames.
+            let drawsPiP = documentPiP.openerId == outgoingEngine.id || awaitingDocumentPiP === outgoingEngine
+            let inCall = context.callTabIds.contains(outgoingEngine.id)
+            guard outgoingEngine.shouldRetainForWebInspector || outgoingEngine.isTabShareSource || outgoingEngine.isAgentControlled || drawsPiP || inCall else {
                 view.removeFromSuperview()
                 continue
             }
 
-            // WebKit renders a covered visible view at full rate, so only an open inspector, a share or an awake agent keeps
-            // it shown.
+            // WebKit renders a covered visible view at full rate, so only an open inspector, a share, an awake agent, a
+            // PiP window or a call keeps it shown.
             let agentAwake = outgoingEngine.isAgentControlled && !outgoingEngine.isAgentSleeping
-            view.isHidden = !outgoingEngine.isWebInspectorVisible && !outgoingEngine.isTabShareSource && !agentAwake
+            view.isHidden = !outgoingEngine.isWebInspectorVisible && !outgoingEngine.isTabShareSource && !agentAwake && !drawsPiP && !inCall
             if !outgoingEngine.isWebInspectorVisible { outgoingEngine.fitView(in: contentContainerView.bounds) }
         }
     }

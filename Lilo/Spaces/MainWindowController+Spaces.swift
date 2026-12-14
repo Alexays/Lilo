@@ -392,11 +392,15 @@ extension MainWindowController {
             updateDisplayedTabs([])
             tabManager.detachSharedRuntime()
         } else {
-            // Resolved before parking, which empties the live runtime. A space switch never reaches the tab-switch path,
-            // since a parked engine is no longer in the content view.
+            // Resolved before parking (which empties the live runtime), popped out after it (which
+            // detaches every engine view, panel included). A space switch never reaches the
+            // tab-switch path, since a parked engine is no longer in the content view.
             let leavingEngine = previousActiveTabId.flatMap { tabManager.engineTab(for: $0) }
             let inactiveRuntime = tabManager.parkCurrentSpaceRuntimeForSwitch()
-            leavingEngine?.dismissFind()
+            if let leavingEngine {
+                leavingEngine.dismissFind()
+                popOutBackgroundedTab(leavingEngine)
+            }
             // A closing window hands its parked engines to a live one: WebKit callbacks (permission
             // decisions) must not reach a released delegate before the space is shown again.
             if nextSpaceId == nil, let heir = context.windows.windows.first(where: { $0 !== self }) {
@@ -405,7 +409,9 @@ extension MainWindowController {
                     engine.tabManager = heir.tabManager
                 }
             }
-            // Parking detached every engine view of the old space: re-adopt a tab-share source so it keeps rendering.
+            // Parking detached every engine view of the old space: re-adopt the ones that live
+            // outside the content container (docked call, tab-share source) so they keep rendering.
+            tabDock.reattachIfNeeded()
             reattachSharedTabViewIfNeeded()
             context.browserState.cacheInactiveSpaceRuntime(id: oldSpaceId, runtime: inactiveRuntime)
             context.hiddenSpaceLifecycle.scheduleTrim(excluding: nextSpaceId)

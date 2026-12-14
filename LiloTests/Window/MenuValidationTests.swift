@@ -42,7 +42,8 @@ final class MenuValidationTests: XCTestCase {
     private let pageActions = [
         #selector(MainWindowController.reloadCurrentPage(_:)),
         #selector(MainWindowController.printCurrentPage(_:)),
-        #selector(MainWindowController.toggleReader(_:))
+        #selector(MainWindowController.toggleReader(_:)),
+        #selector(MainWindowController.togglePictureInPicture(_:))
     ]
 
     func testAppKitKeepsNativeMenuValidationWhenHighlightsAreClosed() {

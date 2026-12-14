@@ -3027,6 +3027,7 @@
 		"rotate": "Faire pivoter la fenêtre d'affichage",
 		"pixelRatio": "Résolution de l'écran",
 		"dprDefault": "Auto",
+		"mobileUserAgent": "Agent utilisateur mobile",
 		"close": "Quitter le mode responsive design"
 	}
 }

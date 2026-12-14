@@ -280,7 +280,7 @@ struct TabLifecycleCoordinator {
     }
 
     private func shouldRetainProtected(_ tab: Tab, restoringTabIds: [UUID: Date], now: Date, freezing: Bool = false) -> Bool {
-        tab.isAgentControlled || tab.neverSleep ||
+        tab.isAgentControlled || tab.isInPictureInPicture || tab.neverSleep ||
             shouldRetainForAudio(tab, now: now, freezing: freezing) ||
             shouldRetainForCapture(tab, now: now) ||
             shouldRetainForRestoration(tab, restoringTabIds: restoringTabIds, now: now)
@@ -295,7 +295,7 @@ struct TabLifecycleCoordinator {
     }
 
     private func shouldRetainForCapture(_ tab: Tab, now: Date) -> Bool {
-        if tab.isMicrophoneActive || tab.isCameraActive || tab.isScreenSharing { return true }
+        if tab.isMicrophoneActive || tab.isCameraActive || tab.isScreenSharing || tab.isInCall { return true }
         // Mirror the audio grace: WebKit emits a transient `.none` capture state on mute/unmute,
         // device switches and track renegotiation while a call is still live. Without a grace window,
         // a trim scheduled on the very next tab switch would discard the still-in-call engine.

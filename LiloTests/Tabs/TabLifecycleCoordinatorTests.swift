@@ -419,6 +419,7 @@ final class TabLifecycleCoordinatorTests: XCTestCase {
             Case(name: "unsaved form", mutate: { $0.hasUnsavedFormData = true }, freezeProtected: false, discardProtected: true, idleDiscardProtected: true),
             Case(name: "stored loading flag alone", mutate: { $0.isLoading = true }, freezeProtected: false, discardProtected: false, idleDiscardProtected: false),
             Case(name: "agent controlled", mutate: { $0.isAgentControlled = true }, freezeProtected: true, discardProtected: true, idleDiscardProtected: true),
+            Case(name: "picture in picture", mutate: { $0.isInPictureInPicture = true }, freezeProtected: true, discardProtected: true, idleDiscardProtected: true),
             Case(name: "microphone", mutate: { $0.isMicrophoneActive = true }, freezeProtected: true, discardProtected: true, idleDiscardProtected: true),
             Case(name: "screen sharing", mutate: { $0.isScreenSharing = true }, freezeProtected: true, discardProtected: true, idleDiscardProtected: true),
             Case(name: "never sleep", mutate: { $0.neverSleep = true }, freezeProtected: true, discardProtected: true, idleDiscardProtected: true),
@@ -498,6 +499,7 @@ final class TabLifecycleCoordinatorTests: XCTestCase {
         let microphone = UUID()
         let camera = UUID()
         let screen = UUID()
+        let companion = UUID()
         let coordinator = TabLifecycleCoordinator(policy: .background)
 
         var microphoneTab = makeTab(id: microphone)
@@ -506,19 +508,22 @@ final class TabLifecycleCoordinatorTests: XCTestCase {
         cameraTab.isCameraActive = true
         var screenTab = makeTab(id: screen)
         screenTab.isScreenSharing = true
+        var companionTab = makeTab(id: companion)
+        companionTab.isInCall = true
 
         let retained = coordinator.retainedEngineIds(
             tabs: [
                 makeTab(id: normal),
                 microphoneTab,
                 cameraTab,
-                screenTab
+                screenTab,
+                companionTab
             ],
-            availableEngineIds: [normal, microphone, camera, screen],
+            availableEngineIds: [normal, microphone, camera, screen, companion],
             preferredTabId: normal
         )
 
-        XCTAssertEqual(retained, [microphone, camera, screen])
+        XCTAssertEqual(retained, [microphone, camera, screen, companion], "a call without capture, like Meet's companion mode, is kept too")
     }
 
     func testLifecycleStatesExposeActiveRestoringLoadedAndDiscardedTabs() {

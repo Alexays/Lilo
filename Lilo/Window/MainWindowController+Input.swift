@@ -101,6 +101,7 @@ extension MainWindowController {
         bridgeRouter.send(event: "openDownloads")
     }
     @objc func openFeatureFlags(_ sender: Any?) { bridgeRouter.send(event: "openConfig") }
+    @objc func togglePictureInPicture(_ sender: Any?) { tabManager.activeEngineTab?.togglePictureInPicture() }
     @objc func openHistory(_ sender: Any?) {
         focusChrome()
         bridgeRouter.send(event: "openHistory")
@@ -215,7 +216,9 @@ extension MainWindowController {
     @objc func duplicateCurrentTab(_ sender: Any?) { if let tab = tabManager.visibleActiveTab { duplicateTab(tab) } }
     @objc func restoreClosedTab(_ sender: Any?) { _ = restoreClosedTabStateFirst() }
 
+    /// During a call, toggles the call's microphone instead: muting the call's tab would silence the others.
     @objc func toggleMuteCurrentTab(_ sender: Any?) {
+        if let call = shownCallTab { return controlCall(tabId: call.id, action: "togglemicrophone") }
         if let id = tabManager.activeOpenTabId, let tab = tabManager.activeTab { tabManager.setTabMuted(id: id, muted: !tab.isMuted) }
     }
 
@@ -274,7 +277,8 @@ extension MainWindowController {
             "active": true,
             "width": Double(mode.size.width),
             "height": Double(mode.size.height),
-            "deviceScaleFactor": Double(mode.deviceScaleFactor)
+            "deviceScaleFactor": Double(mode.deviceScaleFactor),
+            "mobileUserAgent": mode.mobileUserAgent
         ])
     }
 
@@ -712,6 +716,12 @@ extension MainWindowController: NSUserInterfaceValidations {
             (item as? NSMenuItem)?.title = toolbarVisible ? "Hide Toolbar".localized : "Show Toolbar".localized
             return tabLayout.canHideToolbar
         }
+        if action == #selector(toggleMuteCurrentTab(_:)), let call = shownCallTab {
+            let muted = call.isMicrophoneMuted || context.browserState.liveEngine(forTab: call.id)?.callControls.microphoneActive == false
+            (item as? NSMenuItem)?.title = muted ? "Unmute Microphone".localized : "Mute Microphone".localized
+            (item as? NSMenuItem)?.image = (muted ? MenuIcon.unmute : .mute).image
+            return true
+        }
         if action == #selector(toggleMuteCurrentTab(_:)) {
             let muted = tabManager.activeTab?.isMuted == true
             (item as? NSMenuItem)?.title = muted ? "Unmute Tab".localized : "Mute Tab".localized
@@ -750,6 +760,7 @@ extension MainWindowController: NSUserInterfaceValidations {
         // A terminal or Changes tab has no page for these.
         if action == #selector(reloadCurrentPage(_:)) { return focusedEngineTab != nil || stitchView != nil }
         if action == #selector(reportBrokenPage(_:)) { return ["http", "https"].contains(tabManager.activeTab?.url?.scheme) }
+        if action == #selector(togglePictureInPicture(_:)) { return tabManager.activeEngineTab != nil }
         if action == #selector(toggleResponsiveDesignMode(_:)) {
             let on = responsiveTarget?.responsiveMode != nil
             (item as? NSMenuItem)?.title = on ? "Exit Responsive Design Mode".localized : "Enter Responsive Design Mode".localized

@@ -35,7 +35,7 @@ extension WKWebView: ChromeCoveredContent {
     }
 }
 
-/// Where the chrome lays out what the host places over it (the glance's slot) and whether its find
+/// Where the chrome lays out what the host places over it (the PiP dock's and the glance's slots) and whether its find
 /// bar is open, by zone id, in the chrome's viewport points.
 final class ChromeInteractiveZoneStore {
     private var zones: [String: NSRect] = [:]
@@ -266,6 +266,7 @@ final class ChromeInputController {
         // A conversation pane is all chrome: the press still focuses the pane's tab.
         guard !overChrome else { return controller.splitPanes.activatePaneForChromePress(atWindowPoint: event.locationInWindow) }
         _ = controller.splitPanes.view(for: event)
+        controller.tabManager.activeEngineTab?.logUserInteraction()
         controller.bridgeRouter.send(latest: "contentInteraction", data: ["isMouseDown": true])
     }
 }
