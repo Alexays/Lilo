@@ -39,7 +39,7 @@ extension MainWindowController {
         opener: UUID? = nil,
         inSpace spaceId: UUID? = nil,
         nativeConfiguration: WKWebViewConfiguration? = nil,
-        adopting adoptedEngine: WKWebViewTab? = nil,
+        adopting adoptedView: StitchTabView? = nil,
         interactionState: Any? = nil,
         sidebarParentFolderId: UUID? = nil,
         sidebarSection: TabTreeItem.Section? = nil,
@@ -55,7 +55,7 @@ extension MainWindowController {
         }
         let isShown = spaceId == tabManager.currentSpaceId
         let tab = !isShown ? Tab(url: url, title: Tab.fallbackTitle(for: url), spaceId: spaceId)
-            : adoptedEngine.map(tabManager.prepareTabRuntime(adopting:))
+            : adoptedView.map(tabManager.prepareTabRuntime(adopting:))
             ?? tabManager.prepareTabRuntime(url: url, nativeConfiguration: nativeConfiguration)
 
         do {
@@ -76,10 +76,11 @@ extension MainWindowController {
                 engine.delegate = self
                 configureEngineIfNeeded(engine)
             }
-            // An adopted page offered its icons before the tab existed, and WebKit offers them once per load.
-            if let adoptedEngine { faviconCoordinator.applyCached(from: adoptedEngine) }
+            // An adopted page offered its icons before the tab existed, and the engine offers them once per load.
+            if let adoptedView { faviconCoordinator.applyCached(tabId: tab.id, url: adoptedView.url, partition: stitchFaviconPartition(of: adoptedView)) }
             // Loads ahead of activation so the request is in flight while activation does its UI work.
-            if adoptedEngine == nil { tabManager.loadPreparedTab(tab, nativeConfiguration: nativeConfiguration, interactionState: interactionState) }
+            tabManager.loadPreparedTab(tab, nativeConfiguration: nativeConfiguration, interactionState: interactionState)
+            if let adoptedView { adoptedView.onChange?(adoptedView) }
             if activate {
                 tabManager.activateTabRuntime(id: tab.id)
             }

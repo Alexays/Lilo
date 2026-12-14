@@ -55,13 +55,11 @@ extension MainWindowController {
     }
 
     @objc func closeCurrentTab(_ sender: Any?) {
-        if let popup = pagePopups.values.first(where: { $0.window?.isKeyWindow == true }) {
-            popup.requestClose()
-        } else if tabGlance.hasFocus {
+        if tabGlance.hasFocus {
             endTabGlance(notify: true)
         } else if changesPeek != nil {
             dismissChangesPeek()
-        } else if let peek = pagePopups.values.first(where: { unsafe $0.peekView?.superview != nil }) {
+        } else if let peek = shownPeek {
             peek.requestClose()
         } else if pageShellOpen {
             // The chrome closes the system screen covering the page; the tab under it stays.
@@ -151,7 +149,7 @@ extension MainWindowController {
     }
 
     @objc func printCurrentPage(_ sender: Any?) {
-        if let view = tabManager.activeStitchView { printStitchPage(view) } else { focusedEngineTab?.printPage(in: window) }
+        if let view = focusedStitchView { printStitchPage(view) } else { focusedEngineTab?.printPage(in: window) }
     }
 
     @objc func savePageAs(_ sender: Any?) {
@@ -225,20 +223,20 @@ extension MainWindowController {
     }
 
     @objc func showWebInspector(_ sender: Any?) {
-        if let engine = focusedEngineTab { engine.showWebInspector() } else { tabManager.activeStitchView?.showDevTools()?.show() }
+        if let engine = focusedEngineTab { engine.showWebInspector() } else { focusedStitchView?.showDevTools()?.show() }
     }
     @objc func inspectElement(_ sender: Any?) {
         if let engine = focusedEngineTab {
             engine.toggleWebInspectorElementSelection()
         } else {
-            tabManager.activeStitchView?.showDevTools()?.show("DevToolsAPI.enterInspectElementMode()")
+            focusedStitchView?.showDevTools()?.show("DevToolsAPI.enterInspectElementMode()")
         }
     }
     @objc func showWebInspectorConsole(_ sender: Any?) {
-        if let engine = focusedEngineTab { engine.showWebInspectorConsole() } else { tabManager.activeStitchView?.showDevTools()?.show("DevToolsAPI.showPanel('console')") }
+        if let engine = focusedEngineTab { engine.showWebInspectorConsole() } else { focusedStitchView?.showDevTools()?.show("DevToolsAPI.showPanel('console')") }
     }
     @objc func showWebInspectorResources(_ sender: Any?) {
-        if let engine = focusedEngineTab { engine.showWebInspectorResources() } else { tabManager.activeStitchView?.showDevTools()?.show("DevToolsAPI.showPanel('sources')") }
+        if let engine = focusedEngineTab { engine.showWebInspectorResources() } else { focusedStitchView?.showDevTools()?.show("DevToolsAPI.showPanel('sources')") }
     }
     @objc func toggleWebInspectorPageProfiling(_ sender: Any?) { focusedEngineTab?.toggleWebInspectorPageProfiling() }
 
@@ -285,7 +283,7 @@ extension MainWindowController {
     }
 
     @objc func reloadCurrentPageFromOrigin(_ sender: Any?) {
-        if let engine = focusedEngineTab, engine !== tabManager.activeEngineTab { return engine.reloadFromOrigin() }
+        if let peek = shownPeek { return peek.page.reload() }
         if let url = tabManager.activeTab?.url, let space = context.spaceManager?.space(with: tabManager.currentSpaceId),
            let store = context.faviconStore(for: space.dataStoreId) {
             store.core.removeFavicon(url: url.absoluteString, partition: store.partition)
@@ -299,24 +297,24 @@ extension MainWindowController {
     // show in the menu), and these actions back both the menu and the chrome's own controls.
 
     @objc func goBackInHistory(_ sender: Any?) {
-        if let engine = focusedEngineTab { engine.goBack() } else { tabManager.activeStitchView?.goBack() }
+        if let engine = focusedEngineTab { engine.goBack() } else { focusedStitchView?.goBack() }
     }
     @objc func goForwardInHistory(_ sender: Any?) {
-        if let engine = focusedEngineTab { engine.goForward() } else { tabManager.activeStitchView?.goForward() }
+        if let engine = focusedEngineTab { engine.goForward() } else { focusedStitchView?.goForward() }
     }
 
     /// The active tab's previous or next page in a new tab, as Cmd- or middle-clicking Back and Forward does in Chrome and Safari.
     func openHistoryInNewTab(forward: Bool, inBackground: Bool) {
-        guard let view = tabManager.activeStitchView, let history = view.page?.history else { return }
+        guard let view = focusedStitchView, let history = view.page?.history else { return }
         guard let url = forward ? history.forward : history.back, ["http", "https"].contains(url.scheme?.lowercased()),
               let created = createTabStateFirst(url: url, activate: !inBackground, opener: view.id) else { return }
         if inBackground { noteBackgroundTab(created.id) }
     }
     @objc func reloadCurrentPage(_ sender: Any?) {
-        if let engine = focusedEngineTab, engine !== tabManager.activeEngineTab { engine.reload() } else { tabManager.reloadActiveTab() }
+        if let peek = shownPeek { peek.page.reload() } else { tabManager.reloadActiveTab() }
     }
     @objc func stopLoadingCurrentPage(_ sender: Any?) {
-        if let engine = focusedEngineTab { engine.stopLoading() } else { tabManager.activeStitchView?.stopLoading() }
+        if let engine = focusedEngineTab { engine.stopLoading() } else { focusedStitchView?.stopLoading() }
     }
     @objc func zoomInCurrentPage(_ sender: Any?) { zoomActiveTab(in: true) }
     @objc func zoomOutCurrentPage(_ sender: Any?) { zoomActiveTab(in: false) }
@@ -379,7 +377,7 @@ extension MainWindowController {
         } else if let engine = focusedEngineTab {
             engine.findNext()
         } else {
-            tabManager.activeStitchView?.findAgain(backward: false)
+            focusedStitchView?.findAgain(backward: false)
         }
     }
 
@@ -391,7 +389,7 @@ extension MainWindowController {
         } else if let engine = focusedEngineTab {
             engine.findPrevious()
         } else {
-            tabManager.activeStitchView?.findAgain(backward: true)
+            focusedStitchView?.findAgain(backward: true)
         }
     }
 
@@ -413,7 +411,7 @@ extension MainWindowController {
             bridgeRouter.send(event: "zoomChanged", data: ["level": terminal.setZoom(by: zoomIn ? 1 : -1)])
             return
         }
-        if focusedEngineTab == nil, let view = tabManager.activeStitchView {
+        if focusedEngineTab == nil, let view = focusedStitchView {
             let zoom = view.zoom ?? context.settingsStore?.defaultZoom ?? 1
             let next = zoomIn ? Self.pageZoomLevels.first { $0 > zoom + 0.001 } : Self.pageZoomLevels.last { $0 < zoom - 0.001 }
             if let next { applyUserZoom(next, to: view) }
@@ -430,7 +428,7 @@ extension MainWindowController {
             bridgeRouter.send(event: "zoomChanged", data: ["level": terminal.setZoom(by: nil)])
             return
         }
-        if focusedEngineTab == nil, let view = tabManager.activeStitchView {
+        if focusedEngineTab == nil, let view = focusedStitchView {
             return applyUserZoom(context.settingsStore?.defaultZoom ?? 1, to: view)
         }
         guard let engine = focusedEngineTab else { return }
@@ -700,8 +698,8 @@ extension MainWindowController: NSUserInterfaceValidations {
         if isShowingWhatsNew && action != #selector(showWhatsNew(_:)) { return false }
 
         if action == #selector(closeCurrentTab(_:)) { return tabManager.activeTab != nil || pageShellOpen }
-        if action == #selector(openPageAsTab(_:)) { return pagePopups.values.contains { unsafe $0.peekView?.superview != nil } }
-        let stitchView = focusedEngineTab == nil ? tabManager.activeStitchView : nil
+        if action == #selector(openPageAsTab(_:)) { return shownPeek != nil }
+        let stitchView = focusedEngineTab == nil ? focusedStitchView : nil
         if action == #selector(goBackInHistory(_:)) { return focusedEngineTab?.canGoBack ?? stitchView?.canGoBack == true }
         if action == #selector(goForwardInHistory(_:)) { return focusedEngineTab?.wkWebView.canGoForward ?? stitchView?.canGoForward == true }
         if action == #selector(stopLoadingCurrentPage(_:)) { return focusedEngineTab?.isLoading ?? stitchView?.isLoading == true }
@@ -757,7 +755,7 @@ extension MainWindowController: NSUserInterfaceValidations {
         if action == #selector(reloadCurrentPageFromOrigin(_:)) { return focusedEngineTab !== tabManager.activeEngineTab || tabManager.activeTab?.url != nil }
         if action == #selector(findNextMatch(_:)) || action == #selector(findPreviousMatch(_:)) {
             return activeTerminalView != nil || tabManager.activeTab?.agentId != nil || focusedEngineTab?.canFindAgain == true
-                || tabManager.activeStitchView?.findQuery.isEmpty == false
+                || focusedStitchView?.findQuery.isEmpty == false
         }
         // A terminal or Changes tab has no page for these.
         if action == #selector(reloadCurrentPage(_:)) { return focusedEngineTab != nil || stitchView != nil }
@@ -810,7 +808,7 @@ extension MainWindowController: NSUserInterfaceValidations {
             || action == #selector(showWebInspectorResources(_:))
             || action == #selector(toggleWebInspectorPageProfiling(_:)) {
             // Chromium's DevTools on a Stitch tab, but for page profiling, which is Web Inspector's.
-            if focusedEngineTab == nil, tabManager.activeStitchView?.page != nil, action != #selector(toggleWebInspectorPageProfiling(_:)) {
+            if focusedEngineTab == nil, focusedStitchView?.page != nil, action != #selector(toggleWebInspectorPageProfiling(_:)) {
                 (item as? NSMenuItem)?.state = .off
                 return true
             }

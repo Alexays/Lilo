@@ -1,6 +1,5 @@
 import AppKit
 import OSLog
-import ScreenTime
 import Security
 import WebKit
 
@@ -109,14 +108,10 @@ final class WKWebViewTab: NSObject {
         func tab(_ tab: WKWebViewTab, launchExternalURL url: URL, fromOrigin origin: String?, userInitiated: Bool)
         /// The loaded document's link icons, in document order. Every icon's `decide` must be called once.
         func tab(_ tab: WKWebViewTab, offersIcons icons: [LinkIcon])
-        /// A followed link the window may show in a Peek instead: true when it took the link.
-        func tab(_ tab: WKWebViewTab, peeksLink url: URL, modifierFlags: NSEvent.ModifierFlags) -> Bool
         /// A same-document navigation (fragment, history API) moved the page to another address.
         func tab(_ tab: WKWebViewTab, didNavigateWithinPageTo url: URL)
         /// A find in page's result, Find Next and Find Previous included.
         func tab(_ tab: WKWebViewTab, didFind result: PageFindController.Result)
-        /// A peek's page going back to its opener tab's site: true when the tab took the navigation.
-        func tab(_ tab: WKWebViewTab, returnsPeekToOpener request: URLRequest) -> Bool
         /// The page's `window.resizeTo` or `moveTo` asks for `frame`, in AppKit screen coordinates.
         func tab(_ tab: WKWebViewTab, setsWindowFrame frame: CGRect)
     }
@@ -204,10 +199,7 @@ final class WKWebViewTab: NSObject {
 
     /// True while an agent drives this tab: it stays attached and rendering like a tab-share source.
     var isAgentControlled = false {
-        didSet {
-            screenTime?.suppressUsageRecording = suppressesScreenTimeUsage
-            runsAtFullSpeedHidden = isInCall || (isAgentControlled && !isAgentSleeping)
-        }
+        didSet { runsAtFullSpeedHidden = isInCall || (isAgentControlled && !isAgentSleeping) }
     }
     /// An agent tab nobody sees and the agent left idle: it gets a hidden page's throttling back until the next tool wakes it.
     var isAgentSleeping = false {
@@ -718,7 +710,6 @@ final class WKWebViewTab: NSObject {
 
     /// The tab shows in a window: the dialog and the page color it held back while hidden.
     func didShow() {
-        if screenTime == nil { reportToScreenTime(webView.url) }
         runQueuedDialog(presenting: true)
         capturePageColorIfStale()
     }
@@ -804,20 +795,6 @@ final class WKWebViewTab: NSObject {
         WebViewPrivateAccessors(webView).callAsyncWithoutUserGesture(
             "document.querySelector('tbody').innerHTML = rows", arguments: ["rows": listingRows.rows]
         ) { _ in }
-    }
-
-    /// Tells a delegate set mid-load what a page loading out of sight did so far, as if it had watched:
-    /// commit applies the site's settings, finish records the visit.
-    func replayPreloadedNavigation() {
-        guard let delegate else { return }
-        let url = currentURL
-        // First, while the tab still has no URL: the host change shows the site's cached icon, since
-        // WebKit offered the page's own before anyone listened.
-        delegate.tab(self, didUpdateURL: url)
-        delegate.tab(self, didNavigate: .started(url))
-        if hasCommittedContent { delegate.tab(self, didNavigate: .committed(url)) }
-        if hasCommittedContent, !isLoading { delegate.tab(self, didNavigate: .finished(url)) }
-        delegate.tab(self, didUpdateProgress: estimatedProgress)
     }
 
     /// Shows the copy of `url` in the HTTP cache, for a page the network cannot serve. WebKit reports
@@ -1127,35 +1104,6 @@ final class WKWebViewTab: NSObject {
             didRun: #selector(PrintCompletionProxy.printOperationDidRun(_:success:contextInfo:)),
             contextInfo: nil
         )
-    }
-
-    /// Screen Time's web usage and its parental limits; created with the first web page the tab shows.
-    /// Its view sits over the page to show the block screen and lets every event through otherwise.
-    private var screenTime: STWebpageController?
-
-    /// Test runs load throwaway pages that must never reach the user's Screen Time.
-    static var reportsToScreenTime = !ProcessInfo.isRunningUnderXCTest
-
-    /// Private spaces keep no history, and an agent's browsing is not the user's: Screen Time records neither.
-    /// The parental limits still apply to both.
-    private var suppressesScreenTimeUsage: Bool { isPrivateBrowsing || isAgentControlled }
-
-    private func reportToScreenTime(_ url: URL?) {
-        guard Self.reportsToScreenTime else { return }
-        guard let url, url.scheme == "http" || url.scheme == "https" else {
-            screenTime?.url = nil
-            return
-        }
-        let controller = screenTime ?? {
-            let controller = STWebpageController()
-            controller.suppressUsageRecording = suppressesScreenTimeUsage
-            controller.view.frame = webView.bounds
-            controller.view.autoresizingMask = [.width, .height]
-            webView.addSubview(controller.view)
-            screenTime = controller
-            return controller
-        }()
-        controller.url = url
     }
 
     /// Stop media, halt loading, detach the view and close the page through its handlers. Ends the engine for good.
@@ -1806,8 +1754,6 @@ extension WKWebViewTab.Delegate {
     func tabRequestsTranslation(_ tab: WKWebViewTab) {}
     func tab(_ tab: WKWebViewTab, launchExternalURL url: URL, fromOrigin origin: String?, userInitiated: Bool) {}
     func tab(_ tab: WKWebViewTab, offersIcons icons: [WKWebViewTab.LinkIcon]) { icons.forEach { $0.decide(nil) } }
-    func tab(_ tab: WKWebViewTab, peeksLink url: URL, modifierFlags: NSEvent.ModifierFlags) -> Bool { false }
-    func tab(_ tab: WKWebViewTab, returnsPeekToOpener request: URLRequest) -> Bool { false }
     func tab(_ tab: WKWebViewTab, setsWindowFrame frame: CGRect) {}
 }
 
@@ -1894,11 +1840,21 @@ extension WKWebViewTab: WKNavigationDelegate {
             Self.logger.warning("[nav-policy] chrome-extension subframe url=\(url?.absoluteString ?? "nil", privacy: .private)")
         }
 
-        // A tab in an extension's configuration loads only that extension's pages: WebKit drops the page's own navigation to
-        // the web, which Chrome follows (WEBKIT-GAPS 96). The tab goes there as the app takes it, in a web page's engine.
-        if isMainFrame, navigationAction.targetFrame != nil, extensionHost != nil, let url,
-           url.scheme == "http" || url.scheme == "https", let tabManager {
-            DispatchQueue.main.async { [weak tabManager, id] in tabManager?.load(url, inTab: id) }
+        // A web page is a Stitch page, never a WebKit one, a download from it included: a Cmd or middle click opens it in a
+        // new tab, else a GET loads in this tab when it is one; anything else goes nowhere (a form post, an extension's
+        // window or side panel).
+        if isMainFrame, navigationAction.targetFrame != nil, let url, url.scheme == "http" || url.scheme == "https" {
+            if Self.shouldOpenLinkInBackgroundTab(
+                url: url,
+                navigationType: navigationAction.navigationType,
+                modifierFlags: navigationAction.modifierFlags,
+                buttonNumber: navigationAction.buttonNumber
+            ) {
+                delegate?.tab(self, didCreateNewTab: url, inBackground: !navigationAction.modifierFlags.contains(.shift))
+            } else if let tabManager, tabManager.tab(for: id) != nil,
+                      (navigationAction.request.httpMethod ?? "GET").uppercased() == "GET" {
+                DispatchQueue.main.async { [weak tabManager, id] in tabManager?.load(url, inTab: id) }
+            }
             return .cancel
         }
 
@@ -1925,15 +1881,6 @@ extension WKWebViewTab: WKNavigationDelegate {
         ) {
             // Shift brings the new tab forward, as in Chrome and Safari.
             delegate?.tab(self, didCreateNewTab: url, inBackground: !navigationAction.modifierFlags.contains(.shift))
-            return .cancel
-        }
-
-        if navigationAction.targetFrame?.isMainFrame == true, delegate?.tab(self, returnsPeekToOpener: navigationAction.request) == true {
-            return .cancel
-        }
-
-        if isMainFrame, navigationAction.navigationType == .linkActivated, let url, url.scheme == "https" || url.scheme == "http",
-           delegate?.tab(self, peeksLink: url, modifierFlags: navigationAction.modifierFlags) == true {
             return .cancel
         }
 
@@ -2109,8 +2056,6 @@ extension WKWebViewTab: WKNavigationDelegate {
             } ?? false
             tab.updateNotSecure()
             tab.delegate?.tab(tab, didNavigate: .committed(tab.currentURL))
-            // A tab never shown has no usage to record nor limit to show: `didShow` reports its page later.
-            if tab.screenTime != nil || tab.isOnScreen { tab.reportToScreenTime(webView.url) }
             // A new page resets the blocked-tracker count; the send is skipped when it was already 0.
             if tab.trackersBlocked != 0 {
                 tab.trackersBlocked = 0
@@ -2502,7 +2447,10 @@ extension WKWebViewTab: WKUIDelegate {
             if let provider = popupWebViewProvider, let popup = provider(configuration, navigationAction, windowFeatures) {
                 return popup
             }
-            delegate?.tab(self, didCreateNewTab: navigationAction.request.url, inBackground: Self.opensNewTabInBackground(navigationAction, after: nil))
+            // A new tab shows a web page, on Stitch: a window opened blank for the page to fill in has nothing it could show.
+            if let url = navigationAction.request.url, ["http", "https"].contains(url.scheme?.lowercased()) {
+                delegate?.tab(self, didCreateNewTab: url, inBackground: Self.opensNewTabInBackground(navigationAction, after: nil))
+            }
             return nil
         }
     }

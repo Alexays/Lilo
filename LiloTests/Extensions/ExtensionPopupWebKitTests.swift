@@ -73,13 +73,11 @@ final class ExtensionPopupWebKitTests: XCTestCase {
         XCTAssertEqual(windowAdapter?.tabs(for: context).count, 0)
     }
 
-    func testExtensionPopupURLsUseDetachedWebView() throws {
-        let extensionURL = try XCTUnwrap(URL(string: "chrome-extension://extension-id/popup.html"))
-        let websiteURL = try XCTUnwrap(URL(string: "https://example.com/popup"))
-
-        XCTAssertTrue(MainWindowController.shouldCreateDetachedExtensionPopup(for: extensionURL))
-        XCTAssertFalse(MainWindowController.shouldCreateDetachedExtensionPopup(for: websiteURL))
-        XCTAssertFalse(MainWindowController.shouldCreateDetachedExtensionPopup(for: nil))
+    func testOnlyAnExtensionPageGetsAPopupWebView() throws {
+        let controller = MainWindowController()
+        XCTAssertNil(controller.createPopupWebView(configuration: WKWebViewConfiguration(), requestedURL: URL(string: "https://example.com/popup")))
+        XCTAssertNil(controller.createPopupWebView(configuration: WKWebViewConfiguration(), requestedURL: nil))
+        XCTAssertTrue(controller.tabManager.openTabs.isEmpty)
     }
 
     func testExtensionPopupWebViewDoesNotCreateBrowserTab() throws {

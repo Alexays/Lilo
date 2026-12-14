@@ -777,10 +777,57 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(loaded, "with the blocker off the image loads")
     }
 
+    /// A Link Peek, a Little window, a top-hit preload and a page an extension page opens are Stitch pages of the
+    /// profile's session: the lists block there as in its tabs.
+    func testEveryPageOutsideTheTabsIsAStitchPageThatBlocksAsTabsDo() async throws {
+        let selection = try XCTUnwrap(browserContext.context.settingsStore).filterListSelection
+        let cache = try XCTUnwrap(FilterListService.session.configuration.urlCache)
+        for (index, source) in FilterListService.sources(for: selection).enumerated() {
+            let response = try XCTUnwrap(HTTPURLResponse(url: source, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil))
+            let list = index == 0 ? "[Adblock Plus 2.0]\n/ad.png\n" : "! empty\n"
+            cache.storeCachedResponse(CachedURLResponse(response: response, data: Data(list.utf8)), for: URLRequest(url: source))
+        }
+        defer { cache.removeAllCachedResponses() }
+        let window = try makeWindow()
+        window.didCompleteSessionRestore = true
+        let opener = try XCTUnwrap(window.createTabStateFirst(url: url("/")))
+        let session = try XCTUnwrap(window.tabManager.stitchTabs.view(for: opener.id)).session
+        let loaded = { (page: StitchTabView) in await pollUntil { page.title == "Ads" && !page.isLoading } }
+
+        let peek = try XCTUnwrap(window.openLinkPeek(url("/ads"), from: opener.id))
+        var done = await loaded(peek.page)
+        XCTAssertTrue(done, "the peek's page loads")
+        XCTAssertTrue(peek.page.session === session)
+        let little = try XCTUnwrap(window.openLittleWindow(url: url("/ads")))
+        defer { little.window.close() }
+        done = await loaded(little.page)
+        XCTAssertTrue(done, "the Little window's page loads")
+        XCTAssertTrue(little.page.session === session)
+
+        let blank = try XCTUnwrap(window.createTabStateFirst(url: nil))
+        window.tabManager.preloadTopHit(url("/ads"))
+        let preload = try XCTUnwrap(window.tabManager.topHitPreload?.view)
+        done = await loaded(preload)
+        XCTAssertTrue(done, "the top hit loads out of sight")
+        window.tabManager.load(url("/ads"), inTab: blank.id)
+        XCTAssertTrue(window.tabManager.stitchTabs.view(for: blank.id) === preload, "Return swaps the preloaded page in")
+        let shown = await pollUntil { window.tabManager.tab(for: blank.id)?.url == self.url("/ads") }
+        XCTAssertTrue(shown, "the tab takes the page's state")
+
+        let tabs = window.tabManager.openTabs.count
+        XCTAssertNil(window.createPopupWebView(configuration: WKWebViewConfiguration(), requestedURL: url("/ads")), "no WebKit view for a web page")
+        XCTAssertEqual(window.tabManager.openTabs.count, tabs, "the opening page's engine makes the tab")
+
+        XCTAssertFalse(requests.withLock { $0.contains("/ad.png") }, "no surface loads what the lists block")
+    }
+
     func testAnElementTheUserHidStaysHiddenOnItsHost() async throws {
         let store = try XCTUnwrap(browserContext.context.settingsStore)
-        // A selector cannot carry another rule, nor a host-less entry hide on every site.
-        store.hiddenElements = ["127.0.0.1": ["#banner", "aside\n127.0.0.1##main"], "": ["main"]]
+        // Neither a selector nor a host key can carry another rule, and a host-less entry hides nothing.
+        store.hiddenElements = ["127.0.0.1": [
+            "#banner", "aside\n127.0.0.1##main", "main:remove()", "main:min-text-length(0)", "main[-ext-has-text=\"x\"]", "a[href^=\"x:has-text(\"]",
+            #"main.a\"b:style(display:"none")"#, #"main/*"*/:style(display:"none")"#,
+        ], "": ["main"], "127.0.0.1##aside\n127.0.0.1": ["main"]]
         defer { store.hiddenElements = [:] }
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/hidden")))
@@ -792,6 +839,25 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(hidden, "the element hides with the lists the session compiles, none fetched yet")
         let main = await display("main")
         XCTAssertEqual(main, "block")
+    }
+
+    func testANewSessionWithNoListFetchedFiltersWithTheBundledSnapshot() async throws {
+        let cache = try XCTUnwrap(FilterListService.session.configuration.urlCache)
+        cache.removeAllCachedResponses()
+        let store = try XCTUnwrap(browserContext.context.settingsStore)
+        // With the tracker lists off, the snapshot blocks its ad hosts only.
+        store.set("blockerTrackers", value: "false")
+        defer { store.set("blockerTrackers", value: "true") }
+        let text = try String(contentsOf: try XCTUnwrap(Bundle.appResourceURL("bundled-filters", extension: "txt")), encoding: .utf8)
+        let snapshot = try XCTUnwrap(text.components(separatedBy: "\n! Trackers\n").first)
+        XCTAssertTrue(snapshot.contains("||doubleclick.net^"))
+        XCTAssertTrue(text.contains("||google-analytics.com^") && !snapshot.contains("||google-analytics.com^"))
+        let exceptions = (store.blockerAllowlist.domains + BlockerAllowlist.botDefenseDomains).map { "@@||\($0)^" }.joined(separator: "\n")
+        let window = try makeWindow()
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/ads")))
+        let session = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id)).session
+        let filtered = await pollUntil { session.filtersHash == [snapshot, exceptions].hashValue }
+        XCTAssertTrue(filtered, "the session's first page waits for the snapshot, the only list it has")
     }
 
     func testADownloadOfAStitchTabLandsInTheDownloadsFolder() async throws {

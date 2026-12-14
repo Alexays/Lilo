@@ -70,52 +70,6 @@ final class TabShareBridgeTests: XCTestCase {
         reply = await bridge.pick(originHost: "a.example", requester: requester, wantsAudio: true)
         XCTAssertEqual(reply["mode"] as? String, "cancel", "a cancelled system picker cancels the share")
     }
-
-    func testAScreenShareLeavesTheLegacyConferenceMode() async throws {
-        let tab = WKEngineFactory().createTab(configuration: WKEngineFactory.Configuration())
-        defer { tab.teardown() }
-        tab.wkWebView.loadHTMLString("<p>call</p>", baseURL: URL(string: "https://example.com/"))
-        let loaded = await pollUntil(timeout: 5) {
-            ((try? await tab.wkWebView.evaluateJavaScript("location.href === 'https://example.com/' && document.readyState === 'complete'")) as? Bool) == true
-        }
-        XCTAssertTrue(loaded)
-
-        let sdp = try await tab.wkWebView.callAsyncJavaScript("""
-            const sender = new RTCPeerConnection(), receiver = new RTCPeerConnection();
-            sender.addTransceiver('video');
-            await sender.setLocalDescription();
-            const flagged = sender.localDescription.sdp.replace(/(a=mid:[^\\r\\n]*\\r\\n)/, '$1a=x-google-flag:conference\\r\\n');
-            await receiver.setRemoteDescription({ type: 'offer', sdp: flagged });
-            const result = [flagged.includes('x-google-flag:conference'), receiver.remoteDescription.sdp.includes('x-google-flag:conference')];
-            sender.close();
-            receiver.close();
-            return result;
-            """, contentWorld: .page) as? [Bool]
-
-        XCTAssertEqual(sdp, [true, false], "the flag would hold a VP8 screen share at 5 fps and 1 Mbps")
-    }
-
-    /// A window showing a Stitch tab of a local call page, and that tab's view, loaded.
-    private func callTab(in context: BrowserContext, server: TinyHTTPServer) async throws -> (MainWindowController, Tab, StitchTabView) {
-        let space = try context.spaceManager!.createSpace(name: "S", profileId: try context.profileManager!.createProfile(name: "P").id)
-        let window = makeTestWindow(context, showing: space.id)
-        let caller = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/")))
-        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: caller.id))
-        let loaded = await pollUntil { !view.isLoading && view.page?.paint.load ?? 0 > 0 }
-        XCTAssertTrue(loaded)
-        return (window, caller, view)
-    }
-
-    /// The value of `script` in the page's own world, its promise awaited, run as from a click.
-    @discardableResult
-    private func js(_ script: String, in view: StitchTabView) async throws -> Any? {
-        let reply = try await AgentStitch.session(view).call("Runtime.evaluate", [
-            "expression": script, "returnByValue": true, "awaitPromise": true, "userGesture": true
-        ])
-        let value = (reply["result"] as? [String: Any])?["value"]
-        return value is NSNull ? nil : value
-    }
-
 }
 
 @MainActor

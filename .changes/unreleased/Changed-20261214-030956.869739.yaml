@@ -1,0 +1,3 @@
+kind: Changed
+body: Pages in Little windows and link peeks use the permission answers of their Space without asking and cannot print or share the screen, a pinned tab loads its links to other sites in the tab itself and a Shift-clicked link opens in a new tab instead of a peek, and web pages extensions open in a window of their own open no tab and download nothing
+time: 2026-12-14T03:09:56.869739+01:00

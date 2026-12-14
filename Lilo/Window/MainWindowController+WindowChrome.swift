@@ -398,8 +398,8 @@ extension MainWindowController {
         let destination = didCompleteSessionRestore
             ? context.settingsStore?.externalLinkDestination(for: url) { [context] in context.spaceManager?.space(with: $0) != nil } ?? .currentSpace
             : .currentSpace
-        if destination == .littleWindow {
-            openLittleWindow(url: url)
+        // Without Stitch the link opens as a tab, whose page shows the engine's error.
+        if destination == .littleWindow, openLittleWindow(url: url) != nil {
             NSApp.activate(ignoringOtherApps: true)
             return
         }

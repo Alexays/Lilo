@@ -176,9 +176,9 @@ final class PageFindControllerTests: XCTestCase {
         let tab = WKWebViewTab(configuration: configuration)
         tab.delegate = spy
         tab.wkWebView.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
-        tab.wkWebView.loadHTMLString(Self.page, baseURL: URL(string: "https://example.com/"))
+        tab.wkWebView.loadHTMLString(Self.page, baseURL: URL(string: "file:///tmp/find.html"))
         let loaded = await pollUntil(timeout: 5) {
-            let condition = "location.href === 'https://example.com/' && document.readyState === 'complete' && !!frame.contentDocument?.getElementById('inner')"
+            let condition = "location.href === 'file:///tmp/find.html' && document.readyState === 'complete' && !!frame.contentDocument?.getElementById('inner')"
             return ((try? await tab.wkWebView.evaluateJavaScript(condition)) as? Bool) == true
         }
         XCTAssertTrue(loaded)

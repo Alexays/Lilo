@@ -135,14 +135,9 @@ extension MainWindowController {
         window?.backgroundColor = glassView == nil ? resolvedColor : .clear
         glassView?.tintColor = resolvedColor.withAlphaComponent(0.2)
         let surfaceColor = resolvedColor.contentSurfaceColor
-        // The popups, peeks and Little windows of this Space wear its color in their title bar and under their page.
-        for popup in pagePopups.values where context.browserState.owningSpaceId(forTab: popup.openerTabId) == tabManager.currentSpaceId {
-            popup.window?.backgroundColor = resolvedColor
-            popup.engine.applyPageBackgroundColor(surfaceColor)
-        }
+        // The Little windows of this Space wear its color in their title bar.
         for little in littleWindows.values where little.spaceId == tabManager.currentSpaceId {
             little.window.backgroundColor = resolvedColor
-            little.engine.applyPageBackgroundColor(surfaceColor)
         }
         // The visible frame paint: fades with the chrome sidebar's own background-color transition.
         // Space swipes take `applySwipeFrameColor` instead, frame by frame without a fade.

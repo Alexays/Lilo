@@ -16,6 +16,9 @@ final class StitchTabView: NSView {
     private(set) var page: StitchHostedPage?
     private(set) var url: URL?
     private(set) var title = ""
+    /// A request its page made while nothing could answer it (a preload): a dialog, a permission, a download, a clipboard
+    /// read, a screen share, a sign-in, a pop-up, a print or its own close, refused or left to the engine's default.
+    var missedAsk = false
     private(set) var isLoading = false
     /// The load's progress from 0 to 1, as Chrome estimates it.
     private(set) var progress = 1.0
@@ -497,7 +500,7 @@ final class StitchTabView: NSView {
                     request: StitchReplyRef(event.reply), id: event.id, url: String(event.url), name: String(event.name),
                     size: event.total, isUser: event.user_gesture
                 )
-                onDownload?(self, download)
+                if let onDownload { onDownload(self, download) } else { missedAsk = true }
             case UInt32(STITCH_EVENT_CONTEXT_MENU):
                 let (link, source) = unsafe (String(event.url), String(event.src_url))
                 let menu = unsafe StitchHostedPage.ContextMenu(
@@ -508,7 +511,8 @@ final class StitchTabView: NSView {
                 // The menu tracks the mouse in a loop of its own: never inside the engine's delivery or a frame.
                 if let onContextMenu { DispatchQueue.main.async { [weak self] in if let self { onContextMenu(self, menu) } } }
             case UInt32(STITCH_EVENT_CLIPBOARD_READ):
-                unsafe onClipboardRead?(self, StitchReplyRef(event.reply), String(event.frame.origin), event.disposition == 1, event.script)
+                guard let onClipboardRead else { missedAsk = true; continue }
+                unsafe onClipboardRead(self, StitchReplyRef(event.reply), String(event.frame.origin), event.disposition == 1, event.script)
             case UInt32(STITCH_EVENT_CLIPBOARD_WRITE):
                 guard unsafe event.user_gesture else {
                     Self.logger.info("refused a page clipboard write without a user gesture")
@@ -524,7 +528,7 @@ final class StitchTabView: NSView {
                     preferCurrentTab: media & UInt32(STITCH_DISPLAY_PREFER_CURRENT_TAB) != 0,
                     systemAudio: media & UInt32(STITCH_DISPLAY_SYSTEM_AUDIO) != 0, excludesMonitors: media & UInt32(STITCH_DISPLAY_EXCLUDE_MONITORS) != 0
                 )
-                guard let onDisplayMedia else { continue }
+                guard let onDisplayMedia else { missedAsk = true; continue }
                 unsafe onDisplayMedia(self, StitchReplyRef(event.reply), String(event.url), request)
             case UInt32(STITCH_EVENT_FOCUS_SHARED):
                 if let surface = unsafe Self.surface(event.media) { unsafe onFocusShared?(self, surface, event.id) }
@@ -532,10 +536,11 @@ final class StitchTabView: NSView {
                 guard let shared = sharing, unsafe event.id == shared.key, unsafe Self.surface(event.media) == shared.surface else { continue }
                 sharing = nil
                 onShareEnded?(self)
-            case UInt32(STITCH_EVENT_CLOSE): onMayClose?(self)
+            case UInt32(STITCH_EVENT_CLOSE): if let onMayClose { onMayClose(self) } else { missedAsk = true }
             // A script-closable page's `close()` closes it as its tab's close does, its beforeunload asked first.
             case UInt32(STITCH_EVENT_PAGE_ASK) where unsafe event.id == UInt64(STITCH_PAGE_ASK_CLOSE): _ = askToLeave()
-            case UInt32(STITCH_EVENT_PAGE_ASK) where unsafe event.id == UInt64(STITCH_PAGE_ASK_PRINT): onPrint?(self)
+            case UInt32(STITCH_EVENT_PAGE_ASK) where unsafe event.id == UInt64(STITCH_PAGE_ASK_PRINT):
+                if let onPrint { onPrint(self) } else { missedAsk = true }
             case UInt32(STITCH_EVENT_INSPECTOR):
                 let message = unsafe String(event.data)
                 if let agentSession, unsafe event.id == agentSession.session { agentSession.received(message) }
@@ -553,7 +558,7 @@ final class StitchTabView: NSView {
             }
         }
         // Unheard, they are dismissed.
-        if !permissions.isEmpty { onPermissionRequests?(self, permissions) }
+        if !permissions.isEmpty { if let onPermissionRequests { onPermissionRequests(self, permissions) } else { missedAsk = true } }
         if let devTools {
             devTools.updateHighlight()
             // Over the frame this view shows, or the one the interface embeds, which stacks it with the page's.
@@ -585,7 +590,10 @@ final class StitchTabView: NSView {
             }
             if agentDialogHandler(note) { return answerDialog(accepted: accepted, text: dialog.defaultText) }
         }
-        if let onDialog { onDialog(self, dialog) } else { answerDialog(accepted: false, text: nil) }
+        if let onDialog { onDialog(self, dialog) } else {
+            missedAsk = true
+            answerDialog(accepted: false, text: nil)
+        }
     }
 
     /// The whole viewport at `scale` pixels per point, drawn by the engine whether the tab is shown or not; nil without a
@@ -651,7 +659,8 @@ final class StitchTabView: NSView {
         let (disposition, isUser) = unsafe (event.disposition, event.user_gesture)
         let opens = [StitchDisposition.foregroundTab, StitchDisposition.backgroundTab, StitchDisposition.newWindow, StitchDisposition.popup]
         guard opens.contains(where: { $0.rawValue == disposition }) else { return }
-        onOpen?(self, url, request, disposition == StitchDisposition.backgroundTab.rawValue, isUser)
+        guard let onOpen else { missedAsk = true; return }
+        onOpen(self, url, request, disposition == StitchDisposition.backgroundTab.rawValue, isUser)
     }
 
     // MARK: Visibility and size

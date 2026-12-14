@@ -340,7 +340,11 @@ extension MainWindowController {
 
     /// Leaves a deleted space this window shows; its tabs are gone, so nothing is parked.
     func spaceWasDeleted(_ space: Space, by manager: SpaceManager) {
+        // Pages outside the tabs go with their space, its session with them.
+        for little in littleWindows.values where little.spaceId == space.id { little.window.close() }
         if tabManager.currentSpaceId == space.id {
+            pagePopups.values.forEach { $0.close(animated: false) }
+            tabManager.preloadTopHit(nil)
             for tab in tabManager.discardRuntime(inSpace: space.id) { denyPermissionRequests(forTab: tab.id) }
             tabManager.detachSharedRuntime()
             tabManager.currentSpaceId = nil
@@ -362,6 +366,9 @@ extension MainWindowController {
     func leaveSpace(_ oldSpaceId: UUID, previousActiveTabId: UUID?, nextSpaceId: UUID?) {
         guard context.spaceManager != nil else { return }
         endTabGlance(notify: true)
+        // A peek and the preload belong to the space shown: they leave with it.
+        pagePopups.values.forEach { $0.close(animated: false) }
+        tabManager.preloadTopHit(nil)
         activeTabBySpace[oldSpaceId] = previousActiveTabId
         if !context.browserState.releaseLiveHost(for: oldSpaceId) {
             // Another window still shows the leaving space: its runtime stays live there, and the

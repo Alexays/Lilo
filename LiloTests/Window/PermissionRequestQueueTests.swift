@@ -21,8 +21,18 @@ final class PermissionRequestQueueTests: XCTestCase {
         browserContext = nil
     }
 
+    /// A window showing a space of profile `name` and a tab of it, which a decision is kept for.
+    private func tabOfProfile(_ name: String) throws -> (window: MainWindowController, tabId: UUID, permissions: LiloCore) {
+        let context = browserContext.context
+        let profileId = try context.profileManager!.createProfile(name: name).id
+        let space = try context.spaceManager!.createSpace(name: name, profileId: profileId, isPrivate: false)
+        let window = makeTestWindow(context, showing: space.id)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: nil))
+        return (window, tab.id, try context.profileContexts.context(for: profileId).history)
+    }
+
     func testConcurrentRequestsQueueAndResolveIndependently() throws {
-        let tabId = UUID()
+        let (wc, tabId, permissions) = try tabOfProfile("P")
         var cameraAnswer: Bool?
         var microphoneAnswer: Bool?
 
@@ -44,18 +54,19 @@ final class PermissionRequestQueueTests: XCTestCase {
         XCTAssertEqual(microphoneAnswer, false)
         XCTAssertTrue(wc.pendingPermissionRequests.isEmpty)
 
-        XCTAssertEqual(wc.profileContext?.history.permission(origin: "https://call.example", type: "camera"), true)
-        XCTAssertEqual(wc.profileContext?.history.permission(origin: "https://call.example", type: "microphone"), false)
+        XCTAssertEqual(permissions.permission(origin: "https://call.example", type: "camera"), true)
+        XCTAssertEqual(permissions.permission(origin: "https://call.example", type: "microphone"), false)
     }
 
     func testADecisionStaysInItsProfile() throws {
         let work = try browserContext.context.profileManager!.createProfile(name: "Work")
         let workPermissions = try browserContext.context.profileContexts.context(for: work.id).history
-        wc.enqueuePermissionRequest(tabId: UUID(), type: "camera", origin: "https://call.example") { _ in }
+        let (wc, tabId, permissions) = try tabOfProfile("P")
+        wc.enqueuePermissionRequest(tabId: tabId, type: "camera", origin: "https://call.example") { _ in }
 
         wc.resolvePermissionRequest(requestId: try XCTUnwrap(wc.pendingPermissionRequests.first?.id), granted: true)
 
-        XCTAssertEqual(wc.profileContext?.history.permission(origin: "https://call.example", type: "camera"), true)
+        XCTAssertEqual(permissions.permission(origin: "https://call.example", type: "camera"), true)
         XCTAssertNil(workPermissions.permission(origin: "https://call.example", type: "camera"), "another profile keeps its own decisions")
     }
 

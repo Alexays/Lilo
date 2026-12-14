@@ -993,13 +993,14 @@ extension MainWindowController: NSWindowDelegate {
         // WebKit must get an answer for every permission request; an open prompt dies with the window.
         for tabId in Set(pendingPermissionRequests.map(\.tabId)) { denyPermissionRequests(forTab: tabId) }
         profileContext?.extensions.denyPermissionRequests(shownIn: self)
-        pagePopups.values.forEach { $0.close() }
+        pagePopups.values.forEach { $0.close(animated: false) }
+        tabManager.preloadTopHit(nil)
         // Their pages are served by a browser window's delegate methods: another one takes them over.
         if let heir = context.windows.windows.first(where: { $0 !== self }) {
             for (id, little) in littleWindows {
                 little.owner = heir
                 heir.littleWindows[id] = little
-                heir.configureEngineIfNeeded(little.engine)
+                heir.bindLittleWindow(little)
             }
             littleWindows = [:]
         } else {

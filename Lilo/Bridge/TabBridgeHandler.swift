@@ -377,38 +377,38 @@ final class TabBridgeHandler: BridgeHandler {
                 return nil
             }
             if let query = message.string("query") {
-                if let engine = windowController?.focusedEngineTab ?? tabManager.activeEngineTab {
+                if let engine = windowController?.focusedEngineTab {
                     engine.findInPage(query, caseSensitive: message.bool("caseSensitive"))
                 } else {
-                    tabManager.activeStitchView?.find(query, caseSensitive: message.bool("caseSensitive"))
+                    (windowController?.focusedStitchView ?? tabManager.activeStitchView)?.find(query, caseSensitive: message.bool("caseSensitive"))
                 }
             }
 
         case "findNext":
             if let terminal = windowController?.activeTerminalView {
                 terminal.findAgain(older: true)
-            } else if let engine = windowController?.focusedEngineTab ?? tabManager.activeEngineTab {
+            } else if let engine = windowController?.focusedEngineTab {
                 engine.findNext()
             } else {
-                tabManager.activeStitchView?.findAgain(backward: false)
+                (windowController?.focusedStitchView ?? tabManager.activeStitchView)?.findAgain(backward: false)
             }
 
         case "findPrevious":
             if let terminal = windowController?.activeTerminalView {
                 terminal.findAgain(older: false)
-            } else if let engine = windowController?.focusedEngineTab ?? tabManager.activeEngineTab {
+            } else if let engine = windowController?.focusedEngineTab {
                 engine.findPrevious()
             } else {
-                tabManager.activeStitchView?.findAgain(backward: true)
+                (windowController?.focusedStitchView ?? tabManager.activeStitchView)?.findAgain(backward: true)
             }
 
         case "dismissFind":
             if let terminal = windowController?.activeTerminalView {
                 terminal.endFind()
-            } else if let engine = windowController?.focusedEngineTab ?? tabManager.activeEngineTab {
+            } else if let engine = windowController?.focusedEngineTab {
                 engine.dismissFind()
             } else {
-                tabManager.activeStitchView?.stopFind()
+                (windowController?.focusedStitchView ?? tabManager.activeStitchView)?.stopFind()
             }
 
         case "focusPage":

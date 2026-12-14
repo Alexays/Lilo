@@ -23,12 +23,26 @@ final class StitchTabHost {
         for view in views.values where view.id != id && view.embedder === chrome { view.unembed(from: chrome, as: "page") }
     }
 
-    /// The tab's Stitch view in the session of `dataStore`, made empty if it has none; nil when Stitch cannot run. A new
-    /// session connects to the origin of `url`, the page about to load, while it reads its filter lists.
+    /// The tab's Stitch view in the session of `dataStore`, made empty if it has none; nil when Stitch cannot run.
     func ensureView(for id: UUID, dataStore: WKEngineDataStore, extensions: ProfileExtensionRegistry? = nil, url: URL? = nil) -> StitchTabView? {
         if let view = views[id] { return view }
+        let view = makeView(id: id, dataStore: dataStore, extensions: extensions, url: url)
+        views[id] = view
+        return view
+    }
+
+    /// A page outside the tabs (a Little window's, a peek's, a preload), in the session of `dataStore`: the host
+    /// releases none of it, and `adopt` makes it a tab's. Nil when Stitch cannot run. A new session connects to the
+    /// origin of `url`, the page about to load, while it reads its filter lists.
+    func makeView(id: UUID = UUID(), dataStore: WKEngineDataStore, extensions: ProfileExtensionRegistry? = nil, url: URL? = nil) -> StitchTabView? {
         StartupMetrics.markOnce("stitchSessionStart")
-        guard let session = try? session(of: dataStore) else { return nil }
+        let session: StitchSessionRef
+        do {
+            session = try self.session(of: dataStore)
+        } catch {
+            Self.logger.error("stitch session failed to start: \(String(describing: error), privacy: .public)")
+            return nil
+        }
         if !session.isConfigured {
             session.isConfigured = true
             StartupMetrics.markOnce("stitchSessionCreated")
@@ -40,9 +54,13 @@ final class StitchTabHost {
             if let extensions { follow(extensions, in: session, isPrivate: !dataStore.identifier.hasPrefix("persistent:")) }
             StartupMetrics.markOnce("stitchSessionConfigured")
         }
-        let view = StitchTabView(id: id, session: session)
-        views[id] = view
-        return view
+        return StitchTabView(id: id, session: session)
+    }
+
+    /// `view` becomes the page of the tab of its id, in place of the one it had.
+    func adopt(_ view: StitchTabView) {
+        if views[view.id] !== view { forget(view.id) }
+        views[view.id] = view
     }
 
     /// The profile's session, made now if it has none. Its session cookies come back as the tabs do: unless a launch
@@ -155,17 +173,39 @@ final class StitchTabHost {
 
     /// Lilo's filter lists as last fetched, read from their HTTP cache off the main thread, then compiled into the
     /// session; the elements the user hid as cosmetic rules, the allowed domains as exceptions. Nothing with the blocker
-    /// off. A `new` session's pages wait for them, so its first request is already filtered.
+    /// off. A `new` session's pages wait for them, so its first request is already filtered. The bundled snapshot is the
+    /// floor under them, its tracker hosts only with the tracker lists: a list not fetched yet (first run, an emptied
+    /// cache, Low Data Mode) still leaves the common ad and tracker hosts blocked.
     private func applyFilters(to session: StitchSessionRef, new: Bool = false) {
         guard let settingsStore else { return }
         let enabled = settingsStore.contentBlockerEnabled
         let sources = FilterListService.sources(for: settingsStore.filterListSelection)
         let domains = settingsStore.blockerAllowlist.domains + BlockerAllowlist.botDefenseDomains
-        let hidden = settingsStore.hiddenElements.flatMap { host, selectors in selectors.map { host + "##" + $0 } }
-            .filter { !$0.hasPrefix("##") && !$0.contains(where: \.isNewline) }
+        // A hidden element is plain CSS on a host name: only CSS pseudo-classes outside quoted values, no escape that could
+        // end a quote early, and none of the sequences a list reads as its own syntax (a scriptlet, another rule, `-ext-`).
+        let cssPseudos: Set = [
+            "not", "is", "where", "has", "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type", "first-child",
+            "last-child", "only-child", "first-of-type", "last-of-type", "only-of-type", "empty", "root", "scope", "link",
+            "visited", "any-link", "target", "lang", "dir", "checked", "disabled", "enabled", "required", "optional",
+            "read-only", "read-write", "placeholder-shown", "default", "indeterminate", "before", "after", "marker"
+        ]
+        let hidden = settingsStore.hiddenElements.filter { $0.key.wholeMatch(of: /[a-z0-9-]+(\.[a-z0-9-]+)*/) != nil }.flatMap { host, selectors in
+            selectors.filter { css in
+                let unquoted = css.replacing(/"[^"]*"|'[^']*'/, with: "")
+                return !css.hasPrefix("^") && !css.contains(where: \.isNewline) && !css.contains("\\")
+                    && !["+js(", "{", "}", "##", "#@#", "#?#", "#$#", "[-ext-", "/*"].contains { unquoted.contains($0) }
+                    && unquoted.matches(of: /::?([-A-Za-z]+)/).allSatisfy { cssPseudos.contains(String($0.output.1).lowercased()) }
+            }.map { host + "##" + $0 }
+        }
+        let snapshot = Bundle.appResourceURL("bundled-filters", extension: "txt")
+        let trackers = settingsStore.filterListSelection.trackers
         let read = { @Sendable () -> ([String], Int) in
             guard enabled else { return ([], 0) }
-            let lists = FilterListService.cachedListTexts(for: sources) + [(hidden + domains.map { "@@||\($0)^" }).joined(separator: "\n")]
+            var lists = FilterListService.cachedListTexts(for: sources)
+            if let snapshot, let text = try? String(contentsOf: snapshot, encoding: .utf8) {
+                lists.append(trackers ? text : text.components(separatedBy: "\n! Trackers\n")[0])
+            }
+            lists.append((hidden + domains.map { "@@||\($0)^" }).joined(separator: "\n"))
             return (lists, lists.hashValue)
         }
         session.filterReads.asked += 1

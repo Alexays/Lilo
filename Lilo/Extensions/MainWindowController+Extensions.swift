@@ -220,12 +220,9 @@ extension MainWindowController {
         // Navigation, dialogs and permission prompts go to the window that shows the page.
         engine.delegate = self
         engine.tabManager = tabManager
-        engine.popupWebViewProvider = { [weak self, weak engine] configuration, navigationAction, features in
+        engine.popupWebViewProvider = { [weak self, weak engine] configuration, navigationAction, _ in
             guard let self else { return nil }
-            return createPopupWebView(
-                configuration: configuration, requestedURL: navigationAction.request.url, features: features, opener: engine,
-                inBackground: WKWebViewTab.opensNewTabInBackground(navigationAction, after: lastClick)
-            )
+            return createPopupWebView(configuration: configuration, requestedURL: navigationAction.request.url)
         }
         engine.documentPiPWebViewProvider = { [weak self, weak engine] configuration, size in
             guard let self, let engine else { return nil }
@@ -255,52 +252,21 @@ extension MainWindowController {
     /// opener's controller, so installing per popup would stack one more script on every page using it.
     private static let popupCloseBridgeControllers = NSHashTable<WKUserContentController>.weakObjects()
 
-    /// A popup that becomes a tab closes through WebKit's own `webViewDidClose`; only a detached
-    /// extension popup, which has no UI delegate, needs the `window.close()` bridge.
-    func createPopupWebView(
-        configuration: WKWebViewConfiguration,
-        requestedURL: URL?,
-        features: WKWindowFeatures? = nil,
-        opener: WKWebViewTab? = nil,
-        inBackground: Bool = false
-    ) -> WKWebView? {
-        if Self.shouldCreateDetachedExtensionPopup(for: requestedURL) {
-            installPopupCloseBridge(on: configuration.userContentController)
-            let webView = WKWebView(frame: .zero, configuration: configuration)
-            let webViewId = ObjectIdentifier(webView)
-            let liveIds = Set(Self.liveDetachedPopupWebViews.allObjects.map { ObjectIdentifier($0) })
-            popupCloseHandlersByWebViewId = popupCloseHandlersByWebViewId.filter { liveIds.contains($0.key) }
-            Self.liveDetachedPopupWebViews.add(webView)
-            popupCloseHandlersByWebViewId[webViewId] = { [weak self, weak webView] in
-                webView?.stopLoading()
-                self?.popupCloseHandlersByWebViewId.removeValue(forKey: webViewId)
-            }
-            return webView
+    /// An extension page's popup, detached with no UI delegate, closes through the `window.close()` bridge. A web page
+    /// is a Stitch page, which no WebKit view shows: the page's engine opens it as a tab, without `window.opener`.
+    func createPopupWebView(configuration: WKWebViewConfiguration, requestedURL: URL?) -> WKWebView? {
+        guard requestedURL?.scheme?.lowercased() == "chrome-extension" else { return nil }
+        installPopupCloseBridge(on: configuration.userContentController)
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webViewId = ObjectIdentifier(webView)
+        let liveIds = Set(Self.liveDetachedPopupWebViews.allObjects.map { ObjectIdentifier($0) })
+        popupCloseHandlersByWebViewId = popupCloseHandlersByWebViewId.filter { liveIds.contains($0.key) }
+        Self.liveDetachedPopupWebViews.add(webView)
+        popupCloseHandlersByWebViewId[webViewId] = { [weak self, weak webView] in
+            webView?.stopLoading()
+            self?.popupCloseHandlersByWebViewId.removeValue(forKey: webViewId)
         }
-
-        if let features, let opener, Self.requestsPopup(features) {
-            return openPagePopup(configuration: configuration, features: features, opener: opener)
-        }
-
-        // A Little window's new tab is another Little window, never a tab of the window behind.
-        if let opener, let little = littleWindows[opener.id] {
-            return openLittleWindow(url: requestedURL, opener: little, configuration: configuration)?.engine.wkWebView
-        }
-
-        guard let popupTab = createTabStateFirst(
-            url: requestedURL,
-            activate: !inBackground,
-            nativeConfiguration: configuration
-        ) else { return nil }
-        if inBackground { noteBackgroundTab(popupTab.id) }
-        guard let popupEngine = tabManager.engineTab(for: popupTab.id) else { return nil }
-        popupEngine.isOpenedByPage = true
-        configureEngineIfNeeded(popupEngine)
-        return popupEngine.view as? WKWebView
-    }
-
-    static func shouldCreateDetachedExtensionPopup(for requestedURL: URL?) -> Bool {
-        requestedURL?.scheme?.lowercased() == "chrome-extension"
+        return webView
     }
 
     /// The close handler lives in its own world: one in the page world gives every page of the controller `window.webkit`.

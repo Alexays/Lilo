@@ -81,7 +81,7 @@ final class TabManager {
     var lastExtensionTabGroups: [UUID: UUID] = [:]
 
     /// The command bar's top hit loading out of sight for a blank tab: `load(_:inTab:)` swaps it in.
-    private(set) var topHitPreload: (url: URL, tabId: UUID, engine: WKWebViewTab)?
+    private(set) var topHitPreload: (url: URL, view: StitchTabView)?
     /// The sleeping tab the pointer rested on, loading ahead of a click: it goes back to sleep unless it is shown.
     /// Loads unseen: its row shows no loading until it is opened.
     private(set) var warmedTab: (id: UUID, engine: WKWebViewTab)?
@@ -182,10 +182,19 @@ final class TabManager {
         }
         guard engineHost.engine(for: id) == nil, let tab = tab(for: id), tab.kind == .web else { return nil }
         let url = requestedURL ?? ((tab.isPinned || tab.isBookmarked) ? (tab.homeURL ?? tab.url) : tab.url)
-        guard url?.scheme?.lowercased() != "chrome-extension",
-              let view = stitchTabs.ensureView(
-                  for: id, dataStore: dataStore ?? engineFactory.defaultDataStore(), extensions: extensionRegistry, url: url
-              ) else { return nil }
+        guard url?.scheme?.lowercased() != "chrome-extension" else { return nil }
+        guard let view = stitchTabs.ensureView(
+            for: id, dataStore: dataStore ?? engineFactory.defaultDataStore(), extensions: extensionRegistry, url: url
+        ) else {
+            // No WebKit page stands in for a web page: the tab shows the error page.
+            if let url, let failed = updateTab(id: id, mutate: { t in
+                (t.isLoading, t.hasNavigationError, t.navigationErrorCode) = (false, true, NSURLErrorUnknown)
+                (t.navigationErrorDomain, t.navigationErrorDescription, t.navigationErrorURL) = ("Stitch", "EngineUnavailable", url.absoluteString)
+            }) {
+                delegate?.tabManager(self, didUpdateTab: failed)
+            }
+            return nil
+        }
         if let pageContainer { view.frame = pageContainer.bounds }
         bindStitchView?(view)
         if let url { view.load(url) }
@@ -239,12 +248,14 @@ final class TabManager {
         return tab
     }
 
-    /// A tab around a page popup's live engine: its page, history and opener carry over.
-    func prepareTabRuntime(adopting engine: WKWebViewTab) -> Tab {
-        engineHost.adopt(engine)
-        configureEngineRuntime(engine)
-        let url = engine.currentURL
-        return Tab(id: engine.id, url: url, title: engine.currentTitle ?? Tab.fallbackTitle(for: url), spaceId: currentSpaceId)
+    /// A tab around a live page from outside the tabs (a peek, a Little window, a preload): its page and history carry over.
+    func prepareTabRuntime(adopting view: StitchTabView) -> Tab {
+        stitchTabs.adopt(view)
+        if let pageContainer { view.frame = pageContainer.bounds }
+        let url = view.url
+        var tab = Tab(id: view.id, url: url, title: view.title.isEmpty ? Tab.fallbackTitle(for: url) : view.title, spaceId: currentSpaceId)
+        tab.isLoading = view.isLoading
+        return tab
     }
 
     /// Opens `tab` to extensions, loaded or not, as Chrome lists every tab; `opener` is its `openerTabId`.
@@ -267,7 +278,7 @@ final class TabManager {
     }
 
     func discardPreparedTabRuntime(for id: UUID) {
-        if topHitPreload?.tabId == id { preloadTopHit(nil) }
+        if topHitPreload?.view.id == id { preloadTopHit(nil) }
         if let adapter = engineHost.removeTabAdapter(for: id), let registry = extensionRegistry {
             registry.controller.didCloseTab(adapter, windowIsClosing: false)
         }
@@ -320,13 +331,7 @@ final class TabManager {
         if let view = ensureStitchView(forTabId: id) {
             view.reloadIfLost()
         } else {
-            if engineHost.engine(for: id)?.isPageLost == true {
-                discardEngines([id])
-            }
-            if engineHost.engine(for: id) == nil {
-                createEngine(forTabId: id)
-            }
-            engineHost.engine(for: id)?.resume()   // no-op if it was never frozen
+            _ = ensureLiveEngine(forTabId: id)
         }
         activeTabId = id
         // Runtime-path activations (space-switch restore, non-command) must stamp lastActiveAt too,
@@ -482,28 +487,29 @@ final class TabManager {
     /// pages, or between two extensions, rebuilds the engine in the configuration `url` needs.
     func load(_ url: URL, inTab id: UUID) {
         guard let tab = tab(for: id), tab.kind == .web, protectingFolder(of: tab)?.isLocked != true else { return }
-        if url.scheme?.lowercased() == "chrome-extension" {
-            stitchTabs.forget(id)
-        } else if let view = stitchTabs.view(for: id) {
-            bindStitchView?(view)
-            return view.load(url)
-        } else if engineHost.engine(for: id) == nil, ensureStitchView(forTabId: id, url: url) != nil {
+        // A web page is a Stitch page: an extension's page the tab showed leaves with its WebKit engine.
+        guard url.scheme?.lowercased() == "chrome-extension" else {
+            // Only a preload on its way or painted, which asked nothing it could not, is swapped in; the tab loads any other
+            // itself, showing its error or prompt.
+            let preload = topHitPreload.flatMap { $0.url == url && $0.view.id == id && tab.url == nil ? $0.view : nil }
+            if let preload { topHitPreload = nil }
+            let adopts = preload.map { $0.failure.isEmpty && !$0.missedAsk && ($0.isLoading || ($0.page?.paint.firstByte ?? 0) > 0) } == true
+            if !adopts { preload?.close() }
+            if let preload, adopts {
+                stitchTabs.adopt(preload)
+                bindStitchView?(preload)
+                preload.onChange?(preload)
+            } else if let view = stitchTabs.view(for: id) {
+                bindStitchView?(view)
+                return view.load(url)
+            } else {
+                if engineHost.engine(for: id) != nil { discardEngine(id) }
+                ensureStitchView(forTabId: id, url: url)
+            }
             if id == activeTabId { activateTabRuntime(id: id) }
             return
         }
-        // A preload that failed before committing is dropped: the tab loads the URL itself and shows the error.
-        if let preload = topHitPreload, preload.url == url, preload.tabId == id, tab.url == nil,
-           preload.engine.isLoading || preload.engine.hasCommittedContent {
-            topHitPreload = nil
-            engineHost.teardown(engineHost.removeEngine(for: id))
-            engineHost.adopt(preload.engine)
-            configureEngineRuntime(preload.engine)
-            if tab.isMuted { preload.engine.setMuted(true) }
-            engineHost.tabAdapter(for: id)?.engineTab = preload.engine
-            preload.engine.replayPreloadedNavigation()
-            if id == activeTabId { activateTabRuntime(id: id) }
-            return
-        }
+        stitchTabs.forget(id)
         if let engine = engineHost.engine(for: id) {
             let host = extensionRegistry?.extensionNavigationTarget(for: url)?.url.host?.lowercased()
             // Another window shows this tab: it keeps its engine.
@@ -519,24 +525,21 @@ final class TabManager {
 
     /// Loads `url` out of sight for the active tab while it is blank, so the command bar's Enter on it
     /// swaps the page in (Safari's Preload Top Hit). A tab showing a page only warms the connection: a
-    /// swapped-in web view would lose its back list. Nil, or another URL, drops the page loading.
+    /// swapped-in page would lose its back list. Nil, or another URL, drops the page loading.
     func preloadTopHit(_ url: URL?) {
         guard url != topHitPreload?.url else { return }
-        if let preload = topHitPreload {
-            topHitPreload = nil
-            engineHost.teardown(preload.engine)
-        }
-        guard let url, url.scheme == "https" || url.scheme == "http", let tab = activeTab, let engine = activeEngineTab else { return }
-        guard tab.url == nil, engineDelegate?.tab(engine, allowsJavaScriptAt: url) != false else {
-            engine.preconnect(to: url)
+        topHitPreload?.view.close()
+        topHitPreload = nil
+        guard let url, url.scheme == "https" || url.scheme == "http", let tab = activeTab, let shown = stitchTabs.view(for: tab.id) else { return }
+        guard tab.url == nil, shown.url == nil, let preload = stitchTabs.makeView(
+            id: tab.id, dataStore: dataStore ?? engineFactory.defaultDataStore(), extensions: extensionRegistry, url: url
+        ) else {
+            try? shown.session.preconnect(url.absoluteString)
             return
         }
-        let preload = engineFactory.createTab(configuration: .init(
-            dataStore: dataStore(forTab: tab.id, nativeConfiguration: nil), tabId: tab.id, profileId: profileId, refillsWarmPool: false
-        ))
-        if let pageContainer { preload.fitView(in: pageContainer.bounds) }
-        preload.loadURL(url)
-        topHitPreload = (url, tab.id, preload)
+        if let pageContainer { preload.frame = pageContainer.bounds }
+        preload.load(url)
+        topHitPreload = (url, preload)
     }
 
     /// Wakes a sleeping tab the pointer rests on, so the page is on its way when the click lands (Chrome loads a bookmark

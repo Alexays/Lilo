@@ -1,6 +1,5 @@
 import AppKit
 import Network
-import WebKit
 import XCTest
 @testable import Lilo
 
@@ -37,7 +36,7 @@ final class TopHitPreloadBenchmarkTests: XCTestCase {
         func send(_ action: String, _ payload: [String: Any], to handler: any BridgeHandler) async throws {
             _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": action, "payload": payload])))
         }
-        /// Enter to the page's first frame with its main content, and to its largest contentful paint when WebKit reports one.
+        /// Enter to the page's first frame with its main content, and to its largest contentful paint when the engine reports one.
         func run(leadMs: Int?) async throws -> (paint: Double, lcp: Double?) {
             let tab = try XCTUnwrap(window.createTabStateFirst(url: nil))
             defer { window.closeTabStateFirst(id: tab.id, undoable: false) }
@@ -48,16 +47,16 @@ final class TopHitPreloadBenchmarkTests: XCTestCase {
             let enter = Date().timeIntervalSince1970 * 1000
             try await send("navigate", ["url": url], to: tabs)
             if leadMs != nil { try await send("preloadTopHit", ["url": ""], to: preload) }
-            let webView = try XCTUnwrap(window.tabManager.engineTab(for: tab.id)).wkWebView
+            let page = try AgentStitch.session(try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id)))
             var marks: [String: Double]?
             let painted = await pollUntil(timeout: 20) {
-                marks = (try? await webView.evaluateJavaScript("window.__marks")) as? [String: Double]
+                marks = (try? await page.evaluate("window.__marks")) as? [String: Double]
                 return marks?["paint"] != nil
             }
             XCTAssertTrue(painted)
             // LCP settles after the paint that produced it.
             try await Task.sleep(for: .milliseconds(300))
-            marks = (try? await webView.evaluateJavaScript("window.__marks")) as? [String: Double]
+            marks = (try? await page.evaluate("window.__marks")) as? [String: Double]
             return (try XCTUnwrap(marks?["paint"]) - enter, marks?["lcp"].map { $0 - enter })
         }
 

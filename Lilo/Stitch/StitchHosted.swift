@@ -706,14 +706,17 @@ private let logger = Logger(liloCategory: "stitch")
         let isRetry: Bool
     }
 
-    /// Hands the challenge to the tab of its origin, else to a loading tab; one no tab takes is answered without
-    /// credentials, its 401 the response.
+    /// Hands the challenge to a page of its origin, a shown one first, else (a subresource's) to a loading page; one no page
+    /// that can ask takes is refused, its 401 the response. The engine does not name the page that asked, so every page
+    /// that cannot ask (a preload) remembers the challenge as its own.
     private func challenge(_ event: StitchEvent) {
         let (url, realm) = unsafe (URL(string: String(event.url)), String(event.text))
         let request = unsafe StitchReplyRef(event.reply)
         let origin = { (url: URL?) in url.map { "\($0.scheme ?? "")://\($0.host() ?? ""):\($0.port ?? 0)" } }
-        let tabs = pages.values.compactMap { $0.page?.tab }
-        guard let url, let tab = tabs.first(where: { origin($0.url) == origin(url) }) ?? tabs.first(where: \.isLoading),
+        let tabs = pages.values.compactMap { $0.page?.tab }.sorted { $0.isShown && !$1.isShown }
+        let ofOrigin = tabs.filter { origin($0.url) == origin(url) }
+        for tab in tabs where tab.onCredentials == nil { tab.missedAsk = true }
+        guard let url, let tab = ofOrigin.isEmpty ? tabs.first(where: { $0.isLoading && $0.onCredentials != nil }) : ofOrigin.first(where: { $0.onCredentials != nil }),
               let ask = tab.onCredentials else { return request.answer(.deny) }
         let key = "\(origin(url) ?? "") \(realm)"
         let isRetry = !answeredRealms.insert(key).inserted

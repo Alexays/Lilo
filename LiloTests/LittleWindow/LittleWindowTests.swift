@@ -1,5 +1,5 @@
 import AppKit
-import WebKit
+import Stitch
 import XCTest
 @testable import Lilo
 
@@ -7,6 +7,7 @@ import XCTest
 @MainActor
 final class LittleWindowTests: XCTestCase {
     private var browserContext: TemporaryBrowserContext!
+    private var server: TinyHTTPServer!
     private var controller: MainWindowController!
     private var home: Space!
     private var work: Space!
@@ -16,6 +17,11 @@ final class LittleWindowTests: XCTestCase {
         try await super.setUp()
         UserDefaults.standard.removeObject(forKey: "NSWindow Frame \(LittleWindowController.frameName)")
         browserContext = try await TemporaryBrowserContext()
+        server = try await TinyHTTPServer { request in
+            // A click anywhere opens a new window.
+            let html = request.hasPrefix("GET /opens ") ? "<title>Opens</title><script>onclick = () => open('/next')</script>" : "<title>Page</title>"
+            return ("200 OK", ["Content-Type: text/html"], Data(html.utf8))
+        }
         let context = browserContext.context
         let profileId = try context.profileManager!.createProfile(name: "P").id
         home = try context.spaceManager!.createSpace(name: "Home", profileId: profileId)
@@ -30,12 +36,16 @@ final class LittleWindowTests: XCTestCase {
         controller.littleWindows.values.forEach { $0.window.close() }
         browserContext.tearDown()
         browserContext = nil
+        server = nil
         super.tearDown()
     }
 
+    private func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(server.port)\(path)")! }
+
     private func load(_ little: LittleWindowController, _ url: URL) async throws {
-        little.engine.wkWebView.loadHTMLString("<p>page</p>", baseURL: url)
-        await pollUntil { !little.engine.wkWebView.isLoading && little.engine.currentURL != nil }
+        little.page.load(url)
+        let loaded = await pollUntil { !little.page.isLoading && little.page.url == url }
+        XCTAssertTrue(loaded)
     }
 
     private func openPage(_ address: String = "https://example.com/page") throws -> LittleWindowController {
@@ -57,18 +67,20 @@ final class LittleWindowTests: XCTestCase {
     }
 
     func testNewLittleWindowOpensTheStartCardOutsideTheTabList() throws {
+        XCTAssertTrue(StitchSessionRef.isAvailable, "the build ships the hosted library and its helper")
         let tabs = controller.tabManager.openTabs.count
 
         let little = try XCTUnwrap(controller.openLittleWindow(url: nil))
 
-        XCTAssertTrue(controller.littleWindows[little.engine.id] === little)
+        XCTAssertTrue(controller.littleWindows[little.page.id] === little)
+        XCTAssertNil(controller.tabManager.stitchTabs.view(for: little.page.id), "the page is no tab's")
         XCTAssertEqual(controller.tabManager.openTabs.count, tabs)
         XCTAssertEqual(little.spaceId, home.id)
-        XCTAssertNil(little.engine.currentURL)
+        XCTAssertNil(little.page.url)
         XCTAssertEqual(little.mode, .start)
         XCTAssertEqual(little.window.frame.size, LittleWindowController.startSize)
         XCTAssertIdentical(little.window.firstResponder, little.chromeView, "the command bar's chrome has the keyboard")
-        XCTAssertNotIdentical(little.window.firstResponder, little.engine.wkWebView)
+        XCTAssertNotIdentical(little.window.firstResponder, little.page)
         for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             XCTAssertEqual(little.window.standardWindowButton(type)?.isHidden, true, "the card has no traffic lights")
         }
@@ -94,7 +106,7 @@ final class LittleWindowTests: XCTestCase {
         for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             XCTAssertEqual(little.window.standardWindowButton(type)?.isHidden, false)
         }
-        XCTAssertIdentical(little.window.firstResponder, little.engine.wkWebView)
+        XCTAssertIdentical(little.window.firstResponder, little.page)
         XCTAssertEqual(little.window.level, .normal)
         XCTAssertTrue(little.window.isVisible)
     }
@@ -146,7 +158,7 @@ final class LittleWindowTests: XCTestCase {
     func testEscapeClosesAPageWindowWhileThePageHasTheKeyboard() throws {
         let little = try openPage()
         little.chromeDidLoad()
-        XCTAssertIdentical(little.window.firstResponder, little.engine.wkWebView)
+        XCTAssertIdentical(little.window.firstResponder, little.page)
 
         little.window.sendEvent(try escape(in: little.window))
 
@@ -183,7 +195,7 @@ final class LittleWindowTests: XCTestCase {
 
         XCTAssertFalse(card.window.isVisible)
         XCTAssertTrue(page.window.isVisible)
-        XCTAssertTrue(card.engine.currentURL == nil && controller.profileContext?.history.closedEntries().isEmpty == true, "an empty card leaves nothing behind")
+        XCTAssertTrue(card.page.url == nil && controller.profileContext?.history.closedEntries().isEmpty == true, "an empty card leaves nothing behind")
     }
 
     func testTheBarsBridgeNavigatesAndFilesThePage() async throws {
@@ -220,12 +232,13 @@ final class LittleWindowTests: XCTestCase {
 
     func testOpenInSpaceMovesTheLivePageIntoThatSpace() throws {
         let little = try XCTUnwrap(controller.openLittleWindow(url: nil))
-        let engine = little.engine
+        let page = little.page
 
         little.openInSpace(work.id)
 
         XCTAssertEqual(controller.tabManager.currentSpaceId, work.id)
-        XCTAssertEqual(controller.tabManager.activeOpenTabId, engine.id, "the live engine became the active tab")
+        XCTAssertEqual(controller.tabManager.activeOpenTabId, page.id, "the live page became the active tab")
+        XCTAssertTrue(controller.tabManager.stitchTabs.view(for: page.id) === page)
         XCTAssertTrue(controller.littleWindows.isEmpty)
         XCTAssertFalse(little.window.isVisible)
         XCTAssertEqual(controller.profileContext?.history.closedEntries().isEmpty, true, "a moved page is not a closed one")
@@ -233,31 +246,38 @@ final class LittleWindowTests: XCTestCase {
 
     func testOpenInASpaceOfAnotherProfileReloadsThePageThere() async throws {
         let little = try XCTUnwrap(controller.openLittleWindow(url: nil))
-        let url = try XCTUnwrap(URL(string: "https://example.com/doc"))
+        let url = url("/doc")
         try await load(little, url)
 
         little.openInSpace(otherProfileSpace.id)
 
         XCTAssertEqual(controller.tabManager.currentSpaceId, otherProfileSpace.id)
         let active = try XCTUnwrap(controller.tabManager.activeTab)
-        XCTAssertNotEqual(active.id, little.engine.id, "another profile's store never takes this engine")
+        XCTAssertNotEqual(active.id, little.page.id, "another profile's session never takes this page")
         XCTAssertEqual(active.url, url)
         XCTAssertTrue(controller.littleWindows.isEmpty)
     }
 
     func testAPageOpeningANewTabGetsAnotherLittleWindowOnItsOwnSpace() async throws {
         let little = try XCTUnwrap(controller.openLittleWindow(url: nil))
-        try await load(little, try XCTUnwrap(URL(string: "https://example.com/")))
+        try await load(little, url("/opens"))
         controller.switchToSpace(work.id)
         let tabs = controller.tabManager.openTabs.count
 
-        let hasOpener = try await little.engine.wkWebView.evaluateJavaScript("const w = window.open('about:blank'); w.opener === window")
+        let page = try XCTUnwrap(little.page.page)
+        for kind in [STITCH_INPUT_KIND_POINTER_DOWN, STITCH_INPUT_KIND_POINTER_UP] {
+            var input = unsafe StitchInput()
+            unsafe (input.kind, input.time_ns, input.x, input.y) = (kind, StitchPageRef.now, 50, 50)
+            unsafe (input.click_count, input.buttons) = (1, kind == STITCH_INPUT_KIND_POINTER_DOWN ? 1 : 0)
+            try unsafe page.input(input)
+        }
 
-        XCTAssertEqual(hasOpener as? Bool, true)
+        let shown = await pollUntil { self.controller.littleWindows.values.contains { $0 !== little && $0.page.url == self.url("/next") } }
+        XCTAssertTrue(shown)
         XCTAssertEqual(controller.tabManager.openTabs.count, tabs, "no tab in the window behind")
         let opened = try XCTUnwrap(controller.littleWindows.values.first { $0 !== little })
         XCTAssertEqual(opened.spaceId, home.id)
-        XCTAssertTrue(opened.dataStore === little.dataStore)
+        XCTAssertTrue(opened.page.session === little.page.session)
     }
 
     func testClosingTheBrowserWindowHandsItsLittleWindowsToAnother() throws {
@@ -268,9 +288,8 @@ final class LittleWindowTests: XCTestCase {
         controller.window?.close()
 
         XCTAssertTrue(little.window.isVisible)
-        XCTAssertTrue(other.littleWindows[little.engine.id] === little)
+        XCTAssertTrue(other.littleWindows[little.page.id] === little)
         XCTAssertTrue(little.owner === other)
-        XCTAssertTrue(little.engine.delegate === other, "the other window serves its page now")
     }
 
     func testTheLastBrowserWindowHidesWhileALittleWindowIsOpen() throws {
@@ -285,12 +304,13 @@ final class LittleWindowTests: XCTestCase {
 
     func testClosingTheWindowSendsItsPageToRecentlyClosed() async throws {
         let little = try XCTUnwrap(controller.openLittleWindow(url: nil))
-        let url = try XCTUnwrap(URL(string: "https://example.com/read"))
+        let url = url("/read")
         try await load(little, url)
 
         little.closeCurrentTab(nil)
 
-        XCTAssertTrue(controller.littleWindows.isEmpty)
+        let closed = await pollUntil { self.controller.littleWindows.isEmpty }
+        XCTAssertTrue(closed, "the window closes once the page's beforeunload handlers let it")
         let entry = try XCTUnwrap(controller.profileContext?.history.closedEntries().first)
         XCTAssertEqual(entry.page?.url, url)
         XCTAssertEqual(entry.spaceId, home.id)
@@ -298,8 +318,8 @@ final class LittleWindowTests: XCTestCase {
 
     func testTheTitleBarWearsTheColorOfItsSpace() throws {
         let red = try browserContext.context.spaceManager!.createSpace(name: "Red", color: "#ff0000", profileId: home.profileId)
-        let engine = WKWebViewTab(webView: WKWebView(frame: .zero))
-        let other = LittleWindowController(engine: engine, spaceId: red.id, dataStore: browserContext.context.engineFactory.defaultDataStore(), owner: controller)
+        let page = try XCTUnwrap(controller.tabManager.stitchTabs.makeView(dataStore: browserContext.context.engineFactory.defaultDataStore()))
+        let other = LittleWindowController(page: page, spaceId: red.id, owner: controller)
         defer { other.window.close() }
         let expected = MainWindowController.resolvedSidebarBackgroundCSSColor(accentColor: "#ff0000")
         XCTAssertEqual(other.window.backgroundColor.cssHexString, expected, "a Space the window does not show")
@@ -310,10 +330,5 @@ final class LittleWindowTests: XCTestCase {
 
         XCTAssertEqual(shown.window.backgroundColor.cssHexString, "#841b23", "the shown Space's new color")
         XCTAssertEqual(other.window.backgroundColor.cssHexString, expected)
-        let reference = WKWebView(frame: .zero)
-        reference.underPageBackgroundColor = NSColor(cssHex: "#841b23")?.contentSurfaceColor
-        XCTAssertEqual(shown.engine.wkWebView.underPageBackgroundColor, reference.underPageBackgroundColor, "under its page too")
-        reference.underPageBackgroundColor = other.window.backgroundColor.contentSurfaceColor
-        XCTAssertEqual(other.engine.wkWebView.underPageBackgroundColor, reference.underPageBackgroundColor)
     }
 }

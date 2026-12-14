@@ -66,8 +66,7 @@ final class ExternalLinkRoutingTests: XCTestCase {
         let little = try XCTUnwrap(controller.openLittleWindow(url: nil))
 
         XCTAssertEqual(little.spaceId, home.id)
-        XCTAssertTrue(little.dataStore === browserContext.context.profileManager!.dataStore(for: home.profileId))
-        XCTAssertTrue(little.engine.wkWebView.configuration.websiteDataStore.isPersistent)
+        XCTAssertEqual(little.page.session.identifier, browserContext.context.profileManager!.dataStore(for: home.profileId).identifier)
     }
 
     func testAHostRuleSendsTheHostAndItsSubdomainsToItsSpace() throws {
@@ -96,7 +95,7 @@ final class ExternalLinkRoutingTests: XCTestCase {
         let url = try open("https://github.com/org/repo/pull/1")
 
         XCTAssertEqual(controller.littleWindows.count, 1)
-        XCTAssertEqual(controller.littleWindows.values.first?.engine.currentURL, url)
+        XCTAssertEqual(controller.littleWindows.values.first?.page.url, url)
         XCTAssertEqual(controller.tabManager.currentSpaceId, home.id)
     }
 

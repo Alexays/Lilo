@@ -48,7 +48,7 @@ final class ExtensionControllerDelegate: NSObject, WKWebExtensionControllerDeleg
         let panels = sidePanelWebViews.compactMap(\.url).filter { $0.host?.lowercased() == host }
             .map { (contextType: "SIDE_PANEL", url: $0) }
         let windows = windowPopups.compactMap { popup -> (contextType: String, url: URL)? in
-            guard let url = popup.webView.url, url.host?.lowercased() == host else { return nil }
+            guard let url = popup.engineTab?.wkWebView.url, url.host?.lowercased() == host else { return nil }
             return ("TAB", url)
         }
         return popups + panels + windows
@@ -170,44 +170,63 @@ final class ExtensionControllerDelegate: NSObject, WKWebExtensionControllerDeleg
     ) -> WindowExtensionAdapter? {
         guard let profileId = registry?.profileId else { return nil }
 
-        // The extension's configuration loads nothing but its own pages: a web page needs a tab's, in the profile's
-        // store or, private, in a store of its own that goes with the panel.
-        let isWebPage = url?.scheme?.lowercased() != "chrome-extension"
-        let factory = windowController?.context.engineFactory
-        let privateStore = isPrivate && isWebPage ? factory?.createDataStore(persistent: false, identifier: nil) : nil
-        let engineTab = if isWebPage, let windowController {
-            windowController.context.engineFactory.createTab(configuration: .init(
-                dataStore: privateStore ?? windowController.context.profileManager?.dataStore(for: profileId),
-                tabId: nil, nativeConfiguration: nil, profileId: profileId
-            ))
-        } else {
-            WKWebViewTab(webView: PageWebView(frame: .zero, configuration: context.pageWebViewConfiguration ?? WKWebViewConfiguration()))
-        }
-        let webView = engineTab.wkWebView
-
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        panel.contentView = webView
         panel.isReleasedWhenClosed = false
+        // The extension's configuration loads nothing but its own pages: a web page is a Stitch page, in the profile's
+        // session or, private, in a session of its own that goes with the panel.
+        var page: StitchTabView?
+        var engineTab: WKWebViewTab?
+        let scheme = url?.scheme?.lowercased()
+        if scheme != "chrome-extension" {
+            guard url == nil || scheme == "http" || scheme == "https", let windowController, let store = isPrivate
+                ? windowController.context.engineFactory.createDataStore(persistent: false, identifier: nil)
+                : windowController.context.profileManager?.dataStore(for: profileId),
+                let made = windowController.tabManager.stitchTabs.makeView(dataStore: store, extensions: isPrivate ? nil : registry, url: url)
+            else { return nil }
+            windowController.bindStitchView(made)
+            // A panel belongs to no space: nothing it asks for, saves or opens may land in one. The user's own paste works.
+            made.onDownload = { _, download in download.request.answer(.deny) }
+            made.onPermissionRequests = { _, requests in requests.forEach { $0.request.answer(.deny) } }
+            made.onClipboardRead = { page, request, _, plain, script in
+                if script { request.answer(.deny) } else { request.answerClipboard(items: page.pasteboard.stitchClipboardItems(plain: plain)) }
+            }
+            made.onDisplayMedia = { page, request, _, _ in page.answerDisplayMedia(request, nil) }
+            made.onOpen = { _, _, _, _, _ in }
+            (made.onCredentials, made.onIcons, made.onPrint) = (nil, nil, nil)
+            made.onChange = { [weak panel] page in panel?.title = page.title }
+            made.onMayClose = { [weak panel] _ in panel?.close() }
+            panel.contentView = made
+            page = made
+        } else {
+            let made = WKWebViewTab(webView: PageWebView(frame: .zero, configuration: context.pageWebViewConfiguration ?? WKWebViewConfiguration()))
+            panel.contentView = made.wkWebView
+            engineTab = made
+        }
 
         let windowAdapter = WindowExtensionAdapter(nsWindow: panel, type: type, isPrivate: isPrivate)
         windowAdapter.tabManager = tabManager
-        let tabAdapter = TabExtensionAdapter(engineTab: engineTab, extensionWindow: windowAdapter, profileId: profileId)
+        let tabAdapter = TabExtensionAdapter(tabId: page?.id ?? engineTab?.id ?? UUID(), engineTab: engineTab, extensionWindow: windowAdapter, profileId: profileId)
         tabAdapter.tabManager = tabManager
+        tabAdapter.page = page
         windowAdapter.add(tab: tabAdapter)
         windowAdapter.activeAdapter = tabAdapter
 
-        let popup = ExtensionPopupWindow(panel: panel, webView: webView, engineTab: engineTab,
-                                         windowAdapter: windowAdapter, tabAdapter: tabAdapter)
+        let popup = ExtensionPopupWindow(panel: panel, page: page, engineTab: engineTab, windowAdapter: windowAdapter, tabAdapter: tabAdapter)
+        // The window that serves its web page's requests takes the panel with it when it closes.
+        if page != nil, let owner = windowController?.window {
+            popup.ownerObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: owner, queue: .main) { [weak panel] _ in
+                MainActor.assumeIsolated { panel?.close() }
+            }
+        }
         popup.onClose = { [weak self, weak controller, weak popup] in
             guard let self, let popup else { return }
             self.windowPopups.removeAll { $0 === popup }
-            if let privateStore { factory?.releaseContentController(for: privateStore) }
             controller?.didCloseWindow(windowAdapter)
         }
         windowPopups.append(popup)
 
-        if let url { engineTab.loadURL(url) }
+        if let url, let page { page.load(url) } else if let url { engineTab?.loadURL(url) }
         panel.center()
         panel.makeKeyAndOrderFront(nil)
         controller.didOpenWindow(windowAdapter)
@@ -589,17 +608,17 @@ final class ExtensionControllerDelegate: NSObject, WKWebExtensionControllerDeleg
 @MainActor
 private final class ExtensionPopupWindow: NSObject, NSWindowDelegate {
     private let panel: NSPanel
-    fileprivate let webView: WKWebView
-    private let engineTab: WKWebViewTab
+    private let page: StitchTabView?
+    fileprivate let engineTab: WKWebViewTab?
     let windowAdapter: WindowExtensionAdapter
     private let tabAdapter: TabExtensionAdapter
     var onClose: (() -> Void)?
+    var ownerObserver: NSObjectProtocol?
     private var didClose = false
 
-    init(panel: NSPanel, webView: WKWebView, engineTab: WKWebViewTab,
-         windowAdapter: WindowExtensionAdapter, tabAdapter: TabExtensionAdapter) {
+    init(panel: NSPanel, page: StitchTabView?, engineTab: WKWebViewTab?, windowAdapter: WindowExtensionAdapter, tabAdapter: TabExtensionAdapter) {
         self.panel = panel
-        self.webView = webView
+        self.page = page
         self.engineTab = engineTab
         self.windowAdapter = windowAdapter
         self.tabAdapter = tabAdapter
@@ -610,7 +629,9 @@ private final class ExtensionPopupWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard !didClose else { return }
         didClose = true
-        engineTab.teardown()
+        ownerObserver.map(NotificationCenter.default.removeObserver)
+        page?.close()
+        engineTab?.teardown()
         onClose?()
     }
 }

@@ -1,223 +1,72 @@
 import AppKit
-import WebKit
 
-/// A page popup (`window.open` asking for a popup): a small window of its own, or a peek over the
-/// opener's content in single-window mode. Its engine stays out of the tab list until the user opens
-/// it as a tab, which keeps the live page and its `window.opener`.
+/// A peek: a page over its opener's content, out of the tab list until the user opens it as a tab, which keeps the
+/// live page and its history.
 @MainActor
-final class PagePopupController: NSObject, NSWindowDelegate {
-    let engine: WKWebViewTab
+final class PagePopupController: NSObject {
+    let page: StitchTabView
     let openerTabId: UUID
-    /// The peek shown over the opener's content; nil when the popup has its own window.
-    let peekView: PagePeekView?
-    private(set) var window: NSWindow?
-    /// A link the user peeked, not a page's own popup: a window shows one at a time.
-    var isLinkPeek = false
-    /// The site of the pinned or bookmarked tab whose link to another site this peek took.
-    var openerSite: String?
-    /// The popup as extensions see it: a popup window holding one tab. Retired by the owner on close.
-    var extensionWindow: WindowExtensionAdapter?
-    private let header: PopupHeaderView
-    private var observations: [NSKeyValueObservation] = []
-    /// Set once the engine leaves for a tab or is torn down, so it is never torn down twice.
+    let peekView: PagePeekView
+    private let header = PopupHeaderView(inWindow: false)
+    /// Set once the page leaves for a tab or is closed, so it is never closed twice.
     private var isDetached = false
 
-    /// The opener can take the popup as a split pane; the split button shows only then.
+    /// The opener can take the peek as a split pane; the split button shows only then.
     var canOpenInSplit: Bool {
         get { header.showsSplitButton }
         set { header.showsSplitButton = newValue }
     }
 
-    /// The owner makes the engine a tab: a split pane beside the opener when the flag is set.
+    /// The owner makes the page a tab: a split pane beside the opener when the flag is set.
     var onOpenAsTab: ((PagePopupController, Bool) -> Void)?
     var onClose: ((PagePopupController) -> Void)?
 
-    /// `topLeft` is the page's requested screen position (CSS pixels from the primary screen's top
-    /// left); without one the window is centered on `parent`.
-    init(engine: WKWebViewTab, openerTabId: UUID, contentSize: NSSize, topLeft: NSPoint?, inPeek: Bool, parent: NSWindow?) {
-        self.engine = engine
+    init(page: StitchTabView, openerTabId: UUID) {
+        self.page = page
         self.openerTabId = openerTabId
-        header = PopupHeaderView(inWindow: !inPeek)
-        peekView = inPeek ? PagePeekView(header: header, content: engine.view, preferredSize: contentSize) : nil
+        // As large as the content allows: the peek clamps it to the window.
+        peekView = PagePeekView(header: header, content: page, preferredSize: NSSize(width: 1600, height: 1200))
         super.init()
         header.onOpenAsTab = { [weak self] in self?.openAsTab() }
         header.onOpenInSplit = { [weak self] in self?.openAsTab(inSplit: true) }
         header.onClose = { [weak self] in self?.requestClose() }
-        peekView?.onDismiss = { [weak self] in self?.requestClose() }
-        if peekView == nil { showWindow(contentSize: contentSize, topLeft: topLeft, parent: parent) }
-        observations = [
-            engine.wkWebView.observe(\.estimatedProgress) { [weak self] _, _ in MainActor.assumeIsolated { self?.refreshProgress() } },
-            engine.wkWebView.observe(\.isLoading) { [weak self] _, _ in MainActor.assumeIsolated { self?.refreshProgress() } }
-        ]
-        refreshHost()
-        refreshProgress()
+        peekView.onDismiss = { [weak self] in self?.requestClose() }
+        refresh()
     }
 
-    private func showWindow(contentSize: NSSize, topLeft: NSPoint?, parent: NSWindow?) {
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: contentSize),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.tabbingMode = .disallowed
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        // An empty compact toolbar gives the title bar the header's height and centers the traffic lights.
-        window.toolbar = NSToolbar()
-        window.toolbarStyle = .unifiedCompact
-        window.backgroundColor = parent?.backgroundColor ?? .windowBackgroundColor
-        window.contentMinSize = NSSize(width: 240, height: 160)
-        window.delegate = self
-
-        // The header lives in the title bar view: content under a transparent title bar never gets its clicks.
-        if let titlebar = unsafe window.standardWindowButton(.closeButton)?.superview {
-            header.frame = titlebar.bounds
-            header.autoresizingMask = [.width, .height]
-            titlebar.addSubview(header, positioned: .above, relativeTo: nil)
-        }
-        if let contentView = window.contentView {
-            engine.view.frame = contentView.bounds
-            engine.view.autoresizingMask = [.width, .height]
-            contentView.addSubview(engine.view)
-        }
-
-        let screen = topLeft.flatMap { point in NSScreen.screens.first { $0.frame.contains(Self.appKitPoint(point)) } }
-            ?? parent?.screen ?? NSScreen.main
-        var frame = window.frame
-        if let topLeft {
-            let point = Self.appKitPoint(topLeft)
-            frame.origin = NSPoint(x: point.x, y: point.y - frame.height)
-        } else if let parent {
-            frame.origin = NSPoint(x: parent.frame.midX - frame.width / 2, y: parent.frame.midY - frame.height / 2)
-        }
-        window.setFrame(Self.fitted(frame, on: screen), display: false)
-        if parent == nil { window.center() }
-        self.window = window
-        // A child window stays above the browser window and follows it, in full screen too.
-        parent?.addChildWindow(window, ordered: .above)
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(engine.wkWebView)
-    }
-
-    /// `window.resizeTo` and `moveTo` of the popup window; a peek keeps its size.
-    func setWindowFrame(_ frame: NSRect) {
-        guard let window else { return }
-        // `setFrame(_:display:)` does not enforce `contentMinSize`, so the page could shrink the header out of reach.
-        let minimum = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).size
-        var frame = frame
-        frame.size.width = max(frame.width, minimum.width)
-        frame.size.height = max(frame.height, minimum.height)
-        window.setFrame(Self.fitted(frame, on: window.screen ?? NSScreen.main), display: true)
-    }
-
-    /// `frame` shrunk and moved to fit the screen's visible frame, so the title bar stays reachable.
-    private static func fitted(_ frame: NSRect, on screen: NSScreen?) -> NSRect {
-        guard let visible = screen?.visibleFrame else { return frame }
-        var frame = frame
-        frame.size.width = min(frame.width, visible.width)
-        frame.size.height = min(frame.height, visible.height)
-        frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
-        frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
-        return frame
-    }
-
-    /// Web screen coordinates start at the primary screen's top left; AppKit's at its bottom left.
-    private static func appKitPoint(_ point: NSPoint) -> NSPoint {
-        NSPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)
-    }
-
-    /// The engine's delegate calls it when the page's address or security changes: a navigation the page
-    /// starts shows its address once it commits, when the web view's own URL no longer changes.
-    func refreshHost() {
-        let url = engine.currentURL
-        let host = url?.host ?? ""
-        let insecure = url?.scheme == "http" || engine.isNotSecure
-        window?.title = unsafe insecure ? String(format: "Not Secure - %@".localized, host) : host
-        header.setHost(host, insecure: insecure)
-    }
-
-    private func refreshProgress() {
-        let webView = engine.wkWebView
+    /// Shows the page's host, security and load as they change.
+    func refresh() {
+        let host = page.url?.host ?? ""
+        header.setHost(host, insecure: page.url?.scheme == "http" || page.page?.certificate.error ?? 0 != 0)
         // A load starts near zero: show a sliver at once so the line reads as started.
-        header.progress = webView.isLoading ? max(0.08, webView.estimatedProgress) : nil
+        header.progress = page.isLoading ? max(0.08, page.progress) : nil
     }
 
-    /// Asks for a capture permission in a sheet on the popup window. False when the popup has no
-    /// window (a peek): its opener's tab prompts instead.
-    func askPermission(_ type: String, completion: @escaping (Bool) -> Void) -> Bool {
-        guard let window else { return false }
-        Self.askPermission(type, for: engine, in: window, completion: completion)
-        return true
-    }
-
-    /// Asks for a capture permission for `engine`'s page in a sheet on `window`.
-    static func askPermission(_ type: String, for engine: WKWebViewTab, in window: NSWindow, completion: @escaping (Bool) -> Void) {
-        let host = engine.currentURL?.host ?? ""
-        let messages = [
-            "camera": "%@ wants to use your camera".localized,
-            "microphone": "%@ wants to use your microphone".localized,
-            "camera and microphone": "%@ wants to use your camera and microphone".localized
-        ]
-        let alert = NSAlert()
-        alert.messageText = unsafe String(format: messages[type] ?? "%@ wants to use your camera or microphone".localized, host)
-        alert.addButton(withTitle: "Allow".localized)
-        alert.addButton(withTitle: "Don't Allow".localized)
-        alert.beginSheetModal(for: window) { response in completion(response == .alertFirstButtonReturn) }
-    }
-
-    /// Closes on the user's request, once the page's beforeunload handler lets it: when it objects,
-    /// WebKit asks the user and comes back through `webViewDidClose`.
+    /// Closes on the user's request, once the page's beforeunload handlers let it: `onMayClose` comes back then.
     func requestClose() {
-        guard engine.pageRequestedClose || engine.tryClose() else { return }
-        close()
+        if !page.askToLeave() { close() }
     }
 
-    func close() {
-        if let window { window.close() } else { finish() }
-    }
-
-    /// Hands the engine over: the owner makes it a tab, which re-parents its view.
-    func openAsTab(inSplit: Bool = false) {
-        isDetached = true
-        engine.view.removeFromSuperview()
-        onOpenAsTab?(self, inSplit)
-        close()
-    }
-
-    /// File > Open as Tab in the popup window.
-    @objc func openPageAsTab(_ sender: Any?) { openAsTab() }
-
-    /// Cmd+W in the popup window closes the popup, not the tab behind it.
-    @objc func closeCurrentTab(_ sender: Any?) { requestClose() }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        isDetached || engine.pageRequestedClose || engine.tryClose()
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let window { window.parent?.removeChildWindow(window) }
-        window = nil
-        finish()
-    }
-
-    private func finish() {
-        observations = []
+    /// Not `animated` when the window takes the peek away (a Space switch, the window closing): its page must not outlive
+    /// the Space it belongs to, nor fade over the next one.
+    func close(animated: Bool = true) {
         onClose?(self)
         onClose = nil
-        guard !isDetached else {
-            peekView?.removeFromSuperview()
-            return
-        }
+        guard !isDetached else { return peekView.removeFromSuperview() }
         isDetached = true
-        let engine = engine
-        guard let peekView, unsafe peekView.superview != nil else {
-            // Deferred so the caller's stack unwinds before releasing the WKWebView.
-            DispatchQueue.main.async { engine.teardown() }
-            return
+        guard animated, unsafe peekView.superview != nil else {
+            peekView.removeFromSuperview()
+            return page.close()
         }
-        peekView.dismiss { engine.teardown() }
+        peekView.dismiss { [page] in page.close() }
+    }
+
+    /// Hands the page over: the owner makes it a tab, which re-parents its view.
+    func openAsTab(inSplit: Bool = false) {
+        isDetached = true
+        page.removeFromSuperview()
+        onOpenAsTab?(self, inSplit)
+        close()
     }
 }
 

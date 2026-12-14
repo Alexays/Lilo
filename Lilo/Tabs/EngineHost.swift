@@ -71,12 +71,6 @@ final class EngineHost {
         return engine
     }
 
-    /// Registers an engine built outside the host (a page popup becoming a tab).
-    func adopt(_ engine: WKWebViewTab) {
-        engines[engine.id] = engine
-        didMutate()
-    }
-
     func removeEngine(for id: UUID) -> WKWebViewTab? {
         let engine = engines.removeValue(forKey: id)
         removeRuntime(for: id)

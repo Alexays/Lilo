@@ -282,7 +282,7 @@ final class ExtensionPageTabTests: XCTestCase {
             const blank = await chrome.windows.create({ type: 'popup', focused: false });
             return JSON.stringify({ id, type, blank: [blank.type, blank.tabs.length] });
             """, arguments: ["url": pageURL], contentWorld: .page) as? String
-        let popups = NSApp.windows.filter { !before.contains(ObjectIdentifier($0)) && $0.contentView is WKWebView }
+        let popups = NSApp.windows.filter { !before.contains(ObjectIdentifier($0)) && $0.contentView is StitchTabView }
         defer { popups.forEach { $0.close() } }
         let reply = try XCTUnwrap(created.flatMap { try JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] })
         let id = try XCTUnwrap(reply["id"] as? Int)
@@ -290,8 +290,8 @@ final class ExtensionPageTabTests: XCTestCase {
         XCTAssertEqual(reply["type"] as? String, "popup")
         XCTAssertEqual(reply["blank"] as? [AnyHashable], ["popup", 1], "a popup without a url holds a blank tab")
         XCTAssertEqual(popups.count, 2)
-        let loaded = await pollUntil { popups.contains { ($0.contentView as? WKWebView)?.title == "Sign in" } }
-        XCTAssertTrue(loaded, "the popup window loads the page it was created with")
+        let loaded = await pollUntil { popups.contains { ($0.contentView as? StitchTabView)?.title == "Sign in" } }
+        XCTAssertTrue(loaded, "the popup window loads the page it was created with, on Stitch")
         let tabURL = try await page.callAsyncJavaScript(
             "return (await chrome.windows.get(id, { populate: true })).tabs.map((tab) => tab.url)",
             arguments: ["id": id], contentWorld: .page
@@ -367,14 +367,14 @@ final class ExtensionPageTabTests: XCTestCase {
         let other = makeTestWindow(browserContext.context, showing: try XCTUnwrap(window.tabManager.currentSpaceId))
         other.newPrivateSpace(nil)
         let before = Set(NSApp.windows.map(ObjectIdentifier.init))
-        defer { NSApp.windows.filter { !before.contains(ObjectIdentifier($0)) && $0.contentView is WKWebView }.forEach { $0.close() } }
+        defer { NSApp.windows.filter { !before.contains(ObjectIdentifier($0)) && $0.contentView is StitchTabView }.forEach { $0.close() } }
         let create = { (incognito: Bool) async throws -> (incognito: Bool?, privateStore: Bool?) in
             let reply = try await page.callAsyncJavaScript(
                 "return await chrome.windows.create({ type: 'popup', url, incognito }).then((w) => w.incognito, (e) => 'fails ' + e.message)",
                 arguments: ["url": "http://127.0.0.1:\(server.port)/", "incognito": incognito], contentWorld: .page
             )
-            let panel = registry.delegate.popupWindowAdapters.last?.activeTab?.engineTab
-            return (reply as? Bool, panel?.isPrivateBrowsing)
+            let panel = registry.delegate.popupWindowAdapters.last?.activeTab?.page
+            return (reply as? Bool, panel.map { $0.session.identifier.hasPrefix("ephemeral:") })
         }
 
         let normal = try await create(false)

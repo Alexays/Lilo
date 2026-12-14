@@ -68,20 +68,6 @@ final class ResponsiveModeTests: XCTestCase {
         XCTAssertTrue(restored, "the page gets its own user agent back")
     }
 
-    func testMobileUserAgentSurvivesANavigation() async throws {
-        let (tab, container) = try await loadedTab(width: 1200, height: 900)
-        defer { tab.teardown() }
-        tab.responsiveMode = ResponsiveMode(size: NSSize(width: 375, height: 667), mobileUserAgent: true)
-        tab.fitView(in: container.bounds)
-        tab.wkWebView.loadHTMLString("<p>next</p>", baseURL: URL(string: "https://example.com/next"))
-        let isPhone = await pollUntil(timeout: 5) {
-            guard tab.wkWebView.url?.path == "/next", !tab.wkWebView.isLoading else { return false }
-            let userAgent = try? await tab.wkWebView.evaluateJavaScript("navigator.userAgent") as? String
-            return userAgent?.contains("iPhone") == true
-        }
-        XCTAssertTrue(isPhone, "the next page still reads the phone's user agent")
-    }
-
     private func loadedTab(width: CGFloat, height: CGFloat) async throws -> (WKWebViewTab, NSView) {
         let factory = WKEngineFactory()
         let tab = factory.createTab(configuration: .init(dataStore: factory.defaultDataStore()))

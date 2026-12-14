@@ -1,6 +1,5 @@
 import AppKit
 import OSLog
-import WebKit
 
 /// A Little window: one page in a small window of its own, outside every Space's tab list. It opens on the
 /// command bar, and a navigation turns it into a window with a strip (address, copy link, "Open in <Space>")
@@ -18,11 +17,11 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     private static let pageInset: CGFloat = 8
     private static let morphDuration: TimeInterval = 0.22
 
-    let engine: WKWebViewTab
+    let page: StitchTabView
     /// "Open in" targets it, and the closed page reopens there.
     let spaceId: UUID
-    /// A Space whose tabs run in another store gets the page reloaded rather than this live engine.
-    let dataStore: WKEngineDataStore
+    /// The store its page lives in, which the windows it opens share.
+    var dataStore: WKEngineDataStore?
     let window: LittlePanel
     /// The browser window whose delegate methods serve the page.
     weak var owner: MainWindowController?
@@ -32,22 +31,20 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     /// Names this window's chrome to lilo-core, which sends it each favicon once per load.
     private let faviconWindow: Int
     private let pageContainer = NSView()
-    private var observations: [NSKeyValueObservation] = []
     private(set) var isChromeReady = false
-    /// Set once the engine leaves for a tab or is torn down, so it is never torn down twice.
+    /// Set once the page leaves for a tab or is closed, so it is never closed twice.
     private var isDetached = false
     private var hasBeenKey = false
+    private var mayClose = false
 
-    init(engine: WKWebViewTab, spaceId: UUID, dataStore: WKEngineDataStore, owner: MainWindowController) {
-        self.engine = engine
+    init(page: StitchTabView, spaceId: UUID, owner: MainWindowController) {
+        self.page = page
         self.spaceId = spaceId
-        self.dataStore = dataStore
         self.owner = owner
         faviconWindow = owner.context.newFaviconWindow()
         window = LittlePanel(contentRect: NSRect(origin: .zero, size: Self.startSize))
         super.init()
         window.backgroundColor = owner.frameColor(forSpace: spaceId)
-        engine.applyPageBackgroundColor(window.backgroundColor.contentSurfaceColor)
         window.delegate = self
         window.title = "Little Window".localized
         window.shouldCloseOnEscape = { [weak self] in self?.escapeClosesWindow() ?? false }
@@ -63,9 +60,9 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
             pageContainer.layer?.cornerRadius = 10
             pageContainer.layer?.masksToBounds = true
             pageContainer.isHidden = true
-            engine.view.frame = pageContainer.bounds
-            engine.view.autoresizingMask = [.width, .height]
-            pageContainer.addSubview(engine.view)
+            page.frame = pageContainer.bounds
+            page.autoresizingMask = [.width, .height]
+            pageContainer.addSubview(page)
             contentView.addSubview(pageContainer)
 
             // The chrome covers the window: where its page draws nothing, the pointer goes through to the page under it.
@@ -88,11 +85,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
             bridgeRouter?.read(json, in: core, window: faviconWindow)
         }
         bridgeRouter.handlersReady()
-        observations = [
-            engine.wkWebView.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.refreshTitle() } },
-            engine.wkWebView.observe(\.isLoading) { [weak self] _, _ in MainActor.assumeIsolated { self?.sendState() } }
-        ]
-        refreshTitle()
+        pageDidChange()
     }
 
     private func makeSearchHandler(owner: MainWindowController) -> SearchBridgeHandler {
@@ -100,7 +93,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         return SearchBridgeHandler(
             bridgeRouter: bridgeRouter,
             suggestionsEnabledProvider: { context.settingsStore?.searchSuggestions ?? true },
-            preconnect: { [weak self] url in self?.engine.preconnect(to: url) },
+            preconnect: { [weak self] url in try? self?.page.session.preconnect(url.absoluteString) },
             preloadTopHit: { _ in }
         )
     }
@@ -110,7 +103,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     /// Shows the window: on the command bar, or on `inPage` the page that is loading in it. From a shortcut the app is
     /// brought forward first, so the bar's field takes the keyboard.
     func show(inPage: Bool? = nil) {
-        let showsPage = inPage ?? (engine.currentURL != nil)
+        let showsPage = inPage ?? (page.url != nil)
         mode = showsPage ? .page : .start
         applyMode()
         if showsPage {
@@ -125,7 +118,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
             Logger(liloCategory: "chrome").fault("Little window chrome failed to load: \(String(describing: error), privacy: .public)")
         }
         window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(showsPage ? engine.wkWebView : chromeView)
+        window.makeFirstResponder(showsPage ? page : chromeView)
     }
 
     /// Centered on the screen under the pointer, in its upper part where a search box is looked for.
@@ -172,7 +165,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         let frame = pageFrame(from: window.frame)
         // The contents resize with the window; the page shows in the same turn, under the strip.
         window.setFrame(frame, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        window.makeFirstResponder(engine.wkWebView)
+        window.makeFirstResponder(page)
         sendState()
     }
 
@@ -192,8 +185,8 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         }
         bridgeRouter.send(event: "littleState", data: [
             "mode": mode == .page ? "page" : "start",
-            "url": engine.currentURL?.absoluteString ?? "",
-            "loading": engine.wkWebView.isLoading,
+            "url": page.url?.absoluteString ?? "",
+            "loading": page.isLoading,
             "space": ["id": space.id.uuidString, "name": space.name, "icon": space.icon, "color": space.color],
             "otherSpaces": others,
             "leadingInset": trafficLightsInset()
@@ -216,15 +209,10 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         window.performDrag(with: event)
     }
 
-    /// The engine's delegate calls it when the page's address changes: a navigation the page starts shows its
-    /// address once it commits, when the web view's own URL no longer changes.
-    func refreshAddress() {
+    /// The page's address, title or load changed.
+    func pageDidChange() {
+        window.title = page.title.isEmpty ? (page.url?.host ?? "Little Window".localized) : page.title
         sendState()
-    }
-
-    private func refreshTitle() {
-        let title = engine.currentTitle ?? ""
-        window.title = title.isEmpty ? (engine.currentURL?.host ?? "Little Window".localized) : title
     }
 
     // MARK: - Actions
@@ -232,12 +220,12 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     /// Loads a page from the command bar: web pages and local files only.
     func navigate(to url: URL) {
         guard let scheme = url.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) else { return }
-        engine.loadURL(url)
+        page.load(url)
         showPage()
     }
 
     func focusPage() {
-        if mode == .page { window.makeFirstResponder(engine.wkWebView) }
+        if mode == .page { window.makeFirstResponder(page) }
     }
 
     func openInSpace(_ targetSpaceId: UUID) {
@@ -252,18 +240,18 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     /// File > Open as Tab: the "Open in <Space>" button's Space.
     @objc func openPageAsTab(_ sender: Any?) { openInSpace(spaceId) }
 
-    /// Hands the engine over to a tab, which re-parents its view; the window then closes.
-    func detachEngine() -> WKWebViewTab {
+    /// Hands the page over to a tab, which re-parents its view; the window then closes.
+    func detachPage() -> StitchTabView {
         isDetached = true
-        engine.view.removeFromSuperview()
-        return engine
+        page.removeFromSuperview()
+        return page
     }
 
     /// Whether Escape closes the window instead of reaching what has the keyboard: the page does not keep it,
     /// the chrome (its command bar, its menu) takes its own first.
     private func escapeClosesWindow() -> Bool {
         guard isChromeReady, mode == .page, let responder = window.firstResponder as? NSView,
-              responder.isDescendant(of: engine.wkWebView) else { return !isChromeReady }
+              responder.isDescendant(of: page) else { return !isChromeReady }
         return (responder as? NSTextInputClient)?.hasMarkedText() != true
     }
 
@@ -273,7 +261,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     @objc func closeCurrentTab(_ sender: Any?) { window.performClose(sender) }
 
     @objc func copyCurrentURL(_ sender: Any?) {
-        guard let url = engine.currentURL?.absoluteString else { return }
+        guard let url = page.url?.absoluteString else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url, forType: .string)
     }
@@ -281,15 +269,22 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     /// Cmd+L: the command bar, over the page with its address selected.
     @objc func openLocation(_ sender: Any?) {
         window.makeFirstResponder(chromeView)
-        bridgeRouter.send(event: "toggleCommandBar", data: ["prefill": engine.currentURL?.absoluteString ?? "", "selectAll": true])
+        bridgeRouter.send(event: "toggleCommandBar", data: ["prefill": page.url?.absoluteString ?? "", "selectAll": true])
     }
 
-    @objc func reloadCurrentPage(_ sender: Any?) { engine.reload() }
+    @objc func reloadCurrentPage(_ sender: Any?) { page.reload() }
 
     // MARK: - NSWindowDelegate
 
+    /// The page's beforeunload handlers have their say first: `onMayClose` closes the window once they let it.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        isDetached || engine.pageRequestedClose || engine.tryClose()
+        isDetached || mayClose || !page.askToLeave()
+    }
+
+    /// The page let the window close.
+    func pageMayClose() {
+        mayClose = true
+        window.close()
     }
 
     func windowDidBecomeKey(_ notification: Notification) { hasBeenKey = true }
@@ -308,23 +303,20 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        observations = []
         // Whatever still holds this controller, the chrome page ends with the window.
         chromeView.close()
-        owner?.littleWindows[engine.id] = nil
+        owner?.littleWindows[page.id] = nil
         owner?.context.forgetFavicons(window: faviconWindow)
         guard !isDetached else { return }
         isDetached = true
-        if let context = owner?.context, !context.isTerminating, let url = engine.currentURL,
+        if let context = owner?.context, !context.isTerminating, let url = page.url,
            ["http", "https", "file"].contains(url.scheme?.lowercased()) {
-            let page: [String: Any] = ["id": UUID().uuidString, "url": url.absoluteString, "title": engine.currentTitle ?? ""]
+            let page: [String: Any] = ["id": UUID().uuidString, "url": url.absoluteString, "title": page.title]
             if (try? context.browserState.core(spaceId)?.tabs("closed.push", ["space": spaceId.uuidString, "tab": page]))?.closed == true {
                 context.recentlyClosedChanged(inSpace: spaceId)
             }
         }
-        // Deferred so the caller's stack unwinds before releasing the WKWebView.
-        let engine = engine
-        DispatchQueue.main.async { engine.teardown() }
+        page.close()
     }
 }
 

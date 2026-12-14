@@ -24,7 +24,7 @@ extension MainWindowController {
             }
         }
         view.onFind = { [weak self] view, query, matches, active in
-            guard let self, tabManager.activeStitchView === view else { return }
+            guard let self, focusedStitchView === view else { return }
             var data: [String: Any] = ["query": query, "matchFound": matches > 0, "matchCount": matches]
             if active > 0 { data["matchIndex"] = active }
             bridgeRouter.send(event: "findInPageResult", data: data)
@@ -43,8 +43,11 @@ extension MainWindowController {
             showStitchTabView(view, for: tab)
         }
         view.onPermissionRequests = { [weak self] view, requests in self?.askStitchPermissions(requests, of: view) }
+        // A screen share and a print show their tab: a page that is not a tab of this window (a peek, a Little window, an
+        // extension's) gets neither.
         view.onDisplayMedia = { [weak self] view, request, origin, options in
-            guard let self, let host = URL(string: origin)?.host() else { return view.answerDisplayMedia(request, nil) }
+            guard let self, tabManager.tab(for: view.id) != nil, let host = URL(string: origin)?.host()
+            else { return view.answerDisplayMedia(request, nil) }
             Task { [weak self, weak view] in
                 guard let self, let view else { return request.answer(.deny) }
                 view.answerDisplayMedia(request, await pickStitchDisplaySource(options, origin: host, for: view))
@@ -59,7 +62,7 @@ extension MainWindowController {
             context.mediaActivityChanged()
         }
         view.onMayClose = { [weak self] view in self?.closeTabStateFirst(id: view.id, askingPage: false) }
-        view.onPrint = { [weak self] view in self?.printStitchPage(view) }
+        view.onPrint = { [weak self] view in if self?.tabManager.tab(for: view.id) != nil { self?.printStitchPage(view) } }
     }
 
     /// The page's viewport as the engine draws it, in the print panel a WebKit tab's `print()` shows, its tab shown.
@@ -82,9 +85,14 @@ extension MainWindowController {
     /// form again as a sheet, its tab shown to ask.
     private func runStitchDialog(_ dialog: StitchHostedPage.Dialog, of view: StitchTabView) {
         if dialog.kind == UInt32(STITCH_DIALOG_KIND_LEAVE) || dialog.kind == UInt32(STITCH_DIALOG_KIND_RESUBMIT) {
-            if tabManager.activeTab?.id != view.id { switchToRecentTab(view.id) }
-            let sheet = window?.contentView ?? view
-            let answer: @MainActor @Sendable (Bool) -> Void = { [weak view] accepted in view?.answerDialog(accepted: accepted, text: nil) }
+            let isTab = tabManager.tab(for: view.id) != nil
+            if isTab, tabManager.activeTab?.id != view.id { switchToRecentTab(view.id) }
+            // A Little window's page asks in its own window; one that became a tab meanwhile stays, as its close changed.
+            let sheet = unsafe view.window?.contentView ?? window?.contentView ?? view
+            let answer: @MainActor @Sendable (Bool) -> Void = { [weak self, weak view] accepted in
+                guard let view else { return }
+                view.answerDialog(accepted: accepted && (self?.tabManager.tab(for: view.id) != nil) == isTab, text: nil)
+            }
             if dialog.kind == UInt32(STITCH_DIALOG_KIND_LEAVE) {
                 JSDialogPresenter.runBeforeUnload(in: sheet, completion: answer)
             } else {
@@ -179,10 +187,15 @@ extension MainWindowController {
     /// items first, then Lilo's, then Inspect Element. Nothing for downloads, translation or Picture in Picture, which
     /// Stitch tabs lack.
     private func showStitchContextMenu(_ pressed: StitchHostedPage.ContextMenu, of view: StitchTabView) {
-        guard tabManager.activeStitchView === view else { return }
-        let opener = view.id
+        guard view.isShown else { return }
+        // A link opens where the page's own would: a Little window's in another, a peek's beside its opener, a page of no
+        // space's (an extension's window) nowhere.
+        let little = littleWindows[view.id]
+        let opener = pagePopups[view.id]?.openerTabId ?? view.id
         let openInNewTab = { [weak self] (url: URL) in
             guard let self else { return }
+            if let little { return _ = openLittleWindow(url: url, opener: little) }
+            guard tabManager.tab(for: opener) != nil else { return }
             let beside = sidebarItemBeside(opener)
             if let created = createTabStateFirst(
                 url: url, activate: false, opener: opener, sidebarParentFolderId: beside?.parentFolderId,
@@ -193,16 +206,19 @@ extension MainWindowController {
             page: { [weak view] in (view?.url, view?.canGoBack == true, view?.canGoForward == true) },
             onGo: { [weak view] delta in if delta < 0 { view?.goBack() } else if delta > 0 { view?.goForward() } else { view?.reload() } },
             onOpenInNewTab: openInNewTab,
-            onOpenInPrivateSpace: { [weak self] url in self?.openLinkInNewPrivateSpace(url) },
-            onOpenInNewWindow: { [weak self] url in
-                guard let self, let spaceId = tabManager.currentSpaceId else { return }
+            onOpenInPrivateSpace: { [weak self, weak view] url in
+                guard let self, let view, stitchSpaceId(of: view) != nil else { return }
+                openLinkInNewPrivateSpace(url)
+            },
+            onOpenInNewWindow: { [weak self, weak view] url in
+                guard let self, let view, let spaceId = stitchSpaceId(of: view) else { return }
                 context.openWindow(on: spaceId, opening: .urls([url]))
             },
             // Not offered on Stitch tabs yet.
             onOpenInSplitView: { _ in },
             onOpenInLittleWindow: { _ in },
             onTogglePiP: nil,
-            onBookmark: { [weak self] in self?.bookmarkCurrentTab(nil) },
+            onBookmark: { [weak self, weak view] in if let self, view === tabManager.activeStitchView { bookmarkCurrentTab(nil) } },
             onTranslate: nil,
             onDownload: nil,
             onSearchWeb: { [weak self] in
@@ -255,7 +271,7 @@ extension MainWindowController {
         }
         let zoom = view.zoom ?? 1
         add("Inspect Element", .inspectElement, #selector(inspectStitchElement(_:)), target: self,
-            NSValue(point: NSPoint(x: pressed.point.x / zoom, y: pressed.point.y / zoom)))
+            [view, NSValue(point: NSPoint(x: pressed.point.x / zoom, y: pressed.point.y / zoom))] as [Any])
         menu.showItemImages()
         let host: NSView = unsafe view.window == nil ? contentContainerView : view
         let point = NSPoint(x: pressed.point.x, y: host.isFlipped ? pressed.point.y : host.bounds.height - pressed.point.y)
@@ -264,8 +280,9 @@ extension MainWindowController {
 
     /// Opens DevTools on the element pressed, given in CSS pixels of the page's viewport.
     @objc private func inspectStitchElement(_ sender: NSMenuItem) {
-        guard let point = (sender.representedObject as? NSValue)?.pointValue else { return }
-        tabManager.activeStitchView?.showDevTools()?.inspect(at: point)
+        guard let pressed = sender.representedObject as? [Any], let view = pressed.first as? StitchTabView,
+              let point = (pressed.last as? NSValue)?.pointValue else { return }
+        view.showDevTools()?.inspect(at: point)
     }
 
     @objc private func copyStitchMenuURL(_ sender: NSMenuItem) {
@@ -311,7 +328,11 @@ extension MainWindowController {
 
     /// Saves the download in the tab's profile, or its private space, as a WebKit tab's.
     private func saveStitchDownload(_ download: StitchHostedPage.Download, of view: StitchTabView) {
-        guard let (store, privateSpaceId) = stitchDownloadStore(of: view) else { return download.request.answer(.deny) }
+        // A page of no space (a closing peek, an extension's window) saves nothing: its store would not be its own.
+        guard let spaceId = stitchSpaceId(of: view), let space = context.spaceManager?.space(with: spaceId),
+              let store = (try? context.profileContexts.context(for: space.profileId))?.downloads
+        else { return download.request.answer(.deny) }
+        let privateSpaceId = space.isPrivate ? spaceId : nil
         // A download replaces no document: a tab a page opened whose document never had a response closes, as in Chrome, once
         // the download is answered (its save panel is the tab's).
         let closes = view.isOpenedByPage && (view.page?.paint.firstByte ?? 0) == 0
@@ -319,16 +340,6 @@ extension MainWindowController {
             await context.downloadManager.startStitchDownload(download, of: view.session, in: store, privateSpaceId: privateSpaceId, page: view)
             if closes { self?.closeTabStateFirst(id: view.id, undoable: false) }
         }
-    }
-
-    /// The download store of the view's profile, and its private space's id when it is in one.
-    private func stitchDownloadStore(of view: StitchTabView) -> (DownloadStore, UUID?)? {
-        let spaceId = tabManager.tab(for: view.id)?.spaceId
-        let space = spaceId.flatMap { context.spaceManager?.space(with: $0) }
-        let profileId = space?.profileId
-        let store = profileId == nil || profileId == profileContext?.profileId
-            ? profileContext?.downloads : profileId.flatMap { try? context.profileContexts.context(for: $0).downloads }
-        return store.map { ($0, space?.isPrivate == true ? spaceId : nil) }
     }
 
     /// The engine's failure, "<url>: <net error>", as the error page reads a WebKit one: the URL error codes it knows
@@ -451,8 +462,14 @@ extension MainWindowController {
     }
 
     /// The cache partition of the tab's space: its profile's, or its own for a private space.
-    private func stitchFaviconPartition(of id: UUID) -> UUID? {
-        tabManager.tab(for: id)?.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.dataStoreId
+    func stitchFaviconPartition(of view: StitchTabView) -> UUID? {
+        stitchSpaceId(of: view).flatMap { context.spaceManager?.space(with: $0) }?.dataStoreId
+    }
+
+    /// The space a page belongs to: its tab's, a peek's opener's, a Little window's.
+    func stitchSpaceId(of view: StitchTabView) -> UUID? {
+        tabManager.tab(for: view.id)?.spaceId ?? pagePopups[view.id].flatMap { tabManager.tab(for: $0.openerTabId)?.spaceId }
+            ?? littleWindows[view.id]?.spaceId
     }
 
     private static let iconSession = URLSession(configuration: {
@@ -477,7 +494,7 @@ extension MainWindowController {
             }
         }
         faviconCoordinator.extract(
-            tabId: view.id, partition: stitchFaviconPartition(of: view.id), currentURL: { [weak view] in view?.url }, icons: offered
+            tabId: view.id, partition: stitchFaviconPartition(of: view), currentURL: { [weak view] in view?.url }, icons: offered
         )
     }
 
@@ -522,20 +539,23 @@ extension MainWindowController {
         }
         enqueueVisibleTabUpdate(updated)
         if urlChanged {
-            faviconCoordinator.applyCached(tabId: view.id, url: view.url, partition: stitchFaviconPartition(of: view.id))
+            faviconCoordinator.applyCached(tabId: view.id, url: view.url, partition: stitchFaviconPartition(of: view))
         }
         if view.id == tabManager.activeOpenTabId {
             syncPageBar()
             publishActiveTab()
         }
-        if loaded, let url = view.url { recordStitchVisit(of: view, url: url, state: updated, urlChanged: urlChanged) }
+        if loaded, let url = view.url {
+            recordStitchVisit(of: view, url: url, spaceId: updated.spaceId, isProtected: tabManager.protectingFolder(of: updated) != nil, urlChanged: urlChanged)
+        }
     }
 
     /// One visit per address the page commits or moves to; the title it sets after takes the visit's name up to five
     /// times, within five seconds for an address within the page. Never for a Private Space or a locked folder.
-    private func recordStitchVisit(of view: StitchTabView, url: URL, state: Tab, urlChanged: Bool) {
-        let isPublicSpace = state.spaceId.flatMap { context.spaceManager?.space(with: $0) }.map { !$0.isPrivate } ?? false
-        guard isPublicSpace, tabManager.protectingFolder(of: state) == nil, let history = profileContext?.history else { return }
+    func recordStitchVisit(of view: StitchTabView, url: URL, spaceId: UUID?, isProtected: Bool, urlChanged: Bool, openedFrom: String? = nil) {
+        // The space's profile keeps the visit: a Little window's space may be another profile's than the window's.
+        guard let space = spaceId.flatMap({ context.spaceManager?.space(with: $0) }), !space.isPrivate, !isProtected,
+              let history = try? context.profileContexts.context(for: space.profileId).history else { return }
         let title = view.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if let visit = view.visit, visit.url == url {
             guard !title.isEmpty, title != visit.title, visit.changesLeft > 0,
@@ -545,26 +565,30 @@ extension MainWindowController {
             return
         }
         guard url.scheme == "https" || url.scheme == "http" else { return }
-        history.scheduleRecordVisit(url: url.absoluteString, title: title, openedFrom: nil)
+        history.scheduleRecordVisit(url: url.absoluteString, title: title, openedFrom: openedFrom)
         view.visit = (url, title, 5, urlChanged ? .now + .seconds(5) : nil)
     }
 
     /// A link or window of the page for another browsing context: a tab right after the page, in its folder, its page the
     /// one the engine opens with the asking document's request.
     private func openStitchNavigation(from view: StitchTabView, url: URL, request: StitchReplyRef, inBackground: Bool, isUser: Bool) {
+        // A peek's or a popup's link opens beside the tab it came from.
+        let opener = pagePopups[view.id]?.openerTabId ?? view.id
         // Without the user's activation only a site allowed pop-ups opens one, as in a WebKit tab; any other is refused and shown.
         if !isUser, PermissionOriginKey.of(view.url).flatMap({ storedPermissionDecision(type: "popups", origin: $0, tabId: view.id) }) != true {
-            return updateAndEmit(view.id) { $0.hasBlockedPopup = true }
+            return updateAndEmit(opener) { $0.hasBlockedPopup = true }
         }
-        guard ["http", "https"].contains(url.scheme?.lowercased()) else { return }
-        let previous = lastTabOpenedFromLink.flatMap { $0.openerId == view.id ? sidebarItemBeside($0.tabId) : nil }
-        let beside = previous ?? sidebarItemBeside(view.id)
+        // A page of no space shown here (an extension's window) opens nothing in it.
+        guard ["http", "https"].contains(url.scheme?.lowercased()), let spaceId = stitchSpaceId(of: view), spaceId == tabManager.currentSpaceId
+        else { return }
+        let previous = lastTabOpenedFromLink.flatMap { $0.openerId == opener ? sidebarItemBeside($0.tabId) : nil }
+        let beside = previous ?? sidebarItemBeside(opener)
         // Activated once its page gives it a URL: an active tab without one is a blank tab, which opens the command bar.
         guard let created = createTabStateFirst(
-            url: nil, activate: false, opener: view.id, sidebarParentFolderId: beside?.parentFolderId,
+            url: nil, activate: false, opener: opener, sidebarParentFolderId: beside?.parentFolderId,
             sidebarSection: beside?.section, sidebarIndex: beside.map { $0.sortOrder + 1 }
         ), let target = tabManager.ensureStitchView(forTabId: created.id) else { return }
-        lastTabOpenedFromLink = (view.id, created.id)
+        lastTabOpenedFromLink = (opener, created.id)
         target.isOpenedByPage = true
         target.open(request, url: url)
         if inBackground { noteBackgroundTab(created.id) } else { activateTabStateFirst(id: created.id) }

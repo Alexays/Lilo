@@ -2,7 +2,6 @@
 
 import AppKit
 import os
-import WebKit
 
 // MARK: - Session Restoration
 
@@ -160,20 +159,11 @@ extension MainWindowController {
     }
 
     /// A restored active tab on Stitch loads its page now, beside the chrome and the extensions: its page runs in its
-    /// own process and the engine's thread, not on this one. A WebKit tab only opens its connection (DNS, TCP, TLS) while
-    /// its web view waits for the chrome: a bare web view on the tab's data store reaches the same network session, and
-    /// needs no content process to do it.
+    /// own process and the engine's thread, not on this one.
     func startRestoredActiveTab() {
         guard let id = tabManager.activeOpenTabId, let tab = tabManager.tab(for: id), tabManager.engineTab(for: id) == nil,
-              tabManager.protectingFolder(of: tab)?.isLocked != true, tabManager.ensureStitchView(forTabId: id) == nil,
-              let url = tab.url, url.scheme == "https" || url.scheme == "http", let store = tabManager.dataStore else { return }
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = store.backingStore
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        let selector = NSSelectorFromString("_preconnectToServer:")
-        guard webView.responds(to: selector) else { return }
-        unsafe webView.perform(selector, with: url)
-        StartupMetrics.markOnce("firstContentPreconnected")
+              tabManager.protectingFolder(of: tab)?.isLocked != true else { return }
+        tabManager.ensureStitchView(forTabId: id)
     }
 
     /// Restores the extensions, then loads the active tab, so their blockers and content scripts apply to its first page.

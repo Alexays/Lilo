@@ -174,21 +174,12 @@ extension MainWindowController: WKWebViewTab.Delegate {
         tab.visitAwaitsShowing = tabManager.warmedTab?.engine === tab
         guard !tab.visitAwaitsShowing else { return }
         tab.visitTitleUpdates = nil
-        // Check the visiting tab's own space, which may be a background one; a popup's visit counts as its opener's.
-        let visitingTab = state ?? pagePopups[tab.id].flatMap { tabManager.tab(for: $0.openerTabId) }
-        let isPublicSpace = (visitingTab?.spaceId ?? littleWindows[tab.id]?.spaceId)
-            .flatMap { context.spaceManager?.space(with: $0) }.map { !$0.isPrivate } ?? false
-        let isProtected = visitingTab.flatMap { tabManager.protectingFolder(of: $0) } != nil
+        // Check the visiting tab's own space, which may be a background one.
+        let isPublicSpace = state?.spaceId.flatMap { context.spaceManager?.space(with: $0) }.map { !$0.isPrivate } ?? false
+        let isProtected = state.flatMap { tabManager.protectingFolder(of: $0) } != nil
         guard isPublicSpace, !isProtected, let history = profileContext?.history, let url = tab.currentURL, !url.absoluteString.isEmpty,
               url.scheme == "https" || url.scheme == "http" else { return }
-        // A page a terminal's link opened in a peek remembers which terminal: folder and branch.
-        let openedFrom = pagePopups[tab.id].flatMap { tabManager.tab(for: $0.openerTabId) }
-            .flatMap { opener -> String? in
-                guard opener.kind == .terminal else { return nil }
-                let folder = opener.cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
-                return [folder, opener.gitBranch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            }
-        history.scheduleRecordVisit(url: url.absoluteString, title: tab.currentTitle ?? "", openedFrom: openedFrom)
+        history.scheduleRecordVisit(url: url.absoluteString, title: tab.currentTitle ?? "", openedFrom: nil)
         tab.visitTitleUpdates = (url.absoluteString, 5, renamableUntil)
     }
 
@@ -227,8 +218,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func tab(_ tab: WKWebViewTab, didUpdateURL url: URL?) {
-        pagePopups[tab.id]?.refreshHost()
-        littleWindows[tab.id]?.refreshAddress()
         var shouldRefreshFavicon = false
         let updatedTab = updateRuntimeTab(id: tab.id) { t in
             let previousURL = t.url
@@ -332,7 +321,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func tab(_ tab: WKWebViewTab, didUpdateNotSecure isNotSecure: Bool) {
-        pagePopups[tab.id]?.refreshHost()
         updateAndEmit(tab.id) { t in t.isNotSecure = isNotSecure }
     }
 
@@ -375,11 +363,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func tab(_ tab: WKWebViewTab, didCreateNewTab url: URL?, inBackground: Bool) {
-        // A Little window's new tab is another Little window, not a tab of the window behind.
-        if let little = littleWindows[tab.id] {
-            openLittleWindow(url: url, opener: little)
-            return
-        }
         // Right after the page, in its folder, as in Chrome; consecutive links of the page keep their order.
         let previous = lastTabOpenedFromLink.flatMap { $0.openerId == tab.id ? sidebarItemBeside($0.tabId) : nil }
         let beside = previous ?? sidebarItemBeside(tab.id)
@@ -448,7 +431,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
         splitURL(url, at: tab.id, side: .edge(vertical: false, before: false))
     }
     func tab(_ tab: WKWebViewTab, openLinkInLittleWindow url: URL) {
-        openLittleWindow(url: url, opener: littleWindows[tab.id])
+        openLittleWindow(url: url)
         NSApp.activate(ignoringOtherApps: true)
     }
     func tabOffersSplitView(_ tab: WKWebViewTab) -> Bool {
@@ -456,14 +439,12 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
     /// Never from a private Space: a Little window outlives it and loads in a shared Space's profile.
     func tabOffersLittleWindow(_ tab: WKWebViewTab) -> Bool {
-        let spaceId = littleWindows[tab.id]?.spaceId ?? tabManager.tab(for: tab.id)?.spaceId
-        return spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate == false
+        tabManager.tab(for: tab.id)?.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate == false
     }
     var prefersSingleWindow: Bool { context.settingsStore?.singleWindow == true }
     func tabDidRequestClose(_ tab: WKWebViewTab) {
         if tab.id == sidePanel.engineId { return sidePanel.closePanel() }
-        if let little = littleWindows[tab.id] { return little.window.close() }
-        if let popup = pagePopups[tab.id] { popup.close() } else { closeTabStateFirst(id: tab.id) }
+        closeTabStateFirst(id: tab.id)
     }
 
     func tab(_ tab: WKWebViewTab, didStartDownload download: WKDownload) {
@@ -481,39 +462,17 @@ extension MainWindowController: WKWebViewTab.Delegate {
     @discardableResult
     func closeIfOpenedForNothing(_ tab: WKWebViewTab) -> Bool {
         let tabId = tab.id
-        guard !tab.hasCommittedContent, littleWindows[tabId] != nil || pagePopups[tabId] != nil || tab.isOpenedByPage else { return false }
-        DispatchQueue.main.async { [weak self] in
-            if let little = self?.littleWindows[tabId] { return little.window.close() }
-            if let popup = self?.pagePopups[tabId] { popup.close() } else if tab.isOpenedByPage { self?.closeTabStateFirst(id: tabId, undoable: false) }
-        }
+        guard !tab.hasCommittedContent, tab.isOpenedByPage else { return false }
+        DispatchQueue.main.async { [weak self] in self?.closeTabStateFirst(id: tabId, undoable: false) }
         return true
     }
 
     func tab(_ tab: WKWebViewTab, requestPermission type: String, forOrigin origin: String, completion: @escaping (Bool) -> Void) {
-        if let storedDecision = storedPermissionDecision(type: type, origin: origin, tabId: tab.id) {
-            completion(storedDecision)
-            return
-        }
-        if context.settingsStore?.refusesPermissionRequests(type) != false { return completion(false) }
-
-        let remember: (Bool) -> Void = { [weak self] granted in
-            completion(granted)
-            self?.rememberPermission(origin: origin, type: type, granted: granted, tabId: tab.id)
-        }
-        if let little = littleWindows[tab.id] {
-            return PagePopupController.askPermission(type, for: tab, in: little.window, completion: remember)
-        }
-        guard let popup = pagePopups[tab.id] else {
-            return enqueuePermissionRequest(tabId: tab.id, type: type, origin: origin, completion: completion)
-        }
-        // A popup window asks in a sheet of its own; a peek through its opener tab's prompt, drawn over it.
-        let asked = popup.askPermission(type, completion: remember)
-        if !asked { enqueuePermissionRequest(tabId: popup.openerTabId, type: type, origin: origin, completion: completion) }
+        requestSitePermission(type: type, origin: origin, tabId: tab.id, completion: completion)
     }
 
     func tab(_ tab: WKWebViewTab, didHoverLink href: String?) {
-        // The link readout sits at the bottom of the browser's content, not of a popup.
-        if pagePopups[tab.id] == nil, littleWindows[tab.id] == nil { sendHoveredLink(href ?? "") }
+        sendHoveredLink(href ?? "")
         // A hovered link is the likeliest next navigation: warm its connection so the click skips
         // DNS and the TLS handshake. Once per host; the page's own host is already connected.
         if let href, let url = URL(string: href), url.scheme == "https" || url.scheme == "http",
@@ -584,11 +543,12 @@ extension MainWindowController: WKWebViewTab.Delegate {
     /// ("ask" prompts whatever the user chose before). Camera and microphone are decided together. A private space inherits
     /// only the profile's blocks and keeps its own answers for its life.
     func storedPermissionDecision(type: String, origin: String, tabId: UUID?) -> Bool? {
-        let space = permissionSpace(forTab: tabId)
-        let isPrivate = space?.isPrivate ?? false
-        let store = sitePermissions(of: space)
+        guard let space = permissionSpace(forTab: tabId) else { return nil }
+        let isPrivate = space.isPrivate
+        // The space's profile, not the window's: a Little window or a peek may belong to another.
+        let profile = try? context.profileContexts.context(for: space.profileId)
         let decisions: [Bool?] = (type == "camera and microphone" ? ["camera", "microphone"] : [type]).map { type in
-            let rule = profileContext.flatMap { profile in
+            let rule = profile.flatMap { profile in
                 URL(string: origin).flatMap {
                     context.engineFactory.contentSettingsHandler.extensionSetting(
                         type, primary: $0, settings: profile.extensionSettings, registry: profile.extensions, isPrivate: isPrivate
@@ -600,8 +560,8 @@ extension MainWindowController: WKWebViewTab.Delegate {
             case "block": return false
             case "ask": return nil
             default:
-                let stored = store?.permission(origin: origin, type: type)
-                guard let space, isPrivate, stored != false else { return stored }
+                let stored = profile?.history.permission(origin: origin, type: type)
+                guard isPrivate, stored != false else { return stored }
                 return context.privateSitePermissions[space.id]?["\(type) \(origin)"]
             }
         }
@@ -612,11 +572,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
     func tabRequestsForeground(_ tab: WKWebViewTab) {
         // An agent never brings Lilo forward over what the user is doing.
         guard !tab.isAgentControlled else { return }
-        if let popup = pagePopups[tab.id] { return focusPagePopup(popup) }
-        if let little = littleWindows[tab.id] {
-            little.window.makeKeyAndOrderFront(nil)
-            return NSApp.activate()
-        }
         // The tab may live in a Space this window is not showing: WebKit's return from PiP waits for it to show.
         switchToRecentTab(tab.id)
         window?.makeKeyAndOrderFront(nil)
@@ -654,9 +609,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func tabRequestsBookmark(_ tab: WKWebViewTab) {
-        // Bookmarks are tabs: a popup's page becomes the active tab first.
-        pagePopups[tab.id]?.openAsTab()
-        littleWindows[tab.id].map { moveLittleWindow($0, toSpace: $0.spaceId) }
         bookmarkCurrentTab(nil)
     }
 
@@ -678,15 +630,8 @@ extension MainWindowController: WKWebViewTab.Delegate {
             return
         }
         // The prompt is a sheet on the window showing the page, or the opener's when the page's tab closes; a background tab
-        // or a hidden peek has no surface to ask from.
-        let sheetWindow = if closesTab {
-            window
-        } else if let popup = pagePopups[tab.id] {
-            unsafe popup.window ?? (popup.peekView?.superview != nil ? window : nil)
-        } else {
-            littleWindows[tab.id]?.window ?? (isVisibleTab(tab.id) ? window : nil)
-        }
-        guard let sheetWindow else { return }
+        // has no surface to ask from.
+        guard let sheetWindow = closesTab || isVisibleTab(tab.id) ? window : nil else { return }
         let appName = NSWorkspace.shared.urlForApplication(toOpen: url)?.deletingPathExtension().lastPathComponent
         let alert = NSAlert()
         alert.alertStyle = .informational
@@ -711,27 +656,24 @@ extension MainWindowController: WKWebViewTab.Delegate {
 
     /// The user's answer, stored in the profile of the tab's space; a private space keeps it in memory.
     func rememberPermission(origin: String, type: String, granted: Bool, tabId: UUID?) {
-        let space = permissionSpace(forTab: tabId)
-        if let space, space.isPrivate {
+        guard let space = permissionSpace(forTab: tabId) else { return }
+        if space.isPrivate {
             for type in type == "camera and microphone" ? ["camera", "microphone"] : [type] {
                 context.privateSitePermissions[space.id, default: [:]]["\(type) \(origin)"] = granted
             }
             return
         }
-        guard let store = sitePermissions(of: space) else { return }
+        guard let store = (try? context.profileContexts.context(for: space.profileId))?.history else { return }
         store.setPermission(origin: origin, type: type, granted: granted)
         bridgeRouter.sendSitePermissionsLoaded(from: store)
     }
 
-    /// The space a tab's page asks from: the tab's own, else (a popup, a little window) the one the window shows.
+    /// The space a page asks from: its tab's, a Little window's or a peek's opener's. A page of none (an extension's
+    /// window) has no decision to read or keep.
     private func permissionSpace(forTab tabId: UUID?) -> Space? {
-        let spaceId = tabId.flatMap(context.browserState.owningSpaceId(forTab:)) ?? tabManager.currentSpaceId
+        let owning = { [context] (id: UUID) in context.browserState.owningSpaceId(forTab: id) }
+        let spaceId = tabId.flatMap { owning($0) ?? littleWindows[$0]?.spaceId ?? pagePopups[$0].flatMap { owning($0.openerTabId) } }
         return spaceId.flatMap { context.spaceManager?.space(with: $0) }
-    }
-
-    private func sitePermissions(of space: Space?) -> LiloCore? {
-        guard let space else { return profileContext?.history }
-        return (try? context.profileContexts.context(for: space.profileId))?.history
     }
 
     /// A page of tab `owner` asks for `type`: the stored answer, else the user's default, else the prompt on the tab;
@@ -750,8 +692,8 @@ extension MainWindowController: WKWebViewTab.Delegate {
             return completion(false)
         }
 
-        // The prompt lives in its tab's chrome, so an unattributable request has nowhere to show.
-        guard let tabId = owner else {
+        // The prompt lives in its tab's chrome: a page of no tab (a peek, a Little window) keeps to its space's decisions.
+        guard let tabId = owner, context.browserState.owningSpaceId(forTab: tabId) != nil else {
             completion(false)
             return
         }

@@ -12,6 +12,8 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
         didSet { if (oldValue == nil) != (engineTab == nil) { tabManager?.reportExtensionTabChange(of: self, ["discarded"]) } }
     }
     weak var extensionWindow: (any WKWebExtensionWindow)?
+    /// The web page of an extension's `windows.create` panel, which runs on Stitch.
+    weak var page: StitchTabView?
     /// The opener extensions see as `openerTabId`; in memory only, like Chrome's.
     weak var parent: TabExtensionAdapter?
     weak var tabManager: TabManager?
@@ -52,12 +54,12 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
 
     /// A new tab has no url until its first navigation starts, as Chrome reports none before it.
     var extensionURL: URL? {
-        guard let engineTab else { return (visibleDurableField("url") as? String).flatMap(URL.init(string:)) }
+        guard let engineTab else { return page?.url ?? (visibleDurableField("url") as? String).flatMap(URL.init(string:)) }
         return engineTab.hasCommittedContent || engineTab.isLoading ? engineTab.currentURL : nil
     }
 
     func title(for context: WKWebExtensionContext) -> String? {
-        engineTab?.currentTitle ?? visibleDurableField("title").map { $0 as? String ?? "" }
+        engineTab?.currentTitle ?? page?.title ?? visibleDurableField("title").map { $0 as? String ?? "" }
     }
 
     private var durableFields: [String: Any]? {
@@ -145,34 +147,45 @@ final class TabExtensionAdapter: NSObject, WKWebExtensionTab {
     // MARK: - Navigation
 
     func loadURL(_ url: URL, for context: WKWebExtensionContext, completionHandler: @escaping (Error?) -> Void) {
-        // A panel's tab belongs to no tab manager: its own web view takes the load.
+        // A panel's tab belongs to no tab manager: its own view takes the load, a Stitch page only a web one.
         if let tabManager, tabManager.tab(for: tabId) != nil {
             tabManager.load(url, inTab: tabId)
+        } else if let page {
+            guard ["http", "https"].contains(url.scheme?.lowercased()) else { return completionHandler(NSError(domain: "LiloExtension", code: 0, userInfo: [NSLocalizedDescriptionKey: "A web window loads only web pages"])) }
+            page.load(url)
+        } else if ["http", "https"].contains(url.scheme?.lowercased()) {
+            // An extension page's window shows no web page: WebKit never loads one.
+            return completionHandler(NSError(domain: "LiloExtension", code: 0, userInfo: [NSLocalizedDescriptionKey: "A web page opens in a tab"]))
         } else {
             engineTab?.loadURL(url)
         }
         completionHandler(nil)
     }
 
+    /// The page the tab shows on Stitch: a panel's own, else the tab's.
+    private var stitchPage: StitchTabView? { page ?? tabManager?.stitchTabs.view(for: tabId) }
+
     /// Reloading a discarded tab brings it back, which loads its page.
     func reload(fromOrigin: Bool, for context: WKWebExtensionContext, completionHandler: @escaping (Error?) -> Void) {
         if let engineTab {
             if fromOrigin { engineTab.reloadFromOrigin() } else { engineTab.reload() }
+        } else if let stitchPage {
+            stitchPage.reload()
         } else {
             _ = tabManager?.ensureLiveEngine(forTabId: tabId)
         }
         completionHandler(nil)
     }
 
-    /// A discarded tab lost its session history with its web view: there is nowhere to go.
+    /// A discarded tab lost its session history with its page: there is nowhere to go.
     func goBack(for context: WKWebExtensionContext, completionHandler: @escaping (Error?) -> Void) {
-        guard let engineTab else { completionHandler(Self.discardedError); return }
-        engineTab.goBack(); completionHandler(nil)
+        if let engineTab { engineTab.goBack() } else if let stitchPage { stitchPage.goBack() } else { return completionHandler(Self.discardedError) }
+        completionHandler(nil)
     }
 
     func goForward(for context: WKWebExtensionContext, completionHandler: @escaping (Error?) -> Void) {
-        guard let engineTab else { completionHandler(Self.discardedError); return }
-        engineTab.goForward(); completionHandler(nil)
+        if let engineTab { engineTab.goForward() } else if let stitchPage { stitchPage.goForward() } else { return completionHandler(Self.discardedError) }
+        completionHandler(nil)
     }
 
     // MARK: - Selection / Activation / Close

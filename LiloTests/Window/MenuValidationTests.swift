@@ -39,12 +39,6 @@ final class MenuValidationTests: XCTestCase {
         return try XCTUnwrap(file.items.first { $0.title == "Open as Tab".localized })
     }
 
-    private func pageEngine() -> WKWebViewTab {
-        window.context.engineFactory.createTab(configuration: .init(
-            dataStore: window.tabManager.dataStore, tabId: nil, nativeConfiguration: nil, profileId: window.tabManager.profileId
-        ))
-    }
-
     private let pageActions = [
         #selector(MainWindowController.reloadCurrentPage(_:)),
         #selector(MainWindowController.printCurrentPage(_:)),
@@ -227,8 +221,8 @@ final class MenuValidationTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(window.window).tryToPerform(try XCTUnwrap(item.action), with: item))
 
         XCTAssertTrue(window.pagePopups.isEmpty)
-        XCTAssertTrue(window.tabManager.engineTab(for: popup.engine.id) === popup.engine)
-        XCTAssertEqual(window.tabManager.activeOpenTabId, popup.engine.id)
+        XCTAssertTrue(window.tabManager.stitchTabs.view(for: popup.page.id) === popup.page, "the live page became the tab's")
+        XCTAssertEqual(window.tabManager.activeOpenTabId, popup.page.id)
     }
 
     /// Back and Forward act on the shown peek, never on the tab hidden under it.
@@ -243,17 +237,17 @@ final class MenuValidationTests: XCTestCase {
         let tabLoaded = await pollUntil { tab.url == first && !tab.isLoading }
         XCTAssertTrue(tabLoaded)
         window.openLinkPeek(first, from: opener.id)
-        let peek = try XCTUnwrap(window.pagePopups.values.first?.engine)
+        let peek = try XCTUnwrap(window.pagePopups.values.first?.page)
         for url in [first, second] {
-            if peek.wkWebView.backForwardList.currentItem?.url != url { peek.loadURL(url) }
-            let committed = await pollUntil { peek.wkWebView.backForwardList.currentItem?.url == url }
+            if peek.url != url { peek.load(url) }
+            let committed = await pollUntil { peek.url == url && !peek.isLoading }
             XCTAssertTrue(committed, "\(url) never committed")
         }
         XCTAssertTrue(isEnabled(#selector(MainWindowController.goBackInHistory(_:))), "the peek can go back, the tab cannot")
 
         window.goBackInHistory(nil)
 
-        let wentBack = await pollUntil { peek.wkWebView.backForwardList.currentItem?.url == first }
+        let wentBack = await pollUntil { peek.url == first && !peek.isLoading }
         XCTAssertTrue(wentBack)
         XCTAssertFalse(isEnabled(#selector(MainWindowController.goBackInHistory(_:))))
         XCTAssertTrue(isEnabled(#selector(MainWindowController.goForwardInHistory(_:))))
@@ -261,21 +255,8 @@ final class MenuValidationTests: XCTestCase {
 
         window.zoomInCurrentPage(nil)
 
-        XCTAssertGreaterThan(peek.pageZoom, 1)
+        XCTAssertGreaterThan(peek.zoom ?? 1, 1)
         XCTAssertEqual(tab.zoom ?? 1, 1, "zoom acts on the peek, not the tab under it")
-    }
-
-    func testOpenAsTabOpensThePageOfAPopupWindow() throws {
-        let item = try openAsTabItem()
-        let opener = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://example.com/")))
-        let engine = pageEngine()
-        window.presentPagePopup(engine, openerTabId: opener.id, contentSize: NSSize(width: 400, height: 300), topLeft: nil, inPeek: false)
-        let popupWindow = try XCTUnwrap(window.pagePopups[engine.id]?.window)
-
-        XCTAssertTrue(popupWindow.tryToPerform(try XCTUnwrap(item.action), with: item))
-
-        XCTAssertTrue(window.pagePopups.isEmpty)
-        XCTAssertTrue(window.tabManager.engineTab(for: engine.id) === engine)
     }
 
     func testOpenAsTabMovesALittleWindowIntoItsSpace() throws {
@@ -287,6 +268,6 @@ final class MenuValidationTests: XCTestCase {
 
         XCTAssertTrue(window.littleWindows.isEmpty)
         XCTAssertEqual(window.tabManager.currentSpaceId, little.spaceId)
-        XCTAssertEqual(window.tabManager.activeOpenTabId, little.engine.id)
+        XCTAssertEqual(window.tabManager.activeOpenTabId, little.page.id)
     }
 }
