@@ -32,7 +32,6 @@ const ACTION_HANDLERS: Record<Exclude<CommandActionId, "moveActiveTab">, () => v
 		if (activeTab) tabActions.close(activeTab.id);
 	},
 	openSettings: () => openSettings(),
-	openFeatureFlags: () => openSettings("advanced"),
 	openProcessManager,
 	replayOnboarding: () => startOnboarding("full"),
 	createSpace: openAddEditor,

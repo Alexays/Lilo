@@ -638,7 +638,6 @@ export const startDemo = async (
         );
       },
     ],
-    ["featureFlags", () => host.emit("openConfig", {})],
     ["downloads", () => host.emit("openDownloads", {})],
     [
       "nextWaitingTerminal",

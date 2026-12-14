@@ -4,7 +4,6 @@
   import { t } from "../../lib/i18n/state.svelte";
   import { openSettingsSubpage, revealSetting } from "../../stores/panels.svelte";
   import ExtensionRow from "../extensions/ExtensionRow.svelte";
-  import SettingsFlagRow from "./SettingsFlagRow.svelte";
   import { highlightSearch, SETTINGS_SECTIONS, SITE_ROW_LIMIT, settingTitleKey } from "./settingsPanelModel";
   import { getSettingsSearchResults } from "./settingsSearch.svelte";
   import SettingsSiteRow from "./SettingsSiteRow.svelte";
@@ -47,8 +46,6 @@
           onmenu={(anchor) => extensionActions.showContextMenu(extension.id, anchor.x, anchor.y, anchor.width, anchor.height)}
         />
       {/each}
-    {:else if section.id === "advanced"}
-      {#each results.flags as flag (flag.key)}<SettingsFlagRow {flag} />{/each}
     {/if}
   </UiInsetList>
   {#if section.id === "privacy" && results.sites.length > SITE_ROW_LIMIT}

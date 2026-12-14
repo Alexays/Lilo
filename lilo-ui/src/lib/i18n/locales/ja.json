@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "現在のタブを閉じる",
 			"openSettings": "設定",
 			"openSettingsDesc": "ブラウザの設定を開く",
-			"openFeatureFlags": "機能フラグ",
-			"openFeatureFlagsDesc": "about:config（WebKit の機能フラグ）を開く",
 			"openProcessManager": "プロセスマネージャ",
 			"replayOnboarding": "はじめにをもう一度表示",
 			"replayOnboardingDesc": "ウェルカムツアーをもう一度表示する",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "ネットワーク",
 		"kindGPU": "グラフィックス",
 		"kindModel": "3D モデル"
-	},
-	"featureFlags": {
-		"resetAll": "すべてリセット",
-		"warning": "内部デバッグの項目は WebKit 開発者向けのフラグで、サイトが動作しなくなる場合があります。",
-		"sectionDebug": "内部デバッグ：{count}",
-		"modifiedBadge": "変更済み",
-		"title": "WebKit のフラグ",
-		"resetTitle": "変更したフラグ",
-		"reloadNote": "変更を反映するにはページを再読み込みしてください",
-		"changedCount": "{count, plural, other{# 件変更}}"
 	},
 	"little": {
 		"openIn": "{space}で開く",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "プロセスマネージャ",
 		"Reload Without Cache": "キャッシュを使わずに再読み込み",
 		"Toggle Page Profiling": "ページのプロファイリングを切り替える",
-		"Feature Flags (about:config)…": "機能フラグ（about:config）…",
 		"Load Unpacked Extension…": "パッケージ化されていない機能拡張を読み込む…",
 		"Load": "読み込む",
 		"Select an unpacked extension folder (must contain manifest.json)": "パッケージ化されていない機能拡張のフォルダを選択してください（manifest.json が必要です）",

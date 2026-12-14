@@ -355,19 +355,4 @@ import LiloCore
             .map(String.init)
         return BlockerAllowlist(sites: contentBlockerAllowlist, domains: domains)
     }
-
-    /// WebKit feature-flag overrides for `about:config`: `featureKey -> enabled`. Only flags that
-    /// differ from their WebKit default are stored, so the set stays minimal and adapts across updates.
-    var featureFlagOverrides: [String: Bool] {
-        get {
-            guard let json = get("featureFlagOverrides"),
-                  let data = json.data(using: .utf8),
-                  let dict = try? JSONDecoder().decode([String: Bool].self, from: data) else { return [:] }
-            return dict
-        }
-        set {
-            let json = (try? String(data: JSONEncoder().encode(newValue), encoding: .utf8)) ?? "{}"
-            set("featureFlagOverrides", value: json)
-        }
-    }
 }

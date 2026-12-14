@@ -172,10 +172,6 @@ export function initPanelsStore(): void {
 		openSettingsSubpage("extensions", `extension:${data.id}`);
 	});
 
-	on("openConfig", () => {
-		openSettings("advanced");
-	});
-
 	on("openShortcuts", () => {
 		openSettings("general");
 		openSettingsSubpage("general", "shortcuts");

@@ -87,30 +87,6 @@ test("search engines and link rules draw their rows alike", async ({ page }) => 
 	expect(await look(".engine-row")).toEqual(rule);
 });
 
-test("the feature flags count their changes in their header and the debug flags fold behind a row", async ({ page }) => {
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
-	await page.locator(".section-nav-button").filter({ hasText: "Advanced" }).click();
-	await page.evaluate(() => window.__lilo!.receive({
-		event: "featureFlagsLoaded",
-		flags: [{ key: "DebugThing", name: "Debug thing", details: "", kind: "debug", enabled: false, modified: true }],
-	}));
-
-	const frame = page.locator(".ui-shell-frame");
-	const flags = frame.getByRole("region", { name: "WebKit flags" });
-	await expect(flags.locator(".ui-inset-list-accessory")).toHaveText("1 changed");
-	await expect(flags.locator(".ui-list-row").filter({ hasText: "Changed flags" }).getByRole("button", { name: "Reset All" })).toBeEnabled();
-	await expect(flags.getByText("can break sites")).toBeVisible();
-	await expect(frame.locator("details, summary")).toHaveCount(0);
-	const disclosure = frame.locator(".ui-link-row").filter({ hasText: "Internal Debug: 1" });
-	await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-	await expect(frame.getByText("DebugThing", { exact: true })).toHaveCount(0);
-
-	await disclosure.click();
-	await expect(disclosure).toHaveAttribute("aria-expanded", "true");
-	await expect(frame.getByText("DebugThing", { exact: true })).toBeVisible();
-});
-
 test("an extension's page opens on what it is, then its state, built from the settings lists", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
@@ -219,22 +195,6 @@ test.describe("in French at the window's minimum size", () => {
 		await expect(fields.first()).toBeVisible();
 		await expectFieldsShowTheirText(fields);
 	});
-});
-
-test("a feature flag known only by its key keeps the key inside its row", async ({ page }) => {
-	await page.setViewportSize({ width: 600, height: 400 });
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
-	const key = "ExperimentalSiteIsolationForCrossOriginFramesEnabled";
-	await page.evaluate((flagKey) => window.__lilo!.receive({
-		event: "featureFlagsLoaded",
-		flags: [{ key: flagKey, name: "", details: "", kind: "experimental", enabled: false, modified: false }],
-	}), key);
-	await page.locator(".section-nav-button").filter({ hasText: "Advanced" }).click();
-
-	const title = page.locator(".ui-list-row-title").filter({ hasText: key });
-	await expect(title).toBeVisible();
-	expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test.describe("in Spanish", () => {

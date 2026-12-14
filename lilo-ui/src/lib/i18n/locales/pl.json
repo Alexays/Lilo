@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "Zamknij bieżącą kartę",
 			"openSettings": "Ustawienia",
 			"openSettingsDesc": "Otwórz ustawienia przeglądarki",
-			"openFeatureFlags": "Flagi funkcji",
-			"openFeatureFlagsDesc": "Otwórz about:config (flagi funkcji WebKit)",
 			"openProcessManager": "Menedżer procesów",
 			"replayOnboarding": "Powtórz wprowadzenie",
 			"replayOnboardingDesc": "Pokaż ponownie przewodnik powitalny",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "Sieć",
 		"kindGPU": "Grafika",
 		"kindModel": "Modele 3D"
-	},
-	"featureFlags": {
-		"resetAll": "Wyzeruj wszystkie",
-		"warning": "Wpisy debugowania wewnętrznego to flagi programistów WebKit i mogą zakłócić działanie witryn.",
-		"sectionDebug": "Debugowanie wewnętrzne: {count}",
-		"modifiedBadge": "Zmieniono",
-		"title": "Flagi WebKit",
-		"resetTitle": "Zmienione flagi",
-		"reloadNote": "Odśwież stronę, aby zmiana zadziałała",
-		"changedCount": "{count, plural, other{Zmienione: #}}"
 	},
 	"little": {
 		"openIn": "Otwórz w: {space}",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "Menedżer procesów",
 		"Reload Without Cache": "Wczytaj ponownie bez pamięci podręcznej",
 		"Toggle Page Profiling": "Przełącz profilowanie strony",
-		"Feature Flags (about:config)…": "Flagi funkcji (about:config)…",
 		"Load Unpacked Extension…": "Wczytaj rozpakowane rozszerzenie…",
 		"Load": "Wczytaj",
 		"Select an unpacked extension folder (must contain manifest.json)": "Wybierz folder rozpakowanego rozszerzenia (musi zawierać manifest.json)",

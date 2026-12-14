@@ -1,5 +1,5 @@
 import { on } from "../lib/bridge";
-import { featureFlagsActions, settingsActions } from "../lib/bridge/actions";
+import { settingsActions } from "../lib/bridge/actions";
 import type {
 	BridgeAgentClientPreview,
 	BridgeAgentClientsSnapshot,
@@ -7,7 +7,6 @@ import type {
 	BridgeContentBlockerStatus,
 	BridgeControlTabOrder,
 	BridgeDeviceSetupSnapshot,
-	BridgeFeatureFlagSnapshot,
 	BridgeSettingsActionStatusPayload,
 	BridgeShortcutConflict,
 	BridgeShortcutGroup,
@@ -29,7 +28,6 @@ let _browsingDataSizes = $state.raw<BridgeBrowsingDataSizes | null>(null);
 let _zoomLevels = $state.raw<BridgeZoomLevelSnapshot[]>([]);
 // Agent apps whose connect is still writing their configuration.
 let _connectingAgentClients = $state.raw<string[]>([]);
-let _featureFlags = $state.raw<BridgeFeatureFlagSnapshot[]>([]);
 let _deviceSetup = $state.raw<BridgeDeviceSetupSnapshot>({ label: "" });
 let _blockerStatus = $state.raw<BridgeContentBlockerStatus | null>(null);
 let _terminalOptions = $state.raw<BridgeTerminalOptions | null>(null);
@@ -82,9 +80,6 @@ export function initSettingsStore(): void {
 	});
 	on("zoomLevelsLoaded", (data) => {
 		_zoomLevels = data.levels ?? [];
-	});
-	on("featureFlagsLoaded", (data) => {
-		_featureFlags = data.flags ?? [];
 	});
 	on("deviceSetupLoaded", (data) => {
 		_deviceSetup = data;
@@ -150,7 +145,6 @@ export function loadSettingsSurface(): void {
 	settingsActions.loadDefaultBrowserStatus();
 	settingsActions.loadSitePermissions();
 	settingsActions.loadZoomLevels();
-	featureFlagsActions.load();
 	settingsActions.loadDeviceSetup();
 	settingsActions.loadContentBlockerStatus();
 	settingsActions.loadAgentClients();
@@ -206,10 +200,6 @@ export function getWebsiteData(): BridgeWebsiteDataSnapshot[] {
 
 export function getZoomLevels(): BridgeZoomLevelSnapshot[] {
 	return _zoomLevels;
-}
-
-export function getFeatureFlags(): BridgeFeatureFlagSnapshot[] {
-	return _featureFlags;
 }
 
 export function getContentBlockerStatus(): BridgeContentBlockerStatus | null {

@@ -1682,10 +1682,7 @@ extension WKWebExtensionContext {
         if configuration.preferences.responds(to: #selector(NSCopying.copy(with:))),
            let preferences = configuration.preferences.copy() as? WKPreferences {
             configuration.preferences = preferences
-            WKFeatureFlags.apply(
-                [WKFeatureFlags.near60FPSKey: !WKEngineFactory.fullRefreshRate].merging(WKEngineFactory.featureFlagOverrides) { $1 },
-                to: preferences
-            )
+            WKFeatureFlags.apply([WKFeatureFlags.near60FPSKey: !WKEngineFactory.fullRefreshRate], to: preferences)
         }
         return configuration
     }

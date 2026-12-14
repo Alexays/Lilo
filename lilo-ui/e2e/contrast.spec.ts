@@ -341,16 +341,6 @@ for (const colorScheme of ["light", "dark"] as const) {
 			expect(await textContrast(page, ".ui-badge")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 		});
 
-		test("the internal debug flags' disclosure reads", async ({ page }) => {
-			await bootChrome(page, initialWorld());
-			await openSettingsAt(page, "Advanced");
-			await page.evaluate(() => window.__lilo!.receive({
-				event: "featureFlagsLoaded",
-				flags: [{ key: "DebugThing", name: "Debug thing", details: "", kind: "debug", enabled: false, modified: false }],
-			}));
-			expect(await textContrast(page, ".ui-link-row[aria-expanded] .ui-list-row-title")).toBeGreaterThanOrEqual(TEXT_CONTRAST);
-		});
-
 		test("the onboarding's colored labels read", async ({ page }) => {
 			await bootChrome(page, initialWorld());
 			const receive = (message: Record<string, unknown>) => page.evaluate((msg) => window.__lilo!.receive(msg), message);

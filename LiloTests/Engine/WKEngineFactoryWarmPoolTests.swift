@@ -71,20 +71,6 @@ final class WKEngineFactoryWarmPoolTests: XCTestCase {
         XCTAssertEqual(factory.test_warmPoolCount, 1, "the oldest is evicted")
     }
 
-    /// Boot re-applies the persisted override dict, which usually matches what the factory already
-    /// has; that re-apply must not cost the pre-spawned warm view.
-    func testWarmPoolSurvivesUnchangedFeatureFlagOverrides() async {
-        let factory = WKEngineFactory()
-        await warm(factory, factory.defaultDataStore())
-
-        factory.setFeatureFlagOverrides([:])
-        XCTAssertEqual(factory.test_warmPoolCount, 1, "an unchanged override dict must not drop the warm pool")
-
-        factory.setFeatureFlagOverrides(["FeatureX": true])
-        defer { factory.setFeatureFlagOverrides([:]) }
-        XCTAssertEqual(factory.test_warmPoolCount, 0, "a real change still drops the pool (preferences bind at web-view creation)")
-    }
-
     /// A web view binds its extension controller at creation, so a warm view of one profile must
     /// never serve another: that tab would run the wrong profile's extensions.
     func testWarmWebViewIsNeverReusedAcrossProfiles() async throws {

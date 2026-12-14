@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "关闭当前标签页",
 			"openSettings": "设置",
 			"openSettingsDesc": "打开浏览器设置",
-			"openFeatureFlags": "功能开关",
-			"openFeatureFlagsDesc": "打开 about:config（WebKit 功能开关）",
 			"openProcessManager": "进程管理器",
 			"replayOnboarding": "重新播放入门导览",
 			"replayOnboardingDesc": "再次显示欢迎导览",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "网络",
 		"kindGPU": "图形",
 		"kindModel": "3D 模型"
-	},
-	"featureFlags": {
-		"resetAll": "全部还原",
-		"warning": "内部调试条目是 WebKit 开发者开关，可能导致网站无法正常使用。",
-		"sectionDebug": "内部调试：{count}",
-		"modifiedBadge": "已修改",
-		"title": "WebKit 开关",
-		"resetTitle": "已更改的开关",
-		"reloadNote": "重新载入页面以使更改生效",
-		"changedCount": "{count, plural, other{已更改 # 项}}"
 	},
 	"little": {
 		"openIn": "在 {space} 中打开",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "进程管理器",
 		"Reload Without Cache": "忽略缓存并重新载入",
 		"Toggle Page Profiling": "切换网页性能分析",
-		"Feature Flags (about:config)…": "功能开关（about:config）…",
 		"Load Unpacked Extension…": "载入解压缩的扩展…",
 		"Load": "载入",
 		"Select an unpacked extension folder (must contain manifest.json)": "选取解压缩的扩展文件夹（必须包含 manifest.json）",

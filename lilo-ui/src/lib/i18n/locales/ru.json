@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "Закрыть текущую вкладку",
 			"openSettings": "Настройки",
 			"openSettingsDesc": "Открыть настройки браузера",
-			"openFeatureFlags": "Флаги функций",
-			"openFeatureFlagsDesc": "Открыть about:config (флаги функций WebKit)",
 			"openProcessManager": "Диспетчер процессов",
 			"replayOnboarding": "Повторить знакомство",
 			"replayOnboardingDesc": "Снова показать знакомство с Lilo",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "Сеть",
 		"kindGPU": "Графика",
 		"kindModel": "3D-модели"
-	},
-	"featureFlags": {
-		"resetAll": "Сбросить всё",
-		"warning": "Внутренние отладочные параметры предназначены для разработчиков WebKit и могут нарушить работу сайтов.",
-		"sectionDebug": "Внутренняя отладка: {count}",
-		"modifiedBadge": "Изменено",
-		"title": "Флаги WebKit",
-		"resetTitle": "Изменённые флаги",
-		"reloadNote": "Перезагрузите страницу, чтобы изменение вступило в силу",
-		"changedCount": "{count, plural, other{Изменено: #}}"
 	},
 	"little": {
 		"openIn": "Открыть в {space}",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "Диспетчер процессов",
 		"Reload Without Cache": "Перезагрузить без кэша",
 		"Toggle Page Profiling": "Включить или выключить профилирование страницы",
-		"Feature Flags (about:config)…": "Флаги функций (about:config)…",
 		"Load Unpacked Extension…": "Загрузить распакованное расширение…",
 		"Load": "Загрузить",
 		"Select an unpacked extension folder (must contain manifest.json)": "Выберите папку распакованного расширения (с файлом manifest.json)",

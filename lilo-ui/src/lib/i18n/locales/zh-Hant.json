@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "關閉目前分頁",
 			"openSettings": "設定",
 			"openSettingsDesc": "開啟瀏覽器設定",
-			"openFeatureFlags": "功能旗標",
-			"openFeatureFlagsDesc": "開啟 about:config（WebKit 功能旗標）",
 			"openProcessManager": "程序管理程式",
 			"replayOnboarding": "重播初始設定",
 			"replayOnboardingDesc": "再次顯示歡迎導覽",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "網路",
 		"kindGPU": "圖形",
 		"kindModel": "3D 模型"
-	},
-	"featureFlags": {
-		"resetAll": "全部重設",
-		"warning": "內部除錯項目是 WebKit 開發者旗標，可能導致網站無法正常運作。",
-		"sectionDebug": "內部除錯：{count}",
-		"modifiedBadge": "已修改",
-		"title": "WebKit 旗標",
-		"resetTitle": "已更改的旗標",
-		"reloadNote": "重新載入頁面以套用變更",
-		"changedCount": "{count, plural, other{已變更 # 項}}"
 	},
 	"little": {
 		"openIn": "在 {space} 中開啟",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "程序管理程式",
 		"Reload Without Cache": "忽略快取並重新載入",
 		"Toggle Page Profiling": "啟用或停用網頁效能分析",
-		"Feature Flags (about:config)…": "功能旗標（about:config）…",
 		"Load Unpacked Extension…": "載入未封裝的延伸功能…",
 		"Load": "載入",
 		"Select an unpacked extension folder (must contain manifest.json)": "選擇未封裝的延伸功能資料夾（必須包含 manifest.json）",

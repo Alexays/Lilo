@@ -1,25 +1,14 @@
 import Foundation
 import WebKit
 
-/// WebKit's experimental and internal-debug feature flags behind `about:config`, via private API. The enumerators are class methods
-/// returning `_WKFeature` metadata; state is per instance via `_setEnabled:forFeature:`, and metadata is built once.
+/// WebKit's experimental and internal-debug feature flags Lilo sets, via private API. The enumerators are class methods
+/// returning `_WKFeature` objects; state is per instance via `_setEnabled:forFeature:`.
 @MainActor
 enum WKFeatureFlags {
-    enum Kind: String { case experimental, debug }
-
-    struct Feature {
-        let key: String
-        let name: String
-        let details: String
-        let kind: Kind
-        let defaultValue: Bool
-    }
-
     private typealias SetFn = @convention(c) (NSObject, Selector, ObjCBool, AnyObject) -> Void
     private static let setSelector = NSSelectorFromString("_setEnabled:forFeature:")
 
-    /// WebKit-experimental flags Lilo turns ON by default for web compatibility or speed (all are OFF in
-    /// stock WebKit). These become Lilo's effective default; users can still flip them in about:config.
+    /// WebKit-experimental flags Lilo turns on for web compatibility or speed (all are off in stock WebKit).
     private static let defaultsOn: Set<String> = [
         "CloseWatcherEnabled",
         "RequestIdleCallbackEnabled",
@@ -58,31 +47,9 @@ enum WKFeatureFlags {
         return map
     }()
 
-    /// Metadata for every (non-hidden) feature, for the UI. Built once.
-    static let all: [Feature] = {
-        var features: [Feature] = []
-        for (kind, selectorName) in [(Kind.experimental, "_experimentalFeatures"), (.debug, "_internalDebugFeatures")] {
-            for object in rawFeatures(selectorName) {
-                guard let key = property("key", of: object) as? String,
-                      (property("isHidden", of: object) as? NSNumber)?.boolValue != true else { continue }
-                let webkitDefault = (property("defaultValue", of: object) as? NSNumber)?.boolValue ?? false
-                features.append(Feature(
-                    key: key,
-                    name: (property("name", of: object) as? String) ?? key,
-                    details: (property("details", of: object) as? String) ?? "",
-                    kind: kind,
-                    // Lilo's effective default: its baseline overrides WebKit's.
-                    defaultValue: baselineOverrides[key] ?? webkitDefault
-                ))
-            }
-        }
-        return features
-    }()
-
-    /// Applies persisted overrides (`key -> enabled`) to a preferences instance, before its web view
-    /// is created. Unknown keys (e.g. removed in a WebKit update) are skipped.
+    /// Applies Lilo's flags and `overrides` (`key -> enabled`) to a preferences instance, before its web view is created.
+    /// Unknown keys (e.g. removed in a WebKit update) are skipped.
     static func apply(_ overrides: [String: Bool], to preferences: WKPreferences) {
-        // Lilo's parity defaults first, then user overrides win.
         let effective = baselineOverrides.merging(overrides) { _, user in user }
         guard !effective.isEmpty, preferences.responds(to: setSelector) else { return }
         let setFn = unsafe unsafeBitCast(preferences.method(for: setSelector), to: SetFn.self)

@@ -399,7 +399,6 @@ export const demoMenus: DemoMenuItem[] = [
     mac("Process Manager", "app.processManager"),
     separator,
     mac("Load Unpacked Extension…"),
-    command("Feature Flags (about:config)…", "featureFlags"),
     { ...separator, developerOnly: true },
     { ...command("Design System", "designSystem"), developerOnly: true },
   ]),

@@ -574,17 +574,6 @@ final class TabBridgeHandler: BridgeHandler {
 
     private func navigate(to url: URL?, with tabManager: TabManager) {
         guard let url else { return }
-        // about:config (with any trailing slash, query, or fragment) opens the in-app
-        // feature-flags overlay; never hand it to WebKit.
-        if url.scheme?.lowercased() == "about" {
-            let page = url.absoluteString.lowercased()
-                .dropFirst("about:".count)
-                .prefix { $0 != "/" && $0 != "?" && $0 != "#" }
-            if page == "config" {
-                windowController?.bridgeRouter.send(event: "openConfig")
-                return
-            }
-        }
         // A terminal has no page to navigate: the URL opens in a new tab.
         if let id = tabManager.activeTabId, tabManager.activeEngineTab != nil || tabManager.activeStitchView != nil {
             tabManager.load(url, inTab: id)

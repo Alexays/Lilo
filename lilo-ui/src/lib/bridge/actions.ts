@@ -301,13 +301,6 @@ export const onboardingActions = {
 	complete: emitEmpty("completeOnboarding"),
 };
 
-export const featureFlagsActions = {
-	load: emitEmpty("getFeatureFlags"),
-	setFlag: (key: string, enabled: boolean): void =>
-		emit("setFeatureFlag", { key, enabled }),
-	resetAll: emitEmpty("resetFeatureFlags"),
-};
-
 export const processManagerActions = {
 	load: emitEmpty("getProcessSnapshot"),
 	loadTabMemory: (tabId: string): void => emit("getTabMemory", { tabId }),

@@ -97,8 +97,6 @@ final class WKEngineFactory {
     private(set) static var globalPrivacyControlEnabled = true
     /// Media that waits for a click before it plays; a web view keeps what it was built with.
     private(set) static var autoplayRestriction: WKAudiovisualMediaTypes = .audio
-    /// WebKit feature-flag overrides applied to every new web view (the `about:config` page), extension pages included.
-    private(set) static var featureFlagOverrides: [String: Bool] = [:]
     private(set) static var fullRefreshRate = true
     /// Pages of the agents' profile render near 60 fps whatever the setting: nobody watches them animate.
     var agentsProfileId: UUID? {
@@ -454,14 +452,6 @@ final class WKEngineFactory {
         return pool
     }()
 
-    /// Applies to web views built afterwards; the warm view is discarded. WebKit binds preferences at
-    /// web-view creation, so existing tabs keep theirs until reloaded.
-    func setFeatureFlagOverrides(_ overrides: [String: Bool]) {
-        guard overrides != Self.featureFlagOverrides else { return }
-        Self.featureFlagOverrides = overrides
-        dropWarmPool()
-    }
-
     /// Applies to web views built afterwards: an open page keeps its rate, even through a reload.
     func setFullRefreshRate(_ enabled: Bool) {
         guard Self.fullRefreshRate != enabled else { return }
@@ -603,13 +593,10 @@ final class WKEngineFactory {
             object.setValue(value, forKey: key)
         }
         wkConfig.suppressesIncrementalRendering = false
-        // Power-constrained, a page renders near 60 FPS; an about:config override still wins.
+        // Power-constrained, a page renders near 60 FPS.
         let rendersNear60FPS = !Self.fullRefreshRate || suppressWarmPool
             || (configuration.profileId != nil && configuration.profileId == agentsProfileId)
-        WKFeatureFlags.apply(
-            [WKFeatureFlags.near60FPSKey: rendersNear60FPS].merging(Self.featureFlagOverrides) { $1 },
-            to: wkConfig.preferences
-        )
+        WKFeatureFlags.apply([WKFeatureFlags.near60FPSKey: rendersNear60FPS], to: wkConfig.preferences)
 
         // Extension pages must carry the controller binding or their `chrome.runtime` messaging to the
         // background worker is silently dropped. Only set when the native config lacks one.

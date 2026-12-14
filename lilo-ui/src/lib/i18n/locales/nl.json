@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "Sluit het huidige tabblad",
 			"openSettings": "Instellingen",
 			"openSettingsDesc": "Open browserinstellingen",
-			"openFeatureFlags": "Functievlaggen",
-			"openFeatureFlagsDesc": "Open about:config (WebKit-functievlaggen)",
 			"openProcessManager": "Procesbeheer",
 			"replayOnboarding": "Speel introductie opnieuw af",
 			"replayOnboardingDesc": "Toon de welkomsttour opnieuw",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "Netwerk",
 		"kindGPU": "Grafische weergave",
 		"kindModel": "3D-modellen"
-	},
-	"featureFlags": {
-		"resetAll": "Stel alles opnieuw in",
-		"warning": "Interne debugopties zijn WebKit-ontwikkelaarsvlaggen en kunnen websites verstoren.",
-		"sectionDebug": "Interne debugopties: {count}",
-		"modifiedBadge": "Gewijzigd",
-		"title": "WebKit-vlaggen",
-		"resetTitle": "Gewijzigde vlaggen",
-		"reloadNote": "Herlaad een pagina om een wijziging toe te passen",
-		"changedCount": "{count, plural, other{# gewijzigd}}"
 	},
 	"little": {
 		"openIn": "Openen in {space}",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "Procesbeheer",
 		"Reload Without Cache": "Herlaad zonder cache",
 		"Toggle Page Profiling": "Schakel paginaprofilering in of uit",
-		"Feature Flags (about:config)…": "Functievlaggen (about:config)…",
 		"Load Unpacked Extension…": "Laad uitgepakte extensie…",
 		"Load": "Laad",
 		"Select an unpacked extension folder (must contain manifest.json)": "Selecteer een uitgepakte extensiemap (moet manifest.json bevatten)",

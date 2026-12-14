@@ -1333,7 +1333,6 @@ export const createDemoHost = (
       }),
     getDeviceSetup: () => emit("deviceSetupLoaded", { label: "" }),
     getExtensionDebuggers: () => emit("extensionDebuggers", { debuggers: [] }),
-    getFeatureFlags: () => emit("featureFlagsLoaded", { flags: [] }),
     getKeepAwakeState: () =>
       emit("keepAwakeChanged", { helperStatus: "unsigned" }),
     getMediaActivity: () => emit("mediaActivity", { calls: [], tabs: [] }),

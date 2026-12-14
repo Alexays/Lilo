@@ -22,7 +22,7 @@ enum MenuIcon: CaseIterable {
     case recentlyClosed, archivedTabs, recentlyVisited, history, clearBrowsingData, nextSpace, previousSpace, previousTab, nextTab
     case goToTab, moveToSpace, clearUnpinned, webInspector, inspectElement, console, viewSource, sources, profiling
     case responsiveDesign
-    case processManager, loadExtension, featureFlags, designSystem, chromeDevtools, hitboxOverlay, nextWaitingTerminal
+    case processManager, loadExtension, designSystem, chromeDevtools, hitboxOverlay, nextWaitingTerminal
     case terminals, recentDownloads, help, whatsNew, shortcuts, onboarding, diagnostics, perfRecording, reportIssue, reportBrokenPage, addExtension, manageExtensions
 
     var symbolName: String {
@@ -150,7 +150,6 @@ enum MenuIcon: CaseIterable {
         case .responsiveDesign: "rectangle.3.group"
         case .processManager: "cpu"
         case .loadExtension: "puzzlepiece"
-        case .featureFlags: "flag"
         case .designSystem: "paintpalette"
         case .chromeDevtools: "hammer"
         case .hitboxOverlay: "square.dashed"

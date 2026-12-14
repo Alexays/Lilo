@@ -10,7 +10,6 @@ export type CommandActionId =
 	| "createTab"
 	| "createSpace"
 	| "openSettings"
-	| "openFeatureFlags"
 	| "openProcessManager"
 	| "replayOnboarding"
 	| "createPrivateSpace"
@@ -123,20 +122,6 @@ export const COMMAND_ACTIONS = [
 		icon: "gear",
 		keywords: ["settings", "preferences", "open settings", "open preferences"],
 		shortcutId: "app.settings",
-	},
-	{
-		id: "openFeatureFlags",
-		nameKey: "commandBar.actions.openFeatureFlags",
-		descriptionKey: "commandBar.actions.openFeatureFlagsDesc",
-		icon: "flag",
-		keywords: [
-			"config",
-			"about:config",
-			"feature flags",
-			"flags",
-			"webkit features",
-			"experiments",
-		],
 	},
 	{
 		id: "openProcessManager",

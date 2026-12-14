@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "Geçerli sekmeyi kapat",
 			"openSettings": "Ayarlar",
 			"openSettingsDesc": "Tarayıcı ayarlarını aç",
-			"openFeatureFlags": "Özellik Bayrakları",
-			"openFeatureFlagsDesc": "about:config'i aç (WebKit özellik bayrakları)",
 			"openProcessManager": "İşlem Yöneticisi",
 			"replayOnboarding": "İlk kurulum turunu yeniden göster",
 			"replayOnboardingDesc": "Karşılama turunu yeniden göster",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "Ağ",
 		"kindGPU": "Grafik",
 		"kindModel": "3B modeller"
-	},
-	"featureFlags": {
-		"resetAll": "Tümünü sıfırla",
-		"warning": "İç hata ayıklama seçenekleri WebKit geliştirici bayraklarıdır ve siteleri bozabilir.",
-		"sectionDebug": "İç Hata Ayıklama: {count}",
-		"modifiedBadge": "Değiştirildi",
-		"title": "WebKit bayrakları",
-		"resetTitle": "Değiştirilen bayraklar",
-		"reloadNote": "Değişikliğin geçerli olması için sayfayı yeniden yükleyin",
-		"changedCount": "{count, plural, other{# değiştirildi}}"
 	},
 	"little": {
 		"openIn": "{space} içinde aç",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "İşlem Yöneticisi",
 		"Reload Without Cache": "Önbellek Olmadan Yeniden Yükle",
 		"Toggle Page Profiling": "Sayfa Profillemeyi Aç/Kapat",
-		"Feature Flags (about:config)…": "Özellik Bayrakları (about:config)…",
 		"Load Unpacked Extension…": "Paketten Çıkarılmış Genişletme Yükle…",
 		"Load": "Yükle",
 		"Select an unpacked extension folder (must contain manifest.json)": "Paketten çıkarılmış genişletme klasörünü seçin (manifest.json içermeli)",

@@ -557,15 +557,6 @@ extension MainWindowController {
         settingsHandler.terminalThemeImporter = { [weak self] in await self?.importTerminalTheme() ?? false }
         settingsHandler.onTabLayoutChanged = { [weak self] in self?.applyStoredTabLayoutEverywhere() }
 
-        let featureFlagsHandler = FeatureFlagsBridgeHandler(
-            settingsStore: settingsStore,
-            bridgeRouter: bridgeRouter
-        )
-        bridgeRouter.register(handler: featureFlagsHandler)
-        featureFlagsHandler.onOverridesChanged = { overrides in
-            engineFactory.setFeatureFlagOverrides(overrides)
-        }
-
         let downloadHandler = DownloadBridgeHandler(
             downloadManager: context.downloadManager,
             bridgeRouter: bridgeRouter,

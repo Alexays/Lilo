@@ -1,10 +1,8 @@
-import type { BridgeFeatureFlagSnapshot } from "../../lib/bridge/protocol";
 import { isAgentsSpace } from "../../stores/agents.svelte";
 import { t } from "../../lib/i18n/state.svelte";
 import { type ExtensionState, getExtensions } from "../../stores/extensions.svelte";
 import { getSettingsQuery, type SettingsSectionId } from "../../stores/panels.svelte";
 import {
-  getFeatureFlags,
   getHiddenElements,
   getSetting,
   getSitePermissions,
@@ -29,7 +27,6 @@ interface SettingsSearchResults {
   spaces: SpaceState[];
   sites: SiteSummary[];
   extensions: ExtensionState[];
-  flags: BridgeFeatureFlagSnapshot[];
   countBySection: Partial<Record<SettingsSectionId, number>>;
 }
 
@@ -67,9 +64,6 @@ const results = $derived.by((): SettingsSearchResults => {
   const extensions = getExtensions().filter((extension) =>
     matchesSearch(`${resolveDisplayName(extension)} ${extension.description ?? ""}`, query),
   );
-  const flags = getFeatureFlags().filter((flag) =>
-    matchesSearch(`${flag.name} ${flag.key} ${flag.details}`, query),
-  );
 
   const countBySection: Partial<Record<SettingsSectionId, number>> = {};
   const add = (section: SettingsSectionId, count: number) => {
@@ -79,9 +73,8 @@ const results = $derived.by((): SettingsSearchResults => {
   add("tabs", spaces.length);
   add("privacy", sites.length);
   add("extensions", extensions.length);
-  add("advanced", flags.length);
 
-  return { settings, spaces, sites, extensions, flags, countBySection };
+  return { settings, spaces, sites, extensions, countBySection };
 });
 
 export function getSettingsSearchResults(): SettingsSearchResults {

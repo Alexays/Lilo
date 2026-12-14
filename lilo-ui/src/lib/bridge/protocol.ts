@@ -635,15 +635,6 @@ export interface BridgeInitialStatePayload {
 	biometricsAvailable?: boolean;
 }
 
-export interface BridgeFeatureFlagSnapshot {
-	key: string;
-	name: string;
-	details: string;
-	kind: "experimental" | "debug";
-	enabled: boolean;
-	modified: boolean;
-}
-
 export interface BridgeCommandPayloadMap {
 	/** Posted by the native boot script, never by the chrome. */
 	ready: { at: number };
@@ -883,9 +874,6 @@ export interface BridgeCommandPayloadMap {
 
 	getSettings: EmptyPayload;
 	setSetting: { key: string; value: string };
-	getFeatureFlags: EmptyPayload;
-	setFeatureFlag: { key: string; enabled: boolean };
-	resetFeatureFlags: EmptyPayload;
 	getSitePermissions: EmptyPayload;
 	revokeSitePermission: { id: string };
 	setSitePermission: { origin: string; type: string; allow: boolean };
@@ -1120,8 +1108,6 @@ export interface BridgeEventPayloadMap {
 	closePageShell: EmptyPayload;
 	/** `id`: the extension whose details page opens. */
 	openExtensions: { id?: string };
-	openConfig: EmptyPayload;
-	featureFlagsLoaded: { flags: BridgeFeatureFlagSnapshot[] };
 	/** `host`: the content blocker allowlist entry for the page; `site`: its registrable domain. */
 	pageResponsivenessChanged: { tabId: string; responsive: boolean; host: string; site: string };
 	/** Extensions debugging a tab with chrome.debugger, as Chrome's infobar lists them. */

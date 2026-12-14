@@ -8,7 +8,7 @@ A technical deep-dive into Lilo's internals: where code lives, how the interface
 |------|-------|
 | `Lilo/Agent/` | AI agent control. `AgentControl` serves MCP on a user-only Unix socket (`lilo-mcp` in `LiloMCP/` pipes an agent's stdio to it) and keeps one tab folder per client in the Agents Space; tabs of a space no window shows render in an off-screen window. Tools drive those tabs with real input, page scripts in an isolated content world, and console and network capture; devtools tools (protocol commands, network mocks, cookies, emulation, profiling) use the tab's Web Inspector without a window (`AgentInspector`). Every tool reaches a tab through `AgentControl.agentTab`, which refuses private browsing outside the agent's own isolated space; consequential clicks, Enter and cookie-carrying requests wait for the user in the consent drawer (`approveConsequentialAction`); `run` executes its program in a throwaway web view whose `tool()` calls come back to `AgentTools.call` |
 | `Lilo/App/` | AppDelegate, the main menu and its SF Symbol icons, BrowserContext (app-wide services), keyboard shortcuts and their presets, App Intents (Shortcuts actions, Focus filter), startup metrics, logging, localization, theme and app icon preferences, default-browser and device setup |
-| `Lilo/Bridge/` | JS/Swift bridge: router plus the handlers of cross-cutting UI domains (tabs, spaces, settings, profiles, omnibox, search, history page, feature flags, state sync), and the `lilo-chrome://` scheme handler serving the chrome UI |
+| `Lilo/Bridge/` | JS/Swift bridge: router plus the handlers of cross-cutting UI domains (tabs, spaces, settings, profiles, omnibox, search, history page, state sync), and the `lilo-chrome://` scheme handler serving the chrome UI |
 | `Lilo/Changes/` | Changes tabs: a repository's changed files and their git diff |
 | `Lilo/ContentBlocker/` | Filter list download and caching; Stitch's sessions compile the lists |
 | `Lilo/Conversations/` | Agent conversations over ACP: the agent registry (`ACPAgentCatalog`), the connection to an agent process, checkpoints, project files, the host and its bridge handler, and the window's conversation behavior |
@@ -129,7 +129,7 @@ Each `MainWindowController` is one window: its overlay and bridge, its own selec
 - **One window per web view.** `WindowRegistry` records which window shows each tab. Showing a tab in another window takes its view; the window that lost it keeps its selection and shows a placeholder offering to take it back. Displayed tabs are never frozen or discarded.
 - **Relayed state.** A state mutation in one window reaches every window showing the changed space, each with its own active tab. Space and profile changes reach every window through `BrowserContext`, the single `SpaceManager` and `ProfileManager` delegate.
 - **Routing.** App-wide events (extension tab control and permissions, download gap events, factory permission handlers, terminal callbacks) are installed once and resolve the window that shows the tab or page, else the active window.
-- **App-wide settings.** The engine factory takes its stored settings (privacy, HTTPS-only, fonts, autoplay, refresh rate, feature flags) once, in `BrowserContext`'s bootstrap. Each window's `SettingsBridgeHandler` applies a change through the context directly, and keeps closures only for what belongs to its window: its profile's stores, its tabs, its layout and terminals.
+- **App-wide settings.** The engine factory takes its stored settings (privacy, HTTPS-only, fonts, autoplay, refresh rate) once, in `BrowserContext`'s bootstrap. Each window's `SettingsBridgeHandler` applies a change through the context directly, and keeps closures only for what belongs to its window: its profile's stores, its tabs, its layout and terminals.
 - **Persistence.** The app store keeps each window's frame and space; the first window opens before the stores from its cached frame, the others reopen behind it.
 
 ## Bridge message flow
@@ -381,7 +381,7 @@ Extension pages get what Lilo adds to WebKit (notifications, geolocation, tab sh
 
 ## Private WebKit API
 
-Some features have no public WebKit API: process identifiers and page suspension (tab lifecycle, process manager), page muting, the Web Inspector, WebKit feature flags (`about:config`), and a set of private `WKUIDelegate`/`WKNavigationDelegate` hooks (window frame, print headers and footers, pointer lock, process termination reasons). Lilo reaches them at runtime only, never through private headers or linked private symbols:
+Some features have no public WebKit API: process identifiers and page suspension (tab lifecycle, process manager), page muting, the Web Inspector, WebKit feature flags, and a set of private `WKUIDelegate`/`WKNavigationDelegate` hooks (window frame, print headers and footers, pointer lock, process termination reasons). Lilo reaches them at runtime only, never through private headers or linked private symbols:
 
 - **Selectors** looked up with `NSSelectorFromString` (classes with `NSClassFromString`) and called through `method(for:)` cast to a `@convention(c)` function type.
 - **KVC** on private keys, such as `value(forKey: "_displayCaptureState")` or private `WKPreferences` keys like `developerExtrasEnabled`.
@@ -407,7 +407,7 @@ Main users:
 | `Lilo/Engine/WKEngineFactory.swift` | shared process pool and prewarming, `WKContextSetCacheModel` through `dlsym`, tracking prevention toggle and statistics clearing, user-script removal, private preferences |
 | `Lilo/Engine/PageFindController.swift` | `_WKFindDelegate` and `_findString:options:maxCount:` for the find bar's match count, `_hideFindUI` |
 | `Lilo/Engine/EngineFreezer.swift` | replaces `-[WKWebView _callAsyncJavaScript:...]` so a call on a suspended page fails instead of raising |
-| `Lilo/Engine/WKFeatureFlags.swift` | experimental and internal feature flags |
+| `Lilo/Engine/WKFeatureFlags.swift` | the experimental and internal feature flags Lilo sets |
 | `Lilo/Engine/WebInspectorSupport.swift` | showing the Web Inspector and its panels |
 | `Lilo/Engine/CaptureUsageObserver.swift`, `ContextMenuBuilder.swift` | display-capture state, context-menu hit-test URLs |
 | `Lilo/TabShare/TabShareFrameSchemeHandler.swift` | registering `lilo-capture://` as a secure scheme |

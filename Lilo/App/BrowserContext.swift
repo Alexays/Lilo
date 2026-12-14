@@ -310,7 +310,6 @@ final class BrowserContext {
         engineFactory.setMinimumFontSize(settingsStore.minimumFontSize)
         engineFactory.setFullRefreshRate(settingsStore.fullRefreshRate)
         engineFactory.setAutoplayPolicy(settingsStore.get("autoplayPolicy") ?? "audio")
-        engineFactory.setFeatureFlagOverrides(settingsStore.featureFlagOverrides)
         engineFactory.agentsProfileId = settingsStore.get(AgentControl.agentsProfileKey).flatMap(UUID.init(uuidString:))
         if let loadError = settingsStore.initialLoadError {
             showDegradedDatabaseAlert(

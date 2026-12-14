@@ -481,7 +481,6 @@ export const createDemoSettings = ({
     getDeviceSetup: () => emit("deviceSetupLoaded", { label: "" }),
     getExtensionDiagnostics: () =>
       emit("extensionDiagnosticsLoaded", { entries: [] }),
-    getFeatureFlags: () => emit("featureFlagsLoaded", { flags: [] }),
     getOnboardingState: () =>
       emit("onboardingState", {
         highRefreshDisplay: true,

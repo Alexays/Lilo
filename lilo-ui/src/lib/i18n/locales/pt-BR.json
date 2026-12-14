@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "Fechar a aba atual",
 			"openSettings": "Ajustes",
 			"openSettingsDesc": "Abrir os ajustes do navegador",
-			"openFeatureFlags": "Recursos experimentais",
-			"openFeatureFlagsDesc": "Abrir about:config (recursos experimentais do WebKit)",
 			"openProcessManager": "Gerenciador de processos",
 			"replayOnboarding": "Rever boas-vindas",
 			"replayOnboardingDesc": "Mostrar as boas-vindas novamente",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "Rede",
 		"kindGPU": "Gráficos",
 		"kindModel": "Modelos 3D"
-	},
-	"featureFlags": {
-		"resetAll": "Redefinir tudo",
-		"warning": "As opções de depuração interna são recursos de desenvolvimento do WebKit e podem causar falhas em sites.",
-		"sectionDebug": "Depuração interna: {count}",
-		"modifiedBadge": "Modificado",
-		"title": "Recursos do WebKit",
-		"resetTitle": "Recursos alterados",
-		"reloadNote": "Recarregue uma página para a mudança valer",
-		"changedCount": "{count, plural, one{# alterada} other{# alteradas}}"
 	},
 	"little": {
 		"openIn": "Abrir em {space}",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "Gerenciador de processos",
 		"Reload Without Cache": "Recarregar sem cache",
 		"Toggle Page Profiling": "Alternar análise de desempenho da página",
-		"Feature Flags (about:config)…": "Recursos experimentais (about:config)…",
 		"Load Unpacked Extension…": "Carregar extensão descompactada…",
 		"Load": "Carregar",
 		"Select an unpacked extension folder (must contain manifest.json)": "Selecione uma pasta de extensão descompactada (deve conter manifest.json)",

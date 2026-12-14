@@ -100,7 +100,6 @@ extension MainWindowController {
         focusChrome()
         bridgeRouter.send(event: "openDownloads")
     }
-    @objc func openFeatureFlags(_ sender: Any?) { bridgeRouter.send(event: "openConfig") }
     @objc func openHistory(_ sender: Any?) {
         focusChrome()
         bridgeRouter.send(event: "openHistory")

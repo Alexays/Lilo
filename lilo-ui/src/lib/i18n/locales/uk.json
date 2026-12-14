@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "Закрити поточну вкладку",
 			"openSettings": "Параметри",
 			"openSettingsDesc": "Відкрити параметри браузера",
-			"openFeatureFlags": "Прапорці функцій",
-			"openFeatureFlagsDesc": "Відкрити about:config (прапорці функцій WebKit)",
 			"openProcessManager": "Диспетчер процесів",
 			"replayOnboarding": "Повторити початкове знайомство",
 			"replayOnboardingDesc": "Знову показати вступний огляд",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "Мережа",
 		"kindGPU": "Графіка",
 		"kindModel": "3D-моделі"
-	},
-	"featureFlags": {
-		"resetAll": "Скинути всі",
-		"warning": "Параметри внутрішнього налагодження — це прапорці розробників WebKit, які можуть порушити роботу сайтів.",
-		"sectionDebug": "Внутрішнє налагодження: {count}",
-		"modifiedBadge": "Змінено",
-		"title": "Прапорці WebKit",
-		"resetTitle": "Змінені прапорці",
-		"reloadNote": "Перезавантажте сторінку, щоб зміна набула чинності",
-		"changedCount": "{count, plural, other{Змінено: #}}"
 	},
 	"little": {
 		"openIn": "Відкрити в {space}",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "Диспетчер процесів",
 		"Reload Without Cache": "Перезавантажити без кешу",
 		"Toggle Page Profiling": "Перемкнути профілювання сторінки",
-		"Feature Flags (about:config)…": "Прапорці функцій (about:config)…",
 		"Load Unpacked Extension…": "Завантажити розпаковане розширення…",
 		"Load": "Завантажити",
 		"Select an unpacked extension folder (must contain manifest.json)": "Виберіть папку розпакованого розширення (має містити manifest.json)",

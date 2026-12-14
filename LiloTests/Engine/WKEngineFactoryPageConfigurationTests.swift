@@ -58,10 +58,6 @@ final class WKEngineFactoryPageConfigurationTests: XCTestCase {
         factory.setFullRefreshRate(false)
         defer { factory.setFullRefreshRate(true) }
         XCTAssertTrue(try rendersNear60FPS(factory))
-
-        factory.setFeatureFlagOverrides([WKFeatureFlags.near60FPSKey: false])
-        defer { factory.setFeatureFlagOverrides([:]) }
-        XCTAssertFalse(try rendersNear60FPS(factory), "an about:config override wins over the setting")
     }
 
     func testPowerConstrainedTabsRenderNear60FPS() throws {

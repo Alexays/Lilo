@@ -202,7 +202,6 @@ extension AppDelegate {
         developMenu.add("Process Manager".localized, #selector(MainWindowController.openProcessManager(_:)), icon: .processManager, shortcut: "app.processManager")
         developMenu.addItem(.separator())
         developMenu.add("Load Unpacked Extension…".localized, #selector(MainWindowController.loadUnpackedExtension(_:)), icon: .loadExtension)
-        developMenu.add("Feature Flags (about:config)…".localized, #selector(MainWindowController.openFeatureFlags(_:)), icon: .featureFlags)
         #if DEBUG
         let developerTools = true
         #else

@@ -1293,8 +1293,6 @@
 			"closeActiveTabDesc": "Cerrar la pestaña actual",
 			"openSettings": "Ajustes",
 			"openSettingsDesc": "Abrir los ajustes del navegador",
-			"openFeatureFlags": "Funciones experimentales",
-			"openFeatureFlagsDesc": "Abrir about:config (funciones experimentales de WebKit)",
 			"openProcessManager": "Gestor de procesos",
 			"replayOnboarding": "Repetir bienvenida",
 			"replayOnboardingDesc": "Volver a mostrar el recorrido de bienvenida",
@@ -1459,16 +1457,6 @@
 		"kindNetwork": "Red",
 		"kindGPU": "Gráficos",
 		"kindModel": "Modelos 3D"
-	},
-	"featureFlags": {
-		"resetAll": "Restablecer todo",
-		"warning": "Las opciones de depuración interna son para desarrolladores de WebKit y pueden impedir que funcionen los sitios.",
-		"sectionDebug": "Depuración interna: {count}",
-		"modifiedBadge": "Modificado",
-		"title": "Opciones de WebKit",
-		"resetTitle": "Opciones modificadas",
-		"reloadNote": "Recarga una página para que el cambio surta efecto",
-		"changedCount": "{count, plural, one{# cambiado} other{# cambiados}}"
 	},
 	"little": {
 		"openIn": "Abrir en {space}",
@@ -2177,7 +2165,6 @@
 		"Process Manager": "Gestor de procesos",
 		"Reload Without Cache": "Recargar sin caché",
 		"Toggle Page Profiling": "Activar o desactivar análisis de la página",
-		"Feature Flags (about:config)…": "Funciones experimentales (about:config)…",
 		"Load Unpacked Extension…": "Cargar extensión sin empaquetar…",
 		"Load": "Cargar",
 		"Select an unpacked extension folder (must contain manifest.json)": "Selecciona una carpeta de extensión sin empaquetar (debe contener manifest.json)",
