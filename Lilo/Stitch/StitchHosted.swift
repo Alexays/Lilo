@@ -871,37 +871,65 @@ struct StitchExtensionLoad: Equatable {
     /// Hears each update once the page's state took it: what changed and the page's events, borrowed for the call.
     var onUpdate: ((UnsafePointer<StitchUpdate>) -> Void)?
 
-    // A fresh view's state: its first update flags only what differs from it.
-    private(set) var url = ""
-    private(set) var title = ""
-    private(set) var isLoading = false
-    private(set) var progress: Float = 0
+    /// The page's state as the engine last delivered it, the one copy: a gone page reads as a fresh one.
+    private var delivered: StitchPageState { unsafe (try? pageState()) ?? StitchPageState() }
+    var url: String { unsafe String(delivered.url) }
+    var title: String { unsafe String(delivered.title) }
+    var isLoading: Bool { unsafe delivered.loading }
+    var progress: Float { unsafe delivered.progress }
     /// The current entry of the session history, the entries' count and the URLs of the entries either side of it.
-    private(set) var history = (index: 0, count: 0, back: URL?.none, forward: URL?.none)
+    var history: (index: Int, count: Int, back: URL?, forward: URL?) {
+        let state = unsafe delivered
+        let entries = unsafe UnsafeBufferPointer(start: state.history, count: state.history_count)
+        let index = unsafe Int(state.history_index)
+        let url = { (at: Int) in entries.indices.contains(at) ? unsafe URL(string: String(entries[at].url)) : nil }
+        return (index, entries.count, url(index - 1), url(index + 1))
+    }
     /// Why the last navigation failed, "<url>: <net error>", or why the helper ended; empty once one commits.
-    private(set) var failure = ""
+    var failure: String {
+        let error = unsafe delivered.error
+        return unsafe error.domain == UInt32(STITCH_ERROR_DOMAIN_NONE) ? "" : unsafe String(error.message)
+    }
     /// The helper ended (crashed, hung, refused): nothing runs until the next load.
-    private(set) var hasEnded = false
-    private(set) var icons: [Icon] = []
+    var hasEnded: Bool { unsafe delivered.error.domain == UInt32(STITCH_ERROR_DOMAIN_PROCESS) }
+    var icons: [Icon] {
+        let state = unsafe delivered
+        return unsafe UnsafeBufferPointer(start: state.icons, count: state.icon_count).compactMap { icon in
+            unsafe URL(string: String(icon.url)).map { unsafe Icon(url: $0, sizes: String(icon.sizes), kind: icon.kind) }
+        }
+    }
     /// The last find's matches and the active one's ordinal from 1.
-    private(set) var found = (matches: 0, active: 0)
+    var found: (matches: Int, active: Int) {
+        let state = unsafe delivered
+        return unsafe (Int(state.find_matches), Int(state.find_active))
+    }
     /// When the current document's navigation started, then had its response's first and last byte, first presented a
     /// frame and a contentful one, then fired `DOMContentLoaded` and `load`, on the uptime clock; 0 until then.
-    private(set) var paint = (
-        start: UInt64(0), firstByte: UInt64(0), downloaded: UInt64(0), first: UInt64(0), contentful: UInt64(0), domReady: UInt64(0),
-        load: UInt64(0)
-    )
+    var paint: (start: UInt64, firstByte: UInt64, downloaded: UInt64, first: UInt64, contentful: UInt64, domReady: UInt64, load: UInt64) {
+        let state = unsafe delivered
+        return unsafe (
+            state.navigation_start_ns, state.response_start_ns, state.response_end_ns, state.first_paint_ns, state.first_contentful_paint_ns,
+            state.dom_content_loaded_ns, state.load_event_ns
+        )
+    }
     /// The current document's fetch before its first byte, on the uptime clock, each 0 when not taken: its redirects, its new
     /// connection's host lookup start and connect end (0 on a connection reused), then when its request went.
-    private(set) var fetch = (
-        redirectStart: UInt64(0), redirectEnd: UInt64(0), lookupStart: UInt64(0), connectEnd: UInt64(0), requestStart: UInt64(0)
-    )
+    var fetch: (redirectStart: UInt64, redirectEnd: UInt64, lookupStart: UInt64, connectEnd: UInt64, requestStart: UInt64) {
+        let state = unsafe delivered
+        return unsafe (state.redirect_start_ns, state.redirect_end_ns, state.domain_lookup_start_ns, state.connect_end_ns, state.request_start_ns)
+    }
     /// The process of the current document's helper, 0 for none.
-    private(set) var helperPid = 0
+    var helperPid: Int { unsafe Int(delivered.helper_pid) }
     /// The certificate error the document failed on, 0 for none, and the SHA-256 of its leaf.
-    private(set) var certificate = (error: Int32(0), leaf: [UInt8]())
+    var certificate: (error: Int32, leaf: [UInt8]) {
+        let certificate = unsafe delivered.certificate
+        return unsafe (certificate.error, withUnsafeBytes(of: certificate.leaf_sha256) { unsafe Array($0) })
+    }
     /// The page's tab id as its session's extensions see it, nil until it has one.
-    private(set) var extensionTabId: Int32?
+    var extensionTabId: Int32? {
+        let id = unsafe delivered.extension_tab_id
+        return id < 0 ? nil : id
+    }
     /// What waits for the engine to give the page its extension tab id.
     private var extensionTabWaiters: [(Int32) -> Void] = []
 
@@ -925,50 +953,12 @@ struct StitchExtensionLoad: Equatable {
 
     isolated deinit { session.remove(self) }
 
-    /// Takes what the update changed, then lets the tab hear it.
+    /// Gives the page's extension tab id to what waited on it, then lets the tab hear the update.
     override func didUpdate(_ pointer: UnsafePointer<StitchUpdate>) {
-        let update = unsafe pointer.pointee
-        let changed = unsafe update.changed
-        if changed & UInt32(STITCH_CHANGED_URL) != 0 { url = unsafe String(update.url) }
-        if changed & UInt32(STITCH_CHANGED_TITLE) != 0 { title = unsafe String(update.title) }
-        if changed & UInt32(STITCH_CHANGED_LOADING) != 0 { (isLoading, progress) = unsafe (update.loading, update.progress) }
-        if changed & UInt32(STITCH_CHANGED_HISTORY) != 0 {
-            let entries = unsafe UnsafeBufferPointer(start: update.history, count: update.history_count)
-            let index = Int(unsafe update.history_index)
-            let url = { (at: Int) in entries.indices.contains(at) ? unsafe URL(string: String(entries[at].url)) : nil }
-            history = (index, entries.count, url(index - 1), url(index + 1))
-        }
-        if changed & UInt32(STITCH_CHANGED_ERROR) != 0 {
-            hasEnded = unsafe update.error.domain == UInt32(STITCH_ERROR_DOMAIN_PROCESS)
-            failure = unsafe update.error.domain == UInt32(STITCH_ERROR_DOMAIN_NONE) ? "" : unsafe String(update.error.message)
-        }
-        if changed & UInt32(STITCH_CHANGED_ICONS) != 0 {
-            icons = unsafe UnsafeBufferPointer(start: update.icons, count: update.icon_count).compactMap { icon in
-                unsafe URL(string: String(icon.url)).map { unsafe Icon(url: $0, sizes: String(icon.sizes), kind: icon.kind) }
-            }
-        }
-        if changed & UInt32(STITCH_CHANGED_FIND) != 0 { found = unsafe (Int(update.find_matches), Int(update.find_active)) }
-        if changed & UInt32(STITCH_CHANGED_PAINT) != 0 {
-            paint = unsafe (
-                update.navigation_start_ns, update.response_start_ns, update.response_end_ns, update.first_paint_ns,
-                update.first_contentful_paint_ns, update.dom_content_loaded_ns, update.load_event_ns
-            )
-            fetch = unsafe (
-                update.redirect_start_ns, update.redirect_end_ns, update.domain_lookup_start_ns, update.connect_end_ns,
-                update.request_start_ns
-            )
-            helperPid = unsafe Int(update.helper_pid)
-        }
-        if changed & UInt32(STITCH_CHANGED_SECURITY) != 0 {
-            certificate = unsafe (update.certificate.error, withUnsafeBytes(of: update.certificate.leaf_sha256) { unsafe Array($0) })
-        }
-        if changed & UInt32(STITCH_CHANGED_EXTENSION_TAB) != 0 {
-            extensionTabId = unsafe update.extension_tab_id < 0 ? nil : update.extension_tab_id
-            if let extensionTabId, !extensionTabWaiters.isEmpty {
-                let waiters = extensionTabWaiters
-                extensionTabWaiters = []
-                for waiter in waiters { waiter(extensionTabId) }
-            }
+        if unsafe pointer.pointee.changed & UInt32(STITCH_CHANGED_EXTENSION_TAB) != 0, let extensionTabId, !extensionTabWaiters.isEmpty {
+            let waiters = extensionTabWaiters
+            extensionTabWaiters = []
+            for waiter in waiters { waiter(extensionTabId) }
         }
         unsafe onUpdate?(pointer)
     }

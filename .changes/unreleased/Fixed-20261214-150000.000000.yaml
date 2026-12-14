@@ -1,0 +1,3 @@
+kind: Fixed
+body: A window a web page opens no longer shows an address the page did not load while the page writes into it
+time: 2026-12-14T15:00:00.000000+01:00

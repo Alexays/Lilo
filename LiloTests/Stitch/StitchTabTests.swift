@@ -270,8 +270,7 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNil(window.tabManager.stitchTabs.view(for: popup.id), "closing the tab ends its page")
     }
 
-    func testAWindowThePageOpensShowsNoAddressBeforeItsPageCommitsOne() async throws {
-        throw XCTSkip("Stitch reports a page's pending URL as its url while its opener writes into the blank document")
+    func testAWindowThePageOpensAndWritesIntoNeverShowsTheAddressItAbandoned() async throws {
         let (window, _, opener) = try await twoShownTabs(shownPath: "/spoofs")
         defer { window.window?.orderOut(nil) }
         let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: opener.id))
@@ -288,11 +287,9 @@ final class StitchTabTests: XCTestCase {
         let didOpen = await pollUntil { opened != nil }
         XCTAssertTrue(didOpen, "the click opens a tab")
         let popup = try XCTUnwrap(opened)
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-
-        XCTAssertNotEqual(window.tabManager.tab(for: popup.id)?.url, url("/slow"), "the blank document is not shown under the address it waits for")
-        let committed = await pollUntil(timeout: 10) { window.tabManager.tab(for: popup.id)?.url == self.url("/slow") }
-        XCTAssertTrue(committed, "the page's address shows once it commits")
+        // document.open ends the navigation to /slow, which answers after 3 s, as in Chrome.
+        let shown = await pollUntil(timeout: 5) { window.tabManager.tab(for: popup.id)?.url == self.url("/slow") }
+        XCTAssertFalse(shown, "the written document never shows under the address it left")
     }
 
     /// A window's active tab with its page loaded, and tabs of `paths` loaded behind it in the same space and in another the

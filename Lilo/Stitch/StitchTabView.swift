@@ -149,6 +149,9 @@ final class StitchTabView: NSView {
     private var askedAt: UInt64 = 0
     /// When Lilo asked for the navigation that started at `start`: what the person waited from.
     private(set) var asked = (at: UInt64(0), start: UInt64(0))
+    /// A navigation asked and not yet committed: the engine's URL when it was asked, and whether a page asked it. Its address
+    /// shows until the engine's URL changes or its load ends, as Chrome's pending entry: one Lilo asked outlives its failure.
+    private var pendingAsk: (from: String, byPage: Bool)?
 
     /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one,
     /// made from `history` (as `saveHistory` gave it) when given.
@@ -158,8 +161,10 @@ final class StitchTabView: NSView {
         if let page {
             dismissModalDialogs()
             var navigated = false
+            let from = page.url
             run { try page.load(url.absoluteString); navigated = true }
             if navigated {
+                pendingAsk = (from, false)
                 self.url = url
                 isLoading = true
                 onChange?(self)
@@ -172,6 +177,7 @@ final class StitchTabView: NSView {
         session.whenReady { [weak self] in
             guard let self, let next = pending else { return }
             pending = nil
+            pendingAsk = ("about:blank", false)
             adopt {
                 try StitchHostedPage(
                     session: session, url: next.url.absoluteString, history: next.history, width: Int(bounds.width), height: Int(bounds.height),
@@ -195,6 +201,7 @@ final class StitchTabView: NSView {
                 visibility: pageVisibility()
             )
         }
+        pendingAsk = ("about:blank", true)
         self.url = url
         isLoading = true
         onChange?(self)
@@ -251,7 +258,8 @@ final class StitchTabView: NSView {
     func reload() {
         dismissModalDialogs()
         if isUnresponsive { endHungPage() }
-        guard let page else { return url.map { load($0) } ?? () }
+        // A page whose asked navigation never committed reloads its first document: the ask goes again.
+        guard let page, pendingAsk == nil else { return url.map { load($0) } ?? () }
         run { try page.reload() }
     }
 
@@ -427,7 +435,7 @@ final class StitchTabView: NSView {
             return
         }
         lastEndAt = now
-        run { try page.reload() }
+        reload()
     }
 
     /// Loads a page lost off screen again as it is shown, unless its helper just ended on screen.
@@ -442,30 +450,41 @@ final class StitchTabView: NSView {
     private func pageDidUpdate(_ pointer: UnsafePointer<StitchUpdate>) {
         let update = unsafe pointer.pointee
         guard let page else { return }
+        // One read: its texts stay valid only until the next one, which any page getter or callback below may make.
+        let state = unsafe (try? page.pageState()) ?? StitchPageState()
+        let hasEnded = unsafe state.error.domain == UInt32(STITCH_ERROR_DOMAIN_PROCESS)
+        let paint = unsafe (
+            start: state.navigation_start_ns, firstByte: state.response_start_ns, first: state.first_paint_ns,
+            contentful: state.first_contentful_paint_ns, load: state.load_event_ns
+        )
+        let shown = unsafe String(state.url)
+        let failed = unsafe state.error.domain == UInt32(STITCH_ERROR_DOMAIN_NONE) ? "" : String(state.error.message)
+        if let ask = pendingAsk, unsafe shown != ask.from || !state.loading && (ask.byPage || failed.isEmpty) { pendingAsk = nil }
+        let next = unsafe (
+            url: pendingAsk != nil || shown.isEmpty ? url : URL(string: shown) ?? url, title: String(state.title), loading: state.loading,
+            progress: Double(state.progress), back: state.history_index > 0, forward: Int(state.history_index) + 1 < state.history_count,
+            failure: failed
+        )
         let wasLost = isPageLost
         if unsafe update.changed & UInt32(STITCH_CHANGED_ERROR) != 0 {
-            if page.hasEnded { unsafe pageDidEnd(page, reason: update.error.code) } else { isPageLost = false }
-            if unsafe update.not_restored != 0, session.identifier.hasPrefix("persistent:") { unsafe logNotRestored(update.not_restored) }
-            if unsafe update.unresponsive != isUnresponsive {
-                isUnresponsive = unsafe update.unresponsive
+            if hasEnded { unsafe pageDidEnd(page, reason: state.error.code) } else { isPageLost = false }
+            if unsafe state.not_restored != 0, session.identifier.hasPrefix("persistent:") { unsafe logNotRestored(state.not_restored) }
+            if unsafe state.unresponsive != isUnresponsive {
+                isUnresponsive = unsafe state.unresponsive
                 // Off screen nobody can reload it: a page stuck in a loop would burn a core until its tab closes.
                 if isUnresponsive, unsafe embedder == nil && window == nil { return endHungPage() }
                 onResponsive?(self, !isUnresponsive)
             }
         }
         // An ended page presents nothing more: what waited on its frame goes on with the error page.
-        if unsafe update.changed & UInt32(STITCH_CHANGED_PRESENTED) != 0 || page.hasEnded { runAwaitingFrame() }
-        if unsafe update.changed & UInt32(STITCH_CHANGED_TOP_EDGE) != 0, unsafe update.top_edge_count > 0 {
-            let stops = unsafe withUnsafeBytes(of: update.top_edge) { unsafe Array($0.bindMemory(to: UInt32.self).prefix(Int(update.top_edge_count))) }
+        if unsafe update.changed & UInt32(STITCH_CHANGED_PRESENTED) != 0 || hasEnded { runAwaitingFrame() }
+        if unsafe update.changed & UInt32(STITCH_CHANGED_TOP_EDGE) != 0, unsafe state.top_edge_count > 0 {
+            let stops = unsafe withUnsafeBytes(of: state.top_edge) { unsafe Array($0.bindMemory(to: UInt32.self).prefix(Int(unsafe state.top_edge_count))) }
             // A translucent edge would show the frame through the bar: only an opaque one counts.
             if stops.allSatisfy({ $0 & 0xff == 0xff }) {
                 onPageColor?(self, stops.map { unsafe String(format: "#%06x", $0 >> 8) }.joined(separator: ","))
             }
         }
-        let next = (
-            url: page.url.isEmpty ? url : URL(string: page.url) ?? url, title: page.title, loading: page.isLoading, progress: Double(page.progress),
-            back: page.history.index > 0, forward: page.history.index + 1 < page.history.count, failure: page.failure
-        )
         if (next.url, next.title, next.loading, next.progress) != (url, title, isLoading, progress)
             || (next.back, next.forward, next.failure) != (canGoBack, canGoForward, failure) || isPageLost != wasLost {
             (url, title, isLoading, progress, canGoBack, canGoForward, failure)
@@ -473,23 +492,25 @@ final class StitchTabView: NSView {
             onChange?(self)
             if !next.loading, next.failure.isEmpty { StartupMetrics.markOnce("firstContentFinished") }
         }
-        if askedAt > 0, page.paint.start >= askedAt {
-            asked = (askedAt, page.paint.start)
+        if askedAt > 0, paint.start >= askedAt {
+            asked = (askedAt, paint.start)
             askedAt = 0
         }
-        if !Self.firstLoadMarked, page.paint.firstByte > 0 {
+        if !Self.firstLoadMarked, paint.firstByte > 0 {
             let epoch = { (at: UInt64) in Date().timeIntervalSince1970 * 1000 - Double(StitchPageRef.now &- at) / 1_000_000 }
-            StartupMetrics.markOnce("stitchFirstByte", occurredAt: epoch(page.paint.firstByte))
-            for (event, at) in [("firstContentPainted", page.paint.first), ("firstContentfulPainted", page.paint.contentful)] where at > 0 {
+            StartupMetrics.markOnce("stitchFirstByte", occurredAt: epoch(paint.firstByte))
+            for (event, at) in [("firstContentPainted", paint.first), ("firstContentfulPainted", paint.contentful)] where at > 0 {
                 StartupMetrics.markOnce(event, occurredAt: epoch(at))
             }
-            if page.paint.load > 0 {
-                StartupMetrics.markOnce("stitchPageLoaded", occurredAt: epoch(page.paint.load))
+            if paint.load > 0 {
+                StartupMetrics.markOnce("stitchPageLoaded", occurredAt: epoch(paint.load))
                 Self.firstLoadMarked = true
             }
         }
-        if unsafe update.changed & UInt32(STITCH_CHANGED_ICONS) != 0, !page.icons.isEmpty { onIcons?(self, page.icons) }
-        if unsafe update.changed & UInt32(STITCH_CHANGED_FIND) != 0, !findingQuery.isEmpty { onFind?(self, findingQuery, page.found.matches, page.found.active) }
+        if unsafe update.changed & UInt32(STITCH_CHANGED_FIND) != 0, !findingQuery.isEmpty {
+            unsafe onFind?(self, findingQuery, Int(state.find_matches), Int(state.find_active))
+        }
+        if unsafe update.changed & UInt32(STITCH_CHANGED_ICONS) != 0, case let icons = page.icons, !icons.isEmpty { onIcons?(self, icons) }
         var permissions: [StitchHostedPage.PermissionRequest] = []
         for unsafe event in unsafe UnsafeBufferPointer(start: update.events, count: update.event_count) {
             switch unsafe event.kind {
