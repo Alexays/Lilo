@@ -433,7 +433,7 @@
 			},
 			"preventCrossSiteTracking": {
 				"title": "Zapobiegaj śledzeniu między witrynami",
-				"description": "Ochrona WebKit przed śledzeniem: witryny osadzone w innych nie mogą odczytywać własnych plików cookie, więc nie śledzą Cię między witrynami. Wyłącz tylko wtedy, gdy używana witryna osadzona przestanie działać.",
+				"description": "Witryny osadzone w innych nie mogą odczytywać własnych plików cookie, więc nie śledzą Cię między witrynami. Wyłącz tylko wtedy, gdy używana witryna osadzona przestanie działać.",
 				"keywords": "ITP inteligentne zapobieganie śledzeniu pliki cookie elementy śledzące"
 			},
 			"clearOnQuit": {

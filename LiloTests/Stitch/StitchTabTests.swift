@@ -65,6 +65,12 @@ final class StitchTabTests: XCTestCase {
                 "<script>document.cookie = 'session=1'; document.cookie = 'marker=' + location.search.slice(1)</script>"
             } else if path == "/forget-cookie" {
                 "<script>document.cookie = 'webkit=; max-age=0'</script>"
+            } else if path == "/embeds" {
+                "<title>Embeds</title><script>onmessage = event => document.title = 'third: ' + event.data</script>"
+                    + "<iframe></iframe><script>document.querySelector('iframe').src = 'http://localhost:' + location.port + '/third'</script>"
+            } else if path == "/third" {
+                "<script>document.cookie = (parent === window ? 'third' : 'framed') + '=1; SameSite=None; Secure; max-age=3600'; document.title = document.cookie || 'none'"
+                    + "; parent.postMessage(document.cookie || 'none', '*')</script>"
             } else if path == "/compose" {
                 "<title>Compose</title><input id=field><script>field.focus(); field.oninput = () => document.title = 'marked ' + field.value"
                     + "; field.addEventListener('compositionend', () => document.title = 'value ' + field.value)</script>"
@@ -775,6 +781,28 @@ final class StitchTabTests: XCTestCase {
         window.tabManager.reloadActiveTab()
         loaded = await pollUntil { self.requests.withLock { $0.contains("/ad.png") } }
         XCTAssertTrue(loaded, "with the blocker off the image loads")
+    }
+
+    /// As Safari, a site embedded in another neither reads the cookie it stored as the top site nor stores one, unless the
+    /// user turns tracking prevention off.
+    func testAnEmbeddedSiteGetsNoCookieOfItsOwnUntilTrackingPreventionIsOff() async throws {
+        let window = try makeWindow()
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://localhost:\(server.port)/third")!))
+        var done = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == "third=1" }
+        XCTAssertTrue(done, "the site stores its cookie as the top site")
+        window.tabManager.load(url("/embeds"), inTab: tab.id)
+        done = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title.hasPrefix("third:") == true }
+        XCTAssertTrue(done)
+        XCTAssertEqual(window.tabManager.tab(for: tab.id)?.title, "third: none", "the default refuses a third-party cookie")
+        window.tabManager.load(URL(string: "http://localhost:\(server.port)/third")!, inTab: tab.id)
+        done = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == "third=1" }
+        XCTAssertTrue(done, "the cookie the frame wrote was never stored: \(window.tabManager.tab(for: tab.id)?.title ?? "")")
+        window.tabManager.load(url("/embeds"), inTab: tab.id)
+
+        browserContext.context.settingsStore?.set("preventCrossSiteTracking", value: "false")
+        window.tabManager.stitchTabs.settingChanged("preventCrossSiteTracking")
+        done = await pollUntil(timeout: 10) { window.tabManager.tab(for: tab.id)?.title == "third: third=1; framed=1" }
+        XCTAssertTrue(done, "with tracking prevention off the embedded site reads its cookies")
     }
 
     /// A Link Peek, a Little window, a top-hit preload and a page an extension page opens are Stitch pages of the

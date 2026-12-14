@@ -433,7 +433,7 @@
 			},
 			"preventCrossSiteTracking": {
 				"title": "Voorkom tracking tussen websites",
-				"description": "WebKits trackingpreventie: ingesloten websites kunnen hun eigen cookies niet lezen en je daardoor niet van website naar website volgen. Schakel dit alleen uit als een ingesloten website die je gebruikt niet meer werkt.",
+				"description": "Ingesloten websites kunnen hun eigen cookies niet lezen en je daardoor niet van website naar website volgen. Schakel dit alleen uit als een ingesloten website die je gebruikt niet meer werkt.",
 				"keywords": "itp intelligente trackingpreventie cookies trackers"
 			},
 			"clearOnQuit": {

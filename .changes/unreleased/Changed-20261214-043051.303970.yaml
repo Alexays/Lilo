@@ -1,0 +1,3 @@
+kind: Changed
+body: With Prevent cross-site tracking on, a site embedded in another can't use its own cookies there, only ones kept apart for the site it's embedded in, as in Safari; turned off, it reads and keeps them
+time: 2026-12-14T04:30:51.303970+01:00

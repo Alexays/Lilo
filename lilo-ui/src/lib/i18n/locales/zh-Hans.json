@@ -433,7 +433,7 @@
 			},
 			"preventCrossSiteTracking": {
 				"title": "防止跨网站跟踪",
-				"description": "WebKit 的跟踪防护：嵌入其他网站的站点无法读取自己的 Cookie，因此无法跨网站跟踪你。只有在你使用的嵌入式网站无法正常工作时才关闭此选项。",
+				"description": "嵌入其他网站的站点无法读取自己的 Cookie，因此无法跨网站跟踪你。只有在你使用的嵌入式网站无法正常工作时才关闭此选项。",
 				"keywords": "itp 智能 跟踪防护 Cookie 跟踪器"
 			},
 			"clearOnQuit": {

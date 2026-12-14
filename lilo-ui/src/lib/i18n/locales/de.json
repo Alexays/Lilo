@@ -433,7 +433,7 @@
 			},
 			"preventCrossSiteTracking": {
 				"title": "Websiteübergreifendes Tracking verhindern",
-				"description": "WebKits Tracking-Schutz: Eingebettete Websites können ihre eigenen Cookies nicht lesen und dich so nicht über mehrere Websites hinweg verfolgen. Nur deaktivieren, wenn eine von dir verwendete eingebettete Website nicht mehr funktioniert.",
+				"description": "Eingebettete Websites können ihre eigenen Cookies nicht lesen und dich so nicht über mehrere Websites hinweg verfolgen. Nur deaktivieren, wenn eine von dir verwendete eingebettete Website nicht mehr funktioniert.",
 				"keywords": "itp intelligenter tracking-schutz cookies tracker"
 			},
 			"clearOnQuit": {

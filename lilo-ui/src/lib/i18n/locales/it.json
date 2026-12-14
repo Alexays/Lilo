@@ -433,7 +433,7 @@
 			},
 			"preventCrossSiteTracking": {
 				"title": "Impedisci il tracciamento tra siti",
-				"description": "La protezione antitracciamento di WebKit: i siti incorporati in altri non possono leggere i propri cookie, quindi non possono seguirti da un sito all'altro. Disattivala solo se un sito incorporato che usi smette di funzionare.",
+				"description": "I siti incorporati in altri non possono leggere i propri cookie, quindi non possono seguirti da un sito all'altro. Disattivala solo se un sito incorporato che usi smette di funzionare.",
 				"keywords": "itp prevenzione intelligente tracciamento cookie tracker"
 			},
 			"clearOnQuit": {

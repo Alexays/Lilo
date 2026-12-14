@@ -433,7 +433,7 @@
 			},
 			"preventCrossSiteTracking": {
 				"title": "Impedir el rastreo entre sitios",
-				"description": "Prevención de rastreo de WebKit: los sitios integrados en otros no pueden leer sus propias cookies, por lo que no pueden seguirte entre sitios. Desactívala solo si un sitio integrado que usas deja de funcionar.",
+				"description": "Los sitios integrados en otros no pueden leer sus propias cookies, por lo que no pueden seguirte entre sitios. Desactívala solo si un sitio integrado que usas deja de funcionar.",
 				"keywords": "itp prevención inteligente rastreo cookies rastreadores"
 			},
 			"clearOnQuit": {

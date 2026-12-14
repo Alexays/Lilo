@@ -433,7 +433,7 @@
 			},
 			"preventCrossSiteTracking": {
 				"title": "Siteler arası takibi engelle",
-				"description": "WebKit'in izleme önleme özelliği: Başka sitelere gömülü siteler kendi çerezlerini okuyamaz, böylece sizi siteler arasında takip edemez. Yalnızca kullandığınız gömülü bir site çalışmıyorsa kapatın.",
+				"description": "Başka sitelere gömülü siteler kendi çerezlerini okuyamaz, böylece sizi siteler arasında takip edemez. Yalnızca kullandığınız gömülü bir site çalışmıyorsa kapatın.",
 				"keywords": "itp akıllı izleme önleme çerezler izleyiciler"
 			},
 			"clearOnQuit": {

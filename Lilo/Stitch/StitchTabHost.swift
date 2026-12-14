@@ -108,7 +108,7 @@ final class StitchTabHost {
         guard !sessions.isEmpty else { return }
         switch key {
         case "minimumFontSize": sessions.forEach(applySettings)
-        case "httpsOnly", "defaultZoom", "contentBlockerAllowlist": sessions.forEach(applyPolicies)
+        case "httpsOnly", "defaultZoom", "preventCrossSiteTracking", "contentBlockerAllowlist": sessions.forEach(applyPolicies)
         default: break
         }
         // A list turned off leaves at once; one turned on comes once the refresh the change starts has fetched it.
@@ -146,12 +146,13 @@ final class StitchTabHost {
         }
     }
 
-    /// The session's own policy (HTTPS, zoom) and each site's: the blocker off for the sites the user turned it off
+    /// The session's own policy (HTTPS, zoom, third-party cookies) and each site's: the blocker off for the sites the user turned it off
     /// for, the certificates the user went past.
     private func applyPolicies(to session: StitchSessionRef) {
         guard let settingsStore else { return }
         var own = unsafe StitchSitePolicy()
         own.https = UInt32(settingsStore.httpsOnly ? STITCH_HTTPS_ONLY : STITCH_HTTPS_FIRST)
+        own.cookies = UInt32(settingsStore.preventCrossSiteTracking ? STITCH_COOKIES_BLOCK_THIRD_PARTY : STITCH_COOKIES_ALLOW)
         let zoom = Int((settingsStore.defaultZoom * 100).rounded())
         own.zoom_percent = zoom == 100 ? 0 : UInt32(min(max(zoom, 25), 500))
         var sites: [String: StitchSitePolicy] = ["": own]
