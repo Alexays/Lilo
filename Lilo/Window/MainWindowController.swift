@@ -1,5 +1,6 @@
 import AppKit
 import OSLog
+import ScreenTime
 import Security
 import WebKit
 
@@ -149,6 +150,18 @@ final class MainWindowController: NSWindowController {
     /// Captures copied, held by `ChromeUIResources` while their card can still open or save
     /// them, with the name each saves under.
     var copiedCaptures: [String: (image: URL, filename: String)] = [:]
+
+    /// Screen Time's web usage and its parental limits for the page the window shows; made with the first web page shown.
+    /// Its view sits on top of the content area: it shows the block screen and lets every event through otherwise.
+    var screenTime: STWebpageController?
+    var screenTimeObservation: NSKeyValueObservation?
+    /// Screen Time blocks the shown page: the tab shows only the block screen, and its page gets no input.
+    var screenTimeBlocks = false {
+        didSet {
+            guard screenTimeBlocks != oldValue, let tab = tabManager.activeTab, let view = tabManager.stitchTabs.view(for: tab.id) else { return }
+            showStitchTabView(view, for: tab)
+        }
+    }
 
     /// Sized to real memory headroom rather than a flat count: discarding a foreground tab costs a
     /// re-navigation, so a roomy machine keeps tabs live and lets memory pressure do the reclaiming.
@@ -804,6 +817,7 @@ extension MainWindowController: TabManager.Delegate {
         manager.stitchTabs.unembed(from: chromeView, except: id)
         if let tab = manager.activeTab, let folder = manager.protectingFolder(of: tab), folder.isLocked {
             contentContainerView.subviews.forEach { $0.removeFromSuperview() }
+            screenTime?.url = nil
             updateDisplayedTabs([])
             showContentPlaceholder(for: tab.id, lockedFolderId: folder.id)
             bridgeRouter.send(latest: "trackersBlockedChanged", data: ["count": 0])
@@ -824,6 +838,7 @@ extension MainWindowController: TabManager.Delegate {
                 }
             }
         }
+        reportShownPageToScreenTime()
         let stitchView = manager.stitchTabs.view(for: id)
         if let tab = manager.activeTab, tab.kind != .web || stitchView != nil {
             switch tab.kind {

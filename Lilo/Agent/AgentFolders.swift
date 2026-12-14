@@ -321,6 +321,8 @@ extension AgentControl {
                 return true
             }
         }
+        // Screen Time stops or resumes recording a shown tab the agent takes or leaves.
+        if controlled != controlledTabIds { context.windows.windows.forEach { $0.reportShownPageToScreenTime() } }
         controlledTabIds = controlled
     }
 

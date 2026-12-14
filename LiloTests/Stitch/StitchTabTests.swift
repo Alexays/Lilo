@@ -546,6 +546,43 @@ final class StitchTabTests: XCTestCase {
         XCTAssertNil(window.tabManager.tab(for: tab.id)?.awaitingInputSince)
     }
 
+    func testAPageScreenTimeBlocksLeavesTheContentAreaToTheBlockAndGetsNoInput() async throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let space = try XCTUnwrap(context.spaceManager).createSpace(name: "S", profileId: profileId)
+        let controller = try await makeInterfaceWindow(showing: space.id)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.orderOut(nil) }
+        let chrome = controller.chromeView
+        let tab = try XCTUnwrap(controller.createTabStateFirst(url: url("/")))
+        let view = try XCTUnwrap(controller.tabManager.stitchTabs.view(for: tab.id))
+        let shown = await pollUntil { view.embedder === chrome && controller.tabManager.tab(for: tab.id)?.title == "First" }
+        XCTAssertTrue(shown, "the interface shows the page")
+
+        controller.screenTimeBlocks = true
+        XCTAssertNil(view.embedder, "the interface stops showing the blocked page")
+        XCTAssertNil(view.window, "the blocked page leaves the window, its content area left to Screen Time's block screen")
+        XCTAssertFalse(controller.contentContainerView.subviews.contains { $0 is StitchTabView })
+        // A click on the page's first link, and typing, go through the window as the user's would.
+        let content = chrome.convert(controller.contentContainerView.bounds, from: controller.contentContainerView)
+        let point = chrome.convert(NSPoint(x: content.minX + 20, y: content.minY + 20), to: nil)
+        let passed = await pollUntil { chrome.hitTest(chrome.convert(point, from: nil)) !== chrome }
+        XCTAssertTrue(passed, "the interface lets the content area's points through to the block screen")
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            )))
+        }
+        XCTAssertFalse((window.firstResponder as? NSView)?.isDescendant(of: view) == true, "the blocked page has no keyboard focus")
+        let followed = await pollUntil(timeout: 1) { controller.tabManager.tab(for: tab.id)?.title == "Second" }
+        XCTAssertFalse(followed, "the blocked page gets no click")
+
+        controller.screenTimeBlocks = false
+        let back = await pollUntil { view.embedder === chrome }
+        XCTAssertTrue(back, "the page shows again once Screen Time lets it")
+    }
+
     func testAStitchTabAsksPermissionsWithLilosPromptAndKeepsTheSitesAnswer() async throws {
         let window = try makeWindow()
         let origin = "http://127.0.0.1:\(server.port)"

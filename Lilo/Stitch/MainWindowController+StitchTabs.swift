@@ -1,5 +1,6 @@
 import AppKit
 import ScreenCaptureKit
+import ScreenTime
 import Stitch
 
 /// Web tabs on Stitch in the window: their page shown like any tab's content, their state in the sidebar and the
@@ -444,9 +445,17 @@ extension MainWindowController {
     func showStitchTabView(_ view: StitchTabView, for tab: Tab) {
         // The interface shows the page in its own element, but for a split, which lays its panes out natively, and for
         // docked DevTools, which shares the tab's frame with the page.
-        let embedded = tabManager.activeSplit == nil && view.modalDialogs.isEmpty && view.devTools?.isDocked != true && view.embed(in: chromeView, as: "page")
+        let embedded = !screenTimeBlocks && tabManager.activeSplit == nil && view.modalDialogs.isEmpty && view.devTools?.isDocked != true
+            && view.embed(in: chromeView, as: "page")
         // The interface's page surface, over the content area, would take the pointer from a view shown under it.
         bridgeRouter.send(event: "stitchView", data: ["native": !embedded])
+        if screenTimeBlocks {
+            view.unembed(from: chromeView, as: "page")
+            processOutgoingContentViews(contentContainerView.subviews)
+            if let overlay = screenTime?.view { contentContainerView.addSubview(overlay) }
+            focusChrome()
+            return
+        }
         if embedded {
             chromeInput.setContentView(view)
             processOutgoingContentViews(contentContainerView.subviews.filter { $0 !== view })
@@ -459,6 +468,40 @@ extension MainWindowController {
         view.devTools?.layOutDocked()
         // A blank tab opens with the command bar: keyboard focus stays in the chrome.
         if tab.url == nil { focusChrome() } else { focusContent(view) }
+    }
+
+    /// Test runs load throwaway pages that must never reach the user's Screen Time.
+    static var reportsToScreenTime = !ProcessInfo.isRunningUnderXCTest
+
+    /// Has Screen Time follow the shown tab's web page. Private spaces keep no history, and an agent's browsing is not the
+    /// user's: Screen Time records neither, its limits still apply to both.
+    func reportShownPageToScreenTime() {
+        guard Self.reportsToScreenTime else { return }
+        guard let tab = tabManager.activeTab, tab.kind == .web, let url = tab.url, url.scheme == "http" || url.scheme == "https" else {
+            screenTime?.url = nil
+            return
+        }
+        let controller = screenTime ?? {
+            let controller = STWebpageController()
+            screenTimeObservation = controller.observe(\.urlIsBlocked) { [weak self] controller, _ in
+                DispatchQueue.main.async { self?.screenTimeBlocks = controller.urlIsBlocked }
+            }
+            screenTime = controller
+            return controller
+        }()
+        if unsafe controller.view.superview !== contentContainerView {
+            controller.view.frame = contentContainerView.bounds
+            controller.view.autoresizingMask = [.width, .height]
+            contentContainerView.addSubview(controller.view)
+        }
+        let suppress = tab.isAgentControlled || tab.spaceId.flatMap { context.spaceManager?.space(with: $0) }?.isPrivate == true
+        // The page shown so far must not be recorded under the next page's setting.
+        if controller.suppressUsageRecording != suppress {
+            controller.url = nil
+            controller.suppressUsageRecording = suppress
+        }
+        controller.url = url
+        screenTimeBlocks = controller.urlIsBlocked
     }
 
     /// The cache partition of the tab's space: its profile's, or its own for a private space.
@@ -542,6 +585,7 @@ extension MainWindowController {
             faviconCoordinator.applyCached(tabId: view.id, url: view.url, partition: stitchFaviconPartition(of: view))
         }
         if view.id == tabManager.activeOpenTabId {
+            if urlChanged { reportShownPageToScreenTime() }
             syncPageBar()
             publishActiveTab()
         }
