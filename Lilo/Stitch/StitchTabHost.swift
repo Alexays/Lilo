@@ -173,10 +173,11 @@ final class StitchTabHost {
     }
 
     /// Lilo's filter lists as last fetched, read from their HTTP cache off the main thread, then compiled into the
-    /// session; the elements the user hid as cosmetic rules, the allowed domains as exceptions. Nothing with the blocker
-    /// off. A `new` session's pages wait for them, so its first request is already filtered. The bundled snapshot is the
-    /// floor under them, its tracker hosts only with the tracker lists: a list not fetched yet (first run, an emptied
-    /// cache, Low Data Mode) still leaves the common ad and tracker hosts blocked.
+    /// session; the elements the user hid as cosmetic rules, the allowed domains as exceptions; with the cookie notice
+    /// lists, the engine refuses consent prompts itself. Nothing with the blocker off. A `new` session's pages wait for
+    /// them, so its first request is already filtered. The bundled snapshot is the floor under them, its tracker hosts
+    /// only with the tracker lists: a list not fetched yet (first run, an emptied cache, Low Data Mode) still leaves the
+    /// common ad and tracker hosts blocked.
     private func applyFilters(to session: StitchSessionRef, new: Bool = false) {
         guard let settingsStore else { return }
         let enabled = settingsStore.contentBlockerEnabled
@@ -200,6 +201,7 @@ final class StitchTabHost {
         }
         let snapshot = Bundle.appResourceURL("bundled-filters", extension: "txt")
         let trackers = settingsStore.filterListSelection.trackers
+        let consent: StitchProfileRef.Consent = enabled && settingsStore.filterListSelection.cookieNotices ? .refuse : .off
         let read = { @Sendable () -> ([String], Int) in
             guard enabled else { return ([], 0) }
             var lists = FilterListService.cachedListTexts(for: sources)
@@ -207,7 +209,10 @@ final class StitchTabHost {
                 lists.append(trackers ? text : text.components(separatedBy: "\n! Trackers\n")[0])
             }
             lists.append((hidden + domains.map { "@@||\($0)^" }).joined(separator: "\n"))
-            return (lists, lists.hashValue)
+            var hasher = Hasher()
+            hasher.combine(lists)
+            hasher.combine(consent)
+            return (lists, hasher.finalize())
         }
         session.filterReads.asked += 1
         let index = session.filterReads.asked
@@ -218,7 +223,7 @@ final class StitchTabHost {
                 session.filterReads.applied = index
                 if hash != session.filtersHash {
                     let signpost = PerfSignposts.energy.beginInterval("stitchFilters")
-                    run { try session.setFilters(lists) }
+                    run { try session.setFilters(lists, consent: consent) }
                     PerfSignposts.energy.endInterval("stitchFilters", signpost)
                     session.filtersHash = hash
                 }

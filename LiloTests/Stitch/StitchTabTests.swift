@@ -952,7 +952,11 @@ final class StitchTabTests: XCTestCase {
         let window = try makeWindow()
         let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/ads")))
         let session = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id)).session
-        let filtered = await pollUntil { session.filtersHash == [snapshot, exceptions].hashValue }
+        var hasher = Hasher()
+        hasher.combine([snapshot, exceptions])
+        hasher.combine(StitchProfileRef.Consent.refuse)
+        let hash = hasher.finalize()
+        let filtered = await pollUntil { session.filtersHash == hash }
         XCTAssertTrue(filtered, "the session's first page waits for the snapshot, the only list it has")
     }
 

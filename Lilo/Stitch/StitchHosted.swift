@@ -654,12 +654,6 @@ private let logger = Logger(liloCategory: "stitch")
         }
     }
 
-    /// Blocks with `lists` (Adblock Plus syntax), compiled on the engine's threads; none blocks nothing.
-    func setFilters(_ lists: [String]) throws {
-        let status = unsafe lists.withStitchTexts { texts in unsafe stitch_profile_set_filters(handle, texts.baseAddress, texts.count) }
-        try StitchError.check(status)
-    }
-
     /// The policy of `site` and its subdomains, the session's own for an empty site; nil removes it.
     func setSitePolicy(_ site: String, _ policy: StitchSitePolicy?) throws {
         let status = if var policy {
