@@ -928,15 +928,16 @@ struct StitchExtensionLoad: Equatable {
         if let extensionTabId { body(extensionTabId) } else { extensionTabWaiters.append(body) }
     }
 
-    /// `url` in a new helper, or the page a new-page `request` of another page opens, as the asking document's request.
+    /// `url` in a new helper, the page a new-page `request` of another page opens, as the asking document's request, or
+    /// the session history `history` holds, as `saveHistory` gave it.
     init(
-        session: StitchSessionRef, url: String, opening request: StitchReplyRef? = nil, width: Int, height: Int, scale: CGFloat,
-        visibility: Visibility = .visible
+        session: StitchSessionRef, url: String, opening request: StitchReplyRef? = nil, history: Data? = nil, width: Int, height: Int,
+        scale: CGFloat, visibility: Visibility = .visible
     ) throws {
         self.session = session
         let state = StitchViewState(width: Float(width), height: Float(height), scale: Float(scale), visibility: visibility, requests: .permission)
         StitchSessionRef.environment
-        try super.init(profile: session, url: url, opener: request, state: state)
+        try super.init(profile: session, url: url, opener: request, sessionState: history, state: state)
         session.add(self)
     }
 

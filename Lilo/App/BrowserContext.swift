@@ -482,7 +482,7 @@ final class BrowserContext {
 
     /// Ends the pages of `ids`: the one path a tab's Stitch page is released by. An open tab in use (on screen, about to be
     /// shown, in Picture in Picture, in a call or shared) keeps its page; a released one stays open to extensions,
-    /// discarded, under the same id.
+    /// discarded, under the same id, and keeps its session history for its next page.
     func releaseStitchPages(_ ids: Set<UUID>) {
         let ids = ids.filter { stitchTabs.view(for: $0) != nil }
         guard !ids.isEmpty else { return }
@@ -490,6 +490,7 @@ final class BrowserContext {
         for id in ids {
             let isOpen = openTab(id) != nil
             if isOpen, inUse.contains(id) { continue }
+            if isOpen { stitchTabs.histories[id] = try? stitchTabs.view(for: id)?.page?.saveHistory() }
             stitchTabs.forget(id)
             guard isOpen else { continue }
             browserState.runtimeOverlay.discardRuntimeState(for: id)
@@ -506,9 +507,10 @@ final class BrowserContext {
             .union(stitchTabs.views.values.filter { $0.page.map { shared.contains($0.handle.raw) } == true }.map(\.id))
     }
 
-    /// Ends the pages of tabs closed, archived or gone with their space.
+    /// Ends the pages of tabs closed, archived or gone with their space, and forgets their histories.
     func releaseClosedStitchPages() {
         releaseStitchPages(Set(stitchTabs.views.keys.filter { openTab($0) == nil }))
+        stitchTabs.histories = stitchTabs.histories.filter { openTab($0.key) != nil }
     }
 
     private func openTab(_ id: UUID) -> Tab? {

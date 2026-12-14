@@ -142,15 +142,17 @@ final class StitchTabView: NSView {
 
     // MARK: Navigation
 
-    /// The URL a page is made for once the session is ready (`whenReady`); nil when none waits or the tab closed.
-    private var pendingURL: URL?
+    /// The URL a page is made for once the session is ready (`whenReady`), and the history it is made from; nil when
+    /// none waits or the tab closed.
+    private var pending: (url: URL, history: Data?)?
     /// When Lilo last asked the tab for a page, on the uptime clock, until a navigation starts after it.
     private var askedAt: UInt64 = 0
     /// When Lilo asked for the navigation that started at `start`: what the person waited from.
     private(set) var asked = (at: UInt64(0), start: UInt64(0))
 
-    /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one.
-    func load(_ url: URL) {
+    /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one,
+    /// made from `history` (as `saveHistory` gave it) when given.
+    func load(_ url: URL, history: Data? = nil) {
         askedAt = StitchPageRef.now
         StartupMetrics.markOnce("stitchPageAsked")
         if let page {
@@ -164,16 +166,16 @@ final class StitchTabView: NSView {
                 return
             }
         }
-        pendingURL = url
+        pending = (url, history)
         var waited = false
         StartupMetrics.markOnce("firstContentLoadRequested")
         session.whenReady { [weak self] in
-            guard let self, let url = pendingURL else { return }
-            pendingURL = nil
+            guard let self, let next = pending else { return }
+            pending = nil
             adopt {
                 try StitchHostedPage(
-                    session: session, url: url.absoluteString, width: Int(bounds.width), height: Int(bounds.height), scale: scale,
-                    visibility: pageVisibility()
+                    session: session, url: next.url.absoluteString, history: next.history, width: Int(bounds.width), height: Int(bounds.height),
+                    scale: scale, visibility: pageVisibility()
                 )
             }
             if waited { onLatePage?(self) }
@@ -249,7 +251,7 @@ final class StitchTabView: NSView {
     func reload() {
         dismissModalDialogs()
         if isUnresponsive { endHungPage() }
-        guard let page else { return url.map(load) ?? () }
+        guard let page else { return url.map { load($0) } ?? () }
         run { try page.reload() }
     }
 
@@ -372,7 +374,7 @@ final class StitchTabView: NSView {
     }
 
     func close() {
-        pendingURL = nil
+        pending = nil
         dismissModalDialogs()
         endAgentSession()
         page = nil
@@ -670,7 +672,7 @@ final class StitchTabView: NSView {
     /// Runs `body` once the page has presented its first frame since it was last shown, or once none can come: whether it
     /// will, false for a tab without a page or one coming.
     func afterNextFrame(_ body: @escaping @MainActor () -> Void) -> Bool {
-        guard page.map({ !$0.hasEnded }) ?? (pendingURL != nil) else { return false }
+        guard page.map({ !$0.hasEnded }) ?? (pending != nil) else { return false }
         awaitingFrame.append(body)
         return true
     }

@@ -7,6 +7,9 @@ import Stitch
 @MainActor
 final class StitchTabHost {
     private(set) var views: [UUID: StitchTabView] = [:]
+    /// The session history of each open tab whose page was released, as `saveHistory` gave it: the tab's next page is
+    /// made from it.
+    var histories: [UUID: Data] = [:]
     /// The ids Stitch's extensions know each space's window by.
     var extensionWindowIds: [UUID: Int32] = [:]
     weak var settingsStore: SettingsStore?

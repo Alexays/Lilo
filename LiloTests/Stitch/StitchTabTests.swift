@@ -407,7 +407,24 @@ final class StitchTabTests: XCTestCase {
     }
 
     func testAReleasedTabComesBackWithItsBackHistory() async throws {
-        throw XCTSkip("Stitch's Swift SDK makes no page from a saved history (StitchViewRef.init has no session_state)")
+        let (window, _, behind, _, _) = try await liveTabs(behind: ["/b"], elsewhere: [])
+        defer { window.window?.orderOut(nil) }
+        let context = browserContext.context
+        let tab = behind[0]
+        let view = try XCTUnwrap(context.stitchTabs.view(for: tab.id))
+        view.load(url("/icon"))
+        let navigated = await pollUntil { view.title == "Icon" && view.canGoBack }
+        XCTAssertTrue(navigated)
+
+        context.releaseStitchPages([tab.id])
+        XCTAssertNil(context.stitchTabs.view(for: tab.id), "the tab off screen is released")
+        let back = try XCTUnwrap(window.tabManager.ensureStitchView(forTabId: tab.id))
+        let restored = await pollUntil { back.title == "Icon" && back.canGoBack && !back.isLoading }
+        XCTAssertTrue(restored, "the tab comes back on its page with its back history")
+
+        back.goBack()
+        let wentBack = await pollUntil { back.url == self.url("/b") && !back.isLoading }
+        XCTAssertTrue(wentBack, "back goes to the page before the release")
     }
 
     func testATabADownloadOpenedClosesOnlyOnceTheDownloadIsAnswered() async throws {
