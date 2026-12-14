@@ -1,6 +1,5 @@
 import Foundation
 import AppKit
-import WebKit
 
 /// Implements the chrome.downloads Gap API as a BridgeHandler.
 /// Handles extension-initiated downloads and queries.

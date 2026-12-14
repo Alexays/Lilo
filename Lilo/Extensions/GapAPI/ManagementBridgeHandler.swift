@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 
 /// Implements the chrome.management API as a BridgeHandler.
 /// Provides methods: getAll, get, getSelf, setEnabled, uninstall, uninstallSelf, getPermissionWarningsById,

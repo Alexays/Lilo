@@ -1,6 +1,5 @@
 import AppKit
 import XCTest
-import WebKit
 @testable import Lilo
 
 /// The central keyboard monitor dispatches keyDown events to loaded extension commands. WebKit owns

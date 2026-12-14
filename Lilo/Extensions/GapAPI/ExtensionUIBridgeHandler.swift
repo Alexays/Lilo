@@ -2,7 +2,6 @@ import Foundation
 import AppKit
 import CryptoKit
 import Security
-import WebKit
 import os
 
 struct ExtensionInstallReview: Sendable, Equatable {

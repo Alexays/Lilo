@@ -1,4 +1,4 @@
-import WebKit
+import AppKit
 
 /// The `chrome.tabs` calls WebKit lacks besides grouping: zoom settings and split views, which are Lilo's
 /// split folders. Tabs arrive as `{windowPosition, index}` pairs (see `TabGroupsBridgeHandler`).

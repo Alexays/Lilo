@@ -1,6 +1,5 @@
 import Foundation
 import Network
-import WebKit
 
 /// chrome.proxy.settings, applied to the profile's data store through `proxyConfigurations`. Values
 /// are kept in Chrome's normalized form (default schemes and ports filled in), which `get` returns.

@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 /// Writes what the readers found into Lilo. The first selected profile lands in the active Lilo
 /// profile and space; each further profile gets its own Lilo profile and space so sessions stay apart.

@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 
 /// Shows a saved tab's live page in the chrome's hover card: the tab's own web view, moved above the chrome over the
 /// card's page slot. It keeps the tab's session and takes clicks, scrolls and typing as the tab would. Unlike the call

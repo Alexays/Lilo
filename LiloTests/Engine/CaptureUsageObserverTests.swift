@@ -1,5 +1,5 @@
 import XCTest
-import WebKit
+import AppKit
 @testable import Lilo
 
 @MainActor

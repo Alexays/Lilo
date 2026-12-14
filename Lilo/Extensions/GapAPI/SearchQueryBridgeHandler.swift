@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 /// Gap API handler for `chrome.search.query`: builds the results URL of Lilo's default search
 /// engine. The JS side opens it through WebKit's chrome.tabs/chrome.windows.

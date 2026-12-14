@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 
 /// `chrome.sidePanel`, which WebKit lacks: panel options, toolbar behavior, and open/close requests for `SidePanelController`.
 /// Tabs and windows arrive as `{windowPosition, index}` in WebKit's lists; the integer ids only shape error messages.

@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 /// Gap API handler for `chrome.topSites`, backed by the history store's visit ranking. Read-only:
 /// Chrome exposes only `get()`, returning the most-visited pages as `{url, title}`.

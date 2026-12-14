@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 extension TabManager {
     func restoreVisibleRuntime(

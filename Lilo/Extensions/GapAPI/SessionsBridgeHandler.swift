@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 /// Window state a `SessionsBridgeHandler` operates on. Supplied lazily by the owning window
 /// (`MainWindowController`) so the handler - created inside the per-window gap router before any

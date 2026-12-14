@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 /// chrome.history gap bridge: each call goes to the profile's lilo-core as one message, which answers in Chrome's shapes.
 @MainActor

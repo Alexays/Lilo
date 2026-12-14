@@ -1,7 +1,6 @@
 // Page screenshot capture: copied, with a card that opens the editor on it or saves it.
 
 import AppKit
-import WebKit
 
 extension MainWindowController {
     /// `url` is the captured tab's, not the active one's: the user may have switched tabs mid-capture.

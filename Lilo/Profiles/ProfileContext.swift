@@ -1,6 +1,5 @@
 import Foundation
 import os
-import WebKit
 
 /// How lilo-core starts a bookmark change, which fires a chrome.bookmarks event.
 private let bookmarksChange = Data(#"{"bookmarks":"#.utf8)

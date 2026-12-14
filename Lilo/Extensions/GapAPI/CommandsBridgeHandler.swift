@@ -1,4 +1,4 @@
-import WebKit
+import AppKit
 
 /// Gap API handler for chrome.commands.
 @MainActor

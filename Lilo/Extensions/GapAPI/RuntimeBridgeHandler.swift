@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 /// The `chrome.runtime` calls WebKit lacks: `requestUpdateCheck`, against Lilo's update checker; `reload` of an
 /// unpacked extension, which WebKit serves from the files it already read; whether the

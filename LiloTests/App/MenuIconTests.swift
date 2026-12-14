@@ -1,5 +1,5 @@
 import XCTest
-import WebKit
+import AppKit
 @testable import Lilo
 
 /// Context menus show an SF Symbol on each action, all or none per section, and grey out what cannot run.

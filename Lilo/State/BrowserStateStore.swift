@@ -1,6 +1,5 @@
 import Foundation
 import OSLog
-import WebKit
 
 /// The runtime of every space (engines, extension adapters, saved page states) and the tab commands, which lilo-core
 /// of the space's profile keeps: tabs, folders and sidebars are read from it, never mirrored here.

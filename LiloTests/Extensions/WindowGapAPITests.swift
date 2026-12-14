@@ -1,6 +1,5 @@
 import AppKit
 import Stitch
-import WebKit
 import XCTest
 @testable import Lilo
 

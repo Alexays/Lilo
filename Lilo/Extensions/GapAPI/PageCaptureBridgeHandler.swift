@@ -1,4 +1,4 @@
-import WebKit
+import AppKit
 
 /// `chrome.pageCapture.saveAsMHTML`: the tab's WebKit web archive, of its live document as Chrome's MHTML is,
 /// written out as MHTML with the header fields Chrome writes. The tab arrives as `{windowPosition, index}`.

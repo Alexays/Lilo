@@ -3,7 +3,6 @@
 import AppKit
 import Security
 import SecurityInterface
-import WebKit
 
 extension MainWindowController {
     // MARK: - Window-level entry points (called by bridge handlers)

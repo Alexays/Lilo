@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 /// Handles the chrome.action badge color methods. WebKit does not expose badgeBackgroundColor to
 /// Swift, so these go through the gap bridge. A tab-specific color is kept for that tab's getters, and
