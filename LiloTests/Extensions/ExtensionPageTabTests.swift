@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import os
 import XCTest
 @testable import Lilo
 
@@ -543,6 +544,149 @@ final class ExtensionPageTabTests: XCTestCase {
         XCTAssertEqual(cookies(fromPage), ["lax=1", "plain=1", "strict=1"], "an extension page's fetch")
         XCTAssertEqual(cookies(fromWorker), ["lax=1", "plain=1", "strict=1"], "the worker's fetch")
         XCTAssertEqual(cookies(fromXHR), ["lax=1", "plain=1", "strict=1"], "an extension page's XMLHttpRequest with withCredentials")
+    }
+
+    /// A credentialed fetch is the profile's own request to the host: a cookie it gets is the profile's, seen by its pages,
+    /// and a fetch without `credentials: "include"` sends none. Any body and redirect "error" go the same way, as a CORS
+    /// request of the extension's origin.
+    func testACredentialedFetchSendsAndStoresTheProfilesCookies() async throws {
+        let asked = OSAllocatedUnfairLock(initialState: [String]())
+        let fields = OSAllocatedUnfairLock(initialState: [String]())
+        let server = try await TinyHTTPServer { request in
+            let lines = request.split(separator: "\r\n")
+            let cookie = lines.first { $0.lowercased().hasPrefix("cookie:") }.map(String.init) ?? "no cookie"
+            asked.withLock { $0.append("\(request.split(separator: " ").prefix(2).joined(separator: " ")) \(cookie)") }
+            if request.hasPrefix("POST /echo ") {
+                fields.withLock { $0 = lines.filter { ["origin:", "sec-fetch-mode:"].contains(where: $0.lowercased().hasPrefix) }.map { $0.lowercased() } }
+            }
+            if request.hasPrefix("GET /hop ") { return ("307 Temporary Redirect", ["Location: /echo"], Data()) }
+            if request.hasPrefix("GET /set ") { return ("200 OK", ["Content-Type: text/html", "Set-Cookie: lax=1; Path=/; SameSite=Lax"], Data("<title>set</title>".utf8)) }
+            if request.hasPrefix("GET /store ") { return ("200 OK", ["Content-Type: text/plain", "Set-Cookie: fetched=1; Path=/; SameSite=Lax"], Data("stored".utf8)) }
+            if request.hasPrefix("GET /show ") { return ("200 OK", ["Content-Type: text/html"], Data("<script>document.title = 'cookies ' + document.cookie</script>".utf8)) }
+            let length = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }.map { " \($0.dropFirst(15).trimmingCharacters(in: .whitespaces))" } ?? ""
+            return ("200 OK", ["Content-Type: text/plain"], Data("\(cookie)\(length)".utf8))
+        }
+        let (window, registry) = try browserContext.makeExtensionWindow()
+        let extDir = tempDir.appendingPathComponent("profile-cookies")
+        try FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+        for (name, content) in [
+            "manifest.json": #"{"manifest_version": 3, "name": "Cookies", "version": "1.0", "description": "d", "host_permissions": ["http://127.0.0.1/*"]}"#,
+            "page.html": "<title>page</title>"
+        ] {
+            try content.write(to: extDir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        try await registry.load(from: extDir)
+        let context = try XCTUnwrap(registry.loadedExtensions.first.flatMap { registry.context(for: $0.id) })
+        let origin = "http://127.0.0.1:\(server.port)"
+        let site = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "\(origin)/set")))
+        let visited = await pollUntil { window.tabManager.tab(for: site.id)?.title == "set" }
+        XCTAssertTrue(visited)
+        let pageTab = try XCTUnwrap(window.createTabStateFirst(url: context.baseURL.appendingPathComponent("page.html")))
+        _ = await pollUntil { window.tabManager.engineTab(for: pageTab.id)?.currentTitle == "page" }
+        let page = try XCTUnwrap(window.tabManager.engineTab(for: pageTab.id)?.view as? WKWebView)
+        let fetch = { (path: String, credentials: String) async throws -> String? in
+            try await page.callAsyncJavaScript(
+                "return await fetch(url, { credentials, cache: 'no-store' }).then((r) => r.text(), (e) => 'fails ' + e)",
+                arguments: ["url": "\(origin)\(path)", "credentials": credentials], in: nil, contentWorld: .page) as? String
+        }
+        let cookies = { (echoed: String?) in Set((echoed ?? "").replacingOccurrences(of: "Cookie: ", with: "").components(separatedBy: "; ")) }
+
+        let included = try await fetch("/echo", "include")
+        XCTAssertEqual(included, "Cookie: lax=1")
+        let omitted = try await fetch("/echo", "omit")
+        let sameOrigin = try await fetch("/echo", "same-origin")
+        XCTAssertEqual([omitted, sameOrigin], ["no cookie", "no cookie"], "without include, an extension's fetch to another site sends no cookie")
+
+        let run = { (script: String) async throws -> String? in
+            try await page.callAsyncJavaScript(script, arguments: ["origin": origin], in: nil, contentWorld: .page) as? String
+        }
+        asked.withLock { $0.removeAll() }
+        let binary = try await run("return await fetch(origin + '/echo', { method: 'POST', body: new Uint8Array([97, 255, 98]), credentials: 'include' }).then((r) => r.text())")
+        let error = try await run("return await fetch(origin + '/hop', { credentials: 'include', redirect: 'error' }).then(() => 'answered', (e) => e.name)")
+        XCTAssertEqual(binary, "Cookie: lax=1 3", "a body not UTF-8 goes as it is, its 3 bytes")
+        XCTAssertEqual(error, "TypeError")
+        XCTAssertEqual(asked.withLock { $0 }.filter { $0.contains(" /echo ") || $0.contains(" /hop ") }, ["POST /echo Cookie: lax=1", "GET /hop Cookie: lax=1"], "the redirect target is not asked")
+        XCTAssertEqual(fields.withLock { $0 }.sorted(), ["origin: chrome-extension://\(try XCTUnwrap(registry.loadedExtensions.first?.id).lowercased())", "sec-fetch-mode: cors"])
+
+        let stored = try await fetch("/store", "include")
+        XCTAssertEqual(stored, "stored")
+        let show = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "\(origin)/show")))
+        var shown: String?
+        let seen = await pollUntil {
+            shown = window.tabManager.tab(for: show.id)?.title
+            return shown?.hasPrefix("cookies ") == true
+        }
+        XCTAssertTrue(seen)
+        XCTAssertTrue(cookies(shown?.replacingOccurrences(of: "cookies ", with: "")).contains("fetched=1"), "the profile's pages see the cookie the fetch got: \(shown ?? "nil")")
+    }
+
+    /// A credentialed fetch's body far larger than the 1 MiB its reader may leave unread arrives whole: the response pauses
+    /// while the reader lags, it never fails.
+    func testACredentialedFetchReadsABodyLargerThanItsReadWindow() async throws {
+        let size = 20 << 20
+        let server = try await TinyHTTPServer { _ in ("200 OK", ["Content-Type: application/octet-stream"], Data(repeating: 0x61, count: size)) }
+        let (window, registry) = try browserContext.makeExtensionWindow()
+        let extDir = tempDir.appendingPathComponent("large-body")
+        try FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+        for (name, content) in [
+            "manifest.json": #"{"manifest_version": 3, "name": "Large", "version": "1.0", "description": "d", "host_permissions": ["http://127.0.0.1/*"]}"#,
+            "page.html": "<title>page</title>"
+        ] {
+            try content.write(to: extDir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        try await registry.load(from: extDir)
+        let context = try XCTUnwrap(registry.loadedExtensions.first.flatMap { registry.context(for: $0.id) })
+        let pageTab = try XCTUnwrap(window.createTabStateFirst(url: context.baseURL.appendingPathComponent("page.html")))
+        _ = await pollUntil { window.tabManager.engineTab(for: pageTab.id)?.currentTitle == "page" }
+        let page = try XCTUnwrap(window.tabManager.engineTab(for: pageTab.id)?.view as? WKWebView)
+
+        let read = try await page.callAsyncJavaScript(
+            "return await fetch(url, { credentials: 'include', cache: 'no-store' }).then((r) => r.arrayBuffer()).then((b) => b.byteLength, (e) => 'fails ' + e)",
+            arguments: ["url": "http://127.0.0.1:\(server.port)/large"], in: nil, contentWorld: .page)
+
+        XCTAssertEqual(read as? Int, size)
+    }
+
+    /// A credentialed PUT redirected to a host the extension cannot access is preflighted there, without that site's cookies
+    /// (WebKit's own fetch sends them), and fails with its preflight, never sent: Chrome's CORS check of each hop.
+    func testACredentialedFetchCarriesNoCookieThroughARedirectToAHostWithoutAccess() async throws {
+        let seen = OSAllocatedUnfairLock(initialState: [String]())
+        let server = try await TinyHTTPServer { request in
+            let lines = request.split(separator: "\r\n")
+            let host = lines.first { $0.lowercased().hasPrefix("host:") }.map { $0.dropFirst(5).trimmingCharacters(in: .whitespaces) } ?? ""
+            let cookie = lines.contains { $0.lowercased().hasPrefix("cookie:") }
+            seen.withLock { $0.append("\(lines.first?.split(separator: " ").first ?? "") \(host.split(separator: ":").first ?? "")\(cookie ? " cookie" : "")") }
+            if request.hasPrefix("GET /set ") { return ("200 OK", ["Content-Type: text/html", "Set-Cookie: session=1; Path=/", "Set-Cookie: lax=1; Path=/; SameSite=Lax"], Data("<title>set</title>".utf8)) }
+            if request.contains(" /hop ") { return ("307 Temporary Redirect", ["Location: http://localhost:\(host.split(separator: ":").last ?? "")/echo"], Data()) }
+            return ("200 OK", ["Content-Type: text/plain"], Data("done".utf8))
+        }
+        let (window, registry) = try browserContext.makeExtensionWindow()
+        let extDir = tempDir.appendingPathComponent("redirect-without-access")
+        try FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+        for (name, content) in [
+            "manifest.json": #"{"manifest_version": 3, "name": "Hop", "version": "1.0", "description": "d", "host_permissions": ["http://127.0.0.1/*"]}"#,
+            "page.html": "<title>page</title>"
+        ] {
+            try content.write(to: extDir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        try await registry.load(from: extDir)
+        let context = try XCTUnwrap(registry.loadedExtensions.first.flatMap { registry.context(for: $0.id) })
+        let site = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://localhost:\(server.port)/set")))
+        let visited = await pollUntil { window.tabManager.tab(for: site.id)?.title == "set" }
+        XCTAssertTrue(visited)
+        let pageTab = try XCTUnwrap(window.createTabStateFirst(url: context.baseURL.appendingPathComponent("page.html")))
+        _ = await pollUntil { window.tabManager.engineTab(for: pageTab.id)?.currentTitle == "page" }
+        let page = try XCTUnwrap(window.tabManager.engineTab(for: pageTab.id)?.view as? WKWebView)
+
+        let result = try await page.callAsyncJavaScript(
+            "return await fetch(url, { method: 'PUT', body: 'x', credentials: 'include', cache: 'no-store' }).then((r) => r.text(), (e) => 'fails ' + e)",
+            arguments: ["url": "http://127.0.0.1:\(server.port)/hop"], in: nil, contentWorld: .page)
+
+        let atLocalhost = seen.withLock { $0 }.filter { $0.contains(" localhost") && !$0.hasPrefix("GET localhost") }
+        XCTAssertTrue((result as? String)?.hasPrefix("fails") == true, "\(result ?? "nil")")
+        XCTAssertFalse(atLocalhost.isEmpty, "the redirect was followed")
+        XCTAssertFalse(atLocalhost.contains { $0.hasSuffix("cookie") }, "no cookie reaches the host without access: \(atLocalhost)")
+        XCTAssertEqual(atLocalhost, ["OPTIONS localhost"], "only the preflight reaches it")
     }
 
     /// A credentialed fetch keeps Authorization across a same-origin redirect and drops it at a hop to another origin, as fetch does.
