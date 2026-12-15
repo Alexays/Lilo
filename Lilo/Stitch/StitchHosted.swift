@@ -19,6 +19,8 @@ private let logger = Logger(liloCategory: "stitch")
     private var pages: [UInt64: WeakPage] = [:]
     /// What each saved download is told when the engine reports its progress.
     private var downloads: [UInt64: (StitchEvent) -> Void] = unsafe [:]
+    /// What each fetch waiting for its response is told: the response as a download and its head, nil when it failed first.
+    private var fetches: [UInt64: (StitchHostedPage.Download?, String) -> Void] = [:]
     /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
     var filtersHash = 0
     /// The filter list reads asked for, and the last one applied: a read that ends after a later one is dropped.
@@ -295,6 +297,8 @@ private let logger = Logger(liloCategory: "stitch")
     }
 
     isolated deinit {
+        // A fetch outliving its session hears no response: its waiter ends now.
+        for response in fetches.values { response(nil, "") }
         lilo_session_end(handle.raw)
         extensionObservers.forEach(NotificationCenter.default.removeObserver)
         if let cookieObserver { cookieStore?.remove(cookieObserver) }
@@ -307,7 +311,18 @@ private let logger = Logger(liloCategory: "stitch")
     override func didUpdate(_ update: UnsafePointer<StitchUpdate>) {
         for unsafe event in unsafe UnsafeBufferPointer(start: update.pointee.events, count: update.pointee.event_count) {
             switch unsafe event.kind {
+            case UInt32(STITCH_EVENT_DOWNLOAD):
+                guard let response = unsafe fetches.removeValue(forKey: event.id) else { continue }
+                unsafe response(
+                    .init(request: StitchReplyRef(event.reply), id: event.id, url: String(event.url), name: String(event.name), size: event.total, isUser: false),
+                    String(event.data)
+                )
             case UInt32(STITCH_EVENT_DOWNLOAD_PROGRESS):
+                if unsafe event.download_state == UInt32(STITCH_DOWNLOAD_FAILED), let response = unsafe fetches.removeValue(forKey: event.id) {
+                    unsafe cancelDownload(event.id)
+                    response(nil, "")
+                    continue
+                }
                 guard let report = unsafe downloads[event.id] else { continue }
                 if unsafe event.download_state == UInt32(STITCH_DOWNLOAD_DONE) || event.download_state == UInt32(STITCH_DOWNLOAD_FAILED) {
                     unsafe cancelDownload(event.id)
@@ -663,6 +678,27 @@ private let logger = Logger(liloCategory: "stitch")
     func saveDownload(_ download: StitchHostedPage.Download, to path: String, progress: @escaping (StitchEvent) -> Void) {
         download.request.answer(.allow, text: path)
         unsafe downloads[download.id] = unsafe progress
+    }
+
+    /// Sends `request` as the profile's own request for the document of `origin` (the URL's when empty) under `topOrigin`
+    /// (`origin` when empty), once the session is ready (WebKit's cookies in): its cookies, proxy and rules, redirects
+    /// followed, Set-Cookie stored. `response` hears the response, to answer as a download, and its head
+    /// ("200\r\nName: value\r\n"), or nil when the engine refuses the request or the fetch failed before its response.
+    func fetch(
+        _ request: URLRequest, origin: String = "", topOrigin: String = "", response: @escaping (StitchHostedPage.Download?, String) -> Void
+    ) {
+        whenReady { [self] in
+            guard let url = request.url?.absoluteString, let body = String(data: request.httpBody ?? Data(), encoding: .utf8) else { return response(nil, "") }
+            let headers = (request.allHTTPHeaderFields ?? [:]).map { "\($0.key): \($0.value)\r\n" }.joined()
+            var id: UInt64 = 0
+            let status = unsafe [url, request.httpMethod ?? "", headers, body, origin, topOrigin].withStitchTexts { text in
+                var fetch = unsafe StitchFetch(
+                    url: text[0], method: text[1], headers: text[2], body: text[3], origin: text[4], top_origin: text[5], sink: nil, context: nil)
+                return unsafe stitch_profile_fetch(handle, &fetch, &id)
+            }
+            guard status == StitchStatus.ok else { return response(nil, "") }
+            fetches[id] = response
+        }
     }
 
     /// Stops download `id`, deleting its file unless it is done, and forgets it.

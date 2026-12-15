@@ -1,4 +1,5 @@
 import XCTest
+import os
 @testable import Lilo
 
 @MainActor
@@ -188,6 +189,44 @@ final class DownloadsGapAPITests: XCTestCase {
         XCTAssertEqual(result as? [Int64], [item.id!])
         let fetched = try store.fetch(id: item.id!)
         XCTAssertNil(fetched)
+    }
+
+    func testAnExtensionsDownloadWithoutHostAccessCarriesTheSitesLaxCookie() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gap-downloads-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        manager.downloadsFolderProvider = { folder }
+        let requests = OSAllocatedUnfairLock(initialState: [String]())
+        let server = try await TinyHTTPServer { request in
+            requests.withLock { $0.append(request) }
+            if request.hasPrefix("GET /login ") {
+                return ("200 OK", ["Content-Type: text/html", "Set-Cookie: session=signed-in; SameSite=Lax"], Data("<title>in</title>".utf8))
+            }
+            return ("200 OK", ["Content-Type: application/octet-stream"], Data("zip".utf8))
+        }
+        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
+        manager.stitchSession = { _, _ in session }
+        let login = try StitchHostedPage(session: session, url: "http://localhost:\(server.port)/login", width: 64, height: 48, scale: 1)
+        _ = await pollUntil(timeout: 60) { login.title == "in" }
+
+        let result = await handler.handle(makeBridgeMessage(action: "downloads.download", payload: ["url": "http://localhost:\(server.port)/signed.zip"]))
+        let id = try XCTUnwrap(result as? Int64, "\(String(describing: result))")
+        let done = await pollUntil(timeout: 60) { (try? self.store.fetch(id: id))??.state == .complete }
+
+        XCTAssertTrue(done)
+        XCTAssertTrue(requests.withLock { $0 }.contains { $0.hasPrefix("GET /signed.zip ") && $0.contains("session=signed-in") }, "\(requests.withLock { $0 })")
+    }
+
+    func testADownloadWithAHeaderChromeRefusesFailsBeforeItsNameIsAsked() async {
+        for (name, value, error) in [
+            ("Cookie", "a=b", "Unsafe request header name"), ("Sec-Fetch-Site", "none", "Unsafe request header name"),
+            ("Bad Name", "x", "Invalid request header name"), ("X-Ok", "a\r\nb", "Invalid request header value")
+        ] {
+            let result = await handler.handle(makeBridgeMessage(action: "downloads.download", payload: [
+                "url": "http://localhost:1/x", "headers": [["name": name, "value": value]], "saveAs": true
+            ]))
+            XCTAssertEqual((result as? BridgeError)?.message, error, name)
+        }
     }
 
     func testDownloadWithInvalidURLReturnsError() async {

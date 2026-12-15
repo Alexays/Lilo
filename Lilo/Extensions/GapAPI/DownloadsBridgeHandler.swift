@@ -105,18 +105,21 @@ final class DownloadsBridgeHandler: GapHandler {
             var conflictAction = call.string("conflictAction")
             var request = URLRequest(url: url)
             request.httpMethod = call.string("method") ?? "GET"
-            request.httpBody = call.string("body").map { Data($0.utf8) }
+            guard ["GET", "POST"].contains(request.httpMethod) else { return BridgeError("Invalid method") }
+            // Chrome sends a GET's body too, which the profile's fetch refuses: a GET goes without it.
+            request.httpBody = request.httpMethod == "POST" ? call.string("body").map { Data($0.utf8) } : nil
+            // Chrome's checks, before any name is asked for.
             for header in call.payload["headers"] as? [[String: Any]] ?? [] {
                 guard let name = header["name"] as? String, let value = header["value"] as? String else { continue }
-                request.setValue(value, forHTTPHeaderField: name)
-            }
-            // The session's own jar is not the profile's: send the profile's cookies for the URL.
-            if scheme != "data", request.value(forHTTPHeaderField: "Cookie") == nil {
-                let cookies = await WKEngineFactory.persistentDataStore(for: call.registry.profileId).httpCookieStore.cookies(for: url)
-                request.httpShouldHandleCookies = false
-                for (name, value) in HTTPCookie.requestHeaderFields(with: cookies) {
-                    request.setValue(value, forHTTPHeaderField: name)
+                let lowercased = name.lowercased()
+                guard !name.isEmpty, name.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "!#$%&'*+-.^_`|~".unicodeScalars.contains($0)) }) else {
+                    return BridgeError("Invalid request header name")
                 }
+                guard !Self.forbiddenHeaders.contains(lowercased), !lowercased.hasPrefix("proxy-"), !lowercased.hasPrefix("sec-") else {
+                    return BridgeError("Unsafe request header name")
+                }
+                guard !value.unicodeScalars.contains(where: { [0, 10, 13].contains($0.value) }) else { return BridgeError("Invalid request header value") }
+                request.setValue(value, forHTTPHeaderField: name)
             }
             let item = DownloadItem(
                 id: nil, url: urlString, filename: ((requested ?? url.lastPathComponent) as NSString).lastPathComponent, destinationPath: "",
@@ -145,7 +148,17 @@ final class DownloadsBridgeHandler: GapHandler {
                     return BridgeError(error.localizedDescription)
                 }
             }
-            return bridged { try downloadManager.startExtensionDownload(request: request, suggestedFilename: filename, destination: destination, in: store) }
+            if scheme == "data" {
+                return bridged { try downloadManager.startExtensionDownload(request: request, suggestedFilename: filename, destination: destination, in: store) }
+            }
+            do {
+                // As Chrome, a download is a top-level request of the URL's own site, whatever its initiator.
+                let topOrigin = URL(string: "/", relativeTo: url).map { String($0.absoluteString.dropLast()) } ?? ""
+                return try await downloadManager.startFetchDownload(
+                    request, origin: "chrome-extension://\(call.extensionId)", topOrigin: topOrigin, suggestedFilename: requested, destination: destination, in: store)
+            } catch {
+                return BridgeError(error.localizedDescription)
+            }
 
         case "downloads.erase":
             let items: [DownloadItem]
@@ -209,6 +222,13 @@ final class DownloadsBridgeHandler: GapHandler {
     }
 
     /// Chrome takes a path relative to the downloads folder, so nothing may climb out of it or hide.
+    /// Chrome's forbidden request headers (net::HttpUtil::IsSafeHeader), past the `proxy-` and `sec-` prefixes.
+    private static let forbiddenHeaders: Set<String> = [
+        "accept-charset", "accept-encoding", "access-control-request-headers", "access-control-request-method",
+        "access-control-request-private-network", "connection", "content-length", "cookie", "cookie2", "date", "dnt", "expect",
+        "host", "keep-alive", "origin", "referer", "set-cookie", "te", "trailer", "transfer-encoding", "upgrade", "user-agent", "via"
+    ]
+
     private static func isRelativeFilename(_ filename: String) -> Bool {
         !filename.split(separator: "/", omittingEmptySubsequences: false).contains { $0.isEmpty || $0.hasPrefix(".") }
     }
