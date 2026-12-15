@@ -21,6 +21,8 @@ private let logger = Logger(liloCategory: "stitch")
     private var downloads: [UInt64: (StitchEvent) -> Void] = unsafe [:]
     /// What each fetch waiting for its response is told: the response as a download and its head, nil when it failed first.
     private var fetches: [UInt64: (StitchHostedPage.Download?, String) -> Void] = [:]
+    /// The engine's caller id of each origin fetches are made for ("" for Lilo's own): an extension's fetches share one budget.
+    private var callers: [String: UInt64] = [:]
     /// The hash of the filter lists the session blocks with, so an unchanged set is not compiled again.
     var filtersHash = 0
     /// The filter list reads asked for, and the last one applied: a read that ends after a later one is dropped.
@@ -705,9 +707,12 @@ private let logger = Logger(liloCategory: "stitch")
             guard let url = request.url?.absoluteString, let body = String(data: request.httpBody ?? Data(), encoding: .utf8) else { return response(nil, "") }
             let headers = (request.allHTTPHeaderFields ?? [:]).map { "\($0.key): \($0.value)\r\n" }.joined()
             var id: UInt64 = 0
+            let caller = callers[origin] ?? UInt64(callers.count + 1)
+            callers[origin] = caller
             let status = unsafe [url, request.httpMethod ?? "", headers, body, origin, topOrigin].withStitchTexts { text in
                 var fetch = unsafe StitchFetch(
-                    url: text[0], method: text[1], headers: text[2], body: text[3], redirect: STITCH_FETCH_REDIRECT_FOLLOW, origin: text[4], top_origin: text[5], sink: nil, context: nil)
+                    url: text[0], method: text[1], headers: text[2], body: text[3], redirect: STITCH_FETCH_REDIRECT_FOLLOW, origin: text[4], top_origin: text[5],
+                    caller: caller, sink: nil, context: nil)
                 return unsafe stitch_profile_fetch(handle, &fetch, &id)
             }
             guard status == StitchStatus.ok else { return response(nil, "") }

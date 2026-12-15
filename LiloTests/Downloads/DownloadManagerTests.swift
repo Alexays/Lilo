@@ -167,12 +167,14 @@ final class DownloadManagerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         manager.downloadsFolderProvider = { folder }
         let requests = OSAllocatedUnfairLock(initialState: [String]())
+        // Many network windows long, so the save is held and let go again on its way to the file.
+        let zip = Data((0..<(16 << 20)).map { UInt8(truncatingIfNeeded: $0 / 7) })
         let server = try await TinyHTTPServer { request in
             requests.withLock { $0.append(request) }
             if request.hasPrefix("GET /login ") {
                 return ("200 OK", ["Content-Type: text/html", "Set-Cookie: session=signed-in"], Data("<title>in</title>".utf8))
             }
-            return ("200 OK", ["Content-Type: application/octet-stream", #"Content-Disposition: attachment; filename="signed.zip""#], Data("zip".utf8))
+            return ("200 OK", ["Content-Type: application/octet-stream", #"Content-Disposition: attachment; filename="signed.zip""#], zip)
         }
         let profileId = UUID()
         store = DownloadStore(core: store.core, profileId: profileId)
@@ -199,7 +201,7 @@ final class DownloadManagerTests: XCTestCase {
 
         XCTAssertTrue(done)
         XCTAssertEqual(try store.fetch(id: item.id!)?.state, .interrupted)
-        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("signed.zip"), encoding: .utf8), "zip")
+        XCTAssertTrue(try Data(contentsOf: folder.appendingPathComponent("signed.zip")) == zip)
         XCTAssertEqual(asked.withLock { $0 }, ["true false"])
         XCTAssertTrue(requests.withLock { $0 }.contains { $0.hasPrefix("GET /signed.zip ") && $0.contains("session=signed-in") }, "\(requests.withLock { $0 })")
     }
