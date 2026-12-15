@@ -204,6 +204,24 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertTrue(requests.withLock { $0 }.contains { $0.hasPrefix("GET /signed.zip ") && $0.contains("session=signed-in") }, "\(requests.withLock { $0 })")
     }
 
+    func testARetryOfADataURLStartsOverWithoutTheProfilesFetch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lilo-downloads-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        manager.downloadsFolderProvider = { folder }
+        manager.stitchSession = { _, _ in nil }
+        var item = DownloadItem(
+            id: nil, url: "data:text/plain,x", filename: "x.txt", destinationPath: folder.appendingPathComponent("x.txt").path,
+            bytesReceived: 0, totalBytes: 1, state: .interrupted, startedAt: Date(), fileMissing: true
+        )
+        try store.insert(&item)
+
+        try await manager.retryDownload(id: item.id!, in: store)
+        let done = await pollUntil(timeout: 30) { (try? self.store.fetchAll().first { $0.id != item.id })??.state == .complete }
+
+        XCTAssertTrue(done)
+    }
+
     func testResumeLeavesAWebViewOfAnotherDataStore() async throws {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()

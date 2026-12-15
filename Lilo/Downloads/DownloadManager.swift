@@ -492,6 +492,11 @@ final class DownloadManager {
             try? FileManager.default.removeItem(atPath: item.destinationPath)
             try? store.markFileMissing(id: id)
         }
+        // The profile's fetch takes http and https only: a data: URL needs no cookie and starts over as it began.
+        if url.scheme?.lowercased() == "data" {
+            _ = try startExtensionDownload(request: URLRequest(url: url), suggestedFilename: item.filename, in: store)
+            return
+        }
         try await startFetchDownload(URLRequest(url: url), suggestedFilename: item.filename, in: store)
     }
 
