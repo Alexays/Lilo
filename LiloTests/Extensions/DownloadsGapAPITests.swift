@@ -217,6 +217,28 @@ final class DownloadsGapAPITests: XCTestCase {
         XCTAssertTrue(requests.withLock { $0 }.contains { $0.hasPrefix("GET /signed.zip ") && $0.contains("session=signed-in") }, "\(requests.withLock { $0 })")
     }
 
+    func testAnOverwriteNamedByAnEncodedDotDotInTheURLStaysInTheDownloadsFolder() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("gap-downloads-\(UUID().uuidString)")
+        let folder = base.appendingPathComponent("downloads")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        try Data("kept".utf8).write(to: base.appendingPathComponent("escape.txt"))
+        manager.downloadsFolderProvider = { folder }
+        let server = try await TinyHTTPServer { _ in ("200 OK", ["Content-Type: application/octet-stream"], Data("body".utf8)) }
+        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
+        manager.stitchSession = { _, _ in session }
+
+        let result = await handler.handle(makeBridgeMessage(action: "downloads.download", payload: [
+            "url": "http://localhost:\(server.port)/..%2Fescape.txt", "conflictAction": "overwrite"
+        ]))
+        let id = try XCTUnwrap(result as? Int64, "\(String(describing: result))")
+        let done = await pollUntil(timeout: 60) { (try? self.store.fetch(id: id))??.state == .complete }
+
+        XCTAssertTrue(done)
+        XCTAssertEqual(try String(contentsOf: base.appendingPathComponent("escape.txt"), encoding: .utf8), "kept")
+        XCTAssertEqual(try store.fetch(id: id)?.destinationPath, folder.appendingPathComponent("download").path)
+    }
+
     func testADownloadWithAHeaderChromeRefusesFailsBeforeItsNameIsAsked() async {
         for (name, value, error) in [
             ("Cookie", "a=b", "Unsafe request header name"), ("Sec-Fetch-Site", "none", "Unsafe request header name"),

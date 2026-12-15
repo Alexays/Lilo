@@ -147,6 +147,13 @@ final class WKBackendTests: XCTestCase {
         XCTAssertEqual(WKBackend.resolveDestination(for: "photo.jpg", in: dir).lastPathComponent, "photo (1).jpg")
     }
 
+    func testANameThatWouldLeaveTheFolderStaysInIt() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("resolve-\(UUID().uuidString)")
+        for name in ["../escape", "a/../../escape", "/", ".hidden"] {
+            XCTAssertEqual(WKBackend.resolveDestination(for: name, in: dir), dir.appendingPathComponent("download"), name)
+        }
+    }
+
     func testResolveDestinationWithoutExtension() {
         let dir = URL(fileURLWithPath: NSTemporaryDirectory())
         let name = "noext_\(UUID().uuidString)"

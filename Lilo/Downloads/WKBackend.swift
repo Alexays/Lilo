@@ -162,9 +162,15 @@ final class WKBackend: NSObject {
         }
     }
 
-    /// Resolves a filename to a path in the given directory that neither exists nor is `reserved`.
+    /// A name that stays inside the folder it is put in: no empty, `.` or `..` segment, nor a hidden one.
+    nonisolated static func isRelativeFilename(_ filename: String) -> Bool {
+        !filename.split(separator: "/", omittingEmptySubsequences: false).contains { $0.isEmpty || $0.hasPrefix(".") }
+    }
+
+    /// Resolves a filename to a path in the given directory that neither exists nor is `reserved`; a name that would leave
+    /// the directory (a URL's "..%2F" decodes to "../") is "download".
     nonisolated static func resolveDestination(for suggestedFilename: String, in directory: URL, reserved: Set<String> = []) -> URL {
-        let destination = directory.appendingPathComponent(suggestedFilename)
+        let destination = directory.appendingPathComponent(isRelativeFilename(suggestedFilename) ? suggestedFilename : "download")
         var finalURL = destination
         var name = destination.deletingPathExtension().lastPathComponent
         var ext = destination.pathExtension

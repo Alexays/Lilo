@@ -45,7 +45,7 @@ final class DownloadsBridgeHandler: GapHandler {
             let conflictAction = call.string("conflictAction") ?? "uniquify"
             var error: BridgeError?
             if let filename = call.string("filename"), !filename.isEmpty {
-                if !Self.isRelativeFilename(filename) {
+                if !WKBackend.isRelativeFilename(filename) {
                     error = BridgeError("Invalid filename")
                 } else if !["uniquify", "overwrite", "prompt"].contains(conflictAction) {
                     error = BridgeError("Invalid conflictAction")
@@ -99,9 +99,11 @@ final class DownloadsBridgeHandler: GapHandler {
                 return BridgeError("Unsupported download URL scheme")
             }
             var requested = call.string("filename")
-            if let requested, !Self.isRelativeFilename(requested) {
+            if let requested, !WKBackend.isRelativeFilename(requested) {
                 return BridgeError("Invalid filename")
             }
+            // The URL's last segment is decoded: it names the file only when it stays in the folder.
+            let urlName = WKBackend.isRelativeFilename(url.lastPathComponent) ? url.lastPathComponent : "download"
             var conflictAction = call.string("conflictAction")
             var request = URLRequest(url: url)
             request.httpMethod = call.string("method") ?? "GET"
@@ -122,14 +124,14 @@ final class DownloadsBridgeHandler: GapHandler {
                 request.setValue(value, forHTTPHeaderField: name)
             }
             let item = DownloadItem(
-                id: nil, url: urlString, filename: ((requested ?? url.lastPathComponent) as NSString).lastPathComponent, destinationPath: "",
+                id: nil, url: urlString, filename: ((requested ?? urlName) as NSString).lastPathComponent, destinationPath: "",
                 bytesReceived: 0, totalBytes: -1, state: .inProgress, startedAt: Date(), fileMissing: false
             )
             if let suggestion = await Self.suggestFilename(for: item, registry: call.registry) {
                 requested = suggestion.filename
                 conflictAction = suggestion.conflictAction
             }
-            let filename = requested ?? url.lastPathComponent
+            let filename = requested ?? urlName
             let folder = resolvedDownloadsFolder(downloadManager.settingsFolder)
             let target = folder.appendingPathComponent(filename)
             // "uniquify" (the default) lets the backend pick a free name in the folder; "prompt" asks only for a taken one.
@@ -228,10 +230,6 @@ final class DownloadsBridgeHandler: GapHandler {
         "access-control-request-private-network", "connection", "content-length", "cookie", "cookie2", "date", "dnt", "expect",
         "host", "keep-alive", "origin", "referer", "set-cookie", "te", "trailer", "transfer-encoding", "upgrade", "user-agent", "via"
     ]
-
-    private static func isRelativeFilename(_ filename: String) -> Bool {
-        !filename.split(separator: "/", omittingEmptySubsequences: false).contains { $0.isEmpty || $0.hasPrefix(".") }
-    }
 
     // MARK: - onDeterminingFilename
 
