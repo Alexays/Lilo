@@ -320,14 +320,14 @@ private let logger = Logger(liloCategory: "stitch")
                     String(event.data)
                 )
             case UInt32(STITCH_EVENT_DOWNLOAD_PROGRESS):
+                // The engine forgets one done or failed as it tells it.
                 if unsafe event.download_state == UInt32(STITCH_DOWNLOAD_FAILED), let response = unsafe fetches.removeValue(forKey: event.id) {
-                    unsafe cancelDownload(event.id)
                     response(nil, "")
                     continue
                 }
                 guard let report = unsafe downloads[event.id] else { continue }
                 if unsafe event.download_state == UInt32(STITCH_DOWNLOAD_DONE) || event.download_state == UInt32(STITCH_DOWNLOAD_FAILED) {
-                    unsafe cancelDownload(event.id)
+                    unsafe downloads[event.id] = nil
                 }
                 unsafe report(event)
             case UInt32(STITCH_EVENT_CREDENTIALS): unsafe challenge(event)
@@ -711,8 +711,8 @@ private let logger = Logger(liloCategory: "stitch")
             callers[origin] = caller
             let status = unsafe [url, request.httpMethod ?? "", headers, body, origin, topOrigin].withStitchTexts { text in
                 var fetch = unsafe StitchFetch(
-                    url: text[0], method: text[1], headers: text[2], body: text[3], redirect: STITCH_FETCH_REDIRECT_FOLLOW, origin: text[4], top_origin: text[5],
-                    caller: caller, sink: nil, context: nil)
+                    url: text[0], method: text[1], headers: text[2], body: text[3], redirect: STITCH_FETCH_REDIRECT_FOLLOW,
+                    mode: STITCH_FETCH_MODE_NAVIGATE, credentials: STITCH_FETCH_CREDENTIALS_INCLUDE, origin: text[4], top_origin: text[5], caller: caller, hosts: StitchText(), sink: nil, context: nil)
                 return unsafe stitch_profile_fetch(handle, &fetch, &id)
             }
             guard status == StitchStatus.ok else { return response(nil, "") }
