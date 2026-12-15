@@ -64,6 +64,9 @@ final class StitchTabTests: XCTestCase {
                 "<script>document.title = document.cookie || 'none'; document.cookie = 'session=1'</script>"
             } else if path.hasPrefix("/marker") {
                 "<script>document.cookie = 'session=1'; document.cookie = 'marker=' + location.search.slice(1)</script>"
+            } else if path == "/storage" {
+                "<script>document.title = [localStorage.k || 'none', document.cookie || 'none', Date.now()].join(' ');"
+                    + "localStorage.k = '1'; document.cookie = 'kept=1; max-age=3600'</script>"
             } else if path == "/forget-cookie" {
                 "<script>document.cookie = 'webkit=; max-age=0'</script>"
             } else if path == "/embeds" {
@@ -1481,6 +1484,83 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(loaded, "the page loads, got \(String(describing: title))")
         let sent = Set((title ?? "").dropFirst("cookies: ".count).components(separatedBy: "; "))
         XCTAssertEqual(sent, ["kept=1", "session=1"], "the first request carries the host's cookies, the session and HttpOnly one too")
+    }
+
+    /// Settings' clear, its removal of one site's data, chrome.browsingData and clear on quit each clear the profile's Stitch
+    /// session too; quit starts none for the profiles that never ran on Stitch.
+    func testTheProfilesClearsReachItsStitchSession() async throws {
+        let window = try makeWindow()
+        let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
+        let folder = try makeExtension(["manifest.json": #"{"manifest_version": 3, "name": "Clear", "version": "1.0", "permissions": ["browsingData"]}"#])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await registry.load(from: folder)
+        let extensionId = try XCTUnwrap(registry.loadedExtensions.first?.id)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/storage")))
+        XCTAssertNotNil(window.tabManager.stitchTabs.view(for: tab.id))
+        var title = ""
+        /// What the page found stored, its local storage then its cookies, once it loaded again.
+        func stored(reload: Bool = true) async -> String {
+            let previous = title
+            if reload { window.tabManager.reloadActiveTab() }
+            _ = await pollUntil {
+                title = window.tabManager.tab(for: tab.id)?.title ?? ""
+                return title != previous && title.split(separator: " ").count == 3
+            }
+            return title.split(separator: " ").prefix(2).joined(separator: " ")
+        }
+        func settings(_ action: String, _ payload: [String: Any]) async throws {
+            let handler = try XCTUnwrap(window.bridgeRouter.handlers[action])
+            _ = await handler.handle(message: try XCTUnwrap(BridgeMessage(dictionary: ["action": action, "payload": payload])))
+        }
+        let clears: [(String, () async throws -> Void)] = [
+            ("Settings' clear", { try await settings("clearBrowsingData", ["kinds": ["siteData"], "range": "hour"]) }),
+            ("Settings' removal of the site's data", { try await settings("removeWebsiteData", ["name": "127.0.0.1"]) }),
+        ] + [["origins": [url("/").absoluteString]], ["excludeOrigins": ["https://other.example"]]].map { options in
+            ("chrome.browsingData with \(options.keys.first ?? "")", {
+                let (_, error) = await window.context.engineFactory.gapRouter.route(
+                    namespace: "browsingData", method: "remove", params: ["options": options, "dataToRemove": ["localStorage": true, "cookies": true]],
+                    extensionId: extensionId, fromWorker: true, registry: registry)
+                XCTAssertNil(error)
+            })
+        } + [("clear on quit", { await window.clearPersistentSiteData() })]
+        let first = await stored(reload: false)
+        XCTAssertEqual(first, "none none")
+        for (name, clear) in clears {
+            let kept = await stored()
+            XCTAssertEqual(kept, "1 kept=1", "the page stored its data before \(name)")
+            try await clear()
+            let left = await stored()
+            XCTAssertEqual(left, "none none", "\(name) leaves the Stitch session's storage and cookies")
+        }
+        let profiles = try XCTUnwrap(window.context.profileManager?.profiles).map { "persistent:\($0.id.uuidString)" }
+        let running = Set(StitchSessionRef.live.map(\.identifier)).intersection(profiles)
+        XCTAssertEqual(running.count, 1, "clear on quit starts no session for a profile that never ran on Stitch, got \(running)")
+    }
+
+    /// A profile whose Stitch data cannot be opened has nothing to clear: its clears end, as one that ran does, and no
+    /// session opened for them is kept, two at once included.
+    func testAClearOfAProfileThatCannotOpenEnds() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-clear-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let id = UUID().uuidString
+        let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "persistent:\(id)")
+        defer { StitchSessionRef.end(dataStore.identifier) }
+        let profile = folder.appendingPathComponent("Profiles").appendingPathComponent(id)
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        // A file where the profile's folder goes: the profile is never built.
+        try Data().write(to: profile.appendingPathComponent("Stitch"))
+        let tabs = try stitchTabs(in: folder)
+        let ended = expectation(description: "the clears of a profile that cannot be built end")
+        ended.expectedFulfillmentCount = 2
+        for _ in 0..<2 {
+            Task {
+                await tabs.clear(dataStore, StitchSessionRef.allData)
+                ended.fulfill()
+            }
+        }
+        await fulfillment(of: [ended], timeout: 15)
+        let gone = await pollUntil { !StitchSessionRef.live.contains { $0.identifier == dataStore.identifier } }
+        XCTAssertTrue(gone, "a session opened only to clear is not kept")
     }
 
     /// A small MV3 extension: a content script that stores a value, reads it back and shows it in the title, and a static

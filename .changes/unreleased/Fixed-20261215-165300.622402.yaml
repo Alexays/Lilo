@@ -1,0 +1,3 @@
+kind: Fixed
+body: Clearing browsing data, removing a site's data, clearing on quit and an extension's browsingData call also clear the cookies, storage and cache of tabs on Stitch
+time: 2026-12-15T16:53:00.622402+01:00

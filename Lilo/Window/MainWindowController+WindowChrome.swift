@@ -34,9 +34,12 @@ extension MainWindowController {
 
     func clearPersistentSiteData() async {
         guard let profileManager = context.profileManager else { return }
-        for profile in profileManager.profiles {
-            await profileManager.dataStore(for: profile.id).removeAllData(modifiedSince: .distantPast)
-        }
+        let dataStores = profileManager.profiles.map { profileManager.dataStore(for: $0.id) }
+        // Every Stitch clear is asked before any wait: one that reached its open profile is listed there and runs again at
+        // its next open if quit cuts it short.
+        let stitchClears = dataStores.map { dataStore in Task { await context.stitchTabs.clear(dataStore, StitchSessionRef.allData) } }
+        for dataStore in dataStores { await dataStore.removeAllData(modifiedSince: .distantPast) }
+        for clear in stitchClears { await clear.value }
     }
 
     /// The press behind an async chrome request. NSApp.currentEvent may have advanced by the time the

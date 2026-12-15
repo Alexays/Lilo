@@ -171,6 +171,7 @@ final class BrowserContext {
         browserState.allTabIds = { weakSelf.map { Set($0.profileContexts.tabProfiles.keys) } ?? [] }
         engineFactory.profileContexts = profileContexts
         engineFactory.downloadManager = downloadManager
+        engineFactory.stitchTabs = stitchTabs
         downloadManager.stitchSession = { profileId, isPrivate in
             guard let self = weakSelf else { return nil }
             if isPrivate { return StitchSessionRef.live.first { $0.identifier == "ephemeral:\(profileId?.uuidString ?? "")" } }

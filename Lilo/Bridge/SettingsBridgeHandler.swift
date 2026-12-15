@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Sparkle
+import Stitch
 import WebKit
 
 /// Handles settings-related bridge messages.
@@ -131,6 +132,8 @@ final class SettingsBridgeHandler: BridgeHandler {
         }
         if !kinds.isDisjoint(with: ["cookies", "cache", "siteData"]) {
             if let dataStore = dataStoreProvider() {
+                let stitchKinds = kinds.contains("siteData") ? StitchSessionRef.allData
+                    : (kinds.contains("cookies") ? UInt32(STITCH_CLEAR_COOKIES) : 0) | (kinds.contains("cache") ? UInt32(STITCH_CLEAR_CACHE) : 0)
                 if kinds.contains("siteData") {
                     await dataStore.removeAllData(modifiedSince: since)
                     // Permissions carry no timestamp, so only an all-time clear drops them.
@@ -142,6 +145,8 @@ final class SettingsBridgeHandler: BridgeHandler {
                     if kinds.contains("cookies") { await dataStore.removeCookies(modifiedSince: since) }
                     if kinds.contains("cache") { await dataStore.removeCache(modifiedSince: since) }
                 }
+                // After WebKit's, so the cookie mirror finds no cleared WebKit cookie left to copy back.
+                await context?.stitchTabs.clear(dataStore, stitchKinds, since: since)
                 await publishWebsiteData()
             } else {
                 failure = "No active profile data store".localized
@@ -427,10 +432,11 @@ final class SettingsBridgeHandler: BridgeHandler {
             await publishWebsiteData()
 
         case "removeWebsiteData":
-            if let name = message.string("name"), let backingStore = dataStoreProvider()?.backingStore {
+            if let name = message.string("name"), !name.isEmpty, let dataStore = dataStoreProvider() {
                 let types = WKEngineDataStore.siteDataTypes
-                let records = await backingStore.dataRecords(ofTypes: types).filter { $0.displayName == name }
-                await backingStore.removeData(ofTypes: types, for: records)
+                let records = await dataStore.backingStore.dataRecords(ofTypes: types).filter { $0.displayName == name }
+                await dataStore.backingStore.removeData(ofTypes: types, for: records)
+                await context?.stitchTabs.clear(dataStore, StitchSessionRef.allData, sites: [name])
                 await publishWebsiteData()
             }
 

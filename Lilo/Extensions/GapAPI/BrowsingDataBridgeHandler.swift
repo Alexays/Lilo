@@ -1,7 +1,8 @@
 import Foundation
+import Stitch
 import WebKit
 
-/// chrome.browsingData.remove: site data on the profile's WKWebsiteDataStore, history and downloads on
+/// chrome.browsingData.remove: site data on the profile's WKWebsiteDataStore and Stitch session, history and downloads on
 /// Lilo's own stores. The per-type remove* calls and `settings` are shaped in JS.
 @MainActor
 final class BrowsingDataBridgeHandler: GapHandler {
@@ -18,15 +19,27 @@ final class BrowsingDataBridgeHandler: GapHandler {
         "serviceWorkers": [WKWebsiteDataTypeServiceWorkerRegistrations],
         "formData": [WKWebsiteDataTypeSearchFieldRecentSearches]
     ]
+    /// Stitch's kinds behind Chrome's site data types: a site's stores clear together.
+    private static let stitchKinds: [String: UInt32] = [
+        "cache": UInt32(STITCH_CLEAR_CACHE), "cookies": UInt32(STITCH_CLEAR_COOKIES), "cacheStorage": UInt32(STITCH_CLEAR_STORAGE),
+        "fileSystems": UInt32(STITCH_CLEAR_STORAGE), "indexedDB": UInt32(STITCH_CLEAR_STORAGE), "localStorage": UInt32(STITCH_CLEAR_STORAGE),
+        "serviceWorkers": UInt32(STITCH_CLEAR_STORAGE)
+    ]
     /// Chrome filters only site data and the cache by origin.
     private static let filterable: Set<String> = ["cache", "cacheStorage", "cookies", "fileSystems", "indexedDB", "localStorage", "serviceWorkers"]
 
     private let contextProvider: (ProfileExtensionRegistry) -> ProfileContext?
     private let downloadManagerProvider: () -> DownloadManager?
+    /// Clears the Stitch data of a profile, by its id: kinds, of each site in turn, since.
+    private let stitchClear: @MainActor (UUID?, UInt32, Set<String>, Date) async -> Void
 
-    init(contextProvider: @escaping (ProfileExtensionRegistry) -> ProfileContext?, downloadManagerProvider: @escaping () -> DownloadManager?) {
+    init(
+        contextProvider: @escaping (ProfileExtensionRegistry) -> ProfileContext?, downloadManagerProvider: @escaping () -> DownloadManager?,
+        stitchClear: @escaping @MainActor (UUID?, UInt32, Set<String>, Date) async -> Void
+    ) {
         self.contextProvider = contextProvider
         self.downloadManagerProvider = downloadManagerProvider
+        self.stitchClear = stitchClear
     }
 
     func handle(_ call: GapCall) async -> Any? {
@@ -48,14 +61,16 @@ final class BrowsingDataBridgeHandler: GapHandler {
         if !hosts.isEmpty && !selected.intersection(Self.websiteDataTypes.keys + ["history", "downloads"]).isSubset(of: Self.filterable) {
             return BridgeError("At least one data type doesn't support filtering by origin.")
         }
-        let sinceMs = (options["since"] as? Double) ?? 0
+        // NaN, which no date range holds, is all time, as in Stitch.
+        let sinceMs = (options["since"] as? Double).flatMap { $0.isNaN ? nil : $0 } ?? 0
         let since = Date(timeIntervalSince1970: sinceMs / 1000)
         let originTypes = options["originTypes"] as? [String: Any]
 
         // Chrome's default is unprotectedWeb alone; a given `originTypes` counts only its true keys. protectedWeb
         // (hosted apps) names nothing in Lilo, and WebKit cannot single out extension pages' data.
-        if !siteTypes.isEmpty, originTypes == nil || originTypes?["unprotectedWeb"] as? Bool == true,
-           let store = call.registry.controller.configuration.defaultWebsiteDataStore {
+        let unprotectedWeb = originTypes == nil || originTypes?["unprotectedWeb"] as? Bool == true
+        let stitchKinds = siteTypes.reduce(UInt32(0)) { $0 | (Self.stitchKinds[$1] ?? 0) }
+        if !siteTypes.isEmpty, unprotectedWeb, let store = call.registry.controller.configuration.defaultWebsiteDataStore {
             let types = siteTypes.reduce(into: Set<String>()) { $0.formUnion(Self.websiteDataTypes[$1] ?? []) }
             // Records list http(s) and file sites only, so going through them spares extension pages'
             // own data as Chrome does; WebKit cannot also bound them by time.
@@ -78,6 +93,13 @@ final class BrowsingDataBridgeHandler: GapHandler {
             } else {
                 await store.removeData(ofTypes: types, modifiedSince: since)
             }
+        }
+        // Stitch clears one site or every site, a pass over the profile each: excluded origins and extension pages' storage
+        // go with a clear of every site, as do more than 64 sites, which bounds what one call costs. After WebKit's, so
+        // the cookie mirror finds no cleared WebKit cookie left to copy back.
+        if unprotectedWeb, stitchKinds != 0 {
+            let sites = Set(hosts)
+            await stitchClear(profile.profileId, stitchKinds, origins == nil || sites.isEmpty || sites.count > 64 ? [""] : sites, since)
         }
 
         if selected.contains("history") {

@@ -246,10 +246,10 @@ private let logger = Logger(liloCategory: "stitch")
     static func shared(
         identifier: String, directory: URL?, restoreSessionCookies: Bool = false, cookies: WKHTTPCookieStore? = nil
     ) throws -> StitchSessionRef {
-        if let session = sessions[identifier]?.session { return session }
-        let session = try StitchSessionRef(
+        let session = try sessions[identifier]?.session ?? StitchSessionRef(
             identifier: identifier, directory: directory, restoreSessionCookies: restoreSessionCookies, cookies: cookies)
         sessions[identifier] = Weak(session: session)
+        // Each ask keeps a profile's session: one a clear dropped comes back with the next tab.
         if directory != nil { profiles[identifier] = session }
         return session
     }
@@ -338,14 +338,26 @@ private let logger = Logger(liloCategory: "stitch")
         }
     }
 
-    /// Forgets every cookie, storage and cache entry of the profile, returning once its files are on the drive.
-    func clearAllData() async {
+    static let allData = UInt32(STITCH_CLEAR_COOKIES | STITCH_CLEAR_STORAGE | STITCH_CLEAR_CACHE)
+
+    /// Forgets the `kinds` (STITCH_CLEAR_* bits) of the profile's data stored since `since`, of `site` and its subdomains
+    /// or of every site when empty, returning once its files are on the drive.
+    func clear(_ kinds: UInt32, site: String = "", since: Date = .distantPast) async {
         let tag = nextTag
         nextTag += 1
+        // An extension's `since` may be any double, NaN or past Int64 included, which would trap.
+        let ms = since.timeIntervalSince1970 * 1000
+        let sinceMs = ms > 0 ? min(ms, 1e15) : 0
         await withCheckedContinuation { continuation in
-            var clear = unsafe StitchClearData()
-            unsafe clear.kinds = UInt32(STITCH_CLEAR_COOKIES | STITCH_CLEAR_STORAGE | STITCH_CLEAR_CACHE)
-            guard unsafe stitch_profile_clear_data(handle, &clear, tag) == .ok else { return continuation.resume() }
+            // Stitch takes a host as a URL writes it: an IPv6 address in brackets.
+            let status = unsafe [site.contains(":") ? "[\(site)]" : site].withStitchTexts { text in
+                var clear = unsafe StitchClearData(kinds: kinds, site: text[0], since_ms: Int64(sinceMs))
+                return unsafe stitch_profile_clear_data(handle, &clear, tag)
+            }
+            guard status == .ok else {
+                logger.error("stitch clear: status \(status.rawValue)")
+                return continuation.resume()
+            }
             clears[tag] = continuation
         }
     }

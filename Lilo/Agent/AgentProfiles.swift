@@ -31,7 +31,7 @@ extension AgentControl {
         guard spaceManager.spaces(for: id).allSatisfy({ agentsSpaces.contains($0.id) || $0.isPrivate }) else { return false }
         let dataStore = profileManager.dataStore(for: id)
         await dataStore.removeAllData(modifiedSince: .distantPast)
-        await (try? context.stitchTabs.session(of: dataStore))?.clearAllData()
+        await context.stitchTabs.clear(dataStore, StitchSessionRef.allData)
         if let history = try? context.profileContexts.context(for: id).history {
             try? await Task.detached { try history.clearAll() }.value
         }

@@ -70,13 +70,27 @@ final class StitchTabHost {
     /// The profile's session, made now if it has none. Its session cookies come back as the tabs do: unless a launch
     /// opens on no tab.
     func session(of dataStore: WKEngineDataStore) throws -> StitchSessionRef {
-        let directory = dataStore.identifier.hasPrefix("persistent:") && !appSupportDirectory.isEmpty
-            ? URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
-                .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch")
-            : nil
-        return try StitchSessionRef.shared(
-            identifier: dataStore.identifier, directory: directory, restoreSessionCookies: settingsStore?.emptyWindowOnLaunch != true,
-            cookies: dataStore.backingStore.httpCookieStore)
+        try StitchSessionRef.shared(
+            identifier: dataStore.identifier, directory: directory(of: dataStore),
+            restoreSessionCookies: settingsStore?.emptyWindowOnLaunch != true, cookies: dataStore.backingStore.httpCookieStore)
+    }
+
+    /// The folder of a persistent profile's Stitch data, nil for a private one.
+    private func directory(of dataStore: WKEngineDataStore) -> URL? {
+        guard dataStore.identifier.hasPrefix("persistent:"), !appSupportDirectory.isEmpty else { return nil }
+        return URL(fileURLWithPath: appSupportDirectory).appendingPathComponent("Profiles")
+            .appendingPathComponent(String(dataStore.identifier.dropFirst("persistent:".count))).appendingPathComponent("Stitch")
+    }
+
+    /// Forgets the `kinds` (STITCH_CLEAR_* bits) of the profile's Stitch data of each of `sites` in turn, as
+    /// StitchSessionRef.clear: in its running session, taken as it is so a clear never keeps one, else in one opened on
+    /// its folder that only the clear holds. A profile that never ran on Stitch has none, and nothing starts for it.
+    func clear(_ dataStore: WKEngineDataStore, _ kinds: UInt32, sites: Set<String> = [""], since: Date = .distantPast) async {
+        let running = StitchSessionRef.live.first { $0.identifier == dataStore.identifier }
+        guard let session = running ?? (directory(of: dataStore).map({ FileManager.default.fileExists(atPath: $0.path) }) == true
+            ? try? self.session(of: dataStore) : nil) else { return }
+        if running == nil { StitchSessionRef.end(dataStore.identifier) }
+        for site in sites { await session.clear(kinds, site: site, since: since) }
     }
 
     /// Starts a persistent profile's engine once per run, off the main thread, ahead of its first page.

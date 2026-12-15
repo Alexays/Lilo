@@ -64,6 +64,7 @@ final class WKEngineFactory {
     private static let warmPoolCapacity = 2
 
     weak var downloadManager: DownloadManager?
+    weak var stitchTabs: StitchTabHost?
     /// Per-profile stores and extension controllers; owned by BrowserContext.
     weak var profileContexts: ProfileContextCache?
     /// Set by MainWindowController so the handler reaches the live TabManager and the sidebar's own
@@ -266,7 +267,12 @@ final class WKEngineFactory {
         router.register(handler: DeclarativeNetRequestBridgeHandler())
         router.register(handler: I18nBridgeHandler())
         router.register(handler: tabGroupsHandler)
-        router.register(handler: BrowsingDataBridgeHandler(contextProvider: { [weak self] in self?.profileContext(for: $0) }, downloadManagerProvider: { [weak self] in self?.downloadManager }))
+        router.register(handler: BrowsingDataBridgeHandler(
+            contextProvider: { [weak self] in self?.profileContext(for: $0) }, downloadManagerProvider: { [weak self] in self?.downloadManager },
+            stitchClear: { [weak self] profileId, kinds, sites, since in
+                guard let self else { return }
+                await stitchTabs?.clear(createDataStore(persistent: true, identifier: profileId?.uuidString), kinds, sites: sites, since: since)
+            }))
         router.register(handler: contentSettingsHandler)
         router.register(handler: fontSettingsHandler)
         router.register(handler: proxyHandler)
