@@ -510,6 +510,8 @@ private let logger = Logger(liloCategory: "stitch")
                     if let http = session.httpCookie { cookies.http.append(http) }
                 }
                 loaded = cookies
+            // The SET that follows an OVERWRITE carries the change.
+            case UInt32(STITCH_EVENT_COOKIE) where unsafe event.cookie_change == UInt32(STITCH_COOKIE_CHANGE_OVERWRITE): break
             case UInt32(STITCH_EVENT_COOKIE):
                 unsafe changed.append((MirroredCookie(event.cookie), event.cookie_change == UInt32(STITCH_COOKIE_CHANGE_SET)))
             default: others = true
@@ -693,7 +695,7 @@ private let logger = Logger(liloCategory: "stitch")
             var id: UInt64 = 0
             let status = unsafe [url, request.httpMethod ?? "", headers, body, origin, topOrigin].withStitchTexts { text in
                 var fetch = unsafe StitchFetch(
-                    url: text[0], method: text[1], headers: text[2], body: text[3], origin: text[4], top_origin: text[5], sink: nil, context: nil)
+                    url: text[0], method: text[1], headers: text[2], body: text[3], redirect: STITCH_FETCH_REDIRECT_FOLLOW, origin: text[4], top_origin: text[5], sink: nil, context: nil)
                 return unsafe stitch_profile_fetch(handle, &fetch, &id)
             }
             guard status == StitchStatus.ok else { return response(nil, "") }
