@@ -46,6 +46,13 @@ describe('credentialed fetch', () => {
     assert.equal(calls.length, 0);
   });
 
+  it('hands Lilo the redirect mode', async () => {
+    answer = { status: 200, headers: [], body: '', url: 'https://example.com/e', redirected: false };
+    await scope.fetch('https://example.com/e', { credentials: 'include', redirect: 'error' });
+    assert.deepEqual(calls.map((call) => call.redirect), ['error']);
+    assert.equal(sent.length, 0);
+  });
+
   it("sends a credentialed request to another site through Lilo, and answers Lilo's response", async () => {
     answer = { status: 201, headers: [['content-type', 'application/json']], body: btoa('{"user":1}'), url: 'https://example.com/final', redirected: true };
     const response = await scope.fetch('https://example.com/session', { credentials: 'include', method: 'POST', body: 'x=1', headers: { 'X-Test': '1' } });
@@ -114,7 +121,7 @@ describe('credentialed fetch', () => {
     await assert.rejects(response.text(), TypeError);
   });
 
-  it('tells Lilo what it read only once it has taken half of what Lilo lets go unread', async () => {
+  it('tells Lilo what it read only once it has taken 512 KiB', async () => {
     answer = { status: 200, headers: [], url: 'https://example.com/file', redirected: false };
     const response = await scope.fetch('https://example.com/file', { credentials: 'include' });
     const reader = response.body.getReader();

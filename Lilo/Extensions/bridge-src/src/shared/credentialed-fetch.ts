@@ -1,7 +1,8 @@
 // WebKit sends an extension's credentialed fetch or XMLHttpRequest to another site without its SameSite=Lax and Strict
 // cookies, where Chrome sends every cookie to a host the extension may access (WEBKIT-GAPS.md, gap 81): such a request
-// goes through Lilo, which answers null when the extension may not access the host. Redirect "manual" stays WebKit's.
-// Lilo answers with the response's head and pushes its body after it, a chunk per network read.
+// goes through Lilo, which answers null when the extension may not access the host. Redirect "manual" stays WebKit's: the
+// profile's CORS-checked fetch has no manual mode. Lilo answers with the response's head and pushes its body after it, a
+// chunk at a time.
 // SW-safe: the worker has no XMLHttpRequest.
 import { bridgeEvents, channelClosed, gapCall } from './ipc.ts';
 import { fromBase64, toBase64 } from './base64.ts';
@@ -13,8 +14,8 @@ interface Answer {
   redirected: boolean;
 }
 
-// Half the unread bytes past which Lilo pauses a request (CredentialedFetchBridgeHandler.window): the body queues up to it,
-// and the reader reports what it read each time it has taken that much.
+// Lilo pauses a response while its reader leaves 1 MiB unread (StitchFetchSink): the body queues up to this, and the
+// reader reports what it read each time it has taken that much.
 const READ_BYTES = 512 * 1024;
 
 /** What takes each response's next body chunk, or its end, by request id. */
@@ -31,13 +32,12 @@ const context = Math.random().toString(36).slice(2);
 let requests = 0;
 
 /** Lilo's response to `request`, null for a host the extension may not access. Rejects as fetch does. */
-async function sendThroughLilo(scope: any, request: Request): Promise<Response | null> {
+async function sendThroughLilo(request: Request): Promise<Response | null> {
   const signal = request.signal;
   if (signal.aborted) throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
   const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : toBase64(new Uint8Array(await request.clone().arrayBuffer()));
   const headers: [string, string][] = [];
   request.headers.forEach((value, name) => headers.push([name, value]));
-  if (!request.headers.has('user-agent')) headers.push(['User-Agent', scope.navigator?.userAgent ?? '']);
   // No timeout: a long poll or a large download takes as long as it takes, as in Chrome. An abort stops it in Lilo too.
   const requestId = `${context}-${++requests}`;
   let onAbort = (): void => {};
@@ -179,7 +179,7 @@ function routeCredentialedXHR(scope: any, origin: string): void {
     const timer = this.timeout > 0 ? setTimeout(() => { state.timedOut = true; controller.abort(); }, this.timeout) : undefined;
     // Reopened or aborted: the request it was is over.
     const current = () => requests.get(this) === state && state.phase === 'sent';
-    sendThroughLilo(scope, request).then(async (response) => {
+    sendThroughLilo(request).then(async (response) => {
       if (!current()) return;
       if (!response) {
         clearTimeout(timer);
@@ -279,7 +279,7 @@ export function installCredentialedFetch(scope: any): void {
     const url = new URL(request.url);
     if (!['http:', 'https:'].includes(url.protocol) || url.origin === origin || request.redirect === 'manual') return fetch.call(scope, input, init);
     // The request, not `input`: building it took a body stream `init` or `input` held.
-    return sendThroughLilo(scope, request).then((response) => response ?? fetch.call(scope, request));
+    return sendThroughLilo(request).then((response) => response ?? fetch.call(scope, request));
   };
   if (typeof scope.XMLHttpRequest === 'function') routeCredentialedXHR(scope, origin);
 }

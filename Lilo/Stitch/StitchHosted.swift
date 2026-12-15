@@ -690,33 +690,56 @@ private let logger = Logger(liloCategory: "stitch")
         }
     }
 
-    /// Writes `download` to a new file at `path`; `progress` hears each change the engine reports, until it ends.
+    /// Writes `download` to a new file at `path`, or gives it to its fetch's sink when `path` is empty; `progress` hears each
+    /// change the engine reports, until it ends.
     func saveDownload(_ download: StitchHostedPage.Download, to path: String, progress: @escaping (StitchEvent) -> Void) {
         download.request.answer(.allow, text: path)
         unsafe downloads[download.id] = unsafe progress
     }
 
     /// Sends `request` as the profile's own request for the document of `origin` (the URL's when empty) under `topOrigin`
-    /// (`origin` when empty), once the session is ready (WebKit's cookies in): its cookies, proxy and rules, redirects
-    /// followed, Set-Cookie stored. `response` hears the response, to answer as a download, and its head
-    /// ("200\r\nName: value\r\n"), or nil when the engine refuses the request or the fetch failed before its response.
+    /// (`origin` when empty), once the session is ready (WebKit's cookies in): its cookies, proxy and rules, redirects as
+    /// `redirect` (a STITCH_FETCH_REDIRECT_* mode) says, Set-Cookie stored. With `hosts` (match patterns, one per line) it
+    /// is CORS-checked as an extension's request with those host permissions, else unchecked as a download. `response`
+    /// hears the response, to answer as a download, and its head ("200\r\nName: value\r\n"), or nil when the engine
+    /// refuses the request or the fetch failed before its response. A download saved to an empty path gives its body to
+    /// `sink`. Returns what cancels it, after which `response` hears nothing.
+    @discardableResult
     func fetch(
-        _ request: URLRequest, origin: String = "", topOrigin: String = "", response: @escaping (StitchHostedPage.Download?, String) -> Void
-    ) {
+        _ request: URLRequest, origin: String = "", topOrigin: String = "", redirect: UInt32 = STITCH_FETCH_REDIRECT_FOLLOW,
+        hosts: String? = nil, sink: StitchFetchSink? = nil, response: @escaping (StitchHostedPage.Download?, String) -> Void
+    ) -> () -> Void {
+        var id: UInt64 = 0
+        var cancelled = false
         whenReady { [self] in
-            guard let url = request.url?.absoluteString, let body = String(data: request.httpBody ?? Data(), encoding: .utf8) else { return response(nil, "") }
+            guard !cancelled else { return }
+            guard let url = request.url?.absoluteString else { return response(nil, "") }
             let headers = (request.allHTTPHeaderFields ?? [:]).map { "\($0.key): \($0.value)\r\n" }.joined()
-            var id: UInt64 = 0
             let caller = callers[origin] ?? UInt64(callers.count + 1)
             callers[origin] = caller
-            let status = unsafe [url, request.httpMethod ?? "", headers, body, origin, topOrigin].withStitchTexts { text in
-                var fetch = unsafe StitchFetch(
-                    url: text[0], method: text[1], headers: text[2], body: text[3], redirect: STITCH_FETCH_REDIRECT_FOLLOW,
-                    mode: STITCH_FETCH_MODE_NAVIGATE, credentials: STITCH_FETCH_CREDENTIALS_INCLUDE, origin: text[4], top_origin: text[5], caller: caller, hosts: StitchText(), sink: nil, context: nil)
-                return unsafe stitch_profile_fetch(handle, &fetch, &id)
+            // The engine holds the sink from here to its last call, nil bytes.
+            let box = unsafe sink.map { unsafe Unmanaged.passRetained($0) }
+            let status = unsafe (request.httpBody ?? Data()).withUnsafeBytes { body in
+                unsafe [url, request.httpMethod ?? "", headers, origin, topOrigin, hosts ?? ""].withStitchTexts { text in
+                    var fetch = unsafe StitchFetch(
+                        url: text[0], method: text[1], headers: text[2],
+                        body: StitchText(text: body.baseAddress?.assumingMemoryBound(to: CChar.self), length: body.count),
+                        redirect: redirect, mode: hosts == nil ? STITCH_FETCH_MODE_NAVIGATE : STITCH_FETCH_MODE_CORS,
+                        credentials: STITCH_FETCH_CREDENTIALS_INCLUDE,
+                        origin: text[3], top_origin: text[4], caller: caller, hosts: text[5],
+                        sink: box == nil ? nil : takeFetchBody, context: unsafe box?.toOpaque())
+                    return unsafe stitch_profile_fetch(handle, &fetch, &id)
+                }
             }
+            if status == StitchStatus.invalid { unsafe box?.release() }
             guard status == StitchStatus.ok else { return response(nil, "") }
             fetches[id] = response
+        }
+        return { [weak self] in
+            cancelled = true
+            // One told done or failed is gone from the engine.
+            guard id != 0, let self, unsafe fetches.removeValue(forKey: id) != nil || downloads[id] != nil else { return }
+            cancelDownload(id)
         }
     }
 
@@ -759,6 +782,52 @@ private let logger = Logger(liloCategory: "stitch")
         guard let user else { return challenge.request.answer(.deny) }
         challenge.request.answer(.allow, text: user, secret: password)
     }
+}
+
+/// What takes a fetch's body on the profile's thread: each piece, then nil for the end, given in order on the main queue. It
+/// takes nothing while 1 MiB the reader has not reported read waits, which holds the response in the network.
+final class StitchFetchSink: @unchecked Sendable {
+    private let take: @MainActor @Sendable (StitchFetchSink, Data?) -> Void
+    private let lock = NSLock()
+    private var unread = 0
+    /// The fetch whose bytes the sink refused, to resume once the reader catches up.
+    private var full: UInt64?
+
+    init(take: @escaping @MainActor @Sendable (StitchFetchSink, Data?) -> Void) { self.take = take }
+
+    /// The reader took `bytes` more of what it was given; returns the fetch to resume when that made room.
+    func read(_ bytes: Int) -> UInt64? {
+        lock.withLock {
+            unread -= min(max(bytes, 0), unread)
+            guard unread < 1 << 20 else { return nil }
+            defer { full = nil }
+            return full
+        }
+    }
+
+    fileprivate func give(_ id: UInt64, _ bytes: UnsafePointer<UInt8>?, _ length: Int) -> Int {
+        if unsafe bytes != nil {
+            let room = lock.withLock {
+                guard unread < 1 << 20 else {
+                    full = id
+                    return false
+                }
+                unread += length
+                return true
+            }
+            guard room else { return 0 }
+        }
+        let data = unsafe bytes.map { unsafe Data(bytes: $0, count: length) }
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.take(self, data) } }
+        return length
+    }
+}
+
+/// StitchFetch's sink, on the profile's thread or (its end only) the caller's.
+private func takeFetchBody(_ context: UnsafeMutableRawPointer?, _ id: UInt64, _ bytes: UnsafePointer<UInt8>?, _ length: Int) -> Int {
+    guard let context = unsafe context else { return 0 }
+    let box = unsafe Unmanaged<StitchFetchSink>.fromOpaque(context)
+    return unsafe (bytes == nil ? box.takeRetainedValue() : box.takeUnretainedValue()).give(id, bytes, length)
 }
 
 /// Hears a WebKit store's cookie changes, which carry no detail.
