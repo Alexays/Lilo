@@ -161,33 +161,28 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertNil(fetched?.error)
     }
 
-    func testARetryWithoutAWebViewStartsOverWithTheProfilesCookies() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lilo-downloads-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        manager.downloadsFolderProvider = { folder }
-        let requests = OSAllocatedUnfairLock(initialState: [String]())
-        let server = try await TinyHTTPServer { request in
-            requests.withLock { $0.append(request) }
-            if request.hasPrefix("GET /login ") {
-                return ("200 OK", ["Content-Type: text/html", "Set-Cookie: session=signed-in"], Data("<title>in</title>".utf8))
-            }
-            return ("200 OK", ["Content-Type: application/octet-stream", #"Content-Disposition: attachment; filename="signed.zip""#], Data("zip".utf8))
-        }
-        let profileId = UUID()
-        store = DownloadStore(core: store.core, profileId: profileId)
-        manager.attach(store)
-        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
-        let asked = OSAllocatedUnfairLock(initialState: [String]())
-        manager.stitchSession = { id, isPrivate in
-            asked.withLock { $0.append("\(id == profileId) \(isPrivate)") }
-            return session
-        }
-        let login = try StitchHostedPage(session: session, url: "http://localhost:\(server.port)/login", width: 64, height: 48, scale: 1)
-        _ = await pollUntil(timeout: 60) { login.title == "in" }
+    func testRetryWithoutResumeDataRestartsFresh() async throws {
+        manager.downloadsFolderProvider = { FileManager.default.temporaryDirectory }
         var item = DownloadItem(
-            id: nil, url: "http://localhost:\(server.port)/signed.zip", filename: "signed.zip",
-            destinationPath: folder.appendingPathComponent("signed.zip").path, bytesReceived: 1, totalBytes: 3,
+            id: nil, url: "http://127.0.0.1:9/fresh.zip", filename: "fresh.zip",
+            destinationPath: "/tmp/fresh.zip", bytesReceived: 0, totalBytes: 1000,
+            state: .interrupted, startedAt: Date(), fileMissing: false
+        )
+        item.source = "url"
+        try store.insert(&item)
+
+        try await manager.retryDownload(id: item.id!, in: store)
+
+        let all = try store.fetchAll()
+        XCTAssertEqual(all.count, 2)
+        XCTAssertEqual(try store.fetch(id: item.id!)?.state, .interrupted)
+    }
+
+    func testRetryWkWithoutWebViewFallsBackToFreshStart() async throws {
+        manager.downloadsFolderProvider = { FileManager.default.temporaryDirectory }
+        var item = DownloadItem(
+            id: nil, url: "http://127.0.0.1:9/page.zip", filename: "page.zip",
+            destinationPath: "/tmp/page.zip", bytesReceived: 100, totalBytes: 1000,
             state: .interrupted, startedAt: Date(), fileMissing: false
         )
         item.source = "wk"
@@ -195,13 +190,53 @@ final class DownloadManagerTests: XCTestCase {
         try store.insert(&item)
 
         try await manager.retryDownload(id: item.id!, in: store)
-        let done = await pollUntil(timeout: 60) { (try? self.store.fetchAll().first { $0.id != item.id })??.state == .complete }
 
-        XCTAssertTrue(done)
+        let all = try store.fetchAll()
+        XCTAssertEqual(all.count, 2)
         XCTAssertEqual(try store.fetch(id: item.id!)?.state, .interrupted)
-        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("signed.zip"), encoding: .utf8), "zip")
-        XCTAssertEqual(asked.withLock { $0 }, ["true false"])
-        XCTAssertTrue(requests.withLock { $0 }.contains { $0.hasPrefix("GET /signed.zip ") && $0.contains("session=signed-in") }, "\(requests.withLock { $0 })")
+    }
+
+    func testRetryWkWithoutResumeDataSendsTheSiteCookies() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lilo-downloads-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        manager.downloadsFolderProvider = { folder }
+        let requests = OSAllocatedUnfairLock(initialState: [String]())
+        let server = try await TinyHTTPServer { request in
+            requests.withLock { $0.append(request) }
+            return ("200 OK", ["Content-Type: application/octet-stream", #"Content-Disposition: attachment; filename="signed.zip""#], Data("zip".utf8))
+        }
+        // The download's profile has the session; the active tab browses a private space with its own cookie.
+        let profileId = UUID()
+        addTeardownBlock { try? await WKWebsiteDataStore.remove(forIdentifier: profileId) }
+        store = DownloadStore(core: store.core, profileId: profileId)
+        manager.attach(store)
+        let session = try XCTUnwrap(HTTPCookie(properties: [.domain: "localhost", .path: "/", .name: "session", .value: "signed-in"]))
+        let profileStore = WKEngineFactory.persistentDataStore(for: profileId)
+        await profileStore.httpCookieStore.setCookie(session)
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let privateCookie = try XCTUnwrap(HTTPCookie(properties: [.domain: "localhost", .path: "/", .name: "private", .value: "yes"]))
+        await configuration.websiteDataStore.httpCookieStore.setCookie(privateCookie)
+        manager.webView = webView
+        var item = DownloadItem(
+            id: nil, url: "http://localhost:\(server.port)/signed.zip", filename: "signed.zip",
+            destinationPath: folder.appendingPathComponent("signed.zip").path, bytesReceived: 0, totalBytes: 3,
+            state: .interrupted, startedAt: Date(), fileMissing: false
+        )
+        item.source = "wk"
+        try store.insert(&item)
+
+        try await manager.retryDownload(id: item.id!, in: store)
+        _ = await pollUntil(timeout: 60) { !requests.withLock { $0.isEmpty } }
+        withExtendedLifetime((webView, profileStore)) {}
+
+        XCTAssertEqual(try store.fetchAll().count, 2)
+        let received = requests.withLock { $0 }
+        XCTAssertTrue(received.contains { $0.contains("session=signed-in") }, "\(received)")
+        XCTAssertFalse(received.contains { $0.contains("private=yes") }, "\(received)")
+        XCTAssertTrue(received.contains { $0.contains(WKEngineFactory.safariApplicationName) }, "the user agent of pages, not CFNetwork's: \(received)")
     }
 
     func testResumeLeavesAWebViewOfAnotherDataStore() async throws {
@@ -329,8 +364,6 @@ final class DownloadManagerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         manager.downloadsFolderProvider = { folder }
         let server = try await HeldDownloadServer()
-        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
-        manager.stitchSession = { _, _ in session }
         let partial = folder.appendingPathComponent("big.bin")
         let webView = WKWebView()
         webView.startDownload(using: URLRequest(url: server.url)) { [manager, store] in manager?.startDownload($0, in: store!) }
