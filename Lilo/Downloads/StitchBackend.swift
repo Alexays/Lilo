@@ -14,29 +14,38 @@ final class StitchBackend {
     }
     private let flight = InFlightDownloads()
     /// Each download's session, which lives as long as it writes, and the engine's id for it.
-    private var active: [Int64: (session: StitchSessionRef, download: UInt64)] = [:]
+    private var active: [Int64: (session: StitchSessionRef, download: UInt64, replacing: URL?)] = [:]
 
-    /// Saves `download` of a page of `session` to `destination`, recording it as a download in progress.
-    func start(_ download: StitchHostedPage.Download, of session: StitchSessionRef, to destination: URL) throws {
+    /// Saves `download` of a page of `session` to `destination`, recording it as a download in progress; once done, it
+    /// takes the place of the file `replacing`.
+    @discardableResult
+    func start(_ download: StitchHostedPage.Download, of session: StitchSessionRef, to destination: URL, replacing: URL? = nil) throws -> Int64 {
         var item = DownloadItem(
             id: nil, url: download.url, filename: destination.lastPathComponent, destinationPath: destination.path,
             bytesReceived: 0, totalBytes: download.size, state: .inProgress, startedAt: Date(), fileMissing: false
         )
         item.source = "stitch"
         try store?.insert(&item)
-        guard let id = item.id else { return download.request.answer(.deny) }
+        guard let id = item.id else { throw CocoaError(.fileWriteUnknown) }
         unsafe session.saveDownload(download, to: destination.path) { [weak self] progress in unsafe self?.report(progress, for: id) }
-        active[id] = (session, download.id)
+        active[id] = (session, download.id, replacing)
         flight.begin(id, item)
+        return id
     }
 
     /// A STITCH_EVENT_DOWNLOAD_PROGRESS of the download.
     private func report(_ progress: StitchEvent, for id: Int64) {
         switch unsafe progress.download_state {
         case UInt32(STITCH_DOWNLOAD_DONE), UInt32(STITCH_DOWNLOAD_FAILED):
-            active[id] = nil
+            let replacing = active.removeValue(forKey: id)?.replacing
             let done = unsafe progress.download_state == UInt32(STITCH_DOWNLOAD_DONE)
             flight.settle(id) { item in
+                if done {
+                    if let replacing, (try? FileManager.default.replaceItemAt(replacing, withItemAt: URL(fileURLWithPath: item.destinationPath))) != nil {
+                        (item.destinationPath, item.filename) = (replacing.path, replacing.lastPathComponent)
+                    }
+                    DownloadQuarantine.stamp(path: item.destinationPath, source: item.url)
+                }
                 item.bytesReceived = unsafe Int64(progress.received)
                 if done { item.totalBytes = unsafe Int64(progress.received) }
                 item.state = done ? .complete : .interrupted

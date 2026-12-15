@@ -105,18 +105,11 @@ final class DownloadsBridgeHandler: GapHandler {
             var conflictAction = call.string("conflictAction")
             var request = URLRequest(url: url)
             request.httpMethod = call.string("method") ?? "GET"
+            guard ["GET", "POST"].contains(request.httpMethod) else { return BridgeError("Invalid method") }
             request.httpBody = call.string("body").map { Data($0.utf8) }
             for header in call.payload["headers"] as? [[String: Any]] ?? [] {
                 guard let name = header["name"] as? String, let value = header["value"] as? String else { continue }
                 request.setValue(value, forHTTPHeaderField: name)
-            }
-            // The session's own jar is not the profile's: send the profile's cookies for the URL.
-            if scheme != "data", request.value(forHTTPHeaderField: "Cookie") == nil {
-                let cookies = await WKEngineFactory.persistentDataStore(for: call.registry.profileId).httpCookieStore.cookies(for: url)
-                request.httpShouldHandleCookies = false
-                for (name, value) in HTTPCookie.requestHeaderFields(with: cookies) {
-                    request.setValue(value, forHTTPHeaderField: name)
-                }
             }
             let item = DownloadItem(
                 id: nil, url: urlString, filename: ((requested ?? url.lastPathComponent) as NSString).lastPathComponent, destinationPath: "",
@@ -145,7 +138,17 @@ final class DownloadsBridgeHandler: GapHandler {
                     return BridgeError(error.localizedDescription)
                 }
             }
-            return bridged { try downloadManager.startExtensionDownload(request: request, suggestedFilename: filename, destination: destination, in: store) }
+            if scheme == "data" {
+                return bridged { try downloadManager.startExtensionDownload(request: request, suggestedFilename: filename, destination: destination, in: store) }
+            }
+            do {
+                // The extension's request: first-party only on a host it may access, as Chrome sends it.
+                let topOrigin = call.context?.hasAccess(to: url) == true ? URL(string: "/", relativeTo: url).map { String($0.absoluteString.dropLast()) } ?? "" : ""
+                return try await downloadManager.startFetchDownload(
+                    request, origin: "chrome-extension://\(call.extensionId)", topOrigin: topOrigin, suggestedFilename: requested, destination: destination, in: store)
+            } catch {
+                return BridgeError(error.localizedDescription)
+            }
 
         case "downloads.erase":
             let items: [DownloadItem]

@@ -13,14 +13,6 @@ typealias FilenameSuggestion = (filename: String, conflictAction: String)
 @MainActor
 final class DownloadManager {
     private static let logger = Logger(liloCategory: "DownloadManager")
-    /// The user agent pages get, which a retry sends in place of CFNetwork's. WebKit only builds it inside a web view.
-    private static let pageUserAgent: String? = {
-        let configuration = WKWebViewConfiguration()
-        configuration.applicationNameForUserAgent = WKEngineFactory.safariApplicationName
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        return webView.responds(to: NSSelectorFromString("_userAgent")) ? webView.value(forKey: "_userAgent") as? String : nil
-    }()
-
     /// The backends of one profile store. Row ids are per database, so each store gets its own: two profiles' downloads
     /// may share an id.
     @MainActor private struct Lane {
@@ -197,6 +189,40 @@ final class DownloadManager {
     /// `destination` overrides the downloads folder and replaces any file there (see URLSessionBackend).
     func startExtensionDownload(request: URLRequest, suggestedFilename: String, destination: URL? = nil, in store: DownloadStore) throws -> Int64 {
         try lane(for: store).url.startDownload(request: request, suggestedFilename: suggestedFilename, destination: destination)
+    }
+
+    /// Downloads `request` as its profile's or private space's own request (Stitch's network, cookies and rules), to
+    /// `destination`, replacing a file there, or to a free name in the downloads folder; returns the row once the response came.
+    /// `origin` and `topOrigin` name the document it is made for, as StitchSessionRef.fetch takes them.
+    @discardableResult
+    func startFetchDownload(
+        _ request: URLRequest, origin: String = "", topOrigin: String = "", suggestedFilename: String?, destination: URL? = nil, in store: DownloadStore
+    ) async throws -> Int64 {
+        guard let session = stitchSession?(store.profileId, isPrivateDownload(profileId: store.profileId)) else { throw URLError(.resourceUnavailable) }
+        let (download, head): (StitchHostedPage.Download?, String) = await withCheckedContinuation { continuation in
+            session.fetch(request, origin: origin, topOrigin: topOrigin) { continuation.resume(returning: ($0, $1)) }
+        }
+        guard let download else { throw URLError(.cannotLoadFromNetwork) }
+        // As Chrome, an error page is no download.
+        if Int(head.prefix { $0.isNumber }) ?? 0 >= 400 {
+            download.request.answer(.deny)
+            throw URLError(.badServerResponse)
+        }
+        let name = suggestedFilename ?? (download.name.isEmpty ? (request.url?.lastPathComponent ?? "download") : download.name)
+        var target = destination ?? WKBackend.resolveDestination(for: name, in: resolvedDownloadsFolder(settingsFolder))
+        var replacing: URL?
+        // The engine writes only a new file: one taken at `destination` gets a free name, and the finished download replaces
+        // it if it is a regular file, never a folder or a link.
+        if let destination, let type = (try? FileManager.default.attributesOfItem(atPath: destination.path))?[.type] as? FileAttributeType {
+            if type == .typeRegular { replacing = destination }
+            target = WKBackend.resolveDestination(for: destination.lastPathComponent, in: destination.deletingLastPathComponent())
+        }
+        do {
+            return try lane(for: store).stitch.start(download, of: session, to: target, replacing: replacing)
+        } catch {
+            download.request.answer(.deny)
+            throw error
+        }
     }
 
     // MARK: - Blob / data saves (WKUIDelegatePrivate saveDataToFile)
@@ -424,6 +450,9 @@ final class DownloadManager {
         }
     }
 
+    /// The Stitch session of a profile (nil the default one) or, private, of a private space; nil once that space is gone.
+    var stitchSession: ((_ profileId: UUID?, _ isPrivate: Bool) -> StitchSessionRef?)?
+
     /// The website data store a download belongs to: its private space's, else its profile's. Nil once its private space's is gone.
     private func dataStore(ofDownload key: DownloadKey) -> WKWebsiteDataStore? {
         if let id = key.profileId, isPrivateDownload(profileId: id) { return privateDataStores[id] }
@@ -463,14 +492,7 @@ final class DownloadManager {
             try? FileManager.default.removeItem(atPath: item.destinationPath)
             try? store.markFileMissing(id: id)
         }
-        var request = URLRequest(url: url)
-        // A signed-in download needs the site's cookies, which live in WebKit's store and not in URLSession's.
-        if let cookieStore = dataStore(ofDownload: key)?.httpCookieStore {
-            request.httpShouldHandleCookies = false
-            request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: await cookieStore.cookies(for: url))
-        }
-        request.setValue(Self.pageUserAgent, forHTTPHeaderField: "User-Agent")
-        try startExtensionDownload(request: request, suggestedFilename: item.filename, in: store)
+        try await startFetchDownload(URLRequest(url: url), suggestedFilename: item.filename, in: store)
     }
 
     func fileIcon(id: Int64, size: Int, in store: DownloadStore) -> String? {

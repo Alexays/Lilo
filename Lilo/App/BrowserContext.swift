@@ -171,6 +171,11 @@ final class BrowserContext {
         browserState.allTabIds = { weakSelf.map { Set($0.profileContexts.tabProfiles.keys) } ?? [] }
         engineFactory.profileContexts = profileContexts
         engineFactory.downloadManager = downloadManager
+        downloadManager.stitchSession = { profileId, isPrivate in
+            guard let self = weakSelf else { return nil }
+            if isPrivate { return StitchSessionRef.live.first { $0.identifier == "ephemeral:\(profileId?.uuidString ?? "")" } }
+            return try? self.stitchTabs.session(of: self.engineFactory.createDataStore(persistent: true, identifier: profileId?.uuidString))
+        }
         installDownloadGapEventObservers()
         installTabGroupEventObserver()
         installTabShareRouting()
