@@ -8,7 +8,7 @@ import { DEFAULT_TAB_TITLE } from "../lib/bridge/defaults";
 import { t } from "../lib/i18n/state.svelte";
 import { getActiveSpaceId } from "./spaces.svelte";
 import { openCommandBar, closeCommandBar, isCommandBarDocked, isCommandBarOpen, refocusCommandBar } from "./commandBar.svelte";
-import { dragExcludedTabId } from "./folders.svelte";
+import { dragExcludedTabIds } from "./dropConfirmation.svelte";
 import { getSpaceSidebar, initSidebarStore } from "./sidebar.svelte";
 
 // Façade over the unified sidebar store (stores/sidebar.svelte.ts), which owns the state and
@@ -24,8 +24,8 @@ function resolveSpaceId(spaceId?: string): string {
 export function getTabs(spaceId?: string): TabState[] {
 	const targetSpaceId = resolveSpaceId(spaceId);
 	const tabs = getSpaceSidebar(targetSpaceId).tabs;
-	const excludedTabId = dragExcludedTabId(targetSpaceId);
-	return excludedTabId ? tabs.filter((tab) => tab.id !== excludedTabId) : tabs;
+	const excluded = dragExcludedTabIds(targetSpaceId);
+	return excluded ? tabs.filter((tab) => !excluded.has(tab.id)) : tabs;
 }
 
 export function getOpenTabs(spaceId?: string): TabState[] {
@@ -39,10 +39,14 @@ export function getOpenTabs(spaceId?: string): TabState[] {
 export function getTabsById(spaceId?: string): Map<string, TabState> {
 	const targetSpaceId = resolveSpaceId(spaceId);
 	const tabsById = getSpaceSidebar(targetSpaceId).view.tabsById;
-	const excludedTabId = dragExcludedTabId(targetSpaceId);
-	if (!excludedTabId || !tabsById.has(excludedTabId)) return tabsById;
-	const filtered = new Map(tabsById);
-	filtered.delete(excludedTabId);
+	const excluded = dragExcludedTabIds(targetSpaceId);
+	if (!excluded) return tabsById;
+	let filtered = tabsById;
+	for (const id of excluded) {
+		if (!tabsById.has(id)) continue;
+		if (filtered === tabsById) filtered = new Map(tabsById);
+		filtered.delete(id);
+	}
 	return filtered;
 }
 
@@ -50,9 +54,9 @@ export function getTabsById(spaceId?: string): Map<string, TabState> {
 export function getBookmarkedTabs(spaceId?: string): TabState[] {
 	const targetSpaceId = resolveSpaceId(spaceId);
 	const bookmarked = getSpaceSidebar(targetSpaceId).view.bookmarked;
-	const excludedTabId = dragExcludedTabId(targetSpaceId);
-	if (!excludedTabId || !bookmarked.some((tab) => tab.id === excludedTabId)) return bookmarked;
-	return bookmarked.filter((tab) => tab.id !== excludedTabId);
+	const excluded = dragExcludedTabIds(targetSpaceId);
+	if (!excluded || !bookmarked.some((tab) => excluded.has(tab.id))) return bookmarked;
+	return bookmarked.filter((tab) => !excluded.has(tab.id));
 }
 
 export function getActiveTabId(spaceId?: string): string {

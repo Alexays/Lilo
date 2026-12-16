@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { flushSync } from "svelte";
 import type { BridgeInitialStatePayload } from "../lib/bridge/protocol";
+import { tab, treeItem } from "./testFixtures";
 import { freshStores, stubBridgeWindow } from "./testHarness";
 
 const SPACES = [
@@ -20,7 +21,7 @@ async function withSelection(activeSpaceId = "home"): Promise<any> {
 		flushSync();
 	};
 	apply(activeSpaceId);
-	return { ...selection, apply };
+	return { ...selection, apply, loadStore };
 }
 
 test("cmd-click toggles tabs in and out of the selection", async () => {
@@ -59,6 +60,30 @@ test("a plain click collapses the selection and moves the anchor", async () => {
 	assert.equal(getSelectedTabIds().size, 0);
 	extendTabSelection(["a", "b", "c", "d"], "b");
 	assert.deepEqual([...getSelectedTabIds()].sort(), ["b", "c", "d"]);
+});
+
+test("a Space drag takes open pins first and skips stale, closed and locked selections", async () => {
+	const { loadStore, spaceDragTabIds, toggleTabSelection } = await withSelection();
+	const sidebar = await loadStore("/src/stores/sidebar.svelte.ts");
+	const state: BridgeInitialStatePayload = {
+		activeSpaceId: "home", activeTabId: "a", spaces: SPACES, sidebarWidth: 260, sidebarVisible: true,
+		tabs: [
+			tab("a", "home"), tab("hidden", "home"),
+			tab("pin", "home", { isPinned: true }),
+			tab("closed", "home", { isPinned: true, isClosed: true }),
+		],
+		folders: [{ id: "vault", spaceId: "home", name: "Vault", color: "#5865f2", isCollapsed: true, isLocked: true }],
+		treeItems: [
+			treeItem("a", "home", 0), treeItem("vault", "home", 1, "unpinned", "folder"),
+			treeItem("hidden", "home", 2, "unpinned", "tab", "vault"),
+			treeItem("closed", "home", 3, "pinned"), treeItem("pin", "home", 4, "pinned"),
+		],
+	};
+	sidebar.applySidebarTabInitialState(state);
+	sidebar.applySidebarFolderInitialState(state);
+	for (const id of ["a", "closed", "pin", "hidden", "gone"]) toggleTabSelection(id);
+	assert.deepEqual([...spaceDragTabIds("a")], ["pin", "a"]);
+	assert.deepEqual([...spaceDragTabIds("closed")], ["closed"]);
 });
 
 test("the selection does not leak into another Space", async () => {

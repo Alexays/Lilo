@@ -4,10 +4,7 @@ import type {
 } from "../lib/bridge/protocol";
 import { isAgentsSpace, isIsolatedAgentSpace } from "./agents.svelte";
 import { getActiveSpaceId } from "./spaces.svelte";
-import {
-	getPendingTabDrop,
-	getPreviewTabMoveToSpace,
-} from "./dropConfirmation.svelte";
+import { dragExcludedTabIds } from "./dropConfirmation.svelte";
 import { getSpaceSidebar } from "./sidebar.svelte";
 import type { RootItem } from "./sidebarView";
 
@@ -20,19 +17,6 @@ export type TabState = BridgeTabSnapshot;
 
 function resolveSpaceId(spaceId?: string): string {
 	return spaceId || getActiveSpaceId() || "";
-}
-
-/** The tab a transient drop/preview removes from this space's rendering, if any. */
-export function dragExcludedTabId(spaceId: string): string | null {
-	const pending = getPendingTabDrop();
-	if (pending?.kind === "move-space" && pending.targetSpaceId !== spaceId) {
-		return pending.tabId;
-	}
-	const preview = getPreviewTabMoveToSpace();
-	if (preview && preview.targetSpaceId !== spaceId) {
-		return preview.tabId;
-	}
-	return null;
 }
 
 export function getFolders(spaceId: string): FolderState[] {
@@ -105,7 +89,7 @@ export function getVisibleFolderChildren(
 ): RootItem[] {
 	const resolvedSpaceId = resolveSpaceId(spaceId);
 	const { view, activeTabId } = getSpaceSidebar(resolvedSpaceId);
-	const excludedTabId = tabsById ? null : dragExcludedTabId(resolvedSpaceId);
+	const excluded = tabsById ? null : dragExcludedTabIds(resolvedSpaceId);
 	const tabsByIdResolved = tabsById ?? view.tabsById;
 	const children: RootItem[] = [];
 	for (const item of view.treeIndex.childrenByFolderId.get(folderId) ?? []) {
@@ -114,7 +98,7 @@ export function getVisibleFolderChildren(
 			if (view.foldersById.has(item.itemId)) children.push({ kind: "folder", id: item.itemId });
 			continue;
 		}
-		if (item.itemId === excludedTabId) continue;
+		if (excluded?.has(item.itemId)) continue;
 		const tab = tabsByIdResolved.get(item.itemId);
 		if (tab && !tab.isBookmarked && (!tab.isClosed || (pinned === true && tab.isPinned)) && !isPendingAgentTab(tab, resolvedSpaceId, activeTabId)) {
 			children.push({ kind: "tab", id: tab.id });
@@ -151,8 +135,8 @@ export function getRootItems(spaceId?: string, pinned = false): RootItem[] {
 	const state = getSpaceSidebar(resolvedSpaceId);
 
 	const roots = state.view.rootItems[pinned ? "pinned" : "unpinned"];
-	const excludedTabId = dragExcludedTabId(resolvedSpaceId);
-	return excludedTabId
-		? roots.filter((item) => !(item.kind === "tab" && item.id === excludedTabId))
+	const excluded = dragExcludedTabIds(resolvedSpaceId);
+	return excluded
+		? roots.filter((item) => item.kind !== "tab" || !excluded.has(item.id))
 		: roots;
 }

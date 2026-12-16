@@ -1,96 +1,46 @@
-type DropConfirmation<T> = {
-	pending: (T & { createdAt: number }) | null;
-};
-
-type DropConfirmationStore<T> = {
-	queuePending: (item: T) => void;
-	clearPending: () => void;
-	getPending: () => (T & { createdAt: number }) | null;
-};
-
-function createDropConfirmation<T>(): DropConfirmationStore<T> {
-	const state: DropConfirmation<T> = $state({
-		pending: null,
-	});
-
-	let pendingTimeout: ReturnType<typeof setTimeout> | null = null;
-
-	function queuePending(item: T): void {
-		if (pendingTimeout !== null) {
-			clearTimeout(pendingTimeout);
-		}
-		state.pending = {
-			...item,
-			createdAt: Date.now(),
-		};
-		// Safety fallback: clear pending if Swift never confirms within 1.5s.
-		pendingTimeout = setTimeout(() => {
-			state.pending = null;
-			pendingTimeout = null;
-		}, 1500);
-	}
+function createDropConfirmation<T>() {
+	let pending = $state.raw<T | null>(null);
+	let timeout: ReturnType<typeof setTimeout> | undefined;
 
 	function clearPending(): void {
-		if (!state.pending) {
-			return;
-		}
-
-		if (pendingTimeout !== null) {
-			clearTimeout(pendingTimeout);
-			pendingTimeout = null;
-		}
-		state.pending = null;
+		clearTimeout(timeout);
+		pending = null;
 	}
 
-	function getPending(): (T & { createdAt: number }) | null {
-		return state.pending;
+	function queuePending(item: T): void {
+		clearTimeout(timeout);
+		pending = item;
+		// Safety fallback if the host never confirms the drop.
+		timeout = setTimeout(clearPending, 1500);
 	}
 
-	return {
-		queuePending,
-		clearPending,
-		getPending,
-	};
+	return { queuePending, clearPending, getPending: () => pending };
 }
 
 // --- Tab drop confirmation ---
 
-type TabDropItem = {
-	tabId: string;
-	kind: "move-space";
-	targetSpaceId?: string;
+export type TabSpaceMove = {
+	sourceSpaceId: string;
+	tabIds: ReadonlySet<string>;
 };
 
-// The host never confirms a tab move explicitly: the pending drop hides the tab from its source
-// space until the move lands, and the fallback timeout ends it.
-const tabDrop = createDropConfirmation<TabDropItem>();
-
+// Keep the same snapshot hidden while the host applies the moves one by one.
+const tabDrop = createDropConfirmation<TabSpaceMove>();
 export const queuePendingTabDrop = tabDrop.queuePending;
-export const getPendingTabDrop = tabDrop.getPending;
 
-type TabMoveSpacePreview = {
-	tabId: string;
-	targetSpaceId: string;
-} | null;
+let preview = $state.raw<TabSpaceMove | null>(null);
 
-let tabMoveSpacePreview = $state<TabMoveSpacePreview>(null);
-
-export function setPreviewTabMoveToSpace(
-	tabId: string,
-	targetSpaceId: string,
-): void {
-	// A new object for the same target would rerun every tab getter that reads the preview.
-	if (tabMoveSpacePreview?.tabId === tabId && tabMoveSpacePreview.targetSpaceId === targetSpaceId) return;
-	tabMoveSpacePreview = { tabId, targetSpaceId };
+export function setPreviewTabMoveToSpace(move: TabSpaceMove | null): void {
+	preview = move;
 }
 
-export function clearPreviewTabMoveToSpace(tabId?: string): void {
-	if (tabId && tabMoveSpacePreview?.tabId !== tabId) return;
-	tabMoveSpacePreview = null;
+export function getPreviewTabMoveToSpace(): TabSpaceMove | null {
+	return preview;
 }
 
-export function getPreviewTabMoveToSpace(): TabMoveSpacePreview {
-	return tabMoveSpacePreview;
+export function dragExcludedTabIds(spaceId: string): ReadonlySet<string> | undefined {
+	const move = preview ?? tabDrop.getPending();
+	return move?.sourceSpaceId === spaceId ? move.tabIds : undefined;
 }
 
 // --- Space drop confirmation ---

@@ -5,16 +5,16 @@ import type { BridgeInitialStatePayload } from "../lib/bridge/protocol";
 import { tab, treeItem } from "./testFixtures";
 import { freshStores, stubBridgeWindow } from "./testHarness";
 
-test("pending and preview move-space hide the tab from its source space until the move lands", async (t) => {
+test("preview and pending moves hide the whole group only in the source Space", async (t) => {
 	stubBridgeWindow();
 	const loadStore = await freshStores();
 
 	const {
-		clearPreviewTabMoveToSpace,
+		dragExcludedTabIds,
 		queuePendingTabDrop,
 		setPreviewTabMoveToSpace,
 	} = await loadStore("/src/stores/dropConfirmation.svelte.ts");
-	const { getTabs } = await loadStore("/src/stores/tabs.svelte.ts");
+	const { getTabs, getTabsById } = await loadStore("/src/stores/tabs.svelte.ts");
 	const { applySidebarTabInitialState } = await loadStore("/src/stores/sidebar.svelte.ts");
 
 	applySidebarTabInitialState({
@@ -45,49 +45,34 @@ test("pending and preview move-space hide the tab from its source space until th
 		tabs: [
 			tab("moving-tab", "source-space"),
 			tab("stable-tab", "source-space"),
+			tab("other-tab", "source-space"),
 		],
 		treeItems: [
 			treeItem("moving-tab", "source-space", 0),
 			treeItem("stable-tab", "source-space", 1),
+			treeItem("other-tab", "source-space", 2),
 		],
 	} satisfies BridgeInitialStatePayload);
 
-	setPreviewTabMoveToSpace("moving-tab", "target-space");
-	flushSync();
+	const move = { sourceSpaceId: "source-space", tabIds: new Set(["moving-tab", "other-tab"]) };
+	const all = ["moving-tab", "stable-tab", "other-tab"];
+	function checkSource(expected: string[]) {
+		flushSync();
+		assert.deepEqual(getTabs("source-space").map((item: { id: string }) => item.id), expected);
+		assert.deepEqual([...getTabsById("source-space").keys()], expected);
+		assert.equal(dragExcludedTabIds("target-space"), undefined);
+	}
 
-	assert.deepEqual(
-		getTabs("source-space").map((item: { id: string }) => item.id),
-		["stable-tab"],
-	);
-	assert.deepEqual(getTabs("target-space").map((item: { id: string }) => item.id), []);
-
-	clearPreviewTabMoveToSpace("moving-tab");
-	flushSync();
-	assert.deepEqual(
-		getTabs("source-space").map((item: { id: string }) => item.id),
-		["moving-tab", "stable-tab"],
-	);
+	setPreviewTabMoveToSpace(move);
+	checkSource(["stable-tab"]);
+	setPreviewTabMoveToSpace(null);
+	checkSource(all);
 
 	t.mock.timers.enable({ apis: ["setTimeout"] });
-	queuePendingTabDrop({
-		tabId: "moving-tab",
-		kind: "move-space",
-		targetSpaceId: "target-space",
-	});
-	flushSync();
-
-	assert.deepEqual(
-		getTabs("source-space").map((item: { id: string }) => item.id),
-		["stable-tab"],
-	);
-	assert.deepEqual(getTabs("target-space").map((item: { id: string }) => item.id), []);
-
+	queuePendingTabDrop(move);
+	checkSource(["stable-tab"]);
 	t.mock.timers.tick(1500);
-	flushSync();
-	assert.deepEqual(
-		getTabs("source-space").map((item: { id: string }) => item.id),
-		["moving-tab", "stable-tab"],
-	);
+	checkSource(all);
 });
 
 test("bookmarked tabs follow sidebar treeItems order", async () => {

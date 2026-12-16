@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t } from "../../lib/i18n/state.svelte";
+	import { getPreviewTabMoveToSpace } from "../../stores/dropConfirmation.svelte";
 
 	let {
 		active = false,
@@ -11,6 +12,7 @@
 		accentColor?: string | null;
 	} = $props();
 
+	const count = $derived(getPreviewTabMoveToSpace()?.tabIds.size ?? 0);
 	const hintStyle = $derived(
 		accentColor ? `--space-move-hint-accent: ${accentColor};` : "",
 	);
@@ -20,7 +22,7 @@
 	<div class="space-move-hint" style={hintStyle} aria-hidden="true">
 		<span class="space-move-hint-dot"></span>
 		{#if targetName}
-			<span>{t("spaceMoveHint.moveTo", { name: targetName })}</span>
+			<span>{count > 1 ? t("processManager.tabsCount", { count }) + " · " : ""}{t("spaceMoveHint.moveTo", { name: targetName })}</span>
 		{:else}
 			<span>{t("spaceMoveHint.moveToAnotherSpace")}</span>
 		{/if}
