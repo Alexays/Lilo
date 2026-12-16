@@ -301,7 +301,7 @@ fn history(db: &crate::sqlite::Db, limit: i64) -> io::Result<Vec<(String, String
 fn cookies(db: &crate::sqlite::Db) -> io::Result<Vec<Cookie>> {
     let mut cookies = Vec::new();
     db.rows(
-        "SELECT host, name, value, path, expiry, isSecure, isHttpOnly, sameSite FROM moz_cookies",
+        "SELECT host, name, value, path, expiry, isSecure, isHttpOnly, sameSite, creationTime FROM moz_cookies",
         |row| {
             let (Some(domain), Some(name)) = (row.text(0), row.text(1)) else {
                 return;
@@ -320,6 +320,11 @@ fn cookies(db: &crate::sqlite::Db) -> io::Result<Vec<Cookie>> {
                 encrypted: None,
                 path: row.text(3).unwrap_or("/").to_owned(),
                 expires: (expiry != 0).then_some(seconds),
+                // Microseconds.
+                created: row
+                    .int(8)
+                    .filter(|&created| created != 0)
+                    .map(|created| created as f64 / 1_000_000.0),
                 secure: row.int(5).unwrap_or(0) != 0,
                 http_only: row.int(6).unwrap_or(0) != 0,
                 same_site: same_site(row.int(7).unwrap_or(-1)),
@@ -534,9 +539,10 @@ pub mod tests {
         );
         folder.db(
             "cookies.sqlite",
-            "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER);
-             INSERT INTO moz_cookies VALUES (NULL, 'a', '1', '/', 4102444800, 0, 0, 0), ('.b.example', 'b', NULL, NULL, NULL, NULL, NULL, NULL),
-               ('.c.example', 'c', 'v', '/x', 4102444800000, 1, 1, 2);",
+            "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER,
+               creationTime INTEGER);
+             INSERT INTO moz_cookies VALUES (NULL, 'a', '1', '/', 4102444800, 0, 0, 0, 0), ('.b.example', 'b', NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+               ('.c.example', 'c', 'v', '/x', 4102444800000, 1, 1, 2, 1700000000000000);",
         );
         assert_eq!(
             read(r#""bookmarks","history","cookies""#),
@@ -544,7 +550,7 @@ pub mod tests {
                 r#"{"bookmarksBar":[{"title":"Dev","url":"https://dev.example/"}],"otherBookmarks":[{"title":"Loop","children":[]}],"#,
                 r#""history":[{"url":"https://dev.example/","title":"Dev","visitCount":4,"lastVisitedAt":1700000000}],"#,
                 r#""cookies":[{"domain":".b.example","name":"b","value":"","path":"/","secure":false,"httpOnly":false},"#,
-                r#"{"domain":".c.example","name":"c","value":"v","path":"/x","expires":4102444800,"secure":true,"httpOnly":true,"sameSite":"strict"}]}"#
+                r#"{"domain":".c.example","name":"c","value":"v","path":"/x","expires":4102444800,"created":1700000000,"secure":true,"httpOnly":true,"sameSite":"strict"}]}"#
             )
         );
     }

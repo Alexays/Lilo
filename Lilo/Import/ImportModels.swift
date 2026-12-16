@@ -41,6 +41,8 @@ struct ImportedCookie: Sendable, Equatable {
     var path: String
     /// Nil for a session cookie.
     var expires: Date?
+    /// Nil when the browser keeps none.
+    var created: Date?
     var isSecure: Bool
     var isHTTPOnly: Bool
     /// "lax", "strict", "none" or nil when unspecified.
@@ -144,7 +146,7 @@ extension ImportedCookie {
     init(json: [String: Any]) {
         self.init(domain: json["domain"] as? String ?? "", name: json["name"] as? String ?? "", value: json["value"] as? String ?? "",
                   path: json["path"] as? String ?? "/", expires: (json["expires"] as? Double).map(Date.init(timeIntervalSince1970:)),
-                  isSecure: json["secure"] as? Bool ?? false, isHTTPOnly: json["httpOnly"] as? Bool ?? false,
+                  created: (json["created"] as? Double).map(Date.init(timeIntervalSince1970:)), isSecure: json["secure"] as? Bool ?? false, isHTTPOnly: json["httpOnly"] as? Bool ?? false,
                   sameSite: json["sameSite"] as? String)
     }
 }

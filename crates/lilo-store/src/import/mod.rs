@@ -2,7 +2,7 @@
 //! A reader takes `{"dir", "kinds", "limit"}` and replies `{"bookmarksBar", "otherBookmarks", "favorites", "spaces",
 //! "openTabs", "pinnedTabs", "history", "cookies", "errors"}`, each present only when read: a bookmark is `{"title",
 //! "url"}` or a folder `{"title", "children"}`, a visit `{"url", "title", "visitCount", "lastVisitedAt"}`, a cookie
-//! `{"domain", "name", "value", "path", "expires", "secure", "httpOnly", "sameSite"}`, times in seconds since 1970. A
+//! `{"domain", "name", "value", "path", "expires", "created", "secure", "httpOnly", "sameSite"}`, times in seconds since 1970. A
 //! kind that fails is in `errors` as `[cause, message]`, the cause `locked`, `access` or `other`, and never stops the
 //! others.
 
@@ -72,6 +72,8 @@ pub struct Cookie {
     pub path: String,
     /// Seconds since 1970; None for a session cookie.
     pub expires: Option<f64>,
+    /// Seconds since 1970; None when the store keeps none.
+    pub created: Option<f64>,
     pub secure: bool,
     pub http_only: bool,
     pub same_site: Option<&'static str>,
@@ -243,6 +245,10 @@ impl Reply {
             if let Some(expires) = cookie.expires {
                 out.extend_from_slice(b",\"expires\":");
                 json::number(out, expires);
+            }
+            if let Some(created) = cookie.created {
+                out.extend_from_slice(b",\"created\":");
+                json::number(out, created);
             }
             out.extend_from_slice(if cookie.secure {
                 b",\"secure\":true"

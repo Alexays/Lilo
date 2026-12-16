@@ -41,7 +41,8 @@ final class BrowserImporter {
         var findSpace: (_ name: String, _ profileId: UUID) -> UUID?
         var createSpace: (_ name: String, _ icon: String, _ color: String?, _ profileId: UUID) throws -> UUID
         var historyStore: (UUID) throws -> LiloCore
-        var setCookies: (_ cookies: [HTTPCookie], _ profileId: UUID) async -> Void
+        /// Returns how many the profile took.
+        var setCookies: (_ cookies: [ProfileCookie], _ profileId: UUID) async -> Int
         var installExtension: (_ id: String, _ profileId: UUID) async throws -> Void
         /// The address bar's pins, and setting them.
         var pinnedExtensions: () -> [String]
@@ -153,9 +154,9 @@ final class BrowserImporter {
             if kinds.contains(.cookies) {
                 start(.cookies)
                 let imported = bundle.cookies
-                let cookies = await Task.detached(priority: .userInitiated) { imported.compactMap(Self.httpCookie) }.value
-                await sink.setCookies(cookies, lilo.profileId)
-                item(.cookies, imported: cookies.count, skipped: bundle.cookies.count - cookies.count)
+                let cookies = await Task.detached(priority: .userInitiated) { imported.compactMap(Self.profileCookie) }.value
+                let taken = await sink.setCookies(cookies, lilo.profileId)
+                item(.cookies, imported: taken, skipped: bundle.cookies.count - taken)
             }
 
             if kinds.contains(.extensions) {
@@ -279,19 +280,13 @@ final class BrowserImporter {
         }
     }
 
-    nonisolated private static func httpCookie(_ cookie: ImportedCookie) -> HTTPCookie? {
+    /// The cookie with the browser's creation time, which keeps a newer one of the profile from being replaced.
+    nonisolated private static func profileCookie(_ cookie: ImportedCookie) -> ProfileCookie? {
         if let expires = cookie.expires, expires < Date() { return nil }
-        var properties: [HTTPCookiePropertyKey: Any] = [
-            .domain: cookie.domain, .path: cookie.path, .name: cookie.name, .value: cookie.value
-        ]
-        if let expires = cookie.expires { properties[.expires] = expires }
-        if cookie.isSecure { properties[.secure] = "TRUE" }
-        if cookie.isHTTPOnly { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
-        switch cookie.sameSite {
-        case "lax": properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteLax.rawValue
-        case "strict": properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteStrict.rawValue
-        default: break
-        }
-        return HTTPCookie(properties: properties)
+        var profile = ProfileCookie(
+            name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, expires: cookie.expires,
+            secure: cookie.isSecure, httpOnly: cookie.isHTTPOnly, sameSite: cookie.sameSite)
+        profile.created = ProfileCookie.creation(at: cookie.created?.timeIntervalSince1970)
+        return profile
     }
 }

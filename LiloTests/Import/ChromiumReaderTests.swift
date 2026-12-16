@@ -54,9 +54,9 @@ final class ChromiumReaderTests: XCTestCase {
         try cookies.execute("""
             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('version', '23');
             CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT,
-            expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER)
+            expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER, creation_utc INTEGER)
             """)
-        try cookies.insert("INSERT INTO cookies VALUES (?, ?, '', ?, '/', 0, 1, 1, 1)",
+        try cookies.insert("INSERT INTO cookies VALUES (?, ?, '', ?, '/', 0, 1, 1, 1, 0)",
                            [[".example.com", "sid", ChromiumCookieDecryptorTests.chromiumEncrypt(Data("42".utf8), password: "pw")]])
         let ok = ChromiumReader.read(profile: profile, kinds: [.cookies], arc: nil, password: { "pw" })
         XCTAssertEqual(ok.bundle.cookies, [ImportedCookie(domain: ".example.com", name: "sid", value: "42", path: "/", expires: nil,
@@ -74,9 +74,9 @@ final class ChromiumReaderTests: XCTestCase {
         try SQLiteFixture(dir.appendingPathComponent("Network/Cookies")).execute("""
             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('version', '24');
             CREATE TABLE cookies (host_key TEXT, top_frame_site_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT,
-            expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER);
-            INSERT INTO cookies VALUES ('.widget.example', '', 'sid', 'own', x'', '/', 0, 1, 1, 0);
-            INSERT INTO cookies VALUES ('.widget.example', 'https://host.example', 'sid', 'embedded', x'', '/', 0, 1, 1, 0);
+            expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER, creation_utc INTEGER);
+            INSERT INTO cookies VALUES ('.widget.example', '', 'sid', 'own', x'', '/', 0, 1, 1, 0, 0);
+            INSERT INTO cookies VALUES ('.widget.example', 'https://host.example', 'sid', 'embedded', x'', '/', 0, 1, 1, 0, 0);
             """)
         let result = ChromiumReader.read(profile: profile, kinds: [.cookies], arc: nil, password: { "pw" })
         XCTAssertEqual(result.bundle.cookies.map(\.value), ["own"])

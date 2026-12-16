@@ -121,7 +121,9 @@ final class ExtensionFrameCookies {
                 return host == domain || host.hasSuffix("." + domain)
             }
         guard !cookies.isEmpty else { return }
-        Task { _ = await session.importCookies(cookies.map(ProfileCookie.init)) }
+        // Created as the response is seen, so a later response's cookie or one set since stays.
+        let now = Date().timeIntervalSince1970
+        Task { _ = await session.importCookies(cookies.map { var cookie = ProfileCookie($0); cookie.created = now; return cookie }) }
     }
 
     private func build() {
@@ -232,7 +234,7 @@ final class ExtensionFrameCookies {
             let mirrored = stored.filter { $0.comment != Self.copyComment && ($0.properties?[Self.partition] as? String ?? "").isEmpty }
             if mirrored.isEmpty {
                 unsafe UserDefaults.lilo.set(true, forKey: identifier + "-mirror-removed")
-            } else if let session = session(), await session.importCookies(mirrored.map(ProfileCookie.init)) > 0 {
+            } else if let session = session(), await session.importCookies(mirrored.map(ProfileCookie.init)) != nil {
                 for cookie in mirrored { await cookieStore.deleteCookie(cookie) }
                 unsafe UserDefaults.lilo.set(true, forKey: identifier + "-mirror-removed")
             }

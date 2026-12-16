@@ -126,7 +126,7 @@ fn cookies(db: &crate::sqlite::Db) -> io::Result<(u64, Vec<Cookie>)> {
         .any(|column| column == "top_frame_site_key");
     let mut cookies = Vec::new();
     let sql = format!(
-        "SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies{}",
+        "SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite, creation_utc FROM cookies{}",
         if partitioned {
             " WHERE top_frame_site_key = ''"
         } else {
@@ -148,6 +148,7 @@ fn cookies(db: &crate::sqlite::Db) -> io::Result<(u64, Vec<Cookie>)> {
                 .then(|| row.blob(3).unwrap_or_default().to_vec()),
             path: row.text(4).unwrap_or("/").to_owned(),
             expires: (expires != 0).then(|| seconds(expires)),
+            created: row.int(9).filter(|&created| created != 0).map(seconds),
             secure: row.int(6).unwrap_or(0) != 0,
             http_only: row.int(7).unwrap_or(0) != 0,
             same_site: same_site(row.int(8).unwrap_or(-1)),
@@ -206,10 +207,10 @@ mod tests {
             "Network/Cookies",
             "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('version', '24');
              CREATE TABLE cookies (host_key TEXT, top_frame_site_key TEXT, name TEXT, value TEXT, encrypted_value BLOB,
-               path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER);
-             INSERT INTO cookies VALUES ('.widget.example', '', 'sid', 'own', x'', '/', 0, 1, 1, 0),
-               ('.widget.example', 'https://host.example', 'sid', 'embedded', x'', '/', 0, 1, 1, 0),
-               ('.example.com', '', 'enc', '', x'763130', '/', 13300000000000000, 0, 0, 1);",
+               path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER, creation_utc INTEGER);
+             INSERT INTO cookies VALUES ('.widget.example', '', 'sid', 'own', x'', '/', 0, 1, 1, 0, 13300000000000000),
+               ('.widget.example', 'https://host.example', 'sid', 'embedded', x'', '/', 0, 1, 1, 0, 0),
+               ('.example.com', '', 'enc', '', x'763130', '/', 13300000000000000, 0, 0, 1, 0);",
         );
         let reply = folder.read(
             |payload| read(&Request::new(payload)),
@@ -222,7 +223,7 @@ mod tests {
                 r#""otherBookmarks":[{"title":"Recipe","url":"https://food.example/"}],"#,
                 r#""history":[{"url":"https://a.example/","title":"A","visitCount":3,"lastVisitedAt":1655526400},"#,
                 r#"{"url":"https://b.example/","title":"","visitCount":1,"lastVisitedAt":1555526400}],"#,
-                r#""cookieVersion":24,"cookies":[{"domain":".widget.example","name":"sid","value":"own","path":"/","secure":true,"httpOnly":true,"sameSite":"none"},"#,
+                r#""cookieVersion":24,"cookies":[{"domain":".widget.example","name":"sid","value":"own","path":"/","created":1655526400,"secure":true,"httpOnly":true,"sameSite":"none"},"#,
                 r#"{"domain":".example.com","name":"enc","encrypted":"djEw","path":"/","expires":1655526400,"secure":false,"httpOnly":false,"sameSite":"lax"}]}"#
             )
         );

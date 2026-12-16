@@ -96,7 +96,11 @@ pub fn import_cookies(profile: u64, folder: &Path) -> io::Result<usize> {
                 },
                 // The file keeps no SameSite: unspecified is Lax by default, as a Set-Cookie line without it.
                 same_site: STITCH_SAME_SITE_UNSPECIFIED,
-                created: 0.0,
+                // A cookie of no readable or a future creation time replaces none.
+                created: cookie
+                    .created
+                    .filter(|created| *created > 0.0 && *created <= now)
+                    .unwrap_or(1.0),
             })
             .collect();
         // SAFETY: the list and the texts it points to live through the call.

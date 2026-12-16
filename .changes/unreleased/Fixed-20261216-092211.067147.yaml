@@ -1,0 +1,3 @@
+kind: Fixed
+body: Importing cookies from another browser no longer replaces a newer cookie Lilo already holds for the same site, so a fresh sign-in survives the import
+time: 2026-12-16T09:22:11.067147+01:00

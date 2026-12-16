@@ -329,10 +329,11 @@ private let logger = Logger(liloCategory: "stitch")
         }
     }
 
-    /// Stores `cookies` as stitch_profile_import_cookies does, returning how many the profile took.
-    func importCookies(_ cookies: [ProfileCookie]) async -> Int {
+    /// Stores `cookies` as stitch_profile_import_cookies does, returning how many the profile took; nil when the engine
+    /// refused the import.
+    func importCookies(_ cookies: [ProfileCookie]) async -> Int? {
         guard !cookies.isEmpty else { return 0 }
-        return await unsafe tagged(0, "cookie import") { tag in
+        return await unsafe tagged(nil, "cookie import") { tag in
             unsafe cookies.flatMap { [$0.name, $0.value, $0.domain, $0.path, $0.partition] }.withStitchTexts { text in
                 let list = unsafe cookies.enumerated().map { index, cookie in
                     unsafe StitchCookie(
@@ -668,21 +669,34 @@ struct ProfileCookie: Equatable, Sendable {
         (self.name, self.value, self.domain, self.path) = (name, value, domain, path)
     }
 
-    /// A cookie of another store; a domain cookie has its leading dot.
-    init(_ cookie: HTTPCookie) {
-        self.init(name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path)
-        expiry = cookie.expiresDate?.timeIntervalSince1970 ?? 0
-        // An import replaces only a cookie created before; Foundation keeps whole seconds, so the end of that second.
-        created = (cookie.properties?[HTTPCookiePropertyKey("Created")] as? Double).map { $0.rounded(.down) + 1 + Date.timeIntervalBetween1970AndReferenceDate } ?? 0
-        flags = (cookie.isSecure ? UInt32(STITCH_COOKIE_SECURE) : 0) | (cookie.isHTTPOnly ? UInt32(STITCH_COOKIE_HTTP_ONLY) : 0)
-            | (cookie.domain.hasPrefix(".") ? 0 : UInt32(STITCH_COOKIE_HOST_ONLY))
-        sameSite = switch cookie.sameSitePolicy?.rawValue.lowercased() {
+    /// A cookie of another store; a domain cookie has its leading dot, `sameSite` is "lax", "strict" or "none" in any case.
+    init(name: String, value: String, domain: String, path: String, expires: Date?, secure: Bool, httpOnly: Bool, sameSite: String?) {
+        self.init(name: name, value: value, domain: domain, path: path)
+        expiry = expires?.timeIntervalSince1970 ?? 0
+        flags = (secure ? UInt32(STITCH_COOKIE_SECURE) : 0) | (httpOnly ? UInt32(STITCH_COOKIE_HTTP_ONLY) : 0)
+            | (domain.hasPrefix(".") ? 0 : UInt32(STITCH_COOKIE_HOST_ONLY))
+        self.sameSite = switch sameSite?.lowercased() {
         // WebKit reads a cookie without SameSite as None, which Chrome refuses without Secure: Chrome's default then.
-        case "none" where cookie.isSecure: UInt32(STITCH_SAME_SITE_NONE)
+        case "none" where secure: UInt32(STITCH_SAME_SITE_NONE)
         case "lax": UInt32(STITCH_SAME_SITE_LAX)
         case "strict": UInt32(STITCH_SAME_SITE_STRICT)
         default: UInt32(STITCH_SAME_SITE_UNSPECIFIED)
         }
+    }
+
+    /// A cookie of WebKit's store, with its creation time.
+    init(_ cookie: HTTPCookie) {
+        self.init(
+            name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, expires: cookie.expiresDate,
+            secure: cookie.isSecure, httpOnly: cookie.isHTTPOnly, sameSite: cookie.sameSitePolicy?.rawValue)
+        created = Self.creation(at: (cookie.properties?[HTTPCookiePropertyKey("Created")] as? Double).map { $0 + Date.timeIntervalBetween1970AndReferenceDate })
+    }
+
+    /// `created` for a cookie of another store created at `seconds` since 1970: when it keeps no time, not one or one
+    /// to come, 1, older than any cookie, so the import replaces none.
+    static func creation(at seconds: Double?) -> Double {
+        guard let seconds, seconds > 0, seconds <= Date().timeIntervalSince1970 else { return 1 }
+        return seconds
     }
 
     init(_ cookie: StitchCookie) {

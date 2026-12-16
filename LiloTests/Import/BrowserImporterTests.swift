@@ -15,7 +15,9 @@ final class BrowserImporterTests: XCTestCase {
     private var spaceColors: [String: String] = [:]
     private var spaceProfiles: [String: UUID] = [:]
     private var profileIds: [String: UUID] = [:]
-    private var cookies: [HTTPCookie] = []
+    private var cookies: [ProfileCookie] = []
+    /// The profile session the imported cookies go to, as the window's sink sends them.
+    private var cookieSession: StitchSessionRef?
     private var history: LiloCore!
     private var dbPath: String!
 
@@ -69,7 +71,11 @@ final class BrowserImporterTests: XCTestCase {
                 return id
             },
             historyStore: { [unowned self] _ in history },
-            setCookies: { [unowned self] list, _ in cookies += list },
+            setCookies: { [unowned self] list, _ in
+                cookies += list
+                guard let cookieSession else { return list.count }
+                return await cookieSession.importCookies(list) ?? 0
+            },
             installExtension: { _, _ in },
             pinnedExtensions: { [] },
             pinExtensions: { _ in },
@@ -147,14 +153,53 @@ final class BrowserImporterTests: XCTestCase {
         try Data("[Profile0]\nName=p\nIsRelative=1\nPath=Profiles/p\n".utf8)
             .write(to: home.appendingPathComponent("Library/Application Support/Firefox/profiles.ini"))
         try SQLiteFixture(profile.appendingPathComponent("cookies.sqlite")).execute("""
-            CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER);
-            INSERT INTO moz_cookies VALUES ('.a.example', 'old', '1', '/', 1000, 0, 0, 0);
-            INSERT INTO moz_cookies VALUES ('.a.example', 'new', '2', '/', 4102444800, 1, 1, 1);
+            CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, creationTime INTEGER, isSecure INTEGER,
+              isHttpOnly INTEGER, sameSite INTEGER);
+            INSERT INTO moz_cookies VALUES ('.a.example', 'old', '1', '/', 1000, 0, 0, 0, 0);
+            INSERT INTO moz_cookies VALUES ('.a.example', 'new', '2', '/', 4102444800, 0, 1, 1, 1);
             """)
         let summary = await importer().run([.init(sourceId: "firefox", profileId: "p", kinds: [.cookies], extensionIds: [])],
                                            sources: BrowserImportScanner.scan(home: home, isInstalled: { _ in true })) { _ in }
         XCTAssertEqual(cookies.map(\.name), ["new"])
         XCTAssertEqual(summary.first?.skipped, 1)
+    }
+
+    func testAnImportedCookieKeepsTheProfilesNewerOne() async throws {
+        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: nil)
+        defer { StitchSessionRef.end(session.identifier) }
+        cookieSession = session
+        let now = Date().timeIntervalSince1970
+        let newer = ProfileCookie(name: "sid", value: "lilo", domain: ".a.example", path: "/")
+        var older = newer, oldest = newer, recent = newer
+        older.name = "theme"
+        older.created = now - 7200
+        oldest.name = "auth"
+        oldest.created = 1000
+        recent.name = "pref"
+        let seeded = await session.importCookies([newer, older, oldest, recent])
+        XCTAssertEqual(seeded, 4)
+        let profile = home.appendingPathComponent("Library/Application Support/Firefox/Profiles/p")
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        try Data("[Profile0]\nName=p\nIsRelative=1\nPath=Profiles/p\n".utf8)
+            .write(to: home.appendingPathComponent("Library/Application Support/Firefox/profiles.ini"))
+        let hourAgo = Int64((now - 3600) * 1_000_000)
+        try SQLiteFixture(profile.appendingPathComponent("cookies.sqlite")).execute("""
+            CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, creationTime INTEGER, isSecure INTEGER,
+              isHttpOnly INTEGER, sameSite INTEGER);
+            INSERT INTO moz_cookies VALUES ('.a.example', 'sid', 'firefox', '/', 4102444800, \(hourAgo), 0, 0, 0);
+            INSERT INTO moz_cookies VALUES ('.a.example', 'theme', 'firefox', '/', 4102444800, \(hourAgo), 0, 0, 0);
+            INSERT INTO moz_cookies VALUES ('.a.example', 'lang', 'firefox', '/', 4102444800, \(hourAgo), 0, 0, 0);
+            INSERT INTO moz_cookies VALUES ('.a.example', 'auth', 'firefox', '/', 4102444800, -5, 0, 0, 0);
+            INSERT INTO moz_cookies VALUES ('.a.example', 'pref', 'firefox', '/', 4102444800, 4102444800000000, 0, 0, 0);
+            INSERT INTO moz_cookies VALUES ('', 'nohost', 'firefox', '/', 4102444800, \(hourAgo), 0, 0, 0);
+            """)
+        let summary = await importer().run([.init(sourceId: "firefox", profileId: "p", kinds: [.cookies], extensionIds: [])],
+                                 sources: BrowserImportScanner.scan(home: home, isInstalled: { _ in true })) { _ in }
+        let stored = await session.cookies(url: "https://a.example/")
+        XCTAssertEqual(Set(stored.map { "\($0.name)=\($0.value)" }), ["sid=lilo", "theme=firefox", "lang=firefox", "auth=lilo", "pref=lilo"],
+                       "a cookie the profile set after the browser's is kept, an older one replaced; one of no readable or a future time replaces none")
+        XCTAssertEqual(summary.first.map { [$0.imported, $0.skipped] }, [2, 4], "the import counts what the profile took")
+        XCTAssertEqual(stored.first { $0.name == "lang" }?.created ?? 0, now - 3600, accuracy: 0.001, "the browser's creation time is kept")
     }
 
     func testArcFavoritesStayBookmarkedAndReimportAddsNoSpace() async throws {
@@ -376,7 +421,7 @@ final class BrowserImporterTests: XCTestCase {
             activeProfileId: { [unowned self] in profileId }, activeSpaceId: { [unowned self] in spaceId },
             knownURLs: { _ in [] }, apply: { _ in }, findProfile: { _ in nil }, createProfile: { name in name.hasSuffix(" Travail") ? travailId : UUID() },
             findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() }, historyStore: { [unowned self] _ in history },
-            setCookies: { _, _ in },
+            setCookies: { cookies, _ in cookies.count },
             installExtension: { installed.append(($0, $1)) }, pinnedExtensions: { [] }, pinExtensions: { _ in },
             otherBookmarksTitle: { $0 }
         ), home: home).run([
@@ -421,7 +466,7 @@ final class BrowserImporterTests: XCTestCase {
                 activeProfileId: { [unowned self] in profileId }, activeSpaceId: { [unowned self] in spaceId },
                 knownURLs: { _ in [] }, apply: { _ in }, findProfile: { _ in nil }, createProfile: { _ in UUID() },
                 findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() }, historyStore: { [unowned self] _ in history },
-                setCookies: { _, _ in },
+                setCookies: { cookies, _ in cookies.count },
                 installExtension: { id, _ in if id == ids[1] { throw ImportError.malformed("store") } },
                 pinnedExtensions: { current }, pinExtensions: { pinned = $0 },
                 otherBookmarksTitle: { $0 }

@@ -104,9 +104,10 @@ final class FirefoxReaderTests: XCTestCase {
 
     func testNullCookieColumnsAreSkippedNotFatal() throws {
         try SQLiteFixture(dir.appendingPathComponent("cookies.sqlite")).execute("""
-            CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER);
-            INSERT INTO moz_cookies VALUES (NULL, 'a', '1', '/', 4102444800, 0, 0, 0);
-            INSERT INTO moz_cookies VALUES ('.b.example', 'b', NULL, NULL, NULL, NULL, NULL, NULL);
+            CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER,
+              creationTime INTEGER);
+            INSERT INTO moz_cookies VALUES (NULL, 'a', '1', '/', 4102444800, 0, 0, 0, 0);
+            INSERT INTO moz_cookies VALUES ('.b.example', 'b', NULL, NULL, NULL, NULL, NULL, NULL, NULL);
             """)
         let result = FirefoxReader.read(profile: profile, kinds: [.cookies])
         XCTAssertNil(result.errors[.cookies])

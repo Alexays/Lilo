@@ -774,6 +774,31 @@ final class SidePanelTests: XCTestCase {
         XCTAssertEqual(cookies, ["login=new", "other=1"], "the profile takes the logins, and keeps one renewed since")
     }
 
+    func testCookiesAnEarlierLiloKeptInWebKitGoEvenWhenTheProfileHasNewerOnes() async throws {
+        let store = WKWebsiteDataStore(forIdentifier: registry.profileId).httpCookieStore
+        // A whole second, as WebKit keeps them; the profile renewed one half a second later, the other an hour later.
+        let created = (Date().timeIntervalSince1970 - 7_200).rounded(.down)
+        var renewed: [ProfileCookie] = []
+        for (name, later) in [("login", 0.5), ("other", 3_600)] {
+            await store.setCookie(try XCTUnwrap(HTTPCookie(properties: [
+                .name: name, .value: "old", .domain: "kept.example.com", .path: "/", .expires: Date(timeIntervalSinceNow: 86_400),
+                HTTPCookiePropertyKey("Created"): created - Date.timeIntervalBetween1970AndReferenceDate
+            ])))
+            var cookie = ProfileCookie(name: name, value: "new", domain: "kept.example.com", path: "/")
+            (cookie.flags, cookie.created) = (UInt32(STITCH_COOKIE_HOST_ONLY), created + later)
+            renewed.append(cookie)
+        }
+        let taken = await registry.stitchSession?()?.importCookies(renewed)
+        XCTAssertEqual(taken, 2)
+        UserDefaults.lilo.removeObject(forKey: ExtensionFrameCookies.identifier(for: registry.profileId) + "-mirror-removed")
+
+        registry.frameCookies.removeLeftovers()
+        let gone = await pollUntil { await !store.allCookies().contains { $0.domain == "kept.example.com" } }
+        XCTAssertTrue(gone, "WebKit's store keeps no copy, though the profile took none of them")
+        let cookies = await profileCookies("kept.example.com").sorted()
+        XCTAssertEqual(cookies, ["login=new", "other=new"], "a cookie renewed since, even within the same second, is kept")
+    }
+
     func testAnOffscreenDocumentsFrameGetsItsSiteCookies() async throws {
         let site = try await CookieSite()
         let extensionId = try await installFramer("Offscreen", hostPermissions: #"["<all_urls>"]"#, framing: site)

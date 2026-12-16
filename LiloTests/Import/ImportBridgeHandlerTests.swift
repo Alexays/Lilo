@@ -113,7 +113,7 @@ final class ImportBridgeHandlerTests: XCTestCase {
             activeProfileId: { registry.profileId }, activeSpaceId: { window.tabManager.currentSpaceId }, knownURLs: { _ in [] }, apply: { _ in },
             findProfile: { _ in nil }, createProfile: { _ in UUID() }, findSpace: { _, _ in nil }, createSpace: { _, _, _, _ in UUID() },
             historyStore: { _ in throw ImportError.missingFile("history") },
-            setCookies: { _, _ in },
+            setCookies: { cookies, _ in cookies.count },
             installExtension: { _, _ in try await registry.load(from: unpacked) }, pinnedExtensions: { [] }, pinExtensions: { _ in },
             otherBookmarksTitle: { $0 })
         let handler = ImportBridgeHandler(bridgeRouter: router, home: home, holdExtensionTabs: { window.holdsExtensionTabsInBackground = $0 },

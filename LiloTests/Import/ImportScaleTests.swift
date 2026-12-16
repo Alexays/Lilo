@@ -246,7 +246,7 @@ final class ImportScaleTests: XCTestCase {
                 return try spaceManager.createSpace(name: name, icon: icon, color: color, profileId: profileId).id
             },
             historyStore: { try context.profileContexts.context(for: $0).history },
-            setCookies: { _, _ in },
+            setCookies: { cookies, _ in cookies.count },
             installExtension: { _, _ in },
             pinnedExtensions: { [] },
             pinExtensions: { _ in },
@@ -611,8 +611,8 @@ final class ImportScaleTests: XCTestCase {
         }
         try places.insert("INSERT INTO moz_bookmarks (id, type, fk, parent, position, title, guid) VALUES (?, ?, ?, ?, ?, ?, ?)", marks)
         let cookieFile = try SQLiteFixture(profile.appendingPathComponent("cookies.sqlite"))
-        try cookieFile.execute("CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)")
-        try cookieFile.insert("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', 4102444800000, 1, 0, 1)",
+        try cookieFile.execute("CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, creationTime INTEGER)")
+        try cookieFile.insert("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', 4102444800000, 1, 0, 1, 1700000000000000)",
                               (0..<cookies).map { [".c\($0 % 2000).example.net", "n\($0)", "v\($0)"] })
     }
 

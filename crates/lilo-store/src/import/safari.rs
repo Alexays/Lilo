@@ -135,7 +135,12 @@ pub fn cookies(bytes: &[u8]) -> io::Result<Vec<Cookie>> {
             let record = slice(page, at, word(page, at, false)?)?;
             free = at + record.len();
             let flags = word(record, 8, false)?;
-            let expiry = f64::from_le_bytes(slice(record, 40, 8)?.try_into().map_err(|_| bad())?);
+            let date = |at: usize| -> io::Result<f64> {
+                Ok(f64::from_le_bytes(
+                    slice(record, at, 8)?.try_into().map_err(|_| bad())?,
+                ))
+            };
+            let (expiry, created) = (date(40)?, date(48)?);
             let field = |at: usize| -> io::Result<String> {
                 let rest = record.get(word(record, at, false)?..).ok_or_else(bad)?;
                 let end = rest.iter().position(|&byte| byte == 0).ok_or_else(bad)?;
@@ -147,6 +152,7 @@ pub fn cookies(bytes: &[u8]) -> io::Result<Vec<Cookie>> {
                 value: field(28)?,
                 path: field(24)?,
                 expires: (expiry != 0.0).then_some(expiry + REFERENCE_DATE),
+                created: (created != 0.0).then_some(created + REFERENCE_DATE),
                 secure: flags & 1 != 0,
                 http_only: flags & 4 != 0,
                 ..Cookie::default()
@@ -362,7 +368,7 @@ mod tests {
             reply,
             concat!(
                 r#"{"history":[{"url":"https://a.example/","title":"New","visitCount":2,"lastVisitedAt":978307400}],"#,
-                r#""cookies":[{"domain":".example.com","name":"sid","value":"v","path":"/","expires":1778307200,"secure":true,"httpOnly":true}]}"#
+                r#""cookies":[{"domain":".example.com","name":"sid","value":"v","path":"/","expires":1778307200,"created":1778307200,"secure":true,"httpOnly":true}]}"#
             )
         );
         assert!(cookies(b"cook\0\0\0\x01").is_err());

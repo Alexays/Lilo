@@ -482,8 +482,8 @@ extension MainWindowController {
                     return try self.context.profileContexts.context(for: profileId).history
                 },
                 setCookies: { [weak self] cookies, profileId in
-                    guard let session = try? self?.context.stitchTabs.session(of: profileManager.dataStore(for: profileId)) else { return }
-                    _ = await session.importCookies(cookies.map(ProfileCookie.init))
+                    guard let session = try? self?.context.stitchTabs.session(of: profileManager.dataStore(for: profileId)) else { return 0 }
+                    return await session.importCookies(cookies) ?? 0
                 },
                 installExtension: { [weak self] id, profileId in
                     // A profile no window shows gets its registry built; showing it later restores the rest beside this one.

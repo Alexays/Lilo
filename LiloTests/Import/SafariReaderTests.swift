@@ -31,7 +31,7 @@ final class SafariReaderTests: XCTestCase {
         try Self.binaryCookies(domain: ".example.com", name: "sid", path: "/", value: "v", flags: 5, expiry: 800_000_000).write(to: url)
         let result = SafariReader.read(safariURL: dir, cookiesURL: url, kinds: [.cookies])
         XCTAssertEqual(result.bundle.cookies, [ImportedCookie(domain: ".example.com", name: "sid", value: "v", path: "/",
-            expires: Date(timeIntervalSinceReferenceDate: 800_000_000), isSecure: true, isHTTPOnly: true, sameSite: nil)])
+            expires: Date(timeIntervalSinceReferenceDate: 800_000_000), created: Date(timeIntervalSinceReferenceDate: 800_000_000), isSecure: true, isHTTPOnly: true, sameSite: nil)])
         try Data("cook\0\0\0\u{1}".utf8).write(to: url)
         XCTAssertNotNil(SafariReader.read(safariURL: dir, cookiesURL: url, kinds: [.cookies]).errors[.cookies])
     }
