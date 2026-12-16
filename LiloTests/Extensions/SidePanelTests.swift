@@ -566,9 +566,13 @@ final class SidePanelTests: XCTestCase {
         /// as a real site.
         private(set) var base = ""
 
+        /// The Set-Cookie lines of `/sub`.
+        private let subCookies: [String]
+
         /// `proxied` serves it through a CONNECT proxy, which the profile's store must use (`proxyConfiguration`).
         /// The handlers hold the site weakly: a page left open after the test, like an offscreen document, still requests.
-        init(proxied: Bool = false) async throws {
+        init(proxied: Bool = false, subCookies: [String] = []) async throws {
+            self.subCookies = subCookies
             if proxied {
                 proxy = try await TinyCONNECTProxy { [weak self] _, request in self?.respond(request) ?? ("503 Service Unavailable", [], Data()) }
                 base = "http://framed.test"
@@ -591,7 +595,7 @@ final class SidePanelTests: XCTestCase {
             switch path {
             case "/set": return ("200 OK", ["Content-Type: text/html", "Set-Cookie: plain=1; Path=/", "Set-Cookie: lax=1; SameSite=Lax; Path=/"], Data("<title>set</title>".utf8))
             case "/later": return ("200 OK", ["Content-Type: text/html", "Set-Cookie: later=1; SameSite=Strict; Path=/"], Data("<title>later</title>".utf8))
-            case "/sub": return ("200 OK", ["Content-Type: text/plain"], Data("sub".utf8))
+            case "/sub": return ("200 OK", ["Content-Type: text/plain"] + subCookies.map { "Set-Cookie: \($0)" }, Data("sub".utf8))
             case "/socket": return ("403 Forbidden", [], Data())
             default: return ("200 OK", ["Content-Type: text/html"], Data(#"<script>new WebSocket('ws://' + location.host + '/socket'); fetch('/sub').finally(() => parent.postMessage('framed', '*'))</script>"#.utf8))
             }
@@ -751,6 +755,26 @@ final class SidePanelTests: XCTestCase {
         XCTAssertTrue(framed)
         let copies = await store.httpCookieStore.allCookies().filter { $0.properties?[HTTPCookiePropertyKey("StoragePartition")] as? String == "chrome-extension://\(extensionId)" }
         XCTAssertEqual(copies.map(\.name), ["own"], "a host of the framed site the extension may not access lends it none of its cookies")
+    }
+
+    func testOnlyALoopbackFramedSiteSetsASecureCookieOverHTTP() async throws {
+        let setting = ["secure=1; Secure; Path=/", "plain=1; Path=/"]
+        let loopback = try await CookieSite(subCookies: setting), proxied = try await CookieSite(proxied: true, subCookies: setting)
+        let store = WKWebsiteDataStore(forIdentifier: registry.profileId)
+        store.proxyConfigurations = [try XCTUnwrap(proxied.proxyConfiguration)]
+        defer { store.proxyConfigurations = [] }
+        for (site, domain, expected) in [(loopback, "127.0.0.1", ["plain=1", "secure=1"]), (proxied, "framed.test", ["plain=1"])] {
+            let extensionId = try await installFramer("Framer \(domain)", hostPermissions: #"["<all_urls>"]"#, framing: site)
+            window.sidePanel.open(extensionId, tabSpecific: false, in: nil)
+            var cookies: [String] = []
+            let kept = await pollUntil {
+                cookies = await self.profileCookies(domain).sorted()
+                return cookies.contains("plain=1")
+            }
+            XCTAssertTrue(kept)
+            XCTAssertEqual(cookies, expected, "an http response sets a Secure cookie only from a loopback host, as in Chrome")
+            window.sidePanel.closePanel()
+        }
     }
 
     func testCookiesAnEarlierLiloKeptInWebKitMoveToTheProfile() async throws {
