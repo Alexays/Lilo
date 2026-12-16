@@ -324,6 +324,12 @@
 				"keywords": "adicionar criar perfil espaço trabalho",
 				"action": "Criar"
 			},
+			"newTabPosition": {
+				"title": "Posição das novas abas",
+				"description": "Onde abrir novas abas na lista de abas não fixadas.",
+				"keywords": "topo fim depois ativa atual ordem posição",
+				"afterActive": "Após a aba ativa"
+			},
 			"lifecyclePreset": {
 				"title": "Abas inativas",
 				"description": "Em quanto tempo as abas inativas são pausadas e descarregadas.",

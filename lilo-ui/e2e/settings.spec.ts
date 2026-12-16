@@ -2,6 +2,22 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld } from "./fixtures";
 
+test("new tab position defaults to bottom and saves the chosen position", async ({ page }) => {
+	await bootChrome(page, initialWorld());
+	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));
+	await page.locator(".section-nav-button").filter({ hasText: "Tabs and spaces" }).click();
+
+	const positions = page.getByRole("radiogroup", { name: "New tab position" });
+	await expect(positions.getByRole("radio", { name: "Bottom" })).toBeChecked();
+	await positions.getByRole("radio", { name: "Top" }).click();
+	await expect(positions.getByRole("radio", { name: "Top" })).toBeChecked();
+	await positions.getByRole("radio", { name: "After active tab" }).click();
+	expect((await sentCommands(page)).filter((command) => command.action === "setSetting").map((command) => command.payload)).toEqual([
+		{ key: "newTabPosition", value: "top" },
+		{ key: "newTabPosition", value: "afterActive" },
+	]);
+});
+
 test("a new profile's color swatches are named, not read out as hex codes", async ({ page }) => {
 	await bootChrome(page, initialWorld());
 	await page.evaluate(() => window.__lilo!.receive({ event: "openSettings" }));

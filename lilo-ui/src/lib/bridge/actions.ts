@@ -87,7 +87,7 @@ export const littleActions = {
 
 export const tabActions = {
 	create: (url?: string, typed?: boolean, background?: boolean): void =>
-		url ? emit("createTab", background ? { url, typed, background } : { url, typed }) : emit("createTab"),
+		emit("createTab", url ? { url, typed, ...(background && { background }) } : {}),
 	close: emitId("closeTab"),
 	closeMany: (ids: string[]): void => emit("closeTabs", { ids }),
 	switchTo: emitId("switchTab"),

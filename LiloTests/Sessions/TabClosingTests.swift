@@ -60,6 +60,34 @@ final class TabClosingTests: XCTestCase {
         return engine.wkWebView.backForwardList.backList.map(\.url.absoluteString)
     }
 
+    func testNewTabPositionAppliesOnSubmitAndLeavesRestoresInPlace() async throws {
+        let (window, space) = try makeWindow()
+        let settings = try XCTUnwrap(browserContext.context.settingsStore)
+        let handler = TabBridgeHandler(tabManager: window.tabManager, windowController: window, stateCommandHandler: window.applyBrowserCommand)
+        let message = try XCTUnwrap(BridgeMessage(dictionary: ["action": "createTab", "payload": ["url": "about:blank"]]))
+        let first = try XCTUnwrap(window.createTabStateFirst(url: nil))
+        _ = await handler.handle(message: message)
+        let last = try XCTUnwrap(window.tabManager.activeOpenTabId)
+        XCTAssertEqual(sidebarItem(window, space, last)?.sortOrder, 1)
+
+        settings.set("newTabPosition", value: "top")
+        _ = await handler.handle(message: message)
+        let top = try XCTUnwrap(window.tabManager.activeOpenTabId)
+        XCTAssertEqual(sidebarItem(window, space, top)?.sortOrder, 0)
+        XCTAssertEqual(sidebarItem(window, space, first.id)?.sortOrder, 1)
+
+        settings.set("newTabPosition", value: "afterActive")
+        _ = await handler.handle(message: message)
+        let next = try XCTUnwrap(window.tabManager.activeOpenTabId)
+        XCTAssertEqual(sidebarItem(window, space, next)?.sortOrder, 1)
+        XCTAssertEqual(sidebarItem(window, space, last)?.sortOrder, 3)
+
+        window.closeTabStateFirst(id: next, askingPage: false)
+        settings.set("newTabPosition", value: "top")
+        let reopened = try XCTUnwrap(window.restoreClosedTabStateFirst())
+        XCTAssertEqual(sidebarItem(window, space, reopened.id)?.sortOrder, 1)
+    }
+
     func testReopeningAClosedTabBringsBackItsHistory() async throws {
         let (window, _) = try makeWindow()
         let tab = try await openTab(window, through: ["data:text/html,first", "data:text/html,second"])

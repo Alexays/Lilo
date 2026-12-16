@@ -36,6 +36,7 @@ extension MainWindowController {
     func createTabStateFirst(
         url: URL?,
         activate: Bool = true,
+        placement: NewTabPlacement = .bottom,
         opener: UUID? = nil,
         inSpace spaceId: UUID? = nil,
         nativeConfiguration: WKWebViewConfiguration? = nil,
@@ -52,7 +53,7 @@ extension MainWindowController {
             ?? tabManager.prepareTabRuntime(url: url, nativeConfiguration: nativeConfiguration)
 
         do {
-            try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: activate && isShown))
+            try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: activate && isShown, placement: placement))
             if let sidebarSection, let sidebarIndex {
                 try applyBrowserCommand(.moveSidebarItem(
                     spaceId: spaceId,

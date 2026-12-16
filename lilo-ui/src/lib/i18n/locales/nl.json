@@ -324,6 +324,12 @@
 				"keywords": "voeg toe maak profiel werkruimte",
 				"action": "Maak aan"
 			},
+			"newTabPosition": {
+				"title": "Positie van nieuwe tabbladen",
+				"description": "Waar nieuwe tabbladen openen in de lijst met niet-vastgemaakte tabbladen.",
+				"keywords": "boven onder na actieve huidige volgorde plaatsing",
+				"afterActive": "Na actief tabblad"
+			},
 			"lifecyclePreset": {
 				"title": "Inactieve tabbladen",
 				"description": "Hoe snel inactieve tabbladen worden bevroren en uit het geheugen worden verwijderd.",

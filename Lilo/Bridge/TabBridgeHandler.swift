@@ -188,7 +188,7 @@ final class TabBridgeHandler: BridgeHandler {
 
         case "createTab":
             if let url = typedURL(message) {
-                windowController?.createTabStateFirst(url: url, activate: !message.bool("background"))
+                windowController?.createUserTab(url: url, activate: !message.bool("background"))
             } else {
                 windowController?.newTab(nil)
             }
@@ -749,7 +749,7 @@ final class TabBridgeHandler: BridgeHandler {
             tabManager.load(url, inTab: id)
             if let engine = tabManager.activeEngineTab { windowController?.focusContent(engine.view) }
         } else {
-            windowController?.createTabStateFirst(url: url)
+            windowController?.createUserTab(url: url)
         }
     }
 

@@ -324,6 +324,12 @@
 				"keywords": "aggiungi crea profilo area di lavoro",
 				"action": "Crea"
 			},
+			"newTabPosition": {
+				"title": "Posizione delle nuove schede",
+				"description": "Dove si aprono le nuove schede nell’elenco delle schede non fissate.",
+				"keywords": "alto basso dopo attiva corrente ordine posizione",
+				"afterActive": "Dopo la scheda attiva"
+			},
 			"lifecyclePreset": {
 				"title": "Schede inattive",
 				"description": "Quanto rapidamente le schede inattive vengono sospese e scaricate dalla memoria.",

@@ -324,6 +324,12 @@
 				"keywords": "加入 建立 個人檔案 工作區",
 				"action": "建立"
 			},
+			"newTabPosition": {
+				"title": "新分頁的位置",
+				"description": "在未釘選的分頁列表中開啟新分頁的位置。",
+				"keywords": "頂端 底部 目前分頁之後 順序",
+				"afterActive": "目前分頁之後"
+			},
 			"lifecyclePreset": {
 				"title": "閒置分頁",
 				"description": "閒置分頁凍結及卸載的速度。",

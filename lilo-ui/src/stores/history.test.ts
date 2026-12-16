@@ -6,6 +6,26 @@ type LiloWindow = {
 	window: { __lilo?: { receive(msg: Record<string, unknown>): void } };
 };
 
+test("opening selected history keeps list order and the first row in front for every new tab position", async () => {
+	const posted = stubBridgeWindow();
+	const loadStore = await freshStores();
+	const store = await loadStore("/src/stores/history.svelte.ts");
+	const settings = await loadStore("/src/stores/settings.svelte.ts");
+	const rows = [1, 2, 3].map((pageId) => ({ pageId, dayStart: 1, url: `https://example.com/${pageId}` }));
+	for (const [position, order] of [["bottom", [0, 1, 2]], ["top", [2, 1, 0]], ["afterActive", [0, 2, 1]]] as const) {
+		settings.setSetting("newTabPosition", position);
+		store.openHistory();
+		const requestId = posted.filter((message) => message.action === "loadHistoryPage").at(-1)?.payload.requestId;
+		(globalThis as unknown as LiloWindow).window.__lilo?.receive({ event: "historyPage", requestId, rows, favicons: {} });
+		store.selectAllHistory();
+		store.openSelectedHistory();
+		const created = posted.filter((message) => message.action === "createTab").map((message) => message.payload);
+		assert.deepEqual(created.map((tab) => tab.url), order.map((index) => rows[index].url), position);
+		assert.deepEqual(created.filter((tab) => !tab.background).map((tab) => tab.url), [rows[0].url], position);
+		posted.length = 0;
+	}
+});
+
 test("the shown list keeps its filter while a search is typed, until the search's rows arrive", async () => {
 	const posted = stubBridgeWindow();
 	const loadStore = await freshStores();

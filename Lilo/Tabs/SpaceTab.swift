@@ -55,7 +55,7 @@ struct SpaceTab {
         durableRevision &+= 1
     }
 
-    mutating func createTab(_ tab: Tab, activate: Bool) {
+    mutating func createTab(_ tab: Tab, activate: Bool, placement: NewTabPlacement = .bottom) {
         var storedTab = StoredTab(tab)
         if storedTab.isPinned {
             storedTab.isBookmarked = false
@@ -63,12 +63,28 @@ struct SpaceTab {
         // A closed pinned or bookmarked tab is a sidebar placeholder, as one comes back from Undo.
         if storedTab.isPinned || storedTab.isBookmarked || !storedTab.isClosed {
             let section = section(for: storedTab)
-            insert(.tab(storedTab), toFolder: nil, section: section, index: rootNodes(in: section).count, in: &state.tree)
+            let target = newTabTarget(placement, in: section)
+            insert(.tab(storedTab), toFolder: target.folder, section: section, index: target.index, in: &state.tree)
         }
         if activate {
             promoteActive(storedTab.id)
         }
         finishMutation()
+    }
+
+    private func newTabTarget(_ placement: NewTabPlacement, in section: TabTreeItem.Section) -> (folder: UUID?, index: Int) {
+        let end: (UUID?, Int) = (nil, rootNodes(in: section).count)
+        guard section == .unpinned else { return end }
+        switch placement {
+        case .bottom: return end
+        case .top: return (nil, 0)
+        case let .after(id):
+            // A split is one row. Inserting inside it would add a pane.
+            let anchor = splitGroup(containing: id)?.folderId ?? id
+            guard let path = index.nodePathById[anchor], let row = path.indexes.last else { return end }
+            guard path.head == .unpinned else { return (nil, 0) }
+            return (index.parentFolderId(for: anchor), row + 1)
+        }
     }
 
     /// Pushes the current active tab onto the activation history and makes `id` the active tab.

@@ -324,6 +324,12 @@
 				"keywords": "ekle oluştur profil çalışma alanı",
 				"action": "Oluştur"
 			},
+			"newTabPosition": {
+				"title": "Yeni sekme konumu",
+				"description": "Yeni sekmelerin sabitlenmemiş sekmeler listesinde nerede açılacağını seçin.",
+				"keywords": "üst alt etkin geçerli sekmeden sonra sıra konum",
+				"afterActive": "Etkin sekmeden sonra"
+			},
 			"lifecyclePreset": {
 				"title": "Boştaki sekmeler",
 				"description": "Etkin olmayan sekmelerin ne kadar hızlı dondurulup bellekten çıkarılacağı.",

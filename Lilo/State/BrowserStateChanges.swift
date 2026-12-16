@@ -204,8 +204,12 @@ enum SidebarInsertPosition: Sendable, Equatable {
     case anchored(fallbackIndex: Int, insertBeforeId: UUID?, insertAfterId: UUID?)
 }
 
+enum NewTabPlacement: Sendable {
+    case bottom, top, after(UUID)
+}
+
 enum BrowserCommand: Sendable {
-    case createTab(spaceId: UUID, tab: Tab, activate: Bool)
+    case createTab(spaceId: UUID, tab: Tab, activate: Bool, placement: NewTabPlacement = .bottom)
     case activateTab(spaceId: UUID, tabId: UUID)
     case closeTab(spaceId: UUID, tabId: UUID)
     case setPinned(spaceId: UUID, tabId: UUID, isPinned: Bool)

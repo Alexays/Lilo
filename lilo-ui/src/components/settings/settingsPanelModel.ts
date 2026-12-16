@@ -74,6 +74,7 @@ export type SettingId =
   | "fullRefreshRate"
   | "newSpace"
   | "newProfile"
+  | "newTabPosition"
   | "lifecyclePreset"
   | "singleWindow"
   | "emptyWindowOnLaunch"
@@ -216,6 +217,7 @@ export const SETTINGS: SettingModel[] = [
   { id: "fullRefreshRate", section: "appearance", groupKey: "settings.groups.pages" },
   { id: "newSpace", section: "tabs", groupKey: "settings.groups.spaces" },
   { id: "newProfile", section: "tabs", groupKey: "settings.groups.profiles" },
+  { id: "newTabPosition", section: "tabs", groupKey: "settings.groups.tabsWindows" },
   { id: "lifecyclePreset", section: "tabs", groupKey: "settings.groups.tabsWindows" },
   { id: "singleWindow", section: "tabs", groupKey: "settings.groups.tabsWindows" },
   { id: "emptyWindowOnLaunch", section: "tabs", groupKey: "settings.groups.tabsWindows" },
