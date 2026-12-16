@@ -29,15 +29,72 @@ export const cookiesOnChanged = resolvingEvent<CookieChangeInfo>('cookies', 'onC
   return [{ ...info, cookie: withStoreId(info.cookie, await cookieStoreId()) }];
 });
 
+// Chrome's schema of each call's details: their type in its signature, their properties' types, the required ones.
+const SAME_SITE = ['lax', 'no_restriction', 'strict', 'unspecified'];
+const KEY_TYPES = { url: 'string', name: 'string', storeId: 'string', partitionKey: 'object' };
+const SCHEMAS: Record<string, { type: string; properties: Record<string, string>; required: string[] }> = {
+  get: { type: 'cookies.CookieDetails', properties: KEY_TYPES, required: ['name', 'url'] },
+  getAll: {
+    type: 'object',
+    properties: { ...KEY_TYPES, url: 'string', domain: 'string', path: 'string', secure: 'boolean', session: 'boolean' },
+    required: [],
+  },
+  set: {
+    type: 'object',
+    properties: { ...KEY_TYPES, value: 'string', domain: 'string', path: 'string', secure: 'boolean', httpOnly: 'boolean',
+      sameSite: 'string', expirationDate: 'number' },
+    required: ['url'],
+  },
+  remove: { type: 'cookies.CookieDetails', properties: KEY_TYPES, required: ['name', 'url'] },
+};
+
+// V8's names, as Chrome's errors give them: a number is an integer when it is an int32.
+const typeName = (value: unknown) => {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  return typeof value === 'number' && (value | 0) === value && !Object.is(value, -0) ? 'integer' : typeof value;
+};
+
+/** Throws the TypeError Chrome's binding throws for arguments its schema refuses, checked in Chrome's order: the
+ * details' own keys, then the required properties missing. */
+function checkDetails(method: string, details: any, callback: unknown) {
+  const { type, properties, required } = SCHEMAS[method];
+  const invocation = `Error in invocation of cookies.${method}(${type} details, optional function callback): `;
+  if (typeName(details) !== 'object' || (callback != null && typeof callback !== 'function')) {
+    throw new TypeError(`${invocation}No matching signature.`);
+  }
+  const fail = (error: string): never => {
+    throw new TypeError(`${invocation}Error at parameter 'details': ${error}`);
+  };
+  const missing = (name: string) => fail(`Missing required property '${name}'.`);
+  for (const name of Object.keys(details)) {
+    const value = details[name];
+    if (!Object.hasOwn(properties, name)) fail(`Unexpected property: '${name}'.`);
+    if (value === undefined || value === null) {
+      if (required.includes(name)) missing(name);
+      continue;
+    }
+    const expected = properties[name], found = typeName(value);
+    if (found !== expected && !(expected === 'number' && found === 'integer')) {
+      fail(`Error at property '${name}': Invalid type: expected ${expected}, found ${found}.`);
+    }
+    if (name === 'sameSite' && !SAME_SITE.includes(value)) fail(`Error at property 'sameSite': Value must be one of ${SAME_SITE.join(', ')}.`);
+  }
+  for (const name of required) if (!Object.hasOwn(details, name)) missing(name);
+}
+
 /** Once the context listens to onChanged, a change it makes waits for Lilo to know it listens, so it hears the change. */
 function cookieCall(method: string) {
-  return (details: any, callback?: (result?: unknown) => void) => callbackify(async () => {
-    await gapListenerReported('cookies.onChanged');
-    const id = await cookieStoreId();
-    if (details?.storeId !== undefined && details.storeId !== id) throw new Error(`Invalid cookie store id: "${details.storeId}".`);
-    const result = await gapCall('cookies', method, { details: details ?? {} });
-    return Array.isArray(result) ? result.map((cookie) => withStoreId(cookie, id)) : withStoreId(result, id);
-  }, callback);
+  return (details: any, callback?: (result?: unknown) => void) => {
+    checkDetails(method, details, callback);
+    return callbackify(async () => {
+      await gapListenerReported('cookies.onChanged');
+      const id = await cookieStoreId();
+      if (details?.storeId !== undefined && details.storeId !== id) throw new Error(`Invalid cookie store id: "${details.storeId}".`);
+      const result = await gapCall('cookies', method, { details: details ?? {} });
+      return Array.isArray(result) ? result.map((cookie) => withStoreId(cookie, id)) : withStoreId(result, id);
+    }, callback);
+  };
 }
 
 export const cookiesReplace = {
