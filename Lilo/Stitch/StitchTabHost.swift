@@ -14,6 +14,8 @@ final class StitchTabHost {
     /// The ids Stitch's extensions know each space's window by.
     var extensionWindowIds: [UUID: Int32] = [:]
     weak var settingsStore: SettingsStore?
+    /// The extensions of a profile whose registry is built.
+    var registry: ((UUID) -> ProfileExtensionRegistry?)?
     /// The app's data folder: a persistent profile's Stitch cache lives in its folder there.
     var appSupportDirectory = ""
     /// The persistent profiles prepared this run.
@@ -70,9 +72,14 @@ final class StitchTabHost {
     /// The profile's session, made now if it has none. Its session cookies come back as the tabs do: unless a launch
     /// opens on no tab.
     func session(of dataStore: WKEngineDataStore) throws -> StitchSessionRef {
-        try StitchSessionRef.shared(
-            identifier: dataStore.identifier, directory: directory(of: dataStore),
-            restoreSessionCookies: settingsStore?.emptyWindowOnLaunch != true, cookies: dataStore.backingStore.httpCookieStore)
+        let session = try StitchSessionRef.shared(
+            identifier: dataStore.identifier, directory: directory(of: dataStore), restoreSessionCookies: settingsStore?.emptyWindowOnLaunch != true)
+        // Its cookie changes reach the profile's extensions from its first, whoever asked for it.
+        if session.extensionRegistry == nil, dataStore.identifier.hasPrefix("persistent:"),
+           let profileId = UUID(uuidString: String(dataStore.identifier.dropFirst("persistent:".count))) {
+            session.extensionRegistry = registry?(profileId)
+        }
+        return session
     }
 
     /// The folder of a persistent profile's Stitch data, nil for a private one.

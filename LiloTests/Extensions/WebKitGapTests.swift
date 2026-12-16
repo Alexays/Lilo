@@ -716,7 +716,7 @@ final class WebKitGapTests: XCTestCase {
         let anyScheme = try await bareWorkerTitle(worker, permissions: ["cookies"], manifest: ["host_permissions": ["*://example.com/*"]])
         XCTAssertEqual(
             [httpsOnly, anyScheme], ["Invalid call to cookies.set(). Host permissions are missing or not granted. | set", "set | set"],
-            "WebKit now checks a cookie's own URL: drop the retry of cookiesPatches.set (cookies.ts)"
+            "WebKit now checks a cookie's own URL: update gap 83 of WEBKIT-GAPS.md"
         )
     }
 

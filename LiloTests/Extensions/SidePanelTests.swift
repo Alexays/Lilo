@@ -1,5 +1,6 @@
 import AppKit
 import Network
+import Stitch
 import WebKit
 import XCTest
 @testable import Lilo
@@ -618,14 +619,18 @@ final class SidePanelTests: XCTestCase {
         return try XCTUnwrap(registry.loadedExtensions.map(\.id).first { !before.contains($0) })
     }
 
-    /// Loads `path` in a tab, then waits until WebKit's store, which the panel's frames use, holds the `cookies` it set.
+    /// Loads `path` in a tab, which sets `cookies` in the profile.
     private func visit(_ path: String, on site: CookieSite, setting cookies: Set<String>) async throws {
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "\(site.base)\(path)"))?.id)
         let loaded = await pollUntil { self.window.tabManager.tab(for: tab)?.title == String(path.dropFirst()) }
         XCTAssertTrue(loaded)
-        let store = WKWebsiteDataStore(forIdentifier: registry.profileId).httpCookieStore
-        let mirrored = await pollUntil { cookies.isSubset(of: Set(await store.allCookies().map(\.name))) }
-        XCTAssertTrue(mirrored, "the tab's cookies reach WebKit's store")
+        let stored = await pollUntil { cookies.isSubset(of: Set(await self.profileCookies("127.0.0.1").map { String($0.prefix { $0 != "=" }) })) }
+        XCTAssertTrue(stored, "the tab's cookies are the profile's")
+    }
+
+    /// The profile's unpartitioned cookies of `domain`, as "name=value".
+    private func profileCookies(_ domain: String) async -> [String] {
+        await registry.stitchSession?()?.cookies(domain: domain).map { "\($0.name)=\($0.value)" } ?? []
     }
 
     func testASiteThePanelFramesGetsItsSameSiteCookiesWhenTheExtensionMayAccessIt() async throws {
@@ -641,17 +646,13 @@ final class SidePanelTests: XCTestCase {
         let allowed = try await installFramer("Allowed", hostPermissions: #"["<all_urls>"]"#, framing: site)
         let denied = try await installFramer("Denied", hostPermissions: "[]", framing: site)
         try await visit("/set", on: site, setting: ["plain", "lax"])
-        let partitioned = try XCTUnwrap(HTTPCookie(properties: [
-            .name: "lax", .value: "elsewhere", .domain: "127.0.0.1", .path: "/", HTTPCookiePropertyKey("StoragePartition"): "http://other.test"
-        ]))
-        await WKWebsiteDataStore(forIdentifier: registry.profileId).httpCookieStore.setCookie(partitioned)
         let twin = try XCTUnwrap(HTTPCookie(properties: [
             .name: "plain", .value: "stale", .domain: "127.0.0.1", .path: "/", HTTPCookiePropertyKey("StoragePartition"): "chrome-extension://\(allowed)"
         ]))
         await WKWebsiteDataStore(forIdentifier: registry.profileId).httpCookieStore.setCookie(twin)
 
         let first = await frame(in: allowed)
-        XCTAssertEqual(first, ["lax=1; plain=1", "lax=1; plain=1"], "the framed page and what it requests carry its Lax cookie, as in Chrome, not one partitioned under another site nor a stale twin in the extension's partition")
+        XCTAssertEqual(first, ["lax=1; plain=1", "lax=1; plain=1"], "the framed page and what it requests carry its Lax cookie, as in Chrome, not a stale twin in the extension's partition")
         let socket = await pollUntil { site.cookies("/socket") != nil }
         XCTAssertTrue(socket)
         XCTAssertEqual(site.cookies("/socket"), "lax=1; plain=1", "its WebSocket too")
@@ -661,7 +662,7 @@ final class SidePanelTests: XCTestCase {
         XCTAssertEqual(second, ["later=1; lax=1; plain=1", "later=1; lax=1; plain=1"], "a cookie set since reaches the next load")
 
         let withoutAccess = await frame(in: denied)
-        XCTAssertEqual(withoutAccess, ["plain=1", "plain=1"], "without host access the frame stays cross-site")
+        XCTAssertEqual(withoutAccess, ["", ""], "without host access the frame gets none of the profile's cookies")
     }
 
     func testUnderTrackingPreventionAFramedSiteGetsEachOfItsCookiesOnce() async throws {
@@ -672,17 +673,17 @@ final class SidePanelTests: XCTestCase {
         store.proxyConfigurations = [try XCTUnwrap(site.proxyConfiguration)]
         defer { store.proxyConfigurations = [] }
         let extensionId = try await installFramer("Tracked", hostPermissions: #"["<all_urls>"]"#, framing: site)
-        // What a visit to /set leaves, then what Cloudflare leaves after challenging the frame as a third party: its
-        // cookie again, partitioned under the extension. Only WebKit reaches framed.test, through its proxy.
-        let cookies: [(String, String, String, String?, String)] = [
-            ("plain", "1", "framed.test", nil, "none"), ("lax", "1", "framed.test", nil, "lax"),
-            ("plain", "stale", "framed.test", extensionId, "none"), ("clearance", "real", ".framed.test", nil, "none"),
-            ("clearance", "stale", ".framed.test", extensionId, "none")
-        ]
-        for (name, value, domain, partition, sameSite) in cookies {
-            var properties: [HTTPCookiePropertyKey: Any] = [.name: name, .value: value, .domain: domain, .path: "/", .sameSitePolicy: sameSite]
-            if let partition { properties[HTTPCookiePropertyKey("StoragePartition")] = "chrome-extension://\(partition)" }
-            await store.httpCookieStore.setCookie(try XCTUnwrap(HTTPCookie(properties: properties)))
+        // What a visit to /set leaves in the profile, then what Cloudflare leaves in WebKit's store after challenging the
+        // frame as a third party: its cookie again, partitioned under the extension. Only WebKit reaches framed.test, through its proxy.
+        var plain = ProfileCookie(name: "plain", value: "1", domain: "framed.test", path: "/"), lax = plain, clearance = plain
+        (plain.flags, lax.name, lax.flags, lax.sameSite) = (UInt32(STITCH_COOKIE_HOST_ONLY), "lax", UInt32(STITCH_COOKIE_HOST_ONLY), UInt32(STITCH_SAME_SITE_LAX))
+        (clearance.name, clearance.value, clearance.domain) = ("clearance", "real", ".framed.test")
+        let taken = await registry.stitchSession?()?.importCookies([plain, lax, clearance])
+        XCTAssertEqual(taken, 3)
+        for (name, domain) in [("plain", "framed.test"), ("clearance", ".framed.test")] {
+            await store.httpCookieStore.setCookie(try XCTUnwrap(HTTPCookie(properties: [
+                .name: name, .value: "stale", .domain: domain, .path: "/", HTTPCookiePropertyKey("StoragePartition"): "chrome-extension://\(extensionId)"
+            ])))
         }
 
         window.sidePanel.open(extensionId, tabSpecific: false, in: nil)
@@ -700,7 +701,7 @@ final class SidePanelTests: XCTestCase {
             switch request.split(separator: " ").dropFirst().first ?? "" {
             case "/rotate":
                 return ("200 OK", ["Content-Type: text/plain", "Set-Cookie: session=2; SameSite=Lax; Path=/", "Set-Cookie: fresh=1; SameSite=Lax; Expires=Wed, 21 Oct 2099 07:28:00 GMT; Path=/",
-                                   "Set-Cookie: chip=1; SameSite=None; Path=/; Partitioned"], Data("ok".utf8))
+                                   "Set-Cookie: chip=1; SameSite=None; Path=/; Partitioned", "Set-Cookie: planted=1; Domain=example.com; Path=/"], Data("ok".utf8))
             default:
                 return ("200 OK", ["Content-Type: text/html"], Data(#"<script>fetch('/rotate').finally(() => parent.postMessage('framed', '*'))</script>"#.utf8))
             }
@@ -715,19 +716,62 @@ final class SidePanelTests: XCTestCase {
         let before = Set(registry.loadedExtensions.map(\.id))
         try await registry.load(from: dir)
         let id = try XCTUnwrap(registry.loadedExtensions.map(\.id).first { !before.contains($0) })
-        let store = WKWebsiteDataStore(forIdentifier: registry.profileId).httpCookieStore
-        await store.setCookie(try XCTUnwrap(HTTPCookie(properties: [.name: "session", .value: "1", .domain: "127.0.0.1", .path: "/", .sameSitePolicy: HTTPCookieStringPolicy.sameSiteLax])))
+        var session = ProfileCookie(name: "session", value: "1", domain: "127.0.0.1", path: "/")
+        (session.flags, session.sameSite) = (UInt32(STITCH_COOKIE_HOST_ONLY), UInt32(STITCH_SAME_SITE_LAX))
+        let taken = await registry.stitchSession?()?.importCookies([session])
+        XCTAssertEqual(taken, 1)
 
         window.sidePanel.open(id, tabSpecific: false, in: nil)
         let framed = await pollUntil { self.window.sidePanel.webView?.title == "framed" }
         XCTAssertTrue(framed)
         var cookies: [String] = []
         let kept = await pollUntil {
-            cookies = await store.allCookies().filter { $0.domain == "127.0.0.1" && $0.properties?[HTTPCookiePropertyKey("StoragePartition")] == nil }.map { "\($0.name)=\($0.value)" }.sorted()
+            cookies = await self.profileCookies("127.0.0.1").sorted()
             return cookies.contains("fresh=1")
         }
         XCTAssertTrue(kept)
         XCTAssertEqual(cookies, ["fresh=1", "session=2"], "the renewed and the new Lax cookie, as in Chrome; not the partitioned one")
+        let planted = await profileCookies("example.com")
+        XCTAssertEqual(planted, [], "a response sets no cookie of a domain its host is not under")
+    }
+
+    func testAFramedSitesCookiesReachOnlyAnExtensionMayAccessTheirHost() async throws {
+        let site = try await CookieSite(proxied: true)
+        let store = WKWebsiteDataStore(forIdentifier: registry.profileId)
+        store.proxyConfigurations = [try XCTUnwrap(site.proxyConfiguration)]
+        defer { store.proxyConfigurations = [] }
+        let extensionId = try await installFramer("OneHost", hostPermissions: #"["http://framed.test/*"]"#, framing: site)
+        var own = ProfileCookie(name: "own", value: "1", domain: "framed.test", path: "/"), other = own
+        (other.name, other.domain) = ("other", "mail.framed.test")
+        let taken = await registry.stitchSession?()?.importCookies([own, other])
+        XCTAssertEqual(taken, 2)
+
+        window.sidePanel.open(extensionId, tabSpecific: false, in: nil)
+        let framed = await pollUntil { self.window.sidePanel.webView?.title == "framed" }
+        XCTAssertTrue(framed)
+        let copies = await store.httpCookieStore.allCookies().filter { $0.properties?[HTTPCookiePropertyKey("StoragePartition")] as? String == "chrome-extension://\(extensionId)" }
+        XCTAssertEqual(copies.map(\.name), ["own"], "a host of the framed site the extension may not access lends it none of its cookies")
+    }
+
+    func testCookiesAnEarlierLiloKeptInWebKitMoveToTheProfile() async throws {
+        let store = WKWebsiteDataStore(forIdentifier: registry.profileId).httpCookieStore
+        for (name, value) in [("login", "old"), ("other", "1")] {
+            await store.setCookie(try XCTUnwrap(HTTPCookie(properties: [
+                .name: name, .value: value, .domain: "kept.example.com", .path: "/", .expires: Date(timeIntervalSinceNow: 86_400),
+                HTTPCookiePropertyKey("Created"): Date(timeIntervalSinceNow: -3_600).timeIntervalSinceReferenceDate
+            ])))
+        }
+        var renewed = ProfileCookie(name: "login", value: "new", domain: "kept.example.com", path: "/")
+        renewed.flags = UInt32(STITCH_COOKIE_HOST_ONLY)
+        let taken = await registry.stitchSession?()?.importCookies([renewed])
+        XCTAssertEqual(taken, 1)
+        UserDefaults.lilo.removeObject(forKey: ExtensionFrameCookies.identifier(for: registry.profileId) + "-mirror-removed")
+
+        registry.frameCookies.removeLeftovers()
+        let gone = await pollUntil { await !store.allCookies().contains { $0.domain == "kept.example.com" } }
+        XCTAssertTrue(gone, "WebKit's store keeps no copy nothing would update")
+        let cookies = await profileCookies("kept.example.com").sorted()
+        XCTAssertEqual(cookies, ["login=new", "other=1"], "the profile takes the logins, and keeps one renewed since")
     }
 
     func testAnOffscreenDocumentsFrameGetsItsSiteCookies() async throws {

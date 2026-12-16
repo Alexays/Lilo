@@ -519,10 +519,6 @@ final class ExtensionPageTabTests: XCTestCase {
             return fromSite?.hasPrefix("Cookie: ") == true || fromSite == "no cookie"
         }
         XCTAssertTrue(fetched, "the site fetches: \(fromSite ?? "nil")")
-        // The site's tab runs on Stitch, whose cookies reach WebKit's store, which the extension's pages and worker use.
-        let store = WKWebsiteDataStore(forIdentifier: registry.profileId).httpCookieStore
-        let mirrored = await pollUntil { Set(["plain", "lax", "strict"]).isSubset(of: Set(await store.allCookies().map(\.name))) }
-        XCTAssertTrue(mirrored, "the site's cookies reach WebKit's store")
         let pageTab = try XCTUnwrap(window.createTabStateFirst(url: context.baseURL.appendingPathComponent("page.html")))
         _ = await pollUntil { window.tabManager.engineTab(for: pageTab.id)?.currentTitle == "page" }
         let page = try XCTUnwrap(window.tabManager.engineTab(for: pageTab.id)?.view as? WKWebView)

@@ -5,7 +5,7 @@ import { webNavigationAugmentation, webNavigationPatches, webNavigationStandIns 
 import { actionPatches, alarmsPatches, chromeEvent, contextMenusPatches, i18nPatches, nativeMessagingAsChrome, permissionsPatches, removePageListeners, runtimePatches, scriptingPatches, trackPageListeners } from './chrome-leniency.ts';
 import { storageAreaPatches } from './storage-area.ts';
 import { answerAsChrome, closedTabMessage, lastErrorWithoutAnswer, listensProbe, noReceiver } from './message-answers.ts';
-import { cookiesOnChanged, cookiesPatches, getPartitionKey } from '../augmentation/cookies.ts';
+import { cookiesOnChanged, cookiesReplace, getPartitionKey } from '../augmentation/cookies.ts';
 import {
   runtimeAdditions, runtimeLifecycle, onConnect, onConnectNative, crossExtensionMessaging, crossExtensionPatches, externalEvents, relayForContentScripts, reloadUnpacked, tabsConnect,
 } from '../augmentation/runtime.ts';
@@ -359,7 +359,7 @@ export function installChromeCompat(action: Record<string, unknown>, page = fals
         };
       },
     },
-    cookies: { add: { getPartitionKey }, patch: cookiesPatches, standIns: { onChanged: cookiesOnChanged } },
+    cookies: { add: { getPartitionKey }, replace: cookiesReplace, standIns: { onChanged: cookiesOnChanged } },
     storage: { members: { local: { patch: storageAreaPatches }, session: { patch: storageAreaPatches }, sync: { patch: storageAreaPatches } } },
   };
   // What `chrome` hands out for each namespace object it has seen: the object itself or its view. It

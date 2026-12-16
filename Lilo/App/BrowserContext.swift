@@ -155,6 +155,9 @@ final class BrowserContext {
                 throw error
             }
             context.extensions.settingsStore = weakSelf?.settingsStore
+            context.extensions.stitchSession = { weakSelf?.downloadManager.stitchSession?(profileId, false) }
+            context.extensions.frameCookies.removeLeftovers()
+            StitchSessionRef.live.first { $0.identifier == "persistent:\(profileId.uuidString)" }?.extensionRegistry = context.extensions
             engineFactory.prepareExtensionRegistry(context.extensions)
             return context
         }
@@ -172,6 +175,7 @@ final class BrowserContext {
         engineFactory.profileContexts = profileContexts
         engineFactory.downloadManager = downloadManager
         engineFactory.stitchTabs = stitchTabs
+        stitchTabs.registry = { weakSelf?.profileContexts.existingContext(for: $0)?.extensions }
         downloadManager.stitchSession = { profileId, isPrivate in
             guard let self = weakSelf else { return nil }
             if isPrivate { return StitchSessionRef.live.first { $0.identifier == "ephemeral:\(profileId?.uuidString ?? "")" } }

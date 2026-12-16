@@ -536,7 +536,7 @@ Still open, with no workaround in Lilo: gaps 1, 14, 35, 36, 71, 74, 80, 84, 108,
 ### 19. `cookies.onChanged` fires without its details
 
 - **Gap:** WebKit fires it without `changeInfo` (`cookie`, `removed`, `cause`). Filed: webkit.org/b/267514.
-- **Lilo:** diffs the cookie store and fires Chrome's `changeInfo` on an event that takes the listeners of WebKit's, through `chrome` and `browser` ([cookies.ts], [CookieChangeTracker.swift]). User-visible side: COMPATIBILITY.md, "cookies.onChanged".
+- **Lilo:** reads and writes the profile's cookies in its Stitch session, whose every change fires Chrome's `changeInfo` on an event that takes the listeners of WebKit's, through `chrome` and `browser` ([cookies.ts], [CookiesBridgeHandler.swift]). User-visible side: COMPATIBILITY.md, "cookies".
 - **Check:** Manual.
 
 ### 81. An extension's requests leave out `SameSite` cookies
@@ -549,7 +549,7 @@ Still open, with no workaround in Lilo: gaps 1, 14, 35, 36, 71, 74, 80, 84, 108,
 ### 83. `cookies.set` checks a cookie not `secure` over http
 
 - **Gap:** WebKit checks the host access of a cookie set without `secure: true` for its http URL, whatever the scheme of `url`: an extension whose host permissions name https only fails with `Host permissions are missing or not granted.` Chrome checks `url` itself and sets the cookie.
-- **Lilo:** a `set` for an https URL with no `secure` that fails so is retried with `secure: true` ([cookies.ts] `setOverHTTPS`). User-visible side: COMPATIBILITY.md, "cookies".
+- **Lilo:** `cookies.set` is Lilo's, on the profile's Stitch session, which checks `url` itself ([cookies.ts], [CookiesBridgeHandler.swift]).
 - **Impact:** Microsoft Solitaire Collection's worker could not set its bing.com cookies.
 - **Check:** `testCookiesSetChecksAccessOverHTTPForACookieNotSecure`. Repro: with `host_permissions: ["https://example.com/*"]`, `chrome.cookies.set({ url: 'https://example.com/', name: 'a', value: '1' })`. Expected: the cookie. Actual: the error; with `secure: true`, the cookie.
 
@@ -728,7 +728,7 @@ Still open, with no workaround in Lilo: gaps 1, 14, 35, 36, 71, 74, 80, 84, 108,
 [ExtensionUIBridgeHandler.swift]: ../Lilo/Extensions/GapAPI/ExtensionUIBridgeHandler.swift
 [WKFeatureFlags.swift]: ../Lilo/Engine/WKFeatureFlags.swift
 [TabExtensionAdapter.swift]: ../Lilo/Extensions/Core/TabExtensionAdapter.swift
-[CookieChangeTracker.swift]: ../Lilo/Extensions/Core/CookieChangeTracker.swift
+[CookiesBridgeHandler.swift]: ../Lilo/Extensions/GapAPI/CookiesBridgeHandler.swift
 [ExtensionLifecycle.swift]: ../Lilo/Extensions/Core/ExtensionLifecycle.swift
 [ExtensionNativeMessaging.swift]: ../Lilo/Extensions/Core/ExtensionNativeMessaging.swift
 [ProfileExtensionRegistry.swift]: ../Lilo/Extensions/Core/ProfileExtensionRegistry.swift

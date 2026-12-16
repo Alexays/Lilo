@@ -95,8 +95,7 @@ final class BrowsingDataBridgeHandler: GapHandler {
             }
         }
         // Stitch clears one site or every site, a pass over the profile each: excluded origins and extension pages' storage
-        // go with a clear of every site, as do more than 64 sites, which bounds what one call costs. After WebKit's, so
-        // the cookie mirror finds no cleared WebKit cookie left to copy back.
+        // go with a clear of every site, as do more than 64 sites, which bounds what one call costs.
         if unprotectedWeb, stitchKinds != 0 {
             let sites = Set(hosts)
             await stitchClear(profile.profileId, stitchKinds, origins == nil || sites.isEmpty || sites.count > 64 ? [""] : sites, since)

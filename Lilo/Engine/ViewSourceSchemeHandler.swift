@@ -41,13 +41,16 @@ final class ViewSourceSchemeHandler: NSObject, WKURLSchemeHandler {
             respond(to: task, url: url, html: Self.page(title: url.absoluteString, body: Self.decode(handedOver.data, encodingName: nil)))
             return
         }
-        let cookieStore = webView.configuration.websiteDataStore.httpCookieStore
+        // The cookies are the profile's, which its running Stitch session holds; a private space's are not reached.
+        let store = webView.configuration.websiteDataStore
+        let profile = store.isPersistent ? "persistent:\(store.identifier?.uuidString ?? "default")" : nil
+        let session = StitchSessionRef.live.first { $0.identifier == profile }
         // The user agent the page itself was sent: `customUserAgent` is empty unless a site overrides it.
         let userAgent = webView.responds(to: NSSelectorFromString("_userAgent")) ? webView.value(forKey: "_userAgent") as? String : webView.customUserAgent
         running[key] = Task { [weak self] in
             let html: String
             do {
-                html = try await Self.page(title: url.absoluteString, body: Self.fetchSource(target, cookieStore: cookieStore, userAgent: userAgent))
+                html = try await Self.page(title: url.absoluteString, body: Self.fetchSource(target, session: session, userAgent: userAgent))
             } catch {
                 html = Self.page(title: url.absoluteString, body: error.localizedDescription)
             }
@@ -67,17 +70,14 @@ final class ViewSourceSchemeHandler: NSObject, WKURLSchemeHandler {
         task.didFinish()
     }
 
-    private static func fetchSource(_ url: URL, cookieStore: WKHTTPCookieStore, userAgent: String?) async throws -> String {
+    private static func fetchSource(_ url: URL, session: StitchSessionRef?, userAgent: String?) async throws -> String {
         let config = URLSessionConfiguration.ephemeral
-        let jar = HTTPCookieStorage()
-        // The jar filters by domain, path and secure flag the way the page's own request did.
-        for cookie in await cookieStore.allCookies() { jar.setCookie(cookie) }
-        config.httpCookieStorage = jar
-        let session = URLSession(configuration: config)
-        defer { session.finishTasksAndInvalidate() }
+        config.httpCookieStorage = nil
+        let urlSession = URLSession(configuration: config)
+        defer { urlSession.finishTasksAndInvalidate() }
         var request = URLRequest(url: url)
         if let userAgent, !userAgent.isEmpty { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await urlSession.data(for: await ProfileCookies.sent(request, by: session), delegate: ProfileCookies(session: session))
         return decode(data, encodingName: (response as? HTTPURLResponse)?.textEncodingName)
     }
 
@@ -123,5 +123,25 @@ final class ViewSourceSchemeHandler: NSObject, WKURLSchemeHandler {
             }
         }
         return out
+    }
+}
+
+/// Gives each hop of a view-source fetch the cookies a visit of its URL sends, from the profile's Stitch session.
+private final class ProfileCookies: NSObject, URLSessionTaskDelegate, Sendable {
+    private let session: StitchSessionRef?
+
+    init(session: StitchSessionRef?) { self.session = session }
+
+    @MainActor static func sent(_ request: URLRequest, by session: StitchSessionRef?) async -> URLRequest {
+        var request = request
+        guard let url = request.url else { return request }
+        let cookies = await session?.cookies(url: url.absoluteString, partition: CookiesBridgeHandler.site(of: url) ?? "") ?? []
+        request.setValue(cookies.isEmpty ? nil : cookies.map { $0.name.isEmpty ? $0.value : "\($0.name)=\($0.value)" }.joined(separator: "; "),
+                         forHTTPHeaderField: "Cookie")
+        return request
+    }
+
+    func urlSession(_ urlSession: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
+        await Self.sent(request, by: session)
     }
 }

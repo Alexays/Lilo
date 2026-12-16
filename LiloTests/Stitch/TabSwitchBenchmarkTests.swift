@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import IOSurface
+import Stitch
 import XCTest
 @testable import Lilo
 
@@ -284,6 +285,15 @@ final class TabSwitchBenchmarkTests: XCTestCase {
     /// From the user's action to the page on screen, for a new tab in a profile with no Stitch page (its session made
     /// then), a new tab beside a live one, and a navigation in a live tab, interleaved; the profile holds
     /// `LILO_BENCH_COOKIES` cookies and the filter lists in `LILO_BENCH_LISTS` (a folder of easylist.txt, easyprivacy.txt).
+    /// `count` lasting Secure cookies spread over 300 sites.
+    private static func benchCookies(_ count: Int) -> [ProfileCookie] {
+        (0..<count).map { index in
+            var cookie = ProfileCookie(name: "c\(index)", value: String(repeating: "v", count: 40), domain: ".site\(index % 300).example.com", path: "/")
+            (cookie.expiry, cookie.flags) = (Date().timeIntervalSince1970 + 86_400, UInt32(STITCH_COOKIE_SECURE))
+            return cookie
+        }
+    }
+
     func testNavigationLatency() async throws {
         executionTimeAllowance = 600
         let env = ProcessInfo.processInfo.environment
@@ -291,15 +301,8 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         let (controller, _) = try await makeWindow()
         defer { controller.window?.orderOut(nil) }
         let tabs = controller.tabManager.stitchTabs
-        let store = try XCTUnwrap(controller.tabManager.dataStore).backingStore.httpCookieStore
         let cookieCount = Int(env["LILO_BENCH_COOKIES"] ?? "") ?? 2000
-        for index in 0..<cookieCount {
-            let cookie = try XCTUnwrap(HTTPCookie(properties: [
-                .name: "c\(index)", .value: String(repeating: "v", count: 40), .domain: ".site\(index % 300).example.com", .path: "/",
-                .expires: Date(timeIntervalSinceNow: 86_400), .secure: "TRUE",
-            ]))
-            await store.setCookie(cookie)
-        }
+        _ = try await tabs.session(of: XCTUnwrap(controller.tabManager.dataStore)).importCookies(Self.benchCookies(cookieCount))
         var cached: [URL] = []
         if let folder = env["LILO_BENCH_LISTS"], let cache = FilterListService.session.configuration.urlCache {
             for (name, url) in [("easylist.txt", "https://easylist.to/easylist/easylist.txt"),
@@ -518,7 +521,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
 
     /// A launch restoring its active Stitch tab, the profile's first Stitch page, in ms from the window's creation: the
     /// chrome's first paint, the tab's view, its navigation start, first byte, load and frame on screen. Each round is a
-    /// relaunch of the profile: its extensions restored anew, its WebKit cookies changed since the last import, its
+    /// relaunch of the profile: its extensions restored anew, its
     /// `LILO_BENCH_COOKIES` cookies, `LILO_BENCH_EXTENSIONS` extensions and ~8.7 MB of filter lists.
     func testLaunchRestoringTheActiveStitchTab() async throws {
         executionTimeAllowance = 600
@@ -529,13 +532,7 @@ final class TabSwitchBenchmarkTests: XCTestCase {
         let tabs = setup.tabManager.stitchTabs
         let profileId = try XCTUnwrap(setup.profileContext?.profileId)
         let space = try XCTUnwrap(context.spaceManager?.space(with: spaceId))
-        let store = try XCTUnwrap(setup.tabManager.dataStore).backingStore.httpCookieStore
-        for index in 0..<(Int(env["LILO_BENCH_COOKIES"] ?? "") ?? 2000) {
-            await store.setCookie(try XCTUnwrap(HTTPCookie(properties: [
-                .name: "c\(index)", .value: String(repeating: "v", count: 40), .domain: ".site\(index % 300).example.com", .path: "/",
-                .expires: Date(timeIntervalSinceNow: 86_400), .secure: "TRUE",
-            ])))
-        }
+        _ = try await tabs.session(of: XCTUnwrap(setup.tabManager.dataStore)).importCookies(Self.benchCookies(Int(env["LILO_BENCH_COOKIES"] ?? "") ?? 2000))
         let cache = try XCTUnwrap(FilterListService.session.configuration.urlCache)
         let sources = FilterListService.sources(for: try XCTUnwrap(context.settingsStore).filterListSelection)
         let perList = 8_700_000 / max(sources.count, 1)
@@ -581,8 +578,6 @@ final class TabSwitchBenchmarkTests: XCTestCase {
             // A session running extensions outlives its pages: the launch then finds it live.
             let ended = await pollUntil(timeout: 60) { StitchSessionRef.live.isEmpty }
             context.profileContexts.removeContext(for: profileId)
-            // WebKit tabs changed cookies since the last import, as most launches find.
-            await store.setCookie(try XCTUnwrap(HTTPCookie(properties: [.name: "w", .value: UUID().uuidString, .domain: "webkit.example.com", .path: "/"])))
             try await Task.sleep(for: .milliseconds(500))
 
             let start = Self.uptime()

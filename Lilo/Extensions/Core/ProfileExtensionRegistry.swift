@@ -401,10 +401,10 @@ final class ProfileExtensionRegistry {
         }
     )
 
-    /// The profile's cookies, which `cookies.onChanged` reports on.
+    /// The profile's WebKit cookies, where its extension pages' frames find the copies they need.
     private let cookieStore: WKHTTPCookieStore
-    /// Watches `cookieStore` only while an extension may hear `cookies.onChanged`.
-    private var cookieTracker: CookieChangeTracker?
+    /// The profile's Stitch session, which holds its cookies: started when it has none.
+    var stitchSession: (() -> StitchSessionRef?)?
 
     /// The profile's extension service workers.
     private(set) lazy var backgrounds: BackgroundSupervisor = BackgroundSupervisor(
@@ -435,7 +435,7 @@ final class ProfileExtensionRegistry {
     )
 
     private(set) lazy var frameCookies = ExtensionFrameCookies(
-        profileId: profileId, cookieStore: cookieStore, userContentController: pageScripts,
+        profileId: profileId, cookieStore: cookieStore, session: { [weak self] in self?.stitchSession?() }, userContentController: pageScripts,
         hasAccess: { [weak self] extensionId, url in self?.context(for: extensionId)?.hasAccess(to: url) ?? false }
     )
 
@@ -751,13 +751,11 @@ final class ProfileExtensionRegistry {
     }
 
     /// Gap events a page or the worker of a loaded extension listens to: `GapEvents` keeps a page's itself,
-    /// the worker's are kept across launches. A cookies.onChanged listener hears of it once the cookies
-    /// are read, so a change its context makes next is reported.
+    /// the worker's are kept across launches.
     func addGapListeners(_ events: [String], extensionId: String, fromWorker: Bool) async {
         guard let context = context(for: extensionId) else { return }
         if fromWorker { lifecycle.listen(events, extensionId: extensionId, version: context.webExtension.version) }
         gapListenersChanged()
-        if events.contains("cookies.onChanged") { await cookieTracker?.catchUp() }
     }
 
     /// Gap events a page or the worker no longer listens to: its last listener for each went.
@@ -768,38 +766,25 @@ final class ProfileExtensionRegistry {
     }
 
     private func gapListenersChanged() {
-        syncCookieTracking()
         NotificationCenter.default.post(name: .extensionGapListenersChanged, object: self)
     }
 
-    /// Returns once the cookie changes made so far are reported to the extensions that listen.
-    func cookieChangesReported() async {
-        await cookieTracker?.catchUp()
-    }
-
-    private var cookieChangeListenerIds: [String] {
-        gapEvents.listeners(among: extensionIds(withPermission: "cookies"), namespace: "cookies", event: "onChanged")
-    }
-
-    /// Called whenever extensions load, unload or report their listeners.
-    private func syncCookieTracking() {
-        let wanted = !cookieChangeListenerIds.isEmpty
-        if wanted, cookieTracker == nil {
-            cookieTracker = CookieChangeTracker(store: cookieStore) { [weak self] in self?.emitCookieChanges($0) }
-        } else if !wanted, let cookieTracker {
-            cookieTracker.stop()
-            self.cookieTracker = nil
+    /// A change of the profile's cookies (a STITCH_COOKIE_CHANGE_*) reaches the frames that show its site and the listening
+    /// extensions with host access to its domain, as in Chrome.
+    func cookieChanged(_ cookie: ProfileCookie, change: UInt32) {
+        frameCookies.cookieChanged(cookie)
+        let ids = gapEvents.listeners(among: extensionIds(withPermission: "cookies"), namespace: "cookies", event: "onChanged")
+            .filter { id in CookiesBridgeHandler.url(of: cookie).map { context(for: id)?.hasAccess(to: $0) == true } == true }
+        guard !ids.isEmpty else { return }
+        let cause = switch change {
+        case UInt32(STITCH_COOKIE_CHANGE_EXPIRED): "expired"
+        case UInt32(STITCH_COOKIE_CHANGE_EVICTED): "evicted"
+        case UInt32(STITCH_COOKIE_CHANGE_OVERWRITE): "overwrite"
+        case UInt32(STITCH_COOKIE_CHANGE_EXPIRED_OVERWRITE): "expired_overwrite"
+        default: "explicit"
         }
-    }
-
-    /// Each change reaches the listening extensions with host access to the cookie's domain, as in Chrome.
-    private func emitCookieChanges(_ changes: [CookieChangeTracker.Change]) {
-        let contexts = cookieChangeListenerIds.compactMap { id in context(for: id).map { (id, $0) } }
-        for change in changes {
-            guard let url = change.originURL else { continue }
-            let ids = contexts.filter { $0.1.hasAccess(to: url) }.map(\.0)
-            if !ids.isEmpty { gapEvents.emit("cookies", "onChanged", args: [change.changeInfo], to: ids) }
-        }
+        let info: [String: Any] = ["cookie": CookiesBridgeHandler.details(of: cookie), "removed": change != UInt32(STITCH_COOKIE_CHANGE_SET), "cause": cause]
+        gapEvents.emit("cookies", "onChanged", args: [info], to: ids)
     }
 
     // MARK: - Load / Unload
@@ -908,7 +893,6 @@ final class ProfileExtensionRegistry {
             extensionId, load, version: webExtension.version, storedVersion: stored?.version,
             hasBackground: webExtension.hasBackgroundContent, preparationDegraded: isPreparationDegraded
         )
-        syncCookieTracking()
         updateRuntime(extensionId: extensionId) { $0.contextObserver = makeContextObserver(for: context, extensionId: extensionId) }
         disabledStoredExtensions.removeAll { $0.id == extensionId }
         failedRestores.removeAll { $0.stored.id == extensionId }
@@ -1008,7 +992,6 @@ final class ProfileExtensionRegistry {
         }
         _ = setDownloadUiEnabled(true, by: extensionId)
         access.unloaded(extensionId)
-        syncCookieTracking()
         delegate.closeActionPopups(of: runtime.context)
         _ = try? controller.unload(runtime.context)
         runtime.contextObserver.map { NotificationCenter.default.removeObserver($0) }
@@ -1092,7 +1075,6 @@ final class ProfileExtensionRegistry {
         let ids = loadedRuntimes.map(\.id)
         loadedRuntimes = []
         ids.forEach { lifecycle.unloaded($0, disabled: false, purge: false) }
-        syncCookieTracking()
         for id in ids {
             userScripts.unloaded(id)
             postDidUnload(extensionId: id, uninstalled: false)

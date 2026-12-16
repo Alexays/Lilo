@@ -362,39 +362,70 @@ final class GapRouterStoreProviderTests: XCTestCase {
         XCTAssertTrue(confirmed)
     }
 
-    func testCookieChangesReachHostPermittedExtensionsWithChromeChangeInfo() async throws {
+    /// chrome.cookies reads and writes the profile's Stitch cookies with Chrome's filters, host checks and errors, and
+    /// onChanged tells each change with its own cause to the listeners with host access.
+    func testTheCookiesAPIReadsAndWritesTheProfilesCookiesAsChrome() async throws {
         let registry = profileA.extensions
+        // A profile on disk, as only one tells its cookie changes.
+        let session = try StitchSessionRef.shared(identifier: "test-\(UUID().uuidString)", directory: tempDir.appendingPathComponent("Stitch"))
+        defer { StitchSessionRef.end(session.identifier) }
+        (registry.stitchSession, session.extensionRegistry) = ({ session }, registry)
         let extensionId = try await loadExtension(into: profileA, permissions: ["cookies"], hostPermissions: ["*://*.a.test/*"])
-        let store = WKWebsiteDataStore(forIdentifier: profileA.profileId).httpCookieStore
-        func cookie(_ domain: String, _ value: String) throws -> HTTPCookie {
-            try XCTUnwrap(HTTPCookie(properties: [.name: "session", .value: value, .domain: domain, .path: "/", .secure: "TRUE"]))
+        await registry.addGapListeners(["cookies.onChanged"], extensionId: extensionId, fromWorker: true)
+        func call(_ method: String, _ details: [String: Any]) async -> (result: Any?, error: String?) {
+            await factory.gapRouter.route(namespace: "cookies", method: method, params: ["details": details], extensionId: extensionId, fromWorker: true, registry: registry)
         }
-        func changes() -> [[String: Any]] {
-            registry.gapEvents.undelivered(to: extensionId)
-                .filter { $0.namespace == "cookies" && $0.event == "onChanged" }
-                .compactMap { $0.args.first as? [String: Any] }
+        func changes() -> [String] {
+            registry.gapEvents.undelivered(to: extensionId).filter { $0.namespace == "cookies" && $0.event == "onChanged" }.compactMap {
+                guard let info = $0.args.first as? [String: Any], let cookie = info["cookie"] as? [String: Any] else { return nil }
+                return "\(info["removed"] as? Bool == true ? "-" : "+")\(cookie["name"] ?? "")=\(cookie["value"] ?? "") \(info["cause"] ?? "")"
+            }
         }
-        // The tracker's first read only takes the baseline.
-        await registry.cookieChangesReported()
+        var other = ProfileCookie(name: "other", value: "1", domain: ".b.test", path: "/")
+        other.expiry = Date().timeIntervalSince1970 + 3600
+        let taken = await session.importCookies([other])
+        XCTAssertEqual(taken, 1)
 
-        await store.setCookie(try cookie(".a.test", "1"))
-        await store.setCookie(try cookie("b.test", "1"))
-        let added = await pollUntil { changes().count == 1 }
-        await store.setCookie(try cookie(".a.test", "2"))
-        let overwritten = await pollUntil { changes().count == 3 }
-        await store.deleteCookie(try cookie(".a.test", "2"))
-        let removed = await pollUntil { changes().count == 4 }
+        let expiry = (Date().timeIntervalSince1970 + 86_400).rounded()
+        let set = await call("set", ["url": "https://www.a.test/x/y", "name": "a", "value": "1", "domain": "a.test", "expirationDate": expiry])
+        let cookie = try XCTUnwrap(set.result as? [String: Any], "set: \(set.error ?? "")")
+        XCTAssertEqual(cookie["domain"] as? String, ".a.test")
+        XCTAssertEqual(cookie["path"] as? String, "/x", "the URL's directory is the default path")
+        XCTAssertEqual(cookie["hostOnly"] as? Bool, false)
+        XCTAssertEqual(cookie["secure"] as? Bool, false, "an https URL sets an insecure cookie, as in Chrome")
+        XCTAssertEqual(cookie["expirationDate"] as? Double, expiry)
+        XCTAssertEqual(cookie["sameSite"] as? String, "unspecified")
+        _ = await call("set", ["url": "https://www.a.test/", "name": "host", "value": "1", "secure": true, "sameSite": "lax"])
+        _ = await call("set", ["url": "https://www.a.test/x/", "name": "a", "value": "2", "domain": "a.test", "path": "/x"])
 
-        XCTAssertTrue(added && overwritten && removed, "got \(changes())")
-        XCTAssertEqual(changes().map { $0["cause"] as? String }, ["explicit", "overwrite", "explicit", "explicit"])
-        XCTAssertEqual(changes().map { $0["removed"] as? Bool }, [false, true, false, true])
-        let first = try XCTUnwrap(changes().first?["cookie"] as? [String: Any])
-        XCTAssertEqual(first["domain"] as? String, ".a.test")
-        XCTAssertEqual(first["hostOnly"] as? Bool, false)
-        XCTAssertEqual(first["value"] as? String, "1")
-        XCTAssertEqual(first["secure"] as? Bool, true)
-        XCTAssertEqual(first["session"] as? Bool, true)
-        XCTAssertNil(first["expirationDate"])
-        XCTAssertEqual((changes()[1]["cookie"] as? [String: Any])?["value"] as? String, "1", "an overwrite reports the replaced cookie")
+        let refused = await call("set", ["url": "https://b.test/", "name": "b", "value": "1"])
+        XCTAssertEqual(refused.error, #"No host permissions for cookies at url: "https://b.test/"."#)
+        let disguised = await call("get", ["url": #"https://b.test\@www.a.test/"#, "name": "other"])
+        XCTAssertEqual(disguised.error, #"Invalid url: "https://b.test\@www.a.test/"."#, "a URL a browser reads with another host than Foundation is refused")
+        let insecure = await call("set", ["url": "http://www.a.test/", "name": "s", "value": "1", "secure": true])
+        XCTAssertEqual(insecure.error, #"Failed to parse or set cookie named "s"."#, "no Secure cookie from an insecure URL")
+        let all = await call("getAll", [:])
+        XCTAssertEqual((all.result as? [[String: Any]])?.map { "\($0["name"] ?? "")=\($0["value"] ?? "")" }, ["a=2", "host=1"],
+                       "the cookies of the sites the extension may access, the longest path first")
+        let secure = await call("getAll", ["secure": true])
+        XCTAssertEqual((secure.result as? [[String: Any]])?.map { $0["name"] as? String }, ["host"])
+        let got = await call("get", ["url": "https://www.a.test/x/z", "name": "a"])
+        XCTAssertEqual((got.result as? [String: Any])?["value"] as? String, "2")
+        let elsewhere = await call("get", ["url": "https://www.a.test/", "name": "a"])
+        XCTAssertTrue(elsewhere.result is NSNull, "a cookie whose path the URL is not under is not sent there")
+
+        let removed = await call("remove", ["url": "https://www.a.test/x/", "name": "a"])
+        XCTAssertEqual((removed.result as? [String: Any])?["name"] as? String, "a")
+        _ = await call("set", ["url": "https://www.a.test/", "name": "host", "value": "", "secure": true, "expirationDate": 1])
+        let gone = await call("getAll", ["domain": "a.test"])
+        XCTAssertEqual((gone.result as? [[String: Any]])?.count, 0)
+        var otherGone = other
+        otherGone.expiry = 1
+        _ = await session.importCookies([otherGone])
+
+        let told = await pollUntil { changes().count == 6 }
+        XCTAssertTrue(told, "got \(changes())")
+        XCTAssertEqual(changes(), ["+a=1 explicit", "+host=1 explicit", "-a=1 overwrite", "+a=2 explicit", "-a=2 explicit", "-host=1 expired_overwrite"],
+                       "each change with its cause, none of a site the extension may not access")
     }
 }

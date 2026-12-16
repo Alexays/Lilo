@@ -2,13 +2,13 @@ import OSLog
 import WebKit
 
 /// Sends a site framed by an extension page its first-party cookies, `SameSite=Lax` and `Strict` ones included, when the
-/// extension may access it, as Chrome does; WebKit takes the frame for cross-site and leaves them out.
-/// A rule list in the extension pages' content controller sets the `Cookie` header of what the extension's pages request
-/// from that site, from the profile's store; WebKit applies no rule to a WebSocket handshake, which gets copies of the site's
-/// `SameSite` cookies partitioned under the extension's pages instead. Both exist only while a page frames such a site, and
-/// follow the store until then.
+/// extension may access it, as Chrome does; WebKit takes the frame for cross-site and has none of the profile's cookies,
+/// which its Stitch session holds. A rule list in the extension pages' content controller sets the `Cookie` header of what
+/// the extension's pages request from that site; WebKit applies no rule to a WebSocket handshake, which gets copies of the
+/// site's cookies partitioned under the extension's pages in WebKit's store instead. Both exist only while a page frames
+/// such a site, and follow the session's cookies until then.
 @MainActor
-final class ExtensionFrameCookies: NSObject, WKHTTPCookieStoreObserver {
+final class ExtensionFrameCookies {
     private struct Framer: Hashable {
         let site: String
         let extensionId: String
@@ -20,7 +20,9 @@ final class ExtensionFrameCookies: NSObject, WKHTTPCookieStoreObserver {
     private static let partition = HTTPCookiePropertyKey("StoragePartition")
 
     private let identifier: String
+    /// WebKit's store of the extension pages, which holds the WebSocket copies.
     private let cookieStore: WKHTTPCookieStore
+    private let session: () -> StitchSessionRef?
     private let userContentController: WKUserContentController
     private lazy var responseCookies = FrameResponseCookies(frameCookies: self)
     private lazy var ruleStore = WKContentRuleListStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(identifier, isDirectory: true))
@@ -30,14 +32,19 @@ final class ExtensionFrameCookies: NSObject, WKHTTPCookieStoreObserver {
     private var covered: Set<Framer> = []
     private var installed: (source: String, list: WKContentRuleList)?
     private var waiting: [() -> Void] = []
-    /// Changes arriving while a build runs share the next one, as `CookieChangeTracker` reads.
+    /// Changes arriving while a build runs share the next one.
     private var building = false
     private var stale = false
-    private var observing = false
+    /// The next build also removes the profile's cookies an earlier Lilo mirrored into WebKit's store, once per profile.
+    private var removesMirrored = false
 
-    init(profileId: UUID, cookieStore: WKHTTPCookieStore, userContentController: WKUserContentController, hasAccess: @escaping (String, URL) -> Bool) {
+    init(
+        profileId: UUID, cookieStore: WKHTTPCookieStore, session: @escaping () -> StitchSessionRef?, userContentController: WKUserContentController,
+        hasAccess: @escaping (String, URL) -> Bool
+    ) {
         identifier = Self.identifier(for: profileId)
         self.cookieStore = cookieStore
+        self.session = session
         self.userContentController = userContentController
         self.hasAccess = hasAccess
     }
@@ -61,10 +68,6 @@ final class ExtensionFrameCookies: NSObject, WKHTTPCookieStoreObserver {
         keepCookies(of: webView)
         guard !covered.contains(framer) else { return false }
         waiting.append(ready)
-        if !observing {
-            cookieStore.add(self)
-            observing = true
-        }
         build()
         return true
     }
@@ -79,8 +82,18 @@ final class ExtensionFrameCookies: NSObject, WKHTTPCookieStoreObserver {
         webView.navigationDelegate = delegate
     }
 
-    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+    /// Removes what WebKit's store kept from an earlier run: the copies, which no page frames yet, and once the profile's
+    /// cookies an earlier Lilo mirrored there, which nothing would update or remove now. Costs one read of the store.
+    func removeLeftovers() {
+        removesMirrored = unsafe !UserDefaults.lilo.bool(forKey: identifier + "-mirror-removed")
         build()
+    }
+
+    /// A cookie of the profile changed: the rules follow it while a page frames its site.
+    func cookieChanged(_ cookie: ProfileCookie) {
+        guard !framers.isEmpty else { return }
+        let host = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
+        if framers.keys.contains(where: { host == $0.site || host.hasSuffix("." + $0.site) }) { build() }
     }
 
     /// WebKit drops what a frame it takes for cross-site sets, `Lax` cookies included, where Chrome keeps it: the page's
@@ -91,17 +104,24 @@ final class ExtensionFrameCookies: NSObject, WKHTTPCookieStoreObserver {
         unsafe webView.perform(setter, with: responseCookies)
     }
 
-    /// Stores the cookies a response from a framed site sets, as the site's own; partitioned ones belong to another top-level site.
+    /// Stores the cookies a response from a framed site sets in the profile, as the site's own; partitioned ones belong to
+    /// another top-level site.
     fileprivate func store(_ response: URLResponse, in webView: WKWebView) {
         guard let http = response as? HTTPURLResponse, let url = http.url, let header = http.value(forHTTPHeaderField: "Set-Cookie"),
               let host = url.host?.lowercased(), let top = webView.url, top.scheme == "chrome-extension", let extensionId = top.host,
               framers[Framer(site: CookiesBridgeHandler.registrableDomain(of: host), extensionId: extensionId)] != nil,
-              hasAccess(extensionId, url) else { return }
+              hasAccess(extensionId, url), let session = session() else { return }
         // The header joins the response's Set-Cookie lines with ", ": each starts with `name=`, unlike the rest of an Expires date.
-        for line in header.split(separator: /,\s*(?=[!#$%&'*+\-.^_`|~0-9A-Za-z]+=)/)
-        where line.range(of: #";\s*partitioned\s*(;|$)"#, options: [.regularExpression, .caseInsensitive]) == nil {
-            HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": String(line)], for: url).forEach { cookieStore.setCookie($0) }
-        }
+        let cookies = header.split(separator: /,\s*(?=[!#$%&'*+\-.^_`|~0-9A-Za-z]+=)/)
+            .filter { $0.range(of: #";\s*partitioned\s*(;|$)"#, options: [.regularExpression, .caseInsensitive]) == nil }
+            .flatMap { HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": String($0)], for: url) }
+            // Foundation keeps a Domain the response's host is not under, which a browser refuses.
+            .filter { cookie in
+                let domain = cookie.domain.lowercased().hasPrefix(".") ? String(cookie.domain.lowercased().dropFirst()) : cookie.domain.lowercased()
+                return host == domain || host.hasSuffix("." + domain)
+            }
+        guard !cookies.isEmpty else { return }
+        Task { _ = await session.importCookies(cookies.map(ProfileCookie.init)) }
     }
 
     private func build() {
@@ -113,16 +133,22 @@ final class ExtensionFrameCookies: NSObject, WKHTTPCookieStoreObserver {
                 framers = framers.filter { $0.value.anyObject != nil }
                 let framing = framers.keys
                 let sites = Dictionary(grouping: framing, by: \.site).mapValues { Set($0.map(\.extensionId)) }
-                let cookies = await cookieStore.allCookies()
-                await syncCopies(of: cookies, for: sites)
-                await install(sites.isEmpty ? "" : Self.rules(for: cookies, framedBy: sites))
+                var cookies: [(cookie: ProfileCookie, extensionIds: Set<String>)] = []
+                if !sites.isEmpty, let session = session() {
+                    for (site, extensionIds) in sites {
+                        // Each extension gets only the cookies of hosts it may access, as its cookies.getAll does.
+                        for cookie in await session.cookies(domain: site) {
+                            guard let url = CookiesBridgeHandler.url(of: cookie) else { continue }
+                            let allowed = extensionIds.filter { hasAccess($0, url) }
+                            if !allowed.isEmpty { cookies.append((cookie, allowed)) }
+                        }
+                    }
+                }
+                await syncCopies(of: cookies)
+                await install(cookies.isEmpty ? "" : Self.rules(for: cookies))
                 covered = Set(framing)
             } while stale
             building = false
-            if framers.isEmpty, observing {
-                cookieStore.remove(self)
-                observing = false
-            }
             let ready = waiting
             waiting = []
             ready.forEach { $0() }
@@ -148,32 +174,21 @@ final class ExtensionFrameCookies: NSObject, WKHTTPCookieStoreObserver {
         }
     }
 
-    /// A rule per cookie and path match appending the cookie to what the pages of the extensions framing its site request.
-    /// A `Cookie` header set this way replaces WebKit's own, so every cookie of a framed site has its rules, not only the
-    /// `SameSite` ones.
-    private static func rules(for cookies: [HTTPCookie], framedBy sites: [String: Set<String>]) -> String {
-        // A partitioned cookie belongs to the top-level site it was set under, never to an extension page. The rest go in a
-        // browser's order, longest path first then oldest, which WebKit keeps only through priorities. Only the framed sites'
-        // cookies count toward them, so a change elsewhere in the jar leaves the source as it is.
-        var sent: [(cookie: HTTPCookie, isDomain: Bool, host: String, extensionIds: Set<String>, created: Double)] = []
-        for cookie in cookies {
+    /// A rule per cookie and path match appending the cookie to what the pages of the extensions framing its site request,
+    /// in the order the session gives them, a browser's, kept through priorities. A `Cookie` header set this way replaces
+    /// WebKit's own, so every cookie of a framed site has its rules.
+    private static func rules(for cookies: [(cookie: ProfileCookie, extensionIds: Set<String>)]) -> String {
+        var rules: [[String: Any]] = []
+        for (index, (cookie, extensionIds)) in cookies.enumerated() {
             let isDomain = cookie.domain.hasPrefix(".")
             let host = isDomain ? String(cookie.domain.dropFirst()) : cookie.domain
-            guard let extensionIds = sites.first(where: { host == $0.key || host.hasSuffix("." + $0.key) })?.value else { continue }
-            let properties = cookie.properties
-            guard (properties?[partition] as? String)?.isEmpty ?? true else { continue }
-            sent.append((cookie, isDomain, host, extensionIds, (properties?[HTTPCookiePropertyKey("Created")] as? NSNumber)?.doubleValue ?? 0))
-        }
-        sent.sort { ($0.cookie.path.count, -$0.created) > ($1.cookie.path.count, -$1.created) }
-        var rules: [[String: Any]] = []
-        for (index, (cookie, isDomain, host, extensionIds, _)) in sent.enumerated() {
             let origin = "^\(cookie.isSecure ? "https" : "https?")://\(isDomain ? "([^/:]+\\.)?" : "")\(escaped(host))(:[0-9]+)?"
             let path = cookie.path.isEmpty ? "/" : cookie.path
             // A path matches itself and what lies under it, never a sibling that only starts like it.
             let filters = path.hasSuffix("/") ? [origin + escaped(path)] : [origin + escaped(path) + "(\\?.*)?$", origin + escaped(path) + "/"]
             let action: [String: Any] = [
                 "type": "modify-headers",
-                "priority": sent.count - index,
+                "priority": cookies.count - index,
                 "request-headers": [["header": "Cookie", "operation": "append", "value": "\(cookie.name)=\(cookie.value)"]]
             ]
             let pages = extensionIds.sorted().map { "^chrome-extension://\(escaped($0))/" }
@@ -192,48 +207,38 @@ final class ExtensionFrameCookies: NSObject, WKHTTPCookieStoreObserver {
         }
     }
 
-    /// Writes the copies the framing extensions need for WebSockets, and removes the others: a copy follows its cookie and
-    /// goes with the last page framing its site. Only `SameSite` cookies need one, WebKit sends the rest itself, even under
-    /// tracking prevention for a site the user interacted with; a partitioned cookie belongs to another top-level site. A twin the site set in an extension's partition while WebKit served it as a third
-    /// party goes too, else the frame would send both (Cloudflare challenges two `cf_clearance`).
-    private func syncCopies(of cookies: [HTTPCookie], for sites: [String: Set<String>]) async {
+    /// Writes the copies of `cookies` the framing extensions need for WebSockets into WebKit's store, and removes the others:
+    /// a copy follows its cookie and goes with the last page framing its site. A copy replaces the twin the site set in an
+    /// extension's partition while WebKit served it as a third party, else the frame would send both (Cloudflare challenges
+    /// two `cf_clearance`).
+    private func syncCopies(of cookies: [(cookie: ProfileCookie, extensionIds: Set<String>)]) async {
         func key(_ cookie: HTTPCookie) -> String {
             "\(cookie.name)\t\(cookie.domain)\t\(cookie.path)\t\(cookie.properties?[Self.partition] as? String ?? "")"
         }
-        func site(of cookie: HTTPCookie) -> Set<String>? {
-            let host = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
-            return sites.first { host == $0.key || host.hasSuffix("." + $0.key) }?.value
-        }
         var wanted: [String: HTTPCookie] = [:]
-        var twins: Set<String> = []
-        var partitioned: [(cookie: HTTPCookie, key: String)] = []
-        var copies: [HTTPCookie] = []
-        for cookie in cookies {
-            if cookie.comment == Self.copyComment {
-                copies.append(cookie)
-                continue
-            }
-            guard let extensionIds = site(of: cookie), var properties = cookie.properties else { continue }
-            let partition = properties[Self.partition] as? String ?? ""
-            guard partition.isEmpty else {
-                partitioned.append((cookie, "\(cookie.name)\t\(cookie.domain)\t\(cookie.path)\t\(partition)"))
-                continue
-            }
-            guard cookie.sameSitePolicy == .sameSiteLax || cookie.sameSitePolicy == .sameSiteStrict else {
-                extensionIds.forEach { twins.insert("\(cookie.name)\t\(cookie.domain)\t\(cookie.path)\tchrome-extension://\($0)") }
-                continue
-            }
-            properties[.sameSitePolicy] = nil
+        for (cookie, extensionIds) in cookies {
+            guard var properties = cookie.httpCookie?.properties else { continue }
             properties[.comment] = Self.copyComment
             for extensionId in extensionIds {
                 properties[Self.partition] = "chrome-extension://\(extensionId)"
                 if let copy = HTTPCookie(properties: properties) { wanted[key(copy)] = copy }
             }
         }
-        for (cookie, key) in partitioned where twins.contains(key) {
-            await cookieStore.deleteCookie(cookie)
+        let stored = await cookieStore.allCookies()
+        if removesMirrored {
+            removesMirrored = false
+            // A site's own cookie in WebKit's store is unpartitioned only as one an earlier Lilo kept there: the profile
+            // takes it before it goes, else a Lilo that ran its sites on WebKit would sign the user out of them.
+            let mirrored = stored.filter { $0.comment != Self.copyComment && ($0.properties?[Self.partition] as? String ?? "").isEmpty }
+            if mirrored.isEmpty {
+                unsafe UserDefaults.lilo.set(true, forKey: identifier + "-mirror-removed")
+            } else if let session = session(), await session.importCookies(mirrored.map(ProfileCookie.init)) > 0 {
+                for cookie in mirrored { await cookieStore.deleteCookie(cookie) }
+                unsafe UserDefaults.lilo.set(true, forKey: identifier + "-mirror-removed")
+            }
         }
-        for cookie in copies {
+        for cookie in stored {
+            guard cookie.comment == Self.copyComment else { continue }
             let copy = wanted[key(cookie)]
             if let copy, copy.value == cookie.value, copy.expiresDate == cookie.expiresDate, copy.isSecure == cookie.isSecure,
                copy.isHTTPOnly == cookie.isHTTPOnly {

@@ -482,17 +482,8 @@ extension MainWindowController {
                     return try self.context.profileContexts.context(for: profileId).history
                 },
                 setCookies: { [weak self] cookies, profileId in
-                    guard self != nil else { return }
-                    let store = profileManager.dataStore(for: profileId).backingStore.httpCookieStore
-                    // All writes are queued at once; WebKit applies them in order and we wait for the last.
-                    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-                        let group = DispatchGroup()
-                        for cookie in cookies {
-                            group.enter()
-                            store.setCookie(cookie) { group.leave() }
-                        }
-                        group.notify(queue: .main) { done.resume() }
-                    }
+                    guard let session = try? self?.context.stitchTabs.session(of: profileManager.dataStore(for: profileId)) else { return }
+                    _ = await session.importCookies(cookies.map(ProfileCookie.init))
                 },
                 installExtension: { [weak self] id, profileId in
                     // A profile no window shows gets its registry built; showing it later restores the rest beside this one.

@@ -145,7 +145,6 @@ final class SettingsBridgeHandler: BridgeHandler {
                     if kinds.contains("cookies") { await dataStore.removeCookies(modifiedSince: since) }
                     if kinds.contains("cache") { await dataStore.removeCache(modifiedSince: since) }
                 }
-                // After WebKit's, so the cookie mirror finds no cleared WebKit cookie left to copy back.
                 await context?.stitchTabs.clear(dataStore, stitchKinds, since: since)
                 await publishWebsiteData()
             } else {

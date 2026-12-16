@@ -1,7 +1,7 @@
-// Replaces WebKit's onChanged, which lacks changeInfo (webkit.org/b/267514) and wakes the worker on every cookie
-// change; storeId comes from WebKit's store list to match cookies.get. SW-safe: no window/document/webkit.
+// chrome.cookies on the profile's cookies, which Lilo reads from its Stitch session: get, getAll, set and remove replace
+// WebKit's, and onChanged hears the session's changes. storeId comes from WebKit's store list, as getAllCookieStores.
+// SW-safe: no window/document/webkit.
 import { gapListenerReported, resolvingEvent } from '../shared/gap-event.ts';
-import type { Patch } from '../shared/chrome-compat.ts';
 import { gapCall } from '../shared/ipc.ts';
 import { bridgeChrome, callbackify } from '../shared/callbackify.ts';
 import { tabPositions } from './tabGroups.ts';
@@ -14,52 +14,37 @@ interface CookieChangeInfo {
 
 let storeId: Promise<string | undefined> | undefined;
 
-export const cookiesOnChanged = resolvingEvent<CookieChangeInfo>('cookies', 'onChanged', async (info) => {
-  if (!info.cookie) return null;
+function cookieStoreId(): Promise<string | undefined> {
   storeId ??= Promise.resolve()
     .then(() => bridgeChrome().cookies.getAllCookieStores())
     .then((stores: { id?: string }[] | undefined) => stores?.[0]?.id)
     .catch(() => undefined);
-  const id = await storeId;
-  return [id === undefined ? info : { ...info, cookie: { ...info.cookie, storeId: id } }];
+  return storeId;
+}
+
+const withStoreId = (value: any, id: string | undefined) => (value && id !== undefined ? { ...value, storeId: id } : value);
+
+export const cookiesOnChanged = resolvingEvent<CookieChangeInfo>('cookies', 'onChanged', async (info) => {
+  if (!info.cookie) return null;
+  return [{ ...info, cookie: withStoreId(info.cookie, await cookieStoreId()) }];
 });
 
-/**
- * Once the context listens to onChanged, a change it makes waits for Lilo to have read the cookies,
- * and settles once Lilo reported it: Lilo reports each of the changes made one after another, as Chrome.
- */
-const afterListening: Patch = (original, self) => function (this: unknown, ...args: any[]) {
-  const reported = gapListenerReported('cookies.onChanged');
-  if (!reported) return original.apply(self(this), args);
-  const namespace = self(this);
-  const callback = typeof args.at(-1) === 'function' ? args.pop() : undefined;
-  return callbackify(async () => {
-    await reported;
-    const result = await original.apply(namespace, args);
-    await gapCall('cookies', 'changesReported').catch(() => {});
-    return result;
+/** Once the context listens to onChanged, a change it makes waits for Lilo to know it listens, so it hears the change. */
+function cookieCall(method: string) {
+  return (details: any, callback?: (result?: unknown) => void) => callbackify(async () => {
+    await gapListenerReported('cookies.onChanged');
+    const id = await cookieStoreId();
+    if (details?.storeId !== undefined && details.storeId !== id) throw new Error(`Invalid cookie store id: "${details.storeId}".`);
+    const result = await gapCall('cookies', method, { details: details ?? {} });
+    return Array.isArray(result) ? result.map((cookie) => withStoreId(cookie, id)) : withStoreId(result, id);
   }, callback);
-};
+}
 
-/**
- * WebKit checks the host access of a cookie not `secure` over http (WEBKIT-GAPS.md, gap 83): one an extension with
- * https access only sets for an https URL fails, where Chrome sets it. Lilo sets it `secure` then, as only https reaches it.
- */
-const setOverHTTPS: Patch = (original, self) => function (this: unknown, details: any, ...rest: unknown[]) {
-  const namespace = self(this);
-  if (details?.secure !== undefined || typeof details?.url !== 'string' || !/^https:/i.test(details.url)) {
-    return original.call(namespace, details, ...rest);
-  }
-  const callback = typeof rest[0] === 'function' ? rest[0] as (cookie?: unknown) => void : undefined;
-  return callbackify(() => original.call(namespace, details).catch((error: Error) => {
-    if (!/Host permissions are missing/.test(error?.message ?? '')) throw error;
-    return original.call(namespace, { ...details, secure: true });
-  }), callback);
-};
-
-export const cookiesPatches: Record<string, Patch> = {
-  set: (original, self) => afterListening(setOverHTTPS(original, self), self),
-  remove: afterListening,
+export const cookiesReplace = {
+  get: cookieCall('get'),
+  getAll: cookieCall('getAll'),
+  set: cookieCall('set'),
+  remove: cookieCall('remove'),
 };
 
 /**
