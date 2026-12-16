@@ -154,10 +154,8 @@ final class DownloadsBridgeHandler: GapHandler {
                 return bridged { try downloadManager.startExtensionDownload(request: request, suggestedFilename: filename, destination: destination, in: store) }
             }
             do {
-                // As Chrome, a download is a top-level request of the URL's own site, whatever its initiator.
-                let topOrigin = URL(string: "/", relativeTo: url).map { String($0.absoluteString.dropLast()) } ?? ""
                 return try await downloadManager.startFetchDownload(
-                    request, origin: "chrome-extension://\(call.extensionId)", topOrigin: topOrigin, suggestedFilename: requested, destination: destination, in: store)
+                    request, origin: "chrome-extension://\(call.extensionId)", suggestedFilename: requested, destination: destination, in: store)
             } catch {
                 return BridgeError(error.localizedDescription)
             }

@@ -697,16 +697,16 @@ private let logger = Logger(liloCategory: "stitch")
         unsafe downloads[download.id] = unsafe progress
     }
 
-    /// Sends `request` as the profile's own request for the document of `origin` (the URL's when empty) under `topOrigin`
-    /// (`origin` when empty), once the session is ready (WebKit's cookies in): its cookies, proxy and rules, redirects as
-    /// `redirect` (a STITCH_FETCH_REDIRECT_* mode) says, Set-Cookie stored. With `hosts` (match patterns, one per line) it
-    /// is CORS-checked as an extension's request with those host permissions, else unchecked as a download. `response`
+    /// Sends `request` as the profile's own request made by `origin` (the URL's when empty), once the session is ready
+    /// (WebKit's cookies in): its cookies, proxy and rules, redirects as `redirect` (a STITCH_FETCH_REDIRECT_* mode) says,
+    /// Set-Cookie stored. With `hosts` (match patterns, one per line) it is CORS-checked as an extension's request with
+    /// those host permissions, else unchecked as a download, a top-level visit of the URL as Chrome's. `response`
     /// hears the response, to answer as a download, and its head ("200\r\nName: value\r\n"), or nil when the engine
     /// refuses the request or the fetch failed before its response. A download saved to an empty path gives its body to
     /// `sink`. Returns what cancels it, after which `response` hears nothing.
     @discardableResult
     func fetch(
-        _ request: URLRequest, origin: String = "", topOrigin: String = "", redirect: UInt32 = STITCH_FETCH_REDIRECT_FOLLOW,
+        _ request: URLRequest, origin: String = "", redirect: UInt32 = STITCH_FETCH_REDIRECT_FOLLOW,
         hosts: String? = nil, sink: StitchFetchSink? = nil, response: @escaping (StitchHostedPage.Download?, String) -> Void
     ) -> () -> Void {
         var id: UInt64 = 0
@@ -720,13 +720,13 @@ private let logger = Logger(liloCategory: "stitch")
             // The engine holds the sink from here to its last call, nil bytes.
             let box = unsafe sink.map { unsafe Unmanaged.passRetained($0) }
             let status = unsafe (request.httpBody ?? Data()).withUnsafeBytes { body in
-                unsafe [url, request.httpMethod ?? "", headers, origin, topOrigin, hosts ?? ""].withStitchTexts { text in
+                unsafe [url, request.httpMethod ?? "", headers, origin, hosts ?? ""].withStitchTexts { text in
                     var fetch = unsafe StitchFetch(
                         url: text[0], method: text[1], headers: text[2],
                         body: StitchText(text: body.baseAddress?.assumingMemoryBound(to: CChar.self), length: body.count),
                         redirect: redirect, mode: hosts == nil ? STITCH_FETCH_MODE_NAVIGATE : STITCH_FETCH_MODE_CORS,
                         credentials: STITCH_FETCH_CREDENTIALS_INCLUDE,
-                        origin: text[3], top_origin: text[4], caller: caller, hosts: text[5],
+                        origin: text[3], top_origin: StitchText(), caller: caller, hosts: text[4],
                         sink: box == nil ? nil : takeFetchBody, context: unsafe box?.toOpaque())
                     return unsafe stitch_profile_fetch(handle, &fetch, &id)
                 }

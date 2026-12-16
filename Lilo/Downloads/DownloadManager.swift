@@ -193,14 +193,14 @@ final class DownloadManager {
 
     /// Downloads `request` as its profile's or private space's own request (Stitch's network, cookies and rules), to
     /// `destination`, replacing a file there, or to a free name in the downloads folder; returns the row once the response came.
-    /// `origin` and `topOrigin` name the document it is made for, as StitchSessionRef.fetch takes them.
+    /// `origin` is its initiator, as StitchSessionRef.fetch takes it.
     @discardableResult
     func startFetchDownload(
-        _ request: URLRequest, origin: String = "", topOrigin: String = "", suggestedFilename: String?, destination: URL? = nil, in store: DownloadStore
+        _ request: URLRequest, origin: String = "", suggestedFilename: String?, destination: URL? = nil, in store: DownloadStore
     ) async throws -> Int64 {
         guard let session = stitchSession?(store.profileId, isPrivateDownload(profileId: store.profileId)) else { throw URLError(.resourceUnavailable) }
         let (download, head): (StitchHostedPage.Download?, String) = await withCheckedContinuation { continuation in
-            session.fetch(request, origin: origin, topOrigin: topOrigin) { continuation.resume(returning: ($0, $1)) }
+            session.fetch(request, origin: origin) { continuation.resume(returning: ($0, $1)) }
         }
         guard let download else { throw URLError(.cannotLoadFromNetwork) }
         // As Chrome, an error page is no download.
