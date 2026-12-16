@@ -1,5 +1,6 @@
 // The sidebar's multi-tab selection: ⌘-click toggles a tab, ⇧-click selects the range back to the
 // anchor (the last tab clicked). Ephemeral and per Space: a plain click activates and collapses it.
+import { getSpaceSidebar } from "./sidebar.svelte";
 import { getActiveSpaceId } from "./spaces.svelte";
 
 const EMPTY: ReadonlySet<string> = new Set();
@@ -61,6 +62,30 @@ export function tabClickSelection(event: MouseEvent, id: string, scope: ParentNo
 /** The tab ids in visible order inside `scope` (the Space's page or the strip), for a ⇧-click range. */
 export function visibleTabIds(scope: ParentNode | null): string[] {
 	return [...(scope ?? document).querySelectorAll<HTMLElement>("[data-tab-id]")].flatMap((el) => el.dataset.tabId ?? []);
+}
+
+/** A drag starts on one row. Only a selected row takes the group, in tree order even off screen. */
+export function spaceDragTabIds(id: string): ReadonlySet<string> {
+	const selected = getSelectedTabIds();
+	if (!selected.has(id) || selected.size < 2) return new Set([id]);
+
+	const { treeIndex, tabsById, foldersById } = getSpaceSidebar(getActiveSpaceId()).view;
+	const { pinned, unpinned } = treeIndex.rootItemsBySection;
+	const ids = new Set<string>();
+	function collect(items: typeof pinned) {
+		for (const { kind, itemId } of items) {
+			if (kind === "folder") {
+				if (!foldersById.get(itemId)?.isLocked) collect(treeIndex.childrenByFolderId.get(itemId) ?? []);
+			} else if (selected.has(itemId)) {
+				const tab = tabsById.get(itemId);
+				if (tab && !tab.isClosed) ids.add(itemId);
+			}
+		}
+	}
+	collect(pinned);
+	collect(unpinned);
+	// A closed pin still has a draggable row, but cannot lead a group of open tabs.
+	return ids.has(id) ? ids : new Set([id]);
 }
 
 /** The selection a tab's context menu acts on: `id` inside it keeps the set, outside collapses it. */

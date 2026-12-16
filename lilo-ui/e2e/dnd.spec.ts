@@ -176,6 +176,72 @@ test("dropping a tab onto a space in the bottom bar moves it there", async ({
 		.toEqual(["tab-zeta", "tab-beta"]);
 });
 
+test("dragging selected tabs to a Space keeps sidebar order, even when selected backwards", async ({ page }) => {
+	const world = folderWorld();
+	world.tabsBySpace[SPACE_1].reverse();
+	await bootChrome(page, world);
+	const source = pane(page, 0);
+	const row = (id: string) => source.locator(`[data-tab-id="${id}"]`);
+	await row("tab-gamma").click({ modifiers: ["Meta"] });
+	await row("tab-alpha").click({ modifiers: ["Meta"] });
+	await expect(source.locator(".tab-list .selected")).toHaveCount(2);
+
+	await pressAndLift(page, '.tab-list [data-tab-id="tab-gamma"]');
+	await glideTo(page, `[data-space-dnd-id="${SPACE_2}"]`);
+	await page.mouse.up();
+	await settleDrop(page);
+
+	const commands = await sentCommands(page);
+	expect(commands.filter((c) => c.action === "moveTabToSpace").map((c) => c.payload)).toEqual([
+		{ tabId: "tab-alpha", spaceId: SPACE_2 },
+		{ tabId: "tab-gamma", spaceId: SPACE_2 },
+	]);
+	expect(commands.some((c) => c.action === "commitSidebarDrop")).toBe(false);
+	await expect.poll(() => unpinnedIds(source)).toEqual(["tab-beta"]);
+	await page.locator(`[data-space-dnd-id="${SPACE_2}"] .space-icon-btn`).click();
+	await expect.poll(() => unpinnedIds(pane(page, 1))).toEqual(["tab-zeta", "tab-alpha", "tab-gamma"]);
+});
+
+test("leaving the target Space restores a Shift selection for another drag", async ({ page }) => {
+	await bootChrome(page, initialWorld());
+	const source = pane(page, 0);
+	await source.locator('[data-tab-id="tab-gamma"]').click({ modifiers: ["Meta"] });
+	await source.locator('[data-tab-id="tab-alpha"]').click({ modifiers: ["Shift"] });
+	const target = `[data-space-dnd-id="${SPACE_2}"]`;
+	const middle = '.tab-list [data-tab-id="tab-beta"]';
+	await expect(source.locator(".tab-list .selected")).toHaveCount(3);
+
+	await pressAndLift(page, middle);
+	await glideTo(page, target);
+	await expect(page.locator(".space-move-hint")).toHaveText("3 tabs · Move to Play");
+	await expect.poll(() => unpinnedIds(source)).toEqual([]);
+	await glideTo(page, `[data-space-dnd-id="${SPACE_1}"]`);
+	await page.mouse.up();
+	await settleDrop(page);
+	expect((await sentCommands(page)).some((c) => c.action === "moveTabToSpace")).toBe(false);
+	await expect(source.locator(".tab-list .selected")).toHaveCount(3);
+
+	await pressAndLift(page, middle);
+	await glideTo(page, target);
+	await page.mouse.up();
+	await settleDrop(page);
+	await page.locator(`${target} .space-icon-btn`).click();
+	await expect.poll(() => unpinnedIds(pane(page, 1))).toEqual(["tab-zeta", "tab-alpha", "tab-beta", "tab-gamma"]);
+});
+
+test("dragging a tab outside the selection to a Space moves only that tab", async ({ page }) => {
+	await bootChrome(page, initialWorld());
+	const source = pane(page, 0);
+	await source.locator('[data-tab-id="tab-alpha"]').click({ modifiers: ["Meta"] });
+	await source.locator('[data-tab-id="tab-beta"]').click({ modifiers: ["Shift"] });
+	await expect(source.locator(".tab-list .selected")).toHaveCount(2);
+	await pressAndLift(page, '.tab-list [data-tab-id="tab-gamma"]');
+	await glideTo(page, `[data-space-dnd-id="${SPACE_2}"]`);
+	await page.mouse.up();
+	await settleDrop(page);
+	await expect.poll(() => unpinnedIds(source)).toEqual(["tab-alpha", "tab-beta"]);
+});
+
 function rootIds(paneLocator: Locator): Promise<(string | null)[]> {
 	return paneLocator
 		.locator(".tab-list > [data-dnd-item-id]")

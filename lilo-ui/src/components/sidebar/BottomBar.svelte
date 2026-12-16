@@ -19,8 +19,9 @@
   import { userProfiles } from "../settings/profilesModel";
   import { chromeActions, spaceActions, terminalActions } from "../../lib/bridge/actions";
   import { getTerminals } from "../../stores/keepAwake.svelte";
+  import { clearTabSelection, isTabSelected, spaceDragTabIds } from "../../stores/tabSelection.svelte";
   import {
-    clearPreviewTabMoveToSpace,
+    type TabSpaceMove,
     isSpaceRecentlyDropped,
     queuePendingTabDrop,
     queuePendingSpaceDrop,
@@ -76,17 +77,10 @@
   const agentMascotIcon = mascotIcon('<circle cx="11" cy="11" r="10.25"/>');
   const agentGhostIcon = mascotIcon('<path d="M3 10.5a8 8 0 0 1 16 0V20l-2.67-1.8-2.67 1.8-2.66-1.8-2.67 1.8-2.66-1.8L3 20Z" stroke-linejoin="round"/>');
 
-  type SpaceDropMorphTarget = {
-    spaceId: string;
-    color: string;
-    boxShadow: string;
-  };
-
   type SidebarSpaceDropTarget = {
     itemId: string;
     spaceId: string;
-    folder: boolean;
-    morphTarget: SpaceDropMorphTarget | null;
+    tabs: TabSpaceMove | null;
   };
 
   const activeDownloads = $derived(getDownloads().filter(isActiveDownload));
@@ -169,9 +163,8 @@
   let suppressClickUntil = 0;
   let draggedSpaceId = $state<string | null>(null);
   let visualSpaceItems: SpaceDndItem[] | null = $state(null);
-  let hoveredSidebarDropSpaceId = $state<string | null>(null);
-  let sidebarSpaceDropTarget = $state<SidebarSpaceDropTarget | null>(null);
-  let sidebarSpaceDropMorphTarget = $state<SpaceDropMorphTarget | null>(null);
+  let sidebarSpaceDropTarget = $state.raw<SidebarSpaceDropTarget | null>(null);
+  const hoveredSidebarDropSpaceId = $derived(sidebarSpaceDropTarget?.spaceId);
   let recentlyAbsorbedSpaceId = $state<string | null>(null);
 
   const spaces = $derived(getSpaces());
@@ -365,24 +358,17 @@
 
   function commitSidebarDropToSpace(target: SidebarSpaceDropTarget): void {
     suppressClickUntil = Date.now() + 220;
-    hoveredSidebarDropSpaceId = target.spaceId;
     recentlyAbsorbedSpaceId = target.spaceId;
-    sidebarSpaceDropTarget = null;
-    sidebarSpaceDropMorphTarget = target.morphTarget;
     window.setTimeout(() => {
       if (recentlyAbsorbedSpaceId === target.spaceId) recentlyAbsorbedSpaceId = null;
     }, 520);
-    if (target.folder) {
+    if (!target.tabs) {
       spaceActions.moveFolderToSpace(target.itemId, target.spaceId);
       return;
     }
-    queuePendingTabDrop({
-      tabId: target.itemId,
-      kind: "move-space",
-      targetSpaceId: target.spaceId,
-    });
-    setPreviewTabMoveToSpace(target.itemId, target.spaceId);
-    spaceActions.moveTabToSpace(target.itemId, target.spaceId);
+    queuePendingTabDrop(target.tabs);
+    for (const id of target.tabs.tabIds) spaceActions.moveTabToSpace(id, target.spaceId);
+    if (isTabSelected(target.itemId)) clearTabSelection();
   }
 
   function spaceIdAt(x: number, y: number): string | null {
@@ -417,37 +403,17 @@
     if (!event) return;
     const drag = getSidebarDrag();
     if (!drag) return;
-    const folder = drag.kind === "folder";
-
-    const hitSpaceId = spaceIdAt(event.clientX, event.clientY);
-    // The row already lives in the current space: its icon is not a move target.
-    const spaceId = hitSpaceId === getActiveSpaceId() ? null : hitSpaceId;
-    hoveredSidebarDropSpaceId = spaceId;
-    if (spaceId) {
-      if (sidebarSpaceDropTarget?.spaceId === spaceId && sidebarSpaceDropTarget.itemId === drag.itemId) return;
-      const space = spacesById.get(spaceId);
-      const morphTarget = space
-        ? {
-          spaceId,
-          color: space.color,
-          boxShadow: `0 10px 24px color-mix(in srgb, ${space.color} 28%, transparent)`,
-        }
-        : null;
-      sidebarSpaceDropTarget = {
-        itemId: drag.itemId,
-        spaceId,
-        folder,
-        morphTarget,
-      };
-      sidebarSpaceDropMorphTarget = morphTarget;
-      if (!folder) {
-        setPreviewTabMoveToSpace(drag.itemId, spaceId);
-      }
-    } else {
+    const sourceSpaceId = getActiveSpaceId();
+    const spaceId = spaceIdAt(event.clientX, event.clientY);
+    if (!spaceId || spaceId === sourceSpaceId) {
       sidebarSpaceDropTarget = null;
-      sidebarSpaceDropMorphTarget = null;
-      clearPreviewTabMoveToSpace(drag.itemId);
+      setPreviewTabMoveToSpace(null);
+      return;
     }
+    if (hoveredSidebarDropSpaceId === spaceId) return;
+    const tabs = drag.kind === "folder" ? null : { sourceSpaceId, tabIds: spaceDragTabIds(drag.itemId) };
+    sidebarSpaceDropTarget = { itemId: drag.itemId, spaceId, tabs };
+    setPreviewTabMoveToSpace(tabs);
   }
 
   $effect(() => {
@@ -458,10 +424,8 @@
     return () => {
       sidebarMoveFrame.cancel();
       lastSidebarMoveEvent = null;
-      hoveredSidebarDropSpaceId = null;
       sidebarSpaceDropTarget = null;
-      sidebarSpaceDropMorphTarget = null;
-      clearPreviewTabMoveToSpace();
+      setPreviewTabMoveToSpace(null);
       window.removeEventListener("pointermove", handleSidebarItemWindowMove, true);
       window.removeEventListener("pointerup", handleSidebarItemWindowDrop, true);
     };
@@ -664,10 +628,8 @@
                 class:space-drop-hover={space.id === hoveredSidebarDropSpaceId}
                 class:space-drop-absorbing={space.id === recentlyAbsorbedSpaceId}
                 role="presentation"
-                data-dnd-space-drop-target={space.id === sidebarSpaceDropMorphTarget?.spaceId}
-                style={space.id === sidebarSpaceDropMorphTarget?.spaceId
-                  ? `--space-drop-target-color: ${sidebarSpaceDropMorphTarget.color}; --space-drop-target-shadow: ${sidebarSpaceDropMorphTarget.boxShadow};`
-                  : ""}
+                data-dnd-space-drop-target={space.id === hoveredSidebarDropSpaceId}
+                style:--space-drop-target-color={space.color}
               >
                 <div
                   class="space-slot-drop-guide"
@@ -1018,7 +980,7 @@
 
   .space-icon-slot.space-drop-absorbing .space-icon-btn {
     animation: space-drop-absorb 520ms var(--motion-ease-spring);
-    box-shadow: var(--space-drop-target-shadow, 0 0 0 0 transparent);
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--space-drop-target-color) 28%, transparent);
   }
 
   .space-icon-slot.space-reorder-source .space-slot-drop-guide {
