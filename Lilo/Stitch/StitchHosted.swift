@@ -111,26 +111,31 @@ private let logger = Logger(liloCategory: "stitch")
     /// the engine's path, and runs from it once on arguments it refuses, so no page waits on that scan. Returns how many ran.
     nonisolated static func warmUpNewPrograms(in directory: URL, root: URL = programLinks) -> Int {
         let files = FileManager.default
-        // The file's device and number, as the engine names a program's links.
-        func identity(_ url: URL) -> String? {
+        func fileStat(_ url: URL) -> stat? {
             var info = stat()
-            guard unsafe stat(url.path, &info) == 0 else { return nil }
+            return unsafe stat(url.path, &info) == 0 ? info : nil
+        }
+        // The file's device and number, as the engine names a program's links.
+        func identity(_ info: stat?) -> String? {
+            guard let info else { return nil }
             return String(UInt64(bitPattern: Int64(info.st_dev)), radix: 16) + "-" + String(info.st_ino, radix: 16)
         }
         let links = ["Lilo Web Content", "Lilo Media", "Lilo WebRTC", "Lilo GPU"].compactMap { name -> URL? in
             let program = directory.appendingPathComponent(name)
-            guard let id = identity(program) else { return nil }
+            guard let programInfo = fileStat(program), let id = identity(programInfo) else { return nil }
             // Then the program's path from its innermost app bundle, as the engine keeps it.
             let parts = program.pathComponents
             let link = root.appendingPathComponent(id)
                 .appendingPathComponent(parts.lastIndex { $0.hasSuffix(".app") }.map { parts[$0...].joined(separator: "/") } ?? name)
-            guard identity(link) != id else { return nil }
+            guard identity(fileStat(link)) != id else { return nil }
             // The engine uses the links only in a directory no other user can enter.
             try? files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            // Hard links cannot cross volumes (e.g. an app on an external drive): never remove the engine's cross-volume copy.
+            guard let rootInfo = fileStat(root), rootInfo.st_dev == programInfo.st_dev else { return nil }
             try? files.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
             if (try? files.linkItem(at: program, to: link)) == nil {
                 // Made by the engine meanwhile, whose page pays the scan; else a link to an earlier file.
-                guard identity(link) != id else { return nil }
+                guard identity(fileStat(link)) != id else { return nil }
                 try? files.removeItem(at: link)
                 guard (try? files.linkItem(at: program, to: link)) != nil else { return nil }
             }
