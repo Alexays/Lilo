@@ -193,4 +193,53 @@ final class BrowserStateStoreTests: XCTestCase {
         XCTAssertEqual(chrome.tabUpdates.filter { $0.tab["id"] as? String == tab.id.uuidString }.count, 1, "no-op emits nothing")
         XCTAssertNil(store.updateRuntimeState(id: UUID()) { $0.isMuted = true })
     }
+
+    func testTabsLifecycleEvaluatesTimestampsGracePeriodsAndPermissionsInCoreWithoutDiskWrites() throws {
+        let (window, space) = try makeWindow()
+        let store = window.context.browserState
+        let core = try XCTUnwrap(store.core(space.id))
+        let now = Date(timeIntervalSince1970: 1_700_000_100)
+
+        let mutedAudio = Tab(url: URL(string: "https://media.example/"), title: "Media")
+        let notifiedPinned = Tab(url: URL(string: "https://chat.example/"), title: "Chat", isPinned: true)
+        let expiredCapture = Tab(url: URL(string: "https://meet.example/"), title: "Meet")
+        try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: mutedAudio, activate: false))
+        try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: notifiedPinned, activate: false))
+        try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: expiredCapture, activate: false))
+        core.setPermission(origin: "https://chat.example", type: "notifications", granted: true)
+
+        let generationBefore = core.generation
+        _ = store.updateRuntimeState(id: mutedAudio.id) {
+            $0.isAudioPlaying = true
+            $0.isMuted = true
+            $0.lastActiveAt = now.addingTimeInterval(-50)
+        }
+        _ = store.updateRuntimeState(id: expiredCapture.id) {
+            $0.lastCaptureStoppedAt = now.addingTimeInterval(-45)
+        }
+        XCTAssertEqual(core.generation, generationBefore, "lifecycle timestamps stay in memory")
+
+        let evaluated = try XCTUnwrap(core.tabsLifecycle(
+            inSpaces: [space.id],
+            only: [mutedAudio.id, notifiedPinned.id, expiredCapture.id],
+            now: now
+        )[space.id])
+        let byId = Dictionary(uniqueKeysWithValues: evaluated.tabs.map { ($0.id, $0) })
+
+        let media = try XCTUnwrap(byId[mutedAudio.id])
+        XCTAssertFalse(media.freezeProtected)
+        XCTAssertTrue(media.discardProtected)
+        XCTAssertTrue(media.idleDiscardProtected)
+        XCTAssertEqual(media.lastActiveDate?.timeIntervalSince1970 ?? 0, now.addingTimeInterval(-50).timeIntervalSince1970, accuracy: 0.01)
+
+        let chat = try XCTUnwrap(byId[notifiedPinned.id])
+        XCTAssertTrue(chat.isPinned)
+        XCTAssertFalse(chat.freezeProtected)
+        XCTAssertTrue(chat.idleDiscardProtected)
+        XCTAssertTrue(chat.allowsNotifications)
+
+        let meet = try XCTUnwrap(byId[expiredCapture.id])
+        XCTAssertFalse(meet.freezeProtected)
+        XCTAssertFalse(meet.discardProtected)
+    }
 }

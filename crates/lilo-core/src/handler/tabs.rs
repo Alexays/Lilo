@@ -10,13 +10,15 @@ use std::io;
 
 use lilo_store::favicons::{Favicons, List};
 use lilo_store::history::site_host;
+use lilo_store::settings::Settings;
 use lilo_store::tabs::{
     Archived, Changes, Closed, Field, Folder, Id, ImportedSpace, Insert, Kind, Layout, NewNode,
     Node, Placed, Section, SpaceProps, Tab, Tabs,
 };
 use stitch_sdk::json::{self, Value};
 
-use super::runtime::Overlay;
+use super::permissions;
+use super::runtime::{GracePeriods, Overlay};
 use super::{now_ms, number, text, time};
 
 fn error(message: &str) -> io::Error {
@@ -605,6 +607,179 @@ fn imported_archive(value: &Value<'_>) -> Option<Archived> {
     })
 }
 
+/// Formats a URL's origin as `PermissionOriginKey` does: `scheme://host` when port is absent or the scheme's default
+/// (80/http, 443/https), `scheme://host:port` otherwise; None for URLs without a host (`about:`, `data:`, ...).
+fn permission_origin_key(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if scheme.is_empty() {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let hostport = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+    if hostport.is_empty() {
+        return None;
+    }
+    let (host, port) = if hostport.starts_with('[') {
+        let close = hostport.find(']')?;
+        let host = &hostport[..=close];
+        let port = hostport[close + 1..]
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok());
+        (host, port)
+    } else if let Some((h, p)) = hostport.rsplit_once(':') {
+        (h, p.parse::<u16>().ok())
+    } else {
+        (hostport, None)
+    };
+    if host.is_empty() {
+        return None;
+    }
+    let default_port = match scheme.to_ascii_lowercase().as_str() {
+        "http" => Some(80),
+        "https" => Some(443),
+        _ => None,
+    };
+    match port.filter(|&p| p != 0 && Some(p) != default_port) {
+        Some(p) => Some(format!("{scheme}://{host}:{p}")),
+        None => Some(format!("{scheme}://{host}")),
+    }
+}
+
+/// Evaluates tab freeze/discard/idle-discard protection and `lastActiveAt` directly from `lilo-core`'s durable tab
+/// tree, in-memory runtime overlay, and site permissions store in a single call per profile.
+pub(super) fn lifecycle(
+    tabs: &Tabs,
+    runtime: &Overlay,
+    permissions: &Settings,
+    payload: &Value<'_>,
+    out: &mut Vec<u8>,
+) {
+    let only: HashSet<Id> = ids(payload, "tabs").into_iter().collect();
+    let now = payload
+        .get("now")
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite())
+        .unwrap_or_else(|| now_ms() as f64);
+    let default_grace = GracePeriods::default();
+    let grace = GracePeriods {
+        audio_ms: payload
+            .get("audioGraceMs")
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+            .unwrap_or(default_grace.audio_ms),
+        capture_ms: payload
+            .get("captureGraceMs")
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+            .unwrap_or(default_grace.capture_ms),
+        restoration_ms: payload
+            .get("restorationGraceMs")
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+            .unwrap_or(default_grace.restoration_ms),
+        card_pause_ms: payload
+            .get("cardPauseGraceMs")
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+            .unwrap_or(default_grace.card_pause_ms),
+    };
+    let restoring: HashMap<Id, f64> = payload
+        .get("restoring")
+        .and_then(Value::as_object)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|(k, v)| Some((parse_id(k)?, v.as_f64().filter(|n| n.is_finite())?)))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    out.push(b'[');
+    for (at, space) in ids(payload, "spaces").into_iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        let space_info = tabs.space(space);
+        let is_private = space_info.is_some_and(|s| s.props.private);
+        out.extend_from_slice(b"{\"space\":");
+        write_id(out, space);
+        out.extend_from_slice(b",\"lastActive\":");
+        opt_id(
+            out,
+            space_info.and_then(|item| item.history().last().copied()),
+        );
+        out.extend_from_slice(b",\"tabs\":[");
+        let mut first = true;
+        tabs.walk(space, |id, node, _| {
+            let Some(tab) = node.tab().filter(|_| only.contains(&id)) else {
+                return;
+            };
+            if !first {
+                out.push(b',');
+            }
+            first = false;
+            let is_closed = tab.closed();
+            let is_pinned = node.section == Section::Pinned;
+            let never_sleep = tab.get(Field::NeverSleep).is_some();
+            let (freeze_protected, discard_protected, idle_discard_protected, last_active_at) =
+                runtime.lifecycle_flags(
+                    id,
+                    never_sleep,
+                    is_pinned,
+                    restoring.get(&id).copied(),
+                    now,
+                    &grace,
+                );
+            let allows_notifications = !is_private
+                && tab
+                    .get(Field::Url)
+                    .and_then(permission_origin_key)
+                    .is_some_and(|origin| {
+                        permissions::decision(permissions, &origin, "notifications") == Some(true)
+                    });
+            out.extend_from_slice(b"{\"id\":");
+            write_id(out, id);
+            out.extend_from_slice(if is_closed {
+                b",\"isClosed\":true"
+            } else {
+                b",\"isClosed\":false"
+            });
+            out.extend_from_slice(if is_pinned {
+                b",\"isPinned\":true"
+            } else {
+                b",\"isPinned\":false"
+            });
+            out.extend_from_slice(if freeze_protected {
+                b",\"freezeProtected\":true"
+            } else {
+                b",\"freezeProtected\":false"
+            });
+            out.extend_from_slice(if discard_protected {
+                b",\"discardProtected\":true"
+            } else {
+                b",\"discardProtected\":false"
+            });
+            out.extend_from_slice(if idle_discard_protected {
+                b",\"idleDiscardProtected\":true"
+            } else {
+                b",\"idleDiscardProtected\":false"
+            });
+            out.extend_from_slice(if allows_notifications {
+                b",\"allowsNotifications\":true"
+            } else {
+                b",\"allowsNotifications\":false"
+            });
+            if last_active_at > 0.0 {
+                out.extend_from_slice(b",\"lastActiveAt\":");
+                json::number(out, last_active_at);
+            }
+            out.push(b'}');
+        });
+        out.extend_from_slice(b"]}");
+    }
+    out.push(b']');
+}
+
 /// Runs a tabs action; a change ends its reply with what it changed, posts each touched window's sidebar patch to its
 /// page, then adds to `held` the tabs the tree gained and lost, `{"held":{"added":[...],"removed":[...]}}`.
 pub(super) fn run(
@@ -649,7 +824,6 @@ pub(super) fn run(
             | "tabs.initialState"
             | "tabs.get"
             | "tabs.protectingFolder"
-            | "tabs.engines"
             | "tabs.switcher"
             | "tabs.list"
             | "tabs.children"
@@ -1006,40 +1180,6 @@ fn act(
             out.extend_from_slice(b",\"history\":");
             write_ids(out, item.history());
             out.push(b'}');
-        }
-        // What the idle sweep weighs, in one reply: for each of `spaces`, the tab last activated there and its tabs that
-        // `tabs` lists, in sidebar order with the `fields` asked for (see `listed`).
-        "tabs.engines" => {
-            let fields = field_names(payload);
-            let only: HashSet<Id> = ids(payload, "tabs").into_iter().collect();
-            out.push(b'[');
-            for (at, space) in ids(payload, "spaces").into_iter().enumerate() {
-                if at > 0 {
-                    out.push(b',');
-                }
-                out.extend_from_slice(b"{\"space\":");
-                write_id(out, space);
-                out.extend_from_slice(b",\"lastActive\":");
-                opt_id(
-                    out,
-                    tabs.space(space)
-                        .and_then(|item| item.history().last().copied()),
-                );
-                out.extend_from_slice(b",\"tabs\":[");
-                let mut first = true;
-                tabs.walk(space, |id, node, _| {
-                    let Some(tab) = node.tab().filter(|_| only.contains(&id)) else {
-                        return;
-                    };
-                    if !first {
-                        out.push(b',');
-                    }
-                    first = false;
-                    listed(out, tabs, id, node, tab, &fields);
-                });
-                out.extend_from_slice(b"]}");
-            }
-            out.push(b']');
         }
         // The Control-Tab switcher's rows in one call: `ids` in priority order, then (when `space` is given) that
         // space's activation history reversed and its sidebar tabs, deduplicated up to `limit`. Closed tabs, spaces
@@ -2473,19 +2613,19 @@ mod tests {
             )),
             "{list}"
         );
-        let engines = call(
+        let lifecycle = call(
             &core,
-            "tabs.engines",
+            "tabs.lifecycle",
             &format!(
-                r#"{{"spaces":["{SPACE}"],"tabs":["{}","{}"],"fields":["isPinned"]}}"#,
+                r#"{{"spaces":["{SPACE}"],"tabs":["{}","{}"],"now":1700000000000}}"#,
                 tab_id(4),
                 tab_id(1)
             ),
         );
         assert_eq!(
-            engines,
+            lifecycle,
             format!(
-                r#"[{{"space":"{SPACE}","lastActive":null,"tabs":[{{"id":"{}","isPinned":false}},{{"id":"{}","isPinned":false}}]}}]"#,
+                r#"[{{"space":"{SPACE}","lastActive":null,"tabs":[{{"id":"{}","isClosed":false,"isPinned":false,"freezeProtected":false,"discardProtected":false,"idleDiscardProtected":false,"allowsNotifications":false}},{{"id":"{}","isClosed":false,"isPinned":false,"freezeProtected":false,"discardProtected":false,"idleDiscardProtected":false,"allowsNotifications":false}}]}}]"#,
                 tab_id(1),
                 tab_id(4)
             ),

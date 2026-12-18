@@ -414,20 +414,45 @@ struct ClosedEntry {
         return rows
     }
 
-    /// For each of `spaces`, the tab last activated there and its tabs that `only` lists, in sidebar order: all the idle
-    /// sweep weighs, in one call. The tabs carry only the durable fields the lifecycle reads.
-    func engineTabs(inSpaces spaces: [UUID], only: Set<UUID>) -> [UUID: (tabs: [Tab], lastActive: UUID?)] {
-        let fields = ["spaceId", "parentFolderId", "isPinned", "url", "kind", "isClosed", "neverSleep"]
-        let payload: [String: Any] = ["spaces": spaces.map(\.uuidString), "tabs": only.map(\.uuidString), "fields": fields]
-        guard let reply = try? handle("tabs.engines", payload),
-              let rows = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return [:] }
-        var bySpace: [UUID: (tabs: [Tab], lastActive: UUID?)] = [:]
-        for row in rows {
-            guard let space = (row["space"] as? String).flatMap(UUID.init(uuidString:)) else { continue }
-            bySpace[space] = ((row["tabs"] as? [[String: Any]] ?? []).compactMap(Self.listedTab),
-                              (row["lastActive"] as? String).flatMap(UUID.init(uuidString:)))
+    /// Precomputed tab lifecycle eligibility evaluated inside `lilo-core` from durable tab fields,
+    /// in-memory runtime overlay flags/timestamps, and profile notification permissions.
+    struct TabLifecycleInfo: Decodable {
+        let id: UUID
+        let isClosed: Bool
+        let isPinned: Bool
+        let freezeProtected: Bool
+        let discardProtected: Bool
+        let idleDiscardProtected: Bool
+        let allowsNotifications: Bool
+        let lastActiveAt: Double?
+
+        var lastActiveDate: Date? { lastActiveAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
+    }
+
+    struct SpaceLifecycle: Decodable {
+        let space: UUID
+        let lastActive: UUID?
+        let tabs: [TabLifecycleInfo]
+    }
+
+    /// Evaluates freeze/discard eligibility for `only` tabs in `spaces` directly in `lilo-core` in one call.
+    func tabsLifecycle(
+        inSpaces spaces: [UUID],
+        only: Set<UUID>,
+        restoring: [UUID: Date] = [:],
+        now: Date = Date()
+    ) -> [UUID: SpaceLifecycle] {
+        var payload: [String: Any] = [
+            "spaces": spaces.map(\.uuidString),
+            "tabs": only.map(\.uuidString),
+            "now": now.timeIntervalSince1970 * 1000
+        ]
+        if !restoring.isEmpty {
+            payload["restoring"] = Dictionary(uniqueKeysWithValues: restoring.map { ($0.key.uuidString, $0.value.timeIntervalSince1970 * 1000) })
         }
-        return bySpace
+        guard let reply = try? handle("tabs.lifecycle", payload),
+              let rows = try? JSONDecoder().decode([SpaceLifecycle].self, from: reply) else { return [:] }
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.space, $0) })
     }
 
     private static func listedTab(_ fields: [String: Any]) -> Tab? {

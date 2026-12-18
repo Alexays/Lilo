@@ -103,6 +103,29 @@ pub struct TabRuntime {
     pub terminal_duration: f64,
     pub awaiting_input_since: f64,
     pub paused_from_card_at: f64,
+    pub last_active_at: f64,
+    pub last_audio_stopped_at: f64,
+    pub last_capture_stopped_at: f64,
+}
+
+/// Grace windows (in milliseconds) governing tab freeze/discard protection.
+#[derive(Clone, Copy, Debug)]
+pub struct GracePeriods {
+    pub audio_ms: f64,
+    pub capture_ms: f64,
+    pub restoration_ms: f64,
+    pub card_pause_ms: f64,
+}
+
+impl Default for GracePeriods {
+    fn default() -> Self {
+        Self {
+            audio_ms: 30_000.0,
+            capture_ms: 30_000.0,
+            restoration_ms: 10_000.0,
+            card_pause_ms: 1_800_000.0,
+        }
+    }
 }
 
 impl TabRuntime {
@@ -167,6 +190,41 @@ impl TabRuntime {
         apply_f64!("terminalDuration", terminal_duration);
         apply_f64!("awaitingInputSince", awaiting_input_since);
         apply_f64!("pausedFromCardAt", paused_from_card_at);
+        apply_f64!("lastActiveAt", last_active_at);
+        apply_f64!("lastAudioStoppedAt", last_audio_stopped_at);
+        apply_f64!("lastCaptureStoppedAt", last_capture_stopped_at);
+    }
+
+    /// Evaluates whether a tab is protected from freezing (`freezing == true`) or discarding (`freezing == false`).
+    /// Mirrors `TabLifecycleCoordinator.shouldRetainProtected` in Swift.
+    pub fn is_protected(
+        &self,
+        never_sleep: bool,
+        restoring_at_ms: Option<f64>,
+        now_ms: f64,
+        grace: &GracePeriods,
+        freezing: bool,
+    ) -> bool {
+        if self.is_agent_controlled || never_sleep {
+            return true;
+        }
+        if (self.is_audio_playing && !(freezing && self.is_muted))
+            || (self.paused_from_card_at > 0.0
+                && now_ms - self.paused_from_card_at <= grace.card_pause_ms)
+            || (self.last_audio_stopped_at > 0.0
+                && now_ms - self.last_audio_stopped_at <= grace.audio_ms)
+        {
+            return true;
+        }
+        if self.is_microphone_active
+            || self.is_camera_active
+            || self.is_screen_sharing
+            || (self.last_capture_stopped_at > 0.0
+                && now_ms - self.last_capture_stopped_at <= grace.capture_ms)
+        {
+            return true;
+        }
+        restoring_at_ms.is_some_and(|at| now_ms - at <= grace.restoration_ms)
     }
 
     /// Appends only the chrome-visible fields that differ from `prev` into `out`; returns true if any changed.
@@ -241,6 +299,19 @@ impl TabRuntime {
         if self.paused_from_card_at != 0.0 {
             write_f64(&mut inner, "pausedFromCardAt", self.paused_from_card_at);
         }
+        if self.last_active_at != 0.0 {
+            write_f64(&mut inner, "lastActiveAt", self.last_active_at);
+        }
+        if self.last_audio_stopped_at != 0.0 {
+            write_f64(&mut inner, "lastAudioStoppedAt", self.last_audio_stopped_at);
+        }
+        if self.last_capture_stopped_at != 0.0 {
+            write_f64(
+                &mut inner,
+                "lastCaptureStoppedAt",
+                self.last_capture_stopped_at,
+            );
+        }
         out.push(b'{');
         if !inner.is_empty() {
             // Skip the leading comma written by `write_*`.
@@ -296,6 +367,34 @@ impl Overlay {
     /// Drops all runtime state for a closed or forgotten tab.
     pub fn remove(&mut self, id: Id) {
         self.tabs.remove(&id);
+    }
+
+    /// Returns the runtime overlay for `id`, if any non-default state is stored.
+    pub fn get(&self, id: Id) -> Option<&TabRuntime> {
+        self.tabs.get(&id)
+    }
+
+    /// Computes `(freeze_protected, discard_protected, idle_discard_protected, last_active_at_ms)` for `id`.
+    pub fn lifecycle_flags(
+        &self,
+        id: Id,
+        never_sleep: bool,
+        is_pinned: bool,
+        restoring_at_ms: Option<f64>,
+        now_ms: f64,
+        grace: &GracePeriods,
+    ) -> (bool, bool, bool, f64) {
+        let default = TabRuntime::default();
+        let rt = self.tabs.get(&id).unwrap_or(&default);
+        let freeze_protected = rt.is_protected(never_sleep, restoring_at_ms, now_ms, grace, true);
+        let discard_protected = rt.is_protected(never_sleep, restoring_at_ms, now_ms, grace, false);
+        let idle_discard_protected = discard_protected || is_pinned;
+        (
+            freeze_protected,
+            discard_protected,
+            idle_discard_protected,
+            rt.last_active_at,
+        )
     }
 
     /// Returns the tab's runtime git branch when non-empty (recorded when a terminal closes).
@@ -508,6 +607,169 @@ mod tests {
         );
 
         lilo_chrome_attach(41, 0);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tabs_lifecycle_evaluates_protections_grace_periods_notifications_and_timestamps_in_memory() {
+        let dir = temp_dir("lifecycle");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let space = "11111111-1111-1111-1111-111111111111";
+        let private_space = "11111111-1111-1111-1111-111111111122";
+        let t_muted_audio = "22222222-2222-2222-2222-222222222201";
+        let t_audio_grace = "22222222-2222-2222-2222-222222222202";
+        let t_capture_grace = "22222222-2222-2222-2222-222222222203";
+        let t_pinned_notify = "22222222-2222-2222-2222-222222222204";
+        let t_restoring = "22222222-2222-2222-2222-222222222205";
+        let t_private_notify = "22222222-2222-2222-2222-222222222206";
+        let t_never_sleep = "22222222-2222-2222-2222-222222222207";
+
+        call(&core, "spaces.put", &format!(r#"{{"id":"{space}"}}"#));
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{private_space}","isPrivate":true}}"#),
+        );
+        call(
+            &core,
+            "permissions.set",
+            r#"{"origin":"https://notify.example","type":"notifications","allow":true}"#,
+        );
+        for (sp, id, url, extra) in [
+            (space, t_muted_audio, "https://a.example/", ""),
+            (space, t_audio_grace, "https://b.example/", ""),
+            (space, t_capture_grace, "https://c.example/", ""),
+            (
+                space,
+                t_pinned_notify,
+                "https://notify.example:443/inbox",
+                r#","isPinned":true"#,
+            ),
+            (space, t_restoring, "https://e.example/", ""),
+            (
+                space,
+                t_never_sleep,
+                "https://f.example/",
+                r#","neverSleep":true"#,
+            ),
+            (
+                private_space,
+                t_private_notify,
+                "https://notify.example/private",
+                "",
+            ),
+        ] {
+            call(
+                &core,
+                "tabs.create",
+                &format!(
+                    r#"{{"space":"{sp}","tab":{{"id":"{id}","url":"{url}","title":"T"{extra}}}}}"#
+                ),
+            );
+        }
+        lilo_store::drain();
+        let disk_before = dir_snapshot(&dir);
+        let _ = take_posted();
+
+        let now = 1_700_000_100_000.0_f64;
+        // Muted audio: can freeze (freezeProtected=false), cannot discard (discardProtected=true).
+        call(
+            &core,
+            "tabs.runtime",
+            &format!(
+                r#"{{"tab":"{t_muted_audio}","isAudioPlaying":true,"isMuted":true,"lastActiveAt":1700000050000}}"#
+            ),
+        );
+        // Audio stopped 15s ago (within 30s grace).
+        call(
+            &core,
+            "tabs.runtime",
+            &format!(r#"{{"tab":"{t_audio_grace}","lastAudioStoppedAt":1700000085000}}"#),
+        );
+        // Capture stopped 45s ago (past 30s grace -> unprotected).
+        call(
+            &core,
+            "tabs.runtime",
+            &format!(r#"{{"tab":"{t_capture_grace}","lastCaptureStoppedAt":1700000055000}}"#),
+        );
+        // Timestamps never emit chrome patches.
+        let _ = take_posted();
+        call(
+            &core,
+            "tabs.runtime",
+            &format!(r#"{{"tab":"{t_pinned_notify}","lastActiveAt":1700000090000}}"#),
+        );
+        assert!(
+            take_posted().is_empty(),
+            "lastActiveAt must not emit chrome browserStatePatch"
+        );
+
+        let reply = call(
+            &core,
+            "tabs.lifecycle",
+            &format!(
+                r#"{{"spaces":["{space}","{private_space}"],"tabs":["{t_muted_audio}","{t_audio_grace}","{t_capture_grace}","{t_pinned_notify}","{t_restoring}","{t_never_sleep}","{t_private_notify}"],"now":{now},"restoring":{{"{t_restoring}":1700000095000}}}}"#
+            ),
+        );
+        let parsed = stitch_sdk::json::parse(&reply).unwrap();
+        let spaces = parsed.as_array().unwrap();
+        assert_eq!(spaces.len(), 2);
+
+        let find = |sp_idx: usize, id: &str| {
+            spaces[sp_idx]
+                .get("tabs")
+                .and_then(stitch_sdk::json::Value::as_array)
+                .unwrap()
+                .iter()
+                .find(|t| t.get("id").and_then(stitch_sdk::json::Value::as_str) == Some(id))
+                .unwrap()
+        };
+        let b = |row: &stitch_sdk::json::Value<'_>, key: &str| {
+            row.get(key).is_some_and(stitch_sdk::json::Value::truthy)
+        };
+
+        let muted = find(0, t_muted_audio);
+        assert!(!b(muted, "freezeProtected"));
+        assert!(b(muted, "discardProtected"));
+        assert!(b(muted, "idleDiscardProtected"));
+        assert_eq!(
+            muted
+                .get("lastActiveAt")
+                .and_then(stitch_sdk::json::Value::as_f64),
+            Some(1_700_000_050_000.0)
+        );
+
+        let audio_grace = find(0, t_audio_grace);
+        assert!(b(audio_grace, "freezeProtected"));
+        assert!(b(audio_grace, "discardProtected"));
+
+        let capture_expired = find(0, t_capture_grace);
+        assert!(!b(capture_expired, "freezeProtected"));
+        assert!(!b(capture_expired, "discardProtected"));
+
+        let pinned_notify = find(0, t_pinned_notify);
+        assert!(!b(pinned_notify, "freezeProtected"));
+        assert!(!b(pinned_notify, "discardProtected"));
+        assert!(b(pinned_notify, "idleDiscardProtected"));
+        assert!(b(pinned_notify, "allowsNotifications"));
+
+        let restoring = find(0, t_restoring);
+        assert!(b(restoring, "freezeProtected"));
+        assert!(b(restoring, "discardProtected"));
+
+        let never_sleep = find(0, t_never_sleep);
+        assert!(b(never_sleep, "freezeProtected"));
+        assert!(b(never_sleep, "discardProtected"));
+
+        // Private spaces never inherit profile notification permissions.
+        let private_notify = find(1, t_private_notify);
+        assert!(!b(private_notify, "allowsNotifications"));
+
+        // Zero disk writes occurred during runtime timestamp updates and tabs.lifecycle query.
+        lilo_store::drain();
+        assert_eq!(dir_snapshot(&dir), disk_before);
+
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

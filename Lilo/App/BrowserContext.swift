@@ -344,10 +344,6 @@ final class BrowserContext {
                 self?.terminalHost.refreshGitStats()
             }
         }
-        browserState.allowsNotifications = { [weak self] origin, spaceId in
-            guard let self, let space = spaceManager?.space(with: spaceId), !space.isPrivate else { return false }
-            return profileContexts.existingContext(for: space.profileId)?.history.permission(origin: origin, type: "notifications") == true
-        }
         // A profile's store bears its id; a private space's store bears none and gets no table. WebKit asks as a process starts,
         // which must not load or evict a profile.
         engineFactory.notificationStoreDecisionsHandler = { [weak self] store in

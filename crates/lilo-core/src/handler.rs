@@ -556,6 +556,13 @@ impl Core {
                         out.extend_from_slice(b"{}");
                     }
                     Ok(())
+                } else if action == "tabs.lifecycle" {
+                    let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+                    let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
+                    tabs::lifecycle(&tabs, &runtime, &self.permissions, payload, &mut out);
+                    drop(runtime);
+                    drop(tabs);
+                    Ok(())
                 } else if [
                     "tabs.", "spaces.", "folders.", "closed.", "archive.", "windows.",
                 ]

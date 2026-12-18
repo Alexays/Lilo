@@ -364,6 +364,15 @@ private struct TabRuntimeState: Equatable, Sendable {
         if old.pausedFromCardAt != pausedFromCardAt {
             fields["pausedFromCardAt"] = (pausedFromCardAt?.timeIntervalSince1970 ?? 0) * 1000
         }
+        if old.lastActiveAt != lastActiveAt {
+            fields["lastActiveAt"] = (lastActiveAt?.timeIntervalSince1970 ?? 0) * 1000
+        }
+        if old.lastAudioStoppedAt != lastAudioStoppedAt {
+            fields["lastAudioStoppedAt"] = (lastAudioStoppedAt?.timeIntervalSince1970 ?? 0) * 1000
+        }
+        if old.lastCaptureStoppedAt != lastCaptureStoppedAt {
+            fields["lastCaptureStoppedAt"] = (lastCaptureStoppedAt?.timeIntervalSince1970 ?? 0) * 1000
+        }
         return fields
     }
 }
