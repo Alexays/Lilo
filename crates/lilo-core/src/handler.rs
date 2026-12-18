@@ -441,6 +441,13 @@ impl Core {
                     self.move_in(payload)
                 } else if action.starts_with("permissions.") {
                     permissions::run(&self.permissions, action, payload, &mut out)
+                } else if action == "favicons.push" {
+                    let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+                    let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
+                    let result = favicons::push(&tabs, &mut favicons, payload);
+                    drop(favicons);
+                    drop(tabs);
+                    result
                 } else if action.starts_with("favicons.") {
                     let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
                     let result = favicons::run(&mut favicons, window, action, payload, &mut out);

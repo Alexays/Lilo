@@ -11,7 +11,7 @@ extension MainWindowController {
     @discardableResult
     func updateRuntimeTab(id: UUID, mutate: (inout Tab) -> Void) -> Tab? {
         guard let (old, new) = context.browserState.updateTab(id: id, mutate: mutate) else { return nil }
-        if isVisibleTab(id) {
+        if isVisibleTab(new) {
             tabManager.noteTabUpdated(old: old, new: new)
         }
         return new
@@ -47,11 +47,7 @@ extension MainWindowController {
             enqueueVisibleTabUpdate(updatedTab)
         }
         guard let url = tab.url?.absoluteString, let (spaceId, store) = faviconStore(of: tab) else { return }
-        for window in context.windows.windows(showing: spaceId) {
-            let icons = store.core.joinFavicons(of: [url], list: "sidebar", partition: store.partition, window: window.coreWindowNumber)
-            guard !icons.isEmpty else { continue }
-            window.bridgeRouter.send(state: ["event": "browserStatePatch", "changedSpaceId": spaceId.uuidString, "operations": [], "favicons": icons])
-        }
+        store.core.pushFavicon(url: url, space: spaceId, partition: store.partition)
     }
 }
 
@@ -122,7 +118,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
         case .started:
             break
         }
-        if let updatedTab, isVisibleTab(tab.id) {
+        if let updatedTab, isVisibleTab(updatedTab) {
             enqueueVisibleTabUpdate(updatedTab)
         }
 
@@ -658,7 +654,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
     func updateAndEmit(_ id: UUID, _ mutate: (inout Tab) -> Void) {
         guard let (old, new) = context.browserState.updateTab(id: id, mutate: mutate), old != new else { return }
         if context.mediaTabIds.contains(id) || context.callTabIds.contains(id) { context.mediaActivityChanged() }
-        if isVisibleTab(new.id) {
+        if isVisibleTab(new) {
             tabManager.noteTabUpdated(old: old, new: new)
         }
         enqueueVisibleTabUpdate(new)

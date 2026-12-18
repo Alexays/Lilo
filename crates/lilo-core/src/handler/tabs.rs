@@ -533,6 +533,21 @@ fn changed(out: &mut Vec<u8>, tabs: &Tabs, changes: &Changes) {
         }
         out.extend_from_slice(b"\"closed\":true");
     }
+    let mut closed_tabs = Vec::new();
+    for &(_, id, is_folder) in &changes.left {
+        if !is_folder && tabs.node(id).is_none() && !closed_tabs.contains(&id) {
+            closed_tabs.push(id);
+        }
+    }
+    for &(id, field) in &changes.tabs {
+        if field == Field::Closed
+            && tabs.node(id).and_then(Node::tab).is_some_and(Tab::closed)
+            && !closed_tabs.contains(&id)
+        {
+            closed_tabs.push(id);
+        }
+    }
+    id_list(out, "closedTabs", &closed_tabs);
     id_list(out, "archive", &changes.archive);
     id_list(out, "forget", &changes.forget);
     out.push(b'}');
@@ -1509,7 +1524,7 @@ mod tests {
                 &format!(r#"{{"tab":"{SECOND}","record":true}}"#)
             ),
             format!(
-                r#"{{"changed":{{"spaces":["{SPACE}"],"active":[{{"window":7,"space":"{SPACE}","tab":"{FIRST}"}}],"closed":true}}}}"#
+                r#"{{"changed":{{"spaces":["{SPACE}"],"active":[{{"window":7,"space":"{SPACE}","tab":"{FIRST}"}}],"closed":true,"closedTabs":["{SECOND}"]}}}}"#
             )
         );
         assert_eq!(
@@ -2534,6 +2549,118 @@ mod tests {
             ),
             "[]"
         );
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn closed_tabs_reports_removed_closed_and_archived_tabs_only() {
+        let (core, dir, _) = sidebar_core("closed-tabs");
+        let unpinned = tab_id(30);
+        let pinned = tab_id(31);
+        let archived = tab_id(32);
+        let moved = tab_id(33);
+        for (id, fields) in [
+            (&unpinned, r#""url":"https://u.example/","title":"U""#),
+            (
+                &pinned,
+                r#""url":"https://p.example/","title":"P","isPinned":true"#,
+            ),
+            (&archived, r#""url":"https://a.example/","title":"A""#),
+            (&moved, r#""url":"https://m.example/","title":"M""#),
+        ] {
+            call(
+                &core,
+                "tabs.create",
+                &format!(r#"{{"space":"{SPACE}","tab":{{"id":"{id}",{fields}}}}}"#),
+            );
+        }
+        let closed_of = |reply: &str| -> Vec<String> {
+            json::parse(reply)
+                .unwrap()
+                .get("changed")
+                .and_then(|changed| changed.get("closedTabs"))
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|id| id.as_str().map(str::to_owned))
+                .collect()
+        };
+
+        // Moving across spaces keeps the tab open: nothing in closedTabs.
+        let move_reply = call(
+            &core,
+            "tabs.moveToSpace",
+            &format!(r#"{{"id":"{moved}","space":"{OTHER}"}}"#),
+        );
+        assert!(closed_of(&move_reply).is_empty(), "{move_reply}");
+
+        // Closing an unpinned tab reports it.
+        let close_unpinned = call(&core, "tabs.close", &format!(r#"{{"tab":"{unpinned}"}}"#));
+        assert_eq!(closed_of(&close_unpinned), [unpinned]);
+
+        // Closing a pinned tab in place reports it (it stays in the tree with isClosed=true).
+        let close_pinned = call(&core, "tabs.close", &format!(r#"{{"tab":"{pinned}"}}"#));
+        assert_eq!(closed_of(&close_pinned), [pinned]);
+
+        // Archiving a tab reports it.
+        let archive_reply = call(
+            &core,
+            "archive.add",
+            &format!(r#"{{"space":"{SPACE}","tabs":["{archived}"]}}"#),
+        );
+        assert_eq!(closed_of(&archive_reply), [archived]);
+
+        // Deleting a folder with its tabs reports every tab inside.
+        let folder_reply = call(
+            &core,
+            "folders.delete",
+            &format!(r#"{{"folder":"{FOLDER_B}","withTabs":true}}"#),
+        );
+        let mut deleted = closed_of(&folder_reply);
+        deleted.sort();
+        assert_eq!(deleted, [tab_id(4), tab_id(5), tab_id(6)]);
+
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn favicons_push_posts_once_per_window_showing_the_space() {
+        let (core, dir, heard) = sidebar_core("favicons-push");
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":9,"space":"{SPACE}"}}"#),
+        );
+        crate::chrome::lilo_chrome_attach(9, 9);
+        take(&heard);
+
+        call(
+            &core,
+            "favicons.put",
+            r#"{"url":"https://www.example.com/page","dataURL":"data:image/png;base64,AAAA"}"#,
+        );
+        call(
+            &core,
+            "favicons.push",
+            &format!(r#"{{"space":"{SPACE}","url":"https://www.example.com/page"}}"#),
+        );
+        let mut posted = take(&heard);
+        posted.sort_by_key(|(window, _)| *window);
+        let expected = format!(
+            r#"{{"event":"browserStatePatch","changedSpaceId":"{SPACE}","operations":[],"favicons":{{"example.com":"data:image/png;base64,AAAA"}},"stateSeq":1}}"#
+        );
+        assert_eq!(posted, [(7, expected.clone()), (9, expected)]);
+
+        // Pushing the same site again posts nothing because both windows already hold it.
+        call(
+            &core,
+            "favicons.push",
+            &format!(r#"{{"space":"{SPACE}","url":"https://www.example.com/other"}}"#),
+        );
+        assert!(take(&heard).is_empty());
+
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

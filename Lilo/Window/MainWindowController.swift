@@ -629,6 +629,11 @@ final class MainWindowController: NSWindowController {
         return context.browserState.space(spaceId, contains: id)
     }
 
+    func isVisibleTab(_ tab: Tab) -> Bool {
+        guard let spaceId = tabManager.currentSpaceId else { return false }
+        return tab.spaceId == spaceId
+    }
+
     // MARK: - Init
 
     init(context: BrowserContext = BrowserContext(), launch: Launch = .restoreSession) {

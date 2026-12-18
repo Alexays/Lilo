@@ -34,12 +34,13 @@ struct TabChanges: Decodable {
     var spaces: [UUID] = []
     var active: [Active] = []
     var closed = false
+    var closedTabs: [UUID] = []
     var archive: [UUID] = []
     var forget: [UUID] = []
     /// The whole reply: its `result`, and the changed tab fields, `{"changed":{"tabs":{id:{field:value}}}}`.
     var reply = Data()
 
-    private enum CodingKeys: String, CodingKey { case spaces, active, closed, archive, forget }
+    private enum CodingKeys: String, CodingKey { case spaces, active, closed, closedTabs, archive, forget }
 
     init(reply: Data = Data()) { self.reply = reply }
 
@@ -49,6 +50,7 @@ struct TabChanges: Decodable {
         spaces = try container.decodeIfPresent([UUID].self, forKey: .spaces) ?? []
         active = try container.decodeIfPresent([Active].self, forKey: .active) ?? []
         closed = try container.decodeIfPresent(Bool.self, forKey: .closed) ?? false
+        closedTabs = try container.decodeIfPresent([UUID].self, forKey: .closedTabs) ?? []
         archive = try container.decodeIfPresent([UUID].self, forKey: .archive) ?? []
         forget = try container.decodeIfPresent([UUID].self, forKey: .forget) ?? []
     }
@@ -486,14 +488,12 @@ struct ClosedEntry {
         }
     }
 
-    /// The data URLs of the sites of `urls` whose icon `window`'s `list`, `archivedTabs` or `sidebar`, does not hold yet,
-    /// by site.
-    func joinFavicons(of urls: [String], list: String, partition: String?, window: Int) -> [String: String] {
-        var payload: [String: Any] = ["urls": urls, "list": list]
+    /// Pushes `url`'s site icon directly to each window showing `space` whose sidebar does not hold it yet.
+    func pushFavicon(url: String, space: UUID, partition: String?) {
+        var payload: [String: Any] = ["space": space.uuidString, "url": url]
         payload["partition"] = partition
-        do { return try JSONDecoder().decode([String: String].self, from: handle("favicons.join", payload, window: window)) } catch {
-            coreLogger.error("favicon read failed: \(error.localizedDescription, privacy: .public)")
-            return [:]
+        do { try handle("favicons.push", payload) } catch {
+            coreLogger.error("favicon push failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 

@@ -137,7 +137,7 @@ final class BrowserStateStore {
     }
 
     func space(_ spaceId: UUID, contains id: UUID) -> Bool {
-        core(spaceId)?.tab(id)?.spaceId == spaceId
+        (core(spaceId)?.tab(id, fields: ["spaceId"])?["spaceId"] as? String).flatMap(UUID.init(uuidString:)) == spaceId
     }
 
     /// Every tab of every loaded profile.
@@ -213,20 +213,12 @@ final class BrowserStateStore {
     private func apply(_ changes: TabChanges, foldersBefore: [(UUID, [TabFolder])]) {
         forget(changes.forget)
         // A closed tab's page is gone, whether its row stays or leaves: it reopens without the runtime it had.
-        if changes.closed || changes.reply.range(of: Self.closedField) != nil {
-            runtimeOverlay.retainRuntimeStates(validTabIds: Set(cores().flatMap { core in
-                ((try? core.handle("tabs.list", ["open": true, "fields": [String]()]))
-                    .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]] ?? [])
-                    .compactMap { ($0["id"] as? String).flatMap(UUID.init(uuidString:)) }
-            }))
-        }
+        for id in changes.closedTabs { runtimeOverlay.removeRuntimeState(for: id) }
         for id in changes.spaces { structureVersions[id, default: 0] &+= 1 }
         for (id, old) in foldersBefore where changes.spaces.contains(id) {
             onFoldersChanged?(id, old, folders(of: id))
         }
     }
-
-    private static let closedField = Data(#""isClosed":true"#.utf8)
 
     /// The lilo-core action and payload of a command run in one space.
     private static func action(for command: BrowserCommand, window: Int) -> (String, [String: Any]) {
