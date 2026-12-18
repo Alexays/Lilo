@@ -28,12 +28,26 @@ final class DownloadStore {
         return decoder
     }()
 
+    private struct ItemMessage: Encodable {
+        struct Payload: Encodable {
+            let partition: String?
+            let item: DownloadItem
+        }
+
+        let action: String
+        let payload: Payload
+    }
+
     @discardableResult
-    nonisolated private func call(_ action: String, _ payload: [String: Any] = [:], item: DownloadItem? = nil) throws -> Data {
+    nonisolated private func call(_ action: String, _ payload: [String: Any] = [:]) throws -> Data {
         var payload = payload
         payload["partition"] = partition
-        if let item { payload["item"] = try JSONSerialization.jsonObject(with: Self.encoder.encode(item)) }
         return try core.handle(action, payload)
+    }
+
+    @discardableResult
+    nonisolated private func call(_ action: String, item: DownloadItem) throws -> Data {
+        try core.handle(Self.encoder.encode(ItemMessage(action: action, payload: .init(partition: partition, item: item))))
     }
 
     func insert(_ item: inout DownloadItem) throws {

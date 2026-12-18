@@ -89,10 +89,14 @@ struct StoredWindow: Equatable, Sendable {
 
     /// Keeps `value`, anything JSON holds, at `key` under `owner`; nil removes it.
     func setState(_ owner: String, _ key: String, _ value: Any?) throws {
+        let json = try value.flatMap { String(bytes: try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed), encoding: .utf8) }
+        try setStateJSON(owner, key, json)
+    }
+
+    /// Keeps `json`, an already-encoded JSON value, at `key` under `owner`; nil removes it.
+    func setStateJSON(_ owner: String, _ key: String, _ json: String?) throws {
         var payload: [String: Any] = ["owner": owner, "key": key]
-        if let value {
-            payload["value"] = String(bytes: try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed), encoding: .utf8)
-        }
+        payload["value"] = json
         try handle("state.set", payload)
     }
 

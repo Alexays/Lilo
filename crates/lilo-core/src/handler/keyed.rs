@@ -18,11 +18,17 @@ pub(super) fn run(
     let owner = text(payload, "owner").unwrap_or_default();
     let prefix = format!("{owner} ");
     match action.split_once('.').map_or("", |(_, verb)| verb) {
-        // `{"<owner> <key>":<value>}`, an `owner`'s alone when one is given.
+        // `{"<owner> <key>":<value>}`, an `owner`'s alone when one is given (and narrowed by `prefix` when given).
         "list" => {
+            let filter = text(payload, "prefix").unwrap_or_default();
+            let key_prefix = if owner.is_empty() {
+                String::new()
+            } else {
+                format!("{prefix}{filter}")
+            };
             out.push(b'{');
             settings.each(|key, value| {
-                if !key.starts_with(&prefix) && !owner.is_empty() {
+                if !key_prefix.is_empty() && !key.starts_with(&key_prefix) {
                     return;
                 }
                 if out.len() > 1 {
@@ -105,6 +111,14 @@ mod tests {
         assert_eq!(
             call(&core, "extensionSettings.list", r#"{"owner":"b"}"#),
             r#"{"b proxy":[1,2]}"#
+        );
+        assert_eq!(
+            call(
+                &core,
+                "extensionSettings.list",
+                r#"{"owner":"a","prefix":"pro"}"#
+            ),
+            r#"{"a proxy":{"mode":"direct"}}"#
         );
         call(&core, "extensionSettings.removeAll", r#"{"owner":"a"}"#);
         assert_eq!(

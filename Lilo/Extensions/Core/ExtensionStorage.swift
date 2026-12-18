@@ -109,21 +109,34 @@ final class ExtensionStorage: @unchecked Sendable {
         var modifiers: UInt
     }
 
+    private struct LossyDecodable<Value: Decodable>: Decodable {
+        let value: Value?
+        init(from decoder: Decoder) { value = try? Value(from: decoder) }
+    }
+
+    private struct DynamicKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
     func loadAccessStates() async throws -> [String: AccessState] {
-        appStore.state(owner).reduce(into: [:]) { states, entry in
-            guard entry.key.hasPrefix("access "),
-                  let data = try? JSONSerialization.data(withJSONObject: entry.value),
-                  let state = try? JSONDecoder().decode(AccessState.self, from: data) else { return }
-            states[String(entry.key.dropFirst("access ".count))] = state
+        let data = try appStore.handle("state.list", ["owner": owner, "prefix": "access "])
+        let prefix = "\(owner) access "
+        let decoded = (try? JSONDecoder().decode([String: LossyDecodable<AccessState>].self, from: data)) ?? [:]
+        return decoded.reduce(into: [:]) { states, entry in
+            guard entry.key.hasPrefix(prefix), let state = entry.value.value else { return }
+            states[String(entry.key.dropFirst(prefix.count))] = state
         }
     }
 
     /// Kept only for an installed extension; an empty state is none.
     func setAccessState(id: String, _ state: AccessState) async throws {
-        let encoded: Any? = state.isEmpty ? nil : try JSONSerialization.jsonObject(with: JSONEncoder().encode(state))
+        let json: String? = state.isEmpty ? nil : String(bytes: try JSONEncoder().encode(state), encoding: .utf8)
         try lock.withLock {
             guard installed()[id] != nil else { return }
-            try appStore.setState(owner, "access \(id)", encoded)
+            try appStore.setStateJSON(owner, "access \(id)", json)
         }
     }
 
@@ -159,12 +172,24 @@ final class ExtensionStorage: @unchecked Sendable {
     /// Registration order is kept: each change rewrites the extension's list in order.
     func loadUserScripts(extensionId: String) async throws -> (scripts: [UserScript], worlds: [UserScriptWorld]) {
         guard let core else { return ([], []) }
-        let lists = try JSONSerialization.jsonObject(with: core.handle("userScripts.list", ["owner": extensionId])) as? [String: Any] ?? [:]
-        func decode<T: Decodable>(_ key: String) -> [T] {
-            lists["\(extensionId) \(key)"].flatMap { try? JSONSerialization.data(withJSONObject: $0) }
-                .flatMap { try? JSONDecoder().decode([T].self, from: $0) } ?? []
+        struct Envelope: Decodable {
+            var scripts: [UserScript] = []
+            var worlds: [UserScriptWorld] = []
+            init() {}
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: DynamicKey.self)
+                for key in container.allKeys {
+                    if key.stringValue.hasSuffix(" scripts") {
+                        scripts = (try? container.decode([UserScript].self, forKey: key)) ?? []
+                    } else if key.stringValue.hasSuffix(" worlds") {
+                        worlds = (try? container.decode([UserScriptWorld].self, forKey: key)) ?? []
+                    }
+                }
+            }
         }
-        return (decode("scripts"), decode("worlds"))
+        let data = try core.handle("userScripts.list", ["owner": extensionId])
+        let decoded = (try? JSONDecoder().decode(Envelope.self, from: data)) ?? Envelope()
+        return (decoded.scripts, decoded.worlds)
     }
 
     /// Kept complete, Chrome's defaults filled in.
@@ -188,6 +213,7 @@ final class ExtensionStorage: @unchecked Sendable {
     }
 
     private func setUserScriptList(_ key: String, _ list: some Encodable, extensionId: String) throws {
-        try core?.handle("userScripts.set", ["owner": extensionId, "key": key, "value": String(bytes: JSONEncoder().encode(list), encoding: .utf8) as Any])
+        let json = String(bytes: try JSONEncoder().encode(list), encoding: .utf8)
+        try core?.handle("userScripts.set", ["owner": extensionId, "key": key, "value": json as Any])
     }
 }
