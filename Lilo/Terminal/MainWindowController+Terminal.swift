@@ -39,7 +39,7 @@ extension MainWindowController {
         // The page toolbar takes a terminal's background as it takes a site's color.
         host.onBackgroundChange = { [weak context] id, background in
             guard let window = context?.windows.window(forTab: id) else { return }
-            window.updateAndEmit(id) { $0.pageColor = background.hexString }
+            window.context.browserState.updateTab(id: id) { $0.pageColor = background.hexString }
             if id == window.tabManager.activeTab?.id { window.syncPageBar() }
         }
         // A Ghostty "light:A,dark:B" theme switches with Lilo's appearance, live.

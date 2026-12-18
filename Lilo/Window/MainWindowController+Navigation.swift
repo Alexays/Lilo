@@ -279,7 +279,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func setPageColor(_ color: String?, ofTab id: UUID) {
-        updateAndEmit(id) { t in t.pageColor = color }
+        context.browserState.updateTab(id: id) { t in t.pageColor = color }
         if id == tabManager.activeOpenTabId { syncPageBar() }
     }
 
@@ -649,19 +649,8 @@ extension MainWindowController: WKWebViewTab.Delegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.context.windowVisibilityChanged() }
     }
 
-    /// Emits only on a real change: KVO re-reports values `didNavigate` already applied (loading,
-    /// back/forward), and each patch rewrites the chrome's sidebar state.
-    func updateAndEmit(_ id: UUID, _ mutate: (inout Tab) -> Void) {
-        guard let (old, new) = context.browserState.updateTab(id: id, mutate: mutate), old != new else { return }
-        if context.mediaTabIds.contains(id) || context.callTabIds.contains(id) { context.mediaActivityChanged() }
-        if isVisibleTab(new) {
-            tabManager.noteTabUpdated(old: old, new: new)
-        }
-        enqueueVisibleTabUpdate(new)
-    }
-
-    /// Pure-runtime variant of `updateAndEmit`: skips `durableTab(for:)` FFI reads on KVO callbacks
-    /// and returns without touching lilo-core when the overlay did not change.
+    /// Updates runtime-only overlay fields without reading durable state from lilo-core, emitting a chrome
+    /// patch and extension notification only when a runtime field actually changed.
     func updateRuntimeAndEmit(_ id: UUID, _ mutate: (inout Tab) -> Void) {
         guard let (old, new) = context.browserState.updateRuntimeState(id: id, mutate: mutate), old != new else { return }
         if context.mediaTabIds.contains(id) || context.callTabIds.contains(id) { context.mediaActivityChanged() }

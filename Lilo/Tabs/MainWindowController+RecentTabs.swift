@@ -57,31 +57,24 @@ extension MainWindowController {
             idsByCore[ObjectIdentifier(core), default: (core, [])].ids.append(id)
         }
 
-        let currentRows = currentCore.switcherTabs(
-            ids: idsByCore[ObjectIdentifier(currentCore)]?.ids ?? [],
-            space: currentSpaceId, active: activeId, allowedSpaces: allowedSpaceIds, limit: Self.recentTabsLimit
-        )
-        let orderedResolved: [LiloCore.SwitcherTab]
-        if idsByCore.count == 1 {
-            orderedResolved = currentRows
-        } else {
-            var byId = Dictionary(currentRows.map { ($0.id, $0) }) { first, _ in first }
-            for (key, entry) in idsByCore where key != ObjectIdentifier(currentCore) {
-                for row in entry.core.switcherTabs(
-                    ids: entry.ids, space: nil, active: activeId, allowedSpaces: allowedSpaceIds, limit: Self.recentTabsLimit
-                ) {
-                    byId[row.id] = row
-                }
-            }
-            var merged: [LiloCore.SwitcherTab] = []
-            var emitted = Set<UUID>()
-            for id in orderedIds where merged.count < Self.recentTabsLimit {
-                if let row = byId[id], emitted.insert(id).inserted { merged.append(row) }
-            }
-            for row in currentRows where merged.count < Self.recentTabsLimit {
-                if emitted.insert(row.id).inserted { merged.append(row) }
-            }
-            orderedResolved = merged
+        var byId: [UUID: LiloCore.SwitcherTab] = [:]
+        var fallback: [LiloCore.SwitcherTab] = []
+        for (key, entry) in idsByCore {
+            let isCurrent = key == ObjectIdentifier(currentCore)
+            let batch = entry.core.switcherTabs(
+                ids: entry.ids, space: isCurrent ? currentSpaceId : nil,
+                active: activeId, allowedSpaces: allowedSpaceIds, limit: Self.recentTabsLimit
+            )
+            for row in batch { byId[row.id] = row }
+            if isCurrent { fallback = batch }
+        }
+        var orderedResolved: [LiloCore.SwitcherTab] = []
+        var emitted = Set<UUID>()
+        for id in orderedIds where orderedResolved.count < Self.recentTabsLimit {
+            if let row = byId[id], emitted.insert(id).inserted { orderedResolved.append(row) }
+        }
+        for row in fallback where orderedResolved.count < Self.recentTabsLimit && emitted.insert(row.id).inserted {
+            orderedResolved.append(row)
         }
 
         let overlay = context.browserState.runtimeOverlay
