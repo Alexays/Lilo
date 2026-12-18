@@ -221,6 +221,7 @@ fn apply_settings(settings: &Settings, profile: u64, session: &Session) -> bool 
         external_schemes: ptr::null(),
         external_scheme_count: 0,
         preload: true,
+        hide_engine: false,
     };
     // SAFETY: the settings and the texts they point to live through the call.
     live(unsafe {
