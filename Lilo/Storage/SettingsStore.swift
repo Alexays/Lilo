@@ -115,23 +115,46 @@ import LiloCore
         }
     }
 
-    func allSettings() -> [String: String] {
-        var stored: [String: String] = [:]
-        if let settings = unsafe settings {
-            var capacity = 4096
-            while true {
-                var length = 0
-                let json = unsafe [UInt8](unsafeUninitializedCapacity: capacity) { buffer, count in
-                    length = unsafe lilo_settings_all(settings, buffer.baseAddress, capacity)
-                    count = length <= capacity ? length : 0
-                }
-                if length <= capacity {
-                    stored = (try? JSONDecoder().decode([String: String].self, from: Data(json))) ?? [:]
-                    break
-                }
-                capacity = length
+    private static let encodedDefaults: [(key: String, pair: Data)] = defaults.keys.sorted().compactMap { key in
+        guard let value = defaults[key],
+              let encoded = try? JSONEncoder().encode([key: value]),
+              encoded.count >= 2 else { return nil }
+        return (key, encoded.dropFirst().dropLast())
+    }
+
+    private func allSettingsJSON() -> Data {
+        guard let settings = unsafe settings else { return Data("{}".utf8) }
+        var capacity = 4096
+        while true {
+            var length = 0
+            let json = unsafe [UInt8](unsafeUninitializedCapacity: capacity) { buffer, count in
+                length = unsafe lilo_settings_all(settings, buffer.baseAddress, capacity)
+                count = length <= capacity ? length : 0
             }
+            if length <= capacity { return Data(json) }
+            capacity = length
         }
+    }
+
+    /// `{"event":"settingsLoaded","settings":{...}}` directly from lilo-core's JSON, splicing any default not stored.
+    func settingsLoadedJSON() -> Data {
+        let raw = allSettingsJSON()
+        let valid = raw.first == UInt8(ascii: "{") && raw.last == UInt8(ascii: "}")
+        var out = Data(#"{"event":"settingsLoaded","settings":"#.utf8)
+        out.reserveCapacity(out.count + raw.count + 256)
+        if valid { out.append(raw.dropLast()) } else { out.append(UInt8(ascii: "{")) }
+        var empty = !valid || raw.count <= 2
+        for (key, pair) in Self.encodedDefaults where stored(key) == nil {
+            if !empty { out.append(UInt8(ascii: ",")) }
+            empty = false
+            out.append(pair)
+        }
+        out.append(contentsOf: [UInt8(ascii: "}"), UInt8(ascii: "}")])
+        return out
+    }
+
+    func allSettings() -> [String: String] {
+        let stored = (try? JSONDecoder().decode([String: String].self, from: allSettingsJSON())) ?? [:]
         return stored.merging(Self.defaults) { stored, _ in stored }
     }
 

@@ -182,7 +182,8 @@ final class BridgeRouter: NSObject {
 extension BridgeRouter {
     /// Ships the full site-permission list to the chrome after any permission mutation.
     func sendSitePermissionsLoaded(from core: LiloCore) {
-        send(event: "sitePermissionsLoaded", data: ["permissions": core.sitePermissions()])
+        guard let json = try? core.handle("permissions.state") else { return }
+        send(json: json, event: "sitePermissionsLoaded")
     }
 
     /// Ships a handler's action outcome to the chrome as `event` `{action, message, level}`.

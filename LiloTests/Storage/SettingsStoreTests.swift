@@ -92,4 +92,21 @@ final class SettingsStoreTests: XCTestCase {
         _ = try DatabaseManager(appSupportDirectory: directory.path)
         XCTAssertEqual(SettingsStore(directory: directory).get("theme"), "light")
     }
+
+    func testSettingsLoadedJSONMatchesAllSettings() throws {
+        let store = database.settingsStore()
+        func decoded(_ data: Data) throws -> [String: String] {
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(object["event"] as? String, "settingsLoaded")
+            return try XCTUnwrap(object["settings"] as? [String: String])
+        }
+        XCTAssertEqual(try decoded(store.settingsLoadedJSON()), store.allSettings())
+
+        store.set("theme", value: "dark")
+        store.set("agentSystemPrompt", value: "agent")
+        XCTAssertEqual(try decoded(store.settingsLoadedJSON()), store.allSettings())
+
+        store.close()
+        XCTAssertEqual(try decoded(store.settingsLoadedJSON()), SettingsStore.defaults)
+    }
 }

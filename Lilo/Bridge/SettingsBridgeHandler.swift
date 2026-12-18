@@ -182,7 +182,7 @@ final class SettingsBridgeHandler: BridgeHandler {
         switch message.action {
 
         case "getSettings":
-            bridgeRouter?.send(event: "settingsLoaded", data: ["settings": store.allSettings()])
+            bridgeRouter?.send(json: store.settingsLoadedJSON(), event: "settingsLoaded")
 
         case "setSetting":
             // An unchanged value writes nothing and republishes nothing to the windows.
@@ -559,10 +559,12 @@ final class SettingsBridgeHandler: BridgeHandler {
 
     /// A change reaches every window, or the others keep searching with the old engine, the old language.
     private func publishSettings(using store: SettingsStore) {
-        let data: [String: Any] = ["settings": store.allSettings()]
-        bridgeRouter?.send(event: "settingsLoaded", data: data)
+        let json = store.settingsLoadedJSON()
+        bridgeRouter?.send(json: json, event: "settingsLoaded")
         // Every window's chrome keeps its own copy of the settings.
-        for router in context?.windows.windows.map(\.bridgeRouter) ?? [] where router !== bridgeRouter { router.send(event: "settingsLoaded", data: data) }
+        for router in context?.windows.windows.map(\.bridgeRouter) ?? [] where router !== bridgeRouter {
+            router.send(json: json, event: "settingsLoaded")
+        }
     }
 
     /// Nil in builds without a Sparkle key (local and debug builds), which never update.
@@ -669,8 +671,8 @@ final class SettingsBridgeHandler: BridgeHandler {
     }
 
     private func publishZoomLevels() {
-        let levels = (historyStoreProvider()?.zoomLevels() ?? [:]).sorted { $0.key < $1.key }.map { ["host": $0.key, "zoom": $0.value] as [String: Any] }
-        bridgeRouter?.send(event: "zoomLevelsLoaded", data: ["levels": levels])
+        let json = (try? historyStoreProvider()?.handle("zoom.state")) ?? Data(#"{"event":"zoomLevelsLoaded","levels":[]}"#.utf8)
+        bridgeRouter?.send(json: json, event: "zoomLevelsLoaded")
     }
 
     private func publishStartupMetrics() {

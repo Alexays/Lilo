@@ -100,41 +100,12 @@ pub(super) fn run(
             out.push(b'}');
         }
         // `[{"id","origin","type","decision","updatedAt"}]`, latest first, `updatedAt` in seconds.
-        "permissions.list" => {
-            let mut list = Vec::new();
-            permissions.each(|key, value| {
-                if let (true, Some((decision, updated))) =
-                    (key.contains(' '), value.split_once(' '))
-                {
-                    let updated = updated.parse::<i64>().unwrap_or(0);
-                    list.push((updated, key.to_owned(), decision.to_owned()));
-                }
-            });
-            list.sort_by_key(|entry| std::cmp::Reverse(entry.0));
-            out.push(b'[');
-            for (at, (updated, id, decision)) in list.iter().enumerate() {
-                let (kind, origin) = id.split_once(' ').unwrap_or_default();
-                if at > 0 {
-                    out.push(b',');
-                }
-                out.extend_from_slice(b"{\"id\":");
-                json::string(out, id);
-                out.extend_from_slice(b",\"origin\":");
-                json::string(out, origin);
-                out.extend_from_slice(b",\"type\":");
-                json::string(out, kind);
-                out.extend_from_slice(b",\"decision\":");
-                json::string(out, decision);
-                out.extend_from_slice(b",\"updatedAt\":");
-                let _ = write!(
-                    out,
-                    "{}.{:03}",
-                    updated.div_euclid(1000),
-                    updated.rem_euclid(1000)
-                );
-                out.push(b'}');
-            }
-            out.push(b']');
+        "permissions.list" => write_list(permissions, out),
+        // `{"event":"sitePermissionsLoaded","permissions":[...]}` ready for the chrome.
+        "permissions.state" => {
+            out.extend_from_slice(br#"{"event":"sitePermissionsLoaded","permissions":"#);
+            write_list(permissions, out);
+            out.push(b'}');
         }
         // `{"origin","type"}` of the decision removed, or `null`.
         "permissions.revoke" => {
@@ -193,6 +164,41 @@ pub(super) fn run(
     Ok(())
 }
 
+fn write_list(permissions: &Settings, out: &mut Vec<u8>) {
+    let mut list = Vec::new();
+    permissions.each(|key, value| {
+        if let (true, Some((decision, updated))) = (key.contains(' '), value.split_once(' ')) {
+            let updated = updated.parse::<i64>().unwrap_or(0);
+            list.push((updated, key.to_owned(), decision.to_owned()));
+        }
+    });
+    list.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    out.push(b'[');
+    for (at, (updated, id, decision)) in list.iter().enumerate() {
+        let (kind, origin) = id.split_once(' ').unwrap_or_default();
+        if at > 0 {
+            out.push(b',');
+        }
+        out.extend_from_slice(b"{\"id\":");
+        json::string(out, id);
+        out.extend_from_slice(b",\"origin\":");
+        json::string(out, origin);
+        out.extend_from_slice(b",\"type\":");
+        json::string(out, kind);
+        out.extend_from_slice(b",\"decision\":");
+        json::string(out, decision);
+        out.extend_from_slice(b",\"updatedAt\":");
+        let _ = write!(
+            out,
+            "{}.{:03}",
+            updated.div_euclid(1000),
+            updated.rem_euclid(1000)
+        );
+        out.push(b'}');
+    }
+    out.push(b']');
+}
+
 #[cfg(test)]
 mod tests {
     use crate::handler::Core;
@@ -239,6 +245,10 @@ mod tests {
         );
         let list = call(&core, "permissions.list", "{}");
         assert_eq!(list.matches(r#""id":"#).count(), 3, "{list}");
+        assert_eq!(
+            call(&core, "permissions.state", "{}"),
+            format!(r#"{{"event":"sitePermissionsLoaded","permissions":{list}}}"#)
+        );
         assert!(
             list.contains(r#""id":"microphone https://a.example","origin":"https://a.example","type":"microphone","decision":"deny""#),
             "{list}"

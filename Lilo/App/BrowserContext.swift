@@ -91,8 +91,8 @@ final class BrowserContext {
         let controller = MeetingController(settingsStore: settingsStore)
         controller.onChange = { [weak self] in self?.windows.windows.forEach { $0.sendMeeting() } }
         controller.onDisabled = { [weak self] in
-            let data: [String: Any] = ["settings": settingsStore.allSettings()]
-            self?.windows.windows.forEach { $0.bridgeRouter.send(event: "settingsLoaded", data: data) }
+            let json = settingsStore.settingsLoadedJSON()
+            self?.windows.windows.forEach { $0.bridgeRouter.send(json: json, event: "settingsLoaded") }
         }
         meetings = controller
         return controller

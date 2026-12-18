@@ -94,6 +94,25 @@ pub(super) fn run(
             }
             out.push(b'}');
         }
+        // `{"event":"zoomLevelsLoaded","levels":[{"host","zoom"}]}`, sorted by host, ready for the chrome.
+        "zoom.state" => {
+            let guard = zoom.read().unwrap_or_else(PoisonError::into_inner);
+            let mut list: Vec<(&str, f64)> = guard.levels().collect();
+            list.sort_unstable_by_key(|(site, _)| *site);
+            out.extend_from_slice(br#"{"event":"zoomLevelsLoaded","levels":["#);
+            for (at, (site, level)) in list.into_iter().enumerate() {
+                if at > 0 {
+                    out.push(b',');
+                }
+                out.extend_from_slice(br#"{"host":"#);
+                json::string(out, site);
+                out.extend_from_slice(br#","zoom":"#);
+                json::number(out, level);
+                out.push(b'}');
+            }
+            out.extend_from_slice(b"]}");
+            drop(guard);
+        }
         // The app's, from an older store: `[{"host","zoom"}]`.
         "zoom.import" => {
             let levels: Vec<(String, f64)> = payload
@@ -184,6 +203,10 @@ mod tests {
             "the profile's under"
         );
         assert_eq!(call(&core, "zoom.list", "{}"), r#"{"example.com":1.5}"#);
+        assert_eq!(
+            call(&core, "zoom.state", "{}"),
+            r#"{"event":"zoomLevelsLoaded","levels":[{"host":"example.com","zoom":1.5}]}"#
+        );
         call(&core, "dropPartition", r#"{"partition":"space"}"#);
         assert_eq!(core.zoom("example.com", Some("space")), Some(1.5));
         let older = r#"{"levels":[{"host":"older.example","zoom":1.25}]}"#;

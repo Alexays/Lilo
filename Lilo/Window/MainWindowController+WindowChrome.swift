@@ -249,7 +249,7 @@ extension MainWindowController {
 
         StartupMetrics.mark("chromeInitialStateSent")
         // In the same batch as the state, ahead of it: the first frame with tabs already follows the stored settings.
-        if let settingsStore = context.settingsStore { bridgeRouter.send(event: "settingsLoaded", data: ["settings": settingsStore.allSettings()]) }
+        if let settingsStore = context.settingsStore { bridgeRouter.send(json: settingsStore.settingsLoadedJSON(), event: "settingsLoaded") }
         StartupMetrics.mark("chromeInitialStateSettingsPosted")
         // One message: the sidebar goes in as lilo-core wrote it, each tab with its runtime fields, beside the others.
         let overlay = tabManager.runtimeOverlay
