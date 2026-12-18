@@ -9,6 +9,7 @@ use lilo_store::history::site_host;
 use lilo_store::tabs::{Changes, Field, Folder, Id, Kind, Node, Section, Tab, Tabs};
 use stitch_sdk::json;
 
+use super::runtime::Overlay;
 use super::tabs::write_id;
 
 fn opt_id(out: &mut Vec<u8>, id: Option<Id>) {
@@ -137,7 +138,7 @@ fn string_field(out: &mut Vec<u8>, key: &str, value: &str) {
 }
 
 /// The fields of a tab the chrome shows, at their default left out but for the url, title, icon color and kind.
-fn tab_snapshot(out: &mut Vec<u8>, id: Id, node: &Node, tab: &Tab) {
+fn tab_snapshot(out: &mut Vec<u8>, id: Id, node: &Node, tab: &Tab, runtime: &Overlay) {
     out.extend_from_slice(b"{\"id\":");
     write_id(out, id);
     string_field(out, "url", tab.get(Field::Url).unwrap_or_default());
@@ -178,6 +179,7 @@ fn tab_snapshot(out: &mut Vec<u8>, id: Id, node: &Node, tab: &Tab) {
         tab.get(Field::FaviconColor).unwrap_or_default(),
     );
     string_field(out, "kind", tab.get(Field::Kind).unwrap_or("web"));
+    runtime.write_snapshot(out, id);
     crate::page::write_runtime(out, id);
     out.push(b'}');
 }
@@ -360,6 +362,7 @@ pub(super) fn state(
     out: &mut Vec<u8>,
     tabs: &Tabs,
     favicons: &mut Favicons,
+    runtime: &Overlay,
     window: u64,
     space: Id,
     extra: &[(&str, &str)],
@@ -372,7 +375,7 @@ pub(super) fn state(
     out.extend_from_slice(b",\"states\":[{\"spaceId\":");
     write_id(out, space);
     out.push(b',');
-    let sites = fields(out, tabs, window, space, None);
+    let sites = fields(out, tabs, runtime, window, space, None);
     out.extend_from_slice(b"}]");
     favicons_of(
         out,
@@ -385,17 +388,18 @@ pub(super) fn state(
 }
 
 /// `space`'s sidebar as the chrome's initial state holds it, its fields with no braces around: `"activeTabId",
-/// "tabs", "folders", "treeItems"` and the `"favicons"` `window` lacks. `runtime` holds the host's fields by tab id,
-/// each written into its tab; a tab of another space is left out.
+/// "tabs", "folders", "treeItems"` and the `"favicons"` `window` lacks. `extra_runtime`, when provided, holds
+/// additional host fields by tab id; a tab of another space is left out.
 pub(super) fn initial_state(
     out: &mut Vec<u8>,
     tabs: &Tabs,
     favicons: &mut Favicons,
+    runtime: &Overlay,
     window: u64,
     space: Id,
-    runtime: Option<&json::Value<'_>>,
+    extra_runtime: Option<&json::Value<'_>>,
 ) {
-    let sites = fields(out, tabs, window, space, runtime);
+    let sites = fields(out, tabs, runtime, window, space, extra_runtime);
     favicons_of(
         out,
         favicons,
@@ -405,16 +409,17 @@ pub(super) fn initial_state(
     );
 }
 
-/// `"activeTabId", "tabs", "folders", "treeItems"` of `space` as `window` shows it, each tab with its `runtime` fields;
+/// `"activeTabId", "tabs", "folders", "treeItems"` of `space` as `window` shows it, each tab with its runtime fields;
 /// returns the sites of its tabs.
 fn fields(
     out: &mut Vec<u8>,
     tabs: &Tabs,
+    overlay: &Overlay,
     window: u64,
     space: Id,
-    runtime: Option<&json::Value<'_>>,
+    extra_runtime: Option<&json::Value<'_>>,
 ) -> Vec<String> {
-    let runtime: HashMap<Id, &json::Value<'_>> = runtime
+    let extra_runtime: HashMap<Id, &json::Value<'_>> = extra_runtime
         .and_then(json::Value::as_object)
         .unwrap_or_default()
         .iter()
@@ -445,8 +450,8 @@ fn fields(
             out.push(b',');
         }
         let node = tabs.node(id).expect("walked");
-        tab_snapshot(out, id, node, node.tab().expect("a tab"));
-        if let Some(fields) = runtime.get(&id).and_then(|fields| fields.as_object()) {
+        tab_snapshot(out, id, node, node.tab().expect("a tab"), overlay);
+        if let Some(fields) = extra_runtime.get(&id).and_then(|fields| fields.as_object()) {
             out.pop();
             for (name, value) in fields {
                 out.push(b',');
@@ -486,6 +491,7 @@ pub(super) fn patch(
     out: &mut Vec<u8>,
     tabs: &Tabs,
     favicons: &mut Favicons,
+    runtime: &Overlay,
     changes: &Changes,
     window: u64,
     space: Id,
@@ -587,7 +593,7 @@ pub(super) fn patch(
         }
         list(out, "upsertTabs", &upsert_tabs, |out, &id| {
             let node = tabs.node(id).expect("in the space");
-            tab_snapshot(out, id, node, node.tab().expect("a tab"));
+            tab_snapshot(out, id, node, node.tab().expect("a tab"), runtime);
         });
         list(out, "removedTabIds", &removed_tabs, |out, &id| {
             write_id(out, id);

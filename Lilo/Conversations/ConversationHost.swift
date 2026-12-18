@@ -1317,13 +1317,12 @@ final class ConversationHost {
         scheduleSummary()
         let asking = context?.agentControl.isAsking(conversation: conversation.tabId) == true
         guard let window = context?.windows.window(forTab: conversation.tabId) else { return }
-        let updated = window.updateRuntimeTab(id: conversation.tabId) { tab in
+        _ = window.updateRuntimeTab(id: conversation.tabId) { tab in
             tab.terminalState = conversation.state.rawValue
             tab.awaitingInputSince = conversation.permissions.isEmpty && !asking ? nil : (tab.awaitingInputSince ?? Date())
             tab.hasUnreadOutput = conversation.unread
             if !conversation.title.isEmpty { tab.title = conversation.title }
         }
-        if let updated { window.enqueueVisibleTabUpdate(updated) }
     }
 
     /// Lines the conversation changed in the project, since its first prompt: not what was uncommitted
@@ -1359,13 +1358,11 @@ final class ConversationHost {
                     if self.diffStale.remove(tabId) != nil, let conversation = self.conversations[tabId] {
                         self.refreshDiff(conversation)
                     }
-                    guard let window = self.context?.windows.window(forTab: tabId),
-                          let updated = window.updateRuntimeTab(id: tabId, mutate: { tab in
-                              tab.diffAdded = stat?.added ?? 0
-                              tab.diffRemoved = stat?.removed ?? 0
-                              tab.gitBranch = branch
-                          }) else { return }
-                    window.enqueueVisibleTabUpdate(updated)
+                    self.context?.browserState.updateRuntimeState(id: tabId) { tab in
+                        tab.diffAdded = stat?.added ?? 0
+                        tab.diffRemoved = stat?.removed ?? 0
+                        tab.gitBranch = branch
+                    }
                 }
             }
         }

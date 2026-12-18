@@ -388,45 +388,6 @@ final class MainWindowController: NSWindowController {
             self?.updateTabFavicon(faviconDataURL: dataURL, dominantColor: color, iconURL: iconURL, forTabId: tabId)
         }
     )
-    func enqueueVisibleTabUpdate(_ tab: Tab?) {
-        guard let tab, let spaceId = tab.spaceId ?? context.browserState.owningSpaceId(forTab: tab.id) else { return }
-        emitVisibleTabUpdate(tab, spaceId: spaceId)
-    }
-
-    /// Sent to every window whose chrome holds the tab's space: a pager keeps the rows of the Spaces it does not show,
-    /// which must not change when one is shown.
-    func emitVisibleTabUpdate(_ tab: Tab, spaceId: UUID) {
-        let runtime = tab.runtimePatchData
-        func send(to window: MainWindowController) {
-            let shows = window.tabManager.currentSpaceId == spaceId
-            guard shows || window.chromeSyncedSpaceIds.contains(spaceId) else { return }
-            window.sendTabUpdate(runtime, spaceId: spaceId)
-        }
-        send(to: self)
-        for window in context.windows.windows where window !== self { send(to: window) }
-    }
-
-    /// Ships only the fields that differ from what this window's chrome last received for the tab.
-    private func sendTabUpdate(_ tabPayload: [String: Any], spaceId: UUID) {
-        guard let id = tabPayload[TabBridgeField.id.rawValue] as? String else { return }
-        var patch = tabPayload
-        if let sent = sentTabPatches[id] {
-            patch = [TabBridgeField.id.rawValue: id]
-            for (key, value) in tabPayload where (sent[key] as? AnyHashable) != (value as? AnyHashable) {
-                patch[key] = value
-            }
-            guard patch.count > 1 else { return }
-            // The chrome falls back to the url for a blank title.
-            if patch[TabBridgeField.title.rawValue] != nil {
-                patch[TabBridgeField.url.rawValue] = tabPayload[TabBridgeField.url.rawValue]
-            }
-        }
-        sentTabPatches[id, default: [:]].merge(tabPayload) { $1 }
-        // Carries no selection: activation reaches the chrome through sidebarChanged and full state only.
-        bridgeRouter.send(state: ["event": "browserStatePatch", "changedSpaceId": spaceId.uuidString, "operations": [
-            ["kind": "tabUpdated", "spaceId": spaceId.uuidString, "tab": patch]
-        ]])
-    }
 
     /// Discards every engine but the visible tab, split panes, and tabs the lifecycle protects
     /// (audio, capture, restoration, Web Inspector). The tabs stay in the sidebar and reload on return.
@@ -477,9 +438,6 @@ final class MainWindowController: NSWindowController {
 
     /// Spaces whose full state this window's chrome received. Re-seeded by `sendInitialState`.
     var chromeSyncedSpaceIds: Set<UUID> = []
-    /// Tab payloads by id as this window's chrome last received them through `tabUpdated`. Every other
-    /// event that seeds a tab's state clears its entry, so the next patch after it is complete.
-    var sentTabPatches: [String: [String: Any]] = [:]
     /// Extension rows by id as this window's chrome last received them; `extensionsChanged` ships only the diff.
     var sentExtensionRows: [String: [String: Any]] = [:]
     /// The space shown when `sentExtensionRows` were built, nil when they may not have reached the chrome.
@@ -898,7 +856,6 @@ extension MainWindowController: TabManager.Delegate {
         // which is what persists mute across restarts.
         syncActiveBrowserState()
         publishActiveTab()
-        enqueueVisibleTabUpdate(tab)
         if context.mediaTabIds.contains(tab.id) || context.callTabIds.contains(tab.id) { context.mediaActivityChanged() }
     }
 }

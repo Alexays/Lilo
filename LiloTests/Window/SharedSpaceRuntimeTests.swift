@@ -563,33 +563,35 @@ final class SharedSpaceRuntimeTests: XCTestCase {
     func testTabUpdatesShipOnlyChangedFieldsThroughAFullState() async throws {
         let window = makeWindow()
         window.switchToSpace(spaceS.id)
-        // Not in the tab manager: no engine emits patches of its own for it.
-        var tab = Tab(url: URL(string: "https://a.example"), spaceId: spaceS.id)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://a.example"), activate: false))
         let chrome = try ChromeEventTap(window: window.coreWindowNumber)
         var shipped: [[String: Any]] { chrome.tabUpdates.map(\.tab).filter { $0["id"] as? String == tab.id.uuidString } }
-        // Each emit waits for the patch it sends.
-        func emit(shipping count: Int) async {
-            window.emitVisibleTabUpdate(tab, spaceId: spaceS.id)
-            _ = await pollUntil(timeout: 5) { shipped.count >= count }
-        }
+        let store = browserContext.context.browserState
 
-        await emit(shipping: 1)
-        tab.isOnStitch = true
-        await emit(shipping: 2)
-        window.emitVisibleTabUpdate(tab, spaceId: spaceS.id)
-        // The new tab's structural patch ships whatever the unchanged one queued apart, before the next diff.
-        _ = window.createTabStateFirst(url: URL(string: "https://b.example"))
-        tab.isOnStitch = false
-        await emit(shipping: 3)
+        // Runtime-only mutations emit exact diffs from lilo-core without touching durable state.
+        store.updateRuntimeState(id: tab.id) { $0.isAudioPlaying = true; $0.isNotSecure = true }
+        store.updateRuntimeState(id: tab.id) { $0.hasBlockedPopup = true }
+        // No-op mutation emits nothing.
+        store.updateRuntimeState(id: tab.id) { $0.hasBlockedPopup = true }
+        // A structural patch for another tab leaves this tab's runtime diff tracking intact.
+        _ = window.createTabStateFirst(url: URL(string: "https://b.example"), activate: false)
+        store.updateRuntimeState(id: tab.id) { $0.hasBlockedPopup = false }
+        // Full state (`tabs.state`) carries the authoritative runtime overlay fields from lilo-core.
         window.emitSpaceBrowserChange(spaceId: spaceS.id)
-        window.emitVisibleTabUpdate(tab, spaceId: spaceS.id)
+        store.updateRuntimeState(id: tab.id) { $0.hasBlockedPopup = false }
 
-        // A missing patch fails the test; subscripting past it would crash the whole test host.
         let patches = shipped
-        guard patches.count == 3 else { return XCTFail("a patch that changes nothing is not sent: got \(patches.count) patches") }
-        XCTAssertEqual(patches[0].count, tab.runtimePatchData.count, "the first patch carries every field")
-        XCTAssertEqual(Set(patches[1].keys), ["id", "isOnStitch"])
-        XCTAssertEqual(Set(patches[2].keys), ["id", "isOnStitch"], "a sidebar patch for another tab leaves this one's diff alone")
+        guard patches.count == 3 else { return XCTFail("expected 3 minimal patches, got \(patches.count): \(patches)") }
+        XCTAssertEqual(Set(patches[0].keys), ["id", "isAudioPlaying", "isNotSecure"])
+        XCTAssertEqual(Set(patches[1].keys), ["id", "hasBlockedPopup"])
+        XCTAssertEqual(Set(patches[2].keys), ["id", "hasBlockedPopup"], "a sidebar patch for another tab leaves this one's diff alone")
+        let full = try XCTUnwrap(chrome.events.last { $0["event"] as? String == "browserStateChanged" })
+        let states = try XCTUnwrap(full["states"] as? [[String: Any]])
+        let tabs = try XCTUnwrap(states.first?["tabs"] as? [[String: Any]])
+        let row = try XCTUnwrap(tabs.first { $0["id"] as? String == tab.id.uuidString })
+        XCTAssertEqual(row["isAudioPlaying"] as? Bool, true)
+        XCTAssertEqual(row["isNotSecure"] as? Bool, true)
+        XCTAssertNil(row["hasBlockedPopup"], "default false runtime fields stay omitted in full state")
     }
 
     /// The pager keeps the rows of a Space it does not show: they follow their tabs, so showing the Space changes none.

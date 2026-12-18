@@ -34,17 +34,16 @@ extension MainWindowController {
     /// that lacks the icon gets it.
     func updateTabFavicon(faviconDataURL: String?, dominantColor color: String?, iconURL: URL?, forTabId tabId: UUID) {
         guard faviconDataURL != nil, let tab = tabManager.tab(for: tabId) else { return }
-        if tab.faviconURL != iconURL || tab.faviconDominantColor != color,
-           let updatedTab = updateRuntimeTab(id: tabId, mutate: { tab in
-               tab.faviconURL = iconURL
-               tab.faviconDominantColor = color
-               // The home page's icon follows its site: signing in can land on another path of the same host.
-               let host = tab.url?.host?.lowercased()
-               if tab.matchesHomeURL(tab.url) || (host != nil && host == tab.homeURL?.host?.lowercased()) {
-                   tab.homeFaviconDominantColor = color
-               }
-           }) {
-            enqueueVisibleTabUpdate(updatedTab)
+        if tab.faviconURL != iconURL || tab.faviconDominantColor != color {
+            _ = updateRuntimeTab(id: tabId) { tab in
+                tab.faviconURL = iconURL
+                tab.faviconDominantColor = color
+                // The home page's icon follows its site: signing in can land on another path of the same host.
+                let host = tab.url?.host?.lowercased()
+                if tab.matchesHomeURL(tab.url) || (host != nil && host == tab.homeURL?.host?.lowercased()) {
+                    tab.homeFaviconDominantColor = color
+                }
+            }
         }
         guard let url = tab.url?.absoluteString, let (spaceId, store) = faviconStore(of: tab) else { return }
         store.core.pushFavicon(url: url, space: spaceId, partition: store.partition)
@@ -118,9 +117,6 @@ extension MainWindowController: WKWebViewTab.Delegate {
         case .started:
             break
         }
-        if let updatedTab, isVisibleTab(updatedTab) {
-            enqueueVisibleTabUpdate(updatedTab)
-        }
 
         switch event {
         case .committed:
@@ -168,7 +164,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
 
     func tab(_ tab: WKWebViewTab, didUpdateTitle title: String?) {
         let pageTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let updatedTab = updateRuntimeTab(id: tab.id) { t in
+        _ = updateRuntimeTab(id: tab.id) { t in
             t.title = self.resolvedTabTitle(currentTitle: title, url: tab.currentURL, existingTitle: t.title, pageLoaded: !tab.isLoading)
             if !pageTitle.isEmpty || !tab.isLoading, t.matchesHomeURL(tab.currentURL ?? t.url) {
                 t.homeTitle = t.title
@@ -179,13 +175,12 @@ extension MainWindowController: WKWebViewTab.Delegate {
             tab.visitTitleUpdates?.changesLeft -= 1
             profileContext?.history.scheduleUpdateTitle(url: visit.url, title: pageTitle)
         }
-        if let updatedTab { enqueueVisibleTabUpdate(updatedTab) }
         if tab.id == tabManager.activeOpenTabId { publishActiveTab() }
     }
 
     func tab(_ tab: WKWebViewTab, didUpdateURL url: URL?) {
         var shouldRefreshFavicon = false
-        let updatedTab = updateRuntimeTab(id: tab.id) { t in
+        if updateRuntimeTab(id: tab.id, mutate: { t in
             let previousURL = t.url
             let resolvedURL = url ?? tab.currentURL ?? t.url
             if resolvedURL == nil || previousURL?.host?.lowercased() != resolvedURL?.host?.lowercased() {
@@ -197,9 +192,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
             if t.title.isEmpty || t.title == Tab.placeholderTitle {
                 t.title = Tab.fallbackTitle(for: resolvedURL)
             }
-        }
-        if let updatedTab {
-            enqueueVisibleTabUpdate(updatedTab)
+        }) != nil {
             if tab.id == tabManager.activeOpenTabId { syncPageBar() }
 
             if isVisibleTab(tab.id), shouldRefreshFavicon {
@@ -649,16 +642,15 @@ extension MainWindowController: WKWebViewTab.Delegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.context.windowVisibilityChanged() }
     }
 
-    /// Updates runtime-only overlay fields without reading durable state from lilo-core, emitting a chrome
-    /// patch and extension notification only when a runtime field actually changed.
+    /// Updates runtime-only overlay fields without reading durable state from lilo-core; lilo-core emits
+    /// the exact chrome patch directly, and extension/media notifications run only when relevant flags changed.
     func updateRuntimeAndEmit(_ id: UUID, _ mutate: (inout Tab) -> Void) {
         guard let (old, new) = context.browserState.updateRuntimeState(id: id, mutate: mutate), old != new else { return }
         if context.mediaTabIds.contains(id) || context.callTabIds.contains(id) { context.mediaActivityChanged() }
-        guard let spaceId = context.browserState.owningSpaceId(forTab: id) else { return }
-        if spaceId == tabManager.currentSpaceId {
+        if (old.isAudioPlaying, old.isMuted, old.faviconURL) != (new.isAudioPlaying, new.isMuted, new.faviconURL),
+           context.browserState.owningSpaceId(forTab: id) == tabManager.currentSpaceId {
             tabManager.noteTabUpdated(old: old, new: new)
         }
-        emitVisibleTabUpdate(new, spaceId: spaceId)
     }
 }
 

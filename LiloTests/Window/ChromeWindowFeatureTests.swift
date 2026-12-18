@@ -845,7 +845,7 @@ final class ChromeWindowFeatureTests: XCTestCase {
         }
         XCTAssertTrue(balanced, "the toolbar never balanced its address")
         let tabId = try XCTUnwrap(shown.controller.tabManager.activeOpenTabId)
-        shown.controller.enqueueVisibleTabUpdate(shown.controller.updateRuntimeTab(id: tabId) { $0.url = URL(string: "https://a.example/") })
+        _ = shown.controller.updateRuntimeTab(id: tabId) { $0.url = URL(string: "https://a.example/") }
         let observed = await pollUntil {
             let text = try? await shown.evaluate(.text, ".page-toolbar .url-trigger") as? String
             let count = try? await shown.evaluate(.mutations) as? Int

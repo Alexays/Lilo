@@ -11,6 +11,7 @@ mod favicons;
 mod keyed;
 mod legacy;
 pub mod permissions;
+pub mod runtime;
 mod sidebar;
 pub mod tabs;
 pub mod zoom;
@@ -52,6 +53,7 @@ pub struct Core {
     bookmarks: Mutex<Bookmarks>,
     favicons: Mutex<Favicons>,
     tabs: Mutex<Tabs>,
+    runtime: Mutex<runtime::Overlay>,
     permissions: Settings,
     extension_settings: Settings,
     user_scripts: Settings,
@@ -309,6 +311,7 @@ impl Core {
             bookmarks: Mutex::new(Bookmarks::open(dir, now_ms())?),
             favicons: Mutex::new(Favicons::open(dir)?),
             tabs: Mutex::new(Tabs::open(dir, now_ms())?),
+            runtime: Mutex::default(),
             permissions: Settings::open(dir, "permissions")?.0,
             extension_settings: Settings::open(dir, "extension-settings")?.0,
             user_scripts: Settings::open(dir, "user-scripts")?.0,
@@ -415,6 +418,45 @@ impl Core {
         }
     }
 
+    /// Updates the in-memory per-tab runtime overlay (zero disk writes) and posts an exact `browserStatePatch`
+    /// with only the changed chrome-visible fields to every attached window.
+    fn update_runtime(&self, action: &str, payload: &Value<'_>) {
+        let Some(tab) = text(payload, "tab").and_then(tabs::parse_id) else {
+            return;
+        };
+        let mut diff = Vec::new();
+        let changed = {
+            let mut runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
+            if action == "tabs.runtimeDiscard" {
+                runtime.discard(tab, &mut diff)
+            } else {
+                runtime.apply(tab, payload, &mut diff)
+            }
+        };
+        if !changed {
+            return;
+        }
+        let (space, windows): (_, Vec<u64>) = {
+            let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(space) = store.node(tab).map(|node| node.space) else {
+                return;
+            };
+            (space, store.shown().map(|(window, _)| window).collect())
+        };
+        let mut patch = Vec::with_capacity(128 + diff.len());
+        patch.extend_from_slice(br#"{"event":"browserStatePatch","changedSpaceId":"#);
+        tabs::write_id(&mut patch, space);
+        patch.extend_from_slice(br#","operations":[{"kind":"tabUpdated","spaceId":"#);
+        tabs::write_id(&mut patch, space);
+        patch.extend_from_slice(br#","tab":{"id":"#);
+        tabs::write_id(&mut patch, tab);
+        patch.extend_from_slice(&diff);
+        patch.extend_from_slice(b"}}]}");
+        for window in windows {
+            crate::chrome::post(window, &patch);
+        }
+    }
+
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed. A `window` beside
     /// the action names the window the reply goes to: the favicons joined in are those it does not hold yet.
     pub fn handle(&self, message: &[u8]) -> Vec<u8> {
@@ -426,7 +468,20 @@ impl Core {
                 let action = text(&message, "action").unwrap_or_default();
                 let payload = message.get("payload").unwrap_or(&Value::Null);
                 let window = number(message.get("window")).and_then(|n| u64::try_from(n).ok());
-                if [
+                if action == "tabs.runtime" || action == "tabs.runtimeDiscard" {
+                    self.update_runtime(action, payload);
+                    Ok(())
+                } else if action == "tabs.runtime.get" {
+                    if let Some(tab) = text(payload, "tab").and_then(tabs::parse_id) {
+                        self.runtime
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .write_object(&mut out, tab);
+                    } else {
+                        out.extend_from_slice(b"{}");
+                    }
+                    Ok(())
+                } else if [
                     "tabs.", "spaces.", "folders.", "closed.", "archive.", "windows.",
                 ]
                 .iter()
@@ -435,7 +490,16 @@ impl Core {
                 {
                     let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
                     let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
-                    let result = tabs::run(&mut tabs, &mut favicons, &message, &mut out, &mut held);
+                    let mut runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
+                    let result = tabs::run(
+                        &mut tabs,
+                        &mut favicons,
+                        &mut runtime,
+                        &message,
+                        &mut out,
+                        &mut held,
+                    );
+                    drop(runtime);
                     drop(favicons);
                     drop(tabs);
                     result

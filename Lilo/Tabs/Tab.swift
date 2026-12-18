@@ -163,17 +163,9 @@ struct Tab: Sendable, Equatable {
     /// Serializable dictionary for bridge communication.
     /// Built via exhaustive switch over `TabBridgeField.allCases`, adding a schema field
     /// is a compile error until Swift handles it here.
-    var bridgeData: [String: Any] { bridgeData(excluding: []) }
-
-    func bridgeData(excluding excluded: Set<TabBridgeField>, omittingDefaults: Bool = false) -> [String: Any] {
+    var bridgeData: [String: Any] {
         var data = [String: Any](minimumCapacity: TabBridgeField.allCases.count)
-        // With omittingDefaults, the fields at false, 0 or "" stay out (see snapshotData).
-        func put(_ field: TabBridgeField, _ value: Bool) { if value || !omittingDefaults { data[field.rawValue] = value } }
-        func put(_ field: TabBridgeField, _ value: Double) { if value != 0 || !omittingDefaults { data[field.rawValue] = value } }
-        func put(_ field: TabBridgeField, _ value: Int) { if value != 0 || !omittingDefaults { data[field.rawValue] = value } }
-        func put(_ field: TabBridgeField, _ value: String) { if !value.isEmpty || !omittingDefaults { data[field.rawValue] = value } }
         for field in TabBridgeField.allCases {
-            if excluded.contains(field) { continue }
             switch field {
             case .id:
                 data[field.rawValue] = id.uuidString
@@ -182,97 +174,85 @@ struct Tab: Sendable, Equatable {
             case .title:
                 data[field.rawValue] = title
             case .customTitle:
-                put(field, customTitle ?? "")
+                data[field.rawValue] = customTitle ?? ""
             case .homeTitle:
                 if isPinned || isBookmarked, let homeURL, url != nil, !matchesHomeURL(url) {
-                    put(field, homeTitle.flatMap { $0.isEmpty ? nil : $0 } ?? Tab.fallbackTitle(for: homeURL))
+                    data[field.rawValue] = homeTitle.flatMap { $0.isEmpty ? nil : $0 } ?? Tab.fallbackTitle(for: homeURL)
                 } else {
-                    put(field, "")
+                    data[field.rawValue] = ""
                 }
             case .isPinned:
-                put(field, isPinned)
+                data[field.rawValue] = isPinned
             case .neverSleep:
-                put(field, neverSleep)
+                data[field.rawValue] = neverSleep
             case .isBookmarked:
-                put(field, isBookmarked)
+                data[field.rawValue] = isBookmarked
             case .isClosed:
-                put(field, isClosed)
+                data[field.rawValue] = isClosed
             case .isAudioPlaying:
-                put(field, isAudioPlaying)
+                data[field.rawValue] = isAudioPlaying
             case .isMuted:
-                put(field, isMuted)
+                data[field.rawValue] = isMuted
             case .isMicrophoneActive:
-                put(field, isMicrophoneActive)
+                data[field.rawValue] = isMicrophoneActive
             case .isMicrophoneMuted:
-                put(field, isMicrophoneMuted)
+                data[field.rawValue] = isMicrophoneMuted
             case .isCameraActive:
-                put(field, isCameraActive)
+                data[field.rawValue] = isCameraActive
             case .isScreenSharing:
-                put(field, isScreenSharing)
+                data[field.rawValue] = isScreenSharing
             case .hasPopup:
-                put(field, hasPopup)
+                data[field.rawValue] = hasPopup
             case .isNotSecure:
-                put(field, isNotSecure)
+                data[field.rawValue] = isNotSecure
             case .hasBlockedPopup:
-                put(field, hasBlockedPopup)
+                data[field.rawValue] = hasBlockedPopup
             case .isOnStitch:
-                put(field, isOnStitch)
+                data[field.rawValue] = isOnStitch
             case .faviconDominantColor:
                 // Empty, not omitted, when nil: the UI merges patches key by key, so an omitted key
                 // would keep the previous site's color.
                 data[field.rawValue] = faviconDominantColor ?? ""
             case .pageColor:
-                put(field, pageColor ?? "")
+                data[field.rawValue] = pageColor ?? ""
             case .groupId:
-                if let groupId { put(field, groupId.uuidString) }
+                if let groupId { data[field.rawValue] = groupId.uuidString }
             case .spaceId:
-                if let spaceId { put(field, spaceId.uuidString) }
+                if let spaceId { data[field.rawValue] = spaceId.uuidString }
             case .kind:
-                put(field, kind.rawValue)
+                data[field.rawValue] = kind.rawValue
             case .cwd:
-                put(field, cwd ?? "")
+                data[field.rawValue] = cwd ?? ""
             case .agentId:
-                put(field, agentId ?? "")
+                data[field.rawValue] = agentId ?? ""
             case .gitBranch:
-                put(field, gitBranch)
+                data[field.rawValue] = gitBranch
             case .project:
-                put(field, project)
+                data[field.rawValue] = project
             case .diffAdded:
-                put(field, Double(diffAdded))
+                data[field.rawValue] = Double(diffAdded)
             case .diffRemoved:
-                put(field, Double(diffRemoved))
+                data[field.rawValue] = Double(diffRemoved)
             case .terminalState:
-                put(field, terminalState)
+                data[field.rawValue] = terminalState
             case .terminalCommand:
-                put(field, terminalCommand)
+                data[field.rawValue] = terminalCommand
             case .terminalStartedAt:
-                put(field, (terminalStartedAt?.timeIntervalSince1970 ?? 0) * 1000)
+                data[field.rawValue] = (terminalStartedAt?.timeIntervalSince1970 ?? 0) * 1000
             case .terminalExitCode:
-                put(field, Double(terminalExitCode))
+                data[field.rawValue] = Double(terminalExitCode)
             case .terminalDuration:
-                put(field, terminalDuration)
+                data[field.rawValue] = terminalDuration
             case .hasUnreadOutput:
-                put(field, hasUnreadOutput)
+                data[field.rawValue] = hasUnreadOutput
             case .hasUnreadNotification:
-                put(field, hasUnreadNotification)
+                data[field.rawValue] = hasUnreadNotification
             case .awaitingInputSince:
-                put(field, (awaitingInputSince?.timeIntervalSince1970 ?? 0) * 1000)
+                data[field.rawValue] = (awaitingInputSince?.timeIntervalSince1970 ?? 0) * 1000
             }
         }
         return data
     }
-
-    /// A whole snapshot for the chrome, which fills a missing field back in with its default when it coerces one: the fields still at
-    /// false, 0 or "" stay home, most of a tab. Never for a runtime patch, where a missing field means unchanged; and the favicon
-    /// fields always go, since a snapshot without one keeps the favicon the chrome holds.
-    func snapshotData(excluding excluded: Set<TabBridgeField> = []) -> [String: Any] {
-        bridgeData(excluding: excluded, omittingDefaults: true)
-    }
-
-    /// The runtime fields only: lilo-core sends the durable ones, and the chrome keeps these apart from them.
-    var runtimePatchData: [String: Any] { bridgeData(excluding: Self.runtimeExcluded) }
-    /// A patch names its tab: the id rides along with the runtime fields.
-    private static let runtimeExcluded = TabBridgeField.durable.subtracting([.id])
 }
 
 private struct TabRuntimeState: Equatable, Sendable {
@@ -350,24 +330,71 @@ private struct TabRuntimeState: Equatable, Sendable {
         tab.awaitingInputSince = awaitingInputSince
         return tab
     }
+
+    /// Only the lilo-core runtime fields that differ from `old`; empty when only Swift-local fields changed.
+    func coreUpdatePayload(from old: TabRuntimeState) -> [String: Any] {
+        var fields: [String: Any] = [:]
+        if old.isAudioPlaying != isAudioPlaying { fields["isAudioPlaying"] = isAudioPlaying }
+        if old.isMuted != isMuted { fields["isMuted"] = isMuted }
+        if old.isMicrophoneActive != isMicrophoneActive { fields["isMicrophoneActive"] = isMicrophoneActive }
+        if old.isMicrophoneMuted != isMicrophoneMuted { fields["isMicrophoneMuted"] = isMicrophoneMuted }
+        if old.isCameraActive != isCameraActive { fields["isCameraActive"] = isCameraActive }
+        if old.isScreenSharing != isScreenSharing { fields["isScreenSharing"] = isScreenSharing }
+        if old.hasPopup != hasPopup { fields["hasPopup"] = hasPopup }
+        if old.hasBlockedPopup != hasBlockedPopup { fields["hasBlockedPopup"] = hasBlockedPopup }
+        if old.isOnStitch != isOnStitch { fields["isOnStitch"] = isOnStitch }
+        if old.isNotSecure != isNotSecure { fields["isNotSecure"] = isNotSecure }
+        if old.hasUnreadOutput != hasUnreadOutput { fields["hasUnreadOutput"] = hasUnreadOutput }
+        if old.hasUnreadNotification != hasUnreadNotification { fields["hasUnreadNotification"] = hasUnreadNotification }
+        if old.isAgentControlled != isAgentControlled { fields["isAgentControlled"] = isAgentControlled }
+        if old.gitBranch != gitBranch { fields["gitBranch"] = gitBranch }
+        if old.project != project { fields["project"] = project }
+        if old.diffAdded != diffAdded { fields["diffAdded"] = diffAdded }
+        if old.diffRemoved != diffRemoved { fields["diffRemoved"] = diffRemoved }
+        if old.terminalState != terminalState { fields["terminalState"] = terminalState }
+        if old.terminalCommand != terminalCommand { fields["terminalCommand"] = terminalCommand }
+        if old.terminalStartedAt != terminalStartedAt {
+            fields["terminalStartedAt"] = (terminalStartedAt?.timeIntervalSince1970 ?? 0) * 1000
+        }
+        if old.terminalExitCode != terminalExitCode { fields["terminalExitCode"] = Int(terminalExitCode) }
+        if old.terminalDuration != terminalDuration { fields["terminalDuration"] = terminalDuration }
+        if old.awaitingInputSince != awaitingInputSince {
+            fields["awaitingInputSince"] = (awaitingInputSince?.timeIntervalSince1970 ?? 0) * 1000
+        }
+        if old.pausedFromCardAt != pausedFromCardAt {
+            fields["pausedFromCardAt"] = (pausedFromCardAt?.timeIntervalSince1970 ?? 0) * 1000
+        }
+        return fields
+    }
 }
 
 @MainActor
 final class RuntimeOverlayStore {
+    private static let emptyState = TabRuntimeState(Tab())
     private var states: [UUID: TabRuntimeState] = [:]
 
     /// Monotonically increasing on every mutation of the overlay. A cheap dirty signal: callers that
     /// re-derive state from the overlay (e.g. syncActiveBrowserState) can early-return when this is
     /// unchanged since their last read. It only goes up, never resets, so it can never alias.
     private(set) var version: UInt64 = 0
-    /// Hears each tab whose runtime state a discard reset: nothing else tells the interface its page stopped loading or playing.
+    /// Pushes changed lilo-core runtime fields into the tab's profile core, which emits the authoritative chrome patch.
+    var onSync: ((UUID, [String: Any]) -> Void)?
+    /// Tells the tab's profile core its engine discarded, resetting transient fields and emitting the chrome patch.
     var onDiscard: ((UUID) -> Void)?
 
     func setRuntimeState(from tab: Tab) {
         let state = TabRuntimeState(tab)
-        guard states[tab.id] != state else { return }
-        states[tab.id] = state
+        let previous = states[tab.id] ?? Self.emptyState
+        guard state != previous else { return }
+        states[tab.id] = state == Self.emptyState ? nil : state
         version &+= 1
+        let diff = state.coreUpdatePayload(from: previous)
+        if !diff.isEmpty { onSync?(tab.id, diff) }
+    }
+
+    /// Non-default lilo-core runtime fields currently held for `id` (for cross-profile tab moves).
+    func coreFields(for id: UUID) -> [String: Any] {
+        states[id]?.coreUpdatePayload(from: Self.emptyState) ?? [:]
     }
 
     func removeRuntimeState(for id: UUID) {

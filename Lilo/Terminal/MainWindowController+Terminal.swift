@@ -58,13 +58,11 @@ extension MainWindowController {
             closeTabStateFirst(id: id)
             return
         }
-        var changed = false
         var wasAwaiting = false
         var wasRunning = false
-        let updated = updateRuntimeTab(id: id) { tab in
-            let before = tab
-            wasAwaiting = before.awaitingInputSince != nil
-            wasRunning = before.terminalState == "busy" || before.terminalState == "waiting"
+        _ = updateRuntimeTab(id: id) { tab in
+            wasAwaiting = tab.awaitingInputSince != nil
+            wasRunning = tab.terminalState == "busy" || tab.terminalState == "waiting"
             tab.title = Self.terminalTitle(for: status)
             // A running command that prints nothing is waiting, not working: no spinner for it.
             tab.terminalState = status.state == .busy && !status.printing ? "waiting" : status.state.rawValue
@@ -86,9 +84,7 @@ extension MainWindowController {
             if status.state == .busy, isInteractive, !status.command.isEmpty, status.command != tab.resumeCommand {
                 tab.resumeCommand = status.command
             }
-            changed = before != tab
         }
-        if changed, let updated { enqueueVisibleTabUpdate(updated) }
         // A command that just ended may be an agent's sign-in a conversation waits on.
         if wasRunning, status.state != .busy, agentsEnabled { context.conversations.terminalFinished(id) }
         if status.awaitingInputSince != nil, !wasAwaiting { scheduleAttentionNotification(id) }

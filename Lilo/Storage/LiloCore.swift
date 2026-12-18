@@ -605,6 +605,19 @@ struct ClosedEntry {
         }
     }
 
+    /// Updates in-memory per-tab runtime fields in lilo-core (zero disk writes) and posts an exact `browserStatePatch`.
+    func updateRuntime(_ id: UUID, fields: [String: Any]) {
+        guard !fields.isEmpty else { return }
+        var payload = fields
+        payload["tab"] = id.uuidString
+        _ = try? handle("tabs.runtime", payload)
+    }
+
+    /// Resets transient engine runtime fields for `id` in lilo-core and posts an exact `browserStatePatch`.
+    func discardRuntime(_ id: UUID) {
+        _ = try? handle(Data(#"{"action":"tabs.runtimeDiscard","payload":{"tab":"\#(id.uuidString)"}}"#.utf8))
+    }
+
     // MARK: - Zoom
 
     /// The zoom kept for `host`, from memory: the private space's of `partition` over the profile's; nil for none.

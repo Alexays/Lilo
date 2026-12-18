@@ -83,8 +83,18 @@ final class BrowserStateStore {
     private static let maxInteractionStatesPerSpace = 50
 
     /// Single, flat owner of every tab's runtime overlay (keyed by global tab id). Shared by
-    /// reference with `TabManager` so runtime state has exactly one home.
+    /// reference with `TabManager` so runtime state has exactly one home; chrome-visible fields
+    /// sync into each profile's `lilo-core` overlay, which emits authoritative `browserStatePatch` frames.
     let runtimeOverlay = RuntimeOverlayStore()
+
+    init() {
+        runtimeOverlay.onSync = { [weak self] id, fields in
+            self?.tabCore(id)?.updateRuntime(id, fields: fields)
+        }
+        runtimeOverlay.onDiscard = { [weak self] id in
+            self?.tabCore(id)?.discardRuntime(id)
+        }
+    }
 
     func space(id: UUID) -> SpaceSnapshot? {
         spaces[id]
@@ -183,11 +193,7 @@ final class BrowserStateStore {
                 return false
             }())
         default:
-            var (action, payload) = Self.action(for: command, window: window)
-            // A terminal's branch is runtime state its recently closed record keeps.
-            if case let .closeTab(_, tabId, _) = command, case let branch = runtimeOverlay.applied(to: Tab(id: tabId)).gitBranch, !branch.isEmpty {
-                payload["fields"] = ["gitBranch": branch]
-            }
+            let (action, payload) = Self.action(for: command, window: window)
             changes = try core.tabs(action, payload)
         }
         apply(changes, foldersBefore: foldersBefore)
@@ -338,6 +344,8 @@ final class BrowserStateStore {
                                              "allowsPinned": allowsPinnedTabs, "isTab": isTab])
         var changes = try target.tabs("tabs.adopt", ["space": targetSpaceId.uuidString, "node": node, "section": section,
                                                      "allowsPinned": allowsPinnedTabs, "keepsBookmark": isTab])
+        let runtimeFields = runtimeOverlay.coreFields(for: id)
+        if !runtimeFields.isEmpty { target.updateRuntime(id, fields: runtimeFields) }
         let removed = try source.tabs("tabs.remove", ["id": id.uuidString])
         try appStore?.handle("moves.end", ["id": id.uuidString])
         changes.spaces += removed.spaces

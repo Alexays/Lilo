@@ -16,6 +16,7 @@ use lilo_store::tabs::{
 };
 use stitch_sdk::json::{self, Value};
 
+use super::runtime::Overlay;
 use super::{now_ms, number, text, time};
 
 fn error(message: &str) -> io::Error {
@@ -533,6 +534,14 @@ fn changed(out: &mut Vec<u8>, tabs: &Tabs, changes: &Changes) {
         }
         out.extend_from_slice(b"\"closed\":true");
     }
+    let closed_tabs = closed_tab_ids(tabs, changes);
+    id_list(out, "closedTabs", &closed_tabs);
+    id_list(out, "archive", &changes.archive);
+    id_list(out, "forget", &changes.forget);
+    out.push(b'}');
+}
+
+fn closed_tab_ids(tabs: &Tabs, changes: &Changes) -> Vec<Id> {
     let mut closed_tabs = Vec::new();
     for &(_, id, is_folder) in &changes.left {
         if !is_folder && tabs.node(id).is_none() && !closed_tabs.contains(&id) {
@@ -547,10 +556,7 @@ fn changed(out: &mut Vec<u8>, tabs: &Tabs, changes: &Changes) {
             closed_tabs.push(id);
         }
     }
-    id_list(out, "closedTabs", &closed_tabs);
-    id_list(out, "archive", &changes.archive);
-    id_list(out, "forget", &changes.forget);
-    out.push(b'}');
+    closed_tabs
 }
 
 fn imported_space(value: &Value<'_>) -> Option<ImportedSpace> {
@@ -604,6 +610,7 @@ fn imported_archive(value: &Value<'_>) -> Option<Archived> {
 pub(super) fn run(
     tabs: &mut Tabs,
     favicons: &mut Favicons,
+    runtime: &mut Overlay,
     message: &Value<'_>,
     out: &mut Vec<u8>,
     held: &mut Vec<Vec<u8>>,
@@ -614,13 +621,19 @@ pub(super) fn run(
     let result = if SIDEBAR_ACTIONS.contains(&action) {
         sidebar_action(tabs, action, message, payload, out, now)
     } else {
-        act(tabs, favicons, action, payload, out, now)
+        act(tabs, favicons, runtime, action, payload, out, now)
     };
     // A failed action's partial changes are kept and logged as made.
     let changes = tabs.finish(now)?;
+    for id in closed_tab_ids(tabs, &changes)
+        .into_iter()
+        .chain(changes.forget.iter().copied())
+    {
+        runtime.remove(id);
+    }
     for (window, space) in tabs.shown() {
         let mut patch = Vec::new();
-        super::sidebar::patch(&mut patch, tabs, favicons, &changes, window, space);
+        super::sidebar::patch(&mut patch, tabs, favicons, runtime, &changes, window, space);
         if !patch.is_empty() {
             crate::chrome::post(window, &patch);
         }
@@ -787,6 +800,7 @@ fn sidebar_action(
 fn act(
     tabs: &mut Tabs,
     favicons: &mut Favicons,
+    runtime: &Overlay,
     action: &str,
     payload: &Value<'_>,
     out: &mut Vec<u8>,
@@ -821,11 +835,11 @@ fn act(
                 .collect();
             let window = window(payload).unwrap_or(0);
             let mut state = Vec::new();
-            super::sidebar::state(&mut state, tabs, favicons, window, space, &extra);
+            super::sidebar::state(&mut state, tabs, favicons, runtime, window, space, &extra);
             crate::chrome::post(window, &state);
         }
         // The sidebar fields of the chrome's initial state, as `tabs.state` writes them, with no braces around; each tab
-        // takes the fields `runtime` holds for it.
+        // carries its runtime overlay fields from `lilo-core` (plus any extra `runtime` fields passed in).
         "tabs.initialState" => {
             let space = required(payload, "space")?;
             if tabs.space(space).is_none() {
@@ -835,6 +849,7 @@ fn act(
                 out,
                 tabs,
                 favicons,
+                runtime,
                 window(payload).unwrap_or(0),
                 space,
                 payload.get("runtime"),
@@ -1181,14 +1196,20 @@ fn act(
                 now,
             );
         }
-        // `fields`, values only the app held, go into the recently closed record.
+        // `fields`, values only the app held, go into the recently closed record; gitBranch falls back to the overlay.
         "tabs.close" => {
-            let fields = payload.get("fields").unwrap_or(&Value::Null);
-            let fields: Vec<(Field, Option<&str>)> = Field::ALL
+            let id = tab_id()?;
+            let fields_val = payload.get("fields").unwrap_or(&Value::Null);
+            let mut fields: Vec<(Field, Option<&str>)> = Field::ALL
                 .into_iter()
-                .filter_map(|field| Some((field, Some(fields.get(field.name())?.as_str()?))))
+                .filter_map(|field| Some((field, Some(fields_val.get(field.name())?.as_str()?))))
                 .collect();
-            tabs.close(tab_id()?, flag(payload, "record"), &fields, now)?;
+            if !fields.iter().any(|(f, _)| *f == Field::GitBranch)
+                && let Some(branch) = runtime.git_branch(id)
+            {
+                fields.push((Field::GitBranch, Some(branch)));
+            }
+            tabs.close(id, flag(payload, "record"), &fields, now)?;
         }
         // Sets the fields given; null clears one.
         "tabs.update" => {

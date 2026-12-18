@@ -162,6 +162,7 @@ final class BrowserStateStoreTests: XCTestCase {
         let store = window.context.browserState
         let tab = Tab(url: URL(string: "https://a.example/"), title: "A")
         try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: tab, activate: true))
+        let chrome = try ChromeEventTap(window: window.coreWindowNumber)
         let core = try XCTUnwrap(store.core(space.id))
         let generationBefore = core.generation
 
@@ -169,12 +170,19 @@ final class BrowserStateStoreTests: XCTestCase {
             $0.isAudioPlaying = true
             $0.isNotSecure = true
             $0.hasBlockedPopup = true
+            $0.project = "lilo"
         })
         XCTAssertFalse(changed.old.isAudioPlaying)
         XCTAssertTrue(changed.new.isAudioPlaying)
         XCTAssertTrue(changed.new.isNotSecure)
         XCTAssertTrue(changed.new.hasBlockedPopup)
-        XCTAssertEqual(core.generation, generationBefore)
+        XCTAssertEqual(core.generation, generationBefore, "runtime-only update must not write to durable store")
+        let patches = chrome.tabUpdates.filter { $0.tab["id"] as? String == tab.id.uuidString }
+        XCTAssertEqual(patches.count, 1)
+        XCTAssertEqual(Set(patches[0].tab.keys), ["id", "isAudioPlaying", "isNotSecure", "hasBlockedPopup", "project"])
+        XCTAssertEqual(patches[0].tab["isAudioPlaying"] as? Bool, true)
+        XCTAssertEqual(patches[0].tab["project"] as? String, "lilo")
+
         let projected = try XCTUnwrap(window.tabManager.tab(for: tab.id))
         XCTAssertTrue(projected.isAudioPlaying)
         XCTAssertTrue(projected.isNotSecure)
@@ -183,6 +191,7 @@ final class BrowserStateStoreTests: XCTestCase {
 
         let unchanged = try XCTUnwrap(store.updateRuntimeState(id: tab.id) { $0.isAudioPlaying = true })
         XCTAssertEqual(unchanged.old, unchanged.new)
+        XCTAssertEqual(chrome.tabUpdates.filter { $0.tab["id"] as? String == tab.id.uuidString }.count, 1, "no-op emits nothing")
         XCTAssertNil(store.updateRuntimeState(id: UUID()) { $0.isMuted = true })
     }
 }

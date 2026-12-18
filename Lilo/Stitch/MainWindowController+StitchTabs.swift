@@ -589,7 +589,6 @@ extension MainWindowController {
             let zoom = space.flatMap { profileContext?.history.zoom(forHost: host, partition: $0.isPrivate ? $0.id.uuidString : nil) }
             view.setZoom(view.agentDialogHandler != nil ? 1 : zoom)
         }
-        enqueueVisibleTabUpdate(updated)
         if urlChanged {
             faviconCoordinator.applyCached(tabId: view.id, url: view.url, partition: stitchFaviconPartition(of: view))
         }
