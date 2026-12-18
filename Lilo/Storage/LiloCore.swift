@@ -101,6 +101,8 @@ struct ClosedEntry {
     static let maxRows = 50_000
 
     private let core: OpaquePointer
+    /// Raw handle for lilo-core's direct chrome command drain; valid for this `LiloCore`'s lifetime.
+    var rawHandle: OpaquePointer { unsafe core }
     /// The profile's directory, which lilo-core keeps its stores in.
     let directory: URL
     private let changes = Changes()

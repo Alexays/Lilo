@@ -8,6 +8,8 @@ import LiloCore
 @safe final class SettingsStore {
     /// Nil once closed at quit: reads then serve defaults and writes go nowhere.
     private var settings: OpaquePointer?
+    /// Raw handle for lilo-core's direct chrome command drain; valid only while open on the main actor.
+    var rawHandle: OpaquePointer? { unsafe settings }
     /// Set when the stored settings could not be read: every accessor then serves defaults for the session, and
     /// the caller must surface the degradation instead of letting it pass as a fresh install.
     private(set) var initialLoadError: Error?
@@ -21,6 +23,11 @@ import LiloCore
             unsafe settings = unsafe Self.open(scratch, error: &unread)
         }
         unsafe self.settings = unsafe settings
+        if let settings = unsafe settings, let data = try? JSONEncoder().encode(Self.defaults) {
+            unsafe data.withUnsafeBytes { bytes in
+                unsafe lilo_settings_set_defaults(settings, bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), bytes.count)
+            }
+        }
         // Settings of the WebKit tab engine: no reader is left.
         for key in ["stitchWebTabs", "stitchWebKitSites"] { remove(key) }
     }
@@ -115,13 +122,6 @@ import LiloCore
         }
     }
 
-    private static let encodedDefaults: [(key: String, pair: Data)] = defaults.keys.sorted().compactMap { key in
-        guard let value = defaults[key],
-              let encoded = try? JSONEncoder().encode([key: value]),
-              encoded.count >= 2 else { return nil }
-        return (key, encoded.dropFirst().dropLast())
-    }
-
     private func allSettingsJSON() -> Data {
         guard let settings = unsafe settings else { return Data("{}".utf8) }
         var capacity = 4096
@@ -136,21 +136,20 @@ import LiloCore
         }
     }
 
-    /// `{"event":"settingsLoaded","settings":{...}}` directly from lilo-core's JSON, splicing any default not stored.
+    /// `{"event":"settingsLoaded","settings":{...}}` directly from lilo-core, with unset defaults spliced in.
     func settingsLoadedJSON() -> Data {
-        let raw = allSettingsJSON()
-        let valid = raw.first == UInt8(ascii: "{") && raw.last == UInt8(ascii: "}")
-        var out = Data(#"{"event":"settingsLoaded","settings":"#.utf8)
-        out.reserveCapacity(out.count + raw.count + 256)
-        if valid { out.append(raw.dropLast()) } else { out.append(UInt8(ascii: "{")) }
-        var empty = !valid || raw.count <= 2
-        for (key, pair) in Self.encodedDefaults where stored(key) == nil {
-            if !empty { out.append(UInt8(ascii: ",")) }
-            empty = false
-            out.append(pair)
+        guard let settings = unsafe settings else {
+            let body = (try? JSONEncoder().encode(Self.defaults)) ?? Data("{}".utf8)
+            return Data(#"{"event":"settingsLoaded","settings":"#.utf8) + body + Data("}".utf8)
         }
-        out.append(contentsOf: [UInt8(ascii: "}"), UInt8(ascii: "}")])
-        return out
+        var reply = unsafe LiloBytes(start: nil, length: 0)
+        unsafe lilo_settings_loaded_json(settings, &reply)
+        guard let start = unsafe reply.start, unsafe reply.length > 0 else {
+            return Data(#"{"event":"settingsLoaded","settings":{}}"#.utf8)
+        }
+        return unsafe Data(bytesNoCopy: start, count: unsafe reply.length, deallocator: .custom { start, length in
+            unsafe lilo_core_free(LiloBytes(start: start.assumingMemoryBound(to: UInt8.self), length: length))
+        })
     }
 
     func allSettings() -> [String: String] {

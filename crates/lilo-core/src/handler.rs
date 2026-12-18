@@ -335,6 +335,44 @@ impl Core {
         zoom::level(&self.zoom, &self.partitions, host, partition)
     }
 
+    /// The space `window` currently shows and whether it is private, if any.
+    pub(crate) fn shown_space(&self, window: u64) -> Option<(lilo_store::tabs::Id, bool)> {
+        let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+        let (_, space) = store.shown().find(|&(w, _)| w == window)?;
+        let private = store.space(space).is_some_and(|s| s.props.private);
+        drop(store);
+        Some((space, private))
+    }
+
+    /// Every window currently showing `space`.
+    pub(crate) fn windows_showing(&self, space: lilo_store::tabs::Id) -> Vec<u64> {
+        self.tabs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .shown()
+            .filter_map(|(w, s)| (s == space).then_some(w))
+            .collect()
+    }
+
+    /// Builds `{"event":"archivedTabs",...}` for `window`'s view of `space`.
+    pub(crate) fn archive_state_json(
+        &self,
+        window: u64,
+        space: lilo_store::tabs::Id,
+        private: bool,
+    ) -> Vec<u8> {
+        let mut msg = br#"{"action":"archive.state","payload":{"space":"#.to_vec();
+        tabs::write_id(&mut msg, space);
+        msg.extend_from_slice(br#","window":"#);
+        json::integer(&mut msg, window);
+        if private {
+            msg.extend_from_slice(br#","partition":"#);
+            tabs::write_id(&mut msg, space);
+        }
+        msg.extend_from_slice(b"}}");
+        self.handle(&msg)
+    }
+
     /// Makes `states` the saved page states of `space`'s tabs, or with `import` fills a space never written with an
     /// older store's, synced: see `States`.
     pub fn put_states(

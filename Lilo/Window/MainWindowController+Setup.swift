@@ -598,6 +598,7 @@ extension MainWindowController {
         bridgeRouter.register(handler: screenshotHandler)
 
         bridgeRouter.register(handler: StateSyncBridgeHandler { [weak self] spaceId in self?.resyncBrowserState(spaceId) })
+        chromeView.flushPendingCoreCommands()
         bridgeRouter.handlersReady()
     }
 

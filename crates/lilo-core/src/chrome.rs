@@ -1,16 +1,62 @@
-//! Each window's chrome page, which lilo-core posts the sidebar's events to itself: one sender numbers them all
-//! (`stateSeq`), so the page sees a gap only where one was lost. Pages live on the Stitch thread, as does this.
+//! Each window's chrome page: lilo-core posts the sidebar's events to it (`stateSeq`-numbered) and drains
+//! pure-data UI commands directly through `stitch_sdk::app` (V8 <-> Rust in 2 hops), forwarding only
+//! AppKit-only actions to the Swift host. Pages live on the Stitch thread, as does this.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ffi::{c_int, c_void};
+use std::ptr;
 
 #[cfg(not(test))]
 use stitch_sdk::app::UiPageHandle;
+use stitch_sdk::app::{App, AppBuilder, CommandError, Plugin};
 #[cfg(test)]
-use stitch_sdk::app::splice_state_seq;
+use stitch_sdk::app::{splice_state_seq, wire};
+use stitch_sdk::json::{self, Value};
 
-#[cfg(not(test))]
+use crate::{LiloCore, LiloSettings, handler};
+
 const RECEIVE: &str = "__liloHost.receive";
+
+/// Sentinel errors returned by Rust command plugins to hand a message back to Swift or defer it during boot.
+const FALLBACK: &str = "\0fallback";
+const DEFER: &str = "\0defer";
+
+/// Settings keys whose changes trigger AppKit, WebKit, content-blocker or menu side effects in Swift.
+const SWIFT_SETTING_KEYS: &[&str] = &[
+    "pinnedExtensions",
+    "contentBlockerEnabled",
+    "contentBlockerAllowedDomains",
+    "hiddenElements",
+    "sendGPC",
+    "preventCrossSiteTracking",
+    "httpsOnly",
+    "minimumFontSize",
+    "fullRefreshRate",
+    "autoplayPolicy",
+    "lifecyclePreset",
+    "tabPosition",
+    "addressPlacement",
+    "autoDeviceSwitching",
+    "meetingCard",
+    "folderAutoLockMinutes",
+    "locale",
+    "theme",
+    "appIcon",
+    "seasonalAppIcon",
+    "showDevelopMenu",
+    "littleWindowHotKey",
+    "agentControlEnabled",
+    "blockerTrackers",
+    "blockerCookieNotices",
+    "blockerAnnoyances",
+    "blockerBadware",
+    "blockerRegional",
+];
+
+fn needs_swift_setting_hook(key: &str) -> bool {
+    key.starts_with("terminal") || SWIFT_SETTING_KEYS.contains(&key)
+}
 
 #[derive(Debug, Default)]
 struct Window {
@@ -19,25 +65,292 @@ struct Window {
     hidden: bool,
     skipped: bool,
     scratch: String,
+    /// True for full browser windows (not Little windows), which receive `settingsLoaded` broadcasts.
+    receives_settings: bool,
+}
+
+/// Scoped dispatch state active only during a synchronous `dispatch_one` call on the Stitch thread.
+#[derive(Clone, Copy)]
+struct DispatchCtx {
+    window: u64,
+    core: *const handler::Core,
+    settings: *const LiloSettings,
+    raw_ptr: *const u8,
+    raw_len: usize,
+}
+
+impl DispatchCtx {
+    const EMPTY: Self = Self {
+        window: 0,
+        core: ptr::null(),
+        settings: ptr::null(),
+        raw_ptr: ptr::null(),
+        raw_len: 0,
+    };
+
+    /// # Safety
+    /// Valid only while `CtxGuard` is alive for the current `dispatch_one` call.
+    unsafe fn core<'a>(self) -> Result<&'a handler::Core, String> {
+        if self.core.is_null() {
+            return Err(DEFER.to_owned());
+        }
+        // SAFETY: `lilo_chrome_drain` / `lilo_chrome_flush` borrows `*core` for the call duration.
+        Ok(unsafe { &*self.core })
+    }
+
+    /// # Safety
+    /// Valid only while `CtxGuard` is alive for the current `dispatch_one` call.
+    unsafe fn settings<'a>(self) -> Result<&'a LiloSettings, String> {
+        if self.settings.is_null() {
+            return Err(DEFER.to_owned());
+        }
+        // SAFETY: `lilo_chrome_drain` / `lilo_chrome_flush` borrows `*settings` for the call duration.
+        Ok(unsafe { &*self.settings })
+    }
+
+    /// # Safety
+    /// Valid only while `CtxGuard` is alive for the current `dispatch_one` call.
+    const unsafe fn raw<'a>(self) -> &'a [u8] {
+        // SAFETY: points to the `json` slice passed to `dispatch_one` for its call duration.
+        unsafe { crate::bytes(self.raw_ptr, self.raw_len) }
+    }
+}
+
+struct CtxGuard(DispatchCtx);
+
+impl CtxGuard {
+    fn enter(ctx: DispatchCtx) -> Self {
+        let prev = CTX.replace(ctx);
+        Self(prev)
+    }
+}
+
+impl Drop for CtxGuard {
+    fn drop(&mut self) {
+        CTX.set(self.0);
+    }
 }
 
 thread_local! {
     static WINDOWS: RefCell<HashMap<u64, Window>> = RefCell::default();
+    /// Pure-data commands buffered by Stitch page handle during boot, surviving `coreWindow` 0 -> N assignment.
+    static PENDING: RefCell<HashMap<u64, Vec<(String, String)>>> = RefCell::default();
+    static CTX: Cell<DispatchCtx> = const { Cell::new(DispatchCtx::EMPTY) };
+    static APP: RefCell<App> = RefCell::new(build_app());
 }
+
+fn payload_of<'v>(message: &'v Value<'_>) -> &'v Value<'v> {
+    message.get("payload").unwrap_or(&Value::Null)
+}
+
+struct SettingsPlugin;
+
+impl Plugin for SettingsPlugin {
+    fn name(&self) -> &'static str {
+        "lilo-settings"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("lilo")
+            .command("lilo", "getSettings", |_action, _msg, out| {
+                // SAFETY: called synchronously under `CtxGuard`.
+                let settings = unsafe { CTX.get().settings() }?;
+                settings.write_loaded_json(out);
+                Ok(())
+            })
+            .command("lilo", "setSetting", |_action, msg, _out| {
+                let payload = payload_of(msg);
+                let Some(key) = payload.get("key").and_then(Value::as_str) else {
+                    return Ok(());
+                };
+                if needs_swift_setting_hook(key) {
+                    return Err(FALLBACK.to_owned());
+                }
+                let Some(value) = payload.get("value").and_then(Value::as_str) else {
+                    return Ok(());
+                };
+                // SAFETY: called synchronously under `CtxGuard`.
+                let settings = unsafe { CTX.get().settings() }?;
+                if settings.set_with_defaults(key, value) {
+                    let mut event = Vec::with_capacity(256);
+                    settings.write_loaded_json(&mut event);
+                    broadcast_settings(&event);
+                }
+                Ok(())
+            });
+    }
+}
+
+struct PermissionsPlugin;
+
+impl Plugin for PermissionsPlugin {
+    fn name(&self) -> &'static str {
+        "lilo-permissions"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("lilo")
+            .command("lilo", "getSitePermissions", |_action, _msg, out| {
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { CTX.get().core() }?;
+                out.extend_from_slice(
+                    &core.handle(br#"{"action":"permissions.state","payload":{}}"#),
+                );
+                Ok(())
+            })
+            .command("lilo", "setSitePermission", |_action, msg, out| {
+                let payload = payload_of(msg);
+                let allow = payload.get("allow").is_some_and(Value::truthy);
+                if !allow {
+                    // Denying a permission triggers `onSitePermissionRevoked` on live WebKit views in Swift.
+                    return Err(FALLBACK.to_owned());
+                }
+                let (Some(origin), Some(kind)) = (
+                    payload.get("origin").and_then(Value::as_str),
+                    payload.get("type").and_then(Value::as_str),
+                ) else {
+                    return Ok(());
+                };
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { CTX.get().core() }?;
+                let mut set_msg = br#"{"action":"permissions.set","payload":{"origin":"#.to_vec();
+                json::string(&mut set_msg, origin);
+                set_msg.extend_from_slice(br#","type":"#);
+                json::string(&mut set_msg, kind);
+                set_msg.extend_from_slice(br#","allow":true}}"#);
+                let _ = core.handle(&set_msg);
+                out.extend_from_slice(
+                    &core.handle(br#"{"action":"permissions.state","payload":{}}"#),
+                );
+                Ok(())
+            });
+    }
+}
+
+struct ZoomPlugin;
+
+impl Plugin for ZoomPlugin {
+    fn name(&self) -> &'static str {
+        "lilo-zoom"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("lilo")
+            .command("lilo", "getZoomLevels", |_action, _msg, out| {
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { CTX.get().core() }?;
+                out.extend_from_slice(&core.handle(br#"{"action":"zoom.state","payload":{}}"#));
+                Ok(())
+            });
+    }
+}
+
+struct ArchivePlugin;
+
+impl Plugin for ArchivePlugin {
+    fn name(&self) -> &'static str {
+        "lilo-archive"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("lilo")
+            .command("lilo", "loadArchivedTabs", |_action, _msg, out| {
+                let ctx = CTX.get();
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { ctx.core() }?;
+                if let Some((space, private)) = core.shown_space(ctx.window) {
+                    out.extend_from_slice(&core.archive_state_json(ctx.window, space, private));
+                } else {
+                    out.extend_from_slice(br#"{"event":"archivedTabs","tabs":[],"favicons":{}}"#);
+                }
+                Ok(())
+            })
+            .command("lilo", "clearArchivedTabs", |_action, _msg, _out| {
+                let ctx = CTX.get();
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { ctx.core() }?;
+                let Some((space, private)) = core.shown_space(ctx.window) else {
+                    return Ok(());
+                };
+                let mut clear_msg = br#"{"action":"archive.clear","payload":{"space":"#.to_vec();
+                handler::tabs::write_id(&mut clear_msg, space);
+                clear_msg.extend_from_slice(b"}}");
+                let _ = core.handle(&clear_msg);
+                for window in core.windows_showing(space) {
+                    let event = core.archive_state_json(window, space, private);
+                    send(window, &event);
+                }
+                Ok(())
+            });
+    }
+}
+
+struct TabsPlugin;
+
+impl Plugin for TabsPlugin {
+    fn name(&self) -> &'static str {
+        "lilo-tabs"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("core")
+            .command("core", "renameTab", |_action, _msg, _out| {
+                let ctx = CTX.get();
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { ctx.core() }?;
+                // SAFETY: called synchronously under `CtxGuard`.
+                let raw = unsafe { ctx.raw() };
+                if raw.first() != Some(&b'{') {
+                    return Ok(());
+                }
+                let mut msg = Vec::with_capacity(raw.len() + 32);
+                msg.extend_from_slice(br#"{"window":"#);
+                json::integer(&mut msg, ctx.window);
+                msg.push(b',');
+                msg.extend_from_slice(&raw[1..]);
+                let _ = core.handle(&msg);
+                Ok(())
+            });
+    }
+}
+
+fn build_app() -> App {
+    let mut builder = AppBuilder::new().receiver(RECEIVE);
+    builder
+        .plugin(SettingsPlugin)
+        .plugin(PermissionsPlugin)
+        .plugin(ZoomPlugin)
+        .plugin(ArchivePlugin)
+        .plugin(TabsPlugin);
+    builder.build()
+}
+
+/// Callback invoked for chrome messages that require the Swift/AppKit host (`channel`: 0 = `lilo`, 1 = `core`).
+pub type Fallback =
+    extern "C" fn(context: *mut c_void, channel: u32, json: *const u8, length: usize);
 
 /// Makes the Stitch page `page` the chrome of lilo-core's window `window`, numbering from 1 again; 0 unlinks it.
 #[unsafe(no_mangle)]
 pub extern "C" fn lilo_chrome_attach(window: u64, page: u64) {
-    WINDOWS.with_borrow_mut(|windows| match page {
-        0 => drop(windows.remove(&window)),
-        _ => drop(windows.insert(
-            window,
-            Window {
-                page,
-                ..Window::default()
-            },
-        )),
+    let old_page = WINDOWS.with_borrow_mut(|windows| match page {
+        0 => windows.remove(&window).map(|w| w.page),
+        _ => windows
+            .insert(
+                window,
+                Window {
+                    page,
+                    ..Window::default()
+                },
+            )
+            .map(|w| w.page),
     });
+    // Drop buffered boot commands only when a page is replaced or detached from every window.
+    if let Some(old) = old_page
+        && old != page
+        && WINDOWS.with_borrow(|windows| windows.values().all(|w| w.page != old))
+    {
+        PENDING.with_borrow_mut(|pending| drop(pending.remove(&old)));
+    }
 }
 
 /// Hides or shows `window`'s chrome; true when shown again after skipping an event: its host sends the whole state.
@@ -59,6 +372,163 @@ pub extern "C" fn lilo_chrome_hide(window: u64, hidden: bool) -> bool {
 pub unsafe extern "C" fn lilo_chrome_post(window: u64, json: *const u8, length: usize) {
     // SAFETY: the caller's contract.
     post(window, unsafe { crate::bytes(json, length) });
+}
+
+/// Drains queued messages from Stitch `page` (attached to `window`, which may be 0 during early boot), routing
+/// pure-data commands straight through `stitch_sdk::app` (V8 <-> Rust in 2 hops) and forwarding AppKit-only
+/// messages to `fallback` in order. When `defer_unready` is true, pure-data commands whose store (`core` or
+/// `settings`) is still null are buffered by `page` until `lilo_chrome_flush` runs; otherwise they fall back to
+/// Swift (e.g. Little windows). Returns 0 on success, or a non-zero error code if draining the Stitch page failed.
+///
+/// # Safety
+/// Non-null `core` / `settings` must be open for the duration of the call; `fallback` and `context` must be valid
+/// when `fallback` is non-null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_chrome_drain(
+    page: u64,
+    window: u64,
+    core: *const LiloCore,
+    settings: *const LiloSettings,
+    defer_unready: bool,
+    fallback: Option<Fallback>,
+    context: *mut c_void,
+) -> c_int {
+    if page == 0 {
+        return 0;
+    }
+    if defer_unready || !settings.is_null() {
+        WINDOWS.with_borrow_mut(|windows| {
+            if let Some(entry) = windows.get_mut(&window) {
+                entry.receives_settings = true;
+            }
+        });
+    }
+    #[cfg(not(test))]
+    let drained = {
+        let mut drained: Vec<(String, String)> = Vec::new();
+        if let Err(err) = UiPageHandle::from_raw(page).drain_messages(|channel, json| {
+            drained.push((channel.to_owned(), json.to_owned()));
+        }) {
+            return match err {
+                stitch_sdk::Error::Gone => 1,
+                stitch_sdk::Error::Invalid => 2,
+                stitch_sdk::Error::Unsupported => 3,
+                stitch_sdk::Error::Dead => 4,
+            };
+        }
+        drained
+    };
+    #[cfg(test)]
+    let drained: Vec<(String, String)> = Vec::new();
+    let core_ptr = if core.is_null() {
+        ptr::null()
+    } else {
+        // SAFETY: `core` is non-null and points to an open `LiloCore` for the call duration.
+        unsafe { &raw const (*core).0 }
+    };
+    dispatch_batch(
+        window,
+        page,
+        core_ptr,
+        settings,
+        defer_unready,
+        &drained,
+        |ch, bytes| {
+            if let Some(cb) = fallback {
+                cb(context, ch, bytes.as_ptr(), bytes.len());
+            }
+        },
+    );
+    0
+}
+
+/// Replays pure-data chrome commands buffered for `page` during early boot once `core` and/or `settings` are ready.
+///
+/// # Safety
+/// Non-null `core` / `settings` must be open for the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_chrome_flush(
+    page: u64,
+    window: u64,
+    core: *const LiloCore,
+    settings: *const LiloSettings,
+) {
+    if page == 0 {
+        return;
+    }
+    if !settings.is_null() {
+        WINDOWS.with_borrow_mut(|windows| {
+            if let Some(entry) = windows.get_mut(&window) {
+                entry.receives_settings = true;
+            }
+        });
+    }
+    let pending = PENDING.with_borrow_mut(|pending| pending.remove(&page).unwrap_or_default());
+    if pending.is_empty() {
+        return;
+    }
+    let core_ptr = if core.is_null() {
+        ptr::null()
+    } else {
+        // SAFETY: `core` is non-null and points to an open `LiloCore` for the call duration.
+        unsafe { &raw const (*core).0 }
+    };
+    dispatch_batch(window, page, core_ptr, settings, true, &pending, |_, _| {});
+}
+
+fn dispatch_batch(
+    window: u64,
+    page: u64,
+    core: *const handler::Core,
+    settings: *const LiloSettings,
+    defer_unready: bool,
+    messages: &[(String, String)],
+    mut on_fallback: impl FnMut(u32, &[u8]),
+) {
+    for (channel, json) in messages {
+        let channel_id = u32::from(channel == "core");
+        let outcome = {
+            let _guard = CtxGuard::enter(DispatchCtx {
+                window,
+                core,
+                settings,
+                raw_ptr: json.as_ptr(),
+                raw_len: json.len(),
+            });
+            APP.with_borrow_mut(|app| {
+                app.registry_mut()
+                    .dispatch(channel, json)
+                    .map(|opt| opt.map(ToOwned::to_owned))
+            })
+        };
+        match outcome {
+            Ok(Some(reply)) => {
+                if let Ok(text) = std::str::from_utf8(&reply) {
+                    deliver(page, text);
+                }
+            }
+            Err(CommandError::Failed(ref msg)) if msg == DEFER => {
+                if defer_unready {
+                    PENDING.with_borrow_mut(|pending| {
+                        pending
+                            .entry(page)
+                            .or_default()
+                            .push((channel.clone(), json.clone()));
+                    });
+                } else {
+                    on_fallback(channel_id, json.as_bytes());
+                }
+            }
+            Err(CommandError::Failed(ref msg)) if msg == FALLBACK => {
+                on_fallback(channel_id, json.as_bytes());
+            }
+            Err(CommandError::UnknownAction) => {
+                on_fallback(channel_id, json.as_bytes());
+            }
+            Ok(None)
+            | Err(CommandError::Denied | CommandError::Malformed(_) | CommandError::Failed(_)) => {}
+        }
+    }
 }
 
 /// Posts `event`, a JSON object, to `window`'s chrome with the next `stateSeq`, after every call its host posted before;
@@ -92,6 +562,26 @@ pub fn send(window: u64, event: &[u8]) {
     });
 }
 
+/// Broadcasts `settingsLoaded` to every attached full browser window (never Little windows).
+fn broadcast_settings(event: &[u8]) {
+    let Ok(json) = std::str::from_utf8(event) else {
+        return;
+    };
+    WINDOWS.with_borrow(|windows| {
+        for window in windows.values() {
+            if window.receives_settings {
+                deliver(window.page, json);
+            }
+        }
+    });
+}
+
+/// Exposes the shared wire action field name used by the command router (re-exported for verification).
+#[cfg(test)]
+const fn wire_action_field() -> &'static str {
+    wire::ACTION
+}
+
 #[cfg(not(test))]
 fn deliver_sequenced(page: u64, event: &str, seq: u64, scratch: &mut String) {
     // A failed page fails its host's next call too, which loads it again.
@@ -123,4 +613,267 @@ fn deliver(page: u64, event: &str) {
 #[cfg(test)]
 pub fn take_posted() -> Vec<(u64, String)> {
     POSTED.take()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::handler::Core;
+    use lilo_store::settings::Settings;
+    use std::sync::Mutex;
+
+    fn temp_dir(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lilo-chrome-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn call(core: &Core, action: &str, payload: &str) -> String {
+        let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
+        String::from_utf8(core.handle(message.as_bytes())).unwrap()
+    }
+
+    #[test]
+    fn direct_routing_handles_settings_permissions_zoom_archive_and_rename() {
+        assert_eq!(wire_action_field(), "action");
+        let dir = temp_dir("direct");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let (store, _) = Settings::open(&dir, "settings").unwrap();
+        let settings = LiloSettings {
+            store,
+            defaults: Mutex::new(vec![("agentSystemPrompt".into(), "lilo".into())]),
+        };
+
+        // Attach window 1 (full window) and window 2 (Little window, no settings broadcast).
+        lilo_chrome_attach(1, 101);
+        lilo_chrome_attach(2, 102);
+        WINDOWS.with_borrow_mut(|w| {
+            w.get_mut(&1).unwrap().receives_settings = true;
+        });
+        let _ = take_posted();
+
+        // Setup space, pinned tab, archive, permission, zoom.
+        let space = "11111111-1111-1111-1111-111111111111";
+        let tab = "22222222-2222-2222-2222-222222222222";
+        let unpinned = "33333333-3333-3333-3333-333333333333";
+        call(&core, "spaces.put", &format!(r#"{{"id":"{space}"}}"#));
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":1,"space":"{space}"}}"#),
+        );
+        call(
+            &core,
+            "tabs.create",
+            &format!(
+                r#"{{"space":"{space}","tab":{{"id":"{tab}","url":"https://mail.example/","title":"Mail","isPinned":true}}}}"#
+            ),
+        );
+        call(
+            &core,
+            "tabs.create",
+            &format!(
+                r#"{{"space":"{space}","tab":{{"id":"{unpinned}","url":"https://old.example/","title":"Old"}}}}"#
+            ),
+        );
+        call(
+            &core,
+            "archive.add",
+            &format!(r#"{{"space":"{space}","tabs":["{unpinned}"]}}"#),
+        );
+        call(
+            &core,
+            "zoom.set",
+            r#"{"host":"example.com","zoom":1.25,"default":1}"#,
+        );
+        let _ = take_posted();
+
+        let messages = vec![
+            (
+                "lilo".into(),
+                r#"{"action":"getSettings","payload":{}}"#.into(),
+            ),
+            (
+                "lilo".into(),
+                r#"{"action":"setSetting","payload":{"key":"searchEngine","value":"brave"}}"#.into(),
+            ),
+            // AppKit-hooked setting must fall back to Swift.
+            (
+                "lilo".into(),
+                r#"{"action":"setSetting","payload":{"key":"theme","value":"dark"}}"#.into(),
+            ),
+            (
+                "lilo".into(),
+                r#"{"action":"setSitePermission","payload":{"origin":"https://a.example","type":"notifications","allow":true}}"#.into(),
+            ),
+            // Denying permission must fall back to Swift for `onSitePermissionRevoked`.
+            (
+                "lilo".into(),
+                r#"{"action":"setSitePermission","payload":{"origin":"https://a.example","type":"notifications","allow":false}}"#.into(),
+            ),
+            (
+                "lilo".into(),
+                r#"{"action":"getSitePermissions","payload":{}}"#.into(),
+            ),
+            (
+                "lilo".into(),
+                r#"{"action":"getZoomLevels","payload":{}}"#.into(),
+            ),
+            (
+                "lilo".into(),
+                r#"{"action":"loadArchivedTabs","payload":{}}"#.into(),
+            ),
+            (
+                "lilo".into(),
+                r#"{"action":"clearArchivedTabs","payload":{}}"#.into(),
+            ),
+            (
+                "core".into(),
+                format!(r#"{{"action":"renameTab","payload":{{"id":"{tab}","title":"Inbox"}}}}"#),
+            ),
+            // Unknown / AppKit action must fall back untouched.
+            (
+                "lilo".into(),
+                r#"{"action":"toggleSidebar","payload":{}}"#.into(),
+            ),
+            // Denied channel is dropped, never forwarded.
+            (
+                "untrusted".into(),
+                r#"{"action":"getSettings","payload":{}}"#.into(),
+            ),
+        ];
+
+        let mut fallbacks: Vec<(u32, String)> = Vec::new();
+        dispatch_batch(
+            1,
+            101,
+            &raw const core,
+            &raw const settings,
+            true,
+            &messages,
+            |ch, bytes| {
+                fallbacks.push((ch, String::from_utf8_lossy(bytes).into_owned()));
+            },
+        );
+
+        let posted = take_posted();
+        // Window 2 (Little window) must never receive settingsLoaded broadcast.
+        assert!(
+            posted.iter().all(|(page, _)| *page == 101),
+            "unexpected delivery to Little window: {posted:?}"
+        );
+        let events: Vec<&str> = posted.iter().map(|(_, json)| json.as_str()).collect();
+        assert!(
+            events[0].contains(r#""event":"settingsLoaded""#)
+                && events[0].contains(r#""agentSystemPrompt":"lilo""#),
+            "{events:?}"
+        );
+        assert!(
+            events[1].contains(r#""event":"settingsLoaded""#)
+                && events[1].contains(r#""searchEngine":"brave""#),
+            "{events:?}"
+        );
+        assert!(
+            events[2].contains(r#""event":"sitePermissionsLoaded""#)
+                && events[2].contains(r#""origin":"https://a.example""#),
+            "{events:?}"
+        );
+        assert!(
+            events[3].contains(r#""event":"sitePermissionsLoaded""#),
+            "{events:?}"
+        );
+        assert!(
+            events[4].contains(r#""event":"zoomLevelsLoaded""#)
+                && events[4].contains(r#""host":"example.com""#),
+            "{events:?}"
+        );
+        assert!(
+            events[5].contains(r#""event":"archivedTabs""#)
+                && events[5].contains(r#""url":"https://old.example/""#),
+            "{events:?}"
+        );
+        assert!(
+            events[6].contains(r#""event":"archivedTabs","tabs":[]"#),
+            "{events:?}"
+        );
+        assert!(
+            events[7].contains(r#""event":"browserStatePatch""#)
+                && events[7].contains(r#""customTitle":"Inbox""#),
+            "{events:?}"
+        );
+
+        assert_eq!(fallbacks.len(), 3, "fallbacks: {fallbacks:?}");
+        assert!(fallbacks[0].1.contains(r#""key":"theme""#));
+        assert!(fallbacks[1].1.contains(r#""allow":false"#));
+        assert!(fallbacks[2].1.contains(r#""action":"toggleSidebar""#));
+
+        lilo_chrome_attach(1, 0);
+        lilo_chrome_attach(2, 0);
+        drop(settings);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn early_boot_defers_pure_data_commands_until_flush_and_little_window_falls_back() {
+        let dir = temp_dir("defer");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let (store, _) = Settings::open(&dir, "settings").unwrap();
+        store.set("hideSpaceNames", Some("true"));
+        let settings = LiloSettings {
+            store,
+            defaults: Mutex::default(),
+        };
+
+        lilo_chrome_attach(10, 201);
+        let _ = take_posted();
+        let boot = vec![
+            (
+                "lilo".into(),
+                r#"{"action":"getSettings","payload":{}}"#.into(),
+            ),
+            (
+                "lilo".into(),
+                r#"{"action":"getZoomLevels","payload":{}}"#.into(),
+            ),
+        ];
+
+        // Little window (`defer_unready = false`, null stores): falls back to Swift immediately.
+        let mut little_fallbacks = Vec::new();
+        dispatch_batch(10, 201, ptr::null(), ptr::null(), false, &boot, |_, b| {
+            little_fallbacks.push(String::from_utf8_lossy(b).into_owned());
+        });
+        assert_eq!(little_fallbacks.len(), 2);
+        assert!(take_posted().is_empty());
+
+        // Main window (`defer_unready = true`, null stores): buffered, not dropped or fell back.
+        let mut main_fallbacks = Vec::new();
+        dispatch_batch(10, 201, ptr::null(), ptr::null(), true, &boot, |_, b| {
+            main_fallbacks.push(String::from_utf8_lossy(b).into_owned());
+        });
+        assert!(main_fallbacks.is_empty());
+        assert!(take_posted().is_empty());
+
+        // Flush once stores are ready: replayed directly in Rust in order, even after coreWindow changes 0 -> 10.
+        let pending = PENDING.with_borrow_mut(|p| p.remove(&201).unwrap_or_default());
+        dispatch_batch(
+            10,
+            201,
+            &raw const core,
+            &raw const settings,
+            true,
+            &pending,
+            |_, _| {},
+        );
+        let posted = take_posted();
+        assert_eq!(posted.len(), 2);
+        assert!(posted[0].1.contains(r#""hideSpaceNames":"true""#));
+        assert!(posted[1].1.contains(r#""event":"zoomLevelsLoaded""#));
+
+        lilo_chrome_attach(10, 0);
+        drop(settings);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

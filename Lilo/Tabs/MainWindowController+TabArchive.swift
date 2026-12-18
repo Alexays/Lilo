@@ -55,10 +55,4 @@ extension MainWindowController {
         for id in restored { if let tab = tabManager.tab(for: id) { tabManager.attachPreparedTabRuntime(for: tab) } }
         if restored.count == 1 { activateTabStateFirst(id: restored[0]) }
     }
-
-    func clearArchivedTabs() {
-        guard let spaceId = tabManager.currentSpaceId,
-              let changes = try? context.browserState.core(spaceId)?.tabs("archive.clear", ["space": spaceId.uuidString]) else { return }
-        context.archiveChanged(changes.archive)
-    }
 }

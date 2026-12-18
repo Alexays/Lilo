@@ -6,8 +6,10 @@ use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
+use std::sync::{Mutex, PoisonError};
 
 use lilo_store::settings::Settings;
+use stitch_sdk::json::{self, Value};
 
 pub mod chrome;
 pub mod handler;
@@ -17,7 +19,70 @@ pub mod session;
 use stitch_embed as _;
 
 #[derive(Debug)]
-pub struct LiloSettings(Settings);
+pub struct LiloSettings {
+    store: Settings,
+    defaults: Mutex<Vec<(String, String)>>,
+}
+
+impl LiloSettings {
+    /// Writes `{"event":"settingsLoaded","settings":{...}}`, splicing defaults for keys not stored.
+    pub(crate) fn write_loaded_json(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(br#"{"event":"settingsLoaded","settings":{"#);
+        let mut any = false;
+        self.store.each(|key, value| {
+            if any {
+                out.push(b',');
+            }
+            any = true;
+            json::string(out, key);
+            out.push(b':');
+            json::string(out, value);
+        });
+        let defaults = self.defaults.lock().unwrap_or_else(PoisonError::into_inner);
+        for (key, value) in defaults.iter() {
+            if self.store.get(key, |stored| stored.is_none()) {
+                if any {
+                    out.push(b',');
+                }
+                any = true;
+                json::string(out, key);
+                out.push(b':');
+                json::string(out, value);
+            }
+        }
+        drop(defaults);
+        out.extend_from_slice(b"}}");
+    }
+
+    /// Updates `key` to `value` respecting registered defaults; returns true when the effective value changed.
+    pub(crate) fn set_with_defaults(&self, key: &str, value: &str) -> bool {
+        let default = self
+            .defaults
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone());
+        let same = self.store.get(key, |stored| {
+            stored
+                .or(default.as_deref())
+                .is_some_and(|cur| cur == value)
+        });
+        if same {
+            return false;
+        }
+        if default
+            .as_deref()
+            .is_some_and(|fallback| value.is_empty() || value == fallback)
+        {
+            self.store.set(key, None);
+        } else {
+            self.store.set(key, Some(value));
+        }
+        session::changed(&self.store, key);
+        true
+    }
+}
 
 struct Context(*mut c_void);
 
@@ -67,7 +132,7 @@ unsafe fn key<'a>(
     key_len: usize,
 ) -> Option<(&'a Settings, &'a str)> {
     // SAFETY: the caller's contract.
-    let settings = unsafe { &(*settings).0 };
+    let settings = unsafe { &(*settings).store };
     // SAFETY: the caller's contract.
     let key = std::str::from_utf8(unsafe { bytes(key, key_len) }).ok()?;
     Some((settings, key))
@@ -99,7 +164,10 @@ pub unsafe extern "C" fn lilo_settings_open(
     // SAFETY: the caller's contract.
     let dir = Path::new(OsStr::from_bytes(unsafe { bytes(dir, dir_len) }));
     match Settings::open(dir, "settings") {
-        Ok((settings, _)) => Box::into_raw(Box::new(LiloSettings(settings))),
+        Ok((store, _)) => Box::into_raw(Box::new(LiloSettings {
+            store,
+            defaults: Mutex::default(),
+        })),
         Err(failure) => {
             // SAFETY: the caller's contract.
             unsafe { error.write(failure.raw_os_error().unwrap_or(0)) };
@@ -194,7 +262,7 @@ pub unsafe extern "C" fn lilo_settings_remove(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_settings_fold(settings: *const LiloSettings) {
     // SAFETY: the caller's contract.
-    unsafe { &(*settings).0 }.fold();
+    unsafe { &(*settings).store }.fold();
 }
 
 /// Gives the Stitch profile `profile` the settings' languages (`languages`, BCP 47 tags joined by newlines, most
@@ -219,7 +287,7 @@ pub unsafe extern "C" fn lilo_session_configure(
         .take(16)
         .map(str::to_owned)
         .collect();
-    session::configure(&settings.0, profile, languages);
+    session::configure(&settings.store, profile, languages);
 }
 
 /// Lets the connections of the configured profile `profile` to `host` (UTF-8) through with the leaf certificate of
@@ -245,7 +313,7 @@ pub unsafe extern "C" fn lilo_session_allow_certificate(
     ) else {
         return;
     };
-    session::allow_certificate(&settings.0, profile, host, error, leaf);
+    session::allow_certificate(&settings.store, profile, host, error, leaf);
 }
 
 /// Hands the Stitch profile `profile` the website cookies a copy of the installed Lilo left for its Lilo profile folder
@@ -286,7 +354,7 @@ pub unsafe extern "C" fn lilo_settings_all(
 ) -> usize {
     let mut json = vec![b'{'];
     // SAFETY: the caller's contract.
-    unsafe { &(*settings).0 }.each(|key, value| {
+    unsafe { &(*settings).store }.each(|key, value| {
         if json.len() > 1 {
             json.push(b',');
         }
@@ -297,6 +365,57 @@ pub unsafe extern "C" fn lilo_settings_all(
     json.push(b'}');
     // SAFETY: the caller's contract.
     unsafe { copy_out(&json, buffer, capacity) }
+}
+
+/// Registers default key/value strings (as a JSON object) spliced into `settingsLoaded` when unset.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed; `json` names `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_settings_set_defaults(
+    settings: *const LiloSettings,
+    json_bytes: *const u8,
+    length: usize,
+) {
+    // SAFETY: the caller's contract.
+    let settings = unsafe { &*settings };
+    // SAFETY: the caller's contract.
+    let raw = unsafe { bytes(json_bytes, length) };
+    let Ok(Value::Object(entries)) = json::parse(raw) else {
+        return;
+    };
+    let mut pairs: Vec<(String, String)> = entries
+        .into_iter()
+        .filter_map(|(k, v)| Some((k.into_owned(), v.as_str()?.to_owned())))
+        .collect();
+    pairs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    *settings
+        .defaults
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = pairs;
+}
+
+/// Writes `{"event":"settingsLoaded","settings":{...}}` with defaults spliced in into `*reply`; free with lilo_core_free.
+///
+/// # Safety
+/// `settings` comes from lilo_settings_open and is not closed; `reply` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_settings_loaded_json(
+    settings: *const LiloSettings,
+    reply: *mut LiloBytes,
+) {
+    // SAFETY: the caller's contract.
+    let settings = unsafe { &*settings };
+    let mut out = Vec::with_capacity(256);
+    settings.write_loaded_json(&mut out);
+    let out = Box::into_raw(out.into_boxed_slice());
+    // SAFETY: the caller's contract.
+    unsafe {
+        reply.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
 }
 
 fn json_string(out: &mut Vec<u8>, text: &str) {

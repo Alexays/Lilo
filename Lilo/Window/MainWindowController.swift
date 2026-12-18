@@ -499,6 +499,7 @@ final class MainWindowController: NSWindowController {
         guard let core, let spaceId else { return }
         _ = try? core.tabs("windows.show", ["window": coreWindowNumber, "space": spaceId.uuidString])
         coreShownSpace = (core, spaceId)
+        chromeView.flushPendingCoreCommands()
         recordWindow()
     }
 
@@ -653,6 +654,9 @@ final class MainWindowController: NSWindowController {
         placeTrafficLights()
         bridgeRouter.chrome = chromeView
         bridgeRouter.resyncState = { [weak self] in self?.resyncSkippedBrowserState() }
+        chromeView.coreProvider = { [weak self] in self?.profileContext?.history }
+        chromeView.settingsProvider = { [weak self] in self?.context.settingsStore }
+        chromeView.deferUnreadyCoreCommands = true
         chromeView.onMessage = { [weak bridgeRouter] in bridgeRouter?.receive(json: $0) }
         chromeView.onCoreMessage = { [weak self] json in
             // The chrome writes the action first.

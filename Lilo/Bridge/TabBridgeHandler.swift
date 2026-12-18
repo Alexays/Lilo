@@ -30,9 +30,7 @@ final class TabBridgeHandler: BridgeHandler {
         "getMediaActivity",
         "restoreClosedTab",
         "clearUnpinnedTabs",
-        "loadArchivedTabs",
         "restoreArchivedTabs",
-        "clearArchivedTabs",
         "navigate",
         "goBack",
         "goForward",
@@ -191,15 +189,9 @@ final class TabBridgeHandler: BridgeHandler {
         case "clearUnpinnedTabs":
             windowController?.clearUnpinnedTabs(nil)
 
-        case "loadArchivedTabs":
-            windowController?.sendArchivedTabs()
-
         case "restoreArchivedTabs":
             let ids = (message.payload["ids"] as? [String])?.compactMap(UUID.init(uuidString:)) ?? []
             windowController?.restoreArchivedTabs(ids)
-
-        case "clearArchivedTabs":
-            windowController?.clearArchivedTabs()
 
         case "navigate":
             navigate(to: typedURL(message), with: tabManager)

@@ -26,6 +26,8 @@ void lilo_settings_remove(const LiloSettings *settings, const uint8_t *key, size
 void lilo_settings_fold(const LiloSettings *settings);
 /* Every setting as one JSON object of strings: its length, copied into `buffer` when at most `capacity`. */
 size_t lilo_settings_all(const LiloSettings *settings, uint8_t *buffer, size_t capacity);
+/* Registers default key/value strings (as a JSON object) spliced into `settingsLoaded` when unset. */
+void lilo_settings_set_defaults(const LiloSettings *settings, const uint8_t *json, size_t length);
 /* Keeps the Stitch profile `profile` in step with the settings: `languages` are BCP 47 tags joined by newlines. */
 void lilo_session_configure(const LiloSettings *settings, uint64_t profile, const uint8_t *languages,
                             size_t languages_len);
@@ -71,8 +73,10 @@ int lilo_core_load_states(const uint8_t *dir, size_t dir_len, const uint8_t *spa
  * or the errno. */
 int lilo_core_put_states(const LiloCore *core, const uint8_t *space, size_t space_len, const uint8_t *packed,
                          size_t packed_len);
-/* Frees a reply of lilo_core_handle, lilo_app_handle, lilo_import or lilo_core_load_states. */
+/* Frees a reply of lilo_core_handle, lilo_app_handle, lilo_import, lilo_core_load_states or lilo_settings_loaded_json. */
 void lilo_core_free(LiloBytes bytes);
+/* Writes `{"event":"settingsLoaded","settings":{...}}` with defaults spliced in into *reply; free with lilo_core_free. */
+void lilo_settings_loaded_json(const LiloSettings *settings, LiloBytes *reply);
 
 typedef struct LiloApp LiloApp;
 
@@ -110,5 +114,13 @@ void lilo_chrome_attach(uint64_t window, uint64_t page);
 bool lilo_chrome_hide(uint64_t window, bool hidden);
 /* Posts a sidebar event, a JSON object, to `window`'s chrome, numbered after lilo-core's own. */
 void lilo_chrome_post(uint64_t window, const uint8_t *json, size_t length);
+/* Fallback invoked by lilo_chrome_drain for messages that require the Swift/AppKit host (`channel`: 0 = lilo, 1 = core). */
+typedef void (*LiloChromeFallback)(void *context, uint32_t channel, const uint8_t *json, size_t length);
+/* Drains messages from Stitch `page` (attached to `window`, which may be 0 at boot) through lilo-core's stitch-sdk
+ * command router (V8 <-> Rust in 2 hops), forwarding AppKit-only actions to `fallback`. Returns 0 on success. */
+int lilo_chrome_drain(uint64_t page, uint64_t window, const LiloCore *core, const LiloSettings *settings,
+                      bool defer_unready, LiloChromeFallback fallback, void *context);
+/* Replays pure-data chrome commands buffered for `page` during early boot once `core` and/or `settings` are ready. */
+void lilo_chrome_flush(uint64_t page, uint64_t window, const LiloCore *core, const LiloSettings *settings);
 
 #endif

@@ -9,9 +9,7 @@ import WebKit
 final class SettingsBridgeHandler: BridgeHandler {
 
     let handledActions: Set<String> = [
-        "getSettings",
         "setSetting",
-        "getSitePermissions",
         "revokeSitePermission",
         "setSitePermission",
         "toggleBlockerAllowlist",
@@ -21,7 +19,6 @@ final class SettingsBridgeHandler: BridgeHandler {
         "getBrowsingDataSizes",
         "getWebsiteData",
         "removeWebsiteData",
-        "getZoomLevels",
         "resetZoomLevel",
         "getDeviceSetup",
         "forgetDeviceSetup",
@@ -180,9 +177,6 @@ final class SettingsBridgeHandler: BridgeHandler {
     func handle(message: BridgeMessage) async -> Any? {
         guard let store = settingsStore else { return nil }
         switch message.action {
-
-        case "getSettings":
-            bridgeRouter?.send(json: store.settingsLoadedJSON(), event: "settingsLoaded")
 
         case "setSetting":
             // An unchanged value writes nothing and republishes nothing to the windows.
@@ -404,9 +398,6 @@ final class SettingsBridgeHandler: BridgeHandler {
         case "updateFilterLists":
             await updateFilterLists()
 
-        case "getSitePermissions":
-            publishSitePermissions()
-
         case "revokeSitePermission":
             if let id = message.string("id") {
                 if let revoked = historyStoreProvider()?.revokePermission(id: id) { onSitePermissionRevoked?(revoked.origin, revoked.type) }
@@ -438,9 +429,6 @@ final class SettingsBridgeHandler: BridgeHandler {
                 await context?.stitchTabs.clear(dataStore, StitchSessionRef.allData, sites: [name])
                 await publishWebsiteData()
             }
-
-        case "getZoomLevels":
-            publishZoomLevels()
 
         case "getDeviceSetup":
             if let state = deviceSetupState?() { bridgeRouter?.send(event: "deviceSetupLoaded", data: state) }

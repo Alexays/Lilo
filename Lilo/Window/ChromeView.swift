@@ -15,6 +15,12 @@ final class ChromeView: NSView {
     var onMessage: ((Data) -> Void)?
     /// A message the chrome posted to the `core` channel, as JSON: one lilo-core runs as posted.
     var onCoreMessage: ((Data) -> Void)?
+    /// Active profile's `LiloCore` for direct V8 <-> Rust chrome command routing.
+    var coreProvider: (() -> LiloCore?)?
+    /// App's `SettingsStore` for direct V8 <-> Rust chrome command routing.
+    var settingsProvider: (() -> SettingsStore?)?
+    /// Buffers pure-data commands posted during early boot until `flushPendingCoreCommands()` runs.
+    var deferUnreadyCoreCommands = false
     /// Called once after a Stitch call failed, a panic included, and the page stopped: the window loads a new one.
     var onFailure: (() -> Void)?
     /// Opens a link the chrome page follows itself (one its script does not route over the bridge) in a tab.
@@ -201,14 +207,57 @@ final class ChromeView: NSView {
         run { try page?.callGlobal("__liloHost.receive", json: json, key: key) }
     }
 
+    private struct FallbackSink {
+        var messages: [(channel: Int, json: Data)] = []
+    }
+
+    /// Replays pure-data chrome commands buffered during early boot once `core` and/or `settings` are open.
+    func flushPendingCoreCommands() {
+        guard let pageHandle = page?.handle else { return }
+        let core = coreProvider?()
+        let settings = settingsProvider?()
+        withExtendedLifetime((core, settings)) {
+            unsafe lilo_chrome_flush(pageHandle, UInt64(coreWindow), core?.rawHandle, settings?.rawHandle)
+        }
+        schedule()
+    }
+
     /// Takes what the page's script posted: after every call that ran script.
     private func drain() {
         var messages: [(channel: Int, json: Data)] = []
         var navigations: [StitchPageRef.Navigation] = []
         var errors: [String] = []
         var requests: [(id: UInt64, url: String)] = []
+        let core = coreProvider?()
+        let settings = settingsProvider?()
         run {
-            try unsafe page?.takeMessages { channel, json in unsafe messages.append((channel, Data(json))) }
+            if let pageHandle = page?.handle, coreProvider != nil || settingsProvider != nil {
+                var sink = FallbackSink()
+                let status: Int32 = withExtendedLifetime((core, settings)) {
+                    unsafe withUnsafeMutablePointer(to: &sink) { ptr in
+                        unsafe lilo_chrome_drain(
+                            pageHandle,
+                            UInt64(coreWindow),
+                            core?.rawHandle,
+                            settings?.rawHandle,
+                            deferUnreadyCoreCommands,
+                            { ctx, channel, json, length in
+                                guard let ctx = unsafe ctx, let json = unsafe json else { return }
+                                unsafe ctx.assumingMemoryBound(to: FallbackSink.self).pointee.messages.append(
+                                    (Int(channel), Data(bytes: json, count: length))
+                                )
+                            },
+                            UnsafeMutableRawPointer(ptr)
+                        )
+                    }
+                }
+                if status != 0 {
+                    throw StitchError(status: StitchStatus(rawValue: UInt32(status)) ?? StitchStatus.invalid, message: "chrome message drain failed")
+                }
+                messages = sink.messages
+            } else {
+                try unsafe page?.takeMessages { channel, json in unsafe messages.append((channel, Data(json))) }
+            }
             navigations = try page?.takeNavigations() ?? []
             errors = try page?.takeErrors() ?? []
             requests = try page?.takeRequests() ?? []
