@@ -87,7 +87,8 @@ final class TabArchiveTests: XCTestCase {
         window.context.browserState.displayedTabIds.insert(shown.id)
         let kept = [pinned, grouped, groupedPeer, playing, calling, driven, shown].map(\.id)
 
-        window.context.archiveIdleTabs(now: Date().addingTimeInterval(30 * 24 * hour))
+        let archived = window.context.archiveIdleTabs(now: Date().addingTimeInterval(30 * 24 * hour))
+        XCTAssertTrue(archived.isEmpty, "pinned, foldered, busy and shown tabs are neither archived nor reported archived")
         XCTAssertTrue(Set(kept).isSubset(of: openTabIds(window)))
         XCTAssertTrue(archivedURLs(window, space).isEmpty)
 

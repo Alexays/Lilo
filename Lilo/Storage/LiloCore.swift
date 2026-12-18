@@ -379,6 +379,15 @@ struct ClosedEntry {
         return rows.compactMap(Self.listedTab)
     }
 
+    /// Top-level unpinned open web tabs of `space` last viewed before `cutoff` (ms), skipping its last active tab,
+    /// `excluded` and never-sleep tabs.
+    func idleArchiveCandidates(inSpace space: UUID, before cutoff: Int64, excluding excluded: Set<UUID>) -> [Tab] {
+        let payload: [String: Any] = ["space": space.uuidString, "before": cutoff, "exclude": excluded.map(\.uuidString)]
+        guard let reply = try? handle("archive.candidates", payload),
+              let rows = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return [] }
+        return rows.compactMap(Self.listedTab)
+    }
+
     /// For each of `spaces`, the tab last activated there and its tabs that `only` lists, in sidebar order: all the idle
     /// sweep weighs, in one call. The tabs carry only the durable fields the lifecycle reads.
     func engineTabs(inSpaces spaces: [UUID], only: Set<UUID>) -> [UUID: (tabs: [Tab], lastActive: UUID?)] {

@@ -628,6 +628,7 @@ pub(super) fn run(
             | "windows.show"
             | "windows.close"
             | "closed.list"
+            | "archive.candidates"
             | "archive.list"
             | "archive.state"
     ) {
@@ -1269,6 +1270,30 @@ fn act(
             tabs.remove_closed_pages(number(payload.get("since")).unwrap_or(i64::MIN), |space| {
                 all || spaces.contains(&space)
             });
+        }
+        // Top-level unpinned open web tabs of `space` left before `before` (ms), skipping its last active tab,
+        // `exclude` and never-sleep tabs.
+        "archive.candidates" => {
+            let space = required(payload, "space")?;
+            let before = number(payload.get("before")).unwrap_or(now);
+            let excluded: HashSet<Id> = ids(payload, "exclude").into_iter().collect();
+            let fields = ["spaceId", "url", "title"];
+            out.push(b'[');
+            let mut first = true;
+            for id in tabs.idle_archive_candidates(space, before, &excluded) {
+                let Some(node) = tabs.node(id) else {
+                    continue;
+                };
+                let Some(tab) = node.tab() else {
+                    continue;
+                };
+                if !first {
+                    out.push(b',');
+                }
+                first = false;
+                listed(out, tabs, id, node, tab, &fields);
+            }
+            out.push(b']');
         }
         // The `result` is the ids archived.
         "archive.add" => {
@@ -2436,5 +2461,80 @@ mod tests {
             super::super::sidebar::home_title(&tab, Section::Unpinned),
             None
         );
+    }
+
+    #[test]
+    fn archive_candidates_picks_only_idle_top_level_unpinned_web_tabs() {
+        let (core, dir, _) = sidebar_core("archive-candidates");
+        let space = SPACE;
+        let idle = tab_id(20);
+        let pinned = tab_id(21);
+        let bookmarked = tab_id(22);
+        let never_sleep = tab_id(23);
+        let terminal = tab_id(24);
+        let blank = tab_id(25);
+        let excluded = tab_id(26);
+        let active = tab_id(27);
+        for (id, fields) in [
+            (&idle, r#""url":"https://idle.example/","title":"Idle""#),
+            (
+                &pinned,
+                r#""url":"https://pinned.example/","title":"Pinned","isPinned":true"#,
+            ),
+            (
+                &bookmarked,
+                r#""url":"https://saved.example/","title":"Saved","isBookmarked":true"#,
+            ),
+            (
+                &never_sleep,
+                r#""url":"https://awake.example/","title":"Awake","neverSleep":true"#,
+            ),
+            (&terminal, r#""title":"Shell","kind":"terminal""#),
+            (&blank, r#""title":"New Tab""#),
+            (
+                &excluded,
+                r#""url":"https://shown.example/","title":"Shown""#,
+            ),
+            (
+                &active,
+                r#""url":"https://active.example/","title":"Active""#,
+            ),
+        ] {
+            call(
+                &core,
+                "tabs.create",
+                &format!(
+                    r#"{{"space":"{space}","window":7,"activate":{},"tab":{{"id":"{id}",{fields}}}}}"#,
+                    id == &active
+                ),
+            );
+        }
+        // A future cutoff sees every tab created above as older than `before`.
+        let future = now_ms() + 60_000;
+        let reply = call(
+            &core,
+            "archive.candidates",
+            &format!(r#"{{"space":"{space}","before":{future},"exclude":["{excluded}"]}}"#),
+        );
+        let parsed = json::parse(&reply).unwrap();
+        let found: Vec<&str> = parsed
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|row| row.get("id").and_then(Value::as_str))
+            .collect();
+        // Foldered tabs (1..=6 in `sidebar_core`), pinned, bookmarked, neverSleep, terminal, blank, excluded, and active are all skipped.
+        assert_eq!(found, [idle.as_str()]);
+        // A cutoff in the past finds nothing.
+        assert_eq!(
+            call(
+                &core,
+                "archive.candidates",
+                &format!(r#"{{"space":"{space}","before":0,"exclude":[]}}"#)
+            ),
+            "[]"
+        );
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

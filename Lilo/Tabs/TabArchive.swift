@@ -70,24 +70,22 @@ extension BrowserContext {
         }
         for space in spaceManager.spaces where space.archiveAfterHours > 0 {
             guard browserState.space(id: space.id) != nil, let core = browserState.core(space.id) else { continue }
-            let activeTabId = browserState.history(of: space.id).last
-            let cutoff = now.addingTimeInterval(-Double(space.archiveAfterHours) * 3600).timeIntervalSince1970 * 1000
-            var idle: [Tab] = []
-            for (id, fields) in core.tabFields(inSpace: space.id, ["viewedAt"]) {
-                guard let viewedAt = fields["viewedAt"] as? Double, viewedAt < cutoff, id != activeTabId, !shown.contains(id),
-                      let stored = core.tab(id), stored.kind == .web, stored.url != nil else { continue }
-                let tab = browserState.runtimeOverlay.applied(to: stored)
-                if !isBusy(tab) { idle.append(tab) }
-            }
-            guard !idle.isEmpty else { continue }
-            let ids = idle.map(\.id)
-            guard (try? commander.applyBrowserCommand(.archiveTabs(spaceId: space.id, tabIds: ids, keepsIndex: false))) != nil else { continue }
+            let cutoff = Int64(now.addingTimeInterval(-Double(space.archiveAfterHours) * 3600).timeIntervalSince1970 * 1000)
+            let idle = core.idleArchiveCandidates(inSpace: space.id, before: cutoff, excluding: shown)
+                .map(browserState.runtimeOverlay.applied(to:))
+                .filter { !isBusy($0) }
+            guard !idle.isEmpty,
+                  let changes = try? commander.applyBrowserCommand(.archiveTabs(spaceId: space.id, tabIds: idle.map(\.id), keepsIndex: false)) else { continue }
+            let archivedIds = ((try? JSONSerialization.jsonObject(with: changes.changes.reply)) as? [String: Any])
+                .flatMap { $0["result"] as? [String] }?.compactMap(UUID.init(uuidString:)) ?? []
+            guard !archivedIds.isEmpty else { continue }
             if let window = windows.windows(showing: space.id).first {
-                window.releaseRuntime(ofTabs: ids)
+                window.releaseRuntime(ofTabs: archivedIds)
             } else {
-                browserState.discardParkedEngines(Set(ids), spaceId: space.id) { discardEngine($0) }
+                browserState.discardParkedEngines(Set(archivedIds), spaceId: space.id) { discardEngine($0) }
             }
-            archived += idle
+            let archivedSet = Set(archivedIds)
+            archived += idle.filter { archivedSet.contains($0.id) }
         }
         return archived
     }

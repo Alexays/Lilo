@@ -2854,6 +2854,41 @@ impl Tabs {
         self.detach_from_tree(id, false, now);
     }
 
+    /// Whether a root unpinned tab may be archived: open, web, with a URL.
+    fn archivable(tab: &Tab) -> bool {
+        !tab.closed()
+            && matches!(tab.get(Field::Kind), None | Some("web"))
+            && tab.get(Field::Url).is_some()
+    }
+
+    /// Top-level unpinned web tabs of `space` last viewed before `before` (ms), skipping its last active tab,
+    /// `excluded`, and never-sleep tabs.
+    pub fn idle_archive_candidates(
+        &self,
+        space: Id,
+        before: i64,
+        excluded: &HashSet<Id>,
+    ) -> Vec<Id> {
+        let Some(item) = self.spaces.get(&space) else {
+            return Vec::new();
+        };
+        let active = item.history().last().copied();
+        item.roots(Section::Unpinned)
+            .iter()
+            .copied()
+            .filter(|&id| {
+                Some(id) != active
+                    && !excluded.contains(&id)
+                    && self.nodes.get(&id).is_some_and(|node| {
+                        node.viewed_at.is_some_and(|at| at < before)
+                            && node.tab().is_some_and(|tab| {
+                                Self::archivable(tab) && tab.get(Field::NeverSleep).is_none()
+                            })
+                    })
+            })
+            .collect()
+    }
+
     /// Archives top-level unpinned web tabs of `space`; `keep_index` remembers each one's place, where undoing a Clear
     /// puts it back. Returns the ids archived.
     pub fn archive_tabs(&mut self, space: Id, ids: &[Id], keep_index: bool, now: i64) -> Vec<Id> {
@@ -2867,11 +2902,12 @@ impl Tabs {
             let Some(at) = roots.iter().position(|&root| root == id) else {
                 continue;
             };
-            let Some(tab) = self.nodes.get(&id).and_then(Node::tab).filter(|tab| {
-                !tab.closed()
-                    && matches!(tab.get(Field::Kind), None | Some("web"))
-                    && tab.get(Field::Url).is_some()
-            }) else {
+            let Some(tab) = self
+                .nodes
+                .get(&id)
+                .and_then(Node::tab)
+                .filter(|tab| Self::archivable(tab))
+            else {
                 continue;
             };
             let entry = Archived {
