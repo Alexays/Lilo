@@ -80,9 +80,8 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         bridgeRouter.register(handler: makeSearchHandler(owner: owner))
         let profileId = owner.context.spaceManager?.space(with: spaceId)?.profileId
         chromeView.coreWindow = faviconWindow
-        chromeView.onCoreMessage = { [weak bridgeRouter, context = owner.context, faviconWindow] json in
-            let core = profileId.flatMap { try? context.profileContexts.context(for: $0) }?.history
-            bridgeRouter?.read(json, in: core, window: faviconWindow)
+        chromeView.coreProvider = { [context = owner.context] in
+            profileId.flatMap { try? context.profileContexts.context(for: $0) }?.history
         }
         bridgeRouter.handlersReady()
         pageDidChange()

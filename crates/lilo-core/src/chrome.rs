@@ -285,6 +285,58 @@ impl Plugin for ArchivePlugin {
     }
 }
 
+/// Splices `"window":<ctx.window>,` into the raw JSON object on `core` channel and runs it in `lilo-core`,
+/// optionally forwarding any non-error JSON event reply back to the calling chrome page.
+fn forward_core_with_window(reply_out: Option<&mut Vec<u8>>) -> Result<(), String> {
+    let ctx = CTX.get();
+    // SAFETY: called synchronously under `CtxGuard`.
+    let core = unsafe { ctx.core() }?;
+    // SAFETY: called synchronously under `CtxGuard`.
+    let raw = unsafe { ctx.raw() };
+    if raw.first() != Some(&b'{') {
+        return Ok(());
+    }
+    let mut msg = Vec::with_capacity(raw.len() + 32);
+    msg.extend_from_slice(br#"{"window":"#);
+    json::integer(&mut msg, ctx.window);
+    msg.push(b',');
+    msg.extend_from_slice(&raw[1..]);
+    let reply = core.handle(&msg);
+    if let Some(out) = reply_out
+        && !reply.is_empty()
+        && !reply.starts_with(br#"{"error":"#)
+    {
+        out.extend_from_slice(&reply);
+    }
+    Ok(())
+}
+
+struct HistoryPlugin;
+
+impl Plugin for HistoryPlugin {
+    fn name(&self) -> &'static str {
+        "lilo-history"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("core");
+        for action in [
+            "loadHistoryPage",
+            "loadHistoryDiff",
+            "deleteHistoryRows",
+            "deleteHistorySite",
+            "closeHistoryPage",
+            "searchHistory",
+            "getRecentHistory",
+            "deleteHistoryEntry",
+        ] {
+            app.command("core", action, |_action, _msg, out| {
+                forward_core_with_window(Some(out))
+            });
+        }
+    }
+}
+
 struct TabsPlugin;
 
 impl Plugin for TabsPlugin {
@@ -295,21 +347,7 @@ impl Plugin for TabsPlugin {
     fn setup(&mut self, app: &mut AppBuilder) {
         app.allow_channel("core")
             .command("core", "renameTab", |_action, _msg, _out| {
-                let ctx = CTX.get();
-                // SAFETY: called synchronously under `CtxGuard`.
-                let core = unsafe { ctx.core() }?;
-                // SAFETY: called synchronously under `CtxGuard`.
-                let raw = unsafe { ctx.raw() };
-                if raw.first() != Some(&b'{') {
-                    return Ok(());
-                }
-                let mut msg = Vec::with_capacity(raw.len() + 32);
-                msg.extend_from_slice(br#"{"window":"#);
-                json::integer(&mut msg, ctx.window);
-                msg.push(b',');
-                msg.extend_from_slice(&raw[1..]);
-                let _ = core.handle(&msg);
-                Ok(())
+                forward_core_with_window(None)
             });
     }
 }
@@ -321,6 +359,7 @@ fn build_app() -> App {
         .plugin(PermissionsPlugin)
         .plugin(ZoomPlugin)
         .plugin(ArchivePlugin)
+        .plugin(HistoryPlugin)
         .plugin(TabsPlugin);
     builder.build()
 }
@@ -863,6 +902,180 @@ mod tests {
 
         lilo_chrome_attach(10, 0);
         drop(settings);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn history_plugin_routes_all_history_commands_directly_with_window_favicons_and_diffs() {
+        let dir = temp_dir("history");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        lilo_chrome_attach(15, 301);
+        let space = "44444444-4444-4444-4444-444444444444";
+        call(&core, "spaces.put", &format!(r#"{{"id":"{space}"}}"#));
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":15,"space":"{space}"}}"#),
+        );
+        call(
+            &core,
+            "visit",
+            r#"{"url":"https://alpha.example/docs","title":"Alpha Docs"}"#,
+        );
+        call(
+            &core,
+            "visit",
+            r#"{"url":"https://beta.example/home","title":"Beta Home"}"#,
+        );
+        call(
+            &core,
+            "favicons.put",
+            r##"{"url":"https://alpha.example/","dataURL":"data:image/png;base64,QQ","color":"#112233"}"##,
+        );
+        let _ = take_posted();
+
+        let batch = vec![
+            (
+                "core".into(),
+                r#"{"action":"searchHistory","payload":{"query":"alpha"}}"#.into(),
+            ),
+            (
+                "core".into(),
+                r#"{"action":"getRecentHistory","payload":{}}"#.into(),
+            ),
+            (
+                "core".into(),
+                r#"{"action":"loadHistoryPage","payload":{"query":"","period":"all","requestId":3}}"#.into(),
+            ),
+        ];
+        let mut fallbacks = Vec::new();
+        dispatch_batch(
+            15,
+            301,
+            &raw const core,
+            ptr::null(),
+            false,
+            &batch,
+            |ch, b| {
+                fallbacks.push((ch, String::from_utf8_lossy(b).into_owned()));
+            },
+        );
+        assert!(fallbacks.is_empty(), "unexpected fallbacks: {fallbacks:?}");
+        let posted = take_posted();
+        assert_eq!(posted.len(), 3, "posted: {posted:?}");
+        assert!(
+            posted[0].1.contains(r#""event":"historyResults""#)
+                && posted[0].1.contains(r#""query":"alpha""#)
+                && posted[0]
+                    .1
+                    .contains(r#""alpha.example":"data:image/png;base64,QQ==""#),
+            "{}",
+            posted[0].1
+        );
+        assert!(
+            posted[1].1.contains(r#""event":"historyResults""#)
+                && posted[1].1.contains(r#""url":"https://beta.example/home""#),
+            "{}",
+            posted[1].1
+        );
+        assert!(
+            posted[2].1.contains(r#""event":"historyPage""#)
+                && posted[2].1.contains(r#""requestId":3"#)
+                && posted[2].1.contains(r#""sidebar":{"today":2,"#),
+            "{}",
+            posted[2].1
+        );
+
+        // Extract alpha row pageId + dayStart for deleteHistoryRows, then verify diff, deleteSite, deleteEntry, close.
+        let page_json = json::parse(&posted[2].1).unwrap();
+        let rows = page_json.get("rows").and_then(Value::as_array).unwrap();
+        let alpha_row = rows
+            .iter()
+            .find(|r| r.get("host").and_then(Value::as_str) == Some("alpha.example"))
+            .unwrap();
+        let page_id = alpha_row.get("pageId").and_then(Value::as_str).unwrap();
+        let day_start = alpha_row.get("dayStart").and_then(Value::as_i64).unwrap();
+
+        let mutations = vec![
+            (
+                "core".into(),
+                format!(
+                    r#"{{"action":"deleteHistoryRows","payload":{{"rows":[{{"pageId":"{page_id}","dayStart":{day_start}}}]}}}}"#
+                ),
+            ),
+            (
+                "core".into(),
+                r#"{"action":"loadHistoryDiff","payload":{}}"#.into(),
+            ),
+            (
+                "core".into(),
+                r#"{"action":"deleteHistorySite","payload":{"host":"beta.example"}}"#.into(),
+            ),
+            (
+                "core".into(),
+                r#"{"action":"closeHistoryPage","payload":{}}"#.into(),
+            ),
+            // After closeHistoryPage, loadHistoryDiff produces nothing.
+            (
+                "core".into(),
+                r#"{"action":"loadHistoryDiff","payload":{}}"#.into(),
+            ),
+        ];
+        dispatch_batch(
+            15,
+            301,
+            &raw const core,
+            ptr::null(),
+            false,
+            &mutations,
+            |ch, b| {
+                fallbacks.push((ch, String::from_utf8_lossy(b).into_owned()));
+            },
+        );
+        assert!(fallbacks.is_empty(), "unexpected fallbacks: {fallbacks:?}");
+        let diff_posted = take_posted();
+        assert_eq!(diff_posted.len(), 1, "expected 1 diff: {diff_posted:?}");
+        assert!(
+            diff_posted[0].1.contains(r#""event":"historyDiff""#)
+                && diff_posted[0].1.contains(r#""removed":[{"pageId":"#)
+                && diff_posted[0].1.contains(r#""host":"alpha.example""#),
+            "{}",
+            diff_posted[0].1
+        );
+
+        // deleteHistoryEntry deletes a URL and immediately replies with refreshed historyResults.
+        call(
+            &core,
+            "visit",
+            r#"{"url":"https://gamma.example/","title":"Gamma"}"#,
+        );
+        let delete_entry = vec![(
+            "core".into(),
+            r#"{"action":"deleteHistoryEntry","payload":{"url":"https://gamma.example/","query":""}}"#.into(),
+        )];
+        dispatch_batch(
+            15,
+            301,
+            &raw const core,
+            ptr::null(),
+            false,
+            &delete_entry,
+            |ch, b| {
+                fallbacks.push((ch, String::from_utf8_lossy(b).into_owned()));
+            },
+        );
+        assert!(fallbacks.is_empty());
+        let after_delete = take_posted();
+        assert_eq!(after_delete.len(), 1);
+        assert!(
+            after_delete[0].1.contains(r#""event":"historyResults""#)
+                && after_delete[0].1.contains(r#""results":[]"#),
+            "{}",
+            after_delete[0].1
+        );
+
+        lilo_chrome_attach(15, 0);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

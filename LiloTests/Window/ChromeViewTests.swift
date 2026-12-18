@@ -326,13 +326,14 @@ final class ChromeViewTests: XCTestCase {
         let probe = """
             (() => {
               const host = window.__liloHost, receive = host.receive;
-              let keys = 0;
+              let keys = 0, lastHistoryQuery = "";
               addEventListener("keydown", () => keys++, true);
               host.receive = (message) => {
+                if (message?.event === "historyResults") lastHistoryQuery = message.query ?? "";
                 if (message?.event !== "probeRect") return receive(message);
                 const rect = document.querySelector(message.selector)?.getBoundingClientRect();
                 const payload = rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : {};
-                webkit.messageHandlers.lilo.postMessage({ action: "probeRect", payload: { ...payload, keys, focus: document.activeElement?.tagName ?? "", value: document.activeElement?.value ?? "" } });
+                webkit.messageHandlers.lilo.postMessage({ action: "probeRect", payload: { ...payload, keys, lastHistoryQuery, focus: document.activeElement?.tagName ?? "", value: document.activeElement?.value ?? "" } });
               };
             })();
             """
@@ -422,8 +423,8 @@ final class ChromeViewTests: XCTestCase {
         XCTAssertTrue(delivered, "the page did not see the 7 keys")
         let typed = await pollUntil { (try? await inspect("body"))?["value"] as? String == "example" }
         XCTAssertTrue(typed, "the command bar's input does not hold the typed text")
-        let searched = await pollUntil { actions.contains { $0.action == "searchHistory" && $0.payload["query"] as? String == "example" } }
-        XCTAssertTrue(searched, "no history search for the typed text: \(actions.suffix(12).map { "\($0.action) \($0.payload)" })")
+        let searched = await pollUntil { (try? await inspect("body"))?["lastHistoryQuery"] as? String == "example" }
+        XCTAssertTrue(searched, "no direct historyResults reply for the typed text")
         shown = await painted()
         XCTAssertTrue(shown, "blank frame")
         try key("\u{1B}", 53)

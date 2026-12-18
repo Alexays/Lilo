@@ -623,8 +623,6 @@ final class MainWindowController: NSWindowController {
             else { return }
             if Self.spaceActions.contains(action) {
                 receiveSpaceAction(action, json)
-            } else if BridgeRouter.historyActions.contains(action) {
-                bridgeRouter.read(json, in: profileContext?.history, window: coreWindowNumber)
             } else {
                 receiveSidebarAction(action, json)
             }
