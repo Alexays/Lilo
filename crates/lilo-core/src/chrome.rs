@@ -4,7 +4,13 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use stitch_sdk::json;
+#[cfg(not(test))]
+use stitch_sdk::app::UiPageHandle;
+#[cfg(test)]
+use stitch_sdk::app::splice_state_seq;
+
+#[cfg(not(test))]
+const RECEIVE: &str = "__liloHost.receive";
 
 #[derive(Debug, Default)]
 struct Window {
@@ -12,6 +18,7 @@ struct Window {
     seq: u64,
     hidden: bool,
     skipped: bool,
+    scratch: String,
 }
 
 thread_local! {
@@ -51,12 +58,15 @@ pub extern "C" fn lilo_chrome_hide(window: u64, hidden: bool) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_chrome_post(window: u64, json: *const u8, length: usize) {
     // SAFETY: the caller's contract.
-    post(window, unsafe { crate::bytes(json, length) }.to_vec());
+    post(window, unsafe { crate::bytes(json, length) });
 }
 
 /// Posts `event`, a JSON object, to `window`'s chrome with the next `stateSeq`, after every call its host posted before;
 /// a hidden chrome skips it.
-pub fn post(window: u64, mut event: Vec<u8>) {
+pub fn post(window: u64, event: &[u8]) {
+    let Ok(json) = std::str::from_utf8(event) else {
+        return;
+    };
     WINDOWS.with_borrow_mut(|windows| {
         let Some(window) = windows.get_mut(&window) else {
             return;
@@ -66,48 +76,31 @@ pub fn post(window: u64, mut event: Vec<u8>) {
             return;
         }
         window.seq += 1;
-        event.pop();
-        event.extend_from_slice(b",\"stateSeq\":");
-        json::integer(&mut event, window.seq);
-        event.push(b'}');
-        deliver(window.page, &event);
+        deliver_sequenced(window.page, json, window.seq, &mut window.scratch);
     });
 }
 
 /// Sends `event` to `window`'s chrome outside the sidebar's numbering, hidden or not: a hidden page runs it once shown.
 pub fn send(window: u64, event: &[u8]) {
+    let Ok(json) = std::str::from_utf8(event) else {
+        return;
+    };
     WINDOWS.with_borrow(|windows| {
         if let Some(window) = windows.get(&window) {
-            deliver(window.page, event);
+            deliver(window.page, json);
         }
     });
 }
 
 #[cfg(not(test))]
-fn deliver(page: u64, event: &[u8]) {
-    unsafe extern "C" {
-        fn stitch_page_call_global(
-            page: u64,
-            key: u64,
-            function: *const u8,
-            length: usize,
-            json: *const u8,
-            json_length: usize,
-        ) -> i32;
-    }
-    const RECEIVE: &[u8] = b"__liloHost.receive";
+fn deliver_sequenced(page: u64, event: &str, seq: u64, scratch: &mut String) {
     // A failed page fails its host's next call too, which loads it again.
-    // SAFETY: both are readable for their lengths, and the page is called on its thread.
-    unsafe {
-        stitch_page_call_global(
-            page,
-            0,
-            RECEIVE.as_ptr(),
-            RECEIVE.len(),
-            event.as_ptr(),
-            event.len(),
-        )
-    };
+    let _ = UiPageHandle::from_raw(page).emit_sequenced(0, RECEIVE, event, seq, scratch);
+}
+
+#[cfg(not(test))]
+fn deliver(page: u64, event: &str) {
+    let _ = UiPageHandle::from_raw(page).call_global(0, RECEIVE, event);
 }
 
 #[cfg(test)]
@@ -116,9 +109,14 @@ thread_local! {
 }
 
 #[cfg(test)]
-fn deliver(page: u64, event: &[u8]) {
-    POSTED
-        .with_borrow_mut(|posted| posted.push((page, String::from_utf8(event.to_vec()).unwrap())));
+fn deliver_sequenced(page: u64, event: &str, seq: u64, scratch: &mut String) {
+    splice_state_seq(event, seq, scratch);
+    POSTED.with_borrow_mut(|posted| posted.push((page, scratch.clone())));
+}
+
+#[cfg(test)]
+fn deliver(page: u64, event: &str) {
+    POSTED.with_borrow_mut(|posted| posted.push((page, event.to_owned())));
 }
 
 /// The events posted on this thread since the last take, with their page.

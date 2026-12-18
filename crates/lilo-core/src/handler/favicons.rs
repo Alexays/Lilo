@@ -138,7 +138,7 @@ pub(super) fn push(tabs: &Tabs, favicons: &mut Favicons, payload: &Value<'_>) ->
         patch.extend_from_slice(br#","operations":[],"favicons":"#);
         patch.extend_from_slice(&icons);
         patch.push(b'}');
-        crate::chrome::post(window, patch);
+        crate::chrome::post(window, &patch);
     }
     Ok(())
 }

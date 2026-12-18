@@ -4,16 +4,12 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write as _;
-use std::mem::MaybeUninit;
 
 use lilo_store::tabs::Id;
 use stitch_embed::{
     STITCH_CHANGED_ERROR, STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING, STITCH_CHANGED_URL,
-    STITCH_ERROR_DOMAIN_NONE, STITCH_ERROR_DOMAIN_PROCESS, STITCH_NAVIGATE_KIND_LOAD,
-    StitchNavigate, StitchPageState, StitchStatus, StitchText, StitchView, stitch_view_navigate,
-    stitch_view_page_state,
 };
-use stitch_sdk::json;
+use stitch_sdk::{ErrorDomain, Navigate, PageStateExt as _, ViewHandle, json};
 
 /// What lilo-core holds of a tab's page beside the engine's state.
 #[derive(Default)]
@@ -33,14 +29,6 @@ thread_local! {
 const fn id(tab: *const u8) -> Id {
     // SAFETY: every caller's contract: `tab` names 16 readable bytes.
     Id::from_be_bytes(unsafe { tab.cast::<[u8; 16]>().read_unaligned() })
-}
-
-fn state(view: u64) -> Option<StitchPageState> {
-    let mut state = MaybeUninit::<StitchPageState>::uninit();
-    // SAFETY: `state` is writable.
-    let status = unsafe { stitch_view_page_state(StitchView { raw: view }, state.as_mut_ptr()) };
-    // SAFETY: an ok status wrote it.
-    (status == StitchStatus::Ok).then(|| unsafe { state.assume_init() })
 }
 
 /// Makes the Stitch view `view` the page of tab `tab`, the 16 bytes of its UUID, in place of `replaced`; 0 forgets the
@@ -78,19 +66,16 @@ pub unsafe extern "C" fn lilo_tab_load(tab: *const u8, url: *const u8, url_len: 
     if view == 0 || url_len == 0 {
         return false;
     }
-    let navigate = StitchNavigate {
-        kind: STITCH_NAVIGATE_KIND_LOAD,
-        url: StitchText {
-            text: url,
-            length: url_len,
-        },
-        delta: 0,
-        replace: false,
+    // SAFETY: the caller's contract: `url` names `url_len` readable bytes.
+    let Ok(url) = std::str::from_utf8(unsafe { crate::bytes(url, url_len) }) else {
+        return false;
     };
-    // SAFETY: `navigate` is readable and its URL is the caller's.
-    unsafe {
-        stitch_view_navigate(StitchView { raw: view }, &raw const navigate) == StitchStatus::Ok
-    }
+    ViewHandle::from_raw(view)
+        .navigate(Navigate::Load {
+            url,
+            replace: false,
+        })
+        .is_ok()
 }
 
 /// Tab `tab`'s page delivered an update of `changed`, `STITCH_CHANGED_*` bits: the first that tells its URL, loading,
@@ -150,7 +135,10 @@ fn with_page(tab: Id, read: impl FnOnce(&Page<'_>)) -> bool {
         let Some(entry) = pages.get_mut(&tab) else {
             return false;
         };
-        let Some(state) = state(entry.view) else {
+        let state = (entry.view != 0)
+            .then(|| ViewHandle::from_raw(entry.view).state().ok())
+            .flatten();
+        let Some(state) = state else {
             let page = match (entry.lost.is_empty(), entry.asked) {
                 (true, true) => Page {
                     loading: true,
@@ -159,7 +147,7 @@ fn with_page(tab: Id, read: impl FnOnce(&Page<'_>)) -> bool {
                 },
                 (false, _) => Page {
                     url: &entry.lost,
-                    error_domain: STITCH_ERROR_DOMAIN_PROCESS,
+                    error_domain: ErrorDomain::Process,
                     ..NONE
                 },
                 (true, false) => NONE,
@@ -167,15 +155,20 @@ fn with_page(tab: Id, read: impl FnOnce(&Page<'_>)) -> bool {
             read(&page);
             return true;
         };
+        let failure = state.failure();
         read(&Page {
-            url: text(state.url),
-            loading: state.loading || entry.asked,
-            progress: if state.loading { state.progress } else { 0.0 },
-            back: state.history_index > 0,
-            forward: usize::try_from(state.history_index)
-                .is_ok_and(|index| index + 1 < state.history_count),
-            error_domain: state.error.domain,
-            error: text(state.error.message),
+            url: state.url(),
+            loading: state.loading() || entry.asked,
+            progress: if state.loading() {
+                state.progress()
+            } else {
+                0.0
+            },
+            back: state.history_index() > 0,
+            forward: usize::try_from(state.history_index())
+                .is_ok_and(|index| index + 1 < state.history_count()),
+            error_domain: failure.domain,
+            error: failure.message,
         });
         true
     })
@@ -189,7 +182,7 @@ pub struct Page<'a> {
     pub progress: f32,
     pub back: bool,
     pub forward: bool,
-    pub error_domain: u32,
+    pub error_domain: ErrorDomain,
     /// "<url>: <net error>" for a navigation's, why the helper ended for the process'.
     pub error: &'a str,
 }
@@ -201,18 +194,9 @@ pub const NONE: Page<'static> = Page {
     progress: 1.0,
     back: false,
     forward: false,
-    error_domain: STITCH_ERROR_DOMAIN_NONE,
+    error_domain: ErrorDomain::None,
     error: "",
 };
-
-fn text(text: StitchText) -> &'static str {
-    if text.length == 0 {
-        return "";
-    }
-    // SAFETY: the engine's texts stay valid until its next delivery on this thread, which no caller here outlives.
-    std::str::from_utf8(unsafe { std::slice::from_raw_parts(text.text, text.length) })
-        .unwrap_or_default()
-}
 
 /// Appends the runtime fields of `tab`'s page, `,"isLoading":...`, when lilo-core holds anything of it.
 pub fn write_runtime(out: &mut Vec<u8>, tab: Id) -> bool {
@@ -238,9 +222,9 @@ fn code(name: &str) -> i32 {
 /// Appends `page`'s loading, history and error as the chrome's tab fields, each one, `,"isLoading":...`.
 pub fn runtime(out: &mut Vec<u8>, page: &Page<'_>) {
     // An ended helper's page is lost: it shows the error page until it loads again.
-    let error = if page.loading || page.error_domain == STITCH_ERROR_DOMAIN_NONE {
+    let error = if page.loading || page.error_domain == ErrorDomain::None {
         None
-    } else if page.error_domain == STITCH_ERROR_DOMAIN_PROCESS {
+    } else if page.error_domain == ErrorDomain::Process {
         Some((-2000, page.error, page.url))
     } else {
         page.error
@@ -289,7 +273,6 @@ pub fn runtime(out: &mut Vec<u8>, page: &Page<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stitch_embed::STITCH_ERROR_DOMAIN_NET;
 
     fn fields(page: &Page<'_>) -> String {
         let mut out = b"{\"id\":1".to_vec();
@@ -304,7 +287,7 @@ mod tests {
         progress: 0.4,
         back: true,
         forward: false,
-        error_domain: STITCH_ERROR_DOMAIN_NONE,
+        error_domain: ErrorDomain::None,
         error: "",
     };
 
@@ -328,7 +311,7 @@ mod tests {
     #[test]
     fn a_failed_navigation_reads_as_webkit_error() {
         let failed = fields(&Page {
-            error_domain: STITCH_ERROR_DOMAIN_NET,
+            error_domain: ErrorDomain::Net,
             error: "https://example.org/a: CertRevoked",
             ..LOADED
         });
@@ -342,7 +325,7 @@ mod tests {
         // A load under way hides the last one's failure.
         let again = fields(&Page {
             loading: true,
-            error_domain: STITCH_ERROR_DOMAIN_NET,
+            error_domain: ErrorDomain::Net,
             error: "https://example.org/a: TimedOut",
             ..LOADED
         });
@@ -403,7 +386,7 @@ mod tests {
     #[test]
     fn an_ended_helper_leaves_its_page_lost() {
         let lost = fields(&Page {
-            error_domain: STITCH_ERROR_DOMAIN_PROCESS,
+            error_domain: ErrorDomain::Process,
             error: "crashed",
             ..LOADED
         });

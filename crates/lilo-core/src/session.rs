@@ -4,18 +4,14 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
-use std::ptr;
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lilo_store::settings::Settings;
-use stitch_embed::{
-    STITCH_COOKIE_HOST_ONLY, STITCH_COOKIE_HTTP_ONLY, STITCH_COOKIE_SECURE, STITCH_COOKIES_ALLOW,
-    STITCH_COOKIES_BLOCK_THIRD_PARTY, STITCH_HTTPS_FIRST, STITCH_HTTPS_ONLY, STITCH_POLICY_OFF,
-    STITCH_SAME_SITE_UNSPECIFIED, StitchCookie, StitchFonts, StitchProfile, StitchProfileSettings,
-    StitchSitePolicy, StitchStatus, StitchText,
+use stitch_sdk::{
+    CookiePolicy, Error, FontSettings, HttpsPolicy, ImportedCookie, PolicyToggle, ProfileHandle,
+    ProfileSettings, SameSite, SitePolicy, SitePolicyUpdate, json,
 };
-use stitch_sdk::json;
 
 /// The keys of the site policies.
 const POLICY_KEYS: [&str; 4] = [
@@ -71,31 +67,21 @@ pub fn import_cookies(profile: u64, folder: &Path) -> io::Result<usize> {
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |since| since.as_secs_f64());
     crate::handler::copy::cookies_to_import(folder, now, |cookies| {
-        let list: Vec<StitchCookie> = cookies
+        let list: Vec<ImportedCookie> = cookies
             .iter()
-            .map(|cookie| StitchCookie {
-                name: text(&cookie.name),
-                value: text(&cookie.value),
-                domain: text(&cookie.domain),
-                path: text(&cookie.path),
-                partition: text(""),
+            .map(|cookie| ImportedCookie {
+                name: cookie.name.as_str().into(),
+                value: cookie.value.as_str().into(),
+                domain: cookie.domain.as_str().into(),
+                path: cookie.path.as_str().into(),
+                partition: "".into(),
                 expiry: cookie.expires.unwrap_or_default(),
+                secure: cookie.secure,
+                http_only: cookie.http_only,
                 // WebKit keeps a domain cookie's domain with its leading dot, a host-only one's without.
-                flags: if cookie.secure {
-                    STITCH_COOKIE_SECURE
-                } else {
-                    0
-                } | if cookie.http_only {
-                    STITCH_COOKIE_HTTP_ONLY
-                } else {
-                    0
-                } | if cookie.domain.starts_with('.') {
-                    0
-                } else {
-                    STITCH_COOKIE_HOST_ONLY
-                },
+                host_only: !cookie.domain.starts_with('.'),
                 // The file keeps no SameSite: unspecified is Lax by default, as a Set-Cookie line without it.
-                same_site: STITCH_SAME_SITE_UNSPECIFIED,
+                same_site: SameSite::Unspecified,
                 // A cookie of no readable or a future creation time replaces none.
                 created: cookie
                     .created
@@ -103,23 +89,9 @@ pub fn import_cookies(profile: u64, folder: &Path) -> io::Result<usize> {
                     .unwrap_or(1.0),
             })
             .collect();
-        // SAFETY: the list and the texts it points to live through the call.
-        let status = unsafe {
-            stitch_embed::stitch_profile_import_cookies(
-                StitchProfile { raw: profile },
-                list.as_ptr(),
-                list.len(),
-                IMPORT_TAG,
-            )
-        };
-        if status == StitchStatus::Ok {
-            Ok(())
-        } else {
-            Err(io::Error::other(format!(
-                "cookie import: status {}",
-                status as i32
-            )))
-        }
+        ProfileHandle::from_raw(profile)
+            .import_cookies(list, IMPORT_TAG)
+            .map_err(|error| io::Error::other(format!("cookie import: {error}")))
     })
 }
 
@@ -173,13 +145,6 @@ pub fn changed(settings: &Settings, key: &str) {
     });
 }
 
-const fn text(value: &str) -> StitchText {
-    StitchText {
-        text: value.as_ptr(),
-        length: value.len(),
-    }
-}
-
 fn number(settings: &Settings, key: &str, default: f64) -> f64 {
     settings.get(key, |value| {
         value
@@ -194,8 +159,8 @@ fn flag(settings: &Settings, key: &str, default: bool) -> bool {
 }
 
 /// Whether the profile is still there.
-fn live(status: StitchStatus) -> bool {
-    status != StitchStatus::Gone
+const fn live(result: stitch_sdk::Result<()>) -> bool {
+    !matches!(result, Err(Error::Gone))
 }
 
 #[expect(
@@ -204,32 +169,18 @@ fn live(status: StitchStatus) -> bool {
     reason = "clamped first"
 )]
 fn apply_settings(settings: &Settings, profile: u64, session: &Session) -> bool {
-    let languages: Vec<StitchText> = session.languages.iter().map(|tag| text(tag)).collect();
-    let empty = text("");
-    let profile_settings = StitchProfileSettings {
-        languages: languages.as_ptr(),
-        language_count: languages.len(),
-        fonts: StitchFonts {
-            default_size: 0,
-            fixed_size: 0,
+    let languages: Vec<&str> = session.languages.iter().map(String::as_str).collect();
+    let profile_settings = ProfileSettings {
+        languages: &languages,
+        fonts: FontSettings {
             minimum_size: number(settings, "minimumFontSize", 0.0).clamp(0.0, 72.0) as u32,
-            standard: empty,
-            serif: empty,
-            sans_serif: empty,
-            fixed: empty,
+            ..FontSettings::default()
         },
-        external_schemes: ptr::null(),
-        external_scheme_count: 0,
+        external_schemes: &[],
         preload: true,
         hide_engine: false,
     };
-    // SAFETY: the settings and the texts they point to live through the call.
-    live(unsafe {
-        stitch_embed::stitch_profile_set_settings(
-            StitchProfile { raw: profile },
-            &raw const profile_settings,
-        )
-    })
+    live(ProfileHandle::from_raw(profile).set_settings(&profile_settings))
 }
 
 /// The session's own policy (HTTPS, third-party cookies, zoom) and each site's: the content filter off where the user
@@ -241,22 +192,22 @@ fn apply_settings(settings: &Settings, profile: u64, session: &Session) -> bool 
 )]
 fn apply_policies(settings: &Settings, profile: u64, session: &mut Session) -> bool {
     let zoom = (number(settings, "defaultZoom", 1.0) * 100.0).round();
-    let own = StitchSitePolicy {
+    let own = SitePolicy {
         https: if flag(settings, "httpsOnly", false) {
-            STITCH_HTTPS_ONLY
+            HttpsPolicy::Only
         } else {
-            STITCH_HTTPS_FIRST
+            HttpsPolicy::First
         },
         cookies: if flag(settings, "preventCrossSiteTracking", true) {
-            STITCH_COOKIES_BLOCK_THIRD_PARTY
+            CookiePolicy::BlockThirdParty
         } else {
-            STITCH_COOKIES_ALLOW
+            CookiePolicy::Allow
         },
         zoom_percent: match zoom {
             100.0 => 0,
             zoom => zoom.clamp(25.0, 500.0) as u32,
         },
-        ..StitchSitePolicy::default()
+        ..SitePolicy::default()
     };
     let mut sites = HashMap::from([(String::new(), own)]);
     settings.get("contentBlockerAllowlist", |list| {
@@ -269,40 +220,40 @@ fn apply_policies(settings: &Settings, profile: u64, session: &mut Session) -> b
             .iter()
             .filter_map(json::Value::as_str)
         {
-            sites.entry(site.to_lowercase()).or_default().content_filter = STITCH_POLICY_OFF;
+            sites.entry(site.to_lowercase()).or_default().content_filter = PolicyToggle::Off;
         }
     });
     for (host, &(error, leaf)) in &session.certificates {
-        let site = sites.entry(host.clone()).or_default();
-        (site.certificate_error, site.certificate) = (error, leaf);
+        sites.entry(host.clone()).or_default().certificate = Some((leaf, error));
     }
-    let profile = StitchProfile { raw: profile };
-    for site in session
-        .sites
-        .iter()
-        .filter(|site| !sites.contains_key(*site))
-    {
-        // SAFETY: `site` is readable for its length; a null policy removes it.
-        let status = unsafe {
-            stitch_embed::stitch_profile_set_site_policy(
-                profile,
-                site.as_ptr(),
-                site.len(),
-                ptr::null(),
+    let profile = ProfileHandle::from_raw(profile);
+    let updates = || {
+        session
+            .sites
+            .iter()
+            .filter(|site| !sites.contains_key(*site))
+            .map(|site| SitePolicyUpdate {
+                site,
+                policy: SitePolicy::default(),
+            })
+            .chain(
+                sites
+                    .iter()
+                    .map(|(site, &policy)| SitePolicyUpdate { site, policy }),
             )
-        };
-        if !live(status) {
-            return false;
+    };
+    // One batched inbox wake for all cleared and active site policies; if a stored allowlist host is invalid,
+    // fall back to applying each entry individually so valid sites and session defaults still take effect.
+    match profile.apply_site_policies(updates()) {
+        Err(Error::Gone) => return false,
+        Err(Error::Invalid) => {
+            for update in updates() {
+                if !live(profile.set_site_policy(update.site, update.policy)) {
+                    return false;
+                }
+            }
         }
-    }
-    for (site, policy) in &sites {
-        // SAFETY: `site` and `policy` are readable through the call.
-        let status = unsafe {
-            stitch_embed::stitch_profile_set_site_policy(profile, site.as_ptr(), site.len(), policy)
-        };
-        if !live(status) {
-            return false;
-        }
+        Ok(()) | Err(_) => {}
     }
     session.sites = sites.into_keys().collect();
     true

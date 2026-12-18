@@ -622,7 +622,7 @@ pub(super) fn run(
         let mut patch = Vec::new();
         super::sidebar::patch(&mut patch, tabs, favicons, &changes, window, space);
         if !patch.is_empty() {
-            crate::chrome::post(window, patch);
+            crate::chrome::post(window, &patch);
         }
     }
     self::held(tabs, &changes, held);
@@ -821,7 +821,7 @@ fn act(
             let window = window(payload).unwrap_or(0);
             let mut state = Vec::new();
             super::sidebar::state(&mut state, tabs, favicons, window, space, &extra);
-            crate::chrome::post(window, state);
+            crate::chrome::post(window, &state);
         }
         // The sidebar fields of the chrome's initial state, as `tabs.state` writes them, with no braces around; each tab
         // takes the fields `runtime` holds for it.

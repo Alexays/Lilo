@@ -373,7 +373,7 @@ impl Core {
         }
         patch.extend_from_slice(b"}}]}");
         for window in windows {
-            crate::chrome::post(window, patch.clone());
+            crate::chrome::post(window, &patch);
         }
     }
 
