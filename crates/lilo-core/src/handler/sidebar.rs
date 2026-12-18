@@ -18,7 +18,7 @@ fn opt_id(out: &mut Vec<u8>, id: Option<Id>) {
     }
 }
 
-fn id_text(id: Id) -> String {
+pub(super) fn id_text(id: Id) -> String {
     let mut out = Vec::with_capacity(38);
     write_id(&mut out, id);
     String::from_utf8_lossy(&out[1..37]).into_owned()

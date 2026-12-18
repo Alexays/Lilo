@@ -377,6 +377,39 @@ struct ClosedEntry {
         return rows.compactMap(Self.listedTab)
     }
 
+    /// One tab row resolved by `tabs.switcher` (durable fields, favicon and locked-folder masking).
+    struct SwitcherTab: Decodable {
+        let id: UUID
+        let spaceId: UUID
+        let title: String
+        let url: String
+        let faviconDataURL: String
+        let kind: String
+        let cwd: String
+        let locked: Bool?
+    }
+
+    /// Resolves the Control-Tab switcher's tabs in one call: `ids` in priority order, then (when `space` is given)
+    /// that space's activation history reversed and sidebar tabs, filtered by `allowedSpaces` and locked folders.
+    func switcherTabs(
+        ids: [UUID],
+        space: UUID?,
+        active: UUID?,
+        allowedSpaces: [UUID],
+        limit: Int
+    ) -> [SwitcherTab] {
+        var payload: [String: Any] = [
+            "ids": ids.map(\.uuidString),
+            "allowedSpaces": allowedSpaces.map(\.uuidString),
+            "limit": limit
+        ]
+        payload["space"] = space?.uuidString
+        payload["active"] = active?.uuidString
+        guard let reply = try? handle("tabs.switcher", payload),
+              let rows = try? JSONDecoder().decode([SwitcherTab].self, from: reply) else { return [] }
+        return rows
+    }
+
     /// For each of `spaces`, the tab last activated there and its tabs that `only` lists, in sidebar order: all the idle
     /// sweep weighs, in one call. The tabs carry only the durable fields the lifecycle reads.
     func engineTabs(inSpaces spaces: [UUID], only: Set<UUID>) -> [UUID: (tabs: [Tab], lastActive: UUID?)] {

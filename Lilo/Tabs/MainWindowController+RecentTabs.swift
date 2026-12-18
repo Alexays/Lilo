@@ -28,36 +28,73 @@ extension MainWindowController {
     /// sidebar order. Closed tabs and tabs in a locked folder are left out, and so are other Spaces' tabs from a private
     /// Space, and private and Agents Space tabs from elsewhere. A current tab in a locked folder shows only the folder's name.
     func recentTabRows() -> [[String: Any]] {
-        guard let currentSpaceId = tabManager.currentSpaceId, let spaceManager = context.spaceManager else { return [] }
+        guard let currentSpaceId = tabManager.currentSpaceId, let spaceManager = context.spaceManager,
+              let currentCore = context.browserState.core(currentSpaceId) else { return [] }
         let spaces = Dictionary(spaceManager.spaces.map { ($0.id, $0) }) { first, _ in first }
         let agentsSpaceIds = context.settingsStore?.agentsSpaceIds ?? []
         let inPrivateSpace = spaces[currentSpaceId]?.isPrivate == true
+        let allowedSpaceIds = spaceManager.spaces.compactMap { space -> UUID? in
+            (space.id == currentSpaceId || (!inPrivateSpace && !space.isPrivate && !agentsSpaceIds.contains(space.id))) ? space.id : nil
+        }
         let activeId = tabManager.activeOpenTabId
-        var rows: [[String: Any]] = []
-        var seen = Set<UUID>()
 
-        func add(_ id: UUID, leftAt: Date?) {
-            guard rows.count < Self.recentTabsLimit, seen.insert(id).inserted,
-                  let stored = context.browserState.durableTab(for: id), !stored.tab.isClosed,
-                  let space = spaces[stored.spaceId],
-                  space.id == currentSpaceId || (!inPrivateSpace && !space.isPrivate && !agentsSpaceIds.contains(space.id)) else { return }
-            let lockedFolder = context.browserState.core(space.id)?.protectingFolder(of: id, spaceId: space.id).flatMap { $0.isLocked ? $0 : nil }
-            // The current tab keeps the first row: the chrome labels it current and the switcher starts on the next one.
-            guard lockedFolder == nil || id == activeId else { return }
-            let tab = lockedFolder.map { Tab(id: id, title: $0.name) } ?? context.browserState.runtimeOverlay.applied(to: stored.tab)
-            rows.append([
-                "id": id.uuidString, "title": tab.customTitle ?? tab.title, "url": tab.url?.absoluteString ?? "",
-                "faviconDataURL": faviconDataURL(of: tab) ?? "", "kind": tab.kind.rawValue,
-                "cwd": tab.cwd ?? "", "terminalState": tab.terminalState, "terminalCommand": tab.terminalCommand,
-                "spaceName": space.name, "leftAt": (leftAt?.timeIntervalSince1970 ?? 0) * 1000
-            ])
+        // Candidate order: active tab first (leftAt = 0), then the window's recent tabs (first leftAt kept).
+        var orderedIds: [UUID] = []
+        var seenCandidates = Set<UUID>()
+        var leftAtById: [UUID: Date] = [:]
+        if let activeId, seenCandidates.insert(activeId).inserted {
+            orderedIds.append(activeId)
+        }
+        for entry in recentTabs where seenCandidates.insert(entry.id).inserted {
+            orderedIds.append(entry.id)
+            if let leftAt = entry.leftAt { leftAtById[entry.id] = leftAt }
         }
 
-        if let activeId { add(activeId, leftAt: nil) }
-        for entry in recentTabs { add(entry.id, leftAt: entry.leftAt) }
-        for id in context.browserState.history(of: currentSpaceId).reversed() { add(id, leftAt: nil) }
-        for tab in tabManager.currentTabs { add(tab.id, leftAt: nil) }
-        return rows
+        // Batch per owning core: 1 FFI call for single-profile windows, 1 per referenced profile otherwise.
+        var idsByCore: [ObjectIdentifier: (core: LiloCore, ids: [UUID])] = [ObjectIdentifier(currentCore): (currentCore, [])]
+        for id in orderedIds {
+            guard let core = context.browserState.tabCore(id) else { continue }
+            idsByCore[ObjectIdentifier(core), default: (core, [])].ids.append(id)
+        }
+
+        let currentRows = currentCore.switcherTabs(
+            ids: idsByCore[ObjectIdentifier(currentCore)]?.ids ?? [],
+            space: currentSpaceId, active: activeId, allowedSpaces: allowedSpaceIds, limit: Self.recentTabsLimit
+        )
+        let orderedResolved: [LiloCore.SwitcherTab]
+        if idsByCore.count == 1 {
+            orderedResolved = currentRows
+        } else {
+            var byId = Dictionary(currentRows.map { ($0.id, $0) }) { first, _ in first }
+            for (key, entry) in idsByCore where key != ObjectIdentifier(currentCore) {
+                for row in entry.core.switcherTabs(
+                    ids: entry.ids, space: nil, active: activeId, allowedSpaces: allowedSpaceIds, limit: Self.recentTabsLimit
+                ) {
+                    byId[row.id] = row
+                }
+            }
+            var merged: [LiloCore.SwitcherTab] = []
+            var emitted = Set<UUID>()
+            for id in orderedIds where merged.count < Self.recentTabsLimit {
+                if let row = byId[id], emitted.insert(id).inserted { merged.append(row) }
+            }
+            for row in currentRows where merged.count < Self.recentTabsLimit {
+                if emitted.insert(row.id).inserted { merged.append(row) }
+            }
+            orderedResolved = merged
+        }
+
+        let overlay = context.browserState.runtimeOverlay
+        return orderedResolved.compactMap { row -> [String: Any]? in
+            guard let space = spaces[row.spaceId] else { return nil }
+            let runtime = row.locked == true ? Tab(id: row.id) : overlay.applied(to: Tab(id: row.id))
+            return [
+                "id": row.id.uuidString, "title": row.title, "url": row.url,
+                "faviconDataURL": row.faviconDataURL, "kind": row.kind,
+                "cwd": row.cwd, "terminalState": runtime.terminalState, "terminalCommand": runtime.terminalCommand,
+                "spaceName": space.name, "leftAt": (leftAtById[row.id]?.timeIntervalSince1970 ?? 0) * 1000
+            ]
+        }
     }
 
     /// Opens the switcher on the previous tab, or on the oldest one going backwards. It stays open while `modifiers` are held.

@@ -637,6 +637,7 @@ pub(super) fn run(
             | "tabs.get"
             | "tabs.protectingFolder"
             | "tabs.engines"
+            | "tabs.switcher"
             | "tabs.list"
             | "tabs.children"
             | "folders.list"
@@ -1022,6 +1023,114 @@ fn act(
                     listed(out, tabs, id, node, tab, &fields);
                 });
                 out.extend_from_slice(b"]}");
+            }
+            out.push(b']');
+        }
+        // The Control-Tab switcher's rows in one call: `ids` in priority order, then (when `space` is given) that
+        // space's activation history reversed and its sidebar tabs, deduplicated up to `limit`. Closed tabs, spaces
+        // outside `allowedSpaces`, and tabs in locked folders are skipped; `active` in a locked folder keeps its row
+        // under the folder's name with an empty URL and favicon.
+        "tabs.switcher" => {
+            let limit = number(payload.get("limit"))
+                .map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(0));
+            let active = id_of(payload, "active");
+            let space = id_of(payload, "space");
+            let allowed: HashSet<Id> = ids(payload, "allowedSpaces").into_iter().collect();
+            let mut seen = HashSet::new();
+            let mut count = 0usize;
+            out.push(b'[');
+            let mut emit = |id: Id| -> bool {
+                if count >= limit {
+                    return false;
+                }
+                if !seen.insert(id) {
+                    return true;
+                }
+                let Some(node) = tabs.node(id) else {
+                    return true;
+                };
+                let Some(tab) = node.tab().filter(|tab| !tab.closed()) else {
+                    return true;
+                };
+                if !allowed.contains(&node.space) {
+                    return true;
+                }
+                let locked_folder = tabs
+                    .protecting_folder(id)
+                    .and_then(|folder_id| tabs.node(folder_id)?.folder())
+                    .filter(|folder| folder.lock.is_some() && !folder.unlocked);
+                if locked_folder.is_some() && Some(id) != active {
+                    return true;
+                }
+                if count > 0 {
+                    out.push(b',');
+                }
+                count += 1;
+                out.extend_from_slice(b"{\"id\":");
+                write_id(out, id);
+                out.extend_from_slice(b",\"spaceId\":");
+                write_id(out, node.space);
+                if let Some(folder) = locked_folder {
+                    out.extend_from_slice(b",\"title\":");
+                    json::string(out, &folder.name);
+                    out.extend_from_slice(
+                        b",\"url\":\"\",\"faviconDataURL\":\"\",\"kind\":\"web\",\"cwd\":\"\",\"locked\":true}",
+                    );
+                    return count < limit;
+                }
+                let title = tab
+                    .get(Field::CustomTitle)
+                    .or_else(|| tab.get(Field::Title))
+                    .unwrap_or("");
+                let url = tab.get(Field::Url).unwrap_or("");
+                let kind = tab.get(Field::Kind).unwrap_or("web");
+                let cwd = tab.get(Field::Cwd).unwrap_or("");
+                out.extend_from_slice(b",\"title\":");
+                json::string(out, title);
+                out.extend_from_slice(b",\"url\":");
+                json::string(out, url);
+                out.extend_from_slice(b",\"faviconDataURL\":");
+                let site = site_host(url);
+                let partition = tabs
+                    .space(node.space)
+                    .is_some_and(|space| space.props.private)
+                    .then(|| super::sidebar::id_text(node.space));
+                if let Some(icon) = (!site.is_empty())
+                    .then(|| favicons.get(&lilo_store::favicons::key(partition.as_deref(), &site)))
+                    .flatten()
+                {
+                    icon.write_data_url(out);
+                } else {
+                    out.extend_from_slice(b"\"\"");
+                }
+                out.extend_from_slice(b",\"kind\":");
+                json::string(out, kind);
+                out.extend_from_slice(b",\"cwd\":");
+                json::string(out, cwd);
+                out.push(b'}');
+                count < limit
+            };
+            let mut more = limit > 0;
+            for id in ids(payload, "ids") {
+                if !more {
+                    break;
+                }
+                more = emit(id);
+            }
+            if more && let Some(space) = space {
+                if let Some(item) = tabs.space(space) {
+                    for &id in item.history().iter().rev() {
+                        if !more {
+                            break;
+                        }
+                        more = emit(id);
+                    }
+                }
+                if more {
+                    tabs.walk(space, |id, _, _| {
+                        let _ = emit(id);
+                    });
+                }
             }
             out.push(b']');
         }
@@ -2704,6 +2813,143 @@ mod tests {
             &format!(r#"{{"space":"{SPACE}","url":"https://www.example.com/other"}}"#),
         );
         assert!(take(&heard).is_empty());
+
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tabs_switcher_batches_recent_history_sidebar_favicons_and_locked_folders() {
+        let dir = std::env::temp_dir().join(format!("lilo-tabs-switcher-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let other = "00000000-0000-0000-0000-000000000002";
+        let private = "00000000-0000-0000-0000-000000000003";
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{SPACE}","name":"Work"}}"#),
+        );
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{other}","name":"Play"}}"#),
+        );
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{private}","name":"Private","isPrivate":true}}"#),
+        );
+
+        let create = |space: &str, id: &str, title: &str, url: &str, custom: Option<&str>| {
+            let custom_field = custom.map_or(String::new(), |c| format!(r#","customTitle":"{c}""#));
+            call(
+                &core,
+                "tabs.create",
+                &format!(
+                    r#"{{"space":"{space}","tab":{{"id":"{id}","title":"{title}","url":"{url}"{custom_field}}}}}"#
+                ),
+            );
+        };
+        let a = tab_id(1);
+        let b = tab_id(2);
+        let c = tab_id(3);
+        let locked_tab = tab_id(4);
+        let closed_tab = tab_id(5);
+        let private_tab = tab_id(6);
+        create(SPACE, &a, "A", "https://a.example/", Some("Pinned A"));
+        create(SPACE, &b, "B", "https://b.example/", None);
+        create(other, &c, "C", "https://c.example/", None);
+        create(
+            SPACE,
+            &locked_tab,
+            "Secret",
+            "https://secret.example/",
+            None,
+        );
+        create(SPACE, &closed_tab, "Gone", "https://gone.example/", None);
+        create(private, &private_tab, "Priv", "https://p.example/", None);
+
+        // Lock `locked_tab` inside a folder, close `closed_tab`, activate `b` so it is in SPACE's history.
+        call(
+            &core,
+            "folders.create",
+            &format!(
+                r#"{{"space":"{SPACE}","section":"unpinned","folder":{{"id":"{FOLDER_A}","name":"Vault","lock":{{"allowsBiometrics":false}}}}}}"#
+            ),
+        );
+        call(
+            &core,
+            "tabs.move",
+            &format!(
+                r#"{{"id":"{locked_tab}","section":"unpinned","parentFolderId":"{FOLDER_A}","index":0}}"#
+            ),
+        );
+        call(
+            &core,
+            "tabs.close",
+            &format!(r#"{{"tab":"{closed_tab}","record":false}}"#),
+        );
+        call(
+            &core,
+            "tabs.activate",
+            &format!(r#"{{"window":1,"space":"{SPACE}","tab":"{b}"}}"#),
+        );
+        call(
+            &core,
+            "favicons.put",
+            r#"{"url":"https://c.example/","dataURL":"data:image/png;base64,CCCC"}"#,
+        );
+
+        let reply = call(
+            &core,
+            "tabs.switcher",
+            &format!(
+                r#"{{"ids":["{c}","{locked_tab}","{closed_tab}","{private_tab}"],"space":"{SPACE}","active":"{c}","allowedSpaces":["{SPACE}","{other}"],"limit":10}}"#
+            ),
+        );
+        let rows = json::parse(&reply).unwrap();
+        let list = rows.as_array().unwrap();
+        let got_ids: Vec<&str> = list
+            .iter()
+            .filter_map(|row| row.get("id")?.as_str())
+            .collect();
+        assert_eq!(got_ids, vec![c.as_str(), b.as_str(), a.as_str()]);
+        assert_eq!(
+            list[0].get("faviconDataURL").and_then(Value::as_str),
+            Some("data:image/png;base64,CCCC")
+        );
+        assert_eq!(
+            list[2].get("title").and_then(Value::as_str),
+            Some("Pinned A")
+        );
+
+        // When the active tab itself is in a locked folder, it keeps the first row under the folder's name.
+        let masked_reply = call(
+            &core,
+            "tabs.switcher",
+            &format!(
+                r#"{{"ids":["{locked_tab}","{c}"],"space":"{SPACE}","active":"{locked_tab}","allowedSpaces":["{SPACE}","{other}"],"limit":2}}"#
+            ),
+        );
+        let masked_val = json::parse(&masked_reply).unwrap();
+        let masked = masked_val.as_array().unwrap();
+        assert_eq!(masked.len(), 2);
+        assert_eq!(
+            masked[0].get("id").and_then(Value::as_str),
+            Some(locked_tab.as_str())
+        );
+        assert_eq!(
+            masked[0].get("title").and_then(Value::as_str),
+            Some("Vault")
+        );
+        assert_eq!(masked[0].get("url").and_then(Value::as_str), Some(""));
+        assert_eq!(
+            masked[0].get("faviconDataURL").and_then(Value::as_str),
+            Some("")
+        );
+        assert!(masked[0].get("locked").is_some_and(Value::truthy));
 
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
