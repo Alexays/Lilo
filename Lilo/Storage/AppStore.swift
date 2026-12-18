@@ -13,6 +13,10 @@ struct StoredWindow: Equatable, Sendable {
 /// of a profile opens none of its stores. Every call is one `{"action","payload"}` JSON message, run on the caller's thread.
 @safe final class AppStore: @unchecked Sendable {
     private let app: OpaquePointer
+    /// Raw handle for lilo-core's direct chrome command drain; valid for this `AppStore`'s lifetime.
+    var rawHandle: OpaquePointer { unsafe app }
+    /// Monotonic counter bumped on every space mutation in `app`.
+    var spacesVersion: UInt64 { unsafe lilo_app_spaces_version(app) }
 
     init(directory: URL) throws {
         var code: Int32 = 0

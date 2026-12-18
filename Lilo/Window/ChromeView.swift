@@ -19,6 +19,12 @@ final class ChromeView: NSView {
     var coreProvider: (() -> LiloCore?)?
     /// App's `SettingsStore` for direct V8 <-> Rust chrome command routing.
     var settingsProvider: (() -> SettingsStore?)?
+    /// App's `AppStore` for direct V8 <-> Rust `SpacesPlugin` routing.
+    var appProvider: (() -> AppStore?)?
+    /// Notified when a direct Rust `SpacesPlugin` command mutated spaces so Swift's `SpaceManager` stays in sync.
+    var onSpacesChanged: (() -> Void)?
+    /// Notified when a direct Rust `BookmarksPlugin` command reordered tabs (for extension `tabs.onMoved`).
+    var onTabsReordered: (() -> Void)?
     /// Buffers pure-data commands posted during early boot until `flushPendingCoreCommands()` runs.
     var deferUnreadyCoreCommands = false
     /// Called once after a Stitch call failed, a panic included, and the page stopped: the window loads a new one.
@@ -211,14 +217,19 @@ final class ChromeView: NSView {
         var messages: [(channel: Int, json: Data)] = []
     }
 
-    /// Replays pure-data chrome commands buffered during early boot once `core` and/or `settings` are open.
+    /// Replays pure-data chrome commands buffered during early boot once `core`, `settings` or `app` are open.
     func flushPendingCoreCommands() {
         guard let pageHandle = page?.handle else { return }
         let core = coreProvider?()
         let settings = settingsProvider?()
-        withExtendedLifetime((core, settings)) {
-            unsafe lilo_chrome_flush(pageHandle, UInt64(coreWindow), core?.rawHandle, settings?.rawHandle)
+        let app = appProvider?()
+        let spacesBefore = app?.spacesVersion
+        let reorderBefore = core?.tabsReorderVersion
+        withExtendedLifetime((core, settings, app)) {
+            unsafe lilo_chrome_flush(pageHandle, UInt64(coreWindow), core?.rawHandle, settings?.rawHandle, app?.rawHandle)
         }
+        if let spacesBefore, let app, app.spacesVersion != spacesBefore { onSpacesChanged?() }
+        if let reorderBefore, let core, core.tabsReorderVersion != reorderBefore { onTabsReordered?() }
         schedule()
     }
 
@@ -230,16 +241,20 @@ final class ChromeView: NSView {
         var requests: [(id: UInt64, url: String)] = []
         let core = coreProvider?()
         let settings = settingsProvider?()
+        let app = appProvider?()
+        let spacesBefore = app?.spacesVersion
+        let reorderBefore = core?.tabsReorderVersion
         run {
-            if let pageHandle = page?.handle, coreProvider != nil || settingsProvider != nil {
+            if let pageHandle = page?.handle, coreProvider != nil || settingsProvider != nil || appProvider != nil {
                 var sink = FallbackSink()
-                let status: Int32 = withExtendedLifetime((core, settings)) {
+                let status: Int32 = withExtendedLifetime((core, settings, app)) {
                     unsafe withUnsafeMutablePointer(to: &sink) { ptr in
                         unsafe lilo_chrome_drain(
                             pageHandle,
                             UInt64(coreWindow),
                             core?.rawHandle,
                             settings?.rawHandle,
+                            app?.rawHandle,
                             deferUnreadyCoreCommands,
                             { ctx, channel, json, length in
                                 guard let ctx = unsafe ctx, let json = unsafe json else { return }
@@ -262,6 +277,8 @@ final class ChromeView: NSView {
             errors = try page?.takeErrors() ?? []
             requests = try page?.takeRequests() ?? []
         }
+        if let spacesBefore, let app, app.spacesVersion != spacesBefore { onSpacesChanged?() }
+        if let reorderBefore, let core, core.tabsReorderVersion != reorderBefore { onTabsReordered?() }
         for request in requests { answer(request) }
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }
         for navigation in navigations { follow(navigation) }

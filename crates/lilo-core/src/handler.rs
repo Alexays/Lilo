@@ -19,6 +19,7 @@ pub mod zoom;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -63,6 +64,8 @@ pub struct Core {
     downloads: Mutex<downloads::Lists>,
     /// Each window's History page: what it shows, and the number of the last message it was sent.
     history_readers: Mutex<HashMap<u64, (u64, Option<Shown>)>>,
+    /// Bumped when direct Rust chrome plugins reorder tabs (e.g. `bookmarkTab` / `unbookmarkTab`).
+    tabs_reorder_version: AtomicU64,
     changed: Arc<Changed>,
     _saved: Listening,
 }
@@ -323,6 +326,7 @@ impl Core {
                 private: HashMap::new(),
             }),
             history_readers: Mutex::default(),
+            tabs_reorder_version: AtomicU64::new(0),
             changed,
             _saved: saved,
         })
@@ -355,6 +359,77 @@ impl Core {
             .shown()
             .filter_map(|(w, s)| (s == space).then_some(w))
             .collect()
+    }
+
+    /// Whether this profile's tab store owns `space`.
+    pub(crate) fn has_space(&self, space: lilo_store::tabs::Id) -> bool {
+        self.tabs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .space(space)
+            .is_some()
+    }
+
+    /// Updates `space`'s metadata props directly in this profile's tab store (zero JSON round-trip).
+    pub(crate) fn put_space_props(
+        &self,
+        space: lilo_store::tabs::Id,
+        props: lilo_store::tabs::SpaceProps,
+    ) {
+        self.tabs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .put_space_props(space, props);
+    }
+
+    /// Monotonic counter bumped when a direct chrome plugin reorders tabs in this profile.
+    pub fn tabs_reorder_version(&self) -> u64 {
+        self.tabs_reorder_version.load(Ordering::Acquire)
+    }
+
+    /// True when `bookmarkTab` / `unbookmarkTab` on `tab_id` in `window` is pure data (open tab in the window's
+    /// shown space, outside any split, agent-owned, or locked folder), requiring no AppKit side effects.
+    pub(crate) fn can_bookmark_directly(&self, window: u64, tab_id: lilo_store::tabs::Id) -> bool {
+        let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((_, space)) = store.shown().find(|&(w, _)| w == window) else {
+            return false;
+        };
+        let Some(node) = store.node(tab_id) else {
+            return false;
+        };
+        if node.space != space || node.tab().is_none_or(lilo_store::tabs::Tab::closed) {
+            return false;
+        }
+        let mut parent = node.parent;
+        while let Some(folder_id) = parent {
+            let Some(folder_node) = store.node(folder_id) else {
+                return false;
+            };
+            if let Some(folder) = folder_node.folder()
+                && (folder.split.is_some()
+                    || folder.agent_owned
+                    || (folder.lock.is_some() && !folder.unlocked))
+            {
+                return false;
+            }
+            parent = folder_node.parent;
+        }
+        drop(store);
+        true
+    }
+
+    /// Applies `tabs.bookmark` directly in `lilo-core` (emitting `browserStatePatch` to every attached window)
+    /// and bumps `tabs_reorder_version`.
+    pub(crate) fn bookmark_tab_directly(&self, tab_id: lilo_store::tabs::Id, bookmarked: bool) {
+        let mut msg = br#"{"action":"tabs.bookmark","payload":{"tab":"#.to_vec();
+        tabs::write_id(&mut msg, tab_id);
+        msg.extend_from_slice(if bookmarked {
+            br#","bookmarked":true}}"#
+        } else {
+            br#","bookmarked":false}}"#
+        });
+        let _ = self.handle(&msg);
+        self.tabs_reorder_version.fetch_add(1, Ordering::Release);
     }
 
     /// Builds `{"event":"archivedTabs",...}` for `window`'s view of `space`.

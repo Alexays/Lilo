@@ -14,7 +14,7 @@ use stitch_sdk::app::{App, AppBuilder, CommandError, Plugin};
 use stitch_sdk::app::{splice_state_seq, wire};
 use stitch_sdk::json::{self, Value};
 
-use crate::{LiloCore, LiloSettings, handler};
+use crate::{LiloApp, LiloCore, LiloSettings, handler};
 
 const RECEIVE: &str = "__liloHost.receive";
 
@@ -75,6 +75,7 @@ struct DispatchCtx {
     window: u64,
     core: *const handler::Core,
     settings: *const LiloSettings,
+    app: *const handler::app::AppCore,
     raw_ptr: *const u8,
     raw_len: usize,
 }
@@ -84,6 +85,7 @@ impl DispatchCtx {
         window: 0,
         core: ptr::null(),
         settings: ptr::null(),
+        app: ptr::null(),
         raw_ptr: ptr::null(),
         raw_len: 0,
     };
@@ -106,6 +108,16 @@ impl DispatchCtx {
         }
         // SAFETY: `lilo_chrome_drain` / `lilo_chrome_flush` borrows `*settings` for the call duration.
         Ok(unsafe { &*self.settings })
+    }
+
+    /// # Safety
+    /// Valid only while `CtxGuard` is alive for the current `dispatch_one` call.
+    unsafe fn app<'a>(self) -> Result<&'a handler::app::AppCore, String> {
+        if self.app.is_null() {
+            return Err(DEFER.to_owned());
+        }
+        // SAFETY: `lilo_chrome_drain` / `lilo_chrome_flush` borrows `*app` for the call duration.
+        Ok(unsafe { &*self.app })
     }
 
     /// # Safety
@@ -174,7 +186,7 @@ impl Plugin for SettingsPlugin {
                 if settings.set_with_defaults(key, value) {
                     let mut event = Vec::with_capacity(256);
                     settings.write_loaded_json(&mut event);
-                    broadcast_settings(&event);
+                    broadcast_full_windows(&event);
                 }
                 Ok(())
             });
@@ -337,6 +349,128 @@ impl Plugin for HistoryPlugin {
     }
 }
 
+struct BookmarksPlugin;
+
+impl Plugin for BookmarksPlugin {
+    fn name(&self) -> &'static str {
+        "lilo-bookmarks"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("lilo");
+        for action in ["bookmarkTab", "unbookmarkTab"] {
+            app.command("lilo", action, |action, msg, _out| {
+                let payload = payload_of(msg);
+                let Some(id) = payload
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(handler::tabs::parse_id)
+                else {
+                    return Ok(());
+                };
+                let ctx = CTX.get();
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { ctx.core() }?;
+                if !core.can_bookmark_directly(ctx.window, id) {
+                    // Closed bookmarks (undo toast), split panes (layout), and agent folders fall back to Swift.
+                    return Err(FALLBACK.to_owned());
+                }
+                core.bookmark_tab_directly(id, action == "bookmarkTab");
+                Ok(())
+            });
+        }
+    }
+}
+
+struct SpacesPlugin;
+
+impl Plugin for SpacesPlugin {
+    fn name(&self) -> &'static str {
+        "lilo-spaces"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("core")
+            .command("core", "moveSpace", |_action, msg, _out| {
+                let payload = payload_of(msg);
+                let Some(id) = payload
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(handler::tabs::parse_id)
+                else {
+                    return Ok(());
+                };
+                #[expect(clippy::cast_possible_truncation, reason = "space indices fit in i64")]
+                let Some(to_index) = payload
+                    .get("toIndex")
+                    .and_then(Value::as_f64)
+                    .filter(|n| n.is_finite())
+                    .map(|n| usize::try_from(n as i64).unwrap_or(0))
+                else {
+                    return Ok(());
+                };
+                let ctx = CTX.get();
+                // SAFETY: called synchronously under `CtxGuard`.
+                let app_core = unsafe { ctx.app() }?;
+                // SAFETY: called synchronously under `CtxGuard`.
+                let agents = unsafe { ctx.settings() }
+                    .map_or_else(|_| Vec::new(), LiloSettings::agents_space_ids);
+                let mut event = Vec::with_capacity(256);
+                if app_core.move_space_direct(id, to_index, &agents, &mut event) {
+                    broadcast_full_windows(&event);
+                }
+                Ok(())
+            })
+            .command("core", "updateSpace", |_action, msg, _out| {
+                let payload = payload_of(msg);
+                if payload
+                    .get("newProfileName")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| !name.trim().is_empty())
+                {
+                    return Err(FALLBACK.to_owned());
+                }
+                let Some(id) = payload
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(handler::tabs::parse_id)
+                else {
+                    return Ok(());
+                };
+                let ctx = CTX.get();
+                // SAFETY: called synchronously under `CtxGuard`.
+                let app_core = unsafe { ctx.app() }?;
+                let Some(current_profile) = app_core.space_profile(id) else {
+                    return Ok(());
+                };
+                // SAFETY: called synchronously under `CtxGuard`.
+                let agents = unsafe { ctx.settings() }
+                    .map_or_else(|_| Vec::new(), LiloSettings::agents_space_ids);
+                if !agents.contains(&id)
+                    && payload
+                        .get("profileId")
+                        .and_then(Value::as_str)
+                        .and_then(handler::tabs::parse_id)
+                        .is_some_and(|target| target != current_profile)
+                {
+                    return Err(FALLBACK.to_owned());
+                }
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { ctx.core() }?;
+                if !core.has_space(id) {
+                    // Cross-profile space edit: Swift loads the target profile's store to sync its space props.
+                    return Err(FALLBACK.to_owned());
+                }
+                let mut event = Vec::with_capacity(256);
+                if let Some(updated) = app_core.update_space_direct(payload, &mut event) {
+                    core.put_space_props(updated.id, updated.props);
+                    broadcast_full_windows(&event);
+                }
+                Ok(())
+            });
+    }
+}
+
 struct TabsPlugin;
 
 impl Plugin for TabsPlugin {
@@ -347,6 +481,16 @@ impl Plugin for TabsPlugin {
     fn setup(&mut self, app: &mut AppBuilder) {
         app.allow_channel("core")
             .command("core", "renameTab", |_action, _msg, _out| {
+                forward_core_with_window(None)
+            })
+            .command("core", "updateTabFolder", |_action, _msg, _out| {
+                forward_core_with_window(None)
+            })
+            .command("core", "setTabFolderCollapsed", |_action, msg, _out| {
+                if payload_of(msg).get("collapsed").is_some_and(Value::truthy) {
+                    // Collapsing a folder discards its WebKit/Stitch engines in Swift.
+                    return Err(FALLBACK.to_owned());
+                }
                 forward_core_with_window(None)
             });
     }
@@ -360,6 +504,8 @@ fn build_app() -> App {
         .plugin(ZoomPlugin)
         .plugin(ArchivePlugin)
         .plugin(HistoryPlugin)
+        .plugin(BookmarksPlugin)
+        .plugin(SpacesPlugin)
         .plugin(TabsPlugin);
     builder.build()
 }
@@ -418,6 +564,7 @@ pub unsafe extern "C" fn lilo_chrome_drain(
     window: u64,
     core: *const LiloCore,
     settings: *const LiloSettings,
+    app: *const LiloApp,
     defer_unready: bool,
     fallback: Option<Fallback>,
     context: *mut c_void,
@@ -455,11 +602,18 @@ pub unsafe extern "C" fn lilo_chrome_drain(
         // SAFETY: `core` is non-null and points to an open `LiloCore` for the call duration.
         unsafe { &raw const (*core).0 }
     };
+    let app_ptr = if app.is_null() {
+        ptr::null()
+    } else {
+        // SAFETY: `app` is non-null and points to an open `LiloApp` for the call duration.
+        unsafe { &raw const (*app).0 }
+    };
     dispatch_batch(
         window,
         page,
         core_ptr,
         settings,
+        app_ptr,
         defer_unready,
         &drained,
         |ch, bytes| {
@@ -471,16 +625,17 @@ pub unsafe extern "C" fn lilo_chrome_drain(
     0
 }
 
-/// Replays pure-data chrome commands buffered for `page` during early boot once `core` and/or `settings` are ready.
+/// Replays pure-data chrome commands buffered for `page` during early boot once `core`, `settings` or `app` are ready.
 ///
 /// # Safety
-/// Non-null `core` / `settings` must be open for the duration of the call.
+/// Non-null `core` / `settings` / `app` must be open for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_chrome_flush(
     page: u64,
     window: u64,
     core: *const LiloCore,
     settings: *const LiloSettings,
+    app: *const LiloApp,
 ) {
     if page == 0 {
         return;
@@ -502,14 +657,34 @@ pub unsafe extern "C" fn lilo_chrome_flush(
         // SAFETY: `core` is non-null and points to an open `LiloCore` for the call duration.
         unsafe { &raw const (*core).0 }
     };
-    dispatch_batch(window, page, core_ptr, settings, true, &pending, |_, _| {});
+    let app_ptr = if app.is_null() {
+        ptr::null()
+    } else {
+        // SAFETY: `app` is non-null and points to an open `LiloApp` for the call duration.
+        unsafe { &raw const (*app).0 }
+    };
+    dispatch_batch(
+        window,
+        page,
+        core_ptr,
+        settings,
+        app_ptr,
+        true,
+        &pending,
+        |_, _| {},
+    );
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal dispatch helper mirrors lilo_chrome_drain inputs"
+)]
 fn dispatch_batch(
     window: u64,
     page: u64,
     core: *const handler::Core,
     settings: *const LiloSettings,
+    app: *const handler::app::AppCore,
     defer_unready: bool,
     messages: &[(String, String)],
     mut on_fallback: impl FnMut(u32, &[u8]),
@@ -521,6 +696,7 @@ fn dispatch_batch(
                 window,
                 core,
                 settings,
+                app,
                 raw_ptr: json.as_ptr(),
                 raw_len: json.len(),
             });
@@ -591,8 +767,9 @@ pub fn send(window: u64, event: &[u8]) {
     });
 }
 
-/// Broadcasts `settingsLoaded` to every attached full browser window (never Little windows).
-fn broadcast_settings(event: &[u8]) {
+/// Broadcasts an app-wide event (`settingsLoaded`, `spaceUpdated`, `spacesReordered`) to every attached full
+/// browser window (never Little windows).
+fn broadcast_full_windows(event: &[u8]) {
     let Ok(json) = std::str::from_utf8(event) else {
         return;
     };
@@ -779,6 +956,7 @@ mod tests {
             101,
             &raw const core,
             &raw const settings,
+            ptr::null(),
             true,
             &messages,
             |ch, bytes| {
@@ -870,17 +1048,35 @@ mod tests {
 
         // Little window (`defer_unready = false`, null stores): falls back to Swift immediately.
         let mut little_fallbacks = Vec::new();
-        dispatch_batch(10, 201, ptr::null(), ptr::null(), false, &boot, |_, b| {
-            little_fallbacks.push(String::from_utf8_lossy(b).into_owned());
-        });
+        dispatch_batch(
+            10,
+            201,
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            false,
+            &boot,
+            |_, b| {
+                little_fallbacks.push(String::from_utf8_lossy(b).into_owned());
+            },
+        );
         assert_eq!(little_fallbacks.len(), 2);
         assert!(take_posted().is_empty());
 
         // Main window (`defer_unready = true`, null stores): buffered, not dropped or fell back.
         let mut main_fallbacks = Vec::new();
-        dispatch_batch(10, 201, ptr::null(), ptr::null(), true, &boot, |_, b| {
-            main_fallbacks.push(String::from_utf8_lossy(b).into_owned());
-        });
+        dispatch_batch(
+            10,
+            201,
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            true,
+            &boot,
+            |_, b| {
+                main_fallbacks.push(String::from_utf8_lossy(b).into_owned());
+            },
+        );
         assert!(main_fallbacks.is_empty());
         assert!(take_posted().is_empty());
 
@@ -891,6 +1087,7 @@ mod tests {
             201,
             &raw const core,
             &raw const settings,
+            ptr::null(),
             true,
             &pending,
             |_, _| {},
@@ -954,6 +1151,7 @@ mod tests {
             15,
             301,
             &raw const core,
+            ptr::null(),
             ptr::null(),
             false,
             &batch,
@@ -1027,6 +1225,7 @@ mod tests {
             301,
             &raw const core,
             ptr::null(),
+            ptr::null(),
             false,
             &mutations,
             |ch, b| {
@@ -1059,6 +1258,7 @@ mod tests {
             301,
             &raw const core,
             ptr::null(),
+            ptr::null(),
             false,
             &delete_entry,
             |ch, b| {
@@ -1076,6 +1276,248 @@ mod tests {
         );
 
         lilo_chrome_attach(15, 0);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn bookmarks_folders_and_spaces_plugins_route_pure_data_directly_and_fallback_appkit_cases() {
+        let dir = temp_dir("bookmarks-spaces");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let app_core = handler::app::AppCore::open(&dir).unwrap();
+        let (store, _) = Settings::open(&dir, "settings").unwrap();
+        let profile_a = "00000000-0000-0000-0000-0000000000A1";
+        let profile_b = "00000000-0000-0000-0000-0000000000B2";
+        let space_a = "11111111-1111-1111-1111-1111111111A1";
+        let space_b = "11111111-1111-1111-1111-1111111111B2";
+        let space_agents = "11111111-1111-1111-1111-1111111111C3";
+        let space_other_profile = "11111111-1111-1111-1111-1111111111D4";
+        let tab_open = "22222222-2222-2222-2222-222222222201";
+        let tab_closed_bm = "22222222-2222-2222-2222-222222222202";
+        let folder_id = "33333333-3333-3333-3333-333333333301";
+        store.set("agentsSpaceId", Some(space_agents));
+        let settings = LiloSettings {
+            store,
+            defaults: Mutex::default(),
+        };
+
+        // Create 4 spaces in AppCore; only profile_a's spaces live in `core`.
+        for (id, profile, name) in [
+            (space_a, profile_a, "Alpha"),
+            (space_b, profile_a, "Beta"),
+            (space_agents, profile_a, "Agents"),
+            (space_other_profile, profile_b, "OtherProfile"),
+        ] {
+            app_core.handle(
+                format!(
+                    r#"{{"action":"createSpace","id":"{id}","profileId":"{profile}","payload":{{"name":"{name}"}}}}"#
+                )
+                .as_bytes(),
+            );
+        }
+        call(&core, "spaces.put", &format!(r#"{{"id":"{space_a}"}}"#));
+        call(&core, "spaces.put", &format!(r#"{{"id":"{space_b}"}}"#));
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{space_agents}"}}"#),
+        );
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":21,"space":"{space_a}"}}"#),
+        );
+        call(
+            &core,
+            "tabs.create",
+            &format!(
+                r#"{{"space":"{space_a}","tab":{{"id":"{tab_open}","url":"https://open.example/","title":"Open"}}}}"#
+            ),
+        );
+        call(
+            &core,
+            "tabs.create",
+            &format!(
+                r#"{{"space":"{space_a}","tab":{{"id":"{tab_closed_bm}","url":"https://bm.example/","title":"BM","isBookmarked":true,"isClosed":true}}}}"#
+            ),
+        );
+        call(
+            &core,
+            "folders.create",
+            &format!(
+                r##"{{"space":"{space_a}","section":"unpinned","folder":{{"id":"{folder_id}","name":"Old","color":"#5865f2","isCollapsed":true}}}}"##
+            ),
+        );
+
+        // Attach window 21 (full), window 22 (second full), window 23 (Little window).
+        lilo_chrome_attach(21, 501);
+        lilo_chrome_attach(22, 502);
+        lilo_chrome_attach(23, 503);
+        WINDOWS.with_borrow_mut(|w| {
+            w.get_mut(&21).unwrap().receives_settings = true;
+            w.get_mut(&22).unwrap().receives_settings = true;
+        });
+        let _ = take_posted();
+
+        let spaces_v0 = app_core.spaces_version();
+        let reorder_v0 = core.tabs_reorder_version();
+
+        let batch = vec![
+            // Direct bookmark & unbookmark on open tab.
+            (
+                "lilo".into(),
+                format!(r#"{{"action":"bookmarkTab","payload":{{"id":"{tab_open}"}}}}"#),
+            ),
+            (
+                "lilo".into(),
+                format!(r#"{{"action":"unbookmarkTab","payload":{{"id":"{tab_open}"}}}}"#),
+            ),
+            // Unbookmarking a closed bookmark must fall back to Swift (undo toast / recently closed).
+            (
+                "lilo".into(),
+                format!(r#"{{"action":"unbookmarkTab","payload":{{"id":"{tab_closed_bm}"}}}}"#),
+            ),
+            // Pure-data folder rename & expand run directly; collapse falls back to Swift.
+            (
+                "core".into(),
+                format!(
+                    r##"{{"action":"updateTabFolder","payload":{{"id":"{folder_id}","name":"Renamed","color":"#112233"}}}}"##
+                ),
+            ),
+            (
+                "core".into(),
+                format!(
+                    r#"{{"action":"setTabFolderCollapsed","payload":{{"id":"{folder_id}","collapsed":false}}}}"#
+                ),
+            ),
+            (
+                "core".into(),
+                format!(
+                    r#"{{"action":"setTabFolderCollapsed","payload":{{"id":"{folder_id}","collapsed":true}}}}"#
+                ),
+            ),
+            // Pure-data updateSpace in current profile runs directly & broadcasts to full windows only.
+            (
+                "core".into(),
+                format!(
+                    r#"{{"action":"updateSpace","payload":{{"id":"{space_a}","name":"Work","archiveAfterHours":48}}}}"#
+                ),
+            ),
+            // updateSpace with newProfileName, profile switch, or cross-profile space falls back to Swift.
+            (
+                "core".into(),
+                format!(
+                    r#"{{"action":"updateSpace","payload":{{"id":"{space_a}","newProfileName":"NewProf"}}}}"#
+                ),
+            ),
+            (
+                "core".into(),
+                format!(
+                    r#"{{"action":"updateSpace","payload":{{"id":"{space_a}","profileId":"{profile_b}"}}}}"#
+                ),
+            ),
+            (
+                "core".into(),
+                format!(
+                    r#"{{"action":"updateSpace","payload":{{"id":"{space_other_profile}","name":"Cross"}}}}"#
+                ),
+            ),
+            // moveSpace reorders directly and keeps Agents space after user spaces.
+            (
+                "core".into(),
+                format!(r#"{{"action":"moveSpace","payload":{{"id":"{space_b}","toIndex":0}}}}"#),
+            ),
+            // Trying to move Agents space to index 0 snaps it back behind user spaces (no-op if unchanged).
+            (
+                "core".into(),
+                format!(
+                    r#"{{"action":"moveSpace","payload":{{"id":"{space_agents}","toIndex":0}}}}"#
+                ),
+            ),
+        ];
+
+        let mut fallbacks = Vec::new();
+        dispatch_batch(
+            21,
+            501,
+            &raw const core,
+            &raw const settings,
+            &raw const app_core,
+            true,
+            &batch,
+            |ch, b| {
+                fallbacks.push((ch, String::from_utf8_lossy(b).into_owned()));
+            },
+        );
+
+        assert!(app_core.spaces_version() > spaces_v0);
+        assert_eq!(core.tabs_reorder_version(), reorder_v0 + 2);
+
+        let posted = take_posted();
+        // Little window (page 503) must never receive spaceUpdated or spacesReordered broadcasts.
+        assert!(
+            posted.iter().all(|(page, _)| *page != 503),
+            "unexpected broadcast to Little window: {posted:?}"
+        );
+        // Both full windows (501 and 502) received spaceUpdated and spacesReordered.
+        let updated_pages: Vec<u64> = posted
+            .iter()
+            .filter(|(_, j)| {
+                j.contains(r#""event":"spaceUpdated""#) && j.contains(r#""name":"Work""#)
+            })
+            .map(|(p, _)| *p)
+            .collect();
+        assert_eq!(updated_pages.len(), 2, "spaceUpdated: {posted:?}");
+        assert!(updated_pages.contains(&501) && updated_pages.contains(&502));
+
+        let reordered_events: Vec<&String> = posted
+            .iter()
+            .filter(|(_, j)| j.contains(r#""event":"spacesReordered""#))
+            .map(|(_, j)| j)
+            .collect();
+        assert_eq!(reordered_events.len(), 2, "spacesReordered: {posted:?}");
+        // Verify Beta moved before Alpha and Agents stayed after all user spaces.
+        let reordered = json::parse(reordered_events[0]).unwrap();
+        let ids: Vec<&str> = reordered
+            .get("spaces")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(|s| s.get("id").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            ids,
+            vec![space_b, space_a, space_other_profile, space_agents],
+            "spaces order: {ids:?}"
+        );
+
+        // Verify folder update & expand patches landed on page 501.
+        assert!(
+            posted
+                .iter()
+                .any(|(p, j)| *p == 501 && j.contains(r#""name":"Renamed""#)),
+            "missing folder rename patch: {posted:?}"
+        );
+        assert!(
+            posted
+                .iter()
+                .any(|(p, j)| *p == 501 && j.contains(r#""isCollapsed":false"#)),
+            "missing folder expand patch: {posted:?}"
+        );
+
+        // Verify exact 5 AppKit fallbacks: closed unbookmark, folder collapse, newProfileName, profile switch, cross-profile.
+        assert_eq!(fallbacks.len(), 5, "fallbacks: {fallbacks:?}");
+        assert!(fallbacks[0].1.contains(tab_closed_bm));
+        assert!(fallbacks[1].1.contains(r#""collapsed":true"#));
+        assert!(fallbacks[2].1.contains("NewProf"));
+        assert!(fallbacks[3].1.contains(profile_b));
+        assert!(fallbacks[4].1.contains(space_other_profile));
+
+        lilo_chrome_attach(21, 0);
+        lilo_chrome_attach(22, 0);
+        lilo_chrome_attach(23, 0);
+        drop(settings);
+        drop(app_core);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

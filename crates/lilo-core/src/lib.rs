@@ -53,6 +53,15 @@ impl LiloSettings {
         out.extend_from_slice(b"}}");
     }
 
+    /// Returns the Agents space UUIDs stored under `agentsSpaceId` (comma-separated).
+    pub(crate) fn agents_space_ids(&self) -> Vec<lilo_store::tabs::Id> {
+        self.store.get("agentsSpaceId", |stored| {
+            stored.map_or_else(Vec::new, |raw| {
+                raw.split(',').filter_map(handler::tabs::parse_id).collect()
+            })
+        })
+    }
+
     /// Updates `key` to `value` respecting registered defaults; returns true when the effective value changed.
     pub(crate) fn set_with_defaults(&self, key: &str, value: &str) -> bool {
         let default = self
@@ -508,6 +517,16 @@ pub unsafe extern "C" fn lilo_tab_page_changed(
     );
 }
 
+/// Monotonic counter bumped when a direct Rust chrome plugin reorders tabs in `core`.
+///
+/// # Safety
+/// `core` comes from lilo_core_open and is not closed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_core_tabs_reorder_version(core: *const LiloCore) -> u64 {
+    // SAFETY: the caller's contract.
+    unsafe { &(*core).0 }.tabs_reorder_version()
+}
+
 /// The user's decision on the permission type `kind` for `origin`, both UTF-8, from memory: 1 allowed, 0 denied, -1
 /// undecided.
 ///
@@ -719,6 +738,16 @@ pub unsafe extern "C" fn lilo_app_handle(
             length: out.len(),
         });
     }
+}
+
+/// Monotonic counter bumped on every space mutation in `app`.
+///
+/// # Safety
+/// `app` comes from lilo_app_open and is not closed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_app_spaces_version(app: *const LiloApp) -> u64 {
+    // SAFETY: the caller's contract.
+    unsafe { &(*app).0 }.spaces_version()
 }
 
 /// Runs a reader of another browser's files, `{"action","payload"}` (see `lilo_store::import`), and sets `*reply` as

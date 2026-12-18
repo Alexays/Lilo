@@ -4,6 +4,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use lilo_store::app::{App, IndexedSpace, Move, Window};
@@ -24,6 +25,8 @@ pub struct AppCore {
     app: Mutex<App>,
     pub(super) state: Settings,
     pub(super) dir: PathBuf,
+    /// Monotonic counter bumped on every space mutation so Swift's `SpaceManager` can refresh in O(1) check.
+    spaces_version: AtomicU64,
 }
 
 fn error(message: &str) -> io::Error {
@@ -38,10 +41,10 @@ fn required(value: &Value<'_>, key: &str) -> io::Result<Id> {
     id_of(value, key).ok_or_else(|| error(&format!("missing {key}")))
 }
 
-/// A space as the chrome and the app read it, times in ms.
-fn row(out: &mut Vec<u8>, space: &IndexedSpace) {
+/// Writes the 10 bridge fields of `space` (matching `Space.bridgeData`) without outer braces.
+fn write_bridge_space_fields(out: &mut Vec<u8>, space: &IndexedSpace) {
     let props = &space.props;
-    out.extend_from_slice(b"{\"id\":");
+    out.extend_from_slice(b"\"id\":");
     write_id(out, space.id);
     out.extend_from_slice(b",\"profileId\":");
     write_id(out, space.profile);
@@ -65,6 +68,54 @@ fn row(out: &mut Vec<u8>, space: &IndexedSpace) {
     for (key, value) in [
         ("sortOrder", props.sort_order),
         ("archiveAfterHours", props.archive_after_hours),
+    ] {
+        out.push(b',');
+        json::string(out, key);
+        out.push(b':');
+        time(out, value);
+    }
+}
+
+/// Applies metadata fields from an `updateSpace` payload onto the stored space, returning the updated copy.
+fn apply_space_update(
+    app: &mut App,
+    payload: &Value<'_>,
+    now: i64,
+) -> io::Result<Option<IndexedSpace>> {
+    let id = required(payload, "id")?;
+    let Some(mut space) = app.space(id).cloned() else {
+        return Ok(None);
+    };
+    let props = &mut space.props;
+    for (key, slot) in [
+        ("name", &mut props.name),
+        ("icon", &mut props.icon),
+        ("color", &mut props.color),
+    ] {
+        if let Some(value) = text(payload, key) {
+            *slot = value.into();
+        }
+    }
+    if let Some(hours) = number(payload.get("archiveAfterHours")) {
+        props.archive_after_hours = hours;
+    }
+    if let Some(mode) = one_of(payload, "colorMode", &COLOR_MODES) {
+        props.color_mode = mode;
+    }
+    if let Some(material) = one_of(payload, "material", &MATERIALS) {
+        props.material = material;
+    }
+    props.modified_at = now;
+    app.put_space(space);
+    Ok(app.space(id).cloned())
+}
+
+/// A space as the chrome and the app read it, times in ms.
+fn row(out: &mut Vec<u8>, space: &IndexedSpace) {
+    let props = &space.props;
+    out.push(b'{');
+    write_bridge_space_fields(out, space);
+    for (key, value) in [
         ("createdAt", props.created_at),
         ("modifiedAt", props.modified_at),
     ] {
@@ -151,7 +202,91 @@ impl AppCore {
             app: Mutex::new(App::open(dir)?),
             state: Settings::open(dir, "state")?.0,
             dir: dir.to_owned(),
+            spaces_version: AtomicU64::new(0),
         })
+    }
+
+    /// Monotonic version bumped on every space mutation.
+    pub fn spaces_version(&self) -> u64 {
+        self.spaces_version.load(Ordering::Acquire)
+    }
+
+    /// Returns the profile owning `id`, if the space exists.
+    pub(crate) fn space_profile(&self, id: Id) -> Option<Id> {
+        self.app
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .space(id)
+            .map(|s| s.profile)
+    }
+
+    /// Reorders `id` to `to_index`, keeping Agents spaces after user spaces; writes `{"event":"spacesReordered",...}`
+    /// into `event_out` and bumps `spaces_version` when the order actually changed.
+    pub(crate) fn move_space_direct(
+        &self,
+        id: Id,
+        to_index: usize,
+        agents_space_ids: &[Id],
+        event_out: &mut Vec<u8>,
+    ) -> bool {
+        let mut app = self.app.lock().unwrap_or_else(PoisonError::into_inner);
+        let before: Vec<Id> = app.spaces().iter().map(|s| s.id).collect();
+        app.move_space(id, to_index);
+        if !agents_space_ids.is_empty() {
+            loop {
+                let spaces = app.spaces();
+                let Some(last_user) = spaces
+                    .iter()
+                    .rposition(|s| !s.props.private && !agents_space_ids.contains(&s.id))
+                else {
+                    break;
+                };
+                let Some(misplaced) = spaces[..last_user]
+                    .iter()
+                    .find(|s| agents_space_ids.contains(&s.id))
+                    .map(|s| s.id)
+                else {
+                    break;
+                };
+                app.move_space(misplaced, usize::MAX);
+            }
+        }
+        let changed = app.spaces().iter().map(|s| s.id).ne(before.iter().copied());
+        if !changed {
+            return false;
+        }
+        self.spaces_version.fetch_add(1, Ordering::Release);
+        event_out.extend_from_slice(br#"{"event":"spacesReordered","spaces":["#);
+        for (at, space) in app.spaces().iter().enumerate() {
+            if at > 0 {
+                event_out.push(b',');
+            }
+            event_out.push(b'{');
+            write_bridge_space_fields(event_out, space);
+            event_out.push(b'}');
+        }
+        event_out.extend_from_slice(b"]}");
+        drop(app);
+        true
+    }
+
+    /// Applies pure-metadata fields from `updateSpace` payload, writing `{"event":"spaceUpdated",...}` into `event_out`
+    /// and bumping `spaces_version`. Returns the updated `IndexedSpace` when the space exists.
+    pub(crate) fn update_space_direct(
+        &self,
+        payload: &Value<'_>,
+        event_out: &mut Vec<u8>,
+    ) -> Option<IndexedSpace> {
+        let mut app = self.app.lock().unwrap_or_else(PoisonError::into_inner);
+        let updated = apply_space_update(&mut app, payload, now_ms())
+            .ok()
+            .flatten()?;
+        drop(app);
+        self.spaces_version.fetch_add(1, Ordering::Release);
+        event_out.extend_from_slice(br#"{"event":"spaceUpdated","#);
+        write_bridge_space_fields(event_out, &updated);
+        event_out.push(b'}');
+        Some(updated)
     }
 
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed.
@@ -171,6 +306,19 @@ impl AppCore {
                 let mut app = self.app.lock().unwrap_or_else(PoisonError::into_inner);
                 let result = run(&mut app, &message, &mut out);
                 drop(app);
+                if result.is_ok()
+                    && matches!(
+                        action,
+                        "createSpace"
+                            | "updateSpace"
+                            | "spaces.setProfile"
+                            | "moveSpace"
+                            | "deleteSpace"
+                            | "import"
+                    )
+                {
+                    self.spaces_version.fetch_add(1, Ordering::Release);
+                }
                 result
             });
         if let Err(error) = result {
@@ -218,33 +366,8 @@ fn run(app: &mut App, message: &Value<'_>, out: &mut Vec<u8>) -> io::Result<()> 
         }
         // `{id, name?, icon?, color?, archiveAfterHours?, colorMode?, material?}`: a value out of range is ignored.
         "updateSpace" => {
-            let id = required(payload, "id")?;
-            let Some(mut space) = app.space(id).cloned() else {
-                out.extend_from_slice(b"null");
-                return Ok(());
-            };
-            let props = &mut space.props;
-            for (key, slot) in [
-                ("name", &mut props.name),
-                ("icon", &mut props.icon),
-                ("color", &mut props.color),
-            ] {
-                if let Some(value) = text(payload, key) {
-                    *slot = value.into();
-                }
-            }
-            if let Some(hours) = number(payload.get("archiveAfterHours")) {
-                props.archive_after_hours = hours;
-            }
-            if let Some(mode) = one_of(payload, "colorMode", &COLOR_MODES) {
-                props.color_mode = mode;
-            }
-            if let Some(material) = one_of(payload, "material", &MATERIALS) {
-                props.material = material;
-            }
-            props.modified_at = now;
-            app.put_space(space);
-            reply_space(out, app.space(id));
+            let updated = apply_space_update(app, payload, now)?;
+            reply_space(out, updated.as_ref());
         }
         // Its sidebar went to the profile's stores first.
         "spaces.setProfile" => {

@@ -7,8 +7,8 @@ import WebKit
 // MARK: - Spaces
 
 extension MainWindowController {
-    /// The chrome's space actions, which the app store runs as posted.
-    static let spaceActions: Set<String> = ["createSpace", "updateSpace", "moveSpace", "deleteSpace"]
+    /// The chrome's space actions that require Swift/AppKit handling (`moveSpace` and pure-data `updateSpace` run directly in Rust).
+    static let spaceActions: Set<String> = ["createSpace", "updateSpace", "deleteSpace"]
 
     /// Hands a space action to the app store as the chrome posted it; what needs a profile or a window runs here. A new
     /// profile the editor asks for is created with the space that uses it.
@@ -26,9 +26,6 @@ extension MainWindowController {
                 switchToSpace(try spaceManager.createSpace(json, profileId: profileId).id)
             case "deleteSpace":
                 if let id { try deleteSpace(id: id, message: json) }
-            case "moveSpace":
-                StartupMetrics.trace("space-dnd", "stage=bridgeMoveSpaceReceived order=\(StartupMetrics.spaceOrderDescription(spaceManager.spaces))")
-                try spaceManager.moveSpace(json)
             case "updateSpace":
                 // An Agents space keeps its profile: each agent switches its own, moving every agent's tabs would switch them all.
                 guard let id, let space = spaceManager.space(with: id) else { return }

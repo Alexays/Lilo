@@ -138,6 +138,11 @@ final class SpaceManager {
         delegate?.spaceManager(self, didReorderSpaces: spaces)
     }
 
+    /// Refreshes Swift's cached `[Space]` after a direct Rust `SpacesPlugin` mutation (no chrome re-broadcast).
+    func reloadFromStore() throws {
+        try reload()
+    }
+
     private func reload() throws {
         spaces = try store.spaces()
     }

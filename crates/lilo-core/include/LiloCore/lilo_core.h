@@ -59,6 +59,8 @@ void lilo_core_close(LiloCore *core);
 /* Runs the {"action","payload"} JSON message, from any thread, and sets *reply: empty when there is none, {"error"}
  * when it failed. A History page's reply carries, after a NUL, a "site\turl\n" line per row for its favicons. */
 void lilo_core_handle(const LiloCore *core, const uint8_t *message, size_t length, LiloBytes *reply);
+/* Monotonic counter bumped when a direct Rust chrome plugin reorders tabs in `core`. */
+uint64_t lilo_core_tabs_reorder_version(const LiloCore *core);
 /* The user's decision on the permission type `kind` for `origin`, from memory: 1 allowed, 0 denied, -1 undecided. */
 int lilo_core_permission(const LiloCore *core, const uint8_t *origin, size_t origin_len, const uint8_t *kind,
                          size_t kind_len);
@@ -86,6 +88,8 @@ LiloApp *lilo_app_open(const uint8_t *dir, size_t dir_len, int *error);
 void lilo_app_close(LiloApp *app);
 /* Runs the {"action","payload"} JSON message, from any thread, and sets *reply as lilo_core_handle does. */
 void lilo_app_handle(const LiloApp *app, const uint8_t *message, size_t length, LiloBytes *reply);
+/* Monotonic counter bumped on every space mutation in `app`. */
+uint64_t lilo_app_spaces_version(const LiloApp *app);
 
 /* Runs a reader of another browser's files, or copies another Lilo's folder in (lilo.copyIn), the {"action","payload"}
  * JSON message, from any thread, and sets *reply as lilo_core_handle does. Needs no open store. */
@@ -117,8 +121,9 @@ typedef void (*LiloChromeFallback)(void *context, uint32_t channel, const uint8_
 /* Drains messages from Stitch `page` (attached to `window`, which may be 0 at boot) through lilo-core's stitch-sdk
  * command router (V8 <-> Rust in 2 hops), forwarding AppKit-only actions to `fallback`. Returns 0 on success. */
 int lilo_chrome_drain(uint64_t page, uint64_t window, const LiloCore *core, const LiloSettings *settings,
-                      bool defer_unready, LiloChromeFallback fallback, void *context);
-/* Replays pure-data chrome commands buffered for `page` during early boot once `core` and/or `settings` are ready. */
-void lilo_chrome_flush(uint64_t page, uint64_t window, const LiloCore *core, const LiloSettings *settings);
+                      const LiloApp *app, bool defer_unready, LiloChromeFallback fallback, void *context);
+/* Replays pure-data chrome commands buffered for `page` during early boot once `core`, `settings` or `app` are ready. */
+void lilo_chrome_flush(uint64_t page, uint64_t window, const LiloCore *core, const LiloSettings *settings,
+                       const LiloApp *app);
 
 #endif

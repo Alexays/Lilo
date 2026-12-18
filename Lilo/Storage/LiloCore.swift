@@ -103,6 +103,8 @@ struct ClosedEntry {
     private let core: OpaquePointer
     /// Raw handle for lilo-core's direct chrome command drain; valid for this `LiloCore`'s lifetime.
     var rawHandle: OpaquePointer { unsafe core }
+    /// Monotonic counter bumped when a direct Rust chrome plugin reorders tabs in this profile.
+    var tabsReorderVersion: UInt64 { unsafe lilo_core_tabs_reorder_version(core) }
     /// The profile's directory, which lilo-core keeps its stores in.
     let directory: URL
     private let changes = Changes()
