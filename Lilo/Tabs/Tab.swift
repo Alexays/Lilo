@@ -422,9 +422,6 @@ final class RuntimeOverlayStore {
         states[tab.id]?.applied(to: tab) ?? tab
     }
 
-    /// The tabs that hold runtime state.
-    var tabIds: some Collection<UUID> { states.keys }
-
     /// Read per tab at the rate extensions query.
     func isMuted(_ id: UUID) -> Bool {
         states[id]?.isMuted ?? false

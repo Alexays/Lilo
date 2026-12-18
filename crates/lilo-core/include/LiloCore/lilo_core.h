@@ -112,8 +112,6 @@ void lilo_tab_page_changed(const LiloCore *core, const uint8_t *tab, const uint8
 void lilo_chrome_attach(uint64_t window, uint64_t page);
 /* Hides or shows `window`'s chrome; true when shown again after skipping an event: the host sends the whole state. */
 bool lilo_chrome_hide(uint64_t window, bool hidden);
-/* Posts a sidebar event, a JSON object, to `window`'s chrome, numbered after lilo-core's own. */
-void lilo_chrome_post(uint64_t window, const uint8_t *json, size_t length);
 /* Fallback invoked by lilo_chrome_drain for messages that require the Swift/AppKit host (`channel`: 0 = lilo, 1 = core). */
 typedef void (*LiloChromeFallback)(void *context, uint32_t channel, const uint8_t *json, size_t length);
 /* Drains messages from Stitch `page` (attached to `window`, which may be 0 at boot) through lilo-core's stitch-sdk

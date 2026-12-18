@@ -98,7 +98,7 @@ fn every_setting_comes_back_as_one_escaped_json_object_after_a_reopen() {
     // SAFETY: as above.
     let written = unsafe { lilo_settings_all(settings, json.as_mut_ptr(), json.len()) };
     assert_eq!(written, length);
-    assert_eq!(json, br#"{"empty":"","quote":"say \"hi\"\u000a"}"#);
+    assert_eq!(json, br#"{"empty":"","quote":"say \"hi\"\n"}"#);
     // SAFETY: open, and no call follows.
     unsafe { lilo_settings_close(settings) };
 }

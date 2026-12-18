@@ -2,7 +2,6 @@
 #![allow(unsafe_code, reason = "the C interface")]
 
 use std::ffi::{OsStr, c_int, c_void};
-use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
@@ -358,9 +357,9 @@ pub unsafe extern "C" fn lilo_settings_all(
         if json.len() > 1 {
             json.push(b',');
         }
-        json_string(&mut json, key);
+        json::string(&mut json, key);
         json.push(b':');
-        json_string(&mut json, value);
+        json::string(&mut json, value);
     });
     json.push(b'}');
     // SAFETY: the caller's contract.
@@ -416,21 +415,6 @@ pub unsafe extern "C" fn lilo_settings_loaded_json(
             length: out.len(),
         });
     }
-}
-
-fn json_string(out: &mut Vec<u8>, text: &str) {
-    out.push(b'"');
-    for byte in text.bytes() {
-        match byte {
-            b'"' => out.extend_from_slice(b"\\\""),
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            0..0x20 => {
-                let _ = write!(out, "\\u{byte:04x}");
-            }
-            _ => out.push(byte),
-        }
-    }
-    out.push(b'"');
 }
 
 /// Opens the stores of the profile kept in the directory `dir` (path bytes), or null with `*error` set to the errno.

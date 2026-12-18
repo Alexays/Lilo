@@ -364,16 +364,6 @@ pub extern "C" fn lilo_chrome_hide(window: u64, hidden: bool) -> bool {
     })
 }
 
-/// Posts a sidebar event the host built, the JSON object of `length` bytes at `json`, as `post` does.
-///
-/// # Safety
-/// `json` names `length` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lilo_chrome_post(window: u64, json: *const u8, length: usize) {
-    // SAFETY: the caller's contract.
-    post(window, unsafe { crate::bytes(json, length) });
-}
-
 /// Drains queued messages from Stitch `page` (attached to `window`, which may be 0 during early boot), routing
 /// pure-data commands straight through `stitch_sdk::app` (V8 <-> Rust in 2 hops) and forwarding AppKit-only
 /// messages to `fallback` in order. When `defer_unready` is true, pure-data commands whose store (`core` or

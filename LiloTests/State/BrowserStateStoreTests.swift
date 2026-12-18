@@ -50,10 +50,9 @@ final class BrowserStateStoreTests: XCTestCase {
         let (window, space) = try makeWindow()
         let chrome = try ChromeEventTap(window: window.coreWindowNumber)
         window.emitSpaceBrowserChange(spaceId: space.id)
-        window.bridgeRouter.send(state: ["event": "browserStatePatch", "progress": Double.nan])
         window.bridgeRouter.isHidden = true
         try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: Tab(url: URL(string: "https://a.example/")), activate: false))
-        XCTAssertEqual(chrome.events.map { $0["event"] as? String }, ["browserStateChanged"], "a malformed event and a hidden chrome post nothing")
+        XCTAssertEqual(chrome.events.map { $0["event"] as? String }, ["browserStateChanged"], "a hidden chrome posts nothing")
 
         window.bridgeRouter.isHidden = false
         window.bridgeRouter.isHidden = true

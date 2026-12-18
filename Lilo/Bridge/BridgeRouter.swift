@@ -152,15 +152,6 @@ final class BridgeRouter: NSObject {
         chrome.deliver(json, key: key)
     }
 
-    /// Sends a sidebar event, `{"event":"browserStatePatch",...}`, through lilo-core, which numbers the window's sidebar
-    /// events; a hidden window skips it.
-    func send(state event: [String: Any]) {
-        guard JSONSerialization.isValidJSONObject(event), let json = try? JSONSerialization.data(withJSONObject: event) else {
-            return Self.logger.fault("a sidebar event is not JSON and is dropped")
-        }
-        unsafe json.withUnsafeBytes { unsafe lilo_chrome_post(UInt64(chrome?.coreWindow ?? 0), $0.baseAddress, $0.count) }
-    }
-
     private func post(event: String, data: [String: Any], key: UInt64) {
         var message = data
         message["event"] = event
