@@ -40,10 +40,10 @@ final class ProfileContext {
         // `spaces` are every profile's; the profile's own carry the sidebars its database from before lilo-core kept.
         let own = spaces.filter { $0.profileId == profileId }
         history = try LiloCore(directory: directory)
-        history.moveIn(spaces: own)
-        history.moveInArchive(
-            from: URL(fileURLWithPath: dbManager.appSupportDirectory).appendingPathComponent("ArchivedTabs.json"),
-            spaces: Set(own.filter { !$0.isPrivate }.map(\.id)), known: Set(spaces.map(\.id))
+        history.moveIn(
+            spaces: own,
+            archiveFile: URL(fileURLWithPath: dbManager.appSupportDirectory).appendingPathComponent("ArchivedTabs.json"),
+            knownSpaces: spaces.map(\.id)
         )
         bookmarkSpotlight = BookmarkSpotlightIndexer(core: history, profileId: profileId)
         downloads = DownloadStore(core: history, profileId: profileId)

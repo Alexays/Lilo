@@ -2,7 +2,7 @@
 //! `lilo.db`, in the shapes the app wrote them through GRDB. A file goes once every part of it is in and synced; a part
 //! that fails keeps it for the next launch, whose import adds nothing a store already holds.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -11,10 +11,12 @@ use lilo_store::import::base64;
 use lilo_store::plist::{self, Plist, REFERENCE_DATE};
 use lilo_store::settings::Settings;
 use lilo_store::sqlite::Db;
+use lilo_store::tabs::Id;
 use stitch_sdk::json::{self, Value};
 
 use super::Core;
 use super::app::AppCore;
+use super::tabs::parse_id;
 
 /// A GRDB date, `YYYY-MM-DD HH:MM:SS.SSS` in UTC, as ms since 1970.
 fn ms(column: &str) -> String {
@@ -120,7 +122,8 @@ impl Core {
         Ok(())
     }
 
-    /// The profile's `lilo.db`; `{"spaces"}` are its spaces' props, whose saved sidebars move in with them.
+    /// The profile's `lilo.db` and its tabs from the shared `ArchivedTabs.json`; `{"spaces"}` are its spaces' props,
+    /// whose saved sidebars move in with them.
     pub(super) fn move_in(&self, payload: &Value<'_>) -> io::Result<()> {
         let spaces = payload
             .get("spaces")
@@ -141,7 +144,93 @@ impl Core {
                 ("user scripts", &|db| self.user_scripts_in(db)),
             ],
             &[],
-        )
+        )?;
+        if let Some(archive) = payload.get("archiveFile").and_then(Value::as_str) {
+            let known = payload
+                .get("knownSpaces")
+                .and_then(Value::as_array)
+                .unwrap_or_default();
+            self.archive_in(Path::new(archive), spaces, known)?;
+        }
+        Ok(())
+    }
+
+    /// Moves in this profile's tabs of the archive file kept before lilo-core. The file keeps the tabs of the other
+    /// spaces still in `known` until their profile opens, and goes once none is left; `tabs.importLegacy` skips tabs
+    /// already known, so after a failed rewrite the next open moves nothing twice.
+    fn archive_in(&self, path: &Path, spaces: &[Value<'_>], known: &[Value<'_>]) -> io::Result<()> {
+        let raw = match std::fs::read_to_string(path) {
+            Ok(raw) => raw,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let Ok(parsed) = json::parse(&raw) else {
+            return Ok(());
+        };
+        let Some(entries) = parsed.as_array() else {
+            return Ok(());
+        };
+        let owned: HashSet<Id> = spaces
+            .iter()
+            .filter(|space| !space.get("isPrivate").is_some_and(Value::truthy))
+            .filter_map(|space| space.get("id").and_then(Value::as_str).and_then(parse_id))
+            .collect();
+        let known: HashSet<Id> = known
+            .iter()
+            .filter_map(|space| space.as_str().and_then(parse_id))
+            .collect();
+        let mut mine = String::from(r#"{"archive":["#);
+        let mut rest = String::from("[");
+        for entry in entries {
+            let Some(space) = entry
+                .get("spaceId")
+                .and_then(Value::as_str)
+                .and_then(parse_id)
+            else {
+                continue;
+            };
+            if owned.contains(&space) {
+                let Some(fields) = entry.as_object() else {
+                    continue;
+                };
+                if !mine.ends_with('[') {
+                    mine.push(',');
+                }
+                mine.push('{');
+                for (key, value) in fields {
+                    if key == "archivedAt" {
+                        continue;
+                    }
+                    string(&mut mine, key);
+                    let _ = write!(mine, ":{value},");
+                }
+                // JSONEncoder's default: seconds since 2001.
+                let at = entry
+                    .get("archivedAt")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0);
+                #[expect(clippy::cast_possible_truncation, reason = "a date in ms")]
+                let ms = ((at + REFERENCE_DATE) * 1000.0) as i64;
+                let _ = write!(mine, r#""archivedAt":{ms}}}"#);
+            } else if known.contains(&space) {
+                if !rest.ends_with('[') {
+                    rest.push(',');
+                }
+                let _ = write!(rest, "{entry}");
+            }
+        }
+        mine.push_str("]}");
+        rest.push(']');
+        if !mine.ends_with("[]}") {
+            self.call("tabs.importLegacy", &mine)?;
+        }
+        if rest == "[]" {
+            remove(path)
+        } else {
+            let part = path.with_extension("part");
+            std::fs::write(&part, rest)?;
+            std::fs::rename(&part, path)
+        }
     }
 
     fn history_in(&self, db: &Db) -> io::Result<()> {
@@ -944,6 +1033,70 @@ mod tests {
             r#"{"https://a.example":false}"#
         );
         drop((app, core, settings));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_archive_file_splits_by_profile_and_goes_when_empty() {
+        let dir = folder("archive");
+        let space = "11111111-1111-4111-8111-111111111111";
+        let other = "22222222-2222-4222-8222-222222222222";
+        let gone = "33333333-3333-4333-8333-333333333333";
+        let mine_id = "44444444-4444-4444-8444-444444444444";
+        let other_id = "55555555-5555-4555-8555-555555555555";
+        let gone_id = "66666666-6666-4666-8666-666666666666";
+        let archive_file = dir.join("ArchivedTabs.json");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let handle = |message: &[u8]| core.handle(message);
+        assert!(
+            !call(
+                handle,
+                "spaces.put",
+                &format!(r#"{{"id":"{space}","name":"Work"}}"#)
+            )
+            .starts_with(r#"{"error":"#)
+        );
+        // Seconds since 2001-01-01T00:00:00Z -> 1_750_000_000_000 ms since Unix epoch.
+        let archived_at = 1_750_000_000.0 - REFERENCE_DATE;
+        let mine_entry = format!(
+            r#"{{"id":"{mine_id}","spaceId":"{space}","url":"https://recent.example/","title":"Recent","archivedAt":{archived_at},"index":2}}"#
+        );
+        let initial = format!(
+            r#"[{mine_entry},{{"id":"{other_id}","spaceId":"{other}","url":"https://other.example/","title":"Other","archivedAt":{archived_at}}},{{"id":"{gone_id}","spaceId":"{gone}","url":"https://gone.example/","title":"Gone","archivedAt":{archived_at}}}]"#
+        );
+        std::fs::write(&archive_file, &initial).unwrap();
+        let payload = format!(
+            r#"{{"spaces":[{{"id":"{space}","name":"Work"}}],"archiveFile":"{}","knownSpaces":["{space}","{other}"]}}"#,
+            archive_file.display()
+        );
+        assert_eq!(call(handle, "legacy.moveIn", &payload), "");
+
+        let archived = call(handle, "archive.list", &format!(r#"{{"space":"{space}"}}"#));
+        assert!(
+            archived.contains(mine_id)
+                && archived.contains("https://recent.example/")
+                && archived.contains("1750000000000")
+                && archived.contains(r#""index":2"#),
+            "{archived}"
+        );
+        // Only the other profile's entry stays in the file; unknown space is dropped.
+        let remaining = std::fs::read_to_string(&archive_file).unwrap();
+        assert!(
+            remaining.contains(other_id)
+                && !remaining.contains(mine_id)
+                && !remaining.contains(gone_id),
+            "{remaining}"
+        );
+
+        // Moving the same entry again adds nothing and deletes the file once no other space remains.
+        std::fs::write(&archive_file, format!("[{mine_entry}]")).unwrap();
+        assert_eq!(call(handle, "legacy.moveIn", &payload), "");
+        assert_eq!(
+            call(handle, "archive.list", &format!(r#"{{"space":"{space}"}}"#)),
+            archived
+        );
+        assert!(!archive_file.exists());
+        drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

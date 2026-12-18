@@ -182,14 +182,14 @@ final class TabArchiveTests: XCTestCase {
             .write(to: file)
         let core = try XCTUnwrap(window.profileContext?.history)
 
-        core.moveInArchive(from: file, spaces: [space.id], known: [space.id, elsewhere])
+        core.moveIn(spaces: [space], archiveFile: file, knownSpaces: [space.id, elsewhere])
 
         XCTAssertEqual(archivedURLs(window, space), ["https://recent.example/"])
         let left = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
         XCTAssertEqual(left.compactMap { $0["url"] as? String }, ["https://other.example/"], "another profile's tabs wait for it")
 
         try JSONSerialization.data(withJSONObject: [mine]).write(to: file)
-        core.moveInArchive(from: file, spaces: [space.id], known: [space.id, elsewhere])
+        core.moveIn(spaces: [space], archiveFile: file, knownSpaces: [space.id, elsewhere])
         XCTAssertEqual(archivedURLs(window, space), ["https://recent.example/"], "a repeated move adds nothing")
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "the file goes once no tab is left")
     }

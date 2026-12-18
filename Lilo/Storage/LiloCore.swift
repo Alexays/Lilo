@@ -131,11 +131,17 @@ struct ClosedEntry {
         self.directory = directory
     }
 
-    /// Moves in the profile database the app kept in the directory before lilo-core, then removes it; `spaces` are the
-    /// profile's, whose saved sidebars move in with them. A failure keeps it for the next launch, whose move adds nothing
-    /// the stores already hold.
-    func moveIn(spaces: [Space]) {
-        do { try handle("legacy.moveIn", ["spaces": spaces.filter { !$0.isPrivate }.map(\.coreProps)]) } catch {
+    /// Moves in the profile database and the profile's tabs from `archiveFile` kept before lilo-core, then removes them;
+    /// `spaces` are the profile's, whose saved sidebars move in with them. The archive file keeps tabs belonging to other
+    /// `knownSpaces` until their profile opens. A failure keeps files for the next launch, whose move adds nothing the
+    /// stores already hold.
+    func moveIn(spaces: [Space], archiveFile: URL? = nil, knownSpaces: [UUID] = []) {
+        var payload: [String: Any] = ["spaces": spaces.filter { !$0.isPrivate }.map(\.coreProps)]
+        if let archiveFile {
+            payload["archiveFile"] = archiveFile.path
+            payload["knownSpaces"] = knownSpaces.map(\.uuidString)
+        }
+        do { try handle("legacy.moveIn", payload) } catch {
             coreLogger.error("profile database move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -222,32 +228,6 @@ struct ClosedEntry {
     func closedEntries(_ filter: [String: Any] = [:]) -> [ClosedEntry] {
         ((try? handle("closed.list", filter)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]] ?? [])
             .compactMap(ClosedEntry.init)
-    }
-
-    /// Moves in this profile's tabs of the archive file kept before lilo-core, those of `spaces`. The file keeps the tabs of
-    /// the other spaces still `known` until their profile opens, and goes once none is left; lilo-core skips the tabs it
-    /// knows, so after a failed write the next open moves nothing twice.
-    func moveInArchive(from file: URL, spaces: Set<UUID>, known: Set<UUID>) {
-        guard let data = try? Data(contentsOf: file),
-              let entries = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return }
-        let space = { (entry: [String: Any]) in (entry["spaceId"] as? String).flatMap(UUID.init(uuidString:)) }
-        let mine = entries.filter { space($0).map(spaces.contains) == true }.map { entry in
-            var entry = entry
-            // JSONEncoder's default: seconds since 2001.
-            entry["archivedAt"] = Int64(((entry["archivedAt"] as? Double ?? 0) + Date.timeIntervalBetween1970AndReferenceDate) * 1000)
-            return entry
-        }
-        let rest = entries.filter { space($0).map { known.contains($0) && !spaces.contains($0) } == true }
-        do {
-            if !mine.isEmpty { try handle("tabs.importLegacy", ["archive": mine]) }
-            if rest.isEmpty {
-                try FileManager.default.removeItem(at: file)
-            } else {
-                try JSONSerialization.data(withJSONObject: rest).write(to: file, options: .atomic)
-            }
-        } catch {
-            coreLogger.error("archive move failed, kept for the next launch: \(error.localizedDescription, privacy: .public)")
-        }
     }
 
     private static let changedPrefix = Data(#"{"changed":"#.utf8)
