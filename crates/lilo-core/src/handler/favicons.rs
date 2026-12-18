@@ -74,27 +74,6 @@ pub(super) fn run(
             }
             out.push(b'}');
         }
-        // `{"<site>":"<data URL>"}` of the urls' sites whose icon the window's `list` does not hold yet.
-        "favicons.join" => {
-            let list = match text(payload, "list").unwrap_or_default() {
-                "archivedTabs" => List::ArchivedTabs,
-                "sidebar" => List::Sidebar,
-                other => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("unknown list {other}"),
-                    ));
-                }
-            };
-            let sites: Vec<String> = urls(payload).map(site_host).collect();
-            favicons.join(
-                out,
-                window,
-                list,
-                partition,
-                sites.iter().map(String::as_str),
-            );
-        }
         "favicons.remove" => favicons.remove(&key(partition, &site()))?,
         "favicons.forget" => {
             if let Some(window) = window {

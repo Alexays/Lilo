@@ -783,6 +783,23 @@ extension Tab {
         fields["agentSessionId"] = agentSessionId
         return fields
     }
+
+    /// The durable fields that differ between `old` and `self`, ready for `tabs.update`; empty when only runtime changed.
+    func durableUpdatePayload(from old: Tab) -> [String: Any] {
+        var payload: [String: Any] = [:]
+        if old.url != url { payload["url"] = url?.absoluteString ?? NSNull() }
+        if old.title != title { payload["title"] = title }
+        if old.faviconDominantColor != faviconDominantColor { payload["faviconDominantColor"] = faviconDominantColor ?? NSNull() }
+        if old.homeURL != homeURL { payload["homeURL"] = homeURL?.absoluteString ?? NSNull() }
+        if old.homeTitle != homeTitle { payload["homeTitle"] = homeTitle ?? NSNull() }
+        if old.homeFaviconDominantColor != homeFaviconDominantColor { payload["homeFaviconDominantColor"] = homeFaviconDominantColor ?? NSNull() }
+        if old.cwd != cwd { payload["cwd"] = cwd ?? NSNull() }
+        if old.resumeCommand != resumeCommand { payload["resumeCommand"] = resumeCommand ?? NSNull() }
+        if old.pageColor != pageColor { payload["pageColor"] = pageColor ?? NSNull() }
+        if old.agentId != agentId { payload["agentId"] = agentId ?? NSNull() }
+        if old.agentSessionId != agentSessionId { payload["agentSessionId"] = agentSessionId ?? NSNull() }
+        return payload
+    }
 }
 
 extension TabFolder {

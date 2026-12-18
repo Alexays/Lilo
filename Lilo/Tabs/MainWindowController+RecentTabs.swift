@@ -101,7 +101,7 @@ extension MainWindowController {
 
     /// Shows a tab the switcher picked, switching Space when it lives in another one.
     func switchToRecentTab(_ id: UUID) {
-        guard let spaceId = context.browserState.durableTab(for: id)?.spaceId else { return }
+        guard let spaceId = context.browserState.owningSpaceId(forTab: id) else { return }
         if spaceId != tabManager.currentSpaceId {
             // The Space switch first shows that Space's own tab, which the user never meant to visit.
             let recent = recentTabs

@@ -455,9 +455,7 @@ final class BrowserStateStore {
         let oldTab = runtimeOverlay.applied(to: durable)
         var updatedTab = oldTab
         mutate(&updatedTab)
-        let old = oldTab.coreFields, new = updatedTab.coreFields
-        var payload: [String: Any] = [:]
-        for key in Self.updatableFields where (old[key] as? AnyHashable) != (new[key] as? AnyHashable) { payload[key] = new[key] ?? NSNull() }
+        var payload = updatedTab.durableUpdatePayload(from: oldTab)
         if !payload.isEmpty {
             payload["tab"] = id.uuidString
             // What changed is not read: `handle` skips decoding it.
@@ -468,12 +466,6 @@ final class BrowserStateStore {
         runtimeOverlay.setRuntimeState(from: updatedTab)
         return (oldTab, updatedTab)
     }
-
-    /// The fields `tabs.update` sets: pin, bookmark, close and the user's names go through their own commands.
-    private static let updatableFields: Set<String> = [
-        "url", "title", "faviconDominantColor", "homeURL", "homeTitle", "homeFaviconDominantColor", "cwd", "resumeCommand",
-        "pageColor", "agentId", "agentSessionId"
-    ]
 
     /// Stamps the runtime `lastActiveAt` of the activated tab and of the tab it replaces, which stops being active now: idle
     /// time counts from when a tab was left.
@@ -1008,7 +1000,4 @@ extension BrowserStateStore {
 private enum BrowserMutationError: Error, Equatable {
     case missingSpace(UUID)
     case missingTab(UUID)
-    case closedTab(UUID)
-    case missingFolder(UUID)
-    case lockedTab(UUID)
 }
