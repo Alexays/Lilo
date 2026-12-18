@@ -346,7 +346,7 @@ extension MainWindowController {
     /// The tab waits for the user while a dialog covers its page. The interface draws nothing over a page it embeds:
     /// the active tab shows natively meanwhile.
     private func stitchDialogsChanged(_ view: StitchTabView) {
-        enqueueVisibleTabUpdate(updateRuntimeTab(id: view.id) { $0.awaitingInputSince = view.modalDialogs.isEmpty ? nil : Date() })
+        updateRuntimeAndEmit(view.id) { $0.awaitingInputSince = view.modalDialogs.isEmpty ? nil : Date() }
         if let tab = tabManager.activeTab, tab.id == view.id { showStitchTabView(view, for: tab) }
     }
 
@@ -631,7 +631,7 @@ extension MainWindowController {
         let opener = pagePopups[view.id]?.openerTabId ?? view.id
         // Without the user's activation only a site allowed pop-ups opens one, as in a WebKit tab; any other is refused and shown.
         if !isUser, PermissionOriginKey.of(view.url).flatMap({ storedPermissionDecision(type: "popups", origin: $0, tabId: view.id) }) != true {
-            return updateAndEmit(opener) { $0.hasBlockedPopup = true }
+            return updateRuntimeAndEmit(opener) { $0.hasBlockedPopup = true }
         }
         // A page of no space shown here (an extension's window) opens nothing in it.
         guard ["http", "https"].contains(url.scheme?.lowercased()), let spaceId = stitchSpaceId(of: view), spaceId == tabManager.currentSpaceId

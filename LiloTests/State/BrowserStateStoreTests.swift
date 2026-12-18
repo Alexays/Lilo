@@ -156,4 +156,33 @@ final class BrowserStateStoreTests: XCTestCase {
         XCTAssertGreaterThan(store.structureVersion(of: space.id), before)
         XCTAssertEqual(store.folders(of: space.id).map(\.name), ["F"])
     }
+
+    func testUpdateRuntimeStateUpdatesOverlayWithoutTouchingCore() throws {
+        let (window, space) = try makeWindow()
+        let store = window.context.browserState
+        let tab = Tab(url: URL(string: "https://a.example/"), title: "A")
+        try window.applyBrowserCommand(.createTab(spaceId: space.id, tab: tab, activate: true))
+        let core = try XCTUnwrap(store.core(space.id))
+        let generationBefore = core.generation
+
+        let changed = try XCTUnwrap(store.updateRuntimeState(id: tab.id) {
+            $0.isAudioPlaying = true
+            $0.isNotSecure = true
+            $0.hasBlockedPopup = true
+        })
+        XCTAssertFalse(changed.old.isAudioPlaying)
+        XCTAssertTrue(changed.new.isAudioPlaying)
+        XCTAssertTrue(changed.new.isNotSecure)
+        XCTAssertTrue(changed.new.hasBlockedPopup)
+        XCTAssertEqual(core.generation, generationBefore)
+        let projected = try XCTUnwrap(window.tabManager.tab(for: tab.id))
+        XCTAssertTrue(projected.isAudioPlaying)
+        XCTAssertTrue(projected.isNotSecure)
+        XCTAssertTrue(projected.hasBlockedPopup)
+        XCTAssertEqual(projected.title, "A")
+
+        let unchanged = try XCTUnwrap(store.updateRuntimeState(id: tab.id) { $0.isAudioPlaying = true })
+        XCTAssertEqual(unchanged.old, unchanged.new)
+        XCTAssertNil(store.updateRuntimeState(id: UUID()) { $0.isMuted = true })
+    }
 }

@@ -32,14 +32,14 @@ extension MainWindowController {
         peek.onClose = { [weak self] peek in
             guard let self else { return }
             pagePopups[peek.page.id] = nil
-            updateAndEmit(peek.openerTabId) { $0.hasPopup = self.pagePopups.values.contains { $0.openerTabId == peek.openerTabId } }
+            updateRuntimeAndEmit(peek.openerTabId) { $0.hasPopup = self.pagePopups.values.contains { $0.openerTabId == peek.openerTabId } }
             // A dismissed peek hands the keyboard back to the page or terminal it covered.
             if peek.openerTabId == tabManager.activeOpenTabId, let view = tabManager.loadedContentView(forTabId: peek.openerTabId) {
                 focusContent(view)
             }
         }
         pagePopups[page.id] = peek
-        updateAndEmit(sourceTabId) { $0.hasPopup = true }
+        updateRuntimeAndEmit(sourceTabId) { $0.hasPopup = true }
         page.load(url)
         refreshPagePeeks()
         return peek

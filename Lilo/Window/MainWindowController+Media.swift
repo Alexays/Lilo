@@ -93,7 +93,7 @@ extension MainWindowController {
         let id = engine.id
         if isPlaying {
             context.mediaTabIds.insert(id)
-        } else if tabManager.tab(for: id)?.pausedFromCardAt == nil {
+        } else if context.browserState.runtimeOverlay.applied(to: Tab(id: id)).pausedFromCardAt == nil {
             context.mediaTabIds.remove(id)
         }
         context.mediaActivityChanged()
@@ -102,7 +102,7 @@ extension MainWindowController {
     /// Pauses a WebKit tab's media from the sidebar's media card: Stitch tabs have no card of their own.
     func controlMedia(tabId: UUID, action: String) {
         guard action == "pause", context.mediaTabIds.contains(tabId), let engine = context.browserState.liveEngine(forTab: tabId) else { return }
-        context.browserState.updateTab(id: tabId) { $0.pausedFromCardAt = Date() }
+        context.browserState.updateRuntimeState(id: tabId) { $0.pausedFromCardAt = Date() }
         engine.wkWebView.pauseAllMediaPlayback()
     }
 

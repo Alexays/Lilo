@@ -298,7 +298,7 @@ extension AgentControl {
         }
         for id in controlled.symmetricDifference(controlledTabIds) {
             let isControlled = controlled.contains(id)
-            _ = context.browserState.updateTab(id: id) { $0.isAgentControlled = isControlled }
+            _ = context.browserState.updateRuntimeState(id: id) { $0.isAgentControlled = isControlled }
             recordings[id] = nil
             recordingTabs.remove(id)
             guard let view = context.stitchTabs.view(for: id) else { continue }

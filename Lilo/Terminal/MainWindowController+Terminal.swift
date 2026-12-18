@@ -96,8 +96,7 @@ extension MainWindowController {
     }
 
     func terminalPrintedUnseenOutput(_ id: UUID) {
-        guard let updated = updateRuntimeTab(id: id, mutate: { $0.hasUnreadOutput = true }) else { return }
-        enqueueVisibleTabUpdate(updated)
+        updateRuntimeAndEmit(id) { $0.hasUnreadOutput = true }
     }
 
     func terminalPostedNotification(_ id: UUID, title: String, body: String) {
@@ -292,8 +291,8 @@ extension MainWindowController {
         }
         showNativeContentView(view, forTabId: tab.id)
         withdrawAttentionNotification(tab.id)
-        if tab.hasUnreadOutput, let updated = updateRuntimeTab(id: tab.id, mutate: { $0.hasUnreadOutput = false }) {
-            enqueueVisibleTabUpdate(updated)
+        if tab.hasUnreadOutput {
+            updateRuntimeAndEmit(tab.id) { $0.hasUnreadOutput = false }
         }
     }
 

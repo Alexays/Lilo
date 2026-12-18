@@ -467,6 +467,23 @@ final class BrowserStateStore {
         return (oldTab, updatedTab)
     }
 
+    /// Updates runtime-only overlay fields without reading durable state from lilo-core.
+    /// Returns nil when no loaded profile holds `id`.
+    @discardableResult
+    func updateRuntimeState(
+        id: UUID,
+        mutate: (inout Tab) -> Void
+    ) -> (old: Tab, new: Tab)? {
+        guard tabCore(id) != nil else { return nil }
+        let oldTab = runtimeOverlay.applied(to: Tab(id: id))
+        var updatedTab = oldTab
+        mutate(&updatedTab)
+        if updatedTab != oldTab {
+            runtimeOverlay.setRuntimeState(from: updatedTab)
+        }
+        return (oldTab, updatedTab)
+    }
+
     /// Stamps the runtime `lastActiveAt` of the activated tab and of the tab it replaces, which stops being active now: idle
     /// time counts from when a tab was left.
     func noteTabActivated(_ tabId: UUID, leaving previousTabId: UUID? = nil) {

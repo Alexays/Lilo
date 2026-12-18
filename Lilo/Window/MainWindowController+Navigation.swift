@@ -271,7 +271,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func tab(_ tab: WKWebViewTab, didUpdateNotSecure isNotSecure: Bool) {
-        updateAndEmit(tab.id) { t in t.isNotSecure = isNotSecure }
+        updateRuntimeAndEmit(tab.id) { t in t.isNotSecure = isNotSecure }
     }
 
     func tab(_ tab: WKWebViewTab, didUpdatePageColor color: String?) {
@@ -420,7 +420,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
 
     /// Marks the tab as waiting for the user, like a terminal waiting for an answer.
     func tab(_ tab: WKWebViewTab, didUpdateAwaitingDialog isAwaiting: Bool) {
-        enqueueVisibleTabUpdate(updateRuntimeTab(id: tab.id) { $0.awaitingInputSince = isAwaiting ? Date() : nil })
+        updateRuntimeAndEmit(tab.id) { $0.awaitingInputSince = isAwaiting ? Date() : nil }
     }
 
     func tab(_ tab: WKWebViewTab, didUpdateTrackersBlocked count: Int) {
@@ -433,7 +433,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func tabDidBlockPopup(_ tab: WKWebViewTab) {
-        updateAndEmit(tab.id) { $0.hasBlockedPopup = true }
+        updateRuntimeAndEmit(tab.id) { $0.hasBlockedPopup = true }
     }
 
     /// The active page's site opens windows without a click from now on; the page has to try again, since neither engine
@@ -443,7 +443,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
         let page = stitch.map { ($0.id, $0.url) } ?? tabManager.activeEngineTab.map { ($0.id, $0.currentURL) }
         guard let (id, url) = page, let origin = PermissionOriginKey.of(url) else { return }
         rememberPermission(origin: origin, type: "popups", granted: true, tabId: id)
-        updateAndEmit(id) { $0.hasBlockedPopup = false }
+        updateRuntimeAndEmit(id) { $0.hasBlockedPopup = false }
     }
 
     func tab(_ tab: WKWebViewTab, allowsJavaScriptAt url: URL) -> Bool {
@@ -615,7 +615,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
     }
 
     func tab(_ tab: WKWebViewTab, didUpdateAudioPlaying isPlaying: Bool) {
-        updateAndEmit(tab.id) { t in
+        updateRuntimeAndEmit(tab.id) { t in
             t.isAudioPlaying = isPlaying
             t.lastAudioStoppedAt = isPlaying ? nil : Date()
             if isPlaying { t.pausedFromCardAt = nil }
@@ -625,7 +625,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
 
     func tab(_ tab: WKWebViewTab, didUpdatePermissionUsage usage: WKWebViewTab.WebPermissionUsageState) {
         let now = Date()
-        updateAndEmit(tab.id) { t in
+        updateRuntimeAndEmit(tab.id) { t in
             let wasCapturing = t.isMicrophoneActive || t.isCameraActive || t.isScreenSharing
             let isCapturing = usage.usesMicrophone || usage.usesCamera || usage.usesScreen
             t.isMicrophoneActive = usage.usesMicrophone
@@ -658,6 +658,18 @@ extension MainWindowController: WKWebViewTab.Delegate {
             tabManager.noteTabUpdated(old: old, new: new)
         }
         enqueueVisibleTabUpdate(new)
+    }
+
+    /// Pure-runtime variant of `updateAndEmit`: skips `durableTab(for:)` FFI reads on KVO callbacks
+    /// and returns without touching lilo-core when the overlay did not change.
+    func updateRuntimeAndEmit(_ id: UUID, _ mutate: (inout Tab) -> Void) {
+        guard let (old, new) = context.browserState.updateRuntimeState(id: id, mutate: mutate), old != new else { return }
+        if context.mediaTabIds.contains(id) || context.callTabIds.contains(id) { context.mediaActivityChanged() }
+        guard let spaceId = context.browserState.owningSpaceId(forTab: id) else { return }
+        if spaceId == tabManager.currentSpaceId {
+            tabManager.noteTabUpdated(old: old, new: new)
+        }
+        emitVisibleTabUpdate(new, spaceId: spaceId)
     }
 }
 

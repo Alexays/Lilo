@@ -394,7 +394,8 @@ final class TabManager {
 
     /// Mute or unmute a tab.
     func setTabMuted(id: UUID, muted: Bool) {
-        guard let updatedTab = updateTab(id: id, mutate: { $0.isMuted = muted }) else { return }
+        guard let (oldTab, updatedTab) = browserStateStore?.updateRuntimeState(id: id, mutate: { $0.isMuted = muted }) else { return }
+        notifyExtensionsOfChanges(from: oldTab, to: updatedTab)
         (engineHost.engine(for: id) ?? browserStateStore?.liveEngine(forTab: id))?.setMuted(muted)
         delegate?.tabManager(self, didUpdateTab: updatedTab)
     }

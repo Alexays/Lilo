@@ -334,11 +334,8 @@ extension MainWindowController {
         // Factory handlers are shared by every window: each resolves the window that shows the page.
         context.engineFactory.notificationShownHandler = { [weak context] webView in
             guard let (window, engine) = context?.windows.windowAndEngine(for: webView),
-                  window.tabManager.activeEngineTab !== engine,
-                  window.tabManager.tab(for: engine.id)?.hasUnreadNotification == false,
-                  let updated = window.updateRuntimeTab(id: engine.id, mutate: { $0.hasUnreadNotification = true })
-            else { return }
-            window.enqueueVisibleTabUpdate(updated)
+                  window.tabManager.activeEngineTab !== engine else { return }
+            window.updateRuntimeAndEmit(engine.id) { $0.hasUnreadNotification = true }
         }
 
         // Register handlers that have no DB/extension dependencies
@@ -876,9 +873,7 @@ extension MainWindowController {
 
         processOutgoingContentViews(outgoingViews)
         nextView.isHidden = false
-        if tabManager.tab(for: engine.id)?.hasUnreadNotification == true {
-            enqueueVisibleTabUpdate(updateRuntimeTab(id: engine.id) { $0.hasUnreadNotification = false })
-        }
+        updateRuntimeAndEmit(engine.id) { $0.hasUnreadNotification = false }
         // After outgoing views are hidden or removed, so the watcher check sees final visibility.
         context.engineFactory.reevaluateGeolocationWatchers()
         layoutSplitContent()
