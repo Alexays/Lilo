@@ -1286,16 +1286,16 @@ fn act(
                 all || spaces.contains(&space)
             });
         }
-        // Top-level unpinned open web tabs of `space` left before `before` (ms), skipping its last active tab,
-        // `exclude` and never-sleep tabs.
+        // Top-level unpinned open web tabs of `space` that may be archived, skipping `exclude` and never-sleep tabs.
+        // With `before` (ms), also requires `viewedAt < before` and skips the space's last active tab.
         "archive.candidates" => {
             let space = required(payload, "space")?;
-            let before = number(payload.get("before")).unwrap_or(now);
+            let before = number(payload.get("before"));
             let excluded: HashSet<Id> = ids(payload, "exclude").into_iter().collect();
             let fields = ["spaceId", "url", "title"];
             out.push(b'[');
             let mut first = true;
-            for id in tabs.idle_archive_candidates(space, before, &excluded) {
+            for id in tabs.archive_candidates(space, before, &excluded) {
                 let Some(node) = tabs.node(id) else {
                     continue;
                 };
@@ -2549,6 +2549,21 @@ mod tests {
             ),
             "[]"
         );
+        // Without `before` (Clear Unpinned Tabs), every non-excluded archivable unpinned web tab is returned, including
+        // the space's last active tab unless explicitly excluded.
+        let clear_reply = call(
+            &core,
+            "archive.candidates",
+            &format!(r#"{{"space":"{space}","exclude":["{excluded}"]}}"#),
+        );
+        let clear_parsed = json::parse(&clear_reply).unwrap();
+        let clear_found: Vec<&str> = clear_parsed
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|row| row.get("id").and_then(Value::as_str))
+            .collect();
+        assert_eq!(clear_found, [idle.as_str(), active.as_str()]);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

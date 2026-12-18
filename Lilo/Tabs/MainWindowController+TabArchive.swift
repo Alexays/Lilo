@@ -5,17 +5,17 @@ extension MainWindowController {
     /// toast puts them back where they were.
     @objc func clearUnpinnedTabs(_ sender: Any?) {
         guard let spaceId = tabManager.currentSpaceId, let core = context.browserState.core(spaceId) else { return }
-        let unpinned = core.children(of: nil, inSpace: spaceId).filter { $0.section == .unpinned && $0.kind == .tab }
         let shown = context.browserState.displayedTabIds.union(tabManager.activeTabId.map { [$0] } ?? [])
-        let clearing = unpinned.compactMap { item -> Tab? in
-            guard !shown.contains(item.itemId), let tab = tabManager.tab(for: item.itemId), !tab.isClosed, tab.kind == .web, tab.url != nil,
-                  !context.isBusy(tab) else { return nil }
-            return tab
-        }
-        guard let last = clearing.last,
-              (try? applyBrowserCommand(.archiveTabs(spaceId: spaceId, tabIds: clearing.map(\.id), keepsIndex: true))) != nil else { return }
-        releaseRuntime(ofTabs: clearing.map(\.id))
-        bridgeRouter.send(event: "tabClosedUndoable", data: ["title": last.title, "count": clearing.count, "archivedIds": clearing.map(\.id.uuidString)])
+        let clearing = core.archiveCandidates(inSpace: spaceId, excluding: shown)
+            .map(context.browserState.runtimeOverlay.applied(to:))
+            .filter { !context.isBusy($0) }
+        guard !clearing.isEmpty,
+              let changes = try? applyBrowserCommand(.archiveTabs(spaceId: spaceId, tabIds: clearing.map(\.id), keepsIndex: true)) else { return }
+        let archivedIds = changes.changes.resultIds
+        guard !archivedIds.isEmpty else { return }
+        releaseRuntime(ofTabs: archivedIds)
+        let lastTitle = clearing.last { archivedIds.contains($0.id) }?.title ?? ""
+        bridgeRouter.send(event: "tabClosedUndoable", data: ["title": lastTitle, "count": archivedIds.count, "archivedIds": archivedIds.map(\.uuidString)])
     }
 
     /// What a tab archived from this window's Space held at runtime: its page, popups and side panel.

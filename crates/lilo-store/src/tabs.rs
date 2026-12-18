@@ -2861,18 +2861,18 @@ impl Tabs {
             && tab.get(Field::Url).is_some()
     }
 
-    /// Top-level unpinned web tabs of `space` last viewed before `before` (ms), skipping its last active tab,
-    /// `excluded`, and never-sleep tabs.
-    pub fn idle_archive_candidates(
+    /// Top-level unpinned open web tabs of `space` that may be archived, skipping `excluded` and never-sleep tabs.
+    /// With `before` (ms), only tabs last viewed before `before` and other than the space's last active tab.
+    pub fn archive_candidates(
         &self,
         space: Id,
-        before: i64,
+        before: Option<i64>,
         excluded: &HashSet<Id>,
     ) -> Vec<Id> {
         let Some(item) = self.spaces.get(&space) else {
             return Vec::new();
         };
-        let active = item.history().last().copied();
+        let active = before.and_then(|_| item.history().last().copied());
         item.roots(Section::Unpinned)
             .iter()
             .copied()
@@ -2880,7 +2880,7 @@ impl Tabs {
                 Some(id) != active
                     && !excluded.contains(&id)
                     && self.nodes.get(&id).is_some_and(|node| {
-                        node.viewed_at.is_some_and(|at| at < before)
+                        before.is_none_or(|cutoff| node.viewed_at.is_some_and(|at| at < cutoff))
                             && node.tab().is_some_and(|tab| {
                                 Self::archivable(tab) && tab.get(Field::NeverSleep).is_none()
                             })

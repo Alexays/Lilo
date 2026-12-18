@@ -40,6 +40,12 @@ struct TabChanges: Decodable {
     /// The whole reply: its `result`, and the changed tab fields, `{"changed":{"tabs":{id:{field:value}}}}`.
     var reply = Data()
 
+    /// UUIDs returned in the action's `"result"` array (e.g. `archive.add`).
+    var resultIds: [UUID] {
+        ((try? JSONSerialization.jsonObject(with: reply)) as? [String: Any])
+            .flatMap { $0["result"] as? [String] }?.compactMap(UUID.init(uuidString:)) ?? []
+    }
+
     private enum CodingKeys: String, CodingKey { case spaces, active, closed, closedTabs, archive, forget }
 
     init(reply: Data = Data()) { self.reply = reply }
@@ -361,10 +367,11 @@ struct ClosedEntry {
         return rows.compactMap(Self.listedTab)
     }
 
-    /// Top-level unpinned open web tabs of `space` last viewed before `cutoff` (ms), skipping its last active tab,
-    /// `excluded` and never-sleep tabs.
-    func idleArchiveCandidates(inSpace space: UUID, before cutoff: Int64, excluding excluded: Set<UUID>) -> [Tab] {
-        let payload: [String: Any] = ["space": space.uuidString, "before": cutoff, "exclude": excluded.map(\.uuidString)]
+    /// Top-level unpinned open web tabs of `space` that may be archived, skipping `excluded` and never-sleep tabs.
+    /// With `cutoff` (ms), only tabs last viewed before `cutoff` and other than the space's last active tab.
+    func archiveCandidates(inSpace space: UUID, before cutoff: Int64? = nil, excluding excluded: Set<UUID> = []) -> [Tab] {
+        var payload: [String: Any] = ["space": space.uuidString, "exclude": excluded.map(\.uuidString)]
+        payload["before"] = cutoff
         guard let reply = try? handle("archive.candidates", payload),
               let rows = try? JSONSerialization.jsonObject(with: reply) as? [[String: Any]] else { return [] }
         return rows.compactMap(Self.listedTab)
