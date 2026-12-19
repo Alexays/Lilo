@@ -412,6 +412,11 @@ impl Overlay {
         }
     }
 
+    /// In-memory `lastActiveAt` timestamp (ms since 1970) for `id`, or `0.0` when unset.
+    pub fn last_active_at(&self, id: Id) -> f64 {
+        self.tabs.get(&id).map_or(0.0, |r| r.last_active_at)
+    }
+
     /// Writes `id`'s full runtime overlay as a JSON object (`{}` when default).
     pub fn write_object(&self, out: &mut Vec<u8>, id: Id) {
         match self.tabs.get(&id) {

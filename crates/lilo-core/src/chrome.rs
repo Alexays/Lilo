@@ -387,12 +387,71 @@ impl Plugin for HistoryPlugin {
             "deleteHistoryRows",
             "deleteHistorySite",
             "closeHistoryPage",
+        ] {
+            app.command("core", action, |_action, _msg, out| {
+                forward_core_with_window(Some(out))
+            });
+        }
+    }
+}
+
+struct SearchPlugin;
+
+impl Plugin for SearchPlugin {
+    fn name(&self) -> &'static str {
+        "lilo-search"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("core").allow_channel("lilo");
+        for action in [
+            "searchCandidates",
             "searchHistory",
             "getRecentHistory",
             "deleteHistoryEntry",
         ] {
             app.command("core", action, |_action, _msg, out| {
                 forward_core_with_window(Some(out))
+            });
+        }
+        // Short-circuit empty, disabled, or custom-engine suggestion requests in 2 hops; only real HTTP fetches fall back to Swift.
+        app.command("lilo", "searchSuggestions", |_action, msg, out| {
+            let payload = payload_of(msg);
+            let Some(query) = payload.get("query").and_then(Value::as_str) else {
+                return Ok(());
+            };
+            let engine = payload
+                .get("engine")
+                .and_then(Value::as_str)
+                .unwrap_or("google");
+            let known_engine = matches!(engine, "google" | "bing" | "brave" | "duckduckgo");
+            // SAFETY: called synchronously under `CtxGuard`.
+            let enabled = unsafe { CTX.get().settings() }
+                .map_or(true, LiloSettings::search_suggestions_enabled);
+            if !enabled || query.trim().is_empty() || !known_engine {
+                out.extend_from_slice(br#"{"event":"searchSuggestions","query":"#);
+                json::string(out, query);
+                out.extend_from_slice(br#","suggestions":[]}"#);
+                return Ok(());
+            }
+            Err(FALLBACK.to_owned())
+        });
+        // Chrome omnibox keyword mode requires a space after the keyword: drop no-space inputs in Rust without Swift fan-out.
+        for action in [
+            "omniboxInputStarted",
+            "omniboxInputChanged",
+            "omniboxInputEntered",
+            "omniboxDeleteSuggestion",
+        ] {
+            app.command("lilo", action, |_action, msg, _out| {
+                let query = payload_of(msg)
+                    .get("query")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if query.trim().contains(' ') {
+                    return Err(FALLBACK.to_owned());
+                }
+                Ok(())
             });
         }
     }
@@ -596,6 +655,7 @@ fn build_app() -> App {
         .plugin(ZoomPlugin)
         .plugin(ArchivePlugin)
         .plugin(HistoryPlugin)
+        .plugin(SearchPlugin)
         .plugin(BookmarksPlugin)
         .plugin(SpacesPlugin)
         .plugin(TabsPlugin);
@@ -664,7 +724,7 @@ pub unsafe extern "C" fn lilo_chrome_drain(
     if page == 0 {
         return 0;
     }
-    if defer_unready || !settings.is_null() {
+    if defer_unready {
         WINDOWS.with_borrow_mut(|windows| {
             if let Some(entry) = windows.get_mut(&window) {
                 entry.receives_settings = true;
@@ -1908,6 +1968,134 @@ mod tests {
         lilo_chrome_attach(31, 0);
         lilo_chrome_attach(32, 0);
         lilo_chrome_attach(33, 0);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn search_plugin_ranks_candidates_short_circuits_suggestions_and_filters_omnibox() {
+        let dir = temp_dir("search-plugin");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let (store, _) = Settings::open(&dir, "settings").unwrap();
+        let settings = LiloSettings {
+            store,
+            defaults: Mutex::default(),
+        };
+        let space = "77777777-7777-7777-7777-777777777701";
+        let open_tab = "77777777-7777-7777-7777-777777777710";
+        call(&core, "spaces.put", &format!(r#"{{"id":"{space}"}}"#));
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":41,"space":"{space}"}}"#),
+        );
+        call(
+            &core,
+            "tabs.create",
+            &format!(
+                r#"{{"space":"{space}","tab":{{"id":"{open_tab}","url":"https://docs.example/rust","title":"Rust Guide"}}}}"#
+            ),
+        );
+        call(
+            &core,
+            "visit",
+            r#"{"url":"https://docs.example/rust-ref","title":"Rust Reference"}"#,
+        );
+        lilo_chrome_attach(41, 701);
+        let _ = take_posted();
+
+        let mut fallbacks = Vec::new();
+        dispatch_batch(
+            41,
+            701,
+            &raw const core,
+            &raw const settings,
+            ptr::null(),
+            false,
+            &[
+                // Unified single-pass CommandBar candidate ranking on core channel.
+                (
+                    "core".into(),
+                    r#"{"action":"searchCandidates","payload":{"query":"rust"}}"#.into(),
+                ),
+                // Empty and custom-engine searchSuggestions answer directly in 2 hops.
+                (
+                    "lilo".into(),
+                    r#"{"action":"searchSuggestions","payload":{"query":"   ","engine":"google"}}"#
+                        .into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"searchSuggestions","payload":{"query":"rust","engine":"custom"}}"#
+                        .into(),
+                ),
+                // Real network suggestion fetch falls back to SearchBridgeHandler.
+                (
+                    "lilo".into(),
+                    r#"{"action":"searchSuggestions","payload":{"query":"rust","engine":"google"}}"#
+                        .into(),
+                ),
+                // No-space omnibox input is dropped in Rust; keyword + space falls back to OmniboxBridgeHandler.
+                (
+                    "lilo".into(),
+                    r#"{"action":"omniboxInputChanged","payload":{"sessionId":"s1","query":"gh"}}"#
+                        .into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"omniboxInputChanged","payload":{"sessionId":"s1","query":"gh lilo"}}"#
+                        .into(),
+                ),
+            ],
+            |ch, b| fallbacks.push((ch, String::from_utf8_lossy(b).into_owned())),
+        );
+
+        let posted = take_posted();
+        assert_eq!(posted.len(), 3, "posted: {posted:?}");
+        assert!(
+            posted[0].1.contains(r#""event":"searchCandidates""#)
+                && posted[0].1.contains(open_tab)
+                && posted[0].1.contains("rust-ref"),
+            "{}",
+            posted[0].1
+        );
+        assert_eq!(
+            posted[1].1,
+            r#"{"event":"searchSuggestions","query":"   ","suggestions":[]}"#
+        );
+        assert_eq!(
+            posted[2].1,
+            r#"{"event":"searchSuggestions","query":"rust","suggestions":[]}"#
+        );
+        assert_eq!(fallbacks.len(), 2, "fallbacks: {fallbacks:?}");
+        assert!(fallbacks[0].1.contains(r#""action":"searchSuggestions""#));
+        assert!(fallbacks[1].1.contains(r#""query":"gh lilo""#));
+
+        // Disabling searchSuggestions setting makes even known engines short-circuit in Rust.
+        settings.store.set("searchSuggestions", Some("false"));
+        fallbacks.clear();
+        dispatch_batch(
+            41,
+            701,
+            &raw const core,
+            &raw const settings,
+            ptr::null(),
+            false,
+            &[(
+                "lilo".into(),
+                r#"{"action":"searchSuggestions","payload":{"query":"rust","engine":"google"}}"#
+                    .into(),
+            )],
+            |ch, b| fallbacks.push((ch, String::from_utf8_lossy(b).into_owned())),
+        );
+        assert!(fallbacks.is_empty());
+        assert_eq!(
+            take_posted()[0].1,
+            r#"{"event":"searchSuggestions","query":"rust","suggestions":[]}"#
+        );
+
+        lilo_chrome_attach(41, 0);
+        drop(settings);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

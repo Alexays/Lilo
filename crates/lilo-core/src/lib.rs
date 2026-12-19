@@ -62,6 +62,12 @@ impl LiloSettings {
         })
     }
 
+    /// True unless `searchSuggestions` is explicitly stored as `"false"` (matches `SettingsStore.searchSuggestions`).
+    pub(crate) fn search_suggestions_enabled(&self) -> bool {
+        self.store
+            .get("searchSuggestions", |stored| stored != Some("false"))
+    }
+
     /// Updates `key` to `value` respecting registered defaults; returns true when the effective value changed.
     pub(crate) fn set_with_defaults(&self, key: &str, value: &str) -> bool {
         let default = self

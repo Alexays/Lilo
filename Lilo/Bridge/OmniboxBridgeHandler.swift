@@ -1,7 +1,7 @@
 import Foundation
 
-/// chrome.omnibox bridge, registered on both the UI `BridgeRouter` (address-bar input, fanned out to the keyword's extension as events)
-/// and the extension's `GapBridgeRouter` (suggest replies, matched to their address-bar session by `requestId`).
+/// chrome.omnibox bridge for active keyword sessions (no-space inputs drop in `SearchPlugin`), registered on both
+/// the UI `BridgeRouter` and the extension's `GapBridgeRouter`.
 @MainActor
 final class OmniboxBridgeHandler: BridgeHandler {
     // The address bar's UI actions. The gap actions (extension to native) reach this handler through

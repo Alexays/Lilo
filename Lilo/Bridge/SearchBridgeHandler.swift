@@ -1,6 +1,7 @@
 import Foundation
 
-/// Handles the command bar's search suggestions and top-hit preloads; its history results are lilo-core's own replies.
+/// Handles network search-suggestion fetches and top-hit preloads; candidate ranking, history results, and
+/// empty/disabled/custom suggestion short-circuits run directly in `lilo-core`'s `SearchPlugin`.
 @MainActor
 final class SearchBridgeHandler: BridgeHandler {
 

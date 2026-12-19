@@ -13,6 +13,7 @@ mod legacy;
 pub mod lifecycle;
 pub mod permissions;
 pub mod runtime;
+pub mod search;
 mod sidebar;
 pub mod tabs;
 pub mod zoom;
@@ -641,6 +642,35 @@ impl Core {
                     drop(favicons);
                     drop(tabs);
                     result
+                } else if action == "searchCandidates" {
+                    let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+                    let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
+                    let bookmarks = self
+                        .bookmarks
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+                    let sites = search::write_candidates_head(
+                        &tabs,
+                        &runtime,
+                        &bookmarks,
+                        &mut history,
+                        window,
+                        payload,
+                        now_ms(),
+                        &mut out,
+                    );
+                    drop(history);
+                    drop(bookmarks);
+                    drop(runtime);
+                    drop(tabs);
+                    self.favicons(
+                        &mut out,
+                        window,
+                        List::HistoryResults,
+                        sites.iter().map(String::as_str),
+                    );
+                    Ok(())
                 } else if action.starts_with("zoom.") {
                     zoom::run(&self.zoom, &self.partitions, action, payload, &mut out)
                 } else if action == "states.retain" {
@@ -998,13 +1028,19 @@ fn run(
         "searchHistory" | "getRecentHistory" | "deleteHistoryEntry" => {
             let query = text(payload, "query").unwrap_or_default();
             let found = match action {
-                "searchHistory" => history.search(query, RESULTS, now),
+                "searchHistory" => {
+                    search::rank_history(history.search(query, RESULTS, now), query, now)
+                }
                 "getRecentHistory" => history.recent_entries(RESULTS),
                 _ => {
                     removed(changed, false, &history.delete_url(url)?);
                     match query.trim() {
                         "" => history.recent_entries(RESULTS),
-                        trimmed => history.search(trimmed, RESULTS, now),
+                        trimmed => search::rank_history(
+                            history.search(trimmed, RESULTS, now),
+                            trimmed,
+                            now,
+                        ),
                     }
                 }
             };
