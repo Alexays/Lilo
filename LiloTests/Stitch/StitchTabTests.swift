@@ -1,5 +1,6 @@
 import AppKit
 import IOSurface
+import LiloCore
 import PDFKit
 import Stitch
 import os
@@ -1638,6 +1639,363 @@ final class StitchTabTests: XCTestCase {
         XCTAssertTrue(registry.performsActionOnStitch(id, tab: adapter), "an action without a popup clicks in the Stitch background")
         let clicked = await pollUntil { badge() == "hit" }
         XCTAssertTrue(clicked, "action.onClicked runs with the tab, got \(String(describing: badge()))")
+    }
+
+    /// (a) On regular profile startup, already-installed extensions resume with `STITCH_EXTENSION_RESUME` so
+    /// `runtime.onInstalled` does not re-fire and service workers stay dormant until an event wakes them.
+    func testResumingAnInstalledExtensionOnRestartSkipsOnInstalledAndWakesLazily() async throws {
+        let profileDir = FileManager.default.temporaryDirectory.appendingPathComponent("stitch-resume-\(UUID().uuidString)")
+        let extFolder = try makeExtension([
+            "manifest.json": """
+            {"manifest_version": 3, "name": "ResumeProbe", "version": "1.0", "permissions": ["storage"],
+             "host_permissions": ["<all_urls>"], "background": {"service_worker": "background.js"},
+             "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_idle"}]}
+            """,
+            "background.js": """
+            let write = Promise.resolve();
+            chrome.runtime.onInstalled.addListener(() => {
+              write = write.then(async () => {
+                const cur = await chrome.storage.local.get('installs');
+                await chrome.storage.local.set({installs: (cur.installs || 0) + 1});
+              });
+            });
+            chrome.runtime.onMessage.addListener((_msg, _sender, reply) => {
+              write.then(() => chrome.storage.local.get('installs')).then(d => reply('installs:' + (d.installs || 0)));
+              return true;
+            });
+            """,
+            "content.js": """
+            if (location.pathname === '/extension') {
+              const poll = () => chrome.runtime.sendMessage('ping').then(res => {
+                document.title = res;
+                if (res === 'installs:0') setTimeout(poll, 40);
+              });
+              poll();
+            }
+            """
+        ])
+        defer {
+            try? FileManager.default.removeItem(at: profileDir)
+            try? FileManager.default.removeItem(at: extFolder)
+        }
+
+        let profileId = UUID().uuidString
+        let dataStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "persistent:\(profileId)")
+        let tabs = try stitchTabs(in: profileDir)
+        let extId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+        // First run: fresh install (resume = false) fires runtime.onInstalled once.
+        do {
+            let session1 = try tabs.session(of: dataStore)
+            session1.setExtensions([extId: StitchExtensionLoad(path: extFolder.path, version: "1.0", resume: false)])
+            let view1 = StitchTabView(id: UUID(), session: session1)
+            view1.load(url("/extension"))
+            let firstInstalled = await pollUntil { view1.page?.title == "installs:1" }
+            XCTAssertTrue(firstInstalled, "fresh load fires onInstalled once, got \(String(describing: view1.page?.title))")
+            view1.close()
+        }
+        await quit(dataStore)
+
+        // Second run: regular profile restart with STITCH_EXTENSION_RESUME restores listeners without re-firing onInstalled.
+        let session2 = try tabs.session(of: dataStore)
+        defer { StitchSessionRef.end(dataStore.identifier) }
+        session2.setExtensions([extId: StitchExtensionLoad(path: extFolder.path, version: "1.0", resume: true)])
+        let view2 = StitchTabView(id: UUID(), session: session2)
+        defer { view2.close() }
+        view2.load(url("/extension"))
+        let resumed = await pollUntil { view2.page?.title == "installs:1" }
+        XCTAssertTrue(resumed, "resumed extension keeps installs:1 without re-firing onInstalled, got \(String(describing: view2.page?.title))")
+
+        // Registry startup vs fresh install flag alignment.
+        let window = try makeWindow()
+        let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
+        try await registry.load(from: extFolder, extensionId: extId, as: .startup)
+        XCTAssertEqual(registry.stitchExtensions(private: false)[extId]?.resume, true, "startup load resumes in regular sessions")
+        XCTAssertNil(registry.stitchExtensions(private: true)[extId], "private session omits extensions without incognito access")
+    }
+
+    /// (b) Native Chrome Web Store install confirmation (cancel + approve), CRX unpack/load, and `management.setEnabled` / `uninstall`.
+    func testChromeWebStoreInstallCancelCompleteAndManagementSetEnabledUninstall() async throws {
+        let window = try makeWindow()
+        let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
+        let stitchTabs = window.tabManager.stitchTabs
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/b")))
+        let session = try XCTUnwrap(stitchTabs.view(for: tab.id)?.session)
+
+        let extId = "cccccccccccccccccccccccccccccccc"
+        let cwsFolder = try makeExtension([
+            "manifest.json": """
+            {"manifest_version": 3, "name": "StoreWidget", "version": "2.0", "permissions": ["storage"],
+             "host_permissions": ["https://example.com/*"]}
+            """
+        ])
+        defer { try? FileManager.default.removeItem(at: cwsFolder) }
+
+        func routeCWS(_ method: String, _ args: String) -> [String: Any]? {
+            var caller = "chrome-webstore"
+            var m = method
+            var a = args
+            var out = unsafe LiloBytes(start: nil, length: 0)
+            caller.withUTF8 { cb in
+                m.withUTF8 { mb in
+                    a.withUTF8 { ab in
+                        unsafe lilo_ext_handle_event(
+                            session.handle.raw, nil, false, 0,
+                            cb.baseAddress, cb.count,
+                            mb.baseAddress, mb.count,
+                            ab.baseAddress, ab.count,
+                            -1, &out
+                        )
+                    }
+                }
+            }
+            defer { unsafe lilo_core_free(out) }
+            guard unsafe out.length > 0, let ptr = unsafe out.start else { return nil }
+            return (try? JSONSerialization.jsonObject(with: unsafe Data(bytes: ptr, count: out.length))) as? [String: Any]
+        }
+
+        // 1x1 transparent PNG base64 for icon verification.
+        let pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        let beginArgs = """
+        [{"id":"\(extId)","manifest":"{\\"manifest_version\\":3,\\"name\\":\\"StoreWidget\\",\\"version\\":\\"2.0\\",\\"permissions\\":[\\"storage\\"],\\"host_permissions\\":[\\"https://example.com/*\\"]}","iconUrl":"data:image/png;base64,\(pngBase64)"}]
+        """
+
+        // 1. User cancels install confirmation -> completeInstall is refused.
+        var reviewed: ExtensionInstallReview?
+        var receivedIcon: NSImage?
+        stitchTabs.webstoreConfirmHandler = { review, icon in
+            reviewed = review
+            receivedIcon = icon
+            return false
+        }
+        let cancelDir = try XCTUnwrap(routeCWS("webstorePrivate.beginInstallWithManifest3", beginArgs))
+        XCTAssertEqual(cancelDir["action"] as? String, "webstoreBeginInstall")
+        session.onExtensionDirective?(session, cancelDir, nil)
+        let sawCancel = await pollUntil { reviewed != nil }
+        XCTAssertTrue(sawCancel)
+        XCTAssertEqual(reviewed?.name, "StoreWidget")
+        XCTAssertEqual(reviewed?.permissions, ["storage"])
+        XCTAssertNotNil(receivedIcon, "Web Store icon data URL decodes into NSImage")
+        XCTAssertNil(routeCWS("webstorePrivate.completeInstall", "[\"\(extId)\"]"), "unapproved completeInstall is rejected in Rust")
+
+        // 2. User approves -> completeInstall installs into registry and Stitch.
+        var approvedPrompted = false
+        stitchTabs.webstoreConfirmHandler = { _, _ in
+            approvedPrompted = true
+            return true
+        }
+        stitchTabs.webstoreDownloadHandler = { id in
+            XCTAssertEqual(id, extId)
+            return cwsFolder
+        }
+        let approveDir = try XCTUnwrap(routeCWS("webstorePrivate.beginInstallWithManifest3", beginArgs))
+        session.onExtensionDirective?(session, approveDir, nil)
+        let sawApprove = await pollUntil { approvedPrompted }
+        XCTAssertTrue(sawApprove)
+        // Allow confirmWebStoreInstall task to mark approval before completeInstall.
+        var completeDir: [String: Any]?
+        let gotComplete = await pollUntil {
+            completeDir = routeCWS("webstorePrivate.completeInstall", "[\"\(extId)\"]")
+            return completeDir != nil
+        }
+        XCTAssertTrue(gotComplete, "approved beginInstall unlocks completeInstall")
+        session.onExtensionDirective?(session, try XCTUnwrap(completeDir), nil)
+        let installed = await pollUntil { registry.loadedExtensions.contains { $0.id == extId } && session.hasExtensions }
+        XCTAssertTrue(installed, "completeInstall loads the extension into Lilo and Stitch")
+
+        // 3. management.setEnabled(false) then (true).
+        let disableDir = try XCTUnwrap(routeCWS("management.setEnabled", "[\"\(extId)\", false]"))
+        session.onExtensionDirective?(session, disableDir, nil)
+        let disabled = await pollUntil { !registry.loadedExtensions.contains { $0.id == extId } }
+        XCTAssertTrue(disabled, "management.setEnabled(false) disables the extension")
+
+        let enableDir = try XCTUnwrap(routeCWS("management.setEnabled", "[\"\(extId)\", true]"))
+        session.onExtensionDirective?(session, enableDir, nil)
+        let reenabled = await pollUntil { registry.loadedExtensions.contains { $0.id == extId } }
+        XCTAssertTrue(reenabled, "management.setEnabled(true) re-enables the extension")
+
+        // 4. management.uninstall with showConfirmDialog: cancel keeps it, approve removes it.
+        var confirmCalls = 0
+        stitchTabs.managementConfirmHandler = { _, _ in
+            confirmCalls += 1
+            return confirmCalls >= 2
+        }
+        let uninstallDir = try XCTUnwrap(routeCWS("management.uninstall", "[\"\(extId)\", {\"showConfirmDialog\": true}]"))
+        session.onExtensionDirective?(session, uninstallDir, nil)
+        let firstAsked = await pollUntil { confirmCalls == 1 }
+        XCTAssertTrue(firstAsked)
+        XCTAssertTrue(registry.loadedExtensions.contains { $0.id == extId }, "cancelled uninstall keeps extension installed")
+
+        session.onExtensionDirective?(session, uninstallDir, nil)
+        let uninstalled = await pollUntil { !registry.loadedExtensions.contains { $0.id == extId } && !session.hasExtensions }
+        XCTAssertTrue(uninstalled, "confirmed management.uninstall removes extension from Lilo and Stitch")
+    }
+
+    /// (c) `action.openPopup` opens a live `STITCH_VIEW_POPUP` view on both regular and private (incognito) Stitch sessions.
+    func testActionOpenPopupOpensNativeStitchPopupInNormalAndPrivateWindows() async throws {
+        let window = try makeWindow()
+        let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
+        let stitchTabs = window.tabManager.stitchTabs
+        let folder = try makeExtension([
+            "manifest.json": """
+            {"manifest_version": 3, "name": "PopupProbe", "version": "1.0", "permissions": ["tabs"],
+             "action": {"default_popup": "popup.html"},
+             "background": {"service_worker": "background.js"}}
+            """,
+            "background.js": "self.addEventListener('activate', () => {});",
+            "popup.html": "<!doctype html><title>popup-ready</title><script src='popup.js'></script>",
+            "popup.js": "document.title = 'popup-ran';"
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await registry.load(from: folder)
+        let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
+        await registry.access.update(id) { $0.allowsPrivateAccess = true }
+
+        // Normal window popup via action click -> Stitch action.openPopup notice -> STITCH_VIEW_POPUP.
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/b")))
+        let view = try XCTUnwrap(stitchTabs.view(for: tab.id))
+        let adapter = window.tabManager.tabAdapter(for: tab.id)
+        let dispatched = await pollUntil {
+            view.page?.extensionTabId != nil && registry.performsActionOnStitch(id, tab: adapter)
+        }
+        XCTAssertTrue(dispatched, "action.onClicked dispatches once extension finishes loading in Stitch")
+
+        let normalOpened = await pollUntil { stitchTabs.activeExtensionPopup?.page?.title == "popup-ran" }
+        XCTAssertTrue(normalOpened, "normal action.openPopup opens a live STITCH_VIEW_POPUP, got \(String(describing: stitchTabs.activeExtensionPopup?.page?.title))")
+        XCTAssertEqual(stitchTabs.activeExtensionPopup?.incognito, false)
+        XCTAssertEqual(stitchTabs.activeExtensionPopup?.session.isPrivate, false)
+        let popupURL = try XCTUnwrap(stitchTabs.activeExtensionPopup?.urlString)
+        stitchTabs.activeExtensionPopup?.close()
+        XCTAssertNil(stitchTabs.activeExtensionPopup)
+
+        // Private (incognito) window popup opens on the private Stitch session.
+        let privateStore = WKEngineDataStore(backingStore: .nonPersistent(), identifier: "ephemeral:\(UUID().uuidString)")
+        let privateView = try XCTUnwrap(stitchTabs.makeView(dataStore: privateStore, extensions: registry, url: url("/b")))
+        defer { privateView.close() }
+        privateView.load(url("/b"))
+        let privateReady = await pollUntil { privateView.page?.extensionTabId != nil && privateView.session.hasExtensions }
+        XCTAssertTrue(privateReady)
+        let privateTabId = try XCTUnwrap(privateView.page?.extensionTabId)
+
+        stitchTabs.openExtensionPopup(
+            extensionId: id, urlString: popupURL, windowId: 99, tabId: privateTabId, incognito: true,
+            sourceSession: privateView.session, registry: registry
+        )
+        let privateOpened = await pollUntil { stitchTabs.activeExtensionPopup?.page?.title == "popup-ran" }
+        XCTAssertTrue(privateOpened, "private action.openPopup opens a live STITCH_VIEW_POPUP on the private session")
+        XCTAssertEqual(stitchTabs.activeExtensionPopup?.incognito, true)
+        XCTAssertEqual(stitchTabs.activeExtensionPopup?.session.isPrivate, true)
+        stitchTabs.activeExtensionPopup?.close()
+    }
+
+    /// (d) Opening DevTools launches hidden `STITCH_VIEW_DEVTOOLS` pages for extensions declaring `devtools_page`,
+    /// exposes React-DevTools-style panels created via `chrome.devtools.panels.create`, and destroys them on close.
+    func testDevToolsExtensionPanelRegistersAndCleansUpOnDevToolsClose() async throws {
+        let window = try makeWindow()
+        let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
+        let stitchTabs = window.tabManager.stitchTabs
+        let folder = try makeExtension([
+            "manifest.json": """
+            {"manifest_version": 3, "name": "ReactDevToolsProbe", "version": "1.0",
+             "devtools_page": "devtools.html"}
+            """,
+            "devtools.html": "<!doctype html><script src='devtools.js'></script>",
+            "devtools.js": "chrome.devtools.panels.create('Components', 'icon.png', 'panel.html', () => {});",
+            "panel.html": "<!doctype html><title>components-panel</title><script src='panel.js'></script>",
+            "panel.js": "document.title = 'components-live';"
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await registry.load(from: folder)
+
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/b")))
+        let view = try XCTUnwrap(stitchTabs.view(for: tab.id))
+        let ready = await pollUntil { view.page?.extensionTabId != nil && view.session.hasExtensions }
+        XCTAssertTrue(ready)
+        let tabId = try XCTUnwrap(view.page?.extensionTabId)
+
+        let devTools = try XCTUnwrap(view.showDevTools())
+        let registered = await pollUntil { devTools.extensionPanels.contains { $0.title == "Components" } }
+        XCTAssertTrue(registered, "devtools_page registers its Components panel via STITCH_VIEW_DEVTOOLS")
+
+        let panel = try XCTUnwrap(devTools.extensionPanels.first { $0.title == "Components" })
+        devTools.selectExtensionPanel(id: panel.panelId)
+        let panelLoaded = await pollUntil { devTools.activeExtensionPanelPage?.title == "components-live" }
+        XCTAssertTrue(panelLoaded, "selected extension DevTools panel renders live in STITCH_VIEW_DEVTOOLS")
+
+        devTools.close()
+        XCTAssertTrue(devTools.extensionPanels.isEmpty)
+        XCTAssertNil(devTools.activeExtensionPanelPage)
+        let stateAfterClose = view.session.devToolsExtensionState(for: tabId)
+        let panelsAfterClose = stateAfterClose?["panels"] as? [[String: Any]] ?? []
+        XCTAssertTrue(panelsAfterClose.isEmpty, "closing DevTools cleans up all Rust extension DevTools state and views")
+    }
+
+    /// (e) Non-private history visits publish `history.onVisited` directly from Rust to regular Stitch extensions,
+    /// while private visits stay fail-closed and never publish.
+    func testNonPrivateHistoryPublishesToStitchExtensionWhilePrivateVisitsStayFailClosed() async throws {
+        let window = try makeWindow()
+        let registry = try XCTUnwrap(window.tabManager.extensionRegistry)
+        let core = try XCTUnwrap(window.profileContext?.history)
+        let folder = try makeExtension([
+            "manifest.json": """
+            {"manifest_version": 3, "name": "HistoryProbe", "version": "1.0", "permissions": ["history", "storage"],
+             "host_permissions": ["<all_urls>"], "background": {"service_worker": "background.js"},
+             "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_idle"}]}
+            """,
+            "background.js": """
+            const seen = [];
+            chrome.history.onVisited.addListener(item => {
+              if (item && item.url) seen.push(item.url);
+            });
+            chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+              reply(msg === 'ready' ? 'ready' : seen.join('|'));
+              return false;
+            });
+            """,
+            "content.js": """
+            if (location.pathname === '/extension') {
+              chrome.runtime.sendMessage('ready').then(() => {
+                document.title = 'ready';
+                const poll = () => chrome.runtime.sendMessage('seen').then(res => {
+                  if (res) document.title = 'seen:' + res;
+                  setTimeout(poll, 50);
+                });
+                poll();
+              });
+            }
+            """
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await registry.load(from: folder)
+
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: url("/extension")))
+        let view = try XCTUnwrap(window.tabManager.stitchTabs.view(for: tab.id))
+        let ready = await pollUntil {
+            let title = view.page?.title ?? ""
+            return title == "ready" || title.hasPrefix("seen:")
+        }
+        XCTAssertTrue(ready, "service worker loaded and registered history.onVisited listener")
+
+        // Private source is fail-closed and dropped.
+        XCTAssertFalse(
+            view.session.publishExtensionDataEvent(
+                "history.onVisited",
+                args: [["id": "p1", "url": "https://example.com/private-secret", "title": "Secret", "visitCount": 1]],
+                isPrivateSource: true
+            ),
+            "private source events must be dropped fail-closed"
+        )
+
+        // Regular LiloCore history visit publishes automatically from Rust to the attached Stitch session.
+        try core.recordVisit(url: "https://example.com/public-article", title: "Public Article")
+        let sawPublic = await pollUntil {
+            view.page?.title.contains("https://example.com/public-article") == true
+        }
+        XCTAssertTrue(sawPublic, "regular history visit fires history.onVisited in Stitch extension, got \(String(describing: view.page?.title))")
+        XCTAssertFalse(
+            view.page?.title.contains("private-secret") == true,
+            "private visit must never reach history.onVisited"
+        )
     }
 
     /// A profile's Stitch tabs, on a temporary profile whose WebKit store is in memory: `quit` stands in for a quit.

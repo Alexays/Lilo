@@ -277,7 +277,7 @@ final class SidePanelTests: XCTestCase {
         XCTAssertEqual(window.contentFrameRect().width, fullWidth, "the content takes the room back")
 
         await call("open", gesture(thisWindow))
-        window.tabDidRequestClose(try XCTUnwrap(panelView).engine)
+        window.tabDidRequestClose(try XCTUnwrap(panelView?.engine))
         XCTAssertNil(window.sidePanel.shown, "window.close() in the panel closes it")
     }
 
