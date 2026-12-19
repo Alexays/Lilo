@@ -1,4 +1,5 @@
 import Foundation
+import LiloCore
 
 struct TabLifecycleDiagnostics: Sendable, Equatable {
     var trackedSpaceCount: Int = 0
@@ -37,10 +38,14 @@ struct TabLifecycleDiagnostics: Sendable, Equatable {
     }
 }
 
+/// Thin Swift wrapper over `lilo-core`'s `lilo_lifecycle_evaluate` (all protection, grace-period math,
+/// candidate filtering and sorting live in Rust).
 struct TabLifecycleCoordinator {
     enum Policy: Equatable {
         case foreground
         case background
+
+        var wireValue: String { self == .foreground ? "foreground" : "background" }
     }
 
     enum LifecycleState: Sendable, Equatable {
@@ -68,24 +73,6 @@ struct TabLifecycleCoordinator {
     var cardPauseGracePeriod: TimeInterval = 30 * 60
     var policy: Policy = .foreground
 
-    private var effectiveMaxNormalRetainedEnginesPerHiddenSpace: Int {
-        switch policy {
-        case .foreground:
-            return maxNormalRetainedEnginesPerHiddenSpace
-        case .background:
-            return 0
-        }
-    }
-
-    private var effectiveMaxHiddenSpacesWithNormalRetainedEngines: Int {
-        switch policy {
-        case .foreground:
-            return maxHiddenSpacesWithNormalRetainedEngines
-        case .background:
-            return 0
-        }
-    }
-
     func retainedEngineIds(
         tabs: [Tab],
         availableEngineIds: Set<UUID>,
@@ -93,52 +80,28 @@ struct TabLifecycleCoordinator {
         restoringTabIds: [UUID: Date] = [:],
         now: Date = Date()
     ) -> Set<UUID> {
-        let protectedIds = Set(tabs.lazy.filter { !$0.isClosed && shouldRetainProtected($0, restoringTabIds: restoringTabIds, now: now) }.map(\.id))
-        let budget = effectiveMaxNormalRetainedEnginesPerHiddenSpace
-        guard budget > 0 else { return protectedIds }
-        var normalIds: [UUID] = []
-
-        if let preferredTabId,
-           availableEngineIds.contains(preferredTabId),
-           !protectedIds.contains(preferredTabId),
-           tabs.contains(where: { $0.id == preferredTabId && !$0.isClosed }) {
-            normalIds.append(preferredTabId)
-        }
-
-        // Most recently used first; tabs never activated keep their sidebar order after them.
-        let candidates = tabs.enumerated().filter {
-            !$0.element.isClosed && availableEngineIds.contains($0.element.id) &&
-                !protectedIds.contains($0.element.id) && $0.element.id != preferredTabId
-        }
-        let recentFirst = candidates.sorted {
-            let lhs = $0.element.lastActiveAt ?? .distantPast, rhs = $1.element.lastActiveAt ?? .distantPast
-            return lhs != rhs ? lhs > rhs : $0.offset < $1.offset
-        }
-        normalIds.append(contentsOf: recentFirst.prefix(budget - normalIds.count).map(\.element.id))
-
-        return protectedIds.union(normalIds.prefix(budget))
+        var payload = basePayload(now: now, restoring: restoringTabIds)
+        payload["tabs"] = tabs.map(Self.encodeTab)
+        payload["available"] = availableEngineIds.map(\.uuidString)
+        payload["preferred"] = preferredTabId?.uuidString
+        payload["maxNormalRetainedPerSpace"] = maxNormalRetainedEnginesPerHiddenSpace
+        return Self.evaluateIDs("retainedEngineIds", payload)
     }
 
     func hiddenSpacesToEvict(_ spaces: [HiddenSpace], protectedSpaceId: UUID?, now: Date = Date()) -> Set<UUID> {
-        let candidates = spaces
-            .filter { space in
-                guard space.id != protectedSpaceId, !space.retainedEngineIds.isEmpty else { return false }
-                var engineTabs: [UUID: Tab] = [:]
-                for tab in space.tabs where space.retainedEngineIds.contains(tab.id) { engineTabs[tab.id] = tab }
-                return space.retainedEngineIds.contains { engineId in
-                    guard let tab = engineTabs[engineId] else {
-                        return true
-                    }
-                    return !shouldRetainProtected(tab, restoringTabIds: space.restoringTabIds, now: now)
-                }
-            }
-            .sorted { $0.lastAccessedAt < $1.lastAccessedAt }
-
-        guard candidates.count > effectiveMaxHiddenSpacesWithNormalRetainedEngines else {
-            return []
+        var payload = basePayload(now: now, restoring: [:])
+        payload["protectedSpace"] = protectedSpaceId?.uuidString
+        payload["maxHiddenSpaces"] = maxHiddenSpacesWithNormalRetainedEngines
+        payload["spaces"] = spaces.map { space -> [String: Any] in
+            [
+                "id": space.id.uuidString,
+                "lastAccessedAt": space.lastAccessedAt.timeIntervalSince1970 * 1000,
+                "retained": space.retainedEngineIds.map(\.uuidString),
+                "restoring": Self.encodeDates(space.restoringTabIds),
+                "tabs": space.tabs.map(Self.encodeTab)
+            ]
         }
-
-        return Set(candidates.prefix(candidates.count - effectiveMaxHiddenSpacesWithNormalRetainedEngines).map(\.id))
+        return Self.evaluateIDs("hiddenSpacesToEvict", payload)
     }
 
     func protectedEngineIds(
@@ -147,9 +110,7 @@ struct TabLifecycleCoordinator {
         restoringTabIds: [UUID: Date] = [:],
         now: Date = Date()
     ) -> Set<UUID> {
-        engineIds(tabs: tabs, availableEngineIds: availableEngineIds) {
-            shouldRetainProtected($0, restoringTabIds: restoringTabIds, now: now, freezing: true)
-        }
+        evaluateProtection("protectedEngineIds", tabs: tabs, available: availableEngineIds, restoring: restoringTabIds, now: now)
     }
 
     /// `protectedEngineIds` plus muted tabs playing media: a freeze silences nothing, a discard would lose their place.
@@ -159,22 +120,16 @@ struct TabLifecycleCoordinator {
         restoringTabIds: [UUID: Date] = [:],
         now: Date = Date()
     ) -> Set<UUID> {
-        engineIds(tabs: tabs, availableEngineIds: availableEngineIds) {
-            shouldRetainProtected($0, restoringTabIds: restoringTabIds, now: now)
-        }
+        evaluateProtection("discardProtectedEngineIds", tabs: tabs, available: availableEngineIds, restoring: restoringTabIds, now: now)
     }
 
-    /// Open tabs with a live engine that satisfy `shouldRetain`.
-    private func engineIds(
+    func idleDiscardProtectedEngineIds(
         tabs: [Tab],
         availableEngineIds: Set<UUID>,
-        matching shouldRetain: (Tab) -> Bool
+        restoringTabIds: [UUID: Date] = [:],
+        now: Date = Date()
     ) -> Set<UUID> {
-        var ids: Set<UUID> = []
-        for tab in tabs where !tab.isClosed && availableEngineIds.contains(tab.id) && shouldRetain(tab) {
-            ids.insert(tab.id)
-        }
-        return ids
+        evaluateProtection("idleDiscardProtectedEngineIds", tabs: tabs, available: availableEngineIds, restoring: restoringTabIds, now: now)
     }
 
     /// Active-space engines to keep: the active tab, protected tabs, then the most recent up to `maxLiveEngines`. That budget is caller-owned
@@ -190,48 +145,15 @@ struct TabLifecycleCoordinator {
         discardThreshold: TimeInterval = .infinity,
         now: Date = Date()
     ) -> Set<UUID> {
-        var keep = discardProtectedEngineIds(
-            tabs: tabs,
-            availableEngineIds: availableEngineIds,
-            restoringTabIds: restoringTabIds,
-            now: now
-        )
-        let budget = maxLiveEngines
-        if let activeTabId, availableEngineIds.contains(activeTabId),
-           tabs.contains(where: { $0.id == activeTabId && !$0.isClosed }) {
-            keep.insert(activeTabId)
-        }
-        let openIds = Set(tabs.lazy.filter { !$0.isClosed }.map(\.id))
-        let remaining = budget - keep.count
-        if remaining > 0 {
-            let mru = activationHistory.filter {
-                availableEngineIds.contains($0) && openIds.contains($0) && !keep.contains($0)
-            }
-            keep.formUnion(mru.prefix(remaining))
-        }
-        // A tab opened in the background is live but was never activated, so no history lists it:
-        // without this the next trim discards the page the user just queued up.
-        let unvisitedRemaining = budget - keep.count
-        if unvisitedRemaining > 0 {
-            let visited = Set(activationHistory)
-            // Eager: a lazy filter reading `keep` while formUnion mutates it traps on exclusivity.
-            let unvisited = tabs
-                .filter { !$0.isClosed && availableEngineIds.contains($0.id) && !visited.contains($0.id) && !keep.contains($0.id) }
-                .prefix(unvisitedRemaining)
-                .map(\.id)
-            keep.formUnion(unvisited)
-        }
-        guard discardThreshold.isFinite else { return keep }
-        // Idle eviction: drop engines idle beyond the threshold, except the active tab and protected ones.
-        let mandatory = idleDiscardProtectedEngineIds(
-            tabs: tabs, availableEngineIds: availableEngineIds,
-            restoringTabIds: restoringTabIds, now: now)
-            .union(activeTabId.map { [$0] } ?? [])
-        return keep.filter { id in
-            if mandatory.contains(id) { return true }
-            guard let last = lastActiveAt[id] else { return true }   // unknown idle time: keep
-            return now.timeIntervalSince(last) <= discardThreshold
-        }
+        var payload = basePayload(now: now, restoring: restoringTabIds)
+        payload["tabs"] = tabs.map(Self.encodeTab)
+        payload["available"] = availableEngineIds.map(\.uuidString)
+        payload["active"] = activeTabId?.uuidString
+        payload["history"] = activationHistory.map(\.uuidString)
+        payload["maxLiveEngines"] = maxLiveEngines
+        if !lastActiveAt.isEmpty { payload["lastActiveAt"] = Self.encodeDates(lastActiveAt) }
+        if discardThreshold.isFinite { payload["discardThresholdMs"] = discardThreshold * 1000 }
+        return Self.evaluateIDs("activeSpaceEnginesToKeep", payload)
     }
 
     func lifecycleStates(
@@ -243,63 +165,74 @@ struct TabLifecycleCoordinator {
     ) -> [UUID: LifecycleState] {
         Dictionary(uniqueKeysWithValues: tabs.compactMap { tab in
             guard !tab.isClosed else { return nil }
-            if tab.id == activeTabId {
-                return (tab.id, .active)
-            }
-            if let restorationStartedAt = restoringTabIds[tab.id] {
-                return (tab.id, .restoring(startedAt: restorationStartedAt))
-            }
-            if availableEngineIds.contains(tab.id) {
-                return (tab.id, frozenTabIds.contains(tab.id) ? .frozen : .loadedHidden)
-            }
+            if tab.id == activeTabId { return (tab.id, .active) }
+            if let restorationStartedAt = restoringTabIds[tab.id] { return (tab.id, .restoring(startedAt: restorationStartedAt)) }
+            if availableEngineIds.contains(tab.id) { return (tab.id, frozenTabIds.contains(tab.id) ? .frozen : .loadedHidden) }
             return (tab.id, .discarded)
         })
     }
 
-    /// Idle discard also spares pinned tabs. They can still be frozen and stay subject to budget, LRU
-    /// and memory-pressure eviction.
-    private func shouldRetainFromIdleDiscard(_ tab: Tab, restoringTabIds: [UUID: Date], now: Date) -> Bool {
-        shouldRetainProtected(tab, restoringTabIds: restoringTabIds, now: now) || tab.isPinned
-    }
-
-    func idleDiscardProtectedEngineIds(
+    private func evaluateProtection(
+        _ action: String,
         tabs: [Tab],
-        availableEngineIds: Set<UUID>,
-        restoringTabIds: [UUID: Date] = [:],
-        now: Date = Date()
+        available: Set<UUID>,
+        restoring: [UUID: Date],
+        now: Date
     ) -> Set<UUID> {
-        engineIds(tabs: tabs, availableEngineIds: availableEngineIds) {
-            shouldRetainFromIdleDiscard($0, restoringTabIds: restoringTabIds, now: now)
+        var payload = basePayload(now: now, restoring: restoring)
+        payload["tabs"] = tabs.map(Self.encodeTab)
+        payload["available"] = available.map(\.uuidString)
+        return Self.evaluateIDs(action, payload)
+    }
+
+    private func basePayload(now: Date, restoring: [UUID: Date]) -> [String: Any] {
+        var payload: [String: Any] = [
+            "policy": policy.wireValue,
+            "now": now.timeIntervalSince1970 * 1000,
+            "audioGraceMs": audioGracePeriod * 1000,
+            "captureGraceMs": captureGracePeriod * 1000,
+            "restorationGraceMs": restorationGracePeriod * 1000,
+            "cardPauseGraceMs": cardPauseGracePeriod * 1000
+        ]
+        if !restoring.isEmpty { payload["restoring"] = Self.encodeDates(restoring) }
+        return payload
+    }
+
+    private static func encodeDates(_ dates: [UUID: Date]) -> [String: Double] {
+        Dictionary(uniqueKeysWithValues: dates.map { ($0.key.uuidString, $0.value.timeIntervalSince1970 * 1000) })
+    }
+
+    private static func encodeTab(_ tab: Tab) -> [String: Any] {
+        var out: [String: Any] = [
+            "id": tab.id.uuidString,
+            "isClosed": tab.isClosed,
+            "isPinned": tab.isPinned,
+            "isAgentControlled": tab.isAgentControlled,
+            "neverSleep": tab.neverSleep,
+            "isAudioPlaying": tab.isAudioPlaying,
+            "isMuted": tab.isMuted,
+            "isMicrophoneActive": tab.isMicrophoneActive,
+            "isCameraActive": tab.isCameraActive,
+            "isScreenSharing": tab.isScreenSharing
+        ]
+        if let at = tab.lastActiveAt { out["lastActiveAt"] = at.timeIntervalSince1970 * 1000 }
+        if let at = tab.lastAudioStoppedAt { out["lastAudioStoppedAt"] = at.timeIntervalSince1970 * 1000 }
+        if let at = tab.lastCaptureStoppedAt { out["lastCaptureStoppedAt"] = at.timeIntervalSince1970 * 1000 }
+        if let at = tab.pausedFromCardAt { out["pausedFromCardAt"] = at.timeIntervalSince1970 * 1000 }
+        return out
+    }
+
+    private static func evaluateIDs(_ action: String, _ payload: [String: Any]) -> Set<UUID> {
+        guard let message = try? JSONSerialization.data(withJSONObject: ["action": action, "payload": payload]) else { return [] }
+        var reply = unsafe LiloBytes(start: nil, length: 0)
+        unsafe message.withUnsafeBytes { bytes in
+            unsafe lilo_lifecycle_evaluate(bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), bytes.count, &reply)
         }
-    }
-
-    private func shouldRetainProtected(_ tab: Tab, restoringTabIds: [UUID: Date], now: Date, freezing: Bool = false) -> Bool {
-        tab.isAgentControlled || tab.neverSleep ||
-            shouldRetainForAudio(tab, now: now, freezing: freezing) ||
-            shouldRetainForCapture(tab, now: now) ||
-            shouldRetainForRestoration(tab, restoringTabIds: restoringTabIds, now: now)
-    }
-
-    private func shouldRetainForAudio(_ tab: Tab, now: Date, freezing: Bool) -> Bool {
-        // A muted tab plays nothing anyone hears: freezing it silences nothing, while a discard would still lose its place.
-        if tab.isAudioPlaying && !(freezing && tab.isMuted) { return true }
-        if let pausedFromCardAt = tab.pausedFromCardAt, now.timeIntervalSince(pausedFromCardAt) <= cardPauseGracePeriod { return true }
-        guard let lastAudioStoppedAt = tab.lastAudioStoppedAt else { return false }
-        return now.timeIntervalSince(lastAudioStoppedAt) <= audioGracePeriod
-    }
-
-    private func shouldRetainForCapture(_ tab: Tab, now: Date) -> Bool {
-        if tab.isMicrophoneActive || tab.isCameraActive || tab.isScreenSharing { return true }
-        // Mirror the audio grace: WebKit emits a transient `.none` capture state on mute/unmute,
-        // device switches and track renegotiation while a call is still live. Without a grace window,
-        // a trim scheduled on the very next tab switch would discard the still-in-call engine.
-        guard let lastCaptureStoppedAt = tab.lastCaptureStoppedAt else { return false }
-        return now.timeIntervalSince(lastCaptureStoppedAt) <= captureGracePeriod
-    }
-
-    private func shouldRetainForRestoration(_ tab: Tab, restoringTabIds: [UUID: Date], now: Date) -> Bool {
-        guard let restorationStartedAt = restoringTabIds[tab.id] else { return false }
-        return now.timeIntervalSince(restorationStartedAt) <= restorationGracePeriod
+        guard let start = unsafe reply.start, unsafe reply.length > 0 else { return [] }
+        let data = unsafe Data(bytesNoCopy: start, count: unsafe reply.length, deallocator: .custom { start, length in
+            unsafe lilo_core_free(LiloBytes(start: start.assumingMemoryBound(to: UInt8.self), length: length))
+        })
+        return Set((try? JSONDecoder().decode([UUID].self, from: data)) ?? [])
     }
 }
 

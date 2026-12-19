@@ -768,7 +768,31 @@ pub unsafe extern "C" fn lilo_import(message: *const u8, length: usize, reply: *
     }
 }
 
-/// Frees a reply of lilo_core_handle, lilo_app_handle or lilo_import.
+/// Stateless tab-lifecycle candidate evaluator backing `TabLifecycleCoordinator` in Swift.
+///
+/// # Safety
+/// `message` names `length` readable bytes and `reply` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_lifecycle_evaluate(
+    message: *const u8,
+    length: usize,
+    reply: *mut LiloBytes,
+) {
+    // SAFETY: the caller's contract.
+    let out = Box::into_raw(
+        handler::lifecycle::evaluate_stateless(unsafe { bytes(message, length) })
+            .into_boxed_slice(),
+    );
+    // SAFETY: the caller's contract.
+    unsafe {
+        reply.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
+}
+
+/// Frees a reply of lilo_core_handle, lilo_app_handle, lilo_import or lilo_lifecycle_evaluate.
 ///
 /// # Safety
 /// `bytes` is a reply of lilo_core_handle, lilo_app_handle or lilo_import, not freed yet.

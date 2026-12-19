@@ -10,6 +10,7 @@ mod downloads;
 mod favicons;
 mod keyed;
 mod legacy;
+pub mod lifecycle;
 pub mod permissions;
 pub mod runtime;
 mod sidebar;
@@ -614,7 +615,7 @@ impl Core {
                 } else if action == "tabs.lifecycle" {
                     let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
                     let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
-                    tabs::lifecycle(&tabs, &runtime, &self.permissions, payload, &mut out);
+                    lifecycle::run_core(&tabs, &runtime, &self.permissions, payload, &mut out);
                     drop(runtime);
                     drop(tabs);
                     Ok(())

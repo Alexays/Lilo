@@ -94,6 +94,8 @@ uint64_t lilo_app_spaces_version(const LiloApp *app);
 /* Runs a reader of another browser's files, or copies another Lilo's folder in (lilo.copyIn), the {"action","payload"}
  * JSON message, from any thread, and sets *reply as lilo_core_handle does. Needs no open store. */
 void lilo_import(const uint8_t *message, size_t length, LiloBytes *reply);
+/* Stateless tab-lifecycle candidate selector/sorter backing TabLifecycleCoordinator; free *reply with lilo_core_free. */
+void lilo_lifecycle_evaluate(const uint8_t *message, size_t length, LiloBytes *reply);
 
 /* Makes the Stitch view `view` the page of the tab whose UUID is the 16 bytes at `tab`, in place of `replaced`; 0 forgets
  * the tab's page, ask and loss unless another view took `replaced`'s place. lilo-core reads the loading, history and

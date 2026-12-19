@@ -538,21 +538,35 @@ final class BrowserStateStore {
     /// but stops spending CPU/energy. The freeze lands once the page said it holds no Web Lock.
     func freezeIdleEngines(freezeThreshold: TimeInterval, now: Date = Date()) {
         guard freezeThreshold.isFinite else { return }
-        // Active space included so idle same-window tabs freeze too; its visible tab is protected below.
-        let engineSpaces = spaces.filter { !$0.value.engines.isEmpty }
-        let lifecycleBySpace = lifecycle(inSpaces: engineSpaces.keys, now: now)
-        for (spaceId, snapshot) in engineSpaces {
-            let tabs = lifecycleBySpace[spaceId]?.tabs ?? []
-            var protectedTabIds = inspectedEngineIds(in: snapshot.engines).union(displayedTabIds).union(glancedTabIds)
-            var lastActiveByTab: [UUID: Date] = [:]
-            for tab in tabs where !tab.isClosed && snapshot.engines[tab.id] != nil {
-                if tab.freezeProtected || tab.allowsNotifications { protectedTabIds.insert(tab.id) }
-                if let last = tab.lastActiveDate { lastActiveByTab[tab.id] = last }
-            }
-            for (tabId, engine) in snapshot.engines where !engine.isFrozen {
-                let last = lastActiveByTab[tabId] ?? engine.createdAt
-                guard !protectedTabIds.contains(tabId), !engine.isLoading, now.timeIntervalSince(last) > freezeThreshold else { continue }
-                freezeParkedEngine(tabId: tabId, spaceId: spaceId, engine: engine, now: now)
+        struct FreezeReply: Decodable { let freeze: [LiloCore.SpaceTabTarget] }
+        let excluded = displayedTabIds.union(glancedTabIds)
+        var byCore: [ObjectIdentifier: (core: LiloCore, spaces: [[String: Any]], excluded: Set<UUID>, createdAt: [String: Double], restoring: [String: Double])] = [:]
+        for (spaceId, snapshot) in spaces where !snapshot.engines.isEmpty {
+            guard let core = core(spaceId) else { continue }
+            let live = snapshot.engines.filter { !$0.value.isFrozen && !$0.value.isLoading }
+            guard !live.isEmpty else { continue }
+            let key = ObjectIdentifier(core)
+            var bucket = byCore[key] ?? (core, [], excluded, [:], [:])
+            bucket.spaces.append(["space": spaceId.uuidString, "live": live.keys.map(\.uuidString)])
+            bucket.excluded.formUnion(inspectedEngineIds(in: snapshot.engines))
+            for (tabId, engine) in live { bucket.createdAt[tabId.uuidString] = engine.createdAt.timeIntervalSince1970 * 1000 }
+            for (tabId, startedAt) in snapshot.restoringTabIds { bucket.restoring[tabId.uuidString] = startedAt.timeIntervalSince1970 * 1000 }
+            byCore[key] = bucket
+        }
+        for bucket in byCore.values {
+            var payload: [String: Any] = [
+                "mode": "freeze",
+                "now": now.timeIntervalSince1970 * 1000,
+                "freezeThresholdMs": freezeThreshold * 1000,
+                "spaces": bucket.spaces,
+                "excluded": bucket.excluded.map(\.uuidString),
+                "createdAt": bucket.createdAt
+            ]
+            if !bucket.restoring.isEmpty { payload["restoring"] = bucket.restoring }
+            guard let plan = bucket.core.tabsLifecyclePlan(payload, as: FreezeReply.self) else { continue }
+            for target in plan.freeze {
+                guard let engine = spaces[target.space]?.engines[target.tab] else { continue }
+                freezeParkedEngine(tabId: target.tab, spaceId: target.space, engine: engine, now: now)
             }
         }
     }
@@ -565,48 +579,6 @@ final class BrowserStateStore {
             guard let self, error == nil, self.spaces[spaceId]?.engines[tabId] === engine, !self.displayedTabIds.contains(tabId),
                   !self.glancedTabIds.contains(tabId), !engine.isLoading else { return }
             engine.freeze(now: now)
-        }
-    }
-
-    /// Freezes `toFreeze`, but discards the least recently active hidden-space engines, frozen or about to be, past
-    /// `LifecyclePolicyConfig.maxFrozenEngines`. Discard-protected and inspected engines are never taken.
-    private func freezeParkedEnginesWithinCap(
-        _ toFreeze: [(spaceId: UUID, tabId: UUID)],
-        lifecycleBySpace: [UUID: LiloCore.SpaceLifecycle],
-        discardEngine: (WKWebViewTab) -> Any?,
-        now: Date
-    ) {
-        let pending = Set(toFreeze.map(\.tabId))
-        var suspendedCount = 0
-        var candidates: [(spaceId: UUID, tabId: UUID, lastActiveAt: Date)] = []
-        for (spaceId, spaceLifecycle) in lifecycleBySpace {
-            guard let snapshot = spaces[spaceId] else { continue }
-            let suspended = snapshot.engines.filter { $0.value.isFrozen || pending.contains($0.key) }
-            guard !suspended.isEmpty else { continue }
-            suspendedCount += suspended.count
-            var protectedTabIds = inspectedEngineIds(in: suspended)
-            var lastActiveByTab: [UUID: Date] = [:]
-            for tab in spaceLifecycle.tabs where !tab.isClosed && suspended[tab.id] != nil {
-                if tab.discardProtected { protectedTabIds.insert(tab.id) }
-                if let last = tab.lastActiveDate { lastActiveByTab[tab.id] = last }
-            }
-            for (tabId, engine) in suspended where !protectedTabIds.contains(tabId) {
-                candidates.append((spaceId, tabId, lastActiveByTab[tabId] ?? engine.createdAt))
-            }
-        }
-        var discarded: Set<UUID> = []
-        let overflow = suspendedCount - LifecyclePolicyConfig.maxFrozenEngines
-        if overflow > 0 {
-            for candidate in candidates.sorted(by: { $0.lastActiveAt < $1.lastActiveAt }).prefix(overflow) {
-                guard var snapshot = spaces[candidate.spaceId], let engine = snapshot.engines[candidate.tabId] else { continue }
-                applyEngineDiscard(tabId: candidate.tabId, engine: engine, in: &snapshot, discardEngine: discardEngine)
-                spaces[candidate.spaceId] = snapshot
-                discarded.insert(candidate.tabId)
-            }
-        }
-        for (spaceId, tabId) in toFreeze where !discarded.contains(tabId) {
-            guard let engine = spaces[spaceId]?.engines[tabId] else { continue }
-            freezeParkedEngine(tabId: tabId, spaceId: spaceId, engine: engine, now: now)
         }
     }
 
@@ -638,119 +610,132 @@ final class BrowserStateStore {
     ) {
         let inactiveSpaces = spaces.filter { !$0.value.engines.isEmpty && !visibleSpaceIds.contains($0.key) }
         guard !inactiveSpaces.isEmpty else { return }
-
-        // Under freeze mode the budgets count only engines not already suspended: a frozen engine is
-        // handled, neither re-frozen nor discarded by a routine trim.
-        func liveEngineIds(_ snapshot: SpaceSnapshot) -> Set<UUID> {
-            freezesExcessEngines
-                ? Set(snapshot.engines.filter { !$0.value.isFrozen }.map(\.key))
-                : Set(snapshot.engines.keys)
-        }
-
         let now = Date()
-        let lifecycleBySpace = lifecycle(inSpaces: inactiveSpaces.keys, now: now)
-        let effectiveMaxSpaces = policy == .foreground ? maxHiddenSpacesWithRetainedEngines : 0
-        let effectivePerSpaceBudget = policy == .foreground ? maxRetainedEnginesPerHiddenSpace : 0
 
-        let evictionCandidates = inactiveSpaces
-            .filter { spaceId, snapshot in
-                let live = liveEngineIds(snapshot)
-                guard spaceId != protectedSpaceId, !live.isEmpty else { return false }
-                let byTab = Dictionary(uniqueKeysWithValues: (lifecycleBySpace[spaceId]?.tabs ?? []).map { ($0.id, $0) })
-                return live.contains { engineId in byTab[engineId]?.discardProtected != true }
-            }
-            .sorted { $0.value.lastAccessedAt < $1.value.lastAccessedAt }
-        let evictedSpaceIds: Set<UUID> = evictionCandidates.count > effectiveMaxSpaces
-            ? Set(evictionCandidates.prefix(evictionCandidates.count - effectiveMaxSpaces).map(\.key))
-            : []
-        var toFreeze: [(spaceId: UUID, tabId: UUID)] = []
+        var byCore: [ObjectIdentifier: (core: LiloCore, spaces: [[String: Any]], createdAt: [String: Double], restoring: [String: Double])] = [:]
+        for (spaceId, snapshot) in inactiveSpaces {
+            guard let core = core(spaceId) else { continue }
+            let key = ObjectIdentifier(core)
+            var bucket = byCore[key] ?? (core, [], [:], [:])
+            let live = snapshot.engines.filter { !$0.value.isFrozen }.map(\.key.uuidString)
+            let frozen = snapshot.engines.filter { $0.value.isFrozen }.map(\.key.uuidString)
+            let loading = snapshot.engines.filter { $0.value.isLoading }.map(\.key.uuidString)
+            let inspected = inspectedEngineIds(in: snapshot.engines).map(\.uuidString)
+            bucket.spaces.append([
+                "space": spaceId.uuidString,
+                "lastAccessedAt": snapshot.lastAccessedAt.timeIntervalSince1970 * 1000,
+                "live": live,
+                "frozen": frozen,
+                "loading": loading,
+                "inspected": inspected
+            ])
+            for (tabId, engine) in snapshot.engines { bucket.createdAt[tabId.uuidString] = engine.createdAt.timeIntervalSince1970 * 1000 }
+            for (tabId, startedAt) in snapshot.restoringTabIds { bucket.restoring[tabId.uuidString] = startedAt.timeIntervalSince1970 * 1000 }
+            byCore[key] = bucket
+        }
+        guard !byCore.isEmpty else { return }
 
-        for spaceId in evictedSpaceIds {
-            guard var snapshot = spaces[spaceId] else { continue }
-            let live = liveEngineIds(snapshot)
-            var protectedTabIds = inspectedEngineIds(in: snapshot.engines)
-            for tab in lifecycleBySpace[spaceId]?.tabs ?? [] where !tab.isClosed && live.contains(tab.id) && tab.discardProtected {
-                protectedTabIds.insert(tab.id)
-            }
-            let evictedEngines = live.filter { !protectedTabIds.contains($0) }
-            for tabId in evictedEngines {
-                guard let engine = snapshot.engines[tabId] else { continue }
-                if freezesExcessEngines {
-                    toFreeze.append((spaceId, tabId))
-                } else {
-                    applyEngineDiscard(tabId: tabId, engine: engine, in: &snapshot, discardEngine: discardEngine)
-                }
-            }
-            if snapshot.engines.isEmpty {
-                snapshot.lastAccessedAt = now
-            }
-            spaces[spaceId] = snapshot
+        let basePayload: (LiloCore, [[String: Any]], [String: Double], [String: Double], Bool) -> [String: Any] = { _, spaces, createdAt, restoring, globalCaps in
+            var payload: [String: Any] = [
+                "mode": "inactiveTrim",
+                "now": now.timeIntervalSince1970 * 1000,
+                "policy": policy.wireValue,
+                "maxRetainedPerSpace": maxRetainedEnginesPerHiddenSpace,
+                "maxHiddenSpaces": maxHiddenSpacesWithRetainedEngines,
+                "maxFrozenEngines": LifecyclePolicyConfig.maxFrozenEngines,
+                "freezesExcess": freezesExcessEngines,
+                "applyGlobalCaps": globalCaps,
+                "spaces": spaces,
+                "createdAt": createdAt
+            ]
+            if let protectedSpaceId { payload["protectedSpace"] = protectedSpaceId.uuidString }
+            if discardThreshold.isFinite { payload["discardThresholdMs"] = discardThreshold * 1000 }
+            if !restoring.isEmpty { payload["restoring"] = restoring }
+            return payload
         }
 
-        // Enforce `maxRetainedEnginesPerHiddenSpace` on survivor spaces, independent of the idle
-        // threshold below.
-        for spaceId in inactiveSpaces.keys where !evictedSpaceIds.contains(spaceId) {
-            guard var snapshot = spaces[spaceId] else { continue }
-            let tabs = lifecycleBySpace[spaceId]?.tabs ?? []
-            let live = liveEngineIds(snapshot)
-            let protectedIds = Set(tabs.lazy.filter { !$0.isClosed && $0.discardProtected }.map(\.id))
-            var retained = protectedIds.union(inspectedEngineIds(in: snapshot.engines))
-            if effectivePerSpaceBudget > 0 {
-                let preferredTabId = lifecycleBySpace[spaceId]?.lastActive ?? tabs.first(where: { !$0.isClosed })?.id
-                var normalIds: [UUID] = []
-                if let preferredTabId, live.contains(preferredTabId), !protectedIds.contains(preferredTabId),
-                   tabs.contains(where: { $0.id == preferredTabId && !$0.isClosed }) {
-                    normalIds.append(preferredTabId)
-                }
-                let candidates = tabs.enumerated().filter {
-                    !$0.element.isClosed && live.contains($0.element.id)
-                        && !protectedIds.contains($0.element.id) && $0.element.id != preferredTabId
-                }
-                let recentFirst = candidates.sorted {
-                    let lhs = $0.element.lastActiveDate ?? .distantPast, rhs = $1.element.lastActiveDate ?? .distantPast
-                    return lhs != rhs ? lhs > rhs : $0.offset < $1.offset
-                }
-                normalIds.append(contentsOf: recentFirst.prefix(effectivePerSpaceBudget - normalIds.count).map(\.element.id))
-                retained.formUnion(normalIds.prefix(effectivePerSpaceBudget))
+        let plan: LiloCore.InactiveTrimPlan
+        if byCore.count == 1, let only = byCore.values.first {
+            guard let resolved = only.core.tabsLifecyclePlan(
+                basePayload(only.core, only.spaces, only.createdAt, only.restoring, true),
+                as: LiloCore.InactiveTrimPlan.self
+            ) else { return }
+            plan = resolved
+        } else {
+            struct MultiReply: Decodable { let spaces: [LiloCore.InactiveTrimSpaceEval] }
+            let evals = byCore.values.flatMap { bucket in
+                bucket.core.tabsLifecyclePlan(
+                    basePayload(bucket.core, bucket.spaces, bucket.createdAt, bucket.restoring, false),
+                    as: MultiReply.self
+                )?.spaces ?? []
             }
-            var budgetChanged = false
-            for (tabId, engine) in snapshot.engines where live.contains(tabId) && !retained.contains(tabId) {
-                if freezesExcessEngines {
-                    toFreeze.append((spaceId, tabId))
-                } else {
-                    applyEngineDiscard(tabId: tabId, engine: engine, in: &snapshot, discardEngine: discardEngine)
+            plan = Self.mergeInactiveTrimAcrossProfiles(
+                evals,
+                maxHiddenSpaces: policy == .foreground ? maxHiddenSpacesWithRetainedEngines : 0,
+                freezesExcess: freezesExcessEngines,
+                now: now
+            )
+        }
+
+        let evictedSet = Set(plan.evictedSpaces)
+        for target in plan.discard {
+            guard var snapshot = spaces[target.space], let engine = snapshot.engines[target.tab] else { continue }
+            applyEngineDiscard(tabId: target.tab, engine: engine, in: &snapshot, discardEngine: discardEngine)
+            if evictedSet.contains(target.space), snapshot.engines.isEmpty { snapshot.lastAccessedAt = now }
+            spaces[target.space] = snapshot
+        }
+        for target in plan.freeze {
+            guard let engine = spaces[target.space]?.engines[target.tab] else { continue }
+            freezeParkedEngine(tabId: target.tab, spaceId: target.space, engine: engine, now: now)
+        }
+    }
+
+    /// Combines per-profile pre-filtered, pre-sorted `inactiveTrim` evaluations when inactive spaces span multiple profiles.
+    private static func mergeInactiveTrimAcrossProfiles(
+        _ evals: [LiloCore.InactiveTrimSpaceEval],
+        maxHiddenSpaces: Int,
+        freezesExcess: Bool,
+        now: Date
+    ) -> LiloCore.InactiveTrimPlan {
+        let evictable = evals.filter(\.hasEvictable).sorted { $0.lastAccessedAt < $1.lastAccessedAt }
+        let evicted = Set(evictable.prefix(max(0, evictable.count - maxHiddenSpaces)).map(\.space))
+        var toFreeze: [LiloCore.SpaceTabTarget] = []
+        var toDiscard: [LiloCore.SpaceTabTarget] = []
+        var discarded: Set<UUID> = []
+        let lastActiveBySpace = Dictionary(uniqueKeysWithValues: evals.map { ($0.space, $0.lastActiveByTab) })
+
+        for ev in evals {
+            for tab in (evicted.contains(ev.space) ? ev.evictable : ev.overBudget) {
+                if freezesExcess {
+                    toFreeze.append(.init(space: ev.space, tab: tab))
+                } else if discarded.insert(tab).inserted {
+                    toDiscard.append(.init(space: ev.space, tab: tab))
                 }
-                budgetChanged = true
             }
-            if budgetChanged { spaces[spaceId] = snapshot }
         }
         if !toFreeze.isEmpty {
-            freezeParkedEnginesWithinCap(toFreeze, lifecycleBySpace: lifecycleBySpace, discardEngine: discardEngine, now: now)
-        }
-
-        // Idle-eviction pass: engines in spaces that *survived* the LRU budget are still eligible
-        // for eviction if they haven't been active recently. Skipped when the threshold is .infinity
-        // (the default).
-        guard discardThreshold.isFinite else { return }
-        let survivors = inactiveSpaces.keys.filter { !evictedSpaceIds.contains($0) }
-        for spaceId in survivors {
-            guard var snapshot = spaces[spaceId], !snapshot.engines.isEmpty else { continue }
-            let tabs = lifecycleBySpace[spaceId]?.tabs ?? []
-            var protectedTabIds = inspectedEngineIds(in: snapshot.engines)
-            var lastActiveByTab: [UUID: Date] = [:]
-            for tab in tabs where !tab.isClosed && snapshot.engines[tab.id] != nil {
-                if tab.idleDiscardProtected { protectedTabIds.insert(tab.id) }
-                if let last = tab.lastActiveDate { lastActiveByTab[tab.id] = last }
+            let overflow = evals.reduce(0) { $0 + $1.alreadyFrozenCount } + toFreeze.count - LifecyclePolicyConfig.maxFrozenEngines
+            if overflow > 0 {
+                var candidates: [(space: UUID, tab: UUID, ts: Double)] = evals.flatMap { ev in
+                    ev.frozenCandidates.map { (ev.space, $0.tab, $0.lastActiveAt) }
+                }
+                let fallback = now.timeIntervalSince1970 * 1000
+                candidates.append(contentsOf: toFreeze.map { ($0.space, $0.tab, lastActiveBySpace[$0.space]?[$0.tab.uuidString] ?? fallback) })
+                for item in candidates.sorted(by: { $0.ts < $1.ts }).prefix(overflow) where discarded.insert(item.tab).inserted {
+                    toDiscard.append(.init(space: item.space, tab: item.tab))
+                }
             }
-            var changed = false
-            for (tabId, engine) in snapshot.engines where !protectedTabIds.contains(tabId) && !engine.isLoading {
-                let last = lastActiveByTab[tabId] ?? engine.createdAt
-                guard now.timeIntervalSince(last) > discardThreshold else { continue }
-                applyEngineDiscard(tabId: tabId, engine: engine, in: &snapshot, discardEngine: discardEngine)
-                changed = true
-            }
-            if changed { spaces[spaceId] = snapshot }
         }
+        for ev in evals where !evicted.contains(ev.space) {
+            for tab in ev.idleDiscard where discarded.insert(tab).inserted {
+                toDiscard.append(.init(space: ev.space, tab: tab))
+            }
+        }
+        return LiloCore.InactiveTrimPlan(
+            freeze: toFreeze.filter { !discarded.contains($0.tab) },
+            discard: toDiscard,
+            evictedSpaces: Array(evicted)
+        )
     }
 
     /// Real footprint sampler: sums each live engine's WebContent physical footprint, split evenly across
@@ -792,33 +777,40 @@ final class BrowserStateStore {
         let total = footprintByTab.values.reduce(0, +)
         guard total > ceilingBytes else { return (total, total) }
 
-        struct Candidate { let spaceId: UUID; let tabId: UUID; let engine: WKWebViewTab; let lastActiveAt: Date }
-        var candidates: [Candidate] = []
+        struct FootprintReply: Decodable { let discard: [LiloCore.FootprintCandidate] }
+        let excluded = displayedTabIds.union(glancedTabIds)
+        var byCore: [ObjectIdentifier: (core: LiloCore, spaces: [[String: Any]], excluded: Set<UUID>, createdAt: [String: Double], restoring: [String: Double])] = [:]
         // Visible spaces are left to the window's own trim: their EngineHost still holds the engine.
-        let hiddenSpaces = spaces.filter { !visibleSpaceIds.contains($0.key) }
-        let lifecycleBySpace = lifecycle(inSpaces: hiddenSpaces.keys, now: now)
-        for (spaceId, snapshot) in hiddenSpaces {
-            let tabs = lifecycleBySpace[spaceId]?.tabs ?? []
-            var protectedTabIds = inspectedEngineIds(in: snapshot.engines).union(displayedTabIds).union(glancedTabIds)
-            var lastActiveByTab: [UUID: Date] = [:]
-            for tab in tabs where !tab.isClosed && snapshot.engines[tab.id] != nil {
-                if tab.idleDiscardProtected { protectedTabIds.insert(tab.id) }
-                if let last = tab.lastActiveDate { lastActiveByTab[tab.id] = last }
-            }
-            for (tabId, engine) in snapshot.engines where !protectedTabIds.contains(tabId) {
-                candidates.append(Candidate(spaceId: spaceId, tabId: tabId, engine: engine, lastActiveAt: lastActiveByTab[tabId] ?? engine.createdAt))
-            }
+        for (spaceId, snapshot) in spaces where !visibleSpaceIds.contains(spaceId) && !snapshot.engines.isEmpty {
+            guard let core = core(spaceId) else { continue }
+            let key = ObjectIdentifier(core)
+            var bucket = byCore[key] ?? (core, [], excluded, [:], [:])
+            bucket.spaces.append(["space": spaceId.uuidString, "live": snapshot.engines.keys.map(\.uuidString)])
+            bucket.excluded.formUnion(inspectedEngineIds(in: snapshot.engines))
+            for (tabId, engine) in snapshot.engines { bucket.createdAt[tabId.uuidString] = engine.createdAt.timeIntervalSince1970 * 1000 }
+            for (tabId, startedAt) in snapshot.restoringTabIds { bucket.restoring[tabId.uuidString] = startedAt.timeIntervalSince1970 * 1000 }
+            byCore[key] = bucket
         }
-        // Oldest idle first.
-        candidates.sort { $0.lastActiveAt < $1.lastActiveAt }
+        var candidates: [LiloCore.FootprintCandidate] = byCore.values.flatMap { bucket in
+            var payload: [String: Any] = [
+                "mode": "footprint",
+                "now": now.timeIntervalSince1970 * 1000,
+                "spaces": bucket.spaces,
+                "excluded": bucket.excluded.map(\.uuidString),
+                "createdAt": bucket.createdAt
+            ]
+            if !bucket.restoring.isEmpty { payload["restoring"] = bucket.restoring }
+            return bucket.core.tabsLifecyclePlan(payload, as: FootprintReply.self)?.discard ?? []
+        }
+        if byCore.count > 1 { candidates.sort { $0.lastActiveAt < $1.lastActiveAt } }
 
         var projected = total
         for candidate in candidates {
             guard projected > ceilingBytes else { break }
-            guard var snapshot = spaces[candidate.spaceId] else { continue }
-            applyEngineDiscard(tabId: candidate.tabId, engine: candidate.engine, in: &snapshot, discardEngine: discardEngine)
-            spaces[candidate.spaceId] = snapshot
-            projected -= min(projected, footprintByTab[candidate.tabId] ?? 0)
+            guard var snapshot = spaces[candidate.space], let engine = snapshot.engines[candidate.tab] else { continue }
+            applyEngineDiscard(tabId: candidate.tab, engine: engine, in: &snapshot, discardEngine: discardEngine)
+            spaces[candidate.space] = snapshot
+            projected -= min(projected, footprintByTab[candidate.tab] ?? 0)
         }
         return (total, projected)
     }

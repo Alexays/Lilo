@@ -435,6 +435,45 @@ struct ClosedEntry {
         let tabs: [TabLifecycleInfo]
     }
 
+    struct SpaceTabTarget: Decodable {
+        let space: UUID
+        let tab: UUID
+    }
+
+    struct FootprintCandidate: Decodable {
+        let space: UUID
+        let tab: UUID
+        let lastActiveAt: Double
+    }
+
+    struct InactiveTrimPlan: Decodable {
+        let freeze: [SpaceTabTarget]
+        let discard: [SpaceTabTarget]
+        let evictedSpaces: [UUID]
+    }
+
+    struct InactiveTrimSpaceEval: Decodable {
+        struct FrozenCandidate: Decodable {
+            let tab: UUID
+            let lastActiveAt: Double
+        }
+
+        let space: UUID
+        let lastAccessedAt: Double
+        let hasEvictable: Bool
+        let alreadyFrozenCount: Int
+        let evictable: [UUID]
+        let overBudget: [UUID]
+        let idleDiscard: [UUID]
+        let frozenCandidates: [FrozenCandidate]
+        let lastActiveByTab: [String: Double]
+    }
+
+    struct ActiveTrimPlan: Decodable {
+        let freeze: [UUID]
+        let discard: [UUID]
+    }
+
     /// Evaluates freeze/discard eligibility for `only` tabs in `spaces` directly in `lilo-core` in one call.
     func tabsLifecycle(
         inSpaces spaces: [UUID],
@@ -453,6 +492,12 @@ struct ClosedEntry {
         guard let reply = try? handle("tabs.lifecycle", payload),
               let rows = try? JSONDecoder().decode([SpaceLifecycle].self, from: reply) else { return [:] }
         return Dictionary(uniqueKeysWithValues: rows.map { ($0.space, $0) })
+    }
+
+    /// Runs a pre-sorted `tabs.lifecycle` plan mode (`freeze`, `footprint`, `inactiveTrim`, `activeTrim`, `folderDiscard`).
+    func tabsLifecyclePlan<T: Decodable>(_ payload: [String: Any], as type: T.Type) -> T? {
+        guard let reply = try? handle("tabs.lifecycle", payload) else { return nil }
+        return try? JSONDecoder().decode(type, from: reply)
     }
 
     private static func listedTab(_ fields: [String: Any]) -> Tab? {
