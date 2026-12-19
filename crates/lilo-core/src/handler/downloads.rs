@@ -61,6 +61,65 @@ fn matches(row: &Download, payload: &Value<'_>) -> bool {
             })
 }
 
+/// Default cap for chrome `downloadsSnapshot` (matches `DownloadStore.fetchAll(limit: 500)`).
+const SNAPSHOT_LIMIT: usize = 500;
+
+/// Writes `{"event":"downloadsSnapshot","items":[...]}` matching `payload` filters when no matching row is
+/// `inProgress`; returns `false` if an active download needs Swift's live speed/ETA augmentation.
+pub(crate) fn snapshot_json(
+    lists: &Lists,
+    partition: Option<&str>,
+    payload: &Value<'_>,
+    out: &mut Vec<u8>,
+) -> bool {
+    let list = match partition {
+        Some(partition) => lists.private.get(partition),
+        None => Some(&lists.profile),
+    };
+    let limit = payload
+        .get("limit")
+        .and_then(Value::as_i64)
+        .map_or(SNAPSHOT_LIMIT, |limit| usize::try_from(limit).unwrap_or(0));
+    let matched: Vec<&Download> = list
+        .map(Downloads::newest)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|row| matches(row, payload))
+        .take(limit)
+        .collect();
+    if matched.iter().any(|row| row.state == "inProgress") {
+        return false;
+    }
+    out.extend_from_slice(br#"{"event":"downloadsSnapshot","items":["#);
+    for (at, row) in matched.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        row.write_bridge(out);
+    }
+    out.extend_from_slice(b"]}");
+    true
+}
+
+/// Erases a completed (or absent) private download directly without Swift/AppKit side effects.
+/// Returns `Some(true)` if erased, `Some(false)` if absent, or `None` if Swift must stop an active task or clean partial files.
+pub(crate) fn erase_private_direct(lists: &mut Lists, partition: &str, id: i64) -> Option<bool> {
+    let Some(list) = lists.private.get_mut(partition) else {
+        return Some(false);
+    };
+    let Some(row) = list.get(id) else {
+        return Some(false);
+    };
+    if row.state != "complete" {
+        return None;
+    }
+    list.remove(id);
+    if list.is_empty() {
+        lists.private.remove(partition);
+    }
+    Some(true)
+}
+
 pub(super) fn run(
     lists: &mut Lists,
     action: &str,

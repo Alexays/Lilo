@@ -202,38 +202,87 @@ impl Plugin for PermissionsPlugin {
 
     fn setup(&mut self, app: &mut AppBuilder) {
         app.allow_channel("lilo")
-            .command("lilo", "getSitePermissions", |_action, _msg, out| {
+            .command("lilo", "getSitePermissions", |_action, msg, out| {
                 // SAFETY: called synchronously under `CtxGuard`.
                 let core = unsafe { CTX.get().core() }?;
-                out.extend_from_slice(
-                    &core.handle(br#"{"action":"permissions.state","payload":{}}"#),
-                );
+                let origin = payload_of(msg).get("origin").and_then(Value::as_str);
+                core.permissions_state(origin, out);
                 Ok(())
             })
             .command("lilo", "setSitePermission", |_action, msg, out| {
                 let payload = payload_of(msg);
-                let allow = payload.get("allow").is_some_and(Value::truthy);
-                if !allow {
-                    // Denying a permission triggers `onSitePermissionRevoked` on live WebKit views in Swift.
-                    return Err(FALLBACK.to_owned());
-                }
                 let (Some(origin), Some(kind)) = (
                     payload.get("origin").and_then(Value::as_str),
                     payload.get("type").and_then(Value::as_str),
                 ) else {
                     return Ok(());
                 };
+                let allow = payload.get("allow").is_some_and(Value::truthy);
+                if !allow && handler::permissions::needs_swift_revoke(kind) {
+                    // Denying capture or location triggers `onSitePermissionRevoked` on live WebKit views in Swift.
+                    return Err(FALLBACK.to_owned());
+                }
                 // SAFETY: called synchronously under `CtxGuard`.
                 let core = unsafe { CTX.get().core() }?;
-                let mut set_msg = br#"{"action":"permissions.set","payload":{"origin":"#.to_vec();
-                json::string(&mut set_msg, origin);
-                set_msg.extend_from_slice(br#","type":"#);
-                json::string(&mut set_msg, kind);
-                set_msg.extend_from_slice(br#","allow":true}}"#);
-                let _ = core.handle(&set_msg);
-                out.extend_from_slice(
-                    &core.handle(br#"{"action":"permissions.state","payload":{}}"#),
-                );
+                core.set_permission(origin, kind, allow);
+                core.permissions_state(None, out);
+                Ok(())
+            })
+            .command("lilo", "revokeSitePermission", |_action, msg, out| {
+                let Some(id) = payload_of(msg).get("id").and_then(Value::as_str) else {
+                    return Ok(());
+                };
+                if let Some((kind, _)) = id.split_once(' ')
+                    && handler::permissions::needs_swift_revoke(kind)
+                {
+                    // Revoking capture or location triggers `onSitePermissionRevoked` on live WebKit views in Swift.
+                    return Err(FALLBACK.to_owned());
+                }
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { CTX.get().core() }?;
+                let _ = core.revoke_permission(id);
+                core.permissions_state(None, out);
+                Ok(())
+            });
+    }
+}
+
+struct DownloadsPlugin;
+
+impl Plugin for DownloadsPlugin {
+    fn name(&self) -> &'static str {
+        "lilo-downloads"
+    }
+
+    fn setup(&mut self, app: &mut AppBuilder) {
+        app.allow_channel("lilo")
+            .command("lilo", "requestDownloadsSnapshot", |_action, msg, out| {
+                let ctx = CTX.get();
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { ctx.core() }?;
+                if !core.downloads_snapshot_json(ctx.window, payload_of(msg), out) {
+                    // An in-progress download needs live speed/ETA augmentation from Swift's DownloadManager.
+                    return Err(FALLBACK.to_owned());
+                }
+                Ok(())
+            })
+            .command("lilo", "eraseDownload", |_action, msg, _out| {
+                let Some(id) = payload_of(msg).get("id").and_then(Value::as_i64) else {
+                    return Ok(());
+                };
+                let ctx = CTX.get();
+                // SAFETY: called synchronously under `CtxGuard`.
+                let core = unsafe { ctx.core() }?;
+                let Some(windows) = core.erase_private_download_direct(ctx.window, id) else {
+                    // Non-private downloads emit `chrome.downloads.onErased`; active/interrupted ones need task/file cleanup.
+                    return Err(FALLBACK.to_owned());
+                };
+                if !windows.is_empty() {
+                    let event = format!(r#"{{"event":"downloadErased","id":{id}}}"#);
+                    for window in windows {
+                        send(window, event.as_bytes());
+                    }
+                }
                 Ok(())
             });
     }
@@ -501,6 +550,7 @@ fn build_app() -> App {
     builder
         .plugin(SettingsPlugin)
         .plugin(PermissionsPlugin)
+        .plugin(DownloadsPlugin)
         .plugin(ZoomPlugin)
         .plugin(ArchivePlugin)
         .plugin(HistoryPlugin)
@@ -913,10 +963,10 @@ mod tests {
                 "lilo".into(),
                 r#"{"action":"setSitePermission","payload":{"origin":"https://a.example","type":"notifications","allow":true}}"#.into(),
             ),
-            // Denying permission must fall back to Swift for `onSitePermissionRevoked`.
+            // Denying a capture/location permission must fall back to Swift for `onSitePermissionRevoked`.
             (
                 "lilo".into(),
-                r#"{"action":"setSitePermission","payload":{"origin":"https://a.example","type":"notifications","allow":false}}"#.into(),
+                r#"{"action":"setSitePermission","payload":{"origin":"https://a.example","type":"camera","allow":false}}"#.into(),
             ),
             (
                 "lilo".into(),
@@ -1518,6 +1568,241 @@ mod tests {
         lilo_chrome_attach(23, 0);
         drop(settings);
         drop(app_core);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn downloads_and_expanded_permissions_plugins_route_pure_data_directly_and_fallback_side_effects()
+     {
+        let dir = temp_dir("downloads-permissions");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let normal_space = "55555555-5555-5555-5555-555555555501";
+        let private_space = "55555555-5555-5555-5555-555555555502";
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{normal_space}"}}"#),
+        );
+        call(
+            &core,
+            "spaces.put",
+            &format!(r#"{{"id":"{private_space}","isPrivate":true}}"#),
+        );
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":31,"space":"{normal_space}"}}"#),
+        );
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":32,"space":"{private_space}"}}"#),
+        );
+        call(
+            &core,
+            "windows.show",
+            &format!(r#"{{"window":33,"space":"{private_space}"}}"#),
+        );
+        lilo_chrome_attach(31, 601);
+        lilo_chrome_attach(32, 602);
+        lilo_chrome_attach(33, 603);
+        let _ = take_posted();
+
+        // Seed profile downloads (complete + paused) and private downloads (complete + interrupted).
+        call(
+            &core,
+            "downloads.insert",
+            r#"{"item":{"url":"https://a.example/file.zip","filename":"file.zip","destinationPath":"/tmp/file.zip","bytesReceived":100,"totalBytes":100,"state":"complete","startedAt":10,"endedAt":12,"fileMissing":false,"source":"wk"}}"#,
+        );
+        call(
+            &core,
+            "downloads.insert",
+            r#"{"item":{"url":"https://b.example/doc.pdf","filename":"doc.pdf","destinationPath":"/tmp/doc.pdf","bytesReceived":50,"totalBytes":200,"state":"paused","startedAt":20,"fileMissing":false,"source":"url","resumeData":"AAEC"}}"#,
+        );
+        call(
+            &core,
+            "downloads.insert",
+            &format!(
+                r#"{{"partition":"{private_space}","item":{{"url":"https://p.example/done.txt","filename":"done.txt","destinationPath":"/tmp/done.txt","bytesReceived":5,"totalBytes":5,"state":"complete","startedAt":30,"fileMissing":false,"source":"wk"}}}}"#
+            ),
+        );
+        call(
+            &core,
+            "downloads.insert",
+            &format!(
+                r#"{{"partition":"{private_space}","item":{{"url":"https://p.example/fail.bin","filename":"fail.bin","destinationPath":"/tmp/fail.bin","bytesReceived":1,"totalBytes":10,"state":"interrupted","startedAt":40,"fileMissing":false,"source":"wk"}}}}"#
+            ),
+        );
+
+        // Window 31 (normal space): snapshot + filtered snapshot run directly; non-private erase falls back for chrome.downloads.onErased.
+        let mut fallbacks = Vec::new();
+        dispatch_batch(
+            31,
+            601,
+            &raw const core,
+            ptr::null(),
+            ptr::null(),
+            true,
+            &[
+                (
+                    "lilo".into(),
+                    r#"{"action":"requestDownloadsSnapshot","payload":{}}"#.into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"requestDownloadsSnapshot","payload":{"query":["pdf"]}}"#.into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"eraseDownload","payload":{"id":1}}"#.into(),
+                ),
+            ],
+            |ch, b| fallbacks.push((ch, String::from_utf8_lossy(b).into_owned())),
+        );
+        let posted = take_posted();
+        assert_eq!(posted.len(), 2, "posted: {posted:?}");
+        assert!(
+            posted[0].1.contains(r#""event":"downloadsSnapshot""#)
+                && posted[0].1.contains(r#""filename":"doc.pdf""#)
+                && posted[0].1.contains(r#""filename":"file.zip""#)
+                && !posted[0].1.contains("destinationPath")
+                && !posted[0].1.contains("resumeData"),
+            "{}",
+            posted[0].1
+        );
+        assert!(
+            posted[1].1.contains(r#""filename":"doc.pdf""#)
+                && !posted[1].1.contains(r#""filename":"file.zip""#),
+            "{}",
+            posted[1].1
+        );
+        assert_eq!(fallbacks.len(), 1);
+        assert!(fallbacks[0].1.contains(r#""action":"eraseDownload""#));
+
+        // Adding an inProgress download makes requestDownloadsSnapshot fall back to Swift for live speed/ETA.
+        call(
+            &core,
+            "downloads.insert",
+            r#"{"item":{"url":"https://c.example/live.iso","filename":"live.iso","destinationPath":"/tmp/live.iso","bytesReceived":10,"totalBytes":1000,"state":"inProgress","startedAt":50,"fileMissing":false,"source":"wk"}}"#,
+        );
+        fallbacks.clear();
+        dispatch_batch(
+            31,
+            601,
+            &raw const core,
+            ptr::null(),
+            ptr::null(),
+            true,
+            &[(
+                "lilo".into(),
+                r#"{"action":"requestDownloadsSnapshot","payload":{}}"#.into(),
+            )],
+            |ch, b| fallbacks.push((ch, String::from_utf8_lossy(b).into_owned())),
+        );
+        assert!(take_posted().is_empty());
+        assert_eq!(fallbacks.len(), 1);
+
+        // Window 32 (private space): snapshot sees private rows, erase complete broadcasts to 32 & 33, erase interrupted falls back.
+        fallbacks.clear();
+        dispatch_batch(
+            32,
+            602,
+            &raw const core,
+            ptr::null(),
+            ptr::null(),
+            true,
+            &[
+                (
+                    "lilo".into(),
+                    r#"{"action":"requestDownloadsSnapshot","payload":{}}"#.into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"eraseDownload","payload":{"id":1}}"#.into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"eraseDownload","payload":{"id":2}}"#.into(),
+                ),
+            ],
+            |ch, b| fallbacks.push((ch, String::from_utf8_lossy(b).into_owned())),
+        );
+        let priv_posted = take_posted();
+        assert_eq!(priv_posted.len(), 3, "priv_posted: {priv_posted:?}");
+        assert!(
+            priv_posted[0].1.contains(r#""filename":"done.txt""#)
+                && !priv_posted[0].1.contains(r#""filename":"doc.pdf""#)
+        );
+        let erased_pages: Vec<u64> = priv_posted
+            .iter()
+            .filter(|(_, j)| j == r#"{"event":"downloadErased","id":1}"#)
+            .map(|(p, _)| *p)
+            .collect();
+        assert_eq!(erased_pages.len(), 2);
+        assert!(erased_pages.contains(&602) && erased_pages.contains(&603));
+        assert_eq!(fallbacks.len(), 1);
+        assert!(fallbacks[0].1.contains(r#""id":2"#));
+
+        // Expanded PermissionsPlugin: per-origin filter, pure-data deny & revoke (notifications/popups), fallback for media/location.
+        fallbacks.clear();
+        dispatch_batch(
+            31,
+            601,
+            &raw const core,
+            ptr::null(),
+            ptr::null(),
+            true,
+            &[
+                (
+                    "lilo".into(),
+                    r#"{"action":"setSitePermission","payload":{"origin":"https://a.example","type":"notifications","allow":false}}"#.into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"setSitePermission","payload":{"origin":"https://b.example","type":"popups","allow":true}}"#.into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"getSitePermissions","payload":{"origin":"https://a.example"}}"#.into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"revokeSitePermission","payload":{"id":"notifications https://a.example"}}"#.into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"setSitePermission","payload":{"origin":"https://a.example","type":"location","allow":false}}"#.into(),
+                ),
+                (
+                    "lilo".into(),
+                    r#"{"action":"revokeSitePermission","payload":{"id":"microphone https://a.example"}}"#.into(),
+                ),
+            ],
+            |ch, b| fallbacks.push((ch, String::from_utf8_lossy(b).into_owned())),
+        );
+        let perm_posted = take_posted();
+        assert_eq!(perm_posted.len(), 4, "perm_posted: {perm_posted:?}");
+        assert!(perm_posted[0].1.contains(r#""decision":"deny""#));
+        assert!(
+            perm_posted[2].1.contains(r#""origin":"https://a.example""#)
+                && !perm_posted[2].1.contains(r#""origin":"https://b.example""#)
+        );
+        assert!(
+            !perm_posted[3].1.contains(r#""origin":"https://a.example""#)
+                && perm_posted[3].1.contains(r#""origin":"https://b.example""#)
+        );
+        assert_eq!(fallbacks.len(), 2, "perm fallbacks: {fallbacks:?}");
+        assert!(fallbacks[0].1.contains(r#""type":"location""#));
+        assert!(
+            fallbacks[1]
+                .1
+                .contains(r#""id":"microphone https://a.example""#)
+        );
+
+        lilo_chrome_attach(31, 0);
+        lilo_chrome_attach(32, 0);
+        lilo_chrome_attach(33, 0);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

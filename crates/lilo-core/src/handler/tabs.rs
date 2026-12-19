@@ -58,6 +58,13 @@ pub fn write_id(out: &mut Vec<u8>, id: Id) {
     out.push(b'"');
 }
 
+/// Formats `id` as an uppercase UUID string matching Swift's `UUID.uuidString`.
+pub fn format_id(id: Id) -> String {
+    let mut buf = Vec::with_capacity(38);
+    write_id(&mut buf, id);
+    String::from_utf8(buf[1..buf.len() - 1].to_vec()).unwrap_or_default()
+}
+
 fn opt_id(out: &mut Vec<u8>, id: Option<Id>) {
     match id {
         Some(id) => write_id(out, id),

@@ -65,6 +65,41 @@ pub fn decision(permissions: &Settings, origin: &str, kind: &str) -> Option<bool
     all
 }
 
+/// True for permission types whose denial or revocation must stop live WebKit capture or geolocation in Swift.
+pub(crate) fn needs_swift_revoke(kind: &str) -> bool {
+    let lower = normalized(kind);
+    lower == "location" || lower.contains("camera") || lower.contains("microphone")
+}
+
+/// Sets `origin`/`kind` to `allow` or `deny` directly in memory and disk log.
+pub(crate) fn set(permissions: &Settings, origin: &str, kind: &str, allow: bool) {
+    let origin = normalized(origin);
+    let decision = if allow { "allow" } else { "deny" };
+    let value = format!("{decision} {}", now_ms());
+    for kind in kinds(kind) {
+        permissions.set(&format!("{kind} {origin}"), Some(&value));
+    }
+}
+
+/// Revokes a stored decision by `"<type> <origin>"` id; returns true if removed.
+pub(crate) fn revoke(permissions: &Settings, id: &str) -> bool {
+    let known = permissions.get(id, |value| value.is_some());
+    if known && id.contains(' ') {
+        permissions.set(id, None);
+        true
+    } else {
+        false
+    }
+}
+
+/// Writes `{"event":"sitePermissionsLoaded","permissions":[...]}` (optionally filtered to one normalized `origin`).
+pub(crate) fn write_state(permissions: &Settings, origin: Option<&str>, out: &mut Vec<u8>) {
+    let filter = origin.map(normalized);
+    out.extend_from_slice(br#"{"event":"sitePermissionsLoaded","permissions":"#);
+    write_list(permissions, filter.as_deref(), out);
+    out.push(b'}');
+}
+
 pub(super) fn run(
     permissions: &Settings,
     action: &str,
@@ -73,16 +108,12 @@ pub(super) fn run(
 ) -> io::Result<()> {
     match action {
         "permissions.set" => {
-            let origin = normalized(text(payload, "origin").unwrap_or_default());
-            let decision = if matches!(payload.get("allow"), Some(Value::Bool(true))) {
-                "allow"
-            } else {
-                "deny"
-            };
-            let value = format!("{decision} {}", now_ms());
-            for kind in kinds(text(payload, "type").unwrap_or_default()) {
-                permissions.set(&format!("{kind} {origin}"), Some(&value));
-            }
+            set(
+                permissions,
+                text(payload, "origin").unwrap_or_default(),
+                text(payload, "type").unwrap_or_default(),
+                matches!(payload.get("allow"), Some(Value::Bool(true))),
+            );
         }
         // `{"<origin>":true|false}` of the origins with a decision for `type`.
         "permissions.ofType" => {
@@ -100,13 +131,12 @@ pub(super) fn run(
             out.push(b'}');
         }
         // `[{"id","origin","type","decision","updatedAt"}]`, latest first, `updatedAt` in seconds.
-        "permissions.list" => write_list(permissions, out),
-        // `{"event":"sitePermissionsLoaded","permissions":[...]}` ready for the chrome.
-        "permissions.state" => {
-            out.extend_from_slice(br#"{"event":"sitePermissionsLoaded","permissions":"#);
-            write_list(permissions, out);
-            out.push(b'}');
+        "permissions.list" => {
+            let filter = text(payload, "origin").map(normalized);
+            write_list(permissions, filter.as_deref(), out);
         }
+        // `{"event":"sitePermissionsLoaded","permissions":[...]}` ready for the chrome.
+        "permissions.state" => write_state(permissions, text(payload, "origin"), out),
         // `{"origin","type"}` of the decision removed, or `null`.
         "permissions.revoke" => {
             let id = text(payload, "id").unwrap_or_default();
@@ -164,10 +194,13 @@ pub(super) fn run(
     Ok(())
 }
 
-fn write_list(permissions: &Settings, out: &mut Vec<u8>) {
+fn write_list(permissions: &Settings, origin_filter: Option<&str>, out: &mut Vec<u8>) {
     let mut list = Vec::new();
     permissions.each(|key, value| {
-        if let (true, Some((decision, updated))) = (key.contains(' '), value.split_once(' ')) {
+        if let (Some((_, origin)), Some((decision, updated))) =
+            (key.split_once(' '), value.split_once(' '))
+            && origin_filter.is_none_or(|wanted| origin == wanted)
+        {
             let updated = updated.parse::<i64>().unwrap_or(0);
             list.push((updated, key.to_owned(), decision.to_owned()));
         }

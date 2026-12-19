@@ -451,6 +451,61 @@ impl Core {
         self.handle(&msg)
     }
 
+    /// Writes `{"event":"downloadsSnapshot","items":[...]}` for `window`'s active space (private partition when
+    /// private, else profile list). Returns `false` when an `inProgress` download needs Swift's live speed/ETA.
+    pub(crate) fn downloads_snapshot_json(
+        &self,
+        window: u64,
+        payload: &Value<'_>,
+        out: &mut Vec<u8>,
+    ) -> bool {
+        let partition = self
+            .shown_space(window)
+            .filter(|&(_, private)| private)
+            .map(|(space, _)| tabs::format_id(space));
+        let lists = self
+            .downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        downloads::snapshot_json(&lists, partition.as_deref(), payload, out)
+    }
+
+    /// Erases a completed (or absent) download in `window`'s private space directly in Rust, returning the windows
+    /// showing that space so callers can broadcast `downloadErased`. Returns `None` when Swift must run `DownloadManager.erase`.
+    pub(crate) fn erase_private_download_direct(&self, window: u64, id: i64) -> Option<Vec<u64>> {
+        let (space, true) = self.shown_space(window)? else {
+            return None;
+        };
+        let partition = tabs::format_id(space);
+        let erased = {
+            let mut lists = self
+                .downloads
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            downloads::erase_private_direct(&mut lists, &partition, id)?
+        };
+        Some(if erased {
+            self.windows_showing(space)
+        } else {
+            Vec::new()
+        })
+    }
+
+    /// Writes `{"event":"sitePermissionsLoaded","permissions":[...]}` (optionally filtered by normalized `origin`).
+    pub(crate) fn permissions_state(&self, origin: Option<&str>, out: &mut Vec<u8>) {
+        permissions::write_state(&self.permissions, origin, out);
+    }
+
+    /// Sets a site permission decision directly in `self.permissions`.
+    pub(crate) fn set_permission(&self, origin: &str, kind: &str, allow: bool) {
+        permissions::set(&self.permissions, origin, kind, allow);
+    }
+
+    /// Revokes a site permission by `"<type> <origin>"` id directly in `self.permissions`.
+    pub(crate) fn revoke_permission(&self, id: &str) -> bool {
+        permissions::revoke(&self.permissions, id)
+    }
+
     /// Makes `states` the saved page states of `space`'s tabs, or with `import` fills a space never written with an
     /// older store's, synced: see `States`.
     pub fn put_states(

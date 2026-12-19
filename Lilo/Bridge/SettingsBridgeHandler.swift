@@ -399,6 +399,7 @@ final class SettingsBridgeHandler: BridgeHandler {
             await updateFilterLists()
 
         case "revokeSitePermission":
+            // Pure-data revokes run directly in PermissionsPlugin; media/location fall back here to stop live capture/geolocation.
             if let id = message.string("id") {
                 if let revoked = historyStoreProvider()?.revokePermission(id: id) { onSitePermissionRevoked?(revoked.origin, revoked.type) }
                 publishSitePermissions()
@@ -406,6 +407,7 @@ final class SettingsBridgeHandler: BridgeHandler {
             }
 
         case "setSitePermission":
+            // Allows and non-media/location denies run directly in PermissionsPlugin; media/location denies fall back here.
             if let origin = message.string("origin"), let type = message.string("type") {
                 historyStoreProvider()?.setPermission(origin: origin, type: type, granted: message.bool("allow"))
                 if !message.bool("allow") { onSitePermissionRevoked?(origin, type) }

@@ -94,6 +94,34 @@ impl Download {
         }
         out.push(b'}');
     }
+
+    /// Writes the chrome bridge snapshot shape (`DownloadItem.bridgeData`, no `destinationPath` or `resumeData`).
+    pub fn write_bridge(&self, out: &mut Vec<u8>) {
+        let _ = write!(out, "{{\"id\":{}", self.id);
+        for (key, value) in [
+            ("url", Some(&self.url)),
+            ("filename", Some(&self.filename)),
+            ("state", Some(&self.state)),
+            ("error", self.error.as_ref()),
+            ("source", Some(&self.source)),
+        ] {
+            if let Some(value) = value {
+                let _ = write!(out, ",\"{key}\":");
+                json::string(out, value);
+            }
+        }
+        let _ = write!(
+            out,
+            ",\"bytesReceived\":{},\"totalBytes\":{},\"fileMissing\":{},\"startedAt\":",
+            self.received, self.total, self.missing
+        );
+        json::number(out, self.started);
+        if let Some(ended) = self.ended {
+            out.extend_from_slice(b",\"endedAt\":");
+            json::number(out, ended);
+        }
+        out.push(b'}');
+    }
 }
 
 #[derive(Debug, Default)]

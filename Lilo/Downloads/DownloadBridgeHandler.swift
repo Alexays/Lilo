@@ -55,6 +55,7 @@ final class DownloadBridgeHandler: BridgeHandler {
     func handle(message: BridgeMessage) async -> Any? {
         switch message.action {
         case "requestDownloadsSnapshot":
+            // Fallback when an in-progress download needs live speed/ETA; idle snapshots run directly in DownloadsPlugin.
             bridgeRouter?.send(event: "downloadsSnapshot", data: Self.snapshot(of: storeProvider(), manager: downloadManager))
             return nil
         case "showDownloadsFolder":
