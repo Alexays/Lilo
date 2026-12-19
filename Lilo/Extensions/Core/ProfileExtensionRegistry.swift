@@ -37,6 +37,8 @@ final class ProfileExtensionRegistry {
         let declaresCommands: Bool
         let omniboxKeyword: String?
         let hasContentScripts: Bool
+        /// True only when this runtime was loaded during profile startup, so Stitch can pass `STITCH_EXTENSION_RESUME`.
+        let loadedViaStartup: Bool
         var actionColors = ActionColors()
         /// Colors set for one tab, by Lilo tab id; they win over `actionColors` while that tab is active.
         var tabActionColors: [UUID: ActionColors] = [:]
@@ -294,14 +296,22 @@ final class ProfileExtensionRegistry {
         notifyExtensionsChanged()
     }
 
-    /// Fires `action.onClicked` in the Stitch background of `tab` when the tab runs on Stitch and the action shows no popup
-    /// there: true when it did, and WebKit's action must not run.
+    /// Routes a toolbar action click on a Stitch tab directly through Stitch (so `activeTab` is granted and either
+    /// `action.onClicked` runs or Stitch emits `action.openPopup` for a native `STITCH_VIEW_POPUP`, or toggles a
+    /// Stitch side panel when `openPanelOnActionClick` is set). Returns false for WebKit tabs.
     func performsActionOnStitch(_ extensionId: String, tab: TabExtensionAdapter?) -> Bool {
-        guard let tab, let view = tab.tabManager?.stitchTabs.view(for: tab.tabId), let tabId = view.page?.extensionTabId,
-              let runtime = runtimeIndex(for: extensionId).map({ loadedRuntimes[$0] }) else { return false }
-        let popup = runtime.stitchAction[tab.tabId]?["hasPopup"] ?? runtime.stitchAction[UUID?.none]?["hasPopup"]
-        guard !(popup as? Bool ?? runtime.context.action(for: tab)?.presentsPopup ?? false) else { return false }
+        guard let tab, let view = tab.tabManager?.stitchTabs.view(for: tab.tabId), let tabId = view.page?.extensionTabId else {
+            return false
+        }
         noteUserGesture(extensionId: extensionId)
+        if let info = view.session.sidePanelInfo(for: extensionId, tabId: tabId),
+           info["openOnActionClick"] as? Bool == true,
+           info["enabled"] as? Bool != false,
+           let urlString = info["url"] as? String, !urlString.isEmpty,
+           let window = delegate.windows?.window(forTab: tab.tabId) {
+            window.sidePanel.toggleStitch(extensionId, tabId: tab.tabId, session: view.session, urlString: urlString)
+            return true
+        }
         return view.session.extensionEvent(extensionId, "action.onClicked", [tabId])
     }
 
@@ -691,10 +701,29 @@ final class ProfileExtensionRegistry {
             guard !isPrivate || state?.allowsPrivateAccess == true else { continue }
             guard runtime.installPath != runtime.sourcePath,
                   !FileManager.default.fileExists(atPath: runtime.installPath + "/_lilo") else { continue }
+            let accessMode: String
+            let accessSites: [String]
+            if let hosts = state?.hosts {
+                if hosts.isEmpty {
+                    accessMode = "withheld"
+                    accessSites = []
+                } else {
+                    accessMode = "sites"
+                    accessSites = hosts.map { $0.contains("://") ? $0 : "*://\($0)/*" }
+                }
+            } else {
+                accessMode = "all"
+                accessSites = []
+            }
             loads[runtime.id] = StitchExtensionLoad(
-                path: runtime.installPath, version: runtime.context.webExtension.version ?? "",
-                flags: state?.allowsPrivateAccess == true ? UInt32(STITCH_EXTENSION_INCOGNITO) : 0,
-                userScripts: state?.allowsUserScripts == true
+                path: runtime.installPath,
+                version: runtime.context.webExtension.version ?? "",
+                fileAccess: state?.allowsFileAccess == true,
+                incognito: state?.allowsPrivateAccess == true,
+                userScripts: state?.allowsUserScripts == true,
+                resume: !isPrivate && runtime.loadedViaStartup,
+                accessMode: accessMode,
+                accessSites: accessSites
             )
         }
         return loads
@@ -887,7 +916,8 @@ final class ProfileExtensionRegistry {
             webKitPermissions: Set(webExtension.requestedPermissions.union(webExtension.optionalPermissions).map(\.rawValue)),
             declaresCommands: !((webExtension.manifest["commands"] as? [String: Any])?.isEmpty ?? true),
             omniboxKeyword: (webExtension.manifest["omnibox"] as? [String: Any])?["keyword"] as? String,
-            hasContentScripts: !((webExtension.manifest["content_scripts"] as? [[String: Any]])?.isEmpty ?? true)
+            hasContentScripts: !((webExtension.manifest["content_scripts"] as? [[String: Any]])?.isEmpty ?? true),
+            loadedViaStartup: load == .startup
         ))
         lifecycle.loaded(
             extensionId, load, version: webExtension.version, storedVersion: stored?.version,

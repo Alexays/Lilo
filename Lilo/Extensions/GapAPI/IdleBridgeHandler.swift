@@ -140,6 +140,9 @@ final class IdleBridgeHandler: GapHandler {
             // The first sample only sets the baseline.
             if let previous = lastStates[listener], previous != state {
                 registry.gapEvents.emit("idle", "onStateChanged", args: [state], to: [listener.extensionId])
+                for session in StitchSessionRef.live where !session.isPrivate && session.extensionRegistry === registry {
+                    session.publishExtensionDataEvent("idle.onStateChanged", args: [state], isPrivateSource: false)
+                }
             }
         }
         lastStates = states

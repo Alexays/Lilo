@@ -41,8 +41,6 @@ final class StitchTabView: NSView {
     private(set) var isUnresponsive = false
     /// When the page last loaded again after its helper ended: a second end within the restrike window leaves it lost.
     private var lastEndAt: Date?
-    /// The tab state last given to the page's extensions, so an unchanged one is not sent again.
-    var extensionTab: (window: Int32, index: Int32, opener: Int32, flags: UInt32)?
     /// The URL, title, loading or history changed.
     var onChange: ((StitchTabView) -> Void)?
     /// The page asked for `url` in another tab or a window, with the user's activation or not: a page made with `request`
@@ -163,6 +161,13 @@ final class StitchTabView: NSView {
     /// shows until the engine's URL changes or its load ends, as Chrome's pending entry: one Lilo asked outlives its failure.
     private var pendingAsk: (from: String, byPage: Bool)?
 
+    private var initialExtensionTab: StitchExtensionTab? {
+        guard session.isPrivate else { return nil }
+        return StitchExtensionTab(
+            window: 0, index: 0, opener: -1, group: -1, split_view: -1, flags: UInt32(STITCH_EXTENSION_TAB_INCOGNITO)
+        )
+    }
+
     /// Navigates the page to `url`, which keeps its frame until the new document paints; a tab without a page gets one,
     /// made from `history` (as `saveHistory` gave it) when given.
     func load(_ url: URL, history: Data? = nil) {
@@ -187,7 +192,9 @@ final class StitchTabView: NSView {
             pendingAsk = ("about:blank", false)
             adopt {
                 try StitchHostedPage(
-                    session: session, url: next.url.absoluteString, history: next.history, width: Int(bounds.width), height: Int(bounds.height),
+                    session: session, url: next.url.absoluteString, history: next.history,
+                    initialTab: initialExtensionTab,
+                    width: Int(bounds.width), height: Int(bounds.height),
                     scale: scale, visibility: pageVisibility()
                 )
             }
@@ -207,7 +214,9 @@ final class StitchTabView: NSView {
         askedAt = StitchPageRef.now
         adopt {
             try StitchHostedPage(
-                session: session, url: url.absoluteString, opening: request, width: Int(bounds.width), height: Int(bounds.height), scale: scale,
+                session: session, url: url.absoluteString, opening: request,
+                initialTab: initialExtensionTab,
+                width: Int(bounds.width), height: Int(bounds.height), scale: scale,
                 visibility: pageVisibility()
             )
         }
@@ -236,7 +245,6 @@ final class StitchTabView: NSView {
             runAwaitingFrame()
             return
         }
-        extensionTab = nil
         session.extensionTabsChanged()
         attachPage()
         // The tab's zoom goes on with its new page.
@@ -249,8 +257,22 @@ final class StitchTabView: NSView {
     private(set) var zoom: Double?
 
     func setZoom(_ zoom: Double?) {
+        let previous = self.zoom ?? 1.0
         self.zoom = zoom
+        let next = zoom ?? 1.0
         run { try page?.setZoom(percent: zoom.map { min(max(Int(($0 * 100).rounded()), 25), 500) } ?? 0) }
+        if abs(previous - next) > 0.0001, let tabId = page?.extensionTabId {
+            session.publishExtensionDataEvent(
+                "tabs.onZoomChange",
+                args: [[
+                    "tabId": tabId,
+                    "oldZoomFactor": previous,
+                    "newZoomFactor": next,
+                    "zoomSettings": ["mode": "automatic", "scope": "per-origin"]
+                ]],
+                isPrivateSource: session.isPrivate
+            )
+        }
     }
 
     // A hosted page holds the commands sent while its script waits on a dialog: the dialog goes first.
@@ -394,10 +416,11 @@ final class StitchTabView: NSView {
         dialogRequest = nil
     }
 
-    func close() {
+    func close(windowClosing: Bool = false) {
         pending = nil
         dismissModalDialogs()
         endAgentSession()
+        if windowClosing { page?.windowClosing = true }
         // Its page never made, nothing detaches below: the ask it left in lilo-core goes here.
         if page == nil { unsafe withTab { unsafe lilo_tab_page_attach($0, 0, 0) } }
         page = nil

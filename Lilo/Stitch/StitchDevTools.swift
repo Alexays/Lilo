@@ -48,6 +48,23 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     private var documentCall: Int?
     private(set) var hasDocument = false
 
+    /// An extension-registered DevTools panel mirrored from Rust's `lilo_ext_devtools_state`.
+    struct ExtensionPanel: Equatable {
+        let panelId: String
+        let extensionId: String
+        let title: String
+        let url: String
+    }
+
+    private static let extensionBarHeight: CGFloat = 28
+    private(set) var inspectedExtensionTabId: Int32?
+    private(set) var extensionPanels: [ExtensionPanel] = []
+    private(set) var selectedExtensionPanelId: String?
+    private(set) var activeExtensionPanelPage: StitchHostedPage?
+    private var extensionBar: NSView?
+    private var extensionBarControl: NSSegmentedControl?
+    private var extensionPanelHost: NSView?
+
     init(page: StitchHostedPage, view: NSView, title: String) throws {
         guard let frontend = Self.frontend, FileManager.default.fileExists(atPath: frontend.appendingPathComponent("devtools_app.html").path) else {
             throw StitchError(status: StitchStatus.unsupported, message: "no DevTools front end in the bundle")
@@ -96,6 +113,13 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         window.delegate = self
         window.setFrameAutosaveName("StitchDevTools")
         if let app = URL(string: "\(Self.scheme)://devtools/devtools_app.html?can_dock=true") { webView.load(URLRequest(url: app)) }
+        // Launch hidden `STITCH_VIEW_DEVTOOLS` pages in Rust for installed extensions declaring `devtools_page`.
+        page.withExtensionTabId { [weak self] tabId in
+            guard let self, isOpen else { return }
+            inspectedExtensionTabId = tabId
+            _ = page.session.openDevToolsExtensions(for: tabId)
+            reloadExtensionPanels()
+        }
     }
 
     /// Shows the window, and runs `call`, JavaScript of the front end, once it has loaded.
@@ -124,12 +148,197 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     func windowWillClose(_ notification: Notification) {
         guard isOpen else { return }
         isOpen = false
+        teardownExtensionPanels()
+        if let tabId = inspectedExtensionTabId {
+            inspectedExtensionTabId = nil
+            page.session.closeDevToolsExtensions(for: tabId)
+        }
         if isDocked { undock() }
         page.closeInspector(session)
         highlight.removeFromSuperlayer()
         page.highlight = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "devtools")
         onClose?()
+    }
+
+    // MARK: Extension DevTools Panels
+
+    /// Refreshes the extension panel strip from Rust's `lilo_ext_devtools_state` (zero duplicated state).
+    func reloadExtensionPanels() {
+        guard isOpen, let tabId = inspectedExtensionTabId else { return }
+        guard let state = page.session.devToolsExtensionState(for: tabId) else {
+            teardownExtensionPanels()
+            return
+        }
+        let rawPanels = state["panels"] as? [[String: Any]] ?? []
+        let parsed: [ExtensionPanel] = rawPanels.compactMap { item in
+            guard let panelId = item["panelId"] as? String,
+                  let extensionId = item["extensionId"] as? String,
+                  let title = item["title"] as? String,
+                  let url = item["url"] as? String,
+                  !panelId.isEmpty, url.hasPrefix("chrome-extension://") else { return nil }
+            return ExtensionPanel(panelId: panelId, extensionId: extensionId, title: title, url: url)
+        }
+        extensionPanels = parsed
+        guard !parsed.isEmpty else {
+            teardownExtensionPanels()
+            return
+        }
+        rebuildExtensionBar()
+        if let requested = state["activePanelId"] as? String,
+           requested != selectedExtensionPanelId,
+           parsed.contains(where: { $0.panelId == requested }) {
+            selectExtensionPanel(id: requested)
+        } else if let current = selectedExtensionPanelId, !parsed.contains(where: { $0.panelId == current }) {
+            selectExtensionPanel(id: nil)
+        }
+        layoutExtensionChrome()
+    }
+
+    /// Shows the extension DevTools panel matching `id` in a live `STITCH_VIEW_DEVTOOLS` view, or nil for Chromium DevTools.
+    func selectExtensionPanel(id: String?) {
+        guard isOpen else { return }
+        if let previousId = selectedExtensionPanelId, previousId != id,
+           let previous = extensionPanels.first(where: { $0.panelId == previousId }) {
+            page.session.extensionEvent(previous.extensionId, "devtools.panels.onHidden", [["panelId": previous.panelId]])
+        }
+        selectedExtensionPanelId = id
+        activeExtensionPanelPage = nil
+        extensionPanelHost?.removeFromSuperview()
+        extensionPanelHost = nil
+
+        guard let id, let panel = extensionPanels.first(where: { $0.panelId == id }), let tabId = inspectedExtensionTabId else {
+            extensionBarControl?.selectedSegment = 0
+            layoutExtensionChrome()
+            return
+        }
+        if let idx = extensionPanels.firstIndex(where: { $0.panelId == id }) {
+            extensionBarControl?.selectedSegment = idx + 1
+        }
+        let host = NSView(frame: extensionContentRect())
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        let scale = unsafe (webView.window ?? window).backingScaleFactor
+        let initialTab = StitchExtensionTab(window: 0, index: 0, opener: tabId, group: -1, split_view: -1, flags: 0)
+        do {
+            let panelPage = try StitchHostedPage(
+                session: page.session,
+                url: panel.url,
+                kind: StitchViewRef.Kind(rawValue: UInt32(STITCH_VIEW_DEVTOOLS)),
+                initialTab: initialTab,
+                width: max(Int(host.bounds.width), 320),
+                height: max(Int(host.bounds.height), 240),
+                scale: scale,
+                visibility: .visible
+            )
+            activeExtensionPanelPage = panelPage
+            extensionPanelHost = host
+            if let superview = unsafe webView.superview {
+                superview.addSubview(host, positioned: .above, relativeTo: webView)
+                try panelPage.attach(to: host)
+            }
+            layoutExtensionChrome()
+            page.session.extensionEvent(panel.extensionId, "devtools.panels.onShown", [["panelId": panel.panelId]])
+        } catch {
+            Self.logger.error("stitch devtools extension panel failed: \(String(describing: error), privacy: .public)")
+            selectedExtensionPanelId = nil
+            extensionBarControl?.selectedSegment = 0
+        }
+    }
+
+    private func teardownExtensionPanels() {
+        selectedExtensionPanelId = nil
+        extensionPanels = []
+        activeExtensionPanelPage = nil
+        extensionPanelHost?.removeFromSuperview()
+        extensionPanelHost = nil
+        extensionBar?.removeFromSuperview()
+        extensionBar = nil
+        extensionBarControl = nil
+    }
+
+    private func rebuildExtensionBar() {
+        let labels = ["DevTools"] + extensionPanels.map(\.title)
+        let bar: NSView
+        let control: NSSegmentedControl
+        if let existingBar = extensionBar, let existingControl = extensionBarControl {
+            bar = existingBar
+            control = existingControl
+        } else {
+            bar = NSVisualEffectView(frame: .zero)
+            if let effect = bar as? NSVisualEffectView {
+                effect.material = .headerView
+                effect.blendingMode = .withinWindow
+            }
+            control = NSSegmentedControl(labels: labels, trackingMode: .selectOne, target: self, action: #selector(extensionPanelSegmentChanged(_:)))
+            control.segmentStyle = .capsule
+            control.controlSize = .small
+            bar.addSubview(control)
+            extensionBar = bar
+            extensionBarControl = control
+        }
+        control.segmentCount = labels.count
+        for (idx, label) in labels.enumerated() {
+            control.setLabel(label, forSegment: idx)
+        }
+        if let selectedId = selectedExtensionPanelId, let idx = extensionPanels.firstIndex(where: { $0.panelId == selectedId }) {
+            control.selectedSegment = idx + 1
+        } else {
+            control.selectedSegment = 0
+        }
+        if let superview = unsafe webView.superview, unsafe bar.superview !== superview {
+            superview.addSubview(bar, positioned: .above, relativeTo: webView)
+        }
+    }
+
+    @objc private func extensionPanelSegmentChanged(_ sender: NSSegmentedControl) {
+        let index = sender.selectedSegment
+        if index <= 0 || index - 1 >= extensionPanels.count {
+            selectExtensionPanel(id: nil)
+        } else {
+            selectExtensionPanel(id: extensionPanels[index - 1].panelId)
+        }
+    }
+
+    private func extensionAreaRect() -> NSRect {
+        if isDocked {
+            let full = webView.frame
+            guard let pageBounds, let superview = unsafe webView.superview else { return full }
+            let pageInSuper = webView.convert(pageBounds, to: superview)
+            // Docked right: DevTools sits to the right of pageInSuper; docked bottom: below pageInSuper.
+            if pageInSuper.width < full.width - 10 {
+                return NSRect(x: pageInSuper.maxX, y: full.minY, width: max(0, full.maxX - pageInSuper.maxX), height: full.height)
+            }
+            if pageInSuper.height < full.height - 10 {
+                return NSRect(x: full.minX, y: full.minY, width: full.width, height: max(0, pageInSuper.minY - full.minY))
+            }
+            return full
+        }
+        return webView.frame
+    }
+
+    private func extensionContentRect() -> NSRect {
+        let area = extensionAreaRect()
+        let barHeight = extensionBar == nil ? 0 : Self.extensionBarHeight
+        return NSRect(x: area.minX, y: area.minY, width: area.width, height: max(0, area.height - barHeight))
+    }
+
+    private func layoutExtensionChrome() {
+        guard let bar = extensionBar, let control = extensionBarControl else { return }
+        let area = extensionAreaRect()
+        let barHeight = Self.extensionBarHeight
+        bar.frame = NSRect(x: area.minX, y: area.maxY - barHeight, width: area.width, height: barHeight)
+        control.sizeToFit()
+        control.frame = NSRect(
+            x: 8,
+            y: ((barHeight - control.frame.height) / 2).rounded(),
+            width: min(control.frame.width, max(0, area.width - 16)),
+            height: control.frame.height
+        )
+        if let host = extensionPanelHost {
+            host.frame = extensionContentRect()
+            try? activeExtensionPanelPage?.hostChanged()
+        }
     }
 
     // MARK: Docking
@@ -168,6 +377,7 @@ final class StitchDevTools: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         if webView.frame != slot { webView.frame = slot }
         let shown = pageBounds.map { webView.convert($0, to: container) } ?? slot
         if view.frame != shown { view.frame = shown }
+        layoutExtensionChrome()
     }
 
     private func setDocked(_ docked: Bool) {

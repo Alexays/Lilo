@@ -349,9 +349,16 @@ final class TabGroupsBridgeHandler: GapHandler {
         let newIds = Set(new.map(\.id))
         let emit = { (event: String, folder: TabFolder) in
             let listening = registry.gapEvents.listeners(among: ids, namespace: "tabGroups", event: event)
-            guard !listening.isEmpty else { return }
-            registry.emitPositioned("tabGroups", event, to: listening) { extensionId in
-                self.groupDict(folder, windows: registry.context(for: extensionId).map { registry.extensionWindows(for: $0) } ?? [])
+            if !listening.isEmpty {
+                registry.emitPositioned("tabGroups", event, to: listening) { extensionId in
+                    self.groupDict(folder, windows: registry.context(for: extensionId).map { registry.extensionWindows(for: $0) } ?? [])
+                }
+            }
+            if !isPrivate {
+                let group = self.groupDict(folder, windows: registry.windowAdapters)
+                for session in StitchSessionRef.live where !session.isPrivate && session.extensionRegistry === registry {
+                    session.publishExtensionDataEvent("tabGroups.\(event)", args: [group], isPrivateSource: false)
+                }
             }
         }
         for folder in old where !newIds.contains(folder.id) { emit("onRemoved", folder) }

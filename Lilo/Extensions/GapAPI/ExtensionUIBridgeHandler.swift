@@ -91,9 +91,10 @@ struct ExtensionInstallReview: Sendable, Equatable {
     /// the bridge install path and the "Load unpacked extension..." command so the consent UI is
     /// identical regardless of entry point.
     @MainActor
-    func confirmInstall() -> Bool {
+    func confirmInstall(icon: NSImage? = nil) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
+        if let icon { alert.icon = icon }
         alert.messageText = unsafe String(format: "Install %@?".localized, name)
         alert.informativeText = message
         alert.addButton(withTitle: "Install".localized)

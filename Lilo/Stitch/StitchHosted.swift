@@ -14,6 +14,10 @@ private let logger = Logger(liloCategory: "stitch")
 @safe final class StitchSessionRef: StitchProfileRef {
     /// The website data store it serves.
     let identifier: String
+    /// Whether this session is an off-the-record (private) profile.
+    let isPrivate: Bool
+    /// Regular profile's Rust core handle for direct history/bookmark extension routing (always nil for private sessions).
+    private weak var attachedCore: LiloCore?
     /// The pages of the profile, which its credential challenges go to.
     private var pages: [UInt64: WeakPage] = [:]
     /// What each saved download is told when the engine reports its progress.
@@ -26,16 +30,10 @@ private let logger = Logger(liloCategory: "stitch")
     var filtersHash = 0
     /// The filter list reads asked for, and the last one applied: a read that ends after a later one is dropped.
     var filterReads = (asked: 0, applied: 0)
-    /// The extensions loaded, by Lilo's id, as last loaded; Stitch's own id for each, empty while it loads.
-    private var extensions: [String: (load: StitchExtensionLoad, stitchId: String)] = [:]
-    /// The extensions last asked for, applied again as each load ends.
-    private var wantedExtensions: [String: StitchExtensionLoad] = [:]
-    /// The loads under way, by their tag, for Lilo's id.
-    private var extensionLoads: [UInt64: String] = [:]
     private var nextTag: UInt64 = 1
     /// What each tagged call (a clear, a cookie read, removal or import) is told when it ends.
     private var calls: [UInt64: (StitchEvent) -> Void] = unsafe [:]
-    /// The observers that keep `extensions` in step with the profile's.
+    /// The observers that keep extensions in step with the profile's.
     var extensionObservers: [NSObjectProtocol] = []
     /// The profile whose extensions the session runs.
     weak var extensionRegistry: ProfileExtensionRegistry?
@@ -43,6 +41,8 @@ private let logger = Logger(liloCategory: "stitch")
     var extensionMenus: [String: [[String: Any]]] = [:]
     /// Answers the extension calls the engine leaves to Lilo; a notice expects no answer.
     var onExtensionAsk: ((StitchSessionRef, ExtensionAsk) -> Void)?
+    /// Handles Rust extension UI directives (`webstoreBeginInstall`, `openPopup`, `sidePanelNotice`, `devtoolsNotice`, etc.).
+    var onExtensionDirective: ((StitchSessionRef, [String: Any], StitchReplyRef?) -> Void)?
     /// Gives each page the tab state its extensions see; run once per turn after `extensionTabsChanged`.
     var syncExtensionTabs: ((StitchSessionRef) -> Void)?
     private var extensionTabsSyncScheduled = false
@@ -237,15 +237,21 @@ private let logger = Logger(liloCategory: "stitch")
 
     private init(identifier: String, directory: URL?, restoreSessionCookies: Bool) throws {
         self.identifier = identifier
+        self.isPrivate = directory == nil
         guard Self.isAvailable, let engine = Self.engine else {
             throw StitchError(status: .unsupported, message: "no Stitch engine in this build")
         }
         var options: Options = [.remote, .askCredentials, .extensionHost]
         if restoreSessionCookies { options.insert(.restoreSessionCookies) }
         // A private space's profile is Chrome's incognito one: extensions see it only with the user's incognito access.
-        // A profile's own cookie changes come to main, for the extensions' cookies.onChanged and the frames they show.
-        options.insert(directory == nil ? .incognito : .cookieChanges)
+        // A regular profile reports cookie changes and permits extension-created private windows.
+        if directory == nil {
+            options.insert(.incognito)
+        } else {
+            options.insert([.cookieChanges, .extensionPrivateWindows])
+        }
         try unsafe super.init(engine: engine, directory: directory?.path ?? "", options: options, cookieKey: directory == nil ? [] : Self.cookieKey)
+        unsafe lilo_ext_profile_register(handle.raw, isPrivate, nil)
         if let directory {
             // The website cookies a copy of the installed Lilo left for this profile, once.
             var folder = directory.deletingLastPathComponent().path(percentEncoded: false)
@@ -253,6 +259,14 @@ private let logger = Logger(liloCategory: "stitch")
                 logger.error("cookie import from Lilo failed")
             }
         }
+    }
+
+    /// Associates a regular session with its profile's `LiloCore` for direct Rust history/bookmark extension routing
+    /// and non-private data event publishing. Private sessions ignore this call (fail-closed).
+    func attachCore(_ core: LiloCore?) {
+        guard !isPrivate else { return }
+        attachedCore = core
+        unsafe lilo_ext_profile_register(handle.raw, false, core?.rawHandle)
     }
 
     isolated deinit {
@@ -376,24 +390,19 @@ private let logger = Logger(liloCategory: "stitch")
     private func done(_ event: StitchEvent) {
         let failed = unsafe event.error.domain != UInt32(STITCH_ERROR_DOMAIN_NONE)
         if let call = unsafe calls.removeValue(forKey: event.id) { return unsafe call(event) }
-        guard let id = unsafe extensionLoads.removeValue(forKey: event.id) else {
-            if unsafe event.id == 0, failed { logger.error("stitch profile could not be built: \(unsafe String(event.error.message), privacy: .public)") }
+        var stitchId = unsafe String(event.name)
+        let handled = unsafe stitchId.withUTF8 { bytes in
+            unsafe lilo_ext_done(handle.raw, event.id, bytes.baseAddress, bytes.count, failed)
+        }
+        if handled {
+            if failed {
+                logger.error("stitch extension load failed: \(unsafe String(event.error.message), privacy: .public)")
+            }
             return
         }
-        guard !failed else {
-            logger.error("stitch extension load \(id, privacy: .public): \(unsafe String(event.error.message), privacy: .public)")
-            extensions[id] = nil
-            return
+        if unsafe event.id == 0, failed {
+            logger.error("stitch profile could not be built: \(unsafe String(event.error.message), privacy: .public)")
         }
-        let stitchId = unsafe String(event.name)
-        guard extensions[id] != nil else {
-            // Unloaded while it loaded.
-            let status = unsafe stitch_profile_remove_extension(handle, stitchId, stitchId.utf8.count)
-            if status != StitchStatus.ok { logger.error("stitch extension remove: status \(status.rawValue)") }
-            return
-        }
-        extensions[id]?.stitchId = stitchId
-        setExtensions(wantedExtensions)
     }
 
     /// What a new session's first page needs and does not have yet (`hold`): its filter lists. The
@@ -417,42 +426,31 @@ private let logger = Logger(liloCategory: "stitch")
         waiters.forEach { $0() }
     }
 
-    /// Loads the extensions of `wanted` the session lacks or has another version of, and removes the others: pages
-    /// loaded from now on run them.
+    /// Synchronizes the session's extensions in lilo-core's Rust host: loads new/changed extensions (passing
+    /// `STITCH_EXTENSION_RESUME` on regular profile startup), removes unloaded ones, and updates user flags & site access.
     func setExtensions(_ wanted: [String: StitchExtensionLoad]) {
-        wantedExtensions = wanted
-        for (id, loaded) in extensions {
-            if let load = wanted[id], load.path == loaded.load.path, load.version == loaded.load.version, load.flags == loaded.load.flags { continue }
-            // One still loading is removed when its load ends.
-            if !loaded.stitchId.isEmpty {
-                let status = unsafe stitch_profile_remove_extension(handle, loaded.stitchId, loaded.stitchId.utf8.count)
-                if status != StitchStatus.ok { logger.error("stitch extension remove: status \(status.rawValue)") }
-            }
-            extensions[id] = nil
-            extensionMenus[id] = nil
+        extensionMenus = extensionMenus.filter { wanted[$0.key] != nil }
+        let items: [[String: Any]] = wanted.map { id, load in
+            var access: [String: Any] = ["mode": load.accessMode]
+            if !load.accessSites.isEmpty { access["sites"] = load.accessSites }
+            return [
+                "id": id,
+                "path": load.path,
+                "version": load.version,
+                "fileAccess": load.fileAccess,
+                "incognito": load.incognito,
+                "userScripts": load.userScripts,
+                "resume": load.resume,
+                "access": access
+            ]
         }
-        for (id, load) in wanted {
-            if extensions[id] == nil {
-                let tag = nextTag
-                nextTag += 1
-                let flags = load.flags | (load.userScripts ? UInt32(STITCH_EXTENSION_USER_SCRIPTS) : 0)
-                let status = unsafe stitch_profile_load_extension(handle, load.path, load.path.utf8.count, flags, tag)
-                guard status == StitchStatus.ok else {
-                    logger.error("stitch extension load \(id, privacy: .public): status \(status.rawValue)")
-                    continue
-                }
-                extensionLoads[tag] = id
-                extensions[id] = (load, "")
-            }
-            guard let loaded = extensions[id], !loaded.stitchId.isEmpty, loaded.load.userScripts != load.userScripts else { continue }
-            let flags = load.flags | (load.userScripts ? UInt32(STITCH_EXTENSION_USER_SCRIPTS) : 0)
-            let status = unsafe stitch_profile_set_extension_flags(handle, loaded.stitchId, loaded.stitchId.utf8.count, flags)
-            if status != StitchStatus.ok { logger.error("stitch extension flags: status \(status.rawValue)") }
-            extensions[id]?.load.userScripts = load.userScripts
+        guard let data = try? JSONSerialization.data(withJSONObject: items) else { return }
+        unsafe data.withUnsafeBytes { bytes in
+            unsafe lilo_ext_sync(handle.raw, bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), bytes.count)
         }
     }
 
-    var hasExtensions: Bool { !extensions.isEmpty }
+    var hasExtensions: Bool { lilo_ext_has_extensions(handle.raw) }
 
     /// An extension call that needs Lilo's interface: `extensionId` is Lilo's id, `args` the call's arguments as the
     /// extension gave them, `tab` the calling page's tab id (-1 for a background). A notice takes no answer.
@@ -466,15 +464,68 @@ private let logger = Logger(liloCategory: "stitch")
     }
 
     private func extensionAsk(_ event: StitchEvent) {
-        let (stitchId, name, args) = unsafe (String(event.name), String(event.method), String(event.text))
-        let request = unsafe StitchReplyRef(event.reply)
+        var stitchId = unsafe String(event.name)
+        var name = unsafe String(event.method)
+        var args = unsafe String(event.text)
         let isNotice = unsafe event.kind == UInt32(STITCH_EVENT_EXTENSION_NOTICE)
-        guard let id = extensions.first(where: { $0.value.stitchId == stitchId })?.key, let onExtensionAsk else {
-            if !isNotice { failExtensionAsk(request, "\(name) is not available") }
+        let replyRaw = unsafe event.reply.raw
+        var out = unsafe LiloBytes(start: nil, length: 0)
+        unsafe stitchId.withUTF8 { callerBytes in
+            unsafe name.withUTF8 { methodBytes in
+                unsafe args.withUTF8 { argsBytes in
+                    unsafe lilo_ext_handle_event(
+                        handle.raw,
+                        isPrivate ? nil : attachedCore?.rawHandle,
+                        isNotice,
+                        replyRaw,
+                        callerBytes.baseAddress, callerBytes.count,
+                        methodBytes.baseAddress, methodBytes.count,
+                        argsBytes.baseAddress, argsBytes.count,
+                        event.tab,
+                        &out
+                    )
+                }
+            }
+        }
+        defer { unsafe lilo_core_free(out) }
+        guard unsafe out.length > 0, let ptr = unsafe out.start else {
+            // Completely handled (and replied, if applicable) in Rust.
             return
         }
-        let values = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [Any] ?? []
-        unsafe onExtensionAsk(self, ExtensionAsk(request: request, extensionId: id, name: name, args: values, tab: event.tab, isNotice: isNotice))
+        let data = unsafe Data(bytes: ptr, count: out.length)
+        guard let directive = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let action = directive["action"] as? String else {
+            if !isNotice, replyRaw != 0 {
+                unsafe StitchReplyRef(event.reply).answer(.deny, text: "\(name) failed")
+            }
+            return
+        }
+        if action == "forward" {
+            let request = unsafe StitchReplyRef(event.reply)
+            guard let id = directive["extensionId"] as? String, let onExtensionAsk else {
+                if !isNotice { failExtensionAsk(request, "\(name) is not available") }
+                return
+            }
+            let values = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [Any] ?? []
+            unsafe onExtensionAsk(self, ExtensionAsk(request: request, extensionId: id, name: name, args: values, tab: event.tab, isNotice: isNotice))
+            return
+        }
+        let replyRef: StitchReplyRef? = (!isNotice && replyRaw != 0) ? unsafe StitchReplyRef(event.reply) : nil
+        if let onExtensionDirective {
+            onExtensionDirective(self, directive, replyRef)
+        } else if let replyRef {
+            failExtensionAsk(replyRef, "\(name) is not available")
+        }
+    }
+
+    /// Resolves a pending `webstorePrivate.beginInstallWithManifest3` user confirmation through Rust.
+    @discardableResult
+    func confirmWebStoreInstall(extensionId: String, request: StitchReplyRef?, approved: Bool) -> Bool {
+        let replyRaw = request?.take()?.raw ?? 0
+        var id = extensionId
+        return unsafe id.withUTF8 { bytes in
+            unsafe lilo_ext_webstore_confirm(handle.raw, bytes.baseAddress, bytes.count, replyRaw, approved)
+        }
     }
 
     /// Answers `request` with `result`, any JSON value; nil is `null`.
@@ -492,19 +543,87 @@ private let logger = Logger(liloCategory: "stitch")
     /// not loaded here or may not hear it.
     @discardableResult
     func extensionEvent(_ id: String, _ name: String, _ args: [Any]) -> Bool {
-        guard let stitchId = extensions[id]?.stitchId, !stitchId.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: args) else { return false }
-        let status = unsafe data.withUnsafeBytes { bytes in
-            unsafe stitch_profile_send_extension_event(
-                handle, stitchId, stitchId.utf8.count, name, name.utf8.count, bytes.baseAddress, bytes.count
-            )
+        guard let data = try? JSONSerialization.data(withJSONObject: args) else { return false }
+        var idCopy = id
+        var nameCopy = name
+        return unsafe idCopy.withUTF8 { idBytes in
+            unsafe nameCopy.withUTF8 { nameBytes in
+                unsafe data.withUnsafeBytes { argBytes in
+                    unsafe lilo_ext_send_event(
+                        handle.raw,
+                        idBytes.baseAddress, idBytes.count,
+                        nameBytes.baseAddress, nameBytes.count,
+                        argBytes.baseAddress?.assumingMemoryBound(to: UInt8.self), argBytes.count
+                    )
+                }
+            }
         }
-        return status == StitchStatus.ok
+    }
+
+    /// Publishes a host data event (bookmarks, non-private history, tabGroups, windows, zoom, idle, sessions) through Rust.
+    /// Fail-closed: `isPrivateSource == true` or a private session drops the event.
+    @discardableResult
+    func publishExtensionDataEvent(_ name: String, args: Any, isPrivateSource: Bool = false) -> Bool {
+        guard !isPrivate, !isPrivateSource,
+              let data = try? JSONSerialization.data(withJSONObject: args) else { return false }
+        var nameCopy = name
+        return unsafe nameCopy.withUTF8 { nameBytes in
+            unsafe data.withUnsafeBytes { argBytes in
+                unsafe lilo_ext_publish_data_event(
+                    handle.raw,
+                    nameBytes.baseAddress, nameBytes.count,
+                    argBytes.baseAddress?.assumingMemoryBound(to: UInt8.self), argBytes.count,
+                    isPrivateSource
+                )
+            }
+        }
+    }
+
+    /// Applies batched tab placements atomically via Rust (auto-tagging shifted neighbors with `STITCH_EXTENSION_TAB_INDEX_SHIFT`).
+    @discardableResult
+    func placeTabs(_ placements: [[String: Any]], muteReply: StitchReplyRef? = nil) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: placements) else { return false }
+        let replyRaw = muteReply?.take()?.raw ?? 0
+        return unsafe data.withUnsafeBytes { bytes in
+            unsafe lilo_ext_place_tabs(handle.raw, bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), bytes.count, replyRaw)
+        }
+    }
+
+    /// Opens hidden `STITCH_VIEW_DEVTOOLS` pages for installed extensions declaring `devtools_page`.
+    @discardableResult
+    func openDevToolsExtensions(for inspectedTabId: Int32) -> UInt32 {
+        lilo_ext_devtools_open(handle.raw, inspectedTabId)
+    }
+
+    /// Destroys all `STITCH_VIEW_DEVTOOLS` pages and state for `inspectedTabId`.
+    func closeDevToolsExtensions(for inspectedTabId: Int32) {
+        lilo_ext_devtools_close(handle.raw, inspectedTabId)
+    }
+
+    /// Reads the current Rust-owned DevTools extension panels/sidebars/buttons/recorder state for `inspectedTabId`.
+    func devToolsExtensionState(for inspectedTabId: Int32) -> [String: Any]? {
+        var out = unsafe LiloBytes(start: nil, length: 0)
+        unsafe lilo_ext_devtools_state(handle.raw, inspectedTabId, &out)
+        defer { unsafe lilo_core_free(out) }
+        guard unsafe out.length > 0, let ptr = unsafe out.start else { return nil }
+        return (try? JSONSerialization.jsonObject(with: unsafe Data(bytes: ptr, count: out.length))) as? [String: Any]
+    }
+
+    /// Reads the current Rust-owned side panel behavior/URL info for `extensionId` and `tabId` (< 0 for global).
+    func sidePanelInfo(for extensionId: String, tabId: Int32 = -1) -> [String: Any]? {
+        var idCopy = extensionId
+        var out = unsafe LiloBytes(start: nil, length: 0)
+        unsafe idCopy.withUTF8 { bytes in
+            unsafe lilo_ext_side_panel_info(handle.raw, bytes.baseAddress, bytes.count, tabId, &out)
+        }
+        defer { unsafe lilo_core_free(out) }
+        guard unsafe out.length > 0, let ptr = unsafe out.start else { return nil }
+        return (try? JSONSerialization.jsonObject(with: unsafe Data(bytes: ptr, count: out.length))) as? [String: Any]
     }
 
     /// The tabs' order, activation or window changed: their state reaches the engine once, at the end of the turn.
     func extensionTabsChanged() {
-        guard !extensions.isEmpty, syncExtensionTabs != nil, !extensionTabsSyncScheduled else { return }
+        guard hasExtensions, syncExtensionTabs != nil, !extensionTabsSyncScheduled else { return }
         extensionTabsSyncScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -721,13 +840,17 @@ struct ProfileCookie: Equatable, Sendable {
     }
 }
 
-/// An extension as a Stitch session loads it: the folder Chrome would read, the version there (an update replaces the
-/// folder in place), the STITCH_EXTENSION_ flags, and the user's "Allow User Scripts" toggle.
+/// An extension as lilo-core's Rust host loads it into Stitch: unpacked path, version, user flags,
+/// startup resume flag (`STITCH_EXTENSION_RESUME`), and site access mode/patterns.
 struct StitchExtensionLoad: Equatable {
     var path: String
     var version: String
-    var flags: UInt32
-    var userScripts: Bool
+    var fileAccess: Bool = false
+    var incognito: Bool = false
+    var userScripts: Bool = false
+    var resume: Bool = false
+    var accessMode: String = "all"
+    var accessSites: [String] = []
 }
 
 /// A web page in a helper of a session: what its updates told, and the page calls a hosted page answers.
@@ -809,16 +932,24 @@ struct StitchExtensionLoad: Equatable {
         if let extensionTabId { body(extensionTabId) } else { extensionTabWaiters.append(body) }
     }
 
+    /// The page's intrinsic content size (used to auto-size `STITCH_VIEW_POPUP` popovers).
+    var contentSize: CGSize {
+        let state = unsafe delivered
+        return unsafe CGSize(width: CGFloat(state.content_width), height: CGFloat(state.content_height))
+    }
+
     /// `url` in a new helper, the page a new-page `request` of another page opens, as the asking document's request, or
     /// the session history `history` holds, as `saveHistory` gave it.
     init(
-        session: StitchSessionRef, url: String, opening request: StitchReplyRef? = nil, history: Data? = nil, width: Int, height: Int,
-        scale: CGFloat, visibility: Visibility = .visible
+        session: StitchSessionRef, url: String, opening request: StitchReplyRef? = nil, history: Data? = nil,
+        kind: Kind = .tab, initialTab: StitchExtensionTab? = nil,
+        width: Int, height: Int, scale: CGFloat, visibility: Visibility = .visible
     ) throws {
         self.session = session
-        let state = StitchViewState(width: Float(width), height: Float(height), scale: Float(scale), visibility: visibility, requests: .permission)
+        var state = StitchViewState(width: Float(width), height: Float(height), scale: Float(scale), visibility: visibility, requests: .permission)
+        if let initialTab { state.tab = initialTab }
         StitchSessionRef.environment
-        try super.init(profile: session, url: url, opener: request, sessionState: history, state: state)
+        try super.init(profile: session, url: url, opener: request, sessionState: history, kind: kind, state: state)
         session.add(self)
     }
 
@@ -850,6 +981,18 @@ struct StitchExtensionLoad: Equatable {
 
     /// The page's own zoom in percent, 0 to follow its site's.
     func setZoom(percent: Int) throws { try setState { $0.zoom_percent = UInt32(percent) } }
+
+    /// Sets the page's zoom factor via stitch-sdk (`lilo_ext_view_set_zoom`).
+    @discardableResult
+    func setZoomFactor(_ factor: Double) -> Bool {
+        lilo_ext_view_set_zoom(handle.raw, Float(factor))
+    }
+
+    /// Discards the committed page via stitch-sdk (`lilo_ext_view_discard`).
+    @discardableResult
+    func discard() -> Bool {
+        lilo_ext_view_discard(handle.raw)
+    }
 
     func setExtensionTab(_ tab: StitchExtensionTab) throws { try setState { $0.tab = tab } }
 

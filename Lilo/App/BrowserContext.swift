@@ -174,6 +174,7 @@ final class BrowserContext {
         engineFactory.downloadManager = downloadManager
         engineFactory.stitchTabs = stitchTabs
         stitchTabs.registry = { weakSelf?.profileContexts.existingContext(for: $0)?.extensions }
+        stitchTabs.core = { weakSelf?.profileContexts.existingContext(for: $0)?.history }
         downloadManager.stitchSession = { profileId, isPrivate in
             guard let self = weakSelf else { return nil }
             if isPrivate { return StitchSessionRef.live.first { $0.identifier == "ephemeral:\(profileId?.uuidString ?? "")" } }
@@ -520,6 +521,9 @@ final class BrowserContext {
         guard let space = spaceManager?.space(with: spaceId), !space.isPrivate,
               let registry = profileContexts.existingContext(for: space.profileId)?.extensions else { return }
         registry.emitGapEvent("sessions", "onChanged", args: [], requiredPermission: "sessions")
+        for session in StitchSessionRef.live where !session.isPrivate && session.extensionRegistry === registry {
+            session.publishExtensionDataEvent("sessions.onChanged", args: [], isPrivateSource: false)
+        }
     }
 
     /// Opens a browser window on `spaceId`, cascaded from the active window unless a frame is given.

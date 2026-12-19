@@ -1,4 +1,5 @@
 import AppKit
+import Stitch
 import WebKit
 
 /// A window's `chrome.sidePanel`, docked right of the content. One panel at a time, following the active tab: an extension-wide panel
@@ -34,8 +35,10 @@ final class SidePanelController: NSObject {
         self.window = window
     }
 
-    var webView: WKWebView? { panel?.engine.wkWebView }
-    var engineId: UUID? { panel?.engine.id }
+    var webView: WKWebView? { panel?.engine?.wkWebView }
+    var engineId: UUID? { panel?.engine?.id }
+    /// Live Stitch side panel page when showing a `STITCH_VIEW_SIDE_PANEL` view.
+    var stitchPage: StitchHostedPage? { panel?.stitchPage }
 
     /// What the content area leaves on its right for the panel and its divider.
     var reservedWidth: CGFloat { panel.map { $0.frame.width + SplitDividerView.width } ?? 0 }
@@ -83,6 +86,93 @@ final class SidePanelController: NSObject {
 
     func toggle(_ extensionId: String, tabSpecific: Bool) {
         if shown?.extensionId == extensionId { closePanel() } else { open(extensionId, tabSpecific: tabSpecific, in: activeTabId) }
+    }
+
+    /// Opens a Stitch `STITCH_VIEW_SIDE_PANEL` panel directly for `extensionId` using the URL resolved in Rust.
+    func openStitch(
+        _ extensionId: String, tabId: UUID?, session: StitchSessionRef, urlString: String, windowId: Int32 = -1, openerTabId: Int32 = -1
+    ) {
+        adoptRegistry()
+        guard let url = URL(string: urlString), url.scheme == "chrome-extension",
+              let contentView = window.window?.contentView else { return }
+        if session.isPrivate, registry?.context(for: extensionId)?.hasAccessToPrivateData != true { return }
+        let entry = Entry(extensionId: extensionId, tabId: tabId)
+        if let tabId { setTabEntry(tabId, extensionId) } else { setGlobalEntry(extensionId) }
+        shown = entry
+        loadObservation = nil
+        panel?.teardown()
+        panel?.removeFromSuperview()
+        panel = nil
+
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: max(panelWidth, Self.minimumWidth), height: 480))
+        host.wantsLayer = true
+        let scale = window.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let flags: UInt32 = session.isPrivate ? UInt32(STITCH_EXTENSION_TAB_INCOGNITO) : 0
+        let safeWindow: Int32 = windowId >= 1 ? windowId : 0
+        let initialTab = StitchExtensionTab(
+            window: safeWindow, index: 0, opener: openerTabId, group: -1, split_view: -1, flags: flags
+        )
+        guard let page = try? StitchHostedPage(
+            session: session,
+            url: urlString,
+            kind: .sidePanel,
+            initialTab: initialTab,
+            width: max(Int(host.bounds.width), 320),
+            height: max(Int(host.bounds.height), 480),
+            scale: scale,
+            visibility: .visible
+        ) else {
+            shown = nil
+            divider.removeFromSuperview()
+            return
+        }
+        try? page.attach(to: host)
+        unsafe page.onUpdate = { [weak self] update in
+            for unsafe event in unsafe UnsafeBufferPointer(start: update.pointee.events, count: update.pointee.event_count)
+            where unsafe event.kind == UInt32(STITCH_EVENT_CLOSE)
+                || (event.kind == UInt32(STITCH_EVENT_PAGE_ASK) && event.id == UInt64(STITCH_PAGE_ASK_CLOSE)) {
+                self?.closePanel()
+                return
+            }
+        }
+        let context = registry?.context(for: extensionId)
+        let title = context?.webExtension.displayName ?? extensionId
+        let icon = context?.webExtension.icon(for: CGSize(width: 16, height: 16))
+        let panel = SidePanelView(
+            stitchPage: page,
+            hostView: host,
+            url: url,
+            title: title,
+            icon: icon,
+            background: window.currentContentSurfaceColor
+        )
+        panel.onClose = { [weak self] in self?.closePanel() }
+        panel.autoresizingMask = [.minXMargin, .height]
+        divider.autoresizingMask = [.minXMargin, .height]
+        contentView.addSubview(panel, positioned: .above, relativeTo: window.windowFrameView)
+        contentView.addSubview(divider, positioned: .above, relativeTo: panel)
+        self.panel = panel
+        layoutPanel()
+        window.updateContentContainerFrame(animated: false)
+        window.bridgeRouter.send(event: "sidePanelWidthChanged", data: ["width": reservedWidth])
+    }
+
+    func toggleStitch(_ extensionId: String, tabId: UUID?, session: StitchSessionRef, urlString: String) {
+        if shown?.extensionId == extensionId, panel?.stitchPage != nil {
+            closePanel()
+        } else {
+            openStitch(extensionId, tabId: tabId, session: session, urlString: urlString)
+        }
+    }
+
+    /// Updates or closes a live Stitch side panel when `sidePanel.setOptions` changes its URL or enabled state.
+    func updateStitchOptions(_ extensionId: String, urlString: String?, enabled: Bool) {
+        guard shown?.extensionId == extensionId, let panel, panel.stitchPage != nil else { return }
+        guard enabled, let urlString, let url = URL(string: urlString), url.scheme == "chrome-extension" else {
+            closePanel()
+            return
+        }
+        if panel.url != url { panel.load(url) }
     }
 
     /// The header's close button, `window.close()` in the panel and a toolbar toggle: as in Chrome the
@@ -169,7 +259,7 @@ final class SidePanelController: NSObject {
         guard let panel else { return }
         let surface = color.contentSurfaceColor
         panel.layer?.backgroundColor = surface.cgColor
-        panel.engine.applyPageBackgroundColor(surface)
+        panel.engine?.applyPageBackgroundColor(surface)
     }
 
     /// The divider's bites and hover take the frame color; the gap is the frame's own band, so its fill stays clear.
@@ -217,7 +307,7 @@ final class SidePanelController: NSObject {
         if replacing, let shown { retire(shown) }
         shown = next
         loadObservation = nil
-        panel?.engine.teardown()
+        panel?.teardown()
         panel?.removeFromSuperview()
         panel = nil
         if let next, let registry, let context = registry.context(for: next.extensionId), let url = url(of: next) {
@@ -347,20 +437,40 @@ final class SidePanelController: NSObject {
 final class SidePanelView: NSView {
     private static let headerHeight: CGFloat = 36
 
-    let engine: WKWebViewTab
+    let engine: WKWebViewTab?
+    private(set) var stitchPage: StitchHostedPage?
+    private var stitchURL: URL?
+    private let bodyView: NSView
     var onClose: (() -> Void)?
     private let header = NSView()
     private let iconView = NSImageView()
     private let titleField: NSTextField
     private let closeButton: NSButton
 
-    var url: URL? { engine.wkWebView.url }
+    var url: URL? { engine?.wkWebView.url ?? stitchURL }
 
     init(engine: WKWebViewTab, title: String, icon: NSImage?, background: NSColor) {
         self.engine = engine
+        self.stitchPage = nil
+        self.bodyView = engine.view
         titleField = NSTextField(labelWithString: title)
         closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close".localized) ?? NSImage(), target: nil, action: nil)
         super.init(frame: .zero)
+        configure(icon: icon, background: background)
+    }
+
+    init(stitchPage: StitchHostedPage, hostView: NSView, url: URL, title: String, icon: NSImage?, background: NSColor) {
+        self.engine = nil
+        self.stitchPage = stitchPage
+        self.stitchURL = url
+        self.bodyView = hostView
+        titleField = NSTextField(labelWithString: title)
+        closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close".localized) ?? NSImage(), target: nil, action: nil)
+        super.init(frame: .zero)
+        configure(icon: icon, background: background)
+    }
+
+    private func configure(icon: NSImage?, background: NSColor) {
         wantsLayer = true
         layer?.backgroundColor = background.cgColor
         // The panel sits above the window frame, so it rounds its own corners like the content's.
@@ -377,7 +487,7 @@ final class SidePanelView: NSView {
         closeButton.action = #selector(closeAction(_:))
         [iconView, titleField, closeButton].forEach(header.addSubview)
         addSubview(header)
-        addSubview(engine.view)
+        addSubview(bodyView)
     }
 
     @available(*, unavailable)
@@ -386,7 +496,17 @@ final class SidePanelView: NSView {
     override var isFlipped: Bool { true }
 
     func load(_ url: URL) {
-        engine.loadURL(url)
+        if let engine {
+            engine.loadURL(url)
+        } else if let stitchPage {
+            stitchURL = url
+            try? stitchPage.load(url.absoluteString)
+        }
+    }
+
+    func teardown() {
+        engine?.teardown()
+        stitchPage = nil
     }
 
     override func layout() {
@@ -397,7 +517,8 @@ final class SidePanelView: NSView {
         closeButton.frame = NSRect(x: bounds.width - 34, y: (height - 26) / 2, width: 26, height: 26)
         let titleHeight = titleField.intrinsicContentSize.height
         titleField.frame = NSRect(x: iconView.frame.maxX + 8, y: ((height - titleHeight) / 2).rounded(), width: max(0, closeButton.frame.minX - iconView.frame.maxX - 16), height: titleHeight)
-        engine.view.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height))
+        bodyView.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height))
+        try? stitchPage?.hostChanged()
     }
 
     @objc private func closeAction(_ sender: Any?) { onClose?() }

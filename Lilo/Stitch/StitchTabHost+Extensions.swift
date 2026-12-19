@@ -1,4 +1,5 @@
 import AppKit
+import LiloCore
 import Stitch
 import WebKit
 
@@ -11,6 +12,13 @@ extension StitchTabHost {
         session.onExtensionAsk = { [weak self, weak registry] session, ask in
             guard let self, let registry else { return ask.isNotice ? () : session.failExtensionAsk(ask.request, "The browser is closing") }
             if ask.isNotice { noteExtensionChange(ask, in: session, registry: registry) } else { answer(ask, in: session, registry: registry) }
+        }
+        session.onExtensionDirective = { [weak self, weak registry] session, directive, reply in
+            guard let self, let registry else {
+                if let reply { session.failExtensionAsk(reply, "The browser is closing") }
+                return
+            }
+            handleDirective(directive, reply: reply, in: session, registry: registry)
         }
         session.syncExtensionTabs = { [weak self, weak registry] session in
             guard let self, let registry else { return }
@@ -46,6 +54,8 @@ extension StitchTabHost {
 
     private func syncExtensionTabs(of session: StitchSessionRef, registry: ProfileExtensionRegistry) {
         let focused = registry.delegate.windowAdapter
+        var placements: [[String: Any]] = []
+        var splitIds: [UUID: Int32] = [:]
         for view in views.values where view.session === session {
             guard let page = view.page, let adapter = adapter(of: view.id, registry: registry),
                   let window = adapter.extensionWindow as? WindowExtensionAdapter else { continue }
@@ -58,18 +68,273 @@ extension StitchTabHost {
             if tab?.isMuted == true { flags |= UInt32(STITCH_EXTENSION_TAB_MUTED) }
             if window.isPrivateWindow { flags |= UInt32(STITCH_EXTENSION_TAB_INCOGNITO) }
             if window === focused { flags |= UInt32(STITCH_EXTENSION_TAB_FOCUSED_WINDOW) }
+            if window.type == .popup { flags |= UInt32(STITCH_EXTENSION_TAB_POPUP_WINDOW) }
             let opener = adapter.parent.flatMap { views[$0.tabId]?.page?.extensionTabId } ?? -1
-            let state = (window: extensionWindowId(window), index: Int32(index == NSNotFound ? 0 : index), opener: opener, flags: flags)
-            guard view.extensionTab.map({ $0 != state }) ?? true else { continue }
-            do {
-                try page.setExtensionTab(StitchExtensionTab(
-                    window: state.window, index: state.index, opener: state.opener, group: -1, flags: state.flags
-                ))
-                view.extensionTab = state
-            } catch {
-                Self.logger.error("stitch extension tab: \(String(describing: error), privacy: .public)")
+            let splitView: Int32
+            if let groupId = tab?.groupId,
+               let spaceId = window.spaceId,
+               let folder = registry.delegate.windows?.window(forTab: view.id)?.context.browserState.folders(of: spaceId).first(where: { $0.id == groupId }),
+               folder.isSplit {
+                if let existing = splitIds[groupId] {
+                    splitView = existing
+                } else {
+                    let next = Int32(splitIds.count + 1)
+                    splitIds[groupId] = next
+                    splitView = next
+                }
+            } else {
+                splitView = -1
+            }
+            placements.append([
+                "view": Double(page.handle.raw),
+                "window": Int(extensionWindowId(window)),
+                "index": index == NSNotFound ? 0 : index,
+                "opener": Int(opener),
+                "group": -1,
+                "splitView": Int(splitView),
+                "flags": Int(flags)
+            ])
+        }
+        guard !placements.isEmpty else { return }
+        _ = session.placeTabs(placements)
+    }
+
+    // MARK: Rust UI Directives
+
+    private func handleDirective(
+        _ directive: [String: Any], reply: StitchReplyRef?, in session: StitchSessionRef, registry: ProfileExtensionRegistry
+    ) {
+        guard let action = directive["action"] as? String else { return }
+        switch action {
+        case "webstoreBeginInstall":
+            guard let extId = directive["id"] as? String else { return }
+            let review = ExtensionInstallReview(
+                name: directive["name"] as? String ?? extId,
+                version: directive["version"] as? String ?? "",
+                permissions: directive["permissions"] as? [String] ?? [],
+                hostPermissions: directive["hostPermissions"] as? [String] ?? []
+            )
+            let icon = Self.decodeWebStoreIcon(directive["iconUrl"] as? String ?? directive["iconData"] as? String)
+            Task { @MainActor [weak self, weak session] in
+                guard let self, let session else { return }
+                let approved: Bool
+                if let hook = webstoreConfirmHandler {
+                    approved = await hook(review, icon)
+                } else {
+                    approved = review.confirmInstall(icon: icon)
+                }
+                session.confirmWebStoreInstall(extensionId: extId, request: reply, approved: approved)
+            }
+
+        case "webstoreCompleteInstall":
+            guard let extId = directive["id"] as? String else { return }
+            Task { @MainActor [weak self, weak session, weak registry] in
+                guard let self, let session, let registry else {
+                    reply?.answer(.deny, text: "The browser is closing")
+                    return
+                }
+                do {
+                    let extractedDir: URL
+                    let shouldRemoveParent: Bool
+                    if let hook = webstoreDownloadHandler {
+                        extractedDir = try await hook(extId)
+                        shouldRemoveParent = false
+                    } else {
+                        extractedDir = try await ChromeWebStoreInstaller.downloadAndExtract(extensionId: extId)
+                        shouldRemoveParent = true
+                    }
+                    defer {
+                        if shouldRemoveParent {
+                            try? FileManager.default.removeItem(at: extractedDir.deletingLastPathComponent())
+                        }
+                    }
+                    try await registry.load(from: extractedDir, extensionId: extId, as: .install)
+                    reply?.answer(.allow, text: "")
+                } catch {
+                    Self.logger.error("webstore completeInstall failed for \(extId, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    if let reply { session.failExtensionAsk(reply, error.localizedDescription) }
+                }
+            }
+
+        case "managementUninstall":
+            guard let extId = directive["id"] as? String else { return }
+            let showConfirm = directive["showConfirmDialog"] as? Bool ?? false
+            Task { @MainActor [weak self, weak session, weak registry] in
+                guard let self, let session, let registry else {
+                    reply?.answer(.deny, text: "The browser is closing")
+                    return
+                }
+                if showConfirm {
+                    let displayName = registry.context(for: extId)?.webExtension.displayName ?? extId
+                    let confirmed: Bool
+                    if let hook = managementConfirmHandler {
+                        confirmed = await hook(extId, displayName)
+                    } else {
+                        let alert = NSAlert()
+                        alert.alertStyle = .warning
+                        alert.messageText = displayName
+                        alert.addButton(withTitle: "Remove".localized)
+                        alert.addButton(withTitle: "Cancel".localized)
+                        confirmed = alert.runModal() == .alertFirstButtonReturn
+                    }
+                    guard confirmed else {
+                        if let reply { session.failExtensionAsk(reply, "User canceled uninstall") }
+                        return
+                    }
+                }
+                await registry.unload(extensionId: extId, removePersistedRecord: true)
+                if let reply { session.answerExtensionAsk(reply, nil) }
+            }
+
+        case "managementSetEnabled":
+            guard let extId = directive["id"] as? String else { return }
+            let enabled = directive["enabled"] as? Bool ?? true
+            Task { @MainActor [weak session, weak registry] in
+                guard let session, let registry else {
+                    reply?.answer(.deny, text: "The browser is closing")
+                    return
+                }
+                do {
+                    if enabled {
+                        try await registry.enable(extensionId: extId)
+                    } else {
+                        await registry.disable(extensionId: extId)
+                    }
+                    if let reply { session.answerExtensionAsk(reply, nil) }
+                } catch {
+                    if let reply { session.failExtensionAsk(reply, error.localizedDescription) }
+                }
+            }
+
+        case "openPopup":
+            guard let extId = directive["extensionId"] as? String,
+                  let urlString = directive["url"] as? String else { return }
+            let windowId = (directive["windowId"] as? NSNumber)?.int32Value ?? -1
+            let tabId = (directive["tabId"] as? NSNumber)?.int32Value ?? -1
+            let incognito = directive["incognito"] as? Bool ?? false
+            openExtensionPopup(
+                extensionId: extId, urlString: urlString, windowId: windowId, tabId: tabId,
+                incognito: incognito, sourceSession: session, registry: registry
+            )
+
+        case "sidePanelNotice":
+            handleSidePanelDirective(directive, in: session, registry: registry)
+
+        case "devtoolsNotice":
+            handleDevToolsDirective(directive, in: session, registry: registry)
+
+        default:
+            if let reply { session.failExtensionAsk(reply, "\(action) is not handled") }
+        }
+    }
+
+    /// Opens a native `NSPopover` hosting a live `STITCH_VIEW_POPUP` page on the matching regular or private session.
+    func openExtensionPopup(
+        extensionId: String, urlString: String, windowId: Int32, tabId: Int32, incognito: Bool,
+        sourceSession: StitchSessionRef, registry: ProfileExtensionRegistry
+    ) {
+        guard urlString.hasPrefix("chrome-extension://") else { return }
+        // Choose the private Stitch session when opening in an incognito window.
+        let targetSession: StitchSessionRef
+        if incognito {
+            if sourceSession.isPrivate {
+                targetSession = sourceSession
+            } else if let matched = views.values.first(where: {
+                $0.session.isPrivate && $0.page?.extensionTabId == tabId
+            })?.session {
+                targetSession = matched
+            } else if let privateSession = StitchSessionRef.live.first(where: { $0.isPrivate && $0.extensionRegistry === registry }) {
+                targetSession = privateSession
+            } else {
+                targetSession = sourceSession
+            }
+        } else {
+            targetSession = sourceSession
+        }
+
+        activeExtensionPopup?.close()
+        activeExtensionPopup = nil
+
+        let anchorWindow = unsafe views.values
+            .first(where: { $0.session === targetSession && ($0.page?.extensionTabId == tabId || tabId < 0) })?.window
+            ?? registry.delegate.windowController?.window
+
+        let popup = StitchExtensionPopupController(
+            extensionId: extensionId,
+            session: targetSession,
+            urlString: urlString,
+            windowId: windowId,
+            tabId: tabId,
+            incognito: incognito
+        )
+        popup.onClose = { [weak self, weak popup] in
+            if self?.activeExtensionPopup === popup { self?.activeExtensionPopup = nil }
+        }
+        activeExtensionPopup = popup
+        popup.present(in: anchorWindow, anchorRect: registry.delegate.pendingPopupAnchorRect)
+    }
+
+    private func handleSidePanelDirective(
+        _ directive: [String: Any], in session: StitchSessionRef, registry: ProfileExtensionRegistry
+    ) {
+        guard let method = directive["method"] as? String,
+              let extId = directive["extensionId"] as? String else { return }
+        let extTabId = (directive["tabId"] as? NSNumber)?.int32Value ?? -1
+        let tabUUID = extTabId >= 0 ? view(extensionTab: extTabId, in: session)?.id : nil
+        let targetWindow = tabUUID.flatMap { registry.delegate.windows?.window(forTab: $0) }
+            ?? registry.delegate.windowController
+        guard let targetWindow else { return }
+        let windowId = targetWindow.tabManager.windowAdapter.map(extensionWindowId) ?? -1
+        switch method {
+        case "sidePanel.open":
+            guard let urlString = directive["url"] as? String, !urlString.isEmpty else { return }
+            targetWindow.sidePanel.openStitch(
+                extId, tabId: tabUUID, session: session, urlString: urlString, windowId: windowId, openerTabId: extTabId
+            )
+        case "sidePanel.close":
+            targetWindow.sidePanel.close(extId, tabId: tabUUID)
+        case "sidePanel.setOptions":
+            let enabled = directive["enabled"] as? Bool ?? true
+            let urlString = directive["url"] as? String
+            targetWindow.sidePanel.updateStitchOptions(extId, urlString: urlString, enabled: enabled)
+        default:
+            break
+        }
+    }
+
+    private func handleDevToolsDirective(
+        _ directive: [String: Any], in session: StitchSessionRef, registry: ProfileExtensionRegistry
+    ) {
+        let tabId = (directive["tabId"] as? NSNumber)?.int32Value ?? -1
+        let method = directive["method"] as? String ?? ""
+        if method == "devtools.panels.openResource",
+           let urlString = directive["url"] as? String, let url = URL(string: urlString),
+           let scheme = url.scheme?.lowercased(), ["http", "https", "chrome-extension"].contains(scheme) {
+            if let inspected = view(extensionTab: tabId, in: session),
+               let window = registry.delegate.windows?.window(forTab: inspected.id) {
+                _ = window.createTabStateFirst(url: url, activate: true)
+            }
+            return
+        }
+        if let tabView = view(extensionTab: tabId, in: session) {
+            tabView.devTools?.reloadExtensionPanels()
+        } else {
+            for tabView in views.values where tabView.session === session && tabView.devTools != nil {
+                tabView.devTools?.reloadExtensionPanels()
             }
         }
+    }
+
+    private static func decodeWebStoreIcon(_ raw: String?) -> NSImage? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let b64: String
+        if let comma = raw.firstIndex(of: ","), raw.hasPrefix("data:") {
+            b64 = String(raw[raw.index(after: comma)...])
+        } else {
+            b64 = raw
+        }
+        guard let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters) else { return nil }
+        return NSImage(data: data)
     }
 
     // MARK: Asks
@@ -132,6 +397,99 @@ extension StitchTabHost {
             default: view.reload()
             }
             session.answerExtensionAsk(token, nil)
+        case "tabs.discard":
+            guard let target = tab(first), let view = views[target.tabId], let page = view.page else {
+                return fail("No tab with id: \(first ?? "none").")
+            }
+            if page.discard() {
+                answerTab(target.tabId, token: token, in: session)
+            } else {
+                fail("Tab cannot be discarded")
+            }
+        case "tabs.setZoom":
+            let target = tab(second != nil ? first : nil)
+            let zoomFactor = ((second ?? first) as? NSNumber)?.doubleValue ?? 0
+            guard let target, let view = views[target.tabId] else {
+                return fail("No tab with id: \(first ?? "none").")
+            }
+            view.setZoom(zoomFactor <= 0 ? nil : zoomFactor)
+            if zoomFactor > 0 { _ = view.page?.setZoomFactor(zoomFactor) }
+            session.answerExtensionAsk(token, nil)
+        case "tabs.getZoom":
+            guard let target = tab(first), let view = views[target.tabId] else {
+                return fail("No tab with id: \(first ?? "none").")
+            }
+            session.answerExtensionAsk(token, view.zoom ?? 1.0)
+        case "tabs.move":
+            let ids = first as? [Any] ?? [first as Any]
+            let props = second as? [String: Any] ?? [:]
+            let targetIndex = (props["index"] as? NSNumber)?.intValue ?? -1
+            let targets = ids.map(tab)
+            guard !targets.contains(where: { $0 == nil }) else { return fail("No tab with id.") }
+            let moved = targets.compactMap { $0 }
+            for (offset, item) in moved.enumerated() {
+                if let win = item.extensionWindow as? WindowExtensionAdapter, let spaceId = win.spaceId,
+                   let controller = delegate.windows?.window(forTab: item.tabId) {
+                    let destination = targetIndex < 0 ? max(0, win.tabs(for: context).count - 1) : targetIndex + offset
+                    _ = try? controller.applyBrowserCommand(.moveSidebarItem(
+                        spaceId: spaceId,
+                        kind: .tab,
+                        itemId: item.tabId,
+                        parentFolderId: nil,
+                        section: .unpinned,
+                        insert: .anchored(fallbackIndex: destination, insertBeforeId: nil, insertAfterId: nil)
+                    ))
+                }
+            }
+            syncExtensionTabs(of: session, registry: registry)
+            if moved.count == 1, let only = moved.first {
+                answerTab(only.tabId, token: token, in: session)
+            } else {
+                session.answerExtensionAsk(token, moved.compactMap { views[$0.tabId]?.page?.extensionTabId })
+            }
+        case "tabs.highlight":
+            let info = first as? [String: Any] ?? [:]
+            let window = extensionWindow(info["windowId"], context: context, registry: registry) ?? delegate.windowAdapter
+            guard let window else { return fail("No window found.") }
+            let indices: [Int] = if let arr = info["tabs"] as? [NSNumber] {
+                arr.map(\.intValue)
+            } else if let single = info["tabs"] as? NSNumber {
+                [single.intValue]
+            } else {
+                []
+            }
+            let winTabs = window.tabs(for: context).compactMap { $0 as? TabExtensionAdapter }
+            if let firstIndex = indices.first, winTabs.indices.contains(firstIndex) {
+                winTabs[firstIndex].activate(for: context) { _ in }
+            }
+            session.answerExtensionAsk(token, windowObject(window, context: context, session: session))
+        case "windows.create":
+            let properties = first as? [String: Any] ?? [:]
+            let incognito = properties["incognito"] as? Bool ?? false
+            let typeName = (properties["type"] as? String ?? "normal").lowercased()
+            let windowType: WKWebExtension.WindowType = (typeName == "popup" || typeName == "panel") ? .popup : .normal
+            if incognito, !context.hasAccessToPrivateData {
+                return fail("Extension does not have permission for incognito mode")
+            }
+            let urls: [URL] = if let single = properties["url"] as? String, let parsed = URL(string: single) {
+                [parsed]
+            } else if let list = properties["url"] as? [String] {
+                list.compactMap(URL.init(string:))
+            } else {
+                []
+            }
+            let size = NSSize(
+                width: max(200, (properties["width"] as? NSNumber)?.doubleValue ?? 800),
+                height: max(150, (properties["height"] as? NSNumber)?.doubleValue ?? 600)
+            )
+            guard let createdWindow = delegate.presentExtensionPanel(
+                url: urls.first, type: windowType, isPrivate: incognito, for: context, controller: registry.controller, size: size
+            ) else {
+                return fail("Unable to create window")
+            }
+            let obj = windowObject(createdWindow, context: context, session: session)
+            session.publishExtensionDataEvent("windows.onCreated", args: [obj], isPrivateSource: incognito)
+            session.answerExtensionAsk(token, obj)
         case "windows.get", "windows.getCurrent", "windows.getLastFocused":
             let window = ask.name == "windows.get" ? extensionWindow(first, context: context, registry: registry)
                 : ask.name == "windows.getCurrent" ? (caller.flatMap { adapter(of: $0.id, registry: registry)?.extensionWindow as? WindowExtensionAdapter } ?? delegate.windowAdapter)
@@ -187,10 +545,24 @@ extension StitchTabHost {
                 }
                 session.answerExtensionAsk(token, field.map { (result as? [String: Any])?[$0] } ?? result)
             }
+        case let name where Self.routedGapNamespaces.contains(String(name.prefix { $0 != "." })):
+            let parts = name.split(separator: ".", maxSplits: 1)
+            guard parts.count == 2 else { return fail("\(name) is not available") }
+            let namespace = String(parts[0]), method = String(parts[1])
+            let params: [String: Any] = (first as? [String: Any]) ?? (second as? [String: Any]) ?? [:]
+            Task { @MainActor in
+                let (result, error) = await registry.routeGap(namespace, method, params: params, extensionId: ask.extensionId)
+                if let error { return fail(error) }
+                session.answerExtensionAsk(token, result)
+            }
         default:
             fail("\(ask.name) is not available in Stitch tabs yet")
         }
     }
+
+    private static let routedGapNamespaces: Set<String> = [
+        "tabGroups", "idle", "readingList", "sessions", "search", "topSites", "downloads", "browsingData"
+    ]
 
     /// Answers `token` with the session's tab id of `tabId` once its page has one; a tab not on Stitch fails it, and so
     /// does one whose page goes first, as the unanswered token then does.
@@ -372,4 +744,115 @@ final class StitchExtensionMenuItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError("not from a nib") }
 
     @objc private func choose() { run() }
+}
+
+/// Native macOS popover hosting an extension's `STITCH_VIEW_POPUP` page (regular or private profile).
+@MainActor
+final class StitchExtensionPopupController: NSObject, NSPopoverDelegate {
+    let extensionId: String
+    let session: StitchSessionRef
+    let urlString: String
+    let incognito: Bool
+    private(set) var page: StitchHostedPage?
+    private let popover = NSPopover()
+    private let hostView = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 480))
+    var onClose: (() -> Void)?
+
+    init(
+        extensionId: String, session: StitchSessionRef, urlString: String,
+        windowId: Int32, tabId: Int32, incognito: Bool
+    ) {
+        self.extensionId = extensionId
+        self.session = session
+        self.urlString = urlString
+        self.incognito = incognito
+        super.init()
+        hostView.wantsLayer = true
+        let controller = NSViewController()
+        controller.view = hostView
+        popover.contentViewController = controller
+        popover.behavior = .transient
+        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        popover.contentSize = hostView.frame.size
+        popover.delegate = self
+
+        let flags: UInt32 = incognito ? UInt32(STITCH_EXTENSION_TAB_INCOGNITO) : 0
+        let safeWindow: Int32 = windowId >= 1 ? windowId : 0
+        let initialTab = unsafe StitchExtensionTab(
+            window: safeWindow, index: 0, opener: tabId, group: -1, split_view: -1, flags: flags
+        )
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        if let created = try? StitchHostedPage(
+            session: session,
+            url: urlString,
+            kind: .popup,
+            initialTab: initialTab,
+            width: Int(hostView.frame.width),
+            height: Int(hostView.frame.height),
+            scale: scale,
+            visibility: .visible
+        ) {
+            page = created
+            unsafe created.onUpdate = { [weak self] update in
+                guard let self else { return }
+                if unsafe update.pointee.changed & UInt32(STITCH_CHANGED_CONTENT_SIZE) != 0 {
+                    resizeToContent()
+                }
+                for unsafe event in unsafe UnsafeBufferPointer(start: update.pointee.events, count: update.pointee.event_count)
+                where unsafe event.kind == UInt32(STITCH_EVENT_CLOSE)
+                    || (event.kind == UInt32(STITCH_EVENT_PAGE_ASK) && event.id == UInt64(STITCH_PAGE_ASK_CLOSE)) {
+                    close()
+                    return
+                }
+            }
+        }
+    }
+
+    func present(in window: NSWindow?, anchorRect: NSRect?) {
+        guard !ProcessInfo.isRunningUnderXCTest,
+              let contentView = window?.contentView else { return }
+        if let page, page.attachedView !== hostView {
+            try? page.attach(to: hostView)
+        }
+        let rect: NSRect
+        if let anchorRect, !anchorRect.isEmpty {
+            // Bridge anchor rects use CSS top-left coordinates; convert to AppKit bottom-left.
+            rect = NSRect(
+                x: anchorRect.origin.x,
+                y: max(0, contentView.bounds.height - anchorRect.maxY),
+                width: max(anchorRect.width, 1),
+                height: max(anchorRect.height, 1)
+            )
+        } else {
+            rect = NSRect(x: max(12, contentView.bounds.width - 44), y: max(12, contentView.bounds.height - 36), width: 28, height: 28)
+        }
+        popover.show(relativeTo: rect, of: contentView, preferredEdge: .minY)
+    }
+
+    func close() {
+        page = nil
+        if popover.isShown { popover.performClose(nil) }
+        onClose?()
+        onClose = nil
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        page = nil
+        onClose?()
+        onClose = nil
+    }
+
+    private func resizeToContent() {
+        guard let page else { return }
+        let size = page.contentSize
+        guard size.width > 0, size.height > 0 else { return }
+        let clamped = NSSize(
+            width: min(max(size.width, 25), 800),
+            height: min(max(size.height, 25), 600)
+        )
+        guard abs(clamped.width - popover.contentSize.width) > 1 || abs(clamped.height - popover.contentSize.height) > 1 else { return }
+        popover.contentSize = clamped
+        hostView.frame = NSRect(origin: .zero, size: clamped)
+        try? page.hostChanged()
+    }
 }

@@ -980,6 +980,11 @@ extension MainWindowController: NSWindowDelegate {
         // Closing the last window quits the app, after this window has left the registry.
         if context.windows.windows.count == 1 { saveSessionBeforeQuit() }
         if let spaceId = tabManager.currentSpaceId {
+            let sharedElsewhere = context.windows.windows.contains { $0 !== self && $0.tabManager.currentSpaceId == spaceId }
+            if !sharedElsewhere {
+                let closingTabs = context.browserState.tabs(inSpace: spaceId).map(\.id)
+                context.stitchTabs.forgetForWindowClose(closingTabs)
+            }
             syncActiveBrowserState()
             leaveSpace(spaceId, previousActiveTabId: tabManager.activeOpenTabId, nextSpaceId: nil)
         }

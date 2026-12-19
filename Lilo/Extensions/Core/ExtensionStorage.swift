@@ -99,6 +99,8 @@ final class ExtensionStorage: @unchecked Sendable {
         var commandShortcuts: [String: CommandShortcut]?
         /// "Allow user scripts": `chrome.userScripts` works and its scripts run only with it, as in Chrome.
         var allowsUserScripts: Bool?
+        /// "Allow access to file URLs": grants `STITCH_EXTENSION_FILE_ACCESS` when enabled.
+        var allowsFileAccess: Bool?
 
         var isEmpty: Bool { self == AccessState() }
     }

@@ -16,6 +16,16 @@ final class StitchTabHost {
     weak var settingsStore: SettingsStore?
     /// The extensions of a profile whose registry is built.
     var registry: ((UUID) -> ProfileExtensionRegistry?)?
+    /// The Rust core of a persistent profile, wired for direct history/bookmark extension routing.
+    var core: ((UUID) -> LiloCore?)?
+    /// Active native `STITCH_VIEW_POPUP` popover controller, if open.
+    var activeExtensionPopup: StitchExtensionPopupController?
+    /// Optional hook overriding Chrome Web Store install confirmation (used by automated tests).
+    var webstoreConfirmHandler: ((ExtensionInstallReview, NSImage?) async -> Bool)?
+    /// Optional hook overriding Chrome Web Store CRX download/extract (used by automated tests).
+    var webstoreDownloadHandler: ((String) async throws -> URL)?
+    /// Optional hook overriding `management.uninstall` confirmation (used by automated tests).
+    var managementConfirmHandler: ((String, String) async -> Bool)?
     /// The app's data folder: a persistent profile's Stitch cache lives in its folder there.
     var appSupportDirectory = ""
     /// The persistent profiles prepared this run.
@@ -74,10 +84,11 @@ final class StitchTabHost {
     func session(of dataStore: WKEngineDataStore) throws -> StitchSessionRef {
         let session = try StitchSessionRef.shared(
             identifier: dataStore.identifier, directory: directory(of: dataStore), restoreSessionCookies: settingsStore?.emptyWindowOnLaunch != true)
-        // Its cookie changes reach the profile's extensions from its first, whoever asked for it.
-        if session.extensionRegistry == nil, dataStore.identifier.hasPrefix("persistent:"),
+        // Its cookie changes and Rust extension host reach the profile's extensions and core from its first use.
+        if dataStore.identifier.hasPrefix("persistent:"),
            let profileId = UUID(uuidString: String(dataStore.identifier.dropFirst("persistent:".count))) {
-            session.extensionRegistry = registry?(profileId)
+            if session.extensionRegistry == nil { session.extensionRegistry = registry?(profileId) }
+            session.attachCore(core?(profileId))
         }
         return session
     }
@@ -110,16 +121,26 @@ final class StitchTabHost {
     }
 
     func forget(_ id: UUID) {
+        forget(id, windowClosing: false)
+    }
+
+    private func forget(_ id: UUID, windowClosing: Bool) {
         // A tab that never got a page leaves nothing in lilo-core either; a page's own goes as its view closes.
         withUnsafeBytes(of: id.uuid) { unsafe lilo_tab_page_attach($0.baseAddress?.assumingMemoryBound(to: UInt8.self), 0, 0) }
         guard let view = views.removeValue(forKey: id) else { return }
-        close(view)
+        close(view, windowClosing: windowClosing)
     }
 
-    private func close(_ view: StitchTabView) {
+    /// Destroys Stitch pages belonging exclusively to a closing window with `windowClosing = true` so Stitch fires
+    /// `tabs.onRemoved({isWindowClosing: true})` and `windows.onRemoved`.
+    func forgetForWindowClose(_ ids: [UUID]) {
+        for id in ids { forget(id, windowClosing: true) }
+    }
+
+    private func close(_ view: StitchTabView, windowClosing: Bool = false) {
         if let chrome = view.embedder { view.unembed(from: chrome, as: "page") }
         view.removeFromSuperview()
-        view.close()
+        view.close(windowClosing: windowClosing)
     }
 
     /// The user went past the certificate error of `view`'s page on `host`, the page's own: connections of its session to it
