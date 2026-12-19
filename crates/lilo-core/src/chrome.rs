@@ -433,6 +433,50 @@ impl Plugin for BookmarksPlugin {
 
 struct SpacesPlugin;
 
+impl SpacesPlugin {
+    /// Applies a pure-metadata space mutation (icon/color/name/material/colorMode/updateSpace) in `AppCore`,
+    /// syncs the active profile's `Core` space props, and broadcasts `spaceUpdated` to full windows.
+    fn apply_metadata_update(payload: &Value<'_>) -> Result<(), String> {
+        let Some(id) = payload
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(handler::tabs::parse_id)
+        else {
+            return Ok(());
+        };
+        let ctx = CTX.get();
+        // SAFETY: called synchronously under `CtxGuard`.
+        let app_core = unsafe { ctx.app() }?;
+        let Some(current_profile) = app_core.space_profile(id) else {
+            return Ok(());
+        };
+        // SAFETY: called synchronously under `CtxGuard`.
+        let agents =
+            unsafe { ctx.settings() }.map_or_else(|_| Vec::new(), LiloSettings::agents_space_ids);
+        if !agents.contains(&id)
+            && payload
+                .get("profileId")
+                .and_then(Value::as_str)
+                .and_then(handler::tabs::parse_id)
+                .is_some_and(|target| target != current_profile)
+        {
+            return Err(FALLBACK.to_owned());
+        }
+        // SAFETY: called synchronously under `CtxGuard`.
+        let core = unsafe { ctx.core() }?;
+        if !core.has_space(id) {
+            // Cross-profile space edit: Swift loads the target profile's store to sync its space props.
+            return Err(FALLBACK.to_owned());
+        }
+        let mut event = Vec::with_capacity(256);
+        if let Some(updated) = app_core.update_space_direct(payload, &mut event) {
+            core.put_space_props(updated.id, updated.props);
+            broadcast_full_windows(&event);
+        }
+        Ok(())
+    }
+}
+
 impl Plugin for SpacesPlugin {
     fn name(&self) -> &'static str {
         "lilo-spaces"
@@ -470,6 +514,29 @@ impl Plugin for SpacesPlugin {
                 }
                 Ok(())
             })
+            .command("core", "reorderSpaces", |_action, msg, _out| {
+                let ids: Vec<lilo_store::tabs::Id> = payload_of(msg)
+                    .get("ids")
+                    .and_then(Value::as_array)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|v| v.as_str().and_then(handler::tabs::parse_id))
+                    .collect();
+                if ids.is_empty() {
+                    return Ok(());
+                }
+                let ctx = CTX.get();
+                // SAFETY: called synchronously under `CtxGuard`.
+                let app_core = unsafe { ctx.app() }?;
+                // SAFETY: called synchronously under `CtxGuard`.
+                let agents = unsafe { ctx.settings() }
+                    .map_or_else(|_| Vec::new(), LiloSettings::agents_space_ids);
+                let mut event = Vec::with_capacity(256);
+                if app_core.reorder_spaces_direct(&ids, &agents, &mut event) {
+                    broadcast_full_windows(&event);
+                }
+                Ok(())
+            })
             .command("core", "updateSpace", |_action, msg, _out| {
                 let payload = payload_of(msg);
                 if payload
@@ -479,44 +546,19 @@ impl Plugin for SpacesPlugin {
                 {
                     return Err(FALLBACK.to_owned());
                 }
-                let Some(id) = payload
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .and_then(handler::tabs::parse_id)
-                else {
-                    return Ok(());
-                };
-                let ctx = CTX.get();
-                // SAFETY: called synchronously under `CtxGuard`.
-                let app_core = unsafe { ctx.app() }?;
-                let Some(current_profile) = app_core.space_profile(id) else {
-                    return Ok(());
-                };
-                // SAFETY: called synchronously under `CtxGuard`.
-                let agents = unsafe { ctx.settings() }
-                    .map_or_else(|_| Vec::new(), LiloSettings::agents_space_ids);
-                if !agents.contains(&id)
-                    && payload
-                        .get("profileId")
-                        .and_then(Value::as_str)
-                        .and_then(handler::tabs::parse_id)
-                        .is_some_and(|target| target != current_profile)
-                {
-                    return Err(FALLBACK.to_owned());
-                }
-                // SAFETY: called synchronously under `CtxGuard`.
-                let core = unsafe { ctx.core() }?;
-                if !core.has_space(id) {
-                    // Cross-profile space edit: Swift loads the target profile's store to sync its space props.
-                    return Err(FALLBACK.to_owned());
-                }
-                let mut event = Vec::with_capacity(256);
-                if let Some(updated) = app_core.update_space_direct(payload, &mut event) {
-                    core.put_space_props(updated.id, updated.props);
-                    broadcast_full_windows(&event);
-                }
-                Ok(())
+                Self::apply_metadata_update(payload)
             });
+        for action in [
+            "setSpaceIcon",
+            "setSpaceColor",
+            "setSpaceName",
+            "setSpaceColorMode",
+            "setSpaceMaterial",
+        ] {
+            app.command("core", action, |_action, msg, _out| {
+                Self::apply_metadata_update(payload_of(msg))
+            });
+        }
     }
 }
 
@@ -1562,6 +1604,69 @@ mod tests {
         assert!(fallbacks[2].1.contains("NewProf"));
         assert!(fallbacks[3].1.contains(profile_b));
         assert!(fallbacks[4].1.contains(space_other_profile));
+
+        // Pure-data setSpaceIcon, setSpaceColor, and reorderSpaces run directly, bump spaces_version, and keep Agents last.
+        let version_before = app_core.spaces_version();
+        fallbacks.clear();
+        dispatch_batch(
+            21,
+            501,
+            &raw const core,
+            &raw const settings,
+            &raw const app_core,
+            true,
+            &[
+                (
+                    "core".into(),
+                    format!(
+                        r#"{{"action":"setSpaceIcon","payload":{{"id":"{space_a}","icon":"🚀"}}}}"#
+                    ),
+                ),
+                (
+                    "core".into(),
+                    format!(
+                        r##"{{"action":"setSpaceColor","payload":{{"id":"{space_a}","color":"#ff00aa"}}}}"##
+                    ),
+                ),
+                (
+                    "core".into(),
+                    format!(
+                        r#"{{"action":"reorderSpaces","payload":{{"ids":["{space_agents}","{space_a}","{space_b}"]}}}}"#
+                    ),
+                ),
+            ],
+            |ch, b| fallbacks.push((ch, String::from_utf8_lossy(b).into_owned())),
+        );
+        assert!(fallbacks.is_empty(), "unexpected fallbacks: {fallbacks:?}");
+        assert_eq!(app_core.spaces_version(), version_before + 3);
+        let direct_posted = take_posted();
+        assert!(direct_posted.iter().all(|(p, _)| *p != 503));
+        assert!(
+            direct_posted
+                .iter()
+                .any(|(p, j)| *p == 501 && j.contains(r#""icon":"🚀""#))
+        );
+        assert!(
+            direct_posted
+                .iter()
+                .any(|(p, j)| *p == 502 && j.contains(r##""color":"#ff00aa""##))
+        );
+        let reordered_json = direct_posted
+            .iter()
+            .find(|(_, j)| j.contains(r#""event":"spacesReordered""#))
+            .map(|(_, j)| json::parse(j).unwrap())
+            .unwrap();
+        let final_ids: Vec<&str> = reordered_json
+            .get("spaces")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(|s| s.get("id").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            final_ids,
+            vec![space_a, space_b, space_other_profile, space_agents]
+        );
 
         lilo_chrome_attach(21, 0);
         lilo_chrome_attach(22, 0);

@@ -615,7 +615,6 @@ final class MainWindowController: NSWindowController {
         chromeView.coreProvider = { [weak self] in self?.profileContext?.history }
         chromeView.settingsProvider = { [weak self] in self?.context.settingsStore }
         chromeView.appProvider = { [weak self] in self?.context.appStore }
-        chromeView.onSpacesChanged = { [weak self] in try? self?.context.spaceManager?.reloadFromStore() }
         chromeView.onTabsReordered = { [weak self] in self?.tabManager.emitTabMovedEventsIfNeeded() }
         chromeView.deferUnreadyCoreCommands = true
         chromeView.onMessage = { [weak bridgeRouter] in bridgeRouter?.receive(json: $0) }

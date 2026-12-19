@@ -242,4 +242,25 @@ final class BrowserStateStoreTests: XCTestCase {
         XCTAssertFalse(meet.freezeProtected)
         XCTAssertFalse(meet.discardProtected)
     }
+
+    func testSpaceManagerReflectsDirectAppStoreMutationsViaSpacesVersion() throws {
+        let context = browserContext.context
+        let profileId = try XCTUnwrap(context.profileManager).createProfile(name: "P").id
+        let manager = try XCTUnwrap(context.spaceManager)
+        let store = try XCTUnwrap(context.appStore)
+
+        let first = try manager.createSpace(name: "First", icon: "🌐", profileId: profileId)
+        let second = try manager.createSpace(name: "Second", icon: "💼", profileId: profileId)
+        XCTAssertEqual(manager.spaces.map(\.id), [first.id, second.id])
+
+        // Mutate directly in AppStore (bypassing SpaceManager) — spacesVersion bump refreshes SpaceManager automatically.
+        let versionBefore = store.spacesVersion
+        _ = try store.handle("updateSpace", ["id": first.id.uuidString, "name": "Renamed", "icon": "🚀"])
+        XCTAssertGreaterThan(store.spacesVersion, versionBefore)
+        XCTAssertEqual(manager.space(with: first.id)?.name, "Renamed")
+        XCTAssertEqual(manager.space(with: first.id)?.icon, "🚀")
+
+        _ = try store.handle("moveSpace", ["id": second.id.uuidString, "toIndex": 0])
+        XCTAssertEqual(manager.spaces.map(\.id), [second.id, first.id])
+    }
 }

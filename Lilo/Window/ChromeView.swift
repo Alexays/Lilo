@@ -21,8 +21,6 @@ final class ChromeView: NSView {
     var settingsProvider: (() -> SettingsStore?)?
     /// App's `AppStore` for direct V8 <-> Rust `SpacesPlugin` routing.
     var appProvider: (() -> AppStore?)?
-    /// Notified when a direct Rust `SpacesPlugin` command mutated spaces so Swift's `SpaceManager` stays in sync.
-    var onSpacesChanged: (() -> Void)?
     /// Notified when a direct Rust `BookmarksPlugin` command reordered tabs (for extension `tabs.onMoved`).
     var onTabsReordered: (() -> Void)?
     /// Buffers pure-data commands posted during early boot until `flushPendingCoreCommands()` runs.
@@ -223,12 +221,10 @@ final class ChromeView: NSView {
         let core = coreProvider?()
         let settings = settingsProvider?()
         let app = appProvider?()
-        let spacesBefore = app?.spacesVersion
         let reorderBefore = core?.tabsReorderVersion
         withExtendedLifetime((core, settings, app)) {
             unsafe lilo_chrome_flush(pageHandle, UInt64(coreWindow), core?.rawHandle, settings?.rawHandle, app?.rawHandle)
         }
-        if let spacesBefore, let app, app.spacesVersion != spacesBefore { onSpacesChanged?() }
         if let reorderBefore, let core, core.tabsReorderVersion != reorderBefore { onTabsReordered?() }
         schedule()
     }
@@ -242,7 +238,6 @@ final class ChromeView: NSView {
         let core = coreProvider?()
         let settings = settingsProvider?()
         let app = appProvider?()
-        let spacesBefore = app?.spacesVersion
         let reorderBefore = core?.tabsReorderVersion
         run {
             if let pageHandle = page?.handle, coreProvider != nil || settingsProvider != nil || appProvider != nil {
@@ -277,7 +272,6 @@ final class ChromeView: NSView {
             errors = try page?.takeErrors() ?? []
             requests = try page?.takeRequests() ?? []
         }
-        if let spacesBefore, let app, app.spacesVersion != spacesBefore { onSpacesChanged?() }
         if let reorderBefore, let core, core.tabsReorderVersion != reorderBefore { onTabsReordered?() }
         for request in requests { answer(request) }
         for error in errors { Self.logger.error("chrome: \(error, privacy: .public)") }

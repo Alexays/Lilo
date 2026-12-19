@@ -1,13 +1,20 @@
 import Foundation
 
-/// Every profile's spaces, globally ordered, each linked to exactly one profile. The app store keeps them: every change is
-/// one of its actions, and `spaces` is what its replies say, never changed here otherwise.
+/// Every profile's spaces, globally ordered, each linked to exactly one profile. `AppStore` is the single source of truth:
+/// `spaces` reads through a `spacesVersion`-keyed snapshot so direct Rust `SpacesPlugin` mutations are immediately visible.
 @MainActor
 final class SpaceManager {
     private let store: AppStore
+    private var snapshot: (version: UInt64, spaces: [Space])?
 
     /// All spaces across every profile: the persistent ones by sortOrder, then the private ones.
-    private(set) var spaces: [Space] = []
+    var spaces: [Space] {
+        let version = store.spacesVersion
+        if let snapshot, snapshot.version == version { return snapshot.spaces }
+        let loaded = (try? store.spaces()) ?? snapshot?.spaces ?? []
+        snapshot = (version, loaded)
+        return loaded
+    }
 
     /// The currently active space ID.
     var activeSpaceId: UUID?
@@ -18,9 +25,9 @@ final class SpaceManager {
         self.store = store
     }
 
-    /// Call once on startup with the store's spaces.
+    /// Seeds the initial version-keyed snapshot on startup without an extra store read.
     func loadSpaces(_ loadedSpaces: [Space]) {
-        spaces = loadedSpaces
+        snapshot = (store.spacesVersion, loadedSpaces)
     }
 
     func space(with id: UUID?) -> Space? {
@@ -67,7 +74,6 @@ final class SpaceManager {
     func createSpace(_ message: Data, profileId: UUID) throws -> Space {
         let id = UUID()
         try store.handle(message, fields: #""id":"\#(id.uuidString)","profileId":"\#(profileId.uuidString)","#)
-        try reload()
         guard let space = space(with: id) else { throw LiloCoreError(errorDescription: "space not created") }
         delegate?.spaceManager(self, didCreateSpace: space)
         if activeSpaceId == nil { activateSpace(id: space.id) }
@@ -80,11 +86,12 @@ final class SpaceManager {
 
     /// Runs `deleteSpace` as the chrome posted it.
     func deleteSpace(_ message: Data) throws {
+        let previous = spaces
         guard let space = (try JSONSerialization.jsonObject(with: store.handle(message), options: .fragmentsAllowed) as? [String: Any])
-            .flatMap(Space.init(row:)), let index = spaces.firstIndex(where: { $0.id == space.id }) else { return }
-        try reload()
-        let replacementIndex = index < spaces.count ? index : max(0, index - 1)
-        let replacementSpaceId: UUID? = activeSpaceId == space.id && spaces.indices.contains(replacementIndex) ? spaces[replacementIndex].id : nil
+            .flatMap(Space.init(row:)), let index = previous.firstIndex(where: { $0.id == space.id }) else { return }
+        let current = spaces
+        let replacementIndex = index < current.count ? index : max(0, index - 1)
+        let replacementSpaceId: UUID? = activeSpaceId == space.id && current.indices.contains(replacementIndex) ? current[replacementIndex].id : nil
         if activeSpaceId == space.id { activeSpaceId = replacementSpaceId }
         delegate?.spaceManager(self, didDeleteSpace: space)
         if let replacementSpaceId {
@@ -105,18 +112,17 @@ final class SpaceManager {
 
     /// Runs `updateSpace` as the chrome posted it.
     func updateSpace(_ message: Data) throws {
-        try replace(store.handle(message))
+        try notifyUpdated(store.handle(message))
     }
 
     /// Moves the space to `profileId`, where its sidebar moved first.
     func setProfile(id: UUID, profileId: UUID) throws {
-        try replace(store.handle("spaces.setProfile", ["id": id.uuidString, "profileId": profileId.uuidString]))
+        try notifyUpdated(store.handle("spaces.setProfile", ["id": id.uuidString, "profileId": profileId.uuidString]))
     }
 
-    private func replace(_ reply: Data) throws {
+    private func notifyUpdated(_ reply: Data) throws {
         guard let space = (try JSONSerialization.jsonObject(with: reply, options: .fragmentsAllowed) as? [String: Any])
-            .flatMap(Space.init(row:)), let index = spaces.firstIndex(where: { $0.id == space.id }) else { return }
-        spaces[index] = space
+            .flatMap(Space.init(row:)) else { return }
         delegate?.spaceManager(self, didUpdateSpace: space)
     }
 
@@ -131,19 +137,11 @@ final class SpaceManager {
 
     /// Runs `moveSpace` as the chrome posted it; a private space keeps its place.
     func moveSpace(_ message: Data) throws {
-        let moved = try (JSONSerialization.jsonObject(with: store.handle(message)) as? [[String: Any]] ?? []).compactMap(Space.init(row:))
-        guard moved.map(\.id) != spaces.map(\.id) else { return }
-        spaces = moved
-        StartupMetrics.trace("space-dnd", "stage=managerMoveSpaceDone after=\(StartupMetrics.spaceOrderDescription(spaces))")
-        delegate?.spaceManager(self, didReorderSpaces: spaces)
-    }
-
-    /// Refreshes Swift's cached `[Space]` after a direct Rust `SpacesPlugin` mutation (no chrome re-broadcast).
-    func reloadFromStore() throws {
-        try reload()
-    }
-
-    private func reload() throws {
-        spaces = try store.spaces()
+        let before = spaces.map(\.id)
+        _ = try store.handle(message)
+        let moved = spaces
+        guard moved.map(\.id) != before else { return }
+        StartupMetrics.trace("space-dnd", "stage=managerMoveSpaceDone after=\(StartupMetrics.spaceOrderDescription(moved))")
+        delegate?.spaceManager(self, didReorderSpaces: moved)
     }
 }
