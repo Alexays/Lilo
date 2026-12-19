@@ -215,6 +215,13 @@ final class ChromeView: NSView {
         var messages: [(channel: Int, json: Data)] = []
     }
 
+    private static let fallbackSink: LiloChromeFallback = { ctx, channel, json, length in
+        guard let ctx = unsafe ctx, let json = unsafe json else { return }
+        unsafe ctx.assumingMemoryBound(to: FallbackSink.self).pointee.messages.append(
+            (Int(channel), Data(bytes: json, count: length))
+        )
+    }
+
     /// Replays pure-data chrome commands buffered during early boot once `core`, `settings` or `app` are open.
     func flushPendingCoreCommands() {
         guard let pageHandle = page?.handle else { return }
@@ -222,10 +229,22 @@ final class ChromeView: NSView {
         let settings = settingsProvider?()
         let app = appProvider?()
         let reorderBefore = core?.tabsReorderVersion
+        var sink = FallbackSink()
         withExtendedLifetime((core, settings, app)) {
-            unsafe lilo_chrome_flush(pageHandle, UInt64(coreWindow), core?.rawHandle, settings?.rawHandle, app?.rawHandle)
+            unsafe withUnsafeMutablePointer(to: &sink) { ptr in
+                unsafe lilo_chrome_flush(
+                    pageHandle,
+                    UInt64(coreWindow),
+                    core?.rawHandle,
+                    settings?.rawHandle,
+                    app?.rawHandle,
+                    Self.fallbackSink,
+                    UnsafeMutableRawPointer(ptr)
+                )
+            }
         }
         if let reorderBefore, let core, core.tabsReorderVersion != reorderBefore { onTabsReordered?() }
+        for message in sink.messages { (message.channel == 0 ? onMessage : onCoreMessage)?(message.json) }
         schedule()
     }
 
@@ -251,12 +270,7 @@ final class ChromeView: NSView {
                             settings?.rawHandle,
                             app?.rawHandle,
                             deferUnreadyCoreCommands,
-                            { ctx, channel, json, length in
-                                guard let ctx = unsafe ctx, let json = unsafe json else { return }
-                                unsafe ctx.assumingMemoryBound(to: FallbackSink.self).pointee.messages.append(
-                                    (Int(channel), Data(bytes: json, count: length))
-                                )
-                            },
+                            Self.fallbackSink,
                             UnsafeMutableRawPointer(ptr)
                         )
                     }

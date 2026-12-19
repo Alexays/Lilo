@@ -777,10 +777,12 @@ pub unsafe extern "C" fn lilo_chrome_drain(
     0
 }
 
-/// Replays pure-data chrome commands buffered for `page` during early boot once `core`, `settings` or `app` are ready.
+/// Replays pure-data chrome commands buffered for `page` during early boot once `core`, `settings` or `app` are ready,
+/// forwarding any command that resolves to `FALLBACK` to `fallback`.
 ///
 /// # Safety
-/// Non-null `core` / `settings` / `app` must be open for the duration of the call.
+/// Non-null `core` / `settings` / `app` must be open for the duration of the call; `fallback` and `context` must be
+/// valid when `fallback` is non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lilo_chrome_flush(
     page: u64,
@@ -788,6 +790,8 @@ pub unsafe extern "C" fn lilo_chrome_flush(
     core: *const LiloCore,
     settings: *const LiloSettings,
     app: *const LiloApp,
+    fallback: Option<Fallback>,
+    context: *mut c_void,
 ) {
     if page == 0 {
         return;
@@ -823,7 +827,11 @@ pub unsafe extern "C" fn lilo_chrome_flush(
         app_ptr,
         true,
         &pending,
-        |_, _| {},
+        |ch, bytes| {
+            if let Some(cb) = fallback {
+                cb(context, ch, bytes.as_ptr(), bytes.len());
+            }
+        },
     );
 }
 
@@ -2096,6 +2104,73 @@ mod tests {
 
         lilo_chrome_attach(41, 0);
         drop(settings);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn flush_forwards_deferred_commands_that_fall_back_once_core_opens() {
+        extern "C" fn capture(ctx: *mut c_void, ch: u32, json: *const u8, len: usize) {
+            // SAFETY: `ctx` points to the test's local `Vec<(u32, String)>`.
+            let out = unsafe { &mut *ctx.cast::<Vec<(u32, String)>>() };
+            // SAFETY: `json` is valid for `len` bytes for the callback duration.
+            let bytes = unsafe { std::slice::from_raw_parts(json, len) };
+            out.push((ch, String::from_utf8_lossy(bytes).into_owned()));
+        }
+
+        let dir = std::env::temp_dir().join(format!("lilo-chrome-flush-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = LiloCore(Core::open(&dir, |_| {}).unwrap());
+        call(
+            &core.0,
+            "downloads.insert",
+            r#"{"item":{"url":"https://example.com/a.bin","filename":"a.bin","destinationPath":"/tmp/a.bin","bytesReceived":10,"totalBytes":100,"state":"inProgress","startedAt":1,"fileMissing":false,"source":"wk"}}"#,
+        );
+
+        lilo_chrome_attach(42, 702);
+        let _ = take_posted();
+        // Early boot: `core` is null, so `requestDownloadsSnapshot` is buffered in PENDING.
+        let mut early_fallbacks = Vec::new();
+        dispatch_batch(
+            42,
+            702,
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            true,
+            &[(
+                "lilo".into(),
+                r#"{"action":"requestDownloadsSnapshot","payload":{}}"#.into(),
+            )],
+            |ch, b| early_fallbacks.push((ch, String::from_utf8_lossy(b).into_owned())),
+        );
+        assert!(early_fallbacks.is_empty());
+
+        // Once `core` opens, the in-progress download requires Swift's live speed/ETA fallback.
+        let mut flushed_fallbacks: Vec<(u32, String)> = Vec::new();
+        // SAFETY: `core` and `flushed_fallbacks` are alive for the duration of the call.
+        unsafe {
+            lilo_chrome_flush(
+                702,
+                42,
+                &raw const core,
+                ptr::null(),
+                ptr::null(),
+                Some(capture),
+                (&raw mut flushed_fallbacks).cast(),
+            );
+        }
+        assert!(take_posted().is_empty());
+        assert_eq!(flushed_fallbacks.len(), 1);
+        assert_eq!(flushed_fallbacks[0].0, 0);
+        assert!(
+            flushed_fallbacks[0]
+                .1
+                .contains(r#""action":"requestDownloadsSnapshot""#)
+        );
+
+        lilo_chrome_attach(42, 0);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

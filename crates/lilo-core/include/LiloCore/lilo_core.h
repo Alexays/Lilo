@@ -124,8 +124,9 @@ typedef void (*LiloChromeFallback)(void *context, uint32_t channel, const uint8_
  * command router (V8 <-> Rust in 2 hops), forwarding AppKit-only actions to `fallback`. Returns 0 on success. */
 int lilo_chrome_drain(uint64_t page, uint64_t window, const LiloCore *core, const LiloSettings *settings,
                       const LiloApp *app, bool defer_unready, LiloChromeFallback fallback, void *context);
-/* Replays pure-data chrome commands buffered for `page` during early boot once `core`, `settings` or `app` are ready. */
+/* Replays pure-data chrome commands buffered for `page` during early boot once `core`, `settings` or `app` are ready,
+ * forwarding any command that now requires Swift/AppKit handling to `fallback`. */
 void lilo_chrome_flush(uint64_t page, uint64_t window, const LiloCore *core, const LiloSettings *settings,
-                       const LiloApp *app);
+                       const LiloApp *app, LiloChromeFallback fallback, void *context);
 
 #endif
