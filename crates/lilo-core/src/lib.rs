@@ -11,6 +11,7 @@ use lilo_store::settings::Settings;
 use stitch_sdk::json::{self, Value};
 
 pub mod chrome;
+pub mod extensions;
 pub mod handler;
 pub mod page;
 pub mod session;
@@ -796,6 +797,269 @@ pub unsafe extern "C" fn lilo_lifecycle_evaluate(
             length: out.len(),
         });
     }
+}
+
+/// Registers a Stitch profile handle with lilo-core's Rust extension host.
+///
+/// # Safety
+/// `core` is null or a live `LiloCore` from `lilo_core_open`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_profile_register(
+    profile: u64,
+    is_private: bool,
+    core: *const LiloCore,
+) {
+    // SAFETY: caller upholds `core` validity when non-null.
+    let core_ref = unsafe { core.as_ref() }.map(|c| &c.0);
+    extensions::register_profile(profile, is_private, core_ref);
+}
+
+/// Unregisters a Stitch profile handle and destroys its extension DevTools views.
+#[unsafe(no_mangle)]
+pub extern "C" fn lilo_ext_profile_unregister(profile: u64) {
+    extensions::unregister_profile(profile);
+}
+
+/// Synchronizes a Stitch profile's extensions from a JSON array of wanted extension specs.
+///
+/// # Safety
+/// `json_bytes` names `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_sync(profile: u64, json_bytes: *const u8, length: usize) {
+    // SAFETY: the caller's contract.
+    extensions::sync_extensions(profile, unsafe { bytes(json_bytes, length) });
+}
+
+/// Reports a `STITCH_EVENT_DONE` to the Rust extension host; returns true if `tag` belonged to it.
+///
+/// # Safety
+/// `stitch_id` names `stitch_id_len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_done(
+    profile: u64,
+    tag: u64,
+    stitch_id: *const u8,
+    stitch_id_len: usize,
+    failed: bool,
+) -> bool {
+    // SAFETY: the caller's contract.
+    let sid = std::str::from_utf8(unsafe { bytes(stitch_id, stitch_id_len) }).unwrap_or_default();
+    extensions::handle_done(profile, tag, sid, failed)
+}
+
+/// Returns whether `profile` has any loaded or loading extensions.
+#[unsafe(no_mangle)]
+pub extern "C" fn lilo_ext_has_extensions(profile: u64) -> bool {
+    extensions::has_extensions(profile)
+}
+
+/// Dispatches an extension event (`action.onClicked`, `contextMenus.onClicked`, etc.) to `lilo_id`.
+///
+/// # Safety
+/// All byte pointers name readable slices for their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_send_event(
+    profile: u64,
+    lilo_id: *const u8,
+    lilo_id_len: usize,
+    name: *const u8,
+    name_len: usize,
+    args_json: *const u8,
+    args_len: usize,
+) -> bool {
+    // SAFETY: the caller's contract.
+    let (Ok(id), Ok(name), Ok(args)) = (
+        std::str::from_utf8(unsafe { bytes(lilo_id, lilo_id_len) }),
+        std::str::from_utf8(unsafe { bytes(name, name_len) }),
+        std::str::from_utf8(unsafe { bytes(args_json, args_len) }),
+    ) else {
+        return false;
+    };
+    extensions::send_event(profile, id, name, args)
+}
+
+/// Routes a `STITCH_EVENT_EXTENSION_CALL` or `STITCH_EVENT_EXTENSION_NOTICE` through Rust.
+/// Writes an empty slice when handled completely in Rust, or a JSON UI directive into `*directive`.
+///
+/// # Safety
+/// `core` is null or live; string pointers name readable slices; `directive` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_handle_event(
+    profile: u64,
+    core: *const LiloCore,
+    is_notice: bool,
+    reply_raw: u64,
+    caller_stitch_id: *const u8,
+    caller_len: usize,
+    method: *const u8,
+    method_len: usize,
+    args_json: *const u8,
+    args_len: usize,
+    tab: i32,
+    directive: *mut LiloBytes,
+) {
+    // SAFETY: caller upholds `core` validity when non-null.
+    let core_ref = unsafe { core.as_ref() }.map(|c| &c.0);
+    // SAFETY: the caller's contract.
+    let caller =
+        std::str::from_utf8(unsafe { bytes(caller_stitch_id, caller_len) }).unwrap_or_default();
+    // SAFETY: the caller's contract.
+    let method = std::str::from_utf8(unsafe { bytes(method, method_len) }).unwrap_or_default();
+    // SAFETY: the caller's contract.
+    let args = std::str::from_utf8(unsafe { bytes(args_json, args_len) }).unwrap_or_default();
+    let out = Box::into_raw(
+        extensions::handle_event(
+            profile, core_ref, is_notice, reply_raw, caller, method, args, tab,
+        )
+        .into_boxed_slice(),
+    );
+    // SAFETY: the caller's contract.
+    unsafe {
+        directive.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
+}
+
+/// Resolves a pending `webstorePrivate.beginInstallWithManifest3` user confirmation.
+///
+/// # Safety
+/// `ext_id` names `ext_id_len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_webstore_confirm(
+    profile: u64,
+    ext_id: *const u8,
+    ext_id_len: usize,
+    reply_raw: u64,
+    approved: bool,
+) -> bool {
+    // SAFETY: the caller's contract.
+    let Ok(id) = std::str::from_utf8(unsafe { bytes(ext_id, ext_id_len) }) else {
+        return false;
+    };
+    extensions::webstore_confirm(profile, id, reply_raw, approved)
+}
+
+/// Opens hidden `STITCH_VIEW_DEVTOOLS` pages for installed extensions with `devtools_page`.
+#[unsafe(no_mangle)]
+pub extern "C" fn lilo_ext_devtools_open(profile: u64, inspected_tab_id: i32) -> u32 {
+    extensions::devtools_open(profile, inspected_tab_id)
+}
+
+/// Destroys all `STITCH_VIEW_DEVTOOLS` pages and panels for `inspected_tab_id`.
+#[unsafe(no_mangle)]
+pub extern "C" fn lilo_ext_devtools_close(profile: u64, inspected_tab_id: i32) {
+    extensions::devtools_close(profile, inspected_tab_id);
+}
+
+/// Writes the current DevTools extension panels/sidebars/buttons/recorder JSON into `*reply`.
+///
+/// # Safety
+/// `reply` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_devtools_state(
+    profile: u64,
+    inspected_tab_id: i32,
+    reply: *mut LiloBytes,
+) {
+    let out = Box::into_raw(
+        extensions::devtools_state_json(profile, inspected_tab_id).into_boxed_slice(),
+    );
+    // SAFETY: the caller's contract.
+    unsafe {
+        reply.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
+}
+
+/// Writes the current side panel info JSON for `lilo_id` and `tab_id` (<0 for global) into `*reply`.
+///
+/// # Safety
+/// `lilo_id` names `lilo_id_len` readable bytes; `reply` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_side_panel_info(
+    profile: u64,
+    lilo_id: *const u8,
+    lilo_id_len: usize,
+    tab_id: i32,
+    reply: *mut LiloBytes,
+) {
+    // SAFETY: the caller's contract.
+    let id = std::str::from_utf8(unsafe { bytes(lilo_id, lilo_id_len) }).unwrap_or_default();
+    let out = Box::into_raw(
+        extensions::side_panel_info_json(profile, id, (tab_id >= 0).then_some(tab_id))
+            .into_boxed_slice(),
+    );
+    // SAFETY: the caller's contract.
+    unsafe {
+        reply.write(LiloBytes {
+            start: out.cast(),
+            length: out.len(),
+        });
+    }
+}
+
+/// Applies batched extension tab placements atomically with automatic `STITCH_EXTENSION_TAB_INDEX_SHIFT`.
+///
+/// # Safety
+/// `placements_json` names `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_place_tabs(
+    profile: u64,
+    placements_json: *const u8,
+    length: usize,
+    mute_reply_raw: u64,
+) -> bool {
+    // SAFETY: the caller's contract.
+    extensions::place_tabs(
+        profile,
+        unsafe { bytes(placements_json, length) },
+        mute_reply_raw,
+    )
+}
+
+/// Publishes a host data event via `stitch_profile_publish_extension_data_event` (fail-closed on private).
+///
+/// # Safety
+/// `name` and `args_json` name readable slices for their lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lilo_ext_publish_data_event(
+    profile: u64,
+    name: *const u8,
+    name_len: usize,
+    args_json: *const u8,
+    args_len: usize,
+    is_private_source: bool,
+) -> bool {
+    // SAFETY: the caller's contract.
+    let (Ok(name), Ok(args)) = (
+        std::str::from_utf8(unsafe { bytes(name, name_len) }),
+        std::str::from_utf8(unsafe { bytes(args_json, args_len) }),
+    ) else {
+        return false;
+    };
+    extensions::publish_data_event(profile, name, args, is_private_source)
+}
+
+/// Discards a committed Stitch tab via `stitch-sdk`.
+#[unsafe(no_mangle)]
+pub extern "C" fn lilo_ext_view_discard(view: u64) -> bool {
+    extensions::discard_view(view)
+}
+
+/// Sets a Stitch view's zoom factor via `stitch-sdk`.
+#[unsafe(no_mangle)]
+pub extern "C" fn lilo_ext_view_set_zoom(view: u64, factor: f32) -> bool {
+    extensions::set_view_zoom(view, factor)
+}
+
+/// Destroys a placed Stitch view as part of closing its window (`windows.onRemoved` on last tab).
+#[unsafe(no_mangle)]
+pub extern "C" fn lilo_ext_view_destroy_for_window_close(view: u64) -> bool {
+    extensions::destroy_view_for_window_close(view)
 }
 
 /// Frees a reply of lilo_core_handle, lilo_app_handle, lilo_import or lilo_lifecycle_evaluate.

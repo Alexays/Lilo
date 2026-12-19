@@ -68,6 +68,8 @@ pub struct Core {
     history_readers: Mutex<HashMap<u64, (u64, Option<Shown>)>>,
     /// Bumped when direct Rust chrome plugins reorder tabs (e.g. `bookmarkTab` / `unbookmarkTab`).
     tabs_reorder_version: AtomicU64,
+    /// Owning regular (non-private) Stitch profile handle receiving non-private history & bookmark events.
+    stitch_profile: AtomicU64,
     changed: Arc<Changed>,
     _saved: Listening,
 }
@@ -329,6 +331,7 @@ impl Core {
             }),
             history_readers: Mutex::default(),
             tabs_reorder_version: AtomicU64::new(0),
+            stitch_profile: AtomicU64::new(0),
             changed,
             _saved: saved,
         })
@@ -387,6 +390,11 @@ impl Core {
     /// Monotonic counter bumped when a direct chrome plugin reorders tabs in this profile.
     pub fn tabs_reorder_version(&self) -> u64 {
         self.tabs_reorder_version.load(Ordering::Acquire)
+    }
+
+    /// Binds this profile's regular (non-private) Stitch profile handle for direct extension data-event publishing.
+    pub fn attach_stitch_profile(&self, profile: u64) {
+        self.stitch_profile.store(profile, Ordering::Release);
     }
 
     /// True when `bookmarkTab` / `unbookmarkTab` on `tab_id` in `window` is pure data (open tab in the window's
@@ -769,6 +777,10 @@ impl Core {
             json::string(&mut out, &error.to_string());
             out.push(b'}');
         } else if !changed.is_empty() {
+            let stitch_profile = self.stitch_profile.load(Ordering::Acquire);
+            if stitch_profile != 0 {
+                crate::extensions::publish_core_change(stitch_profile, &changed);
+            }
             (self.changed)(&changed);
         }
         for notice in &held {

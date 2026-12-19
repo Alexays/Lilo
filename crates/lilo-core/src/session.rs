@@ -21,6 +21,14 @@ const POLICY_KEYS: [&str; 4] = [
     "contentBlockerAllowlist",
 ];
 
+/// Settings driving Stitch's profile-wide extension policies and privacy preferences.
+const EXTENSION_POLICY_KEYS: [&str; 4] = [
+    "preventCrossSiteTracking",
+    "safeBrowsingMode",
+    "blockExtensionTabCapture",
+    "extensionPermissionPolicy",
+];
+
 /// The configured sessions by profile handle; the main thread's and the settings writers' alike.
 static SESSIONS: Mutex<Option<HashMap<u64, Session>>> = Mutex::new(None);
 
@@ -46,15 +54,19 @@ pub fn configure(settings: &Settings, profile: u64, languages: Vec<String>) {
     session.languages = languages;
     if !(apply_settings(settings, profile, session) && apply_policies(settings, profile, session)) {
         sessions.remove(&profile);
+        return;
     }
+    apply_extension_policies(settings, profile);
 }
 
-/// The profile is destroyed: its certificate exceptions go with it.
+/// The profile is destroyed: its certificate exceptions and extension host state go with it.
 pub fn end(profile: u64) {
     let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(sessions) = sessions.as_mut() {
         sessions.remove(&profile);
     }
+    drop(sessions);
+    crate::extensions::unregister_profile(profile);
 }
 
 /// The import's DONE tag, which none of the host's own calls use: Swift numbers its clears and loads from 1, the build is 0.
@@ -129,7 +141,8 @@ pub fn allow_certificate(
 )]
 pub fn changed(settings: &Settings, key: &str) {
     let policy = POLICY_KEYS.contains(&key);
-    if !policy && key != "minimumFontSize" {
+    let ext_policy = EXTENSION_POLICY_KEYS.contains(&key);
+    if !policy && !ext_policy && key != "minimumFontSize" {
         return;
     }
     let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -137,12 +150,36 @@ pub fn changed(settings: &Settings, key: &str) {
         return;
     };
     sessions.retain(|&profile, session| {
-        if policy {
+        let alive = if policy {
             apply_policies(settings, profile, session)
-        } else {
+        } else if key == "minimumFontSize" {
             apply_settings(settings, profile, session)
+        } else {
+            true
+        };
+        if alive && ext_policy {
+            apply_extension_policies(settings, profile);
         }
+        alive
     });
+}
+
+fn apply_extension_policies(settings: &Settings, profile: u64) {
+    let block_capture = flag(settings, "blockExtensionTabCapture", false);
+    let _ = crate::extensions::set_block_tab_capture(profile, block_capture);
+
+    let policy_json = settings.get("extensionPermissionPolicy", |v| {
+        v.unwrap_or("{}").to_owned()
+    });
+    let _ = crate::extensions::set_permission_policy(profile, &policy_json);
+
+    // Privacy preferences (`cookies`, `safeBrowsing`) are regular-profile defaults beneath extension overrides.
+    if !crate::extensions::is_private_profile(profile) {
+        let block_3p = flag(settings, "preventCrossSiteTracking", true);
+        let safe_browsing =
+            settings.get("safeBrowsingMode", |v| v.unwrap_or("standard").to_owned());
+        crate::extensions::apply_preferences(profile, block_3p, &safe_browsing);
+    }
 }
 
 fn number(settings: &Settings, key: &str, default: f64) -> f64 {

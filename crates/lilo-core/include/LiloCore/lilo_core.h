@@ -129,4 +129,45 @@ int lilo_chrome_drain(uint64_t page, uint64_t window, const LiloCore *core, cons
 void lilo_chrome_flush(uint64_t page, uint64_t window, const LiloCore *core, const LiloSettings *settings,
                        const LiloApp *app, LiloChromeFallback fallback, void *context);
 
+/* Registers a Stitch profile handle with lilo-core's Rust extension host. */
+void lilo_ext_profile_register(uint64_t profile, bool is_private, const LiloCore *core);
+/* Unregisters a Stitch profile handle and destroys its extension DevTools views. */
+void lilo_ext_profile_unregister(uint64_t profile);
+/* Synchronizes a Stitch profile's extensions from a JSON array of wanted extension specs. */
+void lilo_ext_sync(uint64_t profile, const uint8_t *json_bytes, size_t length);
+/* Reports STITCH_EVENT_DONE to the Rust extension host; returns true if `tag` belonged to it. */
+bool lilo_ext_done(uint64_t profile, uint64_t tag, const uint8_t *stitch_id, size_t stitch_id_len, bool failed);
+/* Returns whether `profile` has any loaded or loading extensions. */
+bool lilo_ext_has_extensions(uint64_t profile);
+/* Dispatches an extension event (action.onClicked, contextMenus.onClicked, etc.) to `lilo_id`. */
+bool lilo_ext_send_event(uint64_t profile, const uint8_t *lilo_id, size_t lilo_id_len, const uint8_t *name,
+                         size_t name_len, const uint8_t *args_json, size_t args_len);
+/* Routes STITCH_EVENT_EXTENSION_CALL / STITCH_EVENT_EXTENSION_NOTICE through Rust; free *directive with lilo_core_free. */
+void lilo_ext_handle_event(uint64_t profile, const LiloCore *core, bool is_notice, uint64_t reply_raw,
+                           const uint8_t *caller_stitch_id, size_t caller_len, const uint8_t *method, size_t method_len,
+                           const uint8_t *args_json, size_t args_len, int32_t tab, LiloBytes *directive);
+/* Resolves a pending webstorePrivate.beginInstallWithManifest3 user confirmation. */
+bool lilo_ext_webstore_confirm(uint64_t profile, const uint8_t *ext_id, size_t ext_id_len, uint64_t reply_raw,
+                               bool approved);
+/* Opens hidden STITCH_VIEW_DEVTOOLS pages for installed extensions with `devtools_page`. */
+uint32_t lilo_ext_devtools_open(uint64_t profile, int32_t inspected_tab_id);
+/* Destroys all STITCH_VIEW_DEVTOOLS pages and panels for `inspected_tab_id`. */
+void lilo_ext_devtools_close(uint64_t profile, int32_t inspected_tab_id);
+/* Writes current DevTools extension panels/sidebars/buttons/recorder JSON into *reply; free with lilo_core_free. */
+void lilo_ext_devtools_state(uint64_t profile, int32_t inspected_tab_id, LiloBytes *reply);
+/* Writes current side panel info JSON for `lilo_id` and `tab_id` (<0 for global) into *reply; free with lilo_core_free. */
+void lilo_ext_side_panel_info(uint64_t profile, const uint8_t *lilo_id, size_t lilo_id_len, int32_t tab_id,
+                              LiloBytes *reply);
+/* Applies batched extension tab placements atomically with automatic STITCH_EXTENSION_TAB_INDEX_SHIFT. */
+bool lilo_ext_place_tabs(uint64_t profile, const uint8_t *placements_json, size_t length, uint64_t mute_reply_raw);
+/* Publishes a host data event via stitch_profile_publish_extension_data_event (fail-closed on private). */
+bool lilo_ext_publish_data_event(uint64_t profile, const uint8_t *name, size_t name_len, const uint8_t *args_json,
+                                 size_t args_len, bool is_private_source);
+/* Discards a committed Stitch tab via stitch-sdk. */
+bool lilo_ext_view_discard(uint64_t view);
+/* Sets a Stitch view's zoom factor via stitch-sdk. */
+bool lilo_ext_view_set_zoom(uint64_t view, float factor);
+/* Destroys a placed Stitch view as part of closing its window (windows.onRemoved on last tab). */
+bool lilo_ext_view_destroy_for_window_close(uint64_t view);
+
 #endif
