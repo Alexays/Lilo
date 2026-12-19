@@ -319,6 +319,8 @@ final class StitchTabView: NSView {
     func askToLeave() -> Bool {
         dismissModalDialogs()
         guard let page, !page.hasEnded else { return false }
+        let paint = page.paint
+        guard paint.firstByte != 0 || paint.domReady != 0 || paint.first != 0 else { return false }
         var asked = false
         run {
             try page.close()
