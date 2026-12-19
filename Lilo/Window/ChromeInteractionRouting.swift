@@ -293,6 +293,8 @@ extension MainWindowController {
 
     /// Click-less request to give the chrome keyboard focus (command bar, new tab, history).
     func focusChrome() {
+        // Supersede any queued contentInteraction so a late tab focus cannot blur the chrome field we are focusing.
+        bridgeRouter.send(latest: "contentInteraction", data: ["isMouseDown": false])
         // The keys of an embedded tab are the chrome view's too: the page decides which side takes them.
         chromeView.focusEmbedded("")
         guard focusOwner != .chrome else { return }

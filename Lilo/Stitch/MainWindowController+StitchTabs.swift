@@ -42,7 +42,8 @@ extension MainWindowController {
         }
         view.onLatePage = { [weak self] view in
             guard let self, let tab = tabManager.activeTab, tab.id == view.id else { return }
-            showStitchTabView(view, for: tab)
+            // Keep chrome keyboard focus (e.g. open command bar) if the user moved focus there while waiting.
+            showStitchTabView(view, for: tab, preserveFocus: focusOwner == .chrome)
         }
         view.onPermissionRequests = { [weak self] view, requests in self?.askStitchPermissions(requests, of: view) }
         // A screen share and a print show their tab: a page that is not a tab of this window (a peek, a Little window, an
@@ -444,7 +445,7 @@ extension MainWindowController {
         createTabStateFirst(url: form?.url)
     }
 
-    func showStitchTabView(_ view: StitchTabView, for tab: Tab) {
+    func showStitchTabView(_ view: StitchTabView, for tab: Tab, preserveFocus: Bool = false) {
         // The interface shows the page in its own element, but for a split, which lays its panes out natively, and for
         // docked DevTools, which shares the tab's frame with the page.
         let blocked = screenTimeBlockedTabIds.contains(tab.id)
@@ -464,14 +465,18 @@ extension MainWindowController {
             chromeInput.setContentView(view)
             processOutgoingContentViews(contentContainerView.subviews.filter { $0 !== view })
             view.removeFromSuperview()
-            if tab.url == nil { focusChrome() } else { focusContent(view) }
+            if !preserveFocus {
+                if tab.url == nil { focusChrome() } else { focusContent(view) }
+            }
             return
         }
         view.unembed(from: chromeView, as: "page")
         showNativeContentView(view, forTabId: tab.id)
         view.devTools?.layOutDocked()
         // A blank tab opens with the command bar: keyboard focus stays in the chrome.
-        if tab.url == nil { focusChrome() } else { focusContent(view) }
+        if !preserveFocus {
+            if tab.url == nil { focusChrome() } else { focusContent(view) }
+        }
     }
 
     /// Test runs load throwaway pages that must never reach the user's Screen Time.

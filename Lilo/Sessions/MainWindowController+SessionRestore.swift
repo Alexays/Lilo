@@ -183,9 +183,9 @@ extension MainWindowController {
     }
 
     func activateRestoredActiveRuntimeIfNeeded() {
-        if let id = tabManager.activeOpenTabId, tabManager.engineTab(for: id) == nil {
-            tabManager.activateTabRuntime(id: id)
-        }
+        guard let id = tabManager.activeOpenTabId, tabManager.engineTab(for: id) == nil else { return }
+        if let stitch = tabManager.stitchTabs.view(for: id), unsafe stitch.superview != nil || stitch.embedder != nil { return }
+        tabManager.activateTabRuntime(id: id)
     }
 
     private func createSessionFallbackTab() {

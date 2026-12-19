@@ -636,6 +636,7 @@ extension MainWindowController {
         whatsNewUIReady = false
         didReceiveChromeReady = false
         hasDispatchedChromeInitialState = false
+        tabManager.stitchTabs.unembed(from: chromeView, except: nil)
         do {
             try chromeView.reload(bootstrap: Self.buildBootstrapScript(
                 sidebarWidth: sidebarExpandedWidth, windowBackgroundColor: storedWindowBackgroundColor ?? "", tabLayout: shownTabLayout

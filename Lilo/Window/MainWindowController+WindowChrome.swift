@@ -277,7 +277,10 @@ extension MainWindowController {
         // The active tab's web view waits for the chrome to apply this state (its initialStateApplied
         // message): the chrome's load and first frames need this thread, which building that view holds.
         // A chrome that never reports back (failed bundle) still gets its tab here.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.restoreExtensionsThenActiveTab() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, !self.didChromeVisualReady else { return }
+            self.restoreExtensionsThenActiveTab()
+        }
         // A terminal has no URL either, but it is not a new tab waiting for one. The onboarding opens
         // the bar itself when it ends: shown now, it would stack over the onboarding.
         if context.settingsStore?.shouldShowOnboarding == false, tabManager.activeTab.map({ $0.url == nil && $0.kind == .web }) ?? false {
