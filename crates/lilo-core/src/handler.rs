@@ -353,22 +353,6 @@ impl Core {
         self.states.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Makes `states` the saved page states of `space`'s tabs, or with `import` fills a space never written with an
-    /// older store's, synced: see `States`.
-    pub fn put_states(
-        &self,
-        space: &str,
-        states: &[(&str, &[u8])],
-        import: bool,
-    ) -> io::Result<()> {
-        let mut store = self.states();
-        if import {
-            store.import(space, states)
-        } else {
-            store.replace(space, states)
-        }
-    }
-
     /// Serialize runtime changes with tab closure so a late event cannot recreate a discarded overlay.
     fn update_runtime(&self, action: &str, payload: &Value<'_>) {
         let Some(tab) = text(payload, "tab").and_then(tabs::parse_id) else {
@@ -488,16 +472,6 @@ impl Core {
                     Ok(())
                 } else if action.starts_with("zoom.") {
                     zoom::run(self, action, payload)
-                } else if action == "states.retain" {
-                    // The spaces whose pages' states stay: every other's go.
-                    let spaces: HashSet<&str> = payload
-                        .get("spaces")
-                        .and_then(Value::as_array)
-                        .unwrap_or_default()
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .collect();
-                    self.states().retain(&spaces)
                 } else if action == "dropPartition" {
                     // A private space closed: its icons and levels go.
                     let partition = text(payload, "partition").unwrap_or_default();

@@ -1,7 +1,7 @@
 //! Opaque page histories under states/<space>/<tab>. A cold tab reads only its own file.
 //! Replace each file by rename so interrupted writes leave either version intact.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -36,35 +36,6 @@ fn not_found_is_none<T>(result: io::Result<T>) -> io::Result<Option<T>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
-}
-
-fn names(dir: &Path) -> io::Result<Vec<String>> {
-    let Some(entries) = not_found_is_none(std::fs::read_dir(dir))? else {
-        return Ok(Vec::new());
-    };
-    let mut names = Vec::new();
-    for entry in entries {
-        if let Ok(name) = entry?.file_name().into_string()
-            && plain(&name)
-        {
-            names.push(name);
-        }
-    }
-    Ok(names)
-}
-
-pub fn load(dir: &Path, space: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
-    if !plain(space) {
-        return Ok(Vec::new());
-    }
-    let dir = dir.join("states").join(space);
-    let mut states = Vec::new();
-    for tab in names(&dir)? {
-        if let Some(blob) = not_found_is_none(std::fs::read(dir.join(&tab)))? {
-            states.push((tab, blob));
-        }
-    }
-    Ok(states)
 }
 
 impl States {
@@ -107,51 +78,9 @@ impl States {
         Ok(())
     }
 
-    pub fn replace(&mut self, space: &str, states: &[(&str, &[u8])]) -> io::Result<()> {
-        if !plain(space) {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let keep: HashSet<_> = states.iter().map(|&(tab, _)| tab).collect();
-        let dir = self.dir.join(space);
-        std::fs::create_dir_all(&dir)?;
-        for tab in names(&dir)? {
-            if !keep.contains(tab.as_str()) {
-                self.set(space, &tab, None)?;
-            }
-        }
-        for &(tab, blob) in states.iter().filter(|(tab, _)| plain(tab)) {
-            self.set(space, tab, Some(blob))?;
-        }
-        Ok(())
-    }
-
-    /// Drops the saved states of every space but `spaces`.
-    pub fn retain(&mut self, spaces: &HashSet<&str>) -> io::Result<()> {
-        self.written.retain(|path, _| {
-            path.parent()
-                .and_then(Path::file_name)
-                .and_then(|n| n.to_str())
-                .is_some_and(|s| spaces.contains(s))
-        });
-        let Some(entries) = not_found_is_none(std::fs::read_dir(&self.dir))? else {
-            return Ok(());
-        };
-        for entry in entries {
-            let entry = entry?;
-            if entry
-                .file_name()
-                .to_str()
-                .is_none_or(|space| !spaces.contains(space))
-            {
-                not_found_is_none(std::fs::remove_dir_all(entry.path()))?;
-            }
-        }
-        Ok(())
-    }
-
     /// Fills a space never written with an older store's states, each file synced, directories included, before it
     /// returns: the caller may then drop its copy.
-    pub fn import(&self, space: &str, states: &[(&str, &[u8])]) -> io::Result<()> {
+    pub fn import(&self, space: &str, states: &[(String, Vec<u8>)]) -> io::Result<()> {
         let dir = self.dir.join(space);
         if !plain(space) || dir.exists() {
             return Ok(());
@@ -159,7 +88,7 @@ impl States {
         let part = self.dir.join(format!("{space}.part"));
         let _ = std::fs::remove_dir_all(&part);
         std::fs::create_dir_all(&part)?;
-        for &(tab, blob) in states.iter().filter(|(tab, _)| plain(tab)) {
+        for (tab, blob) in states.iter().filter(|(tab, _)| plain(tab)) {
             write(&part.join(tab), blob, true)?;
         }
         stitch_sdk::sync(&std::fs::File::open(&part)?)?;
@@ -202,86 +131,21 @@ mod tests {
         dir
     }
 
-    fn tabs(dir: &Path, space: &str) -> Vec<(String, Vec<u8>)> {
-        let mut states = load(dir, space).unwrap();
-        states.sort();
-        states
-    }
-
-    fn modified(dir: &Path, space: &str, tab: &str) -> std::time::SystemTime {
-        std::fs::metadata(dir.join("states").join(space).join(tab))
-            .unwrap()
-            .modified()
-            .unwrap()
-    }
-
     #[test]
-    fn a_replace_writes_only_what_changed_and_drops_the_tabs_left_out() {
-        let dir = temp_dir("replace");
+    fn only_a_single_tab_in_one_space_can_change() {
+        let dir = temp_dir("single");
         let mut states = States::open(&dir);
-        states
-            .replace("a", &[("1", b"one"), ("2", b"two"), ("3", b"three")])
-            .unwrap();
-        let first = modified(&dir, "a", "1");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        states
-            .replace("a", &[("1", b"one"), ("2", b"TWO")])
-            .unwrap();
-        assert_eq!(
-            modified(&dir, "a", "1"),
-            first,
-            "an unchanged blob is not written again"
-        );
-        assert_eq!(
-            tabs(&dir, "a"),
-            [
-                ("1".to_owned(), b"one".to_vec()),
-                ("2".to_owned(), b"TWO".to_vec())
-            ]
-        );
-        assert!(load(&dir, "none").unwrap().is_empty());
-        assert!(load(&dir, "..").unwrap().is_empty());
-        drop(states);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_space_first_replaced_drops_an_earlier_runs_files_and_a_tab_moved_away_stays_in_its_new_space()
-     {
-        let dir = temp_dir("moved");
-        let mut states = States::open(&dir);
-        states
-            .replace("a", &[("moved", b"a"), ("stays", b"a")])
-            .unwrap();
-        drop(states);
-        let mut states = States::open(&dir);
-        states.replace("b", &[("moved", b"b")]).unwrap();
-        states.replace("a", &[("stays", b"a")]).unwrap();
-        assert_eq!(tabs(&dir, "a"), [("stays".to_owned(), b"a".to_vec())]);
-        assert_eq!(tabs(&dir, "b"), [("moved".to_owned(), b"b".to_vec())]);
-        states
-            .replace("a", &[("stays", b"a"), ("moved", b"b")])
-            .unwrap();
-        states.replace("b", &[]).unwrap();
-        assert_eq!(tabs(&dir, "a").len(), 2, "moved back, under its space");
-        assert!(tabs(&dir, "b").is_empty());
-        drop(states);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn retain_drops_the_other_spaces_and_a_later_identical_replace_writes_again() {
-        let dir = temp_dir("retain");
-        let mut states = States::open(&dir);
-        states.replace("kept", &[("1", b"kept")]).unwrap();
-        states.replace("gone", &[("2", b"gone")]).unwrap();
-        states.retain(&HashSet::from(["kept"])).unwrap();
-        assert_eq!(tabs(&dir, "kept").len(), 1);
-        assert!(tabs(&dir, "gone").is_empty());
-        states.retain(&HashSet::new()).unwrap();
-        states.replace("kept", &[("1", b"kept")]).unwrap();
-        assert_eq!(tabs(&dir, "kept"), [("1".to_owned(), b"kept".to_vec())]);
-        drop(states);
+        states.set("a", "1", Some(b"first")).unwrap();
+        states.set("b", "1", Some(b"second")).unwrap();
+        for bad in ["", ".", "..", "x/y", "x\\y", "x.part", "x.PART"] {
+            assert!(states.set(bad, "1", None).is_err());
+            assert!(states.read("a", bad).is_err());
+        }
+        states.set("a", "1", None).unwrap();
+        assert_eq!(states.read("a", "1").unwrap(), None);
+        assert_eq!(states.read("b", "1").unwrap().unwrap(), b"second");
+        states.set("a", "1", Some(b"first")).unwrap();
+        assert_eq!(states.read("a", "1").unwrap().unwrap(), b"first");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -289,14 +153,16 @@ mod tests {
     fn an_import_fills_only_a_space_never_written() {
         let dir = temp_dir("import");
         let mut states = States::open(&dir);
-        states.replace("written", &[("1", b"newer")]).unwrap();
-        states.import("written", &[("1", b"older")]).unwrap();
-        states.import("a", &[("2", b"older")]).unwrap();
-        states.import("a", &[("2", b"again")]).unwrap();
-        assert_eq!(tabs(&dir, "written"), [("1".to_owned(), b"newer".to_vec())]);
-        assert_eq!(tabs(&dir, "a"), [("2".to_owned(), b"older".to_vec())]);
+        states.set("written", "1", Some(b"newer")).unwrap();
+        let old = [("1".into(), b"older".to_vec())];
+        states.import("written", &old).unwrap();
+        states.import("a", &old).unwrap();
+        states
+            .import("a", &[("1".into(), b"again".to_vec())])
+            .unwrap();
+        assert_eq!(states.read("written", "1").unwrap().unwrap(), b"newer");
+        assert_eq!(states.read("a", "1").unwrap().unwrap(), b"older");
         assert!(!dir.join("states").join("a.part").exists());
-        drop(states);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

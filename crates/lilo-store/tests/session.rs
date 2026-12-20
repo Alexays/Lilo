@@ -4,9 +4,8 @@ use lilo_store::states::States;
 fn saving_one_tab_neither_rewrites_its_history_nor_removes_cold_tabs() {
     let dir = std::env::temp_dir().join(format!("lilo-cold-history-{}", std::process::id()));
     let mut store = States::open(&dir);
-    store
-        .replace("space", &[("warm", b"back"), ("cold", b"forward")])
-        .unwrap();
+    store.set("space", "warm", Some(b"back")).unwrap();
+    store.set("space", "cold", Some(b"forward")).unwrap();
     let mut reopened = States::open(&dir);
     let history = reopened.read("space", "warm").unwrap();
     let path = dir.join("states/space/warm");

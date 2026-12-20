@@ -396,13 +396,10 @@ impl Core {
                 }
             },
         )?;
-        spaces.iter().try_for_each(|(space, states)| {
-            let states: Vec<(&str, &[u8])> = states
-                .iter()
-                .map(|(tab, state)| (tab.as_str(), state.as_slice()))
-                .collect();
-            self.put_states(space, &states, true)
-        })
+        let store = self.states();
+        spaces
+            .iter()
+            .try_for_each(|(space, states)| store.import(space, states))
     }
 
     fn downloads_in(&self, db: &Db) -> io::Result<()> {
