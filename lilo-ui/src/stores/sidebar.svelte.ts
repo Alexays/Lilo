@@ -17,12 +17,7 @@ import { coerceTabFolderSnapshot } from "../lib/bridge/coerce";
 import { coerceTabPatch, coerceTabSnapshot, PAGE_TAB_KEYS, RUNTIME_TAB_KEYS } from "../lib/bridge/tabProtocol.gen";
 import { SvelteMap } from "svelte/reactivity";
 import { siteOf } from "../lib/url";
-import {
-	findOpenTabById,
-	normalizeSpaceTabsState,
-	removeTabsFromState,
-	resolveActiveTabId,
-} from "./tabState";
+import { removeTabsFromState, resolveActiveTabId } from "./tabState";
 import {
 	computeSidebarView,
 	viewWithUpdatedTabs,
@@ -134,7 +129,7 @@ function notifyApplied(
 	const event: SidebarAppliedEvent = {
 		spaceId,
 		activeTabId: state.activeTabId,
-		activeTab: findOpenTabById(state.tabs, state.activeTabId),
+		activeTab: openTab(state.view, state.activeTabId),
 		closedTabIds: options.closedTabIds ?? [],
 		isFullReplace: options.isFullReplace ?? false,
 	};
@@ -156,16 +151,9 @@ const sameSnapshot = (a: BridgeTabSnapshot, b: BridgeTabSnapshot): boolean => {
 	);
 };
 
-function writeSpace(
-	spaceId: string,
-	next: Omit<SpaceSidebarState, "view">,
-	options: { reuseView?: SidebarView } = {},
-): void {
-	const normalized = normalizeSpaceTabsState(next);
-	const view =
-		options.reuseView ??
-		computeSidebarView(normalized.tabs, next.folders, next.treeItems);
-	putSpaceSidebar(spaceId, { ...next, activeTabId: normalized.activeTabId, view });
+function openTab(view: SidebarView, id: string): BridgeTabSnapshot | undefined {
+	const tab = view.tabsById.get(id);
+	return id && !tab?.isClosed ? tab : undefined;
 }
 
 // sidebarChanged patches the host sent before a click reached it still name the old tab: the
@@ -184,9 +172,9 @@ function releaseHeldActivation(): void {
 	heldActivation = null;
 	if (!held || held.hostActiveTabId === null) return;
 	const current = getSpaceSidebar(held.spaceId);
-	const activeTabId = resolveActiveTabId(current.tabs, held.hostActiveTabId);
+	const activeTabId = openTab(current.view, held.hostActiveTabId)?.id ?? "";
 	if (activeTabId === current.activeTabId) return;
-	writeSpace(held.spaceId, { ...current, activeTabId }, { reuseView: current.view });
+	putSpaceSidebar(held.spaceId, { ...current, activeTabId });
 	notifyApplied(held.spaceId);
 }
 
@@ -194,14 +182,9 @@ function releaseHeldActivation(): void {
 // notifies like a real activation so commandBar/FindBar dismiss the same way.
 export function optimisticallyActivateTab(tabId: string): void {
 	for (const [spaceId, current] of Object.entries(_bySpace)) {
-		const tab = findOpenTabById(current.tabs, tabId);
-		if (!tab) continue;
+		if (!openTab(current.view, tabId)) continue;
 		if (current.activeTabId === tabId) return;
-		writeSpace(
-			spaceId,
-			{ ...current, activeTabId: tabId },
-			{ reuseView: current.view },
-		);
+		putSpaceSidebar(spaceId, { ...current, activeTabId: tabId });
 		if (heldActivation) clearTimeout(heldActivation.timer);
 		heldActivation = {
 			spaceId,
@@ -216,10 +199,11 @@ export function optimisticallyActivateTab(tabId: string): void {
 
 // The tab the host names active, unless a click's activation still holds: the host's pick is kept
 // for its release, and a confirmation (or the held tab going) ends the hold.
-function holdActivation(spaceId: string, tabs: BridgeTabSnapshot[], hostActiveTabId: string): string {
+function holdActivation(spaceId: string, view: SidebarView, id: string, fallback = ""): string {
+	const hostActiveTabId = openTab(view, id)?.id ?? openTab(view, fallback)?.id ?? "";
 	const held = heldActivation?.spaceId === spaceId ? heldActivation : null;
 	if (!held) return hostActiveTabId;
-	if (hostActiveTabId === held.tabId || !findOpenTabById(tabs, held.tabId)) {
+	if (hostActiveTabId === held.tabId || !openTab(view, held.tabId)) {
 		clearTimeout(held.timer);
 		heldActivation = null;
 		return hostActiveTabId;
@@ -377,15 +361,9 @@ function replaceSpaceFromFullState(state: BridgeSpaceBrowserStatePayload): void 
 	const existing = _bySpace[spaceId];
 	const folders = (state.folders || []).map(coerceTabFolderSnapshot);
 	const treeItems = state.treeItems || [];
-	const activeTabId = holdActivation(
-		spaceId,
-		tabs,
-		resolveActiveTabId(tabs, state.activeTabId || "", existing?.activeTabId),
-	);
 	// A space switch resends a state the store usually holds already: keeping the record (or its
 	// view when only the selection moved) spares every sidebar reader.
-	if (
-		existing?.hydrated &&
+	const unchanged = existing?.hydrated &&
 		tabs.length === existing.tabs.length &&
 		tabs.every((tab, index) => tab === existing.tabs[index]) &&
 		treeItems.length === existing.treeItems.length &&
@@ -399,19 +377,11 @@ function replaceSpaceFromFullState(state: BridgeSpaceBrowserStatePayload): void 
 				(item.parentFolderId ?? null) === (held.parentFolderId ?? null)
 			);
 		}) &&
-		JSON.stringify(folders) === JSON.stringify(existing.folders)
-	) {
-		if (activeTabId !== existing.activeTabId) putSpaceSidebar(spaceId, { ...existing, activeTabId });
-		return;
-	}
-	putSpaceSidebar(spaceId, {
-		tabs,
-		activeTabId,
-		hydrated: true,
-		folders,
-		treeItems,
-		view: computeSidebarView(tabs, folders, treeItems),
-	});
+		JSON.stringify(folders) === JSON.stringify(existing.folders);
+	const view = unchanged ? existing.view : computeSidebarView(tabs, folders, treeItems);
+	const activeTabId = holdActivation(spaceId, view, state.activeTabId, existing?.activeTabId);
+	if (!unchanged) putSpaceSidebar(spaceId, { tabs, activeTabId, hydrated: true, folders, treeItems, view });
+	else if (activeTabId !== existing.activeTabId) putSpaceSidebar(spaceId, { ...existing, activeTabId });
 }
 
 function applyBrowserStatePatch(data: BridgeBrowserStatePatchPayload): void {
@@ -431,26 +401,30 @@ function applyBrowserStatePatch(data: BridgeBrowserStatePatchPayload): void {
 	// The host's activeTabId names the tab as the whole patch leaves it, a closed bookmark it reopens included: the
 	// tabs' fields land before it is resolved. The host sends no fields for a tab the patch upserts.
 	const operations = data.operations || [];
-	const pending: PendingTabUpdates = new Map();
-	for (const operation of operations) if (operation.kind === "tabUpdated") applyTabUpdated(operation, pending);
-	flushTabUpdates(pending);
+	let pending: PendingTabUpdates | undefined;
+	for (const operation of operations) {
+		if (operation.kind === "tabUpdated") applyTabUpdated(operation, pending ??= new Map());
+	}
+	if (pending) flushTabUpdates(pending);
 	for (const operation of operations) if (operation.kind === "sidebarChanged") applySidebarChanged(operation);
 }
 
+// Consume each replacement at its old position, then append new IDs in patch order.
 function applyUpserts<T>(
 	existing: T[],
-	removedIds: Set<string>,
-	upsertsById: Map<string, T>,
+	removed: string[] | undefined,
+	upserts: Map<string, T> | undefined,
 	key: (item: T) => string,
 ): T[] {
-	if (removedIds.size === 0 && upsertsById.size === 0) return existing;
-	const existingIds = new Set(existing.map(key));
-	const next = existing
-		.filter((item) => !removedIds.has(key(item)))
-		.map((item) => upsertsById.get(key(item)) ?? item);
-	for (const [id, item] of upsertsById) {
-		if (!existingIds.has(id)) next.push(item);
+	if (!removed?.length && !upserts?.size) return existing;
+	const removedIds = new Set(removed);
+	const next: T[] = [];
+	for (const item of existing) {
+		const id = key(item);
+		if (!removedIds.has(id)) next.push(upserts?.get(id) ?? item);
+		upserts?.delete(id);
 	}
+	if (upserts) for (const item of upserts.values()) next.push(item);
 	return next;
 }
 
@@ -465,62 +439,36 @@ function applySidebarChanged(data: BridgeSidebarChangedPayload): void {
 		return;
 	}
 
-	const removedTabIds = new Set(data.removedTabIds ?? []);
-	for (const id of removedTabIds) runtimeById.delete(id);
-	const upsertTabsById = new Map(
-		(data.upsertTabs ?? []).map((raw) => {
+	const closedTabIds = data.removedTabIds ? [...new Set(data.removedTabIds)] : [];
+	for (const id of closedTabIds) runtimeById.delete(id);
+	let upserts: Map<string, BridgeTabSnapshot> | undefined;
+	if (data.upsertTabs?.length) {
+		upserts = new Map();
+		for (const raw of data.upsertTabs) {
 			const tab = coerceTabSnapshot(raw);
-			return [tab.id, tab.isClosed ? dropRuntime(tab) : withRuntime(tab)];
-		}),
-	);
-	const nextTabs = applyUpserts(current.tabs, removedTabIds, upsertTabsById, (tab) => tab.id);
-
-	const removedFolderIds = new Set(data.removedFolderIds ?? []);
-	const upsertFoldersById = new Map(
-		(data.upsertFolders ?? []).map((folder) => [
-			folder.id,
-			coerceTabFolderSnapshot(folder),
-		]),
-	);
-	const nextFolders = applyUpserts(current.folders, removedFolderIds, upsertFoldersById, (folder) => folder.id);
-
-	const removedTreeItemIds = new Set(data.removedTreeItemIds ?? []);
-	const upsertTreeItemsById = new Map((data.upsertTreeItems ?? []).map((item) => [item.itemId, item]));
-	const nextTreeItems =
-		data.treeItems ?? applyUpserts(current.treeItems, removedTreeItemIds, upsertTreeItemsById, (item) => item.itemId);
-
-	// "Closed" for listeners = pruned from the space, or surviving (pinned/bookmarked) but
-	// flipped to isClosed by this very patch.
-	const closedTabIds = [...removedTabIds];
-	for (const [id, tab] of upsertTabsById) {
-		const previous = current.view.tabsById.get(id);
-		if (tab.isClosed && previous && !previous.isClosed) closedTabIds.push(id);
+			upserts.set(tab.id, tab.isClosed ? dropRuntime(tab) : withRuntime(tab));
+		}
+		for (const [id, tab] of upserts) {
+			if (tab.isClosed && openTab(current.view, id)) closedTabIds.push(id);
+		}
 	}
-
-	// When the patch carries only an activeTabId change (no structural mutations), reuse the
-	// precomputed view: SidebarView does not embed activeTabId, so it is still correct.
-	const isActivationOnly =
-		upsertTabsById.size === 0 &&
-		removedTabIds.size === 0 &&
-		upsertFoldersById.size === 0 &&
-		removedFolderIds.size === 0 &&
-		nextTreeItems === current.treeItems;
-	const activeTabId = holdActivation(spaceId, nextTabs, resolveActiveTabId(nextTabs, data.activeTabId || ""));
-
-	// The host's confirmation of a click the optimistic activation already applied: nothing
-	// changes, so the record keeps its identity and no reader re-runs.
-	if (!isActivationOnly || activeTabId !== current.activeTabId) {
-		writeSpace(
-			spaceId,
-			{
-				...current,
-				tabs: nextTabs,
-				folders: nextFolders,
-				treeItems: nextTreeItems,
-				activeTabId,
-			},
-			isActivationOnly ? { reuseView: current.view } : {},
-		);
+	const tabs = applyUpserts(current.tabs, data.removedTabIds, upserts, (tab) => tab.id);
+	const folders = applyUpserts(
+		current.folders, data.removedFolderIds,
+		data.upsertFolders?.length ? new Map(data.upsertFolders.map((f) => [f.id, coerceTabFolderSnapshot(f)])) : undefined,
+		(folder) => folder.id,
+	);
+	const treeItems = data.treeItems ?? applyUpserts(
+		current.treeItems, data.removedTreeItemIds,
+		data.upsertTreeItems?.length ? new Map(data.upsertTreeItems.map((item) => [item.itemId, item])) : undefined,
+		(item) => item.itemId,
+	);
+	const view = tabs === current.tabs && folders === current.folders && treeItems === current.treeItems
+		? current.view
+		: computeSidebarView(tabs, folders, treeItems);
+	const activeTabId = holdActivation(spaceId, view, data.activeTabId);
+	if (view !== current.view || activeTabId !== current.activeTabId) {
+		putSpaceSidebar(spaceId, { ...current, tabs, folders, treeItems, activeTabId, view });
 	}
 	notifyApplied(spaceId, { closedTabIds });
 }
@@ -534,15 +482,13 @@ type PendingTabUpdates = Map<
 function flushTabUpdates(pending: PendingTabUpdates): void {
 	for (const [spaceId, { tabs, updated, structural }] of pending) {
 		const current = getSpaceSidebar(spaceId);
-		// Without a membership or isClosed change the active tab still resolves to itself, so only a
-		// structural update pays writeSpace's normalization scan.
-		if (structural) writeSpace(spaceId, { ...current, tabs });
-		else putSpaceSidebar(spaceId, { ...current, tabs, view: viewWithUpdatedTabs(current.view, updated) });
+		const view = structural ? computeSidebarView(tabs, current.folders, current.treeItems) : viewWithUpdatedTabs(current.view, updated);
+		const activeTabId = openTab(view, current.activeTabId)?.id ?? "";
+		putSpaceSidebar(spaceId, { ...current, tabs, activeTabId, view });
 		// An active blank tab getting its page counts as an activation: the command bar it showed goes.
 		const active = updated.get(current.activeTabId);
 		if (active?.url && !current.view.tabsById.get(active.id)!.url) notifyApplied(spaceId);
 	}
-	pending.clear();
 }
 
 function applyTabUpdated(data: BridgeTabUpdatedPayload, pending: PendingTabUpdates): void {
