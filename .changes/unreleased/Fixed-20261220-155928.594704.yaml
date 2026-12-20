@@ -1,0 +1,3 @@
+kind: Fixed
+body: Moving tabs to a different edge now updates the Rust browser immediately and survives reopening the window.
+time: 2026-12-20T15:59:28.594704+01:00

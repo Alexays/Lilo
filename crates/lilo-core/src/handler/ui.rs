@@ -3,7 +3,7 @@ use std::io::Write as _;
 use lilo_store::settings::Settings;
 use stitch_sdk::json::{self, Value};
 
-use super::text;
+mod settings;
 
 pub(super) const ACTIONS: &[&str] = &[
     "sidebarResized",
@@ -26,8 +26,9 @@ fn width(settings: &Settings) -> u16 {
 }
 
 pub(super) fn initial(settings: &Settings) -> Vec<u8> {
+    let (position, address) = settings::layout(settings);
     let rail = settings.get("sidebarRail", |v| v == Some("true"));
-    format!(r#"{{"event":"initialState","sidebarVisible":{},"sidebarWidth":{},"sidebarRail":{rail},"activeSpaceId":"#, visible(settings), width(settings)).into_bytes()
+    format!(r#"{{"event":"initialState","sidebarVisible":{},"sidebarWidth":{},"sidebarRail":{rail},"tabPosition":"{position}","addressPlacement":"{address}","activeSpaceId":"#, visible(settings), width(settings)).into_bytes()
 }
 
 pub(super) fn run(settings: &Settings, action: &str, payload: &Value<'_>, out: &mut Vec<u8>) {
@@ -67,14 +68,7 @@ pub(super) fn run(settings: &Settings, action: &str, payload: &Value<'_>, out: &
             });
             out.extend_from_slice(b"}}");
         }
-        "setSetting" => {
-            if let (Some(key), Some(value)) = (text(payload, "key"), text(payload, "value"))
-                && !settings.get(key, |old| old == Some(value))
-            {
-                settings.set(key, Some(value));
-                crate::session::changed(settings, key);
-            }
-        }
+        "setSetting" => settings::set(settings, payload, out),
         _ => unreachable!(),
     }
 }
