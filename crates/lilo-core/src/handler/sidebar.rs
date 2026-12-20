@@ -180,7 +180,7 @@ fn tab_snapshot(out: &mut Vec<u8>, id: Id, node: &Node, tab: &Tab, runtime: &Ove
     );
     string_field(out, "kind", tab.get(Field::Kind).unwrap_or("web"));
     runtime.write_snapshot(out, id);
-    crate::page::write_runtime(out, id);
+    crate::page::write_runtime(out, id, tab.get(Field::Url).unwrap_or_default());
     out.push(b'}');
 }
 

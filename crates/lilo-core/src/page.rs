@@ -8,101 +8,71 @@ use std::io::Write as _;
 use lilo_store::tabs::Id;
 use stitch_sdk::{ErrorDomain, PageStateExt as _, ViewHandle, json};
 
-/// What lilo-core holds of a tab's page beside the engine's state.
-#[derive(Default)]
-struct Entry {
-    view: Option<ViewHandle>,
-    /// The URL no page could be made for, which the tab shows lost while it has no view.
-    lost: String,
-}
-
 thread_local! {
-    static PAGES: RefCell<HashMap<Id, Entry>> = RefCell::default();
+    static PAGES: RefCell<HashMap<Id, ViewHandle>> = RefCell::default();
 }
 
 pub fn view(tab: Id) -> Option<ViewHandle> {
-    PAGES.with_borrow(|pages| pages.get(&tab)?.view)
+    PAGES.with_borrow(|pages| pages.get(&tab).copied())
 }
 
 pub fn attach(tab: Id, view: ViewHandle) {
-    PAGES.with_borrow_mut(|pages| pages.entry(tab).or_default().view = Some(view));
+    PAGES.with_borrow_mut(|pages| pages.insert(tab, view));
 }
 
 pub fn detach(tab: Id) -> Option<ViewHandle> {
-    PAGES.with_borrow_mut(|pages| pages.remove(&tab)?.view)
+    PAGES.with_borrow_mut(|pages| pages.remove(&tab))
 }
 
 pub fn drain() -> impl Iterator<Item = (Id, ViewHandle)> {
-    PAGES
-        .with_borrow_mut(std::mem::take)
-        .into_iter()
-        .filter_map(|(id, entry)| Some((id, entry.view?)))
+    PAGES.take().into_iter()
 }
 
-/// Keeps `lost`, the URL no page could be made for tab `tab`, empty for none.
-pub fn lose(tab: Id, lost: &str) {
-    PAGES.with_borrow_mut(|pages| match pages.get_mut(&tab) {
-        Some(entry) => lost.clone_into(&mut entry.lost),
-        None if lost.is_empty() => {}
-        None => drop(pages.insert(
-            tab,
-            Entry {
-                lost: lost.to_owned(),
-                ..Entry::default()
-            },
-        )),
-    });
-}
-
-/// Runs `read` on what the chrome shows of `tab`'s page, when lilo-core holds anything of it: the engine's state
-/// for its view, else its loss.
-fn with_page(tab: Id, read: impl FnOnce(&Page<'_>)) -> bool {
-    PAGES.with_borrow_mut(|pages| {
-        let Some(entry) = pages.get(&tab) else {
-            return false;
-        };
-        let Some(state) = entry.view.and_then(|view| view.state().ok()) else {
-            read(&Page {
-                url: &entry.lost,
+/// Snapshot the handle before entering Stitch so no registry borrow spans an engine call.
+pub(crate) fn write_runtime(out: &mut Vec<u8>, tab: Id, url: &str) {
+    let Some(view) = view(tab) else { return };
+    let Ok(state) = view.state() else {
+        runtime(
+            out,
+            &Page {
+                url,
                 error_domain: ErrorDomain::Process,
                 ..NONE
-            });
-            return true;
-        };
-        let failure = state.failure();
-        read(&Page {
+            },
+        );
+        return;
+    };
+    let failure = state.failure();
+    runtime(
+        out,
+        &Page {
             url: state.url(),
             loading: state.loading(),
-            progress: if state.loading() {
-                state.progress()
-            } else {
-                0.0
-            },
+            progress: state.progress(),
             back: state.history_index() > 0,
             forward: usize::try_from(state.history_index())
                 .is_ok_and(|index| index + 1 < state.history_count()),
             error_domain: failure.domain,
             error: failure.message,
-        });
-        true
-    })
+        },
+    );
 }
 
 /// What the chrome shows of a page's state.
 #[derive(Debug)]
-pub struct Page<'a> {
-    pub url: &'a str,
-    pub loading: bool,
-    pub progress: f32,
-    pub back: bool,
-    pub forward: bool,
-    pub error_domain: ErrorDomain,
+struct Page<'a> {
+    url: &'a str,
+    loading: bool,
+    progress: f32,
+    back: bool,
+    forward: bool,
+    error_domain: ErrorDomain,
     /// "<url>: <net error>" for a navigation's, why the helper ended for the process'.
-    pub error: &'a str,
+    error: &'a str,
 }
 
 /// A tab without a page: loaded, with no history and no error.
-pub const NONE: Page<'static> = Page {
+const NONE: Page<'static> = Page {
     url: "",
     loading: false,
     progress: 1.0,
@@ -111,11 +81,6 @@ pub const NONE: Page<'static> = Page {
     error_domain: ErrorDomain::None,
     error: "",
 };
-
-/// Appends the runtime fields of `tab`'s page, `,"isLoading":...`, when lilo-core holds anything of it.
-pub fn write_runtime(out: &mut Vec<u8>, tab: Id) -> bool {
-    with_page(tab, |page| runtime(out, page))
-}
 
 /// The URL error code the error page reads for a net error name, as WebKit's: Chrome's name otherwise.
 fn code(name: &str) -> i32 {
@@ -134,7 +99,7 @@ fn code(name: &str) -> i32 {
 }
 
 /// Appends `page`'s loading, history and error as the chrome's tab fields, each one, `,"isLoading":...`.
-pub fn runtime(out: &mut Vec<u8>, page: &Page<'_>) {
+fn runtime(out: &mut Vec<u8>, page: &Page<'_>) {
     // An ended helper's page is lost: it shows the error page until it loads again.
     let error = if page.loading || page.error_domain == ErrorDomain::None {
         None

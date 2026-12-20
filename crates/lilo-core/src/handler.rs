@@ -364,32 +364,6 @@ impl Core {
         }
     }
 
-    /// Posts the loading, history and error of `tab`'s page, read from the engine, to every window's chrome, `lost`
-    /// the URL no page could be made for, empty for none. A chrome that does not hold the tab drops it.
-    pub fn page_changed(&self, tab: lilo_store::tabs::Id, lost: &str) {
-        let (space, windows): (_, Vec<u64>) = {
-            let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(space) = store.node(tab).map(|node| node.space) else {
-                return;
-            };
-            (space, store.shown().map(|(window, _)| window).collect())
-        };
-        crate::page::lose(tab, lost);
-        let mut patch = b"{\"event\":\"browserStatePatch\",\"changedSpaceId\":".to_vec();
-        tabs::write_id(&mut patch, space);
-        patch.extend_from_slice(b",\"operations\":[{\"kind\":\"tabUpdated\",\"spaceId\":");
-        tabs::write_id(&mut patch, space);
-        patch.extend_from_slice(b",\"tab\":{\"id\":");
-        tabs::write_id(&mut patch, tab);
-        if !crate::page::write_runtime(&mut patch, tab) {
-            crate::page::runtime(&mut patch, &crate::page::NONE);
-        }
-        patch.extend_from_slice(b"}}]}");
-        for window in windows {
-            crate::chrome::post(window, &patch);
-        }
-    }
-
     /// Updates the in-memory per-tab runtime overlay (zero disk writes) and posts an exact `browserStatePatch`
     /// with only the changed chrome-visible fields to every attached window.
     fn update_runtime(&self, action: &str, payload: &Value<'_>) {
