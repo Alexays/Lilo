@@ -22,6 +22,22 @@ The UI no longer sends hit rectangles or polls for snapshots. Ordinary snapshot 
 and pointer transitions over live previews still need end-to-end coverage.
 The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
 
+## Regular spaces
+
+The window shows one regular space in the default profile. Its last selection lives
+in settings and each space keeps its own selected tab in the tab store. Restore
+publishes the sorted regular spaces and loads only the selected page. A private or
+missing saved ID falls back to the first regular space. A request to create a private
+space, create another profile or use a different profile is ignored until the host
+can isolate those sessions. Do not silently use the ordinary profile for them.
+
+A switch replaces the page in the existing slot. An acknowledgement includes the
+pager token even when the requested space was already selected. Late switch and
+close commands for a tab in another space cannot select or destroy its view.
+Before wiring this up, the graphical test failed immediately after createSpace
+because the previous tab was still mounted. The test drives space commands through
+the host. It does not automate the editor or swipe gestures.
+
 ## Hover preview lifetime
 
 The live registry now maps a tab ID directly to a Stitch handle. The former
@@ -404,6 +420,13 @@ Keep the page opaque. The frame gets one translucent tint only when a backdrop i
 When the window becomes inactive, contrast increases or transparency is reduced, apply the
 effective material without changing the saved preference or rebuilding the window.
 
+Suggested API names, not present in the pin, are Window::set_backdrop(Backdrop::Glass),
+Window::backdrop() and WindowEvent::BackdropChanged. Start opaque. Coalesce identical
+requests and report only changes in the effective value. Keep the opaque theme as
+the fallback until the compositor can present the new backdrop and translucent tint
+together. A platform with no desktop blur can still support frosted panels above a tab.
+Do not require an extension or a second window for this.
+
 For overlays above content, reuse Stitch's backdrop-filter path. Check cross-surface sampling first.
 stitch-render/src/layer.rs already tracks which backdrops read changed areas in backdrops_reading.
 A separately promoted tab might be outside that input. Never flatten a scrolling page into the
@@ -445,10 +468,16 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 
 ## Lilo follow-up
 
-Finish multi-space, persistent profile, permission and download handling, extension management,
+Finish space deletion, reordering, profile switching, persistent profile, permission and download handling, extension management,
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
+
+- With regular spaces, make app-rs opened a fresh 1280 × 800 window.
+  The graphical executable passed across two processes, including restoration of
+  the second space, history and zoom, then lazy loading of the original space.
+  make core-test passed with Clippy and 53 core unit tests, including profile isolation guards, saved material
+  and transition acknowledgements. Glass desktop blur remains a proposal.
 
 - After removing the hover timer, make core-test passed and make app-rs
   opened a 1280 × 800 window with a new profile. After deleting an unused
@@ -569,3 +598,8 @@ localized menus and live session updates. Test non-macOS backends.
 | a86c46873 | -16 | test(ui): hold a stationary hover and check for redundant memory requests |
 | 03190aaf6 | -113 | fix(ui): stop polling for memory while the pointer rests on a tab |
 | 4d869e95e | -4 | refactor(ui): remove the unreachable divider after page metrics |
+| d5175f671 | +88 | docs(app): record interleaved measurements and hover checks |
+| dbd72df2b | +41 | test(app): exercise two spaces across a browser relaunch |
+| 97daa0da5 | -1 | test(app): restore history and zoom outside the first space |
+| d60e0ef22 | +263 | feat(core): manage regular spaces in the profile tab store |
+| f8a183c56 | -44 | fix(app): mount and restore the active space in the Rust window |
