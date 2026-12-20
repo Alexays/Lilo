@@ -1,11 +1,8 @@
+mod support;
+
 use lilo_app::{Browser, Result};
 use lilo_core::handler::tabs::format_id;
-use std::{
-    io::{Read, Write},
-    net::TcpListener,
-    rc::Rc,
-    time::Duration,
-};
+use std::{rc::Rc, time::Duration};
 use stitch_sdk::{
     Context,
     json::{self, Value},
@@ -53,22 +50,10 @@ fn main() -> Result<()> {
             std::env::var("LILO_TEST_TAB")?
         );
         loaded();
+        support::check_history(&b, &app)?;
         return Ok(());
     }
-    let server = TcpListener::bind("127.0.0.1:0")?;
-    let url = format!("http://{}/", server.local_addr()?);
-    std::thread::spawn(move || {
-        for mut stream in server.incoming().flatten() {
-            let mut bytes = [0; 2048];
-            let _ = stream.read(&mut bytes);
-            let _ = stream.write_all(concat!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n",
-                "<title>Loaded</title><body style='margin:0'><textarea style='width:100%;height:100vh'></textarea>",
-                "<script>let n=0;function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
-                "document.body.onclick=tick;document.oninput=()=>n=1000000;</script></body>"
-            ).as_bytes());
-        }
-    });
+    let url = support::server()?;
     b.command("createTab", &Value::Null)?;
     let first = b.active().unwrap();
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
@@ -142,6 +127,7 @@ fn main() -> Result<()> {
     b.command("closeTab", &saved)?;
     assert!(lilo_core::page::view(second).is_none());
     assert_eq!(b.active(), Some(first));
+    support::follow_redirect(&b, &app, &url)?;
     drop(b);
     let status = std::process::Command::new(std::env::current_exe()?)
         .env("LILO_TEST_PARENT", std::process::id().to_string())

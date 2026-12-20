@@ -32,11 +32,11 @@ pub fn detach(tab: Id) -> Option<ViewHandle> {
     PAGES.with_borrow_mut(|pages| pages.remove(&tab)?.view)
 }
 
-pub fn drain() -> impl Iterator<Item = ViewHandle> {
+pub fn drain() -> impl Iterator<Item = (Id, ViewHandle)> {
     PAGES
         .with_borrow_mut(std::mem::take)
-        .into_values()
-        .filter_map(|entry| entry.view)
+        .into_iter()
+        .filter_map(|(id, entry)| Some((id, entry.view?)))
 }
 
 /// Keeps `lost`, the URL no page could be made for tab `tab`, empty for none.

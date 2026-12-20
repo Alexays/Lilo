@@ -14,6 +14,7 @@ pub mod lifecycle;
 pub mod permissions;
 pub mod runtime;
 pub mod search;
+pub mod session;
 mod sidebar;
 pub mod tabs;
 pub mod ui;

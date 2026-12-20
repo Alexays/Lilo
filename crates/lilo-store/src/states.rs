@@ -1,8 +1,5 @@
-//! The pages' saved states (WebKit's interaction state: back and forward list, scroll, form fields), one file per tab
-//! under `states/<space>/<tab>`, holding the blob as the app gave it, so a relaunch puts each tab back where it was. A
-//! space's tabs are replaced together, but only the files that changed are written: memory keeps a hash per blob
-//! written, never the blobs. A file is written beside its place and renamed over it, unsynced, as GRDB's WAL wrote its
-//! rows: a crash keeps the old state or the new one, a power cut may lose the last.
+//! Opaque page histories under states/<space>/<tab>. A cold tab reads only its own file.
+//! Replace each file by rename so interrupted writes leave either version intact.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -12,8 +9,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub struct States {
     dir: PathBuf,
-    /// The hash of each blob written, by space then tab: what a replace finds unchanged it writes not again.
-    written: HashMap<String, HashMap<String, u64>>,
+    /// An absent file is also cached, so a one-entry tab needs no write at shutdown.
+    written: HashMap<PathBuf, Option<u64>>,
 }
 
 /// A name a file may take: no separator, no `.` or `..`, no part file.
@@ -24,7 +21,7 @@ fn plain(name: &str) -> bool {
         && !Path::new(name)
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("part"))
-        && !name.contains(['/', '\0'])
+        && !name.contains(['/', '\\', ':', '\0'])
 }
 
 fn hash(blob: &[u8]) -> u64 {
@@ -41,28 +38,29 @@ fn not_found_is_none<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     }
 }
 
-/// The saved states of `space`'s tabs in the store of `dir`, by tab: a read of the files alone, which needs no open
-/// store.
+fn names(dir: &Path) -> io::Result<Vec<String>> {
+    let Some(entries) = not_found_is_none(std::fs::read_dir(dir))? else {
+        return Ok(Vec::new());
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        if let Ok(name) = entry?.file_name().into_string()
+            && plain(&name)
+        {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
 pub fn load(dir: &Path, space: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
     if !plain(space) {
         return Ok(Vec::new());
     }
-    let Some(entries) = not_found_is_none(std::fs::read_dir(dir.join("states").join(space)))?
-    else {
-        return Ok(Vec::new());
-    };
+    let dir = dir.join("states").join(space);
     let mut states = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        let Some(tab) = entry
-            .file_name()
-            .to_str()
-            .filter(|tab| plain(tab))
-            .map(str::to_owned)
-        else {
-            continue;
-        };
-        if let Some(blob) = not_found_is_none(std::fs::read(entry.path()))? {
+    for tab in names(&dir)? {
+        if let Some(blob) = not_found_is_none(std::fs::read(dir.join(&tab)))? {
             states.push((tab, blob));
         }
     }
@@ -78,61 +76,63 @@ impl States {
         }
     }
 
-    /// Makes `states` the saved states of `space`: a tab left out loses its file, a blob unchanged since this store
-    /// wrote it is not written again.
+    fn path(&self, space: &str, tab: &str) -> io::Result<PathBuf> {
+        if !plain(space) || !plain(tab) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(self.dir.join(space).join(tab))
+    }
+
+    pub fn read(&mut self, space: &str, tab: &str) -> io::Result<Option<Vec<u8>>> {
+        let path = self.path(space, tab)?;
+        let bytes = not_found_is_none(std::fs::read(&path))?;
+        self.written.insert(path, bytes.as_deref().map(hash));
+        Ok(bytes)
+    }
+
+    /// Update one history without touching unloaded siblings.
+    pub fn set(&mut self, space: &str, tab: &str, blob: Option<&[u8]>) -> io::Result<()> {
+        let path = self.path(space, tab)?;
+        let digest = blob.map(hash);
+        if let Some(blob) = blob {
+            if self.written.get(&path) == Some(&digest) {
+                return Ok(());
+            }
+            std::fs::create_dir_all(self.dir.join(space))?;
+            write(&path, blob, false)?;
+            self.written.insert(path, digest);
+        } else if self.written.remove(&path) != Some(None) {
+            not_found_is_none(std::fs::remove_file(&path))?;
+        }
+        Ok(())
+    }
+
     pub fn replace(&mut self, space: &str, states: &[(&str, &[u8])]) -> io::Result<()> {
         if !plain(space) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let keep: HashSet<_> = states.iter().map(|&(tab, _)| tab).collect();
         let dir = self.dir.join(space);
         std::fs::create_dir_all(&dir)?;
-        let hashes: HashMap<&str, u64> = states
-            .iter()
-            .filter(|(tab, _)| plain(tab))
-            .map(|&(tab, blob)| (tab, hash(blob)))
-            .collect();
-        // A space this store never wrote may hold files of an earlier run: each goes unless kept.
-        let previous = self.written.remove(space);
-        let gone: Vec<String> = match &previous {
-            Some(previous) => previous
-                .keys()
-                .filter(|tab| !hashes.contains_key(tab.as_str()))
-                .cloned()
-                .collect(),
-            None => std::fs::read_dir(&dir)?
-                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-                .filter(|tab| !hashes.contains_key(tab.as_str()))
-                .collect(),
-        };
-        let mut written = previous.unwrap_or_default();
-        written.retain(|tab, _| hashes.contains_key(tab.as_str()));
-        let result = (|| {
-            for tab in &gone {
-                not_found_is_none(std::fs::remove_file(dir.join(tab)))?;
+        for tab in names(&dir)? {
+            if !keep.contains(tab.as_str()) {
+                self.set(space, &tab, None)?;
             }
-            for &(tab, blob) in states {
-                let Some(&hash) = hashes.get(tab) else {
-                    continue;
-                };
-                if written.get(tab) == Some(&hash) {
-                    continue;
-                }
-                write(&dir.join(tab), blob, false)?;
-                written.insert(tab.to_owned(), hash);
-            }
-            Ok(())
-        })();
-        // A failed write leaves the space unknown: the next replace rewrites what it holds.
-        if result.is_ok() {
-            self.written.insert(space.to_owned(), written);
         }
-        result
+        for &(tab, blob) in states.iter().filter(|(tab, _)| plain(tab)) {
+            self.set(space, tab, Some(blob))?;
+        }
+        Ok(())
     }
 
     /// Drops the saved states of every space but `spaces`.
     pub fn retain(&mut self, spaces: &HashSet<&str>) -> io::Result<()> {
-        self.written
-            .retain(|space, _| spaces.contains(space.as_str()));
+        self.written.retain(|path, _| {
+            path.parent()
+                .and_then(Path::file_name)
+                .and_then(|n| n.to_str())
+                .is_some_and(|s| spaces.contains(s))
+        });
         let Some(entries) = not_found_is_none(std::fs::read_dir(&self.dir))? else {
             return Ok(());
         };

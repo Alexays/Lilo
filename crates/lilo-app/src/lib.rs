@@ -1,7 +1,7 @@
 //! A single Stitch window. The interface owns the layout of its named surfaces.
 use lilo_core::{
     chrome,
-    handler::{Core, tabs::parse_id, ui},
+    handler::{Core, session::apply_zoom, tabs::parse_id, ui},
     page,
 };
 use lilo_store::history::site_host;
@@ -15,7 +15,7 @@ use stitch_sdk::window::{
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, Navigate, OwnedProfile, ProfileConfig, ProfileHandle,
-    ScriptedPage, Size, ViewConfig, ViewHandle, ViewState, ViewVisibility,
+    ScriptedPage, Size, ViewHandle, ViewState, ViewVisibility,
     json::{self, Value},
 };
 
@@ -51,6 +51,7 @@ struct Host {
     page: Surface,
     glance: Surface,
     ready: Cell<bool>,
+    closed: Cell<bool>,
     on_ready: Cell<Option<Box<dyn FnOnce()>>>,
 }
 
@@ -195,6 +196,7 @@ impl<'a> Browser<'a> {
             page: Surface::new("page"),
             glance: Surface::new("glance"),
             ready: Cell::default(),
+            closed: Cell::default(),
             on_ready: Cell::default(),
         });
         chrome::attach(WINDOW, page.raw());
@@ -236,7 +238,12 @@ impl<'a> Browser<'a> {
                 host.dispatch(action, &Value::Null);
             }
         });
-        app.on_terminate(|| lilo_store::drain());
+        let weak = Rc::downgrade(&host);
+        app.on_terminate(move || {
+            if let Some(host) = weak.upgrade() {
+                host.shutdown();
+            }
+        });
 
         host.window.focus();
         host.drain(page.ui_handle());
@@ -270,19 +277,25 @@ impl<'a> Browser<'a> {
 
 impl Drop for Browser<'_> {
     fn drop(&mut self) {
-        chrome::attach(WINDOW, 0);
-        let host = &self.host;
-        let _ = host.window.unmount(host.child);
-        for view in page::drain() {
-            let _ = view.destroy_for_window_close();
-        }
-        lilo_core::session::end(host.profile.handle().raw());
-        host.window.hide();
-        lilo_store::drain();
+        self.host.shutdown();
     }
 }
 
 impl Host {
+    fn shutdown(&self) {
+        if self.closed.replace(true) {
+            return;
+        }
+        chrome::attach(WINDOW, 0);
+        let _ = self.window.unmount(self.child);
+        if let Err(error) = self.core.save_session() {
+            let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
+        }
+        lilo_core::session::end(self.profile.handle().raw());
+        self.window.hide();
+        lilo_store::drain();
+    }
+
     fn active(&self) -> Option<Id> {
         self.core.with_tabs(|tabs| tabs.active(WINDOW, SPACE))
     }
@@ -435,6 +448,7 @@ impl Host {
                     if let Some(view) = page::detach(id) {
                         view.destroy()?;
                     }
+                    self.core.forget_history(SPACE, id)?;
                 }
             }
             "zoomIn" | "zoomOut" | "zoomReset" => {
@@ -511,45 +525,20 @@ impl Host {
         );
         let old = slot.view();
 
-        let mut next = active.and_then(|id| page::view(id).map(|view| (id, view)));
-        if next.is_none()
-            && let Some(id) = active
-        {
-            let url = self.core.with_tabs(|tabs| {
-                tabs.node(id)?
-                    .tab()?
-                    .get(Field::Url)
-                    .filter(|url| !url.is_empty())
-                    .map(str::to_owned)
-            });
-            if let Some(url) = url {
-                let view =
-                    ViewHandle::create(&ViewConfig::new(self.profile.handle(), &url, state))?;
-                page::attach(id, view);
-                if let Some(zoom) = self.core.zoom(&site_host(&url), None) {
-                    apply_zoom(view, zoom)?;
-                }
-                next = Some((id, view));
-            }
-        }
-        if let Some((_, view)) = next {
+        let next = match active {
+            Some(id) => self.core.view_for(id, self.profile.handle(), state)?,
+            None => None,
+        };
+        if let Some(view) = next {
             self.window.embed_view(self.child, slot.name, &view)?;
         } else if old.is_some() {
             self.window.unembed_view(self.child, slot.name)?;
         }
-        slot.shown.set(next.map(|(id, _)| id));
+        slot.shown.set(next.and(active));
         if let Some(view) = old {
             state.visibility = ViewVisibility::Frozen;
             view.set_state(state)?;
         }
         Ok(())
     }
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "Stitch takes a bounded f32 scale"
-)]
-fn apply_zoom(view: ViewHandle, factor: f64) -> stitch_sdk::Result<()> {
-    view.set_zoom(factor.clamp(0.25, 5.) as f32)
 }
