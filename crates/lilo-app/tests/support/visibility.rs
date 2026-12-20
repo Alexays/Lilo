@@ -1,5 +1,6 @@
 mod layout;
 mod resize;
+mod shell;
 mod site;
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use crate::payload;

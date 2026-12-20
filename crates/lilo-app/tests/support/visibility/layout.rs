@@ -1,5 +1,4 @@
-use super::{Browser, Result, Value, WAIT, WindowApp};
-use std::time::Duration;
+use super::{Browser, Result, WAIT, WindowApp, shell};
 use stitch_sdk::ViewHandle;
 
 pub(super) fn metrics(view: ViewHandle) -> Option<(u32, u32)> {
@@ -15,31 +14,18 @@ pub(super) fn check(browser: &Browser<'_>, app: &WindowApp, view: ViewHandle) ->
         width().is_some_and(|w| f64::from(w) < window - 150.)
     }));
     let initial = width().unwrap();
-    let move_tabs = |edge: &str| -> Result<()> {
-        browser.command("address", &Value::Null)?;
-        app.run_until(Duration::from_millis(350), || false);
-        let key = |code, text: &str| {
-            browser
-                .window()
-                .dispatch_ui_key_text(browser.child(), code, text)
-        };
-        for ch in format!(":tabs {edge}").chars() {
-            key(0, &ch.to_string())?;
-        }
-        app.run_until(Duration::from_millis(200), || false);
-        key(36, "\r").map_err(Into::into)
-    };
-    move_tabs("top")?;
+    shell::palette(browser, app, ":tabs top")?;
     assert!(
         app.run_until(WAIT, || width().is_some_and(|w| w > initial + 150)),
         "moving the strip to the top did not expand the page"
     );
     assert_eq!(browser.view(), Some(view));
-    move_tabs("left")?;
+    shell::palette(browser, app, ":tabs left")?;
     assert!(
         app.run_until(WAIT, || width() == Some(initial)),
         "returning the sidebar did not restore the page width"
     );
     assert_eq!(browser.view(), Some(view));
+    shell::check(browser, app)?;
     Ok(initial)
 }
