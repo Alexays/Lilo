@@ -227,7 +227,35 @@ the linked history and in-place batch consolidation. Each size adds a space to t
 | 5000 | 24885, 17376, 19682 | 4172, 6075, 6445 | 19682 → 6075 |
 
 This measures the store only. The linked structure trades per-entry memory for faster
-promotion. Total activation still checks active windows and can compact a log.
+promotion. At this revision activation still checked active windows and could compact a log.
+
+### Selection across spaces
+
+Truncating the last byte of the activation following a move restored tab 11 in
+both spaces. Replay now applies the same space and open-tab check to explicit
+window selections and history. The test reads the restored selection before
+any later edit can repair it.
+
+An activation alone cannot invalidate another window's selection. Only a tree
+or tab change triggers reselection at the end of a batch. Closing a pinned tab
+still moves both windows showing it and preserves a third window's explicit
+empty selection. Log compaction remains possible for durable spaces.
+The full make core-test passed, including the graphical browser and both new store tests.
+
+Store microbenchmark against 460d10fe1, same machine and core-test profile.
+One window with a saved selection in each private space, two tabs per space.
+Increase the space count in one store, alternating the two tabs in space 1
+for 40,000 activate + finish pairs at each size. Each cell lists the mean ns
+per pair from three interleaved before/after runs. No UI, rendering or disk I/O.
+
+| Spaces | Before | After | Median ns |
+| ---: | --- | --- | --- |
+| 1 | 1014, 1203, 1361 | 846, 872, 986 | 1203 → 872 |
+| 20 | 4950, 12544, 8343 | 1586, 1042, 1737 | 8343 → 1586 |
+| 100 | 25005, 57341, 51647 | 3936, 1329, 1647 | 51647 → 1647 |
+
+The timings vary considerably. This isolates the removed scan and cannot
+establish constant-time embedding or predict presentation latency.
 
 ## Portability
 
@@ -731,3 +759,8 @@ localized menus and live session updates. Test non-macOS backends.
 | 569320453 | +19 | docs(app): record history coverage and embedded accessibility gap |
 | 52726e482 | +24 | test(ui): reproduce lost keyboard focus when leaving a live preview |
 | 13f9a3674 | -1 | fix(ui): keep live previews open during keyboard navigation |
+| 8088be997 | +13 | docs(app): record live preview keyboard coverage |
+| 6303201a5 | +33 | test(store): reproduce a cross-space selection after a torn move |
+| 460d10fe1 | -4 | fix(store): discard selections outside their space during replay |
+| fb9d1875e | +34 | test(store): check window selections when closing a shared pinned tab |
+| d97d88c86 | -1 | perf(store): skip scanning window selections on tab activation |
