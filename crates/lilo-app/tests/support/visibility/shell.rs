@@ -3,7 +3,6 @@ use std::time::Duration;
 
 pub(super) fn palette(browser: &Browser<'_>, app: &WindowApp, query: &str) -> Result<()> {
     address::edit(browser, app, query)?;
-    app.run_until(Duration::from_millis(200), || false);
     address::submit(browser)
 }
 

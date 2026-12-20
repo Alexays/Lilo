@@ -5,10 +5,8 @@ Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JO
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 The UI bundle comes from build/chrome-ui. The helpers and SDK must use the same revision and ICU data.
 
-After 39a3b1ec33 → dc69e93a74 the shared debug target reused stale stitch-ipc
-output. Both targets failed on first load with "stale helper program (build
-hash differs)". Make isolates helpers by revision (3.7 GiB here), preserving
-the old cache. Host and helper fingerprints now match.
+After 39a3b1ec33 → dc69e93a74 the shared debug target reused stale stitch-ipc output. Both targets failed with "stale helper program (build hash differs)".
+Make isolates helpers by revision (3.7 GiB here), preserving the old cache. Host and helper fingerprints now match.
 
 ## Ownership
 
@@ -256,14 +254,12 @@ buttons still need verification with real pointer input.
 
 ## Copy Page URL
 
-Open Location and Copy Page URL read the mounted view first, falling back to
-the selected handle in the page registry while Settings covers it. Reading
-the address leaves the page detached. The graphical test submits the same
-URL and checks that the original handle returns. It also checks the first
-blank tab and repeating Open Location mid-edit. The latter must select the
-current text via toggleCommandBar. Reopening the bar reset the draft.
-Verified at 0bd7f6953 with make core-test including formatting, Clippy with
-warnings denied, 136 Rust tests and the graphical browser journey.
+Open Location and Copy Page URL use the mounted view or the selected handle while Settings covers it.
+Reading the address leaves the page detached. Submitting the URL restores the same handle. The graphical journey checks this and the first blank tab.
+Repeated Open Location selects the draft through toggleCommandBar. Reopening used to reset it. At 0bd7f6953 make core-test passed (136 tests, journey, Clippy).
+At 80dddb889 the mounted input takes focus immediately. Before the fix a first-frame probe found no selection. Initial and repeated selection now pass.
+UI lint, 703 UI tests and 61 installed Chrome cases passed. Ten address → Settings → return cycles passed on 9fe0d61a8f with 46f12a3b16 (80 ms before typing, no pause before Enter).
+On the pin make core-test passed (136 tests, journey, Clippy) without the 200 ms palette pause. The prior Settings timeout was intermittent. Its link to the focus delay is unproven.
 
 All three toolbar cases failed before the fix. Click, Enter and Space now send
 one empty copyPageURL command and wait for urlCopied or urlCopyFailed.
@@ -1338,3 +1334,6 @@ localized menus and live session updates. Test non-macOS backends.
 | 75a855f5a | -1 | docs(app): record hover exit and window freeze checks for hidden slots |
 | 4eed25b80 | -1 | docs(app): record focus routing and script-only draw regressions |
 | a619c69d1 | -1133 | refactor(core): retire the Swift tab eviction plans and keep protection inspection |
+| cb1b48c58 | -1 | docs(app): record Linux type check and Settings timeout |
+| 150f78b2c | -10 | test(chrome): check address selection before the next animation frame |
+| 80dddb889 | -5 | fix(chrome): select the address when the command bar mounts |
