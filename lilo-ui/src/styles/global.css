@@ -608,9 +608,6 @@ html.sidebar-dnd-active .sidebar-dnd-preview .folder-actions {
   opacity: 0 !important;
 }
 
-/* Constrained power (Low Power Mode / thermal pressure; `powerModeChanged` from the native
-   side toggles this class). Backdrop blur and decorative motion are pure energy cost when the
-   machine is already struggling: drop translucency and collapse animations/transitions. */
 html.reduced-power *,
 html.reduced-power *::before,
 html.reduced-power *::after {
@@ -620,8 +617,6 @@ html.reduced-power *::after {
   transition-duration: 0.01ms !important;
 }
 
-/* System "Reduce transparency" (`reduceTransparencyChanged` toggles this class): overlays turn
-   opaque and lose their backdrop blur, as native macOS materials do. */
 html.reduced-transparency {
   --chrome-overlay-surface: var(--bg-elevated);
   --chrome-overlay-surface-strong: var(--bg-elevated);

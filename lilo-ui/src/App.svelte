@@ -1,6 +1,7 @@
 <script lang="ts">
   import { setThemeContext } from "./stores/theme.svelte";
   import { onMount, untrack } from "svelte";
+  import { hostReducesTransparency } from "./stores/power.svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Sidebar from "./components/sidebar/Sidebar.svelte";
   import ErrorBoundary from "./components/ui/ErrorBoundary.svelte";
@@ -49,6 +50,10 @@
   const contrast = new MediaQuery("(prefers-contrast: more)");
   const reduceTransparency = new MediaQuery("(prefers-reduced-transparency: reduce)");
 
+  const opaque = $derived(reduceTransparency.current || hostReducesTransparency());
+  $effect(() => {
+    document.documentElement.classList.toggle("reduced-transparency", opaque);
+  });
   let showDeferredChrome = $state(false);
   // The two Spaces a swipe is between, and how far it is: null outside a swipe.
   const swipe = $derived.by(() => {
@@ -93,7 +98,7 @@
   });
   const shownMaterial: SpaceMaterial = $derived.by(() => {
     const choice = appearance?.material ?? "solid";
-    return choice === "glass" && (contrast.current || reduceTransparency.current) ? "solid" : choice;
+    return choice === "glass" && (contrast.current || opaque) ? "solid" : choice;
   });
   // Only the frame and floating sidebar change on each swipe, never the inherited theme.
   const swipeBackground = $derived.by(() => {

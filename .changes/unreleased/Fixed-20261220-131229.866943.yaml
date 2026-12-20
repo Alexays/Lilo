@@ -1,0 +1,3 @@
+kind: Fixed
+body: Glass now turns opaque across the window frame and floating panels when you reduce transparency, then restores your Space’s appearance when you turn the setting off.
+time: 2026-12-20T13:12:29.866943+01:00
