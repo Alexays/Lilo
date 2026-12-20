@@ -1,0 +1,43 @@
+import { expect, test } from "@playwright/test";
+import { bootChrome, sentCommands } from "./fakeHost";
+import { initialWorld } from "./fixtures";
+
+test("the process manager requests samples on demand and sleeps between updates", async ({ page }) => {
+	await page.clock.install({ time: 1_000_000 });
+	await bootChrome(page, initialWorld());
+	await page.clock.pauseAt(1_060_000);
+	const requests = async () => (await sentCommands(page)).filter(c => c.action === "getProcessSnapshot").length;
+	const visible = (shown: boolean) => page.evaluate(shown => {
+		Object.defineProperty(document, "hidden", { configurable: true, value: !shown });
+		document.dispatchEvent(new Event("visibilitychange"));
+	}, shown);
+	const open = () => page.evaluate(() => window.__lilo!.receive({ event: "openProcessManager" }));
+	const panel = page.getByRole("region", { name: "Process Manager" });
+	await open();
+	await expect(panel).toBeVisible();
+	await page.clock.runFor(12000);
+	expect(await requests(), "unanswered request").toBe(1);
+	await page.evaluate(() => window.__lilo!.receive({ event: "processSnapshotUpdated", processes: [] }));
+	await expect(panel.getByRole("table")).toBeVisible();
+	await page.clock.runFor(12000);
+	expect(await requests(), "after a pushed sample").toBe(1);
+	await panel.getByRole("button", { name: "Refresh" }).press("Enter");
+	expect(await requests()).toBe(2);
+	await visible(false);
+	await page.clock.runFor(12000);
+	expect(await requests()).toBe(2);
+	await visible(true);
+	expect(await requests()).toBe(3);
+	await page.keyboard.press("Escape");
+	await page.clock.runFor(500);
+	await expect(panel).toHaveCount(0);
+	await visible(false);
+	await visible(true);
+	expect(await requests(), "after closing").toBe(3);
+	await visible(false);
+	await open();
+	await page.clock.runFor(300);
+	expect(await requests(), "opened while hidden").toBe(3);
+	await visible(true);
+	expect(await requests(), "reopened once").toBe(4);
+});
