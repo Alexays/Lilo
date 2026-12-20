@@ -685,7 +685,7 @@ $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 	xcodebuild -create-xcframework -library build/lilo-core/liblilo_core.a -headers crates/lilo-core/include -output Vendor/LiloCore.xcframework >/dev/null
 
 RUST_ENV = $(CORE_STITCH); arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV)
-.PHONY: app-rs core-test app-rs-deps
+.PHONY: app-rs core-test app-rs-deps app-rs-compare
 app-rs core-test app-rs-deps: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
 app-rs core-test: app-rs-deps
 app-rs core-test: export LILO_HELPERS = $(CORE_TARGET_DIR)/debug
@@ -695,9 +695,13 @@ app-rs-deps: build/chrome-ui/index.html
 build/chrome-ui/index.html: $(UI_DEPS) $(UI_SOURCES)
 	@npm --prefix $(UI_DIR) run build
 
-## Run the Rust browser or measure hosted views (LILO_MEASURE=switch, anim, 1 or 20)
+## Run the Rust browser or measure hosted views (LILO_MEASURE=switch, selection, anim, 1 or 20)
 app-rs:
 	@$(RUST_ENV); cargo run --profile core-test --locked $(CORE_CONFIG) -p lilo-app $(if $(LILO_MEASURE),--example measure)
+
+## Compare selection callback timings with installed Chrome in three pairs
+app-rs-compare: $(UI_DEPS)
+	@node lilo-ui/e2e/compareSelection.mjs
 
 ## Check Lilo's Rust: formatting, clippy with warnings as errors, and tests
 core-test:

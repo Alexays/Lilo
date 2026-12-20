@@ -10,34 +10,16 @@ use stitch_sdk::{Context, json::Value};
 
 const WAIT: Duration = Duration::from_secs(15);
 
-fn serve(animated: bool) -> Result<String> {
+fn serve(page: &'static [u8]) -> Result<String> {
     let server = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}/", server.local_addr()?);
     std::thread::spawn(move || {
         for mut stream in server.incoming().flatten() {
             let _ = stream.read(&mut [0; 2048]);
             let _ = stream.write_all(
-                concat!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n",
-                    "<title>Loaded</title><body style='margin:0;background:#167b62;height:100vh'>",
-                    "<div style='width:80px;height:80px;background:orange'></div>"
-                )
-                .as_bytes(),
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n",
             );
-            if animated {
-                let _ = stream.write_all(
-                    br"<script>
-                    const square = document.querySelector('div');
-                    let n = 0;
-                    function frame() {
-                        square.style.transform = 'translateX(' + (++n % 450) + 'px)';
-                        if (n % 10 === 0) document.title = String(n);
-                        requestAnimationFrame(frame);
-                    }
-                    requestAnimationFrame(frame);
-                </script>",
-                );
-            }
+            let _ = stream.write_all(page);
         }
     });
     Ok(url)
@@ -63,17 +45,22 @@ fn animation(browser: &Browser<'_>, app: &WindowApp) -> Result<()> {
 
 fn main() -> Result<()> {
     let mode = std::env::var("LILO_MEASURE").unwrap_or_else(|_| "switch".into());
-    let count = match mode.as_str() {
-        "1" | "anim" => 1,
-        "20" => 20,
-        "switch" => 2,
-        _ => return Err("LILO_MEASURE must be switch, anim, 1 or 20".into()),
+    let still = include_bytes!("pages/still.html");
+    let animated = concat!(
+        include_str!("pages/still.html"),
+        include_str!("pages/animation.html")
+    );
+    let (count, page): (usize, &[u8]) = match mode.as_str() {
+        "1" => (1, still),
+        "20" => (20, still),
+        "switch" => (2, still),
+        "selection" => (1, include_bytes!("pages/selection.html")),
+        "anim" => (1, animated.as_bytes()),
+        _ => return Err("LILO_MEASURE must be switch, selection, anim, 1 or 20".into()),
     };
-    let url = serve(mode == "anim")?;
-    let stamp = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)?
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("lilo-measure-{stamp}"));
+    let url = serve(page)?;
+    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
+    let dir = std::env::temp_dir().join(format!("lilo-measure-{}", stamp.as_nanos()));
     std::fs::create_dir(&dir)?;
     let app = Rc::new(WindowApp::new(ActivationPolicy::Regular)?);
     let context = Context::new()?;
@@ -85,7 +72,7 @@ fn main() -> Result<()> {
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
     settle(300);
     let load = Value::Object(vec![("url".into(), Value::String(url.into()))]);
-    let mut tabs = Vec::new();
+    let mut tabs = Vec::with_capacity(count);
     for _ in 0..count {
         browser.command("createTab", &load)?;
         let id = browser.active().ok_or("no active tab")?;
@@ -113,6 +100,13 @@ fn main() -> Result<()> {
             }
             samples.sort_unstable();
             writeln!(std::io::stdout(), "switch {}", samples[samples.len() / 2])?;
+        }
+        "selection" => {
+            // Keep state reads out of the samples.
+            settle(8500);
+            let result = tabs[0].1.state()?;
+            assert!(result.title().starts_with("selection "));
+            writeln!(std::io::stdout(), "{}", result.title())?;
         }
         "anim" => animation(&browser, &app)?,
         _ => {
