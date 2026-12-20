@@ -1,9 +1,10 @@
 //! The Stitch sessions the settings drive: each one's languages, minimum font size and site policies follow the settings
-//! as they are written, and it keeps the certificate exceptions the user allowed in it until it ends.
+//! as they are written.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
+use crate::handler::Core;
 use lilo_store::settings::Settings;
 use stitch_sdk::{
     CookiePolicy, Error, FontSettings, HttpsPolicy, PolicyToggle, ProfileHandle, ProfileSettings,
@@ -33,10 +34,8 @@ static SESSIONS: Mutex<Option<HashMap<u64, Session>>> = Mutex::new(None);
 struct Session {
     /// BCP 47 tags, most preferred first.
     languages: Vec<String>,
-    /// The sites whose policy is set, so one the settings no longer name has it removed.
-    sites: HashSet<String>,
-    /// The certificate error and SHA-256 of the leaf the user went past, by host.
-    certificates: HashMap<String, (i32, [u8; 32])>,
+    // A Stitch update replaces every policy for its host, including certificate exceptions.
+    sites: HashMap<String, SitePolicy>,
 }
 
 /// Gives the profile `profile` the settings and site policies, and keeps them in step until `end`.
@@ -44,11 +43,18 @@ struct Session {
     clippy::significant_drop_tightening,
     reason = "applies hold the lock, so two writers' applies never interleave"
 )]
-pub fn configure(settings: &Settings, profile: u64, languages: Vec<String>) {
+pub fn configure(core: &Core, profile: u64, languages: Vec<String>) {
+    let settings = &core.settings;
+    let zoom = core.zoom.read().unwrap_or_else(PoisonError::into_inner);
     let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
     let sessions = sessions.get_or_insert_default();
     let session = sessions.entry(profile).or_default();
     session.languages = languages;
+    for (host, level) in zoom.levels() {
+        let policy = session.sites.entry(host.to_owned()).or_default();
+        policy.zoom_percent = percent(level);
+    }
+    drop(zoom);
     if !(apply_settings(settings, profile, session) && apply_policies(settings, profile, session)) {
         sessions.remove(&profile);
         return;
@@ -66,31 +72,48 @@ pub fn end(profile: u64) {
     crate::extensions::unregister_profile(profile);
 }
 
-/// Lets the profile's connections to `host` through with the leaf of SHA-256 `leaf` despite `error`.
 #[expect(
-    clippy::significant_drop_tightening,
-    reason = "applies hold the lock, so two writers' applies never interleave"
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "bounded percentage"
 )]
+pub(crate) fn percent(level: f64) -> u32 {
+    (level * 100.).round().clamp(25., 500.) as u32
+}
+
 pub fn allow_certificate(
-    settings: &Settings,
     profile: u64,
     host: &str,
     error: i32,
     leaf: [u8; 32],
-) {
-    let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(sessions) = sessions.as_mut() else {
-        return;
-    };
-    let Some(session) = sessions.get_mut(&profile) else {
-        return;
-    };
-    session
-        .certificates
-        .insert(host.to_ascii_lowercase(), (error, leaf));
-    if !apply_policies(settings, profile, session) {
-        sessions.remove(&profile);
+) -> stitch_sdk::Result<()> {
+    update_site(profile, &host.to_ascii_lowercase(), |p| {
+        p.certificate = Some((leaf, error));
+    })
+}
+
+pub(crate) fn update_site(
+    profile: u64,
+    host: &str,
+    edit: impl FnOnce(&mut SitePolicy),
+) -> stitch_sdk::Result<()> {
+    if host.is_empty() {
+        return Err(Error::Invalid);
     }
+    let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(session) = sessions.as_mut().and_then(|s| s.get_mut(&profile)) else {
+        return Err(Error::Gone);
+    };
+    let mut policy = session.sites.get(host).copied().unwrap_or_default();
+    edit(&mut policy);
+    ProfileHandle::from_raw(profile).set_site_policy(host, policy)?;
+    if policy == SitePolicy::default() {
+        session.sites.remove(host);
+    } else {
+        session.sites.insert(host.to_owned(), policy);
+    }
+    drop(sessions);
+    Ok(())
 }
 
 /// The setting `key` was written: the sessions it reaches take it.
@@ -179,15 +202,11 @@ fn apply_settings(settings: &Settings, profile: u64, session: &Session) -> bool 
     live(ProfileHandle::from_raw(profile).set_settings(&profile_settings))
 }
 
-/// The session's own policy (HTTPS, third-party cookies, zoom) and each site's: the content filter off where the user
-/// turned it off, the certificates the user went past.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "clamped first"
-)]
+pub(crate) fn default_zoom(settings: &Settings) -> u32 {
+    percent(number(settings, "defaultZoom", 1.0))
+}
+
 fn apply_policies(settings: &Settings, profile: u64, session: &mut Session) -> bool {
-    let zoom = (number(settings, "defaultZoom", 1.0) * 100.0).round();
     let own = SitePolicy {
         https: if flag(settings, "httpsOnly", false) {
             HttpsPolicy::Only
@@ -199,13 +218,14 @@ fn apply_policies(settings: &Settings, profile: u64, session: &mut Session) -> b
         } else {
             CookiePolicy::Allow
         },
-        zoom_percent: match zoom {
-            100.0 => 0,
-            zoom => zoom.clamp(25.0, 500.0) as u32,
-        },
+        zoom_percent: default_zoom(settings),
         ..SitePolicy::default()
     };
-    let mut sites = HashMap::from([(String::new(), own)]);
+    let sites = &mut session.sites;
+    sites.insert(String::new(), own);
+    for policy in sites.values_mut() {
+        policy.content_filter = PolicyToggle::default();
+    }
     settings.get("contentBlockerAllowlist", |list| {
         let Some(list) = list.and_then(|list| json::parse(list).ok()) else {
             return;
@@ -219,24 +239,11 @@ fn apply_policies(settings: &Settings, profile: u64, session: &mut Session) -> b
             sites.entry(site.to_lowercase()).or_default().content_filter = PolicyToggle::Off;
         }
     });
-    for (host, &(error, leaf)) in &session.certificates {
-        sites.entry(host.clone()).or_default().certificate = Some((leaf, error));
-    }
     let profile = ProfileHandle::from_raw(profile);
     let updates = || {
-        session
-            .sites
+        sites
             .iter()
-            .filter(|site| !sites.contains_key(*site))
-            .map(|site| SitePolicyUpdate {
-                site,
-                policy: SitePolicy::default(),
-            })
-            .chain(
-                sites
-                    .iter()
-                    .map(|(site, &policy)| SitePolicyUpdate { site, policy }),
-            )
+            .map(|(site, &policy)| SitePolicyUpdate { site, policy })
     };
     // One batched inbox wake for all cleared and active site policies; if a stored allowlist host is invalid,
     // fall back to applying each entry individually so valid sites and session defaults still take effect.
@@ -251,6 +258,6 @@ fn apply_policies(settings: &Settings, profile: u64, session: &mut Session) -> b
         }
         Ok(()) | Err(_) => {}
     }
-    session.sites = sites.into_keys().collect();
+    sites.retain(|_, policy| *policy != SitePolicy::default());
     true
 }

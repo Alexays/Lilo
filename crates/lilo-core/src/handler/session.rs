@@ -37,9 +37,6 @@ impl Core {
             None => ViewHandle::create(&config)?,
         };
         page::attach(id, view);
-        if let Some(zoom) = self.zoom(&lilo_store::history::site_host(&url), None) {
-            apply_zoom(view, zoom)?;
-        }
         Ok(Some(view))
     }
 
@@ -88,12 +85,4 @@ impl Core {
             result
         })
     }
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "Stitch takes a bounded f32 scale"
-)]
-pub fn apply_zoom(view: ViewHandle, factor: f64) -> stitch_sdk::Result<()> {
-    view.set_zoom(factor.clamp(0.25, 5.) as f32)
 }

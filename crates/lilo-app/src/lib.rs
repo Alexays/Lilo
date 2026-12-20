@@ -3,10 +3,10 @@ mod addons;
 mod surfaces;
 use lilo_core::{
     chrome,
-    handler::{Core, session::apply_zoom, tabs::parse_id, ui},
+    handler::{Core, tabs::parse_id, ui},
     page,
 };
-use lilo_store::history::site_host;
+use lilo_store::import::host;
 use lilo_store::tabs::{Field, Id, Section, SpaceProps, Tab};
 use std::cell::Cell;
 use std::path::Path;
@@ -165,7 +165,7 @@ impl<'a> Browser<'a> {
         config.options.remote = true;
         let (profile, events) = ProfileHandle::create(&engine, &config)?;
         lilo_core::extensions::register_profile(profile.handle().raw(), false, Some(&core));
-        lilo_core::session::configure(&core.settings, profile.handle().raw(), vec!["en-US".into()]);
+        lilo_core::session::configure(&core, profile.handle().raw(), vec!["en-US".into()]);
         let host = Rc::new(Host {
             core,
             window,
@@ -443,27 +443,15 @@ impl Host {
                 }
             }
             "zoomIn" | "zoomOut" | "zoomReset" => {
-                if let Some(view) = self.page.view() {
-                    let site = site_host(view.state()?.url());
-                    let current = self.core.zoom(&site, None).unwrap_or(1.);
-                    let factor = match action {
-                        "zoomIn" => current + 0.1,
-                        "zoomOut" => current - 0.1,
-                        _ => 1.,
-                    }
-                    .clamp(0.25, 5.);
-                    apply_zoom(view, factor)?;
-                    self.core.dispatch(Ok(Value::Object(vec![
-                        ("action".into(), Value::String("zoom.set".into())),
-                        (
-                            "payload".into(),
-                            Value::Object(vec![
-                                ("host".into(), Value::String(site.into())),
-                                ("zoom".into(), Value::Number(factor)),
-                                ("default".into(), Value::Int(1)),
-                            ]),
-                        ),
-                    ])));
+                if let Some(view) = self.page.view()
+                    && let Some(site) = host(view.state()?.url())
+                {
+                    let delta = match action {
+                        "zoomIn" => 10,
+                        "zoomOut" => -10,
+                        _ => 0,
+                    };
+                    let factor = self.core.adjust_zoom(&site, delta)?;
                     chrome::send(
                         WINDOW,
                         format!(r#"{{"event":"zoomChanged","level":{factor}}}"#).as_bytes(),

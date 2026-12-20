@@ -5,12 +5,38 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
-use std::sync::{Mutex, PoisonError, RwLock};
+use std::sync::{Mutex, PoisonError, RwLock, atomic::Ordering};
 
 use lilo_store::zoom::Zoom;
 use stitch_sdk::json::{self, Value};
 
-use super::text;
+use super::{Core, text};
+use crate::session;
+
+impl Core {
+    pub fn adjust_zoom(&self, site: &str, delta: i32) -> stitch_sdk::Result<f64> {
+        let default = session::default_zoom(&self.settings);
+        let mut zoom = self.zoom.write().unwrap_or_else(PoisonError::into_inner);
+        let prior = zoom.get(site);
+        let current = prior.map_or(default, session::percent);
+        let next = if delta == 0 {
+            default
+        } else {
+            current.saturating_add_signed(delta).clamp(25, 500)
+        };
+        let level = f64::from(next) / 100.;
+        let stored = (next != default).then_some(level);
+        if prior != stored {
+            let profile = self.stitch_profile.load(Ordering::Acquire);
+            session::update_site(profile, site, |p| {
+                p.zoom_percent = if stored.is_some() { next } else { 0 }
+            })?;
+            zoom.set(site, stored);
+        }
+        drop(zoom);
+        Ok(level)
+    }
+}
 
 /// A private space's levels, by `"<partition> <host>"`.
 pub type Partitions = Mutex<HashMap<String, f64>>;
@@ -81,19 +107,6 @@ pub(super) fn run(
             }
         }
         "zoom.remove" => write().set(&site, None),
-        // `{"<host>":<level>}` of the profile.
-        "zoom.list" => {
-            out.push(b'{');
-            for (site, level) in zoom.read().unwrap_or_else(PoisonError::into_inner).levels() {
-                if out.len() > 1 {
-                    out.push(b',');
-                }
-                json::string(out, site);
-                out.push(b':');
-                json::number(out, level);
-            }
-            out.push(b'}');
-        }
         // `{"event":"zoomLevelsLoaded","levels":[{"host","zoom"}]}`, sorted by host, ready for the chrome.
         "zoom.state" => {
             let guard = zoom.read().unwrap_or_else(PoisonError::into_inner);
@@ -202,7 +215,6 @@ mod tests {
             Some(1.5),
             "the profile's under"
         );
-        assert_eq!(call(&core, "zoom.list", "{}"), r#"{"example.com":1.5}"#);
         assert_eq!(
             call(&core, "zoom.state", "{}"),
             r#"{"event":"zoomLevelsLoaded","levels":[{"host":"example.com","zoom":1.5}]}"#
@@ -226,7 +238,7 @@ mod tests {
             "a private level never reaches the disk"
         );
         call(&core, "zoom.remove", r#"{"host":"example.com"}"#);
-        assert_eq!(call(&core, "zoom.list", "{}"), "{}");
+        assert_eq!(core.zoom("example.com", None), None);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -241,7 +253,7 @@ mod tests {
         assert_eq!(call(&core, "zoom.import", older), "");
         drop(core);
         let core = Core::open(&dir, |_| {}).unwrap();
-        assert_eq!(call(&core, "zoom.list", "{}"), r#"{"older.example":1.25}"#);
+        assert_eq!(core.zoom("older.example", None), Some(1.25));
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

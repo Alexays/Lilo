@@ -63,7 +63,7 @@ pub struct Core {
     permissions: Settings,
     extension_settings: Settings,
     user_scripts: Settings,
-    zoom: RwLock<Zoom>,
+    pub(crate) zoom: RwLock<Zoom>,
     partitions: zoom::Partitions,
     states: Mutex<States>,
     downloads: Mutex<downloads::Lists>,
