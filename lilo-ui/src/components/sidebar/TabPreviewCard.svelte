@@ -150,7 +150,7 @@
           <Icon name="close" size={13} />
         </button>
       </div>
-      <div class="tab-glance-page"><stitch-surface name="glance"></stitch-surface></div>
+      <div class="tab-glance-page"><stitch-surface role="document" name="glance" aria-label={preview.title}></stitch-surface></div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="tab-glance-resize x" onpointerdown={(e) => startResize(e, { x: true, y: false })}></div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->

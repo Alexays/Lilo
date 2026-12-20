@@ -13,7 +13,7 @@
 {#if visible}
   <UiModal zone="peek" title={t("agents.markdown.preview")} width={960} oncancel={close} onbackdrop={close} ondefault={open}>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Stitch routes keyboard focus to the hosted document.) -->
-    <stitch-surface name="peek" tabindex="0" onfocus={() => postMessage("focusPeek")} aria-label={t("agents.markdown.preview")}></stitch-surface>
+    <stitch-surface role="document" name="peek" tabindex="0" onfocus={() => postMessage("focusPeek")} aria-label={t("agents.markdown.preview")}></stitch-surface>
     {#snippet actions()}
       <UiButton size="md" onclick={close}>{t("common.close")}</UiButton>
       <UiButton size="md" variant="primary" icon="external" onclick={open}>{t("historyPage.openInNewTab")}</UiButton>
