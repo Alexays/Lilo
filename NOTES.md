@@ -222,6 +222,20 @@ empty titles and boundaries. A selection is discarded if the view or its history
 while the menu was open. Native menu selection and the timing of the chrome's enabled
 buttons still need verification with real pointer input.
 
+## Copy Page URL
+
+All three toolbar cases failed before the fix. Click, Enter and Space now send
+one empty copyPageURL command and wait for urlCopied or urlCopyFailed.
+The UI test blocks and counts direct writes and checks keyboard focus.
+The palette, File menu and Shift+Cmd+C use the same host action. The host
+reads the mounted page's current URL, so a redirected URL need not round-trip
+through the sidebar. A Peek does not replace the main page for this command.
+Blank, missing or non-web pages leave the clipboard untouched.
+
+The Rust tests inject a writer to exercise failure, query strings and fragments.
+The graphical history test checks the live URL after a redirect and relaunch.
+These checks do not exercise the system clipboard or physical menu shortcut.
+
 ## Reopening a closed tab
 
 The menu and undo toast use restoreClosedTab. At close, take the last committed
@@ -394,6 +408,39 @@ callback scope errors. stream.rs:311–608 lacks the C++ streaming and allocatio
 functions on that target. subtle.rs:792 passes an i64 to X509_gmtime_adj where
 the target requires i32. Confirm V8 integration again in a native build.
 Neither target check reached the app binary.
+
+## Selection latency
+
+Run `make app-rs-compare` with installed Chrome in a graphical session. For Lilo
+alone use `make app-rs LILO_MEASURE=selection`. Each pair uses fresh profiles
+and the same HTML over loopback. Chrome matches Lilo's reported inner dimensions
+and device scale. The fixture moves one selection among 20 buttons, discards 10
+warmups and records 60 synthetic clicks. The two output columns give nearest-rank
+p50/p95 milliseconds from entering the click handler to each of two successive
+requestAnimationFrame callbacks. It checks the final selection before reporting.
+Read each column independently. The second includes the first.
+
+Three initial runs reading the Lilo view state inside run_until gave second
+callback medians of 11.2, 11.2, 11.2 ms against 4.5, 4.5, 4.8 ms in Chrome.
+Removing those repeated reads gave 10.8, 11.4, 11.6 against 4.9, 4.9, 4.0.
+The difference persists without state reads. The test loop still uses
+WindowApp::run_until, which pumps events in slices up to 10 ms on this SDK.
+
+Verified make app-rs-compare at f2d65b659, 1004 × 784 CSS px at 2x,
+Chrome 159.0.8154.110. Values are p50/p95 in ms.
+
+| Callback | Pair 1 | Pair 2 | Pair 3 | Median |
+| --- | --- | --- | --- | --- |
+| First, Lilo | 0.4/0.5 | 0.4/0.5 | 0.4/0.5 | 0.4/0.5 |
+| First, Chrome | 0.2/0.3 | 0.2/0.3 | 0.2/0.2 | 0.2/0.3 |
+| Second, Lilo | 11.8/15.1 | 11.2/15.1 | 11.9/15.4 | 11.8/15.1 |
+| Second, Chrome | 4.4/8.8 | 4.5/8.3 | 4.5/8.3 | 4.5/8.3 |
+
+This measures callback scheduling on a small page. It excludes physical input
+delivery and does not observe presentation, dropped frames, energy, or how long
+a real tab switch takes to appear. Lilo uses core-test with debug helpers,
+Chrome is an installed release driven by Playwright. Check both release builds
+and actual presentation before making product speed claims.
 
 ## Measurements
 
@@ -683,6 +730,12 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 
 ## Stitch follow-up
 
+- Trace the gap between consecutive callbacks in examples/pages/selection.html
+  under normal WindowApp::run and the test loop. Record display-link tick,
+  scheduled deadline, callback, submit and present for the hosted view.
+  Expose these timestamps by view ID without enabling sampling in normal use.
+  Check for missed deadlines before changing scheduling or wake frequency.
+
 - Support starting a native window drag from the active pointer gesture and
   invoking the configured titlebar double-click action. At 39a3b1ec33 the
   window API exposes neither directly. MenuAction::Zoom exists as menu data.
@@ -753,6 +806,11 @@ Finish space deletion, reordering, profile switching, persistent profile, permis
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
+
+- After adding copy and selection, make core-test passed with Clippy, 135 Rust
+  tests and graphical relaunch. UI lint and 703 UI tests passed, plus four
+  targeted Playwright cases with installed Chrome. Full make validate was
+  excluded because it regenerates extension outputs and builds the Swift app.
 
 - make core-test passed with Clippy, 133 Rust tests and the graphical relaunch.
   make ui-lint ui-test passed with 701 tests. With installed Chrome, 53 of 54
@@ -990,3 +1048,9 @@ localized menus and live session updates. Test non-macOS backends.
 | 7a9768c7b | +25 | test(ui): replay delayed pointer exits across preview sources |
 | 807177e3d | +46 | test(ui): count Svelte effects during a cached preview refresh |
 | 78209dc1f | -1 | fix(ui): ignore late pointer exits from obsolete preview owners |
+| c7b6c2eae | +40 | docs(app): record preview lifetime regressions and effect counts |
+| 9be9ea11e | +34 | test(ui): require one host copy request and preserve keyboard focus |
+| 6b8acb96c | +71 | feat(app): read the live page address for location and clipboard actions |
+| 3b4dc6e46 | -10 | fix(app): route Copy Page URL through Stitch from the toolbar, palette and menu |
+| 63925cfe6 | +98 | test(app): share a selection workload and match the Chrome viewport |
+| f2d65b659 | -2 | perf(app): compare selection callback latency in three alternating runs |
