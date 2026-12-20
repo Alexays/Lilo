@@ -393,7 +393,7 @@ with spaceUpdated. The separate store command API still reports changes.
 ## Activation order
 
 Space::history yields most recently activated first. HISTORY records still use this order.
-The switcher, archive protection and lifecycle decisions now follow the same order. The
+The switcher, archive protection and lifecycle inspection now follow the same order. The
 regression test activates 11, 10, 12, 11, reopens, checks the switcher and archive candidates,
 then closes tabs in sequence. Previously the oldest entry was protected and the current tab
 was an archive candidate. A linked hash set moves an existing ID in expected constant time.
@@ -455,23 +455,14 @@ the requested path. Measure platform counters outside the browser. The examples 
 report elapsed time and, for tabs, log growth after draining writes. They no longer
 collect RSS, thread CPU or logical writes with macOS APIs or ps.
 
-The last standalone lifecycle JSON adapter is gone. The capture-grace check now
-exercises tabs.runtime and tabs.lifecycle with real store entries and asserts which
-engine gets discarded before and after the grace period.
+Only read-only tabs.lifecycle inspection remains. The Rust host never requested the Swift freeze, footprint, activeTrim, inactiveTrim or folderDiscard plans.
+Capture protects a tab through 30,000 ms and expires at 30,001 ms. Stitch handles cache and frame pressure. Verify a separate resident-tab budget before relying on automatic discard.
 
-Cross-target checks used the locked core-test profile from macOS, Zig wrappers and
-DOCS_RS for V8, with a fontconfig metadata stub for Linux. They check Rust types only.
-At 39a3b1ec33 the window backend outside macOS returns Unsupported in window/stub.rs.
-Linux x86_64 also fails in stitch-embed/src/hosted.rs. The drain of self.asked at 8498
-holds a mutable borrow across self.fail at 8505 and 8520 (E0499). The FnMut callback at
-11213 moves shares (E0507). Drain into a local and reborrow shares on each invocation.
-
-Windows x86_64 MSVC stops in stitch-js (23 diagnostics) and stitch-webapi.
-runtime.rs:572–605 uses std::os::fd and Unix mmap flags. engine.rs:759 has V8
-callback scope errors. stream.rs:311–608 lacks the C++ streaming and allocation
-functions on that target. subtle.rs:792 passes an i64 to X509_gmtime_adj where
-the target requires i32. Confirm V8 integration again in a native build.
-Neither target check reached the app binary.
+Cross checks from macOS used Zig wrappers, DOCS_RS for V8 and Linux fontconfig metadata. No linking or native execution.
+Linux x86_64 failed on 39a3b1ec33 and 9fe0d61a8f with the slot patch through 400fed943a. Two E0499 media errors, one E0507 display error.
+With 46f12a3b16 on 9fe0d61a8f the locked core-test check reached lilo-app and passed. Stitch warnings remain. window/stub.rs still returns Unsupported.
+Windows x86_64 MSVC at 39a3b1ec33 stopped before Lilo. stitch-js had 23 diagnostics including Unix fd/mmap in runtime.rs:572–605,
+V8 callback scopes at engine.rs:759 and missing C++ functions in stream.rs:311–608. stitch-webapi subtle.rs:792 used i64 for i32 X509_gmtime_adj.
 
 ## Sidebar selection and address bar icons
 
@@ -597,8 +588,8 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 
 ### Slot placement, attachment and first key
 
-Root UI mounts separately. Local fix/embed-slot-swap (59 commits, -334 lines) is outside the pin.
-Use stitch-slot-400fed943a.patch on dc69e93a74 or stitch-slot-400fed943a-on-9fe0d61a8f.diff (-343 lines) on main.
+Root UI mounts separately. Local fix/embed-slot-swap (61 commits, -339 lines) is outside the pin.
+Use stitch-slot-46f12a3b16.patch on dc69e93a74 or stitch-slot-46f12a3b16-on-9fe0d61a8f.diff (-348 lines) on main.
 The latter resolves AX frame and reader test conflicts. Applies at 946fd98d3c, checked without building that later revision.
 
 | Stitch | Lines | Change |
@@ -657,6 +648,8 @@ The latter resolves AX frame and reader test conflicts. Applies at 946fd98d3c, c
 | ce45d500a9 | -1 | Keep the lifted slot across a clone replacement before paint |
 | 10a2e97ec3 | -1 | Skip placement for null targets. A script-only draw reported zero surfaces instead of one |
 | 400fed943a | -1 | Clear focus and pending Tab when the painted slot disappears. Keep focus on same-frame replacement |
+| 02e05d6362 | -3 | Finish draining media requests before reporting a helper error. Only E0507 remained on Linux |
+| 46f12a3b16 | -2 | Access shares only when recording a new capture, avoiding the move in a reusable callback |
 
 After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach checks. All 36 injected edits landed despite false pre-key document.hasFocus(). Six more found an inactive window. The key window override gives true on the first key.
 cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. Clip 17 follows an 8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
@@ -1076,6 +1069,10 @@ localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
 
+- At a619c69d1 make core-test passed Clippy and four app tests. The journey timed out at visibility/address.rs:45 waiting for Settings after editing an address.
+  The same journey passed alone. All 132 core/store tests passed separately. With 46f12a3b16 on 9fe0d61a8f the same timeout occurred.
+  A diagnostic run saw Enter on :settings and pageShellChanged. The uninstrumented rerun passed. Cause unknown. Clippy and three macOS capture tests passed.
+
 - At faf57f550 and dd9bdf9d1 make core-test passed with Clippy, 136 Rust tests and graphical relaunch.
   UI lint, 703 UI tests and three Process Manager Playwright cases in installed Chrome passed at faf57f550.
 
@@ -1339,3 +1336,5 @@ localized menus and live session updates. Test non-macOS backends.
 | 2fad88c75 | -1 | test(app): resize the window as site zoom changes before relaunch |
 | dd9bdf9d1 | -11 | fix(tests): verify the requested zoom instead of a transient width |
 | 75a855f5a | -1 | docs(app): record hover exit and window freeze checks for hidden slots |
+| 4eed25b80 | -1 | docs(app): record focus routing and script-only draw regressions |
+| a619c69d1 | -1133 | refactor(core): retire the Swift tab eviction plans and keep protection inspection |
