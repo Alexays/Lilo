@@ -1,32 +1,30 @@
 use lilo_core::handler::Core;
-use lilo_store::states::load;
+use lilo_store::{sqlite::Db, states::States};
+use std::{fs, io};
 
 #[test]
-fn states_put_through_a_core_load_from_its_directory_alone() {
+fn legacy_histories_are_imported_once_and_cannot_be_pruned_by_a_bridge_message() -> io::Result<()> {
     let dir = std::env::temp_dir().join(format!("lilo-core-states-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let core = Core::open(&dir, |_| {}).unwrap();
-    let space = "00000000-0000-4000-8000-000000000001";
-    core.put_states(
-        space,
-        &[("tab-a", b"state a"), ("tab-b", &[0, 1, 2, 255])],
-        false,
-    )
-    .unwrap();
-    let mut states = load(&dir, space).unwrap();
-    states.sort();
-    assert_eq!(
-        states,
-        [
-            ("tab-a".into(), b"state a".to_vec()),
-            ("tab-b".into(), vec![0, 1, 2, 255])
-        ]
-    );
+    fs::create_dir(&dir)?;
+    Db::open(&dir.join("lilo.db"), true)?.exec(
+        "CREATE TABLE tabInteractionStates (spaceId TEXT, tabId TEXT, state BLOB);
+         INSERT INTO tabInteractionStates VALUES ('a','warm',x'00FF'),('b','cold',x'0102');",
+    )?;
+    let core = Core::open(&dir, |_| {})?;
+    let mut store = States::open(&dir);
+    store.set("a", "warm", Some(b"newer"))?;
     assert!(
-        core.handle(br#"{"action":"states.retain","payload":{"spaces":[]}}"#)
+        core.handle(br#"{"action":"legacy.moveIn","payload":{"spaces":[]}}"#)
             .is_empty()
     );
-    assert!(load(&dir, space).unwrap().is_empty());
+    assert_eq!(
+        store.read("a", "warm")?.as_deref(),
+        Some(b"newer".as_slice())
+    );
+    assert_eq!(store.read("b", "cold")?, Some(vec![1, 2]));
+    let reply = core.handle(br#"{"action":"states.retain"}"#);
+    assert_eq!(store.read("b", "cold")?, Some(vec![1, 2]));
+    assert!(reply.starts_with(br#"{"error":"unknown action"#));
     drop(core);
-    std::fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(dir)
 }
