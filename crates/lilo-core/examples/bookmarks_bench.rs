@@ -3,7 +3,7 @@
 //! forth between two folders 200 times. The tree and the steps match the Swift store's bench.
 
 use std::io::{self, Write};
-use std::path::Path;
+mod support;
 use std::time::Instant;
 
 use lilo_core::handler::Core;
@@ -39,10 +39,7 @@ fn create(core: &Core, parent: &str, title: &str, url: Option<&str>) -> String {
 }
 
 fn main() -> io::Result<()> {
-    let dir = std::env::args().nth(1).unwrap_or_else(|| ".".to_owned());
-    let dir = Path::new(&dir);
-    let _ = std::fs::remove_dir_all(dir);
-    std::fs::create_dir_all(dir)?;
+    let dir = &support::fresh(std::env::args_os().nth(1))?;
     let core = Core::open(dir, |_| {})?;
     let start = Instant::now();
     let mut folders = Vec::new();

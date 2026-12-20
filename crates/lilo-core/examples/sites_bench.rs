@@ -9,6 +9,7 @@
 
 use std::hint::black_box;
 use std::io::{self, Write};
+mod support;
 use std::path::Path;
 use std::time::Instant;
 
@@ -60,16 +61,16 @@ fn opened(dir: &Path) -> io::Result<u64> {
 }
 
 fn main() -> io::Result<()> {
-    let dir = std::env::args().nth(1).unwrap_or_else(|| ".".to_owned());
-    let dir = Path::new(&dir);
     if std::env::args().nth(2).as_deref() == Some("open") {
+        let dir = std::env::args_os().nth(1).unwrap();
+        let dir = Path::new(&dir);
         let before = footprint_kb();
         let core = Core::open(dir, |_| {})?;
         let added = footprint_kb().saturating_sub(before);
         drop(core);
         return writeln!(io::stdout().lock(), "{added}");
     }
-    let _ = std::fs::remove_dir_all(dir);
+    let dir = &support::fresh(std::env::args_os().nth(1))?;
     let (empty, permissions, zoom) = (dir.join("empty"), dir.join("permissions"), dir.join("zoom"));
     for dir in [&empty, &permissions, &zoom] {
         std::fs::create_dir_all(dir)?;

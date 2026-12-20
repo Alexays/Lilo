@@ -8,6 +8,7 @@
 )]
 
 use std::io::{self, Write};
+mod support;
 use std::path::Path;
 use std::time::Instant;
 
@@ -54,14 +55,10 @@ fn call(core: &Core, action: &str, payload: &str) -> Vec<u8> {
 }
 
 fn main() -> io::Result<()> {
-    let dir = std::env::args().nth(1).unwrap_or_else(|| ".".to_owned());
-    let dir = Path::new(&dir);
-    let _ = std::fs::remove_dir_all(dir);
-    std::fs::create_dir_all(dir)?;
+    let dir = &support::fresh(std::env::args_os().nth(1))?;
+    let core = Core::open(dir, |_| {})?;
     let space = id(1_000_000);
     let (folder_a, folder_b) = (id(1_000_001), id(1_000_002));
-
-    let core = Core::open(dir, |_| {})?;
     let rss_before = footprint_mb();
     call(
         &core,
