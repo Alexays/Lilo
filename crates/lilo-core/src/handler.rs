@@ -10,7 +10,7 @@ mod downloads;
 mod favicons;
 mod keyed;
 mod legacy;
-pub mod lifecycle;
+mod lifecycle;
 pub mod permissions;
 pub mod runtime;
 pub mod search;
@@ -416,10 +416,10 @@ impl Core {
                 } else if action == "tabs.runtime" || action == "tabs.runtimeDiscard" {
                     self.update_runtime(action, payload);
                     Ok(())
-                } else if action == "tabs.lifecycle" {
+                } else if action == "tabs.lifecycle" && payload.get("mode").is_none() {
                     let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
                     let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
-                    lifecycle::run_core(&tabs, &runtime, &self.permissions, payload, &mut out);
+                    lifecycle::inspect(&tabs, &runtime, &self.permissions, payload, &mut out);
                     drop(runtime);
                     drop(tabs);
                     Ok(())

@@ -196,7 +196,6 @@ impl TabRuntime {
     }
 
     /// Evaluates whether a tab is protected from freezing (`freezing == true`) or discarding (`freezing == false`).
-    /// Mirrors `TabLifecycleCoordinator.shouldRetainProtected` in Swift.
     pub fn is_protected(
         &self,
         never_sleep: bool,

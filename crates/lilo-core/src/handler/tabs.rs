@@ -191,7 +191,7 @@ fn insert(payload: &Value<'_>) -> Insert {
     }
 }
 
-fn ids(payload: &Value<'_>, key: &str) -> Vec<Id> {
+pub(super) fn ids(payload: &Value<'_>, key: &str) -> Vec<Id> {
     payload
         .get(key)
         .and_then(Value::as_array)
