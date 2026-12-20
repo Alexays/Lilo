@@ -6,6 +6,7 @@ thread_local! {
     static PAGES: RefCell<HashMap<Id, Live>> = RefCell::default();
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Live {
     pub view: ViewHandle,
     before_load: Option<(u64, u32, usize)>,
@@ -27,20 +28,20 @@ impl Live {
     }
 }
 
+pub(crate) fn live(tab: Id) -> Option<Live> {
+    PAGES.with_borrow(|pages| pages.get(&tab).copied())
+}
+
 pub fn view(tab: Id) -> Option<ViewHandle> {
-    PAGES.with_borrow(|pages| pages.get(&tab).map(|p| p.view))
+    live(tab).map(|p| p.view)
 }
 
 pub fn attach(tab: Id, view: ViewHandle) {
-    PAGES.with_borrow_mut(|pages| {
-        pages.insert(
-            tab,
-            Live {
-                view,
-                before_load: None,
-            },
-        )
-    });
+    let page = Live {
+        view,
+        before_load: None,
+    };
+    PAGES.with_borrow_mut(|pages| pages.insert(tab, page));
 }
 
 pub fn load(tab: Id, url: &str) -> stitch_sdk::Result<()> {

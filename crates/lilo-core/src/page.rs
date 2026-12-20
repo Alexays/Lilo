@@ -3,7 +3,7 @@
 
 mod registry;
 use lilo_store::tabs::Id;
-pub(crate) use registry::{Live, drain};
+pub(crate) use registry::{Live, drain, live};
 pub use registry::{attach, detach, load, view};
 use std::io::Write as _;
 use stitch_sdk::{ErrorDomain, PageStateExt as _, json};

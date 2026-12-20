@@ -76,25 +76,26 @@ fn menus(app: &WindowApp) -> Result<()> {
             }
         }
         let commands = [
-            ("New Tab", "createTab", "t"),
-            ("Close Tab", "closeTab", "w"),
-            ("Open Location", "address", "l"),
-            ("Zoom In", "zoomIn", "="),
-            ("Zoom Out", "zoomOut", "-"),
-            ("Actual Size", "zoomReset", "0"),
-            ("Reload", "reload", "r"),
-            ("Back", "goBack", "["),
-            ("Forward", "goForward", "]"),
+            ("New Tab", "createTab", "t", META),
+            ("Close Tab", "closeTab", "w", META),
+            ("Reopen Closed Tab", "restoreClosedTab", "t", META | SHIFT),
+            ("Open Location", "address", "l", META),
+            ("Zoom In", "zoomIn", "=", META),
+            ("Zoom Out", "zoomOut", "-", META),
+            ("Actual Size", "zoomReset", "0", META),
+            ("Reload", "reload", "r", META),
+            ("Back", "goBack", "[", META),
+            ("Forward", "goForward", "]", META),
         ];
         items.splice(
             0..0,
-            commands.map(|(title, id, key)| {
+            commands.map(|(title, id, key, modifiers)| {
                 MenuItem::new(
                     title,
                     MenuAction::Command(id.into()),
                     Some(Shortcut {
                         key: key.into(),
-                        modifiers: META,
+                        modifiers,
                     }),
                 )
             }),
@@ -393,10 +394,13 @@ impl Host {
                 self.close_peek()?;
                 self.show()?;
             }
-            "switchTab" => {
-                if let Some(id) = id()
-                    && self.core.switch_tab(WINDOW, id)?
-                {
+            "switchTab" | "restoreClosedTab" => {
+                let changed = match (action, id()) {
+                    ("restoreClosedTab", _) => self.core.restore_closed_tab(WINDOW)?,
+                    (_, Some(id)) => self.core.switch_tab(WINDOW, id)?,
+                    _ => false,
+                };
+                if changed {
                     self.close_peek()?;
                     self.show()?;
                 }
@@ -411,12 +415,8 @@ impl Host {
                     _ => id(),
                 };
                 if let Some(id) = target
-                    && let Some(space) = self.core.tab_space(WINDOW, id)
+                    && let Some((space, active)) = self.core.close_tab(WINDOW, id)?
                 {
-                    let active = self.core.edit_tabs(|tabs, now| {
-                        let active = tabs.active(WINDOW, space) == Some(id);
-                        tabs.close(id, true, &[], now).map(|()| active)
-                    })?;
                     if active || self.glanced.get() == Some(id) {
                         self.show()?;
                     }

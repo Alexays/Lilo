@@ -1,0 +1,3 @@
+kind: Fixed
+body: Reopen Closed Tab now restores the last page visited in the current space, even after restarting the Rust browser.
+time: 2026-12-20T15:38:37.881646+01:00

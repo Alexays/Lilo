@@ -1,4 +1,5 @@
 //! Keep Stitch's history opaque. A tab that never opened during this run keeps its file.
+mod closed;
 use super::{Core, tabs::format_id};
 use crate::page;
 use lilo_store::tabs::{Field, Id, Tabs};
@@ -49,15 +50,9 @@ impl Core {
         let space = format_id(node.space);
         let view = live.view;
         let state = view.state().map_err(io::Error::other)?;
-        if live.pending(&state) {
+        let Some((url, title)) = closed::committed(live, &state) else {
             return self.forget_history(node.space, id);
-        }
-        let Some((url, title)) = state.history_entries().get(state.history_index() as usize) else {
-            return Ok(());
         };
-        if !(url.starts_with("https://") || url.starts_with("http://") || url == "about:blank") {
-            return self.forget_history(node.space, id);
-        }
         tabs.update(id, &[(Field::Url, Some(url)), (Field::Title, Some(title))])?;
         let history = (state.history_count() > 1)
             .then(|| view.save_history())
