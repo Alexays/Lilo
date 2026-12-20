@@ -2,7 +2,7 @@ mod restore;
 mod support;
 
 use lilo_app::{Browser, Result};
-use lilo_core::{handler::tabs::format_id, page};
+use lilo_core::handler::tabs::format_id;
 use std::{rc::Rc, time::Duration};
 use stitch_sdk::{
     Context,
@@ -62,34 +62,9 @@ fn main() -> Result<()> {
     settle(250);
     key(36, "\r")?;
     assert!(app.run_until(WAIT, loaded));
-    let view = b.view();
-    let second = support::focus::exercise(&b, &app, &url)?;
-    let saved = payload("id", second);
-    let original = page::view(second).unwrap();
-    b.command("bookmarkTab", &saved)?;
-    let glance = payload("tabId", second);
-    b.command("showTabGlance", &glance)?;
-    b.command("hideTabGlance", &Value::Null)?;
-    assert_eq!(page::view(second), Some(original));
-    assert!(original.state().is_ok());
-    b.command("closeTab", &saved)?;
-    assert!(page::view(second).is_none() && original.state().is_err());
-    b.command("showTabGlance", &glance)?;
-    let dismissed = page::view(second).unwrap();
-    b.command("hideTabGlance", &Value::Null)?;
-    assert!(page::view(second).is_none() && dismissed.state().is_err());
-    b.command("showTabGlance", &glance)?;
-    assert_eq!(b.view(), view);
-    let preview = page::view(second).expect("a closed favorite loads on demand");
-    b.command("switchTab", &saved)?;
-    b.command("hideTabGlance", &Value::Null)?;
-    assert_eq!(b.view(), Some(preview));
-    assert!(app.run_until(WAIT, loaded));
-    b.command("unbookmarkTab", &saved)?;
-    b.command("switchTab", &payload("id", first))?;
-    b.command("closeTab", &saved)?;
-    assert!(page::view(second).is_none() && preview.state().is_err());
     assert_eq!(b.active(), Some(first));
+    let second = support::focus::exercise(&b, &app, &url)?;
+    support::glance::exercise(&b, &app, second)?;
     support::visibility::exercise(&b, &app, &url)?;
     support::addons::exercise(&b, &app, &dir)?;
     support::peek::exercise(&b, &app, &url)?;

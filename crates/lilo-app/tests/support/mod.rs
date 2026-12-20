@@ -1,11 +1,11 @@
 pub mod addons;
 pub mod focus;
+pub mod glance;
 pub mod history;
 pub mod peek;
 pub mod remote;
 pub mod visibility;
-use super::WAIT;
-use lilo_app::{Browser, Result};
+use super::{Browser, Result, WAIT};
 use std::{
     io::{Read, Write},
     net::TcpListener,
