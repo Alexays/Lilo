@@ -23,24 +23,23 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()>
     browser.command("openPeek", &Value::Null)?;
     assert_eq!(browser.view(), Some(preview));
     assert!(browser.peek().is_none());
-    assert_ne!(browser.active(), Some(tab), "Peek did not open a new tab");
-    let promoted = browser.view().unwrap();
+    let promoted = browser.active().unwrap();
+    assert_ne!(promoted, tab);
     assert!(app.run_until(WAIT, || {
-        promoted
+        preview
             .state()
             .is_ok_and(|s| s.url().ends_with("/peek") && frames() > before)
     }));
     browser.command("closePeek", &Value::Null)?;
-    assert_eq!(browser.view(), Some(promoted));
+    assert_eq!(browser.view(), Some(preview));
     browser.command("closeTab", &Value::Null)?;
     assert_eq!(browser.view(), Some(page));
     browser.command("peekURL", &payload)?;
+    let peek = browser.peek().unwrap();
+    browser.command("switchTab", &crate::payload("id", promoted))?;
+    assert_eq!(browser.peek(), Some(peek));
     browser.command("closeTab", &Value::Null)?;
-    assert_eq!(
-        browser.active(),
-        Some(tab),
-        "Close should dismiss Peek first"
-    );
+    assert_eq!(browser.active(), Some(tab));
     assert_eq!(browser.view(), Some(page));
     Ok(())
 }
