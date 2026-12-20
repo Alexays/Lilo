@@ -2872,7 +2872,7 @@ impl Tabs {
         let Some(item) = self.spaces.get(&space) else {
             return Vec::new();
         };
-        let active = before.and_then(|_| item.history().last().copied());
+        let active = before.and_then(|_| item.history().first().copied());
         item.roots(Section::Unpinned)
             .iter()
             .copied()

@@ -1080,7 +1080,7 @@ fn act(
         }
         "spaces.put" => tabs.put_space_props(required(payload, "id")?, space_props(payload)),
         "spaces.remove" => tabs.delete_space(required(payload, "id")?),
-        // `{"space","active","history"}`: the tab `window` shows there and the activation history, newest last.
+        // `{"space","active","history"}`: the tab `window` shows there and the activation history, newest first.
         "tabs.space" => {
             let space = required(payload, "space")?;
             let item = tabs
@@ -1098,7 +1098,7 @@ fn act(
             out.push(b'}');
         }
         // The Control-Tab switcher's rows in one call: `ids` in priority order, then (when `space` is given) that
-        // space's activation history reversed and its sidebar tabs, deduplicated up to `limit`. Closed tabs, spaces
+        // space's activation history and its sidebar tabs, deduplicated up to `limit`. Closed tabs, spaces
         // outside `allowedSpaces`, and tabs in locked folders are skipped; `active` in a locked folder keeps its row
         // under the folder's name with an empty URL and favicon.
         "tabs.switcher" => {
@@ -1190,7 +1190,7 @@ fn act(
             }
             if more && let Some(space) = space {
                 if let Some(item) = tabs.space(space) {
-                    for &id in item.history().iter().rev() {
+                    for &id in item.history() {
                         if !more {
                             break;
                         }
