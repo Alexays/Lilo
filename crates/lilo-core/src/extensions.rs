@@ -102,6 +102,7 @@ impl UserFlags {
             file_access: self.file_access,
             incognito: self.incognito,
             user_scripts: self.user_scripts,
+            resume: false,
         }
     }
 }
