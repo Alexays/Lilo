@@ -1,3 +1,4 @@
+mod restore;
 mod support;
 
 use lilo_app::{Browser, Result};
@@ -51,7 +52,7 @@ fn main() -> Result<()> {
         );
         loaded();
         support::check_history(&b, &app)?;
-        return Ok(());
+        return restore::check(&b, &app);
     }
     support::remote::check(&b, &app)?;
     let url = support::server()?;
@@ -91,12 +92,7 @@ fn main() -> Result<()> {
     support::addons::exercise(&b, &app, &dir)?;
     support::peek::exercise(&b, &app, &url)?;
     support::follow_redirect(&b, &app, &url)?;
-    drop(b);
-    let status = std::process::Command::new(std::env::current_exe()?)
-        .env("LILO_TEST_PARENT", std::process::id().to_string())
-        .env("LILO_TEST_TAB", format_id(first))
-        .status()?;
-    assert!(status.success(), "relaunch failed: {status}");
+    restore::relaunch(b, &app, &url)?;
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
