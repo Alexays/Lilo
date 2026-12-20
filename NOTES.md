@@ -22,6 +22,37 @@ The UI no longer sends hit rectangles or polls for snapshots. Ordinary snapshot 
 and pointer transitions over live previews still need end-to-end coverage.
 The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
 
+## Tab layout state coverage
+
+The header hold gesture, layout picker and command bar all post setSetting.
+Before c660e2595 the core stored the value without answering or including it
+in initialState. Changing an edge now returns one tabLayoutChanged if the
+effective pair changed. Choosing the current default explicitly stores that
+choice without repainting. This matters when the next edge has a different default.
+
+- make core-test exercises 16 starting preferences (four edges and an implicit
+  or explicit tabs/page/hidden address). tests/layout/transitions.rs sends
+  nine commands per start, including duplicate and invalid writes. It checks
+  both the reply and the stored values and reopens the store for each start.
+- make ui-test runs layoutStates.test.ts. The 192 combinations are four edges,
+  three address choices and four booleans (sidebar, rail, toolbar and fullscreen).
+  It checks each bootstrap and 1,728 directed single-field changes against the
+  expected DOM attributes, visibility and layout preferences.
+- For each edge, request another, then any final edge. Execute pending callbacks
+  newest first. The first failing trace was left → right → left ending on right.
+  All 48 sequences now retain the final choice. The completion fallback used to
+  write tabPosition twice. A separate counter expects one write for both an
+  ordinary transition and one whose update was skipped.
+- The graphical test types :tabs top and :tabs left into the real command bar.
+  It requires the page to expand by over 150 CSS pixels, return to its original
+  width and keep its Stitch handle. This exercises the full route through the
+  Rust handler and Svelte without sending surface rectangles from Lilo.
+
+This covers a bounded model. Store checks do not prove every rendered state.
+Next exercise input sequences spanning hover, replacement, focus and close.
+Record the starting state, actions and completion order on failure. Replay the
+shortest failing sequence in the graphical test before changing the host.
+
 ## Sidebar state
 
 The Rust window reads tabs directly on startup and on a space change. The old
@@ -621,6 +652,12 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 
 ## Stitch follow-up
 
+- Support starting a native window drag from the active pointer gesture and
+  invoking the configured titlebar double-click action. At 39a3b1ec33 the
+  window API exposes neither directly. MenuAction::Zoom exists as menu data.
+  The Playwright header drag test checks startWindowDrag was posted only.
+  Hold-to-move-tabs and dragging the native window are separate gestures.
+
 - Expose native window control placement in logical points in WindowConfig
   and a runtime Window setter. Accept a leading inset and row center, preserve
   native spacing, resizing, accessibility and hit targets, and report actual
@@ -685,6 +722,13 @@ Finish space deletion, reordering, profile switching, persistent profile, permis
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
+
+- make core-test passed with Clippy, 133 Rust tests and the graphical relaunch.
+  make ui-lint ui-test passed with 701 tests. With installed Chrome, 53 of 54
+  Playwright cases passed on the first run across tabPosition, fullscreen,
+  windowControls and narrowSidebar. The Agents button click in narrowSidebar
+  line 41 timed out after moving outside the viewport. It passed unchanged in
+  isolation. The reason for the intermittent visibility change remains open.
 
 - The extension keyboard test sets the title after installing the key handler.
   Before the fix a key reached the popup and the next key after close never
@@ -895,3 +939,14 @@ localized menus and live session updates. Test non-macOS backends.
 | 74f5f3702 | -3 | fix(app): return keyboard focus to the underlying view on menu close |
 | 34cc9ce58 | +25 | test(ui): check window control spacing with fullscreen events alone |
 | 4b1eb710b | -1 | fix(ui): release the window control inset in fullscreen |
+| d0803a6ec | +40 | docs(app): record window control geometry and keyboard coverage |
+| 4bea455b3 | +50 | test(core): cover tab edge changes and address placement after restart |
+| 337141264 | +45 | test(app): measure hosted page width across command bar layout changes |
+| f3cd95c17 | -5 | test(app): exercise edge changes before zoom and suspension |
+| c9db97754 | +54 | feat(core): resolve tab and address placement from validated settings |
+| c660e2595 | -3 | fix(core): deliver layout changes and restore the chosen tab edge |
+| 0e99ababe | +118 | test(ui): enumerate layout transitions and replay late or skipped updates |
+| ec7f7fef3 | -3 | fix(ui): ignore outdated tab layout transition callbacks |
+| 6fe7218bb | -1 | perf(ui): apply tab layout once even when animation completion fires |
+| 9b1be2f86 | +54 | test(core): enumerate layout settings and check persisted choices |
+| b7e4848c9 | -16 | test(core): replace the linear layout scenario with the transition matrix |
