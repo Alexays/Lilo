@@ -343,9 +343,9 @@
                     );
                   }
                 }}
-                onmouseleave={() => {
+                onmouseleave={(event) => {
                   if (hoveredBookmarkId === bookmark.id) hoveredBookmarkId = null;
-                  leaveTabPreview();
+                  leaveTabPreview(event);
                 }}
               >
                 <div class="bookmark-icon-inner">

@@ -124,7 +124,7 @@
     bind:clientWidth={cardWidth}
     aria-hidden={!answerable && !glance}
     onmouseenter={holdTabPreview}
-    onmouseleave={leaveTabPreview}
+    onmouseleave={() => leaveTabPreview()}
     onfocusin={() => focusTabPreview(true)}
     onfocusout={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) focusTabPreview(false); }}
   >

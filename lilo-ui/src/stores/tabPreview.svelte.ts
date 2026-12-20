@@ -49,9 +49,8 @@ const cache = new Map<string, CacheEntry>();
 
 // Raw: always replaced whole, so the base64 image and terminal lines are never proxied.
 let _preview = $state.raw<ShownTabPreview | null>(null);
-// Split out of `_preview` so a new snapshot doesn't invalidate every sidebar row: rows
-// only ask which tab the card is showing, and that changes once per hover.
-let _previewTabId = $state<string | null>(null);
+// Rows subscribe to the identity only, never the refreshed image.
+const previewTabId = $derived(_preview?.tabId ?? null);
 let hovered: { target: TabPreviewTarget; source: HTMLElement; delayElapsed: boolean } | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight: { tabId: string; url: string; at: number } | null = null;
@@ -104,7 +103,6 @@ function presentOrRequest(): void {
 	if (glance || entry?.image || entry?.terminal) {
 		const anchor = _preview?.anchor ?? source.getBoundingClientRect();
 		_preview = { tabId: target.id, title: target.title, url: target.url, favicon: target.favicon ?? "", image: entry?.image ?? "", terminal: entry?.terminal ?? null, anchor, glance };
-		_previewTabId = target.id;
 		if (glance) return tabActions.showGlance(target.id);
 	}
 	if (entry && ((!entry.image && !entry.terminal) || Date.now() - entry.at < TAB_PREVIEW_REFRESH_MS)) return;
@@ -155,7 +153,9 @@ function setPresence(source: keyof typeof presence, value: boolean): void {
 }
 
 export const focusTabPreview = (focused: boolean) => setPresence("focus", focused);
-export const leaveTabPreview = () => setPresence("pointer", false);
+export function leaveTabPreview(event?: MouseEvent): void {
+	if (!event || event.currentTarget === hovered?.source) setPresence("pointer", false);
+}
 export const holdTabPreview = () => setPresence("pointer", true);
 
 on("tabGlancePointer", ({ inside }) => setPresence("pointer", inside));
@@ -172,7 +172,6 @@ export function clearTabPreview(hideGlance = true): void {
 	hoverTimer = null;
 	hovered = null;
 	_preview = null;
-	_previewTabId = null;
 }
 
 export function getTabPreview(): ShownTabPreview | null {
@@ -181,5 +180,5 @@ export function getTabPreview(): ShownTabPreview | null {
 
 /** Tab the preview card is currently showing, if any. Stable across image refreshes. */
 export function getTabPreviewTabId(): string | null {
-	return _previewTabId;
+	return previewTabId;
 }

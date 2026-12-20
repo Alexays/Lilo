@@ -470,9 +470,9 @@
       );
     }
   }}
-  onmouseleave={() => {
+  onmouseleave={(event) => {
     isHovered = false;
-    leaveTabPreview();
+    leaveTabPreview(event);
   }}
 >
   <!-- A pointer shortcut: the keyboard reaches the home page through the row's context menu. -->
