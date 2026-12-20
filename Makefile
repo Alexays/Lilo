@@ -684,26 +684,24 @@ $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 	/bin/rm -rf Vendor/LiloCore.xcframework; \
 	xcodebuild -create-xcframework -library build/lilo-core/liblilo_core.a -headers crates/lilo-core/include -output Vendor/LiloCore.xcframework >/dev/null
 
-.PHONY: app-rs app-rs-deps
+RUST_ENV = $(CORE_STITCH); arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV)
+.PHONY: app-rs core-test app-rs-deps
 app-rs core-test app-rs-deps: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
-app-rs core-test: export LILO_HELPERS = $(CORE_TARGET_DIR)/debug
 app-rs core-test: app-rs-deps
+app-rs core-test: export LILO_HELPERS = $(CORE_TARGET_DIR)/debug
 app-rs-deps: build/chrome-ui/index.html
-	@$(CORE_STITCH); arch=$(firstword $(STITCH_ARCHS)); $(STITCH_ENV); \
-	cargo build --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
+	@$(RUST_ENV); cargo build --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
 
 build/chrome-ui/index.html: $(UI_DEPS) $(UI_SOURCES)
 	@npm --prefix $(UI_DIR) run build
 
-## Build and run the Rust browser with debug assertions
+## Run the Rust browser or measure hosted views (LILO_MEASURE=switch, anim, 1 or 20)
 app-rs:
-	@$(CORE_STITCH); arch=$(firstword $(STITCH_ARCHS)); $(STITCH_ENV); \
-	cargo run --profile core-test --locked $(CORE_CONFIG) -p lilo-app
+	@$(RUST_ENV); cargo run --profile core-test --locked $(CORE_CONFIG) -p lilo-app $(if $(LILO_MEASURE),--example measure)
 
 ## Check Lilo's Rust: formatting, clippy with warnings as errors, and tests
 core-test:
-	@$(CORE_STITCH); arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV); \
-	cargo fmt --check && cargo clippy --profile core-test --locked $(CORE_CONFIG) --all-targets -q -- -D warnings \
+	@$(RUST_ENV); cargo fmt --check && cargo clippy --profile core-test --locked $(CORE_CONFIG) --all-targets -q -- -D warnings \
 		&& cargo test --profile core-test --locked $(CORE_CONFIG) -q
 
 # A no-op once the stamp names STITCH_COMMIT and every architecture of STITCH_ARCHS. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
