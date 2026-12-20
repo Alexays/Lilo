@@ -177,6 +177,50 @@ Median switch cost rose from 486959 to 579208 ns (+19%). This comparison include
 both changes. The baseline fails keyboard delivery. No final idle or animation retest
 after the focus changes.
 
+### Indexed selection in the Svelte sidebar
+
+A click, stale reply, confirmation and host selection previously read the ID of an
+unrelated tab eleven times. The regression test now observes zero reads, checks
+the view and record identities and covers closing, reopening and removing a tab.
+The sidebar uses its existing tabsById index for activation and notification.
+An activation alone allocates no tab, tree or folder maps and no pending field map.
+Structural changes still rebuild the view. Finding a space on a click and replacing
+the space record still depend on the number of spaces.
+
+Store only, Vite SSR, one sidebar listener reading the selected tab, one space,
+prebuilt operations, 5,000 warmups then 20,000 round-robin patches per size.
+Three alternating pairs in one process, fresh store module graph per variant.
+Numbers are mean ns per patch within each run. JIT variance is high, especially
+for small lists. This excludes Rust, DOM updates and presentation.
+
+| Tabs | Before | After | Median ns |
+| ---: | --- | --- | --- |
+| 20 | 786, 1869, 2743 | 668, 1020, 79 | 1869 → 668 |
+| 500 | 9864, 7218, 8146 | 2789, 832, 234 | 8146 → 832 |
+| 5000 | 71373, 69350, 68515 | 725, 98, 136 | 69350 → 136 |
+
+Same-machine browser comparison, three interleaved pairs using the same Rust
+driver, the production UI built at 4a2511bb8 and the indexed UI. Both include
+explicit focus transfer. Same loopback, warmup and timing protocol as the first
+embed experiment. The driver selects the bundle directory at startup. The
+first trial using a meter without timebase conversion was discarded before
+running this series. Values cover the process tree, including test overhead.
+
+| Metric | Before | After | Median |
+| --- | --- | --- | --- |
+| Switch ns | 584583, 551625, 641334 | 538083, 532709, 530292 | 584583 → 532709 |
+| 360 animation callbacks µs | 2959536, 2884520, 2891933 | 2889271, 2898421, 2907007 | 2891933 → 2898421 |
+| CPU ms/callback | 2.2157, 2.1422, 2.1220 | 2.1714, 2.1314, 2.1291 | 2.1422 → 2.1314 |
+| 1 tab, CPU % | 0.036, 0.044, 0.038 | 0.037, 0.043, 0.040 | 0.038 → 0.040 |
+| 1 tab, interrupt wakeups/s | 1.74, 1.49, 1.73 | 1.99, 1.73, 1.99 | 1.73 → 1.99 |
+| 20 tabs, CPU % | 0.065, 0.381, 0.052 | 0.047, 0.069, 0.053 | 0.065 → 0.053 |
+| 20 tabs, interrupt wakeups/s | 3.97, 3.46, 3.21 | 4.20, 5.21, 3.70 | 3.46 → 4.20 |
+| Package idle wakeups/s, 1 and 20 | 0, 0, 0 | 0, 0, 0 | 0 → 0 |
+
+All three synchronous switch samples improved. This does not measure time to
+presentation. Animation results overlap. Idle interrupt wake medians increased.
+These short samples do not establish the source of the wakes or an idle saving.
+
 ## Glass design
 
 Today Glass is a saved space preference with translucent controls on an opaque frame.
@@ -257,7 +301,10 @@ localized menus and live session updates. Test non-macOS backends.
 - The graphical test loads two local MV3 fixtures, checks the hosted title and origin, closes each
   surface and checks the active tab handle. It rejects host permissions, activeTab and content scripts.
   Fourteen extension Playwright cases passed in installed Chrome, including panel layout and Escape.
-- make app-rs launched with an isolated LILO_PROFILE. make ui-lint ui-test passed (697 tests).
+- make app-rs launched with an isolated LILO_PROFILE. make ui-lint ui-test passed (698 tests).
+  The indexed sidebar passed 42 Chrome cases covering the tab switcher, tree and tabs,
+  including keyboard traversal and a stationary pointer inside the chrome. The production
+  bundle from core-test matched the measured after bundle byte for byte.
   38 targeted Playwright tests passed with installed Chrome on port 5187, using a temporary
   config. Includes theme, editor, rail, preview and strip dismissal. A later run of eight
   preview and strip cases includes Peek actions and Shift+Tab routing. Escape was exercised
@@ -320,3 +367,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 9d370ecdf | -170 | refactor(core): retire the standalone Swift lifecycle evaluator |
 | c00210cff | +25 | test(ui): cover overlapping host and media transparency preferences |
 | f1cbac0d1 | -3 | fix(ui): respect reduced transparency across the frame and overlays |
+| dbe234933 | -10 | perf(ui): resolve sidebar selection through the existing tab index |
