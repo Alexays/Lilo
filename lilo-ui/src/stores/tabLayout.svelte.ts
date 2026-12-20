@@ -10,12 +10,6 @@ let _position = $state<TabPosition>("left");
 let _address = $state<AddressPlacement>("tabs");
 let _toolbarVisible = $state(true);
 
-/** Right and bottom keep a toolbar over the page for the traffic lights, so the address goes there. */
-function defaultAddress(position: TabPosition): AddressPlacement {
-	return position === "right" || position === "bottom" ? "page" : "tabs";
-}
-
-let applied = false;
 let latestApply = 0;
 // Well past the morph's own length (--motion-duration-overlay).
 const MORPH_DEADLINE_MS = 1000;
@@ -29,18 +23,17 @@ function apply(position: TabPosition, address: AddressPlacement): void {
 		root.dataset.tabPosition = position;
 		root.dataset.address = shownAddress();
 	};
-	// A new edge morphs the tabs there (global.css names them), while the native page slides alongside.
-	// Not under the onboarding: the morph paints in the top layer, over any z-index.
-	const morph = applied && position !== _position && !getOnboarding().visible && typeof document !== "undefined" && "startViewTransition" in document && !prefersReducedMotion();
-	applied = true;
+	// A view transition paints above onboarding, regardless of z-index.
 	const thisApply = ++latestApply;
+	const morph = thisApply > 1 && position !== _position && !getOnboarding().visible && typeof document !== "undefined" && "startViewTransition" in document && !prefersReducedMotion();
 	if (!morph) return update();
 	const transition = document.startViewTransition(async () => {
+		if (thisApply !== latestApply) return;
 		// A global outro inside the old tabs keeps them in the page a while: only the new ones may carry the name.
 		const leaving = isVerticalLayout() === (position === "top" || position === "bottom") ? document.querySelector<HTMLElement>("#chrome-root > .sidebar, .tab-strip-host") : null;
 		update();
 		await tick();
-		if (leaving) leaving.style.viewTransitionName = "none";
+		if (leaving && thisApply === latestApply) leaving.style.viewTransitionName = "none";
 	});
 	// Lilo's WebKit can leave a morph unfinished: its frozen snapshot would cover the chrome and take its clicks.
 	const deadline = setTimeout(() => transition.skipTransition(), MORPH_DEADLINE_MS);
@@ -54,8 +47,9 @@ function apply(position: TabPosition, address: AddressPlacement): void {
 export function applyTabLayoutInitialState(data: Pick<BridgeInitialStatePayload, "tabPosition" | "addressPlacement" | "toolbarVisible">): void {
 	_toolbarVisible = data.toolbarVisible ?? true;
 	const position = data.tabPosition ?? "left";
-	const address = data.addressPlacement ?? defaultAddress(position);
-	apply(position, address);
+	// Right and bottom always have a toolbar over the page.
+	const fallback = position === "right" || position === "bottom" ? "page" : "tabs";
+	apply(position, data.addressPlacement ?? fallback);
 }
 
 export function initTabLayoutStore(): void {

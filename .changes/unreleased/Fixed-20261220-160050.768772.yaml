@@ -1,0 +1,3 @@
+kind: Fixed
+body: Moving tabs twice in quick succession now keeps them on the last edge you chose.
+time: 2026-12-20T16:00:50.768772+01:00
