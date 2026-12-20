@@ -314,6 +314,27 @@ left the source tab selected. It checks the destination and the original view
 handle on returning to the source. It calls the command directly, without
 injecting the native shortcut.
 
+## Committed destinations during a session
+
+A bookmark after an HTTP redirect used the requested /go URL instead of /final.
+Leaving a page after navigation outside the chrome left /entry in the tab log
+instead of /destination. Both regressions were reproduced with a local server.
+The graphical journey drains the writer and reopens the store while the browser
+is running, checking URL and title. It selects the same live handle again and
+navigates back to /entry before close to test reopening independently.
+
+Bookmark, foreground tab creation, tab selection, reopening and space changes
+read the delivered history entry in the existing tab transaction. A pending
+navigation keeps its requested address. A repeated selection does no work.
+This does not refresh the chrome while the user stays on the page. A window
+loop callback for committed metadata is still needed in Stitch.
+
+Three interleaved pairs on the same host, core-test, 60 warm switches per run.
+Before (7ecde56bf) 569.708, 552.875, 549.833 µs. After (70d5d6b77) 557.375,
+609.042, 541.875 µs. Median command time 552.875 → 557.375 µs. Each selection
+checks both ID and handle. The machine was shared. No speed claim or estimate
+of the cost to present the new page follows from these timings.
+
 ## Session restoration
 
 The window shutdown hook and Browser drop share an idempotent shutdown. Before destroying
@@ -562,6 +583,60 @@ These samples do not bound the duration of a blank frame or estimate its
 frequency in normal use. Window::capture does not expose a presentation time.
 A separate confirmation at a62efa9d5 saw three background captures in
 30 clicks and correct pages on all 32 and 100 ms requests.
+
+### Engine experiment on fix/embed-slot-swap
+
+Isolated Stitch worktree on the same volume at wt-stitch-slot, based on
+dc69e93a74. No changes to the Lilo dependency pin. Rebuilt only stitch-embed
+from local sources in a scratch Cargo workspace and retained the same Git
+revision for the other crates and the same helpers. Compare 70d5d6b77 with
+the pin against the same app with Stitch 023a087f10. Three interleaved pairs
+of 30 clicks per version, core-test. One minute load averages 26.09–29.84.
+The results describe these captures on a shared machine.
+
+| Requested | Pin new / previous / background | Engine change | Start pin → change |
+| --- | --- | --- | --- |
+| 0 ms | 0 / 18 / 0 | 0 / 18 / 0 | 17.34 → 19.37 ms |
+| 8 ms | 0 / 18 / 0 | 0 / 18 / 0 | 10.01 → 11.04 ms |
+| 16 ms | 7 / 0 / 11 | 12 / 0 / 6 | 24.46 → 25.98 ms |
+| 32 ms | 18 / 0 / 0 | 18 / 0 / 0 | 46.25 → 45.80 ms |
+| 100 ms | 18 / 0 / 0 | 18 / 0 / 0 | 109.01 → 110.20 ms |
+
+Background counts at the 16 ms request were 4, 4, 3 → 1, 3, 2. All six
+remaining blank samples started at 16.08–16.21 ms. Actual start times differ.
+This is insufficient to quantify a latency gain. A slot can be placed before
+the interface draws again. The engine may still need to reclaim a volatile
+surface and attach the layers on the presentation thread. Trace the time
+from attachment through first content commit before claiming a seamless swap.
+Never display an outgoing document under the incoming document's identity.
+
+The local engine branch has five commits, all relative to dc69e93a74.
+
+| Stitch | Lines | Change |
+| --- | ---: | --- |
+| d879cb76b5 | -3 | Check the kept surface before the next interface draw |
+| 023a087f10 | -3 | Reuse a painted slot on replacement |
+| b40f07b8ab | -2 | Check the first key after replacing a focused view |
+| 17c57cae32 | -5 | Separate asynchronous surface recovery from synchronous placement |
+| 0535e47f5e | -1 | Release stale input targets on replacement and removal |
+
+The first geometry test also expected a non-null surface immediately. The
+actual slot had the correct new handle but no pixels yet. The final test
+requires synchronous placement, then the original frame without any further
+interface paint, allowing the engine thread to reclaim volatile memory safely.
+The keyboard test clicked the departing tab, replaced it and sent a key. The
+interface title stayed empty instead of receiving “interface b”. The fix
+clears the old pointer, press, wheel, focus and pending Tab traversal targets.
+It does not synthesize pointer leave or retarget stationary hover.
+
+The pinned build passed make core-test including formatting, Clippy, 136 tests
+and the graphical journey. The journey also passed with the local engine at
+023a087f10 and 0535e47f5e. The local Stitch embed module passed 31 tests,
+with two manual benchmarks ignored. The surface test passed again after
+simplifying its repeated resize. Targeted Clippy with warnings denied passed
+for stitch-embed and its embed integration test. A fresh make app-rs launch
+at the official pin opened a visible 1280 × 800 window. Both full validation gates
+were not run. The measurements above precede the focus fix.
 
 ## Selection latency
 
@@ -908,8 +983,8 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 
 ## Stitch follow-up
 
-- Reproduce the blank frame during same-slot replacement using the present
-  benchmark. At dc69e93a74 Embeds::embed clears lift, held and element.
+- Eliminate the remaining blank frames in the present benchmark after
+  applying the local slot change described above. At dc69e93a74 Embeds::embed clears lift, held and element.
   Window's embed immediately calls update_embeds, which sets unlisted
   groups to zero size and detaches the previous view before the next draw.
   Trace layer transactions to confirm causality. Preserve the existing
@@ -962,10 +1037,11 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 - Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs
   returns 0.0 for Feature::ReducedTransparency. The current UI fallback can only react to
   changes the engine reports.
-- Direct replacement in stitch-embed/src/embed.rs Embeds::embed replaces the slot but does
+- At the official pin, Embeds::embed replaces the slot but does
   not call forget on the outgoing handle. route returns self.focused for keyboard input,
   and pointed changes on pointer input. Test replacement without pointer movement, including
-  a pressed button and wheel momentum. Clear stale targets and retarget hover after layout.
+  a pressed button and wheel momentum. Verify cancellation and hover after layout
+  with 0535e47f5e, which clears stale targets.
   Lilo explicitly focuses the new active page, leaving untouched bindings alone.
   Support focus transfer in the embed operation so the SDK can apply both changes
   with one lifecycle update and no separate input processing pass.
@@ -1302,3 +1378,9 @@ localized menus and live session updates. Test non-macOS backends.
 | ca15e4ec4 | -1 | fix(build): isolate Stitch helper IPC fingerprints by revision |
 | c8d428c8c | +111 | test(app): sample the composited window after sidebar clicks |
 | a62efa9d5 | -7 | test(app): expose composited tab measurements through app-rs |
+| e2f003a45 | +79 | docs(app): record tab replacement flash and helper build regression |
+| c8a0e6499 | +18 | test(app): check bookmark URL and title after a redirect before shutdown |
+| 43fc78b18 | +32 | refactor(core): share committed page metadata across tab actions |
+| 7ecde56bf | -2 | fix(app): bookmark the committed destination after a redirect |
+| a893df7d5 | +20 | test(app): check the background destination before relaunch |
+| 70d5d6b77 | -5 | fix(core): checkpoint the outgoing page in the selection transaction |
