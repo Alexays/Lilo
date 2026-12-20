@@ -294,7 +294,6 @@ export const onboardingActions = {
 
 export const processManagerActions = {
 	load: emitEmpty("getProcessSnapshot"),
-	loadTabMemory: (tabId: string): void => emit("getTabMemory", { tabId }),
 	focusTab: (tabId: string, spaceId: string): void =>
 		emit("focusProcessTab", { tabId, spaceId }),
 	reloadTab: (tabId: string, spaceId: string): void =>

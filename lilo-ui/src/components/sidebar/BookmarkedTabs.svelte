@@ -20,11 +20,7 @@
     getTabsById,
   } from "../../stores/tabs.svelte";
   import { tooltip } from "../../lib/tooltip";
-  import {
-    startTabMemoryLiveRefresh,
-    stopTabMemoryLiveRefresh,
-    tabUsageLabel,
-  } from "../../stores/tabMemory.svelte";
+  import { tabUsageLabel } from "../../stores/tabMemory.svelte";
   import {
     clearTabPreview,
     getTabPreviewTabId,
@@ -103,11 +99,7 @@
   const activeTabId = $derived(getActiveTabId(spaceId));
   const recentlyDraggedId = $derived(getRecentlyDroppedId());
   const previewedTabId = $derived(getTabPreviewTabId());
-  // Bookmarks for tabs that are still open carry a live memory estimate in their tooltip.
-  // We live-refresh it only while a tile is hovered; the store ref-counts a shared timer.
   let hoveredBookmarkId: string | null = $state(null);
-  // Drop the hover while dragging, when the window blurs, or when the tab is hidden;
-  // otherwise a tile left "hovered" would keep the shared memory timer running.
   $effect(() => {
     if (dragActive && hoveredBookmarkId !== null) hoveredBookmarkId = null;
   });
@@ -128,11 +120,6 @@
   });
   $effect(() => () => {
     if (hoveredBookmarkId !== null) clearTabPreview();
-  });
-  $effect(() => {
-    if (hoveredBookmarkId === null) return;
-    startTabMemoryLiveRefresh(hoveredBookmarkId);
-    return stopTabMemoryLiveRefresh;
   });
 
   function handleBookmarkDrop(drag: DndActiveDrag): void {

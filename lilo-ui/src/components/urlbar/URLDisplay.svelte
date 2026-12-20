@@ -30,7 +30,7 @@
   import URLBarDrawer from "./URLBarDrawer.svelte";
   import type { DetailAction, DetailLocation, DetailRow } from "./URLDetailsCard.svelte";
   import { formatTerminalDuration } from "../../lib/terminalTitle";
-  import { startTabMemoryLiveRefresh, stopTabMemoryLiveRefresh, tabUsage } from "../../stores/tabMemory.svelte";
+  import { tabUsage } from "../../stores/tabMemory.svelte";
   import { permissionOriginFromURL } from "../../lib/sitePermissions";
   import { t } from "../../lib/i18n/state.svelte";
   import {
@@ -260,11 +260,6 @@
   // On Stitch, the Site drawer's load card reads the page's memory and CPU once instead.
   const showsEngine = $derived(activeKind === "web" && (getActiveTab()?.isOnStitch ?? false));
 
-  $effect(() => {
-    if ((!detailsOpen && !isSiteDrawerOpen()) || showsEngine) return;
-    startTabMemoryLiveRefresh(activeTabId);
-    return stopTabMemoryLiveRefresh;
-  });
   const activeTabLoading = $derived(getActiveTab()?.isLoading ?? false);
   const activeTabProgress = $derived(getActiveTab()?.progress ?? 0);
   const permissionOrigin = $derived(permissionOriginFromURL(activeTabURL));

@@ -27,7 +27,6 @@
     terminalActions.reveal(tabId);
     clearTabPreview();
   }
-  // The row hover already drives the shared tabMemory live refresh; the card only reads it.
   const usage = $derived(preview ? tabUsageLabel(preview.tabId) : "");
   const displayURL = $derived(tooltipTabURL(preview?.url));
   let cardHeight = $state(0);

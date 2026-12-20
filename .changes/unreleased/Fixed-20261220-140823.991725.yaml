@@ -1,0 +1,3 @@
+kind: Fixed
+body: Leaving the pointer over a tab no longer wakes the browser to request memory readings.
+time: 2026-12-20T14:08:23.991725+01:00

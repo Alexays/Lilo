@@ -996,7 +996,6 @@ export interface BridgeCommandPayloadMap {
 	dismissDefaultBrowserInvite: EmptyPayload;
 
 	getProcessSnapshot: EmptyPayload;
-	getTabMemory: { tabId: string };
 	focusProcessTab: { tabId: string; spaceId: string };
 	reloadProcessTab: { tabId: string; spaceId: string };
 	closeProcessTab: { tabId: string; spaceId: string };

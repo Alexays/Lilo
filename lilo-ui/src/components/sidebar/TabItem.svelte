@@ -20,11 +20,7 @@
   import { fallbackTabTitle, tooltipTabURL } from "../../lib/bridge/coerceHelpers";
   import { resolveTabCloseIntent } from "../../lib/tabCloseBehavior";
   import { tooltip } from "../../lib/tooltip";
-  import {
-    startTabMemoryLiveRefresh,
-    stopTabMemoryLiveRefresh,
-    tabUsageLabel,
-  } from "../../stores/tabMemory.svelte";
+  import { tabUsageLabel } from "../../stores/tabMemory.svelte";
   import {
     clearTabPreview,
     leaveTabPreview,
@@ -110,15 +106,6 @@
   // A row closed under the pointer (Cmd+W) never gets its mouseleave.
   $effect(() => () => {
     if (isHovered) clearTabPreview();
-  });
-
-  // Live-refresh this tab's memory estimate only while it's hovered (tooltip visible).
-  // The store ref-counts across tabs, so this shares one timer; cleanup covers unmount too.
-  $effect(() => {
-    if (!isHovered) return;
-    // Untracked: every runtime patch hands this row a new `tab`, which must not restart the timer.
-    startTabMemoryLiveRefresh(untrack(() => tab.id));
-    return stopTabMemoryLiveRefresh;
   });
 
   const tooltipURL = $derived(tooltipTabURL(tab.url));
@@ -349,12 +336,7 @@
       : t("tabItem.terminalSucceededDetail", { command, duration });
   });
 
-  // Read only while hovered: the shared process snapshot lands every 2s, and an ungated read
-  // would rebuild the tooltip params of every mounted row on each tick.
-  const tooltipMemory = $derived.by((): string => {
-    if (!isHovered) return "";
-    return tabUsageLabel(tab.id);
-  });
+  const tooltipMemory = $derived(isHovered ? tabUsageLabel(tab.id) : "");
 
   // Boolean hop: a preview opening on another row re-runs this comparison per row, but only the
   // two rows that actually flip rebuild their tooltip params.

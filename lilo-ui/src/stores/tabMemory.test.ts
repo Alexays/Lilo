@@ -1,53 +1,25 @@
 import assert from "node:assert/strict";
-import test, { mock } from "node:test";
+import test from "node:test";
 import { tab } from "./testFixtures";
 import { freshStores, stubBridgeWindow } from "./testHarness";
 
-test("live refresh throttles hover sweeps to one memory load per interval", async () => {
+test("usage follows shared process snapshots without querying the host", async () => {
 	const posted = stubBridgeWindow({ document: true });
 	const loadStore = await freshStores();
-	const { startTabMemoryLiveRefresh, stopTabMemoryLiveRefresh } =
-		await loadStore("/src/stores/tabMemory.svelte.ts");
-
-	mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 0 });
-	try {
-		const loads = () =>
-			posted.filter((m) => m.action === "getTabMemory").length;
-
-		startTabMemoryLiveRefresh("tab-1");
-		assert.equal(loads(), 1, "first hover loads immediately");
-		stopTabMemoryLiveRefresh();
-
-		// Re-hover shortly after: the first tick waits out the interval remainder.
-		mock.timers.tick(500);
-		startTabMemoryLiveRefresh("tab-1");
-		assert.equal(loads(), 1);
-		mock.timers.tick(1499);
-		assert.equal(loads(), 1);
-		mock.timers.tick(1);
-		assert.equal(loads(), 2, "throttled first tick fires after the remainder");
-
-		mock.timers.tick(2000);
-		assert.equal(loads(), 3, "regular interval keeps refreshing");
-
-		// A held hover backs off: the next snapshot waits 4 s, then 8 s.
-		mock.timers.tick(2000);
-		assert.equal(loads(), 3);
-		mock.timers.tick(2000);
-		assert.equal(loads(), 4, "third tick lands after 4 s");
-		mock.timers.tick(8000);
-		assert.equal(loads(), 5, "fourth tick lands after 8 s");
-		stopTabMemoryLiveRefresh();
-
-		// Stopping while the throttled first tick is pending cancels it.
-		mock.timers.tick(500);
-		startTabMemoryLiveRefresh("tab-1");
-		stopTabMemoryLiveRefresh();
-		mock.timers.tick(10_000);
-		assert.equal(loads(), 5);
-	} finally {
-		mock.timers.reset();
-	}
+	const { initTabMemoryStore, tabUsage } = await loadStore("/src/stores/tabMemory.svelte.ts");
+	initTabMemoryStore();
+	const receive = (globalThis as unknown as { window: { __lilo: { receive(msg: Record<string, unknown>): void } } }).window.__lilo.receive;
+	const process = (mb: number, ...ids: string[]) => ({
+		metrics: { residentSizeBytes: mb * 1024 ** 2 },
+		tabs: ids.map((id) => ({ id })),
+	});
+	receive({ event: "processSnapshotUpdated", processes: [process(80, "a", "b"), process(10, "a")] });
+	assert.equal(tabUsage("a")?.memory, "50 MB");
+	assert.equal(tabUsage("b")?.memory, "40 MB");
+	receive({ event: "processSnapshotUpdated", processes: [process(25, "a")] });
+	assert.equal(tabUsage("a")?.memory, "25 MB");
+	assert.equal(tabUsage("b"), null);
+	assert.deepEqual(posted, []);
 });
 
 test("the usage label adds CPU once a reading has one", async () => {
