@@ -17,7 +17,7 @@ use lilo_store::tabs::{
 use stitch_sdk::json::{self, Value};
 
 use super::runtime::Overlay;
-use super::{now_ms, number, text, time};
+use super::{PoisonError, now_ms, number, text, time};
 
 fn error(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
@@ -709,21 +709,12 @@ impl super::Core {
         edit: impl FnOnce(&mut Tabs, i64) -> io::Result<T>,
     ) -> io::Result<T> {
         let now = now_ms();
-        let mut tabs = self
-            .tabs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
         let result = edit(&mut tabs, now);
         finish(
             &mut tabs,
-            &mut self
-                .favicons
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            &mut self
-                .runtime
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            &mut self.favicons.lock().unwrap_or_else(PoisonError::into_inner),
+            &mut self.runtime.lock().unwrap_or_else(PoisonError::into_inner),
             now,
         )?;
         drop(tabs);
@@ -731,23 +722,29 @@ impl super::Core {
     }
 
     pub fn with_tabs<T>(&self, read: impl FnOnce(&Tabs) -> T) -> T {
-        read(
-            &self
-                .tabs
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        read(&self.tabs.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     pub fn initial_state(&self, window: u64, active: Id) -> io::Result<String> {
-        self.with_tabs(|tabs|{
-            let props=&tabs.space(active).ok_or_else(||error("missing space"))?.props;
-            let mut out=br#"{"event":"initialState","sidebarVisible":true,"sidebarWidth":260,"activeSpaceId":"#.to_vec();
-            write_id(&mut out,active);
+        self.with_tabs(|tabs| {
+            let props = &tabs
+                .space(active)
+                .ok_or_else(|| error("missing space"))?
+                .props;
+            let mut out = super::ui::initial(&self.settings);
+            write_id(&mut out, active);
             out.extend_from_slice(br#","spaces":["#);
-            space(&mut out,active,props);
+            space(&mut out, active, props);
             out.extend_from_slice(b"],");
-            super::sidebar::initial_state(&mut out,tabs,&mut self.favicons.lock().unwrap_or_else(std::sync::PoisonError::into_inner),&self.runtime.lock().unwrap_or_else(std::sync::PoisonError::into_inner),window,active,None);
+            super::sidebar::initial_state(
+                &mut out,
+                tabs,
+                &mut self.favicons.lock().unwrap_or_else(PoisonError::into_inner),
+                &self.runtime.lock().unwrap_or_else(PoisonError::into_inner),
+                window,
+                active,
+                None,
+            );
             out.push(b'}');
             String::from_utf8(out).map_err(io::Error::other)
         })
@@ -2068,8 +2065,12 @@ mod tests {
     }
 
     #[test]
-    fn space_theme_survives_reopen() {
+    fn sidebar_and_space_theme_survive_reopen() {
         let (core, dir, _) = sidebar_core("theme");
+        core.handle(br#"{"action":"sidebarResized","payload":{"width":319}}"#);
+        core.handle(br#"{"action":"sidebarResized","payload":{"width":0}}"#);
+        core.handle(br#"{"action":"setSidebarRail","payload":{"rail":true}}"#);
+        core.handle(br#"{"action":"toggleSidebar"}"#);
         let update = |id, material| {
             core.handle(format!(r##"{{"window":7,"action":"updateSpace","payload":{{"id":"{id}","color":"#173456","material":"{material}"}}}}"##).as_bytes())
         };
@@ -2081,6 +2082,9 @@ mod tests {
         lilo_store::drain();
         let core = Core::open(&dir, |_| {}).unwrap();
         let state = core.initial_state(7, parse_id(SPACE).unwrap()).unwrap();
+        assert!(state.contains(r#""sidebarWidth":319"#));
+        assert!(state.contains(r#""sidebarVisible":false"#));
+        assert!(state.contains(r#""sidebarRail":true"#));
         assert!(state.contains(r##""color":"#173456""##));
         assert!(state.contains(r#""material":"glass""#));
         assert!(state.contains(r#""name":"Work""#));

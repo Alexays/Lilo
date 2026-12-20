@@ -1,10 +1,7 @@
 //! A single Stitch window. The interface owns the layout of its named surfaces.
 use lilo_core::{
     chrome,
-    handler::{
-        Core,
-        tabs::{SIDEBAR_ACTIONS, parse_id},
-    },
+    handler::{Core, tabs::parse_id, ui},
     page,
 };
 use lilo_store::history::site_host;
@@ -187,6 +184,7 @@ impl<'a> Browser<'a> {
         )?
         .0;
         core.attach_stitch_profile(profile.handle().raw());
+        lilo_core::session::configure(&core.settings, profile.handle().raw(), vec!["en-US".into()]);
         let host = Rc::new(Host {
             core,
             window,
@@ -216,22 +214,20 @@ impl<'a> Browser<'a> {
                         .set_child_frame(child, Rect::new(0., 0., width, height));
                 }
             }
-            WindowEvent::Focus(focused) if weak.strong_count() > 0 => {
-                chrome::send(
-                    WINDOW,
-                    if focused {
-                        br#"{"event":"windowFocusChanged","focused":true}"#
-                    } else {
-                        br#"{"event":"windowFocusChanged","focused":false}"#
-                    },
-                );
-            }
+            WindowEvent::Focus(focused) => chrome::send(
+                WINDOW,
+                format!(r#"{{"event":"windowFocusChanged","focused":{focused}}}"#).as_bytes(),
+            ),
+            WindowEvent::Fullscreen(full) => chrome::send(
+                WINDOW,
+                format!(r#"{{"event":"windowFullscreenChanged","isFullscreen":{full}}}"#)
+                    .as_bytes(),
+            ),
             WindowEvent::CloseRequested => {
                 if let Some(app) = application.upgrade() {
                     app.stop();
                 }
             }
-            WindowEvent::Focus(_) | WindowEvent::Fullscreen(_) => {}
         });
         menus(app)?;
         let weak = Rc::downgrade(&host);
@@ -280,6 +276,7 @@ impl Drop for Browser<'_> {
         for view in page::drain() {
             let _ = view.destroy_for_window_close();
         }
+        lilo_core::session::end(host.profile.handle().raw());
         host.window.hide();
         lilo_store::drain();
     }
@@ -303,21 +300,7 @@ impl Host {
             let Some(action) = msg.get("action").and_then(Value::as_str) else {
                 continue;
             };
-            if core
-                && action != "switchTab"
-                && (SIDEBAR_ACTIONS.contains(&action)
-                    || matches!(
-                        action,
-                        "searchHistory"
-                            | "getRecentHistory"
-                            | "deleteHistoryEntry"
-                            | "loadHistoryPage"
-                            | "loadHistoryDiff"
-                            | "closeHistoryPage"
-                            | "deleteHistoryRows"
-                            | "deleteHistorySite"
-                    ))
-            {
+            if ui::handles(action, core) {
                 if let Value::Object(mut fields) = msg {
                     fields.push(("window".into(), Value::Int(1)));
                     let reply = self.core.dispatch(Ok(Value::Object(fields)));

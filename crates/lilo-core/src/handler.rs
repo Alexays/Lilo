@@ -16,6 +16,7 @@ pub mod runtime;
 pub mod search;
 mod sidebar;
 pub mod tabs;
+pub mod ui;
 pub mod zoom;
 
 use std::collections::{HashMap, HashSet};
@@ -57,6 +58,7 @@ pub struct Core {
     favicons: Mutex<Favicons>,
     tabs: Mutex<Tabs>,
     runtime: Mutex<runtime::Overlay>,
+    pub settings: Settings,
     permissions: Settings,
     extension_settings: Settings,
     user_scripts: Settings,
@@ -317,6 +319,7 @@ impl Core {
             favicons: Mutex::new(Favicons::open(dir)?),
             tabs: Mutex::new(Tabs::open(dir, now_ms())?),
             runtime: Mutex::default(),
+            settings: Settings::open(dir, "settings")?.0,
             permissions: Settings::open(dir, "permissions")?.0,
             extension_settings: Settings::open(dir, "extension-settings")?.0,
             user_scripts: Settings::open(dir, "user-scripts")?.0,
@@ -445,7 +448,10 @@ impl Core {
                 let action = text(&message, "action").unwrap_or_default();
                 let payload = message.get("payload").unwrap_or(&Value::Null);
                 let window = number(message.get("window")).and_then(|n| u64::try_from(n).ok());
-                if action == "tabs.runtime" || action == "tabs.runtimeDiscard" {
+                if ui::ACTIONS.contains(&action) {
+                    ui::run(&self.settings, action, payload, &mut out);
+                    Ok(())
+                } else if action == "tabs.runtime" || action == "tabs.runtimeDiscard" {
                     self.update_runtime(action, payload);
                     Ok(())
                 } else if action == "tabs.runtime.get" {
