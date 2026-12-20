@@ -735,31 +735,6 @@ impl super::Core {
     pub fn with_tabs<T>(&self, read: impl FnOnce(&Tabs) -> T) -> T {
         read(&self.tabs.lock().unwrap_or_else(PoisonError::into_inner))
     }
-
-    pub fn initial_state(&self, window: u64, active: Id) -> io::Result<String> {
-        self.with_tabs(|tabs| {
-            let props = &tabs
-                .space(active)
-                .ok_or_else(|| error("missing space"))?
-                .props;
-            let mut out = super::ui::initial(&self.settings);
-            write_id(&mut out, active);
-            out.extend_from_slice(br#","spaces":["#);
-            space(&mut out, active, props);
-            out.extend_from_slice(b"],");
-            super::sidebar::initial_state(
-                &mut out,
-                tabs,
-                &mut self.favicons.lock().unwrap_or_else(PoisonError::into_inner),
-                &self.runtime.lock().unwrap_or_else(PoisonError::into_inner),
-                window,
-                active,
-                None,
-            );
-            out.push(b'}');
-            String::from_utf8(out).map_err(io::Error::other)
-        })
-    }
 }
 
 /// Tells which tabs the tree holds now that it did not, and which it no longer holds: the app keeps from them which
@@ -826,7 +801,7 @@ pub(super) fn sidebar_action(
             if current.props != props {
                 props.modified_at = now;
                 out.extend_from_slice(br#"{"event":"spaceUpdated","#);
-                space_fields(out, space, None, &props);
+                space_fields(out, space, Some(super::spaces::PROFILE), &props);
                 out.push(b'}');
                 tabs.put_space_props(space, props);
             }

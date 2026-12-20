@@ -1,0 +1,3 @@
+kind: Added
+body: The Rust browser can create and switch spaces in the default profile and restores the last space and its selected tab on launch.
+time: 2026-12-20T14:19:42.185568+01:00

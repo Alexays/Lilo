@@ -7,7 +7,7 @@ use lilo_core::{
     page,
 };
 use lilo_store::import::host;
-use lilo_store::tabs::{Field, Id, Section, SpaceProps, Tab};
+use lilo_store::tabs::{Field, Id};
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
@@ -24,7 +24,6 @@ use surfaces::Surface;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const WINDOW: u64 = 1;
-const SPACE: Id = 1;
 const ADDRESS: &[u8] = br#"{"event":"openCommandBar","selectAll":true}"#;
 
 struct Host {
@@ -108,24 +107,7 @@ impl<'a> Browser<'a> {
     pub fn open(app: &Rc<WindowApp>, context: &'a Context, dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(dir)?;
         let core = Core::open(dir, |_| {})?;
-        core.edit_tabs(|tabs, _| {
-            if tabs.space(SPACE).is_none() {
-                tabs.put_space_props(
-                    SPACE,
-                    SpaceProps {
-                        name: "Lilo".into(),
-                        icon: "🌐".into(),
-                        color: "#5865f2".into(),
-                        color_mode: "fixed".into(),
-                        material: "solid".into(),
-                        ..SpaceProps::default()
-                    },
-                );
-            }
-            tabs.show(WINDOW, Some(SPACE));
-            Ok(())
-        })?;
-        let initial = core.initial_state(WINDOW, SPACE)?;
+        let initial = core.restore_window(WINDOW)?;
         let boot = format!("window.__liloBootstrapEvents=[{initial}];");
         let window = Window::new(&WindowConfig {
             title: "Lilo".into(),
@@ -287,7 +269,8 @@ impl Host {
     }
 
     fn active(&self) -> Option<Id> {
-        self.core.with_tabs(|tabs| tabs.active(WINDOW, SPACE))
+        self.core
+            .with_tabs(|tabs| tabs.active(WINDOW, tabs.shown_space(WINDOW)?))
     }
     fn drain(&self, ui: stitch_sdk::app::UiPageHandle) {
         // Stitch borrows the page registry during drain_messages. Only dispatch once
@@ -391,7 +374,7 @@ impl Host {
                 }
             }
             "bookmarkTab" | "unbookmarkTab" | "unpinTab" => {
-                if let Some(id) = id() {
+                if let Some(id) = id().filter(|id| self.core.tab_space(WINDOW, *id).is_some()) {
                     self.core.edit_tabs(|tabs, now| match action {
                         "unpinTab" => tabs.set_pinned(id, false, now),
                         _ => tabs.set_bookmarked(id, action == "bookmarkTab", now),
@@ -399,15 +382,24 @@ impl Host {
                 }
             }
             "showTabGlance" => {
-                let target = text("tabId")
-                    .and_then(parse_id)
-                    .filter(|id| Some(*id) != self.active());
+                let target = text("tabId").and_then(parse_id).filter(|id| {
+                    Some(*id) != self.active() && self.core.tab_space(WINDOW, *id).is_some()
+                });
                 self.glance(target)?;
                 if self.glance.view().is_none() {
                     Self::end_glance();
                 }
             }
             "hideTabGlance" => self.glance(None)?,
+            "createSpace" | "switchSpace" if self.core.change_space(WINDOW, action, payload)? => {
+                self.close_extension()?;
+                self.close_peek()?;
+                if self.glance.view().is_some() {
+                    self.glance(None)?;
+                    Self::end_glance();
+                }
+                self.show()?;
+            }
             "switchTab" => {
                 if let Some(id) = id()
                     && self.core.switch_tab(WINDOW, id)?
@@ -425,7 +417,9 @@ impl Host {
                     Value::Null => self.active(),
                     _ => id(),
                 };
-                if let Some(id) = target {
+                if let Some(id) = target
+                    && let Some(space) = self.core.tab_space(WINDOW, id)
+                {
                     self.core
                         .edit_tabs(|tabs, now| tabs.close(id, true, &[], now))?;
                     self.show()?;
@@ -436,7 +430,7 @@ impl Host {
                     if let Some(view) = page::detach(id) {
                         view.destroy()?;
                     }
-                    self.core.forget_history(SPACE, id)?;
+                    self.core.forget_history(space, id)?;
                 }
             }
             "zoomIn" | "zoomOut" | "zoomReset" | "resetZoomLevel" => {
@@ -485,26 +479,7 @@ impl Host {
         if !background && adopt.is_none() {
             self.close_peek()?;
         }
-        let id = self.core.edit_tabs(|tabs, now| {
-            let mut tab = Tab::default();
-            tab.set(Field::Url, Some(url));
-            let mut id = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            while tabs.node(id).is_some() {
-                id += 1;
-            }
-            tabs.create_tab(
-                SPACE,
-                id,
-                tab,
-                Section::Unpinned,
-                (!background).then_some(WINDOW),
-                now,
-            )?;
-            Ok(id)
-        })?;
+        let id = self.core.new_tab(WINDOW, url, background)?;
         if let Some(view) = adopt {
             page::attach(id, view);
         }

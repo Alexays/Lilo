@@ -172,6 +172,21 @@ impl AppCore {
     }
 }
 
+pub(super) fn new_props(payload: &Value<'_>, now: i64) -> SpaceProps {
+    SpaceProps {
+        name: trimmed(payload, "name", "New Space"),
+        icon: trimmed(payload, "icon", "🌐"),
+        color: trimmed(payload, "color", "#5865f2"),
+        color_mode: one_of(payload, "colorMode", &COLOR_MODES).unwrap_or_else(|| "fixed".into()),
+        material: one_of(payload, "material", &MATERIALS).unwrap_or_else(|| "solid".into()),
+        private: payload.get("isPrivate").is_some_and(Value::truthy),
+        sort_order: 0,
+        archive_after_hours: 12,
+        created_at: now,
+        modified_at: now,
+    }
+}
+
 fn run(app: &mut App, message: &Value<'_>, out: &mut Vec<u8>) -> io::Result<()> {
     let action = text(message, "action").unwrap_or_default();
     let payload = message.get("payload").unwrap_or(&Value::Null);
@@ -184,20 +199,7 @@ fn run(app: &mut App, message: &Value<'_>, out: &mut Vec<u8>) -> io::Result<()> 
             let space = IndexedSpace {
                 id,
                 profile: required(message, "profileId")?,
-                props: SpaceProps {
-                    name: trimmed(payload, "name", "New Space"),
-                    icon: trimmed(payload, "icon", "🌐"),
-                    color: trimmed(payload, "color", "#5865f2"),
-                    color_mode: one_of(payload, "colorMode", &COLOR_MODES)
-                        .unwrap_or_else(|| "fixed".into()),
-                    material: one_of(payload, "material", &MATERIALS)
-                        .unwrap_or_else(|| "solid".into()),
-                    private: payload.get("isPrivate").is_some_and(Value::truthy),
-                    sort_order: 0,
-                    archive_after_hours: 12,
-                    created_at: now,
-                    modified_at: now,
-                },
+                props: new_props(payload, now),
             };
             if app.space(id).is_some() {
                 return Err(error("the space exists"));

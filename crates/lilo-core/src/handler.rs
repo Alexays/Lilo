@@ -16,6 +16,7 @@ pub mod runtime;
 pub mod search;
 pub mod session;
 mod sidebar;
+mod spaces;
 pub mod tabs;
 pub mod ui;
 pub mod zoom;
