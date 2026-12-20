@@ -428,8 +428,18 @@ fn archived(out: &mut Vec<u8>, archived: &Archived) {
 }
 
 fn space(out: &mut Vec<u8>, id: Id, props: &SpaceProps) {
-    out.extend_from_slice(b"{\"id\":");
+    out.push(b'{');
+    space_fields(out, id, None, props);
+    out.push(b'}');
+}
+
+pub(super) fn space_fields(out: &mut Vec<u8>, id: Id, profile: Option<Id>, props: &SpaceProps) {
+    out.extend_from_slice(br#""id":"#);
     write_id(out, id);
+    if let Some(profile) = profile {
+        out.extend_from_slice(br#","profileId":"#);
+        write_id(out, profile);
+    }
     for (key, value) in [
         ("name", &props.name),
         ("icon", &props.icon),
@@ -458,7 +468,6 @@ fn space(out: &mut Vec<u8>, id: Id, props: &SpaceProps) {
         out.push(b':');
         time(out, value);
     }
-    out.push(b'}');
 }
 
 fn id_list(out: &mut Vec<u8>, key: &str, ids: &[Id]) {
@@ -637,6 +646,7 @@ pub(super) fn run(
     if matches!(
         action,
         "spaces.list"
+            | "updateSpace"
             | "tabs.space"
             | "tabs.subtree"
             | "tabs.state"
@@ -776,7 +786,8 @@ fn held(tabs: &Tabs, changes: &Changes, notices: &mut Vec<Vec<u8>>) {
 }
 
 /// The chrome's sidebar actions, its messages as posted with its `window` beside the payload.
-pub(super) const SIDEBAR_ACTIONS: [&str; 5] = [
+pub const SIDEBAR_ACTIONS: [&str; 6] = [
+    "updateSpace",
     "switchTab",
     "renameTab",
     "commitSidebarDrop",
@@ -806,6 +817,20 @@ fn sidebar_action(
         here(tabs, id) && tabs.node(id).is_some_and(|node| node.folder().is_some())
     };
     match (action, text(payload, "type")) {
+        ("updateSpace", _) if id_of(payload, "id") == Some(space) => {
+            let Some(current) = tabs.space(space) else {
+                return Ok(());
+            };
+            let mut props = current.props.clone();
+            super::app::update_props(&mut props, payload);
+            if current.props != props {
+                props.modified_at = now;
+                out.extend_from_slice(br#"{"event":"spaceUpdated","#);
+                space_fields(out, space, None, &props);
+                out.push(b'}');
+                tabs.put_space_props(space, props);
+            }
+        }
         ("switchTab", _) => {
             let id = required(payload, "id")?;
             if tab_here(tabs, id) {
@@ -2040,6 +2065,26 @@ mod tests {
         call(&core, "tabs.get", &format!(r#"{{"tab":"{adopted}"}}"#));
         assert!(take_held(&heard).is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn space_theme_survives_reopen() {
+        let (core, dir, _) = sidebar_core("theme");
+        let update = |id, material| {
+            core.handle(format!(r##"{{"window":7,"action":"updateSpace","payload":{{"id":"{id}","color":"#173456","material":"{material}"}}}}"##).as_bytes())
+        };
+        assert!(update(OTHER, "grain").is_empty());
+        let reply = update(SPACE, "glass");
+        assert!(reply.starts_with(br#"{"event":"spaceUpdated","#));
+        assert!(update(SPACE, "unknown").is_empty());
+        drop(core);
+        lilo_store::drain();
+        let core = Core::open(&dir, |_| {}).unwrap();
+        let state = core.initial_state(7, parse_id(SPACE).unwrap()).unwrap();
+        assert!(state.contains(r##""color":"#173456""##));
+        assert!(state.contains(r#""material":"glass""#));
+        assert!(state.contains(r#""name":"Work""#));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -1,7 +1,10 @@
 //! A single Stitch window. The interface owns the layout of its named surfaces.
 use lilo_core::{
     chrome,
-    handler::{Core, tabs::parse_id},
+    handler::{
+        Core,
+        tabs::{SIDEBAR_ACTIONS, parse_id},
+    },
     page,
 };
 use lilo_store::history::site_host;
@@ -300,19 +303,20 @@ impl Host {
             let Some(action) = msg.get("action").and_then(Value::as_str) else {
                 continue;
             };
-            if matches!(
-                action,
-                "searchHistory"
-                    | "getRecentHistory"
-                    | "deleteHistoryEntry"
-                    | "loadHistoryPage"
-                    | "loadHistoryDiff"
-                    | "closeHistoryPage"
-                    | "renameTab"
-                    | "setTabFolderCollapsed"
-                    | "updateTabFolder"
-                    | "commitSidebarDrop"
-            ) && core
+            if core
+                && action != "switchTab"
+                && (SIDEBAR_ACTIONS.contains(&action)
+                    || matches!(
+                        action,
+                        "searchHistory"
+                            | "getRecentHistory"
+                            | "deleteHistoryEntry"
+                            | "loadHistoryPage"
+                            | "loadHistoryDiff"
+                            | "closeHistoryPage"
+                            | "deleteHistoryRows"
+                            | "deleteHistorySite"
+                    ))
             {
                 if let Value::Object(mut fields) = msg {
                     fields.push(("window".into(), Value::Int(1)));

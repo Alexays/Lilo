@@ -12,7 +12,7 @@ use lilo_store::tabs::{Id, SpaceProps};
 use stitch_sdk::json::{self, Value};
 
 use super::tabs::{parse_id, write_id};
-use super::{now_ms, number, text, time};
+use super::{now_ms, number, text};
 
 const COLOR_MODES: [&str; 4] = ["fixed", "time", "page", "wallpaper"];
 const MATERIALS: [&str; 3] = ["solid", "glass", "grain"];
@@ -38,52 +38,7 @@ fn required(value: &Value<'_>, key: &str) -> io::Result<Id> {
     id_of(value, key).ok_or_else(|| error(&format!("missing {key}")))
 }
 
-/// Writes the 10 bridge fields of `space` (matching `Space.bridgeData`) without outer braces.
-fn write_bridge_space_fields(out: &mut Vec<u8>, space: &IndexedSpace) {
-    let props = &space.props;
-    out.extend_from_slice(b"\"id\":");
-    write_id(out, space.id);
-    out.extend_from_slice(b",\"profileId\":");
-    write_id(out, space.profile);
-    for (key, value) in [
-        ("name", &props.name),
-        ("icon", &props.icon),
-        ("color", &props.color),
-        ("colorMode", &props.color_mode),
-        ("material", &props.material),
-    ] {
-        out.push(b',');
-        json::string(out, key);
-        out.push(b':');
-        json::string(out, value);
-    }
-    out.extend_from_slice(if props.private {
-        b",\"isPrivate\":true"
-    } else {
-        b",\"isPrivate\":false"
-    });
-    for (key, value) in [
-        ("sortOrder", props.sort_order),
-        ("archiveAfterHours", props.archive_after_hours),
-    ] {
-        out.push(b',');
-        json::string(out, key);
-        out.push(b':');
-        time(out, value);
-    }
-}
-
-/// Applies metadata fields from an `updateSpace` payload onto the stored space, returning the updated copy.
-fn apply_space_update(
-    app: &mut App,
-    payload: &Value<'_>,
-    now: i64,
-) -> io::Result<Option<IndexedSpace>> {
-    let id = required(payload, "id")?;
-    let Some(mut space) = app.space(id).cloned() else {
-        return Ok(None);
-    };
-    let props = &mut space.props;
+pub(super) fn update_props(props: &mut SpaceProps, payload: &Value<'_>) {
     for (key, slot) in [
         ("name", &mut props.name),
         ("icon", &mut props.icon),
@@ -102,25 +57,11 @@ fn apply_space_update(
     if let Some(material) = one_of(payload, "material", &MATERIALS) {
         props.material = material;
     }
-    props.modified_at = now;
-    app.put_space(space);
-    Ok(app.space(id).cloned())
 }
 
-/// A space as the chrome and the app read it, times in ms.
 fn row(out: &mut Vec<u8>, space: &IndexedSpace) {
-    let props = &space.props;
     out.push(b'{');
-    write_bridge_space_fields(out, space);
-    for (key, value) in [
-        ("createdAt", props.created_at),
-        ("modifiedAt", props.modified_at),
-    ] {
-        out.push(b',');
-        json::string(out, key);
-        out.push(b':');
-        time(out, value);
-    }
+    super::tabs::space_fields(out, space.id, Some(space.profile), &space.props);
     out.push(b'}');
 }
 
@@ -266,8 +207,13 @@ fn run(app: &mut App, message: &Value<'_>, out: &mut Vec<u8>) -> io::Result<()> 
         }
         // `{id, name?, icon?, color?, archiveAfterHours?, colorMode?, material?}`: a value out of range is ignored.
         "updateSpace" => {
-            let updated = apply_space_update(app, payload, now)?;
-            reply_space(out, updated.as_ref());
+            let id = required(payload, "id")?;
+            if let Some(mut space) = app.space(id).cloned() {
+                update_props(&mut space.props, payload);
+                space.props.modified_at = now;
+                app.put_space(space);
+            }
+            reply_space(out, app.space(id));
         }
         // Its sidebar went to the profile's stores first.
         "spaces.setProfile" => {
