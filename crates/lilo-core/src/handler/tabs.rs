@@ -631,20 +631,7 @@ pub(super) fn run(
         act(tabs, favicons, runtime, action, payload, out, now)
     };
     // A failed action's partial changes are kept and logged as made.
-    let changes = tabs.finish(now)?;
-    for id in closed_tab_ids(tabs, &changes)
-        .into_iter()
-        .chain(changes.forget.iter().copied())
-    {
-        runtime.remove(id);
-    }
-    for (window, space) in tabs.shown() {
-        let mut patch = Vec::new();
-        super::sidebar::patch(&mut patch, tabs, favicons, runtime, &changes, window, space);
-        if !patch.is_empty() {
-            crate::chrome::post(window, &patch);
-        }
-    }
+    let changes = finish(tabs, favicons, runtime, now)?;
     self::held(tabs, &changes, held);
     result?;
     if matches!(
@@ -680,6 +667,81 @@ pub(super) fn run(
     reply.push(b'}');
     *out = reply;
     Ok(())
+}
+
+fn finish(
+    tabs: &mut Tabs,
+    favicons: &mut Favicons,
+    runtime: &mut Overlay,
+    now: i64,
+) -> io::Result<Changes> {
+    let changes = tabs.finish(now)?;
+    for id in closed_tab_ids(tabs, &changes)
+        .into_iter()
+        .chain(changes.forget.iter().copied())
+    {
+        runtime.remove(id);
+    }
+    for (window, space) in tabs.shown() {
+        let mut patch = Vec::new();
+        super::sidebar::patch(&mut patch, tabs, favicons, runtime, &changes, window, space);
+        if !patch.is_empty() {
+            crate::chrome::post(window, &patch);
+        }
+    }
+    Ok(changes)
+}
+
+/// One store transaction, with the same sidebar patches as a chrome command.
+impl super::Core {
+    pub fn edit_tabs<T>(
+        &self,
+        edit: impl FnOnce(&mut Tabs, i64) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let now = now_ms();
+        let mut tabs = self
+            .tabs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = edit(&mut tabs, now);
+        finish(
+            &mut tabs,
+            &mut self
+                .favicons
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            &mut self
+                .runtime
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            now,
+        )?;
+        drop(tabs);
+        result
+    }
+
+    pub fn with_tabs<T>(&self, read: impl FnOnce(&Tabs) -> T) -> T {
+        read(
+            &self
+                .tabs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    pub fn initial_state(&self, window: u64, active: Id) -> io::Result<String> {
+        self.with_tabs(|tabs|{
+            let props=&tabs.space(active).ok_or_else(||error("missing space"))?.props;
+            let mut out=br#"{"event":"initialState","sidebarVisible":true,"sidebarWidth":260,"activeSpaceId":"#.to_vec();
+            write_id(&mut out,active);
+            out.extend_from_slice(br#","spaces":["#);
+            space(&mut out,active,props);
+            out.extend_from_slice(b"],");
+            super::sidebar::initial_state(&mut out,tabs,&mut self.favicons.lock().unwrap_or_else(std::sync::PoisonError::into_inner),&self.runtime.lock().unwrap_or_else(std::sync::PoisonError::into_inner),window,active,None);
+            out.push(b'}');
+            String::from_utf8(out).map_err(io::Error::other)
+        })
+    }
 }
 
 /// Tells which tabs the tree holds now that it did not, and which it no longer holds: the app keeps from them which
@@ -1902,7 +1964,7 @@ mod tests {
             &format!(r#"{{"window":8,"space":"{OTHER}"}}"#),
         );
         for window in [7, 8] {
-            crate::chrome::lilo_chrome_attach(window, window);
+            crate::chrome::attach(window, window);
         }
         heard.lock().unwrap().clear();
         (core, dir, heard)
@@ -2779,7 +2841,7 @@ mod tests {
             "windows.show",
             &format!(r#"{{"window":9,"space":"{SPACE}"}}"#),
         );
-        crate::chrome::lilo_chrome_attach(9, 9);
+        crate::chrome::attach(9, 9);
         take(&heard);
 
         call(

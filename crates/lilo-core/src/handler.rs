@@ -66,8 +66,6 @@ pub struct Core {
     downloads: Mutex<downloads::Lists>,
     /// Each window's History page: what it shows, and the number of the last message it was sent.
     history_readers: Mutex<HashMap<u64, (u64, Option<Shown>)>>,
-    /// Bumped when direct Rust chrome plugins reorder tabs (e.g. `bookmarkTab` / `unbookmarkTab`).
-    tabs_reorder_version: AtomicU64,
     /// Owning regular (non-private) Stitch profile handle receiving non-private history & bookmark events.
     stitch_profile: AtomicU64,
     changed: Arc<Changed>,
@@ -330,7 +328,6 @@ impl Core {
                 private: HashMap::new(),
             }),
             history_readers: Mutex::default(),
-            tabs_reorder_version: AtomicU64::new(0),
             stitch_profile: AtomicU64::new(0),
             changed,
             _saved: saved,
@@ -347,173 +344,9 @@ impl Core {
         zoom::level(&self.zoom, &self.partitions, host, partition)
     }
 
-    /// The space `window` currently shows and whether it is private, if any.
-    pub(crate) fn shown_space(&self, window: u64) -> Option<(lilo_store::tabs::Id, bool)> {
-        let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-        let (_, space) = store.shown().find(|&(w, _)| w == window)?;
-        let private = store.space(space).is_some_and(|s| s.props.private);
-        drop(store);
-        Some((space, private))
-    }
-
-    /// Every window currently showing `space`.
-    pub(crate) fn windows_showing(&self, space: lilo_store::tabs::Id) -> Vec<u64> {
-        self.tabs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .shown()
-            .filter_map(|(w, s)| (s == space).then_some(w))
-            .collect()
-    }
-
-    /// Whether this profile's tab store owns `space`.
-    pub(crate) fn has_space(&self, space: lilo_store::tabs::Id) -> bool {
-        self.tabs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .space(space)
-            .is_some()
-    }
-
-    /// Updates `space`'s metadata props directly in this profile's tab store (zero JSON round-trip).
-    pub(crate) fn put_space_props(
-        &self,
-        space: lilo_store::tabs::Id,
-        props: lilo_store::tabs::SpaceProps,
-    ) {
-        self.tabs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .put_space_props(space, props);
-    }
-
-    /// Monotonic counter bumped when a direct chrome plugin reorders tabs in this profile.
-    pub fn tabs_reorder_version(&self) -> u64 {
-        self.tabs_reorder_version.load(Ordering::Acquire)
-    }
-
     /// Binds this profile's regular (non-private) Stitch profile handle for direct extension data-event publishing.
     pub fn attach_stitch_profile(&self, profile: u64) {
         self.stitch_profile.store(profile, Ordering::Release);
-    }
-
-    /// True when `bookmarkTab` / `unbookmarkTab` on `tab_id` in `window` is pure data (open tab in the window's
-    /// shown space, outside any split, agent-owned, or locked folder), requiring no AppKit side effects.
-    pub(crate) fn can_bookmark_directly(&self, window: u64, tab_id: lilo_store::tabs::Id) -> bool {
-        let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((_, space)) = store.shown().find(|&(w, _)| w == window) else {
-            return false;
-        };
-        let Some(node) = store.node(tab_id) else {
-            return false;
-        };
-        if node.space != space || node.tab().is_none_or(lilo_store::tabs::Tab::closed) {
-            return false;
-        }
-        let mut parent = node.parent;
-        while let Some(folder_id) = parent {
-            let Some(folder_node) = store.node(folder_id) else {
-                return false;
-            };
-            if let Some(folder) = folder_node.folder()
-                && (folder.split.is_some()
-                    || folder.agent_owned
-                    || (folder.lock.is_some() && !folder.unlocked))
-            {
-                return false;
-            }
-            parent = folder_node.parent;
-        }
-        drop(store);
-        true
-    }
-
-    /// Applies `tabs.bookmark` directly in `lilo-core` (emitting `browserStatePatch` to every attached window)
-    /// and bumps `tabs_reorder_version`.
-    pub(crate) fn bookmark_tab_directly(&self, tab_id: lilo_store::tabs::Id, bookmarked: bool) {
-        let mut msg = br#"{"action":"tabs.bookmark","payload":{"tab":"#.to_vec();
-        tabs::write_id(&mut msg, tab_id);
-        msg.extend_from_slice(if bookmarked {
-            br#","bookmarked":true}}"#
-        } else {
-            br#","bookmarked":false}}"#
-        });
-        let _ = self.handle(&msg);
-        self.tabs_reorder_version.fetch_add(1, Ordering::Release);
-    }
-
-    /// Builds `{"event":"archivedTabs",...}` for `window`'s view of `space`.
-    pub(crate) fn archive_state_json(
-        &self,
-        window: u64,
-        space: lilo_store::tabs::Id,
-        private: bool,
-    ) -> Vec<u8> {
-        let mut msg = br#"{"action":"archive.state","payload":{"space":"#.to_vec();
-        tabs::write_id(&mut msg, space);
-        msg.extend_from_slice(br#","window":"#);
-        json::integer(&mut msg, window);
-        if private {
-            msg.extend_from_slice(br#","partition":"#);
-            tabs::write_id(&mut msg, space);
-        }
-        msg.extend_from_slice(b"}}");
-        self.handle(&msg)
-    }
-
-    /// Writes `{"event":"downloadsSnapshot","items":[...]}` for `window`'s active space (private partition when
-    /// private, else profile list). Returns `false` when an `inProgress` download needs Swift's live speed/ETA.
-    pub(crate) fn downloads_snapshot_json(
-        &self,
-        window: u64,
-        payload: &Value<'_>,
-        out: &mut Vec<u8>,
-    ) -> bool {
-        let partition = self
-            .shown_space(window)
-            .filter(|&(_, private)| private)
-            .map(|(space, _)| tabs::format_id(space));
-        let lists = self
-            .downloads
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        downloads::snapshot_json(&lists, partition.as_deref(), payload, out)
-    }
-
-    /// Erases a completed (or absent) download in `window`'s private space directly in Rust, returning the windows
-    /// showing that space so callers can broadcast `downloadErased`. Returns `None` when Swift must run `DownloadManager.erase`.
-    pub(crate) fn erase_private_download_direct(&self, window: u64, id: i64) -> Option<Vec<u64>> {
-        let (space, true) = self.shown_space(window)? else {
-            return None;
-        };
-        let partition = tabs::format_id(space);
-        let erased = {
-            let mut lists = self
-                .downloads
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            downloads::erase_private_direct(&mut lists, &partition, id)?
-        };
-        Some(if erased {
-            self.windows_showing(space)
-        } else {
-            Vec::new()
-        })
-    }
-
-    /// Writes `{"event":"sitePermissionsLoaded","permissions":[...]}` (optionally filtered by normalized `origin`).
-    pub(crate) fn permissions_state(&self, origin: Option<&str>, out: &mut Vec<u8>) {
-        permissions::write_state(&self.permissions, origin, out);
-    }
-
-    /// Sets a site permission decision directly in `self.permissions`.
-    pub(crate) fn set_permission(&self, origin: &str, kind: &str, allow: bool) {
-        permissions::set(&self.permissions, origin, kind, allow);
-    }
-
-    /// Revokes a site permission by `"<type> <origin>"` id directly in `self.permissions`.
-    pub(crate) fn revoke_permission(&self, id: &str) -> bool {
-        permissions::revoke(&self.permissions, id)
     }
 
     /// Makes `states` the saved page states of `space`'s tabs, or with `import` fills a space never written with an
@@ -600,10 +433,14 @@ impl Core {
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed. A `window` beside
     /// the action names the window the reply goes to: the favicons joined in are those it does not hold yet.
     pub fn handle(&self, message: &[u8]) -> Vec<u8> {
+        self.dispatch(json::parse(message))
+    }
+
+    pub fn dispatch(&self, message: Result<Value<'_>, String>) -> Vec<u8> {
         let mut out = Vec::new();
         let mut changed = Vec::new();
         let mut held = Vec::new();
-        let result = match json::parse(message) {
+        let result = match message {
             Ok(message) => {
                 let action = text(&message, "action").unwrap_or_default();
                 let payload = message.get("payload").unwrap_or(&Value::Null);
@@ -1192,8 +1029,8 @@ mod tests {
         let space = r#""11111111-1111-1111-1111-111111111111""#;
         core.handle(show.replace('W', "1").replace('S', space).as_bytes());
         core.handle(show.replace('W', "2").replace('S', space).as_bytes());
-        crate::chrome::lilo_chrome_attach(1, 11);
-        crate::chrome::lilo_chrome_attach(2, 12);
+        crate::chrome::attach(1, 11);
+        crate::chrome::attach(2, 12);
         let changed = br#"{"action":"history.changed","payload":{}}"#;
         assert!(
             core.handle(br#"{"window":2,"action":"closeHistoryPage","payload":{}}"#)

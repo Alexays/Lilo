@@ -65,12 +65,6 @@ pub fn decision(permissions: &Settings, origin: &str, kind: &str) -> Option<bool
     all
 }
 
-/// True for permission types whose denial or revocation must stop live WebKit capture or geolocation in Swift.
-pub(crate) fn needs_swift_revoke(kind: &str) -> bool {
-    let lower = normalized(kind);
-    lower == "location" || lower.contains("camera") || lower.contains("microphone")
-}
-
 /// Sets `origin`/`kind` to `allow` or `deny` directly in memory and disk log.
 pub(crate) fn set(permissions: &Settings, origin: &str, kind: &str, allow: bool) {
     let origin = normalized(origin);
@@ -78,17 +72,6 @@ pub(crate) fn set(permissions: &Settings, origin: &str, kind: &str, allow: bool)
     let value = format!("{decision} {}", now_ms());
     for kind in kinds(kind) {
         permissions.set(&format!("{kind} {origin}"), Some(&value));
-    }
-}
-
-/// Revokes a stored decision by `"<type> <origin>"` id; returns true if removed.
-pub(crate) fn revoke(permissions: &Settings, id: &str) -> bool {
-    let known = permissions.get(id, |value| value.is_some());
-    if known && id.contains(' ') {
-        permissions.set(id, None);
-        true
-    } else {
-        false
     }
 }
 

@@ -4,7 +4,6 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use lilo_store::app::{App, IndexedSpace, Move, Window};
@@ -25,8 +24,6 @@ pub struct AppCore {
     app: Mutex<App>,
     pub(super) state: Settings,
     pub(super) dir: PathBuf,
-    /// Monotonic counter bumped on every space mutation so Swift's `SpaceManager` can refresh in O(1) check.
-    spaces_version: AtomicU64,
 }
 
 fn error(message: &str) -> io::Error {
@@ -202,129 +199,7 @@ impl AppCore {
             app: Mutex::new(App::open(dir)?),
             state: Settings::open(dir, "state")?.0,
             dir: dir.to_owned(),
-            spaces_version: AtomicU64::new(0),
         })
-    }
-
-    /// Monotonic version bumped on every space mutation.
-    pub fn spaces_version(&self) -> u64 {
-        self.spaces_version.load(Ordering::Acquire)
-    }
-
-    /// Returns the profile owning `id`, if the space exists.
-    pub(crate) fn space_profile(&self, id: Id) -> Option<Id> {
-        self.app
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .space(id)
-            .map(|s| s.profile)
-    }
-
-    /// Moves any Agents space that sits before a user space to the end of the persistent list.
-    fn enforce_agents_last(app: &mut App, agents_space_ids: &[Id]) {
-        if agents_space_ids.is_empty() {
-            return;
-        }
-        loop {
-            let spaces = app.spaces();
-            let Some(last_user) = spaces
-                .iter()
-                .rposition(|s| !s.props.private && !agents_space_ids.contains(&s.id))
-            else {
-                break;
-            };
-            let Some(misplaced) = spaces[..last_user]
-                .iter()
-                .find(|s| agents_space_ids.contains(&s.id))
-                .map(|s| s.id)
-            else {
-                break;
-            };
-            app.move_space(misplaced, usize::MAX);
-        }
-    }
-
-    fn write_reordered_event(app: &App, event_out: &mut Vec<u8>) {
-        event_out.extend_from_slice(br#"{"event":"spacesReordered","spaces":["#);
-        for (at, space) in app.spaces().iter().enumerate() {
-            if at > 0 {
-                event_out.push(b',');
-            }
-            event_out.push(b'{');
-            write_bridge_space_fields(event_out, space);
-            event_out.push(b'}');
-        }
-        event_out.extend_from_slice(b"]}");
-    }
-
-    /// Reorders `id` to `to_index`, keeping Agents spaces after user spaces; writes `{"event":"spacesReordered",...}`
-    /// into `event_out` and bumps `spaces_version` when the order actually changed.
-    pub(crate) fn move_space_direct(
-        &self,
-        id: Id,
-        to_index: usize,
-        agents_space_ids: &[Id],
-        event_out: &mut Vec<u8>,
-    ) -> bool {
-        let mut app = self.app.lock().unwrap_or_else(PoisonError::into_inner);
-        let before: Vec<Id> = app.spaces().iter().map(|s| s.id).collect();
-        app.move_space(id, to_index);
-        Self::enforce_agents_last(&mut app, agents_space_ids);
-        let changed = app.spaces().iter().map(|s| s.id).ne(before.iter().copied());
-        if !changed {
-            return false;
-        }
-        self.spaces_version.fetch_add(1, Ordering::Release);
-        Self::write_reordered_event(&app, event_out);
-        drop(app);
-        true
-    }
-
-    /// Reorders persistent spaces to match `ids` order, keeping Agents spaces after user spaces; writes
-    /// `{"event":"spacesReordered",...}` into `event_out` and bumps `spaces_version` when the order changed.
-    pub(crate) fn reorder_spaces_direct(
-        &self,
-        ids: &[Id],
-        agents_space_ids: &[Id],
-        event_out: &mut Vec<u8>,
-    ) -> bool {
-        let mut app = self.app.lock().unwrap_or_else(PoisonError::into_inner);
-        let before: Vec<Id> = app.spaces().iter().map(|s| s.id).collect();
-        let mut next_index = 0usize;
-        for &id in ids {
-            if app.space(id).is_some_and(|s| !s.props.private) {
-                app.move_space(id, next_index);
-                next_index += 1;
-            }
-        }
-        Self::enforce_agents_last(&mut app, agents_space_ids);
-        let changed = app.spaces().iter().map(|s| s.id).ne(before.iter().copied());
-        if !changed {
-            return false;
-        }
-        self.spaces_version.fetch_add(1, Ordering::Release);
-        Self::write_reordered_event(&app, event_out);
-        drop(app);
-        true
-    }
-
-    /// Applies pure-metadata fields from `updateSpace` payload, writing `{"event":"spaceUpdated",...}` into `event_out`
-    /// and bumping `spaces_version`. Returns the updated `IndexedSpace` when the space exists.
-    pub(crate) fn update_space_direct(
-        &self,
-        payload: &Value<'_>,
-        event_out: &mut Vec<u8>,
-    ) -> Option<IndexedSpace> {
-        let mut app = self.app.lock().unwrap_or_else(PoisonError::into_inner);
-        let updated = apply_space_update(&mut app, payload, now_ms())
-            .ok()
-            .flatten()?;
-        drop(app);
-        self.spaces_version.fetch_add(1, Ordering::Release);
-        event_out.extend_from_slice(br#"{"event":"spaceUpdated","#);
-        write_bridge_space_fields(event_out, &updated);
-        event_out.push(b'}');
-        Some(updated)
     }
 
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed.
@@ -344,19 +219,6 @@ impl AppCore {
                 let mut app = self.app.lock().unwrap_or_else(PoisonError::into_inner);
                 let result = run(&mut app, &message, &mut out);
                 drop(app);
-                if result.is_ok()
-                    && matches!(
-                        action,
-                        "createSpace"
-                            | "updateSpace"
-                            | "spaces.setProfile"
-                            | "moveSpace"
-                            | "deleteSpace"
-                            | "import"
-                    )
-                {
-                    self.spaces_version.fetch_add(1, Ordering::Release);
-                }
                 result
             });
         if let Err(error) = result {

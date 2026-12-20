@@ -301,6 +301,7 @@ fn remove(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code, reason = "mkfifo for the non-regular file regression test")]
 mod tests {
     use std::collections::BTreeMap;
     use std::time::SystemTime;

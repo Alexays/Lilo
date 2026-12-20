@@ -1,104 +1,31 @@
-//! The C interface of the settings, as the Swift app calls it.
-#![allow(unsafe_code, reason = "calls the C interface")]
-
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use lilo_core::{
-    LiloSettings, lilo_settings_all, lilo_settings_close, lilo_settings_get, lilo_settings_open,
-    lilo_settings_remove, lilo_settings_set,
-};
-
-fn open(name: &str) -> *mut LiloSettings {
-    let dir = std::env::temp_dir().join(format!("lilo-core-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let path = dir.as_os_str().as_encoded_bytes();
-    let mut error = 0;
-    // SAFETY: the path is readable and the outputs writable.
-    let settings = unsafe { lilo_settings_open(path.as_ptr(), path.len(), &raw mut error) };
-    assert!(!settings.is_null(), "open failed: errno {error}");
-    settings
-}
-
-struct Shared(*mut LiloSettings);
-// SAFETY: the store takes calls from any thread.
-unsafe impl Send for Shared {}
-// SAFETY: as above.
-unsafe impl Sync for Shared {}
+use lilo_store::settings::Settings;
 
 #[test]
-fn a_read_never_sees_a_value_a_concurrent_set_frees() {
-    let settings = open("race");
-    let shared = Shared(settings);
-    let (short, long) = ("a".repeat(7), "b".repeat(300));
-    let done = AtomicBool::new(false);
+fn concurrent_reads_observe_complete_settings() {
+    let dir = std::env::temp_dir().join(format!("lilo-settings-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Settings::open(&dir, "settings").unwrap().0;
+    let values = ["a".repeat(7), "b".repeat(300)];
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            let shared = &shared;
-            for round in 0.. {
-                if done.load(Ordering::Relaxed) {
-                    break;
-                }
-                let value = if round % 2 == 0 { &short } else { &long };
-                // SAFETY: open, and both texts readable.
-                unsafe {
-                    lilo_settings_set(shared.0, b"k".as_ptr(), 1, value.as_ptr(), value.len());
-                }
+            for i in 0..10000 {
+                store.set("key", Some(&values[i % 2]));
             }
         });
-        let mut buffer = [0u8; 512];
-        for _ in 0..1_000_000 {
-            // SAFETY: open, the key readable and the buffer writable.
-            let length = unsafe {
-                lilo_settings_get(
-                    shared.0,
-                    b"k".as_ptr(),
-                    1,
-                    buffer.as_mut_ptr(),
-                    buffer.len(),
-                )
-            };
-            if length >= 0 {
-                let value = &buffer[..length.cast_unsigned()];
-                assert!(
-                    value == short.as_bytes() || value == long.as_bytes(),
-                    "a torn value of {length} bytes"
-                );
-            }
+        for _ in 0..10000 {
+            store.get("key", |value| {
+                assert!(value.is_none_or(|v| values.iter().any(|s| s == v)))
+            });
         }
-        done.store(true, Ordering::Relaxed);
     });
-    // SAFETY: open, and no call runs or follows.
-    unsafe { lilo_settings_close(shared.0) };
-}
-
-#[test]
-fn every_setting_comes_back_as_one_escaped_json_object_after_a_reopen() {
-    let settings = open("all");
-    for (key, value) in [("quote", "say \"hi\"\n"), ("removed", "x")] {
-        // SAFETY: open, and both texts readable.
-        unsafe {
-            lilo_settings_set(
-                settings,
-                key.as_ptr(),
-                key.len(),
-                value.as_ptr(),
-                value.len(),
-            );
-        }
-    }
-    // SAFETY: open, and the key readable.
-    unsafe { lilo_settings_remove(settings, b"removed".as_ptr(), 7) };
-    // SAFETY: open, the key readable, and an empty value may be null.
-    unsafe { lilo_settings_set(settings, b"empty".as_ptr(), 5, std::ptr::null(), 0) };
-    let mut small = [0u8; 4];
-    // SAFETY: open, and the buffer writable.
-    let length = unsafe { lilo_settings_all(settings, small.as_mut_ptr(), small.len()) };
-    let mut json = vec![0u8; length];
-    // SAFETY: as above.
-    let written = unsafe { lilo_settings_all(settings, json.as_mut_ptr(), json.len()) };
-    assert_eq!(written, length);
-    assert_eq!(json, br#"{"empty":"","quote":"say \"hi\"\n"}"#);
-    // SAFETY: open, and no call follows.
-    unsafe { lilo_settings_close(settings) };
+    drop(store);
+    lilo_store::drain();
+    assert_eq!(
+        Settings::open(&dir, "settings")
+            .unwrap()
+            .0
+            .get("key", |v| v.map(str::to_owned)),
+        Some(values[1].clone())
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }

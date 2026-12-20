@@ -428,7 +428,7 @@ impl Overlay {
 
 #[cfg(test)]
 mod tests {
-    use crate::chrome::{lilo_chrome_attach, take_posted};
+    use crate::chrome::{attach, take_posted};
     use crate::handler::Core;
 
     fn call(core: &Core, action: &str, payload: &str) -> String {
@@ -464,7 +464,7 @@ mod tests {
         let core = Core::open(&dir, |_| {}).unwrap();
         let space = "11111111-1111-1111-1111-111111111111";
         let tab = "22222222-2222-2222-2222-222222222222";
-        lilo_chrome_attach(41, 410);
+        attach(41, 410);
         call(&core, "spaces.put", &format!(r#"{{"id":"{space}"}}"#));
         call(
             &core,
@@ -611,7 +611,7 @@ mod tests {
             "closed terminal record keeps gitBranch from runtime overlay: {closed}"
         );
 
-        lilo_chrome_attach(41, 0);
+        attach(41, 0);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
