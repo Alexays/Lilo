@@ -1,9 +1,18 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch 39a3b1ec33 is on origin/main. No local override.
+Base 3ae68da21 on feat/lilo-app. Stitch dc69e93a74 is on origin/main. No local override.
 Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 The UI bundle comes from build/chrome-ui. The helpers and SDK must use the same revision and ICU data.
+
+With a shared CARGO_TARGET_DIR the former debug helper build reused the
+39a3b1ec33 stitch-ipc build-script output after updating to dc69e93a74.
+Both make core-test and make app-rs failed on the first loading tab with
+"stale helper program (build hash differs)". The host and helper build files
+contained different values. Helpers now build under helpers-$(STITCH_COMMIT)
+in the target directory (3.7 GiB here). The host and helper fingerprints
+matched after the change. The old cache is untouched. Use the same Make
+targets, which pass the matching helper directory to tests and the binary.
 
 ## Ownership
 
@@ -508,6 +517,52 @@ Final make core-test passed (136 tests plus the graphical journey, Clippy
 and formatting). UI lint and 703 tests passed. Of 65 Playwright checks, 64
 passed initially and the favicon case passed on targeted rerun after fixing it.
 
+## Composited tab switches
+
+Run `make app-rs LILO_MEASURE=present` with a graphical session. A fresh
+profile uses the default left sidebar. Two local pages are solid red and
+blue. The SDK injects a mouse down/up at (115,96) or (115,130) in points.
+Every click must select the expected tab and reuse its original handle.
+After a single capture, the loop allows 300 ms for the UI to settle before
+checking state. The unmeasured initial capture must show blue. Every 100 ms
+sample must show the expected page. Shorter deadlines report transitions.
+
+Each sample line gives target color, requested delay in ms, actual time from
+click dispatch to capture start in µs, capture duration in µs, and observed
+color. The capture includes the window compositor and PNG encoding. Decode
+after timing with a separate non-scripted Stitch page. Five points inside
+the document must agree. Chrome means all five match the empty sidebar
+background, other means neither a known page nor that background.
+One snapshot per click avoids repeated encoding during the transition.
+No screenshots persist after a successful run. These are observations at
+different deadlines, not timestamps of physical display or OS input.
+
+At a62efa9d5 make core-test passed (formatting, Clippy with warnings denied,
+136 Rust tests and the graphical journey). A fresh make app-rs session
+opened a visible 1280 × 800 window.
+
+With Stitch dc69e93a74, three runs on the same machine with a 1280 × 800 window
+at 2x, six switches per deadline per run, alternating directions. Each
+cell gives new page / previous page / chrome background. The final column
+is the median of the three median capture start times. Click dispatch is
+synchronous and can overrun a requested deadline. Do not rank individual
+observations solely by requested delay.
+
+| Requested | Run 1 | Run 2 | Run 3 | Actual start |
+| --- | --- | --- | --- | --- |
+| 0 ms | 0/6/0 | 0/6/0 | 0/6/0 | 16.55 ms |
+| 8 ms | 0/6/0 | 0/6/0 | 0/6/0 | 10.49 ms |
+| 16 ms | 4/0/2 | 3/0/3 | 2/0/4 | 25.58 ms |
+| 32 ms | 6/0/0 | 6/0/0 | 6/0/0 | 46.30 ms |
+| 100 ms | 6/0/0 | 6/0/0 | 6/0/0 | 111.08 ms |
+
+All 90 selections reused the correct handle. Nine snapshots showed the
+chrome background. Median capture costs were 28.35, 27.86 and 27.85 ms.
+These samples do not bound the duration of a blank frame or estimate its
+frequency in normal use. Window::capture does not expose a presentation time.
+A separate confirmation at a62efa9d5 saw three background captures in
+30 clicks and correct pages on all 32 and 100 ms requests.
+
 ## Selection latency
 
 Run `make app-rs-compare` with installed Chrome in a graphical session. For Lilo
@@ -740,6 +795,14 @@ as the sole cause. Keep startup and steady-state samples separate.
 
 ## Hosted document names
 
+Pin dc69e93a74 includes hosted view accessibility (655b937c5f), mounted
+UI page accessibility (18a0edb3cb), and traversal of tables, grids and
+outlines (dc69e93a74). All Cargo sources, root patches and helper builds
+use the same revision. The old page accessibility C calls and their Swift
+wrappers were removed upstream. Lilo's Rust host uses none of them. The
+test process does not have system accessibility permission. No native
+reader or combined tab subtree was verified here.
+
 Chrome exposes a named document for a selected URL, live glance, Peek and
 extension surface. A blank tab keeps the same slot without announcing an empty
 document. Page layout uses the same content bounds as overlays. Stitch handles
@@ -845,6 +908,16 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 
 ## Stitch follow-up
 
+- Reproduce the blank frame during same-slot replacement using the present
+  benchmark. At dc69e93a74 Embeds::embed clears lift, held and element.
+  Window's embed immediately calls update_embeds, which sets unlisted
+  groups to zero size and detaches the previous view before the next draw.
+  Trace layer transactions to confirm causality. Preserve the existing
+  slot geometry and switch atomically to the replacement layer. Freeze
+  the old view immediately. Do not retain input or accessibility focus on
+  it. Test that no background is exposed between two opaque ready pages,
+  including when their dimensions differ and a rounded clip is present.
+
 - Make focus_embedded(child, "") idempotent before the first embed. The
   pinned SDK returns Invalid when the embed registry is absent. Lilo skips
   this call on the initial empty tab where the UI already owns focus.
@@ -875,9 +948,10 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
   sidebar. Moving the UI page would also move the hosted tab and its hit area.
 
 
-- Stitch 655b937c5f documents native accessibility for stitch_view_attach on macOS.
-  Verify the same behavior for Window::embed_view under a UI page before relying on
-  it for tab accessibility. That commit is newer than the SDK pinned here.
+- Verify the combined tree under Window::embed_view. Stitch's attach tests cover
+  mounted UI pages and attached views separately. Add a reader walking from a
+  UI button into a hosted document, switching tabs, and checking that the old
+  focused node disappears and the new subtree is announced only once.
 
 - Expose a runtime window backdrop request and effective value, with change notification for reduced
   transparency, contrast or unavailable compositing. The pin only offers macOS Vibrancy at creation.
@@ -1223,3 +1297,8 @@ localized menus and live session updates. Test non-macOS backends.
 | ba52685ea | -3 | perf(ui): skip duplicate selection effects on sidebar confirmation |
 | 0a974f071 | -39 | fix(ui): resolve command bar icons from the live site cache |
 | 72ed24eca | -1 | test(app): report page edits independently of animation frames |
+| a66f22aa9 | +49 | docs(app): record selection measurements and keyboard test limits |
+| 1252b0826 | -1 | build(deps): pin Stitch with native accessibility for mounted UI pages |
+| ca15e4ec4 | -1 | fix(build): isolate Stitch helper IPC fingerprints by revision |
+| c8d428c8c | +111 | test(app): sample the composited window after sidebar clicks |
+| a62efa9d5 | -7 | test(app): expose composited tab measurements through app-rs |
