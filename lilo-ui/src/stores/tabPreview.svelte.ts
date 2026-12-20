@@ -52,11 +52,7 @@ let _preview = $state.raw<ShownTabPreview | null>(null);
 // Split out of `_preview` so a new snapshot doesn't invalidate every sidebar row: rows
 // only ask which tab the card is showing, and that changes once per hover.
 let _previewTabId = $state<string | null>(null);
-let hovered: {
-	target: TabPreviewTarget;
-	source: HTMLElement;
-	delayElapsed: boolean;
-} | null = null;
+let hovered: { target: TabPreviewTarget; source: HTMLElement; delayElapsed: boolean } | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight: { tabId: string; url: string; at: number } | null = null;
 
@@ -102,19 +98,14 @@ function presentOrRequest(): void {
 	if (hoverTimer !== null) clearTimeout(hoverTimer);
 	hoverTimer = null;
 	const { target, source } = hovered;
-	const anchor = () => _preview?.anchor ?? source.getBoundingClientRect();
-	if (target.glance && getSetting("tabGlance", "true") === "true") {
-		// The live page needs no snapshot: the host shows the tab itself, once.
-		if (_previewTabId === target.id) return;
-		_preview = { tabId: target.id, title: target.title, url: target.url, favicon: target.favicon ?? "", image: "", terminal: null, anchor: anchor(), glance: true };
+	const glance = !!target.glance && getSetting("tabGlance", "true") === "true";
+	if (glance && _preview?.glance) return;
+	const entry = glance ? undefined : validCacheEntry(target);
+	if (glance || entry?.image || entry?.terminal) {
+		const anchor = _preview?.anchor ?? source.getBoundingClientRect();
+		_preview = { tabId: target.id, title: target.title, url: target.url, favicon: target.favicon ?? "", image: entry?.image ?? "", terminal: entry?.terminal ?? null, anchor, glance };
 		_previewTabId = target.id;
-		tabActions.showGlance(target.id);
-		return;
-	}
-	const entry = validCacheEntry(target);
-	if (entry?.image || entry?.terminal) {
-		_preview = { tabId: target.id, title: target.title, url: target.url, favicon: target.favicon ?? "", image: entry.image, terminal: entry.terminal, anchor: anchor(), glance: false };
-		_previewTabId = target.id;
+		if (glance) return tabActions.showGlance(target.id);
 	}
 	if (entry && ((!entry.image && !entry.terminal) || Date.now() - entry.at < TAB_PREVIEW_REFRESH_MS)) return;
 	if (inFlight) {
@@ -137,7 +128,11 @@ export function previewSource(node: HTMLElement) {
 }
 
 export function hoverTabPreview(target: TabPreviewTarget, source: HTMLElement): void {
-	if (hovered?.target.id === target.id && hovered.source === source) return holdTabPreview();
+	if (hovered?.target.id === target.id && hovered.target.url === target.url && hovered.target.glance === target.glance) {
+		if (_preview && hovered.source !== source) _preview = { ..._preview, anchor: source.getBoundingClientRect() };
+		hovered.source = source;
+		return holdTabPreview();
+	}
 	clearTabPreview();
 	hovered = { target, source, delayElapsed: false };
 	hoverTimer = setTimeout(() => {
