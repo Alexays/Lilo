@@ -602,7 +602,33 @@ A separately promoted tab might be outside that input. Never flatten a scrolling
 chrome on every frame. Verify with a moving checkerboard, a stationary pointer and a blank idle
 window. Compare the rendered result, damage and wake counts with the effect off and on.
 
+## Window controls
+
+On a fresh 1280 × 800 window with TitlebarStyle::Hidden, Window::capture
+returned 2560 × 1600 pixels. The three native button centers were approximately
+(16, 16), (39, 16), (62, 16) in points. The sidebar toggle was at (95, 22).
+After a click at (95, 22) the sidebar hid and the native centers stayed put.
+Sidebar.svelte reserves a 15 pt leading inset and a default 44 pt header.
+For these 14 pt buttons the desired centers are (22, 22), (45, 22), (68, 22).
+Use the header center instead of a fixed translation for the 52 pt row.
+The native position remains unresolved.
+
+The Rust host emits windowFullscreenChanged alone. The toggle stayed at x=81
+instead of x=8 on entry. The UI now derives visibility from window mode unless
+the host supplies an explicit value. With installed Chrome, 12 Playwright
+cases passed across windowControls, fullscreen and narrowSidebar. The new
+case checks entry, exit and explicit visibility. This tests UI spacing only.
+
 ## Stitch follow-up
+
+- Expose native window control placement in logical points in WindowConfig
+  and a runtime Window setter. Accept a leading inset and row center, preserve
+  native spacing, resizing, accessibility and hit targets, and report actual
+  occupied bounds and visibility. Reapply on fullscreen exit and scale changes.
+  Skip unchanged requests. At 39a3b1ec33 and 9638d08e65 there is no placement
+  API. Verify the centers above using capture, including after toggling the
+  sidebar. Moving the UI page would also move the hosted tab and its hit area.
+
 
 - Stitch 655b937c5f documents native accessibility for stitch_view_attach on macOS.
   Verify the same behavior for Window::embed_view under a UI page before relying on
@@ -659,6 +685,13 @@ Finish space deletion, reordering, profile switching, persistent profile, permis
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
+
+- The extension keyboard test sets the title after installing the key handler.
+  Before the fix a key reached the popup and the next key after close never
+  reached the tab. The graphical test covers a popup and a side panel, checks
+  isolation while focused, then dispatches the menu command and checks for
+  exactly one new textarea edit. Explicit outside dismissal leaves focus to
+  the click target. Physical menu shortcut routing remains untested.
 
 - make core-test passed at e8a75036e, including Clippy with warnings denied
   and the graphical closed-tab regression across processes.
@@ -855,3 +888,10 @@ localized menus and live session updates. Test non-macOS backends.
 | 7fd17aed9 | -1 | test(app): run the closed tab scenario across processes |
 | f9b3b8467 | +89 | feat(core): capture committed pages when recording closed tabs |
 | e8a75036e | -1 | fix(app): restore closed tabs from the current space |
+| c3325aaf1 | +27 | docs(app): record closed tab checks and window event limits |
+| e16013b07 | +47 | test(app): check keyboard delivery across extension dismissal |
+| ed0c73af5 | -5 | test(app): exercise keyboard focus for popups and panels |
+| bcdf549c0 | -5 | test(app): signal readiness after installing the extension key handler |
+| 74f5f3702 | -3 | fix(app): return keyboard focus to the underlying view on menu close |
+| 34cc9ce58 | +25 | test(ui): check window control spacing with fullscreen events alone |
+| 4b1eb710b | -1 | fix(ui): release the window control inset in fullscreen |
