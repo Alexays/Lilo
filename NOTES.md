@@ -5,14 +5,10 @@ Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JO
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 The UI bundle comes from build/chrome-ui. The helpers and SDK must use the same revision and ICU data.
 
-With a shared CARGO_TARGET_DIR the former debug helper build reused the
-39a3b1ec33 stitch-ipc build-script output after updating to dc69e93a74.
-Both make core-test and make app-rs failed on the first loading tab with
-"stale helper program (build hash differs)". The host and helper build files
-contained different values. Helpers now build under helpers-$(STITCH_COMMIT)
-in the target directory (3.7 GiB here). The host and helper fingerprints
-matched after the change. The old cache is untouched. Use the same Make
-targets, which pass the matching helper directory to tests and the binary.
+After 39a3b1ec33 → dc69e93a74 the shared debug target reused stale stitch-ipc
+output. Both targets failed on first load with "stale helper program (build
+hash differs)". Make isolates helpers by revision (3.7 GiB here), preserving
+the old cache. Host and helper fingerprints now match.
 
 ## Ownership
 
@@ -620,9 +616,8 @@ fresh 1280 × 800 window. Both full validation gates remain outstanding.
 ### Slot placement, attachment and first key
 
 Stitch owns clipping and paint order. Lilo binds handles to named surfaces.
-The root UI still mounts separately. Local follow-up on fix/embed-slot-swap,
-seventeen commits total (-107 lines), applies to dc69e93a74. The eleven files
-were unchanged upstream at 9454b64a10. Lilo still pins the published engine.
+The root UI mounts separately. Local fix/embed-slot-swap remains outside
+Lilo's dc69e93a74 pin. 21 commits (-136 lines). Patch applies at a098056aaf.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -638,23 +633,23 @@ were unchanged upstream at 9454b64a10. Lilo still pins the published engine.
 | 115ae7f9d4 | -8 | Require surface hover with no duplicate moves |
 | 6e4f355b96 | -2 | Check the last position on window exit |
 | 1da1210b9b | -10 | Share hover handling with iframes and update parent boundary events |
+| 87376c9779 | -15 | Reverse bindings, reorder, resize, hide and restore 17 surfaces |
+| eaa9536377 | -4 | Index surface names and follow paint order across both APIs |
+| 824aab1d64 | -7 | Close the original window after transferring the green tab |
+| 991395ac9b | -3 | Retire the source attachment before mounting at destination |
 
-After two intermittent missed edits, e024db6116 passed the journey, 35 embed,
-scripting and header tests and 13 attach cases. All 36 diagnostic edits landed
-without Tab despite false pre-key document.hasFocus(). On six further switches
-the native window was inactive at keydown. Direct test input reaches inactive
-windows. With Stitch's key window override the first key reports true.
+After two missed edits, e024db6116 passed the journey, 35 embed, scripting
+and header cases and 13 attach cases. All 36 diagnostic edits landed despite
+false pre-key document.hasFocus(). Six more found the window inactive. Direct
+injection still works. Stitch's key window override gives true on the first key.
+cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. The
+17th clip follows an 8 → 12 pt resize without the C buffer or surface lookup.
+Placement releases the registry before native updates.
 
-cb363e6e81 passed 19 attach and 31 embed tests, targeted Clippy and the
-graphical journey. The 17th clip tracks an 8 → 12 point height change.
-Placement avoids the C buffer and surface lookup, releasing the registry
-before native updates.
-
-Three interleaved pairs on macOS, 0535e47f5e → e024db6116. Medians on a
-shared machine, identical Lilo and helpers. Each run samples six clicks per
-deadline. At 16 ms, new page counts rose from 6/5/3 to 6/6/6, background
-from 0/1/2 to 0/0/0 and previous page from 0/0/1 to 0/0/0. Actual median
-capture starts were 24.88 → 23.44 ms. All 0 and 8 ms requests still showed
+Three interleaved macOS pairs on a shared machine, 0535e47f5e → e024db6116,
+same Lilo and helpers. At 16 ms, six clicks per deadline gave new page counts
+6/5/3 → 6/6/6, background 0/1/2 → 0/0/0 and previous page 0/0/1 → 0/0/0.
+Median capture starts 24.88 → 23.44 ms. All 0 and 8 ms requests still showed
 the outgoing page. All 32 and 100 ms requests showed the incoming one.
 
 | Metric | Before | After |
@@ -684,16 +679,28 @@ At 16–28 s with one tab, four processes across three more pairs, median CPU
 was 0.00257 → 0.00046% and interrupts/s 0 → 0.083 (counts 1/0/0 → 0/1/1).
 The startup spike did not persist. Keep the change for correct placement.
 
-1da1210b9b uses local stitch-bindings and stitch-embed. The interface saw
-no pointerenter before the fix. On window exit the first prototype reported
-x=60 after the pointer moved to x=100. Both cases now pass, including the
-parent card's mouseenter and mouseleave and no duplicate moves. Tested with
-injected input, 167 input and iframe tests, 31 embed tests and the graphical
-Lilo journey. Targeted Clippy passed. Measurements above predate the hover fix.
-18 attach tests passed together. At attach.rs:6238 the first AX children
-did not arrive in 60 s. The unchanged test passed alone in 132 ms. Investigate
-startup and ordering. Both isolated idle checks passed, including the ignored
-case (shown/hidden over two seconds each, helper 0/0 wakeups, host 3/5).
+1da1210b9b adds local stitch-bindings. Fixed missing pointerenter and stale
+exit x=60 after moving to x=100. Parent mouseenter/leave and no duplicate
+moves passed with injected input, 167 input/iframe and 31 embed cases,
+Clippy and the journey. Of 19 attach cases, AX children timed out at
+attach.rs:6238 after 60 s but passed alone in 132 ms. Check startup order.
+Idle checks passed (2 s shown/hidden, helper 0/0 wakeups, host 3/5).
+
+eaa9536377 fixed reversed native order. Passed 19 attach, 31 embed, Clippy,
+the journey and two idle tests (helper 0/0, host 3/4). Rebuild helpers with
+the same lockfile for IPC. Three interleaved pairs from 1da1210b9b, as above.
+Median warm switch 597 → 619 µs. CPU 2.206 → 2.203 ms per animation
+callback, interval 7.999 → 7.978 ms. Seconds 3–9, 1 / 20 tabs, CPU
+0.062 / 0.137 → 0.054 / 0.818%, interrupts/s 1.32 / 4.30 → 1.46 / 2.64.
+No package wakeups. At 20 tabs load rose from 31 to 78, CPU ranged
+0.098–0.816 → 0.078–1.251%, three samples missed a late process.
+At 16–28 s with 20 tabs (23 processes, three more pairs), median CPU
+0.0121 → 0.0124%, interrupts/s 0.249 → 0.083. CPU peaked at 0.488 and
+0.314%. Keep for paint order. No reliable speedup or physical frame timing.
+
+Closing the first window detached the transferred tab. At 991395ac9b the
+regression passed in 240 ms with 19 attach and 31 embed cases, targeted
+Clippy and the Lilo journey. Measurements above precede this transfer fix.
 
 ## Selection latency
 
@@ -1040,15 +1047,10 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 
 ## Stitch follow-up
 
-- Verify presentation on the local engine branch under resize and memory
-  pressure, including frames between sampled deadlines. At dc69e93a74 Embeds::embed clears lift, held and element.
-  Window's embed immediately calls update_embeds, which sets unlisted
-  groups to zero size and detaches the previous view before the next draw.
-  Trace layer transactions to confirm causality. Preserve the existing
-  slot geometry and switch atomically to the replacement layer. Freeze
-  the old view immediately. Do not retain input or accessibility focus on
-  it. Test that no background is exposed between two opaque ready pages,
-  including when their dimensions differ and a rounded clip is present.
+- At dc69e93a74 replacement clears lift, held and element. update_embeds
+  zeroes missing groups before the next draw. Trace layer transactions and
+  verify atomic swaps under resize, memory pressure and rounded clips between
+  sampled deadlines. Check immediate freezing, input and AX focus transfer.
 
 - Make focus_embedded(child, "") idempotent before the first embed. The
   pinned SDK returns Invalid when the embed registry is absent. Lilo skips
@@ -1071,14 +1073,11 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
   The Playwright header drag test checks startWindowDrag was posted only.
   Hold-to-move-tabs and dragging the native window are separate gestures.
 
-- Expose native window control placement in logical points in WindowConfig
-  and a runtime Window setter. Accept a leading inset and row center, preserve
-  native spacing, resizing, accessibility and hit targets, and report actual
-  occupied bounds and visibility. Reapply on fullscreen exit and scale changes.
-  Skip unchanged requests. At 39a3b1ec33 and 9638d08e65 there is no placement
-  API. Verify the centers above using capture, including after toggling the
-  sidebar. Moving the UI page would also move the hosted tab and its hit area.
-
+- Add leading inset and row center in logical points to WindowConfig and Window.
+  Report actual control bounds and visibility. Preserve native spacing, hit
+  targets and accessibility. Ignore unchanged requests, reapply on fullscreen
+  exit and scale changes. Check centers by capture across sidebar toggles.
+  No API at 39a3b1ec33 or 9638d08e65. Offsetting the UI moves tab hits too.
 
 - Verify the combined tree under Window::embed_view. Stitch's attach tests cover
   mounted UI pages and attached views separately. Add a reader walking from a
@@ -1117,11 +1116,10 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
   in stitch-embed/src/lib.rs. A receiver on another thread cannot dispatch to
   the UI that way. Checking the receiver from notify_messages on each frame
   would add polling and miss changes while the window sleeps.
-- Index bindings by name and handle. The pin truncates the placement list at 16.
-  cb363e6e81 removes this cap and skips unchanged placements but matching the two
-  lists still takes quadratic time in simultaneous slots. Add a visibility-only
-  API for freezing a detached view.
-  Expose per-view render, present and wake counters. End-to-end O(1) and frame CPU cost are unverified.
+- The pin truncates placement at 16. Locally, named matching is expected linear
+  in slots plus bindings. Owner lookup still scans the registry, removal shifts
+  entries and changed order may need sorting. End-to-end O(1) remains open.
+  Expose detached visibility and per-view render, present and wake counters.
 
 ## Lilo follow-up
 
@@ -1380,3 +1378,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 70d5d6b77 | -5 | fix(core): checkpoint the outgoing page in the selection transaction |
 | 05bf82f5d | +82 | docs(app): record navigation checkpoints and Stitch slot comparisons |
 | 531ea8bd5 | -2 | docs(app): record persistent surface and focus measurements |
+| f3f04b8f3 | -2 | docs(app): record surface placement, pointer routing and idle checks |
