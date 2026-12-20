@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { setThemeContext, shellBarColor } from "./stores/theme.svelte";
+  import { setThemeContext } from "./stores/theme.svelte";
   import { onMount, untrack } from "svelte";
   import Sidebar from "./components/sidebar/Sidebar.svelte";
   import ErrorBoundary from "./components/ui/ErrorBoundary.svelte";
@@ -13,7 +13,7 @@
     toHex,
     toOklab,
   } from "./lib/sidebarTheme";
-  import { isBridgeReady, on } from "./lib/bridge";
+  import { on } from "./lib/bridge";
   import { onChromeInitialStateReady } from "./stores/init";
   import { getOnboarding } from "./stores/onboarding.svelte";
   import { getActiveUrlBarDrawer } from "./stores/urlBarDrawer.svelte";
@@ -48,10 +48,6 @@
   // Increase contrast derives its own sidebar, where every text level reaches that mode's bar.
   const contrastQuery = window.matchMedia("(prefers-contrast: more)");
 
-  // What the native host has actually received (background and material). Starts empty even though the bootstrap seeds
-  // --sidebar-bg: that seed is the cached color, and the frame bands are painted from the space
-  // accent re-derived natively, so the two can differ until the UI's own value gets through.
-  let lastReportedSidebarBackground = "";
   let showDeferredChrome = $state(false);
   // The two Spaces a swipe is between, and how far it is: null outside a swipe.
   const swipe = $derived.by(() => {
@@ -88,7 +84,7 @@
     if (shownColorMode === "wallpaper") return watchWallpaperColor();
   });
   // The whole theme switches once, at the swipe's midpoint: each change rewrites ~20 root custom properties
-  // and restyles the whole chrome document. Only the sidebar background follows the finger (swipeBackground).
+  // and restyles the whole chrome document. Only the background follows the finger (swipeBackground).
   const themeSidebarColor = $derived.by(() => {
     // The open Space editor previews its color on the whole chrome, the window frame included.
     const currentEditor = editorState();
@@ -102,7 +98,7 @@
   const shownMaterial: SpaceMaterial = $derived(
     (editorState().open ? editorState().material : getSpaceById(getFocusedSpaceId())?.material) ?? "solid",
   );
-  // Set on the sidebar element alone, so a swipe frame restyles that one element instead of the document.
+  // Only the frame and floating sidebar change on each swipe, never the inherited theme.
   const swipeBackground = $derived.by(() => {
     if (!swipe || swipe.leadingColor === swipe.trailingColor || editorState().open) return null;
     const dark = colorSchemeQuery.matches;
@@ -197,28 +193,6 @@
     }
     setThemeContext(variables["--sidebar-bg"], colorSchemeQuery.matches, variables["--shell-bg"], contrastQuery.matches);
     if (root.dataset.material !== shownMaterial) root.dataset.material = shownMaterial;
-  }
-
-  function reportSidebarBg() {
-    // Derive the bg from the already-computed theme vars: no getComputedStyle.
-    // Fall back to the inline-style value (set by applySidebarTheme via setProperty) during
-    // the bootstrap window before the first theme apply.
-    const bg =
-      lastThemeVars["--sidebar-bg"] ||
-      document.documentElement.style.getPropertyValue("--sidebar-bg").trim();
-    const material = shownMaterial;
-    const accent = lastThemeVars["--sidebar-accent"];
-    if (!bg || `${bg} ${material}` === lastReportedSidebarBackground) {
-      return;
-    }
-    // Dropping the report here rather than latching it: the next theme change retries, and the
-    // initial state always brings one because it carries the real active space.
-    if (!isBridgeReady()) {
-      return;
-    }
-
-    lastReportedSidebarBackground = `${bg} ${material}`;
-    chromeActions.updateWindowBackground(bg, material, false, accent);
   }
 
   function cancelSidebarOverlayHide() {
@@ -318,46 +292,14 @@
     window.addEventListener("mouseup", onUp);
   }
 
-  $effect(() => {
-    applySidebarTheme();
-    reportSidebarBg();
-  });
+  $effect(applySidebarTheme);
   const sliding = $derived(swipe !== null);
   $effect(() => {
     if (!sliding) delete document.documentElement.dataset.instantTheme;
   });
 
-  // Derived apart so the active tab's other patches don't re-run the effect.
-  const barColor = $derived(shellBarColor());
-  let sentBarColor: string | undefined;
-  $effect(() => {
-    if (barColor !== sentBarColor) chromeActions.setPageBarColor((sentBarColor = barColor));
-  });
-
-  // Mid-swipe the theme only switches at the midpoint, so the frame around the page takes the sidebar's color
-  // under the finger, once per animation frame; the swipe's end reports the theme again for the full update.
-  let lastSwipeFrameColor = "";
-  $effect(() => {
-    const color = swipeBackground;
-    if (!color) {
-      if (lastSwipeFrameColor) {
-        lastSwipeFrameColor = "";
-        lastReportedSidebarBackground = "";
-        reportSidebarBg();
-      }
-      return;
-    }
-    if (color === lastSwipeFrameColor || !isBridgeReady()) return;
-    lastSwipeFrameColor = color;
-    chromeActions.updateWindowBackground(color, shownMaterial, true);
-  });
-
   onMount(() => {
-    const handleColorSchemeChange = () => {
-      applySidebarTheme();
-      reportSidebarBg();
-    };
-
+    const handleColorSchemeChange = applySidebarTheme;
     colorSchemeQuery.addEventListener("change", handleColorSchemeChange);
     contrastQuery.addEventListener("change", handleColorSchemeChange);
     // A press only: the pointer merely crossing into the page must not blur a chrome field, and a blur
@@ -400,13 +342,11 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   id="chrome-root"
+  style:background-color={swipeBackground}
   class:sidebar-resizing={isSidebarResizing}
   class:fullscreen={isFullscreen()}
   oncontextmenu={(e) => e.preventDefault()}
 >
-  <!-- The frame around the content area (sidebar band, inset ring, rounded corners)
-       is painted natively by WindowFrameView, so nothing full-viewport here. -->
-
   <!-- The inset above the page drags the window and zooms it on a double click, as a title bar does. A docked toolbar
        or strip over the page handles its own window drag. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -457,7 +397,7 @@
     class:sidebar-overlay={isSidebarOverlay() && !railShown}
     class:rail-folded={railShown}
     class:swiping={swipeBackground !== null}
-    style:background-color={shownMaterial === "glass" && !isSidebarOverlay() && !railShown ? null : swipeBackground}
+    style:background-color={isSidebarOverlay() || railShown ? swipeBackground : null}
     inert={railShown}
     onmouseenter={cancelSidebarOverlayHide}
     onmouseleave={scheduleSidebarOverlayHide}
@@ -518,6 +458,7 @@
     position: fixed;
     inset: 0;
     pointer-events: none;
+    background-color: var(--sidebar-bg);
     opacity: 1;
     transition: opacity var(--motion-duration-normal) var(--motion-ease-organic);
   }
@@ -647,14 +588,12 @@
     z-index: 10;
   }
 
-  /* Glass and grain are drawn natively under the whole chrome, so the sidebar lets them through. Floating over
-     the page, it has only the page under it: it keeps its solid color there, and paints its own grain. */
-  :global(html[data-material='glass']) .sidebar:not(.sidebar-overlay, .rail-folded),
-  :global(html[data-material='grain']) .sidebar:not(.sidebar-overlay, .rail-folded) {
+  /* The docked sidebar shares the frame. An overlay needs its own fill above the page. */
+  .sidebar:not(.sidebar-overlay, .rail-folded) {
     background-color: transparent;
   }
 
-  /* One static tile the compositor repeats: no work after the first paint. */
+  :global(html[data-material='grain']) #chrome-root,
   :global(html[data-material='grain']) .sidebar.sidebar-overlay {
     background-image: var(--grain-texture);
     background-size: 160px;

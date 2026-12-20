@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bootChrome, sentCommands } from "./fakeHost";
+import { frameBackground, bootChrome } from "./fakeHost";
 import { initialWorld } from "./fixtures";
 import { PASTEL_COLORS } from "../src/components/settings/profilesModel";
 import { colorToSliders, SPACE_TONE } from "../src/lib/colorSliders";
@@ -7,9 +7,6 @@ import { apcaContrast, ICON_CONTRAST, MORE_TEXT_CONTRAST, parseHexColor, TEXT_CO
 
 const sidebarBackground = (page: Page) =>
 	page.evaluate(() => document.documentElement.style.getPropertyValue("--sidebar-bg").trim());
-
-const reportedBackground = async (page: Page) =>
-	(await sentCommands(page)).filter((command) => command.action === "updateWindowBackground").at(-1)?.payload.color;
 
 test("the shared tints mix the sidebar's own palette on a dark Space", async ({ page }) => {
 	const world = initialWorld();
@@ -58,7 +55,7 @@ test("a new private space behind the hidden Agents space tints the sidebar and t
 	await page.evaluate(() => window.__lilo!.receive({
 		event: "agentActivity", moods: {}, clients: [], agentsSpaceIds: ["agents"], agentsProfileId: "profile-1", hiddenAgentsSpaceIds: ["agents"],
 	}));
-	await expect.poll(() => reportedBackground(page)).toBe(await sidebarBackground(page));
+	await expect.poll(() => frameBackground(page)).toBe(await sidebarBackground(page));
 	const workBackground = await sidebarBackground(page);
 
 	await page.evaluate(() => [
@@ -72,7 +69,7 @@ test("a new private space behind the hidden Agents space tints the sidebar and t
 	].forEach((message) => window.__lilo!.receive(message)));
 
 	await expect.poll(() => sidebarBackground(page)).not.toBe(workBackground);
-	await expect.poll(() => reportedBackground(page)).toBe(await sidebarBackground(page));
+	await expect.poll(() => frameBackground(page)).toBe(await sidebarBackground(page));
 });
 
 const hex = (rgb: string) => "#" + rgb.match(/\d+/g)!.slice(0, 3).map((channel) => Number(channel).toString(16).padStart(2, "0")).join("");
@@ -93,7 +90,7 @@ for (const [scheme, contrast] of [["light", "no-preference"], ["dark", "no-prefe
 			const label = `hue ${pick.hue.toFixed(0)}`;
 			const swatch = hex(await well.evaluate((element) => getComputedStyle(element).backgroundColor));
 			await expect.poll(() => sidebarBackground(page), label).toBe(swatch);
-			await expect.poll(() => reportedBackground(page), label).toBe(swatch);
+			await expect.poll(() => frameBackground(page), label).toBe(swatch);
 			// Each text level as the sidebar shows it, at its role's bar and under the level above.
 			const levels = await page.locator(".sidebar").evaluate((sidebar) => {
 				const style = getComputedStyle(sidebar);

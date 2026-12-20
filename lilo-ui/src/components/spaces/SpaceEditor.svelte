@@ -523,19 +523,9 @@
 {/if}
 
 <style>
-  /* The chrome theme follows the color being picked: the panel paints the sidebar and window frame color. */
   .editor-panel {
     position: relative;
     overflow: hidden;
-    background: var(--sidebar-bg);
-    /* The sidebar's own fade, which the native frame around the page follows. */
-    transition: background var(--motion-duration-overlay) var(--motion-ease-spring);
-  }
-
-  /* The panel stands in for the sidebar, so it is made of the same material. */
-  :global(html[data-material='glass']) .editor-panel,
-  :global(html[data-material='grain']) .editor-panel {
-    background: transparent;
   }
 
   /* Sized to its content: the footer follows the last field instead of the panel's bottom. */

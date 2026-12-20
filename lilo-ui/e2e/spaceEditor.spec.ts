@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bootChrome, sentCommands } from "./fakeHost";
+import { frameBackground, bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld } from "./fixtures";
 
 // The narrowest sidebar the native host allows (MainWindowController.sidebarWidthRange).
@@ -188,22 +188,19 @@ test("a skin tone applies to the people emoji and is saved", async ({ page }) =>
 const sidebarBackground = (page: Page) =>
 	page.evaluate(() => document.documentElement.style.getPropertyValue("--sidebar-bg").trim());
 
-const reportedBackground = async (page: Page) =>
-	(await sentCommands(page)).filter((command) => command.action === "updateWindowBackground").at(-1)?.payload.color;
-
 for (const colorScheme of ["light", "dark"] as const) {
 	test(`the window frame takes the color the new space editor shows in ${colorScheme} mode`, async ({ page }) => {
 		await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
 		await bootChrome(page, initialWorld());
-		await expect.poll(() => reportedBackground(page)).toBe(await sidebarBackground(page));
+		await expect.poll(() => frameBackground(page)).toBe(await sidebarBackground(page));
 		const spaceBackground = await sidebarBackground(page);
 
 		await page.evaluate(() => window.__lilo!.receive({ event: "openAddSpaceEditor" }));
 		await page.getByRole("slider", { name: "Hue" }).fill("200");
 
 		await expect.poll(() => sidebarBackground(page)).not.toBe(spaceBackground);
-		await expect.poll(() => reportedBackground(page)).toBe(await sidebarBackground(page));
-		// The panel paints the very color the frame around the page gets.
+		await expect.poll(() => frameBackground(page)).toBe(await sidebarBackground(page));
+		// The editor and sidebar use the same material over the frame.
 		await expect.poll(() => page.evaluate(() => {
 			const background = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
 			return background(".editor-panel") === background(".sidebar");
@@ -211,7 +208,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 		await page.keyboard.press("Escape");
 		await expect.poll(() => sidebarBackground(page)).toBe(spaceBackground);
-		await expect.poll(() => reportedBackground(page)).toBe(spaceBackground);
+		await expect.poll(() => frameBackground(page)).toBe(spaceBackground);
 	});
 }
 

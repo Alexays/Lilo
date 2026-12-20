@@ -9,7 +9,6 @@ import type {
 	ImportSelection,
 	OptionalPayloadCommandName,
 	ScreenshotExport,
-	SpaceMaterial,
 	SplitDropSide,
 } from "./protocol";
 
@@ -39,9 +38,6 @@ export const chromeActions = {
 		zones: BridgeCommandPayloadMap["registerInteractiveZones"]["zones"],
 	): void => emit("registerInteractiveZones", { zones }),
 	removeInteractiveZone: emitId("removeInteractiveZone"),
-	updateWindowBackground: (color: string, material: SpaceMaterial, swiping = false, accent?: string): void =>
-		emit("updateWindowBackground", { color, material, swiping, accent }),
-	setPageBarColor: (color?: string): void => emit("setPageBarColor", { color }),
 	setWallpaperColorWatch: (enabled: boolean): void =>
 		emit("setWallpaperColorWatch", { enabled }),
 	sampleScreenColor: emitEmpty("sampleScreenColor"),

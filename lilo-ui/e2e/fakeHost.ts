@@ -493,3 +493,9 @@ export function blankPoint(page: Page, exclude: string): Promise<{ x: number; y:
 		throw new Error("no blank point");
 	}, exclude);
 }
+
+export const frameBackground = (page: Page) =>
+	page.locator("#chrome-root").evaluate((root) => {
+		const rgb = getComputedStyle(root).backgroundColor.match(/\d+/g) ?? [];
+		return "#" + rgb.map((n) => Number(n).toString(16).padStart(2, "0")).join("");
+	});
