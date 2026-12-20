@@ -404,6 +404,32 @@ the child document replaces the slot correctly with no duplicate announcement.
 Check actual screen readers, focus traversal into and out of a hosted document
 and removal of the hidden subtree before declaring accessibility complete.
 
+## Address bar wakeups
+
+At 5c5c82dbe three alternating 1 / 20 static tab pairs sampled the host, GPU and
+helpers from 4 to 14 s after the start marker. Only processes present at both
+ends contribute. One helper joined during the first 20-tab and third 1-tab interval.
+Interrupt counts per interval in run order, using proc_pid_rusage fields 4 for
+package idle and 5 for interrupts. Package idle counts were zero.
+
+| Tabs | Host | Helpers | GPU process | Total CPU ms |
+| --- | --- | --- | --- | --- |
+| 1 | 4, 23, 27 | 2, 2, 2 | 1, 1, 1 | 5.03, 31.07, 33.54 |
+| 20 | 166, 6, 25 | 8, 22, 5 | 0, 0, 0 | 134.79, 5.86, 47.69 |
+
+The host accounts for most of the largest spike. These startup samples include
+other machine activity and do not identify a view or prove a cause.
+
+A separate controlled test found the URL loading bar woke every 400 ms even
+when the window was unfocused. In installed Chrome with the Playwright clock,
+three interleaved pairs replaced just URLDisplay and its progress helper.
+The active tab was loading at 40%, then 95% after focus returned.
+In every pair the callback count fell from 10 to 0 over 4 s unfocused and
+from 13 to 0 over 5 s stalled. The display still advances when focused,
+stops animating after the 30 s deadline, resumes on fresh progress and
+disappears on completion. These are timer counts, not OS wakeups or a CPU gain
+for static pages. The deadline is checked on refocus without a background timer.
+
 ## Glass design
 
 Today Glass is a saved space preference with translucent controls on an opaque frame.
@@ -472,6 +498,14 @@ Finish space deletion, reordering, profile switching, persistent profile, permis
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
+
+- After the progress change, make core-test passed with the rebuilt chrome.
+  make ui-lint ui-test reported zero diagnostics and 698 passes. With installed
+  Chrome, 13 of 14 targeted Playwright cases passed on the first run. The private
+  profile switch failed twice because fakeHost nested extension rows under
+  browserStateChanged. The protocol expects extensionsChanged. After fixing the
+  simulator the same test passed in isolation with its original assertions.
+  This checks UI event ordering only. Private profiles still require host support.
 
 - With regular spaces, make app-rs opened a fresh 1280 × 800 window.
   The graphical executable passed across two processes, including restoration of
@@ -603,3 +637,7 @@ localized menus and live session updates. Test non-macOS backends.
 | 97daa0da5 | -1 | test(app): restore history and zoom outside the first space |
 | d60e0ef22 | +263 | feat(core): manage regular spaces in the profile tab store |
 | f8a183c56 | -44 | fix(app): mount and restore the active space in the Rust window |
+| 5c5c82dbe | +34 | docs(app): record space restoration and the Glass contract |
+| 25679b2c3 | +63 | test(ui): count progress callbacks while the window is unfocused or stalled |
+| 7ff1ba4ce | -46 | fix(ui): stop progress ticks in inactive windows and stalled loads |
+| f06383034 | -8 | fix(test): deliver profile rows before the space change in the UI host |
