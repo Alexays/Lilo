@@ -369,12 +369,16 @@ impl Core {
         }
     }
 
-    /// Updates the in-memory per-tab runtime overlay (zero disk writes) and posts an exact `browserStatePatch`
-    /// with only the changed chrome-visible fields to every attached window.
+    /// Serialize runtime changes with tab closure so a late event cannot recreate a discarded overlay.
     fn update_runtime(&self, action: &str, payload: &Value<'_>) {
         let Some(tab) = text(payload, "tab").and_then(tabs::parse_id) else {
             return;
         };
+        let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(node) = store.node(tab).filter(|node| node.open_tab()) else {
+            return;
+        };
+        let space = node.space;
         let mut diff = Vec::new();
         let changed = {
             let mut runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
@@ -387,13 +391,8 @@ impl Core {
         if !changed {
             return;
         }
-        let (space, windows): (_, Vec<u64>) = {
-            let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(space) = store.node(tab).map(|node| node.space) else {
-                return;
-            };
-            (space, store.shown().map(|(window, _)| window).collect())
-        };
+        let windows: Vec<_> = store.shown().map(|(window, _)| window).collect();
+        drop(store);
         let mut patch = Vec::with_capacity(128 + diff.len());
         patch.extend_from_slice(br#"{"event":"browserStatePatch","changedSpaceId":"#);
         tabs::write_id(&mut patch, space);
