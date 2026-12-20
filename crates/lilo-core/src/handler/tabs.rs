@@ -478,14 +478,8 @@ fn id_list(out: &mut Vec<u8>, key: &str, ids: &[Id]) {
         out.push(b',');
     }
     json::string(out, key);
-    out.extend_from_slice(b":[");
-    for (at, &id) in ids.iter().enumerate() {
-        if at > 0 {
-            out.push(b',');
-        }
-        write_id(out, id);
-    }
-    out.push(b']');
+    out.push(b':');
+    write_ids(out, ids);
 }
 
 /// `"changed":{...}` of what an action changed: each changed field with its value now.
@@ -1604,9 +1598,9 @@ fn act(
     Ok(())
 }
 
-fn write_ids(out: &mut Vec<u8>, ids: &[Id]) {
+fn write_ids<'a>(out: &mut Vec<u8>, ids: impl IntoIterator<Item = &'a Id>) {
     out.push(b'[');
-    for (at, &id) in ids.iter().enumerate() {
+    for (at, &id) in ids.into_iter().enumerate() {
         if at > 0 {
             out.push(b',');
         }

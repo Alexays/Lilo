@@ -475,7 +475,7 @@ fn run_inspect(
         out.extend_from_slice(b"{\"space\":");
         write_id(out, space);
         out.extend_from_slice(b",\"lastActive\":");
-        match space_info.and_then(|item| item.history().first().copied()) {
+        match space_info.and_then(|item| item.history().next().copied()) {
             Some(id) => write_id(out, id),
             None => out.extend_from_slice(b"null"),
         }
@@ -711,7 +711,7 @@ fn run_active_trim(
         Some(Value::Array(_)) => id_list(payload, "activationHistory"),
         _ => tabs
             .space(space)
-            .map(|s| s.history().to_vec())
+            .map(|s| s.history().copied().collect())
             .unwrap_or_default(),
     };
     let by_id: HashMap<Id, TabState> = states.iter().map(|t| (t.id, *t)).collect();
@@ -959,7 +959,7 @@ fn run_inactive_trim(
 
         let preferred = tabs
             .space(space)
-            .and_then(|s| s.history().first().copied())
+            .and_then(|s| s.history().next().copied())
             .or_else(|| states.iter().find(|t| !t.is_closed).map(|t| t.id));
         let mut retained = retained_engine_ids(&states, &budgeted, preferred, max_per_space);
         retained.extend(inspected.iter().copied());

@@ -22,6 +22,7 @@ use std::io;
 use std::path::Path;
 
 use crate::log::Log;
+use hashlink::LinkedHashSet;
 
 pub type Id = u128;
 
@@ -389,8 +390,7 @@ pub struct SpaceProps {
 pub struct Space {
     pub props: SpaceProps,
     roots: [Vec<Id>; 3],
-    /// Most recently activated first, in any window.
-    history: Vec<Id>,
+    history: LinkedHashSet<Id>,
 }
 
 impl Space {
@@ -398,8 +398,9 @@ impl Space {
         &self.roots[section as usize]
     }
 
-    pub fn history(&self) -> &[Id] {
-        &self.history
+    /// Most recently activated first, in any window, as stored in HISTORY records.
+    pub fn history(&self) -> impl ExactSizeIterator<Item = &Id> {
+        self.history.iter().rev()
     }
 }
 
@@ -680,7 +681,7 @@ fn put_activate(out: &mut Vec<u8>, window: u64, space: Id, tab: Option<Id>, at: 
     put_i64(out, at);
 }
 
-fn put_history(out: &mut Vec<u8>, space: Id, history: &[Id]) {
+fn put_history<'a>(out: &mut Vec<u8>, space: Id, history: impl ExactSizeIterator<Item = &'a Id>) {
     out.push(HISTORY);
     put_id(out, space);
     put_u32(out, u32::try_from(history.len()).unwrap_or(0));
@@ -1033,12 +1034,10 @@ impl Tabs {
         }
         let nodes = &self.nodes;
         for (&id, space) in &mut self.spaces {
-            let mut seen = HashSet::new();
             space.history.retain(|tab| {
                 nodes
                     .get(tab)
                     .is_some_and(|node| node.space == id && node.open_tab())
-                    && seen.insert(*tab)
             });
         }
         self.active
@@ -1063,7 +1062,7 @@ impl Tabs {
     pub fn active(&self, window: u64, space: Id) -> Option<Id> {
         match self.active.get(&(window, space)) {
             Some(tab) => *tab,
-            None => self.spaces.get(&space)?.history.iter().copied().find(|id| {
+            None => self.spaces.get(&space)?.history().copied().find(|id| {
                 self.nodes
                     .get(id)
                     .is_some_and(|node| node.space == space && node.open_tab())
@@ -1270,7 +1269,7 @@ impl Tabs {
                     Space {
                         props,
                         roots: Default::default(),
-                        history: Vec::new(),
+                        history: LinkedHashSet::new(),
                     },
                 );
             }
@@ -1494,7 +1493,6 @@ impl Tabs {
 
     fn drop_subtree(&mut self, id: Id) {
         let mut stack = vec![id];
-        let mut tabs = HashSet::new();
         while let Some(id) = stack.pop() {
             let Some(node) = self.nodes.remove(&id) else {
                 continue;
@@ -1507,22 +1505,21 @@ impl Tabs {
             match node.kind {
                 Kind::Folder(folder) => stack.extend(folder.children),
                 Kind::Tab(_) => {
-                    tabs.insert(id);
+                    for space in self.spaces.values_mut() {
+                        space.history.remove(&id);
+                    }
                     self.gone.push(id);
                 }
             }
-        }
-        for space in self.spaces.values_mut() {
-            space.history.retain(|id| !tabs.contains(id));
         }
     }
 
     /// `window` shows `tab` in `space`, which heads the activation history; the tab it leaves restarts its archive clock.
     fn activate_raw(&mut self, window: u64, space: Id, tab: Option<Id>, at: i64) {
-        if !self.spaces.contains_key(&space) {
+        let Some(current) = self.spaces.get_mut(&space) else {
             return;
-        }
-        if self.durable(space) {
+        };
+        if !current.props.private && !self.replaying {
             put_activate(&mut self.records, window, space, tab, at);
         }
         let left = self.active.insert((window, space), tab).flatten();
@@ -1533,19 +1530,17 @@ impl Tabs {
             node.viewed_at = Some(at);
         }
         if let Some(tab) = tab {
-            let history = &mut self.spaces.get_mut(&space).expect("checked above").history;
-            history.retain(|&id| id != tab);
-            history.insert(0, tab);
+            current.history.insert(tab);
         }
         self.changes.active.push((window, space, tab));
     }
 
     fn set_history(&mut self, space: Id, history: Vec<Id>) {
         if self.durable(space) {
-            put_history(&mut self.records, space, &history);
+            put_history(&mut self.records, space, history.iter());
         }
         if let Some(space) = self.spaces.get_mut(&space) {
-            space.history = history;
+            space.history = history.into_iter().rev().collect();
         }
     }
 
@@ -1868,8 +1863,7 @@ impl Tabs {
             .collect();
         for (window, space) in stale {
             let next = self.spaces.get(&space).and_then(|at| {
-                at.history
-                    .iter()
+                at.history()
                     .copied()
                     .find(|&id| shows(self, space, id))
                     .or_else(|| self.open_tabs(space).first().copied())
@@ -1992,15 +1986,11 @@ impl Tabs {
         changes
             .left
             .retain(|&(space, id, _)| seen.insert((space, id)));
-        let mut last = HashMap::new();
-        for (window, space, tab) in changes.active.drain(..).rev() {
-            last.entry((window, space)).or_insert(tab);
-        }
-        changes.active = last
-            .into_iter()
-            .map(|((window, space), tab)| (window, space, tab))
-            .collect();
-        changes.active.sort_unstable();
+        // Keep the last activation per window and space, preserving key order.
+        let active = &mut changes.active;
+        active.reverse();
+        active.sort_by_key(|row| (row.0, row.1));
+        active.dedup_by_key(|row| (row.0, row.1));
         if !self.records.is_empty() {
             self.log
                 .append(false, |out| out.extend_from_slice(&self.records));
@@ -2872,7 +2862,7 @@ impl Tabs {
         let Some(item) = self.spaces.get(&space) else {
             return Vec::new();
         };
-        let active = before.and_then(|_| item.history().first().copied());
+        let active = before.and_then(|_| item.history().next().copied());
         item.roots(Section::Unpinned)
             .iter()
             .copied()
@@ -3133,7 +3123,7 @@ impl Tabs {
             put_activate(&mut bytes, window, space, tab, NO_TIME);
         }
         for &(&id, space) in &spaces {
-            put_history(&mut bytes, id, &space.history);
+            put_history(&mut bytes, id, space.history());
         }
         let durable = |space: &Id| {
             self.spaces
@@ -3317,7 +3307,10 @@ mod tests {
         tabs.activate(1, SPACE, 10, 2).unwrap();
         tabs.activate(2, SPACE, 11, 3).unwrap();
         tabs.activate(1, SPACE, 12, 4).unwrap();
-        tabs.finish(1).unwrap();
+        assert_eq!(
+            tabs.finish(1).unwrap().active,
+            [(1, SPACE, Some(12)), (2, SPACE, Some(11))]
+        );
         assert_eq!(
             (tabs.active(1, SPACE), tabs.active(2, SPACE)),
             (Some(12), Some(11))
