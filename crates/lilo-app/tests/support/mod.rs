@@ -1,5 +1,6 @@
 pub mod addons;
 pub mod focus;
+pub mod history;
 pub mod peek;
 pub mod remote;
 pub mod visibility;
@@ -57,22 +58,5 @@ pub fn follow_redirect(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()
     assert!(app.run_until(WAIT, || view.state().is_ok_and(
         |s| s.url().ends_with("/final") && s.history_count() > 1 && !s.loading()
     )));
-    Ok(())
-}
-
-pub fn check_history(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
-    let view = b.view().unwrap();
-    assert!(view.state()?.url().ends_with("/final"), "redirect was lost");
-    assert!(view.state()?.history_index() > 0, "back history was lost");
-    b.command("goBack", &Value::Null)?;
-    assert!(app.run_until(WAIT, || {
-        view.state()
-            .is_ok_and(|s| s.url().ends_with('/') && !s.loading())
-    }));
-    b.command("goForward", &Value::Null)?;
-    assert!(app.run_until(WAIT, || {
-        view.state()
-            .is_ok_and(|s| s.url().ends_with("/final") && !s.loading())
-    }));
     Ok(())
 }

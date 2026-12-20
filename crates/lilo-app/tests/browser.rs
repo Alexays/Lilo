@@ -46,7 +46,7 @@ fn main() -> Result<()> {
         let expected = std::env::var("LILO_TEST_TAB")?;
         assert_eq!(format_id(b.active().unwrap()), expected);
         assert!(app.run_until(WAIT, loaded));
-        support::check_history(&b, &app)?;
+        support::history::check_history(&b, &app)?;
         return restore::check(&b, &app);
     }
     support::remote::check(&b, &app)?;
@@ -94,6 +94,7 @@ fn main() -> Result<()> {
     support::addons::exercise(&b, &app, &dir)?;
     support::peek::exercise(&b, &app, &url)?;
     restore::relaunch(b, &app, &url)?;
+    support::history::check_background(&dir)?;
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
