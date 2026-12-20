@@ -23,8 +23,8 @@ Proposed SDK contract for root and nested surfaces
 - Resolve a stable surface ID once. Keep geometry and order independent of the bound view.
 - Commit attachment, visibility, pointer target, keyboard focus and AX subtree together.
   A stationary pointer needs boundary events on target changes, without synthetic moves.
-- Index both directions. The local macOS host still scans mounted slots in embed and
-  update_embeds. Test work per swap with 1 and 20 visible slots, separately from tab count.
+- Index both directions. Native placement now checks one slot per replacement.
+  Initial attachment, full draws, focus changes and ordered removal still scan slots.
 
 ## Tab layout state coverage
 
@@ -603,7 +603,7 @@ fresh 1280 × 800 window. Both full validation gates remain outstanding.
 
 Stitch owns clipping and paint order. Lilo binds handles to named surfaces.
 The root UI mounts separately. Local fix/embed-slot-swap remains outside
-Lilo's dc69e93a74 pin. 32 commits (-204 lines). Patch applies at a96cf26b59.
+Lilo's dc69e93a74 pin. 36 commits (-248 lines). Patch applies at 9cc7c0c5a2.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -634,6 +634,10 @@ Lilo's dc69e93a74 pin. 32 commits (-204 lines). Patch applies at a96cf26b59.
 | 616e6e2f27 | -11 | Accept UI focus before attaching tabs and share Tab event construction |
 | 60cabce138 | -21 | Check native control alignment, spacing and hit targets |
 | 653e5542c5 | -4 | Position native controls within custom headers |
+| 8aecf9976a | -11 | Bound placement visits with one and twenty slots |
+| 87c9eef7cb | -24 | Share indexed keys with native slots and avoid a synchronous redraw on swap |
+| 7495b177de | -5 | Count lifecycle checks for replacement and removal |
+| 0f2a46e32c | -4 | Restrict lifecycle updates to the changed binding |
 
 After two missed edits, e024db6116 passed the journey, 35 embed, scripting
 and header cases and 13 attach cases. All 36 diagnostic edits landed despite
@@ -643,76 +647,65 @@ cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. The
 17th clip follows an 8 → 12 pt resize without the C buffer or surface lookup.
 Placement releases the registry before native updates.
 
-Three interleaved macOS pairs on a shared machine, 0535e47f5e → e024db6116,
-same Lilo and helpers. At 16 ms, six clicks per deadline gave new page counts
-6/5/3 → 6/6/6, background 0/1/2 → 0/0/0 and previous page 0/0/1 → 0/0/0.
-Median capture starts 24.88 → 23.44 ms. All 0 and 8 ms requests still showed
-the outgoing page. All 32 and 100 ms requests showed the incoming one.
+Three interleaved pairs per step on a shared Mac. Same Lilo and helpers within each
+pair, except where noted. Medians for 60 warm switches, 360 animation callbacks
+(CPU and interval in ms), idle CPU (% of one core) and interrupt wakeups/s at
+1 / 20 tabs. Count processes present at both ends. No package wakeups.
 
-| Metric | Before | After |
-| --- | ---: | ---: |
-| Warm command, 60 switches per run | 539 µs | 610 µs |
-| CPU per animation callback, 360 callbacks | 2.199 ms | 2.210 ms |
-| Interval per callback | 7.966 ms | 8.008 ms |
-| Idle CPU (% of one core), 1 / 20 tabs | 0.021 / 0.105 | 0.020 / 0.074 |
-| Interrupt wakeups/s, 1 / 20 tabs | 1.16 / 3.79 | 0.99 / 5.27 |
+| Stitch change | Switch µs | CPU ms | Interval ms | Idle CPU % | Interrupts/s |
+| --- | ---: | ---: | ---: | --- | --- |
+| 0535e47f5e → e024db6116 | 539 → 610 | 2.199 → 2.210 | 7.966 → 8.008 | 0.021 / 0.105 → 0.020 / 0.074 | 1.16 / 3.79 → 0.99 / 5.27 |
+| e024db6116 → cb363e6e81 | 611 → 590 | 2.260 → 2.335 | 7.947 → 7.934 | 0.024 / 0.073 → 0.361 / 0.078 | 1.32 / 2.64 → 1.64 / 1.98 |
+| 1da1210b9b → eaa9536377 | 597 → 619 | 2.206 → 2.203 | 7.999 → 7.978 | 0.062 / 0.137 → 0.054 / 0.818 | 1.32 / 4.30 → 1.46 / 2.64 |
+| 991395ac9b → 51f8bc6b8f | 605 → 612 | 2.224 → 2.259 | 7.953 → 8.010 | 0.00031 / 0.00023 → 0.00104 / 0.00094 | 0.083 / 0 → 0.083 / 0.083 |
+| 653e5542c5 → 87c9eef7cb | 686 → 683 | 2.287 → 2.282 | 7.975 → 7.974 | 0.00754 / 0.02427 → 0.00814 / 0.21392 | 0.166 / 0.332 → 0.083 / 0.495 |
+| 653e5542c5 → 0f2a46e32c | 700 → 695 | 2.206 → 2.173 | 7.970 → 7.924 | 0.01165 / 0.00748 → 0.00731 / 0.00781 | 0.083 / 0 → 0 / 0 |
 
-Idle samples cover seconds 3–9, counting processes present at both ends.
-Package wakeups were zero. At 20 tabs the baseline missed one late process
-twice. Interrupt rates overlap (3.31–5.10 vs 2.80–5.44 per second).
+First three rows sample seconds 3–9. Baselines in the first two missed one late
+process twice at 20 tabs. Interrupts overlapped at 3.31–5.10 vs 2.80–5.44/s in
+row one. Row two single-tab CPU varied 0.022–0.343 → 0.089–0.748%. At seconds
+16–28 (three more pairs, four processes), CPU 0.00257 → 0.00046% and interrupts/s
+0 → 0.083 (1/0/0 → 0/1/1). Row three at 20 tabs missed one process three times,
+load 31–78, CPU 0.098–0.816 → 0.078–1.251%. Repeating at 16–28 s with all 23
+processes gave 0.0121 → 0.0124%, peaks 0.488 → 0.314%, interrupts/s 0.249 → 0.083.
+Last three rows use seconds 16–28, core-test. Row four load 27.63–68.54, 4 / 23
+processes. Rows five and six used Lilo 816c4b68d and the local SDK in both builds, 4 / 23
+processes. Median CPU at 20 tabs rose in row five but varied across pairs
+(0.319/0.008/0.024 → 0.233/0.214/0.012%). In row six, host CPU at 20 tabs
+was 0.873/1.406/0.901 → 0.908/0.941/7.566 ms per 12 s. Helpers used 0 ms
+except 0.603 ms in the last run. GPU process 0 ms. Only the host registered
+interrupts (0/1/0 → 0/0/6). The earlier spike did not repeat. Its cause is unknown.
+These results establish neither a speed nor an energy win. Callback timing does
+not measure presentation. Only patch applicability was checked on 9cc7c0c5a2.
 
-Synchronous work grew by 71 µs. No demonstrated CPU saving or display latency
-bound. Check frame presentation against hit testing, capture and accessibility
-when replacing a binding. Reject delayed events for the outgoing view, including
-during preview promotion. Verify non-macOS backends separately.
+Capture checks use six clicks per delay per run. At 16 ms, row one new page
+counts 6/5/3 → 6/6/6, background 0/1/2 → 0/0/0, outgoing 0/0/1 → 0/0/0.
+Median capture starts 24.88 → 23.44 ms. Row five 6/6/6 → 6/6/6 with starts
+24.16 → 25.62 ms. Both comparisons saw the outgoing page at 0 and 8 ms,
+the incoming page at 32 and 100 ms. Check actual display timing separately.
 
-Placement alone, e024db6116 → cb363e6e81, same interleaved protocol.
-Warm command 611 → 590 µs. CPU 2.260 → 2.335 ms per animation callback,
-wall 7.947 → 7.934 ms. At 1 / 20 tabs, CPU 0.024 / 0.073 → 0.361 / 0.078%
-and interrupts/s 1.32 / 2.64 → 1.64 / 1.98. Package wakeups zero.
-One tab varied from 0.022–0.343% before and 0.089–0.748% after. Two
-baseline 20-tab samples excluded one process that appeared after startup.
-At 16–28 s with one tab, four processes across three more pairs, median CPU
-was 0.00257 → 0.00046% and interrupts/s 0 → 0.083 (counts 1/0/0 → 0/1/1).
-The startup spike did not persist. Keep the change for correct placement.
-
-1da1210b9b adds local stitch-bindings. Fixed missing pointerenter and stale
-exit x=60 after moving to x=100. Parent mouseenter/leave and no duplicate
-moves passed with injected input, 167 input/iframe and 31 embed cases,
-Clippy and the journey. Of 19 attach cases, AX children timed out at
-attach.rs:6238 after 60 s but passed alone in 132 ms. Check startup order.
-Idle checks passed (2 s shown/hidden, helper 0/0 wakeups, host 3/5).
-
-eaa9536377 fixed reversed native order. Passed 19 attach, 31 embed, Clippy,
-the journey and two idle tests (helper 0/0, host 3/4). Rebuild helpers with
-the same lockfile for IPC. Three interleaved pairs from 1da1210b9b, as above.
-Median warm switch 597 → 619 µs. CPU 2.206 → 2.203 ms per animation
-callback, interval 7.999 → 7.978 ms. Seconds 3–9, 1 / 20 tabs, CPU
-0.062 / 0.137 → 0.054 / 0.818%, interrupts/s 1.32 / 4.30 → 1.46 / 2.64.
-No package wakeups. At 20 tabs load rose from 31 to 78, CPU ranged
-0.098–0.816 → 0.078–1.251%, three samples missed a late process.
-At 16–28 s with 20 tabs (23 processes, three more pairs), median CPU
-0.0121 → 0.0124%, interrupts/s 0.249 → 0.083. CPU peaked at 0.488 and
-0.314%. Keep for paint order. No reliable speedup or physical frame timing.
-
-Closing the first window detached the transferred tab. At 991395ac9b the
-regression passed in 240 ms with 19 attach and 31 embed cases, targeted
-Clippy and the Lilo journey. Measurements above precede this transfer fix.
-
-991395ac9b → 51f8bc6b8f, three interleaved core-test pairs on the same Mac.
-Medians per 60 switches and 360 animation callbacks, idle sampled at 16–28 s.
-Switch 605 → 612 µs, CPU 2.224 → 2.259 ms per callback, interval 7.953 → 8.010 ms.
-At 1 / 20 tabs (4 / 23 processes throughout), CPU 0.00031 / 0.00023 →
-0.00104 / 0.00094% of one core. Interrupts/s 0.083 / 0 → 0.083 / 0.083.
-Package wakeups zero, load 27.63–68.54. No speed or energy conclusion on a
-shared machine. The animation counter measures callbacks, not presented frames.
-The host shares one Arc per slot name with Seen. Lookup avoids scanning pages.
-Only the UI thread should move a view. Concurrent binds are untested.
-51f8bc6b8f passed 32 embed, 19 attach and two idle tests (helper 0/0, host 3/4),
-Clippy and graphical relaunch. 616e6e2f27 passed 33 embed and 19 attach tests,
-targeted Clippy and the Lilo journey with the local engine. The empty UI
-focus target now succeeds before initial attachment. Unknown names still fail.
-Only patch applicability was checked on a96cf26b59.
+- 1da1210b9b adds local stitch-bindings. Fixed missing pointerenter and stale
+  exit x=60 after moving to x=100. Parent mouseenter/leave without duplicate
+  moves passed, 167 input/iframe and 31 embed cases, Clippy and journey.
+  AX children timed out at attach.rs:6238 after 60 s but passed alone in 132 ms.
+  Check startup order. Idle 2 s shown/hidden, helper 0/0 wakeups, host 3/5.
+- eaa9536377 fixed paint order. Passed 19 attach, 31 embed, Clippy, journey
+  and idle (helper 0/0, host 3/4). Use the same lockfile for helper IPC.
+- Closing the first window detached the transferred tab. At 991395ac9b the
+  regression passed in 240 ms with 19 attach, 31 embed, Clippy and journey.
+- 51f8bc6b8f shares one Arc per slot name with Seen. Lookup avoids scanning
+  pages. Only move views on the UI thread. Passed 32 embed, 19 attach, idle
+  (helper 0/0, host 3/4), Clippy and graphical relaunch.
+- 616e6e2f27 allows empty UI focus before initial attachment. Unknown names
+  still fail. Passed 33 embed, 19 attach, targeted Clippy and journey.
+- 87c9eef7cb passed 33 embed, 20 attach, idle (helper 0/0, host 4/4), Clippy
+  and journey. Both placement tests failed before. Debug counters now report
+  exactly one native placement visit during replacement with 1 or 20 surfaces.
+- 0f2a46e32c limits lifecycle checks during the same synchronous swap from 20
+  to 1, with zero placement or lifecycle visits on removal. Passed 33 embed,
+  20 attach, idle (helper 0/0, host 3/5), targeted Clippy and graphical relaunch.
+  Ordered shift_remove still moves later entries. The next frame checks all
+  slots. Verify delayed input during promotion and non-macOS backends separately.
 
 ## Selection latency
 
@@ -1046,7 +1039,7 @@ At 1280 × 800 (2×), hidden titlebar centers stayed near (16,16), (39,16),
 (62,16) across a sidebar toggle at (95,22). Moving individual buttons clipped
 lower hits. Stitch 653e5542c5 moves the group. The test checks all three centers,
 spacing and lower hits at widths 300 and 425. Passed 20 attach cases and Clippy.
-Local lilo-controls-816c4b68d.patch needs stitch-slot-653e5542c5.patch first.
+Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-0f2a46e32c.patch.
 Lilo captures during the graphical test (left → top → left) showed x=22/45/68
 and y=22 → 26 → 22 pt, matching the 15 pt inset and 44/52 pt header centers.
 The local Lilo patch (-1 line) uses settings at startup and after layout changes.
@@ -1363,3 +1356,4 @@ localized menus and live session updates. Test non-macOS backends.
 | f3f04b8f3 | -2 | docs(app): record surface placement, pointer routing and idle checks |
 | d0e337386 | -1 | docs(app): record surface order and window transfer checks |
 | 308150bd7 | -9 | docs(app): record binding ownership, focus and context teardown checks |
+| 80e726e26 | -7 | docs(app): record native window control placement checks |
