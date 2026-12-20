@@ -56,7 +56,7 @@ the host. It does not automate the editor or swipe gestures.
 
 ## Hover preview lifetime
 
-The live registry now maps a tab ID directly to a Stitch handle. The former
+The live registry maps a tab ID to a Stitch handle and the pre-load position described below. The former
 Swift notification kept an optional view and a second URL per entry. Sidebar
 snapshots use the tab URL if the view state cannot be read. The registry borrow
 ends before querying Stitch. A real failure reported by Stitch still carries
@@ -172,7 +172,25 @@ tabs are not enumerated or deleted at shutdown. Explicit close removes that tabâ
 This is a clean shutdown checkpoint. The SDK offers an mpsc receiver for owned view events
 but no window-loop subscription at this revision. A crash can lose in-page navigations since
 the last checkpoint. Live title, redirect and back/forward changes still need a push callback.
-An in-flight page does not overwrite its requested URL with the previous committed entry.
+An immediate shutdown used to write the previous committed URL over an address
+that the user had just submitted. The browser test now issues a navigation to a
+loopback listener that never replies and exits the child without pumping events.
+The parent reopens the store and checks the requested address. A load records
+the delivered navigation start, history index and count before submitting the
+command. While those values are unchanged, the previous state cannot supersede
+the new request. No URL copy, retained page snapshot or timer is involved.
+This is a heuristic until Stitch exposes a navigation ID. Rapid successive
+requests and an explicit cancellation can still make a delivered state ambiguous.
+
+The Rust host updates one opaque history at a time. Removed Core::put_states,
+states.retain and the bulk directory load, replace and prune APIs. A missing
+space list in that obsolete Core action deleted every saved history in a test.
+It was inaccessible through the Rust UI allowlist. The migration test imports
+SQLite blobs through legacy.moveIn and checks that existing spaces win.
+A separate store regression covers a miss cached before import. Previously an
+explicit close skipped the file because the cache still said it was absent.
+Each imported tab now invalidates its own cache entry. The full make core-test
+passed at cb1f79f86, including the browser relaunch and migration regressions.
 The app does not promise form or scroll restoration beyond the history supplied by Stitch.
 
 ### Site zoom and lazy restoration
@@ -589,7 +607,8 @@ window. Compare the rendered result, damage and wake counts with the effect off 
   a stationary cursor when overlays appear or the active tab changes. Verify accessibility subtree
   attachment, focus return and hidden subtree removal with platform assistive technology.
 - Expose hosted state updates on the window loop without polling a receiver. Deliver committed URLs,
-  redirects, titles and navigation history as they change. Deliver UI messages produced during draw before sleeping.
+  redirects, titles and navigation history as they change. Correlate load requests with
+  commit and cancellation events using a navigation ID. Deliver UI messages produced during draw before sleeping.
 - Index surface bindings by name and skip unchanged geometry/order. The SDK scans mounted slots.
   At the pin, update_embeds in stitch-embed/src/window/macos.rs copies the tab list,
   uses a fixed buffer for 16 visible embeds and runs linear membership tests. It skips
@@ -779,3 +798,12 @@ localized menus and live session updates. Test non-macOS backends.
 | 47a8a5c54 | +64 | test(app): check preview lifetime across foreground and background changes |
 | ff883eb4d | -25 | test(app): exercise preview cleanup in the browser walkthrough |
 | cad5ea337 | -3 | fix(app): release unrelated live previews when changing the foreground tab |
+| af0678fc3 | +15 | docs(app): record preview lifetime checks on foreground changes |
+| b5dd1bac0 | +33 | test(app): check the requested URL after an immediate shutdown |
+| 46ac14053 | -7 | test(app): exit the restored browser before the next response |
+| 6017bb0ac | +67 | refactor(core): track the delivered history position before a load |
+| 5577a7678 | -20 | fix(app): preserve the requested address on immediate shutdown |
+| 16bf6146d | -2 | test(core): protect imported histories from obsolete bulk pruning |
+| 360433dcf | -164 | fix(store): remove bulk history replacement and pruning from the old bridge |
+| c496fdbc0 | +15 | test(store): reproduce a stale cache miss after history import |
+| cb1f79f86 | -1 | fix(store): invalidate cached misses when importing tab histories |
