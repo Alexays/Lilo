@@ -21,25 +21,21 @@ function applySidebarRail(rail: boolean): void {
 	if (rail) document.documentElement.dataset.sidebarRail = "";
 	else delete document.documentElement.dataset.sidebarRail;
 }
-let _trafficLightsVisible = $state<boolean>(true);
+let _trafficLightsVisible = $state<boolean>();
 let _isFullscreen = $state<boolean>(false);
 
 export function applyUIInitialState(data: BridgeInitialStatePayload): void {
 	setSidebarMode(data.sidebarVisible ? "visible" : "hidden");
 	applySidebarRail(data.sidebarRail ?? false);
-	_trafficLightsVisible = data.trafficLightsVisible ?? true;
+	_trafficLightsVisible = data.trafficLightsVisible;
 	_isFullscreen = data.isFullscreen ?? false;
 }
 
 export function initUIStore(): void {
-	on("sidebarVisibilityChanged", (data) => {
-		setSidebarMode(data.visible ? "visible" : "hidden");
-	});
-
+	on("sidebarVisibilityChanged", ({ visible }) => setSidebarMode(visible ? "visible" : "hidden"));
 	on("windowChromeStateChanged", (data) => {
-		_trafficLightsVisible = data.trafficLightsVisible ?? true;
+		_trafficLightsVisible = data.trafficLightsVisible;
 	});
-
 	on("windowFullscreenChanged", (data) => {
 		_isFullscreen = data.isFullscreen;
 	});
@@ -69,7 +65,7 @@ export function setSidebarRail(rail: boolean): void {
 }
 
 export function areTrafficLightsVisible(): boolean {
-	return _trafficLightsVisible;
+	return _trafficLightsVisible ?? !_isFullscreen;
 }
 
 export function showSidebarOverlay(): void {
