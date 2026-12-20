@@ -1,0 +1,67 @@
+use lilo_store::tabs::Id;
+use std::{cell::RefCell, collections::HashMap};
+use stitch_sdk::{Navigate, PageState, ViewHandle};
+
+thread_local! {
+    static PAGES: RefCell<HashMap<Id, Live>> = RefCell::default();
+}
+
+pub(crate) struct Live {
+    pub view: ViewHandle,
+    before_load: Option<(u64, u32, usize)>,
+}
+
+// The last delivered state can still describe the previous document immediately
+// after navigate. Same-document navigations can change history without a new paint.
+fn position(state: &PageState) -> (u64, u32, usize) {
+    (
+        state.paint_timing().navigation_start_ns,
+        state.history_index(),
+        state.history_count(),
+    )
+}
+
+impl Live {
+    pub fn pending(&self, state: &PageState) -> bool {
+        state.loading() || self.before_load == Some(position(state))
+    }
+}
+
+pub fn view(tab: Id) -> Option<ViewHandle> {
+    PAGES.with_borrow(|pages| pages.get(&tab).map(|p| p.view))
+}
+
+pub fn attach(tab: Id, view: ViewHandle) {
+    PAGES.with_borrow_mut(|pages| {
+        pages.insert(
+            tab,
+            Live {
+                view,
+                before_load: None,
+            },
+        )
+    });
+}
+
+pub fn load(tab: Id, url: &str) -> stitch_sdk::Result<()> {
+    let Some(view) = view(tab) else { return Ok(()) };
+    let before = position(&view.state()?);
+    view.navigate(Navigate::Load {
+        url,
+        replace: false,
+    })?;
+    PAGES.with_borrow_mut(|pages| {
+        if let Some(page) = pages.get_mut(&tab).filter(|page| page.view == view) {
+            page.before_load = Some(before);
+        }
+    });
+    Ok(())
+}
+
+pub fn detach(tab: Id) -> Option<ViewHandle> {
+    PAGES.with_borrow_mut(|pages| pages.remove(&tab).map(|p| p.view))
+}
+
+pub(crate) fn drain() -> impl Iterator<Item = (Id, Live)> {
+    PAGES.take().into_iter()
+}
