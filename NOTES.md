@@ -18,7 +18,7 @@ The page, hover preview and Peek dialog all use Surface::replace. Unchanged hand
 a no-op. A warm tab does not need new geometry to look up its view. Geometry for newly
 created or frozen views comes from the window. Stitch owns the final embedded bounds. A closed favorite loads on demand. Opening
 it promotes the same view. A later preview dismissal must not detach the promoted view.
-The UI no longer measures hit rectangles or polls for snapshots. Ordinary snapshot delivery
+The UI no longer sends hit rectangles or polls for snapshots. Ordinary snapshot delivery
 and pointer transitions over live previews still need end-to-end coverage.
 The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
 
@@ -28,9 +28,22 @@ The command bar’s peekURL opens a temporary hosted page without changing the a
 The regular UI dialog owns its named surface, title, focus traversal and translated controls.
 Promoting it attaches the existing handle to a new tab before embedding it under page.
 Stitch transfers the binding. A trailing closePeek cannot destroy the promoted page.
-Close Tab from the menu dismisses a visible Peek first. The temporary page has no persisted
-tab entry and is destroyed on dismissal or shutdown. Link interception in hosted documents,
-extension popups and extension side panels remain separate work.
+Close Tab dismisses the extension surface, then Peek, before closing tabs. Peek is destroyed on dismissal
+or shutdown. Link interception in hosted documents remains separate work.
+
+## Extensions and network
+
+ProfileOptions.remote enables public navigation. LILO_TEST_REMOTE=1 make core-test exercises
+HTTPS against example.com. It failed with NetworkAccessDenied before the change.
+Unpacked MV3 popups and side panels use the same temporary view path as Peek. Select a trusted
+directory through the SDK picker. Only IDs cross the chrome boundary on open. CSS reserves room
+only for a panel. A popup reads its anchor once, with no tracking while closed.
+This session-only prototype accepts no requested permissions except sidePanel. Site access
+is applied after loading. The manifest check is not a sandbox for untrusted or changing directories.
+Stitch needs atomic load-time restrictions, submission results per ID and a window-loop
+callback for completions. Today the toolbar entry is provisional until the next command drains
+the channel. An early click can need a retry. A rejected second submission without a completion
+can stall later loads. Live extension calls, badge changes and action overrides remain unsupported.
 
 ## Session restoration
 
@@ -122,7 +135,7 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 
 ## Lilo follow-up
 
-Finish extension popup and side panel support, multi-space, persistent profile, permission and download handling, extension UI,
+Finish multi-space, persistent profile, permission and download handling, extension management,
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
@@ -138,6 +151,9 @@ localized menus and live session updates. Test non-macOS backends.
   menu dismissal leaves the underlying tab intact. Tab commands use the same
   dispatcher as menus. One earlier attempt timed out after Escape. The subsequent graphical
   runs passed without changing the focus assertions. System shortcuts, pointer motion and assistive technology remain untested.
+- The graphical test loads two local MV3 fixtures, checks the hosted title and origin, closes each
+  surface and checks the active tab handle. It rejects host permissions, activeTab and content scripts.
+  Fourteen extension Playwright cases passed in installed Chrome, including panel layout and Escape.
 - make app-rs launched with an isolated LILO_PROFILE. make ui-lint ui-test passed (697 tests).
   38 targeted Playwright tests passed with installed Chrome on port 5187, using a temporary
   config. Includes theme, editor, rail, preview and strip dismissal. A later run of eight
@@ -177,3 +193,9 @@ localized menus and live session updates. Test non-macOS backends.
 | 2dc541bb4 | +79 | test(app): check Peek focus, click routing and live promotion |
 | db4e6d4ef | +163 | feat(app): define shared Stitch surface bindings and the Peek dialog |
 | 412d6c945 | -25 | fix(app): route Peek through the shared surface and promote its live page |
+| 97ddd596e | +24 | docs(app): record Peek verification and remaining SDK constraints |
+| 328e5aa16 | +21 | test(app): check public HTTPS navigation on demand |
+| dee5ae239 | -6 | fix(app): enable non-loopback navigation in the browser profile |
+| 4cfaece13 | +76 | test(app): exercise unpacked popup and panel surfaces and permission boundaries |
+| d8b138730 | +326 | feat(app): define a session catalog and a shared extension surface |
+| 263f234cd | -51 | feat(app): embed extension views by ID and drop anchor updates |
