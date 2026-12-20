@@ -57,11 +57,7 @@ impl Surface {
     }
 
     fn transferred_to(&self, target: &Self) -> bool {
-        if self.view().is_some() && self.view() == target.view() {
-            self.shown.take();
-            return true;
-        }
-        false
+        self.view() == target.view() && self.shown.take().is_some()
     }
 
     pub fn destroy(&self) -> stitch_sdk::Result<()> {
@@ -75,12 +71,12 @@ impl Surface {
 impl Host {
     #[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
     fn view_state(&self) -> ViewState {
-        let (width, height) = self.window.content_size();
-        ViewState::new(
-            width as f32,
-            height as f32,
-            self.window.backing_scale() as f32,
-        )
+        let (w, h) = self.window.content_size();
+        let scale = self.window.backing_scale() as f32;
+        // Detachment restores this fallback without overwriting the page's zoom.
+        let mut state = ViewState::new(w as f32, h as f32, scale);
+        state.visibility = ViewVisibility::Frozen;
+        state
     }
 
     pub(super) fn bind(&self, slot: &Surface, id: Option<Id>) -> Result<()> {
@@ -90,11 +86,7 @@ impl Host {
                 .view_for(id, self.profile.handle(), || self.view_state())?,
             None => None,
         };
-        if let Some(old) = slot.replace(self, next)? {
-            let mut state = self.view_state();
-            state.visibility = ViewVisibility::Frozen;
-            old.set_state(state)?;
-        }
+        slot.replace(self, next)?;
         Ok(())
     }
 
