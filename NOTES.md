@@ -209,6 +209,31 @@ row produced four getTabMemory messages before the fix and zero after it.
 A pushed 42 MB sample is still shown. The six preview tests ran in installed
 Chrome with a fake host. This counts messages and does not measure native CPU.
 
+## System screens and covered pages
+
+The Settings menu uses the SDK's standard action. The existing pageShellChanged
+message covers Settings, History, Downloads, Process Manager and Diagnostics.
+The host unembeds the active page while a screen covers it. Its frozen fallback
+keeps the handle in the session registry. Closing the screen binds the current
+selection, including a foreground tab requested while the screen was open.
+The menu Close Tab dismisses the extension surface, Peek or the system screen
+first. An explicit close with a tab ID still targets the specified tab.
+
+The graphical test types :settings in the command bar. The first run closed
+the underlying tab. After fixing close order, a 30 ms page timer advanced
+from 98 to 114 in a 500 ms interval. With detachment the change is zero.
+Closing restores the same handle and its timer resumes. Opening a new tab
+over Settings then reselecting the original also preserves that handle.
+This exercises the menu command and checks bindings separately. No physical
+shortcut or compositor frame count is inferred.
+
+Process Manager uses the host's push events while open. It requests a sample
+on visible open, on return to visibility and on Refresh. In installed Chrome
+with a fake host, 12 seconds of virtual time without an answer produced seven
+requests before and one after. A pushed sample updated the table with no more
+requests over the next 12 seconds. The Rust host has no process sample source
+at the pinned SDK revision. Its process table still lacks readings.
+
 ## Peek
 
 The command bar’s peekURL opens a temporary hosted page without changing the active tab.
@@ -766,6 +791,11 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 
 ## Stitch follow-up
 
+- Expose process snapshots in stitch-sdk with resident bytes, CPU sample
+  interval and the hosted view IDs sharing each helper. Allow one-shot reads
+  and change subscriptions with cancellation when the manager is dismissed.
+  Lilo should never enumerate native processes or poll the host for changes.
+
 - Trace the gap between consecutive callbacks in examples/pages/selection.html
   under normal WindowApp::run and the test loop. Record display-link tick,
   scheduled deadline, callback, submit and present for the hosted view.
@@ -842,6 +872,10 @@ Finish space deletion, reordering, profile switching, persistent profile, permis
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
+
+- At faf57f550 make core-test passed with Clippy, 136 Rust tests and the
+  graphical relaunch. UI lint, 703 UI tests and three targeted Playwright
+  cases in installed Chrome passed for Process Manager.
 
 - At 177c62671 make core-test passed with Clippy, 135 Rust tests and graphical
   relaunch. Removing the test's manual focus command first reproduced a lost
@@ -1113,3 +1147,12 @@ localized menus and live session updates. Test non-macOS backends.
 | 47b76e260 | -13 | test(app): resize the live window while a zoomed tab is hidden |
 | e82cae42f | -1 | test(app): check first keystroke without forcing extension focus |
 | 177c62671 | -1 | fix(app): give a newly opened extension surface keyboard focus |
+| 3df1df3f0 | +32 | docs(app): record loop timings, resize behavior and initial focus |
+| aa04bd163 | +43 | test(ui): count process requests while idle, hidden and closed |
+| 66912c6d1 | -8 | perf(ui): refresh process measurements on demand without polling |
+| c251df41b | +38 | test(app): check the tab under Settings for closure and timer activity |
+| 39f1692eb | -13 | test(app): exercise system screens from the real command bar |
+| 0075535d3 | +33 | refactor(app): separate frontmost dismissal from explicit tab closure |
+| dbc1b564e | -12 | fix(app): close the system screen before the tab underneath |
+| 21ab6f98c | +69 | test(app): check Settings, Close Tab and Close Window in the menu data |
+| faf57f550 | -16 | perf(app): freeze the covered tab until the system screen closes |
