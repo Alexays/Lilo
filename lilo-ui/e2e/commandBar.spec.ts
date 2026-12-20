@@ -3,10 +3,26 @@ import { bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld, SPACE_1 } from "./fixtures";
 import { tab, treeItem } from "../src/stores/testFixtures";
 
-test("Enter runs the chosen tab even when an engine suggestion shows as ghost text", async ({ page }) => {
-	await bootChrome(page, initialWorld());
+async function openBar(page: Page, world = initialWorld()) {
+	await bootChrome(page, world);
 	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	return page.locator(".command-bar-input");
+}
+
+test("Open Location selects the address before the next animation frame", async ({ page }) => {
+	await bootChrome(page, initialWorld());
+	const selection = await page.evaluate(() => new Promise(resolve => {
+		requestAnimationFrame(() => {
+			const field = document.activeElement as HTMLInputElement;
+			resolve(field.value?.slice(field.selectionStart!, field.selectionEnd!));
+		});
+		window.__lilo!.receive({ event: "toggleCommandBar", prefill: "https://example.com/", selectAll: true });
+	}));
+	expect(selection).toBe("https://example.com/");
+});
+
+test("Enter runs the chosen tab even when an engine suggestion shows as ghost text", async ({ page }) => {
+	const input = await openBar(page);
 	await input.pressSequentially("beta");
 
 	// Typed slowly, a prefix asks first: the reply and Enter must come after the full query's debounced search.
@@ -29,9 +45,7 @@ test("Enter runs the chosen tab even when an engine suggestion shows as ghost te
 });
 
 test("Move Tab is a level that Escape, or Backspace in its empty field, leaves for the query it came from", async ({ page }) => {
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	const input = await openBar(page);
 	const crumb = page.locator(".command-bar-crumb");
 	await input.fill("@beta");
 	await expect(crumb).toHaveCount(0);
@@ -53,9 +67,7 @@ test("Move Tab is a level that Escape, or Backspace in its empty field, leaves f
 });
 
 test("Escape closing the command bar hands the keyboard back to the page", async ({ page }) => {
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	const input = await openBar(page);
 	await input.fill("@beta");
 	await input.press("Meta+m");
 	await expect(input).toHaveAttribute("placeholder", /Space/);
@@ -70,9 +82,7 @@ test("Escape closing the command bar hands the keyboard back to the page", async
 });
 
 test("IME key events do not run command bar shortcuts or prevent the browser default", async ({ page }) => {
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	const input = await openBar(page);
 	await input.fill("@");
 	const selected = page.locator(".command-bar-result.selected");
 	const selectedText = await selected.textContent();
@@ -100,9 +110,7 @@ test("IME key events do not run command bar shortcuts or prevent the browser def
 });
 
 test("a chosen action keeps its shortcut, any other chosen row names what Enter does there", async ({ page }) => {
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	const input = await openBar(page);
 	await input.fill(":");
 
 	const selected = page.locator(".command-bar-result.selected");
@@ -116,9 +124,7 @@ test("a chosen action keeps its shortcut, any other chosen row names what Enter 
 });
 
 test("row shortcuts spell keys with the shortcut symbols", async ({ page }) => {
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	const input = await openBar(page);
 
 	await input.fill(":sidebar");
 	await expect(page.locator(".command-bar-result.selected .result-helper")).toHaveText("⇧⌘S");
@@ -127,8 +133,7 @@ test("row shortcuts spell keys with the shortcut symbols", async ({ page }) => {
 });
 
 test("a scope that finds nothing says so", async ({ page }) => {
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
+	await openBar(page);
 	await page.locator(".command-bar-input").fill("< zzz");
 	await page.evaluate(() => window.__lilo!.receive({ event: "archivedTabs", tabs: [] }));
 
@@ -142,9 +147,7 @@ test("arrows walk a long list under a resting pointer without the pointer taking
 		world.tabsBySpace[SPACE_1].push(tab(`tab-x${i}`, SPACE_1, { title: `Extra ${i}` }));
 		world.treeItemsBySpace[SPACE_1].push(treeItem(`tab-x${i}`, SPACE_1, 10 + i));
 	}
-	await bootChrome(page, world);
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	const input = await openBar(page, world);
 	await input.fill("@");
 	const rows = page.locator(".command-bar-result");
 	await expect(rows).toHaveCount(8);
@@ -165,8 +168,7 @@ test("arrows walk a long list under a resting pointer without the pointer taking
 
 async function showTerminal(page: Page, title: string, spaceName: string, gitBranch: string) {
 	await page.setViewportSize({ width: 1100, height: 640 });
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
+	await openBar(page);
 	await page.locator(".command-bar-input").fill(">");
 	await page.evaluate((terminal) => window.__lilo!.receive({
 		event: "terminalCompletionResults",
@@ -207,9 +209,7 @@ test("a long helper chip gives way before the title gets too narrow", async ({ p
 test("the ghost completion shows only with the caret at the end, and only then does Tab take it", async ({ page }) => {
 	const world = initialWorld();
 	world.tabsBySpace[SPACE_1].find((t) => t.id === "tab-beta")!.url = "https://github.com/";
-	await bootChrome(page, world);
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	const input = await openBar(page, world);
 	const ghost = page.locator(".command-bar-autocomplete");
 	await input.pressSequentially("git");
 	await expect(ghost).toHaveText("github.com");
@@ -229,9 +229,7 @@ test("the ghost completion shows only with the caret at the end, and only then d
 test("Backspace over the ghost completion removes the completion and keeps the typed text", async ({ page }) => {
 	const world = initialWorld();
 	world.tabsBySpace[SPACE_1].find((t) => t.id === "tab-beta")!.url = "https://github.com/";
-	await bootChrome(page, world);
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	const input = await openBar(page, world);
 	const ghost = page.locator(".command-bar-autocomplete");
 	await input.pressSequentially("gi");
 	await expect(ghost).toHaveText("github.com");
@@ -245,8 +243,7 @@ test("Backspace over the ghost completion removes the completion and keeps the t
 });
 
 async function showClosedTerminal(page: Page, closedMinutesAgo: number) {
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
+	await openBar(page);
 	await page.locator(".command-bar-input").fill(">");
 	await page.evaluate((closedAt) => window.__lilo!.receive({
 		event: "terminalCompletionResults",
@@ -273,8 +270,7 @@ test.describe("in French", () => {
 		const world = initialWorld();
 		world.tabsBySpace[SPACE_1].push(tab("tab-blank", SPACE_1, { url: "", title: "" }));
 		world.treeItemsBySpace[SPACE_1].push(treeItem("tab-blank", SPACE_1, 5));
-		await bootChrome(page, world);
-		await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
+		await openBar(page, world);
 		await page.locator(".command-bar-input").fill("@");
 
 		const results = page.locator(".command-bar-result");
@@ -293,9 +289,7 @@ for (const [query, name, action] of [
 	["capture area", "Capture Selected Area", "screenshotPage"],
 ] as const) {
 	test(`the command bar runs ${name} from ":${query}"`, async ({ page }) => {
-		await bootChrome(page, initialWorld());
-		await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-		const input = page.locator(".command-bar-input");
+		const input = await openBar(page);
 		await input.fill(`:${query}`);
 
 		await expect(page.locator(".command-bar-result.selected")).toContainText(name);
@@ -307,9 +301,7 @@ for (const [query, name, action] of [
 }
 
 test("the command bar opens the downloads list, its row naming the Downloads keys", async ({ page }) => {
-	await bootChrome(page, initialWorld());
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const input = page.locator(".command-bar-input");
+	const input = await openBar(page);
 	await input.fill(":downloads");
 
 	await expect(page.locator(".command-bar-result.selected")).toContainText("Show Downloads");
@@ -324,8 +316,7 @@ for (const [how, click] of [
 	["a middle click", { button: "middle" }],
 ] satisfies [string, Parameters<Locator["click"]>[0]][]) {
 	test(`${how} on a row opens it in a new tab, as Command-Return does`, async ({ page }) => {
-		await bootChrome(page, initialWorld());
-		await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
+		await openBar(page);
 		await page.locator(".command-bar-input").fill("example.com");
 
 		await page.locator(".command-bar-result", { hasText: "example.com" }).first().click(click);
@@ -341,8 +332,7 @@ test("a result's favicon hides its initial, which comes back when the favicon fa
 	const world = initialWorld();
 	const transparent = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 	world.tabsBySpace[SPACE_1].find((tab) => tab.id === "tab-beta")!.url = "https://mail.example.com/";
-	await bootChrome(page, world);
-	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
+	await openBar(page, world);
 	const icon = page.getByRole("option", { name: /Beta Mail/ }).locator(".result-icon-site");
 	const push = (src: string) => page.evaluate((src) => window.__lilo!.receive({
 		event: "browserStatePatch", operations: [], favicons: { "mail.example.com": src },
