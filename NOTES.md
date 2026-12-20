@@ -610,7 +610,7 @@ surface and attach the layers on the presentation thread. Trace the time
 from attachment through first content commit before claiming a seamless swap.
 Never display an outgoing document under the incoming document's identity.
 
-The local engine branch has five commits, all relative to dc69e93a74.
+The first five local engine commits start at dc69e93a74.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -637,6 +637,55 @@ simplifying its repeated resize. Targeted Clippy with warnings denied passed
 for stitch-embed and its embed integration test. A fresh make app-rs launch
 at the official pin opened a visible 1280 × 800 window. Both full validation gates
 were not run. The measurements above precede the focus fix.
+
+### Slot placement, attachment and first key
+
+Stitch owns clipping and paint order. Lilo binds handles to named surfaces.
+The root UI still mounts separately. Local follow-up on fix/embed-slot-swap,
+eleven commits total (-36 lines), applies to dc69e93a74. The eight files were
+unchanged upstream at 430995a269. Lilo still pins the published engine.
+
+| Stitch | Lines | Change |
+| --- | ---: | --- |
+| 7cf5251254 | -1 | Check attachment and red → green pixels before returning to the loop |
+| 364df0f83a | -4 | Attach after placement in the same main thread turn unless queued or reentrant |
+| 5824325370 | -8 | Require the same native group before and after a tab switch |
+| 36c617365d | -3 | Reuse the group and clip, restack on addition or relative order change |
+| 8c3ff71cb8 | -4 | Check focus on click, window deactivation, recovery and Tab |
+| e024db6116 | -2 | Report nested focus to prevent unintended traversal out of the host |
+
+Both intermediate fixes missed a textarea edit in the graphical journey.
+At e024db6116 the journey passed, as did targeted Clippy and 35 embed,
+scripting and header tests (two manual benchmarks skipped).
+13 attach tests passed. Both isolated idle checks passed including the ignored
+one (shown/hidden over two seconds each, helper 0/0 wakeups, host 3/4).
+A separate instrumented loop delivered 36/36 edits with zero Tab keys counted.
+All 36 pre-key titles reported TEXTAREA and document.hasFocus() false after
+animation resumed. Verify window activation and focus at key dispatch independently.
+
+Three interleaved pairs on macOS, 0535e47f5e → e024db6116. Medians on a
+shared machine, identical Lilo and helpers. Each run samples six clicks per
+deadline. At 16 ms, new page counts rose from 6/5/3 to 6/6/6, background
+from 0/1/2 to 0/0/0 and previous page from 0/0/1 to 0/0/0. Actual median
+capture starts were 24.88 → 23.44 ms. All 0 and 8 ms requests still showed
+the outgoing page. All 32 and 100 ms requests showed the incoming one.
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Warm command, 60 switches per run | 539 µs | 610 µs |
+| CPU per animation callback, 360 callbacks | 2.199 ms | 2.210 ms |
+| Interval per callback | 7.966 ms | 8.008 ms |
+| Idle CPU (% of one core), 1 / 20 tabs | 0.021 / 0.105 | 0.020 / 0.074 |
+| Interrupt wakeups/s, 1 / 20 tabs | 1.16 / 3.79 | 0.99 / 5.27 |
+
+Idle samples cover seconds 3–9, counting processes present at both ends.
+Package wakeups were zero. At 20 tabs the baseline missed one late process
+twice. Interrupt rates overlap (3.31–5.10 vs 2.80–5.44 per second).
+
+Synchronous work grew by 71 µs. No demonstrated CPU saving or display latency
+bound. Check frame presentation against hit testing, capture and accessibility
+when replacing a binding. Reject delayed events for the outgoing view, including
+during preview promotion. Verify non-macOS backends separately.
 
 ## Selection latency
 
@@ -983,8 +1032,8 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 
 ## Stitch follow-up
 
-- Eliminate the remaining blank frames in the present benchmark after
-  applying the local slot change described above. At dc69e93a74 Embeds::embed clears lift, held and element.
+- Verify presentation on the local engine branch under resize and memory
+  pressure, including frames between sampled deadlines. At dc69e93a74 Embeds::embed clears lift, held and element.
   Window's embed immediately calls update_embeds, which sets unlisted
   groups to zero size and detaches the previous view before the next draw.
   Trace layer transactions to confirm causality. Preserve the existing
@@ -1047,7 +1096,8 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
   with one lifecycle update and no separate input processing pass.
 - A click on a non-focusable body can generate extra Tab events. Inspect the zero-focus path
   in stitch-embed/src/window/macos.rs around 859 and the synthetic traversal at 1711.
-  Distinguish pointer activation from keyboard traversal and test both directions.
+  Test e024db6116 in both directions. Its focus check distinguishes a nested
+  view from a loss of window focus. Verify physical keyboard traversal too.
 - Keep the outer stitch-surface hovered while input goes to its hosted page.
   At 39a3b1ec33 stitch-embed/src/embed.rs route_input sends PointerLeave to
   the chrome. stitch-bindings/src/input.rs handles that event with the last
@@ -1071,7 +1121,9 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
   At the pin, update_embeds in stitch-embed/src/window/macos.rs copies the tab list,
   uses a fixed buffer for 16 visible embeds and runs linear membership tests. It skips
   unchanged frames and order but reapplies corner radius and masking on every update.
-  Add a visibility-only API to freeze a detached view without supplying window dimensions.
+  At e024db6116 the native groups persist across ordinary replacement and the window
+  no longer copies the list. The fixed buffer, linear lookup and layer property writes
+  remain. Add a visibility-only API for freezing a detached view.
   Expose per-view render, present and wake counters. End-to-end O(1) and frame CPU cost are unverified.
 
 ## Lilo follow-up
@@ -1085,100 +1137,45 @@ localized menus and live session updates. Test non-macOS backends.
   graphical relaunch. UI lint, 703 UI tests and three targeted Playwright
   cases in installed Chrome passed for Process Manager.
 
-- At 177c62671 make core-test passed with Clippy, 135 Rust tests and graphical
-  relaunch. Removing the test's manual focus command first reproduced a lost
-  keystroke. Opening either a popup or panel now sends the first key to the
-  hosted document without editing the underlying tab. Close Tab returns focus.
-  The test uses SDK input after the document has installed its handler.
-- With a zoomed tab frozen, the test requests the same narrower window twice,
-  verifies its timer stayed stopped, resumes the same handle, checks the new
-  CSS width and restores the original window and zoomed width. Temporary
-  tracing observed just two resize events, 1184 × 800 then 1280 × 800.
-  No additional size cache is needed for this path.
+- At 177c62671 make core-test passed with Clippy, 135 tests and relaunch.
+  Removing manual focus first reproduced the lost key. Once a popup or panel
+  installs its handler, the first SDK key reaches it alone. Close Tab restores focus.
+- A frozen zoomed tab stayed paused across duplicate resize requests, resumed
+  on the same handle at the new CSS width and recovered its zoomed width.
+  Tracing saw just two events, 1184 × 800 then 1280 × 800.
+- At edb052163 and after copy and selection, make core-test, UI lint and 703 UI
+  tests passed, with 52 and four targeted Chrome cases respectively. Full make
+  validate regenerates extension outputs and builds Swift, so it was excluded.
+- Earlier, 133 Rust and 701 UI tests passed. Installed Chrome passed 53/54
+  tabPosition, fullscreen, windowControls and narrowSidebar cases. At line 41
+  of narrowSidebar, Agents moved offscreen and timed out. The unchanged test
+  passed alone. The intermittent visibility change remains unexplained.
 
-- At edb052163 UI lint, 703 UI tests, 52 targeted Playwright cases in Chrome
-  and make core-test passed, including Clippy and the graphical relaunch.
+### Earlier regression coverage
 
-- After adding copy and selection, make core-test passed with Clippy, 135 Rust
-  tests and graphical relaunch. UI lint and 703 UI tests passed, plus four
-  targeted Playwright cases with installed Chrome. Full make validate was
-  excluded because it regenerates extension outputs and builds the Swift app.
-
-- make core-test passed with Clippy, 133 Rust tests and the graphical relaunch.
-  make ui-lint ui-test passed with 701 tests. With installed Chrome, 53 of 54
-  Playwright cases passed on the first run across tabPosition, fullscreen,
-  windowControls and narrowSidebar. The Agents button click in narrowSidebar
-  line 41 timed out after moving outside the viewport. It passed unchanged in
-  isolation. The reason for the intermittent visibility change remains open.
-
-- The extension keyboard test sets the title after installing the key handler.
-  Before the fix a key reached the popup and the next key after close never
-  reached the tab. The graphical test covers a popup and a side panel, checks
-  isolation while focused, then dispatches the menu command and checks for
-  exactly one new textarea edit. Explicit outside dismissal leaves focus to
-  the click target. Physical menu shortcut routing remains untested.
-
-- make core-test passed at e8a75036e, including Clippy with warnings denied
-  and the graphical closed-tab regression across processes.
-
-- With the snapshot adapters removed, make core-test passed, including Clippy
-  with warnings denied, the graphical relaunch, 54 core and 70 store unit tests
-  and six integration tests across core and store. The rebuilt tabs_bench example
-  reopened a fresh store and listed all 500 tabs. This was a correctness check,
-  not a measurement of restoring 500 renderers.
-
-- After the progress change, make core-test passed with the rebuilt chrome.
-  make ui-lint ui-test reported zero diagnostics and 698 passes. With installed
-  Chrome, 13 of 14 targeted Playwright cases passed on the first run. The private
-  profile switch failed twice because fakeHost nested extension rows under
-  browserStateChanged. The protocol expects extensionsChanged. After fixing the
-  simulator the same test passed in isolation with its original assertions.
-  This checks UI event ordering only. Private profiles still require host support.
-
-- With regular spaces, make app-rs opened a fresh 1280 × 800 window.
-  The graphical executable passed across two processes, including restoration of
-  the second space, history and zoom, then lazy loading of the original space.
-  make core-test passed with Clippy and 53 core unit tests, including profile isolation guards, saved material
-  and transition acknowledgements. Glass desktop blur remains a proposal.
-
-- After removing the hover timer, make core-test passed and make app-rs
-  opened a 1280 × 800 window with a new profile. After deleting an unused
-  CSS selector, make ui-lint ui-test reported zero Svelte diagnostics and
-  698 passing tests. The full Swift gate was not run.
-
-- make core-test passed, including workspace Clippy with warnings denied, 52 core unit tests,
-  five core integration tests, 70 store unit tests, one store integration test and the graphical browser executable.
-  The latter enters a loopback URL character by character, clicks through the chrome, verifies
-  address focus and Escape in a textarea, animation pause/resume, preview promotion and handle
-  identity across two tabs, closes the other tab, drops the shell
-  and starts another process to check the persisted ID, the final URL of a one-shot HTTP redirect,
-  then back and forward navigation. The same test clicks in Peek over an active page, checks
-  that animation starts there and continues on the same handle after promotion, then checks
-  menu dismissal leaves the underlying tab intact. Tab commands use the same
-  dispatcher as menus. Without explicit focus after address navigation the first click sometimes
-  started the animation without allowing typing. After directly replacing the tab, a keyboard
-  event also failed to reach the new page. The test now checks input before opening the address
-  bar, isolation while editing it, Escape, the first key on the next tab without a click and
-  continued editing after switching back. Both make core-test and the HTTPS run passed.
-  System shortcuts, pointer motion and assistive technology remain untested.
-- The graphical test loads two local MV3 fixtures, checks the hosted title and origin, closes each
-  surface and checks the active tab handle. It rejects host permissions, activeTab and content scripts.
-  Fourteen extension Playwright cases passed in installed Chrome, including panel layout and Escape.
-- make app-rs launched with an isolated LILO_PROFILE. make ui-lint ui-test passed (698 tests).
-  53 Chrome cases passed for named documents, tab positions, hover previews, Peek and extension
-  surfaces. The name changes in place and the selected slot retains its bounds. These Playwright
-  checks use a simulated host. Native input checks remain in the Rust graphical test.
-  The indexed sidebar passed 42 Chrome cases covering the tab switcher, tree and tabs,
-  including keyboard traversal and a stationary pointer inside the chrome. The production
-  bundle from core-test matched the measured after bundle byte for byte.
-  38 targeted Playwright tests passed with installed Chrome on port 5187, using a temporary
-  config. Includes theme, editor, rail, preview and strip dismissal. A later run of eight
-  preview and strip cases includes Peek actions and Shift+Tab routing. Escape was exercised
-  in Chromium, not after giving keyboard focus to a hosted Stitch document. Eight theme and Glass cases passed in installed Chrome, including
-  overlapping host events and emulated media preferences. The default headless shell timed out on clickable controls,
-  reproduced on 3ae68da21. No full Swift validation was run.
-- focus_embedded(child, "") returns Invalid before the first binding. Only request it when a view
-  is present. A portable no-op for the already focused root would simplify the SDK contract.
+- The graphical test types a loopback URL, clicks the chrome, checks address isolation,
+  Escape, immediate typing after switching and continued editing on return. Explicit
+  focus after navigation prevents losing edits even when the first click starts animation.
+  It closes a tab and reopens the store in another process to verify ID, final redirect
+  destination, history and zoom. Regular spaces restore the second space and load the
+  original lazily. The HTTPS run passed. tabs_bench listed 500 stored tabs on reopen,
+  without restoring 500 renderers.
+- Preview and Peek check animation pause, resume, promotion without changing the handle
+  and menu dismissal preserving the underlying page. The two local MV3 fixtures check
+  title, origin, keyboard isolation and a single textarea edit after menu close. Outside
+  dismissal preserves the click target. Host permissions, activeTab and content scripts
+  are rejected. Physical shortcuts, pointer motion and assistive technology remain open.
+  focus_embedded(child, "") returns Invalid before the first binding.
+- Installed Chrome with a simulated host passed targeted sets covering extensions (14),
+  named documents, positions and previews (53), indexed sidebar and stationary hover (42),
+  theme, editor, rail and dismissal (38), Peek and Shift+Tab (8), and Glass with emulated
+  preferences (8). The headless shell timeout also reproduced on 3ae68da21. The private
+  profile switch passed in isolation after emitting extensionsChanged separately from
+  browserStateChanged. Actual private profiles still need host support.
+- make core-test passed after closed-tab restoration (e8a75036e), snapshot adapter removal,
+  progress changes, regular spaces and hover timer removal. The hover build opened a fresh
+  1280 × 800 window and passed UI lint and 698 tests. The indexed sidebar production
+  bundle matched the measured bundle byte for byte.
 
 ## Implementation commits
 
@@ -1384,3 +1381,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 7ecde56bf | -2 | fix(app): bookmark the committed destination after a redirect |
 | a893df7d5 | +20 | test(app): check the background destination before relaunch |
 | 70d5d6b77 | -5 | fix(core): checkpoint the outgoing page in the selection transaction |
+| 05bf82f5d | +82 | docs(app): record navigation checkpoints and Stitch slot comparisons |
