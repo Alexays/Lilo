@@ -2,6 +2,7 @@
 mod addons;
 mod address;
 mod history;
+mod overlays;
 mod surfaces;
 use lilo_core::{
     chrome,
@@ -40,6 +41,7 @@ struct Host {
     peek: Surface,
     extension: Surface,
     addons: addons::Catalog,
+    shell_open: Cell<bool>,
     ready: Cell<bool>,
     closed: Cell<bool>,
     on_ready: Cell<Option<Box<dyn FnOnce()>>>,
@@ -63,7 +65,7 @@ fn web_url(url: &str) -> bool {
 }
 
 fn menus(app: &WindowApp) -> Result<()> {
-    let mut bar = standard_menu_bar("Lilo", false);
+    let mut bar = standard_menu_bar("Lilo", true);
     if let Some(MenuItem::Submenu { items, .. }) = bar.get_mut(1) {
         for item in &mut *items {
             if let MenuItem::Item {
@@ -170,6 +172,7 @@ impl<'a> Browser<'a> {
             peek: Surface::new("peek"),
             extension: Surface::new("extension"),
             addons: addons::Catalog::new(events),
+            shell_open: Cell::default(),
             ready: Cell::default(),
             closed: Cell::default(),
             on_ready: Cell::default(),
@@ -207,6 +210,7 @@ impl<'a> Browser<'a> {
             }
         });
         menus(app)?;
+        app.on_settings(|| chrome::send(WINDOW, br#"{"event":"openSettings"}"#));
         let weak = Rc::downgrade(&host);
         app.on_menu_command(move |action| {
             if let Some(host) = weak.upgrade() {
@@ -328,6 +332,9 @@ impl Host {
                     f();
                 }
             }
+            "pageShellChanged" => self
+                .shell_open
+                .set(payload.get("open").is_some_and(Value::truthy)),
             "focusPage" => self.focus(&self.page)?,
             "focusPeek" => self.focus(&self.peek)?,
             "focusExtensionSurface" => self.focus(&self.extension)?,
@@ -398,30 +405,8 @@ impl Host {
                     self.show()?;
                 }
             }
-            "closeTab" => {
-                let target = match payload {
-                    Value::Null if self.extension.view().is_some() => {
-                        let next = self.peek.view().map_or(&self.page, |_| &self.peek);
-                        return close_extension(Some(next));
-                    }
-                    Value::Null if self.peek.view().is_some() => {
-                        return close_peek(Some(&self.page));
-                    }
-                    Value::Null => self.active(),
-                    _ => id(),
-                };
-                if let Some(id) = target
-                    && let Some((space, active)) = self.core.close_tab(WINDOW, id)?
-                {
-                    if active || self.glanced.get() == Some(id) {
-                        self.show()?;
-                    }
-                    if let Some(view) = page::detach(id) {
-                        view.destroy()?;
-                    }
-                    self.core.forget_history(space, id)?;
-                }
-            }
+            "closeTab" if matches!(payload, Value::Null) => self.close_front()?,
+            "closeTab" => self.close_tab(id())?,
             "zoomIn" | "zoomOut" | "zoomReset" | "resetZoomLevel" => {
                 let active = self.page.view().map(ViewHandle::state).transpose()?;
                 let active = active.as_ref().and_then(|state| host(state.url()));
