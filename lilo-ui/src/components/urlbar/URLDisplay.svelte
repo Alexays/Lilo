@@ -36,7 +36,6 @@
   import {
     computeDisplayedLoadingProgress,
     nextTrickleProgress,
-    progressMoved,
     URL_PROGRESS_STALLED_DELAY_MS,
     URL_PROGRESS_TRICKLE_CAP_MS,
   } from "../../lib/urlProgress";
@@ -71,15 +70,13 @@
   let progressVisible = $state(false);
   let progressCompleting = $state(false);
   let progressStalled = $state(false);
-  let progressStalledSince: number | null = null;
-  let progressLastSeenValue: number = 0;
+  let windowFocused = $state(!document.documentElement.classList.contains("window-unfocused"));
   let progressTrickleCapped = $state(false);
   let lastRawProgress = -1;
-  let lastRealProgressAt = 0;
+  let lastRealProgressAt = $state(0);
   let lastProgressTabId = "";
   let progressCompleteTimeout: ReturnType<typeof setTimeout> | null = null;
   let hideProgressTimeout: ReturnType<typeof setTimeout> | null = null;
-  let progressTrickleInterval: ReturnType<typeof setInterval> | null = null;
   let hideToastTimeout: ReturnType<typeof setTimeout> | null = null;
   let hideHostShiftTimeout: ReturnType<typeof setTimeout> | null = null;
   let toastVisible = $state(false);
@@ -630,63 +627,6 @@
     progressCompleteTimeout = null;
   }
 
-  function clearProgressTrickleInterval() {
-    if (progressTrickleInterval !== null) clearInterval(progressTrickleInterval);
-    progressTrickleInterval = null;
-  }
-
-  function startProgressTrickleInterval() {
-    if (progressTrickleInterval !== null) {
-      return;
-    }
-
-    progressTrickleInterval = setInterval(() => {
-      const tab = getActiveTab();
-      if (!tab?.isLoading) {
-        clearProgressTrickleInterval();
-        progressStalled = false;
-        progressStalledSince = null;
-        return;
-      }
-
-      // A load that stopped reporting real progress long ago will never finish on its
-      // own: stop trickling and drop the sweep so the bar freezes at its current value.
-      // The tab effect restarts the trickle when a real progress event arrives.
-      if (Date.now() - lastRealProgressAt > URL_PROGRESS_TRICKLE_CAP_MS) {
-        progressTrickleCapped = true;
-        clearProgressTrickleInterval();
-        progressStalled = false;
-        progressStalledSince = null;
-        return;
-      }
-
-      // Nobody watches the bar of an unfocused window: skip the tick and its restyle.
-      if (document.documentElement.classList.contains("window-unfocused")) {
-        return;
-      }
-
-      const rawProgress = Math.max(0, Math.min(1, tab.progress ?? 0));
-      const next = nextTrickleProgress(displayedProgress, rawProgress);
-      displayedProgress = next;
-
-      if (progressMoved(next, progressLastSeenValue)) {
-        progressLastSeenValue = next;
-        progressStalledSince = null;
-        progressStalled = false;
-      } else {
-        const now = Date.now();
-        if (progressStalledSince === null) {
-          progressStalledSince = now;
-        } else if (
-          !progressStalled &&
-          now - progressStalledSince > URL_PROGRESS_STALLED_DELAY_MS
-        ) {
-          progressStalled = true;
-        }
-      }
-    }, 400);
-  }
-
   function clearToastTimeout() {
     if (hideToastTimeout !== null) clearTimeout(hideToastTimeout);
     hideToastTimeout = null;
@@ -714,13 +654,13 @@
     return () => {
       clearProgressCompleteTimeout();
       clearProgressHideTimeout();
-      clearProgressTrickleInterval();
       clearToastTimeout();
       clearHostShiftTimeout();
     };
   });
 
   $effect(() => {
+    const offFocus = on("windowFocusChanged", ({ focused }) => (windowFocused = focused));
     const offCopied = on("urlCopied", () => {
       showToast("copied", t("urlToast.copied"));
     });
@@ -732,6 +672,7 @@
       showToast("zoom", `${Math.round(level * 100)}%`);
     });
     return () => {
+      offFocus();
       offCopied();
       offCopyFailed();
       offZoom();
@@ -790,8 +731,7 @@
     const isLoading = activeTabLoading;
     const rawProgress = Math.max(0, Math.min(1, activeTabProgress));
 
-    // The trickle interval and the completion timers write the displayed state below; tracking
-    // those reads would re-run this effect on every 400 ms tick.
+    // Only host updates drive this effect. The displayed value also advances between updates.
     untrack(() => {
       if (tabId !== lastProgressTabId) {
         lastProgressTabId = tabId;
@@ -799,13 +739,10 @@
         progressVisible = false;
         progressCompleting = false;
         progressStalled = false;
-        progressStalledSince = null;
-        progressLastSeenValue = 0;
         progressTrickleCapped = false;
         lastRawProgress = -1;
         clearProgressCompleteTimeout();
         clearProgressHideTimeout();
-        clearProgressTrickleInterval();
       }
 
       if (isLoading) {
@@ -816,6 +753,7 @@
         if (rawProgress !== lastRawProgress) {
           lastRawProgress = rawProgress;
           lastRealProgressAt = Date.now();
+          progressStalled = false;
           progressTrickleCapped = false;
         }
 
@@ -823,9 +761,6 @@
         clearProgressCompleteTimeout();
         clearProgressHideTimeout();
         progressVisible = true;
-        if (!progressTrickleCapped) {
-          startProgressTrickleInterval();
-        }
         displayedProgress = computeDisplayedLoadingProgress(
           rawProgress,
           displayedProgress,
@@ -833,9 +768,7 @@
         return;
       }
 
-      clearProgressTrickleInterval();
       progressStalled = false;
-      progressStalledSince = null;
       progressTrickleCapped = false;
       lastRawProgress = -1;
 
@@ -865,6 +798,28 @@
         }, 210);
       }, 220);
     });
+  });
+
+  // Native window focus survives keyboard handoff to an embedded page.
+  $effect(() => {
+    if (!progressVisible || !activeTabLoading || !windowFocused || progressTrickleCapped) return;
+    const remaining = lastRealProgressAt + URL_PROGRESS_TRICKLE_CAP_MS - Date.now();
+    const cap = () => {
+      progressTrickleCapped = true;
+      progressStalled = false;
+    };
+    if (remaining <= 0) return cap();
+
+    const next = nextTrickleProgress(displayedProgress, activeTabProgress);
+    const moving = next > displayedProgress;
+    const delay = moving ? 400 : URL_PROGRESS_STALLED_DELAY_MS;
+    const timer = progressStalled || remaining <= delay
+      ? setTimeout(cap, remaining)
+      : setTimeout(() => {
+          if (moving) displayedProgress = next;
+          else progressStalled = true;
+        }, delay);
+    return () => clearTimeout(timer);
   });
 </script>
 

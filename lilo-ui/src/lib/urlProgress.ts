@@ -26,7 +26,3 @@ export function nextTrickleProgress(
 	const step = floor < 0.18 ? 0.115 : floor < 0.58 ? 0.06 : 0.02;
 	return Math.max(floor, Math.min(cap, Number((floor + step).toFixed(3))));
 }
-
-export function progressMoved(nextProgress: number, lastProgress: number): boolean {
-	return Math.abs(nextProgress - lastProgress) > 0.004;
-}
