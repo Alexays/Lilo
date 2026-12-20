@@ -25,6 +25,7 @@ use surfaces::Surface;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const WINDOW: u64 = 1;
+const GLANCE_ENDED: &[u8] = br#"{"event":"tabGlanceEnded"}"#;
 const ADDRESS: &[u8] = br#"{"event":"openCommandBar","selectAll":true}"#;
 
 struct Host {
@@ -388,17 +389,13 @@ impl Host {
                 });
                 self.glance(target)?;
                 if self.glance.view().is_none() {
-                    Self::end_glance();
+                    chrome::send(WINDOW, GLANCE_ENDED);
                 }
             }
             "hideTabGlance" => self.glance(None)?,
             "createSpace" | "switchSpace" if self.core.change_space(WINDOW, action, payload)? => {
                 self.close_extension()?;
                 self.close_peek()?;
-                if self.glance.view().is_some() {
-                    self.glance(None)?;
-                    Self::end_glance();
-                }
                 self.show()?;
             }
             "switchTab" => {
@@ -421,12 +418,12 @@ impl Host {
                 if let Some(id) = target
                     && let Some(space) = self.core.tab_space(WINDOW, id)
                 {
-                    self.core
-                        .edit_tabs(|tabs, now| tabs.close(id, true, &[], now))?;
-                    self.show()?;
-                    if self.glanced.get() == Some(id) {
-                        self.glance(None)?;
-                        Self::end_glance();
+                    let active = self.core.edit_tabs(|tabs, now| {
+                        let active = tabs.active(WINDOW, space) == Some(id);
+                        tabs.close(id, true, &[], now).map(|()| active)
+                    })?;
+                    if active || self.glanced.get() == Some(id) {
+                        self.show()?;
                     }
                     if let Some(view) = page::detach(id) {
                         view.destroy()?;
@@ -481,9 +478,5 @@ impl Host {
             }
         }
         Ok(())
-    }
-
-    fn end_glance() {
-        chrome::send(WINDOW, br#"{"event":"tabGlanceEnded"}"#);
     }
 }

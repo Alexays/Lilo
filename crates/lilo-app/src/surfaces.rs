@@ -1,6 +1,6 @@
 //! Geometry and hit testing belong to the UI page. Stitch moves a handle between
 //! named surfaces in one embed call, with no intermediate detached frame.
-use super::{Host, Result, WINDOW};
+use super::{GLANCE_ENDED, Host, Result, WINDOW};
 use lilo_core::{chrome, page};
 use lilo_store::tabs::{Id, Node};
 use std::cell::Cell;
@@ -76,7 +76,9 @@ impl Host {
     }
 
     pub(super) fn glance(&self, id: Option<Id>) -> Result<()> {
-        self.bind(&self.glance, id)?;
+        let next = self.view_for(id)?;
+        self.glance.replace(self, next)?;
+        let id = next.and(id);
         if let Some(old) = self.glanced.replace(id)
             && Some(old) != id
             && !self
@@ -89,15 +91,10 @@ impl Host {
         Ok(())
     }
 
-    fn bind(&self, slot: &Surface, id: Option<Id>) -> Result<()> {
-        let next = match id {
-            Some(id) => self
-                .core
-                .view_for(id, self.profile.handle(), || self.view_state())?,
-            None => None,
-        };
-        slot.replace(self, next)?;
-        Ok(())
+    fn view_for(&self, id: Option<Id>) -> stitch_sdk::Result<Option<ViewHandle>> {
+        let Some(id) = id else { return Ok(None) };
+        self.core
+            .view_for(id, self.profile.handle(), || self.view_state())
     }
 
     pub(super) fn focus(&self, slot: &Surface) -> stitch_sdk::Result<()> {
@@ -108,13 +105,17 @@ impl Host {
 
     pub(super) fn show(&self) -> Result<()> {
         let previous = self.page.view();
-        self.bind(&self.page, self.active())?;
+        self.page.replace(self, self.view_for(self.active())?)?;
         if self.page.view() != previous {
             self.focus(&self.page)?;
         }
-        if self.glance.transferred_to(&self.page) {
-            self.glanced.set(None);
-            Self::end_glance();
+        if self.glanced.get().is_some() {
+            if self.glance.transferred_to(&self.page) {
+                self.glanced.set(None);
+            } else {
+                self.glance(None)?;
+            }
+            chrome::send(WINDOW, GLANCE_ENDED);
         }
         if self.peek.transferred_to(&self.page) {
             chrome::send(WINDOW, Self::PEEK_CLOSED);
