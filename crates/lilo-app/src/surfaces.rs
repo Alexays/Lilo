@@ -30,9 +30,7 @@ impl Surface {
         let old = self.replace(host, Some(view)).inspect_err(|_| {
             let _ = view.destroy();
         })?;
-        if let Some(old) = old {
-            old.destroy()?;
-        }
+        old.map_or(Ok(()), ViewHandle::destroy)?;
         Ok(old.is_none())
     }
 
@@ -53,10 +51,9 @@ impl Surface {
     }
 
     pub fn destroy(&self) -> stitch_sdk::Result<()> {
-        if let Some(view) = self.shown.take() {
-            view.destroy_for_window_close()?;
-        }
-        Ok(())
+        self.shown
+            .take()
+            .map_or(Ok(()), ViewHandle::destroy_for_window_close)
     }
 }
 
@@ -109,6 +106,19 @@ impl Host {
         Ok(())
     }
 
+    pub(super) fn promote_peek(&self) -> Result<()> {
+        let Some(view) = self.peek.view() else {
+            return Ok(());
+        };
+        let id = self.core.new_tab(WINDOW, view.state()?.url(), false)?;
+        if self.shell_open.get() {
+            self.peek.replace(self, None)?;
+            chrome::send(WINDOW, Self::PEEK_CLOSED);
+        }
+        page::attach(id, view);
+        self.show()
+    }
+
     pub(super) fn show(&self) -> Result<()> {
         if self.shell_open.get() {
             chrome::send(WINDOW, Self::CLOSE_SHELL);
@@ -138,20 +148,11 @@ impl Host {
     pub(super) const EXTENSION_CLOSED: &[u8] = br#"{"event":"extensionSurfaceChanged"}"#;
     pub(super) const PEEK_CLOSED: &[u8] = br#"{"event":"peekChanged","visible":false}"#;
 
-    pub(super) fn peek_url(&self, url: &str) -> Result<()> {
-        if self.peek.open(self, url, ViewKind::Tab)? {
-            chrome::send(WINDOW, br#"{"event":"peekChanged","visible":true}"#);
-        }
-        Ok(())
-    }
-
     pub(super) fn dismiss(&self, slot: &Surface, msg: &[u8], next: Option<&Surface>) -> Result<()> {
         if let Some(old) = slot.replace(self, None)? {
             chrome::send(WINDOW, msg);
             old.destroy()?;
-            if let Some(next) = next {
-                self.focus(next)?;
-            }
+            next.map_or(Ok(()), |slot| self.focus(slot))?;
         }
         Ok(())
     }

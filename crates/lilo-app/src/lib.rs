@@ -22,7 +22,7 @@ use stitch_sdk::window::{
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
-    Size, ViewHandle,
+    Size, ViewHandle, ViewKind,
     json::{self, Value},
 };
 use surfaces::Surface;
@@ -299,13 +299,13 @@ impl Host {
                 }
             }
             "closeExtensionSurface" => close_extension(None)?,
-            "peekURL" if !url.is_empty() => self.peek_url(url)?,
-            "closePeek" => close_peek(Some(&self.page))?,
-            "openPeek" => {
-                if let Some(view) = self.peek.view() {
-                    self.new_tab(view.state()?.url(), false, Some(view))?;
+            "peekURL" if !url.is_empty() => {
+                if self.peek.open(self, url, ViewKind::Tab)? {
+                    chrome::send(WINDOW, br#"{"event":"peekChanged","visible":true}"#);
                 }
             }
+            "closePeek" => close_peek(Some(&self.page))?,
+            "openPeek" => self.promote_peek()?,
             "copyPageURL" => self.copy_page_url(),
             "address" => {
                 close_peek(None)?;
@@ -313,7 +313,7 @@ impl Host {
             }
             "createTab" | "navigate" if action == "createTab" || self.active().is_none() => {
                 let background = payload.get("background").is_some_and(Value::truthy);
-                self.new_tab(url, background, None)?;
+                self.new_tab(url, background)?;
             }
             "navigate" if !url.is_empty() => {
                 if let Some(id) = self.active() {
@@ -397,14 +397,11 @@ impl Host {
         Ok(())
     }
 
-    fn new_tab(&self, url: &str, background: bool, adopt: Option<ViewHandle>) -> Result<()> {
-        let id = self.core.new_tab(WINDOW, url, background)?;
-        if let Some(view) = adopt {
-            page::attach(id, view);
-        }
+    fn new_tab(&self, url: &str, background: bool) -> Result<()> {
+        self.core.new_tab(WINDOW, url, background)?;
         if !background {
             self.show()?;
-            if url.is_empty() && adopt.is_none() {
+            if url.is_empty() {
                 chrome::send(WINDOW, br#"{"event":"openCommandBar","selectAll":true}"#);
             }
         }

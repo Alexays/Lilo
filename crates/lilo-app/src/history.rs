@@ -44,7 +44,7 @@ impl Host {
                     destinations(state.history_entries(), state.history_index(), forward).next()
                     && super::web_url(url)
                 {
-                    self.new_tab(url, background, None)?;
+                    self.new_tab(url, background)?;
                 }
             }
             "showBackHistoryMenu" | "showForwardHistoryMenu" => {

@@ -202,37 +202,33 @@ backoff) to zero. Rust never handled this request. Native CPU was not measured.
 
 ## System screens and covered pages
 
-The Settings menu uses the SDK's standard action. The existing pageShellChanged
-message covers Settings, History, Downloads, Process Manager and Diagnostics.
-The host unembeds the active page while a screen covers it. Its frozen fallback
-keeps the handle in the session registry. Closing the screen binds the current
-selection, including a foreground tab requested while the screen was open.
-The menu Close Tab dismisses the extension surface, Peek or the system screen
-first. An explicit close with a tab ID still targets the specified tab.
+Settings uses the standard SDK menu action. Settings, History, Downloads, Process Manager
+and Diagnostics report pageShellChanged. While covered, the selected page stays detached
+and frozen in the registry. Closing binds the current selection, including a new foreground
+tab. Close Tab dismisses the extension surface, Peek or system screen first. An explicit
+tab ID still closes that tab.
 
-The graphical test types :settings in the command bar. The first run closed
-the underlying tab. After fixing close order, a 30 ms page timer advanced
-from 98 to 114 in a 500 ms interval. With detachment the change is zero.
-Closing restores the same handle and its timer resumes. Opening a new tab
-over Settings then reselecting the original also preserves that handle.
-This exercises the menu command and checks bindings separately. No physical
-shortcut or compositor frame count is inferred.
+The graphical :settings test initially closed the underlying tab. After fixing close order,
+its 30 ms timer advanced from 98 to 114 in 500 ms. Detaching stopped it. Closing resumes the
+same handle, also preserved across new tab and reselection. No physical shortcut or frame count.
 
-Process Manager uses the host's push events while open. It requests a sample
-on visible open, on return to visibility and on Refresh. In installed Chrome
-with a fake host, 12 seconds of virtual time without an answer produced seven
-requests before and one after. A pushed sample updated the table with no more
-requests over the next 12 seconds. The Rust host has no process sample source
-at the pinned SDK revision. Its process table still lacks readings.
+Process Manager requests samples on visible open, return to visibility and Refresh. Chrome
+with a fake host sent 7 → 1 requests in 12 virtual seconds without a reply, then none for
+12 s after a pushed sample. The pinned Rust SDK has no sample source. The table stays empty.
+
+Proposed internal tabs (not implemented): route lilo://settings, lilo://history and
+lilo://downloads from trusted UI actions. Persist the destination in the tab, reuse the
+Svelte screens and keep web_url restricted. Grant capabilities at trusted page creation.
+Check inputParser.ts, command dispatch, history traversal and restore together.
 
 ## Peek
 
-The command bar’s peekURL opens a temporary hosted page without changing the active tab.
-The regular UI dialog owns its named surface, title, focus traversal and translated controls.
-Promoting it attaches the existing handle to a new tab before embedding it under page.
-Stitch transfers the binding. A trailing closePeek cannot destroy the promoted page.
-Close Tab dismisses the extension surface, then Peek, before closing tabs. Peek is destroyed on dismissal
-or shutdown. Link interception in hosted documents remains separate work.
+peekURL mounts a temporary page in a translated dialog without changing selection.
+Promotion moves its handle directly. During system screen dismissal the host unbinds
+Peek first so a trailing close cannot destroy the new tab before pageShellChanged(false).
+The graphical test replays both orders and checks the same animation resumes. The first
+rerun passed Peek but missed restored zoom width (restore/mod.rs:46). The next passed.
+Ordinary dismissal and shutdown destroy Peek. Hosted link interception remains open.
 
 ## Extensions and network
 
@@ -1339,3 +1335,5 @@ localized menus and live session updates. Test non-macOS backends.
 | 356c2f48f | -1 | docs(app): record stationary hover and overlay checks |
 | 9346a3187 | -8 | docs(app): record focus transfer, remount checks and comparison runs |
 | 825f42b99 | -4 | docs(app): record embedded accessibility and startup race checks |
+| aab96142e | -2 | docs(app): record frozen release, idle attribution and main integration checks |
+| c6a4e3724 | -3 | test(app): close Peek during promotion under a system screen |
