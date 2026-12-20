@@ -14,11 +14,23 @@ Background tabs are lazy. Replacing a loaded tab freezes the old view. Re-select
 The shell does not poll. Tab activation and persistence can still touch history and sidebar data.
 The registry is single-window. The web profile is ephemeral. The tab model, space material,
 settings and sidebar state survive reopen. Resize writes only the final changed width.
-The page and the live preview share Host::bind. A closed favorite loads on demand. Opening
+The page, hover preview and Peek dialog all use Surface::replace. Unchanged handles are
+a no-op. A warm tab does not need new geometry to look up its view. Geometry for newly
+created or frozen views comes from the window. Stitch owns the final embedded bounds. A closed favorite loads on demand. Opening
 it promotes the same view. A later preview dismissal must not detach the promoted view.
 The UI no longer measures hit rectangles or polls for snapshots. Ordinary snapshot delivery
 and pointer transitions over live previews still need end-to-end coverage.
 The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
+
+## Peek
+
+The command bar’s peekURL opens a temporary hosted page without changing the active tab.
+The regular UI dialog owns its named surface, title, focus traversal and translated controls.
+Promoting it attaches the existing handle to a new tab before embedding it under page.
+Stitch transfers the binding. A trailing closePeek cannot destroy the promoted page.
+Close Tab from the menu dismisses a visible Peek first. The temporary page has no persisted
+tab entry and is destroyed on dismissal or shutdown. Link interception in hosted documents,
+extension popups and extension side panels remain separate work.
 
 ## Session restoration
 
@@ -102,11 +114,15 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 - Expose hosted state updates on the window loop without polling a receiver. Deliver committed URLs,
   redirects, titles and navigation history as they change. Deliver UI messages produced during draw before sleeping.
 - Index surface bindings by name and skip unchanged geometry/order. The SDK scans mounted slots.
+  At the pin, update_embeds in stitch-embed/src/window/macos.rs copies the tab list,
+  uses a fixed buffer for 16 visible embeds and runs linear membership tests. It skips
+  unchanged frames and order but reapplies corner radius and masking on every update.
+  Add a visibility-only API to freeze a detached view without supplying window dimensions.
   Expose per-view render, present and wake counters. End-to-end O(1) and frame CPU cost are unverified.
 
 ## Lilo follow-up
 
-Finish popup, panel, multi-space, persistent profile, permission and download handling, extension UI,
+Finish extension popup and side panel support, multi-space, persistent profile, permission and download handling, extension UI,
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
@@ -117,12 +133,16 @@ localized menus and live session updates. Test non-macOS backends.
   address focus and Escape in a textarea, animation pause/resume, preview promotion and handle
   identity across two tabs, closes the other tab, drops the shell
   and starts another process to check the persisted ID, the final URL of a one-shot HTTP redirect,
-  then back and forward navigation. Tab commands use the same
+  then back and forward navigation. The same test clicks in Peek over an active page, checks
+  that animation starts there and continues on the same handle after promotion, then checks
+  menu dismissal leaves the underlying tab intact. Tab commands use the same
   dispatcher as menus. One earlier attempt timed out after Escape. The subsequent graphical
   runs passed without changing the focus assertions. System shortcuts, pointer motion and assistive technology remain untested.
 - make app-rs launched with an isolated LILO_PROFILE. make ui-lint ui-test passed (697 tests).
   38 targeted Playwright tests passed with installed Chrome on port 5187, using a temporary
-  config. Includes theme, editor, rail, preview and strip dismissal. Glass media preferences
+  config. Includes theme, editor, rail, preview and strip dismissal. A later run of eight
+  preview and strip cases includes Peek actions and Shift+Tab routing. Escape was exercised
+  in Chromium, not after giving keyboard focus to a hosted Stitch document. Glass media preferences
   were emulated in Chromium. The default headless shell timed out on clickable controls,
   reproduced on 3ae68da21. No full Swift validation was run.
 - focus_embedded(child, "") returns Invalid before the first binding. Only request it when a view
@@ -153,3 +173,7 @@ localized menus and live session updates. Test non-macOS backends.
 | 2524bca1b | +64 | test(app): add a single-use redirect and session traversal checks |
 | 43e1a63cc | +99 | feat(core): restore lazy views and checkpoint committed Stitch histories |
 | 95be0631c | -2 | fix(app): preserve redirect destinations and back history across launches |
+| fefdb06c1 | +21 | docs(app): document session restoration and its limits |
+| 2dc541bb4 | +79 | test(app): check Peek focus, click routing and live promotion |
+| db4e6d4ef | +163 | feat(app): define shared Stitch surface bindings and the Peek dialog |
+| 412d6c945 | -25 | fix(app): route Peek through the shared surface and promote its live page |
