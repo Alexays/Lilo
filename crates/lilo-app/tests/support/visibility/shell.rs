@@ -1,19 +1,10 @@
-use super::{Browser, Result, Value, WAIT, WindowApp, layout, payload};
+use super::{Browser, Result, Value, WAIT, WindowApp, address, layout, payload};
 use std::time::Duration;
 
 pub(super) fn palette(browser: &Browser<'_>, app: &WindowApp, query: &str) -> Result<()> {
-    browser.command("address", &Value::Null)?;
-    app.run_until(Duration::from_millis(350), || false);
-    let key = |code, text: &str| {
-        browser
-            .window()
-            .dispatch_ui_key_text(browser.child(), code, text)
-    };
-    for ch in query.chars() {
-        key(0, &ch.to_string())?;
-    }
+    address::edit(browser, app, query)?;
     app.run_until(Duration::from_millis(200), || false);
-    key(36, "\r").map_err(Into::into)
+    address::submit(browser)
 }
 
 pub(super) fn check(browser: &Browser<'_>, app: &WindowApp) -> Result<()> {

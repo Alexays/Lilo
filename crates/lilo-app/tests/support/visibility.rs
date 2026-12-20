@@ -1,3 +1,4 @@
+mod address;
 mod layout;
 mod resize;
 mod shell;
@@ -14,14 +15,13 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()>
     )?;
     let view = browser.view().unwrap();
     let metrics = || layout::metrics(view);
-    let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
     let initial = layout::check(browser, app, view)?;
     browser.command("zoomIn", &Value::Null)?;
     assert!(app.run_until(WAIT, || metrics().is_some_and(|(width, _)| width < initial)));
-    settle(200);
-    let zoomed = metrics().unwrap().0;
-    resize::exercise(browser, app, first, zoomed)?;
+    app.run_until(Duration::from_millis(200), || false);
+    resize::exercise(browser, app, first, metrics().unwrap().0)?;
     site::check(browser, app, url, initial)?;
+    address::check(browser, app, url)?;
     browser.command("closeTab", &Value::Null)?;
     assert_eq!(browser.active(), Some(first));
     Ok(())
