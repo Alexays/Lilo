@@ -2,7 +2,7 @@
 //! Replace each file by rename so interrupted writes leave either version intact.
 
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -25,9 +25,7 @@ fn plain(name: &str) -> bool {
 }
 
 fn hash(blob: &[u8]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    blob.hash(&mut hasher);
-    hasher.finish()
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(blob)
 }
 
 fn not_found_is_none<T>(result: io::Result<T>) -> io::Result<Option<T>> {
@@ -80,7 +78,7 @@ impl States {
 
     /// Fills a space never written with an older store's states, each file synced, directories included, before it
     /// returns: the caller may then drop its copy.
-    pub fn import(&self, space: &str, states: &[(String, Vec<u8>)]) -> io::Result<()> {
+    pub fn import(&mut self, space: &str, states: &[(String, Vec<u8>)]) -> io::Result<()> {
         let dir = self.dir.join(space);
         if !plain(space) || dir.exists() {
             return Ok(());
@@ -90,6 +88,7 @@ impl States {
         std::fs::create_dir_all(&part)?;
         for (tab, blob) in states.iter().filter(|(tab, _)| plain(tab)) {
             write(&part.join(tab), blob, true)?;
+            self.written.remove(&dir.join(tab));
         }
         stitch_sdk::sync(&std::fs::File::open(&part)?)?;
         // Whole or not at all: a space half moved in would never take the rest.

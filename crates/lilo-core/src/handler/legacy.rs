@@ -396,7 +396,7 @@ impl Core {
                 }
             },
         )?;
-        let store = self.states();
+        let mut store = self.states();
         spaces
             .iter()
             .try_for_each(|(space, states)| store.import(space, states))
