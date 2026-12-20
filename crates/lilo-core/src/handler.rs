@@ -379,19 +379,23 @@ impl Core {
             return;
         };
         let space = node.space;
+        let mut windows = store
+            .shown()
+            .filter_map(|(window, shown)| (shown == space).then_some(window))
+            .peekable();
         let mut diff = Vec::new();
-        let changed = {
-            let mut runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
-            if action == "tabs.runtimeDiscard" {
-                runtime.discard(tab, &mut diff)
-            } else {
-                runtime.apply(tab, payload, &mut diff)
-            }
-        };
-        if !changed {
+        self.runtime
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .update(
+                tab,
+                (action == "tabs.runtime").then_some(payload),
+                windows.peek().map(|_| &mut diff),
+            );
+        if diff.is_empty() {
             return;
         }
-        let windows: Vec<_> = store.shown().map(|(window, _)| window).collect();
+        let windows: Vec<_> = windows.collect();
         drop(store);
         let mut patch = Vec::with_capacity(128 + diff.len());
         patch.extend_from_slice(br#"{"event":"browserStatePatch","changedSpaceId":"#);

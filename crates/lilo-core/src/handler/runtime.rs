@@ -1,6 +1,6 @@
 //! Per-tab in-memory runtime overlay owned by `lilo-core`: audio, mute, capture, popup/security badges,
 //! terminal/agent status, and unread indicators. Never hits disk or SQLite; mutations diff against the
-//! stored entry and emit exact `browserStatePatch` frames straight to every attached chrome window.
+//! stored entry and emit exact `browserStatePatch` frames to windows showing the affected space.
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -227,9 +227,8 @@ impl TabRuntime {
         restoring_at_ms.is_some_and(|at| now_ms - at <= grace.restoration_ms)
     }
 
-    /// Appends only the chrome-visible fields that differ from `prev` into `out`; returns true if any changed.
-    fn write_diff(&self, prev: &Self, out: &mut Vec<u8>) -> bool {
-        let start = out.len();
+    /// Appends only the chrome-visible fields that differ from `prev` into `out`.
+    fn write_diff(&self, prev: &Self, out: &mut Vec<u8>) {
         macro_rules! diff_bool {
             ($key:literal, $field:ident) => {
                 if self.$field != prev.$field {
@@ -281,12 +280,11 @@ impl TabRuntime {
         diff_i64!("terminalExitCode", terminal_exit_code);
         diff_f64!("terminalDuration", terminal_duration);
         diff_f64!("awaitingInputSince", awaiting_input_since);
-        out.len() != start
     }
 
     /// Appends all non-default chrome-visible fields for full snapshots (`tabs.state`, `tabs.initialState`, `upsertTabs`).
     fn write_snapshot(&self, out: &mut Vec<u8>) {
-        let _ = self.write_diff(&Self::default(), out);
+        self.write_diff(&Self::default(), out);
     }
 }
 
@@ -297,40 +295,35 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    /// Applies `payload` to `id`'s runtime state, writing only the changed chrome-visible fields into `diff`.
-    /// Returns true if any chrome-visible field changed.
-    pub fn apply(&mut self, id: Id, payload: &Value<'_>, diff: &mut Vec<u8>) -> bool {
-        let prev = self.tabs.get(&id).cloned().unwrap_or_default();
-        let mut next = prev.clone();
-        next.apply_payload(payload);
-        let changed = next.write_diff(&prev, diff);
+    /// Discard keeps user and agent flags. A hidden space needs only the new state.
+    pub(super) fn update(
+        &mut self,
+        id: Id,
+        payload: Option<&Value<'_>>,
+        diff: Option<&mut Vec<u8>>,
+    ) {
+        let empty = TabRuntime::default();
+        let prev = self.tabs.get(&id).unwrap_or(&empty);
+        let next = if let Some(payload) = payload {
+            let mut next = prev.clone();
+            next.apply_payload(payload);
+            next
+        } else {
+            TabRuntime {
+                is_muted: prev.is_muted,
+                is_agent_controlled: prev.is_agent_controlled,
+                paused_from_card_at: prev.paused_from_card_at,
+                ..TabRuntime::default()
+            }
+        };
+        if let Some(out) = diff {
+            next.write_diff(prev, out);
+        }
         if next.is_empty() {
             self.tabs.remove(&id);
         } else {
             self.tabs.insert(id, next);
         }
-        changed
-    }
-
-    /// Resets transient engine runtime fields for `id` on discard while preserving user/agent flags
-    /// (`isMuted`, `isAgentControlled`, `pausedFromCardAt`). Writes changed chrome fields into `diff`.
-    pub fn discard(&mut self, id: Id, diff: &mut Vec<u8>) -> bool {
-        let Some(prev) = self.tabs.get(&id).cloned() else {
-            return false;
-        };
-        let next = TabRuntime {
-            is_muted: prev.is_muted,
-            is_agent_controlled: prev.is_agent_controlled,
-            paused_from_card_at: prev.paused_from_card_at,
-            ..TabRuntime::default()
-        };
-        let changed = next.write_diff(&prev, diff);
-        if next.is_empty() {
-            self.tabs.remove(&id);
-        } else {
-            self.tabs.insert(id, next);
-        }
-        changed
     }
 
     /// Drops all runtime state for a closed or forgotten tab.
