@@ -14,7 +14,8 @@ function previewRequests(posted: PostedMessage[]): PostedMessage[] {
 	return posted.filter((m) => m.action === "requestTabPreview");
 }
 
-const anchor = { top: 100, right: 260, bottom: 132, left: 10 };
+const rect = { top: 100, right: 260, bottom: 132, left: 10 };
+const anchor = { getBoundingClientRect: () => rect };
 
 function target(id: string, url = `https://example.com/${id}`) {
 	return { id, title: id, url };
@@ -41,7 +42,7 @@ test("hover requests a preview after the delay; leaving first cancels it", async
 			favicon: "",
 			image: "data:image/jpeg;base64,AAA",
 			terminal: null,
-			anchor,
+			anchor: rect,
 			glance: false,
 		});
 

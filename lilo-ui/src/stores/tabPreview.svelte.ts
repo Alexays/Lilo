@@ -27,14 +27,6 @@ interface TabPreviewTarget {
 	glance?: boolean;
 }
 
-/** The hovered row's rect: the card opens beside it, away from the tabs' edge. */
-interface TabPreviewAnchor {
-	top: number;
-	right: number;
-	bottom: number;
-	left: number;
-}
-
 interface ShownTabPreview {
 	tabId: string;
 	title: string;
@@ -42,7 +34,7 @@ interface ShownTabPreview {
 	favicon: string;
 	image: string;
 	terminal: BridgeTerminalPrompt | null;
-	anchor: TabPreviewAnchor;
+	anchor: DOMRectReadOnly;
 	glance: boolean;
 }
 
@@ -62,7 +54,7 @@ let _preview = $state.raw<ShownTabPreview | null>(null);
 let _previewTabId = $state<string | null>(null);
 let hovered: {
 	target: TabPreviewTarget;
-	source: TabPreviewAnchor | HTMLElement;
+	source: HTMLElement;
 	delayElapsed: boolean;
 } | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -110,7 +102,7 @@ function presentOrRequest(): void {
 	if (hoverTimer !== null) clearTimeout(hoverTimer);
 	hoverTimer = null;
 	const { target, source } = hovered;
-	const anchor = () => "getBoundingClientRect" in source ? source.getBoundingClientRect() : source;
+	const anchor = () => _preview?.anchor ?? source.getBoundingClientRect();
 	if (target.glance && getSetting("tabGlance", "true") === "true") {
 		// The live page needs no snapshot: the host shows the tab itself, once.
 		if (_previewTabId === target.id) return;
@@ -144,7 +136,7 @@ export function previewSource(node: HTMLElement) {
 	return () => { if (hovered?.source === node) clearTabPreview(); };
 }
 
-export function hoverTabPreview(target: TabPreviewTarget, source: TabPreviewAnchor | HTMLElement): void {
+export function hoverTabPreview(target: TabPreviewTarget, source: HTMLElement): void {
 	if (hovered?.target.id === target.id && hovered.source === source) return holdTabPreview();
 	clearTabPreview();
 	hovered = { target, source, delayElapsed: false };
