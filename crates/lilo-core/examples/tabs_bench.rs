@@ -1,12 +1,5 @@
 //! `tabs_bench <dir>` builds a space of 500 tabs (20 pinned, two folders of 50, 380 more) through the app's entry point,
-//! then reports per step the thread's CPU and the bytes the process wrote: a tab switch, a title change, 50 tabs dragged
-//! from one folder to the other, the reopen and reply of the whole space, and the memory the 500 tabs added. The space and
-//! the steps match the Swift model's bench.
-#![allow(
-    unsafe_code,
-    reason = "reads the thread clock and the process usage, as the Swift bench does"
-)]
-
+//! then reports wall time and log growth for switches, title changes, drag and restore.
 use std::io::{self, Write};
 mod support;
 use std::path::Path;
@@ -14,36 +7,9 @@ use std::time::Instant;
 
 use lilo_core::handler::Core;
 
-unsafe extern "C" {
-    fn clock_gettime_nsec_np(clock: u32) -> u64;
-    fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
-}
-
-const CLOCK_THREAD_CPUTIME_ID: u32 = 16;
-const RUSAGE_INFO_V4: i32 = 4;
-
-fn cpu_ns() -> u64 {
-    // SAFETY: a plain clock read.
-    unsafe { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }
-}
-
-/// `rusage_info_v4` as u64s: the uuid takes the first two, `ri_phys_footprint` is the 10th, `ri_logical_writes` the 30th.
-fn usage() -> [u64; 64] {
-    let mut info = [0u64; 64];
-    let pid = i32::try_from(std::process::id()).unwrap_or(0);
-    // SAFETY: the buffer is larger than `rusage_info_v4`.
-    unsafe { proc_pid_rusage(pid, RUSAGE_INFO_V4, info.as_mut_ptr()) };
-    info
-}
-
-/// The log's length and the bytes the process wrote, as the kernel counts them.
-fn written(dir: &Path) -> [u64; 2] {
-    let log = std::fs::metadata(dir.join("tabs.log")).map_or(0, |meta| meta.len());
-    [log, usage()[29]]
-}
-
-fn footprint_mb() -> f64 {
-    usage()[9] as f64 / 1e6
+fn written(dir: &Path) -> u64 {
+    lilo_store::drain();
+    std::fs::metadata(dir.join("tabs.log")).map_or(0, |meta| meta.len())
 }
 
 fn id(n: usize) -> String {
@@ -59,7 +25,6 @@ fn main() -> io::Result<()> {
     let core = Core::open(dir, |_| {})?;
     let space = id(1_000_000);
     let (folder_a, folder_b) = (id(1_000_001), id(1_000_002));
-    let rss_before = footprint_mb();
     call(
         &core,
         "spaces.put",
@@ -104,49 +69,33 @@ fn main() -> io::Result<()> {
         "tabs.state",
         &format!(r#"{{"space":"{space}","window":1}}"#),
     ));
-    let rss_after = footprint_mb();
 
-    let mut ids: Vec<String> = (0..500).map(id).collect();
-    ids.sort();
-    let (mut cpu, mut bytes) = (0, [0, 0]);
-    for k in 0..100 {
-        let payload = format!(
+    let measure = |action: &str, payload: &dyn Fn(usize) -> String| {
+        let before = written(dir);
+        let mut elapsed = std::time::Duration::ZERO;
+        for k in 0..100 {
+            let input = payload(k);
+            let start = Instant::now();
+            std::hint::black_box(call(&core, action, &input));
+            elapsed += start.elapsed();
+        }
+        let bytes = written(dir).saturating_sub(before) / 100;
+        format!("us={:.1} bytes={bytes}", elapsed.as_secs_f64() * 1e4)
+    };
+    let switch = measure("tabs.activate", &|k| {
+        format!(
             r#"{{"space":"{space}","tab":"{}","window":1}}"#,
-            ids[k * 3 % 500]
-        );
-        let (c0, w0) = (cpu_ns(), written(dir));
-        std::hint::black_box(call(&core, "tabs.activate", &payload));
-        cpu += cpu_ns() - c0;
-        let w1 = written(dir);
-        bytes = [bytes[0] + w1[0] - w0[0], bytes[1] + w1[1] - w0[1]];
-    }
-    let switch = format!(
-        "switch cpu_us={:.1} bytes={} logical={}",
-        cpu as f64 / 100.0 / 1000.0,
-        bytes[0] / 100,
-        bytes[1] / 100
-    );
-
-    let (mut cpu, mut bytes) = (0, [0, 0]);
-    for k in 0..100 {
-        let payload = format!(
+            id(k * 3 % 500)
+        )
+    });
+    let title = measure("tabs.update", &|k| {
+        format!(
             r#"{{"tab":"{}","title":"Renamed title {k}"}}"#,
-            ids[k * 7 % 500]
-        );
-        let (c0, w0) = (cpu_ns(), written(dir));
-        std::hint::black_box(call(&core, "tabs.update", &payload));
-        cpu += cpu_ns() - c0;
-        let w1 = written(dir);
-        bytes = [bytes[0] + w1[0] - w0[0], bytes[1] + w1[1] - w0[1]];
-    }
-    let title = format!(
-        "title cpu_us={:.1} bytes={} logical={}",
-        cpu as f64 / 100.0 / 1000.0,
-        bytes[0] / 100,
-        bytes[1] / 100
-    );
-
-    let (c0, w0) = (cpu_ns(), written(dir));
+            id(k * 7 % 500)
+        )
+    });
+    let before = written(dir);
+    let start = Instant::now();
     for n in 20..70 {
         std::hint::black_box(call(
             &core,
@@ -157,17 +106,11 @@ fn main() -> io::Result<()> {
             ),
         ));
     }
-    let cpu = cpu_ns() - c0;
-    let w1 = written(dir);
-    let drag = format!(
-        "drag50 cpu_us={:.1} bytes={} logical={}",
-        cpu as f64 / 1000.0,
-        w1[0] - w0[0],
-        w1[1] - w0[1]
-    );
+    let micros = start.elapsed().as_micros();
+    let bytes = written(dir).saturating_sub(before);
     drop(core);
 
-    let (start, c0) = (Instant::now(), cpu_ns());
+    let start = Instant::now();
     let core = Core::open(dir, |_| {})?;
     let reply = call(
         &core,
@@ -175,15 +118,13 @@ fn main() -> io::Result<()> {
         &format!(r#"{{"space":"{space}","fields":["kind"]}}"#),
     );
     let restore = format!(
-        "restore500 ms={:.3} cpu_ms={:.3} tabs={}",
+        "restore500 ms={:.3} tabs={}",
         start.elapsed().as_secs_f64() * 1000.0,
-        (cpu_ns() - c0) as f64 / 1e6,
         reply.windows(7).filter(|w| w == br#"{"id":""#).count()
     );
     writeln!(
         io::stdout().lock(),
-        "TABBENCH {switch} | {title} | {drag} | {restore} | rss500 added_mb={:.2} | log_bytes={}",
-        rss_after - rss_before,
+        "TABBENCH switch {switch} | title {title} | drag50 us={micros} bytes={bytes} | {restore} | log_bytes={}",
         std::fs::metadata(dir.join("tabs.log")).map_or(0, |meta| meta.len())
     )
 }

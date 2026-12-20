@@ -1,5 +1,5 @@
 //! `history_bench build <dir>` records a million synthetic visits; `history_bench query <dir>` opens that history and
-//! times 300 searches, with the process's resident memory, then the same searches as messages through the app's entry
+//! times 300 searches, then the same searches as messages through the app's entry
 //! point. The history and queries match the Swift store's bench.
 
 #![expect(
@@ -8,7 +8,7 @@
 )]
 
 use std::io::{self, Write};
-use std::path::Path;
+mod support;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use lilo_core::handler::Core;
@@ -71,25 +71,13 @@ fn now_ms() -> i64 {
         .map_or(0, |since| since.as_millis() as i64)
 }
 
-fn rss_mb() -> f64 {
-    let out = std::process::Command::new("ps")
-        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
-        .output();
-    let kib: f64 = out
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0.0);
-    kib * 1024.0 / 1e6
-}
-
 fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let mut out = io::stdout().lock();
-    let dir = Path::new(args.get(2).map_or(".", String::as_str));
+    let path = std::env::args_os().nth(2);
     match args.get(1).map(String::as_str) {
         Some("build") => {
-            std::fs::create_dir_all(dir)?;
+            let dir = &support::fresh(path)?;
             let mut history = History::open(dir)?;
             let start = Instant::now();
             let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -116,7 +104,7 @@ fn main() -> io::Result<()> {
             )?;
         }
         Some("query") => {
-            let before = rss_mb();
+            let dir = std::path::Path::new(path.as_deref().ok_or(io::ErrorKind::InvalidInput)?);
             let mut history = History::open(dir)?;
             let queries = queries();
             let now = now_ms();
@@ -133,7 +121,6 @@ fn main() -> io::Result<()> {
                 })
                 .collect();
             times.sort_by(f64::total_cmp);
-            let rss = rss_mb();
             drop(history);
             let core = Core::open(dir, |_| {})?;
             let messages: Vec<String> = queries
@@ -153,10 +140,9 @@ fn main() -> io::Result<()> {
             handled.sort_by(f64::total_cmp);
             writeln!(
                 out,
-                "rust p50 {:.3} ms p90 {:.3} ms hits {hits} rss {rss:.1} MB delta {:.1} MB handler p50 {:.3} ms",
+                "rust p50 {:.3} ms p90 {:.3} ms hits {hits} handler p50 {:.3} ms",
                 times[times.len() / 2],
                 times[times.len() * 9 / 10],
-                rss - before,
                 handled[handled.len() / 2]
             )?;
         }
