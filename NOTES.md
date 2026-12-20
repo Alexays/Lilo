@@ -10,13 +10,13 @@ The UI bundle comes from build/chrome-ui. The helpers and SDK must use the same 
 Lilo owns the active tab and the persisted tree. The chrome owns the layout and the frame color.
 Stitch owns clipping, stacking, hit testing, pointer capture and focus traversal.
 The UI page is mounted once. A named surface takes the selected view handle directly.
-Background tabs are lazy. Replacing a loaded tab freezes the old view. Re-selecting it reuses its handle.
+Background tabs are lazy. A hosted view starts with a frozen fallback. Stitch controls visibility
+while embedded. Detaching a mounted view restores the fallback. Re-selecting reuses its handle.
 The shell does not poll. Tab activation and persistence can still touch history and sidebar data.
 The registry is single-window. The web profile is ephemeral. The tab model, space material,
 settings and sidebar state survive reopen. Resize writes only the final changed width.
 The page, hover preview and Peek dialog all use Surface::replace. Unchanged handles are
-a no-op. A warm tab does not need new geometry to look up its view. Geometry for newly
-created or frozen views comes from the window. Stitch owns the final embedded bounds. A closed favorite loads on demand. Opening
+a no-op. A warm tab does not need new geometry to look up its view. Only creation reads window geometry. Stitch owns the final embedded bounds. A closed favorite loads on demand. Opening
 it promotes the same view. A later preview dismissal must not detach the promoted view.
 The UI no longer sends hit rectangles or polls for snapshots. Ordinary snapshot delivery
 and pointer transitions over live previews still need end-to-end coverage.
@@ -88,6 +88,40 @@ The driver pumps run_until and reads the title. CPU includes this work. It exclu
 Callbacks do not guarantee distinct presented frames. The single-tab case never replaces a view.
 The CPU ranges overlap. No animation speedup is established.
 
+### Detached state and zoom
+
+The old bind path sent a fresh ViewState on every replacement. That reset the page zoom
+(913 CSS px became 1004 on return). The graphical test zooms a local page, switches away,
+checks a 30 ms interval stays stopped for 1.3 s, switches back and checks both the resumed
+counter and the zoomed width. The main tab separately exercises animation suspension.
+A page released before it has an attachment may only get Hidden in embed.rs release.
+The test covers a mounted view. A visibility guarantee for every backend still needs SDK support.
+
+Same protocol as above, three A/B pairs with two core-test executables from the same checkout.
+A uses the 9087c04d1 bind path, B the 896242247 path. Neither includes the later focus changes.
+The benchmark creates tabs with URLs directly. The switch timer excludes presentation.
+
+| Metric | A | B | Median A → B |
+| --- | --- | --- | --- |
+| Switch ns | 495833, 479292, 623417 | 537375, 512458, 488083 | 495833 → 512458 |
+| 360 animation callbacks µs | 2966178, 2956827, 2958959 | 2888428, 2900802, 2893678 | 8.219 → 8.038 ms/callback |
+| CPU ms/callback | 2.2009, 2.1953, 2.2000 | 2.1594, 2.1470, 2.1247 | 2.200 → 2.147 |
+| 1 tab, CPU % | 0.043, 0.038, 0.048 | 0.050, 0.114, 0.043 | 0.043 → 0.050 |
+| 1 tab, interrupt wakeups/s | 1.74, 1.49, 1.73 | 1.98, 1.98, 1.73 | 1.73 → 1.98 |
+| 20 tabs, CPU % | 0.052, 0.052, 0.055 | 0.063, 0.048, 0.047 | 0.052 → 0.048 |
+| 20 tabs, interrupt wakeups/s | 3.71, 4.95, 3.70 | 3.46, 2.98, 4.22 | 3.71 → 3.46 |
+| Package idle wakeups/s, 1 and 20 | 0, 0, 0 | 0, 0, 0 | 0 → 0 |
+
+Switch time rose 3.4% with overlapping ranges. Idle process counts varied by one on two B
+samples. The single animated tab never switches. Retain the change for zoom correctness
+and the removal of one full state submission per replacement. No overall speedup established.
+
+With focus transfer enabled, three fresh interleaved pairs against 9087c04d1 gave
+494417, 483708, 486959 ns versus 546584, 582709, 579208 ns at f91d001a9.
+Median switch cost rose from 486959 to 579208 ns (+19%). This comparison includes
+both changes. The baseline fails keyboard delivery. No final idle or animation retest
+after the focus changes.
+
 ## Glass design
 
 Today Glass is a saved space preference with translucent controls on an opaque frame.
@@ -118,6 +152,13 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 - Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs
   returns 0.0 for Feature::ReducedTransparency. The current UI fallback can only react to
   changes the engine reports.
+- Direct replacement in stitch-embed/src/embed.rs Embeds::embed replaces the slot but does
+  not call forget on the outgoing handle. route returns self.focused for keyboard input,
+  and pointed changes on pointer input. Test replacement without pointer movement, including
+  a pressed button and wheel momentum. Clear stale targets and retarget hover after layout.
+  Lilo explicitly focuses the new active page, leaving untouched bindings alone.
+  Support focus transfer in the embed operation so the SDK can apply both changes
+  with one lifecycle update and no separate input processing pass.
 - A click on a non-focusable body can generate extra Tab events. Inspect the zero-focus path
   in stitch-embed/src/window/macos.rs around 859 and the synthetic traversal at 1711.
   Distinguish pointer activation from keyboard traversal and test both directions.
@@ -149,8 +190,12 @@ localized menus and live session updates. Test non-macOS backends.
   then back and forward navigation. The same test clicks in Peek over an active page, checks
   that animation starts there and continues on the same handle after promotion, then checks
   menu dismissal leaves the underlying tab intact. Tab commands use the same
-  dispatcher as menus. One earlier attempt timed out after Escape. The subsequent graphical
-  runs passed without changing the focus assertions. System shortcuts, pointer motion and assistive technology remain untested.
+  dispatcher as menus. Without explicit focus after address navigation the first click sometimes
+  started the animation without allowing typing. After directly replacing the tab, a keyboard
+  event also failed to reach the new page. The test now checks input before opening the address
+  bar, isolation while editing it, Escape, the first key on the next tab without a click and
+  continued editing after switching back. Both make core-test and the HTTPS run passed.
+  System shortcuts, pointer motion and assistive technology remain untested.
 - The graphical test loads two local MV3 fixtures, checks the hosted title and origin, closes each
   surface and checks the active tab handle. It rejects host permissions, activeTab and content scripts.
   Fourteen extension Playwright cases passed in installed Chrome, including panel layout and Escape.
@@ -199,3 +244,10 @@ localized menus and live session updates. Test non-macOS backends.
 | 4cfaece13 | +76 | test(app): exercise unpacked popup and panel surfaces and permission boundaries |
 | d8b138730 | +326 | feat(app): define a session catalog and a shared extension surface |
 | 263f234cd | -51 | feat(app): embed extension views by ID and drop anchor updates |
+| 9087c04d1 | +22 | docs(app): record extension limits and HTTPS verification |
+| 73b67ce33 | +52 | test(app): check timer suspension and zoom across tab switches |
+| 29fa4f93f | -2 | test(app): distinguish click focus from Escape focus restoration |
+| 896242247 | -5 | fix(app): preserve zoom by freezing detached views at creation |
+| 2a6ebe35c | -1 | fix(app): give the hosted page keyboard focus after address navigation |
+| 1221ea3b8 | +66 | test(app): check keyboard delivery to new and reselected tabs |
+| f91d001a9 | -32 | fix(app): transfer keyboard focus when the active surface changes |
