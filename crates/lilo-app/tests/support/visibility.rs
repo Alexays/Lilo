@@ -1,6 +1,6 @@
 mod site;
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
-use lilo_core::handler::tabs::format_id;
+use crate::payload;
 use std::time::Duration;
 
 pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()> {
@@ -24,12 +24,7 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()>
     assert!(app.run_until(WAIT, || metrics().is_some_and(|(width, _)| width < initial)));
     settle(200);
     let zoomed = metrics().unwrap().0;
-    let select = |id| {
-        browser.command(
-            "switchTab",
-            &json::parse(&format!(r#"{{"id":"{}"}}"#, format_id(id)))?,
-        )
-    };
+    let select = |id| browser.command("switchTab", &payload("id", id));
     select(first)?;
     settle(200);
     let frozen = metrics().unwrap();

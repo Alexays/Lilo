@@ -1,5 +1,5 @@
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
-use lilo_core::handler::tabs::format_id;
+use crate::payload;
 use lilo_store::tabs::Id;
 use std::time::Duration;
 
@@ -49,9 +49,9 @@ pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
     assert_eq!(frame(), paused, "hidden page animated");
     let second = b.active().unwrap();
     assert_ne!(first, second);
-    let select = |id| format!(r#"{{"id":"{}"}}"#, format_id(id));
-    b.command("switchTab", &json::parse(&select(first))?)?;
-    b.command("switchTab", &json::parse(&select(first))?)?;
+    let select = payload("id", first);
+    b.command("switchTab", &select)?;
+    b.command("switchTab", &select)?;
     assert_eq!(b.view(), Some(view));
     assert!(
         app.run_until(WAIT, || frame() > paused),

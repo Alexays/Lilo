@@ -10,6 +10,10 @@ use stitch_sdk::{
     window::{ActivationPolicy, WindowApp},
 };
 
+fn payload(key: &'static str, id: lilo_store::tabs::Id) -> Value<'static> {
+    Value::Object(vec![(key.into(), Value::String(format_id(id).into()))])
+}
+
 const WAIT: Duration = Duration::from_secs(12);
 fn main() -> Result<()> {
     let parent = std::env::var("LILO_TEST_PARENT").ok();
@@ -60,15 +64,16 @@ fn main() -> Result<()> {
     assert!(app.run_until(WAIT, loaded));
     let view = b.view();
     let second = support::focus::exercise(&b, &app, &url)?;
-    let payload = |key: &'static str, id| {
-        Value::Object(vec![(key.into(), Value::String(format_id(id).into()))])
-    };
     let saved = payload("id", second);
     let original = page::view(second).unwrap();
     b.command("bookmarkTab", &saved)?;
+    let glance = payload("tabId", second);
+    b.command("showTabGlance", &glance)?;
+    b.command("hideTabGlance", &Value::Null)?;
+    assert_eq!(page::view(second), Some(original));
+    assert!(original.state().is_ok());
     b.command("closeTab", &saved)?;
     assert!(page::view(second).is_none() && original.state().is_err());
-    let glance = payload("tabId", second);
     b.command("showTabGlance", &glance)?;
     let dismissed = page::view(second).unwrap();
     b.command("hideTabGlance", &Value::Null)?;
