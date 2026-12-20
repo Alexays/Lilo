@@ -22,6 +22,30 @@ The UI no longer sends hit rectangles or polls for snapshots. Ordinary snapshot 
 and pointer transitions over live previews still need end-to-end coverage.
 The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
 
+## Hover preview lifetime
+
+The live registry now maps a tab ID directly to a Stitch handle. The former
+Swift notification kept an optional view and a second URL per entry. Sidebar
+snapshots use the tab URL if the view state cannot be read. The registry borrow
+ends before querying Stitch. A real failure reported by Stitch still carries
+its own URL and error.
+
+The graphical test reproduced a closed favorite retaining its helper view
+after hideTabGlance. A dismissed or replaced preview now releases the handle
+when the tab is closed. An open tab stays in the registry. Selecting the preview
+transfers its handle to the page and clears preview ownership. A late hide
+cannot destroy it. Shutdown skips history writes for closed favorites even
+if the card is still showing. No timer or list walk is involved. Repeated
+hover of a closed favorite may require a new load each time.
+
+The test checks registry membership and calls ViewHandle::state on the old
+handle after dismissal, promotion and close. These are chrome commands.
+They verify view lifetime, not physical pointer movement between renderers.
+No measurement of process exit or memory reclaimed follows from handle
+invalidation. Stitch main fb490fb735 still has the same embed and input
+interface as the pinned SDK. At 8db39e732 make core-test passed and a fresh
+make app-rs profile opened a visible 1280 × 800 window.
+
 ## Peek
 
 The command bar’s peekURL opens a temporary hosted page without changing the active tab.
@@ -451,3 +475,9 @@ localized menus and live session updates. Test non-macOS backends.
 | 472373064 | -4 | test(app): relaunch with a saved tab behind the selected document |
 | bf0cc99fd | +20 | test(core): cover inherited zoom at host label boundaries |
 | 47c91a996 | -13 | fix(zoom): inherit the nearest site level when adjusting a subdomain |
+| 33047bf4d | +37 | docs(app): record site zoom and lazy restoration checks |
+| 2265adeb1 | -1 | test(app): check that closing a favorite destroys its hosted views |
+| acbeafcba | -61 | refactor(core): keep only Stitch handles in the live page registry |
+| 2bb5ab829 | -2 | test(app): require dismissed previews of closed favorites to release their page |
+| 625946bd9 | -7 | test(app): preserve the live page when dismissing an open favorite |
+| 8db39e732 | -1 | fix(app): release temporary views when a closed favorite leaves the hover card |
