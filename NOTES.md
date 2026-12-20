@@ -129,6 +129,16 @@ callback for completions. Today the toolbar entry is provisional until the next 
 the channel. An early click can need a retry. A rejected second submission without a completion
 can stall later loads. Live extension calls, badge changes and action overrides remain unsupported.
 
+## History commands
+
+The browser test first failed after relaunch with "history command did not open a tab".
+It now exercises Back and Forward destinations in foreground tabs, the forward boundary,
+the source view and position after closing a copy, and a background copy saved to disk.
+The test sends commands directly. Menu tests check nearest-first offsets, repeated titles,
+empty titles and boundaries. A selection is discarded if the view or its history changed
+while the menu was open. Native menu selection and the timing of the chrome's enabled
+buttons still need verification with real pointer input.
+
 ## Session restoration
 
 The window shutdown hook and Browser drop share an idempotent shutdown. Before destroying
@@ -494,6 +504,10 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 
 ## Stitch follow-up
 
+- Stitch 655b937c5f documents native accessibility for stitch_view_attach on macOS.
+  Verify the same behavior for Window::embed_view under a UI page before relying on
+  it for tab accessibility. That commit is newer than the SDK pinned here.
+
 - Expose a runtime window backdrop request and effective value, with change notification for reduced
   transparency, contrast or unavailable compositing. The pin only offers macOS Vibrancy at creation.
   Keep tint in CSS. Use native behind-window blur when available. For portable in-app glass, sample
@@ -699,3 +713,8 @@ localized menus and live session updates. Test non-macOS backends.
 | 75d16529d | -14 | fix(ui): promote the live tab preview without destroying its view |
 | 1ca7f8447 | +26 | test(ui): distinguish window focus loss from focus entering an embedded tab |
 | b248cab15 | -7 | fix(ui): clear live previews on window focus loss in every tab layout |
+| 93af3b7a1 | +31 | docs(app): record preview handoff checks and pointer routing limits |
+| 47845b633 | +74 | test(app): check history destinations in foreground and background tabs |
+| 720dfdfd9 | -15 | test(app): exercise history commands across a browser relaunch |
+| 4f43431ce | +105 | feat(app): build history menus from hosted page entries |
+| 61d3063cc | -6 | fix(app): route history clicks and long presses from the chrome |
