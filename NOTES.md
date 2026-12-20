@@ -462,6 +462,22 @@ a real tab switch takes to appear. Lilo uses core-test with debug helpers,
 Chrome is an installed release driven by Playwright. Check both release builds
 and actual presentation before making product speed claims.
 
+### Does the test loop delay the second callback?
+
+At 23fcc9dd7 a temporary copy of the selection runner alternated run_until
+and WindowApp::run three times on the same machine. The normal-loop branch
+read the hosted view title once from a worker after 8.5 seconds and exited
+the isolated test process. Both used the same page, 1004 × 784 at 2x.
+First callback p50/p95 was 0.4/0.5 ms throughout. Second callback values in ms:
+
+| Loop | Pair 1 | Pair 2 | Pair 3 | Median |
+| --- | --- | --- | --- | --- |
+| run_until | 11.1/14.7 | 11.2/15.1 | 11.1/14.9 | 11.1/14.9 |
+| run | 11.2/15.0 | 11.1/15.0 | 11.2/15.3 | 11.2/15.0 |
+
+Changing the loop did not explain the earlier gap to Chrome. Next trace the
+timing inside Stitch. The SDK provides no per-view presentation timestamps.
+
 ## Measurements
 
 Same machine, core-test profile, local HTTP, three alternating A/B pairs per row.
@@ -827,6 +843,17 @@ localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
 
+- At 177c62671 make core-test passed with Clippy, 135 Rust tests and graphical
+  relaunch. Removing the test's manual focus command first reproduced a lost
+  keystroke. Opening either a popup or panel now sends the first key to the
+  hosted document without editing the underlying tab. Close Tab returns focus.
+  The test uses SDK input after the document has installed its handler.
+- With a zoomed tab frozen, the test requests the same narrower window twice,
+  verifies its timer stayed stopped, resumes the same handle, checks the new
+  CSS width and restores the original window and zoomed width. Temporary
+  tracing observed just two resize events, 1184 × 800 then 1280 × 800.
+  No additional size cache is needed for this path.
+
 - At edb052163 UI lint, 703 UI tests, 52 targeted Playwright cases in Chrome
   and make core-test passed, including Clippy and the graphical relaunch.
 
@@ -1081,3 +1108,8 @@ localized menus and live session updates. Test non-macOS backends.
 | 0a050b5bb | +41 | test(ui): reproduce a late tab click changing a different space |
 | 4296d8c30 | -1 | fix(ui): reject stale and duplicate selections in the active space |
 | edb052163 | -21 | perf(ui): invalidate only the sidebar of the selected space |
+| 23fcc9dd7 | +27 | docs(app): record cross-space selection costs and effect counts |
+| 4615f5dea | +45 | test(app): check zoom and frozen timers across window resizes |
+| 47b76e260 | -13 | test(app): resize the live window while a zoomed tab is hidden |
+| e82cae42f | -1 | test(app): check first keystroke without forcing extension focus |
+| 177c62671 | -1 | fix(app): give a newly opened extension surface keyboard focus |
