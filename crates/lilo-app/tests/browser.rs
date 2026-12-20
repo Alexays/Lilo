@@ -46,7 +46,6 @@ fn main() -> Result<()> {
         let expected = std::env::var("LILO_TEST_TAB")?;
         assert_eq!(format_id(b.active().unwrap()), expected);
         assert!(app.run_until(WAIT, loaded));
-        support::history::check_history(&b, &app)?;
         return restore::check(&b, &app);
     }
     support::remote::check(&b, &app)?;

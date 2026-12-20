@@ -1,3 +1,4 @@
+mod closed;
 mod pending;
 mod spaces;
 use super::{Browser, Result, Value, WAIT, WindowApp, json, payload};
@@ -13,6 +14,7 @@ fn width(b: &Browser<'_>) -> Option<u32> {
 pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
     let home = spaces::create(&b, app, url)?;
     let first = b.active().unwrap();
+    closed::prepare(&b, app, url)?;
     b.command(
         "createTab",
         &json::parse(&format!(r#"{{"url":"{url}saved#metrics"}}"#))?,
@@ -32,17 +34,15 @@ pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
 }
 
 pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
-    let saved = std::env::var("LILO_TEST_SAVED")?;
-    let id = parse_id(&saved).unwrap();
+    closed::check(b, app)?;
+    crate::support::history::check_history(b, app)?;
+    let id = parse_id(&std::env::var("LILO_TEST_SAVED")?).unwrap();
     assert!(page::view(id).is_none(), "eager background renderer");
     let enlarged = std::env::var("LILO_TEST_WIDTH")?.parse::<u32>()?;
     let initial = std::env::var("LILO_TEST_DEFAULT")?.parse::<u32>()?;
     b.command("switchTab", &payload("id", id))?;
     assert_eq!(b.active(), Some(id));
-    assert!(
-        app.run_until(WAIT, || width(b) == Some(enlarged)),
-        "saved site zoom was lost"
-    );
+    assert!(app.run_until(WAIT, || width(b) == Some(enlarged)));
     b.command("zoomReset", &Value::Null)?;
     assert!(app.run_until(WAIT, || width(b) == Some(initial)));
     spaces::return_home(b, app)?;
