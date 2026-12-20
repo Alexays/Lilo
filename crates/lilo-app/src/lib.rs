@@ -17,8 +17,8 @@ use stitch_sdk::window::{
     WindowConfig, WindowEvent, standard_menu_bar,
 };
 use stitch_sdk::{
-    Context, EngineConfig, EngineHandle, Navigate, OwnedProfile, ProfileConfig, ProfileHandle,
-    ScriptedPage, Size, ViewHandle,
+    Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
+    Size, ViewHandle,
     json::{self, Value},
 };
 use surfaces::Surface;
@@ -360,12 +360,7 @@ impl Host {
             }
             "navigate" if !url.is_empty() => {
                 if let Some(id) = self.active() {
-                    if let Some(view) = self.page.view() {
-                        view.navigate(Navigate::Load {
-                            url,
-                            replace: false,
-                        })?;
-                    }
+                    page::load(id, url)?;
                     self.core
                         .edit_tabs(|tabs, _| tabs.update(id, &[(Field::Url, Some(url))]))?;
                     if self.page.view().is_some() {

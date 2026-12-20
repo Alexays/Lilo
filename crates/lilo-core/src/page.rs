@@ -1,32 +1,12 @@
 //! Each tab's Stitch page, whose loading, history and error lilo-core reads from the engine for the chrome: the app keeps
 //! no copy. Pages live on the Stitch thread, as does this.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::io::Write as _;
-
+mod registry;
 use lilo_store::tabs::Id;
-use stitch_sdk::{ErrorDomain, PageStateExt as _, ViewHandle, json};
-
-thread_local! {
-    static PAGES: RefCell<HashMap<Id, ViewHandle>> = RefCell::default();
-}
-
-pub fn view(tab: Id) -> Option<ViewHandle> {
-    PAGES.with_borrow(|pages| pages.get(&tab).copied())
-}
-
-pub fn attach(tab: Id, view: ViewHandle) {
-    PAGES.with_borrow_mut(|pages| pages.insert(tab, view));
-}
-
-pub fn detach(tab: Id) -> Option<ViewHandle> {
-    PAGES.with_borrow_mut(|pages| pages.remove(&tab))
-}
-
-pub fn drain() -> impl Iterator<Item = (Id, ViewHandle)> {
-    PAGES.take().into_iter()
-}
+pub(crate) use registry::{Live, drain};
+pub use registry::{attach, detach, load, view};
+use std::io::Write as _;
+use stitch_sdk::{ErrorDomain, PageStateExt as _, json};
 
 /// Snapshot the handle before entering Stitch so no registry borrow spans an engine call.
 pub(crate) fn write_runtime(out: &mut Vec<u8>, tab: Id, url: &str) {

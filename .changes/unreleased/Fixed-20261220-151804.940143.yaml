@@ -1,0 +1,3 @@
+kind: Fixed
+body: Closing the Rust browser immediately after entering an address now keeps the requested URL for the next launch.
+time: 2026-12-20T15:18:04.940143+01:00

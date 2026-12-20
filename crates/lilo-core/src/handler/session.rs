@@ -42,18 +42,20 @@ impl Core {
         self.states().set(&format_id(space), &format_id(id), None)
     }
 
-    fn save_tab(&self, tabs: &mut Tabs, id: Id, view: ViewHandle) -> io::Result<()> {
+    fn save_tab(&self, tabs: &mut Tabs, id: Id, live: &page::Live) -> io::Result<()> {
         let Some(node) = tabs.node(id).filter(|n| n.open_tab()) else {
             return Ok(());
         };
         let space = format_id(node.space);
+        let view = live.view;
         let state = view.state().map_err(io::Error::other)?;
+        if live.pending(&state) {
+            return self.forget_history(node.space, id);
+        }
         let Some((url, title)) = state.history_entries().get(state.history_index() as usize) else {
             return Ok(());
         };
-        if state.loading()
-            || !(url.starts_with("https://") || url.starts_with("http://") || url == "about:blank")
-        {
+        if !(url.starts_with("https://") || url.starts_with("http://") || url == "about:blank") {
             return self.forget_history(node.space, id);
         }
         tabs.update(id, &[(Field::Url, Some(url)), (Field::Title, Some(title))])?;
@@ -69,11 +71,11 @@ impl Core {
     pub fn save_session(&self) -> io::Result<()> {
         self.edit_tabs(|tabs, _| {
             let mut result = Ok(());
-            for (id, view) in page::drain() {
+            for (id, live) in page::drain() {
                 // A failed write must not skip the remaining tabs or their teardown.
-                let saved = self.save_tab(tabs, id, view);
+                let saved = self.save_tab(tabs, id, &live);
                 result = result.and(saved);
-                let _ = view.destroy_for_window_close();
+                let _ = live.view.destroy_for_window_close();
             }
             result
         })
