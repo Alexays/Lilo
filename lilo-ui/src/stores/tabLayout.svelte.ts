@@ -28,19 +28,18 @@ function apply(position: TabPosition, address: AddressPlacement): void {
 	const morph = thisApply > 1 && position !== _position && !getOnboarding().visible && typeof document !== "undefined" && "startViewTransition" in document && !prefersReducedMotion();
 	if (!morph) return update();
 	const transition = document.startViewTransition(async () => {
-		if (thisApply !== latestApply) return;
+		if (thisApply !== latestApply || position === _position) return;
 		// A global outro inside the old tabs keeps them in the page a while: only the new ones may carry the name.
 		const leaving = isVerticalLayout() === (position === "top" || position === "bottom") ? document.querySelector<HTMLElement>("#chrome-root > .sidebar, .tab-strip-host") : null;
 		update();
 		await tick();
 		if (leaving && thisApply === latestApply) leaving.style.viewTransitionName = "none";
 	});
-	// Lilo's WebKit can leave a morph unfinished: its frozen snapshot would cover the chrome and take its clicks.
 	const deadline = setTimeout(() => transition.skipTransition(), MORPH_DEADLINE_MS);
 	void transition.finished.finally(() => {
 		clearTimeout(deadline);
-		// A skipped morph may never run its update: the tabs would stay on the edge the page just left.
-		if (thisApply === latestApply) update();
+		// A skipped transition can finish without running its update.
+		if (thisApply === latestApply && position !== _position) update();
 	});
 }
 
