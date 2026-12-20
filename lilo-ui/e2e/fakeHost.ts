@@ -73,22 +73,15 @@ export async function installFakeHost(
 		});
 
 		// Async like the real host, so the echo never dispatches re-entrantly from postMessage.
-		function echo(
-			changedSpaceId: string,
-			spaceIds: string[],
-			transitionId?: string,
-			extensions?: BridgeExtensionSnapshot[],
-		): void {
-			const event = {
-				event: "browserStateChanged",
-				changedSpaceId,
-				activeTabId: state.activeTabBySpace[changedSpaceId] ?? "",
-				...(transitionId ? { transitionId } : {}),
-				...(extensions ? { extensions: { ids: extensions.map((e) => e.id), extensions, spaceId: changedSpaceId } } : {}),
-				states: spaceIds.map(spaceState),
-			};
-			// Cloned like the real host's JSON: the store must never hold this model's mutable objects.
-			setTimeout(() => window.__lilo?.receive(structuredClone(event)), 0);
+		function echo(changedSpaceId: string, spaceIds: string[], transitionId?: string, extensions?: BridgeExtensionSnapshot[]): void {
+			const states = spaceIds.map(spaceState);
+			setTimeout(() => {
+				if (extensions) {
+					const ids = extensions.map((e) => e.id);
+					window.__lilo?.receive({ event: "extensionsChanged", ids, extensions: structuredClone(extensions), spaceId: changedSpaceId });
+				}
+				window.__lilo?.receive({ event: "browserStateChanged", changedSpaceId, transitionId, states: structuredClone(states) });
+			}, 0);
 		}
 
 		function findTabSpace(tabId: string): string | null {
@@ -300,7 +293,6 @@ export async function installFakeHost(
 					break;
 				case "switchSpace": {
 					state.activeSpaceId = id;
-					// The space's extension rows ride in its state, as the host sends them.
 					const extensions = state.extensionsByProfile?.[state.spaces.find((space) => space.id === id)?.profileId ?? ""];
 					echo(id, [id], payload.transitionId, extensions);
 					break;
