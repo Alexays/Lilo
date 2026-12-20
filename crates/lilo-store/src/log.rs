@@ -5,7 +5,7 @@
 //! it, its live records shared with no copy: the thread writes them to a file beside it, synced, then renames it over
 //! the log. A whole log takes the place of every append handed over before it. A write that failed is kept and tried
 //! again with the next hand-over; the listeners hear the first failure, and again once every write is done. The thread
-//! sleeps on a condition with no timer, wakes only for work, and the process's exit waits for it.
+//! sleeps on a condition with no timer. Store destruction and browser shutdown wait for pending writes.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, IoSlice, Write};
@@ -323,7 +323,7 @@ fn run() {
 }
 
 /// Waits for what was handed over: before the process exits, say.
-pub extern "C" fn drain() {
+pub fn drain() {
     let handed = queue().handed;
     wait(handed);
 }
@@ -357,7 +357,6 @@ impl Log {
     }
 
     /// Has `put` add to the log's work, a new one when none is queued.
-    #[expect(unsafe_code, reason = "atexit is a C call")]
     fn hand(&self, sync: bool, put: impl FnOnce(&mut Work)) -> u64 {
         let mut queue = queue();
         if !queue.started {
@@ -365,8 +364,6 @@ impl Log {
                 .name("lilo-store-log".into())
                 .spawn(run)
                 .expect("the log writer thread");
-            // SAFETY: `drain` is a plain function that outlives the process.
-            unsafe { libc::atexit(drain) };
             queue.started = true;
         }
         let at = if let Some(at) = queue

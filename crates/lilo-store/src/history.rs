@@ -314,19 +314,10 @@ fn open_run(path: &Path, first: u64, last: u64) -> io::Result<Run> {
 }
 
 /// The start of the local day holding `ms`, in the system's time zone.
-#[expect(unsafe_code, reason = "localtime_r and mktime are C calls")]
 pub fn local_day_start(ms: i64) -> i64 {
-    let seconds: libc::time_t = ms.div_euclid(1000);
-    // SAFETY: `tm` is plain data, all zeros a valid value.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are valid for the call.
-    if unsafe { libc::localtime_r(&raw const seconds, &raw mut tm) }.is_null() {
-        return ms;
-    }
-    (tm.tm_hour, tm.tm_min, tm.tm_sec, tm.tm_isdst) = (0, 0, 0, -1);
-    // SAFETY: `tm` is valid for the call. Where a day starts in a skipped hour, mktime moves it to the first one that exists.
-    let start = unsafe { libc::mktime(&raw mut tm) };
-    if start == -1 { ms } else { start * 1000 }
+    jiff::Timestamp::from_millisecond(ms)
+        .and_then(|time| time.to_zoned(jiff::tz::TimeZone::system()).start_of_day())
+        .map_or(ms, |day| day.timestamp().as_millisecond())
 }
 
 /// A background flush and the changes it writes.

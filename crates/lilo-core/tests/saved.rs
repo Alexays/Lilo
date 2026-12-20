@@ -1,6 +1,5 @@
 //! The stores' "not saved" report, in a process of its own: it reaches every open core.
 
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
 use std::sync::mpsc;
 
@@ -29,20 +28,16 @@ fn a_failed_write_reports_not_saved_once_and_saved_once_written() {
         );
         core.handle(message.as_bytes());
     };
-    let permissions = |mode| {
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
-    };
-
-    // A read-only directory: the log cannot be created.
-    permissions(0o555);
+    let log = dir.join("bookmarks.log");
+    std::fs::create_dir(&log).unwrap();
     create("a");
     let failed = heard.recv().unwrap();
     assert!(
-        failed.starts_with(r#"{"saved":false,"error":"Permission denied"#),
+        failed.starts_with(r#"{"saved":false,"error":""#),
         "{failed}"
     );
     create("b");
-    permissions(0o755);
+    std::fs::remove_dir(log).unwrap();
     create("c");
     assert_eq!(heard.recv().unwrap(), r#"{"saved":true}"#);
     drop(core);

@@ -1,18 +1,10 @@
 //! Another Lilo's folder copied into this one before any of its stores opens: how a Nightly takes the installed Lilo's
 //! spaces, tabs, bookmarks, history, settings and extensions. The source is only ever read, never opened by a store or
 //! SQLite; this build's own readers then open the copies, in whatever older format they hold, legacy databases included.
-//! Each profile's website cookies come from the source's WebKit store once that profile's engine session is made; its
-//! site storage (local storage, databases, caches) is not imported.
+//! Engine session data stays with the source profile.
 
-use std::ffi::OsString;
 use std::io;
-use std::io::Read;
-use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-
-use lilo_store::import::Cookie;
-use lilo_store::import::safari;
 
 use lilo_store::settings::Settings;
 use lilo_store::sqlite::Db;
@@ -21,13 +13,6 @@ use stitch_sdk::json::{self, Value};
 /// Marks a folder that took a copy: `lilo.copyIn` copies nothing more until `lilo.copyInAgain` removes it.
 const MARKER: &str = "copied-from-lilo";
 
-/// In a copied profile's folder, the path of the source's WebKit cookie file until the profile's session imports it.
-const COOKIES: &str = "cookies-from-lilo";
-
-/// The largest cookie file read: WebKit's stores hold a few megabytes at most.
-const COOKIES_MAX: u64 = 64 << 20;
-
-/// `lilo.copyIn {source, target, webkit?}`, `webkit` the folder of the source's WebKit stores by profile, and `lilo.copyInAgain {target}`, which replies `{}`, for `lilo_import`.
 pub(super) fn run(action: &str, payload: &Value<'_>, out: &mut Vec<u8>) -> io::Result<()> {
     let path = |key: &str| {
         payload
@@ -42,22 +27,10 @@ pub(super) fn run(action: &str, payload: &Value<'_>, out: &mut Vec<u8>) -> io::R
         out.extend_from_slice(b"{}");
         return remove(&target.join(MARKER));
     }
-    copy_in(
-        &path("source")?,
-        &target,
-        path("webkit").ok().as_deref(),
-        out,
-    )
+    copy_in(&path("source")?, &target, out)
 }
 
-/// Replies `{found, profiles, extensions, cookies}`, `cookies` the profiles with cookies to import, or `{skipped}` for
-/// a folder that took a copy before.
-fn copy_in(
-    source: &Path,
-    target: &Path,
-    webkit: Option<&Path>,
-    out: &mut Vec<u8>,
-) -> io::Result<()> {
+fn copy_in(source: &Path, target: &Path, out: &mut Vec<u8>) -> io::Result<()> {
     if target.join(MARKER).exists() {
         out.extend_from_slice(br#"{"skipped":true}"#);
         return Ok(());
@@ -77,7 +50,7 @@ fn copy_in(
     }
     // The stores at the root; the agent's socket, conversations and terminals stay.
     replace_files(source, target)?;
-    let (mut profiles, mut extensions, mut cookies) = (0, 0, 0);
+    let (mut profiles, mut extensions) = (0, 0);
     for entry in std::fs::read_dir(source.join("Profiles"))
         .into_iter()
         .flatten()
@@ -102,19 +75,6 @@ fn copy_in(
         copy_tree(&from.join("states"), &to.join("states"))?;
         extensions += copy_tree(&from.join("Extensions"), &to.join("Extensions"))?;
         profiles += 1;
-        // WebKit names a store's folder by its identifier in lowercase. A link is left out, as copy_tree leaves them.
-        let file = webkit.map(|stores| {
-            stores
-                .join(id.to_ascii_lowercase())
-                .join("Cookies/Cookies.binarycookies")
-        });
-        match file.filter(|file| std::fs::symlink_metadata(file).is_ok_and(|meta| meta.is_file())) {
-            Some(file) => {
-                std::fs::write(to.join(COOKIES), file.into_os_string().into_vec())?;
-                cookies += 1;
-            }
-            None => remove(&to.join(COOKIES))?,
-        }
     }
     // The extensions load from their copies here, whichever spelling of the source their path has.
     let mut prefixes = vec![source.to_path_buf()];
@@ -131,10 +91,7 @@ fn copy_in(
         repath_legacy(&Db::open(&target.join("global.db"), false)?, &prefixes, &to)?;
     }
     out.extend_from_slice(
-        format!(
-            r#"{{"found":true,"profiles":{profiles},"extensions":{extensions},"cookies":{cookies}}}"#
-        )
-        .as_bytes(),
+        format!(r#"{{"found":true,"profiles":{profiles},"extensions":{extensions}}}"#).as_bytes(),
     );
     Ok(())
 }
@@ -154,6 +111,7 @@ fn replace_files(from: &Path, to: &Path) -> io::Result<()> {
         let name = entry.file_name();
         if entry.file_type()?.is_file()
             && name != MARKER
+            && name != "cookies-from-lilo"
             && !name.to_string_lossy().ends_with("-shm")
         {
             std::fs::copy(entry.path(), to.join(name))?;
@@ -241,58 +199,6 @@ fn repath_legacy(db: &Db, prefixes: &[String], to: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Hands `import` the cookies a copy left for the profile folder `folder`, once: the pending file goes once they are
-/// taken, or once the source proves unreadable, so a failed import tries again at the next session and a bad file
-/// does not. Session cookies and those expired by `now` (seconds since 1970) are left out. The source is only read:
-/// a regular file, not a link, at most `COOKIES_MAX` bytes. Replies how many cookies `import` took.
-pub(crate) fn cookies_to_import(
-    folder: &Path,
-    now: f64,
-    import: impl FnOnce(&[Cookie]) -> io::Result<()>,
-) -> io::Result<usize> {
-    let pending = folder.join(COOKIES);
-    let source = match std::fs::read(&pending) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
-        source => PathBuf::from(OsString::from_vec(source?)),
-    };
-    let read = || -> io::Result<Vec<Cookie>> {
-        // macOS's O_NOFOLLOW | O_NONBLOCK: a link is refused, and a FIFO opens without blocking to be refused below.
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(0x0100 | 0x0004)
-            .open(source)?;
-        if !file.metadata()?.is_file() {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "not a file"));
-        }
-        let mut bytes = Vec::new();
-        file.take(COOKIES_MAX + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > COOKIES_MAX {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "cookie file too large",
-            ));
-        }
-        safari::cookies(&bytes)
-    };
-    let mut cookies = match read() {
-        Ok(cookies) => cookies,
-        Err(error) => {
-            remove(&pending)?;
-            return Err(error);
-        }
-    };
-    cookies.retain(|cookie| {
-        cookie
-            .expires
-            .is_some_and(|expires| expires > now && expires.is_finite())
-    });
-    if !cookies.is_empty() {
-        import(&cookies)?;
-    }
-    remove(&pending)?;
-    Ok(cookies.len())
-}
-
 fn remove(path: &Path) -> io::Result<()> {
     match std::fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -301,10 +207,6 @@ fn remove(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
-#[allow(
-    unsafe_code,
-    reason = "mkfifo for the non-regular file regression test"
-)]
 mod tests {
     use std::collections::BTreeMap;
     use std::time::SystemTime;
@@ -396,30 +298,27 @@ mod tests {
         let target = folder("target");
         let legacy = older_lilo(&source);
         let mut before = BTreeMap::new();
-        snapshot(&source, &mut before);
-        assert!(before.keys().any(|path| path.ends_with("lilo.db-wal")));
-
-        let webkit = folder("webkit");
-        let store = webkit.join(PROFILE.to_ascii_lowercase()).join("Cookies");
-        std::fs::create_dir_all(&store).unwrap();
         std::fs::write(
-            store.join("Cookies.binarycookies"),
-            binary_cookies(&[(".example.com", "sid", "v", 5, FUTURE)]),
+            source
+                .join("Profiles")
+                .join(PROFILE)
+                .join("cookies-from-lilo"),
+            b"obsolete",
         )
         .unwrap();
-        snapshot(&webkit, &mut before);
+        snapshot(&source, &mut before);
+        assert!(before.keys().any(|path| path.ends_with("lilo.db-wal")));
         let copy = |action: &str| {
             let message = format!(
-                r#"{{"action":"{action}","payload":{{"source":"{}/","target":"{}","webkit":"{}"}}}}"#,
+                r#"{{"action":"{action}","payload":{{"source":"{}/","target":"{}"}}}}"#,
                 source.display(),
-                target.display(),
-                webkit.display()
+                target.display()
             );
             String::from_utf8(crate::handler::import(message.as_bytes())).unwrap()
         };
         assert_eq!(
             copy("lilo.copyIn"),
-            r#"{"found":true,"profiles":2,"extensions":1,"cookies":1}"#
+            r#"{"found":true,"profiles":2,"extensions":1}"#
         );
         assert_eq!(copy("lilo.copyIn"), r#"{"skipped":true}"#);
         let profile = target.join("Profiles").join(PROFILE);
@@ -427,22 +326,7 @@ mod tests {
             !profile.join("Stitch").exists(),
             "the engine's session stays"
         );
-        assert!(!target.join("Profiles").join(LEGACY).join(COOKIES).exists());
-        let mut imported = Vec::new();
-        let taken = cookies_to_import(&profile, 0.0, |cookies| {
-            imported.extend(
-                cookies
-                    .iter()
-                    .map(|cookie| (cookie.name.clone(), cookie.value.clone())),
-            );
-            Ok(())
-        });
-        assert_eq!(taken.unwrap(), 1);
-        assert_eq!(imported, [("sid".to_owned(), "v".to_owned())]);
-        assert_eq!(
-            cookies_to_import(&profile, 0.0, |_| panic!("once")).unwrap(),
-            0
-        );
+        assert!(!profile.join("cookies-from-lilo").exists());
         assert!(
             !target
                 .join("Profiles")
@@ -490,10 +374,8 @@ mod tests {
         assert!(copy("lilo.copyIn").starts_with(r#"{"found":true"#));
         assert_eq!(read(), (spaces, state, page, moved));
 
-        assert!(profile.join(COOKIES).exists(), "a copy again imports again");
         let mut after = BTreeMap::new();
         snapshot(&source, &mut after);
-        snapshot(&webkit, &mut after);
         assert!(before == after, "the source never changes");
         let onto_itself = String::from_utf8(crate::handler::import(
             format!(
@@ -507,179 +389,5 @@ mod tests {
         drop(legacy);
         std::fs::remove_dir_all(source).unwrap();
         std::fs::remove_dir_all(target).unwrap();
-    }
-
-    /// Seconds since 2001 of a date years ahead, and of one past.
-    const FUTURE: f64 = 2_000_000_000.0;
-    const PAST: f64 = 600_000_000.0;
-    const NOW: f64 = 1_800_000_000.0;
-
-    /// A one-page file in WebKit's `Cookies.binarycookies` layout: (domain, name, value, flags, expiry since 2001).
-    fn binary_cookies(cookies: &[(&str, &str, &str, u32, f64)]) -> Vec<u8> {
-        let mut records = Vec::new();
-        let mut offsets = Vec::new();
-        let first = u32::try_from(12 + cookies.len() * 4).unwrap();
-        for &(domain, name, value, flags, expiry) in cookies {
-            offsets.push(first + u32::try_from(records.len()).unwrap());
-            let strings = [domain, name, "/", value];
-            let mut at = 56u32;
-            let mut words = [0u32; 10];
-            words[2] = flags;
-            for (index, text) in strings.iter().enumerate() {
-                words[4 + index] = at;
-                at += u32::try_from(text.len()).unwrap() + 1;
-            }
-            words[0] = at;
-            for word in words {
-                records.extend_from_slice(&word.to_le_bytes());
-            }
-            records.extend_from_slice(&expiry.to_le_bytes());
-            records.extend_from_slice(&expiry.to_le_bytes());
-            for text in strings {
-                records.extend_from_slice(text.as_bytes());
-                records.push(0);
-            }
-        }
-        let mut page = vec![0, 0, 1, 0];
-        page.extend_from_slice(&u32::try_from(cookies.len()).unwrap().to_le_bytes());
-        for offset in offsets {
-            page.extend_from_slice(&offset.to_le_bytes());
-        }
-        page.extend_from_slice(&[0; 4]);
-        page.extend_from_slice(&records);
-        let mut file = b"cook".to_vec();
-        file.extend_from_slice(&1u32.to_be_bytes());
-        file.extend_from_slice(&u32::try_from(page.len()).unwrap().to_be_bytes());
-        file.extend_from_slice(&page);
-        file
-    }
-
-    /// A profile folder whose pending import names a cookie file of `bytes`.
-    fn pending(name: &str, bytes: &[u8]) -> PathBuf {
-        let dir = folder(name);
-        std::fs::write(dir.join("Cookies.binarycookies"), bytes).unwrap();
-        std::fs::write(
-            dir.join(COOKIES),
-            dir.join("Cookies.binarycookies")
-                .as_os_str()
-                .as_encoded_bytes(),
-        )
-        .unwrap();
-        dir
-    }
-
-    #[test]
-    fn only_lasting_cookies_are_imported_with_their_flags() {
-        let dir = pending(
-            "cookies",
-            &binary_cookies(&[
-                (".example.com", "domain", "1", 1, FUTURE),
-                ("www.example.com", "host", "2", 4, FUTURE),
-                ("example.com", "session", "3", 0, 0.0),
-                ("example.com", "expired", "4", 0, PAST),
-            ]),
-        );
-        let failed = cookies_to_import(&dir, NOW, |_| Err(io::Error::other("engine")));
-        assert!(failed.is_err());
-        assert!(dir.join(COOKIES).exists(), "a failed import tries again");
-        let mut cookies = Vec::new();
-        cookies_to_import(&dir, NOW, |taken| {
-            cookies.extend_from_slice(taken);
-            Ok(())
-        })
-        .unwrap();
-        let got: Vec<_> = cookies
-            .iter()
-            .map(|cookie| {
-                (
-                    &*cookie.domain,
-                    &*cookie.name,
-                    cookie.secure,
-                    cookie.http_only,
-                )
-            })
-            .collect();
-        assert_eq!(
-            got,
-            [
-                (".example.com", "domain", true, false),
-                ("www.example.com", "host", false, true)
-            ]
-        );
-        assert_eq!(cookies[0].expires, Some(FUTURE + 978_307_200.0));
-        assert!(!dir.join(COOKIES).exists());
-        assert!(
-            dir.join("Cookies.binarycookies").exists(),
-            "the source stays"
-        );
-    }
-
-    #[test]
-    fn a_malformed_cookie_file_fails_once_and_never_panics() {
-        let file = binary_cookies(&[
-            (".example.com", "a", "1", 5, FUTURE),
-            ("example.com", "b", "2", 0, FUTURE),
-        ]);
-        let dir = pending("malformed", &file);
-        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-        let mut next = move || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
-        for round in 0..3000 {
-            #[expect(clippy::cast_possible_truncation, reason = "random bytes and indexes")]
-            let bytes: Vec<u8> = match round % 3 {
-                0 => file[..next() as usize % file.len()].to_vec(),
-                1 => (0..next() % 512).map(|_| next() as u8).collect(),
-                _ => {
-                    let mut bytes = file.clone();
-                    for _ in 0..=next() % 8 {
-                        let at = next() as usize % bytes.len();
-                        bytes[at] = next() as u8;
-                    }
-                    bytes
-                }
-            };
-            std::fs::write(dir.join("Cookies.binarycookies"), &bytes).unwrap();
-            std::fs::write(
-                dir.join(COOKIES),
-                dir.join("Cookies.binarycookies")
-                    .as_os_str()
-                    .as_encoded_bytes(),
-            )
-            .unwrap();
-            let _ = cookies_to_import(&dir, NOW, |_| Ok(()));
-            assert!(
-                !dir.join(COOKIES).exists(),
-                "a file read is never read again"
-            );
-        }
-        // Every one fails though the link names a good file.
-        std::fs::write(dir.join("Cookies.binarycookies"), &file).unwrap();
-        for source in ["gone", "link", "fifo"] {
-            let _ = std::fs::remove_file(dir.join("link"));
-            std::os::unix::fs::symlink(dir.join("Cookies.binarycookies"), dir.join("link"))
-                .unwrap();
-            let fifo =
-                std::ffi::CString::new(dir.join("fifo").as_os_str().as_encoded_bytes()).unwrap();
-            // SAFETY: a valid C path.
-            unsafe { mkfifo(fifo.as_ptr(), 0o600) };
-            std::fs::write(
-                dir.join(COOKIES),
-                dir.join(source).as_os_str().as_encoded_bytes(),
-            )
-            .unwrap();
-            assert!(
-                cookies_to_import(&dir, NOW, |_| Ok(())).is_err(),
-                "{source}"
-            );
-            assert_eq!(cookies_to_import(&dir, NOW, |_| Ok(())).unwrap(), 0);
-        }
-    }
-
-    unsafe extern "C" {
-        fn mkfifo(path: *const std::ffi::c_char, mode: u16) -> i32;
     }
 }

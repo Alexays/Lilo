@@ -5,7 +5,6 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io;
 use std::marker::PhantomData;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::{self, NonNull};
 
@@ -81,7 +80,7 @@ impl Drop for Db {
 impl Db {
     /// Opens the database at `path` for reading and writing, which a WAL file needs; `create` makes a missing one.
     pub fn open(path: &Path, create: bool) -> io::Result<Self> {
-        let name = CString::new(path.as_os_str().as_bytes())
+        let name = CString::new(path.as_os_str().as_encoded_bytes())
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
         let flags = OPEN_READWRITE | if create { OPEN_CREATE } else { 0 };
         let mut db = ptr::null_mut();

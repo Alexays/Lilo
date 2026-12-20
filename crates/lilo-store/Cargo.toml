@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 hashlink = "0.12.3"
-libc = "0.2"
+jiff = "0.2.35"
 memmap2 = "0.9"
 stitch-sdk.workspace = true
 

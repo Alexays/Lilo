@@ -2,15 +2,12 @@
 //! as they are written, and it keeps the certificate exceptions the user allowed in it until it ends.
 
 use std::collections::{HashMap, HashSet};
-use std::io;
-use std::path::Path;
 use std::sync::{Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use lilo_store::settings::Settings;
 use stitch_sdk::{
-    CookiePolicy, Error, FontSettings, HttpsPolicy, ImportedCookie, PolicyToggle, ProfileHandle,
-    ProfileSettings, SameSite, SitePolicy, SitePolicyUpdate, json,
+    CookiePolicy, Error, FontSettings, HttpsPolicy, PolicyToggle, ProfileHandle, ProfileSettings,
+    SitePolicy, SitePolicyUpdate, json,
 };
 
 /// The keys of the site policies.
@@ -67,44 +64,6 @@ pub fn end(profile: u64) {
     }
     drop(sessions);
     crate::extensions::unregister_profile(profile);
-}
-
-/// The import's DONE tag, which none of the host's own calls use: Swift numbers its clears and loads from 1, the build is 0.
-const IMPORT_TAG: u64 = u64::MAX;
-
-/// Hands the profile `profile` the website cookies a copy of the installed Lilo left for the profile folder `folder`, once,
-/// for the engine to take each as it would a Set-Cookie line; replies how many it was handed.
-pub fn import_cookies(profile: u64, folder: &Path) -> io::Result<usize> {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |since| since.as_secs_f64());
-    crate::handler::copy::cookies_to_import(folder, now, |cookies| {
-        let list: Vec<ImportedCookie> = cookies
-            .iter()
-            .map(|cookie| ImportedCookie {
-                name: cookie.name.as_str().into(),
-                value: cookie.value.as_str().into(),
-                domain: cookie.domain.as_str().into(),
-                path: cookie.path.as_str().into(),
-                partition: "".into(),
-                expiry: cookie.expires.unwrap_or_default(),
-                secure: cookie.secure,
-                http_only: cookie.http_only,
-                // WebKit keeps a domain cookie's domain with its leading dot, a host-only one's without.
-                host_only: !cookie.domain.starts_with('.'),
-                // The file keeps no SameSite: unspecified is Lax by default, as a Set-Cookie line without it.
-                same_site: SameSite::Unspecified,
-                // A cookie of no readable or a future creation time replaces none.
-                created: cookie
-                    .created
-                    .filter(|created| *created > 0.0 && *created <= now)
-                    .unwrap_or(1.0),
-            })
-            .collect();
-        ProfileHandle::from_raw(profile)
-            .import_cookies(list, IMPORT_TAG)
-            .map_err(|error| io::Error::other(format!("cookie import: {error}")))
-    })
 }
 
 /// Lets the profile's connections to `host` through with the leaf of SHA-256 `leaf` despite `error`.
