@@ -340,21 +340,15 @@ impl Host {
                     f();
                 }
             }
-            "focusPage" if self.page.view().is_some() => {
-                self.window.focus_embedded(self.child, self.page.name)?;
-            }
-            "focusPeek" if self.peek.view().is_some() => {
-                self.window.focus_embedded(self.child, self.peek.name)?;
-            }
+            "focusPage" => self.focus(&self.page)?,
+            "focusPeek" => self.focus(&self.peek)?,
+            "focusExtensionSurface" => self.focus(&self.extension)?,
             "loadUnpackedExtension" => self.pick_extension()?,
             "openExtensionPopup" => {
                 if let Some(id) = text("id") {
                     self.open_extension(id)?;
                 }
             }
-            "focusExtensionSurface" if self.extension.view().is_some() => self
-                .window
-                .focus_embedded(self.child, self.extension.name)?,
             "closeExtensionSurface" => self.close_extension()?,
             "closeTab" if matches!(payload, Value::Null) && self.extension.view().is_some() => {
                 self.close_extension()?;
@@ -397,6 +391,7 @@ impl Host {
                     self.core
                         .edit_tabs(|tabs, _| tabs.update(id, &[(Field::Url, Some(url))]))?;
                     self.show()?;
+                    self.focus(&self.page)?;
                 }
             }
             "bookmarkTab" | "unbookmarkTab" | "unpinTab" => {

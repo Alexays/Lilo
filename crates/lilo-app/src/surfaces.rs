@@ -7,7 +7,7 @@ use std::cell::Cell;
 use stitch_sdk::{ViewConfig, ViewHandle, ViewKind, ViewState, ViewVisibility};
 
 pub(super) struct Surface {
-    pub name: &'static str,
+    name: &'static str,
     shown: Cell<Option<ViewHandle>>,
 }
 
@@ -90,6 +90,12 @@ impl Host {
         Ok(())
     }
 
+    pub(super) fn focus(&self, slot: &Surface) -> stitch_sdk::Result<()> {
+        slot.view().map_or(Ok(()), |_| {
+            self.window.focus_embedded(self.child, slot.name)
+        })
+    }
+
     pub(super) fn show(&self) -> Result<()> {
         self.bind(&self.page, self.active())?;
         if self.glance.transferred_to(&self.page) {
@@ -123,9 +129,7 @@ impl Host {
         if let Some(old) = self.peek.replace(self, None)? {
             Self::peek_changed(false);
             old.destroy()?;
-            if self.page.view().is_some() {
-                self.window.focus_embedded(self.child, self.page.name)?;
-            }
+            self.focus(&self.page)?;
         }
         Ok(())
     }
