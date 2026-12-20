@@ -1,3 +1,4 @@
+mod site;
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use lilo_core::handler::tabs::format_id;
 use std::time::Duration;
@@ -20,10 +21,7 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()>
     settle(300);
     let initial = metrics().unwrap().0;
     browser.command("zoomIn", &Value::Null)?;
-    assert!(
-        app.run_until(WAIT, || metrics().is_some_and(|(width, _)| width < initial)),
-        "zoom did not affect layout"
-    );
+    assert!(app.run_until(WAIT, || metrics().is_some_and(|(width, _)| width < initial)));
     settle(200);
     let zoomed = metrics().unwrap().0;
     let select = |id| {
@@ -45,7 +43,7 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()>
     );
     settle(300);
     assert_eq!(metrics().unwrap().0, zoomed, "switch reset page zoom");
-    browser.command("zoomReset", &Value::Null)?;
+    site::check(browser, app, url, initial)?;
     browser.command("closeTab", &Value::Null)?;
     assert_eq!(browser.active(), Some(first));
     Ok(())
