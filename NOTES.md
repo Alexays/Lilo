@@ -12,20 +12,16 @@ the old cache. Host and helper fingerprints now match.
 
 ## Ownership
 
-Lilo owns the active tab and the persisted tree. The chrome owns the layout and the frame color.
-Stitch owns clipping, stacking, hit testing, pointer capture and focus traversal.
-The UI page is mounted once. A named surface takes the selected view handle directly.
-Background tabs are lazy. A hosted view starts with a frozen fallback. Stitch controls visibility
-while embedded. Detaching a mounted view restores the fallback. Re-selecting reuses its handle.
-The shell does not poll. Tab activation and persistence can still touch history and sidebar data.
-The registry is single-window. The web profile is ephemeral. The tab model, space material,
-settings and sidebar state survive reopen. Resize writes only the final changed width.
-The page, hover preview and Peek dialog all use Surface::replace. Unchanged handles are
-a no-op. A warm tab does not need new geometry to look up its view. Only creation reads window geometry. Stitch owns the final embedded bounds. A closed favorite loads on demand. Opening
-it promotes the same view. A later preview dismissal must not detach the promoted view.
-The UI no longer sends hit rectangles or polls for snapshots. Ordinary snapshot delivery
-and pointer transitions over live previews still need end-to-end coverage.
-The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
+Lilo owns selection and persistence. Its one window restores tabs, space material,
+settings and sidebar state. Web profiles are ephemeral. Selection may touch history
+and sidebar data. Resize persists only the final changed width.
+The UI owns layout and frame color. Stitch owns bounds, clipping, stacking, hits,
+capture and focus. Mount UI once. Surface::replace passes a handle for pages,
+previews and Peek, skipping duplicates. Only lazy creation reads window geometry.
+Stitch controls visibility until detach restores the frozen fallback. Reuse warm
+tabs and promote favorite previews without detaching them on delayed dismissal.
+No shell polling or UI hit rectangles. Test snapshot delivery and pointer crossings
+over live previews end to end. Removing the C interface broke the old Swift link.
 
 ## Tab layout state coverage
 
@@ -205,14 +201,11 @@ A physical crossing into another renderer still needs the SDK work listed below.
 
 ### Stationary hover
 
-The Svelte sidebar and address details used to ask the host for tab memory
-immediately and again after 2, 4 and 8 seconds of backoff. The Rust host
-did not implement that request. The UI now consumes tabMemoryUpdated and
-processSnapshotUpdated only. A host without readings leaves the label empty.
-In tabPreview.spec.ts, 16 seconds of virtual time with the pointer on one
-row produced four getTabMemory messages before the fix and zero after it.
-A pushed 42 MB sample is still shown. The six preview tests ran in installed
-Chrome with a fake host. This counts messages and does not measure native CPU.
+The sidebar and address details consume tabMemoryUpdated and processSnapshotUpdated.
+Without readings the label stays empty. In six tabPreview.spec.ts tests with
+installed Chrome and a fake host, the pushed 42 MB sample appeared. In 16 virtual
+seconds on a row, getTabMemory messages fell from four (initial, then 2, 4 and 8 s
+backoff) to zero. Rust never handled this request. Native CPU was not measured.
 
 ## System screens and covered pages
 
@@ -617,7 +610,7 @@ fresh 1280 × 800 window. Both full validation gates remain outstanding.
 
 Stitch owns clipping and paint order. Lilo binds handles to named surfaces.
 The root UI mounts separately. Local fix/embed-slot-swap remains outside
-Lilo's dc69e93a74 pin. 21 commits (-136 lines). Patch applies at a098056aaf.
+Lilo's dc69e93a74 pin. 30 commits (-179 lines). Patch applies at a96cf26b59.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -637,6 +630,15 @@ Lilo's dc69e93a74 pin. 21 commits (-136 lines). Patch applies at a098056aaf.
 | eaa9536377 | -4 | Index surface names and follow paint order across both APIs |
 | 824aab1d64 | -7 | Close the original window after transferring the green tab |
 | 991395ac9b | -3 | Retire the source attachment before mounting at destination |
+| 59a3e431fd | -11 | Reproduce lost focus on a rejected move |
+| ece721b0e6 | -1 | Validate the destination before dropping focus |
+| d0e2730c41 | -1 | Reproduce a tab still visible 60 s after context teardown |
+| 10c4ef3134 | -3 | Release bindings on page and context teardown |
+| 269ed47065 | -3 | Check repeated binding, focus events and reuse after destruction |
+| 51f8bc6b8f | -5 | Share the surface name with the view and skip identical bindings |
+| 625fcfff44 | -7 | Check both published stacks over 32 seeded changes |
+| ea6154ae20 | -1 | Check empty and missing focus targets before the first embed |
+| 616e6e2f27 | -11 | Accept UI focus before attaching tabs and share Tab event construction |
 
 After two missed edits, e024db6116 passed the journey, 35 embed, scripting
 and header cases and 13 attach cases. All 36 diagnostic edits landed despite
@@ -701,6 +703,21 @@ At 16–28 s with 20 tabs (23 processes, three more pairs), median CPU
 Closing the first window detached the transferred tab. At 991395ac9b the
 regression passed in 240 ms with 19 attach and 31 embed cases, targeted
 Clippy and the Lilo journey. Measurements above precede this transfer fix.
+
+991395ac9b → 51f8bc6b8f, three interleaved core-test pairs on the same Mac.
+Medians per 60 switches and 360 animation callbacks, idle sampled at 16–28 s.
+Switch 605 → 612 µs, CPU 2.224 → 2.259 ms per callback, interval 7.953 → 8.010 ms.
+At 1 / 20 tabs (4 / 23 processes throughout), CPU 0.00031 / 0.00023 →
+0.00104 / 0.00094% of one core. Interrupts/s 0.083 / 0 → 0.083 / 0.083.
+Package wakeups zero, load 27.63–68.54. No speed or energy conclusion on a
+shared machine. The animation counter measures callbacks, not presented frames.
+The host shares one Arc per slot name with Seen. Lookup avoids scanning pages.
+Only the UI thread should move a view. Concurrent binds are untested.
+51f8bc6b8f passed 32 embed, 19 attach and two idle tests (helper 0/0, host 3/4),
+Clippy and graphical relaunch. 616e6e2f27 passed 33 embed and 19 attach tests,
+targeted Clippy and the Lilo journey with the local engine. The empty UI
+focus target now succeeds before initial attachment. Unknown names still fail.
+Only patch applicability was checked on a96cf26b59.
 
 ## Selection latency
 
@@ -1052,38 +1069,23 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
   verify atomic swaps under resize, memory pressure and rounded clips between
   sampled deadlines. Check immediate freezing, input and AX focus transfer.
 
-- Make focus_embedded(child, "") idempotent before the first embed. The
-  pinned SDK returns Invalid when the embed registry is absent. Lilo skips
-  this call on the initial empty tab where the UI already owns focus.
-
-- Expose process snapshots in stitch-sdk with resident bytes, CPU sample
-  interval and the hosted view IDs sharing each helper. Allow one-shot reads
-  and change subscriptions with cancellation when the manager is dismissed.
-  Lilo should never enumerate native processes or poll the host for changes.
-
-- Trace the gap between consecutive callbacks in examples/pages/selection.html
-  under normal WindowApp::run and the test loop. Record display-link tick,
-  scheduled deadline, callback, submit and present for the hosted view.
-  Expose these timestamps by view ID without enabling sampling in normal use.
-  Check for missed deadlines before changing scheduling or wake frequency.
-
-- Support starting a native window drag from the active pointer gesture and
-  invoking the configured titlebar double-click action. At 39a3b1ec33 the
-  window API exposes neither directly. MenuAction::Zoom exists as menu data.
-  The Playwright header drag test checks startWindowDrag was posted only.
-  Hold-to-move-tabs and dragging the native window are separate gestures.
-
-- Add leading inset and row center in logical points to WindowConfig and Window.
-  Report actual control bounds and visibility. Preserve native spacing, hit
-  targets and accessibility. Ignore unchanged requests, reapply on fullscreen
-  exit and scale changes. Check centers by capture across sidebar toggles.
+- Lilo skips empty focus on initial blank tabs. The pin returns Invalid before
+  the first embed. Check the local fix after updating the pin.
+- Expose resident bytes, CPU sample interval and hosted IDs per helper in the SDK.
+  Provide snapshots and cancellable subscriptions. Avoid polling or OS code in Lilo.
+- Compare examples/pages/selection.html under WindowApp::run and the test loop.
+  Opt into per-view display-link, deadline, callback, submit and present timestamps.
+  Identify missed deadlines before changing scheduling or wake frequency.
+- Expose native drag from an active gesture and titlebar double-click behavior.
+  At 39a3b1ec33 MenuAction::Zoom exists but neither action is public. Playwright
+  checks startWindowDrag was posted only. Keep the tab hold gesture distinct.
+- Add native leading inset and row center in points to WindowConfig and Window.
+  Return bounds and visibility. Preserve spacing, hits and AX, skip duplicates,
+  reapply after fullscreen and scale changes. Check captures across sidebar toggles.
   No API at 39a3b1ec33 or 9638d08e65. Offsetting the UI moves tab hits too.
-
-- Verify the combined tree under Window::embed_view. Stitch's attach tests cover
-  mounted UI pages and attached views separately. Add a reader walking from a
-  UI button into a hosted document, switching tabs, and checking that the old
-  focused node disappears and the new subtree is announced only once.
-
+- Verify combined AX traversal from UI button to hosted document under embed_view.
+  On switch the old focused node must disappear and the new subtree be announced
+  once. Existing attach tests cover the two trees separately.
 - Expose a runtime window backdrop request and effective value, with change notification for reduced
   transparency, contrast or unavailable compositing. The pin only offers macOS Vibrancy at creation.
   Keep tint in CSS. Use native behind-window blur when available. For portable in-app glass, sample
@@ -1093,33 +1095,21 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 - Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs
   returns 0.0 for Feature::ReducedTransparency. The current UI fallback can only react to
   changes the engine reports.
-- At the official pin, Embeds::embed replaces the slot but does
-  not call forget on the outgoing handle. route returns self.focused for keyboard input,
-  and pointed changes on pointer input. Test replacement without pointer movement, including
-  a pressed button and wheel momentum. Verify cancellation and hover after layout
-  with 0535e47f5e, which clears stale targets.
-  Lilo explicitly focuses the new active page, leaving untouched bindings alone.
-  Support focus transfer in the embed operation so the SDK can apply both changes
-  with one lifecycle update and no separate input processing pass.
-- A click on a non-focusable body can generate extra Tab events. Inspect the zero-focus path
-  in stitch-embed/src/window/macos.rs around 859 and the synthetic traversal at 1711.
-  Test e024db6116 in both directions. Its focus check distinguishes a nested
-  view from a loss of window focus. Verify physical keyboard traversal too.
-- At the official pin, entering the hosted page clears chrome hover and may expire
-  the preview's 250 ms dismissal grace. Add SDK pointer movement and drag helpers.
-  Check preview retention, an overlay opening under a stationary cursor, retargeting on
-  tab replacement and focus return with assistive technology.
-- Expose hosted state updates on the window loop without polling a receiver. Deliver committed URLs,
-  redirects, titles and navigation history as they change. Correlate load requests with
-  commit and cancellation events using a navigation ID. Deliver UI messages produced during draw before sleeping.
-  At 39a3b1ec33 call_global_str reaches call_on and the thread-local THREAD
-  in stitch-embed/src/lib.rs. A receiver on another thread cannot dispatch to
-  the UI that way. Checking the receiver from notify_messages on each frame
-  would add polling and miss changes while the window sleeps.
+- The pin leaves outgoing keyboard and pointer targets until later input.
+  With 0535e47f5e check cancellation during press and wheel momentum. Fold Lilo's
+  explicit focus transfer into the swap for a single lifecycle update.
+- Check physical Tab and Shift+Tab after a body click with e024db6116. Inspect
+  zero focus and synthetic traversal in window/macos.rs around 859 and 1711.
+- The pin clears chrome hover over tabs. Test the preview's 250 ms dismissal grace,
+  stationary overlays, retargeting and AX focus return with SDK move and drag helpers.
+- Push committed URLs, redirects, titles and navigation history on the window loop.
+  Link commit/cancel to request IDs. Drain UI messages after draw before sleep.
+  At 39a3b1ec33 call_global_str uses thread-local THREAD via call_on. A receiver
+  thread cannot dispatch there. Polling notify_messages misses sleeping windows.
 - The pin truncates placement at 16. Locally, named matching is expected linear
-  in slots plus bindings. Owner lookup still scans the registry, removal shifts
-  entries and changed order may need sorting. End-to-end O(1) remains open.
-  Expose detached visibility and per-view render, present and wake counters.
+  in slots plus bindings. Owner lookup uses the existing view map. Ordered removal,
+  native slot walks and restacking still preclude end-to-end O(1). Expose detached
+  visibility and per-view render, present and wake counters.
 
 ## Lilo follow-up
 
@@ -1379,3 +1369,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 05bf82f5d | +82 | docs(app): record navigation checkpoints and Stitch slot comparisons |
 | 531ea8bd5 | -2 | docs(app): record persistent surface and focus measurements |
 | f3f04b8f3 | -2 | docs(app): record surface placement, pointer routing and idle checks |
+| d0e337386 | -1 | docs(app): record surface order and window transfer checks |
