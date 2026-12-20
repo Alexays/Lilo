@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Loaded</title>
+<style>
+  body { margin: 0; background: #fafafa }
+  button { display: block; width: 400px; height: 24px; background: transparent;
+           border: none; text-align: left; font: 14px sans-serif; color: #242424 }
+  [aria-pressed=true] { background: #17488a; color: white }
+</style>
+<body>
+<script>
+const rows = Array.from({length: 20}, (_, i) => {
+  const button = document.createElement('button');
+  button.textContent = 'Local document ' + (i + 1);
+  button.setAttribute('aria-pressed', String(i === 0));
+  document.body.appendChild(button);
+  return button;
+});
+let index = 0;
+const first = [], second = [];
+function select() { rows[++index % rows.length].click(); }
+function summary(samples) {
+  const sorted = samples.slice(10).sort((a, b) => a - b);
+  return [sorted[29], sorted[56]].map(n => n.toFixed(2)).join('/');
+}
+document.body.addEventListener('click', event => {
+  const start = performance.now();
+  rows[(index - 1) % rows.length].setAttribute('aria-pressed', 'false');
+  event.target.setAttribute('aria-pressed', 'true');
+  requestAnimationFrame(() => {
+    first.push(performance.now() - start);
+    requestAnimationFrame(() => {
+      second.push(performance.now() - start);
+      if (index < 70) {
+        setTimeout(select, 30 + index % 17);
+      } else {
+        const selected = document.querySelectorAll('[aria-pressed=true]');
+        if (selected.length !== 1 || selected[0] !== rows[10]) throw Error('wrong selection');
+        document.title = ['selection', innerWidth, innerHeight, devicePixelRatio,
+                          summary(first), summary(second)].join(' ');
+      }
+    });
+  });
+});
+setTimeout(select, 1200);
+</script>

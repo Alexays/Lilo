@@ -1,0 +1,10 @@
+<script>
+    const square = document.querySelector('div');
+    let n = 0;
+    function frame() {
+        square.style.transform = 'translateX(' + (++n % 450) + 'px)';
+        if (n % 10 === 0) document.title = String(n);
+        requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+</script>
