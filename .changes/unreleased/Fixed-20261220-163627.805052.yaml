@@ -1,0 +1,3 @@
+kind: Fixed
+body: Extension popups and panels in the Rust browser now receive keyboard input as soon as they open.
+time: 2026-12-20T16:36:27.805052+01:00

@@ -206,32 +206,28 @@ impl Host {
         };
         let info = extensions::side_panel_info_json(self.profile.handle().raw(), id, None);
         let info = json::parse(&info)?;
-        let panel =
-            item.popup.is_none() || info.get("openOnActionClick") == Some(&Value::Bool(true));
-        let url = if panel {
-            let Some(url) = info.get("url").and_then(Value::as_str) else {
-                return Ok(());
-            };
-            url.to_owned()
-        } else {
-            format!(
+        let popup = item
+            .popup
+            .as_deref()
+            .filter(|_| info.get("openOnActionClick") != Some(&Value::Bool(true)));
+        let popup_url;
+        let (url, kind) = if let Some(path) = popup {
+            popup_url = format!(
                 "chrome-extension://{origin}/{}",
-                item.popup
-                    .as_deref()
-                    .unwrap_or_default()
-                    .trim_start_matches('/')
-            )
+                path.trim_start_matches('/')
+            );
+            (popup_url.as_str(), ViewKind::Popup)
+        } else if let Some(url) = info.get("url").and_then(Value::as_str) {
+            (url, ViewKind::SidePanel)
+        } else {
+            return Ok(());
         };
         drop(items);
-        let kind = if panel {
-            ViewKind::SidePanel
-        } else {
-            ViewKind::Popup
-        };
-        self.extension.open(self, &url, kind)?;
+        self.extension.open(self, url, kind)?;
+        self.focus(&self.extension)?;
         let mut out = br#"{"event":"extensionSurfaceChanged","id":"#.to_vec();
         json::string(&mut out, id);
-        if panel {
+        if kind == ViewKind::SidePanel {
             out.extend_from_slice(br#","panel":true"#);
         }
         out.push(b'}');
