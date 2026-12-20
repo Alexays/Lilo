@@ -60,6 +60,34 @@ the last checkpoint. Live title, redirect and back/forward changes still need a 
 An in-flight page does not overwrite its requested URL with the previous committed entry.
 The app does not promise form or scroll restoration beyond the history supplied by Stitch.
 
+### Site zoom and lazy restoration
+
+The app used to set a zoom override on an individual ViewHandle. That override
+survived navigation and a second already loaded tab kept its previous width.
+Stitch now owns zoom through SitePolicy. The profile installs saved levels in
+its initial settings batch. A menu change updates one host, preserving the
+other fields in the same policy. It writes the store after Stitch accepts the
+policy. The SDK scans hosted slots for policy changes. Switching tabs does not
+resend zoom or read the zoom store. No new UI event loop or timer is involved.
+
+Site keys use the URL host without credentials or port. The nearest matching
+host rule wins, then the profile default. Reset removes the exact override and
+inherits the next matching rule. This follows PageRules::of in stitch-embed.
+The first prototype used history keys, which stripped www and could include
+a port. Old keys with a port have no automatic migration. The old JSON
+zoom.list, zoom.state and zoom.remove shims were retired. The settings panel
+gets one sorted zoomLevelsLoaded event after a reset. Live updates of the
+toolbar indicator on navigation still need the hosted state callback.
+
+The graphical test first reproduced a stale width on returning to a frozen
+document, then a settings reset that had no effect. It now checks both
+documents at two zoom levels, closes the second, checks the first and resets
+it from Settings. The relaunch test saves a bookmarked metrics page behind the
+selected tab. In a new process it validates the selected ID, redirect and
+history, checks the background ID has no view, selects it, compares its CSS
+viewport width with the saved zoom and resets to the original width. A core
+test covers host labels, nearest overrides and the private lookup fallback.
+
 ## Activation order
 
 Space::history yields most recently activated first. HISTORY records still use this order.
@@ -324,7 +352,7 @@ localized menus and live session updates. Test non-macOS backends.
 ## Verification
 
 - make core-test passed, including workspace Clippy with warnings denied, 52 core unit tests,
-  four core integration tests, 70 store unit tests, one store integration test and the graphical browser executable.
+  five core integration tests, 70 store unit tests, one store integration test and the graphical browser executable.
   The latter enters a loopback URL character by character, clicks through the chrome, verifies
   address focus and Escape in a textarea, animation pause/resume, preview promotion and handle
   identity across two tabs, closes the other tab, drops the shell
@@ -414,3 +442,12 @@ localized menus and live session updates. Test non-macOS backends.
 | bae0f1934 | +48 | docs(app): record indexed selection and window measurements |
 | e674d9e57 | +54 | test(ui): check document names across hosted surfaces and tab changes |
 | 3916ed864 | -5 | fix(ui): name hosted documents without remounting the selected page |
+| 6aa1b7de5 | +46 | docs(app): distinguish settled idle from helper startup and record accessibility checks |
+| b3d138c74 | +34 | test(app): check site zoom after resuming a frozen tab |
+| d449e53dd | -2 | test(app): exercise zoom changes during the visibility walkthrough |
+| 209ea9ab3 | -1 | fix(zoom): let Stitch apply host zoom across documents and navigation |
+| 371a51926 | -5 | fix(zoom): reset live site policies from settings and refresh saved levels |
+| fc6d92f5f | +64 | test(app): check lazy document and zoom restoration across processes |
+| 472373064 | -4 | test(app): relaunch with a saved tab behind the selected document |
+| bf0cc99fd | +20 | test(core): cover inherited zoom at host label boundaries |
+| 47c91a996 | -13 | fix(zoom): inherit the nearest site level when adjusting a subdomain |
