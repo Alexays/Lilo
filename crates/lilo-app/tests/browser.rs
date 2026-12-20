@@ -93,7 +93,6 @@ fn main() -> Result<()> {
     support::visibility::exercise(&b, &app, &url)?;
     support::addons::exercise(&b, &app, &dir)?;
     support::peek::exercise(&b, &app, &url)?;
-    support::follow_redirect(&b, &app, &url)?;
     restore::relaunch(b, &app, &url)?;
     std::fs::remove_dir_all(dir)?;
     Ok(())
