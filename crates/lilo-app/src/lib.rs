@@ -404,7 +404,7 @@ impl Host {
         if !background {
             self.show()?;
             if url.is_empty() && adopt.is_none() {
-                self.command("address", &Value::Null)?;
+                chrome::send(WINDOW, br#"{"event":"openCommandBar","selectAll":true}"#);
             }
         }
         Ok(())

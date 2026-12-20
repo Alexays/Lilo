@@ -29,15 +29,14 @@ impl Host {
     }
 
     pub(super) fn open_address(&self) -> Result<()> {
+        let mut msg = br#"{"event":"toggleCommandBar","selectAll":true"#.to_vec();
         if let Some(view) = self.page.view() {
             self.window.focus_embedded(self.child, "")?;
-            let mut msg = br#"{"event":"openCommandBar","selectAll":true,"prefill":"#.to_vec();
+            msg.extend_from_slice(br#","prefill":"#);
             json::string(&mut msg, view.state()?.url());
-            msg.push(b'}');
-            chrome::send(WINDOW, &msg);
-        } else {
-            chrome::send(WINDOW, br#"{"event":"openCommandBar","selectAll":true}"#);
         }
+        msg.push(b'}');
+        chrome::send(WINDOW, &msg);
         Ok(())
     }
 }
