@@ -514,6 +514,24 @@ the child document replaces the slot correctly with no duplicate announcement.
 Check actual screen readers, focus traversal into and out of a hosted document
 and removal of the hidden subtree before declaring accessibility complete.
 
+## Unresponsive tab counters
+
+A background hang only displays a static indicator. The active card now owns
+one shared clock while the window has focus. Returning recomputes elapsed
+time from the original start, including the Wait deadline. No inactive row
+subscribes to elapsed seconds.
+
+In installed Chrome, hangClock.spec.ts counted one-second callbacks under
+Playwright virtual time. A background hang went from 5 to 0 in 5 seconds,
+an unfocused window from 12 to 0 in 12 seconds and the remaining background
+hang after recovery from 5 to 0 in 5 seconds. The selected row and card
+shared two callbacks over two seconds. Selecting the background tab showed
+24 s then 25 s. Switching away stopped the clock. Five browser cases, 698 UI
+tests, UI lint and make core-test passed.
+
+These are JS callbacks with a simulated host. The Rust host does not yet
+push pageResponsivenessChanged. This does not measure renderer CPU or wakes.
+
 ## Address bar wakeups
 
 At 5c5c82dbe three alternating 1 / 20 static tab pairs sampled the host, GPU and
@@ -807,3 +825,6 @@ localized menus and live session updates. Test non-macOS backends.
 | 360433dcf | -164 | fix(store): remove bulk history replacement and pruning from the old bridge |
 | c496fdbc0 | +15 | test(store): reproduce a stale cache miss after history import |
 | cb1f79f86 | -1 | fix(store): invalidate cached misses when importing tab histories |
+| 4f8d607d5 | +28 | docs(app): record shutdown and history migration checks |
+| a1a74f8d6 | +61 | test(ui): count hang timer callbacks in background tabs and inactive windows |
+| ca5031e57 | -6 | fix(ui): stop the hang clock outside the active tab and focused window |
