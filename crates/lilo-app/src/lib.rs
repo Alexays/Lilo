@@ -35,6 +35,7 @@ struct Host {
     _engine: EngineHandle,
     page: Surface,
     glance: Surface,
+    glanced: Cell<Option<Id>>,
     peek: Surface,
     extension: Surface,
     addons: addons::Catalog,
@@ -175,6 +176,7 @@ impl<'a> Browser<'a> {
 
             page: Surface::new("page"),
             glance: Surface::new("glance"),
+            glanced: Cell::default(),
             peek: Surface::new("peek"),
             extension: Surface::new("extension"),
             addons: addons::Catalog::new(events),
@@ -350,14 +352,8 @@ impl Host {
                 }
             }
             "closeExtensionSurface" => self.close_extension()?,
-            "closeTab" if matches!(payload, Value::Null) && self.extension.view().is_some() => {
-                self.close_extension()?;
-            }
             "peekURL" if !url.is_empty() => self.peek_url(url)?,
             "closePeek" => self.close_peek()?,
-            "closeTab" if matches!(payload, Value::Null) && self.peek.view().is_some() => {
-                self.close_peek()?;
-            }
             "openPeek" => {
                 if let Some(view) = self.peek.view() {
                     self.new_tab(view.state()?.url(), false, Some(view))?;
@@ -409,12 +405,12 @@ impl Host {
                 let target = text("tabId")
                     .and_then(parse_id)
                     .filter(|id| Some(*id) != self.active());
-                self.bind(&self.glance, target)?;
+                self.glance(target)?;
                 if self.glance.view().is_none() {
                     Self::end_glance();
                 }
             }
-            "hideTabGlance" => self.bind(&self.glance, None)?,
+            "hideTabGlance" => self.glance(None)?,
             "switchTab" => {
                 if let Some(id) = id().filter(|id| Some(*id) != self.active()) {
                     self.close_peek()?;
@@ -424,16 +420,20 @@ impl Host {
                 }
             }
             "closeTab" => {
-                if let Some(id) = if matches!(payload, Value::Null) {
-                    self.active()
-                } else {
-                    id()
-                } {
+                let target = match payload {
+                    Value::Null if self.extension.view().is_some() => {
+                        return self.close_extension();
+                    }
+                    Value::Null if self.peek.view().is_some() => return self.close_peek(),
+                    Value::Null => self.active(),
+                    _ => id(),
+                };
+                if let Some(id) = target {
                     self.core
                         .edit_tabs(|tabs, now| tabs.close(id, true, &[], now))?;
                     self.show()?;
-                    if self.glance.view().is_some() && self.glance.view() == page::view(id) {
-                        self.bind(&self.glance, None)?;
+                    if self.glanced.get() == Some(id) {
+                        self.glance(None)?;
                         Self::end_glance();
                     }
                     if let Some(view) = page::detach(id) {

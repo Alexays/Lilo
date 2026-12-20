@@ -348,6 +348,10 @@ impl Core {
         self.stitch_profile.store(profile, Ordering::Release);
     }
 
+    fn states(&self) -> std::sync::MutexGuard<'_, States> {
+        self.states.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Makes `states` the saved page states of `space`'s tabs, or with `import` fills a space never written with an
     /// older store's, synced: see `States`.
     pub fn put_states(
@@ -356,7 +360,7 @@ impl Core {
         states: &[(&str, &[u8])],
         import: bool,
     ) -> io::Result<()> {
-        let mut store = self.states.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut store = self.states();
         if import {
             store.import(space, states)
         } else {
@@ -503,10 +507,7 @@ impl Core {
                         .iter()
                         .filter_map(Value::as_str)
                         .collect();
-                    self.states
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .retain(&spaces)
+                    self.states().retain(&spaces)
                 } else if action == "dropPartition" {
                     // A private space closed: its icons and levels go.
                     let partition = text(payload, "partition").unwrap_or_default();

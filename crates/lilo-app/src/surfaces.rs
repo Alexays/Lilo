@@ -1,8 +1,8 @@
 //! Geometry and hit testing belong to the UI page. Stitch moves a handle between
 //! named surfaces in one embed call, with no intermediate detached frame.
 use super::{Host, Result, WINDOW};
-use lilo_core::chrome;
-use lilo_store::tabs::Id;
+use lilo_core::{chrome, page};
+use lilo_store::tabs::{Id, Node};
 use std::cell::Cell;
 use stitch_sdk::{ViewConfig, ViewHandle, ViewKind, ViewState, ViewVisibility};
 
@@ -27,17 +27,13 @@ impl Surface {
         let view = ViewHandle::create(
             &ViewConfig::new(host.profile.handle(), url, host.view_state()).kind(kind),
         )?;
-        match self.replace(host, Some(view)) {
-            Ok(Some(old)) => {
-                old.destroy()?;
-                Ok(false)
-            }
-            Ok(None) => Ok(true),
-            Err(error) => {
-                let _ = view.destroy();
-                Err(error.into())
-            }
+        let old = self.replace(host, Some(view)).inspect_err(|_| {
+            let _ = view.destroy();
+        })?;
+        if let Some(old) = old {
+            old.destroy()?;
         }
+        Ok(old.is_none())
     }
 
     pub(super) fn replace(
@@ -79,7 +75,21 @@ impl Host {
         state
     }
 
-    pub(super) fn bind(&self, slot: &Surface, id: Option<Id>) -> Result<()> {
+    pub(super) fn glance(&self, id: Option<Id>) -> Result<()> {
+        self.bind(&self.glance, id)?;
+        if let Some(old) = self.glanced.replace(id)
+            && Some(old) != id
+            && !self
+                .core
+                .with_tabs(|tabs| tabs.node(old).is_some_and(Node::open_tab))
+            && let Some(view) = page::detach(old)
+        {
+            view.destroy()?;
+        }
+        Ok(())
+    }
+
+    fn bind(&self, slot: &Surface, id: Option<Id>) -> Result<()> {
         let next = match id {
             Some(id) => self
                 .core
@@ -103,35 +113,27 @@ impl Host {
             self.focus(&self.page)?;
         }
         if self.glance.transferred_to(&self.page) {
+            self.glanced.set(None);
             Self::end_glance();
         }
         if self.peek.transferred_to(&self.page) {
-            Self::peek_changed(false);
+            chrome::send(WINDOW, Self::PEEK_CLOSED);
         }
         Ok(())
     }
 
-    fn peek_changed(visible: bool) {
-        chrome::send(
-            WINDOW,
-            if visible {
-                br#"{"event":"peekChanged","visible":true}"#
-            } else {
-                br#"{"event":"peekChanged","visible":false}"#
-            },
-        );
-    }
+    const PEEK_CLOSED: &[u8] = br#"{"event":"peekChanged","visible":false}"#;
 
     pub(super) fn peek_url(&self, url: &str) -> Result<()> {
         if self.peek.open(self, url, ViewKind::Tab)? {
-            Self::peek_changed(true);
+            chrome::send(WINDOW, br#"{"event":"peekChanged","visible":true}"#);
         }
         Ok(())
     }
 
     pub(super) fn close_peek(&self) -> Result<()> {
         if let Some(old) = self.peek.replace(self, None)? {
-            Self::peek_changed(false);
+            chrome::send(WINDOW, Self::PEEK_CLOSED);
             old.destroy()?;
             self.focus(&self.page)?;
         }

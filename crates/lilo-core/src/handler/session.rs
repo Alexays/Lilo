@@ -1,5 +1,5 @@
 //! Keep Stitch's history opaque. A tab that never opened during this run keeps its file.
-use super::{Core, PoisonError, tabs::format_id};
+use super::{Core, tabs::format_id};
 use crate::page;
 use lilo_store::tabs::{Field, Id, Tabs};
 use std::io;
@@ -23,9 +23,7 @@ impl Core {
             return Ok(None);
         };
         let history = self
-            .states
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .states()
             .read(&space, &format_id(id))
             .unwrap_or_default();
         let config = ViewConfig::new(profile, &url, state());
@@ -41,14 +39,11 @@ impl Core {
     }
 
     pub fn forget_history(&self, space: Id, id: Id) -> io::Result<()> {
-        self.states
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .set(&format_id(space), &format_id(id), None)
+        self.states().set(&format_id(space), &format_id(id), None)
     }
 
     fn save_tab(&self, tabs: &mut Tabs, id: Id, view: ViewHandle) -> io::Result<()> {
-        let Some(node) = tabs.node(id) else {
+        let Some(node) = tabs.node(id).filter(|n| n.open_tab()) else {
             return Ok(());
         };
         let space = format_id(node.space);
@@ -66,9 +61,7 @@ impl Core {
             .then(|| view.save_history())
             .transpose()
             .map_err(io::Error::other)?;
-        self.states
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.states()
             .set(&space, &format_id(id), history.as_deref())
     }
 

@@ -365,7 +365,7 @@ impl Node {
         }
     }
 
-    fn open_tab(&self) -> bool {
+    pub fn open_tab(&self) -> bool {
         self.tab().is_some_and(|tab| !tab.closed())
     }
 }
