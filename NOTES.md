@@ -600,7 +600,7 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 ### Slot placement, attachment and first key
 
 Root UI mounts separately. Local fix/embed-slot-swap remains outside Lilo's
-dc69e93a74 pin. 40 commits (-268 lines). Patch applies at 3c9f718e1c.
+dc69e93a74 pin. 42 commits (-282 lines). Patch applies at 3c9f718e1c.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -639,14 +639,14 @@ dc69e93a74 pin. 40 commits (-268 lines). Patch applies at 3c9f718e1c.
 | 1afd214dfa | -5 | Store paint rank independently and place one binding at a time |
 | 94db9b82ff | -2 | Require pointer exit before hiding the outgoing page |
 | 646753bee5 | -8 | Deliver pointer leave before releasing a hovered tab |
+| a3a16508c4 | -4 | Require a second pointerover at (40,20) with :hover and no raw, pointer or mouse moves |
+| be1ca2b10a | -10 | Route boundary-only input from the current hover target during placement |
 
-After two missed edits, e024db6116 passed the journey, 35 embed, scripting
-and header cases and 13 attach cases. All 36 diagnostic edits landed despite
-false pre-key document.hasFocus(). Six more found the window inactive. Direct
-injection still works. Stitch's key window override gives true on the first key.
-cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. The
-17th clip follows an 8 → 12 pt resize without the C buffer or surface lookup.
-Placement releases the registry before native updates.
+After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach cases.
+All 36 edits landed despite false pre-key document.hasFocus(). Six more found an inactive window.
+Direct injection works. Stitch's key window override gives true on the first key.
+cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. The 17th clip follows an
+8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
 
 Three interleaved pairs per step on one shared Mac, same Lilo and helpers per pair.
 Medians for 60 warm switches, 360 animation callbacks (CPU and interval in ms),
@@ -702,6 +702,7 @@ host wakeups shown/hidden over 2 s each, helpers had zero. Use matching IPC help
 | 0f2a46e32c | 33 / 20 | 3/5 | Lifecycle checks 20 → 1 per replacement. No placement or lifecycle visits on removal. |
 | 1afd214dfa | 33 / 20 | 3/4 | Removing slot two shifted 18 entries, now at most one. C order before redraw, then move slot twenty to second and reattach. |
 | 646753bee5 | 33 / 20 | 3/4 | Before, enter → hidden. Now enter → pointerout with :hover false → hidden. Same-handle bind adds no exit. Measurements precede this fix. |
+| be1ca2b10a | 33 / 20 | 3/3 | Reattach lacked entry before. Swap and chrome overlay enter/exit pass with a stationary pointer. Resize overwrote the test log, fixed the recorder and reran that case alone. IPC 27, input/navigation 76, frames 128. Build matching helpers for IPC tag 20. |
 
 Verify delayed input during promotion and non-macOS backends separately.
 
@@ -1037,7 +1038,7 @@ At 1280 × 800 (2×), hidden titlebar centers stayed near (16,16), (39,16),
 (62,16) across a sidebar toggle at (95,22). Moving individual buttons clipped
 lower hits. Stitch 653e5542c5 moves the group. The test checks all three centers,
 spacing and lower hits at widths 300 and 425. Passed 20 attach cases and Clippy.
-Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-646753bee5.patch.
+Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-be1ca2b10a.patch.
 Lilo captures during the graphical test (left → top → left) showed x=22/45/68
 and y=22 → 26 → 22 pt, matching the 15 pt inset and 44/52 pt header centers.
 The local Lilo patch (-1 line) uses settings at startup and after layout changes.
@@ -1077,13 +1078,10 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 - Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs
   returns 0.0 for Feature::ReducedTransparency. The current UI fallback can only react to
   changes the engine reports.
-- The pin leaves outgoing keyboard and pointer targets until later input.
-  With 0535e47f5e check cancellation during press and wheel momentum. Fold Lilo's
-  explicit focus transfer into the swap for a single lifecycle update.
-- Check physical Tab and Shift+Tab after a body click with e024db6116. Inspect
+- The pin leaves stale input targets and clears chrome hover over tabs. With be1ca2b10a verify
+  cancellation during press and momentum, the 250 ms grace and AX focus return. Fold the explicit
+  focus transfer into the swap. Check physical Tab and Shift+Tab after a body click, including
   zero focus and synthetic traversal in window/macos.rs around 859 and 1711.
-- The pin clears chrome hover over tabs. Retarget the incoming page under a stationary
-  pointer without firing moves. Check overlays, the 250 ms grace and AX focus return.
 - Push committed URLs, redirects, titles and navigation history on the window loop.
   Link commit/cancel to request IDs. Drain UI messages after draw before sleep.
   At 39a3b1ec33 call_global_str uses thread-local THREAD via call_on. A receiver
@@ -1354,3 +1352,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 308150bd7 | -9 | docs(app): record binding ownership, focus and context teardown checks |
 | 80e726e26 | -7 | docs(app): record native window control placement checks |
 | fe2eafdd4 | -6 | docs(app): record indexed replacement costs and idle attribution |
+| fa6913287 | -3 | docs(app): record detach order, pointer exit and interleaved measurements |
