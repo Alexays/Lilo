@@ -694,7 +694,7 @@ app-rs-deps: build/chrome-ui/index.html
 build/chrome-ui/index.html: $(UI_DEPS) $(UI_SOURCES)
 	@npm --prefix $(UI_DIR) run build
 
-## Run the Rust browser or measure hosted views (LILO_MEASURE=switch, selection, anim, 1 or 20)
+## Run the Rust browser or measure hosted views (LILO_MEASURE=switch, present, selection, anim, 1 or 20)
 app-rs:
 	@$(RUST_ENV); cargo run --profile core-test --locked $(CORE_CONFIG) -p lilo-app $(if $(LILO_MEASURE),--example measure)
 

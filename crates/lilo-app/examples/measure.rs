@@ -1,4 +1,5 @@
 //! Drive real hosted pages. Collect CPU and wake counters outside the browser.
+mod pages;
 use lilo_app::{Browser, Result};
 use lilo_core::handler::tabs::format_id;
 use std::io::{Read, Write};
@@ -54,9 +55,10 @@ fn main() -> Result<()> {
         "1" => (1, still),
         "20" => (20, still),
         "switch" => (2, still),
+        "present" => (2, pages::COLORS),
         "selection" => (1, include_bytes!("pages/selection.html")),
         "anim" => (1, animated.as_bytes()),
-        _ => return Err("LILO_MEASURE must be switch, selection, anim, 1 or 20".into()),
+        _ => return Err("LILO_MEASURE must be switch, present, selection, anim, 1 or 20".into()),
     };
     let url = serve(page)?;
     let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
@@ -71,9 +73,13 @@ fn main() -> Result<()> {
     app.run();
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
     settle(300);
-    let load = Value::Object(vec![("url".into(), Value::String(url.into()))]);
     let mut tabs = Vec::with_capacity(count);
-    for _ in 0..count {
+    let load_url = |address| Value::Object(vec![("url".into(), Value::String(address))]);
+    let mut load = load_url(url.as_str().into());
+    for index in 0..count {
+        if mode == "present" {
+            load = load_url(format!("{url}#{index}").into());
+        }
         browser.command("createTab", &load)?;
         let id = browser.active().ok_or("no active tab")?;
         let view = browser.view().ok_or("no mounted view")?;
@@ -86,21 +92,8 @@ fn main() -> Result<()> {
     }
     settle(650);
     match mode.as_str() {
-        "switch" => {
-            let mut samples = [0; 60];
-            for (index, sample) in samples.iter_mut().enumerate() {
-                let (id, view, select) = &tabs[index % 2];
-                assert_ne!(browser.active(), Some(*id));
-                let start = Instant::now();
-                browser.command("switchTab", select)?;
-                *sample = start.elapsed().as_nanos();
-                assert_eq!(browser.active(), Some(*id));
-                assert_eq!(browser.view(), Some(*view));
-                settle(40);
-            }
-            samples.sort_unstable();
-            writeln!(std::io::stdout(), "switch {}", samples[samples.len() / 2])?;
-        }
+        "switch" => pages::switch(&browser, &app, &tabs)?,
+        "present" => pages::present(&browser, &app, &tabs, &context, &dir)?,
         "selection" => {
             // Keep state reads out of the samples.
             settle(8500);
