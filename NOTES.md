@@ -69,6 +69,26 @@ A hidden space keeps the new values without serializing a patch. Its next
 snapshot includes those values. This covers core routing only, not host delivery
 of asynchronous Stitch events.
 
+### Optimistic selection across spaces
+
+At 31a34baaf a stale click selected a tab in the previous space. After guarding
+the active space and suppressing duplicate commands, spaceEffects still counted
+two executions of the untouched space's effect including its initial read.
+With SvelteMap that count is one. The active space runs once initially and once
+for the new selection. The two clicks on the same tab and a stale click produce
+one switchTab command in total. A closed favorite still needs its host command.
+
+Installed Chrome, Vite, isolated copies of the old and new sidebar modules,
+target space last, two alternating open tabs, 5,000 calls per sample, one
+warmup pair then three interleaved pairs. Mean microseconds per optimistic
+selection in each run, with no mounted subscribers, host dispatch or rendering.
+
+| Spaces | 31a34baaf | edb052163 | Median |
+| --- | --- | --- | --- |
+| 1 | 0.78, 0.66, 0.66 | 1.20, 0.58, 0.56 | 0.66 → 0.58 |
+| 20 | 0.98, 0.94, 1.02 | 0.58, 0.58, 0.56 | 0.98 → 0.58 |
+| 100 | 2.48, 2.44, 2.50 | 0.56, 0.56, 0.56 | 2.48 → 0.56 |
+
 ## Regular spaces
 
 The window shows one regular space in the default profile. Its last selection lives
@@ -807,6 +827,9 @@ localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
 
+- At edb052163 UI lint, 703 UI tests, 52 targeted Playwright cases in Chrome
+  and make core-test passed, including Clippy and the graphical relaunch.
+
 - After adding copy and selection, make core-test passed with Clippy, 135 Rust
   tests and graphical relaunch. UI lint and 703 UI tests passed, plus four
   targeted Playwright cases with installed Chrome. Full make validate was
@@ -1054,3 +1077,7 @@ localized menus and live session updates. Test non-macOS backends.
 | 3b4dc6e46 | -10 | fix(app): route Copy Page URL through Stitch from the toolbar, palette and menu |
 | 63925cfe6 | +98 | test(app): share a selection workload and match the Chrome viewport |
 | f2d65b659 | -2 | perf(app): compare selection callback latency in three alternating runs |
+| 31a34baaf | +64 | docs(app): record paired Chrome measurements and clipboard coverage |
+| 0a050b5bb | +41 | test(ui): reproduce a late tab click changing a different space |
+| 4296d8c30 | -1 | fix(ui): reject stale and duplicate selections in the active space |
+| edb052163 | -21 | perf(ui): invalidate only the sidebar of the selected space |
