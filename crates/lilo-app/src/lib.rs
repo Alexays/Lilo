@@ -1,5 +1,6 @@
 //! A single Stitch window. The interface owns the layout of its named surfaces.
 mod addons;
+mod history;
 mod surfaces;
 use lilo_core::{
     chrome,
@@ -54,6 +55,10 @@ impl std::fmt::Debug for Browser<'_> {
             .field("shown", &self.host.page.view())
             .finish_non_exhaustive()
     }
+}
+
+fn web_url(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://") || url == "about:blank"
 }
 
 fn menus(app: &WindowApp) -> Result<()> {
@@ -308,11 +313,7 @@ impl Host {
         let text = |key| payload.get(key).and_then(Value::as_str);
         let id = || text("id").and_then(parse_id);
         let url = text("url").unwrap_or_default().trim();
-        if !(url.is_empty()
-            || url.starts_with("https://")
-            || url.starts_with("http://")
-            || url == "about:blank")
-        {
+        if !url.is_empty() && !web_url(url) {
             return Ok(());
         }
         match action {
@@ -460,17 +461,7 @@ impl Host {
                 }
             }
             "getZoomLevels" => chrome::send(WINDOW, &self.core.zoom_levels()),
-            "reload" | "goBack" | "goForward" | "stopLoading" => {
-                if let Some(view) = self.peek.view().or_else(|| self.page.view()) {
-                    view.navigate(match action {
-                        "reload" => Navigate::Reload,
-                        "goBack" => Navigate::Go(-1),
-                        "goForward" => Navigate::Go(1),
-                        _ => Navigate::Stop,
-                    })?;
-                }
-            }
-            _ => {}
+            _ => self.history(action, payload)?,
         }
         Ok(())
     }
