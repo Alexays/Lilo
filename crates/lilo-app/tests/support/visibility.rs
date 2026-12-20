@@ -1,3 +1,4 @@
+mod layout;
 mod site;
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use crate::payload;
@@ -11,15 +12,9 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()>
     )?;
     let id = browser.active().unwrap();
     let view = browser.view().unwrap();
-    let metrics = || {
-        let state = view.state().ok()?;
-        let (width, ticks) = state.title().split_once(':')?;
-        Some((width.parse::<u32>().ok()?, ticks.parse::<u32>().ok()?))
-    };
+    let metrics = || layout::metrics(view);
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
-    assert!(app.run_until(WAIT, || metrics().is_some()));
-    settle(300);
-    let initial = metrics().unwrap().0;
+    let initial = layout::check(browser, app, view)?;
     browser.command("zoomIn", &Value::Null)?;
     assert!(app.run_until(WAIT, || metrics().is_some_and(|(width, _)| width < initial)));
     settle(200);
