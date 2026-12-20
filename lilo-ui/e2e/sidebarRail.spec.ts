@@ -29,8 +29,8 @@ test("dragging the edge under the detent folds the sidebar to its rail, and back
 	await expect(page.locator("#chrome-root > .sidebar")).toHaveClass(/rail-folded/);
 	expect(await sidebarWidth(page)).toBe("300px");
 	expect((await sentCommands(page)).filter((c) => c.action === "setSidebarRail").at(-1)?.payload).toEqual({ rail: true });
-	// The host keeps the width the fold remembers, not one the drag passed through on its way.
-	expect((await sentCommands(page)).filter((c) => c.action === "sidebarResized").at(-1)?.payload).toEqual({ width: 300 });
+	// The fold restored the starting width, so the drag has nothing to persist.
+	expect((await sentCommands(page)).filter((c) => c.action === "sidebarResized")).toEqual([]);
 
 	// Every icon is named for VoiceOver and the active one is marked.
 	const labels = await rail.locator(".rail-item[data-tab-id]").evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
@@ -43,6 +43,14 @@ test("dragging the edge under the detent folds the sidebar to its rail, and back
 	await expect(rail).toHaveCount(0);
 	expect(await sidebarWidth(page)).toBe("300px");
 	expect((await sentCommands(page)).filter((c) => c.action === "setSidebarRail").at(-1)?.payload).toEqual({ rail: false });
+});
+
+test("resizing persists the final width once, on release", async ({ page }) => {
+	await bootChrome(page, { ...initialWorld(), sidebarWidth: 300 });
+	const start = await handleCenter(page);
+	await drag(page, start, start.x + 50);
+	expect(await sidebarWidth(page)).toBe("350px");
+	expect((await sentCommands(page)).filter((c) => c.action === "sidebarResized").map((c) => c.payload)).toEqual([{ width: 350 }]);
 });
 
 test("a folder on the rail lists its tabs beside it, and the sidebar stays folded", async ({ page }) => {

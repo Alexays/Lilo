@@ -144,7 +144,6 @@
     handleWidth = sidebarMinWidth;
     chromeActions.sidebarResized(sidebarMinWidth);
   });
-  let pendingSidebarWidth = 256;
 
   // A Space switch replaces the whole sidebar at once, whatever started it: VoiceOver says where it landed.
   let announcedSpaceId = "";
@@ -240,17 +239,11 @@
     // The rail keeps --sidebar-width at the width it unfolds to.
     const startRail = railShown;
 
-    pendingSidebarWidth = startWidth;
+    let pendingSidebarWidth = startWidth;
 
     function applyPendingSidebarWidth() {
       handleWidth = pendingSidebarWidth;
       root.style.setProperty("--sidebar-width", `${pendingSidebarWidth}px`);
-      chromeActions.sidebarResized(pendingSidebarWidth);
-    }
-
-    function scheduleSidebarWidth(width: number) {
-      pendingSidebarWidth = width;
-      sidebarResizeFrame.schedule(applyPendingSidebarWidth);
     }
 
     function onMove(ev: MouseEvent) {
@@ -259,21 +252,18 @@
       const width = (startRail ? SIDEBAR_RAIL_WIDTH : startWidth) + delta;
       if (width < SIDEBAR_RAIL_THRESHOLD) {
         // Folding keeps the width the drag started from, for the sidebar to unfold to.
-        if (!isSidebarRail()) scheduleSidebarWidth(startWidth);
-        setSidebarRail(true);
-        return;
+        if (isSidebarRail()) return;
+        pendingSidebarWidth = startWidth;
+      } else {
+        pendingSidebarWidth = Math.min(SIDEBAR_MAX_WIDTH, startRail ? Math.max(startWidth, width) : width);
       }
-      setSidebarRail(false);
-      // Out of the rail, the sidebar comes back at its width, and grows once the drag goes past it.
-      scheduleSidebarWidth(Math.min(SIDEBAR_MAX_WIDTH, startRail ? Math.max(startWidth, width) : width));
+      setSidebarRail(width < SIDEBAR_RAIL_THRESHOLD);
+      sidebarResizeFrame.schedule(applyPendingSidebarWidth);
     }
 
     function onUp() {
-      // Flush the coalesced width now so the final size is committed on release.
-      if (sidebarResizeFrame.cancel()) {
-        applyPendingSidebarWidth();
-      }
-
+      if (sidebarResizeFrame.cancel()) applyPendingSidebarWidth();
+      if (pendingSidebarWidth !== startWidth) chromeActions.sidebarResized(pendingSidebarWidth);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       document.body.style.cursor = "";
