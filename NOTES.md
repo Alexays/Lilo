@@ -87,6 +87,37 @@ the host. It does not automate the editor or swipe gestures.
 
 ## Hover preview lifetime
 
+### Trigger ownership and effect counts
+
+A row, tile or strip pill owns the hover by DOM identity. Its removal clears
+only its own pending or open card. Leaving a previous row after another has
+taken over does nothing. Moving between two representations of the same tab,
+URL and preview mode preserves the timer or live surface and updates its anchor.
+The selected preview ID is derived from the card. Only a card with something
+to show reads geometry. A refresh on the same trigger reuses the anchor.
+
+The nine Playwright removal paths combine three triggers with cancellation
+before the delay, after opening, and after another row takes over. Four failed
+before the fix under the paused clock. The strip could open a removed tab or
+keep its card. A removed row or bookmark could cancel the next hover. Two
+separate late-leave cases failed on the sidebar and strip before the guard.
+
+A clock-controlled store test sweeps 0, 519 and 520 ms on either side of a
+same-tab transfer. A visible transfer used to send two show/hide pairs and
+now sends one. The anchor counter on first display, cached display and refresh
+went from three reads to two. An abandoned hover and a pending request with
+no image each read zero. In Chrome, a Svelte effect observing the image ran
+five times including initialization, while the ID subscriber ran four times.
+The latter did not run on the refreshed image. These counts describe the
+preview store and its consumers, not all browser layout or CPU work.
+
+At 78209dc1f make ui-lint ui-test passed with 703 tests and no diagnostics.
+The 27 targeted Playwright cases and the separate effect test passed using
+installed Chrome. The fake host and synthetic mouse events check UI ordering,
+not native pointer crossings. make core-test passed with the rebuilt chrome,
+Clippy, 133 Rust tests and the graphical browser scenario. The five production
+UI files shrank by 23 lines relative to 62cbf062d.
+
 The live registry maps a tab ID to a Stitch handle and the pre-load position described below. The former
 Swift notification kept an optional view and a second URL per entry. Sidebar
 snapshots use the tab URL if the view state cannot be read. The registry borrow
@@ -950,3 +981,12 @@ localized menus and live session updates. Test non-macOS backends.
 | 6fe7218bb | -1 | perf(ui): apply tab layout once even when animation completion fires |
 | 9b1be2f86 | +54 | test(core): enumerate layout settings and check persisted choices |
 | b7e4848c9 | -16 | test(core): replace the linear layout scenario with the transition matrix |
+| 62cbf062d | +55 | docs(app): record layout state coverage and window gesture limits |
+| 71070099a | +42 | test(ui): exercise pending and live previews when their owner disappears |
+| f156f5bf2 | +59 | test(ui): count geometry reads and ownership transfers for one preview |
+| 2252db17b | -6 | fix(ui): tie pending and open previews to their source element |
+| 05441fb96 | -7 | perf(ui): measure a preview anchor once when the card appears |
+| 74d990b96 | -5 | fix(ui): transfer the hover card without restarting the same preview |
+| 7a9768c7b | +25 | test(ui): replay delayed pointer exits across preview sources |
+| 807177e3d | +46 | test(ui): count Svelte effects during a cached preview refresh |
+| 78209dc1f | -1 | fix(ui): ignore late pointer exits from obsolete preview owners |
