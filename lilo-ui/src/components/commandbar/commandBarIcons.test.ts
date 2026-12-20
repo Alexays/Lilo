@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  buildTabFaviconLookup,
   LINE_ICONS,
   resolveResultIcon,
 } from "./commandBarIcons";
@@ -12,12 +11,8 @@ import { hostOf } from "../../lib/url";
 const FAVICON_COM = "data:image/png;base64,COM";
 const FAVICON_ORG = "data:image/png;base64,ORG";
 
-const lookup = buildTabFaviconLookup([
-  { id: "t1", url: "https://example.com/lilo/pull/142", faviconDataURL: FAVICON_COM },
-  { id: "t2", url: "https://www.example.org/ci", faviconDataURL: FAVICON_ORG },
-  { id: "t3", url: "https://example.com/other", faviconDataURL: "data:image/png;base64,OTHER" },
-  { id: "t4", url: "https://nofavicon.example", faviconDataURL: undefined },
-]);
+const icons = new Map([["example.com", FAVICON_COM], ["example.org", FAVICON_ORG]]);
+const lookup = (host: string) => icons.get(host);
 
 function result(overrides: {
   kind: string;
@@ -37,21 +32,14 @@ test("hostOf parses https, schemeless and strips www.", () => {
   assert.equal(hostOf(undefined), null);
 });
 
-test("lookup: first favicon wins per host, tabs without favicon are skipped", () => {
-  assert.equal(lookup.byTabId.get("t1"), FAVICON_COM);
-  assert.equal(lookup.byTabId.has("t4"), false);
-  assert.equal(lookup.byHost.get("example.com"), FAVICON_COM);
-  assert.equal(lookup.byHost.get("example.org"), FAVICON_ORG);
-});
-
-test("tab result resolves by tab id first", () => {
+test("tab result uses its current site even when the id is reused", () => {
   const spec = resolveResultIcon(
     result({ kind: "tab", url: "https://example.com/lilo/pull/142", payload: { tabId: "t3" } }),
     lookup,
   );
   assert.deepEqual(spec, {
     type: "favicon",
-    src: "data:image/png;base64,OTHER",
+    src: FAVICON_COM,
     fallback: "E",
     hue: (spec as { hue: number }).hue,
   });
@@ -101,6 +89,17 @@ test("unparsable or missing url gives a '?' letter", () => {
     resolveResultIcon(result({ kind: "bookmark" }), lookup),
     { type: "letter", letter: "?", hue: 0 },
   );
+});
+
+test("only web results read a site icon, once per result", () => {
+  const reads: string[] = [];
+  for (const kind of ["action", "terminal", "space", "tab"]) {
+    resolveResultIcon(result({ kind, url: "https://www.example.org/page" }), (host) => {
+      reads.push(host);
+      return lookup(host);
+    });
+  }
+  assert.deepEqual(reads, ["example.org"]);
 });
 
 test("every action draws a line icon", () => {

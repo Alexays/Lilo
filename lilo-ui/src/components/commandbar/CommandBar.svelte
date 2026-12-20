@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { createFrameScheduler } from "../../lib/motion/frameScheduler";
   import { t } from "../../lib/i18n/state.svelte";
@@ -39,9 +38,9 @@
   import { isSidebarVisible } from "../../stores/ui.svelte";
   import { isDesignSystemShellOpen, isHistoryShellOpen, isSettingsShellOpen } from "../../stores/panels.svelte";
   import { getOnboarding } from "../../stores/onboarding.svelte";
-  import { getTabs } from "../../stores/tabs.svelte";
+  import { faviconForSite } from "../../stores/sidebar.svelte";
   import type { CommandResult } from "../../stores/commandBarSearch.svelte";
-  import { buildTabFaviconLookup, LINE_ICONS, resolveResultIcon } from "./commandBarIcons";
+  import { LINE_ICONS, resolveResultIcon } from "./commandBarIcons";
 
   setTopLevelDomains(TOP_LEVEL_DOMAINS);
 
@@ -112,12 +111,6 @@
     if (query.trim() || movingTab) return t("commandBar.emptyTitleNoMatches");
     return copy?.empty ?? "";
   });
-  // Built once per open: tracking the tabs would rebuild it on every favicon or title update.
-  const tabFavicons = $derived.by(() => {
-    void shown;
-    return untrack(() => buildTabFaviconLookup(getTabs()));
-  });
-
   let commandBarEl: HTMLDivElement | undefined = $state();
   let commandBarContentEl: HTMLDivElement | undefined = $state();
   let inputEl: HTMLInputElement | undefined = $state();
@@ -426,7 +419,7 @@
 {#snippet highlightedText(text: string, highlights?: number[])}{#each segments(text, highlights) as seg, segIndex (`${seg.text}-${seg.highlighted ? '1' : '0'}-${segIndex}`)}{#if seg.highlighted}<mark class="result-hl">{seg.text}</mark>{:else}{seg.text}{/if}{/each}{/snippet}
 
 {#snippet resultIcon(result: CommandResult)}
-  {@const iconSpec = resolveResultIcon(result, tabFavicons, getStoredFavicons())}
+  {@const iconSpec = resolveResultIcon(result, faviconForSite, getStoredFavicons())}
   {#if result.kind === "space" && isAgentsSpace(String(result.payload.spaceId))}
     <span class="result-icon">
       {#await import("../sidebar/AgentMascot.svelte") then { default: AgentMascot }}
@@ -448,9 +441,8 @@
         src={iconSpec.src}
         alt=""
         draggable="false"
-        onerror={(event) => {
-          (event.currentTarget as HTMLImageElement).hidden = true;
-        }}
+        onload={(event) => event.currentTarget.removeAttribute("hidden")}
+        onerror={(event) => event.currentTarget.setAttribute("hidden", "")}
       />
     </span>
   {:else if iconSpec.type === "line"}

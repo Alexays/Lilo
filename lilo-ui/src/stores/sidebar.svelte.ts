@@ -92,9 +92,11 @@ function holdFavicons(favicons: Record<string, string> | undefined): void {
 	for (const site in favicons) faviconsBySite.set(site, favicons[site]);
 }
 
+export const faviconForSite = (site: string): string | undefined => faviconsBySite.get(site);
+
 /** The icon of a tab's site, when the window holds one. */
 export function faviconOf(tab: { url?: string } | undefined): string | undefined {
-	return tab?.url ? faviconsBySite.get(siteOf(tab.url)) : undefined;
+	return tab?.url ? faviconForSite(siteOf(tab.url)) : undefined;
 }
 
 // --- post-apply notification ---

@@ -1,12 +1,7 @@
-// Pure icon resolution for command-bar results: favicon when the UI has one (open tabs, then stored icons),
+// Pure icon resolution for command-bar results: favicon when the UI has one (sidebar, then stored icons),
 // a line icon for actions and terminals, a Space's own glyph, a letter monogram otherwise.
 
 import { hostOf } from "../../lib/url";
-
-interface TabFaviconLookup {
-  byTabId: Map<string, string>;
-  byHost: Map<string, string>;
-}
 
 type ResultIconSpec =
   | { type: "favicon"; src: string; fallback: string; hue: number }
@@ -65,34 +60,7 @@ interface ResultLike {
   payload: Record<string, unknown>;
 }
 
-interface TabLike {
-  id: string;
-  url?: string;
-  faviconDataURL?: string;
-}
-
 const GLYPH_KINDS = new Set(["action", "search", "terminal", "terminalTab", "closedTerminal", "clearArchive", "showAllHistory", "space", "moveToSpace"]);
-
-// Tab snapshots are replaced, never mutated, on every patch: keying the parsed host by
-// identity spares a URL parse per tab on each rebuild.
-const hostByTab = new WeakMap<TabLike, string | null>();
-
-export function buildTabFaviconLookup(tabs: TabLike[]): TabFaviconLookup {
-  const byTabId = new Map<string, string>();
-  const byHost = new Map<string, string>();
-  for (const tab of tabs) {
-    const src = tab.faviconDataURL;
-    if (!src) continue;
-    byTabId.set(tab.id, src);
-    let host = hostByTab.get(tab);
-    if (host === undefined) {
-      host = hostOf(tab.url);
-      hostByTab.set(tab, host);
-    }
-    if (host && !byHost.has(host)) byHost.set(host, src);
-  }
-  return { byTabId, byHost };
-}
 
 function monogram(host: string | null): string {
   return host ? host.charAt(0).toUpperCase() : "?";
@@ -107,7 +75,7 @@ function hostHue(host: string | null): number {
 
 export function resolveResultIcon(
   result: ResultLike,
-  lookup: TabFaviconLookup,
+  lookup: (host: string) => string | undefined,
   stored: Record<string, string> = {},
 ): ResultIconSpec {
   if (GLYPH_KINDS.has(result.kind)) {
@@ -119,14 +87,8 @@ export function resolveResultIcon(
   const fallback = monogram(host);
   const hue = hostHue(host);
 
-  const tabId = result.payload["tabId"];
-  if (typeof tabId === "string") {
-    const src = lookup.byTabId.get(tabId);
-    if (src) return { type: "favicon", src, fallback, hue };
-  }
-
   if (host) {
-    const src = lookup.byHost.get(host) ?? stored[host];
+    const src = lookup(host) ?? stored[host];
     if (src) return { type: "favicon", src, fallback, hue };
   }
 

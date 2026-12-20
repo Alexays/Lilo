@@ -340,15 +340,18 @@ for (const [how, click] of [
 test("a result's favicon hides its initial, which comes back when the favicon fails", async ({ page }) => {
 	const world = initialWorld();
 	const transparent = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-	world.tabsBySpace[SPACE_1] = world.tabsBySpace[SPACE_1].map((tab) =>
-		tab.id === "tab-alpha" ? { ...tab, faviconDataURL: transparent } : tab.id === "tab-beta" ? { ...tab, faviconDataURL: "data:image/png;base64,broken" } : tab,
-	);
+	world.tabsBySpace[SPACE_1].find((tab) => tab.id === "tab-beta")!.url = "https://mail.example.com/";
 	await bootChrome(page, world);
 	await page.evaluate(() => window.__lilo!.receive({ event: "openCommandBar" }));
-	const alpha = page.locator(".result-icon-site", { has: page.locator(`img[src^="data:image/png;base64,iVBOR"]`) }).first();
-	await expect(alpha.locator(".result-favicon-fallback")).toBeHidden();
-	const beta = page.locator(".result-icon-site", { has: page.locator('img[src="data:image/png;base64,broken"]') }).first();
-	await expect(beta.locator(".result-favicon-fallback")).toBeVisible();
+	const icon = page.getByRole("option", { name: /Beta Mail/ }).locator(".result-icon-site");
+	const push = (src: string) => page.evaluate((src) => window.__lilo!.receive({
+		event: "browserStatePatch", operations: [], favicons: { "mail.example.com": src },
+	}), src);
+	await push("data:image/png;base64,broken");
+	await expect(icon.locator(".result-favicon-fallback")).toBeVisible();
+	await push(transparent);
+	await expect(icon.locator("img")).toBeVisible();
+	await expect(icon.locator(".result-favicon-fallback")).toBeHidden();
 });
 
 test("a bar in place opens on frequent sites, a strip of tiles that the side arrows walk", async ({ page }) => {
