@@ -1124,7 +1124,6 @@ export interface BridgeEventPayloadMap {
 	findPageCommitted: { closeFindBar: boolean };
 	// Find Next or Previous on a conversation, whose thread the find bar searches itself.
 	findStep: { forward: boolean };
-	contentInteraction: { isMouseDown?: boolean };
 	zoomChanged: { level: number };
 	blockerAllowlistChanged: { allowlist: string[] };
 	defaultBrowserStatusLoaded: { isDefault: boolean; shouldInvite: boolean };

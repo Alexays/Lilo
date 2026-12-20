@@ -38,7 +38,7 @@ struct Host {
 
 pub struct Browser<'a> {
     host: Rc<Host>,
-    page: ScriptedPage<'a>,
+    _page: ScriptedPage<'a>,
 }
 
 impl std::fmt::Debug for Browser<'_> {
@@ -224,17 +224,14 @@ impl<'a> Browser<'a> {
         host.drain(page.ui_handle());
         host.window.request_child_frame(child)?;
         host.show()?;
-        Ok(Self { host, page })
+        Ok(Self { host, _page: page })
     }
     pub fn on_ready(&self, f: impl FnOnce() + 'static) {
-        if self.ready() {
+        if self.host.ready.get() {
             f();
         } else {
             self.host.on_ready.set(Some(Box::new(f)));
         }
-    }
-    pub fn ready(&self) -> bool {
-        self.host.ready.get()
     }
     pub fn active(&self) -> Option<Id> {
         self.host.active()
@@ -250,9 +247,6 @@ impl<'a> Browser<'a> {
     }
     pub fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
         self.host.command(action, payload)
-    }
-    pub const fn ui(&self) -> stitch_sdk::app::UiPageHandle {
-        self.page.ui_handle()
     }
 }
 
@@ -340,6 +334,9 @@ impl Host {
                 if let Some(f) = self.on_ready.take() {
                     f();
                 }
+            }
+            "focusPage" if self.shown.get().is_some() => {
+                self.window.focus_embedded(self.child, "page")?;
             }
             "address" => {
                 if let Some(view) = self.view() {

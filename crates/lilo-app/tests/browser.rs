@@ -63,41 +63,57 @@ fn main() -> Result<()> {
             let _ = stream.read(&mut bytes);
             let _ = stream.write_all(concat!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n",
-                "<title>Loaded</title><body style='margin:0;height:100vh'>Example",
-                "<script>let n=0; function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
-                "document.body.onclick=tick;</script></body>"
+                "<title>Loaded</title><body style='margin:0'><textarea style='width:100%;height:100vh'></textarea>",
+                "<script>let n=0;function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
+                "document.body.onclick=tick;document.oninput=()=>n=1000000;</script></body>"
             ).as_bytes());
         }
     });
     b.command("createTab", &Value::Null)?;
     let first = b.active().unwrap();
-    app.run_until(Duration::from_millis(350), || false);
+    let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
+    let key = |code, text: &str| b.window().dispatch_ui_key_text(b.child(), code, text);
+    settle(350);
     for c in url.chars() {
-        b.window()
-            .dispatch_ui_key_text(b.child(), 0, &c.to_string())?;
+        key(0, &c.to_string())?;
     }
-    app.run_until(Duration::from_millis(250), || false);
-    b.window().dispatch_ui_key_text(b.child(), 36, "\r")?;
+    settle(250);
+    key(36, "\r")?;
     loaded();
     let view = b.view().unwrap();
     let (w, h) = b.window().content_size();
-    app.run_until(Duration::from_millis(300), || false);
+    settle(300);
     b.window()
         .dispatch_ui_mouse_click(b.child(), w * 0.7, h * 0.5)?;
+    let frame = || {
+        view.state()
+            .ok()
+            .and_then(|s| s.title().parse::<u32>().ok())
+            .unwrap_or_default()
+    };
+    assert!(app.run_until(WAIT, || frame() > 1), "click missed page");
+    b.command("address", &Value::Null)?;
+    settle(350);
+    key(0, "a")?;
+    let edited = || frame() >= 1_000_000;
     assert!(
-        app.run_until(WAIT, || view
-            .state()
-            .is_ok_and(|s| s.title().parse::<u32>().is_ok_and(|n| n > 1))),
-        "expected frame counter after click, got {}",
-        view.state()?.title()
+        !app.run_until(Duration::from_millis(150), edited),
+        "address input leaked"
+    );
+    key(53, "\u{1b}")?;
+    settle(150);
+    key(0, "a")?;
+    assert!(
+        app.run_until(WAIT, edited),
+        "Escape did not restore page input"
     );
     b.command("createTab", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;
     loaded();
     assert_ne!(b.view(), Some(view));
-    app.run_until(Duration::from_millis(150), || false);
-    let frame = view.state()?.title().to_owned();
-    app.run_until(Duration::from_millis(300), || false);
-    assert_eq!(view.state()?.title(), frame, "hidden page animated");
+    settle(150);
+    let paused = frame();
+    settle(300);
+    assert_eq!(frame(), paused, "hidden page animated");
     let second = b.active().unwrap();
     assert_ne!(first, second);
     let select = |id| format!(r#"{{"id":"{}"}}"#, format_id(id));
@@ -105,8 +121,8 @@ fn main() -> Result<()> {
     b.command("switchTab", &json::parse(&select(first))?)?;
     assert_eq!(b.view(), Some(view));
     assert!(
-        app.run_until(WAIT, || view.state().is_ok_and(|s| s.title() != frame)),
-        "visible page did not resume"
+        app.run_until(WAIT, || frame() > paused),
+        "page stayed frozen"
     );
     b.command("closeTab", &json::parse(&select(second))?)?;
     assert_eq!(b.active(), Some(first));

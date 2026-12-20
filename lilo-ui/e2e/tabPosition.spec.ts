@@ -379,7 +379,11 @@ test("a click in the page closes a strip popover", async ({ page }) => {
 	await page.locator(".space-chip").click();
 	await expect(page.locator(".strip-popover")).toBeVisible();
 
-	await receive(page, { event: "contentInteraction", isMouseDown: true });
+	await page.locator("stitch-surface").evaluate((surface) => {
+		surface.tabIndex = 0;
+		surface.focus();
+		window.dispatchEvent(new Event("blur"));
+	});
 
 	await expect(page.locator(".strip-popover")).toHaveCount(0);
 });

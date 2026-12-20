@@ -1,5 +1,4 @@
 import type { Attachment } from "svelte/attachments";
-import { on } from "../bridge";
 
 type DismissableOptions = {
 	onDismiss: () => void;
@@ -34,9 +33,6 @@ export function dismissable({ onDismiss, ignore, escape, returnFocus }: Dismissa
 			event.preventDefault();
 			onDismiss();
 		};
-		const disposeContentInteraction = on("contentInteraction", (event) => {
-			if (event.isMouseDown) onDismiss();
-		});
 		// A press in an embedded tab moves focus to its stitch-surface as into an iframe: the window blurs with the
 		// surface active. A blur that leaves focus where it was is the app losing focus, which keeps the node open.
 		const handleWindowBlur = () => {
@@ -47,7 +43,6 @@ export function dismissable({ onDismiss, ignore, escape, returnFocus }: Dismissa
 		window.addEventListener("pointerdown", handlePointerDown, true);
 		if (escape) window.addEventListener("keydown", handleKeydown);
 		return () => {
-			disposeContentInteraction();
 			window.removeEventListener("blur", handleWindowBlur);
 			window.removeEventListener("pointerdown", handlePointerDown, true);
 			window.removeEventListener("keydown", handleKeydown);

@@ -227,13 +227,6 @@
     if (drawer && "requestId" in drawer) untrack(openSidebarOverlay);
   });
 
-  function blurChromeFocus() {
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && active.closest("#chrome-root")) {
-      active.blur();
-    }
-  }
-
   function startResize(e: MouseEvent) {
     e.preventDefault();
     cancelSidebarOverlayHide();
@@ -302,11 +295,6 @@
     const handleColorSchemeChange = applySidebarTheme;
     colorSchemeQuery.addEventListener("change", handleColorSchemeChange);
     contrastQuery.addEventListener("change", handleColorSchemeChange);
-    // A press only: the pointer merely crossing into the page must not blur a chrome field, and a blur
-    // ends a color input's picker, eyedropper included.
-    const disposeContentInteraction = on("contentInteraction", ({ isMouseDown }) => {
-      if (isMouseDown) blurChromeFocus();
-    });
     const disposeWindowFocus = on("windowFocusChanged", ({ focused }) => {
       document.documentElement.classList.toggle("window-unfocused", !focused);
       if (!focused) clearAllHover();
@@ -331,7 +319,6 @@
       sidebarResizeFrame.cancel();
       cancelSidebarOverlayHide();
       disposeInitialStateReady();
-      disposeContentInteraction();
       disposeWindowFocus();
       colorSchemeQuery.removeEventListener("change", handleColorSchemeChange);
       contrastQuery.removeEventListener("change", handleColorSchemeChange);
