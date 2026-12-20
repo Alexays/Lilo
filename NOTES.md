@@ -78,6 +78,17 @@ invalidation. Stitch main fb490fb735 still has the same embed and input
 interface as the pinned SDK. At 8db39e732 make core-test passed and a fresh
 make app-rs profile opened a visible 1280 × 800 window.
 
+### Foreground changes while previewing
+
+Creating a foreground tab left the temporary page of a closed favorite alive.
+The browser test failed on the old handle's state after creation. Host::show
+now ends the live preview on foreground changes, transferring the matching
+view or detaching an unrelated one. Closing a background tab skips show unless
+that tab is the preview. The test checks the registry and Stitch handle after
+creation, selection, redundant selection, an unrelated close and promotion.
+This checks command ordering independently of a mouseleave from the chrome.
+The full make core-test passed. It does not measure renderer wakeups.
+
 ### Preview activation and focus
 
 The old Rust integration test selected the preview before hiding it. Actual
@@ -764,3 +775,7 @@ localized menus and live session updates. Test non-macOS backends.
 | 460d10fe1 | -4 | fix(store): discard selections outside their space during replay |
 | fb9d1875e | +34 | test(store): check window selections when closing a shared pinned tab |
 | d97d88c86 | -1 | perf(store): skip scanning window selections on tab activation |
+| 92146a2a4 | +33 | docs(app): record cross-space recovery and activation measurements |
+| 47a8a5c54 | +64 | test(app): check preview lifetime across foreground and background changes |
+| ff883eb4d | -25 | test(app): exercise preview cleanup in the browser walkthrough |
+| cad5ea337 | -3 | fix(app): release unrelated live previews when changing the foreground tab |
