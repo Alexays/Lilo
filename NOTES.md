@@ -136,32 +136,19 @@ snapshots use the tab URL if the view state cannot be read. The registry borrow
 ends before querying Stitch. A real failure reported by Stitch still carries
 its own URL and error.
 
-The graphical test reproduced a closed favorite retaining its helper view
-after hideTabGlance. A dismissed or replaced preview now releases the handle
-when the tab is closed. An open tab stays in the registry. Selecting the preview
-transfers its handle to the page and clears preview ownership. A late hide
-cannot destroy it. Shutdown skips history writes for closed favorites even
-if the card is still showing. No timer or list walk is involved. Repeated
-hover of a closed favorite may require a new load each time.
-
-The test checks registry membership and calls ViewHandle::state on the old
-handle after dismissal, promotion and close. These are chrome commands.
-They verify view lifetime, not physical pointer movement between renderers.
-No measurement of process exit or memory reclaimed follows from handle
-invalidation. Stitch main fb490fb735 still has the same embed and input
-interface as the pinned SDK. At 8db39e732 make core-test passed and a fresh
-make app-rs profile opened a visible 1280 × 800 window.
+A closed favorite kept its helper view after hideTabGlance. Dismissing or replacing the preview now releases that handle.
+An open tab stays in the registry. Selecting the preview transfers ownership to the page. A late hide cannot destroy it.
+Shutdown skips history writes for closed favorites even while previewing. No timer or list walk is involved. Repeated hover may require a new load.
+The graphical test checks registry membership and ViewHandle::state after dismissal, promotion and close. It drives chrome commands.
+This does not measure physical pointer movement between renderers, process exit or reclaimed memory.
+Stitch fb490fb735 still had the pin's embed and input interface. At 8db39e732 make core-test passed and a fresh make app-rs profile opened at 1280 × 800.
 
 ### Foreground changes while previewing
 
-Creating a foreground tab left the temporary page of a closed favorite alive.
-The browser test failed on the old handle's state after creation. Host::show
-now ends the live preview on foreground changes, transferring the matching
-view or detaching an unrelated one. Closing a background tab skips show unless
-that tab is the preview. The test checks the registry and Stitch handle after
-creation, selection, redundant selection, an unrelated close and promotion.
-This checks command ordering independently of a mouseleave from the chrome.
-The full make core-test passed. It does not measure renderer wakeups.
+Creating a foreground tab kept a closed favorite's temporary page alive. Host::show now transfers a matching view or detaches an unrelated one.
+The journey checks creation, selection, redundant selection, an unrelated close and promotion without relying on mouseleave. It does not measure renderer wakes.
+Closing a previewed background tab used to call show, which closed Settings and woke the underlying page. Only closing the active tab should select its successor.
+The regression opens Settings from the palette, previews an open favorite, closes it and sends a late hide. Cmd+W then returns to the original page. Both the targeted journey and make core-test passed.
 
 ### Preview activation and focus
 
@@ -1337,3 +1324,5 @@ localized menus and live session updates. Test non-macOS backends.
 | cb1b48c58 | -1 | docs(app): record Linux type check and Settings timeout |
 | 150f78b2c | -10 | test(chrome): check address selection before the next animation frame |
 | 80dddb889 | -5 | fix(chrome): select the address when the command bar mounts |
+| 261b6515c | -2 | test(app): submit palette commands without a fixed pause |
+| 1b01bd822 | -4 | test(app): close a previewed favorite without leaving Settings |

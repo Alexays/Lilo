@@ -1,0 +1,3 @@
+kind: Fixed
+body: Closing a tab shown in a hover preview keeps Settings open in the Rust browser.
+time: 2026-12-20T22:52:27.726017+01:00
