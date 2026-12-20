@@ -571,9 +571,9 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 
 ### Slot placement, attachment and first key
 
-Root UI mounts separately. Local fix/embed-slot-swap (61 commits, -339 lines) is outside the pin.
-Use stitch-slot-46f12a3b16.patch on dc69e93a74 or stitch-slot-46f12a3b16-on-9fe0d61a8f.diff (-348 lines) on main.
-The latter resolves AX frame and reader test conflicts. Applies at 81a12c7f94, checked without building that later revision.
+Root UI mounts separately. Local fix/embed-slot-swap (65 commits, -355 lines) is outside the pin.
+Use stitch-slot-6da61b74d6.patch on dc69e93a74 or stitch-slot-6da61b74d6-on-9fe0d61a8f.diff (-364 lines) on main.
+The latter resolves AX frame and reader test conflicts. Applies at b7967c2588, checked without building that later revision.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -633,6 +633,10 @@ The latter resolves AX frame and reader test conflicts. Applies at 81a12c7f94, c
 | 400fed943a | -1 | Clear focus and pending Tab when the painted slot disappears. Keep focus on same-frame replacement |
 | 02e05d6362 | -3 | Finish draining media requests before reporting a helper error. Only E0507 remained on Linux |
 | 46f12a3b16 | -2 | Access shares only when recording a new capture, avoiding the move in a reusable callback |
+| 97378eb572 | -2 | Count registry calls on refocus after a swap among 20 slots. Failed at 5 calls |
+| 8e95b6887c | -7 | Use typed window calls for bind, unbind and focus. Skip the input pump on unchanged tab focus (one call) |
+| bcc006abe8 | -2 | Post from the last animation frame following Shift release in a visible window. Timed out at 60 s |
+| 6da61b74d6 | -5 | Notify after drawing, including a failed draw. Same test passed in 131 ms without another event |
 
 After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach checks. All 36 injected edits landed despite false pre-key document.hasFocus(). Six more found an inactive window. The key window override gives true on the first key.
 cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. Clip 17 follows an 8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
@@ -650,6 +654,7 @@ Three interleaved pairs on one shared Mac with the same Lilo per pair and matchi
 | 0f2a46e32c → 1afd214dfa | 692 → 696 | 2.182 → 2.212 | 7.931 → 8.030 | 0.00650 / 0.00741 → 0.00633 / 0.00748 | 0 / 0.083 → 0 / 0 |
 | be1ca2b10a → dd684e69fb | 813 → 696 | 2.606 → 2.530 | 8.180 → 8.132 | 0.16083 / 0.16073 → 0.21606 / 0.00586 | 0.912 / 0.332 → 0.829 / 0 |
 | dc69e93a74 → 46f12a3b16 | 513 → 589 | 2.213 → 2.291 | 8.092 → 7.957 | 0.00695 / 0.00713 → 0.00989 / 0.01047 | 0.083 / 0 → 0.083 / 0.083 |
+| 46f12a3b16 → 8e95b6887c | 623 → 553 | 2.303 → 2.258 | 7.989 → 7.992 | 0.00832 / 0.01205 → 0.00840 / 0.01547 | 0 / 0.166 → 0 / 0.249 |
 
 - Rows 1–3 sampled seconds 3–9. The first two baselines missed one late process twice at 20 tabs. Row 1 interrupts overlapped at 3.31–5.10 vs 2.80–5.44/s.
 - Row 2 single-tab CPU varied 0.022–0.343 → 0.089–0.748%. At seconds 16–28 (three more pairs, four processes), CPU 0.00257 → 0.00046% and interrupts/s 0 → 0.083 (1/0/0 → 0/1/1).
@@ -661,12 +666,14 @@ Three interleaved pairs on one shared Mac with the same Lilo per pair and matchi
 - Row 9 compares the complete patch on Lilo 12bcfe97a, core-test, matching debug helpers (after from dd684e69fb). Switch µs 511/513/515 → 590/580/589. Idle at 16–28 s, stable 4 / 22 → 4 / 23 processes. Patched 20-tab CPU peaked at 0.157%. No CPU speedup.
   Early idle (3–9 s) CPU 0.0253/0.0856 → 0.0563/0.0732%, interrupts/s 1.16/1.82 → 1.16/2.14. A baseline process joined during one 20-tab sample.
   The 16 ms capture started at median 26.07 → 25.24 ms. Incoming 0/0/0 → 6/6/5, all misses chrome. Capture cost ~28 ms. No exact presentation timestamp.
+- Row 10 reused Lilo 12bcfe97a and the same dd684e69fb helpers on both sides. Switch µs 666/623/622 → 568/553/548. Idle at 16–28 s with 4 / 23 processes. At 20 tabs CPU varied 0.332/0.001/0.012 → 0.015/0.171/0.013%. No reliable energy savings.
+  Baseline showed chrome at 100 ms once and before clicking on retry. Its unmatched candidate saw three outgoing pages at 16 ms. Three complete pairs gave 18/18 incoming on both sides at the 16 ms target (starts 24.48 → 23.48 ms).
 
 Six clicks per delay per run. At the 16 ms target, incoming counts and median capture starts (ms)
 - Row 1 6/5/3 → 6/6/6, 24.88 → 23.44. Background 0/1/2 → 0/0/0, outgoing 0/0/1 → 0/0/0.
 - Row 5 6/6/6 → 6/6/6, 24.16 → 25.62.
 - Row 7 6/3/6 → 6/6/6, 20.22 → 19.57. Two outgoing and one background in the second baseline.
-All comparisons saw outgoing at 0 and 8 ms and incoming at 32 and 100 ms.
+Complete pairs saw outgoing at 0 and 8 ms and incoming at 32 and 100 ms.
 
 Targeted Clippy and the graphical journey passed, with retries noted below. Idle counts host wakeups shown/hidden over 2 s each. Matching helpers had zero.
 
@@ -688,27 +695,22 @@ Targeted Clippy and the graphical journey passed, with retries noted below. Idle
 | 46838cff7d | 33 / 21 | 3/4 | Direct unembed gave hidden → visible, now hidden → freeze → resume → visible. Native detach already restores host visibility. |
 | 9fe0d61a8f + diff | 33 / 23 | 4/3 | Includes paragraph and live region checks. Matching helpers, Clippy and graphical Lilo journey passed on both bases. |
 | 9fe0d61a8f + a008b05e25 and 400fed943a | 33 / 23 | 3/5 | Both 2 s idle checks passed, helper wakes 0/0. Clippy and graphical relaunch passed with dd9bdf9d1 plus controls. No latency comparison for these event fixes. |
+| 9fe0d61a8f + 8e95b6887c | 33 / 23 | 3/4 | Clippy and both idle cases passed. Lilo 12bcfe97a on the patched pin timed out reopening Settings (visibility/shell.rs:28). Same binary passed alone. |
+| 9fe0d61a8f + 6da61b74d6 | 33 / 23 | 3/4 | Clippy passed. Both idle tests timed out waiting for a visible window before attaching, then passed in isolation. |
 
-A click-only diagnostic added pointerdown/up title markers to the fixture. Three fresh profiles per delay all reached animation tick 2 and a textarea edit. Time from Loaded to tick ≥2 was 44/46/45 ms immediately and 303/303/304 ms with a 300 ms wait. All six reported loading=false. The initial miss remains unexplained. Distinguish missing input from a stalled animation on recurrence.
-
-Verify delayed input during promotion and non-macOS backends separately.
+With pointerdown/up markers all six fresh profiles reached tick 2 and a textarea edit. Loaded to tick ≥2 took 44/46/45 ms immediately, 303/303/304 after a 300 ms delay. All six reported loading=false.
+With 6da61b74d6 on the pin, Lilo missed a textarea edit after closing Popup and twice timed out waiting for tick 2. A marked fixture missed the edit after tick 2. The SDK experiment without native event dispatch failed before a frame and was replaced by the visible attach fixture.
+A diagnostic recording key, focus and active element passed 10 Popup and 10 Panel cycles and relaunch. The unchanged journey then missed a Peek click (peek.rs:21). Check input during promotion and other backends. No proven link to Settings.
 
 ## Selection latency
 
-Run `make app-rs-compare` with installed Chrome in a graphical session. For Lilo
-alone use `make app-rs LILO_MEASURE=selection`. Each pair uses fresh profiles
-and the same HTML over loopback. Chrome matches Lilo's reported inner dimensions
-and device scale. The fixture moves one selection among 20 buttons, discards 10
-warmups and records 60 synthetic clicks. The two output columns give nearest-rank
-p50/p95 milliseconds from entering the click handler to each of two successive
-requestAnimationFrame callbacks. It checks the final selection before reporting.
-Read each column independently. The second includes the first.
+Run `make app-rs-compare` with installed Chrome or `make app-rs LILO_MEASURE=selection` alone.
+Fresh profiles use identical loopback HTML, inner dimensions and device scale. The fixture checks
+the final selection among 20 buttons after 10 warmups and 60 synthetic clicks. Each column gives
+nearest-rank p50/p95 ms from handler entry to that callback. The second includes the first.
 
-Three initial runs reading the Lilo view state inside run_until gave second
-callback medians of 11.2, 11.2, 11.2 ms against 4.5, 4.5, 4.8 ms in Chrome.
-Removing those repeated reads gave 10.8, 11.4, 11.6 against 4.9, 4.9, 4.0.
-The difference persists without state reads. The test loop still uses
-WindowApp::run_until, which pumps events in slices up to 10 ms on this SDK.
+Second callback medians with view reads inside run_until were 11.2/11.2/11.2 ms against Chrome
+4.5/4.5/4.8. Without reads, 10.8/11.4/11.6 against 4.9/4.9/4.0. The SDK pumps in ≤10 ms slices.
 
 Verified make app-rs-compare at f2d65b659, 1004 × 784 CSS px at 2x,
 Chrome 159.0.8154.110. Values are p50/p95 in ms.
@@ -720,19 +722,15 @@ Chrome 159.0.8154.110. Values are p50/p95 in ms.
 | Second, Lilo | 11.8/15.1 | 11.2/15.1 | 11.9/15.4 | 11.8/15.1 |
 | Second, Chrome | 4.4/8.8 | 4.5/8.3 | 4.5/8.3 | 4.5/8.3 |
 
-This measures callback scheduling on a small page. It excludes physical input
-delivery and does not observe presentation, dropped frames, energy, or how long
-a real tab switch takes to appear. Lilo uses core-test with debug helpers,
-Chrome is an installed release driven by Playwright. Check both release builds
-and actual presentation before making product speed claims.
+This small fixture measures scheduling only. Lilo uses core-test with debug helpers, Chrome
+an installed release with Playwright. Compare releases, physical input, presentation, dropped
+frames, energy and actual tab switches before claiming product speed gains.
 
 ### Does the test loop delay the second callback?
 
-At 23fcc9dd7 a temporary copy of the selection runner alternated run_until
-and WindowApp::run three times on the same machine. The normal-loop branch
-read the hosted view title once from a worker after 8.5 seconds and exited
-the isolated test process. Both used the same page, 1004 × 784 at 2x.
-First callback p50/p95 was 0.4/0.5 ms throughout. Second callback values in ms:
+At 23fcc9dd7 a temporary runner alternated run_until and WindowApp::run three times on the same Mac and page (1004 × 784 at 2x).
+In the normal loop a worker read the title once at 8.5 s and exited the test process.
+First callback p50/p95 stayed at 0.4/0.5 ms. Second callback in ms:
 
 | Loop | Pair 1 | Pair 2 | Pair 3 | Median |
 | --- | --- | --- | --- | --- |
@@ -1035,7 +1033,7 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
   press and momentum cancellation, 250 ms grace, AX focus return and physical Tab/Shift+Tab
   after body clicks (window/macos.rs around 859 and 1711). Keep explicit focus when leaving chrome.
 - Push committed URLs, redirects, titles and navigation history on the window loop.
-  Link commit/cancel to request IDs. Drain UI messages after draw before sleep.
+  Link commit/cancel to request IDs. The last-frame notification fix remains local.
   At 39a3b1ec33 call_global_str uses thread-local THREAD via call_on. A receiver
   thread cannot dispatch there. Polling notify_messages misses sleeping windows.
 - The pin truncates placement at 16. Local draws match slots and bindings linearly.
@@ -1324,3 +1322,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 261b6515c | -2 | test(app): submit palette commands without a fixed pause |
 | 1b01bd822 | -4 | test(app): close a previewed favorite without leaving Settings |
 | 12bcfe97a | -5 | fix(app): keep Settings open when closing a previewed background tab |
+| 27cb6e7a8 | -2 | docs(app): compare tab presentation and CPU with the pinned engine |
