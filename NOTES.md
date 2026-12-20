@@ -12,7 +12,12 @@ Stitch owns clipping, stacking, hit testing, pointer capture and focus traversal
 The UI page is mounted once. A named surface takes the selected view handle directly.
 Background tabs are lazy. Replacing a loaded tab freezes the old view. Re-selecting it reuses its handle.
 The shell does not poll. Tab activation and persistence can still touch history and sidebar data.
-The registry is single-window. The web profile is ephemeral. Only the tab model survives reopen.
+The registry is single-window. The web profile is ephemeral. The tab model, space material,
+settings and sidebar state survive reopen. Resize writes only the final changed width.
+The page and the live preview share Host::bind. A closed favorite loads on demand. Opening
+it promotes the same view. A later preview dismissal must not detach the promoted view.
+The UI no longer measures hit rectangles or polls for snapshots. Ordinary snapshot delivery
+and pointer transitions over live previews still need end-to-end coverage.
 The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
 
 ## Measurements
@@ -45,7 +50,11 @@ The CPU ranges overlap. No animation speedup is established.
 
 ## Glass design
 
-Keep the existing per-space material setting. A change requests a window backdrop once, including
+Today Glass is a saved space preference with translucent controls on an opaque frame.
+The UI temporarily resolves Glass to solid under increased contrast or reduced transparency.
+It observes media changes and keeps the original choice. This does not blur the desktop.
+
+Proposed SDK contract for actual glass. Keep the existing per-space material setting. A change requests a window backdrop once, including
 when the editor preview is cancelled. Stitch resolves the request, updates the compositing layer
 in place and reports the effective material to the UI. No theme color should cross that boundary.
 Keep the page opaque. The frame gets one translucent tint only when a backdrop is available.
@@ -66,6 +75,12 @@ window. Compare the rendered result, damage and wake counts with the effect off 
   the already composed layers below a clipped overlay, in linear color, recomputing only damaged
   regions plus blur radius. Never read back the desktop. Use the opaque theme if unavailable.
   The effect must leave hit testing and the accessibility tree unchanged.
+- Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs
+  returns 0.0 for Feature::ReducedTransparency. The current UI fallback can only react to
+  changes the engine reports.
+- A click on a non-focusable body can generate extra Tab events. Inspect the zero-focus path
+  in stitch-embed/src/window/macos.rs around 859 and the synthetic traversal at 1711.
+  Distinguish pointer activation from keyboard traversal and test both directions.
 - Add portable pointer move, drag, leave and keyboard traversal tests across a surface, including
   a stationary cursor when overlays appear or the active tab changes. Verify accessibility subtree
   attachment, focus return and hidden subtree removal with platform assistive technology.
@@ -81,15 +96,39 @@ localized menus and session history. Test non-macOS backends.
 
 ## Verification
 
-- make core-test passed, including workspace Clippy with warnings denied, 53 core unit tests,
+- make core-test passed, including workspace Clippy with warnings denied, 55 core unit tests,
   three core integration tests, 70 store tests and the graphical browser executable.
   The latter enters a loopback URL character by character, clicks through the chrome, verifies
-  animation pause/resume and handle identity across two tabs, closes the other tab, drops the shell
+  address focus and Escape in a textarea, animation pause/resume, preview promotion and handle
+  identity across two tabs, closes the other tab, drops the shell
   and starts another process to check the persisted ID and page load. Tab commands use the same
   dispatcher as menus. System shortcuts, pointer motion and assistive technology remain untested.
 - make app-rs launched with an isolated LILO_PROFILE. make ui-lint ui-test passed (697 tests).
-  Four targeted Playwright color tests passed after unifying the editor and frame fills.
-  Fifteen other editor cases timed out waiting for clickable controls. The first emoji button
-  timeout reproduced on 3ae68da21. No full Swift validation was run.
+  38 targeted Playwright tests passed with installed Chrome on port 5187, using a temporary
+  config. Includes theme, editor, rail, preview and strip dismissal. Glass media preferences
+  were emulated in Chromium. The default headless shell timed out on clickable controls,
+  reproduced on 3ae68da21. No full Swift validation was run.
 - focus_embedded(child, "") returns Invalid before the first binding. Only request it when a view
   is present. A portable no-op for the already focused root would simplify the SDK contract.
+
+## Implementation commits
+
+| Commit | Net lines | Change |
+| --- | ---: | --- |
+| cd12e8958 | +1 | fix(core): keep new extension loads distinct from resume |
+| 0a047601a | -3919 | refactor(core): replace Swift FFI and deferred routing with typed tab transactions |
+| 2677b6ce0 | -3 | fix(ui): keep the page surface mounted across tab changes |
+| 1ef8d70eb | -1 | build(stitch): pin the portable window and menu layer |
+| b7d82caa7 | -75 | fix(ui): paint the frame and docked sidebar from a single space theme |
+| e7493ef07 | +551 | feat(app): host the Lilo chrome and lazy tab views in a Stitch window |
+| ddeeda6a9 | +121 | test(app): drive navigation, background suspension and session restore |
+| 18a946e8c | -10 | build(app): launch from make with one page registry and no native surface flags |
+| ae4c53078 | +95 | docs(app): record embed measurements and portable glass design |
+| f15966700 | -2 | fix(app): return keyboard focus to the hosted page after Escape |
+| 7c8a15b70 | -220 | feat(app): embed live previews and tabs through the same named surface binding |
+| 127e4e3f0 | -47 | perf(ui): stop polling snapshots and warming hidden tabs on hover |
+| b8d860cc4 | -5 | fix(core): persist the active space theme from chrome edits |
+| 48b3891b2 | -2 | fix(sidebar): persist only the final changed width on release |
+| 0c6104e6e | +113 | feat(core): define chrome command access and sidebar preferences |
+| bbd415afd | -7 | fix(app): restore sidebar settings and apply preferences to the Stitch session |
+| 980db1ce1 | -3 | fix(ui): respect contrast and transparency preferences for glass |
