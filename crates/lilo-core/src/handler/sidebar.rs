@@ -2,7 +2,7 @@
 //! (`browserStatePatch`) for each window showing a space it touched. Tabs carry their durable fields and their page's
 //! runtime ones, which the chrome keeps apart; the favicons the window does not hold yet go beside them by site.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use lilo_store::favicons::{Favicons, List};
 use lilo_store::history::site_host;
@@ -17,12 +17,6 @@ fn opt_id(out: &mut Vec<u8>, id: Option<Id>) {
         Some(id) => write_id(out, id),
         None => out.extend_from_slice(b"null"),
     }
-}
-
-pub(super) fn id_text(id: Id) -> String {
-    let mut out = Vec::with_capacity(38);
-    write_id(&mut out, id);
-    String::from_utf8_lossy(&out[1..37]).into_owned()
 }
 
 /// A URL's parts as the app's `URLComponents` reads them; nil without a scheme and host.
@@ -330,7 +324,7 @@ fn site_of(tab: &Tab) -> String {
 fn partition(tabs: &Tabs, space: Id) -> Option<String> {
     tabs.space(space)
         .is_some_and(|space| space.props.private)
-        .then(|| id_text(space))
+        .then(|| super::tabs::format_id(space))
 }
 
 /// `,"favicons":{...}` of the sites' icons `window`'s sidebar lacks; nothing when it lacks none.
@@ -356,8 +350,6 @@ fn favicons_of(
     }
 }
 
-/// `space`'s whole sidebar as `window` shows it: `{"event":"browserStateChanged",...}`. `extra` goes in as is, after
-/// `changedSpaceId`: the app's `"transitionId"` and `"profileId"`, say.
 pub(super) fn state(
     out: &mut Vec<u8>,
     tabs: &Tabs,
@@ -365,17 +357,19 @@ pub(super) fn state(
     runtime: &Overlay,
     window: u64,
     space: Id,
-    extra: &[(&str, &str)],
+    transition: Option<&str>,
 ) {
     out.extend_from_slice(b"{\"event\":\"browserStateChanged\",\"changedSpaceId\":");
     write_id(out, space);
-    for (key, value) in extra {
-        string_field(out, key, value);
+    out.extend_from_slice(br#","profileId":"#);
+    write_id(out, super::spaces::PROFILE);
+    if let Some(token) = transition {
+        string_field(out, "transitionId", token);
     }
     out.extend_from_slice(b",\"states\":[{\"spaceId\":");
     write_id(out, space);
     out.push(b',');
-    let sites = fields(out, tabs, runtime, window, space, None);
+    let sites = fields(out, tabs, runtime, window, space);
     out.extend_from_slice(b"}]");
     favicons_of(
         out,
@@ -387,9 +381,6 @@ pub(super) fn state(
     out.push(b'}');
 }
 
-/// `space`'s sidebar as the chrome's initial state holds it, its fields with no braces around: `"activeTabId",
-/// "tabs", "folders", "treeItems"` and the `"favicons"` `window` lacks. `extra_runtime`, when provided, holds
-/// additional host fields by tab id; a tab of another space is left out.
 pub(super) fn initial_state(
     out: &mut Vec<u8>,
     tabs: &Tabs,
@@ -397,9 +388,8 @@ pub(super) fn initial_state(
     runtime: &Overlay,
     window: u64,
     space: Id,
-    extra_runtime: Option<&json::Value<'_>>,
 ) {
-    let sites = fields(out, tabs, runtime, window, space, extra_runtime);
+    let sites = fields(out, tabs, runtime, window, space);
     favicons_of(
         out,
         favicons,
@@ -417,15 +407,13 @@ fn fields(
     overlay: &Overlay,
     window: u64,
     space: Id,
-    extra_runtime: Option<&json::Value<'_>>,
 ) -> Vec<String> {
-    let extra_runtime: HashMap<Id, &json::Value<'_>> = extra_runtime
-        .and_then(json::Value::as_object)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|(id, fields)| Some((super::tabs::parse_id(id)?, fields)))
-        .collect();
-    let mut tab_list = Vec::new();
+    out.extend_from_slice(b"\"activeTabId\":");
+    match tabs.active(window, space) {
+        Some(id) => write_id(out, id),
+        None => out.extend_from_slice(b"\"\""),
+    }
+    out.extend_from_slice(b",\"tabs\":[");
     let mut folders = Vec::new();
     let mut items = Vec::new();
     let mut sites = Vec::new();
@@ -433,35 +421,15 @@ fn fields(
         items.push((id, index));
         match &node.kind {
             Kind::Tab(tab) => {
-                tab_list.push(id);
+                if !sites.is_empty() {
+                    out.push(b',');
+                }
+                tab_snapshot(out, id, node, tab, overlay);
                 sites.push(site_of(tab));
             }
             Kind::Folder(_) => folders.push(id),
         }
     });
-    out.extend_from_slice(b"\"activeTabId\":");
-    match tabs.active(window, space) {
-        Some(id) => write_id(out, id),
-        None => out.extend_from_slice(b"\"\""),
-    }
-    out.extend_from_slice(b",\"tabs\":[");
-    for (at, &id) in tab_list.iter().enumerate() {
-        if at > 0 {
-            out.push(b',');
-        }
-        let node = tabs.node(id).expect("walked");
-        tab_snapshot(out, id, node, node.tab().expect("a tab"), overlay);
-        if let Some(fields) = extra_runtime.get(&id).and_then(|fields| fields.as_object()) {
-            out.pop();
-            for (name, value) in fields {
-                out.push(b',');
-                json::string(out, name);
-                out.push(b':');
-                out.extend_from_slice(value.to_string().as_bytes());
-            }
-            out.push(b'}');
-        }
-    }
     out.extend_from_slice(b"],\"folders\":[");
     for (at, &id) in folders.iter().enumerate() {
         if at > 0 {

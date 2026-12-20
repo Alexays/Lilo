@@ -282,7 +282,7 @@ impl TabRuntime {
         diff_f64!("awaitingInputSince", awaiting_input_since);
     }
 
-    /// Appends all non-default chrome-visible fields for full snapshots (`tabs.state`, `tabs.initialState`, `upsertTabs`).
+    /// Appends all non-default chrome-visible fields for full snapshots.
     fn write_snapshot(&self, out: &mut Vec<u8>) {
         self.write_diff(&Self::default(), out);
     }
@@ -518,23 +518,14 @@ mod tests {
             single[0].1
         );
 
-        // Full state (`tabs.state`) and `tabs.initialState` include the authoritative runtime fields.
-        call(
-            &core,
-            "tabs.state",
-            &format!(r#"{{"window":41,"space":"{space}"}}"#),
-        );
+        core.post_space(41, parse_id(space).unwrap(), None);
         let full = take_posted();
         assert_eq!(full.len(), 1);
         assert!(full[0].1.contains(r#""isMuted":true"#), "{}", full[0].1);
         assert!(full[0].1.contains(r#""project":"lilo""#), "{}", full[0].1);
         assert!(!full[0].1.contains(r#""isAudioPlaying""#), "{}", full[0].1);
 
-        let initial = call(
-            &core,
-            "tabs.initialState",
-            &format!(r#"{{"window":41,"space":"{space}"}}"#),
-        );
+        let initial = core.initial_state(41, parse_id(space).unwrap()).unwrap();
         assert!(initial.contains(r#""isMuted":true"#), "{initial}");
         assert!(initial.contains(r#""project":"lilo""#), "{initial}");
 

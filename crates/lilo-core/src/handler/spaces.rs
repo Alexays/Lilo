@@ -81,7 +81,6 @@ impl Core {
                 &self.runtime.lock().unwrap_or_else(PoisonError::into_inner),
                 window,
                 active,
-                None,
             );
             out.push(b'}');
             String::from_utf8(out).map_err(io::Error::other)
@@ -143,11 +142,11 @@ impl Core {
         if !created.is_empty() {
             chrome::send(window, &created);
         }
-        let profile = format_id(PROFILE);
-        let extra = [
-            ("profileId", profile.as_str()),
-            ("transitionId", transition.unwrap_or_default()),
-        ];
+        self.post_space(window, id, transition);
+        Ok(changed)
+    }
+
+    pub(super) fn post_space(&self, window: u64, id: Id, transition: Option<&str>) {
         let mut out = Vec::new();
         self.with_tabs(|tabs| {
             sidebar::state(
@@ -157,11 +156,10 @@ impl Core {
                 &self.runtime.lock().unwrap_or_else(PoisonError::into_inner),
                 window,
                 id,
-                &extra[..=usize::from(transition.is_some())],
+                transition,
             );
         });
         chrome::post(window, &out);
-        Ok(changed)
     }
 
     pub fn tab_space(&self, window: u64, id: Id) -> Option<Id> {

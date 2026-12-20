@@ -27,7 +27,7 @@ fn hex(byte: u8) -> Option<u128> {
     char::from(byte).to_digit(16).map(u128::from)
 }
 
-/// A UUID as Swift spells it, either case.
+/// Parse a hyphenated UUID in either case.
 pub fn parse_id(text: &str) -> Option<Id> {
     let mut id: u128 = 0;
     let mut digits = 0;
@@ -44,23 +44,26 @@ pub fn parse_id(text: &str) -> Option<Id> {
     (digits == 32 && text.len() == 36).then_some(id)
 }
 
-pub fn write_id(out: &mut Vec<u8>, id: Id) {
+fn uuid(out: &mut Vec<u8>, id: Id) {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-    out.push(b'"');
     for at in 0..32 {
         if matches!(at, 8 | 12 | 16 | 20) {
             out.push(b'-');
         }
         out.push(DIGITS[(id >> (124 - 4 * at) & 15) as usize]);
     }
+}
+
+pub fn write_id(out: &mut Vec<u8>, id: Id) {
+    out.push(b'"');
+    uuid(out, id);
     out.push(b'"');
 }
 
-/// Formats `id` as an uppercase UUID string matching Swift's `UUID.uuidString`.
 pub fn format_id(id: Id) -> String {
-    let mut buf = Vec::with_capacity(38);
-    write_id(&mut buf, id);
-    String::from_utf8(buf[1..buf.len() - 1].to_vec()).unwrap_or_default()
+    let mut buf = Vec::with_capacity(36);
+    uuid(&mut buf, id);
+    String::from_utf8(buf).expect("ASCII UUID")
 }
 
 fn opt_id(out: &mut Vec<u8>, id: Option<Id>) {
@@ -638,8 +641,6 @@ pub(super) fn run(
         "spaces.list"
             | "tabs.space"
             | "tabs.subtree"
-            | "tabs.state"
-            | "tabs.initialState"
             | "tabs.get"
             | "tabs.protectingFolder"
             | "tabs.switcher"
@@ -880,39 +881,6 @@ fn act(
                 now,
             );
         }
-        // Posts the window's chrome the space's whole sidebar as the window shows it, the `browserStateChanged` event;
-        // `transitionId` and `profileId` go in as given.
-        "tabs.state" => {
-            let space = required(payload, "space")?;
-            if tabs.space(space).is_none() {
-                return Err(error(lilo_store::tabs::SPACE_NOT_FOUND));
-            }
-            let extra: Vec<(&str, &str)> = ["transitionId", "profileId"]
-                .into_iter()
-                .filter_map(|key| Some((key, text(payload, key)?)))
-                .collect();
-            let window = window(payload).unwrap_or(0);
-            let mut state = Vec::new();
-            super::sidebar::state(&mut state, tabs, favicons, runtime, window, space, &extra);
-            crate::chrome::post(window, &state);
-        }
-        // The sidebar fields of the chrome's initial state, as `tabs.state` writes them, with no braces around; each tab
-        // carries its runtime overlay fields from `lilo-core` (plus any extra `runtime` fields passed in).
-        "tabs.initialState" => {
-            let space = required(payload, "space")?;
-            if tabs.space(space).is_none() {
-                return Err(error(lilo_store::tabs::SPACE_NOT_FOUND));
-            }
-            super::sidebar::initial_state(
-                out,
-                tabs,
-                favicons,
-                runtime,
-                window(payload).unwrap_or(0),
-                space,
-                payload.get("runtime"),
-            );
-        }
         // The folder that hides `tab` (see `Tabs::protecting_folder`): its id and fields, or null.
         "tabs.protectingFolder" => match tabs.protecting_folder(tab_id()?) {
             Some(id) => {
@@ -1133,7 +1101,7 @@ fn act(
                 let partition = tabs
                     .space(node.space)
                     .is_some_and(|space| space.props.private)
-                    .then(|| super::sidebar::id_text(node.space));
+                    .then(|| format_id(node.space));
                 if let Some(icon) = (!site.is_empty())
                     .then(|| favicons.get(&lilo_store::favicons::key(partition.as_deref(), &site)))
                     .flatten()
@@ -2142,11 +2110,7 @@ mod tests {
             &format!(r#"{{"window":7,"space":"{SPACE}","tab":"{}"}}"#, tab_id(2)),
         );
         take(&heard);
-        call(
-            &core,
-            "tabs.state",
-            &format!(r#"{{"window":7,"space":"{SPACE}","transitionId":"t1"}}"#),
-        );
+        core.post_space(7, parse_id(SPACE).unwrap(), Some("t1"));
         let state = take(&heard).pop().unwrap().1;
         let parsed = json::parse(&state).unwrap();
         assert_eq!(
@@ -2195,43 +2159,19 @@ mod tests {
             ),
             "{state}"
         );
-        call(
-            &core,
-            "tabs.state",
-            &format!(r#"{{"window":7,"space":"{SPACE}"}}"#),
-        );
+        core.post_space(7, parse_id(SPACE).unwrap(), None);
         let again = take(&heard).pop().unwrap().1;
         assert!(
             !again.contains("favicons"),
             "an icon crosses once per window: {again}"
         );
-        let initial = call(
-            &core,
-            "tabs.initialState",
-            &format!(r#"{{"window":8,"space":"{SPACE}"}}"#),
-        );
+        let initial = core.initial_state(8, parse_id(SPACE).unwrap()).unwrap();
         let inner = &state[state.find(r#""activeTabId""#).unwrap()..state.rfind("}]").unwrap()];
         assert_eq!(
-            initial,
-            format!(r#"{inner},"favicons":{{"site1.example.com":"data:image/png;base64,QQ=="}}"#),
+            &initial[initial.find(r#""activeTabId""#).unwrap()..],
+            format!(r#"{inner},"favicons":{{"site1.example.com":"data:image/png;base64,QQ=="}}}}"#),
             "the same fields, with the icons window 8 lacks"
         );
-        let other = "00000000-0000-0000-0000-0000000000EE";
-        let initial = call(
-            &core,
-            "tabs.initialState",
-            &format!(
-                r#"{{"window":9,"space":"{SPACE}","runtime":{{"{}":{{"isLoading":true,"estimatedProgress":0.5}},"{other}":{{"isLoading":true}}}}}}"#,
-                tab_id(2)
-            ),
-        );
-        assert!(
-            initial.contains(&format!(
-                r#""groupId":"{FOLDER_A}","faviconDominantColor":"","kind":"web","isLoading":true,"estimatedProgress":0.5}}"#
-            )),
-            "a tab carries its runtime fields: {initial}"
-        );
-        assert!(!initial.contains(other), "{initial}");
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -2257,11 +2197,7 @@ mod tests {
             "favicons.put",
             r#"{"url":"https://site1.example.com/","dataURL":"data:image/png;base64,QQ"}"#,
         );
-        call(
-            &core,
-            "tabs.state",
-            &format!(r#"{{"window":7,"space":"{SPACE}"}}"#),
-        );
+        core.post_space(7, parse_id(SPACE).unwrap(), None);
         take(&heard);
         call(
             &core,

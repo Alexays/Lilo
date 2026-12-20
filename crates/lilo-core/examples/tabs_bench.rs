@@ -64,11 +64,7 @@ fn main() -> io::Result<()> {
             ),
         );
     }
-    std::hint::black_box(call(
-        &core,
-        "tabs.state",
-        &format!(r#"{{"space":"{space}","window":1}}"#),
-    ));
+    std::hint::black_box(core.restore_window(1)?);
 
     let measure = |action: &str, payload: &dyn Fn(usize) -> String| {
         let before = written(dir);
