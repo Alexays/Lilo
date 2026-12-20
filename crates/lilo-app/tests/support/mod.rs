@@ -1,3 +1,4 @@
+pub mod addons;
 pub mod peek;
 pub mod remote;
 use super::WAIT;

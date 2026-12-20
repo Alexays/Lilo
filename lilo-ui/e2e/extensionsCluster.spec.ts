@@ -57,7 +57,8 @@ test("the popover lists every enabled extension and opens its popup", async ({
 	await expect(popover).toHaveCount(0);
 	const commands = await sentCommands(page);
 	const opened = commands.find((c) => c.action === "openExtensionPopup");
-	expect(opened?.payload.id).toBe("ext-vault");
+	expect(opened?.payload).toEqual({ id: "ext-vault" });
+	expect(commands.some((c) => c.action === "updateExtensionPopupAnchor")).toBe(false);
 });
 
 test("a click on a disabled action opens the extension's menu instead of its popup", async ({ page }) => {

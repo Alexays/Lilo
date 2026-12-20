@@ -1022,8 +1022,9 @@ export interface BridgeCommandPayloadMap {
 	getExtensionDebuggers: EmptyPayload;
 	/** Detaches every chrome.debugger session of the extension, `id` from `extensionDebuggers`. */
 	cancelExtensionDebugging: { id: string };
-	openExtensionPopup: { id: string; x: number; y: number; width: number; height: number };
-	updateExtensionPopupAnchor: { id: string; x: number; y: number; width: number; height: number };
+	openExtensionPopup: { id: string };
+	closeExtensionSurface: EmptyPayload;
+	focusExtensionSurface: EmptyPayload;
 
 	/** Request a full-state resync for a space. Sent by the UI when it detects a `stateSeq` gap. */
 	requestBrowserStateSync: { spaceId?: string };
@@ -1317,7 +1318,7 @@ export interface BridgeEventPayloadMap {
 	/** A split pane dragged by its handle, at the content-area point (fractions, as the pane frames). */
 	splitPaneDrag: { tabId: string; phase: "move" | "end" | "cancel"; x: number; y: number };
 	/** Width the extension side panel and its divider take right of the content; 0 when closed. */
-	sidePanelWidthChanged: { width: number };
+	extensionSurfaceChanged: { id?: string; panel?: boolean };
 	processManagerActionCompleted: BridgeProcessManagerActionStatusPayload;
 	downloadUpdated: BridgeDownloadSnapshot;
 	downloadsSnapshot: { items: BridgeDownloadSnapshot[] };

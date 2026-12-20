@@ -26,7 +26,6 @@
   import { on } from "../../lib/bridge";
   import { extensionActions } from "../../lib/bridge/actions";
   import { tooltip } from "../../lib/tooltip";
-  import { createFrameScheduler } from "../../lib/motion/frameScheduler";
   import { t } from "../../lib/i18n/state.svelte";
   import {
     badgeTextColor,
@@ -56,68 +55,6 @@
   let triggerEl = $state<HTMLElement | null>(null);
 
   let clusterEl = $state<HTMLElement | null>(null);
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- measured from a frame callback, never rendered
-  const pinnedAnchors = new Map<string, HTMLElement>();
-  const anchorFrame = createFrameScheduler();
-
-  // Last rect sent per id, rebuilt on every report so ids that leave the cluster drop out.
-  let sentAnchors = new Map<string, DOMRect>();
-
-  function reportPopupAnchors(): void {
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- measured from a frame callback, never rendered
-    const next = new Map<string, DOMRect>();
-    for (const [id, node] of pinnedAnchors) next.set(id, node.getBoundingClientRect());
-    // Folded-away extensions anchor a shortcut-opened popup (_execute_action) on the menu button.
-    if (triggerEl && foldedIds) {
-      const rect = triggerEl.getBoundingClientRect();
-      for (const id of foldedIds.split(",")) next.set(id, rect);
-    }
-    for (const [id, rect] of next) {
-      const sent = sentAnchors.get(id);
-      if (
-        sent &&
-        sent.x === rect.x &&
-        sent.y === rect.y &&
-        sent.width === rect.width &&
-        sent.height === rect.height
-      ) {
-        continue;
-      }
-      extensionActions.updatePopupAnchor(id, rect.x, rect.y, rect.width, rect.height);
-    }
-    sentAnchors = next;
-  }
-
-  const schedulePopupAnchors = () => anchorFrame.schedule(reportPopupAnchors);
-
-  function reportPopupAnchor(node: HTMLElement, id: string) {
-    pinnedAnchors.set(id, node);
-    schedulePopupAnchors();
-    return {
-      update(nextId: string) {
-        if (pinnedAnchors.get(id) === node) pinnedAnchors.delete(id);
-        id = nextId;
-        pinnedAnchors.set(id, node);
-        schedulePopupAnchors();
-      },
-      destroy() {
-        if (pinnedAnchors.get(id) === node) pinnedAnchors.delete(id);
-      },
-    };
-  }
-
-  const foldedIds = $derived(
-    extensions
-      .filter((ext) => !inlineIds.includes(ext.id))
-      .map((ext) => ext.id)
-      .join(","),
-  );
-  $effect(() => {
-    if (triggerEl && foldedIds) schedulePopupAnchors();
-  });
-
-  // The address bar resizes with the sidebar, and the cluster as icons come and go: both move
-  // the anchors without resizing the icons themselves.
   $effect(() => {
     const cluster = clusterEl;
     const bar = cluster?.closest(".url-trigger");
@@ -129,15 +66,9 @@
         if (entry.target !== bar) continue;
         barWidth = entry.borderBoxSize[0].inlineSize;
       }
-      schedulePopupAnchors();
     });
     observer.observe(bar);
-    observer.observe(cluster);
-    window.addEventListener("resize", schedulePopupAnchors);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", schedulePopupAnchors);
-    };
+    return () => observer.disconnect();
   });
 
   // Details and Remove from this cluster's menu: the settings page handles them once it shows.
@@ -154,8 +85,7 @@
   function openExtensionPopup(event: MouseEvent, ext: ExtensionState): void {
     event.stopPropagation();
     if (!ext.actionEnabled) return showExtensionMenu(event, ext.id);
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    extensionActions.openPopup(ext.id, rect.x, rect.y, rect.width, rect.height);
+    extensionActions.openPopup(ext.id);
   }
 
   function showExtensionMenu(event: MouseEvent, id: string): void {
@@ -179,7 +109,7 @@
       <button
         class="extension-icon"
         class:action-disabled={!ext.actionEnabled}
-        use:reportPopupAnchor={ext.id}
+        data-extension-id={ext.id}
         use:tooltip={{
           text: ext.actionLabel || resolveDisplayName(ext),
           iconSrc: ext.iconDataURL || undefined,

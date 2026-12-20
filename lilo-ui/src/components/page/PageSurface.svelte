@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ExtensionSurface from "../extensions/ExtensionSurface.svelte";
   import Peek from "./Peek.svelte";
   import { getSplitPanes } from "../../stores/splitPanes.svelte";
 
@@ -8,6 +9,7 @@
 {#if getSplitPanes().length === 0}
   <div class="page-surface" class:sidebar-hidden={sidebarHidden}><stitch-surface name="page"></stitch-surface></div>
 {/if}
+<ExtensionSurface />
 <Peek />
 
 <style>

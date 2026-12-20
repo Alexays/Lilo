@@ -12,7 +12,12 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, dir: &Path) -> Result<()
         r#""permissions":["activeTab"]"#,
         r#""content_scripts":[{"matches":["<all_urls>"],"js":["test.js"]}]"#,
     ] {
-        fs::write(restricted.join("manifest.json"), format!(r#"{{"manifest_version":3,"name":"Restricted","version":"1.0","action":{{"default_popup":"index.html"}},{request}}}"#))?;
+        fs::write(
+            restricted.join("manifest.json"),
+            format!(
+                r#"{{"manifest_version":3,"name":"Restricted","version":"1.0","action":{{"default_popup":"index.html"}},{request}}}"#
+            ),
+        )?;
         assert!(browser.load_unpacked(&restricted).is_err());
     }
     for (name, entry) in [

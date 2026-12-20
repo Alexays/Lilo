@@ -14,12 +14,12 @@ test("the content's right edge follows the side panel", async () => {
 	const loadStore = await freshStores();
 	const { initSidePanelStore } = await loadStore("/src/stores/sidePanel.ts");
 	initSidePanelStore();
-	const receive = (width: number) =>
-		(globalThis as { window: { __lilo: { receive(msg: unknown): void } } }).window.__lilo.receive({ event: "sidePanelWidthChanged", width });
+	const receive = (panel: boolean) =>
+		(globalThis as { window: { __lilo: { receive(msg: unknown): void } } }).window.__lilo.receive({ event: "extensionSurfaceChanged", id: "sample", panel });
 
-	receive(368);
-	assert.equal(properties.get("--side-panel-width"), "368px");
+	receive(true);
+	assert.equal(properties.get("--side-panel-width"), "min(360px, 40vw)");
 
-	receive(0);
+	receive(false);
 	assert.equal(properties.has("--side-panel-width"), false, "a closed panel gives the edge back to the stylesheet");
 });

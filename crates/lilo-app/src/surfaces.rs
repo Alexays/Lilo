@@ -4,7 +4,7 @@ use super::{Host, Result, WINDOW};
 use lilo_core::chrome;
 use lilo_store::tabs::Id;
 use std::cell::Cell;
-use stitch_sdk::{ViewConfig, ViewHandle, ViewState, ViewVisibility};
+use stitch_sdk::{ViewConfig, ViewHandle, ViewKind, ViewState, ViewVisibility};
 
 pub(super) struct Surface {
     pub name: &'static str,
@@ -23,7 +23,24 @@ impl Surface {
         self.shown.get()
     }
 
-    fn replace(
+    pub(super) fn open(&self, host: &Host, url: &str, kind: ViewKind) -> Result<bool> {
+        let view = ViewHandle::create(
+            &ViewConfig::new(host.profile.handle(), url, host.view_state()).kind(kind),
+        )?;
+        match self.replace(host, Some(view)) {
+            Ok(Some(old)) => {
+                old.destroy()?;
+                Ok(false)
+            }
+            Ok(None) => Ok(true),
+            Err(error) => {
+                let _ = view.destroy();
+                Err(error.into())
+            }
+        }
+    }
+
+    pub(super) fn replace(
         &self,
         host: &Host,
         next: Option<ViewHandle>,
@@ -104,18 +121,8 @@ impl Host {
     }
 
     pub(super) fn peek_url(&self, url: &str) -> Result<()> {
-        let view = ViewHandle::create(&ViewConfig::new(
-            self.profile.handle(),
-            url,
-            self.view_state(),
-        ))?;
-        match self.peek.replace(self, Some(view)) {
-            Ok(Some(old)) => old.destroy()?,
-            Ok(None) => Self::peek_changed(true),
-            Err(error) => {
-                let _ = view.destroy();
-                return Err(error.into());
-            }
+        if self.peek.open(self, url, ViewKind::Tab)? {
+            Self::peek_changed(true);
         }
         Ok(())
     }

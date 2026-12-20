@@ -423,13 +423,7 @@ export const extensionActions = {
 	reload: (id: string, profileId?: string): void => emit("reloadExtension", { id, profileId }),
 	checkUpdates: emitEmpty("checkExtensionUpdates"),
 	loadUnpacked: emitEmpty("loadUnpackedExtension"),
-	openPopup: (
-		id: string,
-		x: number,
-		y: number,
-		width: number,
-		height: number,
-	): void => emit("openExtensionPopup", { id, x, y, width, height }),
+	openPopup: emitId("openExtensionPopup"),
 	// `pinned` adds the address-bar pin item; the settings list leaves it out.
 	showContextMenu: (
 		id: string,
@@ -441,13 +435,6 @@ export const extensionActions = {
 		profileId?: string,
 	): void =>
 		emit("showExtensionContextMenu", { id, x, y, width, height, pinned, profileId }),
-	updatePopupAnchor: (
-		id: string,
-		x: number,
-		y: number,
-		width: number,
-		height: number,
-	): void => emit("updateExtensionPopupAnchor", { id, x, y, width, height }),
 	permissionResponse: (requestId: string, granted: boolean): void =>
 		emit("extensionPermissionResponse", { requestId, granted }),
 };

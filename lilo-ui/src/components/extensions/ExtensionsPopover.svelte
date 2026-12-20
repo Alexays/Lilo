@@ -68,13 +68,7 @@
   }
 
   function openExtensionPopup(id: string): void {
-    extensionActions.openPopup(
-      id,
-      anchorRect.x,
-      anchorRect.y,
-      anchorRect.width,
-      anchorRect.height,
-    );
+    extensionActions.openPopup(id);
     onclose();
   }
 

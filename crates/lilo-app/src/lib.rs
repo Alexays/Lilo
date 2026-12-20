@@ -1,4 +1,5 @@
 //! A single Stitch window. The interface owns the layout of its named surfaces.
+mod addons;
 mod surfaces;
 use lilo_core::{
     chrome,
@@ -35,6 +36,8 @@ struct Host {
     page: Surface,
     glance: Surface,
     peek: Surface,
+    extension: Surface,
+    addons: addons::Catalog,
     ready: Cell<bool>,
     closed: Cell<bool>,
     on_ready: Cell<Option<Box<dyn FnOnce()>>>,
@@ -160,8 +163,8 @@ impl<'a> Browser<'a> {
             ..ProfileConfig::default()
         };
         config.options.remote = true;
-        let (profile, _) = ProfileHandle::create(&engine, &config)?;
-        core.attach_stitch_profile(profile.handle().raw());
+        let (profile, events) = ProfileHandle::create(&engine, &config)?;
+        lilo_core::extensions::register_profile(profile.handle().raw(), false, Some(&core));
         lilo_core::session::configure(&core.settings, profile.handle().raw(), vec!["en-US".into()]);
         let host = Rc::new(Host {
             core,
@@ -173,6 +176,8 @@ impl<'a> Browser<'a> {
             page: Surface::new("page"),
             glance: Surface::new("glance"),
             peek: Surface::new("peek"),
+            extension: Surface::new("extension"),
+            addons: addons::Catalog::new(events),
             ready: Cell::default(),
             closed: Cell::default(),
             on_ready: Cell::default(),
@@ -270,6 +275,7 @@ impl Host {
         chrome::attach(WINDOW, 0);
         let _ = self.window.unmount(self.child);
         let _ = self.peek.destroy();
+        let _ = self.extension.destroy();
         if let Err(error) = self.core.save_session() {
             let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
         }
@@ -316,6 +322,7 @@ impl Host {
     }
 
     fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
+        self.addons.finish();
         let text = |key| payload.get(key).and_then(Value::as_str);
         let id = || text("id").and_then(parse_id);
         let url = text("url").unwrap_or_default().trim();
@@ -338,6 +345,19 @@ impl Host {
             }
             "focusPeek" if self.peek.view().is_some() => {
                 self.window.focus_embedded(self.child, self.peek.name)?;
+            }
+            "loadUnpackedExtension" => self.pick_extension()?,
+            "openExtensionPopup" => {
+                if let Some(id) = text("id") {
+                    self.open_extension(id)?;
+                }
+            }
+            "focusExtensionSurface" if self.extension.view().is_some() => self
+                .window
+                .focus_embedded(self.child, self.extension.name)?,
+            "closeExtensionSurface" => self.close_extension()?,
+            "closeTab" if matches!(payload, Value::Null) && self.extension.view().is_some() => {
+                self.close_extension()?;
             }
             "peekURL" if !url.is_empty() => self.peek_url(url)?,
             "closePeek" => self.close_peek()?,
