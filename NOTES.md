@@ -78,6 +78,23 @@ invalidation. Stitch main fb490fb735 still has the same embed and input
 interface as the pinned SDK. At 8db39e732 make core-test passed and a fresh
 make app-rs profile opened a visible 1280 × 800 window.
 
+### Preview activation and focus
+
+The old Rust integration test selected the preview before hiding it. Actual
+clicks on the card's Open button and the pinned row sent hideTabGlance first,
+destroying a closed favorite's temporary view. The tile and top strip left the
+card up pending host confirmation. All four failed the UI handoff test. Shared
+activation now clears the card locally and sends only switchTab for a matching
+preview. Switching elsewhere still dismisses the unrelated preview.
+
+Both pending and visible previews survived window focus loss in strip layouts
+with no sidebar. The app now owns preview dismissal. Only hovered rows and
+tiles subscribe to local hover cleanup. A DOM blur leaves the card alone when
+the embedded page takes keyboard focus. After both fixes make ui-lint ui-test
+passed with 698 tests, plus 63 Playwright cases in installed Chrome and make
+core-test with the rebuilt UI. The UI tests inspect host commands. The Rust
+test checks handle identity separately.
+
 ### Stationary hover
 
 The Svelte sidebar and address details used to ask the host for tab memory
@@ -496,6 +513,15 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 - A click on a non-focusable body can generate extra Tab events. Inspect the zero-focus path
   in stitch-embed/src/window/macos.rs around 859 and the synthetic traversal at 1711.
   Distinguish pointer activation from keyboard traversal and test both directions.
+- Keep the outer stitch-surface hovered while input goes to its hosted page.
+  At 39a3b1ec33 stitch-embed/src/embed.rs route_input sends PointerLeave to
+  the chrome. stitch-bindings/src/input.rs handles that event with the last
+  chrome position and retargets to None. WindowEvent has no surface boundary
+  event. The Rust host cannot emit the old tabGlancePointer notification.
+  Crossing into the live page may therefore expire the 250 ms dismissal grace.
+  Verify that entering a slot keeps the card alive while stationary, moving
+  to another slot sends one leave, and replacement retargets a stationary
+  pointer. Do not duplicate pointer moves into the chrome or poll rectangles.
 - Add portable pointer move, drag, leave and keyboard traversal tests across a surface, including
   a stationary cursor when overlays appear or the active tab changes. Verify accessibility subtree
   attachment, focus return and hidden subtree removal with platform assistive technology.
@@ -668,3 +694,8 @@ localized menus and live session updates. Test non-macOS backends.
 | 6b1e01406 | -1 | fix(core): reject late runtime events under the tab lock |
 | 18755be2e | -3 | fix(core): send runtime patches only to windows showing the tab space |
 | fb31f6838 | -111 | refactor(core): build sidebar snapshots directly from Rust tab state |
+| ffacad4eb | +27 | docs(app): record runtime isolation and snapshot checks |
+| 77d630cfa | +26 | test(ui): check live preview handoff from the card and tab controls |
+| 75d16529d | -14 | fix(ui): promote the live tab preview without destroying its view |
+| 1ca7f8447 | +26 | test(ui): distinguish window focus loss from focus entering an embedded tab |
+| b248cab15 | -7 | fix(ui): clear live previews on window focus loss in every tab layout |
