@@ -95,6 +95,16 @@ passed with 698 tests, plus 63 Playwright cases in installed Chrome and make
 core-test with the rebuilt UI. The UI tests inspect host commands. The Rust
 test checks handle identity separately.
 
+### Keyboard focus on the live card
+
+Moving the pointer away destroyed the focused Open button after the 250 ms grace
+period. Pointer presence and focus now hold the card independently. The card no
+longer handles every pointer move outside a resize. The regression test moves
+away, waits 500 ms, tabs from Open to Close and then out, and checks for one hide.
+All 13 preview cases passed in installed Chrome with the fake host, along with
+698 UI tests, UI lint and make core-test. This tests focus within the chrome.
+A physical crossing into another renderer still needs the SDK work listed below.
+
 ### Stationary hover
 
 The Svelte sidebar and address details used to ask the host for tab memory
@@ -718,3 +728,6 @@ localized menus and live session updates. Test non-macOS backends.
 | 720dfdfd9 | -15 | test(app): exercise history commands across a browser relaunch |
 | 4f43431ce | +105 | feat(app): build history menus from hosted page entries |
 | 61d3063cc | -6 | fix(app): route history clicks and long presses from the chrome |
+| 569320453 | +19 | docs(app): record history coverage and embedded accessibility gap |
+| 52726e482 | +24 | test(ui): reproduce lost keyboard focus when leaving a live preview |
+| 13f9a3674 | -1 | fix(ui): keep live previews open during keyboard navigation |
