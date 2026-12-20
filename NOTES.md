@@ -20,6 +20,21 @@ The UI no longer measures hit rectangles or polls for snapshots. Ordinary snapsh
 and pointer transitions over live previews still need end-to-end coverage.
 The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
 
+## Session restoration
+
+The window shutdown hook and Browser drop share an idempotent shutdown. Before destroying
+the loaded views, one tab transaction saves the current committed HTTP(S) or blank URL and
+title. History with multiple entries uses ViewHandle::save_history and ViewConfig::session_state.
+Each first mount reads only its own file. Invalid history falls back to the stored URL. The
+store remembers the digest of each history read so unchanged data is never rewritten. Cold
+tabs are not enumerated or deleted at shutdown. Explicit close removes that tab’s saved history.
+
+This is a clean shutdown checkpoint. The SDK offers an mpsc receiver for owned view events
+but no window-loop subscription at this revision. A crash can lose in-page navigations since
+the last checkpoint. Live title, redirect and back/forward changes still need a push callback.
+An in-flight page does not overwrite its requested URL with the previous committed entry.
+The app does not promise form or scroll restoration beyond the history supplied by Stitch.
+
 ## Measurements
 
 Same machine, core-test profile, local HTTP, three alternating A/B pairs per row.
@@ -84,25 +99,27 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 - Add portable pointer move, drag, leave and keyboard traversal tests across a surface, including
   a stationary cursor when overlays appear or the active tab changes. Verify accessibility subtree
   attachment, focus return and hidden subtree removal with platform assistive technology.
-- Expose hosted state updates on the window loop without polling a receiver. Persist committed URLs,
-  redirects, titles and navigation history. Deliver UI messages produced during draw before sleeping.
+- Expose hosted state updates on the window loop without polling a receiver. Deliver committed URLs,
+  redirects, titles and navigation history as they change. Deliver UI messages produced during draw before sleeping.
 - Index surface bindings by name and skip unchanged geometry/order. The SDK scans mounted slots.
   Expose per-view render, present and wake counters. End-to-end O(1) and frame CPU cost are unverified.
 
 ## Lilo follow-up
 
 Finish popup, panel, multi-space, persistent profile, permission and download handling, extension UI,
-localized menus and session history. Test non-macOS backends.
+localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
 
 - make core-test passed, including workspace Clippy with warnings denied, 55 core unit tests,
-  three core integration tests, 70 store tests and the graphical browser executable.
+  three core integration tests, 70 store unit tests, one store integration test and the graphical browser executable.
   The latter enters a loopback URL character by character, clicks through the chrome, verifies
   address focus and Escape in a textarea, animation pause/resume, preview promotion and handle
   identity across two tabs, closes the other tab, drops the shell
-  and starts another process to check the persisted ID and page load. Tab commands use the same
-  dispatcher as menus. System shortcuts, pointer motion and assistive technology remain untested.
+  and starts another process to check the persisted ID, the final URL of a one-shot HTTP redirect,
+  then back and forward navigation. Tab commands use the same
+  dispatcher as menus. One earlier attempt timed out after Escape. The subsequent graphical
+  runs passed without changing the focus assertions. System shortcuts, pointer motion and assistive technology remain untested.
 - make app-rs launched with an isolated LILO_PROFILE. make ui-lint ui-test passed (697 tests).
   38 targeted Playwright tests passed with installed Chrome on port 5187, using a temporary
   config. Includes theme, editor, rail, preview and strip dismissal. Glass media preferences
@@ -132,3 +149,7 @@ localized menus and session history. Test non-macOS backends.
 | 0c6104e6e | +113 | feat(core): define chrome command access and sidebar preferences |
 | bbd415afd | -7 | fix(app): restore sidebar settings and apply preferences to the Stitch session |
 | 980db1ce1 | -3 | fix(ui): respect contrast and transparency preferences for glass |
+| 429a2adac | +39 | docs(app): record focus, glass and persistence checks and commit deltas |
+| 2524bca1b | +64 | test(app): add a single-use redirect and session traversal checks |
+| 43e1a63cc | +99 | feat(core): restore lazy views and checkpoint committed Stitch histories |
+| 95be0631c | -2 | fix(app): preserve redirect destinations and back history across launches |
