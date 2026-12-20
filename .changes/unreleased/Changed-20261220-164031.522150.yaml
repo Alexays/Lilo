@@ -1,0 +1,3 @@
+kind: Changed
+body: Process Manager refreshes when opened or shown again. Use Refresh to request new readings without continuous background checks.
+time: 2026-12-20T16:40:31.52215+01:00

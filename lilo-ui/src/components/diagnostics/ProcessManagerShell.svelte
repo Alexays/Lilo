@@ -15,8 +15,7 @@
     getProcessSnapshot,
     getProcessStatus,
     getSleepingTabs,
-    loadProcessSnapshot,
-    setProcessQuery,
+    watchProcesses,
     setProcessStatus,
   } from "../../stores/processManager.svelte";
   import { isVerticalLayout } from "../../stores/tabLayout.svelte";
@@ -29,8 +28,6 @@
   import UiShellFrame from "../ui/UiShellFrame.svelte";
   import ProcessManagerNav from "./ProcessManagerNav.svelte";
   import { filterTabUsages } from "./processManagerModel";
-
-  const REFRESH_MS = 2000;
 
   const KIND_LABEL_KEYS: Record<BridgeProcessKind, string> = {
     webContent: "processManager.kindWebContent",
@@ -69,18 +66,7 @@
 
   let pendingAction = $state<PendingAction | null>(null);
 
-  // Polls only while the screen shows and the window is visible.
-  $effect(() => {
-    if (!open) return;
-    loadProcessSnapshot();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) processManagerActions.load();
-    }, REFRESH_MS);
-    return () => {
-      window.clearInterval(timer);
-      setProcessQuery("");
-    };
-  });
+  $effect(() => open ? watchProcesses() : undefined);
 
   const note = $derived(
     snapshot
@@ -165,6 +151,9 @@
   {note}
   nav={isVerticalLayout() ? undefined : processNav}
 >
+  {#snippet actions()}
+    <UiButton variant="ghost" onclick={processManagerActions.load}>{t("diagnostics.refresh")}</UiButton>
+  {/snippet}
   <StatusBanner bind:status={getProcessStatus, setProcessStatus} />
 
   {#if snapshot && section === "tabs"}

@@ -8,7 +8,6 @@ import { getSidebarsBySpace } from "./sidebar.svelte";
 let _snapshot = $state.raw<BridgeProcessSnapshot | null>(null);
 let _status = $state<BridgeProcessManagerActionStatusPayload | null>(null);
 let _query = $state("");
-let _listening = false;
 
 const _overview = $derived(processOverview(_snapshot));
 
@@ -45,16 +44,17 @@ export function setProcessStatus(status: BridgeProcessManagerActionStatusPayload
 	_status = status;
 }
 
-/** Asks for a snapshot; listens from the first open on. */
-export function loadProcessSnapshot(): void {
-	if (!_listening) {
-		_listening = true;
-		on("processSnapshotUpdated", (data) => {
-			_snapshot = data;
-		});
-		on("processManagerActionCompleted", (data) => {
-			_status = data;
-		});
-	}
-	processManagerActions.load();
+export function watchProcesses(): () => void {
+	const refresh = () => { if (!document.hidden) processManagerActions.load(); };
+	const offSnapshot = on("processSnapshotUpdated", data => { _snapshot = data; });
+	const offStatus = on("processManagerActionCompleted", setProcessStatus);
+	document.addEventListener("visibilitychange", refresh);
+	refresh();
+	return () => {
+		document.removeEventListener("visibilitychange", refresh);
+		offSnapshot();
+		offStatus();
+		_snapshot = _status = null;
+		_query = "";
+	};
 }
