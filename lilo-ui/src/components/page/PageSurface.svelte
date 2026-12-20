@@ -1,29 +1,22 @@
 <script lang="ts">
+  import Peek from "./Peek.svelte";
   import { getSplitPanes } from "../../stores/splitPanes.svelte";
 
   let { sidebarHidden }: { sidebarHidden: boolean } = $props();
 </script>
 
-<!-- The wrapper clips the hosted view to the page radius. -->
 {#if getSplitPanes().length === 0}
   <div class="page-surface" class:sidebar-hidden={sidebarHidden}><stitch-surface name="page"></stitch-surface></div>
 {/if}
+<Peek />
 
 <style>
   .page-surface {
     position: fixed;
-    left: var(--chrome-content-left-visible);
-    right: var(--chrome-content-right);
-    top: var(--chrome-content-top);
-    bottom: var(--chrome-content-bottom);
+    inset: var(--chrome-content-top) var(--chrome-content-right) var(--chrome-content-bottom) var(--chrome-content-left-visible);
     border-radius: var(--radius-md);
     overflow: hidden;
     pointer-events: auto;
-  }
-
-  stitch-surface {
-    display: block;
-    height: 100%;
   }
 
   .sidebar-hidden {

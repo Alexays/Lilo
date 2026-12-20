@@ -127,6 +127,7 @@ fn main() -> Result<()> {
     b.command("closeTab", &saved)?;
     assert!(lilo_core::page::view(second).is_none());
     assert_eq!(b.active(), Some(first));
+    support::peek::exercise(&b, &app, &url)?;
     support::follow_redirect(&b, &app, &url)?;
     drop(b);
     let status = std::process::Command::new(std::env::current_exe()?)

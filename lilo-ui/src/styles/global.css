@@ -277,6 +277,11 @@ button, input, select, textarea {
   font: 11px system-ui;
 }
 
+stitch-surface {
+  display: block;
+  height: 100%;
+}
+
 html, body {
   background: transparent;
   height: 100vh;

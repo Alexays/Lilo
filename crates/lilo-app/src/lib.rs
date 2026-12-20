@@ -1,4 +1,5 @@
 //! A single Stitch window. The interface owns the layout of its named surfaces.
+mod surfaces;
 use lilo_core::{
     chrome,
     handler::{Core, session::apply_zoom, tabs::parse_id, ui},
@@ -15,32 +16,15 @@ use stitch_sdk::window::{
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, Navigate, OwnedProfile, ProfileConfig, ProfileHandle,
-    ScriptedPage, Size, ViewHandle, ViewState, ViewVisibility,
+    ScriptedPage, Size, ViewHandle,
     json::{self, Value},
 };
+use surfaces::Surface;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const WINDOW: u64 = 1;
 const SPACE: Id = 1;
 const ADDRESS: &[u8] = br#"{"event":"openCommandBar","selectAll":true}"#;
-
-struct Surface {
-    name: &'static str,
-    shown: Cell<Option<Id>>,
-}
-
-impl Surface {
-    const fn new(name: &'static str) -> Self {
-        Self {
-            name,
-            shown: Cell::new(None),
-        }
-    }
-
-    fn view(&self) -> Option<ViewHandle> {
-        page::view(self.shown.get()?)
-    }
-}
 
 struct Host {
     core: Core,
@@ -50,6 +34,7 @@ struct Host {
     _engine: EngineHandle,
     page: Surface,
     glance: Surface,
+    peek: Surface,
     ready: Cell<bool>,
     closed: Cell<bool>,
     on_ready: Cell<Option<Box<dyn FnOnce()>>>,
@@ -63,7 +48,7 @@ pub struct Browser<'a> {
 impl std::fmt::Debug for Browser<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Browser")
-            .field("shown", &self.host.page.shown)
+            .field("shown", &self.host.page.view())
             .finish_non_exhaustive()
     }
 }
@@ -195,6 +180,7 @@ impl<'a> Browser<'a> {
 
             page: Surface::new("page"),
             glance: Surface::new("glance"),
+            peek: Surface::new("peek"),
             ready: Cell::default(),
             closed: Cell::default(),
             on_ready: Cell::default(),
@@ -264,6 +250,9 @@ impl<'a> Browser<'a> {
     pub fn view(&self) -> Option<ViewHandle> {
         self.host.page.view()
     }
+    pub fn peek(&self) -> Option<ViewHandle> {
+        self.host.peek.view()
+    }
     pub fn window(&self) -> &Window {
         &self.host.window
     }
@@ -288,6 +277,7 @@ impl Host {
         }
         chrome::attach(WINDOW, 0);
         let _ = self.window.unmount(self.child);
+        let _ = self.peek.destroy();
         if let Err(error) = self.core.save_session() {
             let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
         }
@@ -351,10 +341,24 @@ impl Host {
                     f();
                 }
             }
-            "focusPage" if self.page.shown.get().is_some() => {
+            "focusPage" if self.page.view().is_some() => {
                 self.window.focus_embedded(self.child, self.page.name)?;
             }
+            "focusPeek" if self.peek.view().is_some() => {
+                self.window.focus_embedded(self.child, self.peek.name)?;
+            }
+            "peekURL" if !url.is_empty() => self.peek_url(url)?,
+            "closePeek" => self.close_peek()?,
+            "closeTab" if matches!(payload, Value::Null) && self.peek.view().is_some() => {
+                self.close_peek()?;
+            }
+            "openPeek" => {
+                if let Some(view) = self.peek.view() {
+                    self.new_tab(view.state()?.url(), false, Some(view))?;
+                }
+            }
             "address" => {
+                self.close_peek()?;
                 if let Some(view) = self.page.view() {
                     self.window.focus_embedded(self.child, "")?;
                     let mut msg =
@@ -368,31 +372,7 @@ impl Host {
             }
             "createTab" | "navigate" if action == "createTab" || self.active().is_none() => {
                 let background = payload.get("background").is_some_and(Value::truthy);
-                self.core.edit_tabs(|tabs, now| {
-                    let mut tab = Tab::default();
-                    tab.set(Field::Url, Some(url));
-                    let mut id = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_nanos();
-                    while tabs.node(id).is_some() {
-                        id += 1;
-                    }
-                    tabs.create_tab(
-                        SPACE,
-                        id,
-                        tab,
-                        Section::Unpinned,
-                        (!background).then_some(WINDOW),
-                        now,
-                    )
-                })?;
-                if !background {
-                    self.show()?;
-                    if url.is_empty() {
-                        self.command("address", &Value::Null)?;
-                    }
-                }
+                self.new_tab(url, background, None)?;
             }
             "navigate" if !url.is_empty() => {
                 if let Some(id) = self.active() {
@@ -420,13 +400,14 @@ impl Host {
                     .and_then(parse_id)
                     .filter(|id| Some(*id) != self.active());
                 self.bind(&self.glance, target)?;
-                if self.glance.shown.get().is_none() {
+                if self.glance.view().is_none() {
                     Self::end_glance();
                 }
             }
             "hideTabGlance" => self.bind(&self.glance, None)?,
             "switchTab" => {
                 if let Some(id) = id().filter(|id| Some(*id) != self.active()) {
+                    self.close_peek()?;
                     self.core
                         .edit_tabs(|tabs, now| tabs.activate(WINDOW, SPACE, id, now))?;
                     self.show()?;
@@ -441,7 +422,7 @@ impl Host {
                     self.core
                         .edit_tabs(|tabs, now| tabs.close(id, true, &[], now))?;
                     self.show()?;
-                    if self.glance.shown.get() == Some(id) {
+                    if self.glance.view().is_some() && self.glance.view() == page::view(id) {
                         self.bind(&self.glance, None)?;
                         Self::end_glance();
                     }
@@ -483,7 +464,7 @@ impl Host {
                 chrome::send(WINDOW, &self.core.handle(br#"{"action":"zoom.state"}"#));
             }
             "reload" | "goBack" | "goForward" | "stopLoading" => {
-                if let Some(view) = self.page.view() {
+                if let Some(view) = self.peek.view().or_else(|| self.page.view()) {
                     view.navigate(match action {
                         "reload" => Navigate::Reload,
                         "goBack" => Navigate::Go(-1),
@@ -497,48 +478,43 @@ impl Host {
         Ok(())
     }
 
+    fn new_tab(&self, url: &str, background: bool, adopt: Option<ViewHandle>) -> Result<()> {
+        if !background && adopt.is_none() {
+            self.close_peek()?;
+        }
+        let id = self.core.edit_tabs(|tabs, now| {
+            let mut tab = Tab::default();
+            tab.set(Field::Url, Some(url));
+            let mut id = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            while tabs.node(id).is_some() {
+                id += 1;
+            }
+            tabs.create_tab(
+                SPACE,
+                id,
+                tab,
+                Section::Unpinned,
+                (!background).then_some(WINDOW),
+                now,
+            )?;
+            Ok(id)
+        })?;
+        if let Some(view) = adopt {
+            page::attach(id, view);
+        }
+        if !background {
+            self.show()?;
+            if url.is_empty() && adopt.is_none() {
+                self.command("address", &Value::Null)?;
+            }
+        }
+        Ok(())
+    }
+
     fn end_glance() {
         chrome::send(WINDOW, br#"{"event":"tabGlanceEnded"}"#);
-    }
-
-    fn show(&self) -> Result<()> {
-        let active = self.active();
-        self.bind(&self.page, active)?;
-        // Stitch transfers an existing handle between names in one embed call.
-        if active.is_some() && self.glance.shown.get() == active {
-            self.glance.shown.set(None);
-            Self::end_glance();
-        }
-        Ok(())
-    }
-
-    #[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
-    fn bind(&self, slot: &Surface, active: Option<Id>) -> Result<()> {
-        if active == slot.shown.get() {
-            return Ok(());
-        }
-        let (width, height) = self.window.content_size();
-        let mut state = ViewState::new(
-            width as f32,
-            height as f32,
-            self.window.backing_scale() as f32,
-        );
-        let old = slot.view();
-
-        let next = match active {
-            Some(id) => self.core.view_for(id, self.profile.handle(), state)?,
-            None => None,
-        };
-        if let Some(view) = next {
-            self.window.embed_view(self.child, slot.name, &view)?;
-        } else if old.is_some() {
-            self.window.unembed_view(self.child, slot.name)?;
-        }
-        slot.shown.set(next.and(active));
-        if let Some(view) = old {
-            state.visibility = ViewVisibility::Frozen;
-            view.set_state(state)?;
-        }
-        Ok(())
     }
 }

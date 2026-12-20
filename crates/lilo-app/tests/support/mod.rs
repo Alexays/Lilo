@@ -1,3 +1,4 @@
+pub mod peek;
 use super::WAIT;
 use lilo_app::{Browser, Result};
 use std::{

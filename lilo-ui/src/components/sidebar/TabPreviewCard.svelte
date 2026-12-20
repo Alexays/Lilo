@@ -394,11 +394,6 @@
     outline: none;
   }
 
-  stitch-surface {
-    display: block;
-    height: 100%;
-  }
-
   .tab-glance-page {
     overflow: hidden;
     flex: 1;

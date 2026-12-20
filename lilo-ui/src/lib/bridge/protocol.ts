@@ -778,6 +778,9 @@ export interface BridgeCommandPayloadMap {
 	splitURL: { url: string; side: SplitDropSide; targetTabId?: string };
 	openDroppedLinks: { urls: string[] } & BridgeLinkDropTarget;
 	peekURL: { url: string };
+	openPeek: EmptyPayload;
+	focusPeek: EmptyPayload;
+	closePeek: EmptyPayload;
 	closeSplitView: EmptyPayload;
 	"screenshot.saveDefault": ScreenshotExport & { filename: string };
 	"screenshot.saveAs": ScreenshotExport & { filename: string };
@@ -1160,6 +1163,7 @@ export interface BridgeEventPayloadMap {
 	tabGlancePointer: { inside: boolean };
 	// The host gave the glanced tab its view back on its own (tab shown, closed, Space left), or could not glance it.
 	tabGlanceEnded: EmptyPayload;
+	peekChanged: { visible: boolean };
 	/** A conversation the Ask bar started, to show as a card over the page tab it was asked from. */
 	openConversationCard: { tabId: string; sourceTabId: string };
 	/** A conversation the chrome asked to show: its whole log, then `conversationUpdate` as it grows. */

@@ -10,7 +10,7 @@ impl Core {
         &self,
         id: Id,
         profile: ProfileHandle,
-        state: ViewState,
+        state: impl FnOnce() -> ViewState,
     ) -> stitch_sdk::Result<Option<ViewHandle>> {
         if let Some(view) = page::view(id) {
             return Ok(Some(view));
@@ -28,7 +28,7 @@ impl Core {
             .unwrap_or_else(PoisonError::into_inner)
             .read(&space, &format_id(id))
             .unwrap_or_default();
-        let config = ViewConfig::new(profile, &url, state);
+        let config = ViewConfig::new(profile, &url, state());
         let view = match history {
             Some(bytes) => match ViewHandle::create(&config.session_state(&bytes)) {
                 Err(stitch_sdk::Error::Invalid) => ViewHandle::create(&config)?,
