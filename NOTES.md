@@ -597,10 +597,9 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 
 ### Slot placement, attachment and first key
 
-Root UI mounts separately. Local fix/embed-slot-swap remains outside Lilo's
-dc69e93a74 pin. 51 commits (-324 lines). Use stitch-slot-46838cff7d.patch on the pin.
-For main use stitch-slot-46838cff7d-on-9fe0d61a8f.diff (-333 lines). Resolved AX frame and
-reader test conflicts. Also applies at 946fd98d3c, checked without building that later revision.
+Root UI mounts separately. Local fix/embed-slot-swap (55 commits, -330 lines) is outside the pin.
+Use stitch-slot-a008b05e25.patch on dc69e93a74 or stitch-slot-a008b05e25-on-9fe0d61a8f.diff (-339 lines) on main.
+The latter resolves AX frame and reader test conflicts. Applies at 946fd98d3c, checked without building that later revision.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -650,6 +649,10 @@ reader test conflicts. Also applies at 946fd98d3c, checked without building that
 | db44041ad8 | -4 | Follow the surface binding for children, focus and hit tests. Retire detached elements |
 | 9aa615ca60 | -5 | Require freeze and resume during a fast unbind and rebind with a frozen fallback |
 | 46838cff7d | -5 | Restore the frozen fallback on direct release while keeping the slot size |
+| a2fc772237 | -1 | Check hover exit before display:none with a stationary pointer |
+| 066b3eb8bf | -3 | Send pointerout with :hover cleared before hidden, then reenter after visible |
+| 6d0784bced | -1 | Freeze and resume a window between hiding and showing its slot |
+| a008b05e25 | -1 | Preserve window freeze while the slot is missing. Previously hidden → visible skipped freeze and resume |
 
 After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach checks. All 36 injected edits landed despite false pre-key document.hasFocus(). Six more found an inactive window. The key window override gives true on the first key.
 cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. Clip 17 follows an 8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
@@ -701,6 +704,7 @@ Targeted Clippy and the graphical journey passed, with retries noted below. Idle
 | db44041ad8 | 33 / 21 | 3/4 | Combined accessibility, Clippy, both idle cases and the Lilo graphical journey passed. No new latency comparison. |
 | 46838cff7d | 33 / 21 | 3/4 | Direct unembed gave hidden → visible, now hidden → freeze → resume → visible. Native detach already restores host visibility. |
 | 9fe0d61a8f + diff | 33 / 23 | 4/3 | Includes paragraph and live region checks. Matching helpers, Clippy and graphical Lilo journey passed on both bases. |
+| 9fe0d61a8f + a008b05e25 | 33 / 23 | 3/5 | Both 2 s idle checks passed, helper wakes 0/0. Clippy and graphical relaunch passed with dd9bdf9d1 plus controls. No latency comparison for these event fixes. |
 
 A click-only diagnostic added pointerdown/up title markers to the fixture. Three fresh profiles per delay all reached animation tick 2 and a textarea edit. Time from Loaded to tick ≥2 was 44/46/45 ms immediately and 303/303/304 ms with a 300 ms wait. All six reported loading=false. The initial miss remains unexplained. Distinguish missing input from a stalled animation on recurrence.
 
@@ -1017,14 +1021,10 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 
 ## Window controls
 
-At 1280 × 800 (2×), hidden titlebar centers stayed near (16,16), (39,16),
-(62,16) across a sidebar toggle at (95,22). Moving individual buttons clipped
-lower hits. Stitch 653e5542c5 moves the group. The test checks all three centers,
-spacing and lower hits at widths 300 and 425. Passed 20 attach cases and Clippy.
-Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-46838cff7d.patch.
-Lilo captures during the graphical test (left → top → left) showed x=22/45/68
-and y=22 → 26 → 22 pt, matching the 15 pt inset and 44/52 pt header centers.
-The local Lilo patch (-1 line) uses settings at startup and after layout changes.
+At 1280 × 800 (2×), hidden titlebar centers stayed near (16,16), (39,16), (62,16) across a sidebar toggle at (95,22).
+Moving individual buttons clipped lower hits. Stitch 653e5542c5 moves the group. Tested centers, spacing and lower hits at widths 300 and 425. Passed 20 attach cases and Clippy.
+Local lilo-controls-816c4b68d.patch (-1 line) needs that SDK change. Lilo uses settings at startup and after layout changes.
+Captures (left → top → left) showed x=22/45/68 and y=22 → 26 → 22 pt, matching the 15 pt inset and 44/52 pt header centers.
 The journey passed again without captures, as did targeted Clippy. The pin is unchanged.
 
 Deriving visibility from window mode unless overridden fixed fullscreen toggle x=81 → 8.
@@ -1078,16 +1078,14 @@ localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
 
-- At faf57f550 make core-test passed with Clippy, 136 Rust tests and the
-  graphical relaunch. UI lint, 703 UI tests and three targeted Playwright
-  cases in installed Chrome passed for Process Manager.
+- At faf57f550 and dd9bdf9d1 make core-test passed with Clippy, 136 Rust tests and graphical relaunch.
+  UI lint, 703 UI tests and three Process Manager Playwright cases in installed Chrome passed at faf57f550.
 
 - At 177c62671 make core-test passed with Clippy, 135 tests and relaunch.
   Removing manual focus first reproduced the lost key. Once a popup or panel
   installs its handler, the first SDK key reaches it alone. Close Tab restores focus.
-- A frozen zoomed tab stayed paused across duplicate resize requests, resumed
-  on the same handle at the new CSS width and recovered its zoomed width.
-  Tracing saw just two events, 1184 × 800 then 1280 × 800.
+- A frozen zoomed tab stayed paused across duplicate resize requests and resumed on the same handle at the new CSS width.
+  It recovered its zoomed width. Tracing saw just two events, 1184 × 800 then 1280 × 800.
 - At edb052163 and after copy and selection, make core-test, UI lint and 703 UI
   tests passed, with 52 and four targeted Chrome cases respectively. Full make
   validate regenerates extension outputs and builds Swift, so it was excluded.
@@ -1341,3 +1339,4 @@ localized menus and live session updates. Test non-macOS backends.
 | c6a4e3724 | -3 | test(app): close Peek during promotion under a system screen |
 | 00c9ac958 | -1 | fix(app): preserve a promoted Peek while leaving a system screen |
 | 2fad88c75 | -1 | test(app): resize the window as site zoom changes before relaunch |
+| dd9bdf9d1 | -11 | fix(tests): verify the requested zoom instead of a transient width |
