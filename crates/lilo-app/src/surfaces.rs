@@ -36,11 +36,7 @@ impl Surface {
         Ok(old.is_none())
     }
 
-    pub(super) fn replace(
-        &self,
-        host: &Host,
-        next: Option<ViewHandle>,
-    ) -> stitch_sdk::Result<Option<ViewHandle>> {
+    fn replace(&self, host: &Host, next: Option<ViewHandle>) -> Result<Option<ViewHandle>> {
         if next == self.view() {
             return Ok(None);
         }
@@ -119,11 +115,14 @@ impl Host {
         }
         if self.peek.transferred_to(&self.page) {
             chrome::send(WINDOW, Self::PEEK_CLOSED);
+        } else if previous.is_none() || previous != self.page.view() {
+            self.dismiss(&self.peek, Self::PEEK_CLOSED, None)?;
         }
         Ok(())
     }
 
-    const PEEK_CLOSED: &[u8] = br#"{"event":"peekChanged","visible":false}"#;
+    pub(super) const EXTENSION_CLOSED: &[u8] = br#"{"event":"extensionSurfaceChanged"}"#;
+    pub(super) const PEEK_CLOSED: &[u8] = br#"{"event":"peekChanged","visible":false}"#;
 
     pub(super) fn peek_url(&self, url: &str) -> Result<()> {
         if self.peek.open(self, url, ViewKind::Tab)? {
@@ -132,11 +131,13 @@ impl Host {
         Ok(())
     }
 
-    pub(super) fn close_peek(&self) -> Result<()> {
-        if let Some(old) = self.peek.replace(self, None)? {
-            chrome::send(WINDOW, Self::PEEK_CLOSED);
+    pub(super) fn dismiss(&self, slot: &Surface, msg: &[u8], next: Option<&Surface>) -> Result<()> {
+        if let Some(old) = slot.replace(self, None)? {
+            chrome::send(WINDOW, msg);
             old.destroy()?;
-            self.focus(&self.page)?;
+            if let Some(next) = next {
+                self.focus(next)?;
+            }
         }
         Ok(())
     }

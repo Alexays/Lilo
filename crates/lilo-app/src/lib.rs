@@ -318,6 +318,8 @@ impl Host {
         if !url.is_empty() && !web_url(url) {
             return Ok(());
         }
+        let close_extension = |next| self.dismiss(&self.extension, Self::EXTENSION_CLOSED, next);
+        let close_peek = |next| self.dismiss(&self.peek, Self::PEEK_CLOSED, next);
         match action {
             "chromeVisualReady" => {
                 self.ready.set(true);
@@ -334,16 +336,16 @@ impl Host {
                     self.open_extension(id)?;
                 }
             }
-            "closeExtensionSurface" => self.close_extension()?,
+            "closeExtensionSurface" => close_extension(None)?,
             "peekURL" if !url.is_empty() => self.peek_url(url)?,
-            "closePeek" => self.close_peek()?,
+            "closePeek" => close_peek(Some(&self.page))?,
             "openPeek" => {
                 if let Some(view) = self.peek.view() {
                     self.new_tab(view.state()?.url(), false, Some(view))?;
                 }
             }
             "address" => {
-                self.close_peek()?;
+                close_peek(None)?;
                 if let Some(view) = self.page.view() {
                     self.window.focus_embedded(self.child, "")?;
                     let mut msg =
@@ -390,8 +392,7 @@ impl Host {
             }
             "hideTabGlance" => self.glance(None)?,
             "createSpace" | "switchSpace" if self.core.change_space(WINDOW, action, payload)? => {
-                self.close_extension()?;
-                self.close_peek()?;
+                close_extension(None)?;
                 self.show()?;
             }
             "switchTab" | "restoreClosedTab" => {
@@ -401,16 +402,18 @@ impl Host {
                     _ => false,
                 };
                 if changed {
-                    self.close_peek()?;
                     self.show()?;
                 }
             }
             "closeTab" => {
                 let target = match payload {
                     Value::Null if self.extension.view().is_some() => {
-                        return self.close_extension();
+                        let next = self.peek.view().map_or(&self.page, |_| &self.peek);
+                        return close_extension(Some(next));
                     }
-                    Value::Null if self.peek.view().is_some() => return self.close_peek(),
+                    Value::Null if self.peek.view().is_some() => {
+                        return close_peek(Some(&self.page));
+                    }
                     Value::Null => self.active(),
                     _ => id(),
                 };
@@ -459,9 +462,6 @@ impl Host {
     }
 
     fn new_tab(&self, url: &str, background: bool, adopt: Option<ViewHandle>) -> Result<()> {
-        if !background && adopt.is_none() {
-            self.close_peek()?;
-        }
         let id = self.core.new_tab(WINDOW, url, background)?;
         if let Some(view) = adopt {
             page::attach(id, view);

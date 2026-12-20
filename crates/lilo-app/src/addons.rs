@@ -238,11 +238,4 @@ impl Host {
         chrome::send(WINDOW, &out);
         Ok(())
     }
-    pub(super) fn close_extension(&self) -> Result<()> {
-        if let Some(old) = self.extension.replace(self, None)? {
-            chrome::send(WINDOW, br#"{"event":"extensionSurfaceChanged"}"#);
-            old.destroy()?;
-        }
-        Ok(())
-    }
 }

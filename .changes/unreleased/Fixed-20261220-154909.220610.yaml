@@ -1,0 +1,3 @@
+kind: Fixed
+body: Closing an extension popup or panel with the keyboard returns typing to the page underneath.
+time: 2026-12-20T15:49:09.22061+01:00
