@@ -60,6 +60,61 @@ the last checkpoint. Live title, redirect and back/forward changes still need a 
 An in-flight page does not overwrite its requested URL with the previous committed entry.
 The app does not promise form or scroll restoration beyond the history supplied by Stitch.
 
+## Activation order
+
+Space::history yields most recently activated first. HISTORY records still use this order.
+The switcher, archive protection and lifecycle decisions now follow the same order. The
+regression test activates 11, 10, 12, 11, reopens, checks the switcher and archive candidates,
+then closes tabs in sequence. Previously the oldest entry was protected and the current tab
+was an archive candidate. A linked hash set moves an existing ID in expected constant time.
+Finishing a batch keeps its last choice per window and space without a second map.
+
+Same-machine store microbenchmark, three alternating runs, core-test profile, 40,000
+round-robin activate + finish pairs per size in private spaces, ns per pair. Initial creation,
+disk I/O, rendering and chrome delivery are excluded. Compare the old vector against
+the linked history and in-place batch consolidation. Each size adds a space to the same store.
+
+| IDs | Before | After | Median ns |
+| ---: | --- | --- | --- |
+| 20 | 1722, 1999, 1592 | 1084, 1001, 1181 | 1722 → 1084 |
+| 500 | 8505, 5622, 7320 | 2987, 3356, 1085 | 7320 → 2987 |
+| 5000 | 24885, 17376, 19682 | 4172, 6075, 6445 | 19682 → 6075 |
+
+This measures the store only. The linked structure trades per-entry memory for faster
+promotion. Total activation still checks active windows and can compact a log.
+
+## Portability
+
+The store uses Jiff for local day boundaries. Store destruction and the app shutdown
+hook drain pending writes. The old process-wide C exit hook is gone. SQLite remains a
+system library and its file names no longer use Unix traits. Profile copy leaves engine
+sessions at the source. It no longer stages WebKit cookies for automatic import.
+The standalone Safari reader remains. The write-failure test blocks a log path with a
+directory so it also works without Unix permission bits.
+
+The Rust examples require a fresh directory for generated data. They no longer erase
+the requested path. Measure platform counters outside the browser. The examples now
+report elapsed time and, for tabs, log growth after draining writes. They no longer
+collect RSS, thread CPU or logical writes with macOS APIs or ps.
+
+The last standalone lifecycle JSON adapter is gone. The capture-grace check now
+exercises tabs.runtime and tabs.lifecycle with real store entries and asserts which
+engine gets discarded before and after the grace period.
+
+Cross-target checks used the locked core-test profile from macOS, Zig wrappers and
+DOCS_RS for V8, with a fontconfig metadata stub for Linux. They check Rust types only.
+At 39a3b1ec33 the window backend outside macOS returns Unsupported in window/stub.rs.
+Linux x86_64 also fails in stitch-embed/src/hosted.rs. The drain of self.asked at 8498
+holds a mutable borrow across self.fail at 8505 and 8520 (E0499). The FnMut callback at
+11213 moves shares (E0507). Drain into a local and reborrow shares on each invocation.
+
+Windows x86_64 MSVC stops in stitch-js (23 diagnostics) and stitch-webapi.
+runtime.rs:572–605 uses std::os::fd and Unix mmap flags. engine.rs:759 has V8
+callback scope errors. stream.rs:311–608 lacks the C++ streaming and allocation
+functions on that target. subtle.rs:792 passes an i64 to X509_gmtime_adj where
+the target requires i32. Confirm V8 integration again in a native build.
+Neither target check reached the app binary.
+
 ## Measurements
 
 Same machine, core-test profile, local HTTP, three alternating A/B pairs per row.
@@ -126,7 +181,10 @@ after the focus changes.
 
 Today Glass is a saved space preference with translucent controls on an opaque frame.
 The UI temporarily resolves Glass to solid under increased contrast or reduced transparency.
-It observes media changes and keeps the original choice. This does not blur the desktop.
+Host events and the transparency media query now share one derived value for the frame
+and floating panels. Clearing just one leaves the other active. Neither changes the saved
+choice. Before the fix a host event left data-material at glass, and media alone left
+overlay blur enabled. This does not blur the desktop.
 
 Proposed SDK contract for actual glass. Keep the existing per-space material setting. A change requests a window backdrop once, including
 when the editor preview is cancelled. Stitch resolves the request, updates the compositing layer
@@ -181,8 +239,8 @@ localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
 
-- make core-test passed, including workspace Clippy with warnings denied, 55 core unit tests,
-  three core integration tests, 70 store unit tests, one store integration test and the graphical browser executable.
+- make core-test passed, including workspace Clippy with warnings denied, 52 core unit tests,
+  four core integration tests, 70 store unit tests, one store integration test and the graphical browser executable.
   The latter enters a loopback URL character by character, clicks through the chrome, verifies
   address focus and Escape in a textarea, animation pause/resume, preview promotion and handle
   identity across two tabs, closes the other tab, drops the shell
@@ -203,8 +261,8 @@ localized menus and live session updates. Test non-macOS backends.
   38 targeted Playwright tests passed with installed Chrome on port 5187, using a temporary
   config. Includes theme, editor, rail, preview and strip dismissal. A later run of eight
   preview and strip cases includes Peek actions and Shift+Tab routing. Escape was exercised
-  in Chromium, not after giving keyboard focus to a hosted Stitch document. Glass media preferences
-  were emulated in Chromium. The default headless shell timed out on clickable controls,
+  in Chromium, not after giving keyboard focus to a hosted Stitch document. Eight theme and Glass cases passed in installed Chrome, including
+  overlapping host events and emulated media preferences. The default headless shell timed out on clickable controls,
   reproduced on 3ae68da21. No full Swift validation was run.
 - focus_embedded(child, "") returns Invalid before the first binding. Only request it when a view
   is present. A portable no-op for the already focused root would simplify the SDK contract.
@@ -251,3 +309,14 @@ localized menus and live session updates. Test non-macOS backends.
 | 2a6ebe35c | -1 | fix(app): give the hosted page keyboard focus after address navigation |
 | 1221ea3b8 | +66 | test(app): check keyboard delivery to new and reselected tabs |
 | f91d001a9 | -32 | fix(app): transfer keyboard focus when the active surface changes |
+| 334279886 | +52 | docs(app): record focus, zoom and suspension measurements |
+| 24b4ed3b6 | +69 | test(core): check activation order after reopening a space |
+| ea7605417 | -3 | fix(tabs): protect the most recent tab and switch in activation order |
+| 28102e947 | -2 | perf(store): promote tabs in constant time without shifting activation history |
+| beb231036 | +31 | test(core): define and verify fresh benchmark directories |
+| 5de38b9e2 | -5 | fix(core): never clear a supplied directory for a benchmark |
+| 5e3c38149 | -299 | refactor(core): remove Unix storage hooks and the WebKit cookie handoff |
+| 6af82f5a6 | -137 | refactor(core): keep browser benchmarks independent of host APIs |
+| 9d370ecdf | -170 | refactor(core): retire the standalone Swift lifecycle evaluator |
+| c00210cff | +25 | test(ui): cover overlapping host and media transparency preferences |
+| f1cbac0d1 | -3 | fix(ui): respect reduced transparency across the frame and overlays |
