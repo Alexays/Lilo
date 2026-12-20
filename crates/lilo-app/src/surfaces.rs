@@ -99,7 +99,21 @@ impl Host {
         })
     }
 
+    pub(super) fn shell_changed(&self, open: bool) -> Result<()> {
+        if open {
+            self.page.replace(self, None)?;
+            self.shell_open.set(true);
+        } else if self.shell_open.replace(false) {
+            self.show()?;
+        }
+        Ok(())
+    }
+
     pub(super) fn show(&self) -> Result<()> {
+        if self.shell_open.get() {
+            chrome::send(WINDOW, Self::CLOSE_SHELL);
+            return Ok(());
+        }
         let previous = self.page.view();
         self.page.replace(self, self.view_for(self.active())?)?;
         if self.page.view() != previous {

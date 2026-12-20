@@ -2,6 +2,8 @@ use super::{Host, Id, Result, WINDOW};
 use lilo_core::{chrome, page};
 
 impl Host {
+    pub(super) const CLOSE_SHELL: &[u8] = br#"{"event":"closePageShell"}"#;
+
     pub(super) fn close_front(&self) -> Result<()> {
         if self.extension.view().is_some() {
             let next = self.peek.view().map_or(&self.page, |_| &self.peek);
@@ -9,7 +11,7 @@ impl Host {
         } else if self.peek.view().is_some() {
             self.dismiss(&self.peek, Self::PEEK_CLOSED, Some(&self.page))
         } else if self.shell_open.get() {
-            chrome::send(WINDOW, br#"{"event":"closePageShell"}"#);
+            chrome::send(WINDOW, Self::CLOSE_SHELL);
             Ok(())
         } else {
             self.close_tab(self.active())

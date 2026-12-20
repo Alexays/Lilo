@@ -2,6 +2,7 @@
 mod addons;
 mod address;
 mod history;
+mod menus;
 mod overlays;
 mod surfaces;
 use lilo_core::{
@@ -15,8 +16,8 @@ use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
 use stitch_sdk::window::{
-    ChildId, META, MenuAction, MenuItem, Rect, SHIFT, Shortcut, TitlebarStyle, Window, WindowApp,
-    WindowConfig, WindowEvent, standard_menu_bar,
+    ChildId, MenuAction, MenuItem, Rect, TitlebarStyle, Window, WindowApp, WindowConfig,
+    WindowEvent,
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
@@ -62,50 +63,6 @@ impl std::fmt::Debug for Browser<'_> {
 
 fn web_url(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://") || url == "about:blank"
-}
-
-fn menus(app: &WindowApp) -> Result<()> {
-    let mut bar = standard_menu_bar("Lilo", true);
-    if let Some(MenuItem::Submenu { items, .. }) = bar.get_mut(1) {
-        for item in &mut *items {
-            if let MenuItem::Item {
-                action: MenuAction::CloseWindow,
-                shortcut: Some(key),
-                ..
-            } = item
-            {
-                key.modifiers |= SHIFT;
-            }
-        }
-        let commands = [
-            ("New Tab", "createTab", "t", META),
-            ("Close Tab", "closeTab", "w", META),
-            ("Reopen Closed Tab", "restoreClosedTab", "t", META | SHIFT),
-            ("Open Location", "address", "l", META),
-            ("Copy Page URL", "copyPageURL", "c", META | SHIFT),
-            ("Zoom In", "zoomIn", "=", META),
-            ("Zoom Out", "zoomOut", "-", META),
-            ("Actual Size", "zoomReset", "0", META),
-            ("Reload", "reload", "r", META),
-            ("Back", "goBack", "[", META),
-            ("Forward", "goForward", "]", META),
-        ];
-        items.splice(
-            0..0,
-            commands.map(|(title, id, key, modifiers)| {
-                MenuItem::new(
-                    title,
-                    MenuAction::Command(id.into()),
-                    Some(Shortcut {
-                        key: key.into(),
-                        modifiers,
-                    }),
-                )
-            }),
-        );
-    }
-    app.set_menu_bar(&bar)?;
-    Ok(())
 }
 
 impl<'a> Browser<'a> {
@@ -209,7 +166,7 @@ impl<'a> Browser<'a> {
                 }
             }
         });
-        menus(app)?;
+        app.set_menu_bar(&menus::bar())?;
         app.on_settings(|| chrome::send(WINDOW, br#"{"event":"openSettings"}"#));
         let weak = Rc::downgrade(&host);
         app.on_menu_command(move |action| {
@@ -332,9 +289,9 @@ impl Host {
                     f();
                 }
             }
-            "pageShellChanged" => self
-                .shell_open
-                .set(payload.get("open").is_some_and(Value::truthy)),
+            "pageShellChanged" => {
+                self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
+            }
             "focusPage" => self.focus(&self.page)?,
             "focusPeek" => self.focus(&self.peek)?,
             "focusExtensionSurface" => self.focus(&self.extension)?,

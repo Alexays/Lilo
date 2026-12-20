@@ -1,4 +1,4 @@
-use super::{Browser, Result, Value, WAIT, WindowApp, layout};
+use super::{Browser, Result, Value, WAIT, WindowApp, layout, payload};
 use std::time::Duration;
 
 pub(super) fn palette(browser: &Browser<'_>, app: &WindowApp, query: &str) -> Result<()> {
@@ -34,5 +34,16 @@ pub(super) fn check(browser: &Browser<'_>, app: &WindowApp) -> Result<()> {
     assert_eq!(covered, Some(frozen), "covered page ran timers");
     assert!(app.run_until(WAIT, || browser.view() == Some(view)
         && layout::metrics(view).is_some_and(|(_, ticks)| ticks > frozen.1)));
+    palette(browser, app, ":settings")?;
+    assert!(app.run_until(WAIT, || browser.view().is_none()));
+    browser.command(
+        "createTab",
+        &stitch_sdk::json::parse(br#"{"url":"about:blank"}"#)?,
+    )?;
+    assert!(app.run_until(WAIT, || browser.view().is_some_and(|v| v != view)));
+    let other = browser.active().unwrap();
+    browser.command("switchTab", &payload("id", tab))?;
+    assert_eq!(browser.view(), Some(view));
+    browser.command("closeTab", &payload("id", other))?;
     Ok(())
 }
