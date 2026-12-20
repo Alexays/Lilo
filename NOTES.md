@@ -269,11 +269,20 @@ buttons still need verification with real pointer input.
 
 ## Copy Page URL
 
+Open Location and Copy Page URL read the mounted view first, falling back to
+the selected handle in the page registry while Settings covers it. Reading
+the address leaves the page detached. The graphical test submits the same
+URL and checks that the original handle returns. It also checks the first
+blank tab and repeating Open Location mid-edit. The latter must select the
+current text via toggleCommandBar. Reopening the bar reset the draft.
+Verified at 0bd7f6953 with make core-test including formatting, Clippy with
+warnings denied, 136 Rust tests and the graphical browser journey.
+
 All three toolbar cases failed before the fix. Click, Enter and Space now send
 one empty copyPageURL command and wait for urlCopied or urlCopyFailed.
 The UI test blocks and counts direct writes and checks keyboard focus.
 The palette, File menu and Shift+Cmd+C use the same host action. The host
-reads the mounted page's current URL, so a redirected URL need not round-trip
+reads the selected page's current URL, so a redirected URL need not round-trip
 through the sidebar. A Peek does not replace the main page for this command.
 Blank, missing or non-web pages leave the clipboard untouched.
 
@@ -791,6 +800,10 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 
 ## Stitch follow-up
 
+- Make focus_embedded(child, "") idempotent before the first embed. The
+  pinned SDK returns Invalid when the embed registry is absent. Lilo skips
+  this call on the initial empty tab where the UI already owns focus.
+
 - Expose process snapshots in stitch-sdk with resident bytes, CPU sample
   interval and the hosted view IDs sharing each helper. Allow one-shot reads
   and change subscriptions with cancellation when the manager is dismissed.
@@ -1156,3 +1169,8 @@ localized menus and live session updates. Test non-macOS backends.
 | dbc1b564e | -12 | fix(app): close the system screen before the tab underneath |
 | 21ab6f98c | +69 | test(app): check Settings, Close Tab and Close Window in the menu data |
 | faf57f550 | -16 | perf(app): freeze the covered tab until the system screen closes |
+| 35923ef51 | +43 | docs(app): record covered page and process manager measurements |
+| c788ca538 | +54 | test(app): check edited and covered tab addresses through Stitch input |
+| 8305377a8 | -9 | test(app): share address editing across navigation and palette commands |
+| 7e0a63fd5 | -1 | fix(app): select the current address edit on repeated Open Location |
+| 0bd7f6953 | -1 | fix(app): read the selected address while its surface is frozen |
