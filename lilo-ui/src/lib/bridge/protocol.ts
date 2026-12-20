@@ -670,10 +670,6 @@ export interface BridgeCommandPayloadMap {
 	setSidebarCollapseLocked: { locked: boolean };
 	maximizeWindow: EmptyPayload;
 	startWindowDrag: EmptyPayload;
-	registerInteractiveZones: {
-		zones: { id: string; x: number; y: number; width: number; height: number }[];
-	};
-	removeInteractiveZone: { id: string };
 	// `remember` false: a dismissal, denied for now without storing a decision for the site.
 	permissionResponse: { requestId: string; granted: boolean; remember?: boolean };
 	extensionPermissionResponse: { requestId: string; granted: boolean };
@@ -732,7 +728,7 @@ export interface BridgeCommandPayloadMap {
 	clearArchivedTabs: EmptyPayload;
 	requestTabPreview: { tabId: string };
 	warmTab: { tabId: string };
-	// Shows a saved tab's live page over the hover card's page slot (zone `tab-glance-page`), until hideTabGlance.
+	// Shows a saved tab's live page in the hover card's surface, until hideTabGlance.
 	showTabGlance: { tabId: string };
 	hideTabGlance: EmptyPayload;
 	navigate: { url: string; typed?: boolean };

@@ -1,9 +1,7 @@
 <!-- Floating hover preview for a sidebar tab row. Purely visual (pointer-events none)
      except for a terminal waiting on a menu: then it offers the options, and
-     takes clicks over the page. A pinned tab or a favorite glances instead: its live page, the
-     host's own view laid over the card's page slot, in a card the user can resize. -->
+     takes clicks over the page. A pinned tab or a favorite glances instead: its live page in a resizable card. -->
 <script lang="ts">
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { tabActions, terminalActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
   import { tooltipTabURL } from "../../lib/bridge/coerceHelpers";
@@ -152,8 +150,7 @@
           <Icon name="close" size={13} />
         </button>
       </div>
-      <!-- The host lays the tab's page over this slot, so it never shows through. -->
-      <div class="tab-glance-page" use:reportInteractiveZone={{ id: "tab-glance-page" }}></div>
+      <div class="tab-glance-page"><stitch-surface name="glance"></stitch-surface></div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="tab-glance-resize x" onpointerdown={(e) => startResize(e, { x: true, y: false })}></div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -397,7 +394,13 @@
     outline: none;
   }
 
+  stitch-surface {
+    display: block;
+    height: 100%;
+  }
+
   .tab-glance-page {
+    overflow: hidden;
     flex: 1;
     min-height: 0;
     border-radius: var(--radius-sm);

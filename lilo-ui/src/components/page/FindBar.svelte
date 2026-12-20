@@ -3,7 +3,6 @@
   import { on, postMessage } from "../../lib/bridge";
   import { onSidebarApplied } from "../../stores/sidebar.svelte";
   import { t } from "../../lib/i18n/state.svelte";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { tabActions } from "../../lib/bridge/actions";
   import { isSidebarVisible } from "../../stores/ui.svelte";
   import { tooltip } from "../../lib/tooltip";
@@ -220,7 +219,6 @@
   <div
     class="find-bar float-surface"
     class:sidebar-hidden={!isSidebarVisible()}
-    use:reportInteractiveZone={{ id: "findBar", active: visible }}
     onkeydown={handleKeydown}
   >
     <div class="find-field" class:not-found={status === "not-found"}>

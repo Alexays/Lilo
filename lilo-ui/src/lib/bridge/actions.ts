@@ -34,10 +34,6 @@ export const chromeActions = {
 	toggleSidebar: emitEmpty("toggleSidebar"),
 	setSidebarCollapseLocked: (locked: boolean): void =>
 		emit("setSidebarCollapseLocked", { locked }),
-	registerInteractiveZones: (
-		zones: BridgeCommandPayloadMap["registerInteractiveZones"]["zones"],
-	): void => emit("registerInteractiveZones", { zones }),
-	removeInteractiveZone: emitId("removeInteractiveZone"),
 	setWallpaperColorWatch: (enabled: boolean): void =>
 		emit("setWallpaperColorWatch", { enabled }),
 	sampleScreenColor: emitEmpty("sampleScreenColor"),

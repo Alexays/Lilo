@@ -68,12 +68,16 @@ test("resting on a pinned tab glances at its live page, in a card that takes the
 	// The pointer crosses from the row to the card, whose page slot the host lays the tab's view over.
 	await card.getByRole("button", { name: "Close" }).hover();
 	await expect(card).toBeVisible();
-	const slot = (await card.locator(".tab-glance-page").boundingBox())!;
+	const surface = card.locator('stitch-surface[name="glance"]');
+	await expect(surface).toBeVisible();
+	await expect(page.locator('stitch-surface[name="page"]')).toHaveCount(1);
+	const slot = (await surface.boundingBox())!;
 	expect(slot.width).toBeGreaterThan(200);
 	expect(slot.height).toBeGreaterThan(200);
 
 	await card.getByRole("button", { name: "Close" }).click();
 	await expect(card).toHaveCount(0);
+	expect((await sentCommands(page)).some((c) => c.action === "registerInteractiveZones")).toBe(false);
 	expect((await glances()).map((c) => c.action)).toEqual(["showTabGlance", "hideTabGlance"]);
 });
 

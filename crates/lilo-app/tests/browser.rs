@@ -124,7 +124,23 @@ fn main() -> Result<()> {
         app.run_until(WAIT, || frame() > paused),
         "page stayed frozen"
     );
-    b.command("closeTab", &json::parse(&select(second))?)?;
+    let saved = select(second);
+    let saved = json::parse(&saved)?;
+    b.command("bookmarkTab", &saved)?;
+    b.command("closeTab", &saved)?;
+    assert!(lilo_core::page::view(second).is_none());
+    let glance = format!(r#"{{"tabId":"{}"}}"#, format_id(second));
+    b.command("showTabGlance", &json::parse(&glance)?)?;
+    assert_eq!(b.view(), Some(view));
+    let preview = lilo_core::page::view(second).expect("a closed favorite loads on demand");
+    b.command("switchTab", &saved)?;
+    b.command("hideTabGlance", &Value::Null)?;
+    assert_eq!(b.view(), Some(preview));
+    loaded();
+    b.command("unbookmarkTab", &saved)?;
+    b.command("switchTab", &json::parse(&select(first))?)?;
+    b.command("closeTab", &saved)?;
+    assert!(lilo_core::page::view(second).is_none());
     assert_eq!(b.active(), Some(first));
     drop(b);
     let status = std::process::Command::new(std::env::current_exe()?)

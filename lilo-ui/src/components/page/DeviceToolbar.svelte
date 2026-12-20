@@ -1,7 +1,6 @@
 <!-- The responsive-design preview's controls, floating over the band the native preview leaves free above the page. -->
 <script lang="ts">
   import { t } from "../../lib/i18n/state.svelte";
-  import { reportInteractiveZone } from "../../lib/actions/interactiveZone";
   import { getResponsiveMode, setResponsiveMode, clearResponsiveMode } from "../../stores/responsiveMode.svelte";
   import UiIconButton from "../ui/UiIconButton.svelte";
   import UiSegmented from "../ui/UiSegmented.svelte";
@@ -51,7 +50,7 @@
   }
 </script>
 
-<div class="device-toolbar float-surface" role="toolbar" aria-label={t("responsiveDesign.title")} use:reportInteractiveZone={{ id: "device-toolbar" }}>
+<div class="device-toolbar float-surface" role="toolbar" aria-label={t("responsiveDesign.title")}>
   <UiSelect value={presetIndex < 0 ? "custom" : String(presetIndex)} options={presetOptions} ariaLabel={t("responsiveDesign.preset")} onchange={selectPreset} />
   <span class="size">
     <UiTextField value={String(mode.width)} ariaLabel={t("responsiveDesign.width")} oncommit={(value) => commitSize("width", value)} />

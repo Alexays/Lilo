@@ -24,14 +24,32 @@ const WINDOW: u64 = 1;
 const SPACE: Id = 1;
 const ADDRESS: &[u8] = br#"{"event":"openCommandBar","selectAll":true}"#;
 
+struct Surface {
+    name: &'static str,
+    shown: Cell<Option<Id>>,
+}
+
+impl Surface {
+    const fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            shown: Cell::new(None),
+        }
+    }
+
+    fn view(&self) -> Option<ViewHandle> {
+        page::view(self.shown.get()?)
+    }
+}
+
 struct Host {
     core: Core,
     window: Window,
     child: ChildId,
     profile: OwnedProfile,
     _engine: EngineHandle,
-
-    shown: Cell<Option<Id>>,
+    page: Surface,
+    glance: Surface,
     ready: Cell<bool>,
     on_ready: Cell<Option<Box<dyn FnOnce()>>>,
 }
@@ -44,7 +62,7 @@ pub struct Browser<'a> {
 impl std::fmt::Debug for Browser<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Browser")
-            .field("shown", &self.host.shown)
+            .field("shown", &self.host.page.shown)
             .finish_non_exhaustive()
     }
 }
@@ -173,7 +191,8 @@ impl<'a> Browser<'a> {
             profile,
             _engine: engine,
 
-            shown: Cell::default(),
+            page: Surface::new("page"),
+            glance: Surface::new("glance"),
             ready: Cell::default(),
             on_ready: Cell::default(),
         });
@@ -237,7 +256,7 @@ impl<'a> Browser<'a> {
         self.host.active()
     }
     pub fn view(&self) -> Option<ViewHandle> {
-        self.host.view()
+        self.host.page.view()
     }
     pub fn window(&self) -> &Window {
         &self.host.window
@@ -266,9 +285,6 @@ impl Drop for Browser<'_> {
 impl Host {
     fn active(&self) -> Option<Id> {
         self.core.with_tabs(|tabs| tabs.active(WINDOW, SPACE))
-    }
-    fn view(&self) -> Option<ViewHandle> {
-        page::view(self.shown.get()?)
     }
     fn drain(&self, ui: stitch_sdk::app::UiPageHandle) {
         // Stitch borrows the page registry during drain_messages. Only dispatch once
@@ -335,11 +351,11 @@ impl Host {
                     f();
                 }
             }
-            "focusPage" if self.shown.get().is_some() => {
-                self.window.focus_embedded(self.child, "page")?;
+            "focusPage" if self.page.shown.get().is_some() => {
+                self.window.focus_embedded(self.child, self.page.name)?;
             }
             "address" => {
-                if let Some(view) = self.view() {
+                if let Some(view) = self.page.view() {
                     self.window.focus_embedded(self.child, "")?;
                     let mut msg =
                         br#"{"event":"openCommandBar","selectAll":true,"prefill":"#.to_vec();
@@ -380,7 +396,7 @@ impl Host {
             }
             "navigate" if !url.is_empty() => {
                 if let Some(id) = self.active() {
-                    if let Some(view) = self.view() {
+                    if let Some(view) = self.page.view() {
                         view.navigate(Navigate::Load {
                             url,
                             replace: false,
@@ -391,6 +407,24 @@ impl Host {
                     self.show()?;
                 }
             }
+            "bookmarkTab" | "unbookmarkTab" | "unpinTab" => {
+                if let Some(id) = id() {
+                    self.core.edit_tabs(|tabs, now| match action {
+                        "unpinTab" => tabs.set_pinned(id, false, now),
+                        _ => tabs.set_bookmarked(id, action == "bookmarkTab", now),
+                    })?;
+                }
+            }
+            "showTabGlance" => {
+                let target = text("tabId")
+                    .and_then(parse_id)
+                    .filter(|id| Some(*id) != self.active());
+                self.bind(&self.glance, target)?;
+                if self.glance.shown.get().is_none() {
+                    Self::end_glance();
+                }
+            }
+            "hideTabGlance" => self.bind(&self.glance, None)?,
             "switchTab" => {
                 if let Some(id) = id().filter(|id| Some(*id) != self.active()) {
                     self.core
@@ -407,13 +441,17 @@ impl Host {
                     self.core
                         .edit_tabs(|tabs, now| tabs.close(id, true, &[], now))?;
                     self.show()?;
+                    if self.glance.shown.get() == Some(id) {
+                        self.bind(&self.glance, None)?;
+                        Self::end_glance();
+                    }
                     if let Some(view) = page::detach(id) {
                         view.destroy()?;
                     }
                 }
             }
             "zoomIn" | "zoomOut" | "zoomReset" => {
-                if let Some(view) = self.view() {
+                if let Some(view) = self.page.view() {
                     let site = site_host(view.state()?.url());
                     let current = self.core.zoom(&site, None).unwrap_or(1.);
                     let factor = match action {
@@ -444,7 +482,7 @@ impl Host {
                 chrome::send(WINDOW, &self.core.handle(br#"{"action":"zoom.state"}"#));
             }
             "reload" | "goBack" | "goForward" | "stopLoading" => {
-                if let Some(view) = self.view() {
+                if let Some(view) = self.page.view() {
                     view.navigate(match action {
                         "reload" => Navigate::Reload,
                         "goBack" => Navigate::Go(-1),
@@ -458,10 +496,24 @@ impl Host {
         Ok(())
     }
 
-    #[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
+    fn end_glance() {
+        chrome::send(WINDOW, br#"{"event":"tabGlanceEnded"}"#);
+    }
+
     fn show(&self) -> Result<()> {
         let active = self.active();
-        if active == self.shown.get() {
+        self.bind(&self.page, active)?;
+        // Stitch transfers an existing handle between names in one embed call.
+        if active.is_some() && self.glance.shown.get() == active {
+            self.glance.shown.set(None);
+            Self::end_glance();
+        }
+        Ok(())
+    }
+
+    #[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
+    fn bind(&self, slot: &Surface, active: Option<Id>) -> Result<()> {
+        if active == slot.shown.get() {
             return Ok(());
         }
         let (width, height) = self.window.content_size();
@@ -470,7 +522,7 @@ impl Host {
             height as f32,
             self.window.backing_scale() as f32,
         );
-        let old = self.view();
+        let old = slot.view();
 
         let mut next = active.and_then(|id| page::view(id).map(|view| (id, view)));
         if next.is_none()
@@ -494,11 +546,11 @@ impl Host {
             }
         }
         if let Some((_, view)) = next {
-            self.window.embed_view(self.child, "page", &view)?;
+            self.window.embed_view(self.child, slot.name, &view)?;
         } else if old.is_some() {
-            self.window.unembed_view(self.child, "page")?;
+            self.window.unembed_view(self.child, slot.name)?;
         }
-        self.shown.set(next.map(|(id, _)| id));
+        slot.shown.set(next.map(|(id, _)| id));
         if let Some(view) = old {
             state.visibility = ViewVisibility::Frozen;
             view.set_state(state)?;
