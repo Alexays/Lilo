@@ -103,7 +103,7 @@ test("a request whose reply never arrives stops blocking later hovers", async ()
 		mock.timers.tick(520);
 		assert.equal(previewRequests(posted).length, 1, "tab-b waits while tab-a's request is fresh");
 
-		// The held hover's refresh ticks retry once tab-a's request has expired.
+		// Only the waiting hover needs a deadline for the lost request.
 		mock.timers.tick(3_100);
 		assert.deepEqual(previewRequests(posted).at(-1)?.payload, { tabId: "tab-b" });
 	} finally {
@@ -151,7 +151,7 @@ test("re-hovering within the TTL reuses the cache; expiry and URL change re-requ
 	}
 });
 
-test("a held hover refreshes after the first cadence, then backs off", async () => {
+test("a stationary pointer keeps the snapshot without polling", async () => {
 	const posted = stubBridgeWindow();
 	const loadStore = await freshStores();
 	const store = await loadStore("/src/stores/tabPreview.svelte.ts");
@@ -163,12 +163,9 @@ test("a held hover refreshes after the first cadence, then backs off", async () 
 		receive({ event: "tabPreviewReady", tabId: "tab-a", image: "data:image/jpeg;base64,AAA" });
 		assert.equal(previewRequests(posted).length, 1);
 
-		mock.timers.tick(1000);
-		assert.equal(previewRequests(posted).length, 2, "first refresh after 1s");
-		receive({ event: "tabPreviewReady", tabId: "tab-a", image: "data:image/jpeg;base64,AA2" });
-
-		mock.timers.tick(2000);
-		assert.equal(previewRequests(posted).length, 3, "second refresh after 2s");
+		mock.timers.tick(60_000);
+		assert.equal(previewRequests(posted).length, 1, "no periodic snapshot requests");
+		assert.equal(store.getTabPreview()?.image, "data:image/jpeg;base64,AAA");
 	} finally {
 		mock.timers.reset();
 	}
@@ -246,7 +243,7 @@ test("a terminal with nothing to answer hides as soon as the pointer leaves its 
 	}
 });
 
-test("resting on a tab asks to wake it before the preview; sweeping past does not", async () => {
+test("sweeping or resting over a row never wakes a background tab", async () => {
 	const posted = stubBridgeWindow();
 	const loadStore = await freshStores();
 	const store = await loadStore("/src/stores/tabPreview.svelte.ts");
@@ -257,14 +254,9 @@ test("resting on a tab asks to wake it before the preview; sweeping past does no
 		store.hoverTabPreview(target("tab-a"), anchor);
 		mock.timers.tick(250);
 		store.hoverTabPreview(target("tab-b"), anchor);
-		mock.timers.tick(299);
-		assert.deepEqual(warms(), [], "a row crossed on the way wakes nothing");
-		mock.timers.tick(1);
-		assert.deepEqual(warms(), [{ tabId: "tab-b" }]);
-
-		store.hoverTabPreview(target("tab-b"), anchor);
-		mock.timers.tick(10_000);
-		assert.equal(warms().length, 1, "staying on the row asks once");
+		mock.timers.tick(60_000);
+		assert.deepEqual(warms(), []);
+		assert.deepEqual(previewRequests(posted).map((m) => m.payload), [{ tabId: "tab-b" }]);
 	} finally {
 		mock.timers.reset();
 		store.clearTabPreview();

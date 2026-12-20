@@ -137,7 +137,6 @@ export const tabActions = {
 	restoreArchived: (ids: string[]): void => emit("restoreArchivedTabs", { ids }),
 	clearArchived: emitEmpty("clearArchivedTabs"),
 	requestPreview: (tabId: string): void => emit("requestTabPreview", { tabId }),
-	warm: (tabId: string): void => emit("warmTab", { tabId }),
 	showGlance: (tabId: string): void => emit("showTabGlance", { tabId }),
 	hideGlance: emitEmpty("hideTabGlance"),
 	findInPage: (query: string, options: { caseSensitive?: boolean } = {}): void =>

@@ -727,7 +727,6 @@ export interface BridgeCommandPayloadMap {
 	restoreArchivedTabs: { ids: string[] };
 	clearArchivedTabs: EmptyPayload;
 	requestTabPreview: { tabId: string };
-	warmTab: { tabId: string };
 	// Shows a saved tab's live page in the hover card's surface, until hideTabGlance.
 	showTabGlance: { tabId: string };
 	hideTabGlance: EmptyPayload;

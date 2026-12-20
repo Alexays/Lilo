@@ -7,16 +7,9 @@ import type { BridgeTerminalPrompt } from "../lib/bridge/protocol";
 import { getSetting } from "./settings.svelte";
 
 const TAB_PREVIEW_HOVER_DELAY_MS = 520;
-// A pointer resting this long on a tab wakes it, if it sleeps, ahead of the click; a sweep down the list crosses a row faster.
-const TAB_WARM_HOVER_DELAY_MS = 300;
 const TAB_PREVIEW_CACHE_TTL_MS = 30_000;
-// A cached image older than this is shown instantly but refreshed in the background, and the
-// visible card refreshes on this cadence so live pages stay live.
+// A new hover can reuse an old image immediately and refresh it once.
 const TAB_PREVIEW_REFRESH_MS = 1_000;
-// The cadence doubles up to this cap while the card stays up: a tick costs a full render of the
-// target tab plus a JPEG encode, and a preview held open for ten seconds is being read, not
-// watched. A new hover starts back at the fast cadence.
-const TAB_PREVIEW_REFRESH_CAP_MS = 8_000;
 // Entries pin full base64 JPEG strings in the JS heap; without a cap, one hover over each of N
 // rows retains N images (including closed tabs') for the rest of the session.
 const TAB_PREVIEW_CACHE_MAX_ENTRIES = 8;
@@ -30,7 +23,7 @@ interface TabPreviewTarget {
 	title: string;
 	url: string;
 	favicon?: string;
-	/** A pinned tab or a favorite: the card shows its live page, which the host lays over the card. */
+	/** A pinned tab or a favorite: the card embeds its live page. */
 	glance?: boolean;
 }
 
@@ -64,7 +57,7 @@ const cache = new Map<string, CacheEntry>();
 
 // Raw: always replaced whole, so the base64 image and terminal lines are never proxied.
 let _preview = $state.raw<ShownTabPreview | null>(null);
-// Split out of `_preview` so the 1 Hz image refresh doesn't invalidate every sidebar row: rows
+// Split out of `_preview` so a new snapshot doesn't invalidate every sidebar row: rows
 // only ask which tab the card is showing, and that changes once per hover.
 let _previewTabId = $state<string | null>(null);
 let hovered: {
@@ -73,7 +66,6 @@ let hovered: {
 	delayElapsed: boolean;
 } | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | null = null;
-let warmTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight: { tabId: string; url: string; at: number } | null = null;
 
 on("tabPreviewReady", (data) => {
@@ -100,12 +92,6 @@ on("tabPreviewReady", (data) => {
 		cache.delete(oldest);
 	}
 	inFlight = null;
-	// A fresher frame for the visible card swaps in place (stale-while-revalidate).
-	if (_preview && _preview.tabId === data.tabId && (data.image || terminal)) {
-		_preview = { ..._preview, image: data.image ?? "", terminal };
-	}
-	// The hovered tab may be this one (show it) or a later hover that queued behind the
-	// single-request limit (issue its request now).
 	presentOrRequest();
 });
 
@@ -119,9 +105,10 @@ function validCacheEntry(target: TabPreviewTarget): CacheEntry | undefined {
 	return entry;
 }
 
-// `staleAfterMs` is the cadence that just elapsed when called from a refresh tick.
-function presentOrRequest(staleAfterMs = refreshIntervalMs): void {
+function presentOrRequest(): void {
 	if (!hovered?.delayElapsed) return;
+	if (hoverTimer !== null) clearTimeout(hoverTimer);
+	hoverTimer = null;
 	const { target, anchor } = hovered;
 	if (target.glance && getSetting("tabGlance", "true") === "true") {
 		// The live page needs no snapshot: the host shows the tab itself, once.
@@ -136,30 +123,19 @@ function presentOrRequest(staleAfterMs = refreshIntervalMs): void {
 		_preview = { tabId: target.id, title: target.title, url: target.url, favicon: target.favicon ?? "", image: entry.image, terminal: entry.terminal, anchor, glance: false };
 		_previewTabId = target.id;
 	}
-	// The refresh loop re-enters here every cadence tick for as long as the hover lasts.
-	scheduleVisibleRefresh();
-	// Serve the cache instantly but keep it fresh: request again once the entry ages past the
-	// refresh cadence (stale-while-revalidate; the reply swaps the visible image in place).
-	if (inFlight && Date.now() - inFlight.at < TAB_PREVIEW_IN_FLIGHT_TIMEOUT_MS) return;
-	// An empty image records "no preview available": negative for the entry's whole TTL, so a held
-	// hover doesn't re-request it every cadence tick. Expiry drops the entry and allows a retry.
-	if (entry && !entry.image && !entry.terminal) return;
-	if (entry && Date.now() - entry.at < staleAfterMs) return;
+	if (entry && ((!entry.image && !entry.terminal) || Date.now() - entry.at < TAB_PREVIEW_REFRESH_MS)) return;
+	if (inFlight) {
+		const remaining = inFlight.at + TAB_PREVIEW_IN_FLIGHT_TIMEOUT_MS - Date.now();
+		if (remaining > 0) {
+			// Only a different waiting request needs a timeout. The reply normally cancels it.
+			if (inFlight.tabId !== target.id || inFlight.url !== target.url) {
+				hoverTimer = setTimeout(presentOrRequest, remaining);
+			}
+			return;
+		}
+	}
 	inFlight = { tabId: target.id, url: target.url, at: Date.now() };
 	tabActions.requestPreview(target.id);
-}
-
-let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-let refreshIntervalMs = TAB_PREVIEW_REFRESH_MS;
-
-function scheduleVisibleRefresh(): void {
-	if (refreshTimer !== null) return;
-	refreshTimer = setTimeout(() => {
-		refreshTimer = null;
-		const elapsed = refreshIntervalMs;
-		refreshIntervalMs = Math.min(elapsed * 2, TAB_PREVIEW_REFRESH_CAP_MS);
-		if (hovered?.delayElapsed) presentOrRequest(elapsed);
-	}, refreshIntervalMs);
 }
 
 /** Arm a preview for a hovered sidebar row. Call clearTabPreview on mouseleave. */
@@ -169,12 +145,7 @@ export function hoverTabPreview(
 ): void {
 	if (hovered?.target.id === target.id) return holdTabPreview();
 	clearTabPreview();
-	refreshIntervalMs = TAB_PREVIEW_REFRESH_MS;
 	hovered = { target, anchor, delayElapsed: false };
-	warmTimer = setTimeout(() => {
-		warmTimer = null;
-		tabActions.warm(target.id);
-	}, TAB_WARM_HOVER_DELAY_MS);
 	hoverTimer = setTimeout(() => {
 		hoverTimer = null;
 		if (hovered) hovered.delayElapsed = true;
@@ -211,14 +182,6 @@ export function clearTabPreview(hideGlance = true): void {
 	if (hoverTimer !== null) {
 		clearTimeout(hoverTimer);
 		hoverTimer = null;
-	}
-	if (warmTimer !== null) {
-		clearTimeout(warmTimer);
-		warmTimer = null;
-	}
-	if (refreshTimer !== null) {
-		clearTimeout(refreshTimer);
-		refreshTimer = null;
 	}
 	hovered = null;
 	_preview = null;
