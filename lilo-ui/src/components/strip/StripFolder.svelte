@@ -2,10 +2,9 @@
   import { faviconOf } from "../../stores/sidebar.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import StripPopover from "./StripPopover.svelte";
-  import { folderActions, sidebarActions, tabActions } from "../../lib/bridge/actions";
+  import { folderActions, sidebarActions } from "../../lib/bridge/actions";
   import type { BridgeTabFolderSnapshot } from "../../lib/bridge/protocol";
-  import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
-  import { tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
+  import { activateTab, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
   import { t } from "../../lib/i18n/state.svelte";
   import { dndZone } from "../../lib/dndEngine/action";
   import type { SidebarDndItem } from "../../lib/dndEngine/adapters/sidebar";
@@ -50,8 +49,7 @@
   function activate(tab: TabState) {
     open = false;
     closePageShell();
-    optimisticallyActivateTab(tab.id);
-    tabActions.switchTo(tab.id);
+    activateTab(tab.id);
   }
 
   function showMenu(event: MouseEvent) {

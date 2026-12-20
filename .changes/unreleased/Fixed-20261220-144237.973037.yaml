@@ -1,0 +1,3 @@
+kind: Fixed
+body: Opening a live preview keeps the page you were looking at, including its scroll position, instead of reloading a closed favorite.
+time: 2026-12-20T14:42:37.973037+01:00

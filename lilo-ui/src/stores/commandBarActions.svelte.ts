@@ -5,7 +5,6 @@ import {
 	tabActions,
 	terminalActions,
 } from "../lib/bridge/actions";
-import { optimisticallyActivateTab } from "./sidebar.svelte";
 import {
 	type CommandActionId,
 	type ParsedInput,
@@ -18,7 +17,7 @@ import {
 	openProcessManager,
 	openSettings,
 } from "./panels.svelte";
-import { getActiveTab } from "./tabs.svelte";
+import { activateTab, getActiveTab } from "./tabs.svelte";
 import { openLockPanel } from "./folderLock.svelte";
 import { startOnboarding } from "./onboarding.svelte";
 import { openAskBar } from "./conversations.svelte";
@@ -106,14 +105,12 @@ export function executeResult(
 	} else if (result.kind === "showAllHistory") {
 		openHistoryPage({ query: result.payload.query as string });
 	} else if (result.kind === "tab") {
-		optimisticallyActivateTab(result.payload.tabId as string);
-		tabActions.switchTo(result.payload.tabId as string);
+		activateTab(result.payload.tabId as string);
 	} else if (
 		result.kind === "bookmark" &&
 		typeof result.payload.tabId === "string"
 	) {
-		optimisticallyActivateTab(result.payload.tabId);
-		tabActions.switchTo(result.payload.tabId);
+		activateTab(result.payload.tabId);
 	} else if (result.kind === "lockedFolder") {
 		openLockPanel(result.payload.folderId as string, "unlock");
 	} else if (result.kind === "space") {

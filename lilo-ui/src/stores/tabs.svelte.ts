@@ -9,13 +9,21 @@ import { t } from "../lib/i18n/state.svelte";
 import { getActiveSpaceId } from "./spaces.svelte";
 import { openCommandBar, closeCommandBar, isCommandBarDocked, isCommandBarOpen, refocusCommandBar } from "./commandBar.svelte";
 import { dragExcludedTabId } from "./folders.svelte";
-import { getSpaceSidebar, initSidebarStore } from "./sidebar.svelte";
+import { getSpaceSidebar, initSidebarStore, optimisticallyActivateTab } from "./sidebar.svelte";
+import { clearTabPreview, getTabPreviewTabId } from "./tabPreview.svelte";
 
 // Façade over the unified sidebar store (stores/sidebar.svelte.ts), which owns the state and
 // the bridge listeners. This module keeps the public tab-getter surface, the drag-context
 // read-time filtering, and the tab-related UI side effects.
 
 export type TabState = BridgeTabSnapshot;
+
+export function activateTab(id: string): void {
+	// Hiding a closed favorite first would destroy the view Stitch can transfer to the page.
+	clearTabPreview(getTabPreviewTabId() !== id);
+	optimisticallyActivateTab(id);
+	tabActions.switchTo(id);
+}
 
 function resolveSpaceId(spaceId?: string): string {
 	return spaceId || getActiveSpaceId() || "";

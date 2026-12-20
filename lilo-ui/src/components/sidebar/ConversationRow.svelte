@@ -7,8 +7,7 @@
   import { tabActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
   import type { FolderState } from "../../stores/folders.svelte";
-  import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
-  import { tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
+  import { activateTab, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
 
   let {
     folder,
@@ -57,8 +56,7 @@
 
   function activate(): void {
     if (!interactive) return;
-    optimisticallyActivateTab(tab.id);
-    tabActions.switchTo(tab.id);
+    activateTab(tab.id);
   }
 
   function handleKeydown(event: KeyboardEvent): void {

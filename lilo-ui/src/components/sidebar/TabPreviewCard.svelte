@@ -2,14 +2,14 @@
      except for a terminal waiting on a menu: then it offers the options, and
      takes clicks over the page. A pinned tab or a favorite glances instead: its live page in a resizable card. -->
 <script lang="ts">
-  import { tabActions, terminalActions } from "../../lib/bridge/actions";
+  import { terminalActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
   import { tooltipTabURL } from "../../lib/bridge/coerceHelpers";
   import { clearTabPreview, getTabPreview, holdTabPreview, leaveTabPreview } from "../../stores/tabPreview.svelte";
+  import { activateTab } from "../../stores/tabs.svelte";
   import { tabUsageLabel } from "../../stores/tabMemory.svelte";
   import { getTabPosition } from "../../stores/tabLayout.svelte";
   import { getSetting, setSetting } from "../../stores/settings.svelte";
-  import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
   import Icon from "../ui/Icon.svelte";
   import { clampGlanceSize, formatGlanceSize, GLANCE_SIZE_SETTING, parseGlanceSize, type GlanceSize } from "./tabGlanceModel";
 
@@ -78,12 +78,6 @@
     handle.addEventListener("pointercancel", end);
   }
 
-  function openGlancedTab(tabId: string): void {
-    clearTabPreview();
-    optimisticallyActivateTab(tabId);
-    tabActions.switchTo(tabId);
-  }
-
   // Beside a sidebar row, under a top strip's pill, above a bottom dock's.
   const placement = $derived.by(() => {
     if (!preview) return { left: 0, top: 0 };
@@ -142,7 +136,7 @@
           <img class="tab-preview-favicon" src={preview.favicon} alt="" draggable="false" />
         {/if}
         <span class="tab-glance-title">{preview.title}</span>
-        <button type="button" class="tab-glance-button" aria-label={t("common.open")} title={t("common.open")} onclick={() => openGlancedTab(preview.tabId)}>
+        <button type="button" class="tab-glance-button" aria-label={t("common.open")} title={t("common.open")} onclick={() => activateTab(preview.tabId)}>
           <Icon name="external" size={13} />
         </button>
         <button type="button" class="tab-glance-button" aria-label={t("common.close")} title={t("common.close")} onclick={() => clearTabPreview()}>

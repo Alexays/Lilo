@@ -7,14 +7,12 @@
   import UiSearchField from "../ui/UiSearchField.svelte";
   import { dismissable } from "../../lib/actions/dismissable";
   import { portal } from "../../lib/actions/portal";
-  import { tabActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
   import { popoverOut } from "../../lib/motion/restingTransitions";
   import { hostOf } from "../../lib/url";
   import { closePageShell } from "../../stores/panels.svelte";
-  import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
   import { getTabPosition } from "../../stores/tabLayout.svelte";
-  import { tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
+  import { activateTab, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
 
   let { anchor, name, tabs, focusSearch, onclose, onenter, onleave }: {
     anchor: HTMLElement;
@@ -96,8 +94,7 @@
   function activate(tab: TabState): void {
     close();
     closePageShell();
-    optimisticallyActivateTab(tab.id);
-    tabActions.switchTo(tab.id);
+    activateTab(tab.id);
   }
 
   // Focus tabbing out with the pointer elsewhere lets the popover go, as the pointer leaving does.

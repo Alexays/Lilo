@@ -13,8 +13,8 @@
   } from "../../lib/dndEngine/action";
   import type { DndActiveDrag } from "../../lib/dndEngine/store.svelte";
   import { tabActions, sidebarActions } from "../../lib/bridge/actions";
-  import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
   import {
+    activateTab,
     getActiveTabId,
     getBookmarkedTabs,
     getTabsById,
@@ -191,8 +191,7 @@
   });
 
   function openBookmark(bookmark: { id: string }): void {
-    optimisticallyActivateTab(bookmark.id);
-    tabActions.switchTo(bookmark.id);
+    activateTab(bookmark.id);
   }
 
   function bookmarkAriaLabel(bookmark: { id: string; title?: string; customTitle?: string; url?: string; awaitingInputSince?: number }, unreadBadge: string): string {

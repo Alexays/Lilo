@@ -2,10 +2,9 @@
   import { faviconOf } from "../../stores/sidebar.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import { tabActions } from "../../lib/bridge/actions";
-  import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
   import { contextSelectionIds, isTabSelected, tabClickSelection } from "../../stores/tabSelection.svelte";
   import { hoverTabPreview, leaveTabPreview } from "../../stores/tabPreview.svelte";
-  import { tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
+  import { activateTab, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
   import { t } from "../../lib/i18n/state.svelte";
   import { openCommandBar } from "../../stores/commandBar.svelte";
   import { closePageShell } from "../../stores/panels.svelte";
@@ -37,8 +36,7 @@
       openCommandBar(tab.url ?? "", false, true);
       return;
     }
-    optimisticallyActivateTab(tab.id);
-    tabActions.switchTo(tab.id);
+    activateTab(tab.id);
   }
 
   function showMenu(event: MouseEvent) {

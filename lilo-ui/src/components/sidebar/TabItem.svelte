@@ -15,7 +15,6 @@
   import UiIconButton from "../ui/UiIconButton.svelte";
   import { strippedTitle } from "./tabSectionModel";
   import { tabActions } from "../../lib/bridge/actions";
-  import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
   import { DEFAULT_TAB_TITLE } from "../../lib/bridge/defaults";
   import { fallbackTabTitle, tooltipTabURL } from "../../lib/bridge/coerceHelpers";
   import { resolveTabCloseIntent } from "../../lib/tabCloseBehavior";
@@ -36,7 +35,7 @@
   import { getHangSeconds, getPageHang } from "../../stores/pageHang.svelte";
   import { terminalFolder, terminalTitle, formatTerminalDuration } from "../../lib/terminalTitle";
   import { titleUnread, unreadBadgeText } from "../../lib/titleUnread";
-  import { getOpenTabs, isBlankTab, type TabState } from "../../stores/tabs.svelte";
+  import { activateTab, getOpenTabs, isBlankTab, type TabState } from "../../stores/tabs.svelte";
   import { getSpaceById } from "../../stores/spaces.svelte";
   import { isCommandBarDocked, isCommandBarOpen, openCommandBar, refocusCommandBar } from "../../stores/commandBar.svelte";
   import { cubicOut } from "svelte/easing";
@@ -125,9 +124,7 @@
       openCommandBar("", true);
       return;
     }
-    clearTabPreview();
-    optimisticallyActivateTab(tab.id);
-    tabActions.switchTo(tab.id);
+    activateTab(tab.id);
   }
 
   function scrollActiveTabIntoView(el: HTMLElement): void {

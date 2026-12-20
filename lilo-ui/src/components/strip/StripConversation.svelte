@@ -6,12 +6,11 @@
   import ConversationIcon from "../agents/ConversationIcon.svelte";
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import StripPopover from "./StripPopover.svelte";
-  import { folderActions, tabActions } from "../../lib/bridge/actions";
+  import { folderActions } from "../../lib/bridge/actions";
   import type { BridgeTabFolderSnapshot } from "../../lib/bridge/protocol";
   import { t } from "../../lib/i18n/state.svelte";
   import { closePageShell } from "../../stores/panels.svelte";
-  import { optimisticallyActivateTab } from "../../stores/sidebar.svelte";
-  import { tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
+  import { activateTab, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
 
   let {
     folder,
@@ -53,8 +52,7 @@
   function activate(target: TabState): void {
     pagesOpen = false;
     closePageShell();
-    optimisticallyActivateTab(target.id);
-    tabActions.switchTo(target.id);
+    activateTab(target.id);
   }
 
   function showMenu(event: MouseEvent): void {

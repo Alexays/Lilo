@@ -7,9 +7,9 @@
   import { chromeActions, tabActions } from "../../lib/bridge/actions";
   import { tooltip } from "../../lib/tooltip";
   import { t } from "../../lib/i18n/state.svelte";
-  import { getSpaceSidebar, optimisticallyActivateTab } from "../../stores/sidebar.svelte";
+  import { getSpaceSidebar } from "../../stores/sidebar.svelte";
   import { getActiveSpaceId } from "../../stores/spaces.svelte";
-  import { getActiveTab, getActiveTabId, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
+  import { activateTab, getActiveTab, getActiveTabId, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
   import { getPagedSpaces, switchSpaceAnimated } from "../../stores/pager.svelte";
   import { getActingAgentTabIds } from "../../stores/agents.svelte";
   import { getConversationTab } from "../../stores/folders.svelte";
@@ -70,8 +70,7 @@
 
   function activate(tab: TabState): void {
     closePageShell();
-    optimisticallyActivateTab(tab.id);
-    tabActions.switchTo(tab.id);
+    activateTab(tab.id);
   }
 
   function showMenu(event: MouseEvent, tab: TabState): void {
