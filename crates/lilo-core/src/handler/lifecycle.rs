@@ -1,6 +1,4 @@
 //! Tab lifecycle candidate selection, grace-period evaluation, and sorting.
-//! Shared between `Core`'s `tabs.lifecycle` query (reading directly from `Tabs`, `runtime::Overlay`,
-//! and `Settings`) and the stateless `lilo_lifecycle_evaluate` FFI backing `TabLifecycleCoordinator`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -77,53 +75,6 @@ fn parse_grace(payload: &Value<'_>) -> GracePeriods {
 
 fn parse_now(payload: &Value<'_>) -> f64 {
     f64_field(payload, "now").unwrap_or_else(|| now_ms() as f64)
-}
-
-/// Evaluates protection flags on a standalone tab payload (for `lilo_lifecycle_evaluate`).
-fn eval_stateless_tab(
-    tab: &Value<'_>,
-    restoring: &HashMap<Id, f64>,
-    now: f64,
-    grace: &GracePeriods,
-) -> Option<TabState> {
-    let id = text(tab, "id").and_then(parse_id)?;
-    let is_closed = bool_field(tab, "isClosed");
-    let is_pinned = bool_field(tab, "isPinned");
-    let agent = bool_field(tab, "isAgentControlled");
-    let never_sleep = bool_field(tab, "neverSleep");
-    let audio = bool_field(tab, "isAudioPlaying");
-    let muted = bool_field(tab, "isMuted");
-    let capture = bool_field(tab, "isMicrophoneActive")
-        || bool_field(tab, "isCameraActive")
-        || bool_field(tab, "isScreenSharing");
-
-    let within = |at: Option<f64>, limit: f64| at.is_some_and(|t| now - t <= limit);
-    let paused_card = within(f64_field(tab, "pausedFromCardAt"), grace.card_pause_ms);
-    let audio_grace = within(f64_field(tab, "lastAudioStoppedAt"), grace.audio_ms);
-    let capture_grace = within(f64_field(tab, "lastCaptureStoppedAt"), grace.capture_ms);
-    let restoring_grace = within(restoring.get(&id).copied(), grace.restoration_ms);
-
-    let common = agent
-        || never_sleep
-        || paused_card
-        || audio_grace
-        || capture
-        || capture_grace
-        || restoring_grace;
-    let freeze_protected = common || (audio && !muted);
-    let discard_protected = common || audio;
-    let idle_discard_protected = discard_protected || is_pinned;
-
-    Some(TabState {
-        id,
-        is_closed,
-        is_pinned,
-        freeze_protected,
-        discard_protected,
-        idle_discard_protected,
-        allows_notifications: false,
-        last_active_ms: f64_field(tab, "lastActiveAt"),
-    })
 }
 
 /// Formats a URL's origin as `PermissionOriginKey` does: `scheme://host` when port is absent or the scheme's default
@@ -221,7 +172,7 @@ fn collect_space_tabs(
 }
 
 /// Protected engine IDs plus up to `budget` normal engines (preferred first, then most recently active,
-/// tie-breaking by sidebar order). Matches `TabLifecycleCoordinator.retainedEngineIds`.
+/// tie-breaking by sidebar order).
 pub(crate) fn retained_engine_ids(
     tabs: &[TabState],
     available: &HashSet<Id>,
@@ -267,7 +218,7 @@ pub(crate) fn retained_engine_ids(
 
 /// Active-space engines to keep: discard-protected + active tab + MRU activation history + unvisited
 /// open tabs up to `max_live`, then drop idle engines past `discard_threshold_ms` (unless active or
-/// idle-discard-protected). Matches `TabLifecycleCoordinator.activeSpaceEnginesToKeep`.
+/// idle-discard-protected).
 #[expect(
     clippy::too_many_arguments,
     reason = "mirrors coordinator policy inputs"
@@ -1156,141 +1107,6 @@ fn run_inactive_trim(
     out.push(b'}');
 }
 
-/// Stateless evaluator backing `TabLifecycleCoordinator.swift` via `lilo_lifecycle_evaluate`.
-pub fn evaluate_stateless(message: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let Ok(msg) = json::parse(message) else {
-        out.extend_from_slice(b"[]");
-        return out;
-    };
-    let action = text(&msg, "action").unwrap_or_default();
-    let payload = msg.get("payload").unwrap_or(&Value::Null);
-    let now = parse_now(payload);
-    let grace = parse_grace(payload);
-    let restoring = id_time_map(payload, "restoring");
-    let foreground = text(payload, "policy") != Some("background");
-
-    let parse_tabs = |val: &Value<'_>| -> Vec<TabState> {
-        val.get("tabs")
-            .and_then(Value::as_array)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|t| eval_stateless_tab(t, &restoring, now, &grace))
-            .collect()
-    };
-
-    match action {
-        "retainedEngineIds" => {
-            let tabs = parse_tabs(payload);
-            let available = id_set(payload, "available");
-            let preferred = text(payload, "preferred").and_then(parse_id);
-            let budget = if foreground {
-                number(payload.get("maxNormalRetainedPerSpace"))
-                    .map_or(1, |n| usize::try_from(n).unwrap_or(0))
-            } else {
-                0
-            };
-            let ids: Vec<Id> = retained_engine_ids(&tabs, &available, preferred, budget)
-                .into_iter()
-                .collect();
-            write_id_array(&mut out, &ids);
-        }
-        "hiddenSpacesToEvict" => {
-            let protected_space = text(payload, "protectedSpace").and_then(parse_id);
-            let max_spaces = if foreground {
-                number(payload.get("maxHiddenSpaces"))
-                    .map_or(2, |n| usize::try_from(n).unwrap_or(0))
-            } else {
-                0
-            };
-            let mut candidates: Vec<(Id, f64)> = Vec::new();
-            for space in payload
-                .get("spaces")
-                .and_then(Value::as_array)
-                .unwrap_or_default()
-            {
-                let Some(space_id) = text(space, "id").and_then(parse_id) else {
-                    continue;
-                };
-                if Some(space_id) == protected_space {
-                    continue;
-                }
-                let retained = id_set(space, "retained");
-                if retained.is_empty() {
-                    continue;
-                }
-                let space_restoring = id_time_map(space, "restoring");
-                let space_tabs: HashMap<Id, TabState> = space
-                    .get("tabs")
-                    .and_then(Value::as_array)
-                    .unwrap_or_default()
-                    .iter()
-                    .filter_map(|t| eval_stateless_tab(t, &space_restoring, now, &grace))
-                    .map(|t| (t.id, t))
-                    .collect();
-                let has_unprotected = retained
-                    .iter()
-                    .any(|id| !space_tabs.get(id).is_some_and(|t| t.discard_protected));
-                if has_unprotected {
-                    let last_accessed = f64_field(space, "lastAccessedAt").unwrap_or(0.0);
-                    candidates.push((space_id, last_accessed));
-                }
-            }
-            candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
-            let evict_count = candidates.len().saturating_sub(max_spaces);
-            let evicted: Vec<Id> = candidates
-                .into_iter()
-                .take(evict_count)
-                .map(|(id, _)| id)
-                .collect();
-            write_id_array(&mut out, &evicted);
-        }
-        "protectedEngineIds" | "discardProtectedEngineIds" | "idleDiscardProtectedEngineIds" => {
-            let tabs = parse_tabs(payload);
-            let available = id_set(payload, "available");
-            let ids: Vec<Id> = tabs
-                .into_iter()
-                .filter(|t| {
-                    !t.is_closed
-                        && available.contains(&t.id)
-                        && match action {
-                            "protectedEngineIds" => t.freeze_protected,
-                            "discardProtectedEngineIds" => t.discard_protected,
-                            _ => t.idle_discard_protected,
-                        }
-                })
-                .map(|t| t.id)
-                .collect();
-            write_id_array(&mut out, &ids);
-        }
-        "activeSpaceEnginesToKeep" => {
-            let tabs = parse_tabs(payload);
-            let available = id_set(payload, "available");
-            let active = text(payload, "active").and_then(parse_id);
-            let history = id_list(payload, "history");
-            let max_live = number(payload.get("maxLiveEngines"))
-                .map_or(0, |n| usize::try_from(n).unwrap_or(0));
-            let last_override = id_time_map(payload, "lastActiveAt");
-            let discard_threshold_ms = f64_field(payload, "discardThresholdMs");
-            let ids: Vec<Id> = active_space_engines_to_keep(
-                &tabs,
-                &available,
-                active,
-                &history,
-                max_live,
-                &last_override,
-                discard_threshold_ms,
-                now,
-            )
-            .into_iter()
-            .collect();
-            write_id_array(&mut out, &ids);
-        }
-        _ => out.extend_from_slice(b"[]"),
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1494,21 +1310,35 @@ mod tests {
             "{folder_reply}"
         );
 
+        // A recently stopped capture protects an engine outside the normal budget.
+        call(
+            &core,
+            "tabs.runtime",
+            &format!(
+                r#"{{"tab":"{t4}","lastCaptureStoppedAt":{}}}"#,
+                now - 10_000.0
+            ),
+        );
+        for (elapsed, expected) in [(0.0, vec![]), (30_000.0, vec![t4])] {
+            let reply = call(
+                &core,
+                "tabs.lifecycle",
+                &format!(
+                    r#"{{"mode":"inactiveTrim","now":{},"captureGraceMs":30000,"maxHiddenSpaces":1,"maxRetainedPerSpace":1,"spaces":[{{"space":"{s1}","live":["{t1}","{t4}"]}}]}}"#,
+                    now + elapsed
+                ),
+            );
+            let value = json::parse(&reply).unwrap();
+            let discarded: Vec<_> = value
+                .get("discard")
+                .and_then(Value::as_array)
+                .unwrap()
+                .iter()
+                .filter_map(|e| text(e, "tab"))
+                .collect();
+            assert_eq!(discarded, expected, "{reply}");
+        }
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn stateless_evaluator_matches_coordinator_rules() {
-        let a = "44444444-4444-4444-4444-444444444401";
-        let b = "44444444-4444-4444-4444-444444444402";
-        let reply = evaluate_stateless(
-            format!(
-                r#"{{"action":"retainedEngineIds","payload":{{"policy":"foreground","maxNormalRetainedPerSpace":1,"now":100000,"captureGraceMs":30000,"available":["{a}","{b}"],"tabs":[{{"id":"{a}","lastCaptureStoppedAt":90000}},{{"id":"{b}"}}]}}}}"#
-            )
-            .as_bytes(),
-        );
-        let text = String::from_utf8(reply).unwrap();
-        assert!(text.contains(a) && text.contains(b), "{text}");
     }
 }
