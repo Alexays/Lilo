@@ -442,25 +442,33 @@ impl Host {
                     self.core.forget_history(SPACE, id)?;
                 }
             }
-            "zoomIn" | "zoomOut" | "zoomReset" => {
-                if let Some(view) = self.page.view()
-                    && let Some(site) = host(view.state()?.url())
-                {
+            "zoomIn" | "zoomOut" | "zoomReset" | "resetZoomLevel" => {
+                let active = self.page.view().map(ViewHandle::state).transpose()?;
+                let active = active.as_ref().and_then(|state| host(state.url()));
+                let reset = action == "resetZoomLevel";
+                if let Some(site) = if reset {
+                    text("host")
+                } else {
+                    active.as_deref()
+                } {
                     let delta = match action {
                         "zoomIn" => 10,
                         "zoomOut" => -10,
                         _ => 0,
                     };
-                    let factor = self.core.adjust_zoom(&site, delta)?;
-                    chrome::send(
-                        WINDOW,
-                        format!(r#"{{"event":"zoomChanged","level":{factor}}}"#).as_bytes(),
-                    );
+                    let factor = self.core.adjust_zoom(site, delta)?;
+                    if active.as_deref() == Some(site) {
+                        chrome::send(
+                            WINDOW,
+                            format!(r#"{{"event":"zoomChanged","level":{factor}}}"#).as_bytes(),
+                        );
+                    }
+                    if reset {
+                        chrome::send(WINDOW, &self.core.zoom_levels());
+                    }
                 }
             }
-            "getZoomLevels" => {
-                chrome::send(WINDOW, &self.core.handle(br#"{"action":"zoom.state"}"#));
-            }
+            "getZoomLevels" => chrome::send(WINDOW, &self.core.zoom_levels()),
             "reload" | "goBack" | "goForward" | "stopLoading" => {
                 if let Some(view) = self.peek.view().or_else(|| self.page.view()) {
                     view.navigate(match action {

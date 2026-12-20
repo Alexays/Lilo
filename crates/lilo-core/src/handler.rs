@@ -343,11 +343,6 @@ impl Core {
         permissions::decision(&self.permissions, origin, kind)
     }
 
-    /// The zoom kept for `host`, a private space's over the profile's, from memory: see `zoom::level`.
-    pub fn zoom(&self, host: &str, partition: Option<&str>) -> Option<f64> {
-        zoom::level(&self.zoom, &self.partitions, host, partition)
-    }
-
     /// Binds this profile's regular (non-private) Stitch profile handle for direct extension data-event publishing.
     pub fn attach_stitch_profile(&self, profile: u64) {
         self.stitch_profile.store(profile, Ordering::Release);
@@ -524,7 +519,7 @@ impl Core {
                     );
                     Ok(())
                 } else if action.starts_with("zoom.") {
-                    zoom::run(&self.zoom, &self.partitions, action, payload, &mut out)
+                    zoom::run(self, action, payload)
                 } else if action == "states.retain" {
                     // The spaces whose pages' states stay: every other's go.
                     let spaces: HashSet<&str> = payload

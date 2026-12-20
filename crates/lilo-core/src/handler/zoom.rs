@@ -5,15 +5,51 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
-use std::sync::{Mutex, PoisonError, RwLock, atomic::Ordering};
+use std::sync::{Mutex, PoisonError, atomic::Ordering};
 
-use lilo_store::zoom::Zoom;
 use stitch_sdk::json::{self, Value};
 
 use super::{Core, text};
 use crate::session;
 
 impl Core {
+    pub fn zoom(&self, site: &str, partition: Option<&str>) -> Option<f64> {
+        let site = host(site);
+        if let Some(partition) = partition {
+            let levels = self
+                .partitions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(&v) = levels.get(&format!("{partition} {site}")) {
+                return Some(v);
+            }
+        }
+        self.zoom
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&site)
+    }
+
+    pub fn zoom_levels(&self) -> Vec<u8> {
+        let guard = self.zoom.read().unwrap_or_else(PoisonError::into_inner);
+        let mut list: Vec<_> = guard.levels().collect();
+        list.sort_unstable_by_key(|(site, _)| *site);
+        let mut out = br#"{"event":"zoomLevelsLoaded","levels":["#.to_vec();
+        for (site, level) in list {
+            if out.last() != Some(&b'[') {
+                out.push(b',');
+            }
+            out.extend_from_slice(br#"{"host":"#);
+            json::string(&mut out, site);
+            out.extend_from_slice(br#","zoom":"#);
+            json::number(&mut out, level);
+            out.push(b'}');
+        }
+        drop(guard);
+        out.extend_from_slice(b"]}");
+        out
+    }
+
     pub fn adjust_zoom(&self, site: &str, delta: i32) -> stitch_sdk::Result<f64> {
         let default = session::default_zoom(&self.settings);
         let mut zoom = self.zoom.write().unwrap_or_else(PoisonError::into_inner);
@@ -50,91 +86,40 @@ fn host(host: &str) -> Cow<'_, str> {
     }
 }
 
-/// The level kept for `site`: the private space's of `partition` first, then the profile's.
-pub fn level(
-    zoom: &RwLock<Zoom>,
-    partitions: &Partitions,
-    site: &str,
-    partition: Option<&str>,
-) -> Option<f64> {
-    let site = host(site);
-    let private = partition.and_then(|partition| {
-        let key = format!("{partition} {site}");
-        partitions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
-            .copied()
-    });
-    private.or_else(|| {
-        zoom.read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&site)
-    })
-}
-
-pub(super) fn run(
-    zoom: &RwLock<Zoom>,
-    partitions: &Partitions,
-    action: &str,
-    payload: &Value<'_>,
-    out: &mut Vec<u8>,
-) -> io::Result<()> {
-    let site = host(text(payload, "host").unwrap_or_default());
-    let write = || zoom.write().unwrap_or_else(PoisonError::into_inner);
+pub(super) fn run(core: &Core, action: &str, payload: &Value<'_>) -> io::Result<()> {
+    let write = || core.zoom.write().unwrap_or_else(PoisonError::into_inner);
     match action {
         // `{"host","zoom","default","partition"}`: the profile keeps no level at the default.
         "zoom.set" => {
             let Some(level) = payload.get("zoom").and_then(Value::as_f64) else {
                 return Ok(());
             };
+            let site = host(text(payload, "host").unwrap_or_default());
             if site.is_empty() || !level.is_finite() {
                 return Ok(());
             }
             if let Some(partition) = text(payload, "partition") {
-                partitions
+                core.partitions
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .insert(format!("{partition} {site}"), level);
-            } else if payload
-                .get("default")
-                .and_then(Value::as_f64)
-                .is_some_and(|default| (level - default).abs() < 0.01)
-            {
-                write().set(&site, None);
             } else {
-                write().set(&site, Some(level));
+                let default = payload.get("default").and_then(Value::as_f64);
+                write().set(
+                    &site,
+                    Some(level).filter(|v| default.is_none_or(|d| (v - d).abs() >= 0.01)),
+                );
             }
-        }
-        "zoom.remove" => write().set(&site, None),
-        // `{"event":"zoomLevelsLoaded","levels":[{"host","zoom"}]}`, sorted by host, ready for the chrome.
-        "zoom.state" => {
-            let guard = zoom.read().unwrap_or_else(PoisonError::into_inner);
-            let mut list: Vec<(&str, f64)> = guard.levels().collect();
-            list.sort_unstable_by_key(|(site, _)| *site);
-            out.extend_from_slice(br#"{"event":"zoomLevelsLoaded","levels":["#);
-            for (at, (site, level)) in list.into_iter().enumerate() {
-                if at > 0 {
-                    out.push(b',');
-                }
-                out.extend_from_slice(br#"{"host":"#);
-                json::string(out, site);
-                out.extend_from_slice(br#","zoom":"#);
-                json::number(out, level);
-                out.push(b'}');
-            }
-            out.extend_from_slice(b"]}");
-            drop(guard);
         }
         // The app's, from an older store: `[{"host","zoom"}]`.
         "zoom.import" => {
-            let levels: Vec<(String, f64)> = payload
+            let levels: Vec<_> = payload
                 .get("levels")
                 .and_then(Value::as_array)
                 .unwrap_or_default()
                 .iter()
                 .filter_map(|entry| {
-                    let site = host(text(entry, "host")?).into_owned();
+                    let site = host(text(entry, "host")?);
                     let level = entry
                         .get("zoom")?
                         .as_f64()
@@ -142,7 +127,7 @@ pub(super) fn run(
                     (!site.is_empty()).then_some((site, level))
                 })
                 .collect();
-            write().import(levels.iter().map(|(site, level)| (site.as_str(), *level)))?;
+            write().import(levels.iter().map(|(site, level)| (site.as_ref(), *level)))?;
         }
         _ => {
             return Err(io::Error::new(
@@ -216,7 +201,7 @@ mod tests {
             "the profile's under"
         );
         assert_eq!(
-            call(&core, "zoom.state", "{}"),
+            String::from_utf8(core.zoom_levels()).unwrap(),
             r#"{"event":"zoomLevelsLoaded","levels":[{"host":"example.com","zoom":1.5}]}"#
         );
         call(&core, "dropPartition", r#"{"partition":"space"}"#);
@@ -237,7 +222,11 @@ mod tests {
             None,
             "a private level never reaches the disk"
         );
-        call(&core, "zoom.remove", r#"{"host":"example.com"}"#);
+        call(
+            &core,
+            "zoom.set",
+            r#"{"host":"example.com","zoom":1,"default":1}"#,
+        );
         assert_eq!(core.zoom("example.com", None), None);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
