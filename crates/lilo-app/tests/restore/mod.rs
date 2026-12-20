@@ -4,13 +4,8 @@ mod metadata;
 mod pending;
 mod spaces;
 use super::{Browser, Result, Value, WAIT, WindowApp, json, payload};
+use crate::support::visibility::layout::{narrow, sidebar_width, width};
 use lilo_core::{handler::tabs::parse_id, page};
-use std::time::Duration;
-
-fn width(b: &Browser<'_>) -> Option<u32> {
-    let state = b.view()?.state().ok()?;
-    state.title().split_once(':')?.0.parse().ok()
-}
 
 /// Relaunch with a bookmarked tab in the background and a different tab selected.
 pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
@@ -22,9 +17,10 @@ pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
     b.command("createTab", &json::parse(&saved_url)?)?;
     let saved = b.active().unwrap();
     b.command("bookmarkTab", &payload("id", saved))?;
-    assert!(app.run_until(WAIT, || width(&b).is_some()));
-    app.run_until(Duration::from_millis(250), || false);
-    let initial = width(&b).unwrap();
+    let initial = sidebar_width(&b, app);
+    let original = narrow(&b, 48)?;
+    assert!(app.run_until(WAIT, || width(&b) == Some(initial - 48)));
+    b.window().set_frame(original)?;
     b.command("zoomIn", &Value::Null)?;
     assert!(app.run_until(WAIT, || width(&b).is_some_and(|w| w < initial)));
     let enlarged = width(&b).unwrap();

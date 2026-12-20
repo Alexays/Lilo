@@ -1,5 +1,5 @@
 pub mod address;
-mod layout;
+pub mod layout;
 mod resize;
 mod shell;
 mod site;
