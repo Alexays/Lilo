@@ -154,23 +154,22 @@ export function hoverTabPreview(
 }
 
 let leaveTimer: ReturnType<typeof setTimeout> | null = null;
+const presence = { pointer: true, focus: false };
 
-/** The pointer left the row or the card: hide the card, after a grace period when the card takes the pointer. */
-export function leaveTabPreview(): void {
-	if (!_preview?.terminal?.choices.length && !_preview?.glance) return clearTabPreview();
-	if (leaveTimer === null) leaveTimer = setTimeout(clearTabPreview, TAB_PREVIEW_LEAVE_GRACE_MS);
-}
-
-/** The pointer reached the card: keep it up. */
-export function holdTabPreview(): void {
-	if (leaveTimer !== null) {
-		clearTimeout(leaveTimer);
+function setPresence(source: keyof typeof presence, value: boolean): void {
+	presence[source] = value;
+	if (presence.pointer || presence.focus) {
+		if (leaveTimer !== null) clearTimeout(leaveTimer);
 		leaveTimer = null;
-	}
+	} else if (!_preview?.terminal?.choices.length && !_preview?.glance) clearTabPreview();
+	else leaveTimer ??= setTimeout(clearTabPreview, TAB_PREVIEW_LEAVE_GRACE_MS);
 }
 
-// The page in the card is the host's view, above the chrome: the host reports the pointer over it.
-on("tabGlancePointer", ({ inside }) => (inside ? holdTabPreview() : leaveTabPreview()));
+export const focusTabPreview = (focused: boolean) => setPresence("focus", focused);
+export const leaveTabPreview = () => setPresence("pointer", false);
+export const holdTabPreview = () => setPresence("pointer", true);
+
+on("tabGlancePointer", ({ inside }) => setPresence("pointer", inside));
 on("tabGlanceEnded", () => {
 	if (_preview?.glance) clearTabPreview(false);
 });
@@ -178,11 +177,10 @@ on("tabGlanceEnded", () => {
 /** Hide the card and cancel any pending hover. An in-flight request just fills the cache. */
 export function clearTabPreview(hideGlance = true): void {
 	if (hideGlance && _preview?.glance) tabActions.hideGlance();
+	presence.focus = false;
 	holdTabPreview();
-	if (hoverTimer !== null) {
-		clearTimeout(hoverTimer);
-		hoverTimer = null;
-	}
+	if (hoverTimer !== null) clearTimeout(hoverTimer);
+	hoverTimer = null;
 	hovered = null;
 	_preview = null;
 	_previewTabId = null;

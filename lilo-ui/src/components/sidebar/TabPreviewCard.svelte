@@ -2,10 +2,11 @@
      except for a terminal waiting on a menu: then it offers the options, and
      takes clicks over the page. A pinned tab or a favorite glances instead: its live page in a resizable card. -->
 <script lang="ts">
+  import { on } from "svelte/events";
   import { terminalActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
   import { tooltipTabURL } from "../../lib/bridge/coerceHelpers";
-  import { clearTabPreview, getTabPreview, holdTabPreview, leaveTabPreview } from "../../stores/tabPreview.svelte";
+  import { clearTabPreview, focusTabPreview, getTabPreview, holdTabPreview, leaveTabPreview } from "../../stores/tabPreview.svelte";
   import { activateTab } from "../../stores/tabs.svelte";
   import { tabUsageLabel } from "../../stores/tabMemory.svelte";
   import { getTabPosition } from "../../stores/tabLayout.svelte";
@@ -32,12 +33,8 @@
   let cardHeight = $state(0);
   let cardWidth = $state(0);
 
-  // Any scroll (sidebar tab list included) invalidates the anchor: hide instantly.
   $effect(() => {
-    if (!preview) return;
-    const hide = () => clearTabPreview();
-    window.addEventListener("scroll", hide, true);
-    return () => window.removeEventListener("scroll", hide, true);
+    if (preview) return on(window, "scroll", () => clearTabPreview(), { capture: true });
   });
 
   const clamp = (value: number, size: number, room: number) => Math.max(8, Math.min(value, room - size - 8));
@@ -127,8 +124,9 @@
     bind:clientWidth={cardWidth}
     aria-hidden={!answerable && !glance}
     onmouseenter={holdTabPreview}
-    onpointermove={() => glance && holdTabPreview()}
-    onmouseleave={() => (glance ? leaveTabPreview() : answerable && clearTabPreview())}
+    onmouseleave={leaveTabPreview}
+    onfocusin={() => focusTabPreview(true)}
+    onfocusout={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) focusTabPreview(false); }}
   >
     {#if glance}
       <div class="tab-glance-header">
