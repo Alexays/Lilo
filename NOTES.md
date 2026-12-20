@@ -22,6 +22,22 @@ The UI no longer sends hit rectangles or polls for snapshots. Ordinary snapshot 
 and pointer transitions over live previews still need end-to-end coverage.
 The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
 
+## Sidebar state
+
+The Rust window reads tabs directly on startup and on a space change. The old
+profile message actions tabs.initialState, tabs.state and tabs.runtime.get are
+gone. No second runtime object from the caller is merged into a tab. Both paths
+share the same serializer and write tabs in tree order during the walk. The
+500-tab example now restores a real window selection before exercising changes,
+so timings are not directly comparable with older versions of that example.
+
+The runtime handler used to recreate a closed tab's overlay and send the same
+patch to windows on unrelated spaces. Both failures were reproduced in unit
+tests before the fixes. Updates now check the open node under the tab lock.
+A hidden space keeps the new values without serializing a patch. Its next
+snapshot includes those values. This covers core routing only, not host delivery
+of asynchronous Stitch events.
+
 ## Regular spaces
 
 The window shows one regular space in the default profile. Its last selection lives
@@ -499,6 +515,12 @@ localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
 
+- With the snapshot adapters removed, make core-test passed, including Clippy
+  with warnings denied, the graphical relaunch, 54 core and 70 store unit tests
+  and six integration tests across core and store. The rebuilt tabs_bench example
+  reopened a fresh store and listed all 500 tabs. This was a correctness check,
+  not a measurement of restoring 500 renderers.
+
 - After the progress change, make core-test passed with the rebuilt chrome.
   make ui-lint ui-test reported zero diagnostics and 698 passes. With installed
   Chrome, 13 of 14 targeted Playwright cases passed on the first run. The private
@@ -641,3 +663,8 @@ localized menus and live session updates. Test non-macOS backends.
 | 25679b2c3 | +63 | test(ui): count progress callbacks while the window is unfocused or stalled |
 | 7ff1ba4ce | -46 | fix(ui): stop progress ticks in inactive windows and stalled loads |
 | f06383034 | -8 | fix(test): deliver profile rows before the space change in the UI host |
+| 4355b2281 | +38 | docs(app): distinguish progress callbacks from system wakeups |
+| 61d07bbde | -21 | test(core): inspect tab state directly for late and misrouted updates |
+| 6b1e01406 | -1 | fix(core): reject late runtime events under the tab lock |
+| 18755be2e | -3 | fix(core): send runtime patches only to windows showing the tab space |
+| fb31f6838 | -111 | refactor(core): build sidebar snapshots directly from Rust tab state |
