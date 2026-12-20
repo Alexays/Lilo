@@ -1,4 +1,4 @@
-mod address;
+pub mod address;
 mod layout;
 mod resize;
 mod shell;

@@ -1,4 +1,4 @@
-use super::{Browser, Result, Value, WAIT, WindowApp, json};
+use super::{Browser, Result, Value, WAIT, WindowApp, json, layout};
 use std::time::Duration;
 
 /// A second document changes the same site's zoom while the original is frozen.
@@ -9,10 +9,7 @@ pub fn check(browser: &Browser<'_>, app: &WindowApp, url: &str, initial: u32) ->
         &json::parse(&format!(r#"{{"url":"{url}second#metrics"}}"#))?,
     )?;
     let second = browser.view().unwrap();
-    let width = |view: stitch_sdk::ViewHandle| {
-        let state = view.state().ok()?;
-        state.title().split_once(':')?.0.parse::<u32>().ok()
-    };
+    let width = |view| layout::metrics(view).map(|(width, _)| width);
     assert!(app.run_until(WAIT, || width(second).is_some_and(|w| w < initial)));
     app.run_until(Duration::from_millis(250), || false);
     let inherited = width(second).unwrap();

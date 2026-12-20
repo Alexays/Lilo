@@ -9,6 +9,7 @@ use stitch_sdk::{
     json::{self, Value},
     window::{ActivationPolicy, WindowApp},
 };
+use support::visibility::address;
 
 fn payload(key: &'static str, id: lilo_store::tabs::Id) -> Value<'static> {
     Value::Object(vec![(key.into(), Value::String(format_id(id).into()))])
@@ -52,14 +53,10 @@ fn main() -> Result<()> {
     let url = support::server()?;
     b.command("createTab", &Value::Null)?;
     let first = b.active().unwrap();
-    let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
-    let key = |code, text: &str| b.window().dispatch_ui_key_text(b.child(), code, text);
-    settle(350);
-    for c in url.chars() {
-        key(0, &c.to_string())?;
-    }
-    settle(250);
-    key(36, "\r")?;
+    app.run_until(Duration::from_millis(350), || false);
+    address::type_text(&b, &url)?;
+    address::edit(&b, &app, "")?;
+    address::submit(&b)?;
     assert!(app.run_until(WAIT, loaded));
     assert_eq!(b.active(), Some(first));
     let second = support::focus::exercise(&b, &app, &url)?;

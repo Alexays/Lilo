@@ -1,6 +1,6 @@
 use super::{Host, Result, WINDOW, web_url};
-use lilo_core::chrome;
-use stitch_sdk::{json, window::Clipboard};
+use lilo_core::{chrome, page};
+use stitch_sdk::{PageState, ViewHandle, json, window::Clipboard};
 
 const COPIED: &[u8] = br#"{"event":"urlCopied"}"#;
 const FAILED: &[u8] = br#"{"event":"urlCopyFailed"}"#;
@@ -17,23 +17,24 @@ fn copy_feedback(
 }
 
 impl Host {
+    fn selected_state(&self) -> stitch_sdk::Result<Option<PageState>> {
+        let mounted = self.page.view();
+        let selected = mounted.or_else(|| self.active().and_then(page::view));
+        selected.map(ViewHandle::state).transpose()
+    }
+
     pub(super) fn copy_page_url(&self) {
-        let state = self.page.view().and_then(|view| view.state().ok());
-        chrome::send(
-            WINDOW,
-            copy_feedback(
-                state.as_ref().map(stitch_sdk::PageState::url),
-                Clipboard::write_text,
-            ),
-        );
+        let state = self.selected_state().unwrap_or_default();
+        let url = state.as_ref().map(PageState::url);
+        chrome::send(WINDOW, copy_feedback(url, Clipboard::write_text));
     }
 
     pub(super) fn open_address(&self) -> Result<()> {
         let mut msg = br#"{"event":"toggleCommandBar","selectAll":true"#.to_vec();
-        if let Some(view) = self.page.view() {
+        if let Some(state) = self.selected_state()? {
             self.window.focus_embedded(self.child, "")?;
             msg.extend_from_slice(br#","prefill":"#);
-            json::string(&mut msg, view.state()?.url());
+            json::string(&mut msg, state.url());
         }
         msg.push(b'}');
         chrome::send(WINDOW, &msg);
@@ -48,17 +49,13 @@ mod tests {
     #[test]
     fn copy_reports_the_writer_result_and_preserves_the_full_url() {
         let url = "https://example.com/final?q=a%20b#section";
-        assert_eq!(
-            copy_feedback(Some(url), |text| {
-                assert_eq!(text, url);
-                Ok(())
-            }),
-            COPIED
-        );
-        assert_eq!(
-            copy_feedback(Some(url), |_| Err(stitch_sdk::Error::Unsupported)),
-            FAILED
-        );
+        let copied = copy_feedback(Some(url), |text| {
+            assert_eq!(text, url);
+            Ok(())
+        });
+        assert_eq!(copied, COPIED);
+        let unavailable = |_: &str| Err(stitch_sdk::Error::Unsupported);
+        assert_eq!(copy_feedback(Some(url), unavailable), FAILED);
     }
 
     #[test]
