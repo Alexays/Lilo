@@ -1,0 +1,3 @@
+kind: Fixed
+body: After an interrupted move between spaces, reopening Lilo keeps the moved tab in its destination space.
+time: 2026-12-20T14:57:50.865938+01:00

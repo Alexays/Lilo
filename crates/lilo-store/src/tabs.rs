@@ -1032,16 +1032,11 @@ impl Tabs {
         for id in splits {
             self.fix_split(id, now);
         }
-        let nodes = &self.nodes;
         for (&id, space) in &mut self.spaces {
-            space.history.retain(|tab| {
-                nodes
-                    .get(tab)
-                    .is_some_and(|node| node.space == id && node.open_tab())
-            });
+            space.history.retain(|tab| open_in(&self.nodes, id, *tab));
         }
         self.active
-            .retain(|_, tab| tab.is_none_or(|id| nodes.get(&id).is_some_and(Node::open_tab)));
+            .retain(|&(_, space), tab| tab.is_none_or(|id| open_in(&self.nodes, space, id)));
     }
 
     // MARK: - Reads
@@ -1062,11 +1057,12 @@ impl Tabs {
     pub fn active(&self, window: u64, space: Id) -> Option<Id> {
         match self.active.get(&(window, space)) {
             Some(tab) => *tab,
-            None => self.spaces.get(&space)?.history().copied().find(|id| {
-                self.nodes
-                    .get(id)
-                    .is_some_and(|node| node.space == space && node.open_tab())
-            }),
+            None => self
+                .spaces
+                .get(&space)?
+                .history()
+                .copied()
+                .find(|&id| open_in(&self.nodes, space, id)),
         }
     }
 
@@ -1854,22 +1850,17 @@ impl Tabs {
     /// Moves each window showing what is no longer an open tab of its space to the most recently activated one left, else
     /// the first in the sidebar.
     fn reselect(&mut self, now: i64) {
-        let shows = |tabs: &Self, space: Id, id: Id| {
-            tabs.nodes
-                .get(&id)
-                .is_some_and(|node| node.space == space && node.open_tab())
-        };
         let stale: Vec<(u64, Id)> = self
             .active
             .iter()
-            .filter(|((_, space), tab)| tab.is_some_and(|id| !shows(self, *space, id)))
+            .filter(|((_, space), tab)| tab.is_some_and(|id| !open_in(&self.nodes, *space, id)))
             .map(|(&key, _)| key)
             .collect();
         for (window, space) in stale {
             let next = self.spaces.get(&space).and_then(|at| {
                 at.history()
                     .copied()
-                    .find(|&id| shows(self, space, id))
+                    .find(|&id| open_in(&self.nodes, space, id))
                     .or_else(|| self.open_tabs(space).first().copied())
             });
             self.activate_raw(window, space, next, now);
@@ -3018,12 +3009,7 @@ impl Tabs {
                 .active
                 .into_iter()
                 .chain(imported.history)
-                .filter(|id| {
-                    self.nodes
-                        .get(id)
-                        .is_some_and(|node| node.space == space && node.open_tab())
-                        && seen.insert(*id)
-                })
+                .filter(|&id| open_in(&self.nodes, space, id) && seen.insert(id))
                 .collect();
             self.set_history(space, history);
         }
@@ -3149,6 +3135,13 @@ impl Tabs {
         bytes
     }
 }
+
+fn open_in(nodes: &HashMap<Id, Node>, space: Id, id: Id) -> bool {
+    nodes
+        .get(&id)
+        .is_some_and(|node| node.space == space && node.open_tab())
+}
+
 fn dedup<T: PartialEq + Copy>(list: &mut Vec<T>) {
     let mut kept: Vec<T> = Vec::with_capacity(list.len());
     for &item in list.iter() {
