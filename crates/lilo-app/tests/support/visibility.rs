@@ -1,4 +1,5 @@
 mod layout;
+mod resize;
 mod site;
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use crate::payload;
@@ -10,7 +11,6 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()>
         "createTab",
         &json::parse(&format!(r#"{{"url":"{url}#metrics"}}"#))?,
     )?;
-    let id = browser.active().unwrap();
     let view = browser.view().unwrap();
     let metrics = || layout::metrics(view);
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
@@ -19,20 +19,7 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()>
     assert!(app.run_until(WAIT, || metrics().is_some_and(|(width, _)| width < initial)));
     settle(200);
     let zoomed = metrics().unwrap().0;
-    let select = |id| browser.command("switchTab", &payload("id", id));
-    select(first)?;
-    settle(200);
-    let frozen = metrics().unwrap();
-    settle(1300);
-    assert_eq!(metrics(), Some(frozen), "hidden timer ran");
-    select(id)?;
-    assert!(
-        app.run_until(WAIT, || metrics()
-            .is_some_and(|(_, ticks)| ticks > frozen.1)),
-        "timer did not resume"
-    );
-    settle(300);
-    assert_eq!(metrics().unwrap().0, zoomed, "switch reset page zoom");
+    resize::exercise(browser, app, first, zoomed)?;
     site::check(browser, app, url, initial)?;
     browser.command("closeTab", &Value::Null)?;
     assert_eq!(browser.active(), Some(first));
