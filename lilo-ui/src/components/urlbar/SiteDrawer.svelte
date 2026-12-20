@@ -419,10 +419,6 @@
     padding: 0 16px 12px;
   }
 
-  .metrics + .box-row {
-    border-top: 1px solid var(--float-border);
-  }
-
   .timeline {
     position: relative;
     height: 12px;
