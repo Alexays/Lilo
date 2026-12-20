@@ -573,7 +573,7 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 
 Root UI mounts separately. Local fix/embed-slot-swap (61 commits, -339 lines) is outside the pin.
 Use stitch-slot-46f12a3b16.patch on dc69e93a74 or stitch-slot-46f12a3b16-on-9fe0d61a8f.diff (-348 lines) on main.
-The latter resolves AX frame and reader test conflicts. Applies at 946fd98d3c, checked without building that later revision.
+The latter resolves AX frame and reader test conflicts. Applies at 81a12c7f94, checked without building that later revision.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -637,7 +637,7 @@ The latter resolves AX frame and reader test conflicts. Applies at 946fd98d3c, c
 After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach checks. All 36 injected edits landed despite false pre-key document.hasFocus(). Six more found an inactive window. The key window override gives true on the first key.
 cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. Clip 17 follows an 8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
 
-Three interleaved pairs on one shared Mac with the same Lilo and helpers per pair. Medians for 60 warm switches, 360 animation callbacks (CPU and interval in ms), idle CPU (% of one core) and interrupts/s at 1 / 20 tabs. No package wakeups.
+Three interleaved pairs on one shared Mac with the same Lilo per pair and matching helpers. Medians for 60 warm switches, 360 animation callbacks (CPU and interval in ms), idle CPU (% of one core) and interrupts/s at 1 / 20 tabs. No package wakeups.
 
 | Stitch change | Switch µs | CPU ms | Interval ms | Idle CPU % | Interrupts/s |
 | --- | ---: | ---: | ---: | --- | --- |
@@ -649,6 +649,7 @@ Three interleaved pairs on one shared Mac with the same Lilo and helpers per pai
 | 653e5542c5 → 0f2a46e32c | 700 → 695 | 2.206 → 2.173 | 7.970 → 7.924 | 0.01165 / 0.00748 → 0.00731 / 0.00781 | 0.083 / 0 → 0 / 0 |
 | 0f2a46e32c → 1afd214dfa | 692 → 696 | 2.182 → 2.212 | 7.931 → 8.030 | 0.00650 / 0.00741 → 0.00633 / 0.00748 | 0 / 0.083 → 0 / 0 |
 | be1ca2b10a → dd684e69fb | 813 → 696 | 2.606 → 2.530 | 8.180 → 8.132 | 0.16083 / 0.16073 → 0.21606 / 0.00586 | 0.912 / 0.332 → 0.829 / 0 |
+| dc69e93a74 → 46f12a3b16 | 513 → 589 | 2.213 → 2.291 | 8.092 → 7.957 | 0.00695 / 0.00713 → 0.00989 / 0.01047 | 0.083 / 0 → 0.083 / 0.083 |
 
 - Rows 1–3 sampled seconds 3–9. The first two baselines missed one late process twice at 20 tabs. Row 1 interrupts overlapped at 3.31–5.10 vs 2.80–5.44/s.
 - Row 2 single-tab CPU varied 0.022–0.343 → 0.089–0.748%. At seconds 16–28 (three more pairs, four processes), CPU 0.00257 → 0.00046% and interrupts/s 0 → 0.083 (1/0/0 → 0/1/1).
@@ -657,13 +658,15 @@ Three interleaved pairs on one shared Mac with the same Lilo and helpers per pai
 - Row 6 host CPU at 20 tabs was 0.873/1.406/0.901 → 0.908/0.941/7.566 ms per 12 s. Helpers used 0 ms except 0.603 ms in the last run. GPU 0 ms. Only host interrupts (0/1/0 → 0/0/6).
 - Row 7 host CPU at 20 tabs was 0.735/1.565/0.894 → 21.360/0.875/0.905 ms. Helpers used 0.678 ms on the first modified run only. Host interrupts 1/3/0 → 5/0/0. Cause unknown.
 - Row 8 used unoptimized dev builds. Switch µs 813/809/815 → 819/696/693. Load 22–72. Host interrupts at 1 tab 13/11/2 → 36/1/10 and 20 tabs 0/15/4 → 0/12/0. CPU at 20 tabs 0.006/0.261/0.161 → 0.005/0.157/0.006%. No consistent energy gain. Callbacks and commands exclude presentation. Only patch applicability was checked on 3c9f718e1c.
+- Row 9 compares the complete patch on Lilo 12bcfe97a, core-test, matching debug helpers (after from dd684e69fb). Switch µs 511/513/515 → 590/580/589. Idle at 16–28 s, stable 4 / 22 → 4 / 23 processes. Patched 20-tab CPU peaked at 0.157%. No CPU speedup.
+  Early idle (3–9 s) CPU 0.0253/0.0856 → 0.0563/0.0732%, interrupts/s 1.16/1.82 → 1.16/2.14. A baseline process joined during one 20-tab sample.
+  The 16 ms capture started at median 26.07 → 25.24 ms. Incoming 0/0/0 → 6/6/5, all misses chrome. Capture cost ~28 ms. No exact presentation timestamp.
 
-Capture checks use six clicks per delay per run. At 16 ms, row one new page
-counts 6/5/3 → 6/6/6, background 0/1/2 → 0/0/0, outgoing 0/0/1 → 0/0/0.
-Median capture starts 24.88 → 23.44 ms. Row five 6/6/6 → 6/6/6 with starts
-24.16 → 25.62 ms. Row seven 6/3/6 → 6/6/6, starts 20.22 → 19.57 ms. The
-second baseline saw two outgoing pages and one background. All comparisons
-saw the outgoing page at 0 and 8 ms and the incoming page at 32 and 100 ms.
+Six clicks per delay per run. At the 16 ms target, incoming counts and median capture starts (ms)
+- Row 1 6/5/3 → 6/6/6, 24.88 → 23.44. Background 0/1/2 → 0/0/0, outgoing 0/0/1 → 0/0/0.
+- Row 5 6/6/6 → 6/6/6, 24.16 → 25.62.
+- Row 7 6/3/6 → 6/6/6, 20.22 → 19.57. Two outgoing and one background in the second baseline.
+All comparisons saw outgoing at 0 and 8 ms and incoming at 32 and 100 ms.
 
 Targeted Clippy and the graphical journey passed, with retries noted below. Idle counts host wakeups shown/hidden over 2 s each. Matching helpers had zero.
 
@@ -769,21 +772,13 @@ The CPU ranges overlap. No animation speedup is established.
 
 ### Repeating the hosted view measurements
 
-Use `make app-rs LILO_MEASURE=switch` to run the loopback example. Without
-LILO_MEASURE it launches Lilo. The example uses its own temporary profile.
-Use the same core-test profile, SDK, helper binaries, UI bundle and screen
-for both variants. The driver validates the selected ID and original handle
-after each timed switch. The output is the upper median of 60 switches in ns.
-
-- `LILO_MEASURE=anim` waits for the title counter, prints ready and reads a
-  line from stdin. Sample CPU before sending the line. On the anim line
-  (elapsed microseconds and callback count), sample CPU again, then send
-  a final line to release the driver. Divide the CPU delta by the reported
-  count. This includes the test loop and excludes GPU and presentation time.
-- `LILO_MEASURE=1` or `20` loads each tab before creating the next. After
-  the start line the window uses the normal event loop. Sample the process
-  tree outside Lilo and close the window when done. Count only PIDs present
-  at both endpoints. Record any change of membership.
+Run `make app-rs LILO_MEASURE=switch` for the loopback example with a temporary profile.
+Without LILO_MEASURE it launches Lilo. Hold core-test, SDK, helpers, UI and screen constant
+unless comparing SDKs. The driver checks ID and handle after each switch and prints the upper median of 60 in ns.
+- `anim` prints ready after the title counter starts. Sample CPU and send a newline. At the anim line
+  (elapsed µs and callbacks), sample again and send a newline. CPU per callback includes the test loop and excludes GPU time and presentation.
+- `1` and `20` load each tab in turn. After start, sample the process tree externally during the normal event loop,
+  then close the window. Count PIDs present at both endpoints and report membership changes.
 
 ### Selection validation on the same machine
 
@@ -1011,6 +1006,8 @@ Deriving visibility from window mode unless overridden fixed fullscreen toggle x
 Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), spacing only.
 
 ## Stitch follow-up
+
+- Surface helper staging failure at engine creation. With TMPDIR on PSSD (ownership disabled), ProgramDirectory::open rejects the volume and the pin reports “not a session” until timeout. Both runs failed before sampling. Measurements used /tmp, builds stayed on PSSD.
 
 - At dc69e93a74 replacement clears lift, held and element. update_embeds zeroes missing groups before the next draw.
   Trace layer transactions during resize, memory pressure and rounded clips between sampled deadlines. Check immediate freezing, input and AX focus transfer.
@@ -1326,3 +1323,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 80dddb889 | -5 | fix(chrome): select the address when the command bar mounts |
 | 261b6515c | -2 | test(app): submit palette commands without a fixed pause |
 | 1b01bd822 | -4 | test(app): close a previewed favorite without leaving Settings |
+| 12bcfe97a | -5 | fix(app): keep Settings open when closing a previewed background tab |
