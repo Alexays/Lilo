@@ -600,7 +600,7 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 ### Slot placement, attachment and first key
 
 Root UI mounts separately. Local fix/embed-slot-swap remains outside Lilo's
-dc69e93a74 pin. 46 commits (-292 lines). Patch applies at 3c9f718e1c.
+dc69e93a74 pin. 49 commits (-314 lines). Patch applies at f332134b4e.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -645,6 +645,9 @@ dc69e93a74 pin. 46 commits (-292 lines). Patch applies at 3c9f718e1c.
 | 2a0d347259 | -2 | Preserve keys on focused window slot swaps. Raw C binding retains its old behavior. |
 | f6f5626e27 | -3 | Check activeElement, :focus and Tab through replacement of the actual DOM node |
 | dd684e69fb | -3 | Restore focus from placement when a surface element changes |
+| 939dc0c0ea | -14 | Reproduce missing accessible input under the chrome document |
+| a772b314cb | -4 | Queue reader requests during page opening through engine::command |
+| db44041ad8 | -4 | Follow the surface binding for children, focus and hit tests. Retire detached elements |
 
 After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach checks. All 36 injected edits landed despite false pre-key document.hasFocus(). Six more found an inactive window. The key window override gives true on the first key.
 cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. Clip 17 follows an 8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
@@ -693,6 +696,7 @@ Targeted Clippy and the graphical journey passed, with retries noted below. Idle
 | be1ca2b10a | 33 / 20 | 3/3 | Reattach lacked entry before. Swap and chrome overlay enter/exit pass with a stationary pointer. Resize overwrote the test log, fixed the recorder and reran that case alone. IPC 27, input/navigation 76, frames 128. Build matching helpers for IPC tag 20. |
 | 2a0d347259 | 33 / 20 | 3/4 | Before, window blur → focus → blur. Now a single blur, first key reaches the new page without another focus request. One placement and lifecycle visit at 1 and 20 slots, including a redundant focus request at 20. |
 | dd684e69fb | 33 / 20 | 3/4 | Cloning the slot left body active. Now the replacement owns focus and Tab advances. First Lilo run missed a page click at focus.rs:16. Same binary passed in isolation. |
+| db44041ad8 | 33 / 21 | 3/4 | Combined accessibility, Clippy, both idle cases and the Lilo graphical journey passed. No new latency comparison. |
 
 A click-only diagnostic added pointerdown/up title markers to the fixture. Three fresh profiles per delay all reached animation tick 2 and a textarea edit. Time from Loaded to tick ≥2 was 44/46/45 ms immediately and 303/303/304 ms with a 300 ms wait. All six reported loading=false. The initial miss remains unexplained. Distinguish missing input from a stalled animation on recurrence.
 
@@ -930,26 +934,18 @@ as the sole cause. Keep startup and steady-state samples separate.
 
 ## Hosted document names
 
-Pin dc69e93a74 includes hosted view accessibility (655b937c5f), mounted
-UI page accessibility (18a0edb3cb), and traversal of tables, grids and
-outlines (dc69e93a74). All Cargo sources, root patches and helper builds
-use the same revision. The old page accessibility C calls and their Swift
-wrappers were removed upstream. Lilo's Rust host uses none of them. The
-test process does not have system accessibility permission. No native
-reader or combined tab subtree was verified here.
+The pin shares one revision across Cargo and helpers. It exposes separate hosted (655b937c5f)
+and UI trees (18a0edb3cb), plus table, grid and outline traversal (dc69e93a74).
+The old C and Swift wrappers were removed upstream. Lilo uses none.
 
-Chrome exposes a named document for a selected URL, live glance, Peek and
-extension surface. A blank tab keeps the same slot without announcing an empty
-document. Page layout uses the same content bounds as overlays. Stitch handles
-sequential focus on trusted surfaces in stitch-webapi/src/focus.rs and hands
-keys to the hosted view in stitch-embed/src/embed.rs, hand_over. Adding a
-second keyboard handler for the selected tab would duplicate that route.
+Chrome names the document for a selected URL, live glance, Peek or extension surface.
+Blank tabs keep the slot silent. Overlays share the page bounds. Trusted surfaces use
+stitch-webapi/src/focus.rs and hand_over in stitch-embed/src/embed.rs for sequential focus.
 
-The engine maps the document role in stitch-engine/src/ax.rs. The SDK still
-needs a Rust API to inspect the combined accessibility tree and verify that
-the child document replaces the slot correctly with no duplicate announcement.
-Check actual screen readers, focus traversal into and out of a hosted document
-and removal of the hidden subtree before declaring accessibility complete.
+Local db44041ad8 links the trees on demand through NSAccessibility. A trace caught the
+second request arriving during Entry::Opening. After queueing, 15/15 isolated runs passed
+with autofocus, parent chain, screen point, replacement, detach and stale references after
+remount. The test process lacks system accessibility permission. Verify VoiceOver separately.
 
 ## Unresponsive tab counters
 
@@ -1030,7 +1026,7 @@ At 1280 × 800 (2×), hidden titlebar centers stayed near (16,16), (39,16),
 (62,16) across a sidebar toggle at (95,22). Moving individual buttons clipped
 lower hits. Stitch 653e5542c5 moves the group. The test checks all three centers,
 spacing and lower hits at widths 300 and 425. Passed 20 attach cases and Clippy.
-Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-dd684e69fb.patch.
+Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-db44041ad8.patch.
 Lilo captures during the graphical test (left → top → left) showed x=22/45/68
 and y=22 → 26 → 22 pt, matching the 15 pt inset and 44/52 pt header centers.
 The local Lilo patch (-1 line) uses settings at startup and after layout changes.
@@ -1058,9 +1054,8 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
   checks startWindowDrag was posted only. Keep the tab hold gesture distinct.
 - Report native control bounds and visibility. Check 653e5542c5 across fullscreen,
   display scale changes, sidebar toggles and assistive navigation. Only macOS places them.
-- Verify combined AX traversal from UI button to hosted document under embed_view.
-  On switch the old focused node must disappear and the new subtree be announced
-  once. Existing attach tests cover the two trees separately.
+- Expose portable Rust AX inspection. Check single announcements on swap, copied
+  surfaces, return to chrome and real screen readers. Native tests query getters directly.
 - Expose a runtime window backdrop request and effective value, with change notification for reduced
   transparency, contrast or unavailable compositing. The pin only offers macOS Vibrancy at creation.
   Keep tint in CSS. Use native behind-window blur when available. For portable in-app glass, sample
@@ -1345,3 +1340,4 @@ localized menus and live session updates. Test non-macOS backends.
 | fe2eafdd4 | -6 | docs(app): record indexed replacement costs and idle attribution |
 | fa6913287 | -3 | docs(app): record detach order, pointer exit and interleaved measurements |
 | 356c2f48f | -1 | docs(app): record stationary hover and overlay checks |
+| 9346a3187 | -8 | docs(app): record focus transfer, remount checks and comparison runs |
