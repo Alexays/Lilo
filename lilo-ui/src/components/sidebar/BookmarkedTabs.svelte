@@ -24,7 +24,7 @@
   import {
     clearTabPreview,
     getTabPreviewTabId,
-    hoverTabPreview,
+    hoverTabPreview, previewSource,
     leaveTabPreview,
   } from "../../stores/tabPreview.svelte";
   import { subscribeHoverClear } from "../../lib/hoverClear";
@@ -106,15 +106,8 @@
   $effect(() => {
     if (hoveredBookmarkId !== null) return subscribeHoverClear(() => (hoveredBookmarkId = null));
   });
-  // A tile removed under the pointer (closed, unbookmarked) never gets its mouseleave.
   $effect(() => {
-    if (hoveredBookmarkId === null) return;
-    if (bookmarks.some((tab) => tab.id === hoveredBookmarkId)) return;
-    hoveredBookmarkId = null;
-    clearTabPreview();
-  });
-  $effect(() => () => {
-    if (hoveredBookmarkId !== null) clearTabPreview();
+    if (hoveredBookmarkId && !bookmarksById.get(hoveredBookmarkId)?.isBookmarked) hoveredBookmarkId = null;
   });
 
   function handleBookmarkDrop(drag: DndActiveDrag): void {
@@ -314,6 +307,7 @@
                 role="button"
                 tabindex="0"
                 class="bookmark-tile"
+                {@attach previewSource}
                 class:active={bookmark.id === activeTabId}
                 aria-current={bookmark.id === activeTabId ? "true" : undefined}
                 class:editing={bookmark.id === editing?.bookmark.id}
@@ -337,7 +331,6 @@
                   if (dragActive) return;
                   hoveredBookmarkId = bookmark.id;
                   if (interactive) {
-                    const rect = e.currentTarget.getBoundingClientRect();
                     hoverTabPreview(
                       {
                         id: bookmark.id,
@@ -346,7 +339,7 @@
                         favicon: faviconOf(bookmark),
                         glance: bookmark.kind === "web" && !!bookmark.url && bookmark.id !== activeTabId,
                       },
-                      rect,
+                      e.currentTarget,
                     );
                   }
                 }}

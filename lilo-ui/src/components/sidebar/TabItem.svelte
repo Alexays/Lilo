@@ -24,7 +24,7 @@
     clearTabPreview,
     leaveTabPreview,
     getTabPreviewTabId,
-    hoverTabPreview,
+    hoverTabPreview, previewSource,
   } from "../../stores/tabPreview.svelte";
   import { subscribeHoverClear } from "../../lib/hoverClear";
   import { getSelectionTravelTarget } from "../../stores/selectionTravel.svelte";
@@ -91,11 +91,6 @@
   });
   $effect(() => {
     if (isHovered) return subscribeHoverClear(() => (isHovered = false), { reactToDndActiveChange: true });
-  });
-
-  // A row closed under the pointer (Cmd+W) never gets its mouseleave.
-  $effect(() => () => {
-    if (isHovered) clearTabPreview();
   });
 
   const tooltipURL = $derived(tooltipTabURL(tab.url));
@@ -427,6 +422,7 @@
 
 <div
   bind:this={tabItemEl}
+  {@attach previewSource}
   data-tab-id={tab.id}
   class="tab-item"
   class:active={isActive}
@@ -462,7 +458,6 @@
     if (document.body.classList.contains("sidebar-dnd-active")) return;
     isHovered = true;
     if (interactive) {
-      const rect = e.currentTarget.getBoundingClientRect();
       hoverTabPreview(
         {
           id: tab.id,
@@ -471,7 +466,7 @@
           favicon: isTerminal ? "" : faviconOf(tab),
           glance: (tab.isPinned || tab.isBookmarked) && tab.kind === "web" && !!tab.url && !isActive,
         },
-        rect,
+        e.currentTarget,
       );
     }
   }}

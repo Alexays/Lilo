@@ -3,7 +3,7 @@
   import SiteFavicon from "../ui/SiteFavicon.svelte";
   import { tabActions } from "../../lib/bridge/actions";
   import { contextSelectionIds, isTabSelected, tabClickSelection } from "../../stores/tabSelection.svelte";
-  import { hoverTabPreview, leaveTabPreview } from "../../stores/tabPreview.svelte";
+  import { hoverTabPreview, leaveTabPreview, previewSource } from "../../stores/tabPreview.svelte";
   import { activateTab, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
   import { t } from "../../lib/i18n/state.svelte";
   import { openCommandBar } from "../../stores/commandBar.svelte";
@@ -49,6 +49,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="strip-tab"
+  {@attach previewSource}
   class:active
   class:selected
   class:icon-only={iconOnly}
@@ -62,7 +63,7 @@
         favicon: faviconOf(tab),
         glance: (tab.isPinned || tab.isBookmarked) && tab.kind === "web" && !!tab.url && !active,
       },
-      e.currentTarget.getBoundingClientRect(),
+      e.currentTarget,
     )}
   onmouseleave={leaveTabPreview}
   oncontextmenu={showMenu}

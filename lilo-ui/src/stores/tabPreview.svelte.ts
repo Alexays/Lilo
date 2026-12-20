@@ -62,7 +62,7 @@ let _preview = $state.raw<ShownTabPreview | null>(null);
 let _previewTabId = $state<string | null>(null);
 let hovered: {
 	target: TabPreviewTarget;
-	anchor: TabPreviewAnchor;
+	source: TabPreviewAnchor | HTMLElement;
 	delayElapsed: boolean;
 } | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -109,18 +109,19 @@ function presentOrRequest(): void {
 	if (!hovered?.delayElapsed) return;
 	if (hoverTimer !== null) clearTimeout(hoverTimer);
 	hoverTimer = null;
-	const { target, anchor } = hovered;
+	const { target, source } = hovered;
+	const anchor = () => "getBoundingClientRect" in source ? source.getBoundingClientRect() : source;
 	if (target.glance && getSetting("tabGlance", "true") === "true") {
 		// The live page needs no snapshot: the host shows the tab itself, once.
 		if (_previewTabId === target.id) return;
-		_preview = { tabId: target.id, title: target.title, url: target.url, favicon: target.favicon ?? "", image: "", terminal: null, anchor, glance: true };
+		_preview = { tabId: target.id, title: target.title, url: target.url, favicon: target.favicon ?? "", image: "", terminal: null, anchor: anchor(), glance: true };
 		_previewTabId = target.id;
 		tabActions.showGlance(target.id);
 		return;
 	}
 	const entry = validCacheEntry(target);
 	if (entry?.image || entry?.terminal) {
-		_preview = { tabId: target.id, title: target.title, url: target.url, favicon: target.favicon ?? "", image: entry.image, terminal: entry.terminal, anchor, glance: false };
+		_preview = { tabId: target.id, title: target.title, url: target.url, favicon: target.favicon ?? "", image: entry.image, terminal: entry.terminal, anchor: anchor(), glance: false };
 		_previewTabId = target.id;
 	}
 	if (entry && ((!entry.image && !entry.terminal) || Date.now() - entry.at < TAB_PREVIEW_REFRESH_MS)) return;
@@ -138,14 +139,15 @@ function presentOrRequest(): void {
 	tabActions.requestPreview(target.id);
 }
 
-/** Arm a preview for a hovered sidebar row. Call clearTabPreview on mouseleave. */
-export function hoverTabPreview(
-	target: TabPreviewTarget,
-	anchor: TabPreviewAnchor,
-): void {
-	if (hovered?.target.id === target.id) return holdTabPreview();
+// Removing a trigger can skip mouseleave. A later trigger may already own the card.
+export function previewSource(node: HTMLElement) {
+	return () => { if (hovered?.source === node) clearTabPreview(); };
+}
+
+export function hoverTabPreview(target: TabPreviewTarget, source: TabPreviewAnchor | HTMLElement): void {
+	if (hovered?.target.id === target.id && hovered.source === source) return holdTabPreview();
 	clearTabPreview();
-	hovered = { target, anchor, delayElapsed: false };
+	hovered = { target, source, delayElapsed: false };
 	hoverTimer = setTimeout(() => {
 		hoverTimer = null;
 		if (hovered) hovered.delayElapsed = true;
