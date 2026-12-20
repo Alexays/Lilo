@@ -2,7 +2,7 @@ mod restore;
 mod support;
 
 use lilo_app::{Browser, Result};
-use lilo_core::handler::tabs::format_id;
+use lilo_core::{handler::tabs::format_id, page};
 use std::{rc::Rc, time::Duration};
 use stitch_sdk::{
     Context,
@@ -16,10 +16,8 @@ fn main() -> Result<()> {
         .ok()
         .map(|pid| pid.parse::<u32>())
         .transpose()?;
-    let dir = std::env::temp_dir().join(format!(
-        "lilo-app-test-{}",
-        parent.unwrap_or_else(std::process::id)
-    ));
+    let pid = parent.unwrap_or_else(std::process::id);
+    let dir = std::env::temp_dir().join(format!("lilo-app-test-{pid}"));
     if parent.is_none() {
         std::fs::create_dir(&dir)?;
     }
@@ -46,10 +44,8 @@ fn main() -> Result<()> {
         }));
     };
     if parent.is_some() {
-        assert_eq!(
-            format_id(b.active().unwrap()),
-            std::env::var("LILO_TEST_TAB")?
-        );
+        let expected = std::env::var("LILO_TEST_TAB")?;
+        assert_eq!(format_id(b.active().unwrap()), expected);
         loaded();
         support::check_history(&b, &app)?;
         return restore::check(&b, &app);
@@ -72,13 +68,15 @@ fn main() -> Result<()> {
     let select = |id| format!(r#"{{"id":"{}"}}"#, format_id(id));
     let saved = select(second);
     let saved = json::parse(&saved)?;
+    let original = page::view(second).unwrap();
     b.command("bookmarkTab", &saved)?;
     b.command("closeTab", &saved)?;
-    assert!(lilo_core::page::view(second).is_none());
+    assert!(page::view(second).is_none());
+    assert!(original.state().is_err());
     let glance = format!(r#"{{"tabId":"{}"}}"#, format_id(second));
     b.command("showTabGlance", &json::parse(&glance)?)?;
     assert_eq!(b.view(), Some(view));
-    let preview = lilo_core::page::view(second).expect("a closed favorite loads on demand");
+    let preview = page::view(second).expect("a closed favorite loads on demand");
     b.command("switchTab", &saved)?;
     b.command("hideTabGlance", &Value::Null)?;
     assert_eq!(b.view(), Some(preview));
@@ -86,7 +84,8 @@ fn main() -> Result<()> {
     b.command("unbookmarkTab", &saved)?;
     b.command("switchTab", &json::parse(&select(first))?)?;
     b.command("closeTab", &saved)?;
-    assert!(lilo_core::page::view(second).is_none());
+    assert!(page::view(second).is_none());
+    assert!(preview.state().is_err());
     assert_eq!(b.active(), Some(first));
     support::visibility::exercise(&b, &app, &url)?;
     support::addons::exercise(&b, &app, &dir)?;
