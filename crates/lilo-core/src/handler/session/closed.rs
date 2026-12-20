@@ -41,12 +41,8 @@ impl Core {
             }
             let fields =
                 current.map(|(url, title)| [(Field::Url, Some(url)), (Field::Title, Some(title))]);
-            tabs.close(
-                id,
-                record,
-                fields.as_ref().map_or(&[][..], |v| v.as_slice()),
-                now,
-            )?;
+            let fields = fields.as_ref().map_or(&[][..], |v| v.as_slice());
+            tabs.close(id, record, fields, now)?;
             Ok(Some((space, active)))
         })?;
         if !undo.is_empty() {
@@ -72,6 +68,7 @@ impl Core {
                 .then_some(closed.id)
             });
             let Some(entry) = entry else { return Ok(false) };
+            page::refresh(tabs, tabs.active(window, space))?;
             tabs.reopen(entry, None, Some(window), now)?;
             Ok(true)
         })

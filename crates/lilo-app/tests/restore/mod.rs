@@ -1,4 +1,5 @@
 mod closed;
+mod departure;
 mod metadata;
 mod pending;
 mod spaces;
@@ -16,11 +17,9 @@ pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
     let home = spaces::create(&b, app, url)?;
     let first = b.active().unwrap();
     metadata::bookmark_redirect(&b, dir)?;
-    closed::prepare(&b, app, url)?;
-    b.command(
-        "createTab",
-        &json::parse(&format!(r#"{{"url":"{url}saved#metrics"}}"#))?,
-    )?;
+    closed::prepare(&b, app, url, dir)?;
+    let saved_url = format!(r#"{{"url":"{url}saved#metrics"}}"#);
+    b.command("createTab", &json::parse(&saved_url)?)?;
     let saved = b.active().unwrap();
     b.command("bookmarkTab", &payload("id", saved))?;
     assert!(app.run_until(WAIT, || width(&b).is_some()));

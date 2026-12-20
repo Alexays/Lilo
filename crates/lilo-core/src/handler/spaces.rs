@@ -127,6 +127,10 @@ impl Core {
             };
             let changed = tabs.shown_space(window) != Some(id);
             if changed {
+                let previous = tabs
+                    .shown_space(window)
+                    .and_then(|s| tabs.active(window, s));
+                crate::page::refresh(tabs, previous)?;
                 tabs.show(window, Some(id));
             }
             Ok(Some((id, changed)))
@@ -178,14 +182,9 @@ impl Core {
             let mut tab = Tab::default();
             tab.set(Field::Url, Some(url));
             let id = fresh(tabs);
-            tabs.create_tab(
-                space,
-                id,
-                tab,
-                Section::Unpinned,
-                (!background).then_some(window),
-                now,
-            )?;
+            let select = (!background).then_some(window);
+            crate::page::refresh(tabs, select.and_then(|w| tabs.active(w, space)))?;
+            tabs.create_tab(space, id, tab, Section::Unpinned, select, now)?;
             Ok(id)
         })
     }

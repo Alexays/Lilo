@@ -23,8 +23,14 @@ fn position(state: &PageState) -> (u64, u32, usize) {
 }
 
 impl Live {
-    pub fn pending(&self, state: &PageState) -> bool {
-        state.loading() || self.before_load == Some(position(state))
+    pub fn committed<'a>(&self, state: &'a PageState) -> Option<(&'a str, &'a str)> {
+        if state.loading() || self.before_load == Some(position(state)) {
+            return None;
+        }
+        let (url, title) = state
+            .history_entries()
+            .get(state.history_index() as usize)?;
+        super::web_url(url).then_some((url, title))
     }
 }
 

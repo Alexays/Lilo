@@ -332,7 +332,7 @@ impl Host {
                     self.core.edit_tabs(|tabs, now| match action {
                         "unpinTab" => tabs.set_pinned(id, false, now),
                         "bookmarkTab" => {
-                            page::refresh(tabs, id)?;
+                            page::refresh(tabs, Some(id))?;
                             tabs.set_bookmarked(id, true, now)
                         }
                         _ => tabs.set_bookmarked(id, false, now),
