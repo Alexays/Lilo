@@ -684,13 +684,12 @@ $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 	/bin/rm -rf Vendor/LiloCore.xcframework; \
 	xcodebuild -create-xcframework -library build/lilo-core/liblilo_core.a -headers crates/lilo-core/include -output Vendor/LiloCore.xcframework >/dev/null
 
-RUST_ENV = $(CORE_STITCH); arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV)
+RUST_ENV = $(CORE_STITCH); helpers="$$CARGO_TARGET_DIR/helpers-$(STITCH_COMMIT)"; export LILO_HELPERS="$$helpers/debug"; arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV)
 .PHONY: app-rs core-test app-rs-deps app-rs-compare
 app-rs core-test app-rs-deps: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
 app-rs core-test: app-rs-deps
-app-rs core-test: export LILO_HELPERS = $(CORE_TARGET_DIR)/debug
 app-rs-deps: build/chrome-ui/index.html
-	@$(RUST_ENV); cargo build --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
+	@$(RUST_ENV); cargo build --target-dir "$$helpers" --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
 
 build/chrome-ui/index.html: $(UI_DEPS) $(UI_SOURCES)
 	@npm --prefix $(UI_DIR) run build
