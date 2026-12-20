@@ -11,14 +11,18 @@ async function openBar(page: Page, world = initialWorld()) {
 
 test("Open Location selects the address before the next animation frame", async ({ page }) => {
 	await bootChrome(page, initialWorld());
-	const selection = await page.evaluate(() => new Promise(resolve => {
+	const selection = () => page.evaluate(() => new Promise(resolve => {
 		requestAnimationFrame(() => {
-			const field = document.activeElement as HTMLInputElement;
-			resolve(field.value?.slice(field.selectionStart!, field.selectionEnd!));
+			const field = document.activeElement;
+			resolve(field instanceof HTMLInputElement && field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0));
 		});
 		window.__lilo!.receive({ event: "toggleCommandBar", prefill: "https://example.com/", selectAll: true });
 	}));
-	expect(selection).toBe("https://example.com/");
+	expect(await selection()).toBe("https://example.com/");
+	await page.keyboard.type("edited");
+	expect(await selection()).toBe("edited");
+	await page.keyboard.type(":settings");
+	await expect(page.locator(".command-bar-input")).toHaveValue(":settings");
 });
 
 test("Enter runs the chosen tab even when an engine suggestion shows as ghost text", async ({ page }) => {

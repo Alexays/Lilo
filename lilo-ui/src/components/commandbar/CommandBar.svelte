@@ -199,29 +199,17 @@
     heightAnimationFrame.schedule(animateCommandBarHeight);
   }
 
-  function focusCommandBarInput(selectAll: boolean, attempts = 0) {
-    inputEl?.focus();
-    if (!inputEl) return;
-
-    if (selectAll) {
+  $effect(() => {
+    void getCommandBarOpenRequestId();
+    if (!shown || !inputEl) return;
+    inputEl.focus();
+    if (consumeSelectAllOnOpen()) {
       inputEl.select();
     } else {
       const end = inputEl.value.length;
       inputEl.setSelectionRange(end, end);
     }
     trackCaret();
-
-    if (document.activeElement !== inputEl && attempts < 3) {
-      requestAnimationFrame(() => focusCommandBarInput(selectAll, attempts + 1));
-    }
-  }
-
-  $effect(() => {
-    void getCommandBarOpenRequestId();
-    if (shown && inputEl) {
-      const selectAll = consumeSelectAllOnOpen();
-      requestAnimationFrame(() => focusCommandBarInput(selectAll));
-    }
   });
 
   $effect(() => {
