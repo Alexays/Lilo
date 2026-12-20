@@ -45,20 +45,15 @@ const EMPTY_SPACE_STATE: SpaceSidebarState = {
 	view: computeSidebarView([], [], []),
 };
 
-// Raw on purpose: a deep `$state` would proxy every tab snapshot and allocate a signal per property read, for a
-// per-space invalidation the render path does not need (untouched spaces keep their array/Map identities).
-let _bySpace = $state.raw<Record<string, SpaceSidebarState>>({});
+// Each space has its own signal. Keep the snapshots and indexes inside it unproxied.
+const bySpace = new SvelteMap<string, SpaceSidebarState>();
 
 export function getSpaceSidebar(spaceId?: string): SpaceSidebarState {
-	return spaceId ? (_bySpace[spaceId] ?? EMPTY_SPACE_STATE) : EMPTY_SPACE_STATE;
+	return spaceId ? (bySpace.get(spaceId) ?? EMPTY_SPACE_STATE) : EMPTY_SPACE_STATE;
 }
 
-export function getSidebarsBySpace(): Readonly<Record<string, SpaceSidebarState>> {
-	return _bySpace;
-}
-
-function putSpaceSidebar(spaceId: string, state: SpaceSidebarState): void {
-	_bySpace = { ..._bySpace, [spaceId]: state };
+export function getSidebarsBySpace(): ReadonlyMap<string, SpaceSidebarState> {
+	return bySpace;
 }
 
 // --- runtime fields and favicons ---
@@ -174,7 +169,7 @@ function releaseHeldActivation(): void {
 	const current = getSpaceSidebar(held.spaceId);
 	const activeTabId = openTab(current.view, held.hostActiveTabId)?.id ?? "";
 	if (activeTabId === current.activeTabId) return;
-	putSpaceSidebar(held.spaceId, { ...current, activeTabId });
+	bySpace.set(held.spaceId, { ...current, activeTabId });
 	notifyApplied(held.spaceId);
 }
 
@@ -184,7 +179,7 @@ export function optimisticallyActivateTab(spaceId: string, tabId: string): boole
 	const tab = current.view.tabsById.get(tabId);
 	if (!tab || current.activeTabId === tabId) return false;
 	if (tab.isClosed) return true;
-	putSpaceSidebar(spaceId, { ...current, activeTabId: tabId });
+	bySpace.set(spaceId, { ...current, activeTabId: tabId });
 	if (heldActivation) clearTimeout(heldActivation.timer);
 	heldActivation = {
 		spaceId, tabId, hostActiveTabId: null,
@@ -210,17 +205,7 @@ function holdActivation(spaceId: string, view: SidebarView, id: string, fallback
 }
 
 function ensureSpaceSidebar(spaceId?: string): void {
-	if (spaceId && !_bySpace[spaceId]) {
-		putSpaceSidebar(spaceId, EMPTY_SPACE_STATE);
-	}
-}
-
-function deleteSpaceSidebar(spaceId: string): void {
-	if (!_bySpace[spaceId]) return;
-	pendingHydrationSpaces.delete(spaceId);
-	const next = { ..._bySpace };
-	delete next[spaceId];
-	_bySpace = next;
+	if (spaceId && !bySpace.has(spaceId)) bySpace.set(spaceId, EMPTY_SPACE_STATE);
 }
 
 // --- initial-state appliers (split mirrors init.ts's applier ordering: tabs first, folders second) ---
@@ -233,48 +218,41 @@ type TabInitialStatePayload = Pick<
 export function applySidebarTabInitialState(data: TabInitialStatePayload): void {
 	const activeSpaceId = data.activeSpaceId || "";
 	holdFavicons(data.favicons);
-	const next = Object.fromEntries(
-		(data.spaces || []).flatMap((space) =>
-			space.id ? [[space.id, EMPTY_SPACE_STATE]] : [],
-		),
-	) as Record<string, SpaceSidebarState>;
+	bySpace.clear();
+	for (const space of data.spaces || []) ensureSpaceSidebar(space.id);
 
 	if (activeSpaceId) {
 		const tabs = data.tabs.map(coerceTabSnapshot);
-		next[activeSpaceId] = {
+		bySpace.set(activeSpaceId, {
 			tabs,
 			activeTabId: resolveActiveTabId(tabs, data.activeTabId || ""),
 			hydrated: true,
 			folders: [],
 			treeItems: [],
 			view: computeSidebarView(tabs, [], []),
-		};
+		});
 	}
-
-	_bySpace = next;
 }
 
 export function applySidebarFolderInitialState(
 	data: BridgeInitialStatePayload,
 ): void {
 	const activeSpaceId = data.activeSpaceId || "";
-	const next = { ..._bySpace };
 	for (const space of data.spaces || []) {
 		if (!space.id) continue;
-		const current = next[space.id] ?? EMPTY_SPACE_STATE;
+		const current = getSpaceSidebar(space.id);
 		const folders =
 			space.id === activeSpaceId
 				? (data.folders || []).map(coerceTabFolderSnapshot)
 				: [];
 		const treeItems = space.id === activeSpaceId ? data.treeItems || [] : [];
-		next[space.id] = {
+		bySpace.set(space.id, {
 			...current,
 			folders,
 			treeItems,
 			view: computeSidebarView(current.tabs, folders, treeItems),
-		};
+		});
 	}
-	_bySpace = next;
 }
 
 // --- state-seq gap detection and resync ---
@@ -328,7 +306,7 @@ function applyBrowserStateChanged(data: BridgeBrowserStateChangedPayload): void 
 function replaceSpaceFromFullState(state: BridgeSpaceBrowserStatePayload): void {
 	const spaceId = state.spaceId;
 	pendingHydrationSpaces.delete(spaceId);
-	const previousById = _bySpace[spaceId]?.view.tabsById;
+	const previousById = bySpace.get(spaceId)?.view.tabsById;
 	const tabs = state.tabs.map((raw) => {
 		const tab = withRuntime(coerceTabSnapshot(raw));
 		// A space switch resends every tab: keeping the unchanged ones' identity spares their rows.
@@ -339,11 +317,11 @@ function replaceSpaceFromFullState(state: BridgeSpaceBrowserStatePayload): void 
 
 	// Tabs adopted by this space leave their previous space (cross-space moves). Only spaces
 	// that actually lose a tab are rewritten, so unrelated spaces' readers stay untouched.
-	for (const [currentSpaceId, current] of Object.entries(_bySpace)) {
+	for (const [currentSpaceId, current] of bySpace) {
 		if (currentSpaceId === spaceId) continue;
 		const removed = removeTabsFromState(current, tabIds);
 		if (removed === current) continue;
-		putSpaceSidebar(currentSpaceId, {
+		bySpace.set(currentSpaceId, {
 			...current,
 			tabs: removed.tabs,
 			activeTabId: removed.activeTabId,
@@ -355,7 +333,7 @@ function replaceSpaceFromFullState(state: BridgeSpaceBrowserStatePayload): void 
 		});
 	}
 
-	const existing = _bySpace[spaceId];
+	const existing = bySpace.get(spaceId);
 	const folders = (state.folders || []).map(coerceTabFolderSnapshot);
 	const treeItems = state.treeItems || [];
 	// A space switch resends a state the store usually holds already: keeping the record (or its
@@ -377,8 +355,8 @@ function replaceSpaceFromFullState(state: BridgeSpaceBrowserStatePayload): void 
 		JSON.stringify(folders) === JSON.stringify(existing.folders);
 	const view = unchanged ? existing.view : computeSidebarView(tabs, folders, treeItems);
 	const activeTabId = holdActivation(spaceId, view, state.activeTabId, existing?.activeTabId);
-	if (!unchanged) putSpaceSidebar(spaceId, { tabs, activeTabId, hydrated: true, folders, treeItems, view });
-	else if (activeTabId !== existing.activeTabId) putSpaceSidebar(spaceId, { ...existing, activeTabId });
+	if (!unchanged) bySpace.set(spaceId, { tabs, activeTabId, hydrated: true, folders, treeItems, view });
+	else if (activeTabId !== existing.activeTabId) bySpace.set(spaceId, { ...existing, activeTabId });
 }
 
 function applyBrowserStatePatch(data: BridgeBrowserStatePatchPayload): void {
@@ -465,7 +443,7 @@ function applySidebarChanged(data: BridgeSidebarChangedPayload): void {
 		: computeSidebarView(tabs, folders, treeItems);
 	const activeTabId = holdActivation(spaceId, view, data.activeTabId);
 	if (view !== current.view || activeTabId !== current.activeTabId) {
-		putSpaceSidebar(spaceId, { ...current, tabs, folders, treeItems, activeTabId, view });
+		bySpace.set(spaceId, { ...current, tabs, folders, treeItems, activeTabId, view });
 	}
 	notifyApplied(spaceId, { closedTabIds });
 }
@@ -481,7 +459,7 @@ function flushTabUpdates(pending: PendingTabUpdates): void {
 		const current = getSpaceSidebar(spaceId);
 		const view = structural ? computeSidebarView(tabs, current.folders, current.treeItems) : viewWithUpdatedTabs(current.view, updated);
 		const activeTabId = openTab(view, current.activeTabId)?.id ?? "";
-		putSpaceSidebar(spaceId, { ...current, tabs, activeTabId, view });
+		bySpace.set(spaceId, { ...current, tabs, activeTabId, view });
 		// An active blank tab getting its page counts as an activation: the command bar it showed goes.
 		const active = updated.get(current.activeTabId);
 		if (active?.url && !current.view.tabsById.get(active.id)!.url) notifyApplied(spaceId);
@@ -533,7 +511,8 @@ export function initSidebarStore(): void {
 
 	on("spaceCreated", ({ id }) => ensureSpaceSidebar(id));
 	on("spaceDeleted", ({ id }) => {
-		if (id) deleteSpaceSidebar(id);
+		pendingHydrationSpaces.delete(id);
+		bySpace.delete(id);
 	});
 	on("browserStateChanged", applyBrowserStateChanged);
 	on("browserStatePatch", applyBrowserStatePatch);

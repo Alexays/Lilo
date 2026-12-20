@@ -17,7 +17,7 @@ test("selection invalidates only its own space and ignores a late click from ano
 		const { exercise }: typeof import("./spaceEffects.svelte") = await import(path);
 		return exercise();
 	}, world.tabsBySpace[SPACE_2]);
-	expect(history.play.at(-1)).toBe("tab-zeta");
+	expect(history).toEqual({ work: ["tab-alpha", "tab-beta"], play: ["tab-zeta"] });
 	const switches = (await sentCommands(page)).filter(c => c.action === "switchTab");
 	expect(switches.map(c => c.payload.id)).toEqual(["tab-beta"]);
 });

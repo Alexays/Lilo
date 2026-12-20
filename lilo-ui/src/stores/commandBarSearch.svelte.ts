@@ -161,7 +161,7 @@ export function noteActiveTab(tabId: string, now = Date.now()): void {
 // target receives it. A closed pinned or bookmarked tab stays in the sidebar and keeps its rank.
 export function forgetClosedTabActivations(closedTabIds: string[]): void {
 	queueMicrotask(() => {
-		const spaces = Object.values(getSidebarsBySpace());
+		const spaces = [...getSidebarsBySpace().values()];
 		for (const id of closedTabIds) {
 			if (!spaces.some((space) => space.view.tabsById.has(id))) tabActivations.delete(id);
 		}
