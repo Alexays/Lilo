@@ -46,6 +46,17 @@ invalidation. Stitch main fb490fb735 still has the same embed and input
 interface as the pinned SDK. At 8db39e732 make core-test passed and a fresh
 make app-rs profile opened a visible 1280 × 800 window.
 
+### Stationary hover
+
+The Svelte sidebar and address details used to ask the host for tab memory
+immediately and again after 2, 4 and 8 seconds of backoff. The Rust host
+did not implement that request. The UI now consumes tabMemoryUpdated and
+processSnapshotUpdated only. A host without readings leaves the label empty.
+In tabPreview.spec.ts, 16 seconds of virtual time with the pointer on one
+row produced four getTabMemory messages before the fix and zero after it.
+A pushed 42 MB sample is still shown. The six preview tests ran in installed
+Chrome with a fake host. This counts messages and does not measure native CPU.
+
 ## Peek
 
 The command bar’s peekURL opens a temporary hosted page without changing the active tab.
@@ -111,6 +122,20 @@ selected tab. In a new process it validates the selected ID, redirect and
 history, checks the background ID has no view, selects it, compares its CSS
 viewport width with the saved zoom and resets to the original width. A core
 test covers host labels, nearest overrides and the private lookup fallback.
+
+## Sidebar selection and patches
+
+A stale switch used to dismiss Peek and then return "no such tab or folder".
+The browser test promotes a Peek, closes the resulting tab, opens another Peek
+and sends the closed ID. The current Peek and underlying page keep their handles.
+Core::switch_tab checks the window, space, node kind and active ID under one
+store lock before committing. Re-selecting the active tab returns immediately.
+The core test checks for zero sidebar messages in all rejected cases.
+
+The host passes the window number separately. There is no extra field inserted
+into the parsed message. Rename, collapse and drop now emit sidebar patches
+without also serializing a changes object for Swift. Space updates still reply
+with spaceUpdated. The separate store command API still reports changes.
 
 ## Activation order
 
@@ -194,6 +219,56 @@ After warmup, sample CPU before releasing the driver and after 360 callbacks, be
 The driver pumps run_until and reads the title. CPU includes this work. It excludes GPU time.
 Callbacks do not guarantee distinct presented frames. The single-tab case never replaces a view.
 The CPU ranges overlap. No animation speedup is established.
+
+### Repeating the hosted view measurements
+
+Use `make app-rs LILO_MEASURE=switch` to run the loopback example. Without
+LILO_MEASURE it launches Lilo. The example uses its own temporary profile.
+Use the same core-test profile, SDK, helper binaries, UI bundle and screen
+for both variants. The driver validates the selected ID and original handle
+after each timed switch. The output is the upper median of 60 switches in ns.
+
+- `LILO_MEASURE=anim` waits for the title counter, prints ready and reads a
+  line from stdin. Sample CPU before sending the line. On the anim line
+  (elapsed microseconds and callback count), sample CPU again, then send
+  a final line to release the driver. Divide the CPU delta by the reported
+  count. This includes the test loop and excludes GPU and presentation time.
+- `LILO_MEASURE=1` or `20` loads each tab before creating the next. After
+  the start line the window uses the normal event loop. Sample the process
+  tree outside Lilo and close the window when done. Count only PIDs present
+  at both endpoints. Record any change of membership.
+
+### Selection validation on the same machine
+
+Three interleaved pairs per workload. The same 48f90ccf5 driver was built
+against the previous and current Rust sources with the same production
+bundle, before removing hover polling. Both versions already embed directly,
+freeze hidden views and transfer focus. This measures the cost of the new
+selection path. The earlier unembed versus direct replacement comparison
+above answers a different question.
+
+| Metric | d6ad906be | 290100155 | Median |
+| --- | --- | --- | --- |
+| Warm switch µs | 686.208, 669.209, 672.375 | 680.917, 674.333, 680.792 | 672.375 → 680.792 |
+| Wall ms/callback | 8.0536, 8.0521, 8.041 | 8.0265, 8.0514, 8.0607 | 8.0521 → 8.0514 |
+| CPU ms/callback | 2.19318, 2.21609, 2.20955 | 2.19465, 2.21491, 2.18877 | 2.20955 → 2.19465 |
+| 1 tab, 2–6 s, CPU % | 0.04489, 0.0461, 0.03744 | 0.0592, 0.03587, 0.04132 | 0.04489 → 0.04132 |
+| 1 tab, 2–6 s, interrupts/s | 1.749, 1.756, 1.499 | 2.004, 1.501, 2.284 | 1.749 → 2.004 |
+| 1 tab, 16–28 s, CPU % | 0.00657, 1.0807, 0.00421 | 0.00639, 0.00583, 0.23146 | 0.00657 → 0.00639 |
+| 1 tab, 16–28 s, interrupts/s | 0.0, 13.159, 0.0 | 0.0, 0.084, 1.084 | 0.0 → 0.084 |
+| 20 tabs, 2–6 s, CPU % | 0.04452, 0.0319, 0.04383 | 0.03761, 0.03551, 0.50287 | 0.04383 → 0.03761 |
+| 20 tabs, 2–6 s, interrupts/s | 1.759, 1.248, 1.504 | 1.747, 1.501, 4.97 | 1.504 → 1.747 |
+| 20 tabs, 16–28 s, CPU % | 0.01214, 0.00599, 0.08525 | 0.02012, 0.00556, 0.18578 | 0.01214 → 0.02012 |
+| 20 tabs, 16–28 s, interrupts/s | 0.167, 0.083, 1.334 | 0.083, 0.0, 1.169 | 0.167 → 0.083 |
+
+All animation samples counted 360 callbacks and four processes. Package idle
+wakeups were zero for all idle samples. No process joined or left within an
+individual sample. One-tab windows had three or four processes early and four
+late. Twenty-tab windows had 22 or 23 early and 23 late. The test machine was
+shared. A separate headless UI test ran during one single-tab launch.
+Keep the spikes in the table. The timing ranges overlap, and these data show
+neither a reliable speedup nor zero idle work. The selection change fixes stale
+commands. The process counters cannot identify a particular renderer.
 
 ### Detached state and zoom
 
@@ -375,6 +450,11 @@ localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
 
+- After removing the hover timer, make core-test passed and make app-rs
+  opened a 1280 × 800 window with a new profile. After deleting an unused
+  CSS selector, make ui-lint ui-test reported zero Svelte diagnostics and
+  698 passing tests. The full Swift gate was not run.
+
 - make core-test passed, including workspace Clippy with warnings denied, 52 core unit tests,
   five core integration tests, 70 store unit tests, one store integration test and the graphical browser executable.
   The latter enters a loopback URL character by character, clicks through the chrome, verifies
@@ -481,3 +561,11 @@ localized menus and live session updates. Test non-macOS backends.
 | 2bb5ab829 | -2 | test(app): require dismissed previews of closed favorites to release their page |
 | 625946bd9 | -7 | test(app): preserve the live page when dismissing an open favorite |
 | 8db39e732 | -1 | fix(app): release temporary views when a closed favorite leaves the hover card |
+| d6ad906be | +30 | docs(app): document preview ownership and graphical checks |
+| bea8dc7a1 | -1 | test(app): replay a stale tab selection while Peek is open |
+| 290100155 | -6 | fix(tabs): validate chrome selection in core before dismissing Peek |
+| 48f90ccf5 | +126 | test(app): add a portable hosted view measurement driver |
+| b4820240f | -2 | build(app): expose hosted view measurements through app-rs |
+| a86c46873 | -16 | test(ui): hold a stationary hover and check for redundant memory requests |
+| 03190aaf6 | -113 | fix(ui): stop polling for memory while the pointer rests on a tab |
+| 4d869e95e | -4 | refactor(ui): remove the unreachable divider after page metrics |
