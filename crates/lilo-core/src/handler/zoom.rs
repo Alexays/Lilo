@@ -24,10 +24,8 @@ impl Core {
                 return Some(v);
             }
         }
-        self.zoom
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&site)
+        let levels = self.zoom.read().unwrap_or_else(PoisonError::into_inner);
+        hosts(&site).find_map(|name| levels.get(name))
     }
 
     pub fn zoom_levels(&self) -> Vec<u8> {
@@ -51,8 +49,11 @@ impl Core {
     }
 
     pub fn adjust_zoom(&self, site: &str, delta: i32) -> stitch_sdk::Result<f64> {
-        let default = session::default_zoom(&self.settings);
         let mut zoom = self.zoom.write().unwrap_or_else(PoisonError::into_inner);
+        let default = hosts(site)
+            .skip(1)
+            .find_map(|name| zoom.get(name))
+            .map_or_else(|| session::default_zoom(&self.settings), session::percent);
         let prior = zoom.get(site);
         let current = prior.map_or(default, session::percent);
         let next = if delta == 0 {
@@ -77,6 +78,13 @@ impl Core {
 /// A private space's levels, by `"<partition> <host>"`.
 pub type Partitions = Mutex<HashMap<String, f64>>;
 
+// Stitch PageRules uses the nearest matching host, then the profile default.
+fn hosts(site: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(site), |site| {
+        site.split_once('.').map(|(_, parent)| parent)
+    })
+}
+
 fn host(host: &str) -> Cow<'_, str> {
     let host = host.trim();
     if host.bytes().any(|byte| byte.is_ascii_uppercase()) || !host.is_ascii() {
@@ -86,18 +94,20 @@ fn host(host: &str) -> Cow<'_, str> {
     }
 }
 
+fn entry<'a>(value: &'a Value<'_>) -> Option<(Cow<'a, str>, f64)> {
+    let site = host(text(value, "host")?);
+    let level = value.get("zoom")?.as_f64()?;
+    (!site.is_empty() && level.is_finite()).then_some((site, level))
+}
+
 pub(super) fn run(core: &Core, action: &str, payload: &Value<'_>) -> io::Result<()> {
     let write = || core.zoom.write().unwrap_or_else(PoisonError::into_inner);
     match action {
         // `{"host","zoom","default","partition"}`: the profile keeps no level at the default.
         "zoom.set" => {
-            let Some(level) = payload.get("zoom").and_then(Value::as_f64) else {
+            let Some((site, level)) = entry(payload) else {
                 return Ok(());
             };
-            let site = host(text(payload, "host").unwrap_or_default());
-            if site.is_empty() || !level.is_finite() {
-                return Ok(());
-            }
             if let Some(partition) = text(payload, "partition") {
                 core.partitions
                     .lock()
@@ -118,14 +128,7 @@ pub(super) fn run(core: &Core, action: &str, payload: &Value<'_>) -> io::Result<
                 .and_then(Value::as_array)
                 .unwrap_or_default()
                 .iter()
-                .filter_map(|entry| {
-                    let site = host(text(entry, "host")?);
-                    let level = entry
-                        .get("zoom")?
-                        .as_f64()
-                        .filter(|level| level.is_finite())?;
-                    (!site.is_empty()).then_some((site, level))
-                })
+                .filter_map(entry)
                 .collect();
             write().import(levels.iter().map(|(site, level)| (site.as_ref(), *level)))?;
         }
@@ -160,35 +163,19 @@ mod tests {
     #[test]
     fn the_profile_keeps_levels_but_the_default_and_a_private_space_its_own_until_it_closes() {
         let dir = std::env::temp_dir().join(format!("lilo-zoom-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir(&dir).unwrap();
         let core = Core::open(&dir, |_| {}).unwrap();
-        call(
-            &core,
-            "zoom.set",
-            r#"{"host":" Example.COM ","zoom":1.5,"default":1}"#,
-        );
-        call(
-            &core,
-            "zoom.set",
-            r#"{"host":"other.example","zoom":1.1,"default":1.1}"#,
-        );
+        let set = |payload| call(&core, "zoom.set", payload);
+        set(r#"{"host":" Example.COM ","zoom":1.5,"default":1}"#);
+        set(r#"{"host":"other.example","zoom":1.1,"default":1.1}"#);
         assert_eq!(core.zoom("example.com", None), Some(1.5));
         assert_eq!(
             core.zoom("other.example", None),
             None,
             "the default is not kept"
         );
-        call(
-            &core,
-            "zoom.set",
-            r#"{"host":"example.com","zoom":0.8,"partition":"space"}"#,
-        );
-        call(
-            &core,
-            "zoom.set",
-            r#"{"host":"private.example","zoom":1,"partition":"space"}"#,
-        );
+        set(r#"{"host":"example.com","zoom":0.8,"partition":"space"}"#);
+        set(r#"{"host":"private.example","zoom":1,"partition":"space"}"#);
         assert_eq!(core.zoom("EXAMPLE.com", Some("space")), Some(0.8));
         assert_eq!(
             core.zoom("private.example", Some("space")),
