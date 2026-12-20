@@ -22,6 +22,7 @@
   import { getActiveSpaceId, getFocusedSpaceId, getSpaceById } from "./stores/spaces.svelte";
   import { announce } from "./lib/announce";
   import { t } from "./lib/i18n/state.svelte";
+  import PageSurface from "./components/page/PageSurface.svelte";
   import { getActiveTab } from "./stores/tabs.svelte";
   import { getDayPart, getWallpaperColor, watchDayPart, watchWallpaperColor } from "./stores/spaceColor.svelte";
   import { effectiveSpaceColor } from "./lib/spaceColor";
@@ -417,11 +418,7 @@
     ondblclick={() => chromeActions.maximizeWindow()}
   ></div>
 
-  {#if getActiveTab(getActiveSpaceId())?.isOnStitch}
-    {#await import("./components/page/PageSurface.svelte") then surface}
-      <surface.default sidebarHidden={!isSidebarVisible()} />
-    {/await}
-  {/if}
+  <PageSurface sidebarHidden={!isSidebarVisible()} />
 
   {#if isPageToolbarShown()}
     <!-- Loaded on demand: the default left layout's first paint carries none of it. -->
