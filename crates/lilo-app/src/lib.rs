@@ -145,30 +145,22 @@ impl<'a> Browser<'a> {
             size,
         )?;
         let child = window.mount_ui_page(&page.ui_handle(), Rect::new(0., 0., width, height))?;
-        let helpers = std::env::var_os("LILO_HELPERS")
-            .map(std::path::PathBuf::from)
-            .unwrap_or(
-                std::env::current_exe()?
-                    .parent()
-                    .ok_or("no binary directory")?
-                    .to_owned(),
-            );
+        let helpers = match std::env::var_os("LILO_HELPERS") {
+            Some(path) => path.into(),
+            None => std::env::current_exe()?.with_file_name(""),
+        };
         let engine = EngineHandle::create(&EngineConfig::new(
             &helpers.join("stitch-helper"),
             &helpers.join("stitch-media"),
             &helpers.join("stitch-rtc"),
             &helpers.join("stitch-gpu"),
         ))?;
-        let profile = ProfileHandle::create(
-            &engine,
-            &ProfileConfig {
-                directory: None,
-                options: stitch_sdk::ProfileOptions::default(),
-                cookie_key: &[],
-                languages: &["en-US"],
-            },
-        )?
-        .0;
+        let mut config = ProfileConfig {
+            languages: &["en-US"],
+            ..ProfileConfig::default()
+        };
+        config.options.remote = true;
+        let (profile, _) = ProfileHandle::create(&engine, &config)?;
         core.attach_stitch_profile(profile.handle().raw());
         lilo_core::session::configure(&core.settings, profile.handle().raw(), vec!["en-US".into()]);
         let host = Rc::new(Host {

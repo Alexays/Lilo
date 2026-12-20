@@ -53,6 +53,7 @@ fn main() -> Result<()> {
         support::check_history(&b, &app)?;
         return Ok(());
     }
+    support::remote::check(&b, &app)?;
     let url = support::server()?;
     b.command("createTab", &Value::Null)?;
     let first = b.active().unwrap();
