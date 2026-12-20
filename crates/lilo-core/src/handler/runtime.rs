@@ -288,37 +288,6 @@ impl TabRuntime {
     fn write_snapshot(&self, out: &mut Vec<u8>) {
         let _ = self.write_diff(&Self::default(), out);
     }
-
-    /// Writes every non-default runtime field (including non-chrome flags) as a JSON object for inspection/tests.
-    fn write_object(&self, out: &mut Vec<u8>) {
-        let mut inner = Vec::new();
-        self.write_snapshot(&mut inner);
-        if self.is_agent_controlled {
-            write_bool(&mut inner, "isAgentControlled", true);
-        }
-        if self.paused_from_card_at != 0.0 {
-            write_f64(&mut inner, "pausedFromCardAt", self.paused_from_card_at);
-        }
-        if self.last_active_at != 0.0 {
-            write_f64(&mut inner, "lastActiveAt", self.last_active_at);
-        }
-        if self.last_audio_stopped_at != 0.0 {
-            write_f64(&mut inner, "lastAudioStoppedAt", self.last_audio_stopped_at);
-        }
-        if self.last_capture_stopped_at != 0.0 {
-            write_f64(
-                &mut inner,
-                "lastCaptureStoppedAt",
-                self.last_capture_stopped_at,
-            );
-        }
-        out.push(b'{');
-        if !inner.is_empty() {
-            // Skip the leading comma written by `write_*`.
-            out.extend_from_slice(&inner[1..]);
-        }
-        out.push(b'}');
-    }
 }
 
 /// Flat in-memory map of per-tab runtime overlays for a profile.
@@ -416,20 +385,12 @@ impl Overlay {
     pub fn last_active_at(&self, id: Id) -> f64 {
         self.tabs.get(&id).map_or(0.0, |r| r.last_active_at)
     }
-
-    /// Writes `id`'s full runtime overlay as a JSON object (`{}` when default).
-    pub fn write_object(&self, out: &mut Vec<u8>, id: Id) {
-        match self.tabs.get(&id) {
-            Some(runtime) => runtime.write_object(out),
-            None => out.extend_from_slice(b"{}"),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::chrome::{attach, take_posted};
-    use crate::handler::Core;
+    use crate::handler::{Core, tabs::parse_id};
 
     fn call(core: &Core, action: &str, payload: &str) -> String {
         let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
@@ -459,6 +420,27 @@ mod tests {
     }
 
     #[test]
+    fn runtime_updates_ignore_closed_tabs() {
+        let dir = temp_dir("late");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        core.restore_window(41).unwrap();
+        let tab = core.new_tab(41, "https://example.com", false).unwrap();
+        core.edit_tabs(|tabs, now| tabs.close(tab, true, &[], now))
+            .unwrap();
+        call(
+            &core,
+            "tabs.runtime",
+            &format!(
+                r#"{{"tab":"{}","isMuted":true}}"#,
+                crate::handler::tabs::format_id(tab)
+            ),
+        );
+        assert!(!core.runtime.lock().unwrap().tabs.contains_key(&tab));
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn runtime_updates_emit_exact_patches_with_zero_disk_writes_and_survive_full_state() {
         let dir = temp_dir("exact");
         let core = Core::open(&dir, |_| {}).unwrap();
@@ -466,11 +448,14 @@ mod tests {
         let tab = "22222222-2222-2222-2222-222222222222";
         attach(41, 410);
         call(&core, "spaces.put", &format!(r#"{{"id":"{space}"}}"#));
-        call(
-            &core,
-            "windows.show",
-            &format!(r#"{{"window":41,"space":"{space}"}}"#),
-        );
+        core.edit_tabs(|tabs, _| {
+            tabs.show(41, parse_id(space));
+            tabs.put_space_props(2, lilo_store::tabs::SpaceProps::default());
+            tabs.show(42, Some(2));
+            Ok(())
+        })
+        .unwrap();
+        attach(42, 420);
         call(
             &core,
             "tabs.create",
@@ -494,7 +479,12 @@ mod tests {
             ""
         );
         let posted = take_posted();
-        assert_eq!(posted.len(), 1, "expected 1 patch, got {posted:?}");
+        assert_eq!(
+            posted.len(),
+            1,
+            "only the visible space receives a patch: {posted:?}"
+        );
+        assert_eq!(posted[0].0, 410);
         let patch = &posted[0].1;
         assert!(patch.contains(r#""event":"browserStatePatch""#), "{patch}");
         assert!(patch.contains(r#""isAudioPlaying":true"#), "{patch}");
@@ -570,15 +560,16 @@ mod tests {
             "{}",
             discarded[0].1
         );
-        let remaining = call(&core, "tabs.runtime.get", &format!(r#"{{"tab":"{tab}"}}"#));
-        assert!(remaining.contains(r#""isMuted":true"#), "{remaining}");
-        assert!(
-            remaining.contains(r#""isAgentControlled":true"#),
-            "{remaining}"
-        );
-        assert!(
-            remaining.contains(r#""pausedFromCardAt":1700000001000"#),
-            "{remaining}"
+        let id = parse_id(tab).unwrap();
+        let runtime = || core.runtime.lock().unwrap().tabs.get(&id).cloned();
+        assert_eq!(
+            runtime(),
+            Some(super::TabRuntime {
+                is_muted: true,
+                is_agent_controlled: true,
+                paused_from_card_at: 1_700_000_001_000.0,
+                ..super::TabRuntime::default()
+            })
         );
 
         // Zero disk/log writes occurred during all runtime operations!
@@ -601,10 +592,8 @@ mod tests {
             "tabs.close",
             &format!(r#"{{"tab":"{tab}","record":true}}"#),
         );
-        assert_eq!(
-            call(&core, "tabs.runtime.get", &format!(r#"{{"tab":"{tab}"}}"#)),
-            "{}"
-        );
+        assert_eq!(runtime(), None);
+        attach(42, 0);
         let closed = call(&core, "closed.list", "{}");
         assert!(
             closed.contains(r#""gitBranch":"feat/pure-rust""#),

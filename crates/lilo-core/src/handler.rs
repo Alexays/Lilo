@@ -429,16 +429,6 @@ impl Core {
                 } else if action == "tabs.runtime" || action == "tabs.runtimeDiscard" {
                     self.update_runtime(action, payload);
                     Ok(())
-                } else if action == "tabs.runtime.get" {
-                    if let Some(tab) = text(payload, "tab").and_then(tabs::parse_id) {
-                        self.runtime
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .write_object(&mut out, tab);
-                    } else {
-                        out.extend_from_slice(b"{}");
-                    }
-                    Ok(())
                 } else if action == "tabs.lifecycle" {
                     let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
                     let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
