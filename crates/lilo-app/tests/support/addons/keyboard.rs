@@ -3,14 +3,9 @@ use stitch_sdk::ViewHandle;
 
 pub(super) fn fixture(path: &std::path::Path, name: &str) -> Result<()> {
     use std::fs;
-    fs::write(
-        path.join("index.html"),
-        format!("<title>{name}</title><script src=key.js></script>"),
-    )?;
-    fs::write(
-        path.join("key.js"),
-        "document.onkeydown=e=>document.title=e.key",
-    )?;
+    fs::write(path.join("index.html"), "<script src=key.js></script>")?;
+    let script = format!("document.onkeydown=e=>document.title=e.key;document.title='{name}'");
+    fs::write(path.join("key.js"), script)?;
     Ok(())
 }
 
