@@ -78,7 +78,7 @@ fn required(payload: &Value<'_>, key: &str) -> io::Result<Id> {
     id_of(payload, key).ok_or_else(|| error(&format!("missing {key}")))
 }
 
-fn window(payload: &Value<'_>) -> Option<u64> {
+pub(super) fn window(payload: &Value<'_>) -> Option<u64> {
     number(payload.get("window")).and_then(|n| u64::try_from(n).ok())
 }
 
@@ -628,11 +628,7 @@ pub(super) fn run(
     let now = now_ms();
     let action = text(message, "action").unwrap_or_default();
     let payload = message.get("payload").unwrap_or(&Value::Null);
-    let result = if SIDEBAR_ACTIONS.contains(&action) {
-        sidebar_action(tabs, action, message, payload, out, now)
-    } else {
-        act(tabs, favicons, runtime, action, payload, out, now)
-    };
+    let result = act(tabs, favicons, runtime, action, payload, out, now);
     // A failed action's partial changes are kept and logged as made.
     let changes = finish(tabs, favicons, runtime, now)?;
     self::held(tabs, &changes, held);
@@ -640,7 +636,6 @@ pub(super) fn run(
     if matches!(
         action,
         "spaces.list"
-            | "updateSpace"
             | "tabs.space"
             | "tabs.subtree"
             | "tabs.state"
@@ -705,14 +700,36 @@ impl super::Core {
         let now = now_ms();
         let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
         let result = edit(&mut tabs, now);
+        self.commit_tabs(&mut tabs, now)?;
+        drop(tabs);
+        result
+    }
+
+    /// Chrome may still be displaying a row removed since its last patch.
+    pub fn switch_tab(&self, window: u64, id: Id) -> io::Result<bool> {
+        let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(node) = tabs.node(id).filter(|n| n.tab().is_some()) else {
+            return Ok(false);
+        };
+        let space = node.space;
+        if tabs.shown_space(window) != Some(space) || tabs.active(window, space) == Some(id) {
+            return Ok(false);
+        }
+        let now = now_ms();
+        tabs.activate(window, space, id, now)?;
+        self.commit_tabs(&mut tabs, now)?;
+        drop(tabs);
+        Ok(true)
+    }
+
+    fn commit_tabs(&self, tabs: &mut Tabs, now: i64) -> io::Result<()> {
         finish(
-            &mut tabs,
+            tabs,
             &mut self.favicons.lock().unwrap_or_else(PoisonError::into_inner),
             &mut self.runtime.lock().unwrap_or_else(PoisonError::into_inner),
             now,
         )?;
-        drop(tabs);
-        result
+        Ok(())
     }
 
     pub fn with_tabs<T>(&self, read: impl FnOnce(&Tabs) -> T) -> T {
@@ -776,37 +793,29 @@ fn held(tabs: &Tabs, changes: &Changes, notices: &mut Vec<Vec<u8>>) {
     notices.push(notice);
 }
 
-/// The chrome's sidebar actions, its messages as posted with its `window` beside the payload.
-pub const SIDEBAR_ACTIONS: [&str; 6] = [
+/// Sidebar commands that do not change the mounted page.
+pub const SIDEBAR_ACTIONS: [&str; 5] = [
     "updateSpace",
-    "switchTab",
     "renameTab",
     "commitSidebarDrop",
     "updateTabFolder",
     "setTabFolderCollapsed",
 ];
 
-/// Runs a sidebar action on what the space the window shows holds, by lilo-core's own record of it, anything else being
-/// ignored. The reply's `result` is the tab `switchTab` activated, or the folder `setTabFolderCollapsed` collapsed.
-fn sidebar_action(
+pub(super) fn sidebar_action(
     tabs: &mut Tabs,
+    window: Option<u64>,
     action: &str,
-    message: &Value<'_>,
     payload: &Value<'_>,
     out: &mut Vec<u8>,
     now: i64,
 ) -> io::Result<()> {
-    let window = window(message).unwrap_or(0);
-    let Some((_, space)) = tabs.shown().find(|&(shown, _)| shown == window) else {
+    let Some(space) = window.and_then(|w| tabs.shown_space(w)) else {
         return Ok(());
     };
-    let here = |tabs: &Tabs, id: Id| tabs.node(id).is_some_and(|node| node.space == space);
-    let tab_here = |tabs: &Tabs, id: Id| {
-        here(tabs, id) && tabs.node(id).is_some_and(|node| node.tab().is_some())
-    };
-    let folder_here = |tabs: &Tabs, id: Id| {
-        here(tabs, id) && tabs.node(id).is_some_and(|node| node.folder().is_some())
-    };
+    let here = |id| tabs.node(id).filter(|n| n.space == space);
+    let tab_here = |id| here(id).and_then(Node::tab).is_some();
+    let folder_here = |id| here(id).and_then(Node::folder).is_some();
     match (action, text(payload, "type")) {
         ("updateSpace", _) if id_of(payload, "id") == Some(space) => {
             let Some(current) = tabs.space(space) else {
@@ -822,22 +831,15 @@ fn sidebar_action(
                 tabs.put_space_props(space, props);
             }
         }
-        ("switchTab", _) => {
-            let id = required(payload, "id")?;
-            if tab_here(tabs, id) {
-                tabs.activate(window, space, id, now)?;
-                write_id(out, id);
-            }
-        }
         ("renameTab", _) => {
             let id = required(payload, "id")?;
-            if tab_here(tabs, id) {
+            if tab_here(id) {
                 tabs.rename(id, text(payload, "title"))?;
             }
         }
         ("updateTabFolder" | "setTabFolderCollapsed", _) => {
             let id = required(payload, "id")?;
-            if !folder_here(tabs, id) {
+            if !folder_here(id) {
                 return Ok(());
             }
             let collapse = payload.get("collapsed").map(Value::truthy);
@@ -852,24 +854,21 @@ fn sidebar_action(
                     folder.collapsed = collapse;
                 }
             })?;
-            if collapse == Some(true) {
-                write_id(out, id);
-            }
         }
         // `{kind, id, section, parentFolderId?, fallbackIndex, insertBeforeId?, insertAfterId?}`: the bookmarks take a
         // tab at their root only. A drop is placed by its neighbors, never by a bare index.
         ("commitSidebarDrop", Some("insert")) => {
             let id = required(payload, "id")?;
             let parent = id_of(payload, "parentFolderId");
-            if !here(tabs, id)
-                || parent.is_some_and(|parent| !folder_here(tabs, parent))
+            if here(id).is_none()
+                || parent.is_some_and(|parent| !folder_here(parent))
                 || payload.get("index").is_some()
                 || payload.get("fallbackIndex").is_none()
             {
                 return Ok(());
             }
             if text(payload, "section") == Some("bookmarked") {
-                if parent.is_none() && tab_here(tabs, id) {
+                if parent.is_none() && tab_here(id) {
                     tabs.move_to_bookmarked(id, insert(payload), now)?;
                 }
             } else if matches!(text(payload, "section"), Some("pinned" | "unpinned")) {
@@ -2088,10 +2087,9 @@ mod tests {
     #[test]
     fn a_sidebar_action_runs_as_the_chrome_posted_it_on_the_windows_space_only() {
         let (core, dir, heard) = sidebar_core("actions");
-        let post = |window: u64, action: &str, payload: &str| {
-            let message =
-                format!(r#"{{"window":{window},"action":"{action}","payload":{payload}}}"#);
-            String::from_utf8(core.handle(message.as_bytes())).unwrap()
+        let post = |action: &str, payload: &str| {
+            let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
+            assert!(core.dispatch(Some(7), json::parse(&message)).is_empty());
         };
         let (one, two, three, five) = (tab_id(1), tab_id(2), tab_id(3), tab_id(5));
         call(
@@ -2099,41 +2097,38 @@ mod tests {
             "tabs.pin",
             &format!(r#"{{"tab":"{three}","pinned":true}}"#),
         );
+        let target = parse_id(&two).unwrap();
+        assert!(core.switch_tab(7, target).unwrap());
         assert_eq!(
-            post(7, "switchTab", &format!(r#"{{"id":"{two}"}}"#)),
-            format!(
-                r#"{{"changed":{{"active":[{{"window":7,"space":"{SPACE}","tab":"{two}"}}]}},"result":"{two}"}}"#
-            )
+            core.with_tabs(|t| t.active(7, parse_id(SPACE).unwrap())),
+            Some(target)
         );
-        assert_eq!(
-            post(8, "switchTab", &format!(r#"{{"id":"{one}"}}"#)),
-            r#"{"changed":{}}"#,
-            "a window showing no space"
+        take(&heard);
+        for (window, id) in [
+            (7, target),
+            (8, target),
+            (9, target),
+            (7, parse_id(FOLDER_A).unwrap()),
+        ] {
+            assert!(!core.switch_tab(window, id).unwrap());
+        }
+        assert!(take(&heard).is_empty());
+        post(
+            "renameTab",
+            &format!(r#"{{"id":"{three}","title":"Mine"}}"#),
         );
-        assert_eq!(
-            post(
-                7,
-                "renameTab",
-                &format!(r#"{{"id":"{three}","title":"Mine"}}"#)
-            ),
-            format!(r#"{{"changed":{{"tabs":{{"{three}":{{"customTitle":"Mine"}}}}}}}}"#)
+        assert!(take(&heard)[0].1.contains(r#""customTitle":"Mine""#));
+        let folder = parse_id(FOLDER_A).unwrap();
+        post(
+            "setTabFolderCollapsed",
+            &format!(r#"{{"id":"{FOLDER_A}","collapsed":true}}"#),
         );
-        assert_eq!(
-            post(
-                7,
-                "setTabFolderCollapsed",
-                &format!(r#"{{"id":"{FOLDER_A}","collapsed":true}}"#)
-            ),
-            format!(r#"{{"changed":{{"spaces":["{SPACE}"]}},"result":"{FOLDER_A}"}}"#)
-        );
+        assert!(core.with_tabs(|tabs| tabs.node(folder).unwrap().folder().unwrap().collapsed));
         let insert = format!(
             r#"{{"type":"insert","kind":"tab","id":"{one}","section":"unpinned","parentFolderId":"{FOLDER_B}","fallbackIndex":0,"insertAfterId":"{five}"}}"#
         );
         take(&heard);
-        assert_eq!(
-            post(7, "commitSidebarDrop", &insert),
-            format!(r#"{{"changed":{{"spaces":["{SPACE}"]}}}}"#)
-        );
+        post("commitSidebarDrop", &insert);
         let patches = take(&heard);
         assert_eq!(
             patches.len(),

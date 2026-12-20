@@ -1078,6 +1078,10 @@ impl Tabs {
         };
     }
 
+    pub fn shown_space(&self, window: u64) -> Option<Id> {
+        self.shown.get(&window).copied()
+    }
+
     /// Each window and the space it shows.
     pub fn shown(&self) -> impl Iterator<Item = (u64, Id)> {
         self.shown.iter().map(|(&window, &space)| (window, space))

@@ -83,7 +83,6 @@ pub(super) fn run(settings: &Settings, action: &str, payload: &Value<'_>, out: &
 pub fn handles(action: &str, core_channel: bool) -> bool {
     ACTIONS.contains(&action)
         || core_channel
-            && action != "switchTab"
             && (super::tabs::SIDEBAR_ACTIONS.contains(&action)
                 || matches!(
                     action,

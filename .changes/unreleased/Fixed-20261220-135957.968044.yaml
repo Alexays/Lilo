@@ -1,0 +1,3 @@
+kind: Fixed
+body: Selecting a tab that has just closed leaves Peek and the current page undisturbed in the Rust browser.
+time: 2026-12-20T13:59:57.968044+01:00

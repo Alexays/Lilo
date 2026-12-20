@@ -410,10 +410,10 @@ impl Core {
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed. A `window` beside
     /// the action names the window the reply goes to: the favicons joined in are those it does not hold yet.
     pub fn handle(&self, message: &[u8]) -> Vec<u8> {
-        self.dispatch(json::parse(message))
+        self.dispatch(None, json::parse(message))
     }
 
-    pub fn dispatch(&self, message: Result<Value<'_>, String>) -> Vec<u8> {
+    pub fn dispatch(&self, host: Option<u64>, message: Result<Value<'_>, String>) -> Vec<u8> {
         let mut out = Vec::new();
         let mut changed = Vec::new();
         let mut held = Vec::new();
@@ -421,7 +421,7 @@ impl Core {
             Ok(message) => {
                 let action = text(&message, "action").unwrap_or_default();
                 let payload = message.get("payload").unwrap_or(&Value::Null);
-                let window = number(message.get("window")).and_then(|n| u64::try_from(n).ok());
+                let window = host.or_else(|| tabs::window(&message));
                 if ui::ACTIONS.contains(&action) {
                     ui::run(&self.settings, action, payload, &mut out);
                     Ok(())
@@ -445,28 +445,24 @@ impl Core {
                     drop(runtime);
                     drop(tabs);
                     Ok(())
+                } else if tabs::SIDEBAR_ACTIONS.contains(&action) {
+                    self.edit_tabs(|tabs, now| {
+                        tabs::sidebar_action(tabs, window, action, payload, &mut out, now)
+                    })
                 } else if [
                     "tabs.", "spaces.", "folders.", "closed.", "archive.", "windows.",
                 ]
                 .iter()
                 .any(|prefix| action.starts_with(prefix))
-                    || tabs::SIDEBAR_ACTIONS.contains(&action)
                 {
-                    let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-                    let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);
-                    let mut runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
-                    let result = tabs::run(
-                        &mut tabs,
-                        &mut favicons,
-                        &mut runtime,
+                    tabs::run(
+                        &mut self.tabs.lock().unwrap_or_else(PoisonError::into_inner),
+                        &mut self.favicons.lock().unwrap_or_else(PoisonError::into_inner),
+                        &mut self.runtime.lock().unwrap_or_else(PoisonError::into_inner),
                         &message,
                         &mut out,
                         &mut held,
-                    );
-                    drop(runtime);
-                    drop(favicons);
-                    drop(tabs);
-                    result
+                    )
                 } else if action == "searchCandidates" {
                     let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
                     let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);

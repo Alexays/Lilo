@@ -304,12 +304,9 @@ impl Host {
                 continue;
             };
             if ui::handles(action, core) {
-                if let Value::Object(mut fields) = msg {
-                    fields.push(("window".into(), Value::Int(1)));
-                    let reply = self.core.dispatch(Ok(Value::Object(fields)));
-                    if reply.starts_with(br#"{"event":"#) {
-                        chrome::send(WINDOW, &reply);
-                    }
+                let reply = self.core.dispatch(Some(WINDOW), Ok(msg));
+                if reply.starts_with(br#"{"event":"#) {
+                    chrome::send(WINDOW, &reply);
                 }
             } else {
                 self.dispatch(action, msg.get("payload").unwrap_or(&Value::Null));
@@ -412,10 +409,10 @@ impl Host {
             }
             "hideTabGlance" => self.glance(None)?,
             "switchTab" => {
-                if let Some(id) = id().filter(|id| Some(*id) != self.active()) {
+                if let Some(id) = id()
+                    && self.core.switch_tab(WINDOW, id)?
+                {
                     self.close_peek()?;
-                    self.core
-                        .edit_tabs(|tabs, now| tabs.activate(WINDOW, SPACE, id, now))?;
                     self.show()?;
                 }
             }
