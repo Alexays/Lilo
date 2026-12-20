@@ -1,5 +1,6 @@
 //! A single Stitch window. The interface owns the layout of its named surfaces.
 mod addons;
+mod address;
 mod history;
 mod surfaces;
 use lilo_core::{
@@ -26,7 +27,6 @@ use surfaces::Surface;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const WINDOW: u64 = 1;
 const GLANCE_ENDED: &[u8] = br#"{"event":"tabGlanceEnded"}"#;
-const ADDRESS: &[u8] = br#"{"event":"openCommandBar","selectAll":true}"#;
 
 struct Host {
     core: Core,
@@ -80,6 +80,7 @@ fn menus(app: &WindowApp) -> Result<()> {
             ("Close Tab", "closeTab", "w", META),
             ("Reopen Closed Tab", "restoreClosedTab", "t", META | SHIFT),
             ("Open Location", "address", "l", META),
+            ("Copy Page URL", "copyPageURL", "c", META | SHIFT),
             ("Zoom In", "zoomIn", "=", META),
             ("Zoom Out", "zoomOut", "-", META),
             ("Actual Size", "zoomReset", "0", META),
@@ -344,18 +345,10 @@ impl Host {
                     self.new_tab(view.state()?.url(), false, Some(view))?;
                 }
             }
+            "copyPageURL" => self.copy_page_url(),
             "address" => {
                 close_peek(None)?;
-                if let Some(view) = self.page.view() {
-                    self.window.focus_embedded(self.child, "")?;
-                    let mut msg =
-                        br#"{"event":"openCommandBar","selectAll":true,"prefill":"#.to_vec();
-                    json::string(&mut msg, view.state()?.url());
-                    msg.push(b'}');
-                    chrome::send(WINDOW, &msg);
-                } else {
-                    chrome::send(WINDOW, ADDRESS);
-                }
+                self.open_address()?;
             }
             "createTab" | "navigate" if action == "createTab" || self.active().is_none() => {
                 let background = payload.get("background").is_some_and(Value::truthy);

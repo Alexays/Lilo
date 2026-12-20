@@ -4,7 +4,7 @@
   import { on } from "../../lib/bridge";
   import { announce } from "../../lib/announce";
   import { tooltip } from "../../lib/tooltip";
-  import { chromeActions, settingsActions, terminalActions } from "../../lib/bridge/actions";
+  import { chromeActions, settingsActions, tabActions, terminalActions } from "../../lib/bridge/actions";
   import { getActiveTab } from "../../stores/tabs.svelte";
   import { getRecoveredPage } from "../../stores/pageHang.svelte";
   import { copyText } from "../../lib/clipboard";
@@ -586,15 +586,9 @@
       : urlVisual,
   );
 
-  async function copyURL(e: Event) {
+  function copyURL(e: Event) {
     e.stopPropagation();
-    const url = getActiveTab()?.url ?? "";
-    if (!url) {
-      return;
-    }
-
-    const ok = await copyText(url);
-    showToast(ok ? "copied" : "failed", t(ok ? "urlToast.copied" : "urlToast.failed"));
+    if (activeTabURL) tabActions.copyPageURL();
   }
 
   const chromeWebStoreExtensionId = $derived(
