@@ -600,7 +600,7 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 ### Slot placement, attachment and first key
 
 Root UI mounts separately. Local fix/embed-slot-swap remains outside Lilo's
-dc69e93a74 pin. 42 commits (-282 lines). Patch applies at 3c9f718e1c.
+dc69e93a74 pin. 46 commits (-292 lines). Patch applies at 3c9f718e1c.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -641,16 +641,15 @@ dc69e93a74 pin. 42 commits (-282 lines). Patch applies at 3c9f718e1c.
 | 646753bee5 | -8 | Deliver pointer leave before releasing a hovered tab |
 | a3a16508c4 | -4 | Require a second pointerover at (40,20) with :hover and no raw, pointer or mouse moves |
 | be1ca2b10a | -10 | Route boundary-only input from the current hover target during placement |
+| b869f67cfb | -2 | Detect a focus bounce through the UI and duplicate lifecycle visits |
+| 2a0d347259 | -2 | Preserve keys on focused window slot swaps. Raw C binding retains its old behavior. |
+| f6f5626e27 | -3 | Check activeElement, :focus and Tab through replacement of the actual DOM node |
+| dd684e69fb | -3 | Restore focus from placement when a surface element changes |
 
-After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach cases.
-All 36 edits landed despite false pre-key document.hasFocus(). Six more found an inactive window.
-Direct injection works. Stitch's key window override gives true on the first key.
-cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. The 17th clip follows an
-8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
+After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach checks. All 36 injected edits landed despite false pre-key document.hasFocus(). Six more found an inactive window. The key window override gives true on the first key.
+cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. Clip 17 follows an 8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
 
-Three interleaved pairs per step on one shared Mac, same Lilo and helpers per pair.
-Medians for 60 warm switches, 360 animation callbacks (CPU and interval in ms),
-idle CPU (% of one core) and interrupts/s at 1 / 20 tabs. No package wakeups.
+Three interleaved pairs on one shared Mac with the same Lilo and helpers per pair. Medians for 60 warm switches, 360 animation callbacks (CPU and interval in ms), idle CPU (% of one core) and interrupts/s at 1 / 20 tabs. No package wakeups.
 
 | Stitch change | Switch µs | CPU ms | Interval ms | Idle CPU % | Interrupts/s |
 | --- | ---: | ---: | ---: | --- | --- |
@@ -661,25 +660,15 @@ idle CPU (% of one core) and interrupts/s at 1 / 20 tabs. No package wakeups.
 | 653e5542c5 → 87c9eef7cb | 686 → 683 | 2.287 → 2.282 | 7.975 → 7.974 | 0.00754 / 0.02427 → 0.00814 / 0.21392 | 0.166 / 0.332 → 0.083 / 0.495 |
 | 653e5542c5 → 0f2a46e32c | 700 → 695 | 2.206 → 2.173 | 7.970 → 7.924 | 0.01165 / 0.00748 → 0.00731 / 0.00781 | 0.083 / 0 → 0 / 0 |
 | 0f2a46e32c → 1afd214dfa | 692 → 696 | 2.182 → 2.212 | 7.931 → 8.030 | 0.00650 / 0.00741 → 0.00633 / 0.00748 | 0 / 0.083 → 0 / 0 |
+| be1ca2b10a → dd684e69fb | 813 → 696 | 2.606 → 2.530 | 8.180 → 8.132 | 0.16083 / 0.16073 → 0.21606 / 0.00586 | 0.912 / 0.332 → 0.829 / 0 |
 
-First three rows sample seconds 3–9. Baselines in the first two missed one late
-process twice at 20 tabs. Interrupts overlapped at 3.31–5.10 vs 2.80–5.44/s in
-row one. Row two single-tab CPU varied 0.022–0.343 → 0.089–0.748%. At seconds
-16–28 (three more pairs, four processes), CPU 0.00257 → 0.00046% and interrupts/s
-0 → 0.083 (1/0/0 → 0/1/1). Row three at 20 tabs missed one process three times,
-load 31–78, CPU 0.098–0.816 → 0.078–1.251%. Repeating at 16–28 s with all 23
-processes gave 0.0121 → 0.0124%, peaks 0.488 → 0.314%, interrupts/s 0.249 → 0.083.
-Last four rows use seconds 16–28, core-test. Row four load 27.63–68.54, 4 / 23
-processes. Rows five to seven used Lilo 816c4b68d and the local SDK in both builds, 4 / 23
-processes. Median CPU at 20 tabs rose in row five but varied across pairs
-(0.319/0.008/0.024 → 0.233/0.214/0.012%). In row six, host CPU at 20 tabs
-was 0.873/1.406/0.901 → 0.908/0.941/7.566 ms per 12 s. Helpers used 0 ms
-except 0.603 ms in the last run. GPU process 0 ms. Only the host registered
-interrupts (0/1/0 → 0/0/6). Row seven 20-tab host CPU
-0.735/1.565/0.894 → 21.360/0.875/0.905 ms. Helpers used 0.678 ms on the
-first modified run only. Host interrupts 1/3/0 → 5/0/0. Cause unknown.
-These results establish neither a speed nor an energy win. Callback timing does
-not measure presentation. Only patch applicability was checked on 3c9f718e1c.
+- Rows 1–3 sampled seconds 3–9. The first two baselines missed one late process twice at 20 tabs. Row 1 interrupts overlapped at 3.31–5.10 vs 2.80–5.44/s.
+- Row 2 single-tab CPU varied 0.022–0.343 → 0.089–0.748%. At seconds 16–28 (three more pairs, four processes), CPU 0.00257 → 0.00046% and interrupts/s 0 → 0.083 (1/0/0 → 0/1/1).
+- Row 3 at 20 tabs missed one process three times, load 31–78, CPU 0.098–0.816 → 0.078–1.251%. Repeating at 16–28 s with all 23 processes gave 0.0121 → 0.0124%, peaks 0.488 → 0.314%, interrupts/s 0.249 → 0.083.
+- Rows 4–8 used seconds 16–28 and 4 / 23 processes. Rows 4–7 used core-test. Row 4 load 27.63–68.54. Rows 5–8 used Lilo 816c4b68d and local SDK. Row 5 CPU varied at 20 tabs (0.319/0.008/0.024 → 0.233/0.214/0.012%).
+- Row 6 host CPU at 20 tabs was 0.873/1.406/0.901 → 0.908/0.941/7.566 ms per 12 s. Helpers used 0 ms except 0.603 ms in the last run. GPU 0 ms. Only host interrupts (0/1/0 → 0/0/6).
+- Row 7 host CPU at 20 tabs was 0.735/1.565/0.894 → 21.360/0.875/0.905 ms. Helpers used 0.678 ms on the first modified run only. Host interrupts 1/3/0 → 5/0/0. Cause unknown.
+- Row 8 used unoptimized dev builds. Switch µs 813/809/815 → 819/696/693. Load 22–72. Host interrupts at 1 tab 13/11/2 → 36/1/10 and 20 tabs 0/15/4 → 0/12/0. CPU at 20 tabs 0.006/0.261/0.161 → 0.005/0.157/0.006%. No consistent energy gain. Callbacks and commands exclude presentation. Only patch applicability was checked on 3c9f718e1c.
 
 Capture checks use six clicks per delay per run. At 16 ms, row one new page
 counts 6/5/3 → 6/6/6, background 0/1/2 → 0/0/0, outgoing 0/0/1 → 0/0/0.
@@ -688,8 +677,7 @@ Median capture starts 24.88 → 23.44 ms. Row five 6/6/6 → 6/6/6 with starts
 second baseline saw two outgoing pages and one background. All comparisons
 saw the outgoing page at 0 and 8 ms and the incoming page at 32 and 100 ms.
 
-Targeted Clippy and graphical journey passed at each step. Idle columns count
-host wakeups shown/hidden over 2 s each, helpers had zero. Use matching IPC helpers.
+Targeted Clippy and the graphical journey passed, with retries noted below. Idle counts host wakeups shown/hidden over 2 s each. Matching helpers had zero.
 
 | Stitch | Embed / attach | Idle | Checks |
 | --- | --- | --- | --- |
@@ -703,6 +691,10 @@ host wakeups shown/hidden over 2 s each, helpers had zero. Use matching IPC help
 | 1afd214dfa | 33 / 20 | 3/4 | Removing slot two shifted 18 entries, now at most one. C order before redraw, then move slot twenty to second and reattach. |
 | 646753bee5 | 33 / 20 | 3/4 | Before, enter → hidden. Now enter → pointerout with :hover false → hidden. Same-handle bind adds no exit. Measurements precede this fix. |
 | be1ca2b10a | 33 / 20 | 3/3 | Reattach lacked entry before. Swap and chrome overlay enter/exit pass with a stationary pointer. Resize overwrote the test log, fixed the recorder and reran that case alone. IPC 27, input/navigation 76, frames 128. Build matching helpers for IPC tag 20. |
+| 2a0d347259 | 33 / 20 | 3/4 | Before, window blur → focus → blur. Now a single blur, first key reaches the new page without another focus request. One placement and lifecycle visit at 1 and 20 slots, including a redundant focus request at 20. |
+| dd684e69fb | 33 / 20 | 3/4 | Cloning the slot left body active. Now the replacement owns focus and Tab advances. First Lilo run missed a page click at focus.rs:16. Same binary passed in isolation. |
+
+A click-only diagnostic added pointerdown/up title markers to the fixture. Three fresh profiles per delay all reached animation tick 2 and a textarea edit. Time from Loaded to tick ≥2 was 44/46/45 ms immediately and 303/303/304 ms with a 300 ms wait. All six reported loading=false. The initial miss remains unexplained. Distinguish missing input from a stalled animation on recurrence.
 
 Verify delayed input during promotion and non-macOS backends separately.
 
@@ -1038,7 +1030,7 @@ At 1280 × 800 (2×), hidden titlebar centers stayed near (16,16), (39,16),
 (62,16) across a sidebar toggle at (95,22). Moving individual buttons clipped
 lower hits. Stitch 653e5542c5 moves the group. The test checks all three centers,
 spacing and lower hits at widths 300 and 425. Passed 20 attach cases and Clippy.
-Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-be1ca2b10a.patch.
+Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-dd684e69fb.patch.
 Lilo captures during the graphical test (left → top → left) showed x=22/45/68
 and y=22 → 26 → 22 pt, matching the 15 pt inset and 44/52 pt header centers.
 The local Lilo patch (-1 line) uses settings at startup and after layout changes.
@@ -1078,10 +1070,9 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 - Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs
   returns 0.0 for Feature::ReducedTransparency. The current UI fallback can only react to
   changes the engine reports.
-- The pin leaves stale input targets and clears chrome hover over tabs. With be1ca2b10a verify
-  cancellation during press and momentum, the 250 ms grace and AX focus return. Fold the explicit
-  focus transfer into the swap. Check physical Tab and Shift+Tab after a body click, including
-  zero focus and synthetic traversal in window/macos.rs around 859 and 1711.
+- The pin leaves stale input targets and clears chrome hover over tabs. With dd684e69fb check
+  press and momentum cancellation, 250 ms grace, AX focus return and physical Tab/Shift+Tab
+  after body clicks (window/macos.rs around 859 and 1711). Keep explicit focus when leaving chrome.
 - Push committed URLs, redirects, titles and navigation history on the window loop.
   Link commit/cancel to request IDs. Drain UI messages after draw before sleep.
   At 39a3b1ec33 call_global_str uses thread-local THREAD via call_on. A receiver
@@ -1353,3 +1344,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 80e726e26 | -7 | docs(app): record native window control placement checks |
 | fe2eafdd4 | -6 | docs(app): record indexed replacement costs and idle attribution |
 | fa6913287 | -3 | docs(app): record detach order, pointer exit and interleaved measurements |
+| 356c2f48f | -1 | docs(app): record stationary hover and overlay checks |
