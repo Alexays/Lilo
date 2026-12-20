@@ -1,0 +1,3 @@
+kind: Fixed
+body: A delayed tab click after switching spaces no longer changes the selection in the previous space.
+time: 2026-12-20T16:26:32.740164+01:00

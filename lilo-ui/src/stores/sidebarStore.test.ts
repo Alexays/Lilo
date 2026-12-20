@@ -268,7 +268,7 @@ async function makeSidebarEnv() {
 		}
 	).window.__lilo?.receive;
 
-	return { applySidebarTabInitialState, optimisticallyActivateTab, getSpaceSidebar, getActiveTabId, receive };
+	return { applySidebarTabInitialState, optimisticallyActivateTab: optimisticallyActivateTab.bind(null, sidebarSpaceId), getSpaceSidebar, getActiveTabId, receive };
 }
 
 const sidebarSpaceId = "space-x";

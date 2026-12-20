@@ -178,23 +178,20 @@ function releaseHeldActivation(): void {
 	notifyApplied(held.spaceId);
 }
 
-// Moves the highlight to an open `tabId` in the click's frame, ahead of the host's patch; it
-// notifies like a real activation so commandBar/FindBar dismiss the same way.
-export function optimisticallyActivateTab(tabId: string): void {
-	for (const [spaceId, current] of Object.entries(_bySpace)) {
-		if (!openTab(current.view, tabId)) continue;
-		if (current.activeTabId === tabId) return;
-		putSpaceSidebar(spaceId, { ...current, activeTabId: tabId });
-		if (heldActivation) clearTimeout(heldActivation.timer);
-		heldActivation = {
-			spaceId,
-			tabId,
-			hostActiveTabId: null,
-			timer: setTimeout(releaseHeldActivation, OPTIMISTIC_ACTIVATION_HOLD_MS),
-		};
-		notifyApplied(spaceId);
-		return;
-	}
+// Closed favorites need the host to reopen them before the highlight moves.
+export function optimisticallyActivateTab(spaceId: string, tabId: string): boolean {
+	const current = getSpaceSidebar(spaceId);
+	const tab = current.view.tabsById.get(tabId);
+	if (!tab || current.activeTabId === tabId) return false;
+	if (tab.isClosed) return true;
+	putSpaceSidebar(spaceId, { ...current, activeTabId: tabId });
+	if (heldActivation) clearTimeout(heldActivation.timer);
+	heldActivation = {
+		spaceId, tabId, hostActiveTabId: null,
+		timer: setTimeout(releaseHeldActivation, OPTIMISTIC_ACTIVATION_HOLD_MS),
+	};
+	notifyApplied(spaceId);
+	return true;
 }
 
 // The tab the host names active, unless a click's activation still holds: the host's pick is kept

@@ -23,7 +23,7 @@ test("selection reads only indexed tabs, including after a close and reopen", as
 	const unrelated = state().tabs[0];
 	let reads = 0;
 	Object.defineProperty(unrelated, "id", { get() { reads++; return "other"; } });
-	sidebar.optimisticallyActivateTab("b");
+	sidebar.optimisticallyActivateTab(spaceId, "b");
 	const optimistic = state();
 	patch("a");
 	patch("b", { upsertTabs: [], removedTabIds: [] });
