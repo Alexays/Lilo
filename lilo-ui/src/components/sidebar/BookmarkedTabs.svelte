@@ -103,13 +103,8 @@
   $effect(() => {
     if (dragActive && hoveredBookmarkId !== null) hoveredBookmarkId = null;
   });
-  // Subscribes to the shared module-level listeners in lib/hoverClear instead of registering
-  // its own window/document listeners per instance (see TabItem.svelte for the same pattern).
   $effect(() => {
-    return subscribeHoverClear(() => {
-      hoveredBookmarkId = null;
-      clearTabPreview();
-    });
+    if (hoveredBookmarkId !== null) return subscribeHoverClear(() => (hoveredBookmarkId = null));
   });
   // A tile removed under the pointer (closed, unbookmarked) never gets its mouseleave.
   $effect(() => {

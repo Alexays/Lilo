@@ -43,7 +43,8 @@
   import { getTabPosition, hasPageToolbar, isAddressVisible, isPageToolbarShown, isVerticalLayout } from "./stores/tabLayout.svelte";
   import { isLiftingTabs, pressTabsHeader } from "./stores/tabEdgeDrag.svelte";
   import { createFrameScheduler } from "./lib/motion/frameScheduler";
-  import { clearAllHover } from "./lib/hoverClear";
+  import { clearAllHover, subscribeHoverClear } from "./lib/hoverClear";
+  import { clearTabPreview } from "./stores/tabPreview.svelte";
 
   const SIDEBAR_OVERLAY_HIDE_DELAY_MS = 70;
   const darkMode = new MediaQuery("(prefers-color-scheme: dark)");
@@ -274,6 +275,8 @@
   });
 
   onMount(() => {
+    // A strip can own a pending or live preview with no sidebar rows mounted.
+    const disposePreview = subscribeHoverClear(clearTabPreview, { reactToDndActiveChange: true });
     const disposeWindowFocus = on("windowFocusChanged", ({ focused }) => {
       document.documentElement.classList.toggle("window-unfocused", !focused);
       if (!focused) clearAllHover();
@@ -299,6 +302,7 @@
       cancelSidebarOverlayHide();
       disposeInitialStateReady();
       disposeWindowFocus();
+      disposePreview();
     };
   });
 </script>

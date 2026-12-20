@@ -89,17 +89,8 @@
     }, 50);
     return () => clearTimeout(t);
   });
-  // Clear hover on window blur / tab hidden / sidebar drag start. Subscribes to the shared
-  // module-level listeners in lib/hoverClear instead of registering its own, at 100+ tabs
-  // that's the difference between 3 global listeners and 300+.
   $effect(() => {
-    return subscribeHoverClear(
-      () => {
-        isHovered = false;
-        clearTabPreview();
-      },
-      { reactToDndActiveChange: true },
-    );
+    if (isHovered) return subscribeHoverClear(() => (isHovered = false), { reactToDndActiveChange: true });
   });
 
   // A row closed under the pointer (Cmd+W) never gets its mouseleave.
