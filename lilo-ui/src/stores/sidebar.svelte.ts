@@ -381,7 +381,7 @@ function applyBrowserStatePatch(data: BridgeBrowserStatePatchPayload): void {
 		if (operation.kind === "tabUpdated") applyTabUpdated(operation, pending ??= new Map());
 	}
 	if (pending) flushTabUpdates(pending);
-	for (const operation of operations) if (operation.kind === "sidebarChanged") applySidebarChanged(operation);
+	for (const operation of operations) if (operation.kind === "sidebarChanged") applySidebarChanged(operation, pending);
 }
 
 // Consume each replacement at its old position, then append new IDs in patch order.
@@ -403,8 +403,8 @@ function applyUpserts<T>(
 	return next;
 }
 
-function applySidebarChanged(data: BridgeSidebarChangedPayload): void {
-	const spaceId = data.spaceId || "";
+function applySidebarChanged(data: BridgeSidebarChangedPayload, updates?: PendingTabUpdates): void {
+	const { spaceId } = data;
 	if (!spaceId) return;
 	const current = getSpaceSidebar(spaceId);
 	// A diff against a non-hydrated space omits tabs missing here: resync this space only, so other spaces'
@@ -423,9 +423,7 @@ function applySidebarChanged(data: BridgeSidebarChangedPayload): void {
 			const tab = coerceTabSnapshot(raw);
 			upserts.set(tab.id, tab.isClosed ? dropRuntime(tab) : withRuntime(tab));
 		}
-		for (const [id, tab] of upserts) {
-			if (tab.isClosed && openTab(current.view, id)) closedTabIds.push(id);
-		}
+		for (const [id, tab] of upserts) if (tab.isClosed && openTab(current.view, id)) closedTabIds.push(id);
 	}
 	const tabs = applyUpserts(current.tabs, data.removedTabIds, upserts, (tab) => tab.id);
 	const folders = applyUpserts(
@@ -444,7 +442,7 @@ function applySidebarChanged(data: BridgeSidebarChangedPayload): void {
 	const activeTabId = holdActivation(spaceId, view, data.activeTabId);
 	if (view !== current.view || activeTabId !== current.activeTabId) {
 		bySpace.set(spaceId, { ...current, tabs, folders, treeItems, activeTabId, view });
-	}
+	} else if (!updates?.has(spaceId)) return;
 	notifyApplied(spaceId, { closedTabIds });
 }
 
