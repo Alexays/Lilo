@@ -160,6 +160,21 @@ empty titles and boundaries. A selection is discarded if the view or its history
 while the menu was open. Native menu selection and the timing of the chrome's enabled
 buttons still need verification with real pointer input.
 
+## Reopening a closed tab
+
+The menu and undo toast use restoreClosedTab. At close, take the last committed
+HTTP(S) URL and title from the hosted page when available. Otherwise keep the
+stored fields. Record them in the existing store transaction. Reopen the most
+recent single regular web tab from the current space. Blank tabs do not displace
+it and saved tabs keep their existing placeholders. Closing still discards the
+back and forward stack.
+
+The graphical regression navigates outside the address handler, closes the tab
+and a blank tab, then relaunches in another process. Before the fix the command
+left the source tab selected. It checks the destination and the original view
+handle on returning to the source. It calls the command directly, without
+injecting the native shortcut.
+
 ## Session restoration
 
 The window shutdown hook and Browser drop share an idempotent shutdown. Before destroying
@@ -627,6 +642,10 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 - Expose hosted state updates on the window loop without polling a receiver. Deliver committed URLs,
   redirects, titles and navigation history as they change. Correlate load requests with
   commit and cancellation events using a navigation ID. Deliver UI messages produced during draw before sleeping.
+  At 39a3b1ec33 call_global_str reaches call_on and the thread-local THREAD
+  in stitch-embed/src/lib.rs. A receiver on another thread cannot dispatch to
+  the UI that way. Checking the receiver from notify_messages on each frame
+  would add polling and miss changes while the window sleeps.
 - Index surface bindings by name and skip unchanged geometry/order. The SDK scans mounted slots.
   At the pin, update_embeds in stitch-embed/src/window/macos.rs copies the tab list,
   uses a fixed buffer for 16 visible embeds and runs linear membership tests. It skips
@@ -640,6 +659,9 @@ Finish space deletion, reordering, profile switching, persistent profile, permis
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
+
+- make core-test passed at e8a75036e, including Clippy with warnings denied
+  and the graphical closed-tab regression across processes.
 
 - With the snapshot adapters removed, make core-test passed, including Clippy
   with warnings denied, the graphical relaunch, 54 core and 70 store unit tests
@@ -828,3 +850,8 @@ localized menus and live session updates. Test non-macOS backends.
 | 4f8d607d5 | +28 | docs(app): record shutdown and history migration checks |
 | a1a74f8d6 | +61 | test(ui): count hang timer callbacks in background tabs and inactive windows |
 | ca5031e57 | -6 | fix(ui): stop the hang clock outside the active tab and focused window |
+| 79563cb55 | +21 | docs(app): record inactive tab timer measurements |
+| f4700be75 | +47 | test(app): check reopening a navigated tab after relaunch |
+| 7fd17aed9 | -1 | test(app): run the closed tab scenario across processes |
+| f9b3b8467 | +89 | feat(core): capture committed pages when recording closed tabs |
+| e8a75036e | -1 | fix(app): restore closed tabs from the current space |
