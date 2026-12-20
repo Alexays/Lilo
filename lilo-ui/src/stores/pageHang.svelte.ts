@@ -1,6 +1,5 @@
-// Pages whose web process stopped responding, by tab. The active tab's hang shows a card over the
-// page, every hung tab an hourglass and a counter in the sidebar. A hang on the site the user just
-// reloaded from the card is a repeat: the card then offers reloading with the content blocker off.
+// Only the active tab shows a counter. A second hang on the site reloaded
+// from the card offers to retry with the content blocker off.
 
 import { SvelteMap } from "svelte/reactivity";
 import { on } from "../lib/bridge";
@@ -25,37 +24,37 @@ type PageHang = {
 };
 
 const hangs = new SvelteMap<string, PageHang>();
-// Ticks once a second only while a page is hung: the counters and Wait's deadline read it.
-let now = $state(Date.now());
-let ticker: ReturnType<typeof setInterval> | null = null;
+let focused = $state(true);
+let now = $state<number | null>(null);
+
+export function watchHang(tabId: string): (() => void) | undefined {
+	if (!focused || !hangs.has(tabId)) return;
+	now = Date.now();
+	const timer = setInterval(() => (now = Date.now()), 1000);
+	return () => {
+		clearInterval(timer);
+		now = null;
+	};
+}
+
 let reloadedSite = "";
 let recovered = $state<{ tabId: string; seq: number } | null>(null);
 
 export function initPageHangStore(): void {
+	on("windowFocusChanged", (data) => (focused = data.focused));
 	on("pageResponsivenessChanged", (data) => {
 		if (data.responsive) {
 			if (hangs.get(data.tabId)?.reloading) recovered = { tabId: data.tabId, seq: (recovered?.seq ?? 0) + 1 };
-			drop(data.tabId);
+			hangs.delete(data.tabId);
 			return;
 		}
 		const repeat = data.site !== "" && data.site === reloadedSite;
 		if (!repeat) reloadedSite = "";
-		now = Date.now();
-		hangs.set(data.tabId, { since: now, host: data.host, site: data.site, repeat, hiddenUntil: 0, reloading: false });
-		ticker ??= setInterval(() => (now = Date.now()), 1000);
+		hangs.set(data.tabId, { since: Date.now(), host: data.host, site: data.site, repeat, hiddenUntil: 0, reloading: false });
 	});
-	// A tab closed while hung never answers again: its hang would keep the ticker running for good.
 	onSidebarApplied(({ closedTabIds }) => {
-		for (const tabId of closedTabIds) if (hangs.has(tabId)) drop(tabId);
+		for (const tabId of closedTabIds) hangs.delete(tabId);
 	});
-}
-
-function drop(tabId: string): void {
-	hangs.delete(tabId);
-	if (hangs.size === 0 && ticker !== null) {
-		clearInterval(ticker);
-		ticker = null;
-	}
 }
 
 export function getPageHang(tabId: string): PageHang | undefined {
@@ -65,13 +64,13 @@ export function getPageHang(tabId: string): PageHang | undefined {
 /** The hang the card shows for `tabId`: none while Wait or a reload hides it. */
 export function getShownPageHang(tabId: string): PageHang | undefined {
 	const hang = hangs.get(tabId);
-	return hang && !hang.reloading && now >= hang.hiddenUntil ? hang : undefined;
+	return hang && !hang.reloading && (now ?? Date.now()) >= hang.hiddenUntil ? hang : undefined;
 }
 
 /** Whole seconds `tabId` has been stuck, null when it is not. */
 export function getHangSeconds(tabId: string): number | null {
 	const hang = hangs.get(tabId);
-	return hang ? Math.max(0, Math.floor((now - hang.since) / 1000)) : null;
+	return hang ? Math.max(0, Math.floor(((now ?? Date.now()) - hang.since) / 1000)) : null;
 }
 
 /** Bumped when a page reloaded from the card answers again. */
@@ -99,6 +98,6 @@ export function reloadHungPage(tabId: string, withoutBlocker?: boolean): void {
 }
 
 export function closeHungTab(tabId: string): void {
-	drop(tabId);
+	hangs.delete(tabId);
 	tabActions.close(tabId);
 }

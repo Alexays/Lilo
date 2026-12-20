@@ -271,8 +271,7 @@
   });
   // The row's accessible name carries the states its icons only show.
   const agentActing = $derived(getActingAgentTabIds().has(tab.id));
-  const hangSeconds = $derived(getHangSeconds(tab.id));
-  const hangRepeat = $derived(hangSeconds !== null && !!getPageHang(tab.id)?.repeat);
+  const hang = $derived(getPageHang(tab.id));
   // Never sleeps: the tab is exempt from freezing and unloading, so it keeps using memory.
   const neverSleeps = $derived(!!tab.neverSleep && !tab.isClosed && !isTerminal);
   const rowLabel = $derived(
@@ -280,7 +279,7 @@
       terminalLabel || displayTitle,
       awayTitle,
       agentActing ? t("tabItem.agentActing") : "",
-      hangSeconds !== null ? t("tabItem.notResponding") : "",
+      hang ? t("tabItem.notResponding") : "",
       tab.isPinned ? t("tabItem.pinned") : "",
       tab.isLoading ? t("tabItem.loading") : "",
       captureLabel,
@@ -560,7 +559,7 @@
       </div>
     {/if}
     <!-- One corner mark at a time: the orange dot for a page or an agent's action waiting on you, else what the tab captures. -->
-    {#if agentActing || hangSeconds !== null || (awaitingInput && !isTerminal && tab.kind !== "agent")}
+    {#if agentActing || hang || (awaitingInput && !isTerminal && tab.kind !== "agent")}
       <span class="attention-pip" aria-hidden="true" in:pipPop out:pipPop={{ leaving: true }}></span>
     {/if}
   </div>
@@ -595,8 +594,8 @@
     {#if terminalHint && isActive}
       <span class="terminal-hint">{terminalHint}</span>
     {/if}
-    {#if hangSeconds !== null && isActive}
-      <span class="hang-timer">{hangRepeat ? t("tabItem.hangAgain") : t("tabItem.hangSeconds", { seconds: String(hangSeconds) })}</span>
+    {#if hang && isActive}
+      <span class="hang-timer">{hang.repeat ? t("tabItem.hangAgain") : t("tabItem.hangSeconds", { seconds: String(getHangSeconds(tab.id)) })}</span>
     {/if}
     {#if isCapturing}
       <span class="capture-icon" class:live={isCaptureLive} class:shared={tab.isScreenSharing} aria-hidden="true" use:tooltip={{ text: captureLabel, placement: tooltipSide() }}>

@@ -1,0 +1,3 @@
+kind: Fixed
+body: The timer for an unresponsive page pauses in background tabs and inactive windows, then catches up when you return.
+time: 2026-12-20T15:31:44.554959+01:00

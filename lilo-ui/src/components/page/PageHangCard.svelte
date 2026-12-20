@@ -1,24 +1,17 @@
-<!-- The active tab's page stopped responding: a modal over that page alone, which goes by itself once the
-     page answers again. Native blurs the frozen page underneath. -->
 <script lang="ts">
-    import UiButton from "../ui/UiButton.svelte";
+  import UiButton from "../ui/UiButton.svelte";
   import UiSpinner from "../ui/UiSpinner.svelte";
   import UiModal from "../ui/UiModal.svelte";
   import { tabActions } from "../../lib/bridge/actions";
   import { t } from "../../lib/i18n/state.svelte";
   import { announce } from "../../lib/announce";
-  import {
-    closeHungTab,
-    getHangSeconds,
-    getShownPageHang,
-    reloadHungPage,
-    waitForHungPage,
-  } from "../../stores/pageHang.svelte";
+  import { closeHungTab, getHangSeconds, getShownPageHang, reloadHungPage, waitForHungPage, watchHang } from "../../stores/pageHang.svelte";
   import { getSetting } from "../../stores/settings.svelte";
   import { getActiveTabId } from "../../stores/tabs.svelte";
   import { isBlockerAllowlisted } from "../../stores/urlBarDrawer.svelte";
 
   const tabId = $derived(getActiveTabId());
+  $effect(() => watchHang(tabId));
   const hang = $derived(getShownPageHang(tabId));
   const host = $derived(hang?.host || t("pageHang.thisPage"));
   const title = $derived(hang ? t(hang.repeat ? "pageHang.repeatTitle" : "pageHang.title", { host }) : "");
