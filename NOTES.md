@@ -365,14 +365,16 @@ zoom.list, zoom.state and zoom.remove shims were retired. The settings panel
 gets one sorted zoomLevelsLoaded event after a reset. Live updates of the
 toolbar indicator on navigation still need the hosted state callback.
 
-The graphical test first reproduced a stale width on returning to a frozen
-document, then a settings reset that had no effect. It now checks both
-documents at two zoom levels, closes the second, checks the first and resets
-it from Settings. The relaunch test saves a bookmarked metrics page behind the
-selected tab. In a new process it validates the selected ID, redirect and
-history, checks the background ID has no view, selects it, compares its CSS
-viewport width with the saved zoom and resets to the original width. A core
-test covers host labels, nearest overrides and the private lookup fallback.
+The graphical test covers the original stale width after thaw and the ineffective
+Settings reset. It checks both documents at 110% and 120%, closes the second and
+resets the first. Relaunch checks the selected ID, redirect, history and lazy
+creation of the bookmarked page. Core tests cover host labels, overrides and private fallback.
+
+A 48 pt resize just before zoom reproduced a false failure. From 1004 CSS px the old test
+accepted 956 as the zoomed width. The child correctly showed 913 at 110%. The first
+untraced miss may have had a different cause. Both processes now compare the observed
+width to the rounded CSS viewport for the requested zoom. Removed 200 + 250 + 250 ms
+of fixed waits. This changes test synchronization only.
 
 ## Sidebar selection and patches
 
@@ -1337,3 +1339,5 @@ localized menus and live session updates. Test non-macOS backends.
 | 825f42b99 | -4 | docs(app): record embedded accessibility and startup race checks |
 | aab96142e | -2 | docs(app): record frozen release, idle attribution and main integration checks |
 | c6a4e3724 | -3 | test(app): close Peek during promotion under a system screen |
+| 00c9ac958 | -1 | fix(app): preserve a promoted Peek while leaving a system screen |
+| 2fad88c75 | -1 | test(app): resize the window as site zoom changes before relaunch |

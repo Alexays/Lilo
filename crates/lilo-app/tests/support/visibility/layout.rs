@@ -7,8 +7,18 @@ pub(super) fn metrics(view: ViewHandle) -> Option<(u32, u32)> {
     Some((width.parse().ok()?, ticks.parse().ok()?))
 }
 
-pub fn width(b: &Browser<'_>) -> Option<u32> {
+fn width(b: &Browser<'_>) -> Option<u32> {
     metrics(b.view()?).map(|(width, _)| width)
+}
+
+pub fn check_zoom(b: &Browser<'_>, app: &WindowApp, initial: u32, percent: u32) {
+    let expected = (initial * 100 + percent / 2) / percent;
+    app.run_until(WAIT, || width(b) == Some(expected));
+    assert_eq!(
+        width(b),
+        Some(expected),
+        "viewport at {percent}% from {initial}px"
+    );
 }
 
 pub fn narrow(b: &Browser<'_>, by: u32) -> Result<Rect> {
@@ -36,10 +46,7 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp, view: ViewHandle) -> Resul
     );
     assert_eq!(b.view(), Some(view));
     shell::palette(b, app, ":tabs left")?;
-    assert!(
-        app.run_until(WAIT, || width(b) == Some(initial)),
-        "returning the sidebar did not restore the page width"
-    );
+    check_zoom(b, app, initial, 100);
     assert_eq!(b.view(), Some(view));
     shell::check(b, app)?;
     Ok(initial)
