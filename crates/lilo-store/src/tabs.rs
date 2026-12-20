@@ -1057,13 +1057,13 @@ impl Tabs {
     pub fn active(&self, window: u64, space: Id) -> Option<Id> {
         match self.active.get(&(window, space)) {
             Some(tab) => *tab,
-            None => self
-                .spaces
-                .get(&space)?
-                .history()
-                .copied()
-                .find(|&id| open_in(&self.nodes, space, id)),
+            None => self.last_open(space),
         }
+    }
+
+    fn last_open(&self, space: Id) -> Option<Id> {
+        let history = self.space(space)?.history();
+        history.copied().find(|&id| open_in(&self.nodes, space, id))
     }
 
     /// Records the space `window` shows, none when it closed: its sidebar hears what changes there.
@@ -1857,12 +1857,9 @@ impl Tabs {
             .map(|(&key, _)| key)
             .collect();
         for (window, space) in stale {
-            let next = self.spaces.get(&space).and_then(|at| {
-                at.history()
-                    .copied()
-                    .find(|&id| open_in(&self.nodes, space, id))
-                    .or_else(|| self.open_tabs(space).first().copied())
-            });
+            let next = self
+                .last_open(space)
+                .or_else(|| self.open_tabs(space).first().copied());
             self.activate_raw(window, space, next, now);
         }
     }
@@ -1962,7 +1959,9 @@ impl Tabs {
     /// Ends an action: moves the windows off the tabs it took away, appends its records in one write, and returns what
     /// it changed.
     pub fn finish(&mut self, now: i64) -> io::Result<Changes> {
-        self.reselect(now);
+        if !self.changes.spaces.is_empty() || !self.changes.tabs.is_empty() {
+            self.reselect(now);
+        }
         let mut changes = std::mem::take(&mut self.changes);
         let gone = std::mem::take(&mut self.gone);
         let mut seen = HashSet::new();
