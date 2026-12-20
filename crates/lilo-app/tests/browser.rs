@@ -12,10 +12,8 @@ use stitch_sdk::{
 
 const WAIT: Duration = Duration::from_secs(12);
 fn main() -> Result<()> {
-    let parent = std::env::var("LILO_TEST_PARENT")
-        .ok()
-        .map(|pid| pid.parse::<u32>())
-        .transpose()?;
+    let parent = std::env::var("LILO_TEST_PARENT").ok();
+    let parent = parent.as_deref().map(str::parse).transpose()?;
     let pid = parent.unwrap_or_else(std::process::id);
     let dir = std::env::temp_dir().join(format!("lilo-app-test-{pid}"));
     if parent.is_none() {
@@ -37,16 +35,13 @@ fn main() -> Result<()> {
     app.run();
     started.send(())?;
     let loaded = || {
-        assert!(app.run_until(WAIT, || {
-            b.view()
-                .and_then(|v| v.state().ok())
-                .is_some_and(|s| s.title() == "Loaded")
-        }));
+        b.view()
+            .is_some_and(|v| v.state().is_ok_and(|s| s.title() == "Loaded"))
     };
     if parent.is_some() {
         let expected = std::env::var("LILO_TEST_TAB")?;
         assert_eq!(format_id(b.active().unwrap()), expected);
-        loaded();
+        assert!(app.run_until(WAIT, loaded));
         support::check_history(&b, &app)?;
         return restore::check(&b, &app);
     }
@@ -62,30 +57,33 @@ fn main() -> Result<()> {
     }
     settle(250);
     key(36, "\r")?;
-    loaded();
-    let view = b.view().unwrap();
+    assert!(app.run_until(WAIT, loaded));
+    let view = b.view();
     let second = support::focus::exercise(&b, &app, &url)?;
-    let select = |id| format!(r#"{{"id":"{}"}}"#, format_id(id));
-    let saved = select(second);
-    let saved = json::parse(&saved)?;
+    let payload = |key: &'static str, id| {
+        Value::Object(vec![(key.into(), Value::String(format_id(id).into()))])
+    };
+    let saved = payload("id", second);
     let original = page::view(second).unwrap();
     b.command("bookmarkTab", &saved)?;
     b.command("closeTab", &saved)?;
-    assert!(page::view(second).is_none());
-    assert!(original.state().is_err());
-    let glance = format!(r#"{{"tabId":"{}"}}"#, format_id(second));
-    b.command("showTabGlance", &json::parse(&glance)?)?;
-    assert_eq!(b.view(), Some(view));
+    assert!(page::view(second).is_none() && original.state().is_err());
+    let glance = payload("tabId", second);
+    b.command("showTabGlance", &glance)?;
+    let dismissed = page::view(second).unwrap();
+    b.command("hideTabGlance", &Value::Null)?;
+    assert!(page::view(second).is_none() && dismissed.state().is_err());
+    b.command("showTabGlance", &glance)?;
+    assert_eq!(b.view(), view);
     let preview = page::view(second).expect("a closed favorite loads on demand");
     b.command("switchTab", &saved)?;
     b.command("hideTabGlance", &Value::Null)?;
     assert_eq!(b.view(), Some(preview));
-    loaded();
+    assert!(app.run_until(WAIT, loaded));
     b.command("unbookmarkTab", &saved)?;
-    b.command("switchTab", &json::parse(&select(first))?)?;
+    b.command("switchTab", &payload("id", first))?;
     b.command("closeTab", &saved)?;
-    assert!(page::view(second).is_none());
-    assert!(preview.state().is_err());
+    assert!(page::view(second).is_none() && preview.state().is_err());
     assert_eq!(b.active(), Some(first));
     support::visibility::exercise(&b, &app, &url)?;
     support::addons::exercise(&b, &app, &dir)?;
