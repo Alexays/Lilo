@@ -12,47 +12,40 @@ the old cache. Host and helper fingerprints now match.
 
 ## Ownership
 
-Lilo owns selection and persistence. Its one window restores tabs, space material,
-settings and sidebar state. Web profiles are ephemeral. Selection may touch history
-and sidebar data. Resize persists only the final changed width.
-The UI owns layout and frame color. Stitch owns bounds, clipping, stacking, hits,
-capture and focus. Mount UI once. Surface::replace passes a handle for pages,
-previews and Peek, skipping duplicates. Only lazy creation reads window geometry.
-Stitch controls visibility until detach restores the frozen fallback. Reuse warm
-tabs and promote favorite previews without detaching them on delayed dismissal.
-No shell polling or UI hit rectangles. Test snapshot delivery and pointer crossings
-over live previews end to end. Removing the C interface broke the old Swift link.
+Lilo restores tabs, spaces, material, settings and sidebar state. Web profiles
+are ephemeral. Selection may touch history and sidebar data. Persist final width only.
+Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate
+handles for pages, previews, Peek and popups. Only lazy creation reads geometry.
+Stitch owns clipping, stacking, hits, capture and focus. Detach restores frozen
+visibility. Promotion survives delayed dismissal. Removing FFI broke the Swift link.
+
+Proposed SDK contract for root and nested surfaces
+- Resolve a stable surface ID once. Keep geometry and order independent of the bound view.
+- Commit attachment, visibility, pointer target, keyboard focus and AX subtree together.
+  A stationary pointer needs boundary events on target changes, without synthetic moves.
+- Index both directions. The local macOS host still scans mounted slots in embed and
+  update_embeds. Test work per swap with 1 and 20 visible slots, separately from tab count.
 
 ## Tab layout state coverage
 
-The header hold gesture, layout picker and command bar all post setSetting.
-Before c660e2595 the core stored the value without answering or including it
-in initialState. Changing an edge now returns one tabLayoutChanged if the
-effective pair changed. Choosing the current default explicitly stores that
-choice without repainting. This matters when the next edge has a different default.
+The header hold gesture, layout picker and command bar post setSetting.
+Since c660e2595 initialState includes layout. Only effective changes send
+tabLayoutChanged. Explicit defaults persist because another edge may default differently.
 
-- make core-test exercises 16 starting preferences (four edges and an implicit
-  or explicit tabs/page/hidden address). tests/layout/transitions.rs sends
-  nine commands per start, including duplicate and invalid writes. It checks
-  both the reply and the stored values and reopens the store for each start.
-- make ui-test runs layoutStates.test.ts. The 192 combinations are four edges,
-  three address choices and four booleans (sidebar, rail, toolbar and fullscreen).
-  It checks each bootstrap and 1,728 directed single-field changes against the
-  expected DOM attributes, visibility and layout preferences.
-- For each edge, request another, then any final edge. Execute pending callbacks
-  newest first. The first failing trace was left → right → left ending on right.
-  All 48 sequences now retain the final choice. The completion fallback used to
-  write tabPosition twice. A separate counter expects one write for both an
-  ordinary transition and one whose update was skipped.
-- The graphical test types :tabs top and :tabs left into the real command bar.
-  It requires the page to expand by over 150 CSS pixels, return to its original
-  width and keep its Stitch handle. This exercises the full route through the
-  Rust handler and Svelte without sending surface rectangles from Lilo.
+- make core-test covers 16 initial preferences (four edges and implicit or explicit
+  tabs/page/hidden), nine commands each including invalid and duplicate writes.
+  tests/layout/transitions.rs checks replies, stored values and all 16 reopens.
+- make ui-test covers 192 states in layoutStates.test.ts (four edges, three address
+  choices, sidebar, rail, toolbar and fullscreen). It checks bootstrap and 1,728
+  single-field transitions against DOM attributes, visibility and preferences.
+- Complete callbacks newest first for each pair of successive edge requests.
+  Left → right → left used to end on right. All 48 sequences now retain the final
+  edge. Ordinary and skipped transitions each write once, including fallback.
+- The graphical test types :tabs top and :tabs left. Page width grows by over 150
+  CSS pixels then returns to its initial value with the same Stitch handle.
 
-This covers a bounded model. Store checks do not prove every rendered state.
-Next exercise input sequences spanning hover, replacement, focus and close.
-Record the starting state, actions and completion order on failure. Replay the
-shortest failing sequence in the graphical test before changing the host.
+Next replay minimal failing hover, replacement, focus and close sequences with
+their starting states and completion orders in the graphical test.
 
 ## Sidebar state
 
@@ -610,7 +603,7 @@ fresh 1280 × 800 window. Both full validation gates remain outstanding.
 
 Stitch owns clipping and paint order. Lilo binds handles to named surfaces.
 The root UI mounts separately. Local fix/embed-slot-swap remains outside
-Lilo's dc69e93a74 pin. 30 commits (-179 lines). Patch applies at a96cf26b59.
+Lilo's dc69e93a74 pin. 32 commits (-204 lines). Patch applies at a96cf26b59.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -639,6 +632,8 @@ Lilo's dc69e93a74 pin. 30 commits (-179 lines). Patch applies at a96cf26b59.
 | 625fcfff44 | -7 | Check both published stacks over 32 seeded changes |
 | ea6154ae20 | -1 | Check empty and missing focus targets before the first embed |
 | 616e6e2f27 | -11 | Accept UI focus before attaching tabs and share Tab event construction |
+| 60cabce138 | -21 | Check native control alignment, spacing and hit targets |
+| 653e5542c5 | -4 | Position native controls within custom headers |
 
 After two missed edits, e024db6116 passed the journey, 35 embed, scripting
 and header cases and 13 attach cases. All 36 diagnostic edits landed despite
@@ -1047,20 +1042,19 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 
 ## Window controls
 
-On a fresh 1280 × 800 window with TitlebarStyle::Hidden, Window::capture
-returned 2560 × 1600 pixels. The three native button centers were approximately
-(16, 16), (39, 16), (62, 16) in points. The sidebar toggle was at (95, 22).
-After a click at (95, 22) the sidebar hid and the native centers stayed put.
-Sidebar.svelte reserves a 15 pt leading inset and a default 44 pt header.
-For these 14 pt buttons the desired centers are (22, 22), (45, 22), (68, 22).
-Use the header center instead of a fixed translation for the 52 pt row.
-The native position remains unresolved.
+At 1280 × 800 (2×), hidden titlebar centers stayed near (16,16), (39,16),
+(62,16) across a sidebar toggle at (95,22). Moving individual buttons clipped
+lower hits. Stitch 653e5542c5 moves the group. The test checks all three centers,
+spacing and lower hits at widths 300 and 425. Passed 20 attach cases and Clippy.
+Local lilo-controls-816c4b68d.patch needs stitch-slot-653e5542c5.patch first.
+Lilo captures during the graphical test (left → top → left) showed x=22/45/68
+and y=22 → 26 → 22 pt, matching the 15 pt inset and 44/52 pt header centers.
+The local Lilo patch (-1 line) uses settings at startup and after layout changes.
+The journey passed again without captures, as did targeted Clippy. The pin is unchanged.
 
-The Rust host emits windowFullscreenChanged alone. The toggle stayed at x=81
-instead of x=8 on entry. The UI now derives visibility from window mode unless
-the host supplies an explicit value. With installed Chrome, 12 Playwright
-cases passed across windowControls, fullscreen and narrowSidebar. The new
-case checks entry, exit and explicit visibility. This tests UI spacing only.
+Fullscreen used to keep the toggle at x=81 instead of x=8. Derive visibility
+from window mode unless explicitly supplied. Passed 12 Chrome Playwright cases
+(windowControls, fullscreen and narrowSidebar), covering UI spacing only.
 
 ## Stitch follow-up
 
@@ -1079,10 +1073,8 @@ case checks entry, exit and explicit visibility. This tests UI spacing only.
 - Expose native drag from an active gesture and titlebar double-click behavior.
   At 39a3b1ec33 MenuAction::Zoom exists but neither action is public. Playwright
   checks startWindowDrag was posted only. Keep the tab hold gesture distinct.
-- Add native leading inset and row center in points to WindowConfig and Window.
-  Return bounds and visibility. Preserve spacing, hits and AX, skip duplicates,
-  reapply after fullscreen and scale changes. Check captures across sidebar toggles.
-  No API at 39a3b1ec33 or 9638d08e65. Offsetting the UI moves tab hits too.
+- Report native control bounds and visibility. Check 653e5542c5 across fullscreen,
+  display scale changes, sidebar toggles and assistive navigation. Only macOS places them.
 - Verify combined AX traversal from UI button to hosted document under embed_view.
   On switch the old focused node must disappear and the new subtree be announced
   once. Existing attach tests cover the two trees separately.
@@ -1370,3 +1362,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 531ea8bd5 | -2 | docs(app): record persistent surface and focus measurements |
 | f3f04b8f3 | -2 | docs(app): record surface placement, pointer routing and idle checks |
 | d0e337386 | -1 | docs(app): record surface order and window transfer checks |
+| 308150bd7 | -9 | docs(app): record binding ownership, focus and context teardown checks |
