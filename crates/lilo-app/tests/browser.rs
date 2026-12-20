@@ -71,17 +71,17 @@ fn main() -> Result<()> {
     settle(300);
     b.window()
         .dispatch_ui_mouse_click(b.child(), w * 0.7, h * 0.5)?;
-    let frame = || {
-        view.state()
-            .ok()
-            .and_then(|s| s.title().parse::<u32>().ok())
-            .unwrap_or_default()
-    };
+    let frame = || support::frame(view);
     assert!(app.run_until(WAIT, || frame() > 1), "click missed page");
+    key(0, "a")?;
+    assert!(
+        app.run_until(WAIT, || frame() >= 1_000_000),
+        "click did not focus the textarea"
+    );
     b.command("address", &Value::Null)?;
     settle(350);
     key(0, "a")?;
-    let edited = || frame() >= 1_000_000;
+    let edited = || frame() >= 2_000_000;
     assert!(
         !app.run_until(Duration::from_millis(150), edited),
         "address input leaked"

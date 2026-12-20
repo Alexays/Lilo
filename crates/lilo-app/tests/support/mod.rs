@@ -12,6 +12,13 @@ use stitch_sdk::{
     window::WindowApp,
 };
 
+pub fn frame(view: stitch_sdk::ViewHandle) -> u32 {
+    view.state()
+        .ok()
+        .and_then(|s| s.title().parse().ok())
+        .unwrap_or_default()
+}
+
 /// The redirect works once. Reloading its source instead of restoring the destination fails.
 pub fn server() -> Result<String> {
     let server = TcpListener::bind("127.0.0.1:0")?;
@@ -30,7 +37,7 @@ pub fn server() -> Result<String> {
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n",
                 "<title>Loaded</title><body style='margin:0'><textarea style='width:100%;height:100vh'></textarea>",
                 "<script>let n=0;function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
-                "document.body.onclick=tick;document.oninput=()=>n=1000000;</script></body>"
+                "document.body.onclick=tick;document.oninput=()=>n+=1000000;</script></body>"
             ).as_bytes());
         }
     });

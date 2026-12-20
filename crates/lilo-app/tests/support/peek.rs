@@ -17,17 +17,8 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()>
     browser
         .window()
         .dispatch_ui_mouse_click(browser.child(), width * 0.6, height * 0.5)?;
-    let frames = || {
-        preview
-            .state()
-            .ok()
-            .and_then(|s| s.title().parse::<u32>().ok())
-            .unwrap_or_default()
-    };
-    assert!(
-        app.run_until(WAIT, || frames() > 0),
-        "click did not reach Peek"
-    );
+    let frames = || super::frame(preview);
+    assert!(app.run_until(WAIT, || frames() > 0), "click missed Peek");
     let before = frames();
     browser.command("openPeek", &Value::Null)?;
     assert_eq!(browser.view(), Some(preview));
