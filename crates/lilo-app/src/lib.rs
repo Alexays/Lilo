@@ -12,6 +12,7 @@ use lilo_core::{
 };
 use lilo_store::import::host;
 use lilo_store::tabs::{Field, Id};
+use page::web_url;
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
@@ -59,10 +60,6 @@ impl std::fmt::Debug for Browser<'_> {
             .field("shown", &self.host.page.view())
             .finish_non_exhaustive()
     }
-}
-
-fn web_url(url: &str) -> bool {
-    url.starts_with("https://") || url.starts_with("http://") || url == "about:blank"
 }
 
 impl<'a> Browser<'a> {
@@ -334,7 +331,11 @@ impl Host {
                 if let Some(id) = id().filter(|id| self.core.tab_space(WINDOW, *id).is_some()) {
                     self.core.edit_tabs(|tabs, now| match action {
                         "unpinTab" => tabs.set_pinned(id, false, now),
-                        _ => tabs.set_bookmarked(id, action == "bookmarkTab", now),
+                        "bookmarkTab" => {
+                            page::refresh(tabs, id)?;
+                            tabs.set_bookmarked(id, true, now)
+                        }
+                        _ => tabs.set_bookmarked(id, false, now),
                     })?;
                 }
             }

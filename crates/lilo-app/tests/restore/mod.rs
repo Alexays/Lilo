@@ -1,4 +1,5 @@
 mod closed;
+mod metadata;
 mod pending;
 mod spaces;
 use super::{Browser, Result, Value, WAIT, WindowApp, json, payload};
@@ -14,6 +15,7 @@ fn width(b: &Browser<'_>) -> Option<u32> {
 pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
     let home = spaces::create(&b, app, url)?;
     let first = b.active().unwrap();
+    metadata::bookmark_redirect(&b, dir)?;
     closed::prepare(&b, app, url)?;
     b.command(
         "createTab",

@@ -2,20 +2,10 @@ use super::{Core, Field, Id, page};
 use crate::chrome;
 use lilo_store::tabs::Section;
 use std::io;
-use stitch_sdk::{PageState, json};
+use stitch_sdk::json;
 
 fn web(url: &str) -> bool {
-    url.starts_with("https://") || url.starts_with("http://")
-}
-
-pub(super) fn committed<'a>(live: &page::Live, state: &'a PageState) -> Option<(&'a str, &'a str)> {
-    if live.pending(state) {
-        return None;
-    }
-    let (url, title) = state
-        .history_entries()
-        .get(state.history_index() as usize)?;
-    (web(url) || url == "about:blank").then_some((url, title))
+    page::web_url(url) && url != "about:blank"
 }
 
 impl Core {
@@ -25,7 +15,7 @@ impl Core {
         let current = live
             .as_ref()
             .zip(state.as_ref())
-            .and_then(|(p, s)| committed(p, s));
+            .and_then(|(p, s)| p.committed(s));
         let mut undo = Vec::new();
         let closed = self.edit_tabs(|tabs, now| {
             let Some(node) = tabs

@@ -50,7 +50,7 @@ impl Core {
         let space = format_id(node.space);
         let view = live.view;
         let state = view.state().map_err(io::Error::other)?;
-        let Some((url, title)) = closed::committed(live, &state) else {
+        let Some((url, title)) = live.committed(&state) else {
             return self.forget_history(node.space, id);
         };
         tabs.update(id, &[(Field::Url, Some(url)), (Field::Title, Some(title))])?;
