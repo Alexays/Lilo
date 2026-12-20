@@ -105,3 +105,18 @@ for (const [scheme, contrast] of [["light", "no-preference"], ["dark", "no-prefe
 		await expect(page.locator(".note[aria-live]")).toHaveText("Custom color");
 	});
 }
+
+test("glass falls back to solid for accessibility without losing the choice", async ({ page }) => {
+	const world = initialWorld();
+	world.spaces[0].material = "glass";
+	await bootChrome(page, world);
+	const root = page.locator("html");
+	await expect(root).toHaveAttribute("data-material", "glass");
+	const session = await page.context().newCDPSession(page);
+	for (const [name, value] of [["prefers-contrast", "more"], ["prefers-reduced-transparency", "reduce"]]) {
+		await session.send("Emulation.setEmulatedMedia", { features: [{ name, value }] });
+		await expect(root).toHaveAttribute("data-material", "solid");
+		await session.send("Emulation.setEmulatedMedia", { features: [] });
+		await expect(root).toHaveAttribute("data-material", "glass");
+	}
+});

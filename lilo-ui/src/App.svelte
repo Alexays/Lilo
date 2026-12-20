@@ -1,12 +1,14 @@
 <script lang="ts">
   import { setThemeContext } from "./stores/theme.svelte";
   import { onMount, untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import Sidebar from "./components/sidebar/Sidebar.svelte";
   import ErrorBoundary from "./components/ui/ErrorBoundary.svelte";
   import SplitDropZone from "./components/page/SplitDropZone.svelte";
   import { chromeActions } from "./lib/bridge/actions";
   import {
     deriveSidebarThemeVariables,
+    spaceSurfaceHex,
     interpolateHexColors,
     fromOklab,
     parseHexColor,
@@ -43,10 +45,9 @@
   import { clearAllHover } from "./lib/hoverClear";
 
   const SIDEBAR_OVERLAY_HIDE_DELAY_MS = 70;
-  // One query object for the lifetime of the app: applySidebarTheme and the swipe background read it.
-  const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
-  // Increase contrast derives its own sidebar, where every text level reaches that mode's bar.
-  const contrastQuery = window.matchMedia("(prefers-contrast: more)");
+  const darkMode = new MediaQuery("(prefers-color-scheme: dark)");
+  const contrast = new MediaQuery("(prefers-contrast: more)");
+  const reduceTransparency = new MediaQuery("(prefers-reduced-transparency: reduce)");
 
   let showDeferredChrome = $state(false);
   // The two Spaces a swipe is between, and how far it is: null outside a swipe.
@@ -73,14 +74,10 @@
   function spaceChromeColor(space: { id: string; color: string; colorMode?: SpaceColorMode } | undefined): string {
     return space ? chromeColor(space.colorMode, space.color, space.id) : "";
   }
-  // The mode on screen: the open editor's choice, else the focused Space's. Its source is watched only meanwhile.
-  const shownColorMode = $derived(
-    editorState().open ? editorState().colorMode : getSpaceById(getFocusedSpaceId())?.colorMode,
-  );
+  const appearance = $derived(editorState().open ? editorState() : getSpaceById(getFocusedSpaceId()));
+  const shownColorMode = $derived(appearance?.colorMode);
   $effect(() => {
     if (shownColorMode === "time") return watchDayPart();
-  });
-  $effect(() => {
     if (shownColorMode === "wallpaper") return watchWallpaperColor();
   });
   // The whole theme switches once, at the swipe's midpoint: each change rewrites ~20 root custom properties
@@ -94,14 +91,14 @@
     if (swipe) return swipe.progress < 0.5 ? swipe.leadingColor : swipe.trailingColor;
     return spaceChromeColor(getSpaceById(getFocusedSpaceId()));
   });
-  // Switches with the theme: the open editor's choice, else the focused Space's.
-  const shownMaterial: SpaceMaterial = $derived(
-    (editorState().open ? editorState().material : getSpaceById(getFocusedSpaceId())?.material) ?? "solid",
-  );
+  const shownMaterial: SpaceMaterial = $derived.by(() => {
+    const choice = appearance?.material ?? "solid";
+    return choice === "glass" && (contrast.current || reduceTransparency.current) ? "solid" : choice;
+  });
   // Only the frame and floating sidebar change on each swipe, never the inherited theme.
   const swipeBackground = $derived.by(() => {
     if (!swipe || swipe.leadingColor === swipe.trailingColor || editorState().open) return null;
-    const dark = colorSchemeQuery.matches;
+    const dark = darkMode.current;
     const from = sidebarBackground(swipe.leadingColor, dark);
     const to = sidebarBackground(swipe.trailingColor, dark);
     const p = Math.max(0, Math.min(1, swipe.progress));
@@ -110,11 +107,11 @@
   // A swipe asks for the same two Spaces on every frame: their derived backgrounds are kept, in OKLab, where they mix.
   let sidebarBackgrounds: Record<string, [number, number, number]> = {};
   function sidebarBackground(color: string, dark: boolean): [number, number, number] {
-    const key = `${dark}${contrastQuery.matches}${color}`;
+    const key = `${dark}${contrast.current}${color}`;
     let background = sidebarBackgrounds[key];
     if (background === undefined) {
       if (Object.keys(sidebarBackgrounds).length > 16) sidebarBackgrounds = {};
-      background = toOklab(parseHexColor(deriveSidebarThemeVariables(color, dark, false, contrastQuery.matches)["--sidebar-bg"])!);
+      background = toOklab(parseHexColor(spaceSurfaceHex(color, dark, contrast.current))!);
       sidebarBackgrounds[key] = background;
     }
     return background;
@@ -173,14 +170,9 @@
 
   function applySidebarTheme() {
     const root = document.documentElement;
-    const variables = deriveSidebarThemeVariables(
-      themeSidebarColor,
-      colorSchemeQuery.matches,
-      shownMaterial === "glass",
-      contrastQuery.matches,
-    );
+    const variables = deriveSidebarThemeVariables(themeSidebarColor, darkMode.current, shownMaterial === "glass", contrast.current);
     // The system screens' background: `--bg-primary` (global.css) faintly tinted by the sidebar.
-    variables["--shell-bg"] = interpolateHexColors(colorSchemeQuery.matches ? "#0f0f1a" : "#ffffff", variables["--sidebar-bg"], 0.04);
+    variables["--shell-bg"] = interpolateHexColors(darkMode.current ? "#0f0f1a" : "#ffffff", variables["--sidebar-bg"], 0.04);
 
     // Switched mid-slide, the theme lands at once: its color transitions would restyle their subtrees on every frame.
     if (untrack(() => swipe) && root.dataset.instantTheme === undefined) root.dataset.instantTheme = "";
@@ -190,23 +182,18 @@
         lastThemeVars[name] = value;
       }
     }
-    setThemeContext(variables["--sidebar-bg"], colorSchemeQuery.matches, variables["--shell-bg"], contrastQuery.matches);
+    setThemeContext(variables["--sidebar-bg"], darkMode.current, variables["--shell-bg"], contrast.current);
     if (root.dataset.material !== shownMaterial) root.dataset.material = shownMaterial;
   }
 
   function cancelSidebarOverlayHide() {
-    if (sidebarOverlayHideTimeout === null) {
-      return;
-    }
-
+    if (sidebarOverlayHideTimeout === null) return;
     clearTimeout(sidebarOverlayHideTimeout);
     sidebarOverlayHideTimeout = null;
   }
 
   function scheduleSidebarOverlayHide() {
-    if (!isSidebarOverlay()) {
-      return;
-    }
+    if (!isSidebarOverlay()) return;
 
     cancelSidebarOverlayHide();
     sidebarOverlayHideTimeout = setTimeout(() => {
@@ -282,9 +269,6 @@
   });
 
   onMount(() => {
-    const handleColorSchemeChange = applySidebarTheme;
-    colorSchemeQuery.addEventListener("change", handleColorSchemeChange);
-    contrastQuery.addEventListener("change", handleColorSchemeChange);
     const disposeWindowFocus = on("windowFocusChanged", ({ focused }) => {
       document.documentElement.classList.toggle("window-unfocused", !focused);
       if (!focused) clearAllHover();
@@ -310,8 +294,6 @@
       cancelSidebarOverlayHide();
       disposeInitialStateReady();
       disposeWindowFocus();
-      colorSchemeQuery.removeEventListener("change", handleColorSchemeChange);
-      contrastQuery.removeEventListener("change", handleColorSchemeChange);
     };
   });
 </script>
