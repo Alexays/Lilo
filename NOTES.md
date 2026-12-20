@@ -221,6 +221,46 @@ All three synchronous switch samples improved. This does not measure time to
 presentation. Animation results overlap. Idle interrupt wake medians increased.
 These short samples do not establish the source of the wakes or an idle saving.
 
+### Startup versus settled idle at bae0f1934
+
+The 2–6 s samples above include startup activity. To distinguish it from
+recurring work, three fresh interleaved pairs loaded 1 and 20 static loopback
+tabs in the same driver. Start the regular event loop 650 ms after the last
+load. Sample each PID at 4, 16 and 28 s. Count user + system CPU in ms and
+interrupt wakeups **per 12 s interval**, not per second. Only count processes
+present at both ends. With one tab a second helper appeared in the early
+interval on all three runs. No processes joined or left in the late intervals.
+
+| Tabs | Interval | Host CPU ms | Host interrupts | All helper CPU ms | Helper interrupts |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 4–16 s | 3.1883, 3.0404, 2.8192 | 6, 5, 6 | 0.2557, 0.2486, 0.0312 | 2, 1, 2 |
+| 1 | 16–28 s | 0.7284, 0.9003, 0.6973 | 0, 1, 1 | 0, 0, 0 | 0, 0, 0 |
+| 20 | 4–16 s | 15.7303, 2.9368, 14.7821 | 6, 6, 9 | 1.8488, 2.9638, 2.4096 | 5, 8, 22 |
+| 20 | 16–28 s | 0.8083, 0.7529, 17.5377 | 0, 0, 4 | 0, 0, 0.5828 | 0, 0, 0 |
+
+In all late intervals the GPU reported zero CPU and interrupts. In the last
+20-tab run one helper used CPU. The SDK cannot map a PID to a visible or hidden
+view. All measured package idle wake counts were zero. These counters do not
+prove that every hidden view stays asleep. The SDK can launch a spare helper
+(stitch-embed/src/hosted.rs, warm), and stitch-helper/src/lib.rs, reducer_due
+schedules collection 8 s after a visible page loads. Neither has been established
+as the sole cause. Keep startup and steady-state samples separate.
+
+## Hosted document names
+
+Chrome exposes a named document for a selected URL, live glance, Peek and
+extension surface. A blank tab keeps the same slot without announcing an empty
+document. Page layout uses the same content bounds as overlays. Stitch handles
+sequential focus on trusted surfaces in stitch-webapi/src/focus.rs and hands
+keys to the hosted view in stitch-embed/src/embed.rs, hand_over. Adding a
+second keyboard handler for the selected tab would duplicate that route.
+
+The engine maps the document role in stitch-engine/src/ax.rs. The SDK still
+needs a Rust API to inspect the combined accessibility tree and verify that
+the child document replaces the slot correctly with no duplicate announcement.
+Check actual screen readers, focus traversal into and out of a hosted document
+and removal of the hidden subtree before declaring accessibility complete.
+
 ## Glass design
 
 Today Glass is a saved space preference with translucent controls on an opaque frame.
@@ -302,6 +342,9 @@ localized menus and live session updates. Test non-macOS backends.
   surface and checks the active tab handle. It rejects host permissions, activeTab and content scripts.
   Fourteen extension Playwright cases passed in installed Chrome, including panel layout and Escape.
 - make app-rs launched with an isolated LILO_PROFILE. make ui-lint ui-test passed (698 tests).
+  53 Chrome cases passed for named documents, tab positions, hover previews, Peek and extension
+  surfaces. The name changes in place and the selected slot retains its bounds. These Playwright
+  checks use a simulated host. Native input checks remain in the Rust graphical test.
   The indexed sidebar passed 42 Chrome cases covering the tab switcher, tree and tabs,
   including keyboard traversal and a stationary pointer inside the chrome. The production
   bundle from core-test matched the measured after bundle byte for byte.
@@ -368,3 +411,6 @@ localized menus and live session updates. Test non-macOS backends.
 | c00210cff | +25 | test(ui): cover overlapping host and media transparency preferences |
 | f1cbac0d1 | -3 | fix(ui): respect reduced transparency across the frame and overlays |
 | dbe234933 | -10 | perf(ui): resolve sidebar selection through the existing tab index |
+| bae0f1934 | +48 | docs(app): record indexed selection and window measurements |
+| e674d9e57 | +54 | test(ui): check document names across hosted surfaces and tab changes |
+| 3916ed864 | -5 | fix(ui): name hosted documents without remounting the selected page |
