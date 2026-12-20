@@ -1,0 +1,95 @@
+# Rust window
+
+Base 3ae68da21 on feat/lilo-app. Stitch 39a3b1ec33 is on origin/main. No local override.
+Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
+The UI bundle comes from build/chrome-ui. The helpers and SDK must use the same revision and ICU data.
+
+## Ownership
+
+Lilo owns the active tab and the persisted tree. The chrome owns the layout and the frame color.
+Stitch owns clipping, stacking, hit testing, pointer capture and focus traversal.
+The UI page is mounted once. A named surface takes the selected view handle directly.
+Background tabs are lazy. Replacing a loaded tab freezes the old view. Re-selecting it reuses its handle.
+The shell does not poll. Tab activation and persistence can still touch history and sidebar data.
+The registry is single-window. The web profile is ephemeral. Only the tab model survives reopen.
+The Swift C interface was removed. The old Swift target has not been migrated and cannot link against it.
+
+## Measurements
+
+Same machine, core-test profile, local HTTP, three alternating A/B pairs per row.
+A explicitly unembeds then embeds and hides the old view. B replaces directly and freezes it.
+Measured 18a946e8c with a temporary A/B switch in Host::show. Same binary for both variants.
+
+| Metric | A | B | Median A → B |
+| --- | --- | --- | --- |
+| 1 tab, CPU % | 0.034, 0.036, 0.034 | 0.043, 0.034, 0.176 | 0.034 → 0.043 |
+| 1 tab, interrupt wakeups/s | 1.49, 1.98, 1.74 | 1.49, 2.24, 5.69 | 1.74 → 2.24 |
+| 20 tabs, CPU % | 0.06, 0.073, 0.043 | 0.055, 0.048, 0.053 | 0.06 → 0.053 |
+| 20 tabs, interrupt wakeups/s | 5.94, 5.46, 2.47 | 4.72, 3.73, 3.97 | 5.46 → 3.97 |
+| Package idle wakeups/s, 1 and 20 | 0, 0, 0 | 0, 0, 0 | 0 → 0 |
+| Switch ns | 643375, 597292, 550375 | 512042, 476500, 465667 | 597292 → 476500 |
+| 360 animation callbacks µs | 2959778, 2888772, 2873533 | 2888472, 2897024, 2899977 | 8.024 → 8.047 ms/callback |
+| CPU ms/callback | 2.217, 2.225, 2.167 | 2.267, 2.254, 2.196 | 2.217 → 2.254 |
+
+CPU and wake counters cover the process tree via proc_pid_rusage. Convert user + system ticks
+to ns with mach_timebase_info (125/3 here, verified against process CPU time). Idle runs settle
+for 2 s and sample 4 s of the regular event loop. Package and interrupt counters are distinct.
+Interrupt wakes remain measurable. These counters do not attribute them to individual tabs. Each switch sample is the upper median
+of 60 synchronous switch commands between two warm tabs, spaced 40 ms apart. Presentation is excluded.
+Animation translates an 80 px square in requestAnimationFrame, updating the title every ten callbacks.
+After warmup, sample CPU before releasing the driver and after 360 callbacks, before teardown.
+The driver pumps run_until and reads the title. CPU includes this work. It excludes GPU time.
+Callbacks do not guarantee distinct presented frames. The single-tab case never replaces a view.
+The CPU ranges overlap. No animation speedup is established.
+
+## Glass design
+
+Keep the existing per-space material setting. A change requests a window backdrop once, including
+when the editor preview is cancelled. Stitch resolves the request, updates the compositing layer
+in place and reports the effective material to the UI. No theme color should cross that boundary.
+Keep the page opaque. The frame gets one translucent tint only when a backdrop is available.
+When the window becomes inactive, contrast increases or transparency is reduced, apply the
+effective material without changing the saved preference or rebuilding the window.
+
+For overlays above content, reuse Stitch's backdrop-filter path. Check cross-surface sampling first.
+stitch-render/src/layer.rs already tracks which backdrops read changed areas in backdrops_reading.
+A separately promoted tab might be outside that input. Never flatten a scrolling page into the
+chrome on every frame. Verify with a moving checkerboard, a stationary pointer and a blank idle
+window. Compare the rendered result, damage and wake counts with the effect off and on.
+
+## Stitch follow-up
+
+- Expose a runtime window backdrop request and effective value, with change notification for reduced
+  transparency, contrast or unavailable compositing. The pin only offers macOS Vibrancy at creation.
+  Keep tint in CSS. Use native behind-window blur when available. For portable in-app glass, sample
+  the already composed layers below a clipped overlay, in linear color, recomputing only damaged
+  regions plus blur radius. Never read back the desktop. Use the opaque theme if unavailable.
+  The effect must leave hit testing and the accessibility tree unchanged.
+- Add portable pointer move, drag, leave and keyboard traversal tests across a surface, including
+  a stationary cursor when overlays appear or the active tab changes. Verify accessibility subtree
+  attachment, focus return and hidden subtree removal with platform assistive technology.
+- Expose hosted state updates on the window loop without polling a receiver. Persist committed URLs,
+  redirects, titles and navigation history. Deliver UI messages produced during draw before sleeping.
+- Index surface bindings by name and skip unchanged geometry/order. The SDK scans mounted slots.
+  Expose per-view render, present and wake counters. End-to-end O(1) and frame CPU cost are unverified.
+
+## Lilo follow-up
+
+Finish popup, panel, multi-space, persistent profile, permission and download handling, extension UI,
+localized menus and session history. Test non-macOS backends.
+
+## Verification
+
+- make core-test passed, including workspace Clippy with warnings denied, 53 core unit tests,
+  three core integration tests, 70 store tests and the graphical browser executable.
+  The latter enters a loopback URL character by character, clicks through the chrome, verifies
+  animation pause/resume and handle identity across two tabs, closes the other tab, drops the shell
+  and starts another process to check the persisted ID and page load. Tab commands use the same
+  dispatcher as menus. System shortcuts, pointer motion and assistive technology remain untested.
+- make app-rs launched with an isolated LILO_PROFILE. make ui-lint ui-test passed (697 tests).
+  Four targeted Playwright color tests passed after unifying the editor and frame fills.
+  Fifteen other editor cases timed out waiting for clickable controls. The first emoji button
+  timeout reproduced on 3ae68da21. No full Swift validation was run.
+- focus_embedded(child, "") returns Invalid before the first binding. Only request it when a view
+  is present. A portable no-op for the already focused root would simplify the SDK contract.
