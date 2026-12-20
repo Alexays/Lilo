@@ -597,8 +597,8 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 
 ### Slot placement, attachment and first key
 
-Root UI mounts separately. Local fix/embed-slot-swap (55 commits, -330 lines) is outside the pin.
-Use stitch-slot-a008b05e25.patch on dc69e93a74 or stitch-slot-a008b05e25-on-9fe0d61a8f.diff (-339 lines) on main.
+Root UI mounts separately. Local fix/embed-slot-swap (59 commits, -334 lines) is outside the pin.
+Use stitch-slot-400fed943a.patch on dc69e93a74 or stitch-slot-400fed943a-on-9fe0d61a8f.diff (-343 lines) on main.
 The latter resolves AX frame and reader test conflicts. Applies at 946fd98d3c, checked without building that later revision.
 
 | Stitch | Lines | Change |
@@ -653,6 +653,10 @@ The latter resolves AX frame and reader test conflicts. Applies at 946fd98d3c, c
 | 066b3eb8bf | -3 | Send pointerout with :hover cleared before hidden, then reenter after visible |
 | 6d0784bced | -1 | Freeze and resume a window between hiding and showing its slot |
 | a008b05e25 | -1 | Preserve window freeze while the slot is missing. Previously hidden → visible skipped freeze and resume |
+| 9b76fea7a6 | -1 | Require the first key after display:none to reach the interface |
+| ce45d500a9 | -1 | Keep the lifted slot across a clone replacement before paint |
+| 10a2e97ec3 | -1 | Skip placement for null targets. A script-only draw reported zero surfaces instead of one |
+| 400fed943a | -1 | Clear focus and pending Tab when the painted slot disappears. Keep focus on same-frame replacement |
 
 After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach checks. All 36 injected edits landed despite false pre-key document.hasFocus(). Six more found an inactive window. The key window override gives true on the first key.
 cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. Clip 17 follows an 8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
@@ -704,7 +708,7 @@ Targeted Clippy and the graphical journey passed, with retries noted below. Idle
 | db44041ad8 | 33 / 21 | 3/4 | Combined accessibility, Clippy, both idle cases and the Lilo graphical journey passed. No new latency comparison. |
 | 46838cff7d | 33 / 21 | 3/4 | Direct unembed gave hidden → visible, now hidden → freeze → resume → visible. Native detach already restores host visibility. |
 | 9fe0d61a8f + diff | 33 / 23 | 4/3 | Includes paragraph and live region checks. Matching helpers, Clippy and graphical Lilo journey passed on both bases. |
-| 9fe0d61a8f + a008b05e25 | 33 / 23 | 3/5 | Both 2 s idle checks passed, helper wakes 0/0. Clippy and graphical relaunch passed with dd9bdf9d1 plus controls. No latency comparison for these event fixes. |
+| 9fe0d61a8f + a008b05e25 and 400fed943a | 33 / 23 | 3/5 | Both 2 s idle checks passed, helper wakes 0/0. Clippy and graphical relaunch passed with dd9bdf9d1 plus controls. No latency comparison for these event fixes. |
 
 A click-only diagnostic added pointerdown/up title markers to the fixture. Three fresh profiles per delay all reached animation tick 2 and a textarea edit. Time from Loaded to tick ≥2 was 44/46/45 ms immediately and 303/303/304 ms with a 300 ms wait. All six reported loading=false. The initial miss remains unexplained. Distinguish missing input from a stalled animation on recurrence.
 
@@ -1032,21 +1036,15 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 ## Stitch follow-up
 
-- At dc69e93a74 replacement clears lift, held and element. update_embeds
-  zeroes missing groups before the next draw. Trace layer transactions and
-  verify atomic swaps under resize, memory pressure and rounded clips between
-  sampled deadlines. Check immediate freezing, input and AX focus transfer.
-
-- Lilo skips empty focus on initial blank tabs. The pin returns Invalid before
-  the first embed. Check the local fix after updating the pin.
-- Expose resident bytes, CPU sample interval and hosted IDs per helper in the SDK.
-  Provide snapshots and cancellable subscriptions. Avoid polling or OS code in Lilo.
-- Compare examples/pages/selection.html under WindowApp::run and the test loop.
-  Opt into per-view display-link, deadline, callback, submit and present timestamps.
+- At dc69e93a74 replacement clears lift, held and element. update_embeds zeroes missing groups before the next draw.
+  Trace layer transactions during resize, memory pressure and rounded clips between sampled deadlines. Check immediate freezing, input and AX focus transfer.
+- Lilo detaches covered tabs to restore Frozen. While bound, Stitch owns visibility. A missing slot alone means Hidden unless the window freezes.
+- Lilo skips empty focus on initial blank tabs. The pin returns Invalid before the first embed. Check the local fix after updating the pin.
+- Expose resident bytes, CPU sample interval and hosted IDs per helper via snapshots and cancellable subscriptions. Avoid polling or OS code in Lilo.
+- Compare examples/pages/selection.html under WindowApp::run and the test loop. Collect per-view display-link, deadline, callback, submit and present timestamps.
   Identify missed deadlines before changing scheduling or wake frequency.
-- Expose native drag from an active gesture and titlebar double-click behavior.
-  At 39a3b1ec33 MenuAction::Zoom exists but neither action is public. Playwright
-  checks startWindowDrag was posted only. Keep the tab hold gesture distinct.
+- Expose native drag from an active gesture and titlebar double-click behavior. At 39a3b1ec33 MenuAction::Zoom exists but neither action is public.
+  Playwright checks startWindowDrag was posted only. Keep the tab hold gesture distinct.
 - Report native control bounds and visibility. Check 653e5542c5 across fullscreen,
   display scale changes, sidebar toggles and assistive navigation. Only macOS places them.
 - Expose portable Rust AX inspection. Check single announcements on swap, copied
@@ -1340,3 +1338,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 00c9ac958 | -1 | fix(app): preserve a promoted Peek while leaving a system screen |
 | 2fad88c75 | -1 | test(app): resize the window as site zoom changes before relaunch |
 | dd9bdf9d1 | -11 | fix(tests): verify the requested zoom instead of a transient width |
+| 75a855f5a | -1 | docs(app): record hover exit and window freeze checks for hidden slots |
