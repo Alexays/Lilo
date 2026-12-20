@@ -390,8 +390,11 @@ impl Host {
                     }
                     self.core
                         .edit_tabs(|tabs, _| tabs.update(id, &[(Field::Url, Some(url))]))?;
-                    self.show()?;
-                    self.focus(&self.page)?;
+                    if self.page.view().is_some() {
+                        self.focus(&self.page)?;
+                    } else {
+                        self.show()?;
+                    }
                 }
             }
             "bookmarkTab" | "unbookmarkTab" | "unpinTab" => {

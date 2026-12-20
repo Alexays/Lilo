@@ -67,49 +67,8 @@ fn main() -> Result<()> {
     key(36, "\r")?;
     loaded();
     let view = b.view().unwrap();
-    let (w, h) = b.window().content_size();
-    settle(300);
-    b.window()
-        .dispatch_ui_mouse_click(b.child(), w * 0.7, h * 0.5)?;
-    let frame = || support::frame(view);
-    assert!(app.run_until(WAIT, || frame() > 1), "click missed page");
-    key(0, "a")?;
-    assert!(
-        app.run_until(WAIT, || frame() >= 1_000_000),
-        "click did not focus the textarea"
-    );
-    b.command("address", &Value::Null)?;
-    settle(350);
-    key(0, "a")?;
-    let edited = || frame() >= 2_000_000;
-    assert!(
-        !app.run_until(Duration::from_millis(150), edited),
-        "address input leaked"
-    );
-    key(53, "\u{1b}")?;
-    settle(150);
-    key(0, "a")?;
-    assert!(
-        app.run_until(WAIT, edited),
-        "Escape did not restore page input"
-    );
-    b.command("createTab", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;
-    loaded();
-    assert_ne!(b.view(), Some(view));
-    settle(150);
-    let paused = frame();
-    settle(300);
-    assert_eq!(frame(), paused, "hidden page animated");
-    let second = b.active().unwrap();
-    assert_ne!(first, second);
+    let second = support::focus::exercise(&b, &app, &url)?;
     let select = |id| format!(r#"{{"id":"{}"}}"#, format_id(id));
-    b.command("switchTab", &json::parse(&select(first))?)?;
-    b.command("switchTab", &json::parse(&select(first))?)?;
-    assert_eq!(b.view(), Some(view));
-    assert!(
-        app.run_until(WAIT, || frame() > paused),
-        "page stayed frozen"
-    );
     let saved = select(second);
     let saved = json::parse(&saved)?;
     b.command("bookmarkTab", &saved)?;

@@ -1,4 +1,5 @@
 pub mod addons;
+pub mod focus;
 pub mod peek;
 pub mod remote;
 pub mod visibility;
@@ -39,6 +40,7 @@ pub fn server() -> Result<String> {
                 "<title>Loaded</title><body style='margin:0'><textarea style='width:100%;height:100vh'></textarea>",
                 "<script>let n=0;function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
                 "if(location.hash==='#metrics')setInterval(()=>document.title=innerWidth+':'+(++n),30);",
+                "document.onkeydown=e=>{if(!n)document.title=e.key};",
                 "document.body.onclick=tick;document.oninput=()=>n+=1000000;</script></body>"
             ).as_bytes());
         }

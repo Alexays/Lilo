@@ -97,7 +97,11 @@ impl Host {
     }
 
     pub(super) fn show(&self) -> Result<()> {
+        let previous = self.page.view();
         self.bind(&self.page, self.active())?;
+        if self.page.view() != previous {
+            self.focus(&self.page)?;
+        }
         if self.glance.transferred_to(&self.page) {
             Self::end_glance();
         }
