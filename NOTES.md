@@ -600,7 +600,9 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 ### Slot placement, attachment and first key
 
 Root UI mounts separately. Local fix/embed-slot-swap remains outside Lilo's
-dc69e93a74 pin. 49 commits (-314 lines). Patch applies at f332134b4e.
+dc69e93a74 pin. 51 commits (-324 lines). Use stitch-slot-46838cff7d.patch on the pin.
+For main use stitch-slot-46838cff7d-on-9fe0d61a8f.diff (-333 lines). Resolved AX frame and
+reader test conflicts. Also applies at 946fd98d3c, checked without building that later revision.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -648,6 +650,8 @@ dc69e93a74 pin. 49 commits (-314 lines). Patch applies at f332134b4e.
 | 939dc0c0ea | -14 | Reproduce missing accessible input under the chrome document |
 | a772b314cb | -4 | Queue reader requests during page opening through engine::command |
 | db44041ad8 | -4 | Follow the surface binding for children, focus and hit tests. Retire detached elements |
+| 9aa615ca60 | -5 | Require freeze and resume during a fast unbind and rebind with a frozen fallback |
+| 46838cff7d | -5 | Restore the frozen fallback on direct release while keeping the slot size |
 
 After two misses e024db6116 passed the journey, 35 embed/script/header and 13 attach checks. All 36 injected edits landed despite false pre-key document.hasFocus(). Six more found an inactive window. The key window override gives true on the first key.
 cb363e6e81 passed 19 attach and 31 embed tests, Clippy and the journey. Clip 17 follows an 8 → 12 pt resize without C buffer or surface lookup. Placement releases the registry before native updates.
@@ -697,6 +701,8 @@ Targeted Clippy and the graphical journey passed, with retries noted below. Idle
 | 2a0d347259 | 33 / 20 | 3/4 | Before, window blur → focus → blur. Now a single blur, first key reaches the new page without another focus request. One placement and lifecycle visit at 1 and 20 slots, including a redundant focus request at 20. |
 | dd684e69fb | 33 / 20 | 3/4 | Cloning the slot left body active. Now the replacement owns focus and Tab advances. First Lilo run missed a page click at focus.rs:16. Same binary passed in isolation. |
 | db44041ad8 | 33 / 21 | 3/4 | Combined accessibility, Clippy, both idle cases and the Lilo graphical journey passed. No new latency comparison. |
+| 46838cff7d | 33 / 21 | 3/4 | Direct unembed gave hidden → visible, now hidden → freeze → resume → visible. Native detach already restores host visibility. |
+| 9fe0d61a8f + diff | 33 / 23 | 4/3 | Includes paragraph and live region checks. Matching helpers, Clippy and graphical Lilo journey passed on both bases. |
 
 A click-only diagnostic added pointerdown/up title markers to the fixture. Three fresh profiles per delay all reached animation tick 2 and a textarea edit. Time from Loaded to tick ≥2 was 44/46/45 ms immediately and 303/303/304 ms with a 300 ms wait. All six reported loading=false. The initial miss remains unexplained. Distinguish missing input from a stalled animation on recurrence.
 
@@ -885,12 +891,10 @@ for small lists. This excludes Rust, DOM updates and presentation.
 | 500 | 9864, 7218, 8146 | 2789, 832, 234 | 8146 → 832 |
 | 5000 | 71373, 69350, 68515 | 725, 98, 136 | 69350 → 136 |
 
-Same-machine browser comparison, three interleaved pairs using the same Rust
-driver, the production UI built at 4a2511bb8 and the indexed UI. Both include
-explicit focus transfer. Same loopback, warmup and timing protocol as the first
-embed experiment. The driver selects the bundle directory at startup. The
-first trial using a meter without timebase conversion was discarded before
-running this series. Values cover the process tree, including test overhead.
+Three interleaved pairs on one machine. Same Rust driver, loopback and warmup as
+the first experiment, with explicit focus transfer. Select production 4a2511bb8 or
+indexed UI at startup. Process totals include test overhead. Discarded the trial
+without timebase conversion before this series.
 
 | Metric | Before | After | Median |
 | --- | --- | --- | --- |
@@ -903,19 +907,15 @@ running this series. Values cover the process tree, including test overhead.
 | 20 tabs, interrupt wakeups/s | 3.97, 3.46, 3.21 | 4.20, 5.21, 3.70 | 3.46 → 4.20 |
 | Package idle wakeups/s, 1 and 20 | 0, 0, 0 | 0, 0, 0 | 0 → 0 |
 
-All three synchronous switch samples improved. This does not measure time to
-presentation. Animation results overlap. Idle interrupt wake medians increased.
-These short samples do not establish the source of the wakes or an idle saving.
+All synchronous switches improved, excluding presentation. Animation results overlap.
+Idle interrupt medians rose. These samples cannot attribute the wakes.
 
 ### Startup versus settled idle at bae0f1934
 
-The 2–6 s samples above include startup activity. To distinguish it from
-recurring work, three fresh interleaved pairs loaded 1 and 20 static loopback
-tabs in the same driver. Start the regular event loop 650 ms after the last
-load. Sample each PID at 4, 16 and 28 s. Count user + system CPU in ms and
-interrupt wakeups **per 12 s interval**, not per second. Only count processes
-present at both ends. With one tab a second helper appeared in the early
-interval on all three runs. No processes joined or left in the late intervals.
+The 2–6 s samples include startup. Three interleaved pairs loaded 1 and 20 static
+loopback tabs, entering the event loop 650 ms after load. Count user + system CPU
+and interrupts per 12 s for PIDs at both ends. One tab gained a helper in each
+early interval. No changes in the late intervals.
 
 | Tabs | Interval | Host CPU ms | Host interrupts | All helper CPU ms | Helper interrupts |
 | --- | --- | --- | --- | --- | --- |
@@ -924,23 +924,22 @@ interval on all three runs. No processes joined or left in the late intervals.
 | 20 | 4–16 s | 15.7303, 2.9368, 14.7821 | 6, 6, 9 | 1.8488, 2.9638, 2.4096 | 5, 8, 22 |
 | 20 | 16–28 s | 0.8083, 0.7529, 17.5377 | 0, 0, 4 | 0, 0, 0.5828 | 0, 0, 0 |
 
-In all late intervals the GPU reported zero CPU and interrupts. In the last
-20-tab run one helper used CPU. The SDK cannot map a PID to a visible or hidden
-view. All measured package idle wake counts were zero. These counters do not
-prove that every hidden view stays asleep. The SDK can launch a spare helper
-(stitch-embed/src/hosted.rs, warm), and stitch-helper/src/lib.rs, reducer_due
-schedules collection 8 s after a visible page loads. Neither has been established
-as the sole cause. Keep startup and steady-state samples separate.
+Late GPU CPU and interrupts and all package idle wakes were zero. One helper used CPU
+in the last 20-tab run. The SDK lacks PID-to-view mapping. Check hosted.rs warm and
+the visible page collection after 8 s in stitch-helper reducer_due separately.
+
+Temporary 46838cff7d attach probe, one page, consecutive 2 s windows. Empty host wakes
+15 then 3 with zero Stitch turns. Visible and hidden each saw one turn in their second
+window. The last 14 s hidden had 8 host wakes, zero turns and no named Stitch thread CPU
+change. Next deadline Trim. The first probe saw one helper wake at hide, the second zero.
+The run loop pump itself has a deadline. Process wakes alone cannot identify the cause.
 
 ## Hosted document names
 
-The pin shares one revision across Cargo and helpers. It exposes separate hosted (655b937c5f)
-and UI trees (18a0edb3cb), plus table, grid and outline traversal (dc69e93a74).
-The old C and Swift wrappers were removed upstream. Lilo uses none.
-
-Chrome names the document for a selected URL, live glance, Peek or extension surface.
-Blank tabs keep the slot silent. Overlays share the page bounds. Trusted surfaces use
-stitch-webapi/src/focus.rs and hand_over in stitch-embed/src/embed.rs for sequential focus.
+Cargo and helpers share the pin with hosted (655b937c5f) and UI (18a0edb3cb) trees,
+table, grid and outline traversal (dc69e93a74). Upstream removed the C and Swift wrappers.
+Chrome names selected URLs, glance, Peek and extension documents. Blank slots stay silent.
+Overlays use page bounds. Stitch handles sequential focus in webapi focus.rs and embed.rs hand_over.
 
 Local db44041ad8 links the trees on demand through NSAccessibility. A trace caught the
 second request arriving during Entry::Opening. After queueing, 15/15 isolated runs passed
@@ -949,10 +948,8 @@ remount. The test process lacks system accessibility permission. Verify VoiceOve
 
 ## Unresponsive tab counters
 
-A background hang only displays a static indicator. The active card now owns
-one shared clock while the window has focus. Returning recomputes elapsed
-time from the original start, including the Wait deadline. No inactive row
-subscribes to elapsed seconds.
+Only the focused active card subscribes to the clock. Background rows show a static
+indicator. Returning recomputes elapsed time and the Wait deadline from the original start.
 
 In installed Chrome, hangClock.spec.ts counted one-second callbacks under
 Playwright virtual time. A background hang went from 5 to 0 in 5 seconds,
@@ -1026,7 +1023,7 @@ At 1280 × 800 (2×), hidden titlebar centers stayed near (16,16), (39,16),
 (62,16) across a sidebar toggle at (95,22). Moving individual buttons clipped
 lower hits. Stitch 653e5542c5 moves the group. The test checks all three centers,
 spacing and lower hits at widths 300 and 425. Passed 20 attach cases and Clippy.
-Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-db44041ad8.patch.
+Local lilo-controls-816c4b68d.patch needs the SDK change in stitch-slot-46838cff7d.patch.
 Lilo captures during the graphical test (left → top → left) showed x=22/45/68
 and y=22 → 26 → 22 pt, matching the 15 pt inset and 44/52 pt header centers.
 The local Lilo patch (-1 line) uses settings at startup and after layout changes.
@@ -1341,3 +1338,4 @@ localized menus and live session updates. Test non-macOS backends.
 | fa6913287 | -3 | docs(app): record detach order, pointer exit and interleaved measurements |
 | 356c2f48f | -1 | docs(app): record stationary hover and overlay checks |
 | 9346a3187 | -8 | docs(app): record focus transfer, remount checks and comparison runs |
+| 825f42b99 | -4 | docs(app): record embedded accessibility and startup race checks |
