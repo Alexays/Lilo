@@ -98,7 +98,7 @@ const DEFERRED_STORES: StoreInitializer[] = [
 ];
 
 const CRITICAL_STATE_APPLIERS: InitialStateApplier[] = [
-	applyInitialGeometry,
+	(data) => applySidebarWidth(data.sidebarWidth),
 	applyUIInitialState,
 	applyTabLayoutInitialState,
 	applySpaceInitialState,
@@ -120,16 +120,6 @@ const initialStateReadyListeners = new Set<InitialStateReadyListener>();
 const recordStartupMark = createStartupMarkRecorder((event) => {
 	chromeActions.startupMark(event);
 });
-
-function applyInitialGeometry(
-	data: Pick<
-		BridgeInitialStatePayload,
-		"sidebarWidth" | "windowBackgroundColor"
-	>,
-): void {
-	applySidebarWidth(data.sidebarWidth);
-	applyWindowBackgroundColor(data.windowBackgroundColor);
-}
 
 function applyInitialState(data: BridgeInitialStatePayload): void {
 	recordStartupMark("chromeInitialStateReceived");
@@ -175,17 +165,6 @@ function applySidebarWidth(sidebarWidth: number): void {
 	document.documentElement.style.setProperty(
 		"--sidebar-width",
 		`${sidebarWidth}px`,
-	);
-}
-
-function applyWindowBackgroundColor(windowBackgroundColor?: string): void {
-	if (typeof document === "undefined" || !windowBackgroundColor) {
-		return;
-	}
-
-	document.documentElement.style.setProperty(
-		"--sidebar-bg",
-		windowBackgroundColor,
 	);
 }
 

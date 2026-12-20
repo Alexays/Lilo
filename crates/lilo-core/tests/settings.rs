@@ -14,7 +14,7 @@ fn concurrent_reads_observe_complete_settings() {
         });
         for _ in 0..10000 {
             store.get("key", |value| {
-                assert!(value.is_none_or(|v| values.iter().any(|s| s == v)))
+                assert!(value.is_none_or(|v| values.iter().any(|s| s == v)));
             });
         }
     });

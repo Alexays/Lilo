@@ -20,20 +20,23 @@ thread_local! {
     static PAGES: RefCell<HashMap<Id, Entry>> = RefCell::default();
 }
 
-pub fn attach(tab: Id, view: Option<ViewHandle>) {
-    PAGES.with_borrow_mut(|pages| {
-        if let Some(view) = view {
-            pages.insert(
-                tab,
-                Entry {
-                    view: Some(view),
-                    ..Entry::default()
-                },
-            );
-        } else {
-            pages.remove(&tab);
-        }
-    });
+pub fn view(tab: Id) -> Option<ViewHandle> {
+    PAGES.with_borrow(|pages| pages.get(&tab)?.view)
+}
+
+pub fn attach(tab: Id, view: ViewHandle) {
+    PAGES.with_borrow_mut(|pages| pages.entry(tab).or_default().view = Some(view));
+}
+
+pub fn detach(tab: Id) -> Option<ViewHandle> {
+    PAGES.with_borrow_mut(|pages| pages.remove(&tab)?.view)
+}
+
+pub fn drain() -> impl Iterator<Item = ViewHandle> {
+    PAGES
+        .with_borrow_mut(std::mem::take)
+        .into_values()
+        .filter_map(|entry| entry.view)
 }
 
 /// Keeps `lost`, the URL no page could be made for tab `tab`, empty for none.

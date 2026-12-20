@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lilo-core", "crates/lilo-store"]
+members = ["crates/lilo-app", "crates/lilo-core", "crates/lilo-store"]
 
 [workspace.package]
 version = "0.1.0"
@@ -57,20 +57,17 @@ debug = false
 [profile.dev.package."*"]
 opt-level = 3
 
-# The library make core-build links into the app, Stitch's own: a panic unwinds to the C boundary, which turns it into a status.
 [profile.embed]
 inherits = "release"
 lto = "fat"
 codegen-units = 1
 panic = "unwind"
 
-# test-build's: the same library with a thin LTO in parallel, which relinks a lilo-core change far sooner than embed's.
 [profile.dev-link]
 inherits = "embed"
 lto = "thin"
 codegen-units = 16
 
-# core-test's: no LTO and an unoptimized engine, which its tests link but never run.
 [profile.core-test]
 inherits = "dev"
 

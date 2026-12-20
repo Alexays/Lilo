@@ -622,7 +622,6 @@ export interface BridgeInitialStatePayload {
 	tabPosition?: TabPosition;
 	addressPlacement?: AddressPlacement;
 	isFullscreen?: boolean;
-	windowBackgroundColor?: string;
 	spaces?: BridgeSpaceSnapshot[];
 	activeSpaceId?: string;
 	profiles?: BridgeProfileSnapshot[];
@@ -678,10 +677,6 @@ export interface BridgeCommandPayloadMap {
 	// `remember` false: a dismissal, denied for now without storing a decision for the site.
 	permissionResponse: { requestId: string; granted: boolean; remember?: boolean };
 	extensionPermissionResponse: { requestId: string; granted: boolean };
-	/** `swiping`: one frame of a Space swipe, for the frame around the page alone. `accent`: the sidebar's, for native edges. */
-	updateWindowBackground: { color: string; material: SpaceMaterial; swiping?: boolean; accent?: string };
-	/** The bar's color while a system screen covers the page; none gives it back to the page's. */
-	setPageBarColor: { color?: string };
 	setWallpaperColorWatch: { enabled: boolean };
 	/** The system color sampler, answered by `screenColorSampled`. */
 	sampleScreenColor: EmptyPayload;
@@ -1321,8 +1316,6 @@ export interface BridgeEventPayloadMap {
 	tabMemoryUpdated: { tabId: string; bytes: number; cpuPercent?: number };
 	pageMetricsLoaded: BridgePageMetrics;
 	splitPanesChanged: { panes: BridgeSplitPaneFrame[] };
-	/** The active Stitch tab shows in its own view rather than in the interface's page surface. */
-	stitchView: { native: boolean };
 	/** A split pane dragged by its handle, at the content-area point (fractions, as the pane frames). */
 	splitPaneDrag: { tabId: string; phase: "move" | "end" | "cancel"; x: number; y: number };
 	/** Width the extension side panel and its divider take right of the content; 0 when closed. */
