@@ -16,12 +16,10 @@ pub(super) fn check(
     surface: ViewHandle,
 ) -> Result<()> {
     assert_eq!(browser.view(), Some(tab));
-    let key = || {
-        browser
-            .window()
-            .dispatch_ui_key_text(browser.child(), 0, "a")
-    };
+    let window = browser.window();
+    let key = || window.dispatch_ui_key_text(browser.child(), 0, "a");
     let edits = || super::super::frame(tab) / 1_000_000;
+    let name = surface.state()?.title().to_owned();
     let before = edits();
     key()?;
     assert!(
@@ -35,7 +33,8 @@ pub(super) fn check(
     key()?;
     assert!(
         app.run_until(WAIT, || edits() == before + 1),
-        "closing the extension did not restore textarea focus"
+        "after closing {name}, expected one textarea edit, before={before} after={}",
+        edits()
     );
     Ok(())
 }

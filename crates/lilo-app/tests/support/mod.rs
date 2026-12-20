@@ -42,7 +42,7 @@ pub fn server() -> Result<String> {
                 "<script>let n=0;function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
                 "if(location.hash==='#metrics')setInterval(()=>document.title=innerWidth+':'+(++n),30);",
                 "document.onkeydown=e=>{if(!n)document.title=e.key};",
-                "document.body.onclick=tick;document.oninput=()=>n+=1000000;</script></body>"
+                "document.body.onclick=tick;document.oninput=()=>document.title=String(n+=1000000);</script></body>"
             ).as_bytes());
         }
     });
