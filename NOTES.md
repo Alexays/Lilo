@@ -463,6 +463,51 @@ functions on that target. subtle.rs:792 passes an i64 to X509_gmtime_adj where
 the target requires i32. Confirm V8 integration again in a native build.
 Neither target check reached the app binary.
 
+## Sidebar selection and address bar icons
+
+At ba52685ea an optimistic selection immediately notifies the UI. A stale
+patch and the matching confirmation still reach holdActivation so it can clear
+the timer or reconcile a rejected selection. With unchanged state they no
+longer run the same listeners a second time. Field changes in the same patch
+and structural changes still notify. The indexed selection test saw b,b,b,a
+before the change and b,a after.
+
+Three interleaved pairs in the Vite store harness on one machine, 20 tabs,
+100,000 warmups then 500,000 optimistic selections each followed by a host
+confirmation. Real command bar, hang and memory stores plus a counting listener.
+Mean ns per pair of operations, then the median of those means.
+
+| Store | Run 1 | Run 2 | Run 3 | Median | Notifications per selection |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1e7c02ac5 | 717 | 800 | 884 | 800 | 2 |
+| ba52685ea | 513 | 663 | 651 | 651 | 1 |
+
+A shorter 50,000-cycle screen was noisy (1,998/1,636/606 vs 1,098/1,529/765).
+This measures JS store work only. It excludes rendering, IPC and the host.
+
+At 0a974f071 the palette reads sidebar icons by site and falls back to history
+and archive icons. The old lookup scanned all tabs at open for a field no
+longer present. Playwright reproduced a missing icon, then verified a broken
+image and a valid replacement on the same row while open. The old test used
+the active tab, which was absent from suggestions. Checking a hidden letter
+alone passed even if the image never existed.
+
+A Node screen resolving eight rows with identical stored fallback images,
+5,000 warmups and 30,000 iterations per run, three pairs, gave these ns/open.
+20 tabs 4789/4872/6416 vs 6911/5047/8002, median 4872 vs 6911.
+1,000 tabs 9387/9849/7335 vs 8966/7009/6361, median 9387 vs 7009.
+The screen uses a plain Map, excludes Svelte rendering and is noisy. Keep
+this for correct icons and removal of the full scan. No general speedup
+claimed for small tab sets.
+
+The browser test once missed an edit after extension dismissal, then passed
+in isolation unchanged. The fixture now reports input immediately instead
+of waiting for a later animation frame. Keep checking both popup and panel
+first-key routing. The cause of the intermittent failure is unconfirmed.
+Final make core-test passed (136 tests plus the graphical journey, Clippy
+and formatting). UI lint and 703 tests passed. Of 65 Playwright checks, 64
+passed initially and the favicon case passed on targeted rerun after fixing it.
+
 ## Selection latency
 
 Run `make app-rs-compare` with installed Chrome in a graphical session. For Lilo
@@ -1174,3 +1219,7 @@ localized menus and live session updates. Test non-macOS backends.
 | 8305377a8 | -9 | test(app): share address editing across navigation and palette commands |
 | 7e0a63fd5 | -1 | fix(app): select the current address edit on repeated Open Location |
 | 0bd7f6953 | -1 | fix(app): read the selected address while its surface is frozen |
+| 1e7c02ac5 | +18 | docs(app): record address and covered tab regressions |
+| ba52685ea | -3 | perf(ui): skip duplicate selection effects on sidebar confirmation |
+| 0a974f071 | -39 | fix(ui): resolve command bar icons from the live site cache |
+| 72ed24eca | -1 | test(app): report page edits independently of animation frames |
