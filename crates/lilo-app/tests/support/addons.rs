@@ -1,3 +1,4 @@
+mod keyboard;
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use std::{fs, path::Path};
 
@@ -33,10 +34,7 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, dir: &Path) -> Result<()
             path.join("manifest.json"),
             format!(r#"{{"manifest_version":3,"name":"{name}","version":"1.0",{entry}}}"#),
         )?;
-        fs::write(
-            path.join("index.html"),
-            format!("<title>{name}</title><button>OK</button>"),
-        )?;
+        keyboard::fixture(&path, name)?;
         let id = browser.load_unpacked(&path)?;
         assert!(
             app.run_until(WAIT, || browser.extension_ready(&id)),
@@ -47,10 +45,7 @@ pub fn exercise(browser: &Browser<'_>, app: &WindowApp, dir: &Path) -> Result<()
         let surface = browser.extension_view().expect("missing extension surface");
         assert!(app.run_until(WAIT, || surface.state().is_ok_and(|s| s.title() == name)));
         assert!(surface.state()?.url().starts_with("chrome-extension://"));
-        assert_eq!(browser.view(), Some(tab));
-        browser.command("closeExtensionSurface", &Value::Null)?;
-        assert!(browser.extension_view().is_none());
-        assert_eq!(browser.view(), Some(tab));
+        keyboard::check(browser, app, tab, surface)?;
     }
     Ok(())
 }
