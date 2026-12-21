@@ -75,19 +75,19 @@ inherits = "dev"
 opt-level = 0
 
 [workspace.dependencies]
-stitch-embed = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7", features = ["hosted"] }
-stitch-sdk = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
+stitch-embed = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6", features = ["hosted"] }
+stitch-sdk = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
 
 # Stitch's own patches of its dependencies: cargo applies only the root workspace's.
 [patch.crates-io]
-cssparser = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-harfrust = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-html5ever = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-rayon-core = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-rustls = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-ruzstd = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-url = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-web_atoms = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-wgpu = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-xml5ever = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
-zune-jpeg = { git = "https://github.com/Alexays/Stitch.git", rev = "c33851cd5a184800847d7fd54f6e0e740a9145c7" }
+cssparser = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+harfrust = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+html5ever = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+rayon-core = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+rustls = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+ruzstd = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+url = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+web_atoms = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+wgpu = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+xml5ever = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }
+zune-jpeg = { git = "https://github.com/Alexays/Stitch.git", rev = "037ad64be12bfb67ef055180fcbc3d78dba9d7b6" }

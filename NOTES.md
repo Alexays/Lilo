@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch c33851cd5a is on origin/main. No local override.
+Base 3ae68da21 on feat/lilo-app. Stitch 037ad64be1 is on origin/main. No local override.
 Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 The UI bundle comes from build/chrome-ui. The helpers and SDK must use the same revision and ICU data.
@@ -9,20 +9,17 @@ Make isolates helpers by revision (3.7 GiB here) to prevent stale stitch-ipc fin
 
 ## Ownership
 
-Lilo restores tabs, spaces, material, settings and sidebar state. Web profiles
-are ephemeral. Selection may touch history and sidebar data. Persist final width only.
-Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate
-handles for pages, previews, Peek and popups. Only lazy creation reads geometry.
-Stitch owns clipping, stacking, hits, capture and focus. Detach restores frozen
-visibility. Promotion survives delayed dismissal. Removing FFI broke the Swift link.
+Lilo persists tabs, spaces, material, settings and final sidebar width. Web profiles remain ephemeral. Removing FFI broke the Swift link.
+Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate handles. Only lazy creation reads geometry.
+Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen visibility. Promotion survives delayed dismissal.
+Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Draws, focus changes and window transfers can still scan.
+Keep geometry and order independent of the bound view. Commit visibility, pointer, keys and AX subtree together. Retarget stationary hover without synthetic moves.
 
-Proposed SDK contract for root and nested surfaces
-- Resolve a stable surface ID once. Keep geometry and order independent of the bound view.
-- Commit attachment, visibility, pointer target, keyboard focus and AX subtree together.
-  A stationary pointer needs boundary events on target changes, without synthetic moves.
-- Attach and replace visit one slot, detach visits none and moves at most one
-  other binding per registry. Draws, focus changes and window transfers can still scan.
+At fc3c8a991e a Rust drain could not call back into the registry. Stitch 037ad64be1 releases it before delivery and retains names across page teardown.
+86 script tests, 7 SDK tests, window_macos and targeted Clippy passed. Draining a 1 MiB message allocated zero bytes, excluding JS posting and parsing.
+The SDK queues each reply from its command buffer. Lilo borrows each message, rejects sizes over 1 MiB and ignores the remaining batch after shutdown.
 
+At 037ad64be1 formatting, Clippy, 137 Rust tests and Linux x86_64 type checking passed. The graphical journey failed at initial navigation, then at the first key after popup dismissal. Both a traced run and the unchanged retry passed through relaunch. Cause unknown.
 ## Tab layout state coverage
 
 The header hold gesture, layout picker and command bar post setSetting.
@@ -1020,7 +1017,7 @@ localized menus and live session updates. Test non-macOS backends.
 - At 2ae01a22c and 9627ae328 make core-test passed formatting, Clippy, 136 Rust tests and graphical relaunch. At 2ae01a22c make app-rs created a 1280 × 800 window with a temporary profile.
 - At c33851cd5a 33 embed, 8 attach and 3 memory/recovery cases passed. The two ignored embed cases are benchmarks.
   Before the attachment pool fix, retired hosts remained alive after switching. The stricter test failed before teardown and passed after the fix.
-- Evaluate private app views (upstream a58914f84a, after the pin) for internal navigation. Do not grant a page privileges based on the displayed URL.
+- Evaluate private app views (a58914f84a, dedicated profile only) for internal navigation. Do not grant a page privileges based on the displayed URL.
 - Settings timed out at visibility/address.rs:45 on a619c69d1 and on 46f12a3b16 over 9fe0d61a8f. Reruns passed. Cause unknown.
 - At faf57f550 and dd9bdf9d1 Clippy, 136 tests and relaunch passed. UI lint, 703 UI tests and three Process Manager cases passed at faf57f550.
 - At 177c62671 Clippy, 135 tests and relaunch passed. Removing manual focus lost the first popup/panel key. Close Tab restores focus.
@@ -1295,3 +1292,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 343c8a811 | -2 | docs(app): record published surface and tab lifecycle checks |
 | d473ce4d9 | -2 | test(app): check preview disposal when removing a closed favorite |
 | 9627ae328 | -7 | fix(app): release the preview when a closed favorite leaves the store |
+| f5a4de751 | -10 | docs(app): compare published builds and record Linux type checking |
