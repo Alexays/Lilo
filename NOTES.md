@@ -64,11 +64,11 @@ The core-channel moveSpace command reuses the restore order, writes changed posi
 
 952bcc9b0 (−3) routes deletion. Tests 2bbfd0343 (+39), 62d8593c2 (−1) reproduced retained pages offscreen. 70d5e7abd (+47) covers other windows, private spaces and the last regular space. 1f055e257 (+114) removes histories and releases forgotten pages after switching. Background removal keeps the mounted page. Check deletion during interrupted writes before migration.
 
-### Folder moves between spaces
-
-Tab membership comes directly from the tree. Regression b6c4bca13 covers creation, cross-space moves, removal, adoption and duplicate notifications. Sidebar patches, save, history and bookmark callbacks remain.
-Three interleaved pairs on one Mac, core-test, 100 tabs in one folder, alternating tabs.moveToSpace between two regular spaces. Each run used a fresh store, 1,000 warmups and 1,000 measured moves without mounted windows. Verified all final tab spaces.
-Mean µs per move 290.238/343.754/322.496 → 257.765/247.980/280.644, median 322.496 → 257.765. Callback bytes per move 3,920 → 0. This measures the Core command only. make core-test passed formatting, Clippy, 137 tests and the graphical journey.
+### Space transfers
+Tree membership (b6c4bca13) removed 3,920 callback bytes per move. Core command median for 100 tabs between regular spaces fell from 322.496 to 257.765 µs (three interleaved pairs, 1,000 warmups and 1,000 moves each).
+Avoiding a subtree clone reduced the isolated tree median from 285.782 to 265.843 µs (same protocol, private spaces without disk or rendering, checking space, parent and title). These benchmarks cover different layers.
+Regular transfers stage immutable stacks by hard link or copy, then sync the tree before unlinking sources. Interruption can leave unused links. Test crash recovery and the copy fallback before release.
+Core tests restore nested folders. Offscreen tests retain a live view and Back history and expect a single space snapshot and archive refresh only when crossing spaces. Ctrl+Tab still needs modifier release events from Stitch.
 
 ## Hover preview lifetime
 

@@ -1,20 +1,21 @@
-use super::{Host, Result, WINDOW};
-use lilo_core::{chrome, handler::tabs::parse_id, page};
-use stitch_sdk::json::Value;
+use super::{Host, Result, Value, WINDOW, parse_id};
+use lilo_core::{chrome, page};
 
 impl Host {
     pub(super) fn change_space(&self, action: &str, payload: &Value<'_>) -> Result<()> {
-        let (changed, retired) = if matches!(action, "deleteSpace" | "switchToRecentTab") {
-            let Some(id) = payload.get("id").and_then(Value::as_str).and_then(parse_id) else {
-                return Ok(());
-            };
-            if action == "deleteSpace" {
-                self.core.delete_space(WINDOW, id)?
-            } else {
-                (self.core.switch_recent(WINDOW, id)?, Vec::new())
+        let id = payload.get("id").and_then(Value::as_str).and_then(parse_id);
+        let (changed, retired) = match (action, id) {
+            ("deleteSpace", Some(id)) => self.core.delete_space(WINDOW, id)?,
+            ("switchToRecentTab", Some(id)) => {
+                let local = self.core.tab_space(WINDOW, id).is_some();
+                let changed = self.core.switch_recent(WINDOW, id)?;
+                if local && changed {
+                    return self.show();
+                }
+                (changed, Vec::new())
             }
-        } else {
-            (self.core.change_space(WINDOW, action, payload)?, Vec::new())
+            ("deleteSpace" | "switchToRecentTab", None) => return Ok(()),
+            _ => (self.core.change_space(WINDOW, action, payload)?, Vec::new()),
         };
         let mut result = Ok(());
         if changed {
