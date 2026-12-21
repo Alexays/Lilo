@@ -4,6 +4,7 @@ mod find;
 mod folder;
 pub(crate) mod panes;
 mod permissions;
+mod private;
 mod saved;
 mod transfer;
 mod typed;
@@ -24,6 +25,7 @@ pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         find::check(b, app)?;
         return downloads::check(b, app);
     }
+    private::check(b, app)?;
     permissions::check(b, app)?;
     typed::check(b)?;
     saved::check(b, app)?;

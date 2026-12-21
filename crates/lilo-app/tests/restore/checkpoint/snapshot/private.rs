@@ -30,15 +30,7 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let load = |action: &str, path: &str, expected: &str| -> Result<()> {
         let data = format!(r#"{{"url":"{base}{path}"}}"#);
         b.command(action, &json::parse(&data)?)?;
-        assert!(
-            app.run_until(crate::WAIT, || b.view().is_some_and(|v| v
-                .state()
-                .is_ok_and(|s| !s.loading()
-                    && s.url().ends_with(path)
-                    && s.title() == expected))),
-            "expected {expected}, got {:?}",
-            b.view().unwrap().state()?.title()
-        );
+        crate::support::loaded(b, app, path, expected);
         Ok(())
     };
     load("createTab", "normal", "normal|scope=normal")?;
