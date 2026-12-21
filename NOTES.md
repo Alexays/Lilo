@@ -1041,21 +1041,16 @@ localized menus and live session updates. Test non-macOS backends.
   The isolated 04c19b3e80 patch kept focus in 5/5 trials with identical helpers. The journey checks focus at click and the first input after a rendered frame.
 - Canvas gradient cells 1 and 5 measured (309, 2) and (1780, 255) on unmodified Stitch cdd64ca0d0 and the focus build. The recorded bounds are (286, 2) and (1779, 255).
 
-- At a619c69d1 make core-test passed Clippy and four app tests. The journey timed out at visibility/address.rs:45 waiting for Settings after editing an address.
-  The same journey passed alone. All 132 core/store tests passed separately. With 46f12a3b16 on 9fe0d61a8f the same timeout occurred.
-  A diagnostic run saw Enter on :settings and pageShellChanged. The uninstrumented rerun passed. Cause unknown. Clippy and three macOS capture tests passed.
-
-- At faf57f550 and dd9bdf9d1 make core-test passed with Clippy, 136 Rust tests and graphical relaunch.
-  UI lint, 703 UI tests and three Process Manager Playwright cases in installed Chrome passed at faf57f550.
-
-- At 177c62671 make core-test passed with Clippy, 135 tests and relaunch.
-  Removing manual focus first reproduced the lost key. Once a popup or panel
-  installs its handler, the first SDK key reaches it alone. Close Tab restores focus.
-- A frozen zoomed tab stayed paused across duplicate resize requests and resumed on the same handle at the new CSS width.
-  It recovered its zoomed width. Tracing saw just two events, 1184 × 800 then 1280 × 800.
-- At edb052163 and after copy and selection, make core-test, UI lint and 703 UI
-  tests passed, with 52 and four targeted Chrome cases respectively. Full make
-  validate regenerates extension outputs and builds Swift, so it was excluded.
+- At 2ae01a22c make core-test passed formatting, Clippy, 136 Rust tests and graphical relaunch. make app-rs created a 1280 × 800 window with a temporary profile.
+- At c33851cd5a 33 embed, 8 attach and 3 memory/recovery cases passed. The two ignored embed cases are benchmarks.
+  Before the attachment pool fix, retired hosts remained alive after switching. The stricter test failed before teardown and passed after the fix.
+- Evaluate private app views (upstream a58914f84a, after the pin) for internal navigation. Do not grant a page privileges based on the displayed URL.
+- Settings timed out at visibility/address.rs:45 on a619c69d1 and on 46f12a3b16 over 9fe0d61a8f. Reruns passed. Cause unknown.
+- At faf57f550 and dd9bdf9d1 Clippy, 136 tests and relaunch passed. UI lint, 703 UI tests and three Process Manager cases passed at faf57f550.
+- At 177c62671 Clippy, 135 tests and relaunch passed. Removing manual focus lost the first popup/panel key. Close Tab restores focus.
+- A frozen zoomed tab paused over duplicate resizes, resuming on the same handle. Only 1184 × 800 then 1280 × 800 appeared.
+- At edb052163 and after copy and selection, make core-test, UI lint and 703 UI tests passed, with 52 and four targeted Chrome cases respectively.
+  Full Lilo make validate regenerates extension outputs and builds Swift, so it was excluded.
 - Earlier, 133 Rust and 701 UI tests passed. Installed Chrome passed 53/54
   tabPosition, fullscreen, windowControls and narrowSidebar cases. At line 41
   of narrowSidebar, Agents moved offscreen and timed out. The unchanged test
@@ -1318,3 +1313,6 @@ localized menus and live session updates. Test non-macOS backends.
 | 12bcfe97a | -5 | fix(app): keep Settings open when closing a previewed background tab |
 | 27cb6e7a8 | -2 | docs(app): compare tab presentation and CPU with the pinned engine |
 | 8e5a152e9 | -1 | docs(app): record focus cost and last-frame delivery checks |
+| 6474a3740 | -3 | build(stitch): pin hosted surfaces and native window controls |
+| 89ef480c5 | -3 | test(app): check focus at click and the first edit in Peek and tabs |
+| 2ae01a22c | -1 | feat(app): align native window controls with the active header |
