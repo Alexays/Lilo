@@ -1,7 +1,6 @@
-//! A profile's stores behind one entry point: a `{"action","payload"}` JSON message in, a JSON reply out, read in place
-//! with no copy of its strings. Each action that changes a store also tells the change callback, after the lock. So does
-//! the log writer, once when the stores stop being saved, `{"saved":false,"error"}`, and once when they are again,
-//! `{"saved":true}`.
+//! Profile store commands borrow strings from the incoming JSON. History and bookmark
+//! changes reach the callback after the store lock is released. The log writer reports
+//! save failures and recovery on the same callback. Sidebar patches go to chrome directly.
 
 pub mod app;
 mod bookmarks;
@@ -297,8 +296,7 @@ pub fn import(message: &[u8]) -> Vec<u8> {
 }
 
 impl Core {
-    /// Opens the stores kept in `dir`; `changed` hears each change, on the thread that made it. The files are read once
-    /// every write handed over is written: a profile closed and opened again reads all its writes.
+    /// Drain pending writes before reopening a profile. Callbacks run on the notifying thread.
     pub fn open(dir: &Path, changed: impl Fn(&[u8]) + Send + Sync + 'static) -> io::Result<Self> {
         lilo_store::drain();
         let changed: Arc<Changed> = Arc::new(changed);
@@ -404,7 +402,6 @@ impl Core {
     pub fn dispatch(&self, host: Option<u64>, message: Result<Value<'_>, String>) -> Vec<u8> {
         let mut out = Vec::new();
         let mut changed = Vec::new();
-        let mut held = Vec::new();
         let result = match message {
             Ok(message) => {
                 let action = text(&message, "action").unwrap_or_default();
@@ -439,7 +436,6 @@ impl Core {
                         &mut self.runtime.lock().unwrap_or_else(PoisonError::into_inner),
                         &message,
                         &mut out,
-                        &mut held,
                     )
                 } else if action == "searchCandidates" {
                     let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
@@ -560,9 +556,6 @@ impl Core {
                 crate::extensions::publish_core_change(stitch_profile, &changed);
             }
             (self.changed)(&changed);
-        }
-        for notice in &held {
-            (self.changed)(notice);
         }
         out
     }

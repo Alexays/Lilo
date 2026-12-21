@@ -2,8 +2,7 @@
 //! number. A change replies `{"changed":{...}}`, with a `result` beside it when the action has one: `spaces` whose tree
 //! changed, `tabs` with the new value of each field changed, `active` per window and space, `closed` when the recently
 //! closed changed, `archive` by space, and `forget`, the tabs gone for good whose saved page state the app drops.
-//! Each window showing a space the change touched also hears its sidebar patch through the change callback, and the app
-//! hears the tabs the tree gained and lost, `{"held":{"added":[...],"removed":[...]}}`.
+//! Each affected window receives its sidebar patch directly on its chrome page.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -618,15 +617,12 @@ fn imported_archive(value: &Value<'_>) -> Option<Archived> {
     })
 }
 
-/// Runs a tabs action; a change ends its reply with what it changed, posts each touched window's sidebar patch to its
-/// page, then adds to `held` the tabs the tree gained and lost, `{"held":{"added":[...],"removed":[...]}}`.
 pub(super) fn run(
     tabs: &mut Tabs,
     favicons: &mut Favicons,
     runtime: &mut Overlay,
     message: &Value<'_>,
     out: &mut Vec<u8>,
-    held: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
     let now = now_ms();
     let action = text(message, "action").unwrap_or_default();
@@ -634,7 +630,6 @@ pub(super) fn run(
     let result = act(tabs, favicons, runtime, action, payload, out, now);
     // A failed action's partial changes are kept and logged as made.
     let changes = finish(tabs, favicons, runtime, now)?;
-    self::held(tabs, &changes, held);
     result?;
     if matches!(
         action,
@@ -738,37 +733,6 @@ impl super::Core {
     pub fn with_tabs<T>(&self, read: impl FnOnce(&Tabs) -> T) -> T {
         read(&self.tabs.lock().unwrap_or_else(PoisonError::into_inner))
     }
-}
-
-/// Tells which tabs the tree holds now that it did not, and which it no longer holds: the app keeps from them which
-/// profile holds each tab. A failed action's partial changes count too.
-fn held(tabs: &Tabs, changes: &Changes, notices: &mut Vec<Vec<u8>>) {
-    let mut added = Vec::new();
-    for &id in &changes.entered {
-        match tabs.node(id) {
-            Some(node) if node.tab().is_some() => added.push(id),
-            Some(_) => tabs.walk_folder(id, |id, node, _| {
-                if node.tab().is_some() {
-                    added.push(id);
-                }
-            }),
-            None => {}
-        }
-    }
-    let removed: Vec<Id> = changes
-        .left
-        .iter()
-        .filter(|&&(_, id, is_folder)| !is_folder && tabs.node(id).is_none())
-        .map(|&(_, id, _)| id)
-        .collect();
-    if added.is_empty() && removed.is_empty() {
-        return;
-    }
-    let mut notice = b"{\"held\":{".to_vec();
-    id_list(&mut notice, "added", &added);
-    id_list(&mut notice, "removed", &removed);
-    notice.extend_from_slice(b"}}");
-    notices.push(notice);
 }
 
 /// Sidebar commands that do not change the mounted page.

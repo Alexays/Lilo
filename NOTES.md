@@ -64,6 +64,13 @@ A missing or private saved ID falls back to the first regular space. Reject priv
 Switch in the existing slot and acknowledge the pager token even on reselection. Ignore stale switch and close commands from other spaces.
 The graphical test caught the previous tab remaining mounted after createSpace. It drives host commands and excludes the editor and swipe gestures.
 
+### Folder moves between spaces
+
+Tab membership comes from the store. The old held callback walked each arriving folder and serialized its descendants for an unused profile index. Sidebar patches still go directly to each affected window.
+Regression b6c4bca13 checks creation, cross-space moves, removal and adoption against the tree and rejects a second notification. Save, history and bookmark callbacks remain.
+Three interleaved pairs on one Mac, core-test, 100 tabs in one folder, alternating tabs.moveToSpace between two regular spaces. Each run used a fresh store, 1,000 warmups and 1,000 measured moves without mounted windows. Verified all final tab spaces.
+Mean µs per move 290.238/343.754/322.496 → 257.765/247.980/280.644, median 322.496 → 257.765. Callback bytes per move 3,920 → 0. This measures the Core command only. make core-test passed formatting, Clippy, 137 tests and the graphical journey.
+
 ## Hover preview lifetime
 
 ### Trigger ownership and effect counts
@@ -1223,3 +1230,5 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 2834803ce | -2 | build(stitch): retain frozen tab frames at their slot size |
 | 617fb4457 | -1 | build(stitch): pin window event delivery and profile write synchronization |
 | 0fc445942 | -9 | fix(app): drain test profile writes before relaunch and cleanup |
+| 48b2a2a17 | -2 | test(app): check chrome visibility alongside tab pixels and animation |
+| b6c4bca13 | -41 | test(core): check tab membership directly and reject redundant notifications |
