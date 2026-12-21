@@ -7,7 +7,10 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::{Mutex, PoisonError, atomic::Ordering};
 
-use stitch_sdk::json::{self, Value};
+use stitch_sdk::{
+    ProfileHandle,
+    json::{self, Value},
+};
 
 use super::{Core, text};
 use crate::session;
@@ -48,30 +51,45 @@ impl Core {
         out
     }
 
-    pub fn adjust_zoom(&self, site: &str, delta: i32) -> stitch_sdk::Result<f64> {
-        let mut zoom = self.zoom.write().unwrap_or_else(PoisonError::into_inner);
+    /// A private profile's session holds its only copy of the levels.
+    pub fn adjust_zoom(
+        &self,
+        private: Option<ProfileHandle>,
+        site: &str,
+        delta: i32,
+    ) -> stitch_sdk::Result<f64> {
+        let mut regular = private
+            .is_none()
+            .then(|| self.zoom.write().unwrap_or_else(PoisonError::into_inner));
+        let profile = private.map_or_else(
+            || self.stitch_profile.load(Ordering::Acquire),
+            ProfileHandle::raw,
+        );
+        let level = |name: &str| match &regular {
+            Some(zoom) => zoom.get(name).map(session::percent),
+            None => session::zoom(profile, name),
+        };
         let default = hosts(site)
             .skip(1)
-            .find_map(|name| zoom.get(name))
-            .map_or_else(|| session::default_zoom(&self.settings), session::percent);
-        let prior = zoom.get(site);
-        let current = prior.map_or(default, session::percent);
+            .find_map(level)
+            .unwrap_or_else(|| session::default_zoom(&self.settings));
+        let prior = level(site);
+        let current = prior.unwrap_or(default);
         let next = if delta == 0 {
             default
         } else {
             current.saturating_add_signed(delta).clamp(25, 500)
         };
-        let level = f64::from(next) / 100.;
-        let stored = (next != default).then_some(level);
+        let factor = f64::from(next) / 100.;
+        let stored = (next != default).then_some(next);
         if prior != stored {
-            let profile = self.stitch_profile.load(Ordering::Acquire);
-            session::update_site(profile, site, |p| {
-                p.zoom_percent = if stored.is_some() { next } else { 0 }
-            })?;
-            zoom.set(site, stored);
+            session::update_site(profile, site, |p| p.zoom_percent = stored.unwrap_or(0))?;
+            if let Some(zoom) = &mut regular {
+                zoom.set(site, stored.map(|_| factor));
+            }
         }
-        drop(zoom);
-        Ok(level)
+        drop(regular);
+        Ok(factor)
     }
 }
 

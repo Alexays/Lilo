@@ -56,6 +56,8 @@ struct Host {
     shell_open: Cell<bool>,
     ready: Cell<bool>,
     closed: Cell<bool>,
+    /// The private space whose downloads the chrome lists, or the profile's.
+    listed: Cell<Option<Id>>,
 }
 
 pub struct Browser<'a> {
@@ -129,6 +131,7 @@ impl<'a> Browser<'a> {
             shell_open: Cell::default(),
             ready: Cell::default(),
             closed: Cell::default(),
+            listed: Cell::default(),
         });
         chrome::attach(WINDOW, page.ui_handle());
         let weak = Rc::downgrade(&host);
@@ -227,6 +230,7 @@ impl Host {
         if let Err(error) = self.core.save_session() {
             let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
         }
+        self.profiles.close(&self.core);
         self.window.hide();
         lilo_store::drain();
     }
@@ -299,9 +303,7 @@ impl Host {
             }
             "chooseDownloadsFolder" => self.core.choose_downloads_folder(WINDOW)?,
             "requestDownloadsSnapshot" | "cancelDownload" | "eraseDownload" => {
-                if let Some(msg) = self.core.download_command(action, payload) {
-                    chrome::send(WINDOW, &msg);
-                }
+                self.downloads(action, payload)?;
             }
             "permissionResponse" => {
                 chrome::permission::respond(&self.core, WINDOW, self.page().view(), payload);
@@ -417,8 +419,11 @@ impl Host {
                         "zoomOut" => -10,
                         _ => 0,
                     };
-                    let factor = self.core.adjust_zoom(site, delta)?;
-                    if active.as_deref() == Some(site) {
+                    // Settings lists and resets the regular profile's levels.
+                    let private = self.private_space().filter(|_| !reset);
+                    let profile = private.map(|id| self.profiles.handle(Some(id)));
+                    let factor = self.core.adjust_zoom(profile.transpose()?, site, delta)?;
+                    if active.as_deref() == Some(site) && private == self.private_space() {
                         chrome::send(
                             WINDOW,
                             format!(r#"{{"event":"zoomChanged","level":{factor}}}"#).as_bytes(),

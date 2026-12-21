@@ -32,7 +32,7 @@ impl Host {
             && let Some(id) = id
             && !self.core.with_tabs(|tabs| tabs.space(id).is_some())
         {
-            self.profiles.retire(id);
+            self.profiles.retire(&self.core, id);
         }
         result
     }

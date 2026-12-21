@@ -6,6 +6,7 @@ use lilo_core::{chrome, page};
 use lilo_store::tabs::{Id, Node};
 pub(super) use panes::Panes;
 use std::cell::Cell;
+use stitch_sdk::json::Value;
 use stitch_sdk::{ViewConfig, ViewHandle, ViewKind, ViewState, ViewVisibility};
 
 pub(super) struct Surface {
@@ -104,6 +105,18 @@ impl Host {
         self.core.view_for(id, |space| self.view_context(space))
     }
 
+    pub(super) fn downloads(&self, action: &str, payload: &Value<'_>) -> Result<()> {
+        let private = self.private_space();
+        let profile = self.profiles.handle(private)?;
+        if let Some(msg) = self
+            .core
+            .download_command(private, profile, action, payload)
+        {
+            chrome::send(WINDOW, &msg);
+        }
+        Ok(())
+    }
+
     pub(super) fn focus(&self, slot: &Surface) -> stitch_sdk::Result<()> {
         slot.view().map_or(Ok(()), |_| {
             self.window.focus_embedded(self.child, slot.name)
@@ -134,6 +147,10 @@ impl Host {
     }
 
     pub(super) fn show(&self) -> Result<()> {
+        let private = self.private_space();
+        if self.listed.replace(private) != private {
+            self.downloads("requestDownloadsSnapshot", &Value::Null)?;
+        }
         if self.shell_open.get() {
             chrome::send(WINDOW, Self::CLOSE_SHELL);
             return Ok(());

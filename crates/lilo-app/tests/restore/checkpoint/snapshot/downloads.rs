@@ -1,4 +1,5 @@
 mod cancel;
+mod private;
 use super::{Browser, Path, Result, WindowApp, fs};
 use crate::{
     WAIT,
@@ -85,6 +86,7 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     assert!(Downloads::open(&dir, 0.)?.is_empty());
     assert_eq!(fs::read(path)?, BODY);
     cancel::check(b, app, &mut page, &dir)?;
+    private::check(b, app, &mut page, &dir)?;
     lilo_core::chrome::detach(1);
     Ok(())
 }

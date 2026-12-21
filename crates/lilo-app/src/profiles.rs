@@ -33,7 +33,7 @@ impl Profiles {
         let owner = Arc::downgrade(core);
         let regular = Self::create(core, &engine, Some(web), key, move |mut event| {
             if let Some(core) = owner.upgrade() {
-                core.download_events(WINDOW, &mut event.events);
+                core.download_events(WINDOW, None, &mut event.events);
             }
             if !event.events.is_empty() {
                 addons
@@ -70,9 +70,14 @@ impl Profiles {
         Ok(profile)
     }
 
-    pub fn start(&self, core: &Core) -> Result<Id> {
-        let profile = Self::create(core, &self.engine, None, &[], |_| {})?;
+    pub fn start(&self, core: &Arc<Core>) -> Result<Id> {
         let id = core.with_tabs(lilo_store::tabs::Tabs::fresh_id);
+        let owner = Arc::downgrade(core);
+        let profile = Self::create(core, &self.engine, None, &[], move |mut event| {
+            if let Some(core) = owner.upgrade() {
+                core.download_events(WINDOW, Some(id), &mut event.events);
+            }
+        })?;
         self.private.borrow_mut().insert(id, profile);
         Ok(id)
     }
@@ -81,11 +86,20 @@ impl Profiles {
         self.private.borrow().contains_key(&id)
     }
 
-    pub fn retire(&self, id: Id) {
+    pub fn retire(&self, core: &Core, id: Id) {
         let retired = self.private.borrow_mut().remove(&id);
         if let Some(profile) = retired {
+            core.forget_downloads(id, profile.handle());
             session::end(profile.raw());
         }
+    }
+
+    pub fn close(&self, core: &Core) {
+        let spaces: Vec<Id> = self.private.borrow().keys().copied().collect();
+        for space in spaces {
+            self.retire(core, space);
+        }
+        session::end(self.regular.raw());
     }
 
     pub fn handle(&self, private: Option<Id>) -> stitch_sdk::Result<ProfileHandle> {
@@ -101,35 +115,17 @@ impl Profiles {
     }
 }
 
-impl Drop for Profiles {
-    fn drop(&mut self) {
-        for profile in self.private.get_mut().values() {
-            session::end(profile.raw());
-        }
-        session::end(self.regular.raw());
-    }
-}
-
 impl Host {
     pub(super) fn private_space(&self) -> Option<Id> {
-        self.core.with_tabs(|tabs| {
-            let id = tabs.shown_space(WINDOW)?;
-            tabs.space(id)?.props.private.then_some(id)
-        })
+        self.core.private_space(WINDOW)
     }
     pub(super) fn private_restriction(&self, action: &str) -> bool {
         matches!(
             action,
             "openExtensionPopup"
                 | "loadUnpackedExtension"
-                | "zoomIn"
-                | "zoomOut"
-                | "zoomReset"
-                | "resetZoomLevel"
                 | "setSitePermission"
                 | "revokeSitePermission"
-                | "cancelDownload"
-                | "eraseDownload"
         ) && self.private_space().is_some()
     }
     pub(super) fn select_space(
@@ -152,7 +148,7 @@ impl Host {
             && !matches!(result, Ok(true))
             && let Some(space) = private
         {
-            self.profiles.retire(space);
+            self.profiles.retire(&self.core, space);
         }
         Ok(result?)
     }

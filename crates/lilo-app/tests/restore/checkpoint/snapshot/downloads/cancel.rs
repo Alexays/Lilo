@@ -9,12 +9,8 @@ use stitch_sdk::{
     json::{self, Value},
 };
 
-pub(super) fn check(
-    b: &Browser<'_>,
-    app: &WindowApp,
-    page: &mut ScriptedPage<'_>,
-    dir: &Path,
-) -> Result<()> {
+/// A page whose download stalls until the returned sender goes.
+pub(super) fn serve() -> Result<(String, mpsc::Sender<()>)> {
     let server = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}/", server.local_addr()?);
     let (release, wait) = mpsc::channel::<()>();
@@ -31,6 +27,16 @@ pub(super) fn check(
             let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<title>Cancel</title><a style='position:fixed;inset:0' download='pending.bin' href='/pending'>Save</a>");
         }
     });
+    Ok((url, release))
+}
+
+pub(super) fn check(
+    b: &Browser<'_>,
+    app: &WindowApp,
+    page: &mut ScriptedPage<'_>,
+    dir: &Path,
+) -> Result<()> {
+    let (url, release) = serve()?;
     b.view().unwrap().navigate(Navigate::Load {
         url: &url,
         replace: false,

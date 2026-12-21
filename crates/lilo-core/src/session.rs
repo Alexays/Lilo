@@ -92,6 +92,18 @@ pub fn allow_certificate(
     })
 }
 
+pub(crate) fn zoom(profile: u64, host: &str) -> Option<u32> {
+    let sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+    let percent = sessions
+        .as_ref()?
+        .get(&profile)?
+        .sites
+        .get(host)?
+        .zoom_percent;
+    drop(sessions);
+    (percent != 0).then_some(percent)
+}
+
 pub(crate) fn update_site(
     profile: u64,
     host: &str,

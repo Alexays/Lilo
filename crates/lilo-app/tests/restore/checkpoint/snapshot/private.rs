@@ -1,8 +1,14 @@
 use super::{Browser, Path, Result, WindowApp};
-use crate::{payload, support::fixture};
+use crate::{
+    payload,
+    support::{
+        fixture,
+        visibility::layout::{check_zoom, sidebar_width},
+    },
+};
 use lilo_core::page;
 use lilo_store::tabs::Tabs;
-use stitch_sdk::json;
+use stitch_sdk::json::{self, Value};
 
 pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let dir = std::env::var("LILO_TEST_CHECKPOINT")?;
@@ -54,9 +60,25 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         "Peek title {:?}",
         b.peek().unwrap().state()?.title()
     );
+    let metrics = format!("{}second#metrics", crate::support::server()?);
+    let metrics = format!(r#"{{"url":"{metrics}"}}"#);
+    let open = || b.command("createTab", &json::parse(&metrics)?);
+    open()?;
+    let width = sidebar_width(b, app);
+    b.command("zoomIn", &Value::Null)?;
+    check_zoom(b, app, width, 110);
     b.command("switchSpace", &payload("id", regular))?;
     assert!(b.peek().is_none());
     assert_eq!(b.active(), Some(normal));
+    open()?;
+    check_zoom(b, app, width, 100);
+    b.command("closeTab", &Value::Null)?;
+    b.command("switchTab", &payload("id", normal))?;
+    b.command("switchSpace", &payload("id", one))?;
+    check_zoom(b, app, width, 110);
+    b.command("zoomReset", &Value::Null)?;
+    check_zoom(b, app, width, 100);
+    b.command("switchSpace", &payload("id", regular))?;
     load("navigate", "read", "normal|scope=normal")?;
     for (space, id) in spaces {
         b.command("deleteSpace", &payload("id", space))?;

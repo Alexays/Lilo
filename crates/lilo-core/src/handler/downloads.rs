@@ -5,17 +5,30 @@ mod transfer;
 use std::collections::HashMap;
 use std::io::{self, Write as _};
 
-use lilo_store::downloads::{Download, Downloads};
+use lilo_store::{
+    downloads::{Download, Downloads},
+    tabs::Id,
+};
 use stitch_sdk::json::Value;
 
-use super::{now_ms, text};
+use super::{now_ms, tabs::format_id, text};
 
 #[derive(Debug, Default)]
 pub struct Lists {
     pub profile: Downloads,
-    pub(super) active: HashMap<u64, i64>,
+    /// The row of each transfer, by its private space and its id in that space's Stitch profile.
+    pub(super) active: HashMap<(Option<Id>, u64), i64>,
     /// A private space's, by its partition.
     pub private: HashMap<String, Downloads>,
+}
+
+impl Lists {
+    fn of(&mut self, private: Option<Id>) -> &mut Downloads {
+        match private {
+            Some(space) => self.private.entry(format_id(space)).or_default(),
+            None => &mut self.profile,
+        }
+    }
 }
 
 /// Seconds since 1970, as the app keeps a download's times.

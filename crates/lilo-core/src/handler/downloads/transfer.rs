@@ -1,15 +1,19 @@
 use super::{Download, Lists, now};
-use crate::{chrome, handler::Core};
+use crate::{
+    chrome,
+    handler::{Core, tabs::format_id},
+};
+use lilo_store::tabs::Id;
 use std::{
     path::{Path, PathBuf},
-    sync::{MutexGuard, PoisonError, atomic::Ordering},
+    sync::{MutexGuard, PoisonError},
 };
 use stitch_embed::{
     STITCH_DOWNLOAD_DONE, STITCH_DOWNLOAD_FAILED, STITCH_EVENT_DOWNLOAD,
     STITCH_EVENT_DOWNLOAD_PROGRESS, StitchProfile, StitchStatus, stitch_profile_cancel_download,
 };
 use stitch_sdk::{
-    Decision, HostEvent,
+    Decision, HostEvent, ProfileHandle,
     json::Value,
     window::{Dialog, FileDialogOptions},
 };
@@ -54,14 +58,20 @@ fn updated(row: &Download) -> Vec<u8> {
 }
 
 impl Core {
-    pub(crate) fn regular_window(&self, tab: lilo_store::tabs::Id) -> Option<u64> {
+    /// The window showing the tab's space, and that space when it is private.
+    pub(crate) fn tab_window(&self, tab: Id) -> Option<(u64, Option<Id>)> {
         self.with_tabs(|tabs| {
             let space = tabs.node(tab)?.space;
-            if tabs.space(space)?.props.private {
-                return None;
-            }
+            let private = tabs.space(space)?.props.private.then_some(space);
             tabs.shown()
-                .find_map(|(window, shown)| (shown == space).then_some(window))
+                .find_map(|(window, shown)| (shown == space).then_some((window, private)))
+        })
+    }
+
+    pub fn private_space(&self, window: u64) -> Option<Id> {
+        self.with_tabs(|tabs| {
+            let space = tabs.shown_space(window)?;
+            tabs.space(space)?.props.private.then_some(space)
         })
     }
 
@@ -91,7 +101,7 @@ impl Core {
         .ok()?
     }
 
-    fn start_download(&self, e: &mut HostEvent) -> Option<Vec<u8>> {
+    fn start_download(&self, private: Option<Id>, e: &mut HostEvent) -> Option<Vec<u8>> {
         let reply = e.reply.take()?;
         if !e.user_gesture {
             return None;
@@ -124,30 +134,31 @@ impl Core {
             source: source.into(),
         };
         let mut lists = self.lists();
-        let id = lists.profile.insert(row);
-        lists.active.insert(e.id, id);
-        let message = updated(lists.profile.get(id)?);
+        let id = lists.of(private).insert(row);
+        lists.active.insert((private, e.id), id);
+        let message = updated(lists.of(private).get(id)?);
         drop(lists);
         Some(message)
     }
 
-    fn progress(&self, e: &HostEvent) -> Option<Vec<u8>> {
+    fn progress(&self, private: Option<Id>, e: &HostEvent) -> Option<Vec<u8>> {
         let mut lists = self.lists();
-        let id = *lists.active.get(&e.id)?;
+        let id = *lists.active.get(&(private, e.id))?;
         let terminal = match e.download_state {
             STITCH_DOWNLOAD_DONE => Some("complete"),
             STITCH_DOWNLOAD_FAILED => Some("interrupted"),
             _ => None,
         };
         if terminal.is_some() {
-            lists.active.remove(&e.id);
+            lists.active.remove(&(private, e.id));
         }
-        let row = lists.profile.get(id)?;
+        let list = lists.of(private);
+        let row = list.get(id)?;
         let received = i64::try_from(e.received).unwrap_or(i64::MAX);
         if terminal.is_none() && row.received == received && row.total == e.total {
             return None;
         }
-        lists.profile.edit(id, |r| {
+        list.edit(id, |r| {
             r.received = received;
             r.total = e.total;
             if let Some(state) = terminal {
@@ -156,16 +167,16 @@ impl Core {
                 r.error = (e.error_code != 0).then(|| e.error_code.to_string());
             }
         });
-        let message = updated(lists.profile.get(id)?);
+        let message = updated(list.get(id)?);
         drop(lists);
         Some(message)
     }
 
-    pub(crate) fn view_downloads(&self, tab: lilo_store::tabs::Id, events: &mut Vec<HostEvent>) {
+    pub(crate) fn view_downloads(&self, tab: Id, events: &mut Vec<HostEvent>) {
         if events.iter().any(|e| e.kind == STITCH_EVENT_DOWNLOAD)
-            && let Some(window) = self.regular_window(tab)
+            && let Some((window, private)) = self.tab_window(tab)
         {
-            self.download_events(window, events);
+            self.download_events(window, private, events);
         }
     }
 
@@ -191,25 +202,48 @@ impl Core {
         Ok(())
     }
 
-    pub fn download_events(&self, window: u64, events: &mut Vec<HostEvent>) {
+    pub fn download_events(&self, window: u64, private: Option<Id>, events: &mut Vec<HostEvent>) {
         events.retain_mut(|e| {
             let message = match e.kind {
-                STITCH_EVENT_DOWNLOAD => self.start_download(e),
-                STITCH_EVENT_DOWNLOAD_PROGRESS => self.progress(e),
+                STITCH_EVENT_DOWNLOAD => self.start_download(private, e),
+                STITCH_EVENT_DOWNLOAD_PROGRESS => self.progress(private, e),
                 _ => return true,
             };
-            if let Some(message) = message {
+            // The chrome lists one space at a time and takes a snapshot when that changes.
+            if let Some(message) = message
+                && self.private_space(window) == private
+            {
                 chrome::send(window, &message);
             }
             false
         });
     }
 
-    pub fn download_command(&self, action: &str, payload: &Value<'_>) -> Option<Vec<u8>> {
+    /// The private space is going: its transfers stop and their unfinished files are deleted.
+    pub fn forget_downloads(&self, space: Id, profile: ProfileHandle) {
+        let mut lists = self.lists();
+        lists.private.remove(&format_id(space));
+        let transfers: Vec<_> = lists
+            .active
+            .extract_if(|key, _| key.0 == Some(space))
+            .collect();
+        drop(lists);
+        for ((_, id), _) in transfers {
+            let _ = stitch_profile_cancel_download(StitchProfile { raw: profile.raw() }, id);
+        }
+    }
+
+    pub fn download_command(
+        &self,
+        private: Option<Id>,
+        profile: ProfileHandle,
+        action: &str,
+        payload: &Value<'_>,
+    ) -> Option<Vec<u8>> {
         let mut lists = self.lists();
         if action == "requestDownloadsSnapshot" {
             let mut out = br#"{"event":"downloadsSnapshot","items":["#.to_vec();
-            for (i, row) in lists.profile.newest().into_iter().enumerate() {
+            for (i, row) in lists.of(private).newest().into_iter().enumerate() {
                 if i != 0 {
                     out.push(b',');
                 }
@@ -220,34 +254,33 @@ impl Core {
             return Some(out);
         }
         let id = payload.get("id")?.as_i64()?;
-        lists.profile.get(id)?;
+        lists.of(private).get(id)?;
         if let Some(&key) = lists
             .active
             .iter()
-            .find_map(|(key, &v)| (v == id).then_some(key))
+            .find_map(|(key, &v)| (key.0 == private && v == id).then_some(key))
         {
             if action != "cancelDownload" {
                 return None;
             }
             drop(lists);
-            let profile = StitchProfile {
-                raw: self.stitch_profile.load(Ordering::Acquire),
-            };
-            if stitch_profile_cancel_download(profile, key) != StitchStatus::Ok {
+            let profile = StitchProfile { raw: profile.raw() };
+            if stitch_profile_cancel_download(profile, key.1) != StitchStatus::Ok {
                 return None;
             }
             lists = self.lists();
             lists.active.remove(&key)?;
-            lists.profile.edit(id, |row| {
+            let list = lists.of(private);
+            list.edit(id, |row| {
                 "interrupted".clone_into(&mut row.state);
                 row.ended = Some(now());
             });
-            return Some(updated(lists.profile.get(id)?));
+            return Some(updated(list.get(id)?));
         }
         if action != "eraseDownload" {
             return None;
         }
-        lists.profile.remove(id);
+        lists.of(private).remove(id);
         drop(lists);
         Some(format!(r#"{{"event":"downloadErased","id":{id}}}"#).into_bytes())
     }

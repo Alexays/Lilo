@@ -100,7 +100,7 @@ pub(crate) fn receive(
         let Some(kind) = kind(&event.name) else {
             continue;
         };
-        let Some(window) = core.regular_window(tab) else {
+        let Some((window, None)) = core.tab_window(tab) else {
             continue;
         };
         // The engine supplies the serialized top-level origin, including nonstandard ports.
