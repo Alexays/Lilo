@@ -906,7 +906,9 @@ Batch close reselects once and posts one sidebar patch. Undo requests one restor
 ## Private spaces
 
 Each private space owns one in-memory incognito Stitch profile, shared by its tabs, Peek and glances, and ended after its views when the space is deleted or Lilo quits. The journey opens the same site in the regular space and two private ones and checks cookies, localStorage, Peek, switching and deletion, then that no file of the profile names a private page.
-Refused in a private space until isolated: downloads and permission prompts (dropped without a message), zoom and site permission changes, extension popups and loading. Zoom, download and icon partitions already exist in Core and still need routing by space. Moving tabs between private and regular spaces stays blocked.
+Zoom levels start from the regular profile's and then live in the private Stitch session only. Later changes to regular levels do not reach an open private space.
+Downloads are listed per space in memory. The chrome gets a snapshot when the listed space changes. Deleting the space or quitting cancels its transfers, since Stitch leaves unfinished files behind when a profile is destroyed. Finished files stay. Skipping the cancellation makes the journey fail on the leftover file. Row ids restart in each private space, so the chrome's unseen and announced marks can mix two lists.
+Still refused: permission prompts (dropped without a message), site permission changes, extension popups and loading. Moving tabs between private and regular spaces stays blocked.
 Clear protects visible, preview, never-sleep, loading and runtime-protected tabs. Archive undo keeps positions and restores one selection for a single entry. Keep 200 per space and reload by URL. Verify the toast, multiwindow display and archive expiry. Stitch PageState needs per-view audio, recording and screen-sharing activity for live busy-tab protection.
 
 ## Saved tabs
@@ -917,7 +919,7 @@ The sidebar and host use Tabs::locked. Removed duplicate JSON writes for saved t
 
 A hosted link uses the profile's download folder or Stitch's save dialog. Automatic saves require a gesture and an existing configured directory. Stitch exclusively creates the file. The offscreen fixture checks a name collision, bytes, chrome events, reopening the log and erasing history without deleting the file.
 A stalled local response checks that cancellation interrupts the row and removes the partial file before the server closes. The compacted log lost its last update (0 instead of 42 bytes after reopen). Apply changes before encoding. Map session transfer IDs to durable row IDs and ignore late progress.
-Still check the actual picker and Downloads screen. Add private lists, retry, drag, context menu and file actions. Stitch needs a standard Downloads directory, safe file open/reveal, an SDK cancellation method and pause/resume with persisted state.
+Still check the actual picker and Downloads screen. Add retry, drag, context menu and file actions. Stitch needs a standard Downloads directory, safe file open/reveal, an SDK cancellation method and pause/resume with persisted state.
 
 ## Site permissions
 
