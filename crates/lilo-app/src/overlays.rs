@@ -14,24 +14,38 @@ impl Host {
             chrome::send(WINDOW, Self::CLOSE_SHELL);
             Ok(())
         } else {
-            self.close_tab(self.active())
+            self.close_tabs(self.active())
         }
     }
 
-    pub(super) fn close_tab(&self, target: Option<Id>) -> Result<()> {
-        if let Some(id) = target
-            && let Some((space, active)) = self.core.close_tab(WINDOW, id)?
-        {
-            if active {
-                self.show()?;
-            }
+    pub(super) fn close_tabs(&self, ids: impl IntoIterator<Item = Id>) -> Result<()> {
+        let active = self.active();
+        self.release_tabs(self.core.close_tabs(WINDOW, ids)?, active)
+    }
+
+    pub(super) fn release_tabs(
+        &self,
+        removed: Option<(Id, Vec<Id>)>,
+        active: Option<Id>,
+    ) -> Result<()> {
+        let Some((space, ids)) = removed else {
+            return Ok(());
+        };
+        let mut result = if active.is_some_and(|id| ids.contains(&id)) {
+            self.show()
+        } else {
+            Ok(())
+        };
+        // A failed cleanup must not strand the remaining views or history files.
+        for id in ids {
             if self.glanced.get() == Some(id) {
-                self.end_glance()?;
-            } else {
-                page::detach(id);
+                let ended = self.end_glance();
+                result = result.and(ended);
             }
-            self.core.forget_history(space, id)?;
+            page::detach(id);
+            let forgotten = self.core.forget_history(space, id).map_err(Into::into);
+            result = result.and(forgotten);
         }
-        Ok(())
+        result
     }
 }

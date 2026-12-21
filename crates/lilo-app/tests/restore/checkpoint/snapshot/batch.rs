@@ -19,6 +19,11 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     };
     let survivor = create("survivor")?;
     let original = b.view();
+    b.command("createTab", &Value::Null)?;
+    assert!(b.view().is_none());
+    let blank = format!(r#"{{"ids":["{}"]}}"#, format_id(b.active().unwrap()));
+    b.command("closeTabs", &json::parse(&blank)?)?;
+    assert_eq!(b.view(), original);
     let first = create("first")?;
     let second = create("second")?;
     let context = Context::new()?;

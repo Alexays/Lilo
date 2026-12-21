@@ -895,6 +895,12 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 Keep the installed Nightly intact until full parity. Count BridgeCommandPayloadMap including quoted names against ui::handles on the posted channel, Host::command and Host::history. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, multiwindow space editing, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
 
+## Closing and archiving
+
+The old host left the last selected tab active on closeTabs. One store transaction now reselects once and produces one sidebar patch. The undo count follows recorded web entries, bounded by the 25-entry closed list. The chrome still requests one restore per entry.
+Clear keeps visible tabs, the preview, never-sleep tabs, loading pages and tabs protected by the runtime overlay. Archive undo keeps original positions and restores one selection only for a single entry. The store keeps 200 entries per space. Restored tabs load by URL.
+Stitch gap at 24cfb3e726: PageState lacks per-view audible, recording and screen-sharing activity. Verify live busy-tab protection when these events feed the runtime overlay. Test the actual undo toast, multiwindow display and archive expiry separately.
+
 ## Saved tabs
 
 The sidebar and host use Tabs::locked for the same folder visibility decision. In the shown space, pinning captures the home. Editing a home leaves the current document intact. Returning uses the existing view. Duplication opens the stored URL in a fresh tab, without copying back/forward history or form state. Check lazy background tabs and the actual editor before Nightly.

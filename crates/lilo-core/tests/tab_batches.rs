@@ -34,12 +34,22 @@ fn closing_and_archiving_respect_space_selection_and_original_order() -> io::Res
         core.with_tabs(|tabs| tabs.space(1).unwrap().roots(Section::Unpinned).to_vec())
     };
     let original = roots(&core);
+    let _ = core.handle(br#"{"action":"favicons.put","payload":{"url":"https://example.com/","dataURL":"data:image/png;base64,AAAA"}}"#);
     let (_, archived) = core.archive_idle(1, Some(preview))?.unwrap();
     assert_eq!(archived, [first, second]);
+    assert_eq!(core.with_tabs(|tabs| tabs.active(3, 1)), Some(shown));
     assert_eq!(core.archive_idle(2, None)?.unwrap().1, [other]);
     assert_eq!(core.with_tabs(|tabs| tabs.active(1, 1)), Some(active));
     let bytes = core.archived_tabs(1);
     let snapshot = json::parse(&bytes).unwrap();
+    assert!(
+        snapshot
+            .get("favicons")
+            .unwrap()
+            .get("example.com")
+            .is_some(),
+        "unmounted chrome cannot have received the icon"
+    );
     let ids: Vec<_> = snapshot
         .get("tabs")
         .and_then(Value::as_array)

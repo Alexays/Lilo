@@ -1,5 +1,5 @@
 use super::{Host, Result, WINDOW};
-use lilo_core::{handler::tabs::parse_id, page};
+use lilo_core::{chrome, handler::tabs::parse_id, page};
 use stitch_sdk::json::Value;
 
 impl Host {
@@ -14,6 +14,7 @@ impl Host {
         };
         let mut result = Ok(());
         if changed {
+            chrome::send(WINDOW, &self.core.archived_tabs(WINDOW));
             result = self
                 .dismiss(&self.extension, Self::EXTENSION_CLOSED, None)
                 .and_then(|()| self.show());

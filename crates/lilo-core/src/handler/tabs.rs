@@ -4,6 +4,7 @@
 //! closed changed, `archive` by space, and `forget`, the tabs gone for good whose saved page state the app drops.
 //! Each affected window receives its sidebar patch directly on its chrome page.
 
+mod batch;
 use std::collections::{HashMap, HashSet};
 use std::io;
 
@@ -190,7 +191,7 @@ fn insert(payload: &Value<'_>) -> Insert {
     }
 }
 
-pub(super) fn ids(payload: &Value<'_>, key: &str) -> Vec<Id> {
+pub fn ids(payload: &Value<'_>, key: &str) -> Vec<Id> {
     payload
         .get(key)
         .and_then(Value::as_array)
@@ -684,6 +685,9 @@ fn finish(
         super::sidebar::patch(&mut patch, tabs, favicons, runtime, &changes, window, space);
         if !patch.is_empty() {
             crate::chrome::post(window, &patch);
+        }
+        if changes.archive.contains(&space) && crate::chrome::attached(window) {
+            crate::chrome::send(window, &batch::state(tabs, favicons, window, space));
         }
     }
     Ok(changes)
@@ -1434,44 +1438,14 @@ fn act(
             }
             out.push(b']');
         }
-        // `space`'s archive as `window` lists it, newest first: `{"event":"archivedTabs","tabs":[{id,url,title,archivedAt}],
-        // "favicons":{site:dataURL}}`, with the icons of the sites the window does not hold yet. `partition` names a private
-        // space.
-        "archive.state" => {
-            let space = required(payload, "space")?;
-            out.extend_from_slice(b"{\"event\":\"archivedTabs\",\"tabs\":[");
-            let mut sites = Vec::new();
-            for entry in tabs
-                .archived()
-                .iter()
-                .rev()
-                .filter(|entry| entry.space == space)
-            {
-                if !sites.is_empty() {
-                    out.push(b',');
-                }
-                let url = entry.tab.get(Field::Url).unwrap_or_default();
-                out.extend_from_slice(b"{\"id\":");
-                write_id(out, entry.id);
-                out.extend_from_slice(b",\"url\":");
-                json::string(out, url);
-                out.extend_from_slice(b",\"title\":");
-                json::string(out, entry.tab.get(Field::Title).unwrap_or_default());
-                out.extend_from_slice(b",\"archivedAt\":");
-                time(out, entry.at);
-                out.push(b'}');
-                sites.push(site_host(url));
-            }
-            out.extend_from_slice(b"],\"favicons\":");
-            favicons.join(
-                out,
-                window(payload),
-                List::ArchivedTabs,
-                text(payload, "partition"),
-                sites.iter().map(String::as_str),
-            );
-            out.push(b'}');
-        }
+        "archive.state" => batch::snapshot(
+            out,
+            tabs,
+            favicons,
+            required(payload, "space")?,
+            window(payload),
+            text(payload, "partition"),
+        ),
         // The `result` is the tabs restored, in the order they went back.
         "archive.restore" => {
             let restored = tabs.restore_archived(&ids(payload, "ids"), now);

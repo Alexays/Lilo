@@ -9,7 +9,11 @@ mod spaces;
 mod surfaces;
 use lilo_core::{
     chrome,
-    handler::{Core, tabs::parse_id, ui},
+    handler::{
+        Core,
+        tabs::{ids, parse_id},
+        ui,
+    },
     page,
 };
 use lilo_store::import::host;
@@ -387,7 +391,18 @@ impl Host {
                 }
             }
             "closeTab" if matches!(payload, Value::Null) => self.close_front()?,
-            "closeTab" => self.close_tab(id())?,
+            "closeTab" => self.close_tabs(id())?,
+            "closeTabs" => self.close_tabs(ids(payload, "ids"))?,
+            "clearUnpinnedTabs" => {
+                self.release_tabs(self.core.archive_idle(WINDOW, self.glanced.get())?, None)?;
+            }
+            "loadArchivedTabs" => chrome::send(WINDOW, &self.core.archived_tabs(WINDOW)),
+            "clearArchivedTabs" => self.core.clear_archive(WINDOW)?,
+            "restoreArchivedTabs" => {
+                if self.core.restore_archived(WINDOW, &ids(payload, "ids"))? {
+                    self.show()?;
+                }
+            }
             "zoomIn" | "zoomOut" | "zoomReset" | "resetZoomLevel" => {
                 let active = self.page.view().map(ViewHandle::state).transpose()?;
                 let active = active.as_ref().and_then(|state| host(state.url()));

@@ -1,9 +1,8 @@
 //! Keep Stitch's history opaque. A tab that never opened during this run keeps its file.
 mod checkpoint;
-pub(crate) use checkpoint::Checkpoint;
-mod closed;
 use super::{Core, tabs::format_id};
 use crate::page;
+pub(crate) use checkpoint::Checkpoint;
 use lilo_store::tabs::{Field, Id};
 use std::{io, sync::Arc};
 use stitch_sdk::{ProfileHandle, ViewConfig, ViewHandle, ViewState};

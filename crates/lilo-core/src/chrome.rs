@@ -29,6 +29,10 @@ pub fn detach(window: u64) {
     WINDOWS.with_borrow_mut(|windows| windows.remove(&window));
 }
 
+pub(crate) fn attached(window: u64) -> bool {
+    WINDOWS.with_borrow(|windows| windows.contains_key(&window))
+}
+
 pub fn post(window: u64, event: &[u8]) {
     let Ok(json) = std::str::from_utf8(event) else {
         return;

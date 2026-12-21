@@ -321,7 +321,7 @@ fn site_of(tab: &Tab) -> String {
     tab.get(Field::Url).map(site_host).unwrap_or_default()
 }
 
-fn partition(tabs: &Tabs, space: Id) -> Option<String> {
+pub(super) fn partition(tabs: &Tabs, space: Id) -> Option<String> {
     tabs.space(space)
         .is_some_and(|space| space.props.private)
         .then(|| super::tabs::format_id(space))
