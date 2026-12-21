@@ -28,10 +28,9 @@ impl Surface {
     }
 
     pub(super) fn open(&self, host: &Host, url: &str, kind: ViewKind) -> Result<bool> {
-        let view = page::Hosted::new(
-            &host.core,
-            &ViewConfig::new(host.profile.handle(), url, host.view_state()).kind(kind),
-        )?;
+        let (profile, state) = host.view_context(host.private_space())?;
+        let config = ViewConfig::new(profile, url, state).kind(kind);
+        let view = page::Hosted::new(&host.core, &config)?;
         let old = self.replace(host, Some(view.handle()))?;
         self.owned.set(Some(view));
         Ok(old.is_none())
@@ -58,13 +57,16 @@ impl Surface {
 
 impl Host {
     #[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
-    fn view_state(&self) -> ViewState {
+    fn view_context(
+        &self,
+        space: Option<Id>,
+    ) -> stitch_sdk::Result<(stitch_sdk::ProfileHandle, ViewState)> {
         let (w, h) = self.window.content_size();
         let scale = self.window.backing_scale() as f32;
         // Detachment restores this fallback without overwriting the page's zoom.
         let mut state = ViewState::new(w as f32, h as f32, scale);
         state.visibility = ViewVisibility::Frozen;
-        state
+        Ok((self.profiles.handle(space)?, state))
     }
 
     pub(super) fn glance(&self, id: Option<Id>) -> Result<()> {
@@ -99,8 +101,7 @@ impl Host {
 
     fn view_for(&self, id: Option<Id>) -> stitch_sdk::Result<Option<ViewHandle>> {
         let Some(id) = id else { return Ok(None) };
-        self.core
-            .view_for(id, self.profile.handle(), || self.view_state())
+        self.core.view_for(id, |space| self.view_context(space))
     }
 
     pub(super) fn focus(&self, slot: &Surface) -> stitch_sdk::Result<()> {

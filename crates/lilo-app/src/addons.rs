@@ -109,7 +109,9 @@ impl Catalog {
 
 impl Browser<'_> {
     pub fn load_unpacked(&self, path: &Path) -> Result<String> {
-        self.host.addons().load(self.host.profile.raw(), path)
+        self.host
+            .addons()
+            .load(self.host.profiles.regular.raw(), path)
     }
     pub fn extension_ready(&self, id: &str) -> bool {
         self.host
@@ -130,7 +132,7 @@ impl Host {
 
     pub(super) fn pick_extension(&self) -> Result<()> {
         if let Some(path) = super::Core::pick_folder()? {
-            self.addons().load(self.profile.raw(), &path)?;
+            self.addons().load(self.profiles.regular.raw(), &path)?;
         }
         Ok(())
     }
@@ -143,7 +145,7 @@ impl Host {
         let Some(origin) = &item.origin else {
             return Ok(());
         };
-        let info = extensions::side_panel_info_json(self.profile.raw(), id, None);
+        let info = extensions::side_panel_info_json(self.profiles.regular.raw(), id, None);
         let info = json::parse(&info)?;
         let popup = item
             .popup

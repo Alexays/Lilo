@@ -4,43 +4,10 @@ use super::{Core, tabs::format_id};
 use crate::page;
 pub(crate) use checkpoint::Checkpoint;
 use lilo_store::tabs::{Field, Id};
-use std::{io, sync::Arc};
-use stitch_sdk::{ProfileHandle, ViewConfig, ViewHandle, ViewState};
+use std::io;
+mod view;
 
 impl Core {
-    pub fn view_for(
-        self: &Arc<Self>,
-        id: Id,
-        profile: ProfileHandle,
-        state: impl FnOnce() -> ViewState,
-    ) -> stitch_sdk::Result<Option<ViewHandle>> {
-        if let Some(view) = page::view(id) {
-            return Ok(Some(view));
-        }
-        let Some((space, url)) = self.with_tabs(|tabs| {
-            let node = tabs.node(id)?;
-            let url = node.tab()?.get(Field::Url).filter(|url| !url.is_empty())?;
-            Some((format_id(node.space), url.to_owned()))
-        }) else {
-            return Ok(None);
-        };
-        let history = self
-            .states()
-            .read(&space, &format_id(id))
-            .unwrap_or_default();
-        let mut state = state();
-        state.requests.permission = true;
-        state.requests.geolocation = true;
-        let config = ViewConfig::new(profile, &url, state);
-        let restore = config.session_state_if_current(history.as_deref().unwrap_or_default());
-        let attached = !restore.session_state.is_empty();
-        let view = match page::Hosted::new(self, &restore) {
-            Err(stitch_sdk::Error::Invalid) if attached => page::Hosted::new(self, &config)?,
-            result => result?,
-        };
-        Ok(Some(page::attach(id, view)))
-    }
-
     pub fn forget_history(&self, space: Id, id: Id) -> io::Result<()> {
         self.states().set(&format_id(space), &format_id(id), None)
     }

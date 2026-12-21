@@ -22,7 +22,7 @@ fn deletion_protects_other_windows_private_spaces_and_the_last_regular_space() -
         Ok(())
     })?;
     for id in [2, 3] {
-        assert_eq!(core.delete_space(7, id)?, (false, vec![]));
+        assert_eq!(core.delete_space(7, id, false)?, (false, vec![]));
     }
     core.edit_tabs(|tabs, _| {
         assert_eq!(tabs.shown_space(8), Some(2));
@@ -30,8 +30,8 @@ fn deletion_protects_other_windows_private_spaces_and_the_last_regular_space() -
         tabs.show(8, None);
         Ok(())
     })?;
-    assert!(core.delete_space(7, 1)?.0);
-    assert_eq!(core.delete_space(7, 2)?, (false, vec![]));
+    assert!(core.delete_space(7, 1, false)?.0);
+    assert_eq!(core.delete_space(7, 2, false)?, (false, vec![]));
     drop(core);
     lilo_store::drain();
     let core = Core::open(&dir, |_| {})?;

@@ -5,6 +5,7 @@ mod folder;
 mod history;
 mod menus;
 mod overlays;
+mod profiles;
 mod saved;
 mod spaces;
 mod surfaces;
@@ -24,7 +25,7 @@ use page::web_url;
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use stitch_sdk::window::{
     ChildId, MenuAction, MenuItem, Rect, TitlebarStyle, Window, WindowApp, WindowConfig,
     WindowEvent,
@@ -44,8 +45,7 @@ struct Host {
     core: Arc<Core>,
     window: Window,
     child: ChildId,
-    profile: OwnedProfile,
-    _engine: EngineHandle,
+    profiles: profiles::Profiles,
     panes: surfaces::Panes,
     glance: Surface,
     glanced: Cell<Option<Id>>,
@@ -112,46 +112,13 @@ impl<'a> Browser<'a> {
             size,
         )?;
         let child = window.mount_ui_page(&page.ui_handle(), Rect::new(0., 0., width, height))?;
-        let helpers = match std::env::var_os("LILO_HELPERS") {
-            Some(path) => path.into(),
-            None => std::env::current_exe()?.with_file_name(""),
-        };
-        let engine = EngineHandle::create(&EngineConfig::new(
-            &helpers.join("stitch-helper"),
-            &helpers.join("stitch-media"),
-            &helpers.join("stitch-rtc"),
-            &helpers.join("stitch-gpu"),
-        ))?;
-        let mut config = ProfileConfig {
-            directory: Some(&web),
-            cookie_key: &cookie_key,
-            languages: &["en-US"],
-            ..ProfileConfig::default()
-        };
-        config.options.remote = true;
         let addons = Arc::new(Mutex::new(addons::Catalog::open(dir)?));
-        let updates = Arc::clone(&addons);
-        let owner = Arc::downgrade(&core);
-        let profile = ProfileHandle::create_with(&engine, &config, move |mut event| {
-            if let Some(core) = owner.upgrade() {
-                core.download_events(WINDOW, &mut event.events);
-            }
-            if event.events.is_empty() {
-                return;
-            }
-            updates
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .update(event);
-        })?;
-        lilo_core::extensions::register_profile(profile.raw(), false, Some(&core));
-        lilo_core::session::configure(&core, profile.raw(), vec!["en-US".into()]);
+        let profiles = profiles::Profiles::open(&core, &web, &cookie_key, Arc::clone(&addons))?;
         let host = Rc::new(Host {
             core,
             window,
             child,
-            profile,
-            _engine: engine,
+            profiles,
             panes: surfaces::Panes::default(),
             glance: Surface::new("glance"),
             glanced: Cell::default(),
@@ -260,7 +227,6 @@ impl Host {
         if let Err(error) = self.core.save_session() {
             let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
         }
-        lilo_core::session::end(self.profile.raw());
         self.window.hide();
         lilo_store::drain();
     }
@@ -321,9 +287,12 @@ impl Host {
         }
         let close_extension = |next| self.dismiss(&self.extension, Self::EXTENSION_CLOSED, next);
         let close_peek = |next| self.dismiss(&self.peek, Self::PEEK_CLOSED, next);
+        if self.private_restriction(action) {
+            return Ok(());
+        }
         match action {
             "chromeVisualReady" if !self.ready.replace(true) => {
-                self.addons().resume(self.profile.raw());
+                self.addons().resume(self.profiles.regular.raw());
             }
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;

@@ -4,17 +4,31 @@ use std::sync::PoisonError;
 
 impl Core {
     /// Returns whether the mounted space changed and the pages to release after the swap.
-    pub fn delete_space(&self, window: u64, id: Id) -> io::Result<(bool, Vec<Id>)> {
+    pub fn delete_space(&self, window: u64, id: Id, private: bool) -> io::Result<(bool, Vec<Id>)> {
         let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((current, _)) = editable(&tabs, window, id) else {
+        let Some(current) = tabs.shown_space(window) else {
             return Ok((false, Vec::new()));
         };
-        let Some(active) = select(&tabs, Some(current), Some(id)) else {
+        if private {
+            if !tabs.space(id).is_some_and(|s| s.props.private)
+                || tabs.shown().any(|(w, s)| w != window && s == id)
+            {
+                return Ok((false, Vec::new()));
+            }
+        } else if editable(&tabs, window, id).is_none() {
+            return Ok((false, Vec::new()));
+        }
+        let Some(active) = (current != id)
+            .then_some(current)
+            .or_else(|| select(&tabs, None, Some(id)))
+        else {
             return Ok((false, Vec::new()));
         };
         let changed = current != active;
         let key = format_id(id);
-        self.states().remove_space(&key)?;
+        if !private {
+            self.states().remove_space(&key)?;
+        }
         tabs.delete_space(id);
         if changed {
             tabs.show(window, Some(active));

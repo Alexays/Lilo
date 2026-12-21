@@ -84,8 +84,15 @@ impl Core {
         })
     }
 
-    pub fn change_space(&self, window: u64, action: &str, payload: &Value<'_>) -> io::Result<bool> {
-        if payload.get("isPrivate").is_some_and(Value::truthy)
+    pub fn change_space(
+        &self,
+        window: u64,
+        action: &str,
+        payload: &Value<'_>,
+        private: Option<Id>,
+    ) -> io::Result<bool> {
+        if (action == "createSpace"
+            && payload.get("isPrivate").is_some_and(Value::truthy) != private.is_some())
             || text(payload, "newProfileName").is_some_and(|v| !v.is_empty())
             || text(payload, "profileId")
                 .is_some_and(|v| !v.is_empty() && parse_id(v) != Some(PROFILE))
@@ -97,7 +104,7 @@ impl Core {
         let selection = self.edit_tabs(|tabs, now| {
             let id = match action {
                 "createSpace" => {
-                    let id = tabs.fresh_id();
+                    let id = private.unwrap_or_else(|| tabs.fresh_id());
                     let mut props = new_props(payload, now);
                     props.sort_order = tabs
                         .spaces()
@@ -112,7 +119,11 @@ impl Core {
                     id
                 }
                 "switchSpace" => match text(payload, "id").and_then(parse_id) {
-                    Some(id) if public(tabs, id) => id,
+                    Some(id)
+                        if public(tabs, id) || private == Some(id) && tabs.space(id).is_some() =>
+                    {
+                        id
+                    }
                     _ => return Ok(None),
                 },
                 _ => return Ok(None),
@@ -127,9 +138,9 @@ impl Core {
         let Some((id, changed)) = selection else {
             return Ok(false);
         };
-        if changed {
+        if changed && private.is_none() {
             self.settings.set(LAST, Some(&format_id(id)));
-        } else if transition.is_none() {
+        } else if !changed && transition.is_none() {
             return Ok(false);
         }
         if !created.is_empty() {
@@ -195,10 +206,10 @@ mod tests {
         assert_eq!(core.with_tabs(|tabs| tabs.shown_space(7)), Some(1));
         chrome::attach(7, stitch_sdk::app::UiPageHandle::from_raw(7));
         let change = |action, data: &str| {
-            core.change_space(7, action, &json::parse(data).unwrap())
+            core.change_space(7, action, &json::parse(data).unwrap(), None)
                 .unwrap()
         };
-        assert!(!core.change_space(7, "createSpace", &private).unwrap());
+        assert!(!core.change_space(7, "createSpace", &private, None).unwrap());
         assert!(!change("createSpace", r#"{"newProfileName":"Other"}"#));
         assert!(!change("createSpace", r#"{"profileId":"unknown"}"#));
         assert!(!change(

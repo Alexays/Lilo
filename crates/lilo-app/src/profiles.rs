@@ -1,0 +1,165 @@
+use super::{
+    Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
+    WINDOW,
+};
+use lilo_core::{extensions, session};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::{cell::RefCell, collections::HashMap, path::Path};
+use stitch_sdk::ProfileEvent;
+
+pub(super) struct Profiles {
+    pub regular: OwnedProfile,
+    private: RefCell<HashMap<Id, OwnedProfile>>,
+    engine: EngineHandle,
+}
+
+impl Profiles {
+    pub fn open(
+        core: &Arc<Core>,
+        web: &Path,
+        key: &[u8],
+        addons: Arc<Mutex<super::addons::Catalog>>,
+    ) -> Result<Self> {
+        let helpers = match std::env::var_os("LILO_HELPERS") {
+            Some(path) => path.into(),
+            None => std::env::current_exe()?.with_file_name(""),
+        };
+        let engine = EngineHandle::create(&EngineConfig::new(
+            &helpers.join("stitch-helper"),
+            &helpers.join("stitch-media"),
+            &helpers.join("stitch-rtc"),
+            &helpers.join("stitch-gpu"),
+        ))?;
+        let owner = Arc::downgrade(core);
+        let regular = Self::create(core, &engine, Some(web), key, move |mut event| {
+            if let Some(core) = owner.upgrade() {
+                core.download_events(WINDOW, &mut event.events);
+            }
+            if !event.events.is_empty() {
+                addons
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .update(event);
+            }
+        })?;
+        Ok(Self {
+            regular,
+            engine,
+            private: RefCell::default(),
+        })
+    }
+
+    fn create(
+        core: &Core,
+        engine: &EngineHandle,
+        directory: Option<&Path>,
+        cookie_key: &[u8],
+        events: impl Fn(ProfileEvent) + Send + Sync + 'static,
+    ) -> Result<OwnedProfile> {
+        let mut config = ProfileConfig {
+            directory,
+            cookie_key,
+            languages: &["en-US"],
+            ..ProfileConfig::default()
+        };
+        config.options.remote = true;
+        config.options.incognito = directory.is_none();
+        let profile = ProfileHandle::create_with(engine, &config, events)?;
+        extensions::register_profile(profile.raw(), directory.is_none(), directory.map(|_| core));
+        session::configure(core, profile.raw(), vec!["en-US".into()]);
+        Ok(profile)
+    }
+
+    pub fn start(&self, core: &Core) -> Result<Id> {
+        let profile = Self::create(core, &self.engine, None, &[], |_| {})?;
+        let id = core.with_tabs(lilo_store::tabs::Tabs::fresh_id);
+        self.private.borrow_mut().insert(id, profile);
+        Ok(id)
+    }
+
+    pub fn owns(&self, id: Id) -> bool {
+        self.private.borrow().contains_key(&id)
+    }
+
+    pub fn retire(&self, id: Id) {
+        let retired = self.private.borrow_mut().remove(&id);
+        if let Some(profile) = retired {
+            session::end(profile.raw());
+        }
+    }
+
+    pub fn handle(&self, private: Option<Id>) -> stitch_sdk::Result<ProfileHandle> {
+        match private {
+            None => Ok(self.regular.handle()),
+            Some(space) => self
+                .private
+                .borrow()
+                .get(&space)
+                .map(OwnedProfile::handle)
+                .ok_or(stitch_sdk::Error::Invalid),
+        }
+    }
+}
+
+impl Drop for Profiles {
+    fn drop(&mut self) {
+        for profile in self.private.get_mut().values() {
+            session::end(profile.raw());
+        }
+        session::end(self.regular.raw());
+    }
+}
+
+impl Host {
+    pub(super) fn private_space(&self) -> Option<Id> {
+        self.core.with_tabs(|tabs| {
+            let id = tabs.shown_space(WINDOW)?;
+            tabs.space(id)?.props.private.then_some(id)
+        })
+    }
+    pub(super) fn private_restriction(&self, action: &str) -> bool {
+        matches!(
+            action,
+            "openExtensionPopup"
+                | "loadUnpackedExtension"
+                | "zoomIn"
+                | "zoomOut"
+                | "zoomReset"
+                | "resetZoomLevel"
+                | "setSitePermission"
+                | "revokeSitePermission"
+                | "cancelDownload"
+                | "eraseDownload"
+        ) && self.private_space().is_some()
+    }
+    pub(super) fn select_space(
+        &self,
+        action: &str,
+        payload: &super::Value<'_>,
+        id: Option<Id>,
+    ) -> Result<bool> {
+        let create =
+            action == "createSpace" && payload.get("isPrivate").is_some_and(super::Value::truthy);
+        let private = if create {
+            Some(self.profiles.start(&self.core)?)
+        } else if action == "switchSpace" {
+            id.filter(|&space| self.profiles.owns(space))
+        } else {
+            None
+        };
+        let result = self.core.change_space(WINDOW, action, payload, private);
+        if create
+            && !matches!(result, Ok(true))
+            && let Some(space) = private
+        {
+            self.profiles.retire(space);
+        }
+        Ok(result?)
+    }
+}
+
+impl super::Browser<'_> {
+    pub fn private_space(&self) -> Option<Id> {
+        self.host.private_space()
+    }
+}
