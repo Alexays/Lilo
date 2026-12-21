@@ -63,14 +63,7 @@ pub fn follow_redirect(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()
         "navigate",
         &json::parse(&format!(r#"{{"url":"{url}go"}}"#))?,
     )?;
-    let ready = || {
-        view.state().is_ok_and(|s| {
-            !s.loading()
-                && s.history_count() > 1
-                && s.url().ends_with("/final")
-                && s.title() == "Loaded"
-        })
-    };
-    assert!(app.run_until(WAIT, ready));
+    loaded(b, app, "/final", "Loaded");
+    assert!(view.state()?.history_count() > 1);
     Ok(())
 }
