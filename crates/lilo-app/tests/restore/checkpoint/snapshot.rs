@@ -60,5 +60,5 @@ pub(super) fn check(dir: &Path, path: &Path, old_log: &[u8], old_state: &[u8]) -
             .status()?;
         assert!(child.success(), "{name} did not restore");
     }
-    visits::check(&dir.join("consistent"))
+    visits::check(dir)
 }

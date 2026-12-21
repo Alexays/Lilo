@@ -1,17 +1,16 @@
+mod fallback;
 use super::{Path, Result};
 use lilo_store::history::History;
 
-// The restored document itself, a failed load and a cancelled load contribute no visits.
 pub(super) fn check(dir: &Path) -> Result<()> {
-    let mut history = History::open(dir)?;
+    fallback::check(dir)?;
+    let mut history = History::open(&dir.join("consistent"))?;
     let entries = history.recent_entries(10);
-    let mut actual = entries
-        .iter()
-        .map(|entry| {
-            let path = entry.url.rsplit('/').next().unwrap();
-            (path, history.visits(&entry.url).len())
-        })
-        .collect::<Vec<_>>();
+    let mut actual = Vec::new();
+    for entry in &entries {
+        let path = entry.url.rsplit('/').next().unwrap();
+        actual.push((path, history.visits(&entry.url).len()));
+    }
     actual.sort_unstable();
     assert_eq!(
         actual,
