@@ -1,4 +1,5 @@
 pub mod addons;
+pub mod editor;
 pub mod fixture;
 pub mod focus;
 pub mod glance;

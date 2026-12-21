@@ -7,7 +7,7 @@ use std::time::Duration;
 use stitch_sdk::{
     Context,
     json::{self, Value},
-    window::WindowApp,
+    window::{Window, WindowApp},
 };
 use support::visibility::address;
 
@@ -25,13 +25,10 @@ fn main() -> Result<()> {
         std::fs::create_dir(&dir)?;
     }
     let context = Context::new()?;
-    let (app, b) =
-        support::fixture::open(&context, &dir, stitch_sdk::window::Window::new_offscreen)?;
+    let (app, b) = support::fixture::open(&context, &dir, Window::new_offscreen)?;
     if parent.is_some() {
-        assert_eq!(
-            format_id(b.active().unwrap()),
-            std::env::var("LILO_TEST_TAB")?
-        );
+        let expected = std::env::var("LILO_TEST_TAB")?;
+        assert_eq!(format_id(b.active().unwrap()), expected);
         support::loaded(&b, &app, "/final", "Restored");
         return restore::check(&b, &app);
     }
@@ -52,6 +49,7 @@ fn main() -> Result<()> {
     support::peek::exercise(&b, &app, &url)?;
     restore::relaunch(b, &app, &url, &dir)?;
     support::history::check_background(&dir)?;
+    support::editor::check(&context, &app, &dir)?;
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
