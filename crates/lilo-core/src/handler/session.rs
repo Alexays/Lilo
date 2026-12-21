@@ -1,8 +1,10 @@
 //! Keep Stitch's history opaque. A tab that never opened during this run keeps its file.
+mod checkpoint;
+pub(crate) use checkpoint::Checkpoint;
 mod closed;
 use super::{Core, tabs::format_id};
 use crate::page;
-use lilo_store::tabs::{Field, Id, Tabs};
+use lilo_store::tabs::{Field, Id};
 use std::{io, sync::Arc};
 use stitch_sdk::{ProfileHandle, ViewConfig, ViewHandle, ViewState};
 
@@ -42,32 +44,17 @@ impl Core {
         self.states().set(&format_id(space), &format_id(id), None)
     }
 
-    fn save_tab(&self, tabs: &mut Tabs, id: Id, live: &page::Live) -> io::Result<()> {
-        let Some(node) = tabs.node(id).filter(|n| n.open_tab()) else {
-            return Ok(());
-        };
-        let space = format_id(node.space);
-        let view = live.view;
-        let state = view.state().map_err(io::Error::other)?;
-        let Some((url, title)) = live.committed(&state) else {
-            return self.forget_history(node.space, id);
-        };
-        tabs.update(id, &[(Field::Url, Some(url)), (Field::Title, Some(title))])?;
-        let history = (state.history_count() > 1)
-            .then(|| view.save_history())
-            .transpose()
-            .map_err(io::Error::other)?;
-        self.states()
-            .set(&space, &format_id(id), history.as_deref())
-    }
-
     /// The window is closing. Only committed history can override the last requested URL.
     pub fn save_session(&self) -> io::Result<()> {
         self.edit_tabs(|tabs, _| {
             let mut result = Ok(());
             for (id, (_owner, live)) in page::drain() {
                 // A failed write must not skip the remaining tabs or their teardown.
-                let saved = self.save_tab(tabs, id, &live);
+                let saved = live
+                    .view
+                    .state()
+                    .map_err(io::Error::other)
+                    .and_then(|state| self.save_tab(tabs, id, &live, &state, Checkpoint::Shutdown));
                 result = result.and(saved);
             }
             result

@@ -221,11 +221,18 @@ of the cost to present the new page follows from these timings.
 
 ## Session restoration
 
-Window shutdown and Browser drop share an idempotent checkpoint. One transaction saves loaded tabs’ committed HTTP(S) or blank URLs and titles before view destruction.
-Multi-entry histories use ViewHandle::save_history and ViewConfig::session_state. Each first mount reads its own file, falling back to the URL on invalid history.
-Digests avoid unchanged writes. Shutdown leaves cold tabs alone. Explicit close deletes that tab’s history.
+Before shutdown, cc8e7e823 (+62) and 5f86da173 (−20) failed with missing history.
+After going back, copy tabs.log, settings.log and one opaque stack to a fresh test directory.
+An offscreen process restores /entry, goes forward to /destination and back to /entry.
+No clean shutdown supplies these files. The test drains queued writes before taking the snapshot.
+A title-only change updates the tab log without replacing the stack. Test 91789f371 (+30)
+covers 32 rapid replacements, read after write and deletion with writes pending.
 
-The opaque back/forward stack still checkpoints on shutdown. A crash can lose entries since the last checkpoint.
+Multi-entry navigation hands ViewHandle::save_history bytes to the existing store writer.
+make core-test passed 143 tests and the offscreen journey with two relaunches. Whole replacements coalesce per path. Closing the tab or deleting a space retires writers before unlink.
+Shutdown retries the final checkpoint and leaves cold tabs alone. Invalid history falls back to the URL.
+The stack and tab log are separate files. Killing the process during a queued write can still lose
+the last change or leave different generations. The snapshot test does not simulate power failure.
 Regression test: submit to a silent loopback listener and exit the child without pumping events. The parent must read the submitted URL, which previously reverted.
 Until the delivered navigation start, history index or count changes, ignore the previous committed state. This needs no URL copy, snapshot or timer.
 Stitch needs a navigation ID to disambiguate rapid requests and cancellation.

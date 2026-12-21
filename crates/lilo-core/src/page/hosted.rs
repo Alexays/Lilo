@@ -1,5 +1,5 @@
-use crate::handler::Core;
-use lilo_store::tabs::{Field, Id, Node};
+use crate::handler::{Core, session::Checkpoint};
+use lilo_store::tabs::Id;
 use std::sync::{Arc, OnceLock};
 use stitch_embed::{
     STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
@@ -21,6 +21,7 @@ impl Hosted {
         let core = Arc::downgrade(core);
         let tab = Arc::new(OnceLock::new());
         let target = Arc::clone(&tab);
+        let mut saved = None;
         let view = ViewHandle::create_with(config, move |event| {
             if event.changed & METADATA != 0
                 && let Some(&id) = target.get()
@@ -29,7 +30,19 @@ impl Hosted {
                 && let Ok(state) = page.view.state()
             {
                 // Shutdown retries the checkpoint and reports any remaining write error.
-                let _ = page.update(&core, id, &state);
+                let next = super::registry::position(&state);
+                let mode = if saved == Some(next) && event.changed & STITCH_CHANGED_URL == 0 {
+                    Checkpoint::Metadata
+                } else {
+                    Checkpoint::Navigation
+                };
+                if page.committed(&state).is_some()
+                    && core
+                        .edit_tabs(|tabs, _| core.save_tab(tabs, id, &page, &state, mode))
+                        .is_ok()
+                {
+                    saved = Some(next);
+                }
             }
         })?;
         Ok(Self { view, tab })
@@ -37,24 +50,5 @@ impl Hosted {
 
     pub const fn handle(&self) -> ViewHandle {
         self.view.handle()
-    }
-}
-
-impl super::Live {
-    pub(super) fn update(
-        &self,
-        core: &Core,
-        id: Id,
-        state: &stitch_sdk::PageState,
-    ) -> std::io::Result<()> {
-        let Some((url, title)) = self.committed(state) else {
-            return Ok(());
-        };
-        core.edit_tabs(|tabs, _| {
-            if tabs.node(id).is_some_and(Node::open_tab) {
-                tabs.update(id, &[(Field::Url, Some(url)), (Field::Title, Some(title))])?;
-            }
-            Ok(())
-        })
     }
 }

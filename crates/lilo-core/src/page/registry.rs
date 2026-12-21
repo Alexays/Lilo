@@ -15,7 +15,7 @@ pub(crate) struct Live {
 
 // The last delivered state can still describe the previous document immediately
 // after navigate. Same-document navigations can change history without a new paint.
-fn position(state: &PageState) -> (u64, u32, usize) {
+pub(super) fn position(state: &PageState) -> (u64, u32, usize) {
     (
         state.paint_timing().navigation_start_ns,
         state.history_index(),
