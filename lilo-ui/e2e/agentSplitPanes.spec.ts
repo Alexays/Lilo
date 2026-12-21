@@ -1,42 +1,8 @@
-// Agent conversations as split panes: the conversation draws in the chrome overlay over the frame
-// the host reports. The sidebar's conversation row stays clickable at every sidebar width.
 import { expect, test, type Page } from "@playwright/test";
 import { bootChrome, sentCommands } from "./fakeHost";
-import { initialWorld, SPACE_1 } from "./fixtures";
-import type { FakeHostWorld } from "./fakeHost";
+import { initialWorld, SPACE_1, splitWorld } from "./fixtures";
 import { tab, treeItem } from "../src/stores/testFixtures";
 
-// Space 1 with tab-alpha and tab-beta as the two panes of a split, tab-gamma beside them.
-export function splitWorld(): FakeHostWorld {
-	const world = initialWorld();
-	world.foldersBySpace = {
-		[SPACE_1]: [
-			{
-				id: "folder-split",
-				spaceId: SPACE_1,
-				name: "Split",
-				color: "#4a90d9",
-				isCollapsed: false,
-				isSplit: true,
-				splitLayout: {
-					vertical: false,
-					first: { tabId: "tab-alpha" },
-					second: { tabId: "tab-beta" },
-				},
-			},
-		],
-	};
-	world.treeItemsBySpace[SPACE_1] = [
-		treeItem("tab-wiki", SPACE_1, 0, "bookmarked"),
-		treeItem("tab-home", SPACE_1, 1, "pinned"),
-		treeItem("folder-split", SPACE_1, 2, "unpinned", "folder"),
-		treeItem("tab-alpha", SPACE_1, 3, "unpinned", "tab", "folder-split"),
-		treeItem("tab-beta", SPACE_1, 4, "unpinned", "tab", "folder-split"),
-		treeItem("tab-gamma", SPACE_1, 5),
-	];
-	world.activeTabBySpace[SPACE_1] = "tab-alpha";
-	return world;
-}
 
 const agents = [{ id: "codex-acp", name: "Codex", description: "" }];
 
@@ -82,13 +48,6 @@ test("a web tab split with an agent tab draws the conversation over its own half
 	await bootChrome(page, world);
 	await enableAgents(page);
 	await receive(page, [
-		{
-			event: "splitPanesChanged",
-			panes: [
-				{ tabId: "tab-alpha", x: 0, y: 0, width: 0.5, height: 1 },
-				{ tabId: "tab-agent", x: 0.5, y: 0, width: 0.5, height: 1 },
-			],
-		},
 		...conversationEvents("tab-agent", SPACE_1),
 	]);
 
@@ -122,13 +81,6 @@ test("a split of two agent tabs draws both conversations", async ({ page }) => {
 	await bootChrome(page, world);
 	await enableAgents(page);
 	await receive(page, [
-		{
-			event: "splitPanesChanged",
-			panes: [
-				{ tabId: "tab-agent-a", x: 0, y: 0, width: 0.5, height: 1 },
-				{ tabId: "tab-agent-b", x: 0.5, y: 0, width: 0.5, height: 1 },
-			],
-		},
 		...conversationEvents("tab-agent-a", SPACE_1),
 		...conversationEvents("tab-agent-b", SPACE_1),
 	]);

@@ -52,3 +52,21 @@ test("a horizontal divider follows its axis, limits and reset", async ({ page })
 	await expect(divider).toHaveAttribute("aria-valuenow", "50");
 	await expect(divider).toBeFocused();
 });
+
+test("the release position wins even without an intervening move", async ({ page }) => {
+	await bootChrome(page, splitWorld());
+	const divider = page.getByRole("separator", { name: /split view/i });
+	await divider.hover();
+	await page.mouse.down();
+	await divider.evaluate((element) => {
+		const { x, y } = element.getBoundingClientRect();
+		const length = element.parentElement!.getBoundingClientRect().width;
+		element.dispatchEvent(new PointerEvent("pointerup", {
+			pointerId: 1, bubbles: true, clientX: x + 5 - length / 4, clientY: y + 20,
+		}));
+	});
+	await page.mouse.up();
+	const saved = await writes(page);
+	expect(saved).toHaveLength(1);
+	expect(saved[0].ratio).toBeCloseTo(0.25, 2);
+});
