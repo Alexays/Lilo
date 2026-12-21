@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch 7db1f200e4 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch d2401ddba6 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session. The full browser journey runs offscreen, including relaunch. Only the app and explicit `make app-rs` measurements use desktop windows. LILO_PROFILE overrides ~/.lilo.
 Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
@@ -391,6 +391,14 @@ Tests use Accessory activation, run_until and a loopback server. Production stay
 At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
 At b94be41919 two runs saw chrome at click ten and another failed initially. Three later runs passed. Both documents could be hidden at 16 ms despite correct selection and binding.
 
+### Resizing a hidden tab
+
+Stitch 468124ec4f (+56 new file) and 2353a7f471 (−31) measure the UI callback and requested frames after a hidden device metrics change, including with another visible tab. The first case reported one wake and a frame. d2401ddba6 (−1) suppresses both and skips reading hidden slots' display state. On return the tab uses the new metrics and renders into the interface. Passed 33 embed tests, offscreen attachment, formatting, Clippy, rules and commit lint.
+Same Mac, three alternating pairs before rebasing over spelling changes. A temporary embed fixture ran 1,000 warmups then 100,000 idle UI wake queries. Process CPU ns/query with 1 missing slot 184/211/243 → 228/234/187 (median 211 → 228), with 20 missing slots 332/399/343 → 219/224/319 (343 → 224). This measures explicit queries. Lilo normally detaches background tabs.
+
+Lilo 52eb9e5d5 with 7db1f200e4 → d2401ddba6, including upstream inspector timing and spelling. Three interleaved pairs on one Mac with a temporary offscreen driver, identical UI and matching helpers. Median command 763.83 → 779.00 µs (slower in all pairs), CPU ms/animation callback 2.252 → 2.296, elapsed 7.992 → 8.017. No demonstrated app speedup or physical display timings.
+Idle 16–28 s with 1 / 20 tabs (4 / 23 processes). Median CPU % 0.00104 / 0 → 0 / 0.00063, interrupts/s 0.083 / 0 → 0 / 0.083. Host interrupt counts 1/1/1 → 0/0/0 and 0/0/2 → 1/1/1. No helper, GPU or package wakes. A cloned helper cache reused an old IPC build ID. Rebuilding in a fresh revision directory matched IDs and make core-test passed formatting, Clippy, 137 tests and the offscreen relaunch.
+
 ### Reusing painted surface geometry
 
 Stitch 9d9eb08d27 (−5) checks held pointer coordinates under padding and a half-scale transform, then a lost release. 7a6749c9a3 (−16) reuses the painted FrameSlot by rank for hosted input and combines size, lift and copy decisions in one pass. Scrolling and transforms still resolve at input time. Other slot_point callers still search surface_nodes.
@@ -729,13 +737,9 @@ This earlier idle series sampled seconds 2–6. Interrupt and package counters a
 
 ### Repeating the hosted view measurements
 
-Run `make app-rs LILO_MEASURE=switch` with a temporary profile. Hold build profile, helpers, UI and screen constant unless comparing SDKs.
-- Switch checks ID and handle after every command, reporting the upper median ns over 60 warm switches 40 ms apart, excluding presentation.
-- Animation translates an 80 px square, updating title every ten callbacks. With `anim`, sample CPU at ready and send a newline.
-  Sample again at anim (µs and callbacks after at least 360), then send a newline. CPU includes run_until and title reads, excludes GPU.
-  Callbacks need not correspond to distinct frames. The single-tab workload never replaces a view.
-- Modes `1` and `20` load each tab in turn. At start, sample the normal event loop externally and close the window afterward.
-  Count PIDs present at both endpoints and report membership changes.
+Use `make app-rs LILO_MEASURE=switch` with a temporary profile. Hold build profile, helpers, UI and screen constant unless comparing SDKs. Switch verifies IDs and handles and reports the upper median ns over 60 warm commands 40 ms apart, excluding presentation.
+With `anim`, sample CPU at ready and send a newline. At anim (µs and ≥360 callbacks) sample again and send a newline. A single tab translates an 80 px square and updates its title every ten callbacks. CPU includes run_until and title reads, excludes GPU. Callbacks can share a frame.
+Modes `1` and `20` load each tab in turn. At start sample the normal event loop externally, count PIDs present at both endpoints, report membership changes and close the window.
 
 ### Selection validation on the same machine
 
@@ -817,15 +821,9 @@ early interval. No changes in the late intervals.
 | 20 | 4–16 s | 15.7303, 2.9368, 14.7821 | 6, 6, 9 | 1.8488, 2.9638, 2.4096 | 5, 8, 22 |
 | 20 | 16–28 s | 0.8083, 0.7529, 17.5377 | 0, 0, 4 | 0, 0, 0.5828 | 0, 0, 0 |
 
-Late GPU CPU and interrupts and all package idle wakes were zero. One helper used CPU
-in the last 20-tab run. The SDK lacks PID-to-view mapping. Check hosted.rs warm and
-the visible page collection after 8 s in stitch-helper reducer_due separately.
-
-Temporary 46838cff7d attach probe, one page, consecutive 2 s windows. Empty host wakes
-15 then 3 with zero Stitch turns. Visible and hidden each saw one turn in their second
-window. The last 14 s hidden had 8 host wakes, zero turns and no named Stitch thread CPU
-change. Next deadline Trim. The first probe saw one helper wake at hide, the second zero.
-The run loop pump itself has a deadline. Process wakes alone cannot identify the cause.
+Late GPU CPU, interrupts and all package idle wakes were zero. One helper used CPU in the last 20-tab run. The SDK lacks PID-to-view mapping. Check hosted.rs warm and stitch-helper reducer_due collection after 8 s separately.
+Temporary 46838cff7d attach probe, one page, consecutive 2 s windows. Empty host wakes 15 then 3 with zero Stitch turns. Visible and hidden each saw one turn in their second window.
+The last 14 s hidden had 8 host wakes, zero turns and no named Stitch thread CPU change. Next deadline Trim. Helper wakes at hide 1 then 0. The loop pump has its own deadline. Process wakes alone cannot identify the cause.
 
 ## Hosted document names
 
@@ -1180,3 +1178,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | c959d24d7 | -5 | build(stitch): pin painted slot geometry reuse |
 | 4a0cc6e11 | -7 | test(app): add a windowless Rust check for local development |
 | 1e5c5cce3 | -5 | build(stitch): pin offscreen window support |
+| 52eb9e5d5 | -9 | fix(app): wait for chrome readiness in the offscreen browser test |
