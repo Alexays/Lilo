@@ -24,8 +24,10 @@ pub fn switch(browser: &Browser<'_>, app: &WindowApp, tabs: &[Tab]) -> Result<()
     Ok(())
 }
 
-pub const COLORS: &[u8] = br#"<title>Red</title><body style="margin:0;background:red">
-<script>if(location.hash==='#1'){document.body.style.background='blue';document.title='Blue'}</script>"#;
+pub const COLORS: &[u8] = br#"<body style="margin:0;background:red"><script>
+if(location.hash==='#1') document.body.style.background='blue';
+const report=()=>document.title=document.visibilityState;
+document.addEventListener('visibilitychange',report); report()</script>"#;
 
 // Decode after capture, outside the interval under test. Sample the center and
 // four quadrants of the document, away from the toolbar and the sidebar.
@@ -49,17 +51,12 @@ fn color(context: &Context, dir: &Path, png: &[u8]) -> Result<&'static str> {
     };
     let samples = [(40, 30), (80, 30), (60, 50), (40, 75), (80, 75)].map(pixel);
     let background = pixel((10, 60));
-    Ok(
-        if samples.iter().all(|&[r, g, b]| r > 200 && g < 60 && b < 60) {
-            "red"
-        } else if samples.iter().all(|&[r, g, b]| b > 200 && r < 60 && g < 60) {
-            "blue"
-        } else if samples.iter().all(|&rgb| rgb == background) {
-            "chrome"
-        } else {
-            "other"
-        },
-    )
+    Ok(match samples {
+        s if s.iter().all(|&[r, g, b]| r > 200 && g < 60 && b < 60) => "red",
+        s if s.iter().all(|&[r, g, b]| b > 200 && r < 60 && g < 60) => "blue",
+        s if s == [background; 5] => "chrome",
+        _ => "other",
+    })
 }
 
 pub fn present(
@@ -69,13 +66,11 @@ pub fn present(
     context: &Context,
     dir: &Path,
 ) -> Result<()> {
-    let capture = || {
-        browser
-            .window()
-            .capture()
-            .ok_or("window capture unavailable")
-    };
-    assert_eq!(color(context, dir, &capture()?)?, "blue");
+    let window = browser.window();
+    let capture = || window.capture().ok_or("window capture unavailable");
+    let first = color(context, dir, &capture()?)?;
+    assert_eq!(tabs[1].1.state()?.title(), "visible");
+    assert_eq!(first, "blue");
     // One capture per switch. Repeated PNG encoding would stall the event loop.
     for index in 0..30 {
         let delay = [0, 8, 16, 32, 100][index % 5];
@@ -85,9 +80,7 @@ pub fn present(
         assert_ne!(browser.active(), Some(*id));
         // Row centers in the default left sidebar of a fresh profile.
         let start = Instant::now();
-        browser
-            .window()
-            .dispatch_ui_mouse_click(browser.child(), 115.0, [96.0, 130.0][target])?;
+        window.dispatch_ui_mouse_click(browser.child(), 115.0, [96.0, 130.0][target])?;
         let wait = Duration::from_millis(delay).saturating_sub(start.elapsed());
         if !wait.is_zero() {
             app.run_until(wait, || false);
@@ -101,6 +94,7 @@ pub fn present(
             "sample {expected} {delay} {at} {cost} {visible}"
         )?;
         if delay == 100 {
+            assert_eq!(view.state()?.title(), "visible");
             assert_eq!(visible, expected);
         }
         app.run_until(Duration::from_millis(300), || false);
