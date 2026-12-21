@@ -1,12 +1,7 @@
-use super::{Browser, Result, json};
+use super::Result;
 use lilo_core::handler::tabs::format_id;
 use lilo_store::tabs::{Field, Id, Tabs};
 use std::path::Path;
-
-pub fn navigate(b: &Browser<'_>) -> Result<()> {
-    let url = std::env::var("LILO_TEST_PENDING")?;
-    b.command("navigate", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)
-}
 
 pub fn run(dir: &Path, home: Id, first: Id, saved: Id, initial: u32) -> Result<()> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;

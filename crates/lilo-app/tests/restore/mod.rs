@@ -4,6 +4,7 @@ mod departure;
 mod metadata;
 mod pending;
 mod spaces;
+mod stats;
 use super::{Browser, Result, Value, WindowApp, json, payload};
 use crate::support::visibility::layout::{check_zoom, narrow, sidebar_width};
 use lilo_core::{handler::tabs::parse_id, page};
@@ -26,22 +27,24 @@ pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
     b.command("zoomIn", &Value::Null)?;
     check_zoom(&b, app, initial, 110);
     b.command("switchTab", &payload("id", first))?;
-    drop(b);
+    stats::check(b, 2)?;
     stitch_sdk::wait_for_profile_writes_for_tests();
     pending::run(dir, home, first, saved, initial)
 }
 
-pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
-    closed::check(b, app)?;
-    crate::support::history::check_history(b, app)?;
+pub fn check(b: Browser<'_>, app: &WindowApp) -> Result<()> {
+    closed::check(&b, app)?;
+    crate::support::history::check_history(&b, app)?;
     let id = parse_id(&std::env::var("LILO_TEST_SAVED")?).unwrap();
     assert!(page::view(id).is_none(), "eager background renderer");
     let initial = std::env::var("LILO_TEST_DEFAULT")?.parse::<u32>()?;
     b.command("switchTab", &payload("id", id))?;
     assert_eq!(b.active(), Some(id));
-    check_zoom(b, app, initial, 110);
+    check_zoom(&b, app, initial, 110);
     b.command("zoomReset", &Value::Null)?;
-    check_zoom(b, app, initial, 100);
-    spaces::return_home(b, app)?;
-    pending::navigate(b)
+    check_zoom(&b, app, initial, 100);
+    spaces::return_home(&b, app)?;
+    let url = std::env::var("LILO_TEST_PENDING")?;
+    b.command("navigate", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;
+    stats::check(b, 0)
 }

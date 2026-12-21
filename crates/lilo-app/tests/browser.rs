@@ -30,7 +30,7 @@ fn main() -> Result<()> {
         let expected = std::env::var("LILO_TEST_TAB")?;
         assert_eq!(format_id(b.active().unwrap()), expected);
         support::loaded(&b, &app, "/final", "Restored");
-        return restore::check(&b, &app);
+        return restore::check(b, &app);
     }
     support::remote::check(&b, &app)?;
     let url = support::server()?;
