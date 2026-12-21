@@ -10,15 +10,15 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp, dir: &Path, base: &str) ->
         b.post(
             "lilo",
             &format!(r#"{{"action":"openDroppedLinks","payload":{{{fields}}}}}"#),
-        )
+        );
     };
     let read = || {
         lilo_store::drain();
-        Tabs::open(dir, 0).unwrap()
+        Tabs::open(dir, 0)
     };
-    let space = read().node(old).unwrap().space;
+    let space = read()?.node(old).unwrap().space;
     let roots = |tabs: &Tabs| tabs.children(space, None, Section::Unpinned).to_vec();
-    let before = roots(&read());
+    let before = roots(&read()?);
     for stale in [
         r#""tabId":"bad""#.to_owned(),
         format!(r#""section":"unpinned","fallbackIndex":0,"parentFolderId":"{anchor}""#),
@@ -28,7 +28,7 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp, dir: &Path, base: &str) ->
     send(
         r#""urls":["javascript:alert(1)","file:///blocked"],"section":"unpinned","fallbackIndex":0,"parentFolderId":null"#,
     );
-    assert_eq!(roots(&read()), before);
+    assert_eq!(roots(&read()?), before);
     assert_eq!(b.active(), Some(old));
 
     send(&format!(
@@ -37,7 +37,7 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp, dir: &Path, base: &str) ->
     let first = b.active().unwrap();
     assert_ne!(first, old, "the host ignored the link drop");
     support::loaded(b, app, "/one", "Saved");
-    let tabs = read();
+    let tabs = read()?;
     let ids = roots(&tabs);
     let index = tabs.index_of(old);
     assert_eq!(ids.len(), before.len() + 2);
@@ -55,6 +55,6 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp, dir: &Path, base: &str) ->
     assert_eq!(b.active(), Some(old));
     assert_eq!(b.view(), original);
     support::loaded(b, app, "/new", "Saved");
-    assert_eq!(roots(&read()), ids);
+    assert_eq!(roots(&read()?), ids);
     Ok(())
 }

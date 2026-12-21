@@ -406,8 +406,9 @@ impl Host {
             "createSpace" | "switchSpace" | "deleteSpace" | "switchToRecentTab" => {
                 self.change_space(action, payload)?;
             }
-            "switchTab" | "restoreClosedTab" => {
+            "switchTab" | "restoreClosedTab" | "openDroppedLinks" => {
                 let changed = match (action, id()) {
+                    ("openDroppedLinks", _) => self.core.open_dropped_links(WINDOW, payload)?,
                     ("restoreClosedTab", _) => self.core.restore_closed_tab(WINDOW)?,
                     (_, Some(id)) => self.core.switch_tab(WINDOW, id)?,
                     _ => false,

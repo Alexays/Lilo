@@ -17,6 +17,7 @@
 //! count (u32), ids. `CLOSED`: entry id (u64), time, count (u32), each tab's id, space, parent, section, index and fields.
 //! `CLOSED_WINDOW`: entry id, time, space, tab (optional). `WINDOW_FORGET`: window (u64). `CLOSED_TAKE`: entry id. `ARCHIVE`: id, space, time, index (u32, `NONE32` for none), fields. `ARCHIVE_TAKE`: id.
 
+mod links;
 mod resize;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1871,27 +1872,7 @@ impl Tabs {
         section: Section,
         excluded: Id,
     ) -> usize {
-        let siblings: Vec<Id> = self
-            .children(space, parent, section)
-            .iter()
-            .copied()
-            .filter(|&id| id != excluded)
-            .collect();
-        match insert {
-            Insert::Index(index) => index.min(siblings.len()),
-            Insert::Anchored {
-                fallback,
-                before,
-                after,
-            } => before
-                .and_then(|before| siblings.iter().position(|&id| id == before))
-                .or_else(|| {
-                    after
-                        .and_then(|after| siblings.iter().position(|&id| id == after))
-                        .map(|at| at + 1)
-                })
-                .unwrap_or_else(|| fallback.min(siblings.len())),
-        }
+        insert.offset(self.children(space, parent, section), Some(excluded))
     }
 
     fn tab_node(&self, id: Id) -> io::Result<&Node> {
@@ -2013,6 +1994,17 @@ impl Tabs {
         self.remove_space(id);
     }
 
+    pub fn fresh_id(&self) -> Id {
+        let mut id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        while self.node(id).is_some() || self.space(id).is_some() {
+            id += 1;
+        }
+        id
+    }
+
     /// Adds a tab, or its closed placeholder when pinned or bookmarked, last in its section; `activate` shows it in
     /// `window`.
     pub fn create_tab(
@@ -2031,19 +2023,12 @@ impl Tabs {
             return Ok(());
         }
         if section.saved() || !tab.closed() {
-            let index = self.spaces[&space].roots(section).len();
-            self.insert(
-                id,
-                Node {
-                    space,
-                    parent: None,
-                    section,
-                    viewed_at: None,
-                    kind: Kind::Tab(tab),
-                },
-                index,
-            );
-            self.settle(id, now);
+            let target = Siblings {
+                space,
+                parent: None,
+                section,
+            };
+            self.insert_tab(target, usize::MAX, id, tab, now);
         }
         if let Some(window) = activate {
             self.activate(window, space, id, now)?;

@@ -1,4 +1,4 @@
-use super::{Core, Field, Id, Section, Tab, Tabs, Value, fresh, io, parse_id, text};
+use super::{Core, Field, Id, Section, Tab, Tabs, Value, io, parse_id, text};
 use lilo_store::tabs::MAX_PANES;
 
 pub(super) fn create(
@@ -10,7 +10,7 @@ pub(super) fn create(
 ) -> io::Result<Id> {
     let mut tab = Tab::default();
     tab.set(Field::Url, Some(url));
-    let id = fresh(tabs);
+    let id = tabs.fresh_id();
     tabs.create_tab(space, id, tab, Section::Unpinned, select, now)?;
     Ok(id)
 }
@@ -130,7 +130,7 @@ impl Core {
                     target,
                     matches!(side, "top" | "bottom"),
                     matches!(side, "left" | "top"),
-                    fresh(tabs),
+                    tabs.fresh_id(),
                     now,
                 )?;
             }

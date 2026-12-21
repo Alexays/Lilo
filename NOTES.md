@@ -36,6 +36,11 @@ Svelte lays out at most four stable slots in reading order. Stitch reports the f
 Each cut stays within 10–90%, with five-point arrow steps, Home/End and double-click reset. Earlier UI checks passed lint, 705 tests and 11 Playwright cases. On the internal SSD, make core-test passed formatting, all-target Clippy with warnings denied, 154 tests and the offscreen journey. The journey drags across documents, cancels with Escape, checks that previews never reach disk, releases at 30%, restores 30/70, then resets to 50/50 with Enter. It checks input across both panes and verifies the hidden sibling stops animating after bookmarking via command or replayed core message. The latter does not exercise the sidebar drag source. Test physical drag cancellation, undo, hover after replacement and assistive navigation next.
 Stitch f52bbe2103 passed the two offscreen attach checks and scoped Clippy. The live boundary test verifies pointer capture during a drag and hover after a subsequent move in both directions. The full Stitch gate stopped during compilation when PSSD disconnected. The internal worktrees use local branch suffix -internal. Push Lilo HEAD to feat/lilo-app only.
 
+## Sidebar link drops
+
+Stitch exposes drag types during hover and values at drop. The chrome now reads the URI list or plain address then, without a host preflight. Until release, even non-address text can show a tentative marker. The host accepts HTTP(S) links only. It loads the first in the targeted tab, or inserts them all at one resolved position in one store edit, activating only the first. Locked folders and stale parents never redirect to the root.
+On the internal SSD, make core-test passed 155 tests, Clippy, formatting and the offscreen journey. A synthetic DOM drag in the mounted Stitch chrome checks the command. A separate replay through Browser::post checks live and lazy views, order and disk state. UI lint, 705 tests and eight Playwright cases passed. Check a physical external drag separately. Local file drops need a portable file access and navigation contract in Stitch.
+
 ## Sidebar state
 
 Startup and space changes read tabs directly in tree order through one serializer. Removed tabs.initialState, tabs.state and tabs.runtime.get and the duplicate runtime merge.

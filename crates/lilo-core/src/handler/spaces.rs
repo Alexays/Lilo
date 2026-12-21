@@ -13,17 +13,6 @@ use crate::chrome;
 pub(super) const PROFILE: Id = 1;
 const LAST: &str = "lastActiveSpaceId";
 
-fn fresh(tabs: &Tabs) -> Id {
-    let mut id = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    while tabs.node(id).is_some() || tabs.space(id).is_some() {
-        id += 1;
-    }
-    id
-}
-
 fn public(tabs: &Tabs, id: Id) -> bool {
     tabs.space(id).is_some_and(|s| !s.props.private)
 }
@@ -54,7 +43,7 @@ impl Core {
         let active = self.edit_tabs(|tabs, now| {
             let id = select(tabs, saved, None).unwrap_or_else(|| {
                 let occupied = tabs.space(1).is_some() || tabs.node(1).is_some();
-                let id = if occupied { fresh(tabs) } else { 1 };
+                let id = if occupied { tabs.fresh_id() } else { 1 };
                 let mut props = new_props(&Value::Null, now);
                 props.name = "Lilo".into();
                 tabs.put_space_props(id, props);
@@ -108,7 +97,7 @@ impl Core {
         let selection = self.edit_tabs(|tabs, now| {
             let id = match action {
                 "createSpace" => {
-                    let id = fresh(tabs);
+                    let id = tabs.fresh_id();
                     let mut props = new_props(payload, now);
                     props.sort_order = tabs
                         .spaces()

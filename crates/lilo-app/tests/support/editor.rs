@@ -55,6 +55,18 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
                         .and_then(|v| v.as_str())
                         .unwrap_or_default();
                     assert_ne!(action, "reportChromeError", "{raw}");
+                    if action == "openDroppedLinks" {
+                        let urls = msg
+                            .get("payload")
+                            .unwrap()
+                            .get("urls")
+                            .unwrap()
+                            .as_array()
+                            .unwrap();
+                        assert_eq!(urls.len(), 1);
+                        assert_eq!(urls[0].as_str(), Some("https://example.com/drop"));
+                        done = step == "links";
+                    }
                     done |= step == "ready" && action == "chromeVisualReady";
                     if ui::handles(action, channel == "core") {
                         let reply = core.dispatch(Some(1), Ok(msg));
@@ -89,6 +101,8 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
         click("search", "Travel")
     };
     wait("ready");
+    ui.call_global(0, "dropLink", "null")?;
+    wait("links");
     search()?;
     click("edit", "")?;
     click("name", "z")?;

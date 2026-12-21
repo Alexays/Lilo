@@ -7,6 +7,7 @@ use stitch_sdk::{
 
 pub const PROBE: &str = concat!(
     include_str!("../editor.js"),
+    include_str!("links.js"),
     r#"
 window.inspectRemoval = closing => {
   if (!closing) window.beforeRemoval = document.activeElement;
