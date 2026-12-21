@@ -28,26 +28,23 @@ impl Panes {
         self.members.get()[1].is_some()
     }
 
-    pub(super) fn mount(&self, host: &Host, visible: bool) -> Result<()> {
+    pub(crate) fn mount(&self, host: &Host, visible: bool) -> Result<()> {
         let mut next = [None; MAX_PANES];
-        let mut selected = 0;
-        if visible {
-            host.core.with_tabs(|tabs| {
-                let Some(active) = tabs
-                    .shown_space(WINDOW)
-                    .and_then(|s| tabs.active(WINDOW, s))
-                else {
-                    return;
-                };
-                let ids = tabs
-                    .split_of(active)
-                    .map_or_else(|| std::slice::from_ref(&active), |(_, _, ids)| ids);
-                for (index, &id) in ids.iter().enumerate() {
-                    next[index] = Some(id);
-                }
-                selected = ids.iter().position(|&id| id == active).unwrap_or_default();
-            });
-        }
+        let old = (self.selected.get(), host.page().view());
+        let layout = |tabs: &lilo_store::tabs::Tabs| {
+            let active = tabs.active(WINDOW, tabs.shown_space(WINDOW)?)?;
+            let ids = tabs
+                .split_of(active)
+                .map_or_else(|| std::slice::from_ref(&active), |(_, _, ids)| ids);
+            for (slot, &id) in next.iter_mut().zip(ids) {
+                *slot = Some(id);
+            }
+            ids.iter().position(|&id| id == active)
+        };
+        let selected = visible
+            .then(|| host.core.with_tabs(layout))
+            .flatten()
+            .unwrap_or_default();
         let previous = self.members.get();
         for (index, &id) in next.iter().enumerate() {
             let slot = &self.slots[index];
@@ -65,6 +62,9 @@ impl Panes {
         }
         self.members.set(next);
         self.selected.set(selected);
+        if visible && old != (selected, host.page().view()) {
+            host.focus(host.page())?;
+        }
         Ok(())
     }
 }

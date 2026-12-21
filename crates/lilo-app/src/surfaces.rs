@@ -137,12 +137,8 @@ impl Host {
             chrome::send(WINDOW, Self::CLOSE_SHELL);
             return Ok(());
         }
-        let old = self.page();
-        let previous = old.view();
+        let previous = self.page().view();
         self.panes.mount(self, true)?;
-        if self.page().view() != previous || self.page().name != old.name {
-            self.focus(self.page())?;
-        }
         if self.glanced.get().is_some() {
             self.end_glance()?;
         }

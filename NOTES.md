@@ -32,8 +32,9 @@ Only effective changes send tabLayoutChanged. Explicit defaults persist because 
 - All 48 newest-first callback sequences retain the final edge. Left → right → left used to end on right. Ordinary and skipped transitions each write once, including fallback.
 - The graphical test types :tabs top and :tabs left. Page width grows by over 150 CSS pixels then returns to its initial value with the same Stitch handle.
 
-Split panes share one layout. Svelte places up to four stable slots from the stored tree. Rust binds the same reading order and selects by handle via UiPageHandle::drain_input (Stitch ce06efd785). Before this, clicks reached the second document while commands still targeted the first.
-make core-test passed 154 Rust tests plus offscreen restart, input in both panes and expansion after closing the right pane. UI lint, 705 tests and 11 Playwright cases passed. Stitch passed Clippy and 36 focused checks before rebasing unchanged patches over 16102a846f. Divider preview stays in Svelte. Release commits a single ratio against a pair of adjacent pane IDs, checked in the active group. The UI uses a 10–90% range per cut, 5-point arrow steps, Home/End, Escape and Enter or double-click to reset. Offscreen Stitch restores 30/70 and records 50/50 after Enter. Stitch now tests capture and hover in both directions across a hosted boundary. Next check pane handles, undo, hover after replacement and assistive navigation.
+Svelte lays out at most four stable slots in reading order. Stitch reports the focused handle through UiPageHandle::drain_input. Mounting compares both slot and handle before moving focus. A page may keep its handle while moving from pane1 to page. Bookmarking froze the selected page before 60ad3c1e9. A sidebar drop persisted the correct tree but lost the next edit at 1efe70c48.
+Each cut stays within 10–90%, with five-point arrow steps, Home/End and double-click reset. Earlier UI checks passed lint, 705 tests and 11 Playwright cases. On the internal SSD, make core-test passed formatting, all-target Clippy with warnings denied, 154 tests and the offscreen journey. The journey drags across documents, cancels with Escape, checks that previews never reach disk, releases at 30%, restores 30/70, then resets to 50/50 with Enter. It checks input across both panes and verifies the hidden sibling stops animating after bookmarking via command or replayed core message. The latter does not exercise the sidebar drag source. Test physical drag cancellation, undo, hover after replacement and assistive navigation next.
+Stitch f52bbe2103 passed the two offscreen attach checks and scoped Clippy. The live boundary test verifies pointer capture during a drag and hover after a subsequent move in both directions. The full Stitch gate stopped during compilation when PSSD disconnected. The internal worktrees use local branch suffix -internal. Push Lilo HEAD to feat/lilo-app only.
 
 ## Sidebar state
 
@@ -906,7 +907,7 @@ Stitch gap at 24cfb3e726: PageState lacks per-view audible, recording and screen
 
 ## Saved tabs
 
-The sidebar and host use Tabs::locked for the same folder visibility decision. In the shown space, pinning captures the home. Editing a home leaves the current document intact. Returning uses the existing view. Duplication opens the stored URL in a fresh tab, without copying back/forward history or form state. Check lazy background tabs and the actual editor before Nightly.
+The sidebar and host use Tabs::locked. Removed duplicate JSON writes for saved tabs, layout, archives and lifecycle commands. The typed store owns these transitions. In the shown space, pinning captures the home. Editing a home leaves the current document intact. Returning uses the existing view. Duplication opens the stored URL in a fresh tab, without copying back/forward history or form state. Check lazy background tabs and the actual editor before Nightly.
 
 ## Regular downloads
 

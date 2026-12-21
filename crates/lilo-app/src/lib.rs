@@ -198,7 +198,8 @@ impl<'a> Browser<'a> {
         let weak = Rc::downgrade(&host);
         app.on_menu_command(move |action| {
             if let Some(host) = weak.upgrade() {
-                host.dispatch(action, &Value::Null);
+                host.command(action, &Value::Null)
+                    .unwrap_or_else(Host::alert);
             }
         });
         let weak = Rc::downgrade(&host);
@@ -290,7 +291,11 @@ impl Host {
         };
         if ui::handles(action, channel == "core") {
             let setting = action == "setSetting";
+            let moved = action == "commitSidebarDrop" && self.panes.multiple();
             let reply = self.core.dispatch(Some(WINDOW), Ok(msg));
+            if moved {
+                self.panes.mount(self, true).unwrap_or_else(Self::alert);
+            }
             if reply.starts_with(br#"{"event":"#) {
                 if setting {
                     self.align_controls();
@@ -298,13 +303,8 @@ impl Host {
                 chrome::send(WINDOW, &reply);
             }
         } else {
-            self.dispatch(action, msg.get("payload").unwrap_or(&Value::Null));
-        }
-    }
-
-    fn dispatch(&self, action: &str, payload: &Value<'_>) {
-        if let Err(error) = self.command(action, payload) {
-            Self::alert(error);
+            self.command(action, msg.get("payload").unwrap_or(&Value::Null))
+                .unwrap_or_else(Self::alert);
         }
     }
 
@@ -395,11 +395,9 @@ impl Host {
                 }
             }
             "hideTabGlance" => self.glance(None)?,
-            "resizeSplit" => {
-                self.core.split_command(WINDOW, action, payload)?;
-            }
-            "newSplitView" | "splitTab" | "splitURL" | "unsplitTab" | "closeSplitView" => {
-                if self.core.split_command(WINDOW, action, payload)? {
+            "newSplitView" | "splitTab" | "splitURL" | "unsplitTab" | "closeSplitView"
+            | "resizeSplit" => {
+                if self.core.split_command(WINDOW, action, payload)? && action != "resizeSplit" {
                     self.show_tab(action == "newSplitView")?;
                 }
             }

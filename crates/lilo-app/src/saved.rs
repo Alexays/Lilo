@@ -55,7 +55,7 @@ impl Host {
                     _ => tabs.set_bookmarked(id, action == "bookmarkTab", now),
                 })?;
                 if self.panes.multiple() && self.panes.contains(id) {
-                    self.show()?;
+                    self.panes.mount(self, true)?;
                 } else if self.glanced.get() == Some(id)
                     && self.core.tab_space(WINDOW, id).is_none()
                 {
