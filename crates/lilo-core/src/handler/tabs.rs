@@ -974,7 +974,6 @@ fn act(
         }
         "spaces.list" => space_list(out, tabs, ordered(tabs, false), None),
         "spaces.put" => tabs.put_space_props(required(payload, "id")?, space_props(payload)),
-        "spaces.remove" => tabs.delete_space(required(payload, "id")?),
         // `{"space","active","history"}`: the tab `window` shows there and the activation history, newest first.
         "tabs.space" => {
             let space = required(payload, "space")?;
@@ -1140,13 +1139,6 @@ fn act(
             tab_id()?,
             now,
         )?,
-        "tabs.deactivate" => {
-            tabs.deactivate(
-                window(payload).unwrap_or(0),
-                required(payload, "space")?,
-                now,
-            );
-        }
         // `fields`, values only the app held, go into the recently closed record; gitBranch falls back to the overlay.
         "tabs.close" => {
             let id = tab_id()?;
@@ -1175,7 +1167,6 @@ fn act(
             tabs.update(tab_id()?, &fields)?;
         }
         "tabs.pin" => tabs.set_pinned(tab_id()?, flag(payload, "pinned"), now)?,
-        "tabs.neverSleep" => tabs.set_never_sleep(tab_id()?, flag(payload, "neverSleep"))?,
         "tabs.move" => tabs.move_item(
             required(payload, "id")?,
             id_of(payload, "parentFolderId"),
@@ -1330,18 +1321,6 @@ fn act(
             )?;
             closed(out, &entry);
         }
-        "closed.raise" => tabs.raise_closed(
-            number(payload.get("entry"))
-                .and_then(|n| u64::try_from(n).ok())
-                .ok_or_else(|| error("missing entry"))?,
-        ),
-        "closed.removePages" => {
-            let spaces = ids(payload, "spaces");
-            let all = flag(payload, "allSpaces");
-            tabs.remove_closed_pages(number(payload.get("since")).unwrap_or(i64::MIN), |space| {
-                all || spaces.contains(&space)
-            });
-        }
         // Top-level unpinned open web tabs of `space` that may be archived, skipping `exclude` and never-sleep tabs.
         // With `before` (ms), also requires `viewedAt < before` and skips the space's last active tab.
         "archive.candidates" => {
@@ -1401,7 +1380,6 @@ fn act(
             window(payload),
             text(payload, "partition"),
         ),
-        "archive.expire" => tabs.expire_archive(now),
         // An older store's spaces, `[{...space, state:{activeTabId, activationHistory, viewedAt, tree}}]`, and archive,
         // `[{id, spaceId, url, title, archivedAt, index}]`: filled once, into a store never written.
         "tabs.importLegacy" => {

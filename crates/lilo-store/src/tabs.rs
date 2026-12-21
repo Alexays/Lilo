@@ -2209,14 +2209,6 @@ impl Tabs {
         Ok(placed)
     }
 
-    /// Makes `entry` the newest, under a new id: the next reopen takes it first.
-    pub fn raise_closed(&mut self, entry: u64) {
-        if let Some(mut closed) = self.take_closed(entry) {
-            closed.id = self.next_closed;
-            self.push_closed(closed);
-        }
-    }
-
     /// Records the window closing on the space it shows, with its active tab: reopening it shows them again.
     /// The window closes and its active tabs go, a later window of its number starting from each space's history; the
     /// recently closed keeps the space it showed and its active tab when `recent`.
