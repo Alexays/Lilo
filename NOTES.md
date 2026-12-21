@@ -1,8 +1,8 @@
 # Rust window
 
 Base 3ae68da21 on feat/lilo-app. Stitch 7db1f200e4 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
-Use `make core-test-headless` locally. Formatting, all-target Clippy and 137 tests passed without windows. It runs app unit tests and the remaining workspace, skipping app integration tests and doctests.
-Use `make core-test` on a graphical desktop for full coverage. The browser journey and `make app-rs` measurements use a topmost window. Hiding it can suspend rendering. The SDK has no virtual display backend. LILO_PROFILE overrides ~/.lilo.
+Run `make core-test` in a graphical session. The full browser journey runs offscreen, including relaunch. Only the app and explicit `make app-rs` measurements use desktop windows. LILO_PROFILE overrides ~/.lilo.
+Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
 ## Regular web profile
@@ -387,7 +387,7 @@ At that revision core-test passed (136 tests plus graphical journey), as did UI 
 
 Run `make app-rs LILO_MEASURE=present`. From blue, alternate red/blue sidebar clicks at (115,96)/(115,130) pt. Capture once per click. Check visibility and color initially and at 100 ms, selection and handle after 300 ms.
 Columns are target, requested ms, actual start and capture cost in µs, then observed color at five points. PNG encoding and composition do not measure physical presentation.
-Tests use Accessory activation, a watchdog and a loopback server. Production stays Regular. The journey checks animation suspension, handle reuse and the first key after tab and window restoration.
+Tests use Accessory activation, run_until and a loopback server. Production stays Regular. The journey checks animation suspension, handle reuse and the first key after tab and window restoration.
 At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
 At b94be41919 two runs saw chrome at click ten and another failed initially. Three later runs passed. Both documents could be hidden at 16 ms despite correct selection and binding.
 
@@ -447,6 +447,8 @@ make core-test passed Clippy, formatting, 137 Rust tests and graphical relaunch.
 
 Stitch 762d9db00c (+43 new test), ad8e935a75 (+124 new module), 7db1f200e4 (−8). Window::new_offscreen keeps native views and uses a screen display link. Local focus and visibility allow a hosted tab to change red to green on a keystroke after hide and resume. The native window remains invisible and never becomes key.
 One offscreen and five desktop tests passed, including visibility, stacking, capture and keyboard traversal. Formatting, embed and SDK Clippy, rules and commit lint passed. The backend requires a macOS graphical session. Native occlusion, physical focus and presentation timing still require separate desktop checks.
+
+Lilo's old startup watchdog aborted twice while NSApplication::run waited in an offscreen session. Waiting directly for chromeVisualReady with run_until keeps the 12 s deadline and handles readiness before the loop starts. The isolated browser test and make core-test passed, including relaunch, 137 Rust checks, formatting and Clippy. Desktop measurement mode still uses a topmost window. Its startup after this change remains unverified.
 
 ### Visibility in the test loop
 
@@ -1177,3 +1179,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 12b9d5672 | -7 | build(stitch): pin surface routing and migrate URL copies to clipboard items |
 | c959d24d7 | -5 | build(stitch): pin painted slot geometry reuse |
 | 4a0cc6e11 | -7 | test(app): add a windowless Rust check for local development |
+| 1e5c5cce3 | -5 | build(stitch): pin offscreen window support |

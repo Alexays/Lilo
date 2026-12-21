@@ -25,7 +25,8 @@ fn main() -> Result<()> {
         std::fs::create_dir(&dir)?;
     }
     let context = Context::new()?;
-    let (app, b) = support::fixture::open(&context, &dir)?;
+    let (app, b) =
+        support::fixture::open(&context, &dir, stitch_sdk::window::Window::new_offscreen)?;
     if parent.is_some() {
         assert_eq!(
             format_id(b.active().unwrap()),

@@ -46,7 +46,6 @@ struct Host {
     shell_open: Cell<bool>,
     ready: Cell<bool>,
     closed: Cell<bool>,
-    on_ready: Cell<Option<Box<dyn FnOnce()>>>,
 }
 
 pub struct Browser<'a> {
@@ -72,6 +71,7 @@ impl<'a> Browser<'a> {
         app: &Rc<WindowApp>,
         context: &'a Context,
         dir: &Path,
+        create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
         key: fn(&Path) -> std::io::Result<[u8; 32]>,
     ) -> Result<Self> {
         std::fs::create_dir_all(dir)?;
@@ -80,7 +80,7 @@ impl<'a> Browser<'a> {
         let core = Core::open(dir, |_| {})?;
         let initial = core.restore_window(WINDOW)?;
         let boot = format!("window.__liloBootstrapEvents=[{initial}];");
-        let window = Window::new(&WindowConfig {
+        let window = create(&WindowConfig {
             title: "Lilo".into(),
             titlebar: TitlebarStyle::Hidden,
             ..WindowConfig::default()
@@ -137,7 +137,6 @@ impl<'a> Browser<'a> {
             shell_open: Cell::default(),
             ready: Cell::default(),
             closed: Cell::default(),
-            on_ready: Cell::default(),
         });
         chrome::attach(WINDOW, page.ui_handle());
         let weak = Rc::downgrade(&host);
@@ -191,12 +190,8 @@ impl<'a> Browser<'a> {
         host.show()?;
         Ok(Self { host, _page: page })
     }
-    pub fn on_ready(&self, f: impl FnOnce() + 'static) {
-        if self.host.ready.get() {
-            f();
-        } else {
-            self.host.on_ready.set(Some(Box::new(f)));
-        }
+    pub fn ready(&self) -> bool {
+        self.host.ready.get()
     }
     pub fn active(&self) -> Option<Id> {
         self.host.active()
@@ -291,12 +286,7 @@ impl Host {
         let close_extension = |next| self.dismiss(&self.extension, Self::EXTENSION_CLOSED, next);
         let close_peek = |next| self.dismiss(&self.peek, Self::PEEK_CLOSED, next);
         match action {
-            "chromeVisualReady" => {
-                self.ready.set(true);
-                if let Some(f) = self.on_ready.take() {
-                    f();
-                }
-            }
+            "chromeVisualReady" => self.ready.set(true),
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }

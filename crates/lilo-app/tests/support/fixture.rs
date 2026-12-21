@@ -5,24 +5,20 @@ use std::{
     path::Path,
     rc::Rc,
 };
-use stitch_sdk::window::ActivationPolicy;
+use stitch_sdk::window::{ActivationPolicy, Window, WindowConfig};
 
 // Launching a regular app can switch desktops and suspend the page under test.
-pub fn open<'a>(context: &'a Context, dir: &Path) -> Result<(Rc<WindowApp>, Browser<'a>)> {
+pub fn open<'a>(
+    context: &'a Context,
+    dir: &Path,
+    create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
+) -> Result<(Rc<WindowApp>, Browser<'a>)> {
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
-    let browser = Browser::open(&app, context, dir, |_| Ok([42; 32]))?;
-    let runner = Rc::clone(&app);
-    browser.window().set_always_on_top(true);
-    browser.on_ready(move || runner.stop());
-    // The first native event loop must start before run_until can pump events.
-    let (started, watchdog) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        if watchdog.recv_timeout(WAIT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-            std::process::abort();
-        }
-    });
-    app.run();
-    started.send(())?;
+    let browser = Browser::open(&app, context, dir, create, |_| Ok([42; 32]))?;
+    assert!(
+        app.run_until(WAIT, || browser.ready()),
+        "chrome did not render"
+    );
     Ok((app, browser))
 }
 
