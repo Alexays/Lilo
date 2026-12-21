@@ -16,10 +16,10 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let view = b.view().unwrap();
     let tab = format_id(b.active().unwrap());
     let url = fixture::serve(
-        br#"<body><script>
+        b"<body><script>
     navigator.permissions.query({name:'notifications'}).then(s=>document.title=s.state);
     onclick=()=>Notification.requestPermission().then(s=>document.title='answer:'+s);
-    </script>"#,
+    </script>",
     )?;
     let origin = url.trim_end_matches('/');
     let load = |path: &str| {
@@ -28,6 +28,8 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
             replace: false,
         })
     };
+    let is_request =
+        |msg: &Value<'_>| msg.get("event").and_then(Value::as_str) == Some("permissionRequest");
     let ask = |page: &mut stitch_sdk::ScriptedPage<'_>| -> Result<String> {
         let (w, h) = b.window().content_size();
         b.window()
@@ -36,7 +38,7 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         assert!(
             app.run_until(WAIT, || {
                 probe::drain(page, |msg| {
-                    if msg.get("event").and_then(Value::as_str) == Some("permissionRequest") {
+                    if is_request(msg) {
                         assert_eq!(msg.get("origin").and_then(Value::as_str), Some(origin));
                         assert_eq!(
                             msg.get("type").and_then(Value::as_str),
@@ -61,12 +63,7 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     };
     load("one")?;
     loaded(b, app, "/one", "prompt");
-    probe::drain(&mut page, |msg| {
-        assert_ne!(
-            msg.get("event").and_then(Value::as_str),
-            Some("permissionRequest")
-        )
-    })?;
+    probe::drain(&mut page, |msg| assert!(!is_request(msg)))?;
     let old = ask(&mut page)?;
     load("two")?;
     loaded(b, app, "/two", "prompt");
@@ -105,6 +102,15 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         }
     })?;
     assert!(saved);
+    let target = format!(r#"{{"url":"{url}fresh"}}"#);
+    let next = json::parse(&target)?;
+    b.command("createTab", &next)?;
+    loaded(b, app, "/fresh", "granted");
+    let revoke = format!(r#"{{"id":"notifications {origin}"}}"#);
+    b.command("revokeSitePermission", &json::parse(&revoke)?)?;
+    b.command("createTab", &next)?;
+    loaded(b, app, "/fresh", "prompt");
+    probe::drain(&mut page, |msg| assert!(!is_request(msg)))?;
     lilo_core::chrome::detach(1);
     Ok(())
 }

@@ -37,12 +37,7 @@ fn main() -> io::Result<()> {
     for (at, origin) in origins.iter().enumerate() {
         for kind in ["camera", "microphone", "location", "notifications"] {
             let allow = at % 3 != 0;
-            core.handle(
-                format!(
-                    r#"{{"action":"permissions.set","payload":{{"origin":"{origin}","type":"{kind}","allow":{allow}}}}}"#
-                )
-                .as_bytes(),
-            );
+            core.remember_permission(origin, kind, allow);
         }
     }
     drop(core);

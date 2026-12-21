@@ -29,12 +29,13 @@ impl Hosted {
         let mut saved = None;
         let mut controls = None;
         let view = ViewHandle::create_with(config, move |event| {
-            if event.changed & (METADATA | STITCH_CHANGED_FIND) != 0
+            if (event.changed & (METADATA | STITCH_CHANGED_FIND) != 0 || !event.events.is_empty())
                 && let Some(&id) = target.get()
                 && let Some(page) = super::live(id).filter(|p| p.view.raw() == event.view)
                 && let Some(core) = core.upgrade()
                 && let Ok(state) = page.view.state()
             {
+                crate::chrome::permission::receive(&core, id, page.view, &state, &mut event.events);
                 crate::chrome::find::changed(page.view, &state, event.changed);
                 if event.changed & METADATA == 0 {
                     return;
@@ -69,5 +70,11 @@ impl Hosted {
 
     pub const fn handle(&self) -> ViewHandle {
         self.view.handle()
+    }
+}
+
+impl Drop for Hosted {
+    fn drop(&mut self) {
+        crate::chrome::permission::cancel(self.handle(), None);
     }
 }

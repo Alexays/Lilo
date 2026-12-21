@@ -29,7 +29,10 @@ impl Core {
             .states()
             .read(&space, &format_id(id))
             .unwrap_or_default();
-        let config = ViewConfig::new(profile, &url, state());
+        let mut state = state();
+        state.requests.permission = true;
+        state.requests.geolocation = true;
+        let config = ViewConfig::new(profile, &url, state);
         let restore = config.session_state_if_current(history.as_deref().unwrap_or_default());
         let attached = !restore.session_state.is_empty();
         let view = match page::Hosted::new(self, &restore) {

@@ -919,12 +919,8 @@ mod tests {
             "{page}"
         );
         assert_eq!(
-            call(
-                handle,
-                "permissions.ofType",
-                r#"{"type":"external-scheme"}"#
-            ),
-            "{}"
+            core.permission("https://a.example", "external-scheme"),
+            None
         );
         let download = call(handle, "downloads.get", r#"{"id":7}"#);
         assert!(
@@ -1021,14 +1017,7 @@ mod tests {
             ),
             ""
         );
-        assert_eq!(
-            call(
-                |message| core.handle(message),
-                "permissions.ofType",
-                r#"{"type":"camera"}"#
-            ),
-            r#"{"https://a.example":false}"#
-        );
+        assert_eq!(core.permission("https://a.example", "camera"), Some(false));
         drop((app, core, settings));
         std::fs::remove_dir_all(dir).unwrap();
     }

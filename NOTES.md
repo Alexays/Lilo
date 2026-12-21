@@ -6,6 +6,7 @@ Use `make core-test-headless` without a display. It checks formatting, all-targe
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
 Find uses Stitch change events. Verify rapid query changes (no request ID in PageState), navigation during load and localized menu titles before Nightly.
+
 ## Regular web profile
 
 Stitch obtains the cookie key before opening web/. The macOS Keychain service is fr.arouillard.lilo.stitch, keyed by canonical parent and directory name. Moving a profile requires migrating its key. Other backends return Unsupported.
@@ -892,7 +893,13 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 ## Lilo follow-up
 
-Keep the installed Nightly intact until full parity. At e571de675 (−1), 54 of 287 BridgeCommandPayloadMap keys had an explicit Rust chrome route. Count the TypeScript members including quoted names against ui::handles on the posted channel, Host::command and Host::history. 015be12e5 (−2) added moveSpace for 55 routes. deleteSpace and getProfileStats bring this to 57. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, multiwindow space editing, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
+Keep the installed Nightly intact until full parity. Count BridgeCommandPayloadMap including quoted names against ui::handles on the posted channel, Host::command and Host::history. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, multiwindow space editing, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
+
+## Site permissions
+
+A loopback page originally got answer:default with no prompt. Only requests can open the drawer. Queries use the regular profile's decision, keyed by serialized top-level origin and kind. Responses are scoped to a view and document and consumed once.
+The offscreen probe checks the chrome message contract. Verify the actual drawer and device access separately. Clipboard read never grants write. Unknown kinds use Stitch defaults.
+At 7974bf8906, existing views cache permission queries. Propagate changes and revocations to live documents before shipping.
 
 ## Verification
 - 85ca7c6af (+40) and a2f6d3263 (−2) initially missed all events. Register the probe at document start (618f1b52a, −3). Without the route only the control event arrived. The test attaches a capture page at shutdown before and after relaunch. Only the current default profile is available. Count confirmed session extensions in constant time by excluding the only possible outstanding load at the tail (2277806c9, +24). At f212a027e (−1) make core-test passed 142 tests and the offscreen journey (two loaded, zero after relaunch), before directory restoration.

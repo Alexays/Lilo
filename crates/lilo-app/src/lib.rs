@@ -300,6 +300,12 @@ impl Host {
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }
+            "permissionResponse" => {
+                chrome::permission::respond(&self.core, WINDOW, self.page.view(), payload);
+            }
+            "getSitePermissions" | "setSitePermission" | "revokeSitePermission" => {
+                chrome::send(WINDOW, &self.core.site_permissions(action, payload));
+            }
             "showFindBar" => {
                 self.window.focus_embedded(self.child, "")?;
                 chrome::find::show(WINDOW, self.page.view())?;

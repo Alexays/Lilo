@@ -608,11 +608,7 @@ mod tests {
             "spaces.put",
             &format!(r#"{{"id":"{private_space}","isPrivate":true}}"#),
         );
-        call(
-            &core,
-            "permissions.set",
-            r#"{"origin":"https://notify.example","type":"notifications","allow":true}"#,
-        );
+        core.remember_permission("https://notify.example", "notifications", true);
         for (sp, id, url, extra) in [
             (space, t_muted_audio, "https://a.example/", ""),
             (space, t_audio_grace, "https://b.example/", ""),

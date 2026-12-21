@@ -9,6 +9,43 @@ use stitch_sdk::json::{self, Value};
 
 use super::{now_ms, number, text};
 
+impl super::Core {
+    pub fn remember_permission(&self, origin: &str, kind: &str, allow: bool) {
+        let origin = normalized(origin);
+        let decision = if allow { "allow" } else { "deny" };
+        let value = format!("{decision} {}", now_ms());
+        for kind in kinds(kind) {
+            self.permissions
+                .set(&format!("{kind} {origin}"), Some(&value));
+        }
+    }
+
+    pub fn site_permissions(&self, action: &str, payload: &Value<'_>) -> Vec<u8> {
+        match action {
+            "setSitePermission" => {
+                if let (Some(origin), Some(kind), Some(Value::Bool(allow))) = (
+                    text(payload, "origin"),
+                    text(payload, "type"),
+                    payload.get("allow"),
+                ) {
+                    self.remember_permission(origin, kind, *allow);
+                }
+            }
+            "revokeSitePermission" => {
+                if let Some(id) = text(payload, "id") {
+                    self.permissions.set(id, None);
+                }
+            }
+            _ => {}
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(br#"{"event":"sitePermissionsLoaded","permissions":"#);
+        write_list(&self.permissions, None, &mut out);
+        out.push(b'}');
+        out
+    }
+}
+
 fn normalized(text: &str) -> String {
     text.trim().to_lowercase()
 }
@@ -65,24 +102,6 @@ pub fn decision(permissions: &Settings, origin: &str, kind: &str) -> Option<bool
     all
 }
 
-/// Sets `origin`/`kind` to `allow` or `deny` directly in memory and disk log.
-pub(crate) fn set(permissions: &Settings, origin: &str, kind: &str, allow: bool) {
-    let origin = normalized(origin);
-    let decision = if allow { "allow" } else { "deny" };
-    let value = format!("{decision} {}", now_ms());
-    for kind in kinds(kind) {
-        permissions.set(&format!("{kind} {origin}"), Some(&value));
-    }
-}
-
-/// Writes `{"event":"sitePermissionsLoaded","permissions":[...]}` (optionally filtered to one normalized `origin`).
-pub(crate) fn write_state(permissions: &Settings, origin: Option<&str>, out: &mut Vec<u8>) {
-    let filter = origin.map(normalized);
-    out.extend_from_slice(br#"{"event":"sitePermissionsLoaded","permissions":"#);
-    write_list(permissions, filter.as_deref(), out);
-    out.push(b'}');
-}
-
 pub(super) fn run(
     permissions: &Settings,
     action: &str,
@@ -90,51 +109,10 @@ pub(super) fn run(
     out: &mut Vec<u8>,
 ) -> io::Result<()> {
     match action {
-        "permissions.set" => {
-            set(
-                permissions,
-                text(payload, "origin").unwrap_or_default(),
-                text(payload, "type").unwrap_or_default(),
-                matches!(payload.get("allow"), Some(Value::Bool(true))),
-            );
-        }
-        // `{"<origin>":true|false}` of the origins with a decision for `type`.
-        "permissions.ofType" => {
-            let prefix = format!("{} ", normalized(text(payload, "type").unwrap_or_default()));
-            out.push(b'{');
-            permissions.each(|key, value| {
-                if let (Some(origin), Some(allow)) = (key.strip_prefix(&prefix), allows(value)) {
-                    if out.len() > 1 {
-                        out.push(b',');
-                    }
-                    json::string(out, origin);
-                    out.extend_from_slice(if allow { b":true" } else { b":false" });
-                }
-            });
-            out.push(b'}');
-        }
         // `[{"id","origin","type","decision","updatedAt"}]`, latest first, `updatedAt` in seconds.
         "permissions.list" => {
             let filter = text(payload, "origin").map(normalized);
             write_list(permissions, filter.as_deref(), out);
-        }
-        // `{"event":"sitePermissionsLoaded","permissions":[...]}` ready for the chrome.
-        "permissions.state" => write_state(permissions, text(payload, "origin"), out),
-        // `{"origin","type"}` of the decision removed, or `null`.
-        "permissions.revoke" => {
-            let id = text(payload, "id").unwrap_or_default();
-            let known = permissions.get(id, |value| value.is_some());
-            match id.split_once(' ').filter(|_| known) {
-                Some((kind, origin)) => {
-                    permissions.set(id, None);
-                    out.extend_from_slice(b"{\"origin\":");
-                    json::string(out, origin);
-                    out.extend_from_slice(b",\"type\":");
-                    json::string(out, kind);
-                    out.push(b'}');
-                }
-                None => out.extend_from_slice(b"null"),
-            }
         }
         "permissions.clear" => {
             let mut keys = Vec::new();
@@ -231,38 +209,37 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let core = Core::open(&dir, |_| {}).unwrap();
         assert_eq!(core.permission("https://a.example", "camera"), None);
+        let ui = |action, payload: &str| {
+            String::from_utf8(
+                core.site_permissions(action, &stitch_sdk::json::parse(payload).unwrap()),
+            )
+            .unwrap()
+        };
         let both =
             r#"{"origin":" HTTPS://A.example ","type":"Camera and Microphone","allow":true}"#;
-        assert_eq!(call(&core, "permissions.set", both), "");
+        ui("setSitePermission", both);
         assert_eq!(core.permission("https://a.example", "camera"), Some(true));
         assert_eq!(
             core.permission("https://a.example", "camera and microphone"),
             Some(true)
         );
         let deny = r#"{"origin":"https://a.example","type":"microphone","allow":false}"#;
-        call(&core, "permissions.set", deny);
+        ui("setSitePermission", deny);
         assert_eq!(
             core.permission("https://a.example", "camera and microphone"),
             Some(false)
         );
-        call(
-            &core,
-            "permissions.set",
-            r#"{"origin":"https://b.example","type":"camera","allow":true}"#,
-        );
+        core.remember_permission("https://b.example", "camera", true);
         assert_eq!(
             core.permission("https://b.example", "camera and microphone"),
             None,
             "one type undecided"
         );
-        assert_eq!(
-            call(&core, "permissions.ofType", r#"{"type":"camera"}"#),
-            r#"{"https://a.example":true,"https://b.example":true}"#
-        );
+        assert_eq!(core.permission("https://b.example", "camera"), Some(true));
         let list = call(&core, "permissions.list", "{}");
         assert_eq!(list.matches(r#""id":"#).count(), 3, "{list}");
         assert_eq!(
-            call(&core, "permissions.state", "{}"),
+            ui("getSitePermissions", "{}"),
             format!(r#"{{"event":"sitePermissionsLoaded","permissions":{list}}}"#)
         );
         assert!(
@@ -270,11 +247,9 @@ mod tests {
             "{list}"
         );
         let id = r#"{"id":"camera https://b.example"}"#;
-        assert_eq!(
-            call(&core, "permissions.revoke", id),
-            r#"{"origin":"https://b.example","type":"camera"}"#
-        );
-        assert_eq!(call(&core, "permissions.revoke", id), "null");
+        let after = ui("revokeSitePermission", id);
+        assert!(!after.contains("https://b.example"));
+        assert_eq!(ui("revokeSitePermission", id), after);
         let older = r#"{"permissions":[{"origin":"https://c.example","type":"location","decision":"allow","updatedAt":1}]}"#;
         call(&core, "permissions.import", older);
         assert_eq!(
