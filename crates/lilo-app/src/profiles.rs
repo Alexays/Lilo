@@ -1,6 +1,6 @@
 use super::{
     Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
-    addons::Catalog, chrome, parse_id,
+    WindowApp, addons::Catalog, chrome, parse_id,
 };
 use lilo_core::{extensions, handler::app::AppCore, page, session};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -124,10 +124,12 @@ impl Profiles {
         cookie_key: &[u8],
         events: impl Fn(ProfileEvent) + Send + Sync + 'static,
     ) -> Result<OwnedProfile> {
+        let languages = WindowApp::languages();
+        let tags: Vec<&str> = languages.iter().map(String::as_str).collect();
         let mut config = ProfileConfig {
             directory,
             cookie_key,
-            languages: &["en-US"],
+            languages: &tags,
             ..ProfileConfig::default()
         };
         config.options.remote = true;
@@ -137,7 +139,7 @@ impl Profiles {
             .get("emptyWindowOnLaunch", |value| value != Some("true"));
         let profile = ProfileHandle::create_with(engine, &config, events)?;
         extensions::register_profile(profile.raw(), directory.is_none(), directory.map(|_| core));
-        session::configure(core, profile.raw(), vec!["en-US".into()]);
+        session::configure(core, profile.raw(), languages);
         Ok(profile)
     }
 

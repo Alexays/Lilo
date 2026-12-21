@@ -54,6 +54,7 @@ fn main() -> Result<()> {
     let second = support::focus::exercise(&b, &app, &url)?;
     support::glance::exercise(&b, &app, second)?;
     support::visibility::exercise(&b, &app, &url)?;
+    support::menus::exercise(&b, &app, &url)?;
     support::addons::exercise(&b, &app, &dir)?;
     support::peek::exercise(&b, &app, &url)?;
     restore::relaunch(b, &app, &url, &dir)?;

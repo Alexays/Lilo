@@ -106,6 +106,9 @@ impl Panes {
         self.members.set(next);
         self.selected.set(selected);
         chrome::display(host.id, next.into_iter().flatten());
+        if visible && let Some(id) = next[selected] {
+            host.recent.note(id);
+        }
         if self.waiting.replace(waiting) != waiting {
             let tab = waiting.map(format_id).unwrap_or_default();
             let msg = format!(r#"{{"event":"contentPlaceholder","tabId":"{tab}"}}"#);
@@ -132,7 +135,10 @@ impl Host {
             && let Some(id) = panes.members.get()[at]
         {
             match self.core().switch_tab(self.id, id) {
-                Ok(true) => panes.selected.set(at),
+                Ok(true) => {
+                    panes.selected.set(at);
+                    self.recent.note(id);
+                }
                 Ok(false) => {}
                 Err(error) => Self::alert(error),
             }

@@ -47,10 +47,10 @@ impl Host {
                 self.core()
                     .edit_tabs(|tabs, _| tabs.set_home(id, Some(url)))?;
             }
-            ("bookmarkTab" | "unbookmarkTab" | "unpinTab" | "togglePinActiveTab", _) => {
+            ("bookmarkTab" | "unbookmarkTab" | "pinTab" | "unpinTab" | "togglePinActiveTab", _) => {
                 self.core().edit_tabs(|tabs, now| match action {
                     "togglePinActiveTab" => tabs.set_pinned(id, section != Section::Pinned, now),
-                    "unpinTab" => tabs.set_pinned(id, false, now),
+                    "pinTab" | "unpinTab" => tabs.set_pinned(id, action == "pinTab", now),
                     _ => tabs.set_bookmarked(id, action == "bookmarkTab", now),
                 })?;
                 if self.panes.multiple() && self.panes.contains(id) {

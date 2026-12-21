@@ -4,6 +4,7 @@ pub mod fixture;
 pub mod focus;
 pub mod glance;
 pub mod history;
+pub mod menus;
 pub mod peek;
 pub mod remote;
 pub mod split;

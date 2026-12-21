@@ -1,16 +1,20 @@
 //! Stitch windows over shared profiles. The interface owns the layout of its named surfaces.
 mod addons;
 mod address;
+mod context;
 mod folder;
 mod history;
 mod menus;
 mod overlays;
 mod profiles;
 mod saved;
+mod shortcuts;
 mod spaces;
 mod surfaces;
+mod tabs;
 mod transfer;
 mod windows;
+mod words;
 use lilo_core::{
     chrome,
     handler::{
@@ -26,7 +30,7 @@ use page::web_url;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
-use stitch_sdk::window::{ChildId, MenuAction, MenuItem, Window, WindowApp};
+use stitch_sdk::window::{ChildId, ItemState, MenuAction, MenuItem, Window, WindowApp};
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
     ViewHandle, ViewKind,
@@ -57,6 +61,9 @@ struct Host {
     shell_open: Cell<bool>,
     ready: Cell<bool>,
     closed: Cell<bool>,
+    recent: tabs::Recent,
+    /// Whether the interface needs its sidebar open.
+    sidebar_locked: Cell<bool>,
     /// The profile, and its private space if one is shown, whose downloads and permissions the chrome lists.
     listed: Cell<(Id, Option<Id>)>,
 }
@@ -131,6 +138,19 @@ impl Browser {
     pub fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
         self.front().run(action, payload)
     }
+    /// Chooses an item of the menu bar, by its command.
+    pub fn choose(&self, command: &str) {
+        self.front().menu_command(command);
+    }
+    pub fn menu(&self, menu: &str) -> Vec<MenuItem> {
+        self.front().fill(menu)
+    }
+    pub fn context_menu(&self, action: &str, payload: &Value<'_>) -> Vec<MenuItem> {
+        self.front().context_menu(action, payload)
+    }
+    pub fn menu_state(&self, command: &str) -> Option<ItemState> {
+        self.front().item_state(command)
+    }
 }
 
 impl Drop for Browser {
@@ -172,9 +192,15 @@ impl Host {
             // What every window shows follows an edit made in one.
             let shared = matches!(
                 action,
-                "setSetting" | "toggleSidebar" | "updateSpace" | "moveSpace"
+                "setSetting" | "toggleSidebar" | "toggleToolbar" | "updateSpace" | "moveSpace"
             );
+            if action == "toggleSidebar" && self.sidebar_locked.get() {
+                return;
+            }
             let setting = action == "setSetting";
+            let payload = msg.get("payload");
+            let locale = setting
+                && payload.and_then(|p| p.get("key")).and_then(Value::as_str) == Some("locale");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
                 if setting {
@@ -185,6 +211,9 @@ impl Host {
                 } else {
                     chrome::send(self.id, &reply);
                 }
+            }
+            if locale {
+                self.app.refresh_menus().unwrap_or_else(Self::alert);
             }
             self.app.settle().unwrap_or_else(Self::alert);
         } else {
@@ -208,7 +237,8 @@ impl Host {
         let text = |key| payload.get(key).and_then(Value::as_str);
         let id = || text("id").and_then(parse_id);
         let url = text("url").unwrap_or_default().trim();
-        if !url.is_empty() && !web_url(url) {
+        // A row of the history can hold any address, which its menu only copies.
+        if action != "showHistoryRowMenu" && !url.is_empty() && !web_url(url) {
             return Ok(());
         }
         let close_extension = |next| self.dismiss(&self.extension, Self::EXTENSION_CLOSED, next);
@@ -299,12 +329,20 @@ impl Host {
                     self.new_tab(url, payload.get("background").is_some_and(Value::truthy))?;
                 }
             }
-            "bookmarkTab" | "unbookmarkTab" | "unpinTab" | "setTabHomeURL" | "returnTabHome" => {
+            "bookmarkTab" | "unbookmarkTab" | "pinTab" | "unpinTab" | "setTabHomeURL"
+            | "returnTabHome" => {
                 self.saved_tab(action, id(), url)?;
             }
             "togglePinActiveTab" | "duplicateActiveTab" => {
                 self.saved_tab(action, self.active(), url)?;
             }
+            "duplicateTab" => self.saved_tab("duplicateActiveTab", id(), url)?,
+            "showTabContextMenu"
+            | "showFolderContextMenu"
+            | "showTabStackContextMenu"
+            | "showTabListMenu"
+            | "showSidebarContextMenu"
+            | "showHistoryRowMenu" => self.show_context_menu(action, payload)?,
             "showTabGlance" => {
                 let target = text("tabId").and_then(parse_id).filter(|id| {
                     chrome::displaying(*id).is_none()
@@ -332,24 +370,19 @@ impl Host {
             "createSpace" | "switchSpace" | "deleteSpace" | "switchToRecentTab" => {
                 self.change_space(action, payload)?;
             }
-            "switchTab" | "claimTab" => {
-                if let Some(id) = id()
-                    && (self.core().switch_tab(self.id, id)? || self.panes.waits_for(id))
-                {
-                    self.claim()?;
-                    self.show()?;
-                }
-            }
+            "switchTab" | "claimTab" => id().map_or(Ok(()), |id| self.select(id))?,
             "openDroppedLinks" => {
                 if self.core().open_dropped_links(self.id, payload)? {
                     self.show()?;
                 }
             }
-            "restoreClosedTab" => match self.core().restore_closed(self.id)? {
-                Some(Reopened::Tab) => self.show()?,
-                Some(Reopened::Window(opening)) => self.app.open_window(opening, None)?,
-                None => {}
-            },
+            "restoreClosedTab" => self.reopen(None)?,
+            "getShortcuts"
+            | "recordShortcut"
+            | "setShortcut"
+            | "resetShortcut"
+            | "applyShortcutPreset"
+            | "setControlTabOrder" => self.shortcuts(action, payload)?,
             "newWindow" => self.new_window()?,
             "closeWindow" => self.close()?,
             "moveTabToNewWindow" => {
@@ -406,6 +439,7 @@ impl Host {
                 }
             }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
+            _ if self.tab_action(action, payload)? => {}
             _ => self.history(action, payload)?,
         }
         Ok(())
@@ -420,8 +454,10 @@ impl Host {
     }
 
     fn new_tab(&self, url: &str, background: bool) -> Result<()> {
-        self.core().new_tab(self.id, url, background)?;
-        if !background {
+        let id = self.core().new_tab(self.id, url, background)?;
+        if background {
+            self.recent.note_background(id);
+        } else {
             self.show_tab(url.is_empty())?;
         }
         Ok(())

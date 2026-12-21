@@ -6,17 +6,7 @@ impl Host {
         let id = payload.get("id").and_then(Value::as_str).and_then(parse_id);
         let changed = match (action, id) {
             ("deleteSpace", Some(id)) => return self.delete_space(id),
-            ("switchToRecentTab", Some(id)) => {
-                let local = self.core().tab_space(self.id, id).is_some();
-                let changed = self.core().switch_recent(self.id, id)?;
-                if changed {
-                    self.claim()?;
-                }
-                if local && changed {
-                    return self.show();
-                }
-                changed
-            }
+            ("switchToRecentTab", Some(id)) => return self.go_to_tab(id),
             ("deleteSpace" | "switchToRecentTab", None) => return Ok(()),
             _ => self.select_space(action, payload, id)?,
         };

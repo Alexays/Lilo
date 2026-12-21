@@ -1,9 +1,10 @@
 //! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
     Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, chrome,
-    folder, menus, page,
+    folder, json, menus, page,
     profiles::{Key, Profile, Profiles},
-    surfaces,
+    shortcuts::Shortcuts,
+    surfaces, tabs, words,
 };
 use lilo_core::handler::{Opening, app::AppCore};
 use lilo_store::app;
@@ -25,6 +26,7 @@ pub(super) struct App {
     create: Create,
     runtime: Weak<WindowApp>,
     pub profiles: Profiles,
+    pub shortcuts: RefCell<Shortcuts>,
     /// The last used comes last.
     windows: RefCell<Vec<Rc<Host>>>,
     /// Whether a window painted its interface, which work that can wait lets go first.
@@ -57,12 +59,16 @@ impl App {
             .open(dir.join("Lilo.lock"))?;
         lock.try_lock()
             .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
+        let profiles = Profiles::open(Arc::new(AppCore::open(dir)?), key)?;
+        let settings = Arc::clone(&profiles.home.settings);
+        settings.get("locale", words::speak);
         let app = Rc::new(Self {
             _lock: lock,
             context,
             create,
             runtime: Rc::downgrade(runtime),
-            profiles: Profiles::open(Arc::new(AppCore::open(dir)?), key)?,
+            profiles,
+            shortcuts: RefCell::new(Shortcuts::open(settings)),
             windows: RefCell::default(),
             started: Cell::default(),
             closed: Cell::default(),
@@ -112,18 +118,16 @@ impl App {
     }
 
     fn listen(self: &Rc<Self>, runtime: &WindowApp) -> Result<()> {
-        runtime.set_menu_bar(&menus::bar())?;
+        runtime.set_menu_bar(&menus::bar(&self.shortcuts.borrow()))?;
         let weak = Rc::downgrade(self);
         let front = move || weak.upgrade()?.front();
-        let settings = front.clone();
-        runtime.on_settings(move || {
-            if let Some(host) = settings() {
-                chrome::send(host.id, br#"{"event":"openSettings"}"#);
-            }
-        });
-        runtime.on_menu_command(move |action| {
+        let filled = front.clone();
+        runtime.on_menu_open(move |menu| filled().map_or_else(Vec::new, |host| host.fill(menu)));
+        let shown = front.clone();
+        runtime.on_menu_state(move |command| shown()?.item_state(command));
+        runtime.on_menu_command(move |command| {
             if let Some(host) = front() {
-                host.run(action, &Value::Null).unwrap_or_else(Host::alert);
+                host.menu_command(command);
             }
         });
         let weak = Rc::downgrade(self);
@@ -132,6 +136,22 @@ impl App {
                 app.shutdown();
             }
         });
+        Ok(())
+    }
+
+    pub fn runtime(&self) -> Option<Rc<WindowApp>> {
+        self.runtime.upgrade()
+    }
+
+    /// The menus and the interface's hints follow a change of language or shortcuts.
+    pub fn refresh_menus(&self) -> Result<()> {
+        self.profiles.home.settings.get("locale", words::speak);
+        let mut shortcuts = self.shortcuts.borrow_mut();
+        shortcuts.name();
+        if let Some(runtime) = self.runtime() {
+            runtime.set_menu_bar(&menus::bar(&shortcuts))?;
+        }
+        chrome::broadcast(&shortcuts.hints());
         Ok(())
     }
 
@@ -195,7 +215,8 @@ impl App {
             self.started.get(),
         )?;
         let initial = profile.core.open_window(id, opening)?;
-        let boot = format!("window.__liloBootstrapEvents=[{initial}];");
+        let hints = String::from_utf8(self.shortcuts.borrow().hints())?;
+        let boot = format!("window.__liloBootstrapEvents=[{initial},{hints}];");
         let window = (self.create)(&WindowConfig {
             title: "Lilo".into(),
             titlebar: TitlebarStyle::Hidden,
@@ -237,6 +258,8 @@ impl App {
             shell_open: Cell::default(),
             ready: Cell::default(),
             closed: Cell::default(),
+            recent: tabs::Recent::default(),
+            sidebar_locked: Cell::default(),
             listed,
         });
         chrome::attach(id, ui);
@@ -354,6 +377,22 @@ impl Host {
         Ok(())
     }
 
+    /// A menu's command: an event for the interface, messages as it would send them, one a line, or an action alone.
+    pub(super) fn menu_command(&self, command: &str) {
+        if command.starts_with(r#"{"event":"#) {
+            return self.ask(command.as_bytes()).unwrap_or_else(Self::alert);
+        }
+        if command.starts_with('{') {
+            return command.lines().for_each(|line| self.message("core", line));
+        }
+        let mut message = Vec::from(*br#"{"action":"#);
+        json::string(&mut message, command);
+        message.push(b'}');
+        if let Ok(message) = str::from_utf8(&message) {
+            self.message("core", message);
+        }
+    }
+
     fn window_event(self: &Rc<Self>, event: WindowEvent) {
         let notify = |event: &str, key: &str, value: bool| {
             let msg = format!(r#"{{"event":"{event}","{key}":{value}}}"#);
@@ -430,7 +469,7 @@ impl Host {
         Ok(())
     }
 
-    fn single_window(&self) -> bool {
+    pub(super) fn single_window(&self) -> bool {
         let settings = &self.core().settings;
         settings.get("singleWindow", |value| value == Some("true"))
     }

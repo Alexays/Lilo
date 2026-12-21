@@ -1,0 +1,244 @@
+use super::{Browser, Result, Value, WAIT, WindowApp, json};
+use lilo_core::handler::tabs::format_id;
+use std::time::Duration;
+use stitch_sdk::window::{MenuAction, MenuItem};
+
+/// The titles, commands and check marks of a menu filled as it opens.
+fn filled(b: &Browser, menu: &str) -> Vec<(String, String, bool)> {
+    listed(b.menu(menu))
+}
+
+fn listed(items: Vec<MenuItem>) -> Vec<(String, String, bool)> {
+    let mut out = Vec::new();
+    for item in items {
+        match item {
+            MenuItem::Item {
+                title,
+                action: MenuAction::Command(command),
+                checked,
+                ..
+            } => out.push((title, command, checked)),
+            MenuItem::Submenu { items, .. } => out.extend(listed(items)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The items of the context menu a message of the interface opens.
+fn context(b: &Browser, action: &str, payload: &str) -> Result<Vec<(String, String, bool)>> {
+    Ok(listed(b.context_menu(action, &json::parse(payload)?)))
+}
+
+/// The command of the item titled `title`.
+fn command(items: &[(String, String, bool)], title: &str) -> String {
+    let found = items.iter().find(|item| item.0 == title);
+    found
+        .unwrap_or_else(|| panic!("{title}: {items:?}"))
+        .1
+        .clone()
+}
+
+/// The context menus of the sidebar, on the active tab and a folder made from it.
+fn contexts(b: &Browser) -> Result<()> {
+    let tab = b.active().unwrap();
+    let on_tab = format!(r#"{{"id":"{}"}}"#, format_id(tab));
+    let tab_menu = || context(b, "showTabContextMenu", &on_tab);
+    b.choose("bookmarkPage");
+    assert!(b.menu_state("bookmarkPage").unwrap().checked);
+    let marked = tab_menu()?;
+    assert!(marked.iter().all(|item| item.0 != "Create Folder from Tab"));
+    b.choose(&command(&marked, "Unbookmark Tab"));
+    b.choose(&command(&tab_menu()?, "Never Sleep"));
+    let awake = tab_menu()?;
+    assert!(awake.iter().any(|item| item.0 == "Never Sleep" && item.2));
+    b.choose(&command(&awake, "Never Sleep"));
+
+    b.choose(&command(&awake, "Create Folder from Tab"));
+    let into = tab_menu()?
+        .into_iter()
+        .find(|item| item.0 == "New Folder" && item.2);
+    let into = into.unwrap().1;
+    let folder = into.split(r#""parentFolderId":"#).nth(1).unwrap();
+    let on_folder = format!(r#"{{"id":{}}}"#, folder.split(',').next().unwrap());
+    let folder_menu = || context(b, "showFolderContextMenu", &on_folder);
+    b.choose(&command(&folder_menu()?, "Close Folder"));
+    let closed = folder_menu()?;
+    b.choose(&command(&closed, "Open Folder"));
+    b.choose(&command(&tab_menu()?, "Remove from Folder"));
+    // The interface confirms first, with the number of the question.
+    let delete = command(&folder_menu()?, "Delete Folder");
+    b.choose(&delete);
+    assert!(!folder_menu()?.is_empty());
+    b.choose(&delete.replace("}}", r#","requestId":"1","confirmed":true}}"#));
+    assert!(folder_menu()?.is_empty());
+    assert_eq!(b.active(), Some(tab));
+
+    let ids = format!(
+        r#"{{"ids":["{}"],"host":"a.example","name":"A"}}"#,
+        format_id(tab)
+    );
+    let stack = context(b, "showTabStackContextMenu", &ids)?;
+    assert!(command(&stack, "Don't Stack a.example").contains("neverStack"));
+
+    let list = context(b, "showTabListMenu", "{}")?;
+    assert!(
+        list.iter()
+            .any(|item| item.0 == "Stack Tabs by Site" && item.2)
+    );
+    b.choose(&command(&list, "Sort by Title"));
+    let sidebar = context(b, "showSidebarContextMenu", "{}")?;
+    assert!(sidebar.iter().any(|item| item.0 == "Left" && item.2));
+    b.choose(&command(&sidebar, "Right"));
+    let sidebar = context(b, "showSidebarContextMenu", "{}")?;
+    assert!(sidebar.iter().any(|item| item.0 == "Right" && item.2));
+    b.choose(&command(&sidebar, "Left"));
+
+    let row = r#"{"key":"k","url":"https://a.example/","host":"a.example"}"#;
+    let row = context(b, "showHistoryRowMenu", row)?;
+    assert!(command(&row, "Delete All from a.example…").contains("deleteSite"));
+    Ok(())
+}
+
+/// The menu bar and shortcuts, by the commands their items hold.
+pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
+    let first = b.active().unwrap();
+    let space = filled(b, "spaces").into_iter().find(|item| item.2).unwrap();
+    let open = format!(r#"{{"url":"{url}menus"}}"#);
+    b.command("createTab", &json::parse(&open)?)?;
+    let second = b.active().unwrap();
+    super::loaded(b, app, "/menus", "Loaded");
+    b.choose("previousTab");
+    assert_ne!(b.active(), Some(second));
+    b.choose("nextTab");
+    assert_eq!(b.active(), Some(second));
+    b.choose("tab.select1");
+    assert_ne!(b.active(), Some(second));
+    b.choose("tab.select9");
+    assert_eq!(b.active(), Some(second));
+
+    let state = |command| b.menu_state(command).unwrap();
+    assert!(!state("bookmarkPage").checked);
+    b.choose("togglePinActiveTab");
+    assert_eq!(
+        state("togglePinActiveTab").title.as_deref(),
+        Some("Unpin Tab")
+    );
+    b.choose("togglePinActiveTab");
+    assert_eq!(
+        state("togglePinActiveTab").title.as_deref(),
+        Some("Pin Tab")
+    );
+    assert!(!state("goForward").enabled && !state("closeSplitView").enabled);
+    b.choose("toggleSidebar");
+    assert_eq!(
+        state("toggleSidebar").title.as_deref(),
+        Some("Show Sidebar")
+    );
+    b.post(
+        "core",
+        r#"{"action":"setSidebarCollapseLocked","payload":{"locked":true}}"#,
+    );
+    b.choose("toggleSidebar");
+    assert_eq!(
+        state("toggleSidebar").title.as_deref(),
+        Some("Show Sidebar")
+    );
+    b.post(
+        "core",
+        r#"{"action":"setSidebarCollapseLocked","payload":{"locked":false}}"#,
+    );
+    b.choose("toggleSidebar");
+
+    // Closed, then reopened from its menu, which is a tab of its own afterwards.
+    b.choose("closeTab");
+    let closed = filled(b, "recentlyClosed").remove(0);
+    assert!(closed.0.ends_with("/menus"), "{closed:?}");
+    b.choose(&closed.1);
+    super::loaded(b, app, "/menus", "Loaded");
+    assert_eq!(b.active(), Some(second));
+    let visited = || {
+        filled(b, "recentlyVisited")
+            .iter()
+            .any(|item| item.1.contains("/menus"))
+    };
+    assert!(
+        app.run_until(WAIT, visited),
+        "the page is not in the history"
+    );
+
+    contexts(b)?;
+
+    // A tab of another space, by the switcher: the space comes with it.
+    b.post(
+        "ui",
+        r#"{"action":"createSpace","payload":{"name":"Menus","icon":"star"}}"#,
+    );
+    let spaces = filled(b, "spaces");
+    let other = spaces.iter().find(|item| item.2).unwrap().clone();
+    assert!(other.0.ends_with("Menus"), "{spaces:?}");
+    b.choose("recentNext");
+    let recent = format!(r#"{{"id":"{}"}}"#, format_id(second));
+    b.command("switchToRecentTab", &json::parse(&recent)?)?;
+    assert_eq!(b.active(), Some(second));
+    assert_eq!(
+        filled(b, "spaces")
+            .into_iter()
+            .find(|item| item.2)
+            .unwrap()
+            .0,
+        space.0
+    );
+    let moves = filled(b, "moveToSpace");
+    let into = moves.iter().find(|item| item.0 == other.0).unwrap();
+    b.choose(&into.1);
+    assert_ne!(b.active(), Some(second));
+    b.choose(&other.1);
+    assert_eq!(b.active(), Some(second));
+    b.choose("nextSpace");
+    assert_ne!(b.active(), Some(second));
+    b.choose("previousSpace");
+    assert_eq!(b.active(), Some(second));
+    b.command("createTab", &json::parse(&open)?)?;
+    b.choose("closeOtherTabs");
+    assert_ne!(b.active(), Some(second));
+    assert!(!state("closeOtherTabs").enabled && !state("nextTab").enabled);
+    b.choose("restoreClosedTab");
+    assert!(state("closeOtherTabs").enabled);
+    // Only an address above the page has a toolbar to hide.
+    let address = |place| {
+        let set = r#"{"action":"setSetting","payload":{"key":"addressPlacement","value":""#;
+        b.post("core", &format!(r#"{set}{place}"}}}}"#));
+    };
+    assert!(!state("toggleToolbar").enabled);
+    address("page");
+    for title in ["Hide Toolbar", "Show Toolbar"] {
+        assert_eq!(state("toggleToolbar").title.as_deref(), Some(title));
+        b.choose("toggleToolbar");
+    }
+    address("sidebar");
+
+    // Its keys go to another action and come back.
+    let set = r#"{"action":"setShortcut","payload":{"id":"tab.duplicate","combo":"⌃1"}}"#;
+    b.post("ui", set);
+    let digit = |b: &Browser| match b.menu("spaces").into_iter().nth(3) {
+        Some(MenuItem::Item { shortcut, .. }) => shortcut.is_some(),
+        item => panic!("{item:?}"),
+    };
+    assert!(!digit(b));
+    b.post(
+        "ui",
+        r#"{"action":"applyShortcutPreset","payload":{"preset":"lilo"}}"#,
+    );
+    b.post("ui", r#"{"action":"getShortcuts"}"#);
+    assert!(digit(b));
+
+    b.choose("closeTab");
+    b.choose(&space.1);
+    let id = other.1.split('"').find(|part| part.len() == 36).unwrap();
+    b.command("deleteSpace", &json::parse(&format!(r#"{{"id":"{id}"}}"#))?)?;
+    b.command("switchTab", &crate::payload("id", first))?;
+    assert_eq!(b.active(), Some(first));
+    app.run_until(Duration::from_millis(100), || false);
+    b.command("focusPage", &Value::Null)
+}
