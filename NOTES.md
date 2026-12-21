@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch bc65830ec6 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch 7a6749c9a3 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
@@ -17,7 +17,7 @@ The graphical journey uses a synthetic key in an isolated directory. Relaunch fa
 Lilo persists tabs, spaces, material, settings and final sidebar width. Regular web data lives in LILO_PROFILE/web. Removing FFI broke the Swift link.
 Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate handles. Only lazy creation reads geometry.
 Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen visibility. Promotion survives delayed dismissal.
-Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Pointer and keyboard focus update only the previous and next slots. Held presses and wheel gestures use direct slot indices. Hit routing uses the binding name and painted node. Geometry, paint, window state and wake checks can still scan.
+Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Pointer and keyboard focus update only the previous and next slots. Held presses and wheel gestures use direct slot indices. Hit routing checks the live name and painted node and reuses the painted content box. DOM hit testing, placement, window state and wake checks can still scan.
 Keep geometry and order independent of the bound view. Commit visibility, pointer, keys and AX subtree together. Retarget stationary hover without synthetic moves.
 
 Stitch 037ad64be1 releases the registry before Rust delivery and retains names through teardown (fc3c8a991e). A 1 MiB drain allocated zero bytes outside JS and parsing.
@@ -389,6 +389,17 @@ Columns are target, requested ms, actual start and capture cost in µs, then obs
 Tests use Accessory activation, a watchdog and a loopback server. Production stays Regular. The journey checks animation suspension, handle reuse and the first key after tab and window restoration.
 At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
 At b94be41919 two runs saw chrome at click ten and another failed initially. Three later runs passed. Both documents could be hidden at 16 ms despite correct selection and binding.
+
+### Reusing painted surface geometry
+
+Stitch 9d9eb08d27 (−5) checks held pointer coordinates under padding and a half-scale transform, then a lost release. 7a6749c9a3 (−16) reuses the painted FrameSlot by rank for hosted input and combines size, lift and copy decisions in one pass. Scrolling and transforms still resolve at input time. Other slot_point callers still search surface_nodes.
+Passed 33 embed, 12 attachment, 14 engine surface tests and the gesture unit test, formatting, Clippy, rules and commit lint.
+Same Mac, 20-slot dispatch, ns/click for three interleaved pairs after 30 warmup clicks, 300 timed clicks per run. bc65830ec6 → candidate on de51a36efe, 43209/44306/41625 → 40752/50058/44161. Medians 43209 → 44161. No demonstrated latency gain. Excluded an incomplete run missing ICU data with an extra placement. Revalidated after rebasing over spelling and clipboard changes.
+
+Lilo 12b9d5672, bc65830ec6 → 7a6749c9a3 with upstream changes. Same Mac, three interleaved pairs. Switch command 563.04 → 536.75 µs, CPU per animation callback 2.251 → 2.266 ms, wall 7.971 → 8.039 ms. Ranges overlap.
+Idle 16–28 s with 1 / 20 tabs, median CPU % 0 / 0.00115 → 0.00109 / 0.00042 and interrupt wakes/s 0 / 0.166 → 0.166 / 0.083. No package wakes. One new single-tab sample reached 0.502% and 14.24 interrupts/s. No reliable energy ranking.
+Incoming captures out of six at 0/8/16/32/100 ms were 0/0/5/6/6. Median start at the 16 ms target was 26.65 ms. Physical display timing remains unknown.
+Formatting, Clippy and 137 Rust checks passed across split runs. The first graphical run timed out at Loaded / with the fixture URL in tabs.log. The isolated retry passed including relaunch. A separate layout test waited in dyld before running.
 
 ### Resolving surface hits and preserving input order
 
@@ -850,32 +861,15 @@ An unfocused loading bar woke every 400 ms. Three interleaved pairs in installed
 
 ## Glass design
 
-Today Glass is a saved space preference with translucent controls on an opaque frame.
-The UI temporarily resolves Glass to solid under increased contrast or reduced transparency.
-Host events and the transparency media query now share one derived value for the frame
-and floating panels. Clearing just one leaves the other active. Neither changes the saved
-choice. Before the fix a host event left data-material at glass, and media alone left
-overlay blur enabled. This does not blur the desktop.
+Glass is a per-space preference. Translucent controls currently sit on an opaque frame without desktop blur.
+Host events and media queries share one derived value. Increased contrast or reduced transparency forces the frame and floating panels solid until both sources clear. The saved choice survives. Previously a host event left data-material at glass, and media alone left overlay blur enabled.
 
-Proposed SDK contract for actual glass. Keep the existing per-space material setting. A change requests a window backdrop once, including
-when the editor preview is cancelled. Stitch resolves the request, updates the compositing layer
-in place and reports the effective material to the UI. No theme color should cross that boundary.
-Keep the page opaque. The frame gets one translucent tint only when a backdrop is available.
-When the window becomes inactive, contrast increases or transparency is reduced, apply the
-effective material without changing the saved preference or rebuilding the window.
+Proposed SDK additions are Window::set_backdrop(Backdrop::Glass), Window::backdrop() and WindowEvent::BackdropChanged.
+Request once per material change, including preview cancellation. Coalesce identical requests. Report changes in effective material on inactivity, contrast, transparency or compositor changes. Keep the existing window, saved preference and opaque page.
+Start opaque. When available, present the backdrop and one CSS frame tint together. Keep colors in CSS.
 
-Suggested API names, not present in the pin, are Window::set_backdrop(Backdrop::Glass),
-Window::backdrop() and WindowEvent::BackdropChanged. Start opaque. Coalesce identical
-requests and report only changes in the effective value. Keep the opaque theme as
-the fallback until the compositor can present the new backdrop and translucent tint
-together. A platform with no desktop blur can still support frosted panels above a tab.
-Do not require an extension or a second window for this.
-
-For overlays above content, reuse Stitch's backdrop-filter path. Check cross-surface sampling first.
-stitch-render/src/layer.rs already tracks which backdrops read changed areas in backdrops_reading.
-A separately promoted tab might be outside that input. Never flatten a scrolling page into the
-chrome on every frame. Verify with a moving checkerboard, a stationary pointer and a blank idle
-window. Compare the rendered result, damage and wake counts with the effect off and on.
+For in-app glass without desktop blur, check whether Stitch backdrop-filter samples promoted tabs. stitch-render/src/layer.rs tracks damage in backdrops_reading.
+Avoid flattening a scrolling page every frame. Compare output, damage and wakes with the effect off and on using a moving checkerboard, a stationary pointer and a blank idle window.
 
 ## Window controls
 
@@ -1200,3 +1194,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 81e68c8b7 | -9 | build(stitch): pin indexed keyboard focus transfers |
 | 39f2a353f | -7 | build(stitch): pin targeted pointer focus transfers |
 | 0fdbeca1a | -4 | build(stitch): pin indexed gesture routing |
+| 12b9d5672 | -7 | build(stitch): pin surface routing and migrate URL copies to clipboard items |
