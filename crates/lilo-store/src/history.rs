@@ -983,11 +983,12 @@ impl History {
         self.find(url).map(|page| self.view(page).into())
     }
 
-    /// Whether history holds a page of `https://www.<host>/`, where a typed bare domain goes.
-    pub fn knows_www_site(&mut self, host: &str) -> bool {
+    /// Returns the known site root for `https://www.<host>/`, where a typed bare domain goes.
+    pub fn www_site(&mut self, host: &str) -> Option<String> {
         let _ = self.settle(false);
         let site = format!("https://www.{}/", host.to_lowercase());
-        self.recent
+        let known = self
+            .recent
             .pages
             .iter()
             .any(|page| page.entry.url.starts_with(&site))
@@ -996,7 +997,8 @@ impl History {
                     .holding(&site)
                     .into_iter()
                     .any(|index| run.file.page(index).url.starts_with(&site))
-            })
+            });
+        known.then_some(site)
     }
 
     /// The times of every visit to `url`, oldest first (`chrome.history.getVisits`).
@@ -1922,10 +1924,10 @@ mod tests {
         );
         assert_eq!(history.visits("https://new.example/"), [200, 300]);
         assert!(history.visits("https://none.example/").is_empty());
-        assert!(history.knows_www_site("OLD.example"));
-        assert!(!history.knows_www_site("new.example"));
+        assert!(history.www_site("OLD.example").is_some());
+        assert!(history.www_site("new.example").is_none());
         visit(&mut history, "https://www.new.example/", "", 400);
-        assert!(history.knows_www_site("new.example"));
+        assert!(history.www_site("new.example").is_some());
         assert_eq!(history.usage().0, 4);
         drop(history);
         std::fs::remove_dir_all(dir).unwrap();

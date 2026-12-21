@@ -370,13 +370,17 @@ impl Host {
                 close_peek(None)?;
                 self.open_address()?;
             }
-            "createTab" | "navigate" if action == "createTab" || self.active().is_none() => {
-                let background = payload.get("background").is_some_and(Value::truthy);
-                self.new_tab(url, background)?;
-            }
-            "navigate" if !url.is_empty() => {
-                if let Some(id) = self.active() {
-                    self.navigate_tab(id, url)?;
+            "createTab" | "navigate" => {
+                let destination = self.core.typed_destination(url, payload);
+                let url = destination.as_deref().unwrap_or(url);
+                if action == "navigate"
+                    && let Some(id) = self.active()
+                {
+                    if !url.is_empty() {
+                        self.navigate_tab(id, url)?;
+                    }
+                } else {
+                    self.new_tab(url, payload.get("background").is_some_and(Value::truthy))?;
                 }
             }
             "bookmarkTab" | "unbookmarkTab" | "unpinTab" | "setTabHomeURL" | "returnTabHome" => {

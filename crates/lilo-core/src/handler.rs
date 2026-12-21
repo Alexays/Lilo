@@ -2,6 +2,7 @@
 //! changes reach the callback after the store lock is released. The log writer reports
 //! save failures and recovery on the same callback. Sidebar patches go to chrome directly.
 
+mod address;
 pub mod app;
 mod bookmarks;
 pub(crate) mod copy;
@@ -734,13 +735,6 @@ fn run(
             Some(found) => entry(out, &found, true),
             None => out.extend_from_slice(b"null"),
         },
-        "knowsWwwSite" => out.extend_from_slice(
-            if history.knows_www_site(text(payload, "host").unwrap_or_default()) {
-                b"true"
-            } else {
-                b"false"
-            },
-        ),
         "usage" => {
             let (pages, bytes) = history.usage();
             out.extend_from_slice(b"{\"entries\":");
@@ -901,10 +895,6 @@ mod tests {
         assert!(
             search.ends_with(r#""typedCount":0,"openedFrom":"project · main"}]"#),
             "{search}"
-        );
-        assert_eq!(
-            call(&core, "knowsWwwSite", r#"{"host":"example.com"}"#),
-            "false"
         );
         assert_eq!(
             call(&core, "entry", r#"{"url":"https://example.com/none"}"#),
