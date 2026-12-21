@@ -10,6 +10,10 @@ use stitch_sdk::{
     json::{self, Value},
 };
 
+fn field<'a>(msg: &'a Value<'_>, key: &str) -> Option<&'a str> {
+    msg.get(key).and_then(Value::as_str)
+}
+
 pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let ctx = Context::new()?;
     let mut page = probe::attach(&ctx)?;
@@ -17,7 +21,10 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let tab = format_id(b.active().unwrap());
     let url = fixture::serve(
         b"<body><script>
-    navigator.permissions.query({name:'notifications'}).then(s=>document.title=s.state);
+    navigator.permissions.query({name:'notifications'}).then(s=>{
+        document.title=s.state;
+        if(location.pathname==='/fresh')s.onchange=()=>document.title='live:'+s.state;
+    });
     onclick=()=>Notification.requestPermission().then(s=>document.title='answer:'+s);
     </script>",
     )?;
@@ -28,8 +35,7 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
             replace: false,
         })
     };
-    let is_request =
-        |msg: &Value<'_>| msg.get("event").and_then(Value::as_str) == Some("permissionRequest");
+    let is_request = |msg: &Value<'_>| field(msg, "event") == Some("permissionRequest");
     let ask = |page: &mut stitch_sdk::ScriptedPage<'_>| -> Result<String> {
         let (w, h) = b.window().content_size();
         b.window()
@@ -39,14 +45,11 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
             app.run_until(WAIT, || {
                 probe::drain(page, |msg| {
                     if is_request(msg) {
-                        assert_eq!(msg.get("origin").and_then(Value::as_str), Some(origin));
-                        assert_eq!(
-                            msg.get("type").and_then(Value::as_str),
-                            Some("notifications")
-                        );
-                        assert_eq!(msg.get("tabId").and_then(Value::as_str), Some(tab.as_str()));
+                        assert_eq!(field(msg, "origin"), Some(origin));
+                        assert_eq!(field(msg, "type"), Some("notifications"));
+                        assert_eq!(field(msg, "tabId"), Some(tab.as_str()));
                         assert!(id.is_none());
-                        id = Some(msg.get("requestId").unwrap().as_str().unwrap().to_owned());
+                        id = field(msg, "requestId").map(str::to_owned);
                     }
                 })
                 .unwrap();
@@ -67,17 +70,13 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let old = ask(&mut page)?;
     load("two")?;
     loaded(b, app, "/two", "prompt");
-    let mut closed = false;
+    let mut closed = None;
     probe::drain(&mut page, |msg| {
-        if msg.get("event").and_then(Value::as_str) == Some("permissionRequestClosed") {
-            assert_eq!(
-                msg.get("requestId").and_then(Value::as_str),
-                Some(old.as_str())
-            );
-            closed = true;
+        if field(msg, "event") == Some("permissionRequestClosed") {
+            closed = field(msg, "requestId").map(str::to_owned);
         }
     })?;
-    assert!(closed);
+    assert_eq!(closed.as_deref(), Some(old.as_str()));
     answer(&old, true, true)?;
     let id = ask(&mut page)?;
     answer(&id, false, false)?;
@@ -89,25 +88,23 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     loaded(b, app, "/three", "answer:granted");
     answer(&id, false, true)?;
     b.command("getSitePermissions", &Value::Null)?;
-    let mut saved = false;
+    let mut saved = None;
     probe::drain(&mut page, |msg| {
         if let Some(items) = msg.get("permissions").and_then(Value::as_array) {
             assert_eq!(items.len(), 1);
-            assert_eq!(items[0].get("origin").and_then(Value::as_str), Some(origin));
-            assert_eq!(
-                items[0].get("decision").and_then(Value::as_str),
-                Some("allow")
-            );
-            saved = true;
+            let item = &items[0];
+            assert_eq!(field(item, "origin"), Some(origin));
+            saved = field(item, "decision").map(str::to_owned);
         }
     })?;
-    assert!(saved);
+    assert_eq!(saved.as_deref(), Some("allow"));
     let target = format!(r#"{{"url":"{url}fresh"}}"#);
     let next = json::parse(&target)?;
     b.command("createTab", &next)?;
     loaded(b, app, "/fresh", "granted");
     let revoke = format!(r#"{{"id":"notifications {origin}"}}"#);
     b.command("revokeSitePermission", &json::parse(&revoke)?)?;
+    loaded(b, app, "/fresh", "live:prompt");
     b.command("createTab", &next)?;
     loaded(b, app, "/fresh", "prompt");
     probe::drain(&mut page, |msg| assert!(!is_request(msg)))?;
