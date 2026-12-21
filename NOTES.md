@@ -60,7 +60,7 @@ No mounted subscribers, host dispatch or rendering.
 ## Regular spaces
 
 Restore only the saved regular space's selected page, falling back to the first regular space. Reject other profiles and private creation until isolated. Switching reuses the slot and acknowledges pager tokens even on reselection. Ignore stale switch and close commands. The graphical journey covers creation and switching, excluding editor and gestures.
-The core-channel moveSpace command reuses the restore order, writes changed positions only and keeps the selected space. Test 5bfa53d1a (+66) failed at the missing route. Cover private, stale, redundant and out-of-range moves and reopen.
+The core-channel moveSpace command reuses the restore order, writes changed positions only and keeps the selected space. Test 5bfa53d1a (+66) failed at the missing route. Private, stale and redundant moves emit nothing. Oversized indices clamp to the end. Test 7186e6958 (−1) then caught the selection changing from 1 to 4 after a reorder and reopen without a saved preference. Save the initial fallback once so ordering cannot change it.
 
 ### Folder moves between spaces
 
@@ -879,7 +879,7 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 ## Lilo follow-up
 
-Keep the installed Nightly intact until full parity. At e571de675 (−1), 54 of 287 BridgeCommandPayloadMap keys had an explicit Rust chrome route. Count the TypeScript members including quoted names against ui::handles on the posted channel, Host::command and Host::history. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, space deletion, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
+Keep the installed Nightly intact until full parity. At e571de675 (−1), 54 of 287 BridgeCommandPayloadMap keys had an explicit Rust chrome route. Count the TypeScript members including quoted names against ui::handles on the posted channel, Host::command and Host::history. 015be12e5 (−2) added moveSpace for 55 routes. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, space deletion, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
 
 ## Verification
 

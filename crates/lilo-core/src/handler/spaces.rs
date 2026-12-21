@@ -36,11 +36,8 @@ impl Core {
                     .map(|(id, _)| id)
             });
             let id = existing.unwrap_or_else(|| {
-                let id = if tabs.space(1).is_none() && tabs.node(1).is_none() {
-                    1
-                } else {
-                    fresh(tabs)
-                };
+                let occupied = tabs.space(1).is_some() || tabs.node(1).is_some();
+                let id = if occupied { fresh(tabs) } else { 1 };
                 let mut props = new_props(&Value::Null, now);
                 props.name = "Lilo".into();
                 tabs.put_space_props(id, props);
@@ -49,6 +46,9 @@ impl Core {
             tabs.show(window, Some(id));
             Ok(id)
         })?;
+        if saved != Some(active) {
+            self.settings.set(LAST, Some(&format_id(active)));
+        }
         self.initial_state(window, active)
     }
 
@@ -105,15 +105,10 @@ impl Core {
                     tabs.put_space_props(id, props);
                     id
                 }
-                "switchSpace" => {
-                    let Some(id) = text(payload, "id")
-                        .and_then(parse_id)
-                        .filter(|id| public(tabs, *id))
-                    else {
-                        return Ok(None);
-                    };
-                    id
-                }
+                "switchSpace" => match text(payload, "id").and_then(parse_id) {
+                    Some(id) if public(tabs, id) => id,
+                    _ => return Ok(None),
+                },
                 _ => return Ok(None),
             };
             let changed = tabs.shown_space(window) != Some(id);
