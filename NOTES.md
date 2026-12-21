@@ -903,6 +903,14 @@ Keep the installed Nightly intact until full parity. Count BridgeCommandPayloadM
 ## Closing and archiving
 
 Batch close reselects once and posts one sidebar patch. Undo requests one restore per recorded web entry. Regular spaces share 25 entries. Each private space has its own 25. Tests 54e5ace66 and a3c60fd08 caught public eviction and a stray WINDOW_FORGET. With ec75f9200 and d4a2bf103, active private window closure and private overflow leave tabs.log byte-identical. The test also checks regular replay after private deletion. make core-test passed 156 tests plus the offscreen journey. 
+## Data folder
+
+lilo-app opens the Swift app's folder as it is: settings.log, state.log and app.log at the root, one folder per profile in Profiles/<id>. The stores need no conversion. LILO_PROFILE names the root and defaults to ~/.lilo. A new folder gets the same layout.
+Both apps lock Lilo.lock with flock, so a folder has one writer. lilo-app refuses to start on a folder in use.
+app.log has the last word on spaces. The first version pushed the profile's copy into it: on a copy of a real folder, opening alone changed app.log, and a space the profile never saw would have been dropped. The profile now adopts the index on opening, and space commands update the index. home_folder.rs checks both, and that other profiles keep their spaces.
+Only the last used profile opens. The others are kept untouched and do not show yet. Databases from before lilo-core (global.db, lilo.db, ArchivedTabs.json) are not moved in by lilo-app: open such a folder with the Swift app first.
+Sign-ins do not carry over. The Swift app seals cookies in Profiles/<id>/Stitch with its own Keychain key. lilo-app keeps its session in web/ beside it, so going back to the Swift app loses nothing. Extensions installed by the Swift app are not read either.
+
 ## Private spaces
 
 Each private space owns one in-memory incognito Stitch profile, shared by its tabs, Peek and glances, and ended after its views when the space is deleted or Lilo quits. The journey opens the same site in the regular space and two private ones and checks cookies, localStorage, Peek, switching and deletion, then that no file of the profile names a private page.
