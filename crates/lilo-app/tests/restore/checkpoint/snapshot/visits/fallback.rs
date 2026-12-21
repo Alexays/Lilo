@@ -9,6 +9,8 @@ pub(super) fn check(dir: &Path) -> Result<()> {
         let find = |path: &str| pages.iter().find(|e| e.url.ends_with(path));
         assert!(find(new).is_some(), "missing new visit in {name}");
         assert!(find(old).is_none(), "restoration counted in {name}");
+        assert_eq!(find("/normal").is_some(), name == "old-log");
+        assert!(!pages.iter().any(|e| e.url.contains("/private-")));
     }
     Ok(())
 }
