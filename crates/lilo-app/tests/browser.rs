@@ -26,14 +26,12 @@ fn main() -> Result<()> {
     }
     let context = Context::new()?;
     let (app, b) = support::fixture::open(&context, &dir)?;
-    let loaded = || {
-        b.view()
-            .is_some_and(|v| v.state().is_ok_and(|s| s.title() == "Loaded"))
-    };
     if parent.is_some() {
-        let expected = std::env::var("LILO_TEST_TAB")?;
-        assert_eq!(format_id(b.active().unwrap()), expected);
-        assert!(app.run_until(WAIT, loaded));
+        assert_eq!(
+            format_id(b.active().unwrap()),
+            std::env::var("LILO_TEST_TAB")?
+        );
+        support::loaded(&b, &app, "/final", "Restored");
         return restore::check(&b, &app);
     }
     support::remote::check(&b, &app)?;
@@ -44,7 +42,7 @@ fn main() -> Result<()> {
     address::type_text(&b, &url)?;
     address::edit(&b, &app, "")?;
     address::submit(&b)?;
-    assert!(app.run_until(WAIT, loaded));
+    support::loaded(&b, &app, "/", "Loaded");
     assert_eq!(b.active(), Some(first));
     let second = support::focus::exercise(&b, &app, &url)?;
     support::glance::exercise(&b, &app, second)?;

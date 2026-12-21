@@ -32,15 +32,27 @@ pub fn click_and_type(b: &Browser<'_>, app: &WindowApp, view: ViewHandle, x: f64
     Ok(frame(view))
 }
 
+pub fn loaded(b: &Browser<'_>, app: &WindowApp, suffix: &str, title: &str) {
+    let ready = || {
+        b.view().is_some_and(|v| {
+            v.state()
+                .is_ok_and(|s| !s.loading() && s.title() == title && s.url().ends_with(suffix))
+        })
+    };
+    assert!(app.run_until(WAIT, ready), "expected {title} at {suffix}");
+}
+
 pub fn server() -> Result<String> {
     fixture::serve(concat!(
         "<body style='margin:0'><textarea style='width:100%;height:100vh'></textarea>",
         "<script>const field=document.querySelector('textarea');let n=0;function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
+        "if(location.pathname==='/destination'){localStorage.setItem('saved','yes');document.cookie='fixture=ok; Max-Age=3600; Path=/'}",
+        "const restored=location.pathname==='/final' && localStorage.getItem('saved')==='yes' && document.cookie.includes('fixture=ok');",
         "if(location.hash==='#metrics')setInterval(()=>document.title=innerWidth+':'+(++n),30);",
         "document.onkeydown=e=>{if(!n&&e.key==='a')document.title=e.key};",
         "field.onpointerdown=()=>document.title='down';field.onpointerup=()=>document.title='up';",
         "field.onclick=()=>{if(document.activeElement===field)tick();else document.title='unfocused'};",
-        "field.oninput=()=>document.title=String(n+=1000000);requestAnimationFrame(()=>{if(!n)document.title='Loaded'});</script></body>"
+        "field.oninput=()=>document.title=String(n+=1000000);requestAnimationFrame(()=>{if(!n)document.title=restored?'Restored':'Loaded'});</script></body>"
     ).as_bytes())
 }
 

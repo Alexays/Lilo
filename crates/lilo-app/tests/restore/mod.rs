@@ -3,7 +3,7 @@ mod departure;
 mod metadata;
 mod pending;
 mod spaces;
-use super::{Browser, Result, Value, WAIT, WindowApp, json, payload};
+use super::{Browser, Result, Value, WindowApp, json, payload};
 use crate::support::visibility::layout::{check_zoom, narrow, sidebar_width};
 use lilo_core::{handler::tabs::parse_id, page};
 
