@@ -1,5 +1,7 @@
-//! User-selected unpacked extensions for the current browser session. Only the
+//! User-selected unpacked extensions for the current profile. Only the
 //! picker and trusted Rust callers supply directories. Chrome sends an ID.
+mod installed;
+mod manifest;
 #[cfg(test)]
 mod tests;
 use super::{Browser, Host, Result, WINDOW};
@@ -21,18 +23,12 @@ struct Addon {
 }
 
 pub(super) struct Catalog {
+    installed: installed::Installed,
     events: Receiver<ProfileEvent>,
     items: RefCell<Vec<Addon>>,
 }
 
 impl Catalog {
-    pub fn new(events: Receiver<ProfileEvent>) -> Self {
-        Self {
-            events,
-            items: RefCell::default(),
-        }
-    }
-
     pub(super) fn count(&self) -> usize {
         let items = self.items.borrow();
         items.len() - usize::from(items.last().is_some_and(|item| item.origin.is_none()))
@@ -81,56 +77,16 @@ impl Catalog {
                     self.announce();
                 } else if let Some(item) = self.items.borrow_mut().last_mut() {
                     item.origin = Some(event.name);
+                    self.installed.confirm(item);
                 }
+                self.resume();
             }
         }
     }
 
-    fn load(&self, profile: u64, path: &Path) -> Result<String> {
-        self.finish();
-        let dir = path.canonicalize()?;
-        let path = dir.to_str().ok_or("Invalid extension path")?;
-        let manifest = dir.join("manifest.json");
-        if manifest.metadata()?.len() > 512 * 1024 {
-            return Err("Manifest too large".into());
-        }
-        let bytes = std::fs::read(manifest)?;
-        let manifest = json::parse(&bytes)?;
-        // The host applies site access only after load completion. Until Stitch can
-        // enforce it at creation, only accept MV3 surfaces without site privileges.
-        if manifest.get("manifest_version") != Some(&Value::Int(3))
-            || ["host_permissions", "optional_host_permissions", "optional_permissions", "content_scripts"]
-                .iter().any(|key| manifest.get(key).is_some_and(|v| !matches!(v, Value::Array(a) if a.is_empty())))
-            || manifest.get("permissions").is_some_and(|v| !matches!(v, Value::Array(a) if a.iter().all(|p| p.as_str() == Some("sidePanel"))))
-        {
-            return Err("Only unpacked MV3 surfaces without site access are supported".into());
-        }
-        let text = |key| manifest.get(key).and_then(Value::as_str);
-        let name = text("name").ok_or("Missing extension name")?;
-        let version = text("version").ok_or("Missing extension version")?;
-        let entry = |key, field| manifest.get(key)?.get(field)?.as_str();
-        let popup = entry("action", "default_popup")
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-        if popup.is_none() && entry("side_panel", "default_path").is_none() {
-            return Err("Missing popup or side panel".into());
-        }
+    fn submit(&self, item: Addon, resume: bool) -> Result<()> {
         let mut items = self.items.borrow_mut();
-        if let Some(item) = items.iter().find(|item| item.path == path) {
-            return Ok(item.id.clone());
-        }
-        if items.last().is_some_and(|item| item.origin.is_none()) {
-            return Err("Extension load in progress".into());
-        }
-        let id = format!("unpacked-{}", items.len() + 1);
-        items.push(Addon {
-            id: id.clone(),
-            path: path.into(),
-            name: name.into(),
-            version: version.into(),
-            popup,
-            origin: None,
-        });
+        items.push(item);
         let mut wanted = vec![b'['];
         for (i, item) in items.iter().enumerate() {
             if i > 0 {
@@ -140,23 +96,27 @@ impl Catalog {
             json::string(&mut wanted, &item.id);
             wanted.extend_from_slice(br#","path":"#);
             json::string(&mut wanted, &item.path);
+            if resume && item.origin.is_none() {
+                wanted.extend_from_slice(br#","resume":true"#);
+            }
             wanted.extend_from_slice(br#","access":{"mode":"withheld"}}"#);
         }
         wanted.push(b']');
         drop(items);
+        let profile = self.installed.profile;
         extensions::sync_extensions(profile, &wanted);
         if !extensions::has_extensions(profile) {
             self.items.borrow_mut().pop();
             return Err("Extension submission failed".into());
         }
         self.announce();
-        Ok(id)
+        Ok(())
     }
 }
 
 impl Browser<'_> {
     pub fn load_unpacked(&self, path: &Path) -> Result<String> {
-        self.host.addons.load(self.host.profile.raw(), path)
+        self.host.addons.load(path)
     }
     pub fn extension_ready(&self, id: &str) -> bool {
         self.host.addons.finish();
@@ -176,7 +136,7 @@ impl Host {
             ..FileDialogOptions::default()
         })?;
         if let Some(path) = paths.first() {
-            self.addons.load(self.profile.raw(), path)?;
+            self.addons.load(path)?;
         }
         Ok(())
     }

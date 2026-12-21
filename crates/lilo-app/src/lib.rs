@@ -121,6 +121,7 @@ impl<'a> Browser<'a> {
         };
         config.options.remote = true;
         let (profile, events) = ProfileHandle::create(&engine, &config)?;
+        let addons = addons::Catalog::open(dir, profile.raw(), events)?;
         lilo_core::extensions::register_profile(profile.raw(), false, Some(&core));
         lilo_core::session::configure(&core, profile.raw(), vec!["en-US".into()]);
         let host = Rc::new(Host {
@@ -134,7 +135,7 @@ impl<'a> Browser<'a> {
             glanced: Cell::default(),
             peek: Surface::new("peek"),
             extension: Surface::new("extension"),
-            addons: addons::Catalog::new(events),
+            addons,
             shell_open: Cell::default(),
             ready: Cell::default(),
             closed: Cell::default(),
@@ -287,7 +288,7 @@ impl Host {
         let close_extension = |next| self.dismiss(&self.extension, Self::EXTENSION_CLOSED, next);
         let close_peek = |next| self.dismiss(&self.peek, Self::PEEK_CLOSED, next);
         match action {
-            "chromeVisualReady" => self.ready.set(true),
+            "chromeVisualReady" if !self.ready.replace(true) => self.addons.resume(),
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }

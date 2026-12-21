@@ -149,7 +149,15 @@ HTTPS against example.com. It failed with NetworkAccessDenied before the change.
 Unpacked MV3 popups and side panels use the same temporary view path as Peek. Select a trusted
 directory through the SDK picker. Only IDs cross the chrome boundary on open. CSS reserves room
 only for a panel. A popup reads its anchor once, with no tracking while closed.
-This session-only prototype accepts no requested permissions except sidePanel. Site access
+Only confirmed directories go into the profile's unpacked.log, separate from UI settings.
+At chrome readiness, restore one at a time with resume and withheld access. Recheck canonical paths and
+the MV3 manifest on each launch. Missing directories retain their IDs. Only sidePanel permission is accepted.
+Tests 328c810a7 (+62), c0847011b (−23) originally failed on unpacked-2 in the second process.
+9fee158ca (+130) adds the registry. After four loads, move one directory and request activeTab in
+another. The original popup and panel must still open under IDs 2 and 4 and the profile count must be two.
+make core-test passed 142 tests, Clippy and the journey. The test drains completions via extension_ready. In normal use, a quiet window can delay subsequent
+restores and closing before a confirmation is drained can lose a new install. There is no removal UI yet.
+Site access
 is applied after loading. The manifest check is not a sandbox for untrusted or changing directories.
 Stitch needs atomic load-time restrictions, submission results per ID and a window-loop
 callback for completions. Today the toolbar entry is provisional until the next command drains
@@ -884,7 +892,7 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 Keep the installed Nightly intact until full parity. At e571de675 (−1), 54 of 287 BridgeCommandPayloadMap keys had an explicit Rust chrome route. Count the TypeScript members including quoted names against ui::handles on the posted channel, Host::command and Host::history. 015be12e5 (−2) added moveSpace for 55 routes. deleteSpace and getProfileStats bring this to 57. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, multiwindow space editing, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
 
 ## Verification
-- 85ca7c6af (+40) and a2f6d3263 (−2) initially missed all events. Register the probe at document start (618f1b52a, −3). Without the route only the control event arrived. The test attaches a capture page at shutdown before and after relaunch. Only the current default profile is available. Count confirmed session extensions in constant time by excluding the only possible outstanding load at the tail (2277806c9, +24). make core-test passed 142 tests and the offscreen journey (two loaded, zero after relaunch). Unpacked extensions are not yet restored.
+- 85ca7c6af (+40) and a2f6d3263 (−2) initially missed all events. Register the probe at document start (618f1b52a, −3). Without the route only the control event arrived. The test attaches a capture page at shutdown before and after relaunch. Only the current default profile is available. Count confirmed session extensions in constant time by excluding the only possible outstanding load at the tail (2277806c9, +24). At f212a027e (−1) make core-test passed 142 tests and the offscreen journey (two loaded, zero after relaunch), before directory restoration.
 
 - Peek above Settings on dc69e93a74 lost focus between pointerdown and click in 5/5 trials. An unexpected Tab blurred the textarea.
   The isolated 04c19b3e80 patch kept focus in 5/5 trials with identical helpers. The journey checks focus at click and the first input after a rendered frame.

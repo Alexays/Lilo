@@ -2,7 +2,8 @@ use super::{Addon, Catalog};
 
 #[test]
 fn profile_count_excludes_the_pending_submission_until_stitch_accepts_it() {
-    let catalog = Catalog::new(std::sync::mpsc::channel().1);
+    let dir = std::env::temp_dir().join(format!("lilo-count-{}", std::process::id()));
+    let catalog = Catalog::open(&dir, 1, std::sync::mpsc::channel().1).unwrap();
     let submit = |id: &str| {
         catalog.items.borrow_mut().push(Addon {
             id: id.into(),
