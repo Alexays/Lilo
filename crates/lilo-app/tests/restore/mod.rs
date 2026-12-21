@@ -1,4 +1,5 @@
 mod closed;
+mod deletion;
 mod departure;
 mod metadata;
 mod pending;
@@ -9,6 +10,7 @@ use lilo_core::{handler::tabs::parse_id, page};
 
 /// Relaunch with a bookmarked tab in the background and a different tab selected.
 pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
+    deletion::check(&b, app, url, dir)?;
     let home = spaces::create(&b, app, url)?;
     let first = b.active().unwrap();
     metadata::bookmark_redirect(&b, dir)?;

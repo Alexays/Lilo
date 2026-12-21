@@ -3,12 +3,9 @@ use lilo_core::{handler::tabs::parse_id, page};
 use lilo_store::tabs::Id;
 
 pub fn create(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
-    let home = b.active().unwrap();
-    let view = b.view().unwrap();
-    b.command(
-        "createSpace",
-        &json::parse(br#"{"name":"Travel","material":"glass"}"#)?,
-    )?;
+    let (home, view) = (b.active().unwrap(), b.view().unwrap());
+    let travel = json::parse(br#"{"name":"Travel","material":"glass"}"#)?;
+    b.command("createSpace", &travel)?;
     assert_eq!(b.active(), None, "new space inherited the previous tab");
     assert_eq!(b.view(), None);
     b.command("createTab", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;
