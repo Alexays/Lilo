@@ -2085,12 +2085,7 @@ impl Tabs {
                 for &(field, value) in fields {
                     placed.tab.set(field, value);
                 }
-                self.push_bounded(Closed {
-                    id: self.next_closed,
-                    at: now,
-                    tabs: vec![placed],
-                    window: None,
-                });
+                self.push_bounded(vec![placed], None, now);
             }
             self.detach_from_tree(id, true, now);
         }
@@ -2109,12 +2104,28 @@ impl Tabs {
         }
     }
 
-    fn push_bounded(&mut self, closed: Closed) {
-        self.push_closed(closed);
-        while self.closed.len() > RECENTLY_CLOSED {
-            let oldest = self.closed[0].id;
-            self.take_closed(oldest);
+    fn push_bounded(&mut self, tabs: Vec<Placed>, window: Option<(Id, Option<Id>)>, at: i64) {
+        let closed = Closed {
+            id: self.next_closed,
+            tabs,
+            window,
+            at,
+        };
+        if self.closed.len() >= RECENTLY_CLOSED {
+            let partition = |entry: &Closed| entry.spaces().find(|&space| !self.durable(space));
+            let target = partition(&closed);
+            let oldest = self
+                .closed
+                .iter()
+                .rev()
+                .filter(|entry| partition(entry) == target)
+                .nth(RECENTLY_CLOSED - 1)
+                .map(|entry| entry.id);
+            if let Some(id) = oldest {
+                self.take_closed(id);
+            }
         }
+        self.push_closed(closed);
     }
 
     /// Records a page that never was a tab of the tree (a little window's), as a closed tab of `space`.
@@ -2122,20 +2133,15 @@ impl Tabs {
         if !self.spaces.contains_key(&space) {
             return Err(error(SPACE_NOT_FOUND));
         }
-        let entry = Closed {
-            id: self.next_closed,
-            at: now,
-            tabs: vec![Placed {
-                id,
-                space,
-                parent: None,
-                section: Section::Unpinned,
-                index: NONE32,
-                tab,
-            }],
-            window: None,
+        let placed = Placed {
+            id,
+            space,
+            parent: None,
+            section: Section::Unpinned,
+            index: NONE32,
+            tab,
         };
-        self.push_bounded(entry);
+        self.push_bounded(vec![placed], None, now);
         Ok(())
     }
 
@@ -2202,12 +2208,7 @@ impl Tabs {
             && recent
         {
             let tab = self.active(window, space);
-            self.push_bounded(Closed {
-                id: self.next_closed,
-                at: now,
-                tabs: Vec::new(),
-                window: Some((space, tab)),
-            });
+            self.push_bounded(Vec::new(), Some((space, tab)), now);
         }
         let before = self.active.len();
         self.active.retain(|&(id, _), _| id != window);
@@ -2286,12 +2287,7 @@ impl Tabs {
         let space = node.space;
         if closed && !section.saved() {
             let placed = self.placed(id);
-            self.push_bounded(Closed {
-                id: self.next_closed,
-                at: now,
-                tabs: vec![placed],
-                window: None,
-            });
+            self.push_bounded(vec![placed], None, now);
             self.detach_from_tree(id, false, now);
             return Ok(());
         }
@@ -3063,11 +3059,7 @@ impl Tabs {
         let mut active: Vec<_> = self
             .active
             .iter()
-            .filter(|((_, space), _)| {
-                self.spaces
-                    .get(space)
-                    .is_some_and(|space| !space.props.private)
-            })
+            .filter(|((_, space), _)| self.durable(*space))
             .collect();
         active.sort_unstable_by_key(|(key, _)| **key);
         for (&(window, space), &tab) in active {
@@ -3076,20 +3068,15 @@ impl Tabs {
         for &(&id, space) in &spaces {
             put_history(&mut bytes, id, space.history());
         }
-        let durable = |space: &Id| {
-            self.spaces
-                .get(space)
-                .is_some_and(|space| !space.props.private)
-        };
         for closed in &self.closed {
-            if closed.spaces().any(|space| durable(&space)) {
+            if closed.spaces().any(|space| self.durable(space)) {
                 put_closed(&mut bytes, closed);
             }
         }
         for archived in self
             .archive
             .iter()
-            .filter(|archived| durable(&archived.space))
+            .filter(|archived| self.durable(archived.space))
         {
             put_archived(&mut bytes, archived);
         }
