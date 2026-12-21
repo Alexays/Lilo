@@ -1083,8 +1083,6 @@ export interface BridgeEventPayloadMap {
 	windowFullscreenChanged: { isFullscreen: boolean };
 	windowFocusChanged: { focused: boolean };
 	cancelDrag: EmptyPayload;
-	/** A drag entered the chrome: its links (file URLs included), else its text. */
-	linkDrag: { urls: string[]; text: string };
 	openCommandBar: { createOnSubmit?: boolean; newTab?: boolean; prefill?: string; selectAll?: boolean };
 	littleState: BridgeLittleState;
 	toggleCommandBar: { prefill?: string; selectAll?: boolean };

@@ -1,20 +1,5 @@
-<script lang="ts" module>
-  import { on } from "../../lib/bridge";
-  import { parseInput } from "../../lib/inputParser";
-
-  // What the drag over the chrome would open, sent by the host as the drag enters it and emptied as it leaves:
-  // WebKit's drag events tell neither a file's path nor, before the drop, the dragged text. Only what the address
-  // bar opens counts.
-  let draggedURLs = $state.raw<string[]>([]);
-  on("linkDrag", ({ urls, text }) => {
-    draggedURLs = (urls.length > 0 ? urls : [text]).flatMap((value) => {
-      const parsed = parseInput(value);
-      return parsed.type === "url" ? [parsed.url] : [];
-    });
-  });
-</script>
-
 <script lang="ts">
+  import { parseInput } from "../../lib/inputParser";
   import { tabActions } from "../../lib/bridge/actions";
   import type { BridgeLinkDropTarget } from "../../lib/bridge/protocol";
   import { dndEngineStore, type DndZoneParams } from "../../lib/dndEngine/store.svelte";
@@ -178,46 +163,45 @@
     return besideOrOnto(zone, nearest.index, nearest.rect, x, y, onto);
   }
 
-  // Listens only while a drag carries something to open.
-  $effect(() => {
-    if (draggedURLs.length === 0) return;
-    const over = (event: DragEvent) => {
-      const hit = document.elementFromPoint(event.clientX, event.clientY);
-      const stack = hit?.closest<HTMLElement>(".space-stack");
-      const next = hit && stack && resolve(hit, event.clientX, event.clientY);
-      if (!next || !event.dataTransfer) {
-        target = null;
-        return;
-      }
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "copy";
-      container = stack;
-      if (!sameTarget(next, target)) target = next;
-    };
-    const leave = (event: DragEvent) => {
-      if (event.relatedTarget === null) target = null;
-    };
-    const drop = (event: DragEvent) => {
-      const current = target;
-      target = null;
-      if (!current) return;
-      event.preventDefault();
-      tabActions.openDroppedLinks(draggedURLs, current.drop);
-      draggedURLs = [];
-    };
-    window.addEventListener("dragover", over);
-    window.addEventListener("dragleave", leave);
-    window.addEventListener("drop", drop);
-    return () => {
-      target = null;
-      window.removeEventListener("dragover", over);
-      window.removeEventListener("dragleave", leave);
-      window.removeEventListener("drop", drop);
-    };
-  });
+  // Stitch exposes types while dragging and values only on release.
+  function destination(event: DragEvent) {
+    const data = event.dataTransfer;
+    if (!data || !(data.types.includes("text/uri-list") || data.types.includes("text/plain"))) return null;
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    const stack = hit?.closest<HTMLElement>(".space-stack");
+    if (!hit || !stack) return null;
+    const next = resolve(hit, event.clientX, event.clientY);
+    if (next) container = stack;
+    return next;
+  }
+
+  function over(event: DragEvent) {
+    const next = destination(event);
+    if (!sameTarget(next, target)) target = next;
+    if (!next || !event.dataTransfer) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+
+  function drop(event: DragEvent) {
+    const current = target && destination(event);
+    target = null;
+    const data = event.dataTransfer;
+    if (!current || !data) return;
+    event.preventDefault();
+    const list = data.getData("text/uri-list");
+    const values = list ? list.split(/\r?\n/).filter((line) => line && !line.startsWith("#")) : [data.getData("text/plain")];
+    const urls = values.flatMap((value) => {
+      const parsed = parseInput(value);
+      return parsed.type === "url" ? [parsed.url] : [];
+    });
+    if (urls.length) tabActions.openDroppedLinks(urls, current.drop);
+  }
 
   const origin = $derived(target && container ? container.getBoundingClientRect() : null);
 </script>
+
+<svelte:window ondragover={over} ondrop={drop} ondragleave={(event) => { if (!event.relatedTarget) target = null; }} ondragend={() => target = null} />
 
 {#if target && container && origin}
   <div
