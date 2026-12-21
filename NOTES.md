@@ -902,9 +902,8 @@ Keep the installed Nightly intact until full parity. Count BridgeCommandPayloadM
 
 ## Closing and archiving
 
-The old host left the last selected tab active on closeTabs. One store transaction now reselects once and produces one sidebar patch. The undo count follows recorded web entries, bounded by the 25-entry closed list. The chrome still requests one restore per entry.
-Clear keeps visible tabs, the preview, never-sleep tabs, loading pages and tabs protected by the runtime overlay. Archive undo keeps original positions and restores one selection only for a single entry. The store keeps 200 entries per space. Restored tabs load by URL.
-Stitch gap at 24cfb3e726: PageState lacks per-view audible, recording and screen-sharing activity. Verify live busy-tab protection when these events feed the runtime overlay. Test the actual undo toast, multiwindow display and archive expiry separately.
+Batch close reselects once and posts one sidebar patch. Undo requests one restore per recorded web entry. Regular spaces share 25 entries. Each private space has its own 25. Tests 54e5ace66 and a3c60fd08 caught public eviction and a stray WINDOW_FORGET. With ec75f9200 and d4a2bf103, active private window closure and private overflow leave tabs.log byte-identical. The test also checks regular replay after private deletion. make core-test passed 156 tests plus the offscreen journey. Private creation remains disabled until hosted views and Peek use per-space ephemeral incognito profiles, with isolated permissions, downloads, zoom and extension routing.
+Clear protects visible, preview, never-sleep, loading and runtime-protected tabs. Archive undo keeps positions and restores one selection for a single entry. Keep 200 per space and reload by URL. Verify the toast, multiwindow display and archive expiry. Stitch PageState needs per-view audio, recording and screen-sharing activity for live busy-tab protection.
 
 ## Saved tabs
 
