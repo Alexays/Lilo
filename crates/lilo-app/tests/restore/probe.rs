@@ -1,0 +1,42 @@
+use super::{Result, json};
+use lilo_core::chrome;
+use std::path::Path;
+use stitch_sdk::{Context, ScriptedPage, Size};
+
+pub fn attach(context: &Context) -> Result<ScriptedPage<'_>> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/restore");
+    let receive =
+        "window.__lilo = {receive: e => window.webkit.messageHandlers.probe.postMessage(e)};";
+    let size = Size {
+        width: 1,
+        height: 1,
+        scale: 1.0,
+    };
+    let page = context.load_script_file(
+        &dir,
+        "stats.html",
+        &["probe"],
+        &[("probe.js", receive)],
+        size,
+    )?;
+    chrome::attach(1, page.ui_handle());
+    Ok(page)
+}
+
+pub fn drain(page: &mut ScriptedPage<'_>, mut inspect: impl FnMut(&json::Value<'_>)) -> Result<()> {
+    let ui = page.ui_handle();
+    ui.call_global(0, "__lilo.receive", r#"{"event":"end"}"#)?;
+    page.draw_rgba(1, &mut [0; 4], 1, 1, 4, 0)?;
+    let mut end = false;
+    ui.drain_messages(|_, raw| {
+        let msg = json::parse(raw).unwrap();
+        assert!(!end);
+        if msg.get("event").and_then(json::Value::as_str) == Some("end") {
+            end = true;
+        } else {
+            inspect(&msg);
+        }
+    })?;
+    assert!(end);
+    Ok(())
+}
