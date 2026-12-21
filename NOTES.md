@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch d89d27b880 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch 8d17af1dfd on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
@@ -17,7 +17,7 @@ The graphical journey uses a synthetic key in an isolated directory. Relaunch fa
 Lilo persists tabs, spaces, material, settings and final sidebar width. Regular web data lives in LILO_PROFILE/web. Removing FFI broke the Swift link.
 Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate handles. Only lazy creation reads geometry.
 Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen visibility. Promotion survives delayed dismissal.
-Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Pointer and keyboard focus update only the previous and next slots. Hit testing, paint, window state and wake checks can still scan.
+Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Pointer and keyboard focus update only the previous and next slots. Held presses and wheel gestures use direct slot indices. Initial hit testing, paint, window state and wake checks can still scan.
 Keep geometry and order independent of the bound view. Commit visibility, pointer, keys and AX subtree together. Retarget stationary hover without synthetic moves.
 
 Stitch 037ad64be1 releases the registry before Rust delivery and retains names through teardown (fc3c8a991e). A 1 MiB drain allocated zero bytes outside JS and parsing.
@@ -399,6 +399,15 @@ Tests use Accessory activation, a watchdog and a loopback server. Production sta
 At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
 At b94be41919 two runs saw chrome at click ten and another failed initially. Three later runs passed. Both documents could be hidden at 16 ms despite correct selection and binding.
 
+### Held gestures across slot changes
+
+Stitch 25d67ff2be (−6) checks the stored indices, replacement, removal and chrome ownership. A hosted page keeps scrolling outside its bounds after an earlier slot detaches. The hosted scenario already passed with the old ID search. The new index assertion failed before 8d17af1dfd (−1), which uses direct slots for pressed moves, button release and latched scrolling. The first hit can still scan.
+One unit, 33 embed and 12 native attachment checks passed alongside formatting, Clippy, rules and commit lint. Same 20-slot click protocol as below, 2e236a5287 → 8d17af1dfd, three interleaved pairs. Mean ns/click 45248/41699/43544 → 40777/46096/45354. Median 43544 → 45354 (+4.2%), ranges overlap. The test includes press and release, with no isolated timing of long gestures.
+
+Lilo 39f2a353f with Stitch d89d27b880 → 8d17af1dfd. Same Mac, three interleaved pairs with matching helpers. Median command 570.08 → 547.46 µs, CPU per animation callback 2.381 → 2.382 ms, elapsed 7.926 → 7.966 ms. Switch ranges overlap.
+Idle 16–28 s, one tab (4 processes) median CPU 0% → 0.000345% and interrupt wakes/s 0 → 0.083. Twenty tabs (23 processes) 0.000486% → 0.000450% and 0.083/s on both. Only the host woke, with 1/0/0 → 1/0/1 interrupts for one tab and 1/1/0 on both for twenty. No measured helper CPU or package wakes.
+make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. make app-rs LILO_MEASURE=present saw incoming content 0/0/6/6/6 times out of six at 0/8/16/32/100 ms. Actual 16 ms starts had a 26.24 ms median, excluding capture time.
+
 ### Pointer focus between slots
 
 Stitch 58d910b369 (−5) reproduced 20 lifecycle visits on click. d89d27b880 (−2) uses the keyboard focus path after pointer delivery. The 20-slot fixture checks 2 visits across slots, 0 on repeat and 1 each way across chrome.
@@ -749,19 +758,8 @@ With focus transfer, three pairs against 9087c04d1 gave 494417/483708/486959 →
 
 ### Indexed selection in the Svelte sidebar
 
-A click, stale reply, confirmation and host selection previously read the ID of an
-unrelated tab eleven times. The regression test now observes zero reads, checks
-the view and record identities and covers closing, reopening and removing a tab.
-The sidebar uses its existing tabsById index for activation and notification.
-An activation alone allocates no tab, tree or folder maps and no pending field map.
-Structural changes still rebuild the view. Finding a space on a click and replacing
-the space record still depend on the number of spaces.
-
-Store only, Vite SSR, one sidebar listener reading the selected tab, one space,
-prebuilt operations, 5,000 warmups then 20,000 round-robin patches per size.
-Three alternating pairs in one process, fresh store module graph per variant.
-Numbers are mean ns per patch within each run. JIT variance is high, especially
-for small lists. This excludes Rust, DOM updates and presentation.
+The tabsById index reduced unrelated tab ID reads from 11 to zero for a click, stale reply, confirmation and host selection. Tests check view and record identities, closing, reopening and removal. Activation allocates no tab, tree, folder or pending field maps. Structural changes rebuild the view and space lookup and replacement still scale with space count.
+Vite SSR store only, one space and one sidebar listener reading selection, prebuilt operations. Three alternating pairs in one process with fresh module graphs. Mean ns per patch, 5,000 warmups then 20,000 round-robin patches per size. High JIT variance for small lists. Excludes Rust, DOM and presentation.
 
 | Tabs | Before | After | Median ns |
 | ---: | --- | --- | --- |
@@ -769,10 +767,7 @@ for small lists. This excludes Rust, DOM updates and presentation.
 | 500 | 9864, 7218, 8146 | 2789, 832, 234 | 8146 → 832 |
 | 5000 | 71373, 69350, 68515 | 725, 98, 136 | 69350 → 136 |
 
-Three interleaved pairs on one machine. Same Rust driver, loopback and warmup as
-the first experiment, with explicit focus transfer. Select production 4a2511bb8 or
-indexed UI at startup. Process totals include test overhead. Discarded the trial
-without timebase conversion before this series.
+Three interleaved pairs on one machine, same driver, loopback and warmup with explicit focus transfer. Production 4a2511bb8 or indexed UI selected at startup. Includes test overhead. Discarded a trial missing timebase conversion.
 
 | Metric | Before | After | Median |
 | --- | --- | --- | --- |
@@ -1216,3 +1211,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | b6c4bca13 | -41 | test(core): check tab membership directly and reject redundant notifications |
 | 7495ddb0b | -34 | refactor(core): drop duplicate tab membership notifications |
 | 81e68c8b7 | -9 | build(stitch): pin indexed keyboard focus transfers |
+| 39f2a353f | -7 | build(stitch): pin targeted pointer focus transfers |
