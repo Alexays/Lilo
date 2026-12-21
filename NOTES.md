@@ -911,6 +911,16 @@ app.log keeps each window's number, frame and space, written on focus changes, s
 A window closed among others goes to the recently closed: Reopen Closed Tab opens it again.
 Stitch frames start at the bottom left as AppKit's do, and app.log keeps them that way for the Swift app. WindowApp::flip converts them to the pages' screen coordinates.
 
+## Menus and shortcuts
+
+menus.rs holds one table: the menu bar, the actions Settings lists and their default keys come from it. An item's command is an action's name, one or several interface messages (one per line) or an event sent to the interface. Context menus (context.rs) use the same strings, so Host::menu_command is the only place that runs a choice.
+Menus are filled and enabled as they open, nothing is kept up to date before. Titles go through words.rs, with the interface's catalogs and the system's languages.
+A page gets its shortcuts first, as in Chrome, except the ones menus::reserved lists.
+The interface draws the recent tabs switcher. The keys are watched only while its modifiers are held.
+Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
+Missing, each with its own lot: items for terminals, agents, captures, extensions, mute and split Move Pane, downloads' and extensions' context menus, folder locks. Stitch lacks: a reload without cache, the selection for Find, spelling, substitutions, transformations, speech and Delete items, menu icons, item tooltips, alternate items, context menus in cross-process frames.
+Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
+
 ## Data folder
 
 lilo-app opens the Swift app's folder as it is: settings.log, state.log and app.log at the root, one folder per profile in Profiles/<id>. The stores need no conversion. LILO_PROFILE names the root and defaults to ~/.lilo. A new folder gets the same layout.
