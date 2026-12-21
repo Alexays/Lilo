@@ -13,10 +13,7 @@ pub fn prepare(b: &Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
         replace: false,
     })?;
     crate::support::loaded(b, app, "/destination", "Loaded");
-    super::departure::check(b, dir, source.unwrap())?;
-    view.navigate(Navigate::Go(-1))?;
-    crate::support::loaded(b, app, "/entry", "Loaded");
-    b.command("closeTab", &Value::Null)?;
+    super::checkpoint::check(b, app, dir, source.unwrap())?;
     assert_eq!(b.active(), source);
     assert!(view.state().is_err());
     b.command("createTab", &Value::Null)?;

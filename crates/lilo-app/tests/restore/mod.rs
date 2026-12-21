@@ -1,6 +1,6 @@
+pub mod checkpoint;
 mod closed;
 mod deletion;
-mod departure;
 mod metadata;
 mod pending;
 mod spaces;

@@ -17,6 +17,9 @@ fn payload(key: &'static str, id: lilo_store::tabs::Id) -> Value<'static> {
 
 const WAIT: Duration = Duration::from_secs(12);
 fn main() -> Result<()> {
+    if let Some(dir) = std::env::var_os("LILO_TEST_CHECKPOINT") {
+        return restore::checkpoint::reopen(dir.as_ref());
+    }
     let parent = std::env::var("LILO_TEST_PARENT").ok();
     let parent = parent.as_deref().map(str::parse).transpose()?;
     let pid = parent.unwrap_or_else(std::process::id);
