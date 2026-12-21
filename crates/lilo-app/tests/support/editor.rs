@@ -53,9 +53,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
                         .and_then(|v| v.as_str())
                         .unwrap_or_default();
                     assert_ne!(action, "reportChromeError", "{raw}");
-                    if step == "ready" && action == "chromeVisualReady" {
-                        done = true;
-                    }
+                    done |= step == "ready" && action == "chromeVisualReady";
                     if ui::handles(action, channel == "core") {
                         let reply = core.dispatch(Some(1), Ok(msg));
                         if reply.starts_with(br#"{"event":"#) {
