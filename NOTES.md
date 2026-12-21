@@ -1,8 +1,7 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch 24cfb3e726 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
-Run `make core-test` in a graphical session. Browser tests, relaunch and measurements use Window::new_offscreen except LILO_MEASURE=present. It requires a desktop window because Stitch capture uses CGWindowListCreateImage, which returned no image offscreen. Plain `make app-rs` launches the desktop app. LILO_PROFILE overrides ~/.lilo.
-Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
+Base 3ae68da21 on feat/lilo-app. Stitch ce06efd785 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Run `make core-test` in a graphical session. Browser tests, relaunch and measurements use Window::new_offscreen except LILO_MEASURE=present. It requires a desktop window because Stitch capture uses CGWindowListCreateImage, which returned no image offscreen. Plain `make app-rs` launches the desktop app. LILO_PROFILE overrides ~/.lilo. Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
 Find uses Stitch change events. Verify rapid query changes (no request ID in PageState), navigation during load and localized menu titles before Nightly.
