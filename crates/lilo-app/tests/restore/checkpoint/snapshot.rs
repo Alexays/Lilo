@@ -6,6 +6,7 @@ pub(crate) mod panes;
 mod permissions;
 mod saved;
 mod transfer;
+mod typed;
 mod visits;
 use super::{Browser, Path, Result, WindowApp, fs};
 use std::process::Command;
@@ -24,24 +25,20 @@ pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         return downloads::check(b, app);
     }
     permissions::check(b, app)?;
+    typed::check(b)?;
     saved::check(b, app)?;
     batch::check(b, app)?;
     transfer::check(b, app)
 }
 
 // The original process stays alive. Only the files on disk survive in each copy.
-pub(super) fn check(
-    dir: &Path,
-    path: &Path,
-    previous_log: &[u8],
-    previous_history: &[u8],
-) -> Result<()> {
+pub(super) fn check(dir: &Path, path: &Path, old_log: &[u8], old_state: &[u8]) -> Result<()> {
     let log = fs::read(dir.join("tabs.log"))?;
     let history = fs::read(dir.join(path))?;
-    assert_ne!(previous_history, history);
+    assert_ne!(old_state, history);
     for (name, log, history, expected) in [
-        ("old-history", log.as_slice(), previous_history, "/entry"),
-        ("old-log", previous_log, history.as_slice(), "/destination"),
+        ("old-history", log.as_slice(), old_state, "/entry"),
+        ("old-log", old_log, history.as_slice(), "/destination"),
         ("folder", log.as_slice(), history.as_slice(), "/entry"),
         ("consistent", &log, &history, "/entry"),
     ] {
@@ -51,8 +48,10 @@ pub(super) fn check(
         downloads::prepare(&snapshot)?;
         fs::write(snapshot.join("tabs.log"), log)?;
         fs::write(snapshot.join(path), history)?;
-        if name == "folder" {
-            folder::prepare(&snapshot, path)?;
+        match name {
+            "old-log" => typed::seed(&snapshot)?,
+            "folder" => folder::prepare(&snapshot, path)?,
+            _ => (),
         }
         let child = Command::new(std::env::current_exe()?)
             .env("LILO_TEST_CHECKPOINT", snapshot)
