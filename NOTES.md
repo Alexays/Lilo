@@ -1,13 +1,13 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch b94be41919 on origin/main supplies window::profile_key. No local override.
+Base 3ae68da21 on feat/lilo-app. Stitch 02191d365c on origin/main preserves frozen slot frames. No local override.
 Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
 ## Regular web profile
 
-All 72 tracked Stitch commits are ancestors of b94be41919. The latest pair adds the credential store and tests (adb83e7c64, +119 new file) and SDK integration with redacted Debug (b94be41919, −1).
+At b94be41919, 72 tracked Stitch commits were on main. The profile pair adds the credential store and tests (adb83e7c64, +119 new file) and SDK integration with redacted Debug (b94be41919, −1).
 
 Stitch obtains the cookie key before opening web/. The macOS Keychain service is fr.arouillard.lilo.stitch, keyed by canonical parent and directory name. Moving a profile requires migrating its key. Other backends return Unsupported.
 Never replace a missing key for an existing profile. Session cookies keep Stitch defaults. This does not encrypt localStorage.
@@ -416,23 +416,20 @@ passed initially and the favicon case passed on targeted rerun after fixing it.
 
 ## Composited tab switches
 
-Run `make app-rs LILO_MEASURE=present` in a graphical session with the default sidebar. After an initial blue capture,
-SDK mouse down/up alternates between red and blue local pages at (115,96) and (115,130) pt. Capture once per click.
-After 300 ms assert selection and original handle. The 100 ms sample must also show the expected page.
-Output gives target, requested ms, actual start and capture cost in µs, then observed color. Decode PNG separately.
-Five document points must match the target or sidebar background (chrome), otherwise report the outgoing page or other.
-Dispatch can exceed the requested delay. Capture includes composition and encoding and cannot time physical presentation.
+Run `make app-rs LILO_MEASURE=present`. From blue, alternate red/blue sidebar clicks at (115,96)/(115,130) pt. Capture once per click. Check visibility and color initially and at 100 ms, selection and handle after 300 ms.
+Columns are target, requested ms, actual start and capture cost in µs, then observed color at five points. PNG encoding and composition do not measure physical presentation.
+Tests use Accessory activation, a watchdog and a loopback server. Production stays Regular. The journey checks animation suspension, handle reuse and the first key after tab and window restoration.
+At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
+At b94be41919 two runs saw chrome at click ten and another failed initially. Three later runs passed. Both documents could be hidden at 16 ms despite correct selection and binding.
 
-### Window visibility during capture
+### Frozen slot frames
 
-At b94be41919 two runs saw chrome and a hidden blue page at click ten (100 ms). Another failed at initial visibility. Two traced 30-click runs and a final unmodified run passed. Tracing caught both documents hidden at 16 ms despite correct selection and binding. No cause established. Keep the 100 ms assertion.
-
-At 12c308b4c9 a temporary probe found hidden documents on failed switches, including a window off the active desktop. A 1004 × 784 slot had no surface, no color and no frame in flight even 450 ms later.
-A native attachment's provisional visibility does not prove its document is visible. The earlier failures lack lifecycle traces. Keep the 100 ms pixel assertion and check the document title reporting visibility at initial capture and 100 ms.
-The test and measurement harness share Accessory activation, a startup watchdog and the loopback server. Production stays Regular. No renderer override.
-The journey checks suspended animation for both a background tab and a hidden window. Each return must resume the same view and deliver exactly one edit on the first key.
-Three interleaved pairs 59906150d → f207be652, same SDK. All 180 handle checks passed. All incoming at 32 and 100 ms. At 16 ms requested, incoming 18/18 → 14/18 with four outgoing, median start 24.79 → 20.59 ms.
-Neither side reproduced the earlier hidden-window failures in this comparison. No speed or reliability ranking. make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch including hide and restore.
+Stitch ce912c0ca8 (−1) reproduced loss of the 200 × 150 slot frame with a frozen 320 × 210 fallback. 02191d365c (−1) restores the lifecycle without resizing. Ten native checks passed including deferred and pressure-driven tile release.
+Lilo core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch with the unchanged b94be41919 helpers. Only stitch-embed changed. Skipped rebuilding helpers.
+Three interleaved pairs, same machine and helpers, fd4f4e282 with b94be41919 → 02191d365c (also includes a media timeout fix). Load 22–32. Median switch 585.75 → 632.00 µs, animation CPU 2.352 → 2.305 ms/callback, wall 8.157 → 8.099. No overall speedup.
+Idle CPU % at 1 / 20 tabs 0.00131 / 0.00053 → 0.00020 / 0.00055. Interrupts/s ≈0.083 in all four, package wakes zero. No helper CPU or wakes in 12 s samples. Window occlusion unverified.
+Capture pairs completed 1/3 → 0/3. At 100 ms 8/9 → 8/8 captures had the correct color, but all three candidates reported hidden at the last sample. Record presenter visibility alongside document visibility. Keep both assertions.
+One baseline animation run failed directory cleanup after measurement. An earlier switch series stopped on the same error. Profile destruction queues writes. Add an explicit shutdown barrier before removing temporary directories.
 
 ### Native attachment registries
 
@@ -1245,3 +1242,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 6c9856d50 | -15 | test(app): check animation and typing after window and tab restoration |
 | 2e7b3b48b | -4 | test(app): require site storage and persistent cookies after relaunch |
 | 7d5149dd9 | -1 | build(stitch): pin window profile key support |
+| fd4f4e282 | -1 | fix(app): restore persistent cookies and site storage across launches |
