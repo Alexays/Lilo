@@ -1,3 +1,4 @@
+mod cancel;
 use super::{Browser, Path, Result, WindowApp, fs};
 use crate::{
     WAIT,
@@ -20,10 +21,10 @@ pub fn prepare(dir: &Path) -> Result<()> {
 }
 
 pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+    const BODY: &[u8] = b"<title>Files</title><a style='position:fixed;inset:0' download='report.txt' href='/file'>Save</a>";
     let dir = std::path::PathBuf::from(std::env::var_os("LILO_TEST_CHECKPOINT").unwrap());
     let ctx = Context::new()?;
     let mut page = probe::attach(&ctx)?;
-    const BODY: &[u8] = b"<title>Files</title><a style='position:fixed;inset:0' download='report.txt' href='/file'>Save</a>";
     let url = fixture::serve(BODY)?;
     b.view().unwrap().navigate(Navigate::Load {
         url: &url,
@@ -33,8 +34,7 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let (w, h) = b.window().content_size();
     b.window()
         .dispatch_ui_mouse_click(b.child(), w * 0.65, h * 0.5)?;
-    let mut started = None;
-    let mut done = None;
+    let (mut started, mut done) = (None, None);
     assert!(
         app.run_until(WAIT, || {
             probe::drain(&mut page, |msg| {
@@ -66,8 +66,8 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     assert_eq!(fs::read(dir.join("report.txt"))?, b"keep");
     assert_eq!(fs::read(&path)?, BODY);
     drain();
-    let list = Downloads::open(&dir, 0.)?;
-    assert_eq!(list.get(id).unwrap().state, "complete");
+    let saved = Downloads::open(&dir, 0.)?;
+    assert_eq!(saved.get(id).unwrap().state, "complete");
     b.command("requestDownloadsSnapshot", &Value::Null)?;
     let mut seen = false;
     probe::drain(&mut page, |msg| {
@@ -79,13 +79,12 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         }
     })?;
     assert!(seen);
-    b.command(
-        "eraseDownload",
-        &json::parse(format!(r#"{{"id":{id}}}"#).as_bytes())?,
-    )?;
+    let item = format!(r#"{{"id":{id}}}"#);
+    b.command("eraseDownload", &json::parse(item.as_bytes())?)?;
     drain();
     assert!(Downloads::open(&dir, 0.)?.is_empty());
     assert_eq!(fs::read(path)?, BODY);
+    cancel::check(b, app, &mut page, &dir)?;
     lilo_core::chrome::detach(1);
     Ok(())
 }
