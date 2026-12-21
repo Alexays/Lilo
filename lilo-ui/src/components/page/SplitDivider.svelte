@@ -25,17 +25,14 @@
     if (drag?.id !== event.pointerId) return;
     const next = clamp(drag.original + (position(event) - drag.start) / drag.length);
     previewRatio(cut, next);
+    if (event.type === "pointerup") {
+      if (next !== drag.original) saveRatio(cut, next);
+      drag = undefined;
+    }
   }
 
   function cancel() {
     if (drag) previewRatio(cut, drag.original);
-    drag = undefined;
-  }
-
-  function end(event: PointerEvent) {
-    if (drag?.id !== event.pointerId) return;
-    move(event);
-    if (ratio !== drag.original) saveRatio(cut, ratio);
     drag = undefined;
   }
 
@@ -73,7 +70,7 @@
   style:top={`${100 * (cut.y + (alongY ? cut.height * ratio : 0))}%`}
   style:width={alongY ? `${100 * cut.width}%` : "10px"}
   style:height={alongY ? "10px" : `${100 * cut.height}%`}
-  onpointerdown={begin} onpointermove={move} onpointerup={end}
+  onpointerdown={begin} onpointermove={move} onpointerup={move}
   onpointercancel={cancel} onlostpointercapture={cancel}
   onkeydown={key} ondblclick={() => set(0.5)}
 ></div>
