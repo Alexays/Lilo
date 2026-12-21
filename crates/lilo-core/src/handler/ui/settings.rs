@@ -6,20 +6,15 @@ use stitch_sdk::json::Value;
 const EDGES: &[&str] = &["left", "right", "top", "bottom"];
 const ADDRESSES: &[&str] = &["tabs", "page", "hidden"];
 
-pub(super) fn layout(settings: &Settings) -> (&'static str, &'static str) {
-    let edge = settings
-        .get("tabPosition", |v| {
-            EDGES.iter().copied().find(|&s| Some(s) == v)
-        })
-        .unwrap_or("left");
-    let address = settings
-        .get("addressPlacement", |v| {
-            ADDRESSES.iter().copied().find(|&s| Some(s) == v)
-        })
-        .unwrap_or(match edge {
-            "right" | "bottom" => "page",
-            _ => "tabs",
-        });
+pub fn layout(settings: &Settings) -> (&'static str, &'static str) {
+    let choice = |key: &str, values: &[&'static str]| {
+        settings.get(key, |v| values.iter().copied().find(|&s| Some(s) == v))
+    };
+    let edge = choice("tabPosition", EDGES).unwrap_or("left");
+    let address = choice("addressPlacement", ADDRESSES).unwrap_or(match edge {
+        "right" | "bottom" => "page",
+        _ => "tabs",
+    });
     (edge, address)
 }
 

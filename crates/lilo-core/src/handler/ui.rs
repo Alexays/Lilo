@@ -4,6 +4,7 @@ use lilo_store::settings::Settings;
 use stitch_sdk::json::{self, Value};
 
 mod settings;
+pub use settings::layout;
 
 pub(super) const ACTIONS: &[&str] = &[
     "sidebarResized",
@@ -26,7 +27,7 @@ fn width(settings: &Settings) -> u16 {
 }
 
 pub(super) fn initial(settings: &Settings) -> Vec<u8> {
-    let (position, address) = settings::layout(settings);
+    let (position, address) = layout(settings);
     let rail = settings.get("sidebarRail", |v| v == Some("true"));
     format!(r#"{{"event":"initialState","sidebarVisible":{},"sidebarWidth":{},"sidebarRail":{rail},"tabPosition":"{position}","addressPlacement":"{address}","activeSpaceId":"#, visible(settings), width(settings)).into_bytes()
 }
@@ -34,11 +35,7 @@ pub(super) fn initial(settings: &Settings) -> Vec<u8> {
 pub(super) fn run(settings: &Settings, action: &str, payload: &Value<'_>, out: &mut Vec<u8>) {
     match action {
         "sidebarResized" => {
-            if let Some(w) = payload
-                .get("width")
-                .and_then(Value::as_i64)
-                .filter(|w| (150..=480).contains(w))
-            {
+            if let Some(w @ 150..=480) = payload.get("width").and_then(Value::as_i64) {
                 settings.set("sidebarWidth", Some(&w.to_string()));
             }
         }

@@ -119,7 +119,6 @@ impl<'a> Browser<'a> {
             child,
             profile,
             _engine: engine,
-
             page: Surface::new("page"),
             glance: Surface::new("glance"),
             glanced: Cell::default(),
@@ -140,23 +139,21 @@ impl<'a> Browser<'a> {
         })?;
         let weak = Rc::downgrade(&host);
         let application = Rc::downgrade(app);
+        let notify = |event: &str, key: &str, value: bool| {
+            let msg = format!(r#"{{"event":"{event}","{key}":{value}}}"#);
+            chrome::send(WINDOW, msg.as_bytes());
+        };
         host.window.on_event(move |event| match event {
             WindowEvent::Resize { width, height } => {
                 if let Some(host) = weak.upgrade() {
-                    let _ = host
-                        .window
-                        .set_child_frame(child, Rect::new(0., 0., width, height));
+                    let frame = Rect::new(0., 0., width, height);
+                    let _ = host.window.set_child_frame(child, frame);
                 }
             }
-            WindowEvent::Focus(focused) => chrome::send(
-                WINDOW,
-                format!(r#"{{"event":"windowFocusChanged","focused":{focused}}}"#).as_bytes(),
-            ),
-            WindowEvent::Fullscreen(full) => chrome::send(
-                WINDOW,
-                format!(r#"{{"event":"windowFullscreenChanged","isFullscreen":{full}}}"#)
-                    .as_bytes(),
-            ),
+            WindowEvent::Focus(focused) => notify("windowFocusChanged", "focused", focused),
+            WindowEvent::Fullscreen(full) => {
+                notify("windowFullscreenChanged", "isFullscreen", full);
+            }
             WindowEvent::CloseRequested => {
                 if let Some(app) = application.upgrade() {
                     app.stop();
@@ -178,6 +175,7 @@ impl<'a> Browser<'a> {
             }
         });
 
+        host.align_controls();
         host.window.focus();
         host.drain(page.ui_handle());
         host.window.request_child_frame(child)?;
@@ -238,6 +236,11 @@ impl Host {
         self.core
             .with_tabs(|tabs| tabs.active(WINDOW, tabs.shown_space(WINDOW)?))
     }
+    fn align_controls(&self) {
+        let compact = ui::layout(&self.core.settings) == ("left", "tabs");
+        self.window
+            .set_control_position(15, if compact { 22 } else { 26 });
+    }
     fn drain(&self, ui: stitch_sdk::app::UiPageHandle) {
         // Stitch borrows the page registry during drain_messages. Only dispatch once
         // it has returned so handlers can embed a view or reply to the same page.
@@ -253,8 +256,12 @@ impl Host {
                 continue;
             };
             if ui::handles(action, core) {
+                let setting = action == "setSetting";
                 let reply = self.core.dispatch(Some(WINDOW), Ok(msg));
                 if reply.starts_with(br#"{"event":"#) {
+                    if setting {
+                        self.align_controls();
+                    }
                     chrome::send(WINDOW, &reply);
                 }
             } else {
