@@ -1,6 +1,5 @@
 use lilo_core::handler::{Core, tabs::format_id, ui};
 use lilo_store::tabs::SpaceProps;
-use std::io;
 use stitch_sdk::json;
 
 fn order(bytes: &[u8]) -> Vec<String> {
@@ -12,7 +11,7 @@ fn order(bytes: &[u8]) -> Vec<String> {
 }
 
 #[test]
-fn moving_a_space_preserves_selection_and_only_reorders_regular_spaces() -> io::Result<()> {
+fn moving_a_space_preserves_selection_and_only_reorders_regular_spaces() -> std::io::Result<()> {
     assert!(ui::handles("moveSpace", true));
     assert!(!ui::handles("moveSpace", false));
     let dir = std::env::temp_dir().join(format!("lilo-order-{}", std::process::id()));
@@ -31,10 +30,9 @@ fn moving_a_space_preserves_selection_and_only_reorders_regular_spaces() -> io::
     })?;
     core.restore_window(7)?;
     let reorder = |id, index: i32| {
-        let msg = format!(
-            r#"{{"action":"moveSpace","payload":{{"id":"{}","toIndex":{index}}}}}"#,
-            format_id(id)
-        );
+        let id = format_id(id);
+        let msg =
+            format!(r#"{{"action":"moveSpace","payload":{{"id":"{id}","toIndex":{index}}}}}"#);
         core.dispatch(Some(7), json::parse(msg.as_bytes()))
     };
     let reply = reorder(4, 0);
@@ -51,6 +49,7 @@ fn moving_a_space_preserves_selection_and_only_reorders_regular_spaces() -> io::
     drop(core);
     let core = Core::open(&dir, |_| {})?;
     let reopened = core.restore_window(7)?;
+    assert_eq!(core.with_tabs(|tabs| tabs.shown_space(7)), Some(1));
     assert_eq!(order(reopened.as_bytes()), [4, 3, 1].map(format_id));
     drop(core);
     lilo_store::drain();
