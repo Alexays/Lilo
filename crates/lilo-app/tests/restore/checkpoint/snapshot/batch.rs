@@ -9,7 +9,7 @@ use stitch_sdk::{
     json::{self, Value},
 };
 
-pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let base = fixture::serve(b"<title>Group</title>")?;
     let create = |path: &str| -> Result<_> {
         let data = format!(r#"{{"url":"{base}{path}"}}"#);

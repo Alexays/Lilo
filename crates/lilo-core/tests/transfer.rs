@@ -1,4 +1,4 @@
-use lilo_core::handler::{Core, tabs::format_id};
+use lilo_core::handler::{Core, Opening, tabs::format_id};
 use lilo_store::{
     states::States,
     tabs::{Folder, Insert, Section, SpaceProps},
@@ -42,11 +42,6 @@ fn moving_a_folder_keeps_its_tree_histories_and_selection_across_reopen() -> io:
     let mut states = States::open(&dir);
     states.set(&a, &tab, Some(b"cold stack"))?;
     states.set(&a, &format_id(survivor), Some(b"kept"))?;
-    assert!(!core.transfer(7, 10, 2, true)?);
-    core.edit_tabs(|tabs, _| {
-        tabs.show(8, None);
-        Ok(())
-    })?;
     for (id, target, folder) in [
         (10, 2, false),
         (first, 2, true),
@@ -66,7 +61,7 @@ fn moving_a_folder_keeps_its_tree_histories_and_selection_across_reopen() -> io:
     assert!(!core.switch_recent(7, second)?);
     drop(core);
     let core = Core::open(&dir, |_| {})?;
-    core.restore_window(7)?;
+    core.open_window(7, Opening::Last)?;
     core.with_tabs(|tabs| {
         assert_eq!(tabs.shown_space(7), Some(2));
         assert_eq!(tabs.active(7, 2), Some(second));

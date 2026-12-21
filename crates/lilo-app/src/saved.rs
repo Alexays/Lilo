@@ -1,4 +1,4 @@
-use super::{Field, Host, Id, Result, WINDOW, page, web_url};
+use super::{Field, Host, Id, Result, page, web_url};
 use lilo_store::tabs::Section;
 
 impl Host {
@@ -20,7 +20,7 @@ impl Host {
         let Some((section, destination)) = self.core().with_tabs(|tabs| {
             let node = tabs.node(id)?;
             let tab = node.tab()?;
-            if Some(node.space) != tabs.shown_space(WINDOW) || tabs.locked(id) {
+            if Some(node.space) != tabs.shown_space(self.id) || tabs.locked(id) {
                 return None;
             }
             if matches!(action, "returnTabHome" | "setTabHomeURL")
@@ -56,7 +56,7 @@ impl Host {
                 if self.panes.multiple() && self.panes.contains(id) {
                     self.panes.mount(self, true)?;
                 } else if self.glanced.get() == Some(id)
-                    && self.core().tab_space(WINDOW, id).is_none()
+                    && self.core().tab_space(self.id, id).is_none()
                 {
                     self.end_glance()?;
                 }

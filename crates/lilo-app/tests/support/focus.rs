@@ -3,7 +3,7 @@ use crate::payload;
 use lilo_store::tabs::Id;
 use std::time::Duration;
 
-pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
+pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<Id> {
     let (first, view) = (b.active().unwrap(), b.view().unwrap());
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
     let key = |code, text: &str| b.window().dispatch_ui_key_text(b.child(), code, text);

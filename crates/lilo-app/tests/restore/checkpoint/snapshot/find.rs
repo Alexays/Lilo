@@ -7,7 +7,7 @@ use stitch_sdk::{
     json::{self, Value},
 };
 
-pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let view = b.view().unwrap();
     let url = fixture::serve(b"<title>Find</title><body>Rose rose<script>document.onkeydown=e=>document.title=e.key</script>")?;
     view.navigate(Navigate::Load {

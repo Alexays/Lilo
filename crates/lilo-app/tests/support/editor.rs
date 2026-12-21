@@ -1,6 +1,6 @@
 mod folder;
 use lilo_app::Result;
-use lilo_core::handler::ui;
+use lilo_core::handler::{Opening, ui};
 use std::path::Path;
 use stitch_sdk::{
     Context, Size, json,
@@ -9,7 +9,7 @@ use stitch_sdk::{
 
 pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
     let core = super::fixture::core(dir)?;
-    let initial = core.restore_window(1)?;
+    let initial = core.open_window(1, Opening::Last)?;
     let boot = format!("window.__liloBootstrapEvents=[{initial}];");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../build/chrome-ui")
@@ -115,7 +115,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
     drop(core);
     lilo_store::drain();
     let core = super::fixture::core(dir)?;
-    core.restore_window(1)?;
+    core.open_window(1, Opening::Last)?;
     core.with_tabs(|tabs| {
         assert_eq!(tabs.shown_space(1), Some(1));
         assert!(

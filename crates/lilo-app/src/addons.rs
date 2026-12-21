@@ -4,7 +4,7 @@ mod installed;
 mod manifest;
 #[cfg(test)]
 mod tests;
-use super::{Browser, Host, Result, WINDOW};
+use super::{Browser, Core, Host, Result};
 use lilo_core::{chrome, extensions};
 use std::path::Path;
 use stitch_sdk::{
@@ -24,8 +24,6 @@ struct Addon {
 pub(super) struct Catalog {
     installed: installed::Installed,
     items: Vec<Addon>,
-    /// Whether the window shows the profile.
-    pub shown: bool,
 }
 
 impl Catalog {
@@ -34,10 +32,8 @@ impl Catalog {
         items.len() - usize::from(items.last().is_some_and(|item| item.origin.is_none()))
     }
 
-    pub(super) fn announce(&self) {
-        if !self.shown {
-            return;
-        }
+    /// The chrome's list of the profile's extensions.
+    pub(super) fn list(&self) -> Vec<u8> {
         let items = &self.items;
         let mut out = br#"{"event":"extensionsChanged","ids":["#.to_vec();
         for (i, item) in items.iter().enumerate() {
@@ -63,10 +59,10 @@ impl Catalog {
             out.push(b'}');
         }
         out.extend_from_slice(b"]}");
-        chrome::send(WINDOW, &out);
+        out
     }
 
-    pub(super) fn update(&mut self, update: ProfileEvent) {
+    pub(super) fn update(&mut self, core: &Core, update: ProfileEvent) {
         for event in update.events {
             let failed = event.error_domain != 0 || event.name.is_empty();
             if !extensions::handle_done(update.profile, event.id, &event.name, failed) {
@@ -77,7 +73,7 @@ impl Catalog {
             } else if let Some(item) = self.items.last_mut() {
                 item.origin = Some(event.name);
                 self.installed.confirm(item);
-                self.announce();
+                core.tell(None, &self.list());
             }
             self.resume(update.profile);
         }
@@ -109,36 +105,35 @@ impl Catalog {
     }
 }
 
-impl Browser<'_> {
+impl Browser {
     pub fn load_unpacked(&self, path: &Path) -> Result<String> {
-        let profile = self.host.profiles.current();
+        let profile = self.front().profile();
         profile.addons().load(profile.web.raw(), path)
     }
     pub fn extension_ready(&self, id: &str) -> bool {
-        self.host
-            .profiles
-            .current()
+        self.front()
+            .profile()
             .addons()
             .items
             .iter()
             .any(|e| e.id == id && e.origin.is_some())
     }
     pub fn extension_view(&self) -> Option<ViewHandle> {
-        self.host.extension.view()
+        self.front().extension.view()
     }
 }
 
 impl Host {
     pub(super) fn pick_extension(&self) -> Result<()> {
-        if let Some(path) = super::Core::pick_folder()? {
-            let profile = self.profiles.current();
+        if let Some(path) = Core::pick_folder()? {
+            let profile = self.profile();
             profile.addons().load(profile.web.raw(), &path)?;
         }
         Ok(())
     }
 
     pub(super) fn open_extension(&self, id: &str) -> Result<()> {
-        let profile = self.profiles.current();
+        let profile = self.profile();
         let catalog = profile.addons();
         let Some(item) = catalog.items.iter().find(|item| item.id == id) else {
             return Ok(());
@@ -173,7 +168,7 @@ impl Host {
             out.extend_from_slice(br#","panel":true"#);
         }
         out.push(b'}');
-        chrome::send(WINDOW, &out);
+        chrome::send(self.id, &out);
         Ok(())
     }
 }

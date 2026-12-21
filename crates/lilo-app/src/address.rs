@@ -1,4 +1,4 @@
-use super::{Host, Result, WINDOW, web_url};
+use super::{Host, Result, web_url};
 use lilo_core::{chrome, page};
 use stitch_sdk::{PageState, ViewHandle, json, window::Clipboard};
 
@@ -28,7 +28,7 @@ impl Host {
     pub(super) fn copy_page_url(&self) {
         let state = self.selected_state().unwrap_or_default();
         let url = state.as_ref().map(PageState::url);
-        chrome::send(WINDOW, copy_feedback(url, Clipboard::write));
+        chrome::send(self.id, copy_feedback(url, Clipboard::write));
     }
 
     pub(super) fn open_address(&self) -> Result<()> {
@@ -39,7 +39,7 @@ impl Host {
             json::string(&mut msg, state.url());
         }
         msg.push(b'}');
-        chrome::send(WINDOW, &msg);
+        chrome::send(self.id, &msg);
         Ok(())
     }
 }

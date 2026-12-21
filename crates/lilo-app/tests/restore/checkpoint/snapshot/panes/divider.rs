@@ -4,7 +4,7 @@ use super::{
     support,
 };
 
-pub(super) fn reset(b: &Browser<'_>, app: &WindowApp, left: Id, right: Id) -> Result<()> {
+pub(super) fn reset(b: &Browser, app: &WindowApp, left: Id, right: Id) -> Result<()> {
     let (width, height) = b.window().content_size();
     let second = b.view().unwrap();
     support::click_and_type(b, app, second, x(width, 0.4) / width)?;

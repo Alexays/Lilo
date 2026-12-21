@@ -6,7 +6,7 @@ use crate::{
 use stitch_sdk::{ViewHandle, json};
 
 pub(super) fn check(
-    b: &Browser<'_>,
+    b: &Browser,
     app: &WindowApp,
     left: Id,
     right: Id,

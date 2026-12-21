@@ -3,7 +3,7 @@ use crate::payload;
 use lilo_core::page;
 use std::time::Duration;
 
-pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
+pub fn exercise(b: &Browser, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
     let original = b.active();
     b.command(
         "createTab",

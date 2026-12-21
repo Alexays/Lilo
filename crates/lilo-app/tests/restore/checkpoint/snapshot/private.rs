@@ -10,7 +10,7 @@ use lilo_core::page;
 use lilo_store::tabs::Tabs;
 use stitch_sdk::json::{self, Value};
 
-pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub(super) fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let dir = std::env::var("LILO_TEST_CHECKPOINT")?;
     let dir = Path::new(&dir);
     let home = b.active().unwrap();

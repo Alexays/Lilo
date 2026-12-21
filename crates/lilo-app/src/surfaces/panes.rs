@@ -1,4 +1,5 @@
-use super::{Cell, Host, Id, Result, Surface, ViewHandle, WINDOW};
+use super::{Cell, Host, Id, Result, Surface, ViewHandle, chrome};
+use lilo_core::handler::tabs::format_id;
 use lilo_store::tabs::MAX_PANES;
 
 type Members = [Option<Id>; MAX_PANES];
@@ -7,6 +8,8 @@ pub(crate) struct Panes {
     pub(super) slots: [Surface; MAX_PANES],
     members: Cell<Members>,
     selected: Cell<usize>,
+    /// The tab the window selects while another window has it, or a pane beside it, on screen.
+    waiting: Cell<Option<Id>>,
 }
 
 impl Default for Panes {
@@ -15,6 +18,7 @@ impl Default for Panes {
             slots: ["page", "pane1", "pane2", "pane3"].map(Surface::new),
             members: Cell::default(),
             selected: Cell::default(),
+            waiting: Cell::default(),
         }
     }
 }
@@ -28,11 +32,15 @@ impl Panes {
         self.members.get()[1].is_some()
     }
 
-    pub(crate) fn mount(&self, host: &Host, visible: bool) -> Result<()> {
+    pub(crate) fn waits_for(&self, id: Id) -> bool {
+        self.waiting.get() == Some(id)
+    }
+
+    /// The panes the window selects, and which of them has the focus.
+    fn layout(host: &Host) -> (Members, usize) {
         let mut next = [None; MAX_PANES];
-        let old = (self.selected.get(), host.page().view());
-        let layout = |tabs: &lilo_store::tabs::Tabs| {
-            let active = tabs.active(WINDOW, tabs.shown_space(WINDOW)?)?;
+        let selected = host.core().with_tabs(|tabs| {
+            let active = tabs.active(host.id, tabs.shown_space(host.id)?)?;
             let ids = tabs
                 .split_of(active)
                 .map_or_else(|| std::slice::from_ref(&active), |(_, _, ids)| ids);
@@ -40,11 +48,46 @@ impl Panes {
                 *slot = Some(id);
             }
             ids.iter().position(|&id| id == active)
+        });
+        (next, selected.unwrap_or_default())
+    }
+
+    /// What the window can show of its layout: all of it, or nothing but the tab it waits for.
+    fn plan(host: &Host) -> (Members, usize, Option<Id>) {
+        let (next, selected) = Self::layout(host);
+        let mut ids = next.iter().flatten();
+        if ids.any(|&id| chrome::displaying(id).is_some_and(|window| window != host.id)) {
+            return ([None; MAX_PANES], 0, next[selected]);
+        }
+        (next, selected, None)
+    }
+
+    /// Whether these panes have a tab `other` selects on screen.
+    pub(crate) fn shares(&self, other: &Host) -> bool {
+        let wanted = Self::layout(other).0;
+        wanted.iter().flatten().any(|&id| self.contains(id))
+    }
+
+    /// Whether another selection or window left the panes behind. A shell over them mounts them once it closes.
+    pub(crate) fn stale(&self, host: &Host) -> bool {
+        let (next, selected, waiting) = Self::plan(host);
+        let now = (self.members.get(), self.selected.get(), self.waiting.get());
+        !host.shell_open.get() && (next, selected, waiting) != now
+    }
+
+    pub(crate) fn mount(&self, host: &Host, visible: bool) -> Result<()> {
+        let old = (self.selected.get(), host.page().view());
+        let (next, selected, waiting) = if visible {
+            Self::plan(host)
+        } else {
+            Default::default()
         };
-        let selected = visible
-            .then(|| host.core().with_tabs(layout))
-            .flatten()
-            .unwrap_or_default();
+        for window in host.app.windows() {
+            let glanced = window.glanced.get();
+            if window.id != host.id && glanced.is_some() && next.contains(&glanced) {
+                window.end_glance()?;
+            }
+        }
         let previous = self.members.get();
         for (index, &id) in next.iter().enumerate() {
             let slot = &self.slots[index];
@@ -62,6 +105,12 @@ impl Panes {
         }
         self.members.set(next);
         self.selected.set(selected);
+        chrome::display(host.id, next.into_iter().flatten());
+        if self.waiting.replace(waiting) != waiting {
+            let tab = waiting.map(format_id).unwrap_or_default();
+            let msg = format!(r#"{{"event":"contentPlaceholder","tabId":"{tab}"}}"#);
+            chrome::send(host.id, msg.as_bytes());
+        }
         if visible && old != (selected, host.page().view()) {
             host.focus(host.page())?;
         }
@@ -82,7 +131,7 @@ impl Host {
         if let Some(at) = panes.slots.iter().position(|s| s.view() == Some(view))
             && let Some(id) = panes.members.get()[at]
         {
-            match self.core().switch_tab(WINDOW, id) {
+            match self.core().switch_tab(self.id, id) {
                 Ok(true) => panes.selected.set(at),
                 Ok(false) => {}
                 Err(error) => Self::alert(error),

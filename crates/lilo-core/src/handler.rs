@@ -19,6 +19,7 @@ pub mod search;
 pub mod session;
 mod sidebar;
 mod spaces;
+pub use spaces::Opening;
 pub mod tabs;
 pub mod ui;
 mod visits;

@@ -1,6 +1,6 @@
 #[path = "split/resize.rs"]
 mod resize;
-use lilo_core::handler::{Core, tabs::format_id};
+use lilo_core::handler::{Core, Opening, tabs::format_id};
 use lilo_store::tabs::{Id, Section, SpaceProps};
 use std::{fs, io};
 use stitch_sdk::json;
@@ -14,7 +14,7 @@ fn split_order_focus_capacity_and_ungroup_survive_reopen() -> io::Result<()> {
     let dir = std::env::temp_dir().join(format!("lilo-panes-{}", std::process::id()));
     fs::create_dir(&dir)?;
     let core = Core::open(&dir, |_| {})?;
-    core.restore_window(1)?;
+    core.open_window(1, Opening::Last)?;
     let space = core.with_tabs(|tabs| tabs.shown_space(1).unwrap());
     core.edit_tabs(|tabs, _| {
         tabs.put_space_props(2, SpaceProps::default());
@@ -67,7 +67,7 @@ fn split_order_focus_capacity_and_ungroup_survive_reopen() -> io::Result<()> {
     assert_eq!(panes(&core), [bottom, blank, left, right]);
     drop(core);
     let core = Core::open(&dir, |_| {})?;
-    core.restore_window(1)?;
+    core.open_window(1, Opening::Last)?;
     assert_eq!(panes(&core), [bottom, blank, left, right]);
     let remove = |id: Id| {
         command(

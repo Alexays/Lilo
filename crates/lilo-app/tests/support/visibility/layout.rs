@@ -7,11 +7,11 @@ pub(super) fn metrics(view: ViewHandle) -> Option<(u32, u32)> {
     Some((width.parse().ok()?, ticks.parse().ok()?))
 }
 
-fn width(b: &Browser<'_>) -> Option<u32> {
+fn width(b: &Browser) -> Option<u32> {
     metrics(b.view()?).map(|(width, _)| width)
 }
 
-pub fn check_zoom(b: &Browser<'_>, app: &WindowApp, initial: u32, percent: u32) {
+pub fn check_zoom(b: &Browser, app: &WindowApp, initial: u32, percent: u32) {
     let expected = (initial * 100 + percent / 2) / percent;
     app.run_until(WAIT, || width(b) == Some(expected));
     assert_eq!(
@@ -21,7 +21,7 @@ pub fn check_zoom(b: &Browser<'_>, app: &WindowApp, initial: u32, percent: u32) 
     );
 }
 
-pub fn narrow(b: &Browser<'_>, by: u32) -> Result<Rect> {
+pub fn narrow(b: &Browser, by: u32) -> Result<Rect> {
     let frame = b.window().frame();
     let mut smaller = frame;
     smaller.width -= f64::from(by);
@@ -30,14 +30,14 @@ pub fn narrow(b: &Browser<'_>, by: u32) -> Result<Rect> {
     Ok(frame)
 }
 
-pub fn sidebar_width(b: &Browser<'_>, app: &WindowApp) -> u32 {
+pub fn sidebar_width(b: &Browser, app: &WindowApp) -> u32 {
     let (window, _) = b.window().content_size();
     let placed = || width(b).is_some_and(|w| f64::from(w) < window - 150.);
     assert!(app.run_until(WAIT, placed));
     width(b).unwrap()
 }
 
-pub(super) fn check(b: &Browser<'_>, app: &WindowApp, view: ViewHandle) -> Result<u32> {
+pub(super) fn check(b: &Browser, app: &WindowApp, view: ViewHandle) -> Result<u32> {
     let initial = sidebar_width(b, app);
     shell::palette(b, app, ":tabs top")?;
     assert!(

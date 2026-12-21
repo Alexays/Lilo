@@ -16,7 +16,7 @@ fn decisions(page: &mut ScriptedPage<'_>) -> Result<Option<Vec<String>>> {
 
 /// Starts with no decision for the site in the regular profile.
 pub(super) fn check(
-    b: &Browser<'_>,
+    b: &Browser,
     app: &WindowApp,
     page: &mut ScriptedPage<'_>,
     url: &str,

@@ -28,9 +28,9 @@ fn main() -> Result<()> {
         std::fs::create_dir(&root)?;
     }
     let dir = support::fixture::profile(&root);
-    let context = Context::new()?;
-    let (app, b) = support::fixture::open(&context, &dir, Window::new_offscreen)?;
-    let again = Browser::open(&app, &context, &root, Window::new_offscreen, |_| {
+    let context: &Context = Box::leak(Box::new(Context::new()?));
+    let (app, b) = support::fixture::open(context, &dir, Window::new_offscreen)?;
+    let again = Browser::open(&app, context, &root, Window::new_offscreen, |_| {
         panic!("a second Lilo opened the folder")
     });
     assert!(again.unwrap_err().to_string().contains("in use"));
@@ -58,7 +58,7 @@ fn main() -> Result<()> {
     support::peek::exercise(&b, &app, &url)?;
     restore::relaunch(b, &app, &url, &dir)?;
     support::history::check_background(&dir)?;
-    support::editor::check(&context, &app, &dir)?;
+    support::editor::check(context, &app, &dir)?;
     std::fs::remove_dir_all(root)?;
     Ok(())
 }

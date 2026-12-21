@@ -3,7 +3,7 @@ pub mod relaunch;
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use std::{fs, path::Path};
 
-pub fn exercise(browser: &Browser<'_>, app: &WindowApp, dir: &Path) -> Result<()> {
+pub fn exercise(browser: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     browser.command("openExtensionPopup", &json::parse(br#"{"id":"unknown"}"#)?)?;
     assert!(browser.extension_view().is_none());
     let restricted = dir.join("Restricted");

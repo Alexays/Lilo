@@ -1,12 +1,12 @@
 use super::{Browser, Result, Value, WAIT, WindowApp, address, layout, payload};
 use std::time::Duration;
 
-pub(super) fn palette(browser: &Browser<'_>, app: &WindowApp, query: &str) -> Result<()> {
+pub(super) fn palette(browser: &Browser, app: &WindowApp, query: &str) -> Result<()> {
     address::edit(browser, app, query)?;
     address::submit(browser)
 }
 
-pub(super) fn check(browser: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub(super) fn check(browser: &Browser, app: &WindowApp) -> Result<()> {
     let tab = browser.active().unwrap();
     let view = browser.view().unwrap();
     palette(browser, app, ":settings")?;

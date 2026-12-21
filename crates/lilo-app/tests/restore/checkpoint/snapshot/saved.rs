@@ -5,7 +5,7 @@ use lilo_core::handler::tabs::format_id;
 use lilo_store::tabs::{Field, Section, Tabs};
 use stitch_sdk::json::{self, Value};
 
-pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let dir = std::path::PathBuf::from(std::env::var_os("LILO_TEST_CHECKPOINT").unwrap());
     let base = support::fixture::serve(b"<title>Saved</title>")?;
     let target = format!(r#"{{"url":"{base}start"}}"#);

@@ -5,6 +5,7 @@
 //! Each affected window receives its sidebar patch directly on its chrome page.
 
 mod batch;
+pub use batch::Reopened;
 mod links;
 pub mod removal;
 use std::collections::{HashMap, HashSet};

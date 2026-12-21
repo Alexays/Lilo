@@ -3,7 +3,7 @@ use crate::restore::probe;
 use lilo_core::handler::tabs::format_id;
 use stitch_sdk::{Context, Navigate};
 
-pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let ctx = Context::new()?;
     let mut page = probe::attach(&ctx)?;
     let id = format_id(b.active().unwrap());

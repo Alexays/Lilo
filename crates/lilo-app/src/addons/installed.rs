@@ -61,7 +61,6 @@ impl Catalog {
         Ok(Self {
             installed,
             items: Vec::new(),
-            shown: false,
         })
     }
 

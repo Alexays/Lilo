@@ -80,7 +80,7 @@ fn closing_and_archiving_respect_space_selection_and_original_order() -> io::Res
         assert_eq!(tabs.recently_closed().count(), 2);
     });
     for id in [second, active] {
-        assert!(core.restore_closed_tab(1)?);
+        assert!(core.restore_closed(1)?.is_some());
         assert_eq!(core.with_tabs(|tabs| tabs.active(1, 1)), Some(id));
     }
     drop(core);

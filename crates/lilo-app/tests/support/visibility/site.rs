@@ -1,7 +1,7 @@
 use super::{Browser, Result, Value, WindowApp, json, layout::check_zoom};
 
 /// A second document changes the same site's zoom while the original is frozen.
-pub fn check(b: &Browser<'_>, app: &WindowApp, url: &str, initial: u32) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp, url: &str, initial: u32) -> Result<()> {
     let first = b.view().unwrap();
     b.command(
         "createTab",

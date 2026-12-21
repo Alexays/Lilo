@@ -1,7 +1,7 @@
 //! Geometry and hit testing belong to the UI page. Stitch moves a handle between
 //! named surfaces in one embed call, with no intermediate detached frame.
 mod panes;
-use super::{GLANCE_ENDED, Host, Result, WINDOW};
+use super::{GLANCE_ENDED, Host, Result};
 use lilo_core::{chrome, page};
 use lilo_store::tabs::{Id, Node};
 pub(super) use panes::Panes;
@@ -67,7 +67,7 @@ impl Host {
         // Detachment restores this fallback without overwriting the page's zoom.
         let mut state = ViewState::new(w as f32, h as f32, scale);
         state.visibility = ViewVisibility::Frozen;
-        Ok((self.profiles.handle(space)?, state))
+        Ok((self.session(space)?, state))
     }
 
     pub(super) fn glance(&self, id: Option<Id>) -> Result<()> {
@@ -96,7 +96,7 @@ impl Host {
         } else {
             self.glance(None)?;
         }
-        chrome::send(WINDOW, GLANCE_ENDED);
+        chrome::send(self.id, GLANCE_ENDED);
         Ok(())
     }
 
@@ -108,14 +108,14 @@ impl Host {
     pub(super) fn downloads(&self, action: &str, payload: &Value<'_>) {
         let private = self.private_space();
         if let Some(msg) = self.core().download_command(private, action, payload) {
-            chrome::send(WINDOW, &msg);
+            chrome::send(self.id, &msg);
         }
     }
 
     pub(super) fn permissions(&self, action: &str, payload: &Value<'_>) {
         let private = self.private_space();
         let msg = self.core().site_permissions(private, action, payload);
-        chrome::send(WINDOW, &msg);
+        chrome::send(self.id, &msg);
     }
 
     pub(super) fn focus(&self, slot: &Surface) -> stitch_sdk::Result<()> {
@@ -138,10 +138,10 @@ impl Host {
         let Some(view) = self.peek.view() else {
             return Ok(());
         };
-        let id = self.core().new_tab(WINDOW, view.state()?.url(), false)?;
+        let id = self.core().new_tab(self.id, view.state()?.url(), false)?;
         if self.shell_open.get() {
             self.peek.replace(self, None)?;
-            chrome::send(WINDOW, Self::PEEK_CLOSED);
+            chrome::send(self.id, Self::PEEK_CLOSED);
         }
         page::attach(id, self.peek.owned.take().expect("mounted Peek"));
         self.show()
@@ -152,10 +152,8 @@ impl Host {
         let private = self.private_space();
         let listed = (self.core().profile_id(), private);
         let before = self.listed.replace(listed);
-        if before.0 != listed.0 {
-            self.profiles.current().addons().announce();
-        }
         if before != listed {
+            chrome::send(self.id, &self.profile().addons().list());
             self.downloads("requestDownloadsSnapshot", &Value::Null);
             self.permissions("getSitePermissions", &Value::Null);
         }
@@ -164,7 +162,7 @@ impl Host {
     pub(super) fn show(&self) -> Result<()> {
         self.announce();
         if self.shell_open.get() {
-            chrome::send(WINDOW, Self::CLOSE_SHELL);
+            chrome::send(self.id, Self::CLOSE_SHELL);
             return Ok(());
         }
         let previous = self.page().view();
@@ -173,7 +171,7 @@ impl Host {
             self.end_glance()?;
         }
         if self.peek.transferred_to(self.page()) {
-            chrome::send(WINDOW, Self::PEEK_CLOSED);
+            chrome::send(self.id, Self::PEEK_CLOSED);
         } else if previous.is_none() || previous != self.page().view() {
             self.dismiss(&self.peek, Self::PEEK_CLOSED, None)?;
         }
@@ -185,7 +183,7 @@ impl Host {
 
     pub(super) fn dismiss(&self, slot: &Surface, msg: &[u8], next: Option<&Surface>) -> Result<()> {
         if slot.replace(self, None)?.is_some() {
-            chrome::send(WINDOW, msg);
+            chrome::send(self.id, msg);
             slot.clear();
             next.map_or(Ok(()), |slot| self.focus(slot))?;
         }

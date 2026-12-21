@@ -33,5 +33,8 @@ fn menu_shortcuts_are_unambiguous() {
     }
     assert_eq!(actions(",", META), [MenuAction::Settings]);
     assert_eq!(actions("w", META), [MenuAction::Command("closeTab".into())]);
-    assert_eq!(actions("w", META | SHIFT), [MenuAction::CloseWindow]);
+    assert_eq!(
+        actions("w", META | SHIFT),
+        [MenuAction::Command("closeWindow".into())]
+    );
 }

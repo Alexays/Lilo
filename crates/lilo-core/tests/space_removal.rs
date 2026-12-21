@@ -1,4 +1,4 @@
-use lilo_core::handler::Core;
+use lilo_core::handler::{Core, Opening};
 use lilo_store::tabs::SpaceProps;
 use std::io;
 
@@ -20,9 +20,9 @@ fn deletion_protects_shown_spaces_and_the_last_regular_space() -> io::Result<()>
         tabs.show(8, Some(2));
         Ok(())
     })?;
-    core.restore_window(7)?;
+    core.open_window(7, Opening::Last)?;
     for id in [1, 2, 9] {
-        assert_eq!(core.delete_space(7, id)?, None);
+        assert_eq!(core.delete_space(id)?, None);
     }
     core.edit_tabs(|tabs, _| {
         assert_eq!(tabs.shown_space(8), Some(2));
@@ -31,17 +31,17 @@ fn deletion_protects_shown_spaces_and_the_last_regular_space() -> io::Result<()>
         tabs.show(8, None);
         Ok(())
     })?;
-    assert_eq!(core.delete_space(7, 3)?, Some(vec![]));
-    assert_eq!(core.delete_space(7, 1)?, Some(vec![]));
+    assert_eq!(core.delete_space(3)?, Some(vec![]));
+    assert_eq!(core.delete_space(1)?, Some(vec![]));
     core.edit_tabs(|tabs, _| {
         tabs.show(7, None);
         Ok(())
     })?;
-    assert_eq!(core.delete_space(7, 2)?, None);
+    assert_eq!(core.delete_space(2)?, None);
     drop(core);
     lilo_store::drain();
     let core = Core::open(&dir, |_| {})?;
-    core.restore_window(7)?;
+    core.open_window(7, Opening::Last)?;
     core.with_tabs(|tabs| {
         assert_eq!(tabs.shown_space(7), Some(2));
         assert!(tabs.space(1).is_none());

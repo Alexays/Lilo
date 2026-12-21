@@ -2,7 +2,7 @@ use super::{Browser, Field, Result, Section, Tabs, WindowApp, format_id, support
 use lilo_core::page;
 use std::path::Path;
 
-pub(super) fn check(b: &Browser<'_>, app: &WindowApp, dir: &Path, base: &str) -> Result<()> {
+pub(super) fn check(b: &Browser, app: &WindowApp, dir: &Path, base: &str) -> Result<()> {
     let old = b.active().unwrap();
     let original = b.view();
     let anchor = format_id(old);

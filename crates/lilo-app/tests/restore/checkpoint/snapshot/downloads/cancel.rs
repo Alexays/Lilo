@@ -31,7 +31,7 @@ pub(super) fn serve() -> Result<(String, mpsc::Sender<()>)> {
 }
 
 pub(super) fn check(
-    b: &Browser<'_>,
+    b: &Browser,
     app: &WindowApp,
     page: &mut ScriptedPage<'_>,
     dir: &Path,

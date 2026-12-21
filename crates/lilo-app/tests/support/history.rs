@@ -2,7 +2,7 @@ use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use lilo_store::tabs::{Field, Tabs};
 use std::path::Path;
 
-pub fn check_history(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check_history(b: &Browser, app: &WindowApp) -> Result<()> {
     let source = b.active().unwrap();
     let view = b.view().unwrap();
     let state = view.state()?;

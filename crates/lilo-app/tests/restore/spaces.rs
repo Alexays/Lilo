@@ -2,7 +2,7 @@ use super::{Browser, Result, WindowApp, json, payload};
 use lilo_core::{handler::tabs::parse_id, page};
 use lilo_store::tabs::Id;
 
-pub fn create(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
+pub fn create(b: &Browser, app: &WindowApp, url: &str) -> Result<Id> {
     let (home, view) = (b.active().unwrap(), b.view().unwrap());
     let travel = json::parse(br#"{"name":"Travel","material":"glass"}"#)?;
     b.command("createSpace", &travel)?;
@@ -21,7 +21,7 @@ pub fn create(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
     Ok(home)
 }
 
-pub fn return_home(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn return_home(b: &Browser, app: &WindowApp) -> Result<()> {
     let home = parse_id(&std::env::var("LILO_TEST_HOME")?).unwrap();
     assert!(page::view(home).is_none());
     let saved = b.view().unwrap();

@@ -1,4 +1,4 @@
-use super::{Core, check, set};
+use super::{Core, Opening, check, set};
 use std::path::Path;
 
 const EDGES: [(&str, &str); 4] = [
@@ -47,7 +47,11 @@ pub(super) fn exercise(dir: &Path) {
             }
             drop(core);
             lilo_store::drain();
-            check(open().restore_window(1).unwrap().as_bytes(), edge, current);
+            check(
+                open().open_window(1, Opening::Last).unwrap().as_bytes(),
+                edge,
+                current,
+            );
             lilo_store::drain();
         }
     }

@@ -1,6 +1,6 @@
 #[path = "layout/transitions.rs"]
 mod transitions;
-use lilo_core::handler::Core;
+use lilo_core::handler::{Core, Opening};
 use stitch_sdk::json;
 
 fn set(core: &Core, key: &str, value: &str) -> Vec<u8> {

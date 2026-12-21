@@ -1,5 +1,5 @@
-use super::{Host, Id, Result, WINDOW};
-use lilo_core::{chrome, page};
+use super::{Host, Id, Result};
+use lilo_core::chrome;
 
 impl Host {
     pub(super) const CLOSE_SHELL: &[u8] = br#"{"event":"closePageShell"}"#;
@@ -11,7 +11,7 @@ impl Host {
         } else if self.peek.view().is_some() {
             self.dismiss(&self.peek, Self::PEEK_CLOSED, Some(self.page()))
         } else if self.shell_open.get() {
-            chrome::send(WINDOW, Self::CLOSE_SHELL);
+            chrome::send(self.id, Self::CLOSE_SHELL);
             Ok(())
         } else {
             self.close_tabs(self.active())
@@ -19,25 +19,16 @@ impl Host {
     }
 
     pub(super) fn close_tabs(&self, ids: impl IntoIterator<Item = Id>) -> Result<()> {
-        self.release_tabs(self.core().close_tabs(WINDOW, ids)?)
+        self.release_tabs(self.core().close_tabs(self.id, ids)?)
     }
 
     pub(super) fn release_tabs(&self, removed: Option<(Id, Vec<Id>)>) -> Result<()> {
         let Some((space, ids)) = removed else {
             return Ok(());
         };
-        let mut result = if ids.iter().any(|id| self.panes.contains(*id)) {
-            self.show()
-        } else {
-            Ok(())
-        };
-        // A failed cleanup must not strand the remaining views or history files.
+        let mut result = self.app.release(&ids);
+        // A failed cleanup must not strand the remaining history files.
         for id in ids {
-            if self.glanced.get() == Some(id) {
-                let ended = self.end_glance();
-                result = result.and(ended);
-            }
-            page::detach(id);
             let forgotten = self.core().forget_history(space, id).map_err(Into::into);
             result = result.and(forgotten);
         }

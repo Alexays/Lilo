@@ -19,7 +19,7 @@ fn snapshots(page: &mut ScriptedPage<'_>) -> Result<Vec<usize>> {
 
 /// A private transfer is listed in its space alone, and its unfinished file goes with the space.
 pub(super) fn check(
-    b: &Browser<'_>,
+    b: &Browser,
     app: &WindowApp,
     page: &mut ScriptedPage<'_>,
     dir: &Path,

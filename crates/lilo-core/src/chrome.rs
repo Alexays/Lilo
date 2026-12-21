@@ -1,6 +1,7 @@
 //! Sequenced sidebar updates for mounted chrome pages.
 pub mod find;
 pub mod permission;
+use lilo_store::tabs::Id;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use stitch_sdk::app::{UiPageHandle, splice_state_seq};
@@ -12,7 +13,11 @@ struct Window {
     seq: u64,
     scratch: String,
 }
-thread_local! { static WINDOWS: RefCell<HashMap<u64, Window>> = RefCell::default(); }
+thread_local! {
+    static WINDOWS: RefCell<HashMap<u64, Window>> = RefCell::default();
+    /// The window each tab on screen is in: one at a time.
+    static DISPLAYED: RefCell<HashMap<Id, u64>> = RefCell::default();
+}
 
 pub fn attach(window: u64, page: UiPageHandle) {
     let target = Window {
@@ -31,6 +36,19 @@ pub fn detach(window: u64) {
 
 pub(crate) fn attached(window: u64) -> bool {
     WINDOWS.with_borrow(|windows| windows.contains_key(&window))
+}
+
+/// Records the tabs `window` has on screen.
+pub fn display(window: u64, tabs: impl IntoIterator<Item = Id>) {
+    DISPLAYED.with_borrow_mut(|displayed| {
+        displayed.retain(|_, shown| *shown != window);
+        displayed.extend(tabs.into_iter().map(|tab| (tab, window)));
+    });
+}
+
+/// The window with `tab` on screen.
+pub fn displaying(tab: Id) -> Option<u64> {
+    DISPLAYED.with_borrow(|displayed| displayed.get(&tab).copied())
 }
 
 pub fn post(window: u64, event: &[u8]) {
@@ -54,6 +72,18 @@ pub fn send(window: u64, event: &[u8]) {
     };
     WINDOWS.with_borrow(|windows| {
         if let Some(window) = windows.get(&window) {
+            deliver(window.page, json);
+        }
+    });
+}
+
+/// Sends `event` to every window's chrome, as `send` does.
+pub fn broadcast(event: &[u8]) {
+    let Ok(json) = std::str::from_utf8(event) else {
+        return;
+    };
+    WINDOWS.with_borrow(|windows| {
+        for window in windows.values() {
             deliver(window.page, json);
         }
     });

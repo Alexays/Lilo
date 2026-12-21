@@ -12,6 +12,19 @@ use super::tabs::{format_id, parse_id, space_fields, write_id};
 use super::{Core, PoisonError, number, sidebar, text, ui};
 use crate::chrome;
 
+/// What a window opens on.
+#[derive(Clone, Copy, Debug)]
+pub enum Opening {
+    /// The last space shown, as it was left.
+    Last,
+    /// A space, as the window of that number left it.
+    Space(Id),
+    /// A new blank tab of a space.
+    Blank(Id),
+    /// A space and one of its tabs.
+    Tab(Id, Id),
+}
+
 fn public(tabs: &Tabs, id: Id) -> bool {
     tabs.space(id).is_some_and(|s| !s.props.private)
 }
@@ -19,11 +32,7 @@ fn public(tabs: &Tabs, id: Id) -> bool {
 pub(super) fn editable(tabs: &Tabs, window: u64, id: Id) -> Option<(Id, &SpaceProps)> {
     let current = tabs.shown_space(window)?;
     let props = &tabs.space(id)?.props;
-    if props.private || !public(tabs, current) || tabs.shown().any(|(w, s)| w != window && s == id)
-    {
-        return None;
-    }
-    Some((current, props))
+    (!props.private && public(tabs, current)).then_some((current, props))
 }
 
 fn select(tabs: &Tabs, preferred: Option<Id>, except: Option<Id>) -> Option<Id> {
@@ -37,26 +46,76 @@ fn select(tabs: &Tabs, preferred: Option<Id>, except: Option<Id>) -> Option<Id> 
 }
 
 impl Core {
-    pub fn restore_window(&self, window: u64) -> io::Result<String> {
+    /// Opens `window` and returns the chrome's first state.
+    pub fn open_window(&self, window: u64, opening: Opening) -> io::Result<String> {
+        let wanted = match opening {
+            Opening::Last => None,
+            Opening::Space(space) | Opening::Blank(space) | Opening::Tab(space, _) => Some(space),
+        };
         let saved = self.last_space();
+        let fresh = self
+            .settings
+            .get("emptyWindowOnLaunch", |value| value == Some("true"));
         let active = self.edit_tabs(|tabs, now| {
             self.sync_spaces(tabs);
-            let id = select(tabs, saved, None).unwrap_or_else(|| {
-                let occupied = tabs.space(1).is_some() || tabs.node(1).is_some();
-                let id = if occupied { tabs.fresh_id() } else { 1 };
-                let mut props = new_props(&Value::Null, now);
-                props.name = "Lilo".into();
-                tabs.put_space_props(id, props);
-                id
-            });
+            let wanted = wanted.filter(|&id| tabs.space(id).is_some());
+            let id = wanted
+                .or_else(|| select(tabs, saved, None))
+                .unwrap_or_else(|| {
+                    let occupied = tabs.space(1).is_some() || tabs.node(1).is_some();
+                    let id = if occupied { tabs.fresh_id() } else { 1 };
+                    let mut props = new_props(&Value::Null, now);
+                    props.name = "Lilo".into();
+                    tabs.put_space_props(id, props);
+                    id
+                });
             tabs.show(window, Some(id));
+            match opening {
+                Opening::Blank(_) => {
+                    split::create(tabs, id, "", Some(window), now)?;
+                }
+                Opening::Tab(_, tab) => {
+                    if tabs.node(tab).is_some_and(|node| node.space == id) {
+                        tabs.activate(window, id, tab, now)?;
+                    }
+                }
+                Opening::Last | Opening::Space(_) if fresh => tabs.deactivate(window, id, now),
+                Opening::Last | Opening::Space(_) => {}
+            }
             self.sync_spaces(tabs);
             Ok(id)
         })?;
-        if saved != Some(active) {
+        if wanted.is_none() && saved != Some(active) {
             self.remember_space(active);
         }
         self.initial_state(window, active)
+    }
+
+    /// `window` closed. The recently closed keep what it showed when `recent`.
+    pub fn close_window(&self, window: u64, recent: bool) -> io::Result<()> {
+        self.favicons
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .forget(window);
+        self.edit_tabs(|tabs, now| {
+            tabs.close_window(window, recent, now);
+            Ok(())
+        })
+    }
+
+    /// Sends `event` to each window on this profile's regular spaces, or on the private space `private`.
+    pub fn tell(&self, private: Option<Id>, event: &[u8]) {
+        let windows: Vec<u64> = self.with_tabs(|tabs| {
+            let concerned = |space| {
+                tabs.space(space)
+                    .is_some_and(|s| s.props.private.then_some(space) == private)
+            };
+            let shown = tabs.shown().filter(|&(_, space)| concerned(space));
+            shown.map(|(window, _)| window).collect()
+        });
+        for window in windows {
+            chrome::send(window, event);
+        }
     }
 
     pub(super) fn initial_state(&self, window: u64, active: Id) -> io::Result<String> {
@@ -140,7 +199,7 @@ impl Core {
             return Ok(false);
         }
         if !created.is_empty() {
-            chrome::send(window, &created);
+            chrome::broadcast(&created);
         }
         self.post_space(window, id, transition);
         Ok(changed)
@@ -165,7 +224,7 @@ impl Core {
         out: &mut Vec<u8>,
         now: i64,
     ) {
-        let Some((window, current)) = window.zip(window.and_then(|w| tabs.shown_space(w))) else {
+        let Some(current) = window.and_then(|w| tabs.shown_space(w)) else {
             return;
         };
         let Some(id) = text(payload, "id").and_then(parse_id) else {
@@ -180,7 +239,6 @@ impl Core {
                 out.push(b'}');
             }
         } else if public(tabs, current)
-            && !tabs.shown().any(|(w, s)| w != window && s == id)
             && let Some(known) = app.space(id).filter(|s| !s.props.private)
         {
             let mut space = known.clone();
@@ -248,7 +306,7 @@ mod tests {
         })
         .unwrap();
         core.remember_space(2);
-        let boot = core.restore_window(7).unwrap();
+        let boot = core.open_window(7, Opening::Last).unwrap();
         assert!(!boot.contains(r#""name":"Private""#));
         assert_eq!(core.with_tabs(|tabs| tabs.shown_space(7)), Some(1));
         chrome::attach(7, stitch_sdk::app::UiPageHandle::from_raw(7));
@@ -270,7 +328,7 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert!(events[0].1.contains("spaceCreated"));
         assert!(events[1].1.contains("browserStateChanged"));
-        let boot = core.restore_window(7).unwrap();
+        let boot = core.open_window(7, Opening::Last).unwrap();
         let state = json::parse(&boot).unwrap();
         let spaces = state.get("spaces").unwrap().as_array().unwrap();
         assert_eq!(spaces.len(), 2);

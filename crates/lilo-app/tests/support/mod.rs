@@ -20,7 +20,7 @@ pub fn frame(view: ViewHandle) -> u32 {
     s.title().parse().unwrap_or_default()
 }
 
-pub fn click_and_type(b: &Browser<'_>, app: &WindowApp, view: ViewHandle, x: f64) -> Result<u32> {
+pub fn click_and_type(b: &Browser, app: &WindowApp, view: ViewHandle, x: f64) -> Result<u32> {
     let edits = frame(view) / 1_000_000;
     let (width, height) = b.window().content_size();
     b.window()
@@ -35,7 +35,7 @@ pub fn click_and_type(b: &Browser<'_>, app: &WindowApp, view: ViewHandle, x: f64
     Ok(frame(view))
 }
 
-pub fn loaded(b: &Browser<'_>, app: &WindowApp, suffix: &str, title: &str) {
+pub fn loaded(b: &Browser, app: &WindowApp, suffix: &str, title: &str) {
     let ready = || {
         b.view().is_some_and(|v| {
             v.state()
@@ -62,7 +62,7 @@ pub fn server() -> Result<String> {
     ).as_bytes())
 }
 
-pub fn follow_redirect(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()> {
+pub fn follow_redirect(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     let view = b.view().unwrap();
     b.command(
         "navigate",

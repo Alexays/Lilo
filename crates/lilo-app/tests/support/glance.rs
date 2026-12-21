@@ -2,7 +2,7 @@ use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use crate::payload;
 use lilo_core::page;
 
-pub fn exercise(b: &Browser<'_>, app: &WindowApp, second: lilo_store::tabs::Id) -> Result<()> {
+pub fn exercise(b: &Browser, app: &WindowApp, second: lilo_store::tabs::Id) -> Result<()> {
     let (view, first) = (b.view(), b.active().unwrap());
     let saved = payload("id", second);
     let original = page::view(second).unwrap();

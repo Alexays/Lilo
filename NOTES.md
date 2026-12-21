@@ -903,12 +903,20 @@ Keep the installed Nightly intact until full parity. Count BridgeCommandPayloadM
 ## Closing and archiving
 
 Batch close reselects once and posts one sidebar patch. Undo requests one restore per recorded web entry. Regular spaces share 25 entries. Each private space has its own 25. Tests 54e5ace66 and a3c60fd08 caught public eviction and a stray WINDOW_FORGET. With ec75f9200 and d4a2bf103, active private window closure and private overflow leave tabs.log byte-identical. The test also checks regular replay after private deletion. make core-test passed 156 tests plus the offscreen journey. 
+## Windows
+
+App owns the profiles and the open windows, last used last. A Host is one window. Menus act on the front one. Events of the whole app (settings, spaces, profiles) go to every window, a profile's to the windows on it.
+A tab has one page, so it is on screen in one window at a time: chrome::displaying says which. Panes::plan is the whole rule. A window shows its layout, or the placeholder when another window has one of its tabs. A click, claimTab or a window opened for a tab claims it. App::settle runs after each command and mounts again only the windows whose plan changed, so a tab let go returns to the window waiting for it.
+app.log keeps each window's number, frame and space, written on focus changes, space changes and quit. A window moved then lost to a crash reopens where it was at its last focus change. A window on a private space is not kept. The first window opens alone, the others after it is on screen. Closing the last one quits.
+A window closed among others goes to the recently closed: Reopen Closed Tab opens it again.
+Stitch frames start at the bottom left as AppKit's do, and app.log keeps them that way for the Swift app. WindowApp::flip converts them to the pages' screen coordinates.
+
 ## Data folder
 
 lilo-app opens the Swift app's folder as it is: settings.log, state.log and app.log at the root, one folder per profile in Profiles/<id>. The stores need no conversion. LILO_PROFILE names the root and defaults to ~/.lilo. A new folder gets the same layout.
 Both apps lock Lilo.lock with flock, so a folder has one writer. lilo-app refuses to start on a folder in use.
 app.log is the one list of spaces, for every profile and, in memory only, the private ones. A space command edits it, and a profile copies its own rows from it when it is shown. Opening alone must not change it: home_folder.rs checks that.
-A profile opens the first time the window shows one of its spaces, and stays open until Lilo quits. A closed one costs nothing. Only the shown profile sends the chrome downloads and extensions. On a copy of a real folder (3 profiles, 5 spaces), opening the stores of another profile took 4 to 16 ms, one run, without its Stitch session.
+A profile opens the first time a window shows one of its spaces, and stays open until Lilo quits. A closed one costs nothing. A profile sends downloads and extensions to the windows on its spaces. On a copy of a real folder (3 profiles, 5 spaces), opening the stores of another profile took 4 to 16 ms, one run, without its Stitch session.
 Deleting the shown space shows the first of the list, then deletes. A tab or folder moved to another profile keeps its history, but its page reloads there, signed in as that profile. A crash between the two halves of that move leaves the tab in both: app.log can record the move, lilo-app does not use it yet.
 A whole space moves with its tree, archive, activation order and saved histories. The target is on disk, then app.log names the new owner, then the source drops its copy: a crash leaves a copy the next move replaces, never a lost space. Recently closed tabs stay behind and are forgotten, as in the Swift app.
 Deleting a profile moves its spaces to the chosen one, hands over the default role, erases its state keys and renames its folder to .deleted-<id> before erasing it on another thread. The next launch finishes an erasure cut short. Its downloads in progress are not cancelled first.

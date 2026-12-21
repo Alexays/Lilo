@@ -30,7 +30,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | chooseConversationProject | missing | |
 | chooseDownloadsFolder | untested | |
 | chromeVisualReady | done | crates/lilo-app/tests/support/editor.rs |
-| claimTab | missing | |
+| claimTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | clearArchivedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | clearBrowsingData | missing | |
 | clearExtensionDiagnostics | missing | |
@@ -132,7 +132,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | maximizeWindow | missing | |
 | moveFolderToSpace | untested | |
 | moveSpace | done | crates/lilo-core/tests/home_folder.rs |
-| moveTabToNewWindow | missing | |
+| moveTabToNewWindow | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | moveTabToSpace | done | crates/lilo-app/tests/restore/checkpoint/snapshot/profiles.rs |
 | muteTab | missing | |
 | navigate | done | crates/lilo-app/tests/restore/checkpoint/snapshot/private.rs |
@@ -325,7 +325,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | commandKeyChanged | missing | |
 | confirmFolderRemoval | done | crates/lilo-app/tests/restore/checkpoint/snapshot/folder.rs |
 | contentBlockerStatus | missing | |
-| contentPlaceholder | missing | |
+| contentPlaceholder | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | conversationFiles | missing | |
 | conversationOpened | missing | |
 | conversationProjectChosen | missing | |
@@ -463,7 +463,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | app.hideOthers: Lilo, Hide Others | missing | |
 | app.quit: Lilo, Quit Lilo | missing | |
 | tab.new: File, New Tab | missing | |
-| window.new: File, New Window | missing | |
+| window.new: File, New Window | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | littleWindow.new: File, New Little Window | missing | |
 | space.newPrivate: File, New Private Space | missing | |
 | terminal.newTab: File, New Terminal Tab | missing | |
@@ -473,9 +473,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | location.open: File, Open Location... | missing | |
 | file.open: File, Open File... | missing | |
 | page.openAsTab: File, Open as Tab | missing | |
-| tab.close: File, Close Tab | missing | |
+| tab.close: File, Close Tab | done | crates/lilo-app/src/menus/tests.rs |
 | tab.closeOthers: File, Close Other Tabs | missing | |
-| window.close: File, Close Window | missing | |
+| window.close: File, Close Window | done | crates/lilo-app/src/menus/tests.rs |
 | page.save: File, Save Page As... | missing | |
 | page.share: File, Share... | missing | |
 | page.qrCode: File, Create QR Code... | missing | |
@@ -570,7 +570,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Show All | missing | |
 | Quit Lilo | missing | |
 | New Tab | missing | |
-| New Window | missing | |
+| New Window | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | New Little Window | missing | |
 | New Private Space | missing | |
 | New Terminal Tab | missing | |
@@ -580,9 +580,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Open Location... | missing | |
 | Open File... | missing | |
 | Open as Tab | missing | |
-| Close Tab | missing | |
+| Close Tab | done | crates/lilo-app/src/menus/tests.rs |
 | Close Other Tabs | missing | |
-| Close Window | missing | |
+| Close Window | done | crates/lilo-app/src/menus/tests.rs |
 | Save Page As... | missing | |
 | Share... | missing | |
 | Create QR Code... | missing | |
@@ -767,7 +767,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Terminal tabs (libghostty-vt core, native Metal renderer, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | missing | |
 | Split view, page translation | missing | |
 | Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | missing | |
-| Multiple windows over shared Spaces, with per-window selection and windows restored on relaunch | missing | |
+| Multiple windows over shared Spaces, with per-window selection and windows restored on relaunch | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | Accessibility: VoiceOver in the Changes view, the terminal and the other native views, full keyboard reach, Reduce motion and Increase contrast | missing | |
 | Localization in 15 languages: English, French, Spanish, German, Italian, Dutch, Polish, Turkish, Ukrainian, Russian, Brazilian Portuguese, Japanese, Korean, Simplified and Traditional Chinese | missing | |
 | Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update | missing | |

@@ -1,7 +1,7 @@
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use stitch_sdk::PageStateExt as _;
 
-pub fn check(browser: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check(browser: &Browser, app: &WindowApp) -> Result<()> {
     if std::env::var_os("LILO_TEST_REMOTE").is_none() {
         return Ok(());
     }

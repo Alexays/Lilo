@@ -1,7 +1,7 @@
 use super::{Browser, Result, Value, WindowApp, json};
 use stitch_sdk::Navigate;
 
-pub fn prepare(b: &Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
+pub fn prepare(b: &Browser, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
     let source = b.active();
     let entry = format!(r#"{{"url":"{url}entry"}}"#);
     b.command("createTab", &json::parse(&entry)?)?;
@@ -22,7 +22,7 @@ pub fn prepare(b: &Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
     Ok(())
 }
 
-pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let source = b.active();
     let original = b.view();
     b.command("restoreClosedTab", &Value::Null)?;

@@ -28,7 +28,7 @@ impl Core {
     /// Moves a whole regular space to another profile, its saved histories and archive with it. Its pages end: they are
     /// signed in as this profile. The index names the new owner once the target is on disk, and only then does the space
     /// leave here. False when it has to stay.
-    pub fn send_space(&self, window: u64, target: &Self, id: Id) -> io::Result<bool> {
+    pub fn send_space(&self, target: &Self, id: Id) -> io::Result<bool> {
         let known = self.home.index().space(id).cloned();
         let Some(known) = known.filter(|s| s.profile == self.profile && !s.props.private) else {
             return Ok(false);
@@ -53,7 +53,7 @@ impl Core {
             index.sync()?;
             drop(index);
             tabs.delete_space(id);
-            chrome::send(window, &out);
+            chrome::broadcast(&out);
             Ok(())
         })?;
         self.states().remove_space(&key)?;
@@ -130,6 +130,16 @@ impl Core {
         }
         drop(states);
         Ok(true)
+    }
+
+    /// `window` leaves `id` for the tab used before it, if there is one.
+    pub fn step_aside(&self, window: u64, id: Id) -> io::Result<()> {
+        self.edit_tabs(|tabs, now| {
+            if let Some(space) = tabs.shown_space(window) {
+                tabs.step_aside(window, space, id, now);
+            }
+            Ok(())
+        })
     }
 
     pub fn switch_tab(&self, window: u64, id: Id) -> io::Result<bool> {

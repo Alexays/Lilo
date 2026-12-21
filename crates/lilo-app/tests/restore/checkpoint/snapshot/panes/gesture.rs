@@ -19,7 +19,7 @@ pub(super) fn x(width: f64, ratio: f64) -> f64 {
     268.0 + (width - 276.0) * ratio
 }
 
-pub(super) fn drag(b: &Browser<'_>, dir: &Path, left: Id, right: Id) -> Result<()> {
+pub(super) fn drag(b: &Browser, dir: &Path, left: Id, right: Id) -> Result<()> {
     let win = b.window();
     let (width, height) = win.content_size();
     let send = |phase, at| win.dispatch_ui_mouse(b.child(), phase, x(width, at), height / 2.0);

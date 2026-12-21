@@ -1,4 +1,4 @@
-use lilo_core::handler::{Core, tabs::format_id, ui};
+use lilo_core::handler::{Core, Opening, tabs::format_id, ui};
 use lilo_store::tabs::SpaceProps;
 use stitch_sdk::json;
 
@@ -28,7 +28,7 @@ fn moving_a_space_preserves_selection_and_only_reorders_regular_spaces() -> std:
         }
         Ok(())
     })?;
-    core.restore_window(7)?;
+    core.open_window(7, Opening::Last)?;
     let reorder = |id, index: i32| {
         let id = format_id(id);
         let msg =
@@ -48,7 +48,7 @@ fn moving_a_space_preserves_selection_and_only_reorders_regular_spaces() -> std:
     });
     drop(core);
     let core = Core::open(&dir, |_| {})?;
-    let reopened = core.restore_window(7)?;
+    let reopened = core.open_window(7, Opening::Last)?;
     assert_eq!(core.with_tabs(|tabs| tabs.shown_space(7)), Some(1));
     assert_eq!(order(reopened.as_bytes()), [4, 3, 1].map(format_id));
     drop(core);

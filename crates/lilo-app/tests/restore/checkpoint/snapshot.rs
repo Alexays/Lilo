@@ -10,11 +10,15 @@ mod saved;
 mod transfer;
 mod typed;
 mod visits;
+mod windows;
 use super::{Browser, Path, Result, WindowApp, fs};
 use crate::support::fixture::{copy_root, profile};
 use std::process::Command;
 
-pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub(super) fn restore(b: &Browser, app: &WindowApp) -> Result<()> {
+    if std::env::var("LILO_TEST_CASE")? == "windows" {
+        return windows::reopened(b, app);
+    }
     super::loaded(b, app, &std::env::var("LILO_TEST_DESTINATION")?, "Loaded");
     let case = std::env::var("LILO_TEST_CASE")?;
     match case.as_str() {
@@ -33,7 +37,8 @@ pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     typed::check(b)?;
     saved::check(b, app)?;
     batch::check(b, app)?;
-    transfer::check(b, app)
+    transfer::check(b, app)?;
+    windows::check(b, app)
 }
 
 // The original process stays alive. Only the files on disk survive in each copy.

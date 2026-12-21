@@ -11,7 +11,7 @@ use stitch_sdk::{Context, json::Value};
 
 const WAIT: Duration = Duration::from_secs(15);
 
-fn animation(browser: &Browser<'_>, app: &WindowApp) -> Result<()> {
+fn animation(browser: &Browser, app: &WindowApp) -> Result<()> {
     let view = browser.view().ok_or("missing animated page")?;
     let count = || view.state().ok()?.title().parse::<u64>().ok();
     assert!(app.run_until(WAIT, || count().is_some()));
@@ -49,12 +49,12 @@ fn main() -> Result<()> {
     let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
     let dir = std::env::temp_dir().join(format!("lilo-measure-{}", stamp.as_nanos()));
     std::fs::create_dir(&dir)?;
-    let context = Context::new()?;
+    let context: &Context = Box::leak(Box::new(Context::new()?));
     let create = match mode.as_str() {
         "present" => Window::new,
         _ => Window::new_offscreen,
     };
-    let (app, browser) = fixture::open(&context, &fixture::profile(&dir), create)?;
+    let (app, browser) = fixture::open(context, &fixture::profile(&dir), create)?;
     if mode == "present" {
         browser.window().set_always_on_top(true);
     }
@@ -80,7 +80,7 @@ fn main() -> Result<()> {
     settle(650);
     match mode.as_str() {
         "switch" => pages::switch(&browser, &app, &tabs)?,
-        "present" => pages::present(&browser, &app, &tabs, &context, &dir)?,
+        "present" => pages::present(&browser, &app, &tabs, context, &dir)?,
         "selection" => {
             // Keep state reads out of the samples.
             settle(8500);

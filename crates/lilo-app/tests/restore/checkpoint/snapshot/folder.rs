@@ -28,7 +28,7 @@ pub fn prepare(dir: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn check(b: &Browser<'_>) -> Result<()> {
+pub fn check(b: &Browser) -> Result<()> {
     let ctx = Context::new()?;
     let mut observer = probe::attach(&ctx)?;
     let tab = b.active().unwrap();

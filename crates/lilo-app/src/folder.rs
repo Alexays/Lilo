@@ -1,4 +1,4 @@
-use super::{Host, Id, Result, Value, WINDOW, chrome, json};
+use super::{Host, Id, Result, Value, chrome, json};
 use lilo_core::handler::tabs::{format_id, removal::FolderRemoval};
 use std::cell::Cell;
 
@@ -20,13 +20,13 @@ impl Host {
                 && request.id == id
                 && data.get("confirmed") == Some(&Value::Bool(true))
             {
-                let removed = self.core().remove_folder(WINDOW, &request)?;
+                let removed = self.core().remove_folder(self.id, &request)?;
                 if request.split && removed.is_some() && self.panes.multiple() {
                     self.show()?;
                 }
                 self.release_tabs(removed)?;
             }
-        } else if let Some(request) = self.core().folder_removal(WINDOW, id) {
+        } else if let Some(request) = self.core().folder_removal(self.id, id) {
             let serial = dialog.serial.get().wrapping_add(1);
             let mut msg = format!(
                 r#"{{"event":"confirmFolderRemoval","id":"{}","requestId":"{serial}","count":{},"split":{},"name":"#,
@@ -36,7 +36,7 @@ impl Host {
             msg.push(b'}');
             dialog.serial.set(serial);
             dialog.pending.set(Some(request));
-            chrome::send(WINDOW, &msg);
+            chrome::send(self.id, &msg);
         }
         Ok(())
     }

@@ -10,7 +10,7 @@ use lilo_core::{
 use lilo_store::tabs::Id;
 use std::{env, process::Command};
 
-pub(crate) fn restart(b: &Browser<'_>, dir: &Path, left: Id, right: Id) -> Result<()> {
+pub(crate) fn restart(b: &Browser, dir: &Path, left: Id, right: Id) -> Result<()> {
     gesture::drag(b, dir, left, right)?;
     let snapshot = support::fixture::profile(&dir.join("split"));
     fs::create_dir_all(&snapshot)?;
@@ -28,7 +28,7 @@ pub(crate) fn restart(b: &Browser<'_>, dir: &Path, left: Id, right: Id) -> Resul
     Ok(())
 }
 
-pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub(super) fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let left = parse_id(&env::var("LILO_TEST_LEFT")?).unwrap();
     let right = parse_id(&env::var("LILO_TEST_RIGHT")?).unwrap();
     assert_eq!(b.active(), Some(right));

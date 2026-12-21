@@ -204,7 +204,8 @@ impl AppCore {
         out
     }
 
-    pub(super) fn index(&self) -> MutexGuard<'_, App> {
+    /// The windows that reopen and every profile's spaces.
+    pub fn index(&self) -> MutexGuard<'_, App> {
         self.app.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

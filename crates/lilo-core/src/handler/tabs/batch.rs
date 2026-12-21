@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     chrome,
-    handler::{Core, runtime::GracePeriods},
+    handler::{Core, Opening, runtime::GracePeriods},
     page,
 };
 use lilo_store::tabs::{RECENTLY_CLOSED, Tab};
@@ -183,12 +183,19 @@ impl Core {
         })
     }
 
-    pub fn restore_closed_tab(&self, window: u64) -> io::Result<bool> {
+    /// Reopens what closed last: a tab of the window's space, in it, or another window, for the app to open.
+    pub fn restore_closed(&self, window: u64) -> io::Result<Option<Reopened>> {
         self.edit_tabs(|tabs, now| {
             let Some(space) = tabs.shown_space(window) else {
-                return Ok(false);
+                return Ok(None);
             };
+            let private = tabs.space(space).is_some_and(|s| s.props.private);
             let entry = tabs.recently_closed().rev().find_map(|closed| {
+                if let Some((space, tab)) = closed.window {
+                    let public = tabs.space(space).is_some_and(|s| !s.props.private);
+                    let opening = tab.map_or(Opening::Space(space), |tab| Opening::Tab(space, tab));
+                    return (public && !private).then_some((closed.id, Reopened::Window(opening)));
+                }
                 let [tab] = closed.tabs.as_slice() else {
                     return None;
                 };
@@ -197,13 +204,22 @@ impl Core {
                     && tab.section == Section::Unpinned
                     && web(url)
                     && tabs.node(tab.id).is_none())
-                .then_some(closed.id)
+                .then_some((closed.id, Reopened::Tab))
             });
-            let Some(entry) = entry else { return Ok(false) };
+            let Some((entry, reopened)) = entry else {
+                return Ok(None);
+            };
             tabs.reopen(entry, None, Some(window), now)?;
-            Ok(true)
+            Ok(Some(reopened))
         })
     }
+}
+
+/// What came back from the recently closed.
+#[derive(Clone, Copy, Debug)]
+pub enum Reopened {
+    Tab,
+    Window(Opening),
 }
 
 pub(super) fn state(tabs: &Tabs, favicons: &mut Favicons, window: u64, space: Id) -> Vec<u8> {

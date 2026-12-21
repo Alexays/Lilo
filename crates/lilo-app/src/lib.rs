@@ -1,4 +1,4 @@
-//! A single Stitch window. The interface owns the layout of its named surfaces.
+//! Stitch windows over shared profiles. The interface owns the layout of its named surfaces.
 mod addons;
 mod address;
 mod folder;
@@ -10,12 +10,12 @@ mod saved;
 mod spaces;
 mod surfaces;
 mod transfer;
+mod windows;
 use lilo_core::{
     chrome,
     handler::{
         Core,
-        app::AppCore,
-        tabs::{ids, parse_id},
+        tabs::{Reopened, ids, parse_id},
         ui,
     },
     page,
@@ -23,31 +23,31 @@ use lilo_core::{
 use lilo_store::import::host;
 use lilo_store::tabs::{Field, Id};
 use page::web_url;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
-use stitch_sdk::window::{
-    ChildId, MenuAction, MenuItem, Rect, TitlebarStyle, Window, WindowApp, WindowConfig,
-    WindowEvent,
-};
+use stitch_sdk::window::{ChildId, MenuAction, MenuItem, Window, WindowApp};
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
-    Size, ViewHandle, ViewKind,
+    ViewHandle, ViewKind,
     json::{self, Value},
 };
 use surfaces::Surface;
+use windows::App;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const WINDOW: u64 = 1;
 const GLANCE_ENDED: &[u8] = br#"{"event":"tabGlanceEnded"}"#;
 
+/// One window.
 struct Host {
-    /// Held until exit, so that two Lilos never write one folder.
-    _lock: std::fs::File,
+    app: Rc<App>,
+    /// Names the window in the stores and the chrome.
+    id: u64,
+    profile: RefCell<Rc<profiles::Profile>>,
     window: Window,
     child: ChildId,
-    profiles: profiles::Profiles,
+    /// Keeps the interface alive.
+    _page: ScriptedPage<'static>,
     panes: surfaces::Panes,
     glance: Surface,
     glanced: Cell<Option<Id>>,
@@ -61,187 +61,88 @@ struct Host {
     listed: Cell<(Id, Option<Id>)>,
 }
 
-pub struct Browser<'a> {
-    host: Rc<Host>,
-    _page: ScriptedPage<'a>,
+/// The running app, driven through its front window.
+pub struct Browser {
+    app: Rc<App>,
 }
 
-impl std::fmt::Debug for Browser<'_> {
+/// The front window as it was asked for.
+pub struct Front(Rc<Host>);
+
+impl std::ops::Deref for Front {
+    type Target = Window;
+    fn deref(&self) -> &Window {
+        &self.0.window
+    }
+}
+
+impl std::fmt::Debug for Front {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Front").field(&self.0.id).finish()
+    }
+}
+
+impl std::fmt::Debug for Browser {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Browser")
-            .field("shown", &self.host.page().view())
+            .field("shown", &self.view())
             .finish_non_exhaustive()
     }
 }
 
-impl<'a> Browser<'a> {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "Stitch returns positive window dimensions in points"
-    )]
+impl Browser {
     pub fn open(
-        app: &Rc<WindowApp>,
-        context: &'a Context,
+        runtime: &Rc<WindowApp>,
+        context: &'static Context,
         dir: &Path,
-        create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
+        create: windows::Create,
         key: impl Fn(&Path) -> std::io::Result<[u8; 32]> + 'static,
     ) -> Result<Self> {
-        std::fs::create_dir_all(dir)?;
-        let lock = std::fs::File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join("Lilo.lock"))?;
-        lock.try_lock()
-            .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
-        let home = Arc::new(AppCore::open(dir)?);
-        let profiles = profiles::Profiles::open(home, Box::new(key))?;
-        let core = Arc::clone(&profiles.current().core);
-        let initial = core.restore_window(WINDOW)?;
-        let boot = format!("window.__liloBootstrapEvents=[{initial}];");
-        let window = create(&WindowConfig {
-            title: "Lilo".into(),
-            titlebar: TitlebarStyle::Hidden,
-            ..WindowConfig::default()
-        })?;
-        let (width, height) = window.content_size();
-        let size = Size {
-            width: width as u32,
-            height: height as u32,
-            scale: window.backing_scale() as f32,
-        };
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/chrome-ui")
-            .canonicalize()?;
-        let page = context.load_script_file(
-            &root,
-            "index.html",
-            &["lilo", "core"],
-            &[("boot.js", &boot)],
-            size,
-        )?;
-        let child = window.mount_ui_page(&page.ui_handle(), Rect::new(0., 0., width, height))?;
-        let host = Rc::new(Host {
-            _lock: lock,
-            window,
-            child,
-            profiles,
-            panes: surfaces::Panes::default(),
-            glance: Surface::new("glance"),
-            glanced: Cell::default(),
-            folder: folder::Confirmation::default(),
-            peek: Surface::new("peek"),
-            extension: Surface::new("extension"),
-            shell_open: Cell::default(),
-            ready: Cell::default(),
-            closed: Cell::default(),
-            listed: Cell::new((core.profile_id(), None)),
-        });
-        chrome::attach(WINDOW, page.ui_handle());
-        let weak = Rc::downgrade(&host);
-        host.window.on_ui_page_message(child, move |ui| {
-            if let Some(host) = weak.upgrade() {
-                host.drain(ui);
-            }
-        })?;
-        let weak = Rc::downgrade(&host);
-        let application = Rc::downgrade(app);
-        let notify = |event: &str, key: &str, value: bool| {
-            let msg = format!(r#"{{"event":"{event}","{key}":{value}}}"#);
-            chrome::send(WINDOW, msg.as_bytes());
-        };
-        host.window.on_event(move |event| match event {
-            WindowEvent::Resize { width, height } => {
-                if let Some(host) = weak.upgrade() {
-                    let frame = Rect::new(0., 0., width, height);
-                    let _ = host.window.set_child_frame(child, frame);
-                }
-            }
-            WindowEvent::Focus(focused) => notify("windowFocusChanged", "focused", focused),
-            WindowEvent::Fullscreen(full) => {
-                notify("windowFullscreenChanged", "isFullscreen", full);
-            }
-            WindowEvent::CloseRequested => {
-                if let Some(app) = application.upgrade() {
-                    app.stop();
-                }
-            }
-        });
-        app.set_menu_bar(&menus::bar())?;
-        app.on_settings(|| chrome::send(WINDOW, br#"{"event":"openSettings"}"#));
-        let weak = Rc::downgrade(&host);
-        app.on_menu_command(move |action| {
-            if let Some(host) = weak.upgrade() {
-                host.command(action, &Value::Null)
-                    .unwrap_or_else(Host::alert);
-            }
-        });
-        let weak = Rc::downgrade(&host);
-        app.on_terminate(move || {
-            if let Some(host) = weak.upgrade() {
-                host.shutdown();
-            }
-        });
-
-        host.align_controls();
-        host.window.focus();
-        host.drain(page.ui_handle());
-        host.window.request_child_frame(child)?;
-        host.show()?;
-        Ok(Self { host, _page: page })
+        let app = App::open(runtime, context, dir, create, Box::new(key))?;
+        Ok(Self { app })
+    }
+    fn front(&self) -> Rc<Host> {
+        self.app.front().expect("a window is open")
     }
     pub fn ready(&self) -> bool {
-        self.host.ready.get()
+        self.front().ready.get()
     }
     pub fn active(&self) -> Option<Id> {
-        self.host.active()
+        self.front().active()
     }
     pub fn view(&self) -> Option<ViewHandle> {
-        self.host.page().view()
+        self.front().page().view()
     }
     pub fn peek(&self) -> Option<ViewHandle> {
-        self.host.peek.view()
+        self.front().peek.view()
     }
-    pub fn window(&self) -> &Window {
-        &self.host.window
+    pub fn window(&self) -> Front {
+        Front(self.front())
+    }
+    pub fn windows(&self) -> usize {
+        self.app.windows().len()
     }
     pub fn child(&self) -> ChildId {
-        self.host.child
+        self.front().child
     }
     pub fn post(&self, channel: &str, message: &str) {
-        self.host.message(channel, message);
+        self.front().message(channel, message);
     }
     pub fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
-        self.host.command(action, payload)
+        self.front().run(action, payload)
     }
 }
 
-impl Drop for Browser<'_> {
+impl Drop for Browser {
     fn drop(&mut self) {
-        self.host.shutdown();
+        self.app.shutdown();
     }
 }
 
 impl Host {
-    fn shutdown(&self) {
-        if self.closed.replace(true) {
-            return;
-        }
-        chrome::detach(WINDOW);
-        let _ = self.window.unmount(self.child);
-        self.peek.clear();
-        self.extension.clear();
-        if let Err(error) = self.profiles.close() {
-            Self::alert(error);
-        }
-        self.window.hide();
-        lilo_store::drain();
-    }
-
     fn active(&self) -> Option<Id> {
         self.core()
-            .with_tabs(|tabs| tabs.active(WINDOW, tabs.shown_space(WINDOW)?))
+            .with_tabs(|tabs| tabs.active(self.id, tabs.shown_space(self.id)?))
     }
     fn align_controls(&self) {
         let compact = ui::layout(&self.core().settings) == ("left", "tabs");
@@ -268,26 +169,39 @@ impl Host {
                 self.rehome_space(msg.get("payload").unwrap_or(&Value::Null))
                     .unwrap_or_else(Self::alert);
             }
+            // What every window shows follows an edit made in one.
+            let shared = matches!(
+                action,
+                "setSetting" | "toggleSidebar" | "updateSpace" | "moveSpace"
+            );
             let setting = action == "setSetting";
-            let moved = action == "commitSidebarDrop" && self.panes.multiple();
-            let reply = self.core().dispatch(Some(WINDOW), Ok(msg));
-            if moved {
-                self.panes.mount(self, true).unwrap_or_else(Self::alert);
-            }
+            let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
                 if setting {
-                    self.align_controls();
+                    self.app.windows().iter().for_each(|w| w.align_controls());
                 }
-                chrome::send(WINDOW, &reply);
+                if shared {
+                    chrome::broadcast(&reply);
+                } else {
+                    chrome::send(self.id, &reply);
+                }
             }
+            self.app.settle().unwrap_or_else(Self::alert);
         } else {
-            self.command(action, msg.get("payload").unwrap_or(&Value::Null))
+            self.run(action, msg.get("payload").unwrap_or(&Value::Null))
                 .unwrap_or_else(Self::alert);
         }
     }
 
     fn alert(error: impl std::fmt::Display) {
         let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
+    }
+
+    /// Runs a command, then lets every window catch up with what it changed.
+    fn run(&self, action: &str, payload: &Value<'_>) -> Result<()> {
+        let result = self.command(action, payload);
+        let settled = self.app.settle();
+        result.and(settled)
     }
 
     fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
@@ -304,45 +218,48 @@ impl Host {
         }
         match action {
             "chromeVisualReady" if !self.ready.replace(true) => {
-                let profile = self.profiles.current();
-                profile.addons().resume(profile.web.raw());
+                if !self.app.started.replace(true) {
+                    for profile in self.app.profiles.opened() {
+                        profile.addons().resume(profile.web.raw());
+                    }
+                }
             }
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }
-            "chooseDownloadsFolder" => self.core().choose_downloads_folder(WINDOW)?,
+            "chooseDownloadsFolder" => self.core().choose_downloads_folder()?,
             "requestDownloadsSnapshot" | "cancelDownload" | "eraseDownload" => {
                 self.downloads(action, payload);
             }
             "permissionResponse" => {
-                chrome::permission::respond(&self.core(), WINDOW, self.page().view(), payload);
+                chrome::permission::respond(&self.core(), self.id, self.page().view(), payload);
             }
             "getSitePermissions" | "setSitePermission" | "revokeSitePermission" => {
                 self.permissions(action, payload);
             }
             "showFindBar" => {
                 self.window.focus_embedded(self.child, "")?;
-                chrome::find::show(WINDOW, self.page().view())?;
+                chrome::find::show(self.id, self.page().view())?;
             }
             "findInPage" | "findNext" | "findPrevious" | "dismissFind" => {
-                chrome::find::command(WINDOW, self.page().view(), action, payload)?;
+                chrome::find::command(self.id, self.page().view(), action, payload)?;
             }
             "focusPage" => self.focus(self.page())?,
             "focusPeek" => self.focus(&self.peek)?,
             "focusExtensionSurface" => self.focus(&self.extension)?,
             "getProfileStats" => chrome::send(
-                WINDOW,
-                &ui::profile_stats(&self.profiles.extension_counts()),
+                self.id,
+                &ui::profile_stats(&self.app.profiles.extension_counts()),
             ),
             "createProfile" => {
                 if let Some(name) = text("name").filter(|name| !name.trim().is_empty()) {
-                    let (_, event) = self.profiles.home.create_profile(name, text("color"));
-                    chrome::send(WINDOW, &event);
+                    let (_, event) = self.app.profiles.home.create_profile(name, text("color"));
+                    chrome::broadcast(&event);
                 }
             }
             "updateProfile" => {
-                if let Some(event) = self.profiles.home.update_profile(payload) {
-                    chrome::send(WINDOW, &event);
+                if let Some(event) = self.app.profiles.home.update_profile(payload) {
+                    chrome::broadcast(&event);
                 }
             }
             "deleteProfile" => {
@@ -359,7 +276,7 @@ impl Host {
             "closeExtensionSurface" => close_extension(None)?,
             "peekURL" if !url.is_empty() => {
                 if self.peek.open(self, url, ViewKind::Tab)? {
-                    chrome::send(WINDOW, br#"{"event":"peekChanged","visible":true}"#);
+                    chrome::send(self.id, br#"{"event":"peekChanged","visible":true}"#);
                 }
             }
             "closePeek" => close_peek(Some(self.page()))?,
@@ -390,17 +307,23 @@ impl Host {
             }
             "showTabGlance" => {
                 let target = text("tabId").and_then(parse_id).filter(|id| {
-                    !self.panes.contains(*id) && self.core().tab_space(WINDOW, *id).is_some()
+                    chrome::displaying(*id).is_none()
+                        && self
+                            .app
+                            .windows()
+                            .iter()
+                            .all(|w| w.glanced.get() != Some(*id))
+                        && self.core().tab_space(self.id, *id).is_some()
                 });
                 self.glance(target)?;
                 if self.glance.view().is_none() {
-                    chrome::send(WINDOW, GLANCE_ENDED);
+                    chrome::send(self.id, GLANCE_ENDED);
                 }
             }
             "hideTabGlance" => self.glance(None)?,
             "newSplitView" | "splitTab" | "splitURL" | "unsplitTab" | "closeSplitView"
             | "resizeSplit" => {
-                if self.core().split_command(WINDOW, action, payload)? && action != "resizeSplit" {
+                if self.core().split_command(self.id, action, payload)? && action != "resizeSplit" {
                     self.show_tab(action == "newSplitView")?;
                 }
             }
@@ -409,27 +332,44 @@ impl Host {
             "createSpace" | "switchSpace" | "deleteSpace" | "switchToRecentTab" => {
                 self.change_space(action, payload)?;
             }
-            "switchTab" | "restoreClosedTab" | "openDroppedLinks" => {
-                let changed = match (action, id()) {
-                    ("openDroppedLinks", _) => self.core().open_dropped_links(WINDOW, payload)?,
-                    ("restoreClosedTab", _) => self.core().restore_closed_tab(WINDOW)?,
-                    (_, Some(id)) => self.core().switch_tab(WINDOW, id)?,
-                    _ => false,
-                };
-                if changed {
+            "switchTab" | "claimTab" => {
+                if let Some(id) = id()
+                    && (self.core().switch_tab(self.id, id)? || self.panes.waits_for(id))
+                {
+                    self.claim()?;
                     self.show()?;
+                }
+            }
+            "openDroppedLinks" => {
+                if self.core().open_dropped_links(self.id, payload)? {
+                    self.show()?;
+                }
+            }
+            "restoreClosedTab" => match self.core().restore_closed(self.id)? {
+                Some(Reopened::Tab) => self.show()?,
+                Some(Reopened::Window(opening)) => self.app.open_window(opening, None)?,
+                None => {}
+            },
+            "newWindow" => self.new_window()?,
+            "closeWindow" => self.close()?,
+            "moveTabToNewWindow" => {
+                if let Some(id) = id() {
+                    self.move_to_new_window(id, payload)?;
                 }
             }
             "closeTab" if matches!(payload, Value::Null) => self.close_front()?,
             "closeTab" => self.close_tabs(id())?,
             "closeTabs" => self.close_tabs(ids(payload, "ids"))?,
             "clearUnpinnedTabs" => {
-                self.release_tabs(self.core().archive_idle(WINDOW, self.glanced.get())?)?;
+                self.release_tabs(self.core().archive_idle(self.id, self.glanced.get())?)?;
             }
-            "loadArchivedTabs" => chrome::send(WINDOW, &self.core().archived_tabs(WINDOW)),
-            "clearArchivedTabs" => self.core().clear_archive(WINDOW)?,
+            "loadArchivedTabs" => chrome::send(self.id, &self.core().archived_tabs(self.id)),
+            "clearArchivedTabs" => self.core().clear_archive(self.id)?,
             "restoreArchivedTabs" => {
-                if self.core().restore_archived(WINDOW, &ids(payload, "ids"))? {
+                if self
+                    .core()
+                    .restore_archived(self.id, &ids(payload, "ids"))?
+                {
                     self.show()?;
                 }
             }
@@ -450,18 +390,22 @@ impl Host {
                     // Settings lists and resets the regular profile's levels.
                     let private = self.private_space().filter(|_| !reset);
                     let factor = self.core().adjust_zoom(private, site, delta)?;
-                    if active.as_deref() == Some(site) && private == self.private_space() {
-                        chrome::send(
-                            WINDOW,
-                            format!(r#"{{"event":"zoomChanged","level":{factor}}}"#).as_bytes(),
-                        );
+                    let event = format!(r#"{{"event":"zoomChanged","level":{factor}}}"#);
+                    for window in self.app.windows() {
+                        let state = window.page().view().map(ViewHandle::state).transpose()?;
+                        if state.is_some_and(|s| host(s.url()).as_deref() == Some(site))
+                            && private == window.private_space()
+                            && window.core().profile_id() == self.core().profile_id()
+                        {
+                            chrome::send(window.id, event.as_bytes());
+                        }
                     }
                     if reset {
-                        chrome::send(WINDOW, &self.core().zoom_levels());
+                        chrome::send(self.id, &self.core().zoom_levels());
                     }
                 }
             }
-            "getZoomLevels" => chrome::send(WINDOW, &self.core().zoom_levels()),
+            "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
             _ => self.history(action, payload)?,
         }
         Ok(())
@@ -470,13 +414,13 @@ impl Host {
     fn show_tab(&self, blank: bool) -> Result<()> {
         self.show()?;
         if blank {
-            chrome::send(WINDOW, br#"{"event":"openCommandBar","selectAll":true}"#);
+            chrome::send(self.id, br#"{"event":"openCommandBar","selectAll":true}"#);
         }
         Ok(())
     }
 
     fn new_tab(&self, url: &str, background: bool) -> Result<()> {
-        self.core().new_tab(WINDOW, url, background)?;
+        self.core().new_tab(self.id, url, background)?;
         if !background {
             self.show_tab(url.is_empty())?;
         }

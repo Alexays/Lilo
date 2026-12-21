@@ -16,11 +16,12 @@ pub(super) fn bar() -> Vec<MenuItem> {
     if let Some(MenuItem::Submenu { items, .. }) = bar.get_mut(1) {
         for item in &mut *items {
             if let MenuItem::Item {
-                action: MenuAction::CloseWindow,
+                action: action @ MenuAction::CloseWindow,
                 shortcut: Some(key),
                 ..
             } = item
             {
+                *action = MenuAction::Command("closeWindow".into());
                 key.modifiers |= SHIFT;
             }
         }
@@ -28,6 +29,7 @@ pub(super) fn bar() -> Vec<MenuItem> {
             0..0,
             [
                 command("New Tab", "createTab", "t", META),
+                command("New Window", "newWindow", "n", META),
                 command("Close Tab", "closeTab", "w", META),
                 command("Reopen Closed Tab", "restoreClosedTab", "t", META | SHIFT),
                 command("Open Location", "address", "l", META),

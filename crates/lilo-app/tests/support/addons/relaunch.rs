@@ -3,7 +3,7 @@ use super::{Browser, Path, Result, WAIT, WindowApp, fs, json, keyboard};
 const POPUP: &str = r#""action":{"default_popup":"index.html"}"#;
 const PANEL: &str = r#""permissions":["sidePanel"],"side_panel":{"default_path":"index.html"}"#;
 
-pub(super) fn install(b: &Browser<'_>, app: &WindowApp, dir: &Path) -> Result<()> {
+pub(super) fn install(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     for (name, entry) in [
         ("Missing", POPUP),
         ("Popup", POPUP),
@@ -35,7 +35,7 @@ pub(super) fn change(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn surfaces(b: &Browser<'_>, app: &WindowApp, restored: bool) -> Result<()> {
+pub fn surfaces(b: &Browser, app: &WindowApp, restored: bool) -> Result<()> {
     let tab = b.view().unwrap();
     let surfaces = [("unpacked-2", "Popup"), ("unpacked-4", "Panel")];
     let ready = || surfaces.iter().all(|(id, _)| b.extension_ready(id));

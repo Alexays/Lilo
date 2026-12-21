@@ -1,6 +1,6 @@
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 
-pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()> {
+pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     let (tab, page) = (b.active().unwrap(), b.view().unwrap());
     let payload = json::parse(&format!(r#"{{"url":"{url}peek"}}"#))?.into_owned();
     let shell = |open| Value::Object(vec![("open".into(), Value::Bool(open))]);

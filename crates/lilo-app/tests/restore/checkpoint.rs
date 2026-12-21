@@ -7,13 +7,13 @@ use lilo_store::tabs::{Field, Id, Tabs};
 use std::{fs, path::Path};
 
 pub fn reopen(dir: &Path) -> Result<()> {
-    let context = stitch_sdk::Context::new()?;
+    let context = Box::leak(Box::new(stitch_sdk::Context::new()?));
     let (app, b) =
-        crate::support::fixture::open(&context, dir, stitch_sdk::window::Window::new_offscreen)?;
+        crate::support::fixture::open(context, dir, stitch_sdk::window::Window::new_offscreen)?;
     snapshot::restore(&b, &app)
 }
 
-pub fn check(b: &Browser<'_>, app: &WindowApp, dir: &Path, previous: Id) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp, dir: &Path, previous: Id) -> Result<()> {
     let current = b.active().unwrap();
     let view = b.view().unwrap();
     let state = view.state()?;

@@ -11,7 +11,7 @@ use crate::support::visibility::layout::{check_zoom, narrow, sidebar_width};
 use lilo_core::{handler::tabs::parse_id, page};
 
 /// Relaunch with a bookmarked tab in the background and a different tab selected.
-pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
+pub fn relaunch(b: Browser, app: &WindowApp, url: &str, dir: &std::path::Path) -> Result<()> {
     deletion::check(&b, app, url, dir)?;
     let home = spaces::create(&b, app, url)?;
     let first = b.active().unwrap();
@@ -33,7 +33,7 @@ pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
     pending::run(dir, home, first, saved, initial)
 }
 
-pub fn check(b: Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check(b: Browser, app: &WindowApp) -> Result<()> {
     crate::support::addons::relaunch::surfaces(&b, app, true)?;
     closed::check(&b, app)?;
     crate::support::history::check_history(&b, app)?;

@@ -1063,13 +1063,25 @@ impl Tabs {
     pub fn active(&self, window: u64, space: Id) -> Option<Id> {
         match self.active.get(&(window, space)) {
             Some(tab) => *tab,
-            None => self.last_open(space),
+            None => self.last_open(window, space, None),
         }
     }
 
-    fn last_open(&self, space: Id) -> Option<Id> {
-        let history = self.space(space)?.history();
-        history.copied().find(|&id| open_in(&self.nodes, space, id))
+    /// The last activated open tab, one no other window selects if there is one, and never `except`.
+    fn last_open(&self, window: u64, space: Id, except: Option<Id>) -> Option<Id> {
+        let history = self.space(space)?.history().copied();
+        let mut open = history.filter(|&id| Some(id) != except && open_in(&self.nodes, space, id));
+        let elsewhere = |id| {
+            self.shown().any(|(other, shown)| {
+                let selected = self.active.get(&(other, shown)).copied().flatten();
+                other != window && shown == space && selected == Some(id)
+            })
+        };
+        let first = open.next()?;
+        if !elsewhere(first) {
+            return Some(first);
+        }
+        open.find(|&id| !elsewhere(id)).or(Some(first))
     }
 
     /// Records the space `window` shows, none when it closed: its sidebar hears what changes there.
@@ -1861,7 +1873,7 @@ impl Tabs {
             .collect();
         for (window, space) in stale {
             let next = self
-                .last_open(space)
+                .last_open(window, space, None)
                 .or_else(|| self.open_tabs(space).first().copied());
             self.activate_raw(window, space, next, now);
         }
@@ -2056,6 +2068,19 @@ impl Tabs {
         }
         self.activate_raw(window, space, Some(id), now);
         Ok(())
+    }
+
+    /// Leaves `window` on another open tab than `id` when it is on it and there is one.
+    pub fn step_aside(&mut self, window: u64, space: Id, id: Id, now: i64) {
+        if self.active(window, space) != Some(id) {
+            return;
+        }
+        let next = self
+            .last_open(window, space, Some(id))
+            .or_else(|| self.open_tabs(space).into_iter().find(|&tab| tab != id));
+        if next.is_some() {
+            self.activate_raw(window, space, next, now);
+        }
     }
 
     /// Leaves `window` on no tab in `space`.

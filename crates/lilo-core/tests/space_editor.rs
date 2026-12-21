@@ -1,4 +1,4 @@
-use lilo_core::handler::{Core, tabs::format_id};
+use lilo_core::handler::{Core, Opening, tabs::format_id};
 use lilo_store::tabs::SpaceProps;
 use std::io;
 use stitch_sdk::json;
@@ -21,7 +21,7 @@ fn settings_edits_an_inactive_space_without_selecting_it() -> io::Result<()> {
         tabs.show(8, Some(4));
         Ok(())
     })?;
-    core.restore_window(7)?;
+    core.open_window(7, Opening::Last)?;
     let edit = |id| {
         let msg = format!(
             r##"{{"action":"updateSpace","payload":{{"id":"{}","name":"Travel","color":"#173456","material":"glass","archiveAfterHours":0}}}}"##,
@@ -36,19 +36,20 @@ fn settings_edits_an_inactive_space_without_selecting_it() -> io::Result<()> {
         event.get("id").unwrap().as_str(),
         Some(format_id(2).as_str())
     );
-    for id in [2, 3, 4, 99] {
+    assert!(!edit(4).is_empty(), "window 8 shows it");
+    for id in [2, 3, 99] {
         assert!(edit(id).is_empty());
     }
     core.with_tabs(|tabs| {
         assert_eq!(tabs.shown_space(7), Some(1));
-        for id in [1, 3, 4] {
+        for id in [1, 3] {
             assert_ne!(tabs.space(id).unwrap().props.name.as_ref(), "Travel");
         }
     });
     drop(core);
     lilo_store::drain();
     let core = Core::open(&dir, |_| {})?;
-    core.restore_window(7)?;
+    core.open_window(7, Opening::Last)?;
     core.with_tabs(|tabs| {
         assert_eq!(tabs.shown_space(7), Some(1));
         let props = &tabs.space(2).unwrap().props;

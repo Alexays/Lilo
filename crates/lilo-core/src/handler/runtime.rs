@@ -382,7 +382,7 @@ impl Overlay {
 #[cfg(test)]
 mod tests {
     use crate::chrome::{attach, detach, take_posted};
-    use crate::handler::{Core, tabs::parse_id};
+    use crate::handler::{Core, Opening, tabs::parse_id};
 
     fn call(core: &Core, action: &str, payload: &str) -> String {
         let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
@@ -415,7 +415,7 @@ mod tests {
     fn runtime_updates_ignore_closed_tabs() {
         let dir = temp_dir("late");
         let core = Core::open(&dir, |_| {}).unwrap();
-        core.restore_window(41).unwrap();
+        core.open_window(41, Opening::Last).unwrap();
         let tab = core.new_tab(41, "https://example.com", false).unwrap();
         core.edit_tabs(|tabs, now| tabs.close(tab, true, &[], now))
             .unwrap();

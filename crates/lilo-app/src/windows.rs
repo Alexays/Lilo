@@ -1,0 +1,474 @@
+//! The app: the open windows, the profiles they share, and which of them has a tab on screen.
+use super::{
+    Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, chrome,
+    folder, menus, page,
+    profiles::{Key, Profile, Profiles},
+    surfaces,
+};
+use lilo_core::handler::{Opening, app::AppCore};
+use lilo_store::app;
+use std::{rc::Weak, sync::Arc, time::Duration};
+use stitch_sdk::{
+    Size,
+    window::{Rect, TitlebarStyle, WindowConfig, WindowEvent},
+};
+
+pub(super) type Create = fn(&WindowConfig) -> stitch_sdk::Result<Window>;
+
+/// How far a new window opens from the one it comes from.
+const CASCADE: f64 = 24.;
+
+pub(super) struct App {
+    /// Held until exit, so that two Lilos never write one folder.
+    _lock: std::fs::File,
+    context: &'static Context,
+    create: Create,
+    runtime: Weak<WindowApp>,
+    pub profiles: Profiles,
+    /// The last used comes last.
+    windows: RefCell<Vec<Rc<Host>>>,
+    /// Whether a window painted its interface, which work that can wait lets go first.
+    pub started: Cell<bool>,
+    closed: Cell<bool>,
+}
+
+/// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
+fn parse_frame(text: &str) -> Option<Rect> {
+    let mut numbers = text
+        .split([',', '{', '}'])
+        .filter_map(|part| part.trim().parse::<f64>().ok());
+    let mut next = || numbers.next();
+    Some(Rect::new(next()?, next()?, next()?, next()?))
+}
+
+impl App {
+    pub fn open(
+        runtime: &Rc<WindowApp>,
+        context: &'static Context,
+        dir: &Path,
+        create: Create,
+        key: Key,
+    ) -> Result<Rc<Self>> {
+        std::fs::create_dir_all(dir)?;
+        let lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("Lilo.lock"))?;
+        lock.try_lock()
+            .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
+        let app = Rc::new(Self {
+            _lock: lock,
+            context,
+            create,
+            runtime: Rc::downgrade(runtime),
+            profiles: Profiles::open(Arc::new(AppCore::open(dir)?), key)?,
+            windows: RefCell::default(),
+            started: Cell::default(),
+            closed: Cell::default(),
+        });
+        app.listen(runtime)?;
+        let mut saved = Vec::new();
+        for (number, window) in app.profiles.home.index().windows() {
+            saved.push((number, window.clone()));
+        }
+        let mut saved = saved.into_iter();
+        let (number, frame, opening) = saved
+            .next()
+            .map_or((1, None, Opening::Last), |(number, w)| {
+                (number, parse_frame(&w.frame), Self::reopening(&w))
+            });
+        app.add_window(number, opening, frame)?;
+        if saved.len() > 0 {
+            // The first window is on screen before the others start.
+            let weak = Rc::downgrade(&app);
+            WindowApp::after(Duration::ZERO, move || {
+                if let Some(app) = weak.upgrade().filter(|app| !app.closed.get()) {
+                    app.reopen(saved).unwrap_or_else(Host::alert);
+                }
+            })?;
+        }
+        Ok(app)
+    }
+
+    fn reopening(window: &app::Window) -> Opening {
+        window.space.map_or(Opening::Last, Opening::Space)
+    }
+
+    /// Opens the other windows of the last session behind the front one.
+    fn reopen(self: &Rc<Self>, saved: impl Iterator<Item = (u64, app::Window)>) -> Result<()> {
+        let front = self.front();
+        let mut result = Ok(());
+        for (number, window) in saved {
+            let frame = parse_frame(&window.frame);
+            let opened = self.add_window(number, Self::reopening(&window), frame);
+            result = result.and(opened);
+        }
+        if let Some(front) = front {
+            self.bring_forward(&front);
+            front.window.focus();
+        }
+        result
+    }
+
+    fn listen(self: &Rc<Self>, runtime: &WindowApp) -> Result<()> {
+        runtime.set_menu_bar(&menus::bar())?;
+        let weak = Rc::downgrade(self);
+        let front = move || weak.upgrade()?.front();
+        let settings = front.clone();
+        runtime.on_settings(move || {
+            if let Some(host) = settings() {
+                chrome::send(host.id, br#"{"event":"openSettings"}"#);
+            }
+        });
+        runtime.on_menu_command(move |action| {
+            if let Some(host) = front() {
+                host.run(action, &Value::Null).unwrap_or_else(Host::alert);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        runtime.on_terminate(move || {
+            if let Some(app) = weak.upgrade() {
+                app.shutdown();
+            }
+        });
+        Ok(())
+    }
+
+    /// The window the user last worked in.
+    pub fn front(&self) -> Option<Rc<Host>> {
+        self.windows.borrow().last().cloned()
+    }
+
+    pub fn windows(&self) -> Vec<Rc<Host>> {
+        self.windows.borrow().clone()
+    }
+
+    /// The windows on `space`.
+    pub fn showing(&self, space: Id) -> Vec<Rc<Host>> {
+        let mut windows = self.windows();
+        windows.retain(|window| window.space() == Some(space));
+        windows
+    }
+
+    fn bring_forward(&self, window: &Rc<Host>) {
+        let mut windows = self.windows.borrow_mut();
+        if let Some(at) = windows.iter().position(|known| Rc::ptr_eq(known, window)) {
+            windows[at..].rotate_left(1);
+        }
+    }
+
+    /// Opens a window in front, near the last used one without a `frame`.
+    pub fn open_window(self: &Rc<Self>, opening: Opening, frame: Option<Rect>) -> Result<()> {
+        let frame = frame.or_else(|| {
+            let mut frame = self.front()?.window.frame();
+            frame.x += CASCADE;
+            frame.y -= CASCADE;
+            Some(frame)
+        });
+        let mut taken: Vec<u64> = self.windows().iter().map(|window| window.id).collect();
+        let index = self.profiles.home.index();
+        taken.extend(index.windows().map(|(number, _)| number));
+        drop(index);
+        let mut id = 1;
+        while taken.contains(&id) {
+            id += 1;
+        }
+        self.add_window(id, opening, frame)
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Stitch returns positive window dimensions in points"
+    )]
+    fn add_window(self: &Rc<Self>, id: u64, opening: Opening, frame: Option<Rect>) -> Result<()> {
+        let home = &self.profiles.home;
+        let owner = match opening {
+            Opening::Last => None,
+            Opening::Space(space) | Opening::Blank(space) | Opening::Tab(space, _) => {
+                home.space_profile(space)
+            }
+        };
+        let profile = self.profiles.load(
+            owner.unwrap_or_else(|| home.first_profile()),
+            self.started.get(),
+        )?;
+        let initial = profile.core.open_window(id, opening)?;
+        let boot = format!("window.__liloBootstrapEvents=[{initial}];");
+        let window = (self.create)(&WindowConfig {
+            title: "Lilo".into(),
+            titlebar: TitlebarStyle::Hidden,
+            frame,
+            ..WindowConfig::default()
+        })?;
+        let (width, height) = window.content_size();
+        let size = Size {
+            width: width as u32,
+            height: height as u32,
+            scale: window.backing_scale() as f32,
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../build/chrome-ui")
+            .canonicalize()?;
+        let page = self.context.load_script_file(
+            &root,
+            "index.html",
+            &["lilo", "core"],
+            &[("boot.js", &boot)],
+            size,
+        )?;
+        let ui = page.ui_handle();
+        let child = window.mount_ui_page(&ui, Rect::new(0., 0., width, height))?;
+        let listed = Cell::new((profile.core.profile_id(), None));
+        let host = Rc::new(Host {
+            app: Rc::clone(self),
+            id,
+            profile: RefCell::new(profile),
+            window,
+            child,
+            _page: page,
+            panes: surfaces::Panes::default(),
+            glance: Surface::new("glance"),
+            glanced: Cell::default(),
+            folder: folder::Confirmation::default(),
+            peek: Surface::new("peek"),
+            extension: Surface::new("extension"),
+            shell_open: Cell::default(),
+            ready: Cell::default(),
+            closed: Cell::default(),
+            listed,
+        });
+        chrome::attach(id, ui);
+        self.windows.borrow_mut().push(Rc::clone(&host));
+        host.listen()?;
+        host.align_controls();
+        host.window.focus();
+        host.drain(ui);
+        host.window.request_child_frame(child)?;
+        host.record();
+        if matches!(opening, Opening::Tab(..)) {
+            host.claim()?;
+        }
+        host.show()
+    }
+
+    /// Shows in every window what a change made in one of them left behind, and drops what it no longer has.
+    pub fn settle(&self) -> Result<()> {
+        let mut result = Ok(());
+        for window in self.windows() {
+            if window.panes.stale(&window) {
+                let shown = window.show();
+                result = result.and(shown);
+            }
+        }
+        result
+    }
+
+    /// Ends the pages of tabs that are gone.
+    pub fn release(&self, tabs: &[Id]) -> Result<()> {
+        let mut result = self.settle();
+        for window in self.windows() {
+            if window.glanced.get().is_some_and(|id| tabs.contains(&id)) {
+                let ended = window.end_glance();
+                result = result.and(ended);
+            }
+        }
+        tabs.iter().copied().for_each(page::detach);
+        result
+    }
+
+    /// Closing the last window quits, which keeps it for the next launch.
+    fn close(self: &Rc<Self>, id: u64) -> Result<()> {
+        if self.closed.get() {
+            return Ok(());
+        }
+        let mut windows = self.windows.borrow_mut();
+        let Some(at) = windows.iter().position(|window| window.id == id) else {
+            return Ok(());
+        };
+        if windows.len() == 1 {
+            drop(windows);
+            if let Some(runtime) = self.runtime.upgrade() {
+                runtime.stop();
+            }
+            return Ok(());
+        }
+        let host = windows.remove(at);
+        drop(windows);
+        host.leave();
+        self.profiles.home.index().remove_window(id);
+        let shown = host.profile();
+        let mut result = Ok(());
+        for profile in self.profiles.opened() {
+            let closed = profile
+                .core
+                .close_window(id, Rc::ptr_eq(&profile, &shown))
+                .map_err(Into::into);
+            result = result.and(closed);
+        }
+        let settled = self.settle();
+        result.and(settled)
+    }
+
+    /// Saves everything and ends every page, once.
+    pub fn shutdown(&self) {
+        if self.closed.replace(true) {
+            return;
+        }
+        let windows = self.windows.take();
+        for window in &windows {
+            window.record();
+            window.leave();
+        }
+        if let Err(error) = self.profiles.close() {
+            Host::alert(error);
+        }
+        drop(windows);
+        lilo_store::drain();
+    }
+}
+
+impl Host {
+    pub(super) fn profile(&self) -> Rc<Profile> {
+        Rc::clone(&self.profile.borrow())
+    }
+
+    pub(super) fn space(&self) -> Option<Id> {
+        self.core().with_tabs(|tabs| tabs.shown_space(self.id))
+    }
+
+    fn listen(self: &Rc<Self>) -> Result<()> {
+        let weak = Rc::downgrade(self);
+        self.window.on_ui_page_message(self.child, move |ui| {
+            if let Some(host) = weak.upgrade() {
+                host.drain(ui);
+            }
+        })?;
+        let weak = Rc::downgrade(self);
+        self.window.on_event(move |event| {
+            if let Some(host) = weak.upgrade() {
+                host.window_event(event);
+            }
+        });
+        Ok(())
+    }
+
+    fn window_event(self: &Rc<Self>, event: WindowEvent) {
+        let notify = |event: &str, key: &str, value: bool| {
+            let msg = format!(r#"{{"event":"{event}","{key}":{value}}}"#);
+            chrome::send(self.id, msg.as_bytes());
+        };
+        match event {
+            WindowEvent::Resize { width, height } => {
+                let frame = Rect::new(0., 0., width, height);
+                let _ = self.window.set_child_frame(self.child, frame);
+            }
+            WindowEvent::Focus(focused) => {
+                if focused {
+                    self.app.bring_forward(self);
+                }
+                self.record();
+                notify("windowFocusChanged", "focused", focused);
+            }
+            WindowEvent::Fullscreen(full) => {
+                notify("windowFullscreenChanged", "isFullscreen", full);
+            }
+            WindowEvent::CloseRequested => self.close().unwrap_or_else(Self::alert),
+        }
+    }
+
+    /// Closes the window once the event or message that asks for it is handled: both run inside it.
+    pub(super) fn close(&self) -> Result<()> {
+        let (app, id) = (Rc::downgrade(&self.app), self.id);
+        WindowApp::after(Duration::ZERO, move || {
+            if let Some(app) = app.upgrade() {
+                app.close(id).unwrap_or_else(Self::alert);
+            }
+        })?;
+        Ok(())
+    }
+
+    /// Keeps where the window is and its space for the next launch.
+    pub(super) fn record(&self) {
+        if self.closed.get() {
+            return;
+        }
+        let space = self.space();
+        let mut index = self.app.profiles.home.index();
+        let known = index.windows().find(|&(id, _)| id == self.id);
+        let known = known.filter(|_| self.window.is_fullscreen());
+        let frame = known.map(|(_, window)| window.frame.clone());
+        let frame = frame.unwrap_or_else(|| {
+            let f = self.window.frame();
+            format!("{{{{{}, {}}}, {{{}, {}}}}}", f.x, f.y, f.width, f.height).into()
+        });
+        index.put_window(self.id, app::Window { frame, space });
+        drop(index);
+    }
+
+    /// Takes the window off screen with what only it has.
+    fn leave(&self) {
+        if self.closed.replace(true) {
+            return;
+        }
+        chrome::detach(self.id);
+        chrome::display(self.id, None);
+        let _ = self.window.unmount(self.child);
+        self.peek.clear();
+        self.extension.clear();
+        self.window.hide();
+    }
+
+    /// Takes the tab this window selects, and its split, from the windows with one of them on screen.
+    pub(super) fn claim(&self) -> Result<()> {
+        for window in self.app.windows() {
+            if window.id != self.id && window.panes.shares(self) {
+                window.panes.mount(&window, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn single_window(&self) -> bool {
+        let settings = &self.core().settings;
+        settings.get("singleWindow", |value| value == Some("true"))
+    }
+
+    pub(super) fn new_window(&self) -> Result<()> {
+        match self.space() {
+            Some(space) if !self.single_window() => {
+                self.app.open_window(Opening::Blank(space), None)
+            }
+            _ => self.new_tab("", false),
+        }
+    }
+
+    /// The new window takes `id` where it was dropped; this one selects the tab used before it.
+    pub(super) fn move_to_new_window(&self, id: Id, payload: &Value<'_>) -> Result<()> {
+        let Some(space) = self.core().tab_space(self.id, id) else {
+            return Ok(());
+        };
+        if self.single_window() {
+            return Ok(());
+        }
+        let at = |key| payload.get(key).and_then(Value::as_f64);
+        let frame = at("screenX").zip(at("screenY")).and_then(|(x, y)| {
+            let frame = self.window.frame();
+            // The tab's row in the new sidebar comes under the pointer.
+            let dropped = Rect::new(x - 40., y - 20., frame.width, frame.height);
+            WindowApp::flip(dropped).ok()
+        });
+        self.core().step_aside(self.id, id)?;
+        self.show()?;
+        self.app.open_window(Opening::Tab(space, id), frame)
+    }
+}
+
+#[test]
+fn a_saved_frame_reads_as_the_app_and_appkit_write_it() {
+    let frame = Rect::new(-12.5, 40., 1280., 800.);
+    assert_eq!(parse_frame("{{-12.5, 40}, {1280, 800}}"), Some(frame));
+    assert_eq!(parse_frame(""), None);
+    assert_eq!(parse_frame("{{1, 2}, {3}}"), None);
+}

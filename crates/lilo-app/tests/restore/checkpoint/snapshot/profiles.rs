@@ -8,7 +8,7 @@ use lilo_store::tabs::{Id, Tabs};
 use stitch_sdk::json;
 
 /// A space of a second profile shares the window with the first's, and none of its sign-ins.
-pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub(super) fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let dir = std::env::var("LILO_TEST_CHECKPOINT")?;
     let dir = Path::new(&dir);
     let home = b.active().unwrap();

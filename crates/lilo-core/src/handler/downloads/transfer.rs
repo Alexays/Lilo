@@ -58,13 +58,17 @@ fn updated(row: &Download) -> Vec<u8> {
 }
 
 impl Core {
-    /// The window showing the tab's space, and that space when it is private.
+    /// Where a tab's requests go: the window with it on screen, else one on its space; and that space when it is private.
     pub(crate) fn tab_window(&self, tab: Id) -> Option<(u64, Option<Id>)> {
+        let displaying = chrome::displaying(tab);
         self.with_tabs(|tabs| {
             let space = tabs.node(tab)?.space;
             let private = tabs.space(space)?.props.private.then_some(space);
-            tabs.shown()
-                .find_map(|(window, shown)| (shown == space).then_some((window, private)))
+            let window = displaying.or_else(|| {
+                let mut shown = tabs.shown();
+                shown.find_map(|(window, shown)| (shown == space).then_some(window))
+            });
+            Some((window?, private))
         })
     }
 
@@ -174,9 +178,12 @@ impl Core {
 
     pub(crate) fn view_downloads(&self, tab: Id, events: &mut Vec<HostEvent>) {
         if events.iter().any(|e| e.kind == STITCH_EVENT_DOWNLOAD)
-            && let Some((window, private)) = self.tab_window(tab)
+            && let Some(private) = self.with_tabs(|tabs| {
+                let space = tabs.node(tab)?.space;
+                Some(tabs.space(space)?.props.private.then_some(space))
+            })
         {
-            self.download_events(window, private, events);
+            self.download_events(private, events);
         }
     }
 
@@ -190,19 +197,19 @@ impl Core {
         .next())
     }
 
-    pub fn choose_downloads_folder(&self, window: u64) -> stitch_sdk::Result<()> {
+    pub fn choose_downloads_folder(&self) -> stitch_sdk::Result<()> {
         if let Some(path) = Self::pick_folder()?
             && let Some(folder) = path.to_str()
         {
             self.settings.set("downloadsFolder", Some(folder));
             let mut out = Vec::new();
             crate::handler::ui::run(&self.settings, "getSettings", &Value::Null, &mut out);
-            chrome::send(window, &out);
+            chrome::broadcast(&out);
         }
         Ok(())
     }
 
-    pub fn download_events(&self, window: u64, private: Option<Id>, events: &mut Vec<HostEvent>) {
+    pub fn download_events(&self, private: Option<Id>, events: &mut Vec<HostEvent>) {
         events.retain_mut(|e| {
             let message = match e.kind {
                 STITCH_EVENT_DOWNLOAD => self.start_download(private, e),
@@ -210,13 +217,8 @@ impl Core {
                 _ => return true,
             };
             // The chrome lists one space at a time and takes a snapshot when that changes.
-            if let Some(message) = message
-                && self.with_tabs(|tabs| {
-                    let shown = tabs.shown_space(window)?;
-                    Some(tabs.space(shown)?.props.private.then_some(shown))
-                }) == Some(private)
-            {
-                chrome::send(window, &message);
+            if let Some(message) = message {
+                self.tell(private, &message);
             }
             false
         });

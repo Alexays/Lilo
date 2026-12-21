@@ -3,7 +3,7 @@ use lilo_core::{handler::tabs::format_id, page};
 use lilo_store::{states::States, tabs::Tabs};
 use std::path::Path;
 
-pub fn check(b: &Browser<'_>, app: &WindowApp, url: &str, dir: &Path) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp, url: &str, dir: &Path) -> Result<()> {
     let home = (b.active(), b.view());
     for foreground in [false, true] {
         b.command("createSpace", &json::parse(br#"{"name":"Temporary"}"#)?)?;

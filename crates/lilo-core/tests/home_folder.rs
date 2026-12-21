@@ -1,5 +1,5 @@
 use lilo_core::handler::{
-    Core,
+    Core, Opening,
     app::AppCore,
     tabs::{format_id, parse_id},
 };
@@ -85,7 +85,7 @@ fn the_last_profile_opens_and_only_its_spaces_change_in_the_index() -> Result<()
     lilo_store::drain();
     let before = std::fs::read(root.join("app.log"))?;
     let core = open(&root)?;
-    let boot = core.restore_window(7)?;
+    let boot = core.open_window(7, Opening::Last)?;
     let state = json::parse(&boot)?;
     assert_eq!(core.profile_id(), HOME);
     assert_eq!(core.with_tabs(|t| t.shown_space(7)), Some(4));
@@ -134,7 +134,7 @@ fn the_last_profile_opens_and_only_its_spaces_change_in_the_index() -> Result<()
     let payload = json::parse(br#"{"name":"New"}"#)?;
     assert!(core.change_space(7, "createSpace", &payload, None)?);
     let new = core.with_tabs(|t| t.shown_space(7)).unwrap();
-    core.delete_space(7, 2)?.expect("a hidden space goes");
+    core.delete_space(2)?.expect("a hidden space goes");
     let after = index(&root);
     let of = |profile| {
         let own = after.iter().filter(move |s| s.1 == profile);
@@ -145,7 +145,7 @@ fn the_last_profile_opens_and_only_its_spaces_change_in_the_index() -> Result<()
     drop(core);
     lilo_store::drain();
     let core = open(&root)?;
-    core.restore_window(7)?;
+    core.open_window(7, Opening::Last)?;
     assert_eq!(core.with_tabs(|t| t.shown_space(7)), Some(new));
     drop(core);
     lilo_store::drain();
@@ -158,7 +158,7 @@ fn an_empty_folder_gets_a_profile_the_app_can_list() -> Result<(), Box<dyn Error
     let root = std::env::temp_dir().join(format!("lilo-home-new-{}", std::process::id()));
     std::fs::create_dir(&root)?;
     let core = open(&root)?;
-    core.restore_window(1)?;
+    core.open_window(1, Opening::Last)?;
     drop(core);
     lilo_store::drain();
     let mut profiles = Vec::new();
@@ -179,7 +179,7 @@ fn a_profile_leaves_its_spaces_to_another_and_goes() -> Result<(), Box<dyn Error
     let app = Arc::new(AppCore::open(&root)?);
     let home = Core::open_profile(&app, HOME, |_| {})?;
     let work = Core::open_profile(&app, WORK, |_| {})?;
-    home.restore_window(7)?;
+    home.open_window(7, Opening::Last)?;
     let first = home.new_tab(7, "https://example.com/first", false)?;
     let shown = home.new_tab(7, "https://example.com/shown", false)?;
     let idle = home.new_tab(7, "https://example.com/idle", true)?;
@@ -202,8 +202,8 @@ fn a_profile_leaves_its_spaces_to_another_and_goes() -> Result<(), Box<dyn Error
     let order = |root: &Path| index(root).into_iter().map(|s| s.0).collect::<Vec<_>>();
     let before = order(&root);
 
-    assert!(!work.send_space(7, &home, 4)?, "work does not own it");
-    assert!(home.send_space(7, &work, 4)?);
+    assert!(!work.send_space(&home, 4)?, "work does not own it");
+    assert!(home.send_space(&work, 4)?);
     assert!(home.with_tabs(|t| t.space(4).is_none() && t.node(shown).is_none()));
     assert!(!states(HOME).exists());
     work.with_tabs(|t| {
@@ -235,7 +235,7 @@ fn a_profile_leaves_its_spaces_to_another_and_goes() -> Result<(), Box<dyn Error
     assert!(!app.removable(HOME, Some(HOME)));
     assert!(app.delete_profile(HOME, Some(WORK)).is_err());
     for id in app.profile_spaces(HOME) {
-        assert!(home.send_space(7, &work, id)?);
+        assert!(home.send_space(&work, id)?);
     }
     drop(home);
     assert!(app.removable(HOME, None));
@@ -255,7 +255,7 @@ fn a_profile_leaves_its_spaces_to_another_and_goes() -> Result<(), Box<dyn Error
         "{keys:?}"
     );
     let core = open(&root)?;
-    core.restore_window(7)?;
+    core.open_window(7, Opening::Last)?;
     assert_eq!(core.with_tabs(|t| t.spaces().count()), 5);
     drop(core);
     lilo_store::drain();
@@ -271,7 +271,7 @@ fn spaces_of_two_open_profiles_share_one_list() -> Result<(), Box<dyn Error>> {
     let app = Arc::new(AppCore::open(&root)?);
     let home = Core::open_profile(&app, HOME, |_| {})?;
     let work = Core::open_profile(&app, WORK, |_| {})?;
-    home.restore_window(7)?;
+    home.open_window(7, Opening::Last)?;
     let act = |action: &str, payload: &str| {
         let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
         home.dispatch(Some(7), json::parse(&message));

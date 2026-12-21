@@ -21,7 +21,7 @@ pub fn prepare(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     const BODY: &[u8] = b"<title>Files</title><a style='position:fixed;inset:0' download='report.txt' href='/file'>Save</a>";
     let dir = std::path::PathBuf::from(std::env::var_os("LILO_TEST_CHECKPOINT").unwrap());
     let ctx = Context::new()?;

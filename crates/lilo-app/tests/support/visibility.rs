@@ -6,7 +6,7 @@ mod site;
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use crate::payload;
 
-pub fn exercise(browser: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()> {
+pub fn exercise(browser: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     let first = browser.active().unwrap();
     browser.command(
         "createTab",

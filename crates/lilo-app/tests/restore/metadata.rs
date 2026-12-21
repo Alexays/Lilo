@@ -2,7 +2,7 @@ use super::{Browser, Result, WindowApp, payload};
 use lilo_store::tabs::{Field, Tabs};
 use std::path::Path;
 
-pub fn bookmark_redirect(browser: &Browser<'_>, app: &WindowApp, dir: &Path) -> Result<()> {
+pub fn bookmark_redirect(browser: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     let id = browser.active().unwrap();
     let request = payload("id", id);
     let check = |url, title| -> Result<()> {

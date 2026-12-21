@@ -11,7 +11,7 @@ pub(super) fn seed(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn check(b: &Browser<'_>) -> Result<()> {
+pub(super) fn check(b: &Browser) -> Result<()> {
     let dir = std::env::var("LILO_TEST_CHECKPOINT")?;
     let old = b.active().unwrap();
     let space = Tabs::open(Path::new(&dir), 0)?.node(old).unwrap().space;

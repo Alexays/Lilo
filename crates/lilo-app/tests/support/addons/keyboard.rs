@@ -10,7 +10,7 @@ pub(super) fn fixture(path: &std::path::Path, name: &str) -> Result<()> {
 }
 
 pub(super) fn check(
-    browser: &Browser<'_>,
+    browser: &Browser,
     app: &WindowApp,
     tab: ViewHandle,
     surface: ViewHandle,

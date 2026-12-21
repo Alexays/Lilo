@@ -2,7 +2,7 @@ use super::{Browser, Result, Value, probe};
 use lilo_core::handler::tabs::format_id;
 use stitch_sdk::Context;
 
-pub fn check(browser: Browser<'_>, expected: i64) -> Result<()> {
+pub fn check(browser: Browser, expected: i64) -> Result<()> {
     let context = Context::new()?;
     let mut page = probe::attach(&context)?;
     browser.command("getProfileStats", &Value::Null)?;

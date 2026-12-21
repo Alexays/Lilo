@@ -20,12 +20,7 @@ fn is_request(msg: &Value<'_>) -> bool {
 }
 
 /// Clicks the page and returns the id of the one prompt it raises.
-fn ask(
-    b: &Browser<'_>,
-    app: &WindowApp,
-    page: &mut ScriptedPage<'_>,
-    origin: &str,
-) -> Result<String> {
+fn ask(b: &Browser, app: &WindowApp, page: &mut ScriptedPage<'_>, origin: &str) -> Result<String> {
     let tab = format_id(b.active().unwrap());
     let (w, h) = b.window().content_size();
     b.window()
@@ -51,12 +46,12 @@ fn ask(
     Ok(id.unwrap())
 }
 
-fn answer(b: &Browser<'_>, id: &str, grant: bool, remember: bool) -> Result<()> {
+fn answer(b: &Browser, id: &str, grant: bool, remember: bool) -> Result<()> {
     let body = format!(r#"{{"requestId":"{id}","granted":{grant},"remember":{remember}}}"#);
     b.command("permissionResponse", &json::parse(&body)?)
 }
 
-pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
+pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let ctx = Context::new()?;
     let mut page = probe::attach(&ctx)?;
     let view = b.view().unwrap();

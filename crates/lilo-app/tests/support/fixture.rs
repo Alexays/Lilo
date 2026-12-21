@@ -39,11 +39,11 @@ pub fn copy_root(from: &Path, to: &Path) -> Result<()> {
 }
 
 // Launching a regular app can switch desktops and suspend the page under test.
-pub fn open<'a>(
-    context: &'a Context,
+pub fn open(
+    context: &'static Context,
     dir: &Path,
     create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
-) -> Result<(Rc<WindowApp>, Browser<'a>)> {
+) -> Result<(Rc<WindowApp>, Browser)> {
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
     let browser = Browser::open(&app, context, root(dir), create, |_| Ok([42; 32]))?;
     assert!(

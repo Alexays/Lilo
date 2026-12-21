@@ -7,7 +7,7 @@ use stitch_sdk::{Context, Size, ViewHandle, json::Value, window::WindowApp};
 
 type Tab = (Id, ViewHandle, Value<'static>);
 
-pub fn switch(browser: &Browser<'_>, app: &WindowApp, tabs: &[Tab]) -> Result<()> {
+pub fn switch(browser: &Browser, app: &WindowApp, tabs: &[Tab]) -> Result<()> {
     let mut samples = [0; 60];
     for (index, sample) in samples.iter_mut().enumerate() {
         let (id, view, select) = &tabs[index % 2];
@@ -60,7 +60,7 @@ fn color(context: &Context, dir: &Path, png: &[u8]) -> Result<&'static str> {
 }
 
 pub fn present(
-    browser: &Browser<'_>,
+    browser: &Browser,
     app: &WindowApp,
     tabs: &[Tab],
     context: &Context,

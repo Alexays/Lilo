@@ -5,7 +5,7 @@ mod support;
 use std::path::Path;
 use std::time::Instant;
 
-use lilo_core::handler::Core;
+use lilo_core::handler::{Core, Opening};
 
 fn written(dir: &Path) -> u64 {
     lilo_store::drain();
@@ -64,7 +64,7 @@ fn main() -> io::Result<()> {
             ),
         );
     }
-    std::hint::black_box(core.restore_window(1)?);
+    std::hint::black_box(core.open_window(1, Opening::Last)?);
 
     let measure = |action: &str, payload: &dyn Fn(usize) -> String| {
         let before = written(dir);
