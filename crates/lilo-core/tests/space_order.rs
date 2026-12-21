@@ -4,13 +4,9 @@ use std::io;
 use stitch_sdk::json;
 
 fn order(bytes: &[u8]) -> Vec<String> {
-    json::parse(bytes)
-        .unwrap()
-        .get("spaces")
-        .unwrap()
-        .as_array()
-        .unwrap()
-        .iter()
+    let state = json::parse(bytes).unwrap();
+    let rows = state.get("spaces").unwrap().as_array().unwrap();
+    rows.iter()
         .map(|s| s.get("id").unwrap().as_str().unwrap().to_owned())
         .collect()
 }
@@ -24,14 +20,12 @@ fn moving_a_space_preserves_selection_and_only_reorders_regular_spaces() -> io::
     let core = Core::open(&dir, |_| {})?;
     core.edit_tabs(|tabs, _| {
         for id in 1..=4 {
-            tabs.put_space_props(
-                id,
-                SpaceProps {
-                    private: id == 2,
-                    sort_order: i64::try_from(id).unwrap(),
-                    ..SpaceProps::default()
-                },
-            );
+            let props = SpaceProps {
+                private: id == 2,
+                sort_order: i64::try_from(id).unwrap(),
+                ..SpaceProps::default()
+            };
+            tabs.put_space_props(id, props);
         }
         Ok(())
     })?;
@@ -56,10 +50,8 @@ fn moving_a_space_preserves_selection_and_only_reorders_regular_spaces() -> io::
     });
     drop(core);
     let core = Core::open(&dir, |_| {})?;
-    assert_eq!(
-        order(core.restore_window(7)?.as_bytes()),
-        [4, 3, 1].map(format_id)
-    );
+    let reopened = core.restore_window(7)?;
+    assert_eq!(order(reopened.as_bytes()), [4, 3, 1].map(format_id));
     drop(core);
     lilo_store::drain();
     std::fs::remove_dir_all(dir)

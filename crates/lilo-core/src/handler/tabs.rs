@@ -429,10 +429,24 @@ fn archived(out: &mut Vec<u8>, archived: &Archived) {
     out.extend_from_slice(b"}}");
 }
 
-fn space(out: &mut Vec<u8>, id: Id, props: &SpaceProps) {
-    out.push(b'{');
-    space_fields(out, id, None, props);
-    out.push(b'}');
+pub(super) fn ordered(tabs: &Tabs, regular: bool) -> Vec<(i64, Id)> {
+    let spaces = tabs.spaces().filter(|(_, s)| !regular || !s.props.private);
+    let mut ids: Vec<_> = spaces.map(|(id, s)| (s.props.sort_order, id)).collect();
+    ids.sort_unstable();
+    ids
+}
+
+pub(super) fn space_list(out: &mut Vec<u8>, tabs: &Tabs, ids: Vec<(i64, Id)>, profile: Option<Id>) {
+    out.push(b'[');
+    for (_, id) in ids {
+        if out.last() != Some(&b'[') {
+            out.push(b',');
+        }
+        out.push(b'{');
+        space_fields(out, id, profile, &tabs.space(id).unwrap().props);
+        out.push(b'}');
+    }
+    out.push(b']');
 }
 
 pub(super) fn space_fields(out: &mut Vec<u8>, id: Id, profile: Option<Id>, props: &SpaceProps) {
@@ -454,11 +468,8 @@ pub(super) fn space_fields(out: &mut Vec<u8>, id: Id, profile: Option<Id>, props
         out.push(b':');
         json::string(out, value);
     }
-    out.extend_from_slice(if props.private {
-        b",\"isPrivate\":true"
-    } else {
-        b",\"isPrivate\":false"
-    });
+    out.extend_from_slice(br#","isPrivate":"#);
+    out.extend_from_slice(if props.private { b"true" } else { b"false" });
     for (key, value) in [
         ("sortOrder", props.sort_order),
         ("archiveAfterHours", props.archive_after_hours),
@@ -736,7 +747,8 @@ impl super::Core {
 }
 
 /// Sidebar commands that do not change the mounted page.
-pub const SIDEBAR_ACTIONS: [&str; 5] = [
+pub const SIDEBAR_ACTIONS: [&str; 6] = [
+    "moveSpace",
     "updateSpace",
     "renameTab",
     "commitSidebarDrop",
@@ -759,6 +771,33 @@ pub(super) fn sidebar_action(
     let tab_here = |id| here(id).and_then(Node::tab).is_some();
     let folder_here = |id| here(id).and_then(Node::folder).is_some();
     match (action, text(payload, "type")) {
+        ("moveSpace", _) => {
+            let id = required(payload, "id")?;
+            let Some(to) = number(payload.get("toIndex")).and_then(|n| usize::try_from(n).ok())
+            else {
+                return Ok(());
+            };
+            let mut ids = ordered(tabs, true);
+            let Some(from) = ids.iter().position(|&(_, item)| item == id) else {
+                return Ok(());
+            };
+            let to = to.min(ids.len() - 1);
+            if from == to {
+                return Ok(());
+            }
+            let moved = ids.remove(from);
+            ids.insert(to, moved);
+            for (index, &(old, id)) in (0_i64..).zip(&ids) {
+                if old != index {
+                    let mut props = tabs.space(id).unwrap().props.clone();
+                    props.sort_order = index;
+                    tabs.put_space_props(id, props);
+                }
+            }
+            out.extend_from_slice(br#"{"event":"spacesReordered","spaces":"#);
+            space_list(out, tabs, ids, Some(super::spaces::PROFILE));
+            out.push(b'}');
+        }
         ("updateSpace", _) if id_of(payload, "id") == Some(space) => {
             let Some(current) = tabs.space(space) else {
                 return Ok(());
@@ -891,16 +930,6 @@ fn act(
             if folder.is_some_and(|id| !tabs.node(id).is_some_and(in_space)) {
                 return Err(error("folder not found"));
             }
-            let spaces = if let Some(space) = space {
-                vec![space]
-            } else {
-                let mut spaces: Vec<_> = tabs
-                    .spaces()
-                    .map(|(space, item)| (item.props.sort_order, space))
-                    .collect();
-                spaces.sort_unstable();
-                spaces.into_iter().map(|(_, id)| id).collect()
-            };
             out.push(b'[');
             let mut visit = |id, node: &Node, _| {
                 let Some(tab) = node.tab().filter(|tab| !open || !tab.closed()) else {
@@ -911,11 +940,12 @@ fn act(
                 }
                 listed(out, tabs, id, node, tab, &fields);
             };
-            match folder {
-                Some(folder) => tabs.walk_folder(folder, &mut visit),
-                None => spaces
+            match (folder, space) {
+                (Some(folder), _) => tabs.walk_folder(folder, &mut visit),
+                (_, Some(id)) => tabs.walk(id, &mut visit),
+                _ => ordered(tabs, false)
                     .into_iter()
-                    .for_each(|space| tabs.walk(space, &mut visit)),
+                    .for_each(|(_, id)| tabs.walk(id, &mut visit)),
             }
             out.push(b']');
         }
@@ -968,18 +998,7 @@ fn act(
             }
             out.push(b']');
         }
-        "spaces.list" => {
-            let mut spaces: Vec<_> = tabs.spaces().collect();
-            spaces.sort_unstable_by_key(|(id, space)| (space.props.sort_order, *id));
-            out.push(b'[');
-            for (at, (id, item)) in spaces.into_iter().enumerate() {
-                if at > 0 {
-                    out.push(b',');
-                }
-                space(out, id, &item.props);
-            }
-            out.push(b']');
-        }
+        "spaces.list" => space_list(out, tabs, ordered(tabs, false), None),
         "spaces.put" => tabs.put_space_props(required(payload, "id")?, space_props(payload)),
         "spaces.remove" => tabs.delete_space(required(payload, "id")?),
         // `{"space","active","history"}`: the tab `window` shows there and the activation history, newest first.

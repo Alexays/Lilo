@@ -59,16 +59,12 @@ No mounted subscribers, host dispatch or rendering.
 
 ## Regular spaces
 
-Settings remember the regular space in the default profile. Each space stores its selected tab. Restore publishes sorted regular spaces and loads only the selected page.
-A missing or private saved ID falls back to the first regular space. Reject private creation and other profiles until sessions are isolated.
-
-Switch in the existing slot and acknowledge the pager token even on reselection. Ignore stale switch and close commands from other spaces.
-The graphical test caught the previous tab remaining mounted after createSpace. It drives host commands and excludes the editor and swipe gestures.
+Restore only the saved regular space's selected page, falling back to the first regular space. Reject other profiles and private creation until isolated. Switching reuses the slot and acknowledges pager tokens even on reselection. Ignore stale switch and close commands. The graphical journey covers creation and switching, excluding editor and gestures.
+The core-channel moveSpace command reuses the restore order, writes changed positions only and keeps the selected space. Test 5bfa53d1a (+66) failed at the missing route. Cover private, stale, redundant and out-of-range moves and reopen.
 
 ### Folder moves between spaces
 
-Tab membership comes from the store. The old held callback walked each arriving folder and serialized its descendants for an unused profile index. Sidebar patches still go directly to each affected window.
-Regression b6c4bca13 checks creation, cross-space moves, removal and adoption against the tree and rejects a second notification. Save, history and bookmark callbacks remain.
+Tab membership comes directly from the tree. Regression b6c4bca13 covers creation, cross-space moves, removal, adoption and duplicate notifications. Sidebar patches, save, history and bookmark callbacks remain.
 Three interleaved pairs on one Mac, core-test, 100 tabs in one folder, alternating tabs.moveToSpace between two regular spaces. Each run used a fresh store, 1,000 warmups and 1,000 measured moves without mounted windows. Verified all final tab spaces.
 Mean µs per move 290.238/343.754/322.496 → 257.765/247.980/280.644, median 322.496 → 257.765. Callback bytes per move 3,920 → 0. This measures the Core command only. make core-test passed formatting, Clippy, 137 tests and the graphical journey.
 
@@ -887,7 +883,7 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 ## Lilo follow-up
 
-Finish space deletion and ordering, profiles, permissions, downloads, extensions, menu localization and live session updates. Test non-macOS backends.
+Keep the installed Nightly intact until full parity. At e571de675 (−1), 54 of 287 BridgeCommandPayloadMap keys had an explicit Rust chrome route. Count the TypeScript members including quoted names against ui::handles on the posted channel, Host::command and Host::history. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, space deletion, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
 
 ## Verification
 

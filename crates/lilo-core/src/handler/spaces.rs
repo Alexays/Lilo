@@ -3,7 +3,7 @@ use std::io;
 use lilo_store::tabs::{Field, Id, Section, Tab, Tabs};
 use stitch_sdk::json::Value;
 
-use super::tabs::{format_id, parse_id, space_fields, write_id};
+use super::tabs::{format_id, ordered, parse_id, space_fields, space_list, write_id};
 use super::{Core, PoisonError, app::new_props, sidebar, text, ui};
 use crate::chrome;
 
@@ -61,19 +61,10 @@ impl Core {
             out.extend_from_slice(br#","profiles":[{"id":"#);
             write_id(&mut out, PROFILE);
             out.extend_from_slice(
-                br##","name":"Lilo","color":"#5865f2","isDefault":true}],"spaces":["##,
+                br##","name":"Lilo","color":"#5865f2","isDefault":true}],"spaces":"##,
             );
-            let mut spaces: Vec<_> = tabs.spaces().filter(|(_, s)| !s.props.private).collect();
-            spaces.sort_unstable_by_key(|(id, s)| (s.props.sort_order, *id));
-            for (at, (id, s)) in spaces.into_iter().enumerate() {
-                if at != 0 {
-                    out.push(b',');
-                }
-                out.push(b'{');
-                space_fields(&mut out, id, Some(PROFILE), &s.props);
-                out.push(b'}');
-            }
-            out.extend_from_slice(b"],");
+            space_list(&mut out, tabs, ordered(tabs, true), Some(PROFILE));
+            out.push(b',');
             sidebar::initial_state(
                 &mut out,
                 tabs,
