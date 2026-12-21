@@ -246,6 +246,12 @@ impl Host {
             .enabled(panes.unwrap_or_default() < MAX_PANES);
         }
         if web {
+            let (title, action) = if core.muted(id) {
+                ("Unmute Tab", "unmuteTab")
+            } else {
+                ("Mute Tab", "muteTab")
+            };
+            menu.add(title, on(action));
             menu.add("Never Sleep", on("toggleNeverSleep"))
                 .checked(tab.flag(Field::NeverSleep));
         }

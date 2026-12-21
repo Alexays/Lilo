@@ -134,7 +134,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | moveSpace | done | crates/lilo-core/tests/home_folder.rs |
 | moveTabToNewWindow | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | moveTabToSpace | done | crates/lilo-app/tests/restore/checkpoint/snapshot/profiles.rs |
-| muteTab | untested | |
+| muteTab | done | crates/lilo-app/tests/support/menus.rs |
 | navigate | done | crates/lilo-app/tests/restore/checkpoint/snapshot/private.rs |
 | newSplitView | done | crates/lilo-core/tests/split.rs |
 | newTerminal | missing | |
@@ -283,7 +283,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | uninstallExtension | missing | |
 | unlockDeveloperTools | missing | |
 | unlockTabFolder | missing | waits for `Secrets::{read, write, remove}`, `pbkdf2_sha256` and `authenticate(reason, policy, done)` |
-| unmuteTab | untested | |
+| unmuteTab | done | crates/lilo-app/tests/support/menus.rs |
 | unpinTab | untested | |
 | unsplitTab | done | crates/lilo-core/tests/split.rs |
 | updateExtension | missing | |
@@ -505,7 +505,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | tabs.positionBottom: View, Move Tabs to the Bottom | untested | |
 | window.fullScreen: View, Enter Full Screen | untested | |
 | page.reload: View, Reload Page | untested | |
-| page.reloadFromOrigin: View, Reload Without Cache | missing | |
+| page.reloadFromOrigin: View, Reload Without Cache | done | crates/lilo-app/tests/support/menus.rs |
 | page.stop: View, Stop | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
 | zoom.in: View, Zoom In | done | crates/lilo-app/tests/restore/checkpoint/snapshot/private.rs |
 | zoom.out: View, Zoom Out | untested | |
@@ -539,7 +539,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | split.movePaneRight: Tab, Move Pane Right | done | crates/lilo-core/tests/split/moves.rs |
 | split.movePaneUp: Tab, Move Pane Up | done | crates/lilo-core/tests/split/moves.rs |
 | split.movePaneDown: Tab, Move Pane Down | done | crates/lilo-core/tests/split/moves.rs |
-| tab.mute: Tab, Mute Tab | missing | |
+| tab.mute: Tab, Mute Tab | done | crates/lilo-app/tests/support/menus.rs |
 | tab.clearUnpinned: Tab, Clear Unpinned Tabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | devtools.inspector: Develop, Show Web Inspector | missing | waits for `ViewHandle::show_devtools(panel)` |
 | devtools.inspectElement: Develop, Inspect Element | missing | waits for `ViewHandle::show_devtools(panel)` |
@@ -622,7 +622,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Hide Toolbar | done | crates/lilo-app/tests/support/menus.rs |
 | Enter Full Screen | untested | |
 | Reload Page | untested | |
-| Reload Without Cache | missing | |
+| Reload Without Cache | done | crates/lilo-app/tests/support/menus.rs |
 | Stop | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
 | Zoom In | done | crates/lilo-app/tests/restore/checkpoint/snapshot/private.rs |
 | Zoom Out | untested | |
@@ -654,7 +654,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Right | done | crates/lilo-core/tests/split/moves.rs |
 | Top | done | crates/lilo-core/tests/split/moves.rs |
 | Bottom | done | crates/lilo-core/tests/split/moves.rs |
-| Mute Tab | missing | |
+| Mute Tab | done | crates/lilo-app/tests/support/menus.rs |
 | Keep Awake Until Done | missing | |
 | Clear Unpinned Tabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | Show Web Inspector | missing | waits for `ViewHandle::show_devtools(panel)` |

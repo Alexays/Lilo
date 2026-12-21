@@ -424,6 +424,12 @@ impl Host {
             "getMediaActivity" | "controlMedia" | "muteTab" | "unmuteTab" => {
                 self.media(action, id(), payload)?;
             }
+            "toggleMute" => {
+                if let Some(id) = self.active() {
+                    let core = self.core();
+                    core.mute(id, !core.muted(id));
+                }
+            }
             "closeTab" if matches!(payload, Value::Null) => self.close_front()?,
             "closeTab" => self.close_tabs(id())?,
             "closeTabs" => self.close_tabs(ids(payload, "ids"))?,

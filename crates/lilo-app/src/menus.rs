@@ -212,6 +212,12 @@ pub(super) static BAR: &[Entry] = &[
             ),
             Line,
             Item("page.reload", "Reload Page", &["⌘r"], Run("reload")),
+            Item(
+                "page.reloadFromOrigin",
+                "Reload Without Cache",
+                &["⇧⌘r"],
+                Run("reloadWithoutCache"),
+            ),
             Item("page.stop", "Stop", &["⌘."], Run("stopLoading")),
             Line,
             // "⌘+" is the plus key of layouts like German; US layouts type plus with Shift.
@@ -298,6 +304,7 @@ pub(super) static BAR: &[Entry] = &[
                 &[],
                 Run("duplicateActiveTab"),
             ),
+            Item("tab.mute", "Mute Tab", &["⇧⌘m"], Run("toggleMute")),
             Item("tab.pin", "Pin Tab", &[], Run("togglePinActiveTab")),
             Item(
                 "tab.bookmark",

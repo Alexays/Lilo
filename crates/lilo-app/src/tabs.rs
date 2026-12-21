@@ -501,8 +501,8 @@ impl Host {
                 (state.history_index() as usize) + 1 < state.history_entries().len()
             }),
             "stopLoading" => view().is_some_and(|state| state.loading()),
-            "reload" | "zoomIn" | "zoomOut" | "zoomReset" | "showFindBar" | "findNext"
-            | "findPrevious" => self.navigation_target().is_some(),
+            "reload" | "reloadWithoutCache" | "zoomIn" | "zoomOut" | "zoomReset"
+            | "showFindBar" | "findNext" | "findPrevious" => self.navigation_target().is_some(),
             "copyPageURL" | "copyPageLink" | "duplicateActiveTab" => {
                 active.and_then(page::view).is_some()
             }
@@ -533,6 +533,11 @@ impl Host {
             }
             "bookmarkPage" => {
                 checked = self.section() == Some(Section::Bookmarked);
+                active.is_some()
+            }
+            "toggleMute" => {
+                let muted = active.is_some_and(|id| core.muted(id));
+                toggle(muted, "Unmute Tab", "Mute Tab");
                 active.is_some()
             }
             "moveToNewWindow" => active.is_some() && !self.single_window(),
