@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch 7a6749c9a3 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch 7db1f200e4 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Use `make core-test-headless` locally. Formatting, all-target Clippy and 137 tests passed without windows. It runs app unit tests and the remaining workspace, skipping app integration tests and doctests.
 Use `make core-test` on a graphical desktop for full coverage. The browser journey and `make app-rs` measurements use a topmost window. Hiding it can suspend rendering. The SDK has no virtual display backend. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
@@ -443,6 +443,11 @@ Lilo 7495ddb0b, a9968d55b3 → 8a5038794b with matching helpers, including upstr
 Idle 16–28 s: one tab medians 0% CPU and 0 interrupt wakes/s on both. At 20 tabs 0 → 0.000456% CPU and 0 → 0.083 interrupt wakes/s. The new host woke once in one of three single-tab and two of three 20-tab runs. No measured helper CPU, helper wakes or package wakes.
 make core-test passed Clippy, formatting, 137 Rust tests and graphical relaunch. One make app-rs LILO_MEASURE=present run had incoming content 0/6 at 0 and 8 ms, 6/6 at 16, 32 and 100 ms. Actual 16 ms starts ranged from 16.51 to 27.47 ms, median 26.08 ms. First physical frame timing remains unknown.
 
+### Offscreen windows
+
+Stitch 762d9db00c (+43 new test), ad8e935a75 (+124 new module), 7db1f200e4 (−8). Window::new_offscreen keeps native views and uses a screen display link. Local focus and visibility allow a hosted tab to change red to green on a keystroke after hide and resume. The native window remains invisible and never becomes key.
+One offscreen and five desktop tests passed, including visibility, stacking, capture and keyboard traversal. Formatting, embed and SDK Clippy, rules and commit lint passed. The backend requires a macOS graphical session. Native occlusion, physical focus and presentation timing still require separate desktop checks.
+
 ### Visibility in the test loop
 
 Stitch fc9980f457 (−1) exposed cached presenter visibility. The mounted page remained hidden even in a visible window. a9968d55b3 (−4) dispatches AppKit window events during run_until, leaving input queued. Nine consecutive hide/show checks passed.
@@ -875,23 +880,12 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 - Trace layer transactions during resize, memory pressure and rounded clips. Verify focus transfer with assistive technology.
 - Lilo detaches covered tabs to restore Frozen. While bound, Stitch owns visibility. A missing slot alone means Hidden unless the window freezes.
 - Expose resident bytes, CPU sample interval and hosted IDs per helper via snapshots and cancellable subscriptions. Avoid polling or OS code in Lilo.
-- Compare examples/pages/selection.html under WindowApp::run and the test loop. Collect per-view display-link, deadline, callback, submit and present timestamps.
-  Identify missed deadlines before changing scheduling or wake frequency.
-- Expose native drag from an active gesture and titlebar double-click behavior. At 39a3b1ec33 MenuAction::Zoom exists but neither action is public.
-  Playwright checks startWindowDrag was posted only. Keep the tab hold gesture distinct.
-- Report native control bounds and visibility. Check 653e5542c5 across fullscreen,
-  display scale changes, sidebar toggles and assistive navigation. Only macOS places them.
-- Expose portable Rust AX inspection. Check single announcements on swap, copied
-  surfaces, return to chrome and real screen readers. Native tests query getters directly.
-- Expose a runtime window backdrop request and effective value, with change notification for reduced
-  transparency, contrast or unavailable compositing. The pin only offers macOS Vibrancy at creation.
-  Keep tint in CSS. Use native behind-window blur when available. For portable in-app glass, sample
-  the already composed layers below a clipped overlay, in linear color, recomputing only damaged
-  regions plus blur radius. Never read back the desktop. Use the opaque theme if unavailable.
-  The effect must leave hit testing and the accessibility tree unchanged.
-- Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs
-  returns 0.0 for Feature::ReducedTransparency. The current UI fallback can only react to
-  changes the engine reports.
+- Compare examples/pages/selection.html under WindowApp::run and the test loop. Collect per-view display-link, deadline, callback, submit and present timestamps before changing scheduling.
+- Expose native drag during a gesture and titlebar double-click behavior. At 39a3b1ec33 MenuAction::Zoom exists but neither action is public. Playwright only checks startWindowDrag was posted. Keep the tab hold gesture distinct.
+- Report native control bounds and visibility. Check 653e5542c5 across fullscreen, scale changes, sidebar toggles and assistive navigation. Only macOS places them.
+- Expose portable Rust AX inspection. Check single announcements on swap, copied surfaces, return to chrome and real screen readers. Native tests query getters directly.
+- See Glass design. The pin only offers macOS Vibrancy at creation. Request the effective backdrop at runtime. Sample clipped in-app overlays in linear color, recomputing only damage plus blur radius. Never read back the desktop or affect hit testing and AX.
+- Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs returns 0.0 for Feature::ReducedTransparency. The UI can only react to reported changes.
 - Check press and momentum cancellation, AX focus return and physical Tab/Shift+Tab after body clicks.
 - Push committed URLs, redirects, titles and navigation history on the window loop. Link commit/cancel to request IDs.
   call_global_str uses thread-local THREAD via call_on. A receiver thread cannot dispatch there.
@@ -1182,3 +1176,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 0fdbeca1a | -4 | build(stitch): pin indexed gesture routing |
 | 12b9d5672 | -7 | build(stitch): pin surface routing and migrate URL copies to clipboard items |
 | c959d24d7 | -5 | build(stitch): pin painted slot geometry reuse |
+| 4a0cc6e11 | -7 | test(app): add a windowless Rust check for local development |
