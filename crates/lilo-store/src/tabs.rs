@@ -1996,6 +1996,10 @@ impl Tabs {
         Ok(changes)
     }
 
+    pub fn sync(&self) -> io::Result<()> {
+        self.log.sync()
+    }
+
     pub fn put_space_props(&mut self, id: Id, props: SpaceProps) {
         let unchanged = self
             .spaces
@@ -2716,7 +2720,11 @@ impl Tabs {
         if !self.spaces.contains_key(&space) {
             return Err(error(SPACE_NOT_FOUND));
         }
-        let section = transferred_section(&node, section, allows_pinned, keeps_bookmark);
+        let section = transferred_section(
+            section,
+            allows_pinned,
+            keeps_bookmark && matches!(node.kind, Kind::Tab(_)),
+        );
         let id = node.id;
         if self.adopt_node(space, None, section, node, now) {
             self.seed_history(space, id);
@@ -2819,9 +2827,7 @@ impl Tabs {
             self.open_tab_node(id)?;
             self.unlocked(&[id])?;
         }
-        let keeps_bookmark = node.tab().is_some();
-        let subtree = self.subtree(id).expect("checked above");
-        let section = transferred_section(&subtree, node.section, allows_pinned, keeps_bookmark);
+        let section = transferred_section(node.section, allows_pinned, node.tab().is_some());
         let old_parent = node.parent;
         let index = self.spaces[&space].roots(section).len();
         self.place(id, space, None, section, index);
@@ -3152,14 +3158,13 @@ fn dedup<T: PartialEq + Copy>(list: &mut Vec<T>) {
 }
 
 const fn transferred_section(
-    node: &NewNode,
     section: Section,
     allows_pinned: bool,
     keeps_bookmark: bool,
 ) -> Section {
-    match (section, &node.kind) {
-        (Section::Bookmarked, Kind::Tab(_)) if keeps_bookmark => Section::Bookmarked,
-        (Section::Pinned, _) if allows_pinned => Section::Pinned,
+    match section {
+        Section::Bookmarked if keeps_bookmark => Section::Bookmarked,
+        Section::Pinned if allows_pinned => Section::Pinned,
         _ => Section::Unpinned,
     }
 }

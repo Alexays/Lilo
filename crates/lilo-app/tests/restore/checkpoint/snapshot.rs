@@ -3,6 +3,7 @@ mod downloads;
 mod find;
 mod permissions;
 mod saved;
+mod transfer;
 use super::{Browser, Path, Result, WindowApp, fs};
 use std::process::Command;
 
@@ -20,7 +21,8 @@ pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     } else {
         permissions::check(b, app)?;
         saved::check(b, app)?;
-        batch::check(b, app)
+        batch::check(b, app)?;
+        transfer::check(b, app)
     }
 }
 

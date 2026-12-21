@@ -707,24 +707,6 @@ impl super::Core {
         result
     }
 
-    /// Chrome may still be displaying a row removed since its last patch.
-    pub fn switch_tab(&self, window: u64, id: Id) -> io::Result<bool> {
-        let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(node) = tabs.node(id).filter(|n| n.tab().is_some()) else {
-            return Ok(false);
-        };
-        let space = node.space;
-        let active = tabs.active(window, space);
-        if tabs.shown_space(window) != Some(space) || active == Some(id) {
-            return Ok(false);
-        }
-        let now = now_ms();
-        tabs.activate(window, space, id, now)?;
-        self.commit_tabs(&mut tabs, now)?;
-        drop(tabs);
-        Ok(true)
-    }
-
     pub(super) fn commit_tabs(&self, tabs: &mut Tabs, now: i64) -> io::Result<Changes> {
         finish(
             tabs,

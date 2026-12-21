@@ -3,6 +3,7 @@
 
 mod checkpoint;
 mod removal;
+mod transfer;
 use crate::log::Log;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};

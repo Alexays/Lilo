@@ -1,4 +1,5 @@
 mod removal;
+mod transfer;
 use std::io;
 
 use lilo_store::tabs::{Field, Id, Section, SpaceProps, Tab, Tabs};

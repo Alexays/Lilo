@@ -7,6 +7,7 @@ mod overlays;
 mod saved;
 mod spaces;
 mod surfaces;
+mod transfer;
 use lilo_core::{
     chrome,
     handler::{
@@ -379,7 +380,10 @@ impl Host {
                 }
             }
             "hideTabGlance" => self.glance(None)?,
-            "createSpace" | "switchSpace" | "deleteSpace" => self.change_space(action, payload)?,
+            "moveTabToSpace" | "moveFolderToSpace" => self.transfer(action, payload)?,
+            "createSpace" | "switchSpace" | "deleteSpace" | "switchToRecentTab" => {
+                self.change_space(action, payload)?;
+            }
             "switchTab" | "restoreClosedTab" => {
                 let changed = match (action, id()) {
                     ("restoreClosedTab", _) => self.core.restore_closed_tab(WINDOW)?,
