@@ -18,13 +18,14 @@ const COMPACT_FLOOR: u64 = 4096;
 
 type Map = BTreeMap<String, String>;
 
-#[derive(Debug)]
+/// By default a private profile's: in memory, with no log.
+#[derive(Debug, Default)]
 pub struct Settings(RwLock<State>);
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct State {
     map: Map,
-    log: Log,
+    log: Option<Log>,
     /// The log was ever written: an older store's import then adds nothing.
     written: bool,
 }
@@ -54,6 +55,7 @@ impl Settings {
             std::fs::remove_file(&snapshot)?;
         }
         let written = !fresh;
+        let log = Some(log);
         Ok((Self(RwLock::new(State { map, log, written })), fresh))
     }
 
@@ -79,7 +81,8 @@ impl Settings {
     /// Stores `value` at `key`, or removes it for `None`. Readers see it at once; the disk, on the writer's thread,
     /// synced. An unchanged value writes nothing.
     pub fn set(&self, key: &str, value: Option<&str>) {
-        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let state = &mut *guard;
         let changed = match value {
             Some(value) => {
                 state
@@ -90,15 +93,14 @@ impl Settings {
             }
             None => state.map.remove(key).is_some(),
         };
-        if changed {
+        if changed && let Some(log) = &mut state.log {
             state.written = true;
-            state.log.append(true, |out| encode(out, key, value));
-            if state.log.due(COMPACT_FLOOR) {
-                let whole = whole(&state.map);
-                state.log.replace(Vec::new(), whole);
+            log.append(true, |out| encode(out, key, value));
+            if log.due(COMPACT_FLOOR) {
+                log.replace(Vec::new(), whole(&state.map));
             }
         }
-        drop(state);
+        drop(guard);
     }
 
     /// Fills a store never written with an older store's `entries`, synced, directory included, before it returns: the
@@ -116,15 +118,19 @@ impl Settings {
             state.map.insert(key.to_owned(), value.to_owned());
         }
         let whole = whole(&state.map);
-        state.log.replace(Vec::new(), whole);
-        state.log.sync()
+        state.log.as_mut().map_or(Ok(()), |log| {
+            log.replace(Vec::new(), whole);
+            log.sync()
+        })
     }
 
     /// Compacts the log: a migration's one write after its sets.
     pub fn fold(&self) {
         let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
         let whole = whole(&state.map);
-        state.log.replace(Vec::new(), whole);
+        if let Some(log) = &mut state.log {
+            log.replace(Vec::new(), whole);
+        }
     }
 }
 
