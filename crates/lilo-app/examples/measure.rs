@@ -95,7 +95,7 @@ fn main() -> Result<()> {
         }
     }
     drop(browser);
-    stitch_sdk::wait_for_profile_writes_for_tests();
+    stitch_sdk::wait_for_profile_writes();
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
