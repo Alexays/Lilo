@@ -300,6 +300,13 @@ impl Host {
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }
+            "showFindBar" => {
+                self.window.focus_embedded(self.child, "")?;
+                chrome::find::show(WINDOW, self.page.view())?;
+            }
+            "findInPage" | "findNext" | "findPrevious" | "dismissFind" => {
+                chrome::find::command(WINDOW, self.page.view(), action, payload)?;
+            }
             "focusPage" => self.focus(&self.page)?,
             "focusPeek" => self.focus(&self.peek)?,
             "focusExtensionSurface" => self.focus(&self.extension)?,

@@ -1,10 +1,12 @@
 //! Sequenced sidebar updates for mounted chrome pages.
+pub mod find;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use stitch_sdk::app::{UiPageHandle, splice_state_seq};
 
 struct Window {
     page: UiPageHandle,
+    search: find::Search,
     seq: u64,
     scratch: String,
 }
@@ -13,6 +15,7 @@ thread_local! { static WINDOWS: RefCell<HashMap<u64, Window>> = RefCell::default
 pub fn attach(window: u64, page: UiPageHandle) {
     let target = Window {
         page,
+        search: find::Search::default(),
         seq: 0,
         scratch: String::new(),
     };

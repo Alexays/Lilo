@@ -3,8 +3,8 @@ use crate::handler::{Core, session::Checkpoint};
 use lilo_store::tabs::Id;
 use std::sync::{Arc, OnceLock};
 use stitch_embed::{
-    STITCH_CHANGED_ERROR, STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE,
-    STITCH_CHANGED_URL,
+    STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND, STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING,
+    STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
 };
 use stitch_sdk::{OwnedView, ViewConfig, ViewHandle};
 
@@ -29,12 +29,16 @@ impl Hosted {
         let mut saved = None;
         let mut controls = None;
         let view = ViewHandle::create_with(config, move |event| {
-            if event.changed & METADATA != 0
+            if event.changed & (METADATA | STITCH_CHANGED_FIND) != 0
                 && let Some(&id) = target.get()
                 && let Some(page) = super::live(id).filter(|p| p.view.raw() == event.view)
                 && let Some(core) = core.upgrade()
                 && let Ok(state) = page.view.state()
             {
+                crate::chrome::find::changed(page.view, &state, event.changed);
+                if event.changed & METADATA == 0 {
+                    return;
+                }
                 let current = Navigation::from(&state);
                 if controls.as_ref() != Some(&current) {
                     core.patch_runtime(id, |out| {
