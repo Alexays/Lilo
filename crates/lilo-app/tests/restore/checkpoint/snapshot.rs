@@ -1,4 +1,5 @@
 mod find;
+mod permissions;
 use super::{Browser, Path, Result, WindowApp, fs};
 use std::process::Command;
 
@@ -10,6 +11,8 @@ pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         assert_eq!(state.history_count(), 1, "stale stack attached");
         if expected == "/entry" {
             find::check(b, app)?;
+        } else {
+            permissions::check(b, app)?;
         }
     } else {
         super::navigation::check(b, app)?;
@@ -27,20 +30,11 @@ pub(super) fn check(
     let current_log = fs::read(dir.join("tabs.log"))?;
     let current_history = fs::read(dir.join(path))?;
     assert_ne!(previous_history, current_history);
+    let (log, history) = (current_log.as_slice(), current_history.as_slice());
     for (name, log, history, expected) in [
-        (
-            "old-history",
-            current_log.as_slice(),
-            previous_history,
-            "/entry",
-        ),
-        (
-            "old-log",
-            previous_log,
-            current_history.as_slice(),
-            "/destination",
-        ),
-        ("consistent", &current_log, &current_history, "/entry"),
+        ("old-history", log, previous_history, "/entry"),
+        ("old-log", previous_log, history, "/destination"),
+        ("consistent", log, history, "/entry"),
     ] {
         let snapshot = dir.join(name);
         fs::create_dir_all(snapshot.join(path.parent().unwrap()))?;
