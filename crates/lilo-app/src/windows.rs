@@ -1,7 +1,7 @@
 //! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
     Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, chrome,
-    folder, json, menus, page,
+    folder, json, menus, page, pages,
     profiles::{Key, Profile, Profiles},
     shortcuts::Shortcuts,
     surfaces, tabs, words,
@@ -259,6 +259,7 @@ impl App {
             ready: Cell::default(),
             closed: Cell::default(),
             recent: tabs::Recent::default(),
+            early: pages::Early::default(),
             sidebar_locked: Cell::default(),
             listed,
         });
@@ -456,6 +457,7 @@ impl Host {
         let _ = self.window.unmount(self.child);
         self.peek.clear();
         self.extension.clear();
+        self.early.clear();
         self.window.hide();
     }
 

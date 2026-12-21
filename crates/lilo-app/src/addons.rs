@@ -32,6 +32,10 @@ impl Catalog {
         items.len() - usize::from(items.last().is_some_and(|item| item.origin.is_none()))
     }
 
+    pub(super) fn names(&self) -> Vec<&str> {
+        self.items.iter().map(|item| &*item.name).collect()
+    }
+
     /// The chrome's list of the profile's extensions.
     pub(super) fn list(&self) -> Vec<u8> {
         let items = &self.items;

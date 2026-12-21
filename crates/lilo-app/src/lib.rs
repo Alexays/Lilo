@@ -6,6 +6,7 @@ mod folder;
 mod history;
 mod menus;
 mod overlays;
+mod pages;
 mod profiles;
 mod saved;
 mod shortcuts;
@@ -62,6 +63,7 @@ struct Host {
     ready: Cell<bool>,
     closed: Cell<bool>,
     recent: tabs::Recent,
+    early: pages::Early,
     /// Whether the interface needs its sidebar open.
     sidebar_locked: Cell<bool>,
     /// The profile, and its private space if one is shown, whose downloads and permissions the chrome lists.
@@ -360,7 +362,7 @@ impl Host {
             }
             "hideTabGlance" => self.glance(None)?,
             "newSplitView" | "splitTab" | "splitURL" | "unsplitTab" | "closeSplitView"
-            | "resizeSplit" => {
+            | "resizeSplit" | "movePaneLeft" | "movePaneRight" | "movePaneUp" | "movePaneDown" => {
                 if self.core().split_command(self.id, action, payload)? && action != "resizeSplit" {
                     self.show_tab(action == "newSplitView")?;
                 }
@@ -377,6 +379,15 @@ impl Host {
                 }
             }
             "restoreClosedTab" => self.reopen(None)?,
+            "openFile" => self.open_files()?,
+            "preloadTopHit" => self.preload(url)?,
+            "prepareSpaceSwitch" => self.prepare_space(id())?,
+            "reportUnresponsivePage" => self.report_hang()?,
+            "lockTabFolder" => {
+                if let Some(id) = id() {
+                    self.app.release(&self.core().lock_folder(self.id, id)?)?;
+                }
+            }
             "getShortcuts"
             | "recordShortcut"
             | "setShortcut"

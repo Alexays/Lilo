@@ -534,6 +534,15 @@ impl Host {
             "moveToNewWindow" => active.is_some() && !self.single_window(),
             "newSplitView" => active.is_some() && panes() < MAX_PANES,
             "closeSplitView" | "closeSplitPane" => panes() > 0,
+            "movePaneLeft" | "movePaneRight" | "movePaneUp" | "movePaneDown" => {
+                title = Some(say(match command {
+                    "movePaneLeft" => "Left",
+                    "movePaneRight" => "Right",
+                    "movePaneUp" => "Top",
+                    _ => "Bottom",
+                }));
+                core.pane_beside(self.id, command).is_some()
+            }
             "editSpace" => self.private_space().is_none(),
             _ => return None,
         };

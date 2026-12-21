@@ -58,7 +58,7 @@ impl Surface {
 
 impl Host {
     #[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
-    fn view_context(
+    pub(super) fn view_context(
         &self,
         space: Option<Id>,
     ) -> stitch_sdk::Result<(stitch_sdk::ProfileHandle, ViewState)> {
@@ -163,10 +163,12 @@ impl Host {
         self.announce();
         if self.shell_open.get() {
             chrome::send(self.id, Self::CLOSE_SHELL);
+            self.rest();
             return Ok(());
         }
         let previous = self.page().view();
         self.panes.mount(self, true)?;
+        self.rest();
         if self.glanced.get().is_some() {
             self.end_glance()?;
         }
