@@ -105,16 +105,17 @@ impl Host {
         self.core.view_for(id, |space| self.view_context(space))
     }
 
-    pub(super) fn downloads(&self, action: &str, payload: &Value<'_>) -> Result<()> {
+    pub(super) fn downloads(&self, action: &str, payload: &Value<'_>) {
         let private = self.private_space();
-        let profile = self.profiles.handle(private)?;
-        if let Some(msg) = self
-            .core
-            .download_command(private, profile, action, payload)
-        {
+        if let Some(msg) = self.core.download_command(private, action, payload) {
             chrome::send(WINDOW, &msg);
         }
-        Ok(())
+    }
+
+    pub(super) fn permissions(&self, action: &str, payload: &Value<'_>) {
+        let private = self.private_space();
+        let msg = self.core.site_permissions(private, action, payload);
+        chrome::send(WINDOW, &msg);
     }
 
     pub(super) fn focus(&self, slot: &Surface) -> stitch_sdk::Result<()> {
@@ -149,7 +150,8 @@ impl Host {
     pub(super) fn show(&self) -> Result<()> {
         let private = self.private_space();
         if self.listed.replace(private) != private {
-            self.downloads("requestDownloadsSnapshot", &Value::Null)?;
+            self.downloads("requestDownloadsSnapshot", &Value::Null);
+            self.permissions("getSitePermissions", &Value::Null);
         }
         if self.shell_open.get() {
             chrome::send(WINDOW, Self::CLOSE_SHELL);

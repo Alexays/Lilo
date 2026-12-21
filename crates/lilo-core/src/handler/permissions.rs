@@ -3,36 +3,48 @@
 //! microphone" stands for both. A lookup reads memory under a read lock, with no disk work.
 
 use std::io::Write as _;
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
-use lilo_store::settings::Settings;
-use stitch_sdk::json::{self, Value};
+use lilo_store::{settings::Settings, tabs::Id};
+use stitch_sdk::{
+    ProfileHandle,
+    json::{self, Value},
+};
 
 use super::{now_ms, text};
 use crate::chrome::permission;
 
 impl super::Core {
-    pub(crate) fn permission_profile(&self) -> u64 {
-        self.stitch_profile.load(Ordering::Acquire)
+    fn decisions(&self, private: Option<Id>) -> Option<(ProfileHandle, Arc<Settings>)> {
+        let Some(space) = private else {
+            return Some((self.profile(None)?, Arc::clone(&self.permissions)));
+        };
+        self.privates()
+            .get(&space)
+            .map(|p| (p.profile, Arc::clone(&p.permissions)))
     }
 
-    pub fn remember_permission(&self, origin: &str, kind: &str, allow: bool) {
+    pub fn remember_permission(&self, private: Option<Id>, origin: &str, kind: &str, allow: bool) {
+        let Some((profile, permissions)) = self.decisions(private) else {
+            return;
+        };
         let origin = normalized(origin);
         let decision = if allow { "allow" } else { "deny" };
         let value = format!("{decision} {}", now_ms());
         for kind in kinds(&normalized(kind)) {
             let key = format!("{kind} {origin}");
-            self.permissions.set(&key, Some(&value));
-            permission::changed(self.permission_profile(), &origin, kind, Some(allow));
+            permissions.set(&key, Some(&value));
+            permission::changed(profile, &origin, kind, Some(allow));
         }
     }
 
-    fn revoke(&self, id: &str) {
+    fn revoke(&self, private: Option<Id>, id: &str) {
         if let Some((kind, origin)) = id.split_once(' ')
-            && self.permissions.get(id, |value| value.is_some())
+            && let Some((profile, permissions)) = self.decisions(private)
+            && permissions.get(id, |value| value.is_some())
         {
-            self.permissions.set(id, None);
-            permission::changed(self.permission_profile(), origin, kind, None);
+            permissions.set(id, None);
+            permission::changed(profile, origin, kind, None);
         }
     }
 
@@ -40,11 +52,16 @@ impl super::Core {
         let mut keys = Vec::new();
         self.permissions.each(|key, _| keys.push(key.to_owned()));
         for key in keys {
-            self.revoke(&key);
+            self.revoke(None, &key);
         }
     }
 
-    pub fn site_permissions(&self, action: &str, payload: &Value<'_>) -> Vec<u8> {
+    pub fn site_permissions(
+        &self,
+        private: Option<Id>,
+        action: &str,
+        payload: &Value<'_>,
+    ) -> Vec<u8> {
         match action {
             "setSitePermission" => {
                 if let (Some(origin), Some(kind), Some(Value::Bool(allow))) = (
@@ -52,18 +69,21 @@ impl super::Core {
                     text(payload, "type"),
                     payload.get("allow"),
                 ) {
-                    self.remember_permission(origin, kind, *allow);
+                    self.remember_permission(private, origin, kind, *allow);
                 }
             }
             "revokeSitePermission" => {
                 if let Some(id) = text(payload, "id") {
-                    self.revoke(id);
+                    self.revoke(private, id);
                 }
             }
             _ => {}
         }
         let mut out = br#"{"event":"sitePermissionsLoaded","permissions":"#.to_vec();
-        write_list(&self.permissions, &mut out);
+        match self.decisions(private) {
+            Some((_, permissions)) => write_list(&permissions, &mut out),
+            None => out.extend_from_slice(b"[]"),
+        }
         out.push(b'}');
         out
     }
@@ -180,9 +200,11 @@ mod tests {
         let core = Core::open(&dir, |_| {}).unwrap();
         assert_eq!(core.permission("https://a.example", "camera"), None);
         let ui = |action, payload: &str| {
-            String::from_utf8(
-                core.site_permissions(action, &stitch_sdk::json::parse(payload).unwrap()),
-            )
+            String::from_utf8(core.site_permissions(
+                None,
+                action,
+                &stitch_sdk::json::parse(payload).unwrap(),
+            ))
             .unwrap()
         };
         let both =
@@ -199,7 +221,7 @@ mod tests {
             core.permission("https://a.example", "camera and microphone"),
             Some(false)
         );
-        core.remember_permission("https://b.example", "camera", true);
+        core.remember_permission(None, "https://b.example", "camera", true);
         assert_eq!(
             core.permission("https://b.example", "camera and microphone"),
             None,

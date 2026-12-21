@@ -78,6 +78,7 @@ impl Profiles {
                 core.download_events(WINDOW, Some(id), &mut event.events);
             }
         })?;
+        core.open_private(id, profile.handle());
         self.private.borrow_mut().insert(id, profile);
         Ok(id)
     }
@@ -89,7 +90,7 @@ impl Profiles {
     pub fn retire(&self, core: &Core, id: Id) {
         let retired = self.private.borrow_mut().remove(&id);
         if let Some(profile) = retired {
-            core.forget_downloads(id, profile.handle());
+            core.close_private(id);
             session::end(profile.raw());
         }
     }
@@ -120,13 +121,8 @@ impl Host {
         self.core.private_space(WINDOW)
     }
     pub(super) fn private_restriction(&self, action: &str) -> bool {
-        matches!(
-            action,
-            "openExtensionPopup"
-                | "loadUnpackedExtension"
-                | "setSitePermission"
-                | "revokeSitePermission"
-        ) && self.private_space().is_some()
+        matches!(action, "openExtensionPopup" | "loadUnpackedExtension")
+            && self.private_space().is_some()
     }
     pub(super) fn select_space(
         &self,

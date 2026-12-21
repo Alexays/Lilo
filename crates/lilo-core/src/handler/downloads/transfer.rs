@@ -220,7 +220,7 @@ impl Core {
     }
 
     /// The private space is going: its transfers stop and their unfinished files are deleted.
-    pub fn forget_downloads(&self, space: Id, profile: ProfileHandle) {
+    pub(in crate::handler) fn forget_downloads(&self, space: Id, profile: ProfileHandle) {
         let mut lists = self.lists();
         lists.private.remove(&format_id(space));
         let transfers: Vec<_> = lists
@@ -236,7 +236,6 @@ impl Core {
     pub fn download_command(
         &self,
         private: Option<Id>,
-        profile: ProfileHandle,
         action: &str,
         payload: &Value<'_>,
     ) -> Option<Vec<u8>> {
@@ -264,7 +263,9 @@ impl Core {
                 return None;
             }
             drop(lists);
-            let profile = StitchProfile { raw: profile.raw() };
+            let profile = StitchProfile {
+                raw: self.profile(private)?.raw(),
+            };
             if stitch_profile_cancel_download(profile, key.1) != StitchStatus::Ok {
                 return None;
             }

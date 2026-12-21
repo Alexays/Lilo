@@ -5,12 +5,10 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
-use std::sync::{Mutex, PoisonError, atomic::Ordering};
+use std::sync::{Mutex, PoisonError};
 
-use stitch_sdk::{
-    ProfileHandle,
-    json::{self, Value},
-};
+use lilo_store::tabs::Id;
+use stitch_sdk::json::{self, Value};
 
 use super::{Core, text};
 use crate::session;
@@ -54,17 +52,14 @@ impl Core {
     /// A private profile's session holds its only copy of the levels.
     pub fn adjust_zoom(
         &self,
-        private: Option<ProfileHandle>,
+        private: Option<Id>,
         site: &str,
         delta: i32,
     ) -> stitch_sdk::Result<f64> {
         let mut regular = private
             .is_none()
             .then(|| self.zoom.write().unwrap_or_else(PoisonError::into_inner));
-        let profile = private.map_or_else(
-            || self.stitch_profile.load(Ordering::Acquire),
-            ProfileHandle::raw,
-        );
+        let profile = self.profile(private).ok_or(stitch_sdk::Error::Gone)?.raw();
         let level = |name: &str| match &regular {
             Some(zoom) => zoom.get(name).map(session::percent),
             None => session::zoom(profile, name),

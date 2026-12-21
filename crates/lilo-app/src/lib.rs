@@ -56,7 +56,7 @@ struct Host {
     shell_open: Cell<bool>,
     ready: Cell<bool>,
     closed: Cell<bool>,
-    /// The private space whose downloads the chrome lists, or the profile's.
+    /// The private space whose downloads and permissions the chrome lists, or the profile's.
     listed: Cell<Option<Id>>,
 }
 
@@ -303,13 +303,13 @@ impl Host {
             }
             "chooseDownloadsFolder" => self.core.choose_downloads_folder(WINDOW)?,
             "requestDownloadsSnapshot" | "cancelDownload" | "eraseDownload" => {
-                self.downloads(action, payload)?;
+                self.downloads(action, payload);
             }
             "permissionResponse" => {
                 chrome::permission::respond(&self.core, WINDOW, self.page().view(), payload);
             }
             "getSitePermissions" | "setSitePermission" | "revokeSitePermission" => {
-                chrome::send(WINDOW, &self.core.site_permissions(action, payload));
+                self.permissions(action, payload);
             }
             "showFindBar" => {
                 self.window.focus_embedded(self.child, "")?;
@@ -421,8 +421,7 @@ impl Host {
                     };
                     // Settings lists and resets the regular profile's levels.
                     let private = self.private_space().filter(|_| !reset);
-                    let profile = private.map(|id| self.profiles.handle(Some(id)));
-                    let factor = self.core.adjust_zoom(profile.transpose()?, site, delta)?;
+                    let factor = self.core.adjust_zoom(private, site, delta)?;
                     if active.as_deref() == Some(site) && private == self.private_space() {
                         chrome::send(
                             WINDOW,

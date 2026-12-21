@@ -37,7 +37,7 @@ fn main() -> io::Result<()> {
     for (at, origin) in origins.iter().enumerate() {
         for kind in ["camera", "microphone", "location", "notifications"] {
             let allow = at % 3 != 0;
-            core.remember_permission(origin, kind, allow);
+            core.remember_permission(None, origin, kind, allow);
         }
     }
     drop(core);

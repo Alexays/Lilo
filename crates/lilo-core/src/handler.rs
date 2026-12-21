@@ -12,6 +12,7 @@ mod keyed;
 mod legacy;
 mod lifecycle;
 pub mod permissions;
+mod private;
 pub mod runtime;
 pub mod search;
 pub mod session;
@@ -62,7 +63,8 @@ pub struct Core {
     tabs: Mutex<Tabs>,
     runtime: Mutex<runtime::Overlay>,
     pub settings: Settings,
-    permissions: Settings,
+    permissions: Arc<Settings>,
+    private: Mutex<HashMap<lilo_store::tabs::Id, private::Private>>,
     extension_settings: Settings,
     user_scripts: Settings,
     pub(crate) zoom: RwLock<Zoom>,
@@ -322,7 +324,8 @@ impl Core {
             tabs: Mutex::new(Tabs::open(dir, now_ms())?),
             runtime: Mutex::default(),
             settings: Settings::open(dir, "settings")?.0,
-            permissions: Settings::open(dir, "permissions")?.0,
+            permissions: Arc::new(Settings::open(dir, "permissions")?.0),
+            private: Mutex::default(),
             extension_settings: Settings::open(dir, "extension-settings")?.0,
             user_scripts: Settings::open(dir, "user-scripts")?.0,
             zoom: RwLock::new(Zoom::open(dir)?),
