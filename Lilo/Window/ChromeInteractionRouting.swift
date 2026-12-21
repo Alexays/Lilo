@@ -54,11 +54,6 @@ final class ChromeInteractiveZoneStore {
 
 @MainActor
 final class TrackingAreaSuspender {
-    enum RestoreBehavior {
-        case reattach
-        case reattachNonTooltipAreas
-    }
-
     private struct SuspendedTrackingArea {
         weak var view: NSView?
         let area: NSTrackingArea
@@ -66,10 +61,9 @@ final class TrackingAreaSuspender {
 
     private weak var rootView: NSView?
     private var suspendedTrackingAreas: [SuspendedTrackingArea] = []
-    private var restoreBehavior: RestoreBehavior = .reattach
 
     // Removing tracking areas is the only reliable way to stop WKWebView hover/cursor churn behind chrome.
-    func setSuspended(_ suspended: Bool, in rootView: NSView?, restoreBehavior: RestoreBehavior = .reattach) {
+    func setSuspended(_ suspended: Bool, in rootView: NSView?) {
         guard let rootView else {
             restore()
             return
@@ -82,7 +76,6 @@ final class TrackingAreaSuspender {
         switch (suspended, suspendedTrackingAreas.isEmpty) {
         case (true, true):
             self.rootView = rootView
-            self.restoreBehavior = restoreBehavior
             suspend(from: rootView)
         case (false, false):
             restore()
@@ -92,7 +85,7 @@ final class TrackingAreaSuspender {
     }
 
     private func suspend(from view: NSView) {
-        for area in view.trackingAreas {
+        for area in view.trackingAreas where !area.isTooltipTrackingArea {
             view.removeTrackingArea(area)
             suspendedTrackingAreas.append(SuspendedTrackingArea(view: view, area: area))
         }
@@ -108,10 +101,8 @@ final class TrackingAreaSuspender {
 
         var restoredAny = false
         for item in suspended {
-            if restoreBehavior == .reattach || (restoreBehavior == .reattachNonTooltipAreas && !item.area.isTooltipTrackingArea) {
-                item.view?.addTrackingArea(item.area)
-                restoredAny = true
-            }
+            item.view?.addTrackingArea(item.area)
+            restoredAny = true
         }
 
         // Nothing reattached means no tracking state changed, so the recursive update +
@@ -123,7 +114,6 @@ final class TrackingAreaSuspender {
         }
 
         rootView = nil
-        restoreBehavior = .reattach
     }
 
     private func updateTrackingAreasRecursively(in view: NSView) {
@@ -135,6 +125,9 @@ final class TrackingAreaSuspender {
 }
 
 private extension NSTrackingArea {
+    /// A tooltip's area belongs to the shared NSToolTipManager, not the view: stripping it leaves the
+    /// manager's bookkeeping pointing at tracking state it can no longer clean up, and the next
+    /// structural recompute (a window zoom is one) messages a dangling object. Never suspended.
     var isTooltipTrackingArea: Bool {
         guard let owner else { return false }
         return String(describing: type(of: owner)).range(of: "tooltip", options: .caseInsensitive) != nil
@@ -393,8 +386,7 @@ final class ChromeInputController {
             // The whole content container: every split pane sits under the chrome overlay.
             contentHoverSuspender.setSuspended(
                 suspended,
-                in: controller.contentContainerView,
-                restoreBehavior: .reattachNonTooltipAreas
+                in: controller.contentContainerView
             )
             // Suspending tracking only freezes the content page's `:hover`, since removing the tracking areas
             // kills WebKit's natural mouseExited, so the clear is driven explicitly.
