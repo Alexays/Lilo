@@ -706,7 +706,7 @@ impl History {
         title: &str,
         opened_from: Option<&str>,
         at_ms: i64,
-    ) -> io::Result<Option<Entry>> {
+    ) -> io::Result<Option<&Entry>> {
         let url = url.trim();
         if url.is_empty() {
             return Ok(None);
@@ -729,9 +729,8 @@ impl History {
             opened_from: opened_from.map(str::to_owned),
         };
         self.recent.apply(index, &change);
-        let entry = self.recent.pages[index].entry.clone();
         self.append(change)?;
-        Ok(Some(entry))
+        Ok(Some(&self.recent.pages[index].entry))
     }
 
     /// Gives a page the title it set after its visit, without counting a visit. A page never visited is left out.
@@ -1636,14 +1635,13 @@ mod tests {
     fn a_reopen_replays_the_log_and_drops_a_torn_record() {
         let dir = temp_dir("reopen");
         let mut history = History::open(&dir).unwrap();
-        let first = history
+        let first: &Entry = history
             .record_visit(" https://a.example/ ", "A", Some("repo"), 1)
             .unwrap()
             .unwrap();
-        assert_eq!(
-            (first.url.as_str(), first.host.as_str()),
-            ("https://a.example/", "a.example")
-        );
+        assert_eq!(first.url, "https://a.example/");
+        assert_eq!(first.host, "a.example");
+        let first_id = first.id;
         assert!(history.record_visit("  ", "", None, 1).unwrap().is_none());
         visit(&mut history, "https://b.example/", "B", 2);
         drop(history);
@@ -1657,23 +1655,23 @@ mod tests {
             .record_visit("https://b.example/", "", None, 4)
             .unwrap()
             .unwrap();
-        assert_ne!(b.id, first.id);
+        let b_id = b.id;
+        assert_ne!(b_id, first_id);
         drop(history);
         let mut history = History::open(&dir).unwrap();
-        assert_eq!(
-            urls(&history.recent_entries(10)),
-            [
-                "https://b.example/",
-                "https://c.example/",
-                "https://a.example/"
-            ]
-        );
+        let recent = history.recent_entries(10);
+        let expected = [
+            "https://b.example/",
+            "https://c.example/",
+            "https://a.example/",
+        ];
+        assert_eq!(urls(&recent), expected);
         let a = history.entry("https://a.example/").unwrap();
         assert_eq!(
             (a.id, a.title.as_str(), a.opened_from.as_deref()),
-            (first.id, "A", Some("repo"))
+            (first_id, "A", Some("repo"))
         );
-        assert_eq!(history.entry("https://b.example/").unwrap().id, b.id);
+        assert_eq!(history.entry("https://b.example/").unwrap().id, b_id);
         drop(history);
         std::fs::remove_dir_all(dir).unwrap();
     }

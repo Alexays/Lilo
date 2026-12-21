@@ -706,7 +706,7 @@ fn run(
             let title = text(payload, "title").unwrap_or_default();
             let source = text(payload, "openedFrom");
             if let Some(item) = history.record_visit(url, title, source, now)? {
-                visits::visited(changed, &item);
+                visits::visited(changed, item);
             }
         }
         "title" => history.update_title(url, text(payload, "title").unwrap_or_default())?,
