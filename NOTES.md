@@ -219,25 +219,14 @@ of the cost to present the new page follows from these timings.
 
 ## Session restoration
 
-The window shutdown hook and Browser drop share an idempotent shutdown. Before destroying
-the loaded views, one tab transaction saves the current committed HTTP(S) or blank URL and
-title. History with multiple entries uses ViewHandle::save_history and ViewConfig::session_state.
-Each first mount reads only its own file. Invalid history falls back to the stored URL. The
-store remembers the digest of each history read so unchanged data is never rewritten. Cold
-tabs are not enumerated or deleted at shutdown. Explicit close removes that tab’s saved history.
+Window shutdown and Browser drop share an idempotent checkpoint. One transaction saves loaded tabs’ committed HTTP(S) or blank URLs and titles before view destruction.
+Multi-entry histories use ViewHandle::save_history and ViewConfig::session_state. Each first mount reads its own file, falling back to the URL on invalid history.
+Digests avoid unchanged writes. Shutdown leaves cold tabs alone. Explicit close deletes that tab’s history.
 
-This is a clean shutdown checkpoint. The SDK offers an mpsc receiver for owned view events
-but no window-loop subscription at this revision. A crash can lose in-page navigations since
-the last checkpoint. Live title, redirect and back/forward changes still need a push callback.
-An immediate shutdown used to write the previous committed URL over an address
-that the user had just submitted. The browser test now issues a navigation to a
-loopback listener that never replies and exits the child without pumping events.
-The parent reopens the store and checks the requested address. A load records
-the delivered navigation start, history index and count before submitting the
-command. While those values are unchanged, the previous state cannot supersede
-the new request. No URL copy, retained page snapshot or timer is involved.
-This is a heuristic until Stitch exposes a navigation ID. Rapid successive
-requests and an explicit cancellation can still make a delivered state ambiguous.
+A crash can lose in-page navigations since the last checkpoint. The SDK's mpsc receiver needs a window-loop callback for title, redirect and back/forward changes.
+Regression test: submit to a silent loopback listener and exit the child without pumping events. The parent must read the submitted URL, which previously reverted.
+Until the delivered navigation start, history index or count changes, ignore the previous committed state. This needs no URL copy, snapshot or timer.
+Stitch needs a navigation ID to disambiguate rapid requests and cancellation.
 
 The Rust host updates one opaque history at a time. Removed Core::put_states,
 states.retain and the bulk directory load, replace and prune APIs. A missing
@@ -428,7 +417,8 @@ Lilo core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch 
 Three interleaved pairs, same machine and helpers, fd4f4e282 with b94be41919 → 02191d365c (also includes a media timeout fix). Load 22–32. Median switch 585.75 → 632.00 µs, animation CPU 2.352 → 2.305 ms/callback, wall 8.157 → 8.099. No overall speedup.
 Idle CPU % at 1 / 20 tabs 0.00131 / 0.00053 → 0.00020 / 0.00055. Interrupts/s ≈0.083 in all four, package wakes zero. No helper CPU or wakes in 12 s samples. Window occlusion unverified.
 Capture pairs completed 1/3 → 0/3. At 100 ms 8/9 → 8/8 captures had the correct color, but all three candidates reported hidden at the last sample. Record presenter visibility alongside document visibility. Keep both assertions.
-One baseline animation run failed directory cleanup after measurement. An earlier switch series stopped on the same error. Profile destruction queues writes. Add an explicit shutdown barrier before removing temporary directories.
+A baseline animation and an earlier switch series raced profile writes during cleanup. Stitch 6c6fa7cd1d and 95d5c4e0dc cover slow disk teardown and expose the write barrier.
+Wait after dropping the test browser before launching the second process or removing the measurement profile. Production close stays asynchronous.
 
 ### Native attachment registries
 

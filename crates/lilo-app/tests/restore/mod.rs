@@ -25,7 +25,7 @@ pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
     check_zoom(&b, app, initial, 110);
     b.command("switchTab", &payload("id", first))?;
     drop(b);
-
+    stitch_sdk::wait_for_profile_writes_for_tests();
     pending::run(dir, home, first, saved, initial)
 }
 
