@@ -1,13 +1,18 @@
+use super::Navigation;
 use crate::handler::{Core, session::Checkpoint};
 use lilo_store::tabs::Id;
 use std::sync::{Arc, OnceLock};
 use stitch_embed::{
-    STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
+    STITCH_CHANGED_ERROR, STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE,
+    STITCH_CHANGED_URL,
 };
 use stitch_sdk::{OwnedView, ViewConfig, ViewHandle};
 
-const METADATA: u32 =
-    STITCH_CHANGED_HISTORY | STITCH_CHANGED_LOADING | STITCH_CHANGED_TITLE | STITCH_CHANGED_URL;
+const METADATA: u32 = STITCH_CHANGED_ERROR
+    | STITCH_CHANGED_HISTORY
+    | STITCH_CHANGED_LOADING
+    | STITCH_CHANGED_TITLE
+    | STITCH_CHANGED_URL;
 
 #[derive(Debug)]
 pub struct Hosted {
@@ -22,6 +27,7 @@ impl Hosted {
         let tab = Arc::new(OnceLock::new());
         let target = Arc::clone(&tab);
         let mut saved = None;
+        let mut controls = None;
         let view = ViewHandle::create_with(config, move |event| {
             if event.changed & METADATA != 0
                 && let Some(&id) = target.get()
@@ -29,6 +35,15 @@ impl Hosted {
                 && let Some(core) = core.upgrade()
                 && let Ok(state) = page.view.state()
             {
+                let current = Navigation::from(&state);
+                if controls.as_ref() != Some(&current) {
+                    core.patch_runtime(id, |out| {
+                        if let Some(out) = out {
+                            current.write(out, controls.as_ref());
+                        }
+                    });
+                    controls = Some(current);
+                }
                 // Shutdown retries the checkpoint and reports any remaining write error.
                 let next = super::registry::position(&state);
                 let mode = if saved == Some(next) && event.changed & STITCH_CHANGED_URL == 0 {

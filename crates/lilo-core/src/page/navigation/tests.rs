@@ -9,13 +9,24 @@ fn diff(old: &Navigation, next: &Navigation) -> String {
 #[test]
 fn unchanged_fields_do_not_cross_the_chrome_boundary() {
     let idle = Navigation::default();
-    let loading = Navigation { loading: true, progress: 0.1, ..Navigation::default() };
-    let tick = Navigation { loading: true, progress: 0.3, ..Navigation::default() };
+    let loading = Navigation {
+        loading: true,
+        progress: 0.1,
+        ..Navigation::default()
+    };
+    let tick = Navigation {
+        loading: true,
+        progress: 0.3,
+        ..Navigation::default()
+    };
     assert_eq!(diff(&tick, &tick), "");
     assert_eq!(diff(&idle, &loading), r#","isLoading":true,"progress":0.1"#);
     assert_eq!(diff(&loading, &tick), r#","progress":0.3"#);
     assert_eq!(diff(&tick, &idle), r#","isLoading":false,"progress":1"#);
-    let forward = Navigation { forward: true, ..Navigation::default() };
+    let forward = Navigation {
+        forward: true,
+        ..Navigation::default()
+    };
     assert_eq!(diff(&idle, &forward), r#","canGoForward":true"#);
 }
 

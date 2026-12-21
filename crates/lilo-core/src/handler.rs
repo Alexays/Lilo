@@ -356,6 +356,19 @@ impl Core {
         let Some(tab) = text(payload, "tab").and_then(tabs::parse_id) else {
             return;
         };
+        self.patch_runtime(tab, |diff| {
+            self.runtime
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .update(tab, (action == "tabs.runtime").then_some(payload), diff);
+        });
+    }
+
+    pub(crate) fn patch_runtime(
+        &self,
+        tab: lilo_store::tabs::Id,
+        update: impl FnOnce(Option<&mut Vec<u8>>),
+    ) {
         let store = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(node) = store.node(tab).filter(|node| node.open_tab()) else {
             return;
@@ -363,31 +376,27 @@ impl Core {
         let space = node.space;
         let mut windows = store
             .shown()
-            .filter_map(|(window, shown)| (shown == space).then_some(window))
-            .peekable();
-        let mut diff = Vec::new();
-        self.runtime
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .update(
-                tab,
-                (action == "tabs.runtime").then_some(payload),
-                windows.peek().map(|_| &mut diff),
-            );
-        if diff.is_empty() {
+            .filter_map(|(window, shown)| (shown == space).then_some(window));
+        let Some(first) = windows.next() else {
+            update(None);
             return;
-        }
-        let windows: Vec<_> = windows.collect();
-        drop(store);
-        let mut patch = Vec::with_capacity(128 + diff.len());
+        };
+        let mut patch = Vec::with_capacity(256);
         patch.extend_from_slice(br#"{"event":"browserStatePatch","changedSpaceId":"#);
         tabs::write_id(&mut patch, space);
         patch.extend_from_slice(br#","operations":[{"kind":"tabUpdated","spaceId":"#);
         tabs::write_id(&mut patch, space);
         patch.extend_from_slice(br#","tab":{"id":"#);
         tabs::write_id(&mut patch, tab);
-        patch.extend_from_slice(&diff);
+        let start = patch.len();
+        update(Some(&mut patch));
+        if patch.len() == start {
+            return;
+        }
+        let windows: Vec<_> = windows.collect();
+        drop(store);
         patch.extend_from_slice(b"}}]}");
+        crate::chrome::post(first, &patch);
         for window in windows {
             crate::chrome::post(window, &patch);
         }

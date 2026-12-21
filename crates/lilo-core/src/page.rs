@@ -1,6 +1,6 @@
-//! Each tab's Stitch page, whose loading, history and error lilo-core reads from the engine for the chrome: the app keeps
-//! no copy. Pages live on the Stitch thread, as does this.
-
+//! Hosted tab pages and the navigation fields shown by the chrome.
+mod navigation;
+use navigation::{Navigation, failure};
 mod hosted;
 pub use hosted::Hosted;
 mod registry;
@@ -8,7 +8,7 @@ use lilo_store::tabs::Id;
 pub(crate) use registry::{Live, drain, live};
 pub use registry::{attach, detach, load, view};
 use std::io::Write as _;
-use stitch_sdk::{ErrorDomain, PageStateExt as _, json};
+use stitch_sdk::{ErrorDomain, json};
 
 pub fn web_url(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://") || url == "about:blank"
@@ -17,56 +17,15 @@ pub fn web_url(url: &str) -> bool {
 /// Snapshot the handle before entering Stitch so no registry borrow spans an engine call.
 pub(crate) fn write_runtime(out: &mut Vec<u8>, tab: Id, url: &str) {
     let Some(view) = view(tab) else { return };
-    let Ok(state) = view.state() else {
-        runtime(
-            out,
-            &Page {
-                url,
-                error_domain: ErrorDomain::Process,
-                ..NONE
-            },
-        );
-        return;
-    };
-    let failure = state.failure();
-    runtime(
-        out,
-        &Page {
-            url: state.url(),
-            loading: state.loading(),
-            progress: state.progress(),
-            back: state.history_index() > 0,
-            forward: usize::try_from(state.history_index())
-                .is_ok_and(|index| index + 1 < state.history_count()),
-            error_domain: failure.domain,
-            error: failure.message,
+    let page = match view.state() {
+        Ok(state) => Navigation::from(&state),
+        Err(_) => Navigation {
+            error: failure(ErrorDomain::Process, "", url),
+            ..Navigation::default()
         },
-    );
+    };
+    page.write(out, None);
 }
-
-/// What the chrome shows of a page's state.
-#[derive(Debug)]
-struct Page<'a> {
-    url: &'a str,
-    loading: bool,
-    progress: f32,
-    back: bool,
-    forward: bool,
-    error_domain: ErrorDomain,
-    /// "<url>: <net error>" for a navigation's, why the helper ended for the process'.
-    error: &'a str,
-}
-
-/// A tab without a page: loaded, with no history and no error.
-const NONE: Page<'static> = Page {
-    url: "",
-    loading: false,
-    progress: 1.0,
-    back: false,
-    forward: false,
-    error_domain: ErrorDomain::None,
-    error: "",
-};
 
 /// The URL error code the error page reads for a net error name, as WebKit's: Chrome's name otherwise.
 fn code(name: &str) -> i32 {
@@ -84,28 +43,12 @@ fn code(name: &str) -> i32 {
     }
 }
 
-/// Appends `page`'s loading, history and error as the chrome's tab fields, each one, `,"isLoading":...`.
-fn runtime(out: &mut Vec<u8>, page: &Page<'_>) {
-    // An ended helper's page is lost: it shows the error page until it loads again.
-    let error = if page.loading || page.error_domain == ErrorDomain::None {
-        None
-    } else if page.error_domain == ErrorDomain::Process {
-        Some((-2000, page.error, page.url))
-    } else {
-        page.error
-            .rsplit_once(": ")
-            .map(|(url, name)| (code(name), name, url))
-    };
-    let progress = if page.loading { page.progress } else { 1.0 };
-    let flag = |value: bool| if value { "true" } else { "false" };
+fn write_error(out: &mut Vec<u8>, error: Option<(i32, &str, &str)>) {
     let _ = write!(
         out,
-        ",\"isLoading\":{},\"progress\":{progress},\"canGoBack\":{},\"canGoForward\":{},\"hasNavigationError\":{},\"navigationErrorCode\":{}",
-        flag(page.loading),
-        flag(page.back),
-        flag(page.forward),
-        flag(error.is_some()),
-        error.map_or(0, |(code, _, _)| code),
+        r#","hasNavigationError":{},"navigationErrorCode":{}"#,
+        error.is_some(),
+        error.map_or(0, |(code, _, _)| code)
     );
     let (name, url) = error.map_or(("", ""), |(_, name, url)| (name, url));
     for (key, value) in [
@@ -130,8 +73,8 @@ fn runtime(out: &mut Vec<u8>, page: &Page<'_>) {
     let _ = write!(
         out,
         ",\"navigationErrorNoCertificate\":{},\"navigationErrorUsesHSTS\":{}",
-        flag(handshake),
-        flag(name == "CertRevoked"),
+        handshake,
+        name == "CertRevoked",
     );
 }
 
@@ -139,21 +82,19 @@ fn runtime(out: &mut Vec<u8>, page: &Page<'_>) {
 mod tests {
     use super::*;
 
-    fn fields(page: &Page<'_>) -> String {
+    fn fields(page: &Navigation) -> String {
         let mut out = b"{\"id\":1".to_vec();
-        runtime(&mut out, page);
+        page.write(&mut out, None);
         out.push(b'}');
         String::from_utf8(out).expect("utf-8")
     }
 
-    const LOADED: Page<'static> = Page {
-        url: "https://example.com/",
+    const LOADED: Navigation = Navigation {
         loading: false,
-        progress: 0.4,
+        progress: 1.0,
         back: true,
         forward: false,
-        error_domain: ErrorDomain::None,
-        error: "",
+        error: None,
     };
 
     #[test]
@@ -163,8 +104,9 @@ mod tests {
             loaded.contains(r#""isLoading":false,"progress":1,"canGoBack":true,"canGoForward":false,"hasNavigationError":false,"navigationErrorCode":0"#),
             "{loaded}"
         );
-        let loading = fields(&Page {
+        let loading = fields(&Navigation {
             loading: true,
+            progress: 0.4,
             ..LOADED
         });
         assert!(
@@ -175,9 +117,8 @@ mod tests {
 
     #[test]
     fn a_failed_navigation_reads_as_webkit_error() {
-        let failed = fields(&Page {
-            error_domain: ErrorDomain::Net,
-            error: "https://example.org/a: CertRevoked",
+        let failed = fields(&Navigation {
+            error: failure(ErrorDomain::Net, "https://example.org/a: CertRevoked", ""),
             ..LOADED
         });
         for part in [
@@ -188,10 +129,9 @@ mod tests {
             assert!(failed.contains(part), "{failed}");
         }
         // A load under way hides the last one's failure.
-        let again = fields(&Page {
+        let again = fields(&Navigation {
             loading: true,
-            error_domain: ErrorDomain::Net,
-            error: "https://example.org/a: TimedOut",
+            progress: 0.4,
             ..LOADED
         });
         assert!(again.contains(r#""hasNavigationError":false"#), "{again}");
@@ -199,9 +139,8 @@ mod tests {
 
     #[test]
     fn an_ended_helper_leaves_its_page_lost() {
-        let lost = fields(&Page {
-            error_domain: ErrorDomain::Process,
-            error: "crashed",
+        let lost = fields(&Navigation {
+            error: failure(ErrorDomain::Process, "crashed", "https://example.com/"),
             ..LOADED
         });
         assert!(

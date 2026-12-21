@@ -46,20 +46,27 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         expect(&[("canGoBack", back), ("canGoForward", !back)])?;
     }
     let fragment = format!("{}#section", view.state()?.url());
-    view.navigate(Navigate::Load {
-        url: &fragment,
-        replace: false,
-    })?;
+    let load = |url: &str| {
+        view.navigate(Navigate::Load {
+            url,
+            replace: false,
+        })
+    };
+    load(&fragment)?;
     loaded(b, app, "#section", "Loaded");
     expect(&[("canGoBack", true), ("canGoForward", false)])?;
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let waiting = format!("http://{}/waiting", listener.local_addr()?);
-    view.navigate(Navigate::Load {
-        url: &waiting,
-        replace: false,
-    })?;
+    let refused = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+    load(&format!("http://{refused}/unreachable"))?;
+    assert!(app.run_until(crate::WAIT, || {
+        view.state()
+            .is_ok_and(|s| !s.loading() && s.error_domain() != 0)
+    }));
+    expect(&[("hasNavigationError", true)])?;
+    load(&waiting)?;
     assert!(app.run_until(crate::WAIT, || view.state().is_ok_and(|s| s.loading())));
-    expect(&[("isLoading", true)])?;
+    expect(&[("isLoading", true), ("hasNavigationError", false)])?;
     b.command("stopLoading", &Value::Null)?;
     assert!(app.run_until(crate::WAIT, || view.state().is_ok_and(|s| !s.loading())));
     expect(&[("isLoading", false)])?;

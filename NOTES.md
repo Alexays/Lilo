@@ -207,6 +207,19 @@ Hosted (d0d187e03, +60) supplies ViewHandle::create_with callbacks for URL, titl
 history. Match ID and handle on the window loop. No polling, receiver thread or read on switch,
 bookmark or reopen. Temporary surfaces own their page until dismissal or transfer to a tab.
 
+### Live navigation controls
+
+19b162b84 (+110) and c1fdc6176 (−17) found no canGoBack field after Forward on a restored tab.
+Use the same sequenced tabUpdated operation as the runtime overlay. Compare loading, normalized
+progress, traversal flags and failure before encoding. Retain no engine snapshot. Full sidebar reads
+use the same fields. aff1f9e94 (+35) checks an empty diff, isolated progress and failure clearing.
+The offscreen probe replaces the chrome receiver in the consistent snapshot process. It checks the
+tab ID and sequence during Forward, Back, fragment navigation, a refused connection and Stop.
+With 376441a4b (+87), make core-test passed 145 tests and the scripted UI journey. Physical toolbar clicks and screen reader feedback
+still need separate checks.
+
+### Earlier tab switch timings
+
 Three interleaved pairs on the same host, core-test, 60 warm switches per run.
 Before (7ecde56bf) 569.708, 552.875, 549.833 µs. After (70d5d6b77) 557.375,
 609.042, 541.875 µs. Median command time 552.875 → 557.375 µs. Each selection
