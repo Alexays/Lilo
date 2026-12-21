@@ -8,6 +8,7 @@ mod arrange;
 mod batch;
 pub use batch::Reopened;
 mod links;
+mod locks;
 mod recent;
 pub mod removal;
 use std::collections::{HashMap, HashSet};
