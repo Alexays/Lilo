@@ -212,7 +212,7 @@ impl Downloads {
 
     pub fn remove(&mut self, id: i64) {
         if self.rows.remove(&id).is_some() {
-            self.append(id, None);
+            self.append(id);
         }
     }
 
@@ -227,7 +227,7 @@ impl Downloads {
             .next
             .max(self.rows.last_key_value().map_or(1, |(id, _)| id + 1));
         self.recover(now);
-        let whole = self.whole();
+        let whole = whole(&self.rows, self.next);
         let Some(log) = &mut self.log else {
             return Ok(());
         };
@@ -267,22 +267,18 @@ impl Downloads {
 
     fn put(&mut self, row: Download) {
         let id = row.id;
-        self.append(id, Some(&row));
         self.rows.insert(id, row);
+        self.append(id);
     }
 
-    fn append(&mut self, id: i64, row: Option<&Download>) {
+    fn append(&mut self, id: i64) {
         let Some(log) = &mut self.log else { return };
         self.written = true;
-        log.append(false, |out| encode(out, id, row));
+        log.append(false, |out| encode(out, id, self.rows.get(&id)));
         if log.due(COMPACT_FLOOR) {
             let whole = whole(&self.rows, self.next);
             log.replace(Vec::new(), whole);
         }
-    }
-
-    fn whole(&self) -> Vec<u8> {
-        whole(&self.rows, self.next)
     }
 }
 
