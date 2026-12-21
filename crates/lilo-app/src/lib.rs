@@ -4,6 +4,7 @@ mod address;
 mod history;
 mod menus;
 mod overlays;
+mod spaces;
 mod surfaces;
 use lilo_core::{
     chrome,
@@ -353,10 +354,7 @@ impl Host {
                 }
             }
             "hideTabGlance" => self.glance(None)?,
-            "createSpace" | "switchSpace" if self.core.change_space(WINDOW, action, payload)? => {
-                close_extension(None)?;
-                self.show()?;
-            }
+            "createSpace" | "switchSpace" | "deleteSpace" => self.change_space(action, payload)?,
             "switchTab" | "restoreClosedTab" => {
                 let changed = match (action, id()) {
                     ("restoreClosedTab", _) => self.core.restore_closed_tab(WINDOW)?,

@@ -1,6 +1,7 @@
 //! Opaque page histories under states/<space>/<tab>. A cold tab reads only its own file.
 //! Replace each file by rename so interrupted writes leave either version intact.
 
+mod removal;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::io::{self, Write};
@@ -15,9 +16,7 @@ pub struct States {
 
 /// A name a file may take: no separator, no `.` or `..`, no part file.
 fn plain(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
+    !matches!(name, "" | "." | "..")
         && !Path::new(name)
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("part"))
@@ -123,7 +122,7 @@ fn write(path: &Path, blob: &[u8], sync: bool) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    fn temp_dir(name: &str) -> PathBuf {
+    pub(super) fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("lilo-states-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

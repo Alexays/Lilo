@@ -731,14 +731,13 @@ impl super::Core {
         Ok(true)
     }
 
-    fn commit_tabs(&self, tabs: &mut Tabs, now: i64) -> io::Result<()> {
+    pub(super) fn commit_tabs(&self, tabs: &mut Tabs, now: i64) -> io::Result<Changes> {
         finish(
             tabs,
             &mut self.favicons.lock().unwrap_or_else(PoisonError::into_inner),
             &mut self.runtime.lock().unwrap_or_else(PoisonError::into_inner),
             now,
-        )?;
-        Ok(())
+        )
     }
 
     pub fn with_tabs<T>(&self, read: impl FnOnce(&Tabs) -> T) -> T {

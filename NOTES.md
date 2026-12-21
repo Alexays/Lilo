@@ -60,7 +60,9 @@ No mounted subscribers, host dispatch or rendering.
 ## Regular spaces
 
 Restore only the saved regular space's selected page, falling back to the first regular space. Reject other profiles and private creation until isolated. Switching reuses the slot and acknowledges pager tokens even on reselection. Ignore stale switch and close commands. The graphical journey covers creation and switching, excluding editor and gestures.
-The core-channel moveSpace command reuses the restore order, writes changed positions only and keeps the selected space. Test 5bfa53d1a (+66) failed at the missing route. Private, stale and redundant moves emit nothing. Oversized indices clamp to the end. Test 7186e6958 (−1) then caught the selection changing from 1 to 4 after a reorder and reopen without a saved preference. Save the initial fallback once so ordering cannot change it.
+The core-channel moveSpace command reuses the restore order, writes changed positions only and keeps the selected space. Test 5bfa53d1a (+66) failed at the missing route. Private, stale and redundant moves emit nothing. Oversized indices clamp to the end. Test 7186e6958 (−1) then caught the selection changing from 1 to 4 after a reorder and reopen without a saved preference. 9fe9a1360 (−5) saves the initial fallback once so ordering cannot change it.
+
+Deletion tests 2bbfd0343 (+39), 62d8593c2 (−1) reproduced retained pages offscreen. 70d5e7abd (+47) covers other windows, private spaces and the last regular space. 1f055e257 (+114) removes histories and releases forgotten pages after switching. Background removal keeps the mounted page. Check deletion during interrupted writes before migration.
 
 ### Folder moves between spaces
 
@@ -452,7 +454,7 @@ make core-test passed Clippy, formatting, 137 Rust tests and graphical relaunch.
 Stitch 762d9db00c (+43 new test), ad8e935a75 (+124 new module), 7db1f200e4 (−8). Window::new_offscreen keeps native views invisible and non-key in a graphical session. Five desktop cases and an offscreen hide, resume and keyboard pixel test passed. Two startup watchdog aborts led to waiting directly for chromeVisualReady with run_until (12 s). Physical focus, occlusion and display latency still require desktop checks.
 Lilo 28677ad67, Stitch d2401ddba6. One diagnostic run, 60 alternating switches. Median µs for core 37.79, lookup 0.63, replace 757.67, focus 3.25. Logging inside the command affects its total. A separate 200 × 150 offscreen Stitch fixture alternated two pages every 40 ms. Last 60 medians in µs: swap 564.04, removal 161.35, display link creation 125.75, input view 68.73, refresh 39.44. The two fixtures have different workloads.
 Stitch 9fb86590a0 (−1) reproduced eager display link creation. cfeb048c72 (−2) creates it on frame demand and validates attachment identity. Offscreen animation, static return, 33 embed tests, Clippy, rules and commit lint passed. Same Mac, three alternating pairs against 86c54a66c5, median of last 60 swaps per run in µs (200 × 150): 479.81/422.29/398.92 → 362.58/373.15/369.04.
-Lilo 015be12e5, d2401ddba6 → cfeb048c72 including upstream filter changes, fresh matching helpers. Three interleaved offscreen pairs. Switch command µs 758.04/735.71/740.75 → 549.71/538.96/535.33 (median −27.2%). CPU ms per animation callback 2.192 → 2.165, elapsed 8.049 → 8.033. Idle seconds 16–28, 1 / 20 tabs (4 / 23 processes): median CPU % 0.00069 / 0.00040 → 0 / 0.00048 and interrupt wakes/s 0.083 / 0.083 → 0 / 0.083. No helper, GPU or package wakes. make core-test passed 138 tests, relaunch, formatting and Clippy.
+Lilo 61db68134 (−4), d2401ddba6 → cfeb048c72 including upstream filter changes, fresh matching helpers. Three interleaved offscreen pairs. Switch command µs 758.04/735.71/740.75 → 549.71/538.96/535.33 (median −27.2%). CPU ms per animation callback 2.192 → 2.165, elapsed 8.049 → 8.033. Idle seconds 16–28, 1 / 20 tabs (4 / 23 processes): median CPU % 0.00069 / 0.00040 → 0 / 0.00048 and interrupt wakes/s 0.083 / 0.083 → 0 / 0.083. No helper, GPU or package wakes. make core-test passed 138 tests, relaunch, formatting and Clippy.
 
 ### Visibility in the test loop
 
@@ -879,7 +881,7 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 ## Lilo follow-up
 
-Keep the installed Nightly intact until full parity. At e571de675 (−1), 54 of 287 BridgeCommandPayloadMap keys had an explicit Rust chrome route. Count the TypeScript members including quoted names against ui::handles on the posted channel, Host::command and Host::history. 015be12e5 (−2) added moveSpace for 55 routes. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, space deletion, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
+Keep the installed Nightly intact until full parity. At e571de675 (−1), 54 of 287 BridgeCommandPayloadMap keys had an explicit Rust chrome route. Count the TypeScript members including quoted names against ui::handles on the posted channel, Host::command and Host::history. 015be12e5 (−2) added moveSpace for 55 routes. deleteSpace brings this to 56. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, multiwindow space editing, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
 
 ## Verification
 

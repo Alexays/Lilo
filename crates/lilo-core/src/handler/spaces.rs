@@ -1,3 +1,4 @@
+mod removal;
 use std::io;
 
 use lilo_store::tabs::{Field, Id, Section, Tab, Tabs};
@@ -111,12 +112,10 @@ impl Core {
                 },
                 _ => return Ok(None),
             };
-            let changed = tabs.shown_space(window) != Some(id);
+            let current = tabs.shown_space(window);
+            let changed = current != Some(id);
             if changed {
-                let previous = tabs
-                    .shown_space(window)
-                    .and_then(|s| tabs.active(window, s));
-                crate::page::refresh(tabs, previous)?;
+                crate::page::refresh(tabs, current.and_then(|s| tabs.active(window, s)))?;
                 tabs.show(window, Some(id));
             }
             Ok(Some((id, changed)))
