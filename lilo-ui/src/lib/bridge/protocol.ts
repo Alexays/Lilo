@@ -771,6 +771,7 @@ export interface BridgeCommandPayloadMap {
 	viewPageSource: EmptyPayload;
 	savePageAs: EmptyPayload;
 	newSplitView: EmptyPayload;
+	resizeSplit: { before: string; after: string; ratio: number };
 	newTerminal: EmptyPayload;
 	splitTab: { tabId: string; side: SplitDropSide; targetTabId?: string };
 	/** Takes a split pane's tab out of the split, back into the list; the tab stays open. */

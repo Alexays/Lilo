@@ -1,3 +1,4 @@
+mod divider;
 use super::{Browser, Path, Result, WindowApp, fs};
 use crate::{WAIT, support};
 use lilo_core::{
@@ -14,6 +15,7 @@ pub(crate) fn restart(dir: &Path, left: Id, right: Id) -> Result<()> {
     for file in ["settings.log", "tabs.log"] {
         fs::copy(dir.join(file), snapshot.join(file))?;
     }
+    divider::prepare(&snapshot, left, right)?;
     let child = Command::new(env::current_exe()?)
         .env("LILO_TEST_CHECKPOINT", snapshot)
         .env("LILO_TEST_DESTINATION", "/pane")
@@ -36,6 +38,7 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
             .state()
             .is_ok_and(|s| s.title() == "Loaded" && s.url().ends_with("/left"))
     }));
+    divider::reset(b, app, left, right)?;
     for (x, id, view) in [(0.42, left, first), (0.85, right, second)] {
         support::click_and_type(b, app, view, x)?;
         assert_eq!(b.active(), Some(id));

@@ -3,7 +3,7 @@
   import type { Divider } from "../../lib/splitGeometry";
   import { previewRatio, saveRatio } from "../../stores/splitPanes.svelte";
 
-  let { cut }: { cut: Divider } = $props();
+  let { cut, number }: { cut: Divider; number: number } = $props();
   const alongY = $derived(cut.node.vertical);
   const ratio = $derived(cut.node.ratio ?? 0.5);
   let drag = $state.raw<{ id: number; start: number; length: number; original: number }>();
@@ -62,7 +62,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (A focusable separator exposes a keyboard-adjustable value.) -->
-<div role="separator" tabindex="0" aria-label={t("tabSection.splitView")}
+<div role="separator" tabindex="0" aria-label={`${t("tabSection.splitView")} ${number}`}
   aria-orientation={alongY ? "horizontal" : "vertical"}
   aria-valuenow={Math.round(100 * ratio)} aria-valuemin="10" aria-valuemax="90"
   class:horizontal={alongY} class:dragging={!!drag}

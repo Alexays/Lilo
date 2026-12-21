@@ -1,7 +1,8 @@
 <script lang="ts">
   import ExtensionSurface from "../extensions/ExtensionSurface.svelte";
   import Peek from "./Peek.svelte";
-  import { getSplitPanes } from "../../stores/splitPanes.svelte";
+  import SplitDivider from "./SplitDivider.svelte";
+  import { getDividers, getSplitPanes } from "../../stores/splitPanes.svelte";
   import { getActiveTab, getTabsById, tabDisplayTitle } from "../../stores/tabs.svelte";
 
   let { sidebarHidden }: { sidebarHidden: boolean } = $props();
@@ -21,6 +22,9 @@
       style:width={pane && `${pane.width * 100}%`}
       style:height={pane && `${pane.height * 100}%`}
     ></stitch-surface>
+  {/each}
+  {#each getDividers() as cut, i (cut.before + ":" + cut.after)}
+    <SplitDivider {cut} number={i + 1} />
   {/each}
 </div>
 <ExtensionSurface />

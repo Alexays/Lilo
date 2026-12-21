@@ -33,7 +33,8 @@ Only effective changes send tabLayoutChanged. Explicit defaults persist because 
 - The graphical test types :tabs top and :tabs left. Page width grows by over 150 CSS pixels then returns to its initial value with the same Stitch handle.
 
 Split panes share one layout. Svelte places up to four stable slots from the stored tree. Rust binds the same reading order and selects by handle via UiPageHandle::drain_input (Stitch ce06efd785). Before this, clicks reached the second document while commands still targeted the first.
-make core-test passed 153 Rust tests plus offscreen restart, input in both panes and expansion after closing the right pane. UI lint and 705 tests passed. Stitch passed Clippy and 36 focused checks before rebasing unchanged patches over 16102a846f. Remaining work includes divider resizing, pane handles, undo, hover after replacement and assistive navigation.
+make core-test passed 154 Rust tests plus offscreen restart, input in both panes and expansion after closing the right pane. UI lint, 705 tests and 11 Playwright cases passed. Stitch passed Clippy and 36 focused checks before rebasing unchanged patches over 16102a846f. Divider preview stays in Svelte. Release commits a single ratio against a pair of adjacent pane IDs, checked in the active group. The UI uses a 10–90% range per cut, 5-point arrow steps, Home/End, Escape and Enter or double-click to reset. Offscreen Stitch restores 30/70 and records 50/50 after Enter.
+Next check pointer capture across real hosted views, pane handles, undo, hover after replacement and assistive navigation. The SDK test driver exposes a click but no pointer drag sequence on the mounted UI page.
 
 ## Sidebar state
 

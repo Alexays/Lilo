@@ -392,6 +392,9 @@ impl Host {
                 }
             }
             "hideTabGlance" => self.glance(None)?,
+            "resizeSplit" => {
+                self.core.split_command(WINDOW, action, payload)?;
+            }
             "newSplitView" | "splitTab" | "splitURL" | "unsplitTab" | "closeSplitView" => {
                 if self.core.split_command(WINDOW, action, payload)? {
                     self.show_tab(action == "newSplitView")?;

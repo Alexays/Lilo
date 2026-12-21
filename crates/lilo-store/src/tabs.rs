@@ -17,6 +17,8 @@
 //! count (u32), ids. `CLOSED`: entry id (u64), time, count (u32), each tab's id, space, parent, section, index and fields.
 //! `CLOSED_WINDOW`: entry id, time, space, tab (optional). `WINDOW_FORGET`: window (u64). `CLOSED_TAKE`: entry id. `ARCHIVE`: id, space, time, index (u32, `NONE32` for none), fields. `ARCHIVE_TAKE`: id.
 
+mod resize;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::path::Path;
@@ -1756,17 +1758,13 @@ impl Tabs {
         if *folder == before {
             return;
         }
-        let logged = |folder: &Folder| {
-            (
-                folder.name.clone(),
-                folder.color.clone(),
-                folder.collapsed,
-                folder.split.clone(),
-                folder.lock,
-                folder.agent_owned,
-            )
-        };
-        if logged(folder) != logged(&before) && self.durable(space) {
+        let logged = folder.name != before.name
+            || folder.color != before.color
+            || folder.collapsed != before.collapsed
+            || folder.split != before.split
+            || folder.lock != before.lock
+            || folder.agent_owned != before.agent_owned;
+        if logged && self.durable(space) {
             let index = self.index_of(id);
             put_node(&mut self.records, id, &self.nodes[&id], index);
         }

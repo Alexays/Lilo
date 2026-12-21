@@ -15,30 +15,6 @@ pub(super) fn create(
     Ok(id)
 }
 
-fn leave(
-    tabs: &mut Tabs,
-    window: u64,
-    space: Id,
-    active: Id,
-    id: Id,
-    now: i64,
-) -> io::Result<bool> {
-    let Some((_, _, panes)) = tabs.split_of(id) else {
-        return Ok(false);
-    };
-    if id == active {
-        let Some(at) = panes.iter().position(|&pane| pane == id) else {
-            return Ok(false);
-        };
-        let next = panes.get(at + 1).or_else(|| panes[..at].last());
-        if let Some(&next) = next {
-            tabs.activate(window, space, next, now)?;
-        }
-    }
-    tabs.unsplit(id, now)?;
-    Ok(true)
-}
-
 impl Core {
     pub fn split_command(
         &self,
@@ -59,9 +35,27 @@ impl Core {
                     && !tabs.locked(*id)
             };
             let parse = |key| text(payload, key).and_then(parse_id).filter(valid);
+            if action == "resizeSplit" {
+                let ratio = payload.get("ratio").and_then(Value::as_f64);
+                return Ok(match (parse("before"), parse("after"), ratio) {
+                    (Some(a), Some(b), Some(r)) => tabs.resize_split(active, [a, b], r),
+                    _ => false,
+                });
+            }
             let source = parse("tabId");
             if action == "unsplitTab" {
-                return source.map_or(Ok(false), |id| leave(tabs, window, space, active, id, now));
+                let Some(id) = source else { return Ok(false) };
+                let Some((_, _, panes)) = tabs.split_of(id) else {
+                    return Ok(false);
+                };
+                if id == active
+                    && let Some(at) = panes.iter().position(|&pane| pane == id)
+                    && let Some(&next) = panes.get(at + 1).or_else(|| panes[..at].last())
+                {
+                    tabs.activate(window, space, next, now)?;
+                }
+                tabs.unsplit(id, now)?;
+                return Ok(true);
             }
             if action == "closeSplitView" {
                 let Some((folder, _, _)) = tabs.split_of(active) else {
@@ -70,11 +64,10 @@ impl Core {
                 tabs.delete_folder(folder, false, now)?;
                 return Ok(true);
             }
-            let target = if payload.get("targetTabId").is_some() {
-                parse("targetTabId")
-            } else {
-                Some(active).filter(valid)
-            };
+            let target = payload
+                .get("targetTabId")
+                .map_or(Some(active), |v| v.as_str().and_then(parse_id))
+                .filter(valid);
             let Some(target) = target else {
                 return Ok(false);
             };

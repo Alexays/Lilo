@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { splitFrames } from "./splitFrames";
+import { splitGeometry } from "./splitGeometry";
 
 test("split surfaces follow stored ratios and reading order", () => {
-	const panes = splitFrames({
+	const { panes } = splitGeometry({
 		vertical: false, ratio: 0.25, first: { tabId: "a" },
 		second: { vertical: true, ratio: 0.75, first: { tabId: "b" }, second: { tabId: "c" } },
 	});

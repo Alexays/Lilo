@@ -1,3 +1,5 @@
+#[path = "split/resize.rs"]
+mod resize;
 use lilo_core::handler::{Core, tabs::format_id};
 use lilo_store::tabs::{Id, Section, SpaceProps};
 use std::{fs, io};
