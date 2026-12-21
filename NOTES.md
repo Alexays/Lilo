@@ -63,40 +63,15 @@ The graphical test caught the previous tab remaining mounted after createSpace. 
 
 ### Trigger ownership and effect counts
 
-A row, tile or strip pill owns the hover by DOM identity. Its removal clears
-only its own pending or open card. Leaving a previous row after another has
-taken over does nothing. Moving between two representations of the same tab,
-URL and preview mode preserves the timer or live surface and updates its anchor.
-The selected preview ID is derived from the card. Only a card with something
-to show reads geometry. A refresh on the same trigger reuses the anchor.
+Rows, tiles and strip pills own hover by DOM identity. Removal cancels only the owner's pending or open card. Ignore a late leave after ownership changes.
+Same tab, URL and preview mode transfer the timer or live surface to a new anchor. The card supplies the ID. Read geometry only for display and reuse the anchor on refresh.
 
-The nine Playwright removal paths combine three triggers with cancellation
-before the delay, after opening, and after another row takes over. Four failed
-before the fix under the paused clock. The strip could open a removed tab or
-keep its card. A removed row or bookmark could cancel the next hover. Two
-separate late-leave cases failed on the sidebar and strip before the guard.
+- Nine Playwright removal paths cover three triggers before delay, after opening and after another row takes over. Four failed before the fix. The strip could open a removed tab or retain its card. Removed rows or bookmarks could cancel the next hover. Two late-leave cases failed on sidebar and strip.
+- Transfer tests at 0, 519 and 520 ms on either side now send one show/hide pair instead of two. First display, cached display and refresh take two anchor reads instead of three. Abandoned hover and pending without image take none.
+- In Chrome the image effect ran five times including initialization. The ID effect ran four times, skipping image refresh. These are subscriber counts only.
+- At 78209dc1f UI lint, 703 UI tests, 27 Playwright cases, the effect test, Clippy, 133 Rust tests and the graphical browser scenario passed. Five production UI files shrank by 23 lines from 62cbf062d. Synthetic events check ordering only.
 
-A clock-controlled store test sweeps 0, 519 and 520 ms on either side of a
-same-tab transfer. A visible transfer used to send two show/hide pairs and
-now sends one. The anchor counter on first display, cached display and refresh
-went from three reads to two. An abandoned hover and a pending request with
-no image each read zero. In Chrome, a Svelte effect observing the image ran
-five times including initialization, while the ID subscriber ran four times.
-The latter did not run on the refreshed image. These counts describe the
-preview store and its consumers, not all browser layout or CPU work.
-
-At 78209dc1f make ui-lint ui-test passed with 703 tests and no diagnostics.
-The 27 targeted Playwright cases and the separate effect test passed using
-installed Chrome. The fake host and synthetic mouse events check UI ordering,
-not native pointer crossings. make core-test passed with the rebuilt chrome,
-Clippy, 133 Rust tests and the graphical browser scenario. The five production
-UI files shrank by 23 lines relative to 62cbf062d.
-
-The live registry maps a tab ID to a Stitch handle and the pre-load position described below. The former
-Swift notification kept an optional view and a second URL per entry. Sidebar
-snapshots use the tab URL if the view state cannot be read. The registry borrow
-ends before querying Stitch. A real failure reported by Stitch still carries
-its own URL and error.
+The registry maps IDs to handles and pre-load positions. Release its borrow before querying Stitch. Sidebar snapshots fall back to the tab URL on read failure and preserve real engine errors and URLs.
 
 ### Preview ownership
 
@@ -110,23 +85,13 @@ Closing a background preview leaves Settings open. Cmd+W returns to the underlyi
 The card and pinned row sent hideTabGlance before switchTab, destroying the temporary view. The tile and top strip waited for host confirmation.
 All four failed the UI handoff test. Shared activation now clears the card locally and sends only switchTab for a matching preview.
 
-Both pending and visible previews survived window focus loss in strip layouts
-with no sidebar. The app now owns preview dismissal. Only hovered rows and
-tiles subscribe to local hover cleanup. A DOM blur leaves the card alone when
-the embedded page takes keyboard focus. After both fixes make ui-lint ui-test
-passed with 698 tests, plus 63 Playwright cases in installed Chrome and make
-core-test with the rebuilt UI. The UI tests inspect host commands. The Rust
-test checks handle identity separately.
+In strip layouts without a sidebar the app now dismisses pending and visible cards on window blur. DOM blur alone keeps the card when a page takes focus. Only hovered rows and tiles subscribe to cleanup.
+698 UI tests, lint, 63 Playwright cases and make core-test passed. UI tests check host commands and Rust checks handles.
 
 ### Keyboard focus on the live card
 
-Moving the pointer away destroyed the focused Open button after the 250 ms grace
-period. Pointer presence and focus now hold the card independently. The card no
-longer handles every pointer move outside a resize. The regression test moves
-away, waits 500 ms, tabs from Open to Close and then out, and checks for one hide.
-All 13 preview cases passed in installed Chrome with the fake host, along with
-698 UI tests, UI lint and make core-test. This tests focus within the chrome.
-A physical crossing into another renderer still needs the SDK work listed below.
+Pointer and focus independently retain the card. Only resizing needs pointer moves. The focused Open button used to disappear after 250 ms.
+The regression waits 500 ms after leaving, tabs Open → Close → outside and checks one hide. All 13 fake-host preview cases, 698 UI tests, lint and make core-test passed. Physical crossings still need validation.
 
 ### Stationary hover
 
@@ -451,6 +416,15 @@ After 300 ms assert selection and original handle. The 100 ms sample must also s
 Output gives target, requested ms, actual start and capture cost in µs, then observed color. Decode PNG separately.
 Five document points must match the target or sidebar background (chrome), otherwise report the outgoing page or other.
 Dispatch can exceed the requested delay. Capture includes composition and encoding and cannot time physical presentation.
+
+### Window visibility during capture
+
+At 12c308b4c9 a temporary probe found hidden documents on failed switches, including a window off the active desktop. A 1004 × 784 slot had no surface, no color and no frame in flight even 450 ms later.
+A native attachment's provisional visibility does not prove its document is visible. The earlier failures lack lifecycle traces. Keep the 100 ms pixel assertion and check the document title reporting visibility at initial capture and 100 ms.
+The test and measurement harness share Accessory activation, a startup watchdog and the loopback server. Production stays Regular. No renderer override.
+The journey checks suspended animation for both a background tab and a hidden window. Each return must resume the same view and deliver exactly one edit on the first key.
+Three interleaved pairs 59906150d → f207be652, same SDK. All 180 handle checks passed. All incoming at 32 and 100 ms. At 16 ms requested, incoming 18/18 → 14/18 with four outgoing, median start 24.79 → 20.59 ms.
+Neither side reproduced the earlier hidden-window failures in this comparison. No speed or reliability ranking. make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch including hide and restore.
 
 ### Native attachment registries
 
@@ -1285,3 +1259,5 @@ localized menus and live session updates. Test non-macOS backends.
 | 58de697bf | -6 | refactor(app): dispatch borrowed chrome commands with typed page handles |
 | e4e6b9d21 | -2 | docs(app): record message delivery and idle measurements |
 | e1b60ad68 | -5 | build(stitch): pin indexed native attachments and display links |
+| 59906150d | -6 | test(app): check document visibility alongside captured tab pixels |
+| f207be652 | -3 | fix(app): launch graphical tests and measurements as accessories |

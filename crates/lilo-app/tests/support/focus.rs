@@ -4,8 +4,7 @@ use lilo_store::tabs::Id;
 use std::time::Duration;
 
 pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
-    let first = b.active().unwrap();
-    let view = b.view().unwrap();
+    let (first, view) = (b.active().unwrap(), b.view().unwrap());
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
     let key = |code, text: &str| b.window().dispatch_ui_key_text(b.child(), code, text);
     super::click_and_type(b, app, view, 0.7)?;
@@ -23,26 +22,36 @@ pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
     key(0, "a")?;
     assert!(app.run_until(WAIT, edited), "Escape lost page focus");
     b.command("createTab", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;
-    let next = b.view().unwrap();
+    let (second, next) = (b.active().unwrap(), b.view().unwrap());
     assert_ne!(next, view);
     let title = |want: &str| app.run_until(WAIT, || next.state().is_ok_and(|s| s.title() == want));
     assert!(title("Loaded"));
     key(0, "a")?;
     assert!(title("a"), "new tab did not receive keys");
-    settle(150);
-    let paused = frame();
-    settle(300);
-    assert_eq!(frame(), paused, "hidden page animated");
-    let second = b.active().unwrap();
+    let frozen = || {
+        settle(150);
+        let at = frame();
+        settle(300);
+        assert_eq!(frame(), at, "hidden page animated");
+        at
+    };
+    let resume = |at| -> Result<()> {
+        assert_eq!(b.view(), Some(view));
+        assert!(app.run_until(WAIT, || frame() > at), "page stayed frozen");
+        key(0, "a")?;
+        let edited = || frame() / 1_000_000 == at / 1_000_000 + 1;
+        assert!(app.run_until(WAIT, edited), "lost field focus");
+        Ok(())
+    };
     assert_ne!(first, second);
+    let paused = frozen();
     let select = payload("id", first);
     b.command("switchTab", &select)?;
     b.command("switchTab", &select)?;
-    assert_eq!(b.view(), Some(view));
-    let resumed = || frame() > paused;
-    assert!(app.run_until(WAIT, resumed), "page stayed frozen");
-    key(0, "a")?;
-    let restored = || frame() >= 3_000_000;
-    assert!(app.run_until(WAIT, restored), "switch lost field focus");
+    resume(paused)?;
+    b.window().hide();
+    let hidden = frozen();
+    b.window().focus();
+    resume(hidden)?;
     Ok(second)
 }
