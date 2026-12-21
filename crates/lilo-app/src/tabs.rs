@@ -137,8 +137,12 @@ impl Host {
             // The command bar makes the tab once it has something to open.
             "newTab" => self.ask(br#"{"event":"openCommandBar","createOnSubmit":true}"#)?,
             "showArchivedTabs" => self.ask(br#"{"event":"openCommandBar","prefill":"<"}"#)?,
-            "openSettings" | "openShortcuts" | "openHistory" | "openDownloads"
-            | "openAddSpaceEditor" => {
+            "openSettings"
+            | "openShortcuts"
+            | "openHistory"
+            | "openDownloads"
+            | "openAddSpaceEditor"
+            | "openClearBrowsingData" => {
                 self.ask(format!(r#"{{"event":"{action}"}}"#).as_bytes())?;
             }
             "editSpace" => {

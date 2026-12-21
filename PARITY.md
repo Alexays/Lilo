@@ -11,7 +11,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | acceptExtensionHostAccessRequest | missing | |
 | agentControlResponse | missing | |
 | allowCertificateException | missing | |
-| allowPopups | missing | |
+| allowPopups | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | answerConversation | missing | |
 | answerConversationQuestion | missing | |
 | answerConversationSignIn | missing | |
@@ -85,7 +85,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getAgentClients | missing | |
 | getAppIcons | missing | |
 | getAppNames | missing | |
-| getBrowsingDataSizes | missing | |
+| getBrowsingDataSizes | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getContentBlockerStatus | missing | |
 | getDefaultBrowserStatus | missing | |
 | getDeviceSetup | missing | |
@@ -147,7 +147,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | openConversationChanges | missing | |
 | openConversationFile | missing | |
 | openConversationSignInTerminal | missing | |
-| openDownload | missing | |
+| openDownload | untested | |
 | openDroppedLinks | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved/links.rs |
 | openExtensionPopup | done | crates/lilo-app/tests/support/addons.rs |
 | openFullDiskAccessSettings | missing | |
@@ -171,7 +171,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | reloadExtension | missing | |
 | reloadProcessTab | missing | |
 | removeAgentClient | missing | |
-| removeDownloadFile | missing | |
+| removeDownloadFile | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | removeTabFolderLock | missing | |
 | removeWebsiteData | missing | |
 | renameTab | untested | |
@@ -236,9 +236,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | showCachedCopy | missing | |
 | showChanges | missing | |
 | showConversation | missing | |
-| showDownloadContextMenu | missing | |
+| showDownloadContextMenu | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | showDownloadInFinder | missing | |
-| showDownloadsFolder | missing | |
+| showDownloadsFolder | untested | |
 | showExtensionContextMenu | missing | |
 | showFindBar | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | showFolderContextMenu | done | crates/lilo-app/tests/support/menus.rs |
@@ -317,7 +317,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | blockerAllowlistChanged | missing | |
 | browserStateChanged | done | crates/lilo-app/tests/restore/checkpoint/snapshot/transfer/recent.rs |
 | browserStatePatch | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
-| browsingDataSizesLoaded | missing | |
+| browsingDataSizesLoaded | done | crates/lilo-core/src/handler/visits.rs |
 | cancelDrag | missing | |
 | captureCopied | missing | |
 | closeCommandBarAfterNavigation | missing | |
@@ -335,7 +335,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | defaultBrowserStatusLoaded | missing | |
 | deviceSetupLoaded | missing | |
 | downloadErased | untested | |
-| downloadMenuAction | missing | |
+| downloadMenuAction | done | crates/lilo-app/src/downloads.rs |
 | downloadsSnapshot | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads.rs |
 | downloadUpdated | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads.rs |
 | editTabFolder | untested | |
@@ -369,7 +369,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | onboardingState | missing | |
 | openAddSpaceEditor | untested | |
 | openAskBar | missing | |
-| openClearBrowsingData | missing | |
+| openClearBrowsingData | done | crates/lilo-app/src/menus/tests.rs |
 | openCommandBar | untested | |
 | openConversationCard | missing | |
 | openDesignSystem | missing | |
@@ -518,7 +518,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | tab.reopenClosed: History, Reopen Last Closed Tab | done | crates/lilo-app/tests/support/menus.rs |
 | history.archivedTabs: History, Archived Tabs... | untested | |
 | history.show: History, Show All History... | untested | |
-| history.clearBrowsingData: History, Clear Browsing Data... | missing | |
+| history.clearBrowsingData: History, Clear Browsing Data... | done | crates/lilo-app/src/menus/tests.rs |
 | space.next: Spaces, Next Space | done | crates/lilo-app/tests/support/menus.rs |
 | space.previous: Spaces, Previous Space | done | crates/lilo-app/tests/support/menus.rs |
 | space.new: Spaces, New Space... | untested | |
@@ -635,7 +635,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Reopen Last Closed Tab | done | crates/lilo-app/tests/support/menus.rs |
 | Archived Tabs... | untested | |
 | Show All History... | untested | |
-| Clear Browsing Data... | missing | |
+| Clear Browsing Data... | done | crates/lilo-app/src/menus/tests.rs |
 | Next Space | done | crates/lilo-app/tests/support/menus.rs |
 | Previous Space | done | crates/lilo-app/tests/support/menus.rs |
 | New Space... | untested | |

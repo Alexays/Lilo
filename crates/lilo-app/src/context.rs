@@ -1,6 +1,6 @@
 //! The context menus of the sidebar and its lists. Each item's command is what the menu bar's are: messages or an event.
 use super::{
-    Host, Id, Result, Value,
+    Host, Id, Result, Value, downloads,
     history::host_of,
     json, parse_id,
     tabs::{item, message},
@@ -45,10 +45,10 @@ fn with_ids(action: &str, ids: &[Id], fields: &str) -> String {
 }
 
 #[derive(Default)]
-struct Menu(Vec<MenuItem>);
+pub(super) struct Menu(pub Vec<MenuItem>);
 
 impl Menu {
-    fn add(&mut self, title: &str, command: String) -> &mut Self {
+    pub fn add(&mut self, title: &str, command: String) -> &mut Self {
         self.0.push(item(&say(title), command));
         self
     }
@@ -67,7 +67,7 @@ impl Menu {
         self
     }
 
-    fn line(&mut self) {
+    pub fn line(&mut self) {
         if !matches!(self.0.last(), None | Some(MenuItem::Separator)) {
             self.0.push(MenuItem::Separator);
         }
@@ -150,6 +150,13 @@ impl Host {
                 if let Some(host) = text("host").filter(|host| !host.is_empty()) {
                     let title = say("Delete All from %@…").replace("%@", host);
                     menu.0.push(item(&title, row("deleteSite")));
+                }
+            }
+            "showDownloadContextMenu" => {
+                let id = payload.get("id").and_then(Value::as_i64);
+                let row = id.and_then(|id| self.core().download(self.private_space(), id));
+                if let Some(row) = row {
+                    downloads::menu(&mut menu, &row);
                 }
             }
             _ => {}

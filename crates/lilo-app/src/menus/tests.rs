@@ -43,6 +43,7 @@ fn every_shortcut_of_the_menu_bar_runs_one_action() {
         ("3", META, "tab.select3", false),
         ("Tab", CONTROL, "recentNext", false),
         ("=", META | SHIFT, "zoomIn", true),
+        ("Backspace", META | SHIFT, "openClearBrowsingData", true),
         ("2", CONTROL, "space.select2", false),
     ] {
         let action = MenuAction::Command(action.into());

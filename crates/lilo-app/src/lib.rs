@@ -2,6 +2,7 @@
 mod addons;
 mod address;
 mod context;
+mod downloads;
 mod folder;
 mod history;
 mod menus;
@@ -261,6 +262,18 @@ impl Host {
             "requestDownloadsSnapshot" | "cancelDownload" | "eraseDownload" => {
                 self.downloads(action, payload);
             }
+            "openDownload" | "removeDownloadFile" | "showDownloadsFolder" => {
+                self.download_files(action, payload)?;
+            }
+            "getBrowsingDataSizes" => {
+                chrome::send(self.id, &self.core().browsing_data_sizes());
+            }
+            "allowPopups" => {
+                if let (Some(tab), Some(view)) = (self.active(), self.page().view()) {
+                    let private = self.private_space();
+                    self.core().allow_popups(tab, private, view.state()?.url());
+                }
+            }
             "permissionResponse" => {
                 chrome::permission::respond(&self.core(), self.id, self.page().view(), payload);
             }
@@ -342,7 +355,8 @@ impl Host {
             | "showTabStackContextMenu"
             | "showTabListMenu"
             | "showSidebarContextMenu"
-            | "showHistoryRowMenu" => self.show_context_menu(action, payload)?,
+            | "showHistoryRowMenu"
+            | "showDownloadContextMenu" => self.show_context_menu(action, payload)?,
             "showTabGlance" => {
                 let target = text("tabId").and_then(parse_id).filter(|id| {
                     chrome::displaying(*id).is_none()

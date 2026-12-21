@@ -97,7 +97,7 @@ fn office(dir: &Path, tab: Id) -> Result<Id> {
 }
 
 /// The profile of the folder that holds `tab`.
-fn owner(dir: &Path, tab: Id) -> Result<Id> {
+pub(super) fn owner(dir: &Path, tab: Id) -> Result<Id> {
     lilo_store::drain();
     for profile in std::fs::read_dir(dir.parent().unwrap())? {
         let path = profile?.path();
