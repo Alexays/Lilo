@@ -41,28 +41,24 @@ impl Host {
         }) else {
             return Ok(());
         };
-        match action {
-            "duplicateActiveTab" | "returnTabHome" => {
-                let Some(url) = destination else {
-                    return Ok(());
-                };
-                if action == "duplicateActiveTab" {
-                    self.new_tab(&url, false)?;
-                } else {
-                    self.navigate_tab(id, &url)?;
-                }
-            }
-            "setTabHomeURL" if !url.is_empty() => {
+        match (action, destination) {
+            ("duplicateActiveTab", Some(url)) => self.new_tab(&url, false)?,
+            ("returnTabHome", Some(url)) => self.navigate_tab(id, &url)?,
+            ("setTabHomeURL", _) if !url.is_empty() => {
                 self.core
                     .edit_tabs(|tabs, _| tabs.set_home(id, Some(url)))?;
             }
-            "bookmarkTab" | "unbookmarkTab" | "unpinTab" | "togglePinActiveTab" => {
+            ("bookmarkTab" | "unbookmarkTab" | "unpinTab" | "togglePinActiveTab", _) => {
                 self.core.edit_tabs(|tabs, now| match action {
                     "togglePinActiveTab" => tabs.set_pinned(id, section != Section::Pinned, now),
                     "unpinTab" => tabs.set_pinned(id, false, now),
                     _ => tabs.set_bookmarked(id, action == "bookmarkTab", now),
                 })?;
-                if self.glanced.get() == Some(id) && self.core.tab_space(WINDOW, id).is_none() {
+                if self.panes.multiple() && self.panes.contains(id) {
+                    self.show()?;
+                } else if self.glanced.get() == Some(id)
+                    && self.core.tab_space(WINDOW, id).is_none()
+                {
                     self.end_glance()?;
                 }
             }
