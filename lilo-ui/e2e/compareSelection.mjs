@@ -21,11 +21,10 @@ try {
 		if (!result) throw Error("No Lilo result");
 		stdout.write(`Lilo ${result}\n`);
 		const [, width, height, deviceScaleFactor] = result.split(" ").map(Number);
-		const browser = await chromium.launch({ channel: "chrome", headless: false });
+		const browser = await chromium.launch({ channel: "chrome" });
 		try {
 			const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
 			await page.goto(`http://127.0.0.1:${server.address().port}/`);
-			await page.bringToFront();
 			await wait(8500);
 			const title = await page.title();
 			if (!title.startsWith(`selection ${width} ${height} ${deviceScaleFactor} `))

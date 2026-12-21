@@ -1,7 +1,7 @@
 # Rust window
 
 Base 3ae68da21 on feat/lilo-app. Stitch d2401ddba6 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
-Run `make core-test` in a graphical session. The full browser journey runs offscreen, including relaunch. Only the app and explicit `make app-rs` measurements use desktop windows. LILO_PROFILE overrides ~/.lilo.
+Run `make core-test` in a graphical session. Browser tests, relaunch and measurements use Window::new_offscreen except LILO_MEASURE=present. It requires a desktop window because Stitch capture uses CGWindowListCreateImage, which returned no image offscreen. Plain `make app-rs` launches the desktop app. LILO_PROFILE overrides ~/.lilo.
 Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
@@ -456,7 +456,7 @@ make core-test passed Clippy, formatting, 137 Rust tests and graphical relaunch.
 Stitch 762d9db00c (+43 new test), ad8e935a75 (+124 new module), 7db1f200e4 (−8). Window::new_offscreen keeps native views and uses a screen display link. Local focus and visibility allow a hosted tab to change red to green on a keystroke after hide and resume. The native window remains invisible and never becomes key.
 One offscreen and five desktop tests passed, including visibility, stacking, capture and keyboard traversal. Formatting, embed and SDK Clippy, rules and commit lint passed. The backend requires a macOS graphical session. Native occlusion, physical focus and presentation timing still require separate desktop checks.
 
-Lilo's old startup watchdog aborted twice while NSApplication::run waited in an offscreen session. Waiting directly for chromeVisualReady with run_until keeps the 12 s deadline and handles readiness before the loop starts. The isolated browser test and make core-test passed, including relaunch, 137 Rust checks, formatting and Clippy. Desktop measurement mode still uses a topmost window. Its startup after this change remains unverified.
+Lilo's old startup watchdog aborted twice while NSApplication::run waited in an offscreen session. Waiting directly for chromeVisualReady with run_until keeps the 12 s deadline and handles readiness before the loop starts. The isolated browser test and make core-test passed, including relaunch, 137 Rust checks, formatting and Clippy.
 
 ### Visibility in the test loop
 
@@ -684,22 +684,15 @@ With pointerdown/up markers all six fresh profiles reached tick 2 and a textarea
 With 6da61b74d6 on the pin, Lilo missed a textarea edit after closing Popup and twice timed out waiting for tick 2. A marked fixture missed the edit after tick 2. The SDK experiment without native event dispatch failed before a frame and was replaced by the visible attach fixture.
 A diagnostic recording key, focus and active element passed 10 Popup and 10 Panel cycles and relaunch. The unchanged journey then missed a Peek click (peek.rs:21). Check input during promotion and other backends. No proven link to Settings.
 
+## Offscreen switch breakdown
+
+Lilo 28677ad67, Stitch d2401ddba6. One diagnostic run, 60 alternating switches. Median µs for core 37.79, lookup 0.63, replace 757.67, focus 3.25. Logging inside the command affects its total. A separate 200 × 150 offscreen Stitch fixture alternated two pages every 40 ms. Last 60 medians in µs: swap 564.04, removal 161.35, display link creation 125.75, input view 68.73, refresh 39.44. The two fixtures have different workloads. Before reusing a link, test queued ticks and input ownership after a swap.
+
 ## Selection latency
 
 Run `make app-rs-compare` or `make app-rs LILO_MEASURE=selection`. Same loopback HTML, fresh profiles, size and scale. Check final selection among 20 buttons after 10 warmups and 60 synthetic clicks.
-Second callback medians with view reads inside run_until were 11.2/11.2/11.2 ms against Chrome 4.5/4.5/4.8. Without reads, 10.8/11.4/11.6 against 4.9/4.9/4.0. SDK slices ≤10 ms.
-At f2d65b659, 1004 × 784 CSS px at 2x, Chrome 159.0.8154.110. Nearest-rank p50/p95 ms from handler entry, including the first callback in the second.
-
-| Callback | Pair 1 | Pair 2 | Pair 3 | Median |
-| --- | --- | --- | --- | --- |
-| First, Lilo | 0.4/0.5 | 0.4/0.5 | 0.4/0.5 | 0.4/0.5 |
-| First, Chrome | 0.2/0.3 | 0.2/0.3 | 0.2/0.2 | 0.2/0.3 |
-| Second, Lilo | 11.8/15.1 | 11.2/15.1 | 11.9/15.4 | 11.8/15.1 |
-| Second, Chrome | 4.4/8.8 | 4.5/8.3 | 4.5/8.3 | 4.5/8.3 |
-
-This small fixture measures scheduling only. Lilo uses core-test with debug helpers, Chrome
-an installed release with Playwright. Compare releases, physical input, presentation, dropped
-frames, energy and actual tab switches before claiming product speed gains.
+Desktop baseline f2d65b659, 1004 × 784 CSS px at 2x, Chrome 159.0.8154.110. Median of three p50/p95 pairs in ms from handler entry to first then second callback. Lilo 0.4/0.5 and 11.8/15.1, Chrome 0.2/0.3 and 4.5/8.3.
+Offscreen on d2401ddba6, same dimensions and Chrome version, three interleaved pairs. Lilo 0.4/0.6 and 12.2/17.1, headless Chrome 7.6/15.4 and 23.9/32.2. Different frame clocks change the ranking. These callback times compare scheduling only, with core-test and debug helpers against a Chrome release. Physical input and display latency remain unmeasured.
 
 ### Does the test loop delay the second callback?
 
@@ -1179,3 +1172,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 4a0cc6e11 | -7 | test(app): add a windowless Rust check for local development |
 | 1e5c5cce3 | -5 | build(stitch): pin offscreen window support |
 | 52eb9e5d5 | -9 | fix(app): wait for chrome readiness in the offscreen browser test |
+| 28677ad67 | -1 | build(stitch): pin hidden surface wake suppression |

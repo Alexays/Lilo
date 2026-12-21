@@ -6,7 +6,7 @@ use lilo_app::{Browser, Result};
 use lilo_core::handler::tabs::format_id;
 use std::io::Write;
 use std::time::{Duration, Instant, SystemTime};
-use stitch_sdk::window::WindowApp;
+use stitch_sdk::window::{Window, WindowApp};
 use stitch_sdk::{Context, json::Value};
 
 const WAIT: Duration = Duration::from_secs(15);
@@ -50,8 +50,14 @@ fn main() -> Result<()> {
     let dir = std::env::temp_dir().join(format!("lilo-measure-{}", stamp.as_nanos()));
     std::fs::create_dir(&dir)?;
     let context = Context::new()?;
-    let (app, browser) = fixture::open(&context, &dir, stitch_sdk::window::Window::new)?;
-    browser.window().set_always_on_top(true);
+    let create = match mode.as_str() {
+        "present" => Window::new,
+        _ => Window::new_offscreen,
+    };
+    let (app, browser) = fixture::open(&context, &dir, create)?;
+    if mode == "present" {
+        browser.window().set_always_on_top(true);
+    }
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
     settle(300);
     let mut tabs = Vec::with_capacity(count);
