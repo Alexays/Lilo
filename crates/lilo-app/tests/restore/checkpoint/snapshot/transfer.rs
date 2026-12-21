@@ -1,3 +1,4 @@
+mod recent;
 use super::{Browser, Result, WindowApp};
 use crate::{
     payload,
@@ -56,9 +57,7 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     assert_eq!(b.view(), Some(view));
     b.command("goBack", &Value::Null)?;
     loaded(b, app, "start", "Travel");
-    b.command("switchToRecentTab", &payload("id", other))?;
-    assert_eq!(b.active(), Some(other));
-    b.command("switchToRecentTab", &payload("id", survivor))?;
+    recent::check(b, other, survivor)?;
     assert_eq!(b.view(), original);
     Ok(())
 }
