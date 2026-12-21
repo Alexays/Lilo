@@ -2,21 +2,45 @@
 //! `"allow|deny <ms>"`, the key being the decision's id. Origins and types are trimmed and lowercased; "camera and
 //! microphone" stands for both. A lookup reads memory under a read lock, with no disk work.
 
-use std::io::{self, Write as _};
+use std::io::Write as _;
+use std::sync::atomic::Ordering;
 
 use lilo_store::settings::Settings;
 use stitch_sdk::json::{self, Value};
 
-use super::{now_ms, number, text};
+use super::{now_ms, text};
+use crate::chrome::permission;
 
 impl super::Core {
+    pub(crate) fn permission_profile(&self) -> u64 {
+        self.stitch_profile.load(Ordering::Acquire)
+    }
+
     pub fn remember_permission(&self, origin: &str, kind: &str, allow: bool) {
         let origin = normalized(origin);
         let decision = if allow { "allow" } else { "deny" };
         let value = format!("{decision} {}", now_ms());
-        for kind in kinds(kind) {
-            self.permissions
-                .set(&format!("{kind} {origin}"), Some(&value));
+        for kind in kinds(&normalized(kind)) {
+            let key = format!("{kind} {origin}");
+            self.permissions.set(&key, Some(&value));
+            permission::changed(self.permission_profile(), &origin, kind, Some(allow));
+        }
+    }
+
+    fn revoke(&self, id: &str) {
+        if let Some((kind, origin)) = id.split_once(' ')
+            && self.permissions.get(id, |value| value.is_some())
+        {
+            self.permissions.set(id, None);
+            permission::changed(self.permission_profile(), origin, kind, None);
+        }
+    }
+
+    pub fn clear_permissions(&self) {
+        let mut keys = Vec::new();
+        self.permissions.each(|key, _| keys.push(key.to_owned()));
+        for key in keys {
+            self.revoke(&key);
         }
     }
 
@@ -33,14 +57,13 @@ impl super::Core {
             }
             "revokeSitePermission" => {
                 if let Some(id) = text(payload, "id") {
-                    self.permissions.set(id, None);
+                    self.revoke(id);
                 }
             }
             _ => {}
         }
-        let mut out = Vec::new();
-        out.extend_from_slice(br#"{"event":"sitePermissionsLoaded","permissions":"#);
-        write_list(&self.permissions, None, &mut out);
+        let mut out = br#"{"event":"sitePermissionsLoaded","permissions":"#.to_vec();
+        write_list(&self.permissions, &mut out);
         out.push(b'}');
         out
     }
@@ -50,12 +73,9 @@ fn normalized(text: &str) -> String {
     text.trim().to_lowercase()
 }
 
-/// The types `kind` names, normalized.
-fn kinds(kind: &str) -> Vec<String> {
-    match normalized(kind).as_str() {
-        "camera and microphone" => vec!["camera".to_owned(), "microphone".to_owned()],
-        one => vec![one.to_owned()],
-    }
+fn kinds(kind: &str) -> impl Iterator<Item = &str> {
+    let pair = kind.eq_ignore_ascii_case("camera and microphone");
+    std::iter::once(if pair { "camera" } else { kind }).chain(pair.then_some("microphone"))
 }
 
 /// Whether `value` allows; `None` for a value of no decision.
@@ -81,14 +101,9 @@ fn push_lowercase(out: &mut String, text: &str) {
 /// Denied when one of the types is, allowed when each is, else undecided. One allocation, the key.
 pub fn decision(permissions: &Settings, origin: &str, kind: &str) -> Option<bool> {
     let (origin, kind) = (origin.trim(), kind.trim());
-    let kinds = if kind.eq_ignore_ascii_case("camera and microphone") {
-        &["camera", "microphone"][..]
-    } else {
-        std::slice::from_ref(&kind)
-    };
     let mut key = String::with_capacity(16 + origin.len());
     let mut all = Some(true);
-    for kind in kinds {
+    for kind in kinds(kind) {
         key.clear();
         push_lowercase(&mut key, kind);
         key.push(' ');
@@ -102,65 +117,11 @@ pub fn decision(permissions: &Settings, origin: &str, kind: &str) -> Option<bool
     all
 }
 
-pub(super) fn run(
-    permissions: &Settings,
-    action: &str,
-    payload: &Value<'_>,
-    out: &mut Vec<u8>,
-) -> io::Result<()> {
-    match action {
-        // `[{"id","origin","type","decision","updatedAt"}]`, latest first, `updatedAt` in seconds.
-        "permissions.list" => {
-            let filter = text(payload, "origin").map(normalized);
-            write_list(permissions, filter.as_deref(), out);
-        }
-        "permissions.clear" => {
-            let mut keys = Vec::new();
-            permissions.each(|key, _| keys.push(key.to_owned()));
-            for key in keys {
-                permissions.set(&key, None);
-            }
-        }
-        // The app's, from an older store: `[{"origin","type","decision","updatedAt"}]`, `updatedAt` in ms.
-        "permissions.import" => {
-            let entries: Vec<(String, String)> = payload
-                .get("permissions")
-                .and_then(Value::as_array)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|entry| {
-                    let decision = text(entry, "decision").filter(|d| allows(d).is_some())?;
-                    let key = format!(
-                        "{} {}",
-                        normalized(text(entry, "type")?),
-                        normalized(text(entry, "origin")?)
-                    );
-                    let updated = number(entry.get("updatedAt")).unwrap_or(0);
-                    Some((key, format!("{decision} {updated}")))
-                })
-                .collect();
-            permissions.import(
-                entries
-                    .iter()
-                    .map(|(key, value)| (key.as_str(), value.as_str())),
-            )?;
-        }
-        _ => {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                format!("unknown action {action}"),
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn write_list(permissions: &Settings, origin_filter: Option<&str>, out: &mut Vec<u8>) {
+fn write_list(permissions: &Settings, out: &mut Vec<u8>) {
     let mut list = Vec::new();
     permissions.each(|key, value| {
-        if let (Some((_, origin)), Some((decision, updated))) =
-            (key.split_once(' '), value.split_once(' '))
-            && origin_filter.is_none_or(|wanted| origin == wanted)
+        if let Some((decision, updated)) = value.split_once(' ')
+            && key.contains(' ')
         {
             let updated = updated.parse::<i64>().unwrap_or(0);
             list.push((updated, key.to_owned(), decision.to_owned()));
@@ -197,9 +158,18 @@ fn write_list(permissions: &Settings, origin_filter: Option<&str>, out: &mut Vec
 mod tests {
     use crate::handler::Core;
 
-    fn call(core: &Core, action: &str, payload: &str) -> String {
-        let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
-        String::from_utf8(core.handle(message.as_bytes())).unwrap()
+    fn older(core: &Core, dir: &std::path::Path) {
+        let db = lilo_store::sqlite::Db::open(&dir.join("old.db"), true).unwrap();
+        db.exec("CREATE TABLE sitePermissions (origin TEXT, type TEXT, decision TEXT, updatedAt DATETIME);
+        INSERT INTO sitePermissions VALUES ('HTTPS://C.example','location','allow','2023-11-14 22:13:20.123'),
+        ('https://d.example','camera','maybe','2023-11-14 22:13:20.123');").unwrap();
+        core.permissions_in(&db).unwrap();
+    }
+
+    fn entries(core: &Core) -> String {
+        let mut out = Vec::new();
+        super::write_list(&core.permissions, &mut out);
+        String::from_utf8(out).unwrap()
     }
 
     #[test]
@@ -236,7 +206,7 @@ mod tests {
             "one type undecided"
         );
         assert_eq!(core.permission("https://b.example", "camera"), Some(true));
-        let list = call(&core, "permissions.list", "{}");
+        let list = entries(&core);
         assert_eq!(list.matches(r#""id":"#).count(), 3, "{list}");
         assert_eq!(
             ui("getSitePermissions", "{}"),
@@ -250,8 +220,7 @@ mod tests {
         let after = ui("revokeSitePermission", id);
         assert!(!after.contains("https://b.example"));
         assert_eq!(ui("revokeSitePermission", id), after);
-        let older = r#"{"permissions":[{"origin":"https://c.example","type":"location","decision":"allow","updatedAt":1}]}"#;
-        call(&core, "permissions.import", older);
+        older(&core, &dir);
         assert_eq!(
             core.permission("https://c.example", "location"),
             None,
@@ -262,8 +231,8 @@ mod tests {
         let core = Core::open(&dir, |_| {}).unwrap();
         assert_eq!(core.permission("https://a.example", "camera"), Some(true));
         assert_eq!(core.permission("https://b.example", "camera"), None);
-        call(&core, "permissions.clear", "{}");
-        assert_eq!(call(&core, "permissions.list", "{}"), "[]");
+        core.clear_permissions();
+        assert_eq!(entries(&core), "[]");
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -275,13 +244,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let core = Core::open(&dir, |_| {}).unwrap();
-        let older = r#"{"permissions":[{"origin":"HTTPS://C.example","type":"location","decision":"allow","updatedAt":1700000000123},{"origin":"https://d.example","type":"camera","decision":"maybe","updatedAt":1}]}"#;
-        assert_eq!(call(&core, "permissions.import", older), "");
+        older(&core, &dir);
         drop(core);
         let core = Core::open(&dir, |_| {}).unwrap();
         assert_eq!(core.permission("https://c.example", "location"), Some(true));
         assert_eq!(
-            call(&core, "permissions.list", "{}"),
+            entries(&core),
             r#"[{"id":"location https://c.example","origin":"https://c.example","type":"location","decision":"allow","updatedAt":1700000000.123}]"#
         );
         drop(core);

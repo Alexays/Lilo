@@ -342,25 +342,32 @@ impl Core {
     }
 
     /// Less their external app decisions, which were for no scheme in particular.
-    fn permissions_in(&self, db: &Db) -> io::Result<()> {
+    pub(super) fn permissions_in(&self, db: &Db) -> io::Result<()> {
         if !db.has_table("sitePermissions")? {
             return Ok(());
         }
-        let permissions = array(
-            db,
-            &format!(
-                "SELECT json_group_array(json_object('origin', origin, 'type', type, 'decision', decision,
-                   'updatedAt', {})) FROM sitePermissions WHERE type <> 'external-scheme'",
-                ms("updatedAt")
-            ),
-        )?;
-        if permissions == "[]" {
-            return Ok(());
-        }
-        self.call(
-            "permissions.import",
-            &format!(r#"{{"permissions":{permissions}}}"#),
-        )
+        let mut entries = Vec::new();
+        let sql = format!(
+            "SELECT type, origin, decision, {} FROM sitePermissions
+             WHERE type <> 'external-scheme' AND decision IN ('allow','deny')",
+            ms("updatedAt")
+        );
+        db.rows(&sql, |row| {
+            if let (Some(kind), Some(origin), Some(decision)) =
+                (row.text(0), row.text(1), row.text(2))
+            {
+                let key = format!(
+                    "{} {}",
+                    kind.trim().to_lowercase(),
+                    origin.trim().to_lowercase()
+                );
+                entries.push((
+                    key,
+                    format!("{decision} {}", row.int(3).unwrap_or_default()),
+                ));
+            }
+        })?;
+        import(&self.permissions, &entries)
     }
 
     fn zoom_in(&self, db: &Db) -> io::Result<()> {

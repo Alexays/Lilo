@@ -500,8 +500,6 @@ impl Core {
                     keyed::run(&self.user_scripts, action, payload, &mut out)
                 } else if action == "legacy.moveIn" {
                     self.move_in(payload)
-                } else if action.starts_with("permissions.") {
-                    permissions::run(&self.permissions, action, payload, &mut out)
                 } else if action == "favicons.push" {
                     let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
                     let mut favicons = self.favicons.lock().unwrap_or_else(PoisonError::into_inner);

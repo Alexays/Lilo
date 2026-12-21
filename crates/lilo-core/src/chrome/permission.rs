@@ -4,7 +4,7 @@ use lilo_store::tabs::Id;
 use std::cell::Cell;
 use stitch_embed::{STITCH_EVENT_PERMISSION, StitchStatus};
 use stitch_sdk::{
-    Decision, HostEvent, PageState, ReplyHandle, ViewHandle,
+    Decision, HostEvent, PageState, ProfileHandle, ReplyHandle, ViewHandle,
     json::{self, Value},
 };
 
@@ -12,6 +12,7 @@ thread_local! { static NEXT: Cell<u64> = const { Cell::new(1) }; }
 
 pub(super) struct Prompt {
     id: u64,
+    profile: u64,
     view: ViewHandle,
     document: u64,
     origin: String,
@@ -27,23 +28,44 @@ const fn decision(allow: bool) -> Decision {
     }
 }
 
+const KINDS: &[(&str, &str)] = &[
+    ("geolocation", "location"),
+    ("notifications", "notifications"),
+    ("camera", "camera"),
+    ("microphone", "microphone"),
+    ("clipboard-read", "clipboard"),
+];
+
 fn kind(name: &str) -> Option<&'static str> {
-    match name {
-        "geolocation" => Some("location"),
-        "notifications" => Some("notifications"),
-        "camera" => Some("camera"),
-        "microphone" => Some("microphone"),
-        "camera and microphone" => Some("camera and microphone"),
-        "clipboard-read" => Some("clipboard"),
-        _ => None,
+    KINDS
+        .iter()
+        .find_map(|&(engine, ui)| (engine == name).then_some(ui))
+}
+
+pub(crate) fn changed(profile: u64, origin: &str, kind: &str, allow: Option<bool>) {
+    if profile == 0 {
+        return;
     }
+    let Some(&(name, _)) = KINDS.iter().find(|(_, ui)| *ui == kind) else {
+        return;
+    };
+    dismiss(|p| p.profile == profile && p.origin == origin && p.kind == kind);
+    let _ = ProfileHandle::from_raw(profile).update_permission(
+        origin,
+        name,
+        allow.map_or(Decision::Default, decision),
+    );
 }
 
 pub(crate) fn cancel(view: ViewHandle, current: Option<u64>) {
+    dismiss(|p| p.view == view && Some(p.document) != current);
+}
+
+fn dismiss(matches: impl Fn(&Prompt) -> bool) {
     let _ = WINDOWS.try_with(|windows| {
         for window in windows.borrow_mut().values_mut() {
             window.prompts.retain(|p| {
-                if p.view != view || Some(p.document) == current {
+                if !matches(p) {
                     return true;
                 }
                 super::deliver(
@@ -110,6 +132,7 @@ pub(crate) fn receive(
             if let Some(window) = windows.get_mut(&window) {
                 window.prompts.push(Prompt {
                     id,
+                    profile: core.permission_profile(),
                     view,
                     document,
                     origin,
