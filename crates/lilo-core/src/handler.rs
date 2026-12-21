@@ -18,6 +18,7 @@ mod sidebar;
 mod spaces;
 pub mod tabs;
 pub mod ui;
+mod visits;
 pub mod zoom;
 
 use std::collections::{HashMap, HashSet};
@@ -552,11 +553,7 @@ impl Core {
             json::string(&mut out, &error.to_string());
             out.push(b'}');
         } else if !changed.is_empty() {
-            let stitch_profile = self.stitch_profile.load(Ordering::Acquire);
-            if stitch_profile != 0 {
-                crate::extensions::publish_core_change(stitch_profile, &changed);
-            }
-            (self.changed)(&changed);
+            self.publish(&changed);
         }
         out
     }
@@ -710,12 +707,9 @@ fn run(
     match action {
         "visit" | "history.addUrl" => {
             let title = text(payload, "title").unwrap_or_default();
-            if let Some(visited) =
-                history.record_visit(url, title, text(payload, "openedFrom"), now)?
-            {
-                changed.extend_from_slice(b"{\"visited\":");
-                entry(changed, &visited, false);
-                changed.push(b'}');
+            let source = text(payload, "openedFrom");
+            if let Some(item) = history.record_visit(url, title, source, now)? {
+                visits::visited(changed, &item);
             }
         }
         "title" => history.update_title(url, text(payload, "title").unwrap_or_default())?,

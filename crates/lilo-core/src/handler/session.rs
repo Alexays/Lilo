@@ -56,7 +56,7 @@ impl Core {
                     .state()
                     .map_err(io::Error::other)
                     .and_then(|state| self.save_tab(tabs, id, &live, &state, Checkpoint::Shutdown));
-                result = result.and(saved);
+                result = result.and(saved.map(|_| ()));
             }
             result
         })

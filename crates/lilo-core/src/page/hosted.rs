@@ -26,6 +26,7 @@ impl Hosted {
         let core = Arc::downgrade(core);
         let tab = Arc::new(OnceLock::new());
         let target = Arc::clone(&tab);
+        let restoring = !config.session_state.is_empty();
         let mut saved = None;
         let mut controls = None;
         let view = ViewHandle::create_with(config, move |event| {
@@ -57,10 +58,10 @@ impl Hosted {
                 } else {
                     Checkpoint::Navigation
                 };
-                if page.committed(&state).is_some()
-                    && core
-                        .edit_tabs(|tabs, _| core.save_tab(tabs, id, &page, &state, mode))
-                        .is_ok()
+                let visiting = saved != Some(next) && (saved.is_some() || !restoring);
+                if core
+                    .checkpoint_page(id, &page, &state, mode, visiting)
+                    .unwrap_or(false)
                 {
                     saved = Some(next);
                 }

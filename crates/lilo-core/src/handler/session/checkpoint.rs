@@ -17,28 +17,29 @@ impl Core {
         live: &page::Live,
         state: &PageState,
         mode: Checkpoint,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         let Some(node) = tabs.node(id).filter(|n| n.open_tab()) else {
-            return Ok(());
+            return Ok(false);
         };
         let space = node.space;
         let committed = live.committed(state);
         if let Some((url, title)) = committed {
             tabs.update(id, &[(Field::Url, Some(url)), (Field::Title, Some(title))])?;
         }
-        if matches!(mode, Checkpoint::Metadata) || tabs.space(space).is_none_or(|s| s.props.private)
-        {
-            return Ok(());
+        let regular = tabs.space(space).is_some_and(|s| !s.props.private);
+        if regular && !matches!(mode, Checkpoint::Metadata) {
+            if committed.is_none() || state.history_count() < 2 {
+                self.forget_history(space, id)?;
+            } else {
+                let bytes = live.view.save_history().map_err(io::Error::other)?;
+                let (space, tab) = (format_id(space), format_id(id));
+                if matches!(mode, Checkpoint::Shutdown) {
+                    self.states().set(&space, &tab, Some(&bytes))?;
+                } else {
+                    self.states().checkpoint(&space, &tab, bytes)?;
+                }
+            }
         }
-        if committed.is_none() || state.history_count() < 2 {
-            return self.forget_history(space, id);
-        }
-        let bytes = live.view.save_history().map_err(io::Error::other)?;
-        let (space, tab) = (format_id(space), format_id(id));
-        if matches!(mode, Checkpoint::Shutdown) {
-            self.states().set(&space, &tab, Some(&bytes))
-        } else {
-            self.states().checkpoint(&space, &tab, bytes)
-        }
+        Ok(regular)
     }
 }
