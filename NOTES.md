@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch 7974bf8906 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch 24cfb3e726 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session. Browser tests, relaunch and measurements use Window::new_offscreen except LILO_MEASURE=present. It requires a desktop window because Stitch capture uses CGWindowListCreateImage, which returned no image offscreen. Plain `make app-rs` launches the desktop app. LILO_PROFILE overrides ~/.lilo.
 Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
@@ -899,8 +899,7 @@ Keep the installed Nightly intact until full parity. Count BridgeCommandPayloadM
 
 A loopback page originally got answer:default with no prompt. Only requests can open the drawer. Queries use the regular profile's decision, keyed by serialized top-level origin and kind. Responses are scoped to a view and document and consumed once.
 The offscreen probe checks the chrome message contract. Verify the actual drawer and device access separately. Clipboard read never grants write. Unknown kinds use Stitch defaults.
-At 7974bf8906, existing views cache permission queries. Propagate changes and revocations to live documents before shipping.
-
+At 7974bf8906 the open page missed live:prompt. ProfileHandle::update_permission landed in Stitch 24cfb3e726. The origin and profile isolation test passed. The full gate stopped on the previously recorded Canvas differences.
 ## Verification
 - 85ca7c6af (+40) and a2f6d3263 (−2) initially missed all events. Register the probe at document start (618f1b52a, −3). Without the route only the control event arrived. The test attaches a capture page at shutdown before and after relaunch. Only the current default profile is available. Count confirmed session extensions in constant time by excluding the only possible outstanding load at the tail (2277806c9, +24). At f212a027e (−1) make core-test passed 142 tests and the offscreen journey (two loaded, zero after relaunch), before directory restoration.
 
