@@ -1,3 +1,4 @@
+mod navigation;
 mod snapshot;
 use super::{Browser, Result, Value, WindowApp, payload};
 use crate::support::loaded;

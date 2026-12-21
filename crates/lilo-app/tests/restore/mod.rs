@@ -3,6 +3,7 @@ mod closed;
 mod deletion;
 mod metadata;
 mod pending;
+mod probe;
 mod spaces;
 mod stats;
 use super::{Browser, Result, Value, WindowApp, json, payload};

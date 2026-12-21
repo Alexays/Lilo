@@ -1,4 +1,4 @@
-use super::{Browser, Path, Result, Value, WindowApp, fs, loaded};
+use super::{Browser, Path, Result, WindowApp, fs};
 use std::process::Command;
 
 pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
@@ -17,10 +17,7 @@ pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     if std::env::var_os("LILO_TEST_MIXED").is_some() {
         assert_eq!(state.history_count(), 1, "stale stack attached");
     } else {
-        b.command("goForward", &Value::Null)?;
-        loaded(b, app, "/destination", "Loaded");
-        b.command("goBack", &Value::Null)?;
-        loaded(b, app, "/entry", "Loaded");
+        super::navigation::check(b, app)?;
     }
     Ok(())
 }
