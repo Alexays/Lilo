@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch 037ad64be1 is on origin/main. No local override.
+Base 3ae68da21 on feat/lilo-app. Stitch 12c308b4c9 is on origin/main. No local override.
 Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
@@ -31,33 +31,19 @@ Next replay minimal failing hover, replacement, focus and close sequences with t
 
 ## Sidebar state
 
-The Rust window reads tabs directly on startup and on a space change. The old
-profile message actions tabs.initialState, tabs.state and tabs.runtime.get are
-gone. No second runtime object from the caller is merged into a tab. Both paths
-share the same serializer and write tabs in tree order during the walk. The
-500-tab example now restores a real window selection before exercising changes,
-so timings are not directly comparable with older versions of that example.
+Startup and space changes read tabs directly in tree order through one serializer. Removed tabs.initialState, tabs.state and tabs.runtime.get and the duplicate runtime merge.
+The 500-tab example now restores a real selection before timing changes. Older timings are not directly comparable.
 
-The runtime handler used to recreate a closed tab's overlay and send the same
-patch to windows on unrelated spaces. Both failures were reproduced in unit
-tests before the fixes. Updates now check the open node under the tab lock.
-A hidden space keeps the new values without serializing a patch. Its next
-snapshot includes those values. This covers core routing only, not host delivery
-of asynchronous Stitch events.
+Two unit regressions cover a closed tab's overlay coming back and a patch sent to unrelated spaces.
+Check open nodes under the tab lock. Hidden spaces retain values for the next snapshot without emitting patches. Asynchronous Stitch events still need host coverage.
 
 ### Optimistic selection across spaces
 
-At 31a34baaf a stale click selected a tab in the previous space. After guarding
-the active space and suppressing duplicate commands, spaceEffects still counted
-two executions of the untouched space's effect including its initial read.
-With SvelteMap that count is one. The active space runs once initially and once
-for the new selection. The two clicks on the same tab and a stale click produce
-one switchTab command in total. A closed favorite still needs its host command.
+At 31a34baaf a stale click selected a tab in the previous space. With active-space checks, deduplication and SvelteMap, two repeated clicks and one stale click send one switchTab.
+spaceEffects now counts one initial read for the untouched space (previously two), plus initial read and selection for the active space. Closed favorites still need their host command.
 
-Installed Chrome, Vite, isolated copies of the old and new sidebar modules,
-target space last, two alternating open tabs, 5,000 calls per sample, one
-warmup pair then three interleaved pairs. Mean microseconds per optimistic
-selection in each run, with no mounted subscribers, host dispatch or rendering.
+Installed Chrome, Vite, isolated sidebar modules, target space last, two alternating open tabs. Mean µs per optimistic selection over 5,000 calls, one warmup pair then three interleaved pairs.
+No mounted subscribers, host dispatch or rendering.
 
 | Spaces | 31a34baaf | edb052163 | Median |
 | --- | --- | --- | --- |
@@ -473,6 +459,14 @@ After 300 ms assert selection and original handle. The 100 ms sample must also s
 Output gives target, requested ms, actual start and capture cost in µs, then observed color. Decode PNG separately.
 Five document points must match the target or sidebar background (chrome), otherwise report the outgoing page or other.
 Dispatch can exceed the requested delay. Capture includes composition and encoding and cannot time physical presentation.
+
+### Native attachment registries
+
+At 037ad64be1, 60 direct switches gave median µs 38.79 core, 0.67 handle, 532.04 replace and 2.46 focus (temporary probes).
+12c308b4c9 (−22 lines) indexes native views by ID and display links by Arc identity. Running retains the allocation. Reattaching the same view cannot alias an earlier link.
+11 native checks passed, including returning a retired view to a different slot, keyboard traversal, hover and AX. Both visible and hidden idle checks recorded 4 host and 0 helper wakes over 2 s.
+Three interleaved pairs on b5c6ce534f → 12c308b4c9, load 20–21. Whole 20-slot test median 206 → 193 ms, reattach test 111 → 112 ms. Includes fixture costs. No isolated speed claim.
+Lilo make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. The first launch probe timed out including build time. A standalone make app-rs retry opened a window.
 
 ### Direct message delivery
 
@@ -1291,3 +1285,4 @@ localized menus and live session updates. Test non-macOS backends.
 | f5a4de751 | -10 | docs(app): compare published builds and record Linux type checking |
 | c241f208e | -2 | build(stitch): pin reentrant UI message delivery |
 | 58de697bf | -6 | refactor(app): dispatch borrowed chrome commands with typed page handles |
+| e4e6b9d21 | -2 | docs(app): record message delivery and idle measurements |
