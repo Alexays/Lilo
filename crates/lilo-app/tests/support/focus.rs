@@ -8,17 +8,8 @@ pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
     let view = b.view().unwrap();
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
     let key = |code, text: &str| b.window().dispatch_ui_key_text(b.child(), code, text);
-    let (w, h) = b.window().content_size();
-    settle(300);
-    b.window()
-        .dispatch_ui_mouse_click(b.child(), w * 0.7, h * 0.5)?;
+    super::click_and_type(b, app, view, 0.7)?;
     let frame = || super::frame(view);
-    assert!(app.run_until(WAIT, || frame() > 1), "click missed page");
-    key(0, "a")?;
-    assert!(
-        app.run_until(WAIT, || frame() >= 1_000_000),
-        "click did not focus the textarea"
-    );
     b.command("address", &Value::Null)?;
     settle(350);
     key(0, "a")?;
@@ -30,19 +21,14 @@ pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
     key(53, "\u{1b}")?;
     settle(150);
     key(0, "a")?;
-    assert!(
-        app.run_until(WAIT, edited),
-        "Escape did not restore page input"
-    );
+    assert!(app.run_until(WAIT, edited), "Escape lost page focus");
     b.command("createTab", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;
     let next = b.view().unwrap();
     assert_ne!(next, view);
-    assert!(app.run_until(WAIT, || next.state().is_ok_and(|s| s.title() == "Loaded")));
+    let title = |want: &str| app.run_until(WAIT, || next.state().is_ok_and(|s| s.title() == want));
+    assert!(title("Loaded"));
     key(0, "a")?;
-    assert!(
-        app.run_until(WAIT, || next.state().is_ok_and(|s| s.title() == "a")),
-        "new tab did not receive keys"
-    );
+    assert!(title("a"), "new tab did not receive keys");
     settle(150);
     let paused = frame();
     settle(300);
@@ -53,14 +39,10 @@ pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
     b.command("switchTab", &select)?;
     b.command("switchTab", &select)?;
     assert_eq!(b.view(), Some(view));
-    assert!(
-        app.run_until(WAIT, || frame() > paused),
-        "page stayed frozen"
-    );
+    let resumed = || frame() > paused;
+    assert!(app.run_until(WAIT, resumed), "page stayed frozen");
     key(0, "a")?;
-    assert!(
-        app.run_until(WAIT, || frame() >= 3_000_000),
-        "switch did not restore textarea focus"
-    );
+    let restored = || frame() >= 3_000_000;
+    assert!(app.run_until(WAIT, restored), "switch lost field focus");
     Ok(second)
 }

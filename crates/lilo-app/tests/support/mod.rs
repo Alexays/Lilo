@@ -11,15 +11,28 @@ use std::{
     net::TcpListener,
 };
 use stitch_sdk::{
+    ViewHandle,
     json::{self, Value},
     window::WindowApp,
 };
 
-pub fn frame(view: stitch_sdk::ViewHandle) -> u32 {
-    view.state()
-        .ok()
-        .and_then(|s| s.title().parse().ok())
-        .unwrap_or_default()
+pub fn frame(view: ViewHandle) -> u32 {
+    let Ok(s) = view.state() else { return 0 };
+    s.title().parse().unwrap_or_default()
+}
+
+pub fn click_and_type(b: &Browser<'_>, app: &WindowApp, view: ViewHandle, x: f64) -> Result<u32> {
+    let (width, height) = b.window().content_size();
+    b.window()
+        .dispatch_ui_mouse_click(b.child(), width * x, height * 0.5)?;
+    if !app.run_until(WAIT, || frame(view) > 1) {
+        let s = view.state()?;
+        return Err(format!("click stalled at {} on {}", s.title(), s.url()).into());
+    }
+    b.window().dispatch_ui_key_text(b.child(), 0, "a")?;
+    let edited = || frame(view) >= 1_000_000;
+    assert!(app.run_until(WAIT, edited), "first edit missing");
+    Ok(frame(view))
 }
 
 /// The redirect works once. Reloading its source instead of restoring the destination fails.
@@ -38,11 +51,13 @@ pub fn server() -> Result<String> {
             }
             let _ = stream.write_all(concat!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n",
-                "<title>Loaded</title><body style='margin:0'><textarea style='width:100%;height:100vh'></textarea>",
-                "<script>let n=0;function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
+                "<body style='margin:0'><textarea style='width:100%;height:100vh'></textarea>",
+                "<script>const field=document.querySelector('textarea');let n=0;function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
                 "if(location.hash==='#metrics')setInterval(()=>document.title=innerWidth+':'+(++n),30);",
-                "document.onkeydown=e=>{if(!n)document.title=e.key};",
-                "document.body.onclick=tick;document.oninput=()=>document.title=String(n+=1000000);</script></body>"
+                "document.onkeydown=e=>{if(!n&&e.key==='a')document.title=e.key};",
+                "field.onpointerdown=()=>document.title='down';field.onpointerup=()=>document.title='up';",
+                "field.onclick=()=>{if(document.activeElement===field)tick();else document.title='unfocused'};",
+                "field.oninput=()=>document.title=String(n+=1000000);requestAnimationFrame(()=>{if(!n)document.title='Loaded'});</script></body>"
             ).as_bytes());
         }
     });
@@ -55,8 +70,14 @@ pub fn follow_redirect(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<()
         "navigate",
         &json::parse(&format!(r#"{{"url":"{url}go"}}"#))?,
     )?;
-    assert!(app.run_until(WAIT, || view.state().is_ok_and(
-        |s| s.url().ends_with("/final") && s.history_count() > 1 && !s.loading()
-    )));
+    let ready = || {
+        view.state().is_ok_and(|s| {
+            !s.loading()
+                && s.history_count() > 1
+                && s.url().ends_with("/final")
+                && s.title() == "Loaded"
+        })
+    };
+    assert!(app.run_until(WAIT, ready));
     Ok(())
 }
