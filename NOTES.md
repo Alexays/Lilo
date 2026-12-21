@@ -3,9 +3,7 @@
 Base 3ae68da21 on feat/lilo-app. Stitch 037ad64be1 is on origin/main. No local override.
 Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
-The UI bundle comes from build/chrome-ui. The helpers and SDK must use the same revision and ICU data.
-
-Make isolates helpers by revision (3.7 GiB here) to prevent stale stitch-ipc fingerprints across upgrades.
+UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
 ## Ownership
 
@@ -15,31 +13,21 @@ Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen 
 Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Draws, focus changes and window transfers can still scan.
 Keep geometry and order independent of the bound view. Commit visibility, pointer, keys and AX subtree together. Retarget stationary hover without synthetic moves.
 
-At fc3c8a991e a Rust drain could not call back into the registry. Stitch 037ad64be1 releases it before delivery and retains names across page teardown.
-86 script tests, 7 SDK tests, window_macos and targeted Clippy passed. Draining a 1 MiB message allocated zero bytes, excluding JS posting and parsing.
+Stitch 037ad64be1 releases the registry before Rust message delivery and retains names through teardown (regression test fc3c8a991e). 86 script tests, 7 SDK tests, window_macos and targeted Clippy passed. Draining a 1 MiB message allocated zero bytes, excluding JS posting and parsing.
 The SDK queues each reply from its command buffer. Lilo borrows each message, rejects sizes over 1 MiB and ignores the remaining batch after shutdown.
 
 At 037ad64be1 formatting, Clippy, 137 Rust tests and Linux x86_64 type checking passed. The graphical journey failed at initial navigation, then at the first key after popup dismissal. Both a traced run and the unchanged retry passed through relaunch. Cause unknown.
+
 ## Tab layout state coverage
 
-The header hold gesture, layout picker and command bar post setSetting.
-Since c660e2595 initialState includes layout. Only effective changes send
-tabLayoutChanged. Explicit defaults persist because another edge may default differently.
+The header hold gesture, layout picker and command bar post setSetting. Since c660e2595 initialState includes layout.
+Only effective changes send tabLayoutChanged. Explicit defaults persist because another edge may default differently.
+- tests/layout/transitions.rs checks 16 initial preferences (four edges and implicit or explicit tabs/page/hidden), nine commands each including invalid and duplicate writes, replies, storage and all reopens.
+- layoutStates.test.ts checks 192 states (four edges, three address choices, sidebar, rail, toolbar and fullscreen), bootstrap and 1,728 transitions against DOM attributes, visibility and preferences.
+- All 48 newest-first callback sequences retain the final edge. Left → right → left used to end on right. Ordinary and skipped transitions each write once, including fallback.
+- The graphical test types :tabs top and :tabs left. Page width grows by over 150 CSS pixels then returns to its initial value with the same Stitch handle.
 
-- make core-test covers 16 initial preferences (four edges and implicit or explicit
-  tabs/page/hidden), nine commands each including invalid and duplicate writes.
-  tests/layout/transitions.rs checks replies, stored values and all 16 reopens.
-- make ui-test covers 192 states in layoutStates.test.ts (four edges, three address
-  choices, sidebar, rail, toolbar and fullscreen). It checks bootstrap and 1,728
-  single-field transitions against DOM attributes, visibility and preferences.
-- Complete callbacks newest first for each pair of successive edge requests.
-  Left → right → left used to end on right. All 48 sequences now retain the final
-  edge. Ordinary and skipped transitions each write once, including fallback.
-- The graphical test types :tabs top and :tabs left. Page width grows by over 150
-  CSS pixels then returns to its initial value with the same Stitch handle.
-
-Next replay minimal failing hover, replacement, focus and close sequences with
-their starting states and completion orders in the graphical test.
+Next replay minimal failing hover, replacement, focus and close sequences with their starting states and completion orders in the graphical test.
 
 ## Sidebar state
 
@@ -485,6 +473,14 @@ After 300 ms assert selection and original handle. The 100 ms sample must also s
 Output gives target, requested ms, actual start and capture cost in µs, then observed color. Decode PNG separately.
 Five document points must match the target or sidebar background (chrome), otherwise report the outgoing page or other.
 Dispatch can exceed the requested delay. Capture includes composition and encoding and cannot time physical presentation.
+
+### Direct message delivery
+
+343c8a811 / c33851cd5a → 58de697bf / 037ad64be1, same protocol as below. Includes upstream changes. Fresh make app-rs window 1280 × 800.
+- Synchronous switch µs 572/592/611 → 590/631/641 (medians 592.25 → 630.75). This bypasses message delivery. Investigate before claiming a speedup.
+- CPU ms/animation callback 2.361 → 2.342, wall 8.145 → 8.001. At 16 ms requested, capture started at 25.05 → 25.27 ms, incoming 12/18 → 13/18. All 180 handle checks passed. All incoming at 32 and 100 ms.
+- Idle CPU % at 1 / 20 tabs 0.00819 / 0.00835 → 0.00781 / 0.42586. Interrupts/s 0 / 0.083 → 0 / 5.731. No package wakes. System load fell across the series.
+- Three additional 20-tab pairs, 16–28 then 28–40 s. Host CPU ms 1.45/1.27/1.30 → 2.22/18.95/1.00 then 43.35/29.36/1.25 → 29.00/1.35/1.09. All interrupts came from the host. The 22 helpers together used ≤0.79 ms CPU per interval. Trace sporadic host work before attributing the difference.
 
 ### Published revisions
 
@@ -1293,3 +1289,5 @@ localized menus and live session updates. Test non-macOS backends.
 | d473ce4d9 | -2 | test(app): check preview disposal when removing a closed favorite |
 | 9627ae328 | -7 | fix(app): release the preview when a closed favorite leaves the store |
 | f5a4de751 | -10 | docs(app): compare published builds and record Linux type checking |
+| c241f208e | -2 | build(stitch): pin reentrant UI message delivery |
+| 58de697bf | -6 | refactor(app): dispatch borrowed chrome commands with typed page handles |
