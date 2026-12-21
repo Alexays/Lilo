@@ -7,7 +7,7 @@ use crate::{
     handler::{Core, Opening, runtime::GracePeriods},
     page,
 };
-use lilo_store::tabs::{RECENTLY_CLOSED, Tab};
+use lilo_store::tabs::{Closed, RECENTLY_CLOSED, Tab};
 use std::io::Write as _;
 
 fn web(url: &str) -> bool {
@@ -183,36 +183,65 @@ impl Core {
         })
     }
 
-    /// Reopens what closed last: a tab of the window's space, in it, or another window, for the app to open.
-    pub fn restore_closed(&self, window: u64) -> io::Result<Option<Reopened>> {
+    /// What the window can reopen, the last closed first: the tabs of its space, and the other windows.
+    pub fn closed_entries(&self, window: u64) -> Vec<(u64, String)> {
+        self.with_tabs(|tabs| {
+            reopenable(tabs, window)
+                .map(|(closed, _)| {
+                    let title = match (&closed.window, closed.tabs.first()) {
+                        (Some((space, _)), _) => {
+                            tabs.space(*space).map(|s| s.props.name.to_string())
+                        }
+                        (None, Some(tab)) => tab.tab.get(Field::Url).map(short),
+                        (None, None) => None,
+                    };
+                    (closed.id, title.unwrap_or_default())
+                })
+                .collect()
+        })
+    }
+
+    /// Reopens `entry`, or what closed last: a tab of the window's space, in it, or another window, for the app to open.
+    pub fn restore_closed(&self, window: u64, entry: Option<u64>) -> io::Result<Option<Reopened>> {
         self.edit_tabs(|tabs, now| {
-            let Some(space) = tabs.shown_space(window) else {
-                return Ok(None);
-            };
-            let private = tabs.space(space).is_some_and(|s| s.props.private);
-            let entry = tabs.recently_closed().rev().find_map(|closed| {
-                if let Some((space, tab)) = closed.window {
-                    let public = tabs.space(space).is_some_and(|s| !s.props.private);
-                    let opening = tab.map_or(Opening::Space(space), |tab| Opening::Tab(space, tab));
-                    return (public && !private).then_some((closed.id, Reopened::Window(opening)));
-                }
-                let [tab] = closed.tabs.as_slice() else {
-                    return None;
-                };
-                let url = tab.tab.get(Field::Url)?;
-                (tab.space == space
-                    && tab.section == Section::Unpinned
-                    && web(url)
-                    && tabs.node(tab.id).is_none())
-                .then_some((closed.id, Reopened::Tab))
-            });
-            let Some((entry, reopened)) = entry else {
+            let found = reopenable(tabs, window)
+                .find(|(closed, _)| entry.is_none_or(|entry| closed.id == entry))
+                .map(|(closed, reopened)| (closed.id, reopened));
+            let Some((entry, reopened)) = found else {
                 return Ok(None);
             };
             tabs.reopen(entry, None, Some(window), now)?;
             Ok(Some(reopened))
         })
     }
+}
+
+/// A page's address as menus show it, without its scheme or query.
+fn short(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    rest.trim_end_matches('/').to_owned()
+}
+
+fn reopenable(tabs: &Tabs, window: u64) -> impl Iterator<Item = (&Closed, Reopened)> {
+    let shown = tabs.shown_space(window);
+    let public = |id| tabs.space(id).is_some_and(|s| !s.props.private);
+    let closed = tabs.recently_closed().rev();
+    closed.filter_map(move |closed| {
+        if let Some((space, tab)) = closed.window {
+            let opening = tab.map_or(Opening::Space(space), |tab| Opening::Tab(space, tab));
+            return (public(space) && shown.is_some_and(public))
+                .then_some((closed, Reopened::Window(opening)));
+        }
+        let [tab] = closed.tabs.as_slice() else {
+            return None;
+        };
+        (Some(tab.space) == shown
+            && tab.section == Section::Unpinned
+            && tab.tab.get(Field::Url).is_some_and(web)
+            && tabs.node(tab.id).is_none())
+        .then_some((closed, Reopened::Tab))
+    })
 }
 
 /// What came back from the recently closed.

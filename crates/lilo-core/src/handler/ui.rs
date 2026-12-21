@@ -10,6 +10,7 @@ pub(super) const ACTIONS: &[&str] = &[
     "sidebarResized",
     "setSidebarRail",
     "toggleSidebar",
+    "toggleToolbar",
     "getSettings",
     "setSetting",
 ];
@@ -29,8 +30,17 @@ pub fn profile_stats(counts: &[(Id, usize)]) -> Vec<u8> {
     out
 }
 
-fn visible(settings: &Settings) -> bool {
+pub fn sidebar_visible(settings: &Settings) -> bool {
     settings.get("sidebarVisible", |v| v != Some("false"))
+}
+
+pub fn toolbar_visible(settings: &Settings) -> bool {
+    settings.get("toolbarVisible", |v| v != Some("false"))
+}
+
+/// Whether the layout has a toolbar of its own, with the page's address, that can go.
+pub fn toolbar_hides(settings: &Settings) -> bool {
+    matches!(layout(settings), ("left" | "top", "page"))
 }
 
 fn width(settings: &Settings) -> u16 {
@@ -44,7 +54,7 @@ fn width(settings: &Settings) -> u16 {
 pub(super) fn initial(settings: &Settings) -> Vec<u8> {
     let (position, address) = layout(settings);
     let rail = settings.get("sidebarRail", |v| v == Some("true"));
-    format!(r#"{{"event":"initialState","sidebarVisible":{},"sidebarWidth":{},"sidebarRail":{rail},"tabPosition":"{position}","addressPlacement":"{address}","activeSpaceId":"#, visible(settings), width(settings)).into_bytes()
+    format!(r#"{{"event":"initialState","sidebarVisible":{},"sidebarWidth":{},"sidebarRail":{rail},"toolbarVisible":{},"tabPosition":"{position}","addressPlacement":"{address}","activeSpaceId":"#, sidebar_visible(settings), width(settings), toolbar_visible(settings)).into_bytes()
 }
 
 pub(super) fn run(settings: &Settings, action: &str, payload: &Value<'_>, out: &mut Vec<u8>) {
@@ -60,7 +70,7 @@ pub(super) fn run(settings: &Settings, action: &str, payload: &Value<'_>, out: &
             }
         }
         "toggleSidebar" => {
-            let show = !visible(settings);
+            let show = !sidebar_visible(settings);
             settings.set("sidebarVisible", Some(if show { "true" } else { "false" }));
             let _ = write!(
                 out,
@@ -68,6 +78,15 @@ pub(super) fn run(settings: &Settings, action: &str, payload: &Value<'_>, out: &
                 width(settings)
             );
         }
+        "toggleToolbar" if toolbar_hides(settings) => {
+            let show = !toolbar_visible(settings);
+            settings.set("toolbarVisible", Some(if show { "true" } else { "false" }));
+            let _ = write!(
+                out,
+                r#"{{"event":"toolbarVisibilityChanged","visible":{show}}}"#
+            );
+        }
+        "toggleToolbar" => {}
         "getSettings" => {
             out.extend_from_slice(br#"{"event":"settingsLoaded","settings":{"#);
             settings.each(|key, value| {

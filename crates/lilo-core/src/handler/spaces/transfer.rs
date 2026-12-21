@@ -142,46 +142,29 @@ impl Core {
         })
     }
 
+    /// Shows a tab of the window's space. False when it already does, or cannot.
     pub fn switch_tab(&self, window: u64, id: Id) -> io::Result<bool> {
-        self.select_tab(window, id, false)
+        let (space, before) = self.with_tabs(|tabs| {
+            let space = tabs.shown_space(window);
+            (space, space.and_then(|space| tabs.active(window, space)))
+        });
+        if before == Some(id) || self.tab_space(window, id).is_none() {
+            return Ok(false);
+        }
+        Ok(self
+            .select_tab(window, id)?
+            .is_some_and(|to| Some(to) == space))
     }
 
-    pub fn switch_recent(&self, window: u64, id: Id) -> io::Result<bool> {
-        self.select_tab(window, id, true)
-    }
-
-    fn select_tab(&self, window: u64, id: Id, recent: bool) -> io::Result<bool> {
-        let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(node) = tabs.node(id).filter(|n| n.tab().is_some()) else {
-            return Ok(false);
-        };
-        let Some(from) = tabs.shown_space(window) else {
-            return Ok(false);
-        };
-        let space = node.space;
-        let crossing = from != space;
-        if tabs.locked(id)
-            || (recent && !node.open_tab())
-            || if crossing {
-                !recent || !public(&tabs, from) || !public(&tabs, space)
-            } else {
-                tabs.active(window, space) == Some(id)
-            }
-        {
-            return Ok(false);
-        }
-        let now = now_ms();
-        tabs.activate(window, space, id, now)?;
-        // Publish only the final space snapshot. Its previous selection never needs a view.
-        self.commit_tabs(&mut tabs, now)?;
-        if crossing {
-            tabs.show(window, Some(space));
-        }
-        drop(tabs);
-        if crossing {
-            self.remember_space(space);
-            self.post_space(window, space, None);
-        }
-        Ok(true)
+    /// Makes `id` the tab `window` shows in its space, which is returned, whether or not it shows that space.
+    pub fn select_tab(&self, window: u64, id: Id) -> io::Result<Option<Id>> {
+        self.edit_tabs(|tabs, now| {
+            let node = tabs.node(id).filter(|node| node.tab().is_some());
+            let Some(space) = node.map(|node| node.space).filter(|_| !tabs.locked(id)) else {
+                return Ok(None);
+            };
+            tabs.activate(window, space, id, now)?;
+            Ok(Some(space))
+        })
     }
 }

@@ -338,7 +338,7 @@ impl Section {
         }
     }
 
-    const fn saved(self) -> bool {
+    pub const fn saved(self) -> bool {
         !matches!(self, Self::Unpinned)
     }
 }
@@ -1218,6 +1218,13 @@ impl Tabs {
             at = self.nodes.get(&id).and_then(|node| node.parent);
         }
         depth
+    }
+
+    /// Whether a folder can hold another one.
+    pub fn nests(&self, folder: Id) -> bool {
+        let known = self.node(folder).and_then(Node::folder);
+        known.is_some_and(|folder| folder.split.is_none())
+            && self.depth(Some(folder)) < MAX_FOLDER_DEPTH
     }
 
     fn height(&self, id: Id) -> usize {
@@ -2647,6 +2654,17 @@ impl Tabs {
             self.settle(target, now);
         }
         self.fix_split(split, now);
+        Ok(())
+    }
+
+    /// Turns a split's outermost cut, which divides its whole area.
+    pub fn turn_split(&mut self, folder: Id) -> io::Result<()> {
+        self.folder_node(folder)?;
+        self.update_folder(folder, |folder| {
+            if let Some(Layout::Split { vertical, .. }) = &mut folder.split {
+                *vertical = !*vertical;
+            }
+        });
         Ok(())
     }
 

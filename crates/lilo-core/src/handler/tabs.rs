@@ -4,9 +4,11 @@
 //! closed changed, `archive` by space, and `forget`, the tabs gone for good whose saved page state the app drops.
 //! Each affected window receives its sidebar patch directly on its chrome page.
 
+mod arrange;
 mod batch;
 pub use batch::Reopened;
 mod links;
+mod recent;
 pub mod removal;
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -970,68 +972,20 @@ fn act(
                 if !seen.insert(id) {
                     return true;
                 }
-                let Some(node) = tabs.node(id) else {
-                    return true;
-                };
-                let Some(tab) = node.tab().filter(|tab| !tab.closed()) else {
-                    return true;
-                };
-                if !allowed.contains(&node.space) {
-                    return true;
-                }
-                let locked_folder = tabs
-                    .protecting_folder(id)
-                    .and_then(|folder_id| tabs.node(folder_id)?.folder())
-                    .filter(|folder| folder.lock.is_some() && !folder.unlocked);
-                if locked_folder.is_some() && Some(id) != active {
-                    return true;
-                }
-                if count > 0 {
-                    out.push(b',');
-                }
-                count += 1;
-                out.extend_from_slice(b"{\"id\":");
-                write_id(out, id);
-                out.extend_from_slice(b",\"spaceId\":");
-                write_id(out, node.space);
-                if let Some(folder) = locked_folder {
-                    out.extend_from_slice(b",\"title\":");
-                    json::string(out, &folder.name);
-                    out.extend_from_slice(
-                        b",\"url\":\"\",\"faviconDataURL\":\"\",\"kind\":\"web\",\"cwd\":\"\",\"locked\":true}",
-                    );
-                    return count < limit;
-                }
-                let title = tab
-                    .get(Field::CustomTitle)
-                    .or_else(|| tab.get(Field::Title))
-                    .unwrap_or("");
-                let url = tab.get(Field::Url).unwrap_or("");
-                let kind = tab.get(Field::Kind).unwrap_or("web");
-                let cwd = tab.get(Field::Cwd).unwrap_or("");
-                out.extend_from_slice(b",\"title\":");
-                json::string(out, title);
-                out.extend_from_slice(b",\"url\":");
-                json::string(out, url);
-                out.extend_from_slice(b",\"faviconDataURL\":");
-                let site = site_host(url);
-                let partition = tabs
-                    .space(node.space)
-                    .is_some_and(|space| space.props.private)
-                    .then(|| format_id(node.space));
-                if let Some(icon) = (!site.is_empty())
-                    .then(|| favicons.get(&lilo_store::favicons::key(partition.as_deref(), &site)))
-                    .flatten()
+                if tabs
+                    .node(id)
+                    .is_some_and(|node| allowed.contains(&node.space))
                 {
-                    icon.write_data_url(out);
-                } else {
-                    out.extend_from_slice(b"\"\"");
+                    let start = out.len();
+                    if count > 0 {
+                        out.push(b',');
+                    }
+                    if recent::row(out, tabs, favicons, id, active) {
+                        count += 1;
+                    } else {
+                        out.truncate(start);
+                    }
                 }
-                out.extend_from_slice(b",\"kind\":");
-                json::string(out, kind);
-                out.extend_from_slice(b",\"cwd\":");
-                json::string(out, cwd);
-                out.push(b'}');
                 count < limit
             };
             let mut more = limit > 0;
