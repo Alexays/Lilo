@@ -1,9 +1,10 @@
+use super::Hosted;
 use lilo_store::tabs::Id;
 use std::{cell::RefCell, collections::HashMap};
 use stitch_sdk::{Navigate, PageState, ViewHandle};
 
 thread_local! {
-    static PAGES: RefCell<HashMap<Id, Live>> = RefCell::default();
+    static PAGES: RefCell<HashMap<Id, (Hosted, Live)>> = RefCell::default();
 }
 
 #[derive(Clone, Copy)]
@@ -35,19 +36,21 @@ impl Live {
 }
 
 pub(crate) fn live(tab: Id) -> Option<Live> {
-    PAGES.with_borrow(|pages| pages.get(&tab).copied())
+    PAGES.with_borrow(|pages| pages.get(&tab).map(|p| p.1))
 }
 
 pub fn view(tab: Id) -> Option<ViewHandle> {
     live(tab).map(|p| p.view)
 }
 
-pub fn attach(tab: Id, view: ViewHandle) {
+pub fn attach(tab: Id, owned: Hosted) -> ViewHandle {
+    let _ = owned.tab.set(tab);
     let page = Live {
-        view,
+        view: owned.handle(),
         before_load: None,
     };
-    PAGES.with_borrow_mut(|pages| pages.insert(tab, page));
+    PAGES.with_borrow_mut(|pages| pages.insert(tab, (owned, page)));
+    page.view
 }
 
 pub fn load(tab: Id, url: &str) -> stitch_sdk::Result<()> {
@@ -58,17 +61,17 @@ pub fn load(tab: Id, url: &str) -> stitch_sdk::Result<()> {
         replace: false,
     })?;
     PAGES.with_borrow_mut(|pages| {
-        if let Some(page) = pages.get_mut(&tab).filter(|page| page.view == view) {
+        if let Some((_, page)) = pages.get_mut(&tab).filter(|(_, page)| page.view == view) {
             page.before_load = Some(before);
         }
     });
     Ok(())
 }
 
-pub fn detach(tab: Id) -> Option<ViewHandle> {
-    PAGES.with_borrow_mut(|pages| pages.remove(&tab).map(|p| p.view))
+pub fn detach(tab: Id) {
+    PAGES.with_borrow_mut(|pages| pages.remove(&tab));
 }
 
-pub(crate) fn drain() -> impl Iterator<Item = (Id, Live)> {
+pub(crate) fn drain() -> impl Iterator<Item = (Id, (Hosted, Live))> {
     PAGES.take().into_iter()
 }

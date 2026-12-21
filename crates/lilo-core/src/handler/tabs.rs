@@ -720,7 +720,6 @@ impl super::Core {
         if tabs.shown_space(window) != Some(space) || active == Some(id) {
             return Ok(false);
         }
-        crate::page::refresh(&mut tabs, active)?;
         let now = now_ms();
         tabs.activate(window, space, id, now)?;
         self.commit_tabs(&mut tabs, now)?;

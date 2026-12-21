@@ -18,10 +18,7 @@ impl Host {
                 .dismiss(&self.extension, Self::EXTENSION_CLOSED, None)
                 .and_then(|()| self.show());
         }
-        for view in retired.into_iter().filter_map(page::detach) {
-            let destroyed = view.destroy().map_err(Into::into);
-            result = result.and(destroyed);
-        }
+        retired.into_iter().for_each(page::detach);
         result
     }
 }

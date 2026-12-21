@@ -3,12 +3,12 @@ mod closed;
 use super::{Core, tabs::format_id};
 use crate::page;
 use lilo_store::tabs::{Field, Id, Tabs};
-use std::io;
+use std::{io, sync::Arc};
 use stitch_sdk::{ProfileHandle, ViewConfig, ViewHandle, ViewState};
 
 impl Core {
     pub fn view_for(
-        &self,
+        self: &Arc<Self>,
         id: Id,
         profile: ProfileHandle,
         state: impl FnOnce() -> ViewState,
@@ -29,14 +29,13 @@ impl Core {
             .unwrap_or_default();
         let config = ViewConfig::new(profile, &url, state());
         let view = match history {
-            Some(bytes) => match ViewHandle::create(&config.session_state(&bytes)) {
-                Err(stitch_sdk::Error::Invalid) => ViewHandle::create(&config)?,
+            Some(bytes) => match page::Hosted::new(self, &config.session_state(&bytes)) {
+                Err(stitch_sdk::Error::Invalid) => page::Hosted::new(self, &config)?,
                 result => result?,
             },
-            None => ViewHandle::create(&config)?,
+            None => page::Hosted::new(self, &config)?,
         };
-        page::attach(id, view);
-        Ok(Some(view))
+        Ok(Some(page::attach(id, view)))
     }
 
     pub fn forget_history(&self, space: Id, id: Id) -> io::Result<()> {
@@ -66,11 +65,10 @@ impl Core {
     pub fn save_session(&self) -> io::Result<()> {
         self.edit_tabs(|tabs, _| {
             let mut result = Ok(());
-            for (id, live) in page::drain() {
+            for (id, (_owner, live)) in page::drain() {
                 // A failed write must not skip the remaining tabs or their teardown.
                 let saved = self.save_tab(tabs, id, &live);
                 result = result.and(saved);
-                let _ = live.view.destroy_for_window_close();
             }
             result
         })

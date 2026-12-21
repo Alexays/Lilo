@@ -14,7 +14,7 @@ pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
     deletion::check(&b, app, url, dir)?;
     let home = spaces::create(&b, app, url)?;
     let first = b.active().unwrap();
-    metadata::bookmark_redirect(&b, dir)?;
+    metadata::bookmark_redirect(&b, app, dir)?;
     closed::prepare(&b, app, url, dir)?;
     let saved_url = format!(r#"{{"url":"{url}saved#metrics"}}"#);
     b.command("createTab", &json::parse(&saved_url)?)?;

@@ -207,11 +207,11 @@ The graphical journey drains the writer and reopens the store while the browser
 is running, checking URL and title. It selects the same live handle again and
 navigates back to /entry before close to test reopening independently.
 
-Bookmark, foreground tab creation, tab selection, reopening and space changes
-read the delivered history entry in the existing tab transaction. A pending
-navigation keeps its requested address. A repeated selection does no work.
-This does not refresh the chrome while the user stays on the page. A window
-loop callback for committed metadata is still needed in Stitch.
+a10ce0229 (−4) reproduced stale /go before the first bookmark command. ViewHandle::create_with
+now delivers URL, title, loading and history changes on the window loop. Match the ID and handle
+before reading committed metadata. No read on switch, bookmark or reopen. Temporary surfaces own
+the same Hosted page (d0d187e03, +60) until dismissal or transfer to a tab. No polling or receiver thread.
+make core-test passed 142 tests and the offscreen journey. Reopen the store before bookmarking, first after the redirect and again after a key changes only the title.
 
 Three interleaved pairs on the same host, core-test, 60 warm switches per run.
 Before (7ecde56bf) 569.708, 552.875, 549.833 µs. After (70d5d6b77) 557.375,
@@ -225,7 +225,7 @@ Window shutdown and Browser drop share an idempotent checkpoint. One transaction
 Multi-entry histories use ViewHandle::save_history and ViewConfig::session_state. Each first mount reads its own file, falling back to the URL on invalid history.
 Digests avoid unchanged writes. Shutdown leaves cold tabs alone. Explicit close deletes that tab’s history.
 
-A crash can lose in-page navigations since the last checkpoint. The SDK's mpsc receiver needs a window-loop callback for title, redirect and back/forward changes.
+The opaque back/forward stack still checkpoints on shutdown. A crash can lose entries since the last checkpoint.
 Regression test: submit to a silent loopback listener and exit the child without pumping events. The parent must read the submitted URL, which previously reverted.
 Until the delivered navigation start, history index or count changes, ignore the previous committed state. This needs no URL copy, snapshot or timer.
 Stitch needs a navigation ID to disambiguate rapid requests and cancellation.
@@ -879,8 +879,7 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 - See Glass design. The pin only offers macOS Vibrancy at creation. Request the effective backdrop at runtime. Sample clipped in-app overlays in linear color, recomputing only damage plus blur radius. Never read back the desktop or affect hit testing and AX.
 - Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs returns 0.0 for Feature::ReducedTransparency. The UI can only react to reported changes.
 - Check press and momentum cancellation, AX focus return and physical Tab/Shift+Tab after body clicks.
-- Push committed URLs, redirects, titles and navigation history on the window loop. Link commit/cancel to request IDs.
-  call_global_str uses thread-local THREAD via call_on. A receiver thread cannot dispatch there.
+- Link navigation commit/cancel to request IDs. The window callback has a view ID and change flags only.
 - Draws match slots and bindings linearly. Native stacking may sort on order changes.
   Expose detached visibility and per-view render, present and wake counters.
 

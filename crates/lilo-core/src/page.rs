@@ -1,14 +1,18 @@
 //! Each tab's Stitch page, whose loading, history and error lilo-core reads from the engine for the chrome: the app keeps
 //! no copy. Pages live on the Stitch thread, as does this.
 
-mod metadata;
+mod hosted;
+pub use hosted::Hosted;
 mod registry;
 use lilo_store::tabs::Id;
-pub use metadata::{refresh, web_url};
 pub(crate) use registry::{Live, drain, live};
 pub use registry::{attach, detach, load, view};
 use std::io::Write as _;
 use stitch_sdk::{ErrorDomain, PageStateExt as _, json};
+
+pub fn web_url(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://") || url == "about:blank"
+}
 
 /// Snapshot the handle before entering Stitch so no registry borrow spans an engine call.
 pub(crate) fn write_runtime(out: &mut Vec<u8>, tab: Id, url: &str) {

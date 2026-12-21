@@ -9,6 +9,7 @@ use stitch_sdk::{ViewConfig, ViewHandle, ViewKind, ViewState, ViewVisibility};
 pub(super) struct Surface {
     name: &'static str,
     shown: Cell<Option<ViewHandle>>,
+    owned: Cell<Option<page::Hosted>>,
 }
 
 impl Surface {
@@ -16,6 +17,7 @@ impl Surface {
         Self {
             name,
             shown: Cell::new(None),
+            owned: Cell::new(None),
         }
     }
 
@@ -24,13 +26,12 @@ impl Surface {
     }
 
     pub(super) fn open(&self, host: &Host, url: &str, kind: ViewKind) -> Result<bool> {
-        let view = ViewHandle::create(
+        let view = page::Hosted::new(
+            &host.core,
             &ViewConfig::new(host.profile.handle(), url, host.view_state()).kind(kind),
         )?;
-        let old = self.replace(host, Some(view)).inspect_err(|_| {
-            let _ = view.destroy();
-        })?;
-        old.map_or(Ok(()), ViewHandle::destroy)?;
+        let old = self.replace(host, Some(view.handle()))?;
+        self.owned.set(Some(view));
         Ok(old.is_none())
     }
 
@@ -47,10 +48,9 @@ impl Surface {
         self.view() == target.view() && self.shown.take().is_some()
     }
 
-    pub fn destroy(&self) -> stitch_sdk::Result<()> {
-        self.shown
-            .take()
-            .map_or(Ok(()), ViewHandle::destroy_for_window_close)
+    pub fn clear(&self) {
+        self.shown.take();
+        self.owned.take();
     }
 }
 
@@ -74,9 +74,8 @@ impl Host {
             && !self
                 .core
                 .with_tabs(|tabs| tabs.node(old).is_some_and(Node::open_tab))
-            && let Some(view) = page::detach(old)
         {
-            view.destroy()?;
+            page::detach(old);
         }
         Ok(())
     }
@@ -122,7 +121,7 @@ impl Host {
             self.peek.replace(self, None)?;
             chrome::send(WINDOW, Self::PEEK_CLOSED);
         }
-        page::attach(id, view);
+        page::attach(id, self.peek.owned.take().expect("mounted Peek"));
         self.show()
     }
 
@@ -151,9 +150,9 @@ impl Host {
     pub(super) const PEEK_CLOSED: &[u8] = br#"{"event":"peekChanged","visible":false}"#;
 
     pub(super) fn dismiss(&self, slot: &Surface, msg: &[u8], next: Option<&Surface>) -> Result<()> {
-        if let Some(old) = slot.replace(self, None)? {
+        if slot.replace(self, None)?.is_some() {
             chrome::send(WINDOW, msg);
-            old.destroy()?;
+            slot.clear();
             next.map_or(Ok(()), |slot| self.focus(slot))?;
         }
         Ok(())

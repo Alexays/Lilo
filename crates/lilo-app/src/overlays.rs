@@ -27,8 +27,8 @@ impl Host {
             }
             if self.glanced.get() == Some(id) {
                 self.end_glance()?;
-            } else if let Some(view) = page::detach(id) {
-                view.destroy()?;
+            } else {
+                page::detach(id);
             }
             self.core.forget_history(space, id)?;
         }

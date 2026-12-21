@@ -34,7 +34,7 @@ const WINDOW: u64 = 1;
 const GLANCE_ENDED: &[u8] = br#"{"event":"tabGlanceEnded"}"#;
 
 struct Host {
-    core: Core,
+    core: Arc<Core>,
     window: Window,
     child: ChildId,
     profile: OwnedProfile,
@@ -79,7 +79,7 @@ impl<'a> Browser<'a> {
         std::fs::create_dir_all(dir)?;
         let web = dir.join("web");
         let cookie_key = key(&web)?;
-        let core = Core::open(dir, |_| {})?;
+        let core = Arc::new(Core::open(dir, |_| {})?);
         let initial = core.restore_window(WINDOW)?;
         let boot = format!("window.__liloBootstrapEvents=[{initial}];");
         let window = create(&WindowConfig {
@@ -235,8 +235,8 @@ impl Host {
         }
         chrome::detach(WINDOW);
         let _ = self.window.unmount(self.child);
-        let _ = self.peek.destroy();
-        let _ = self.extension.destroy();
+        self.peek.clear();
+        self.extension.clear();
         if let Err(error) = self.core.save_session() {
             let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
         }
@@ -343,11 +343,7 @@ impl Host {
                 if let Some(id) = id().filter(|id| self.core.tab_space(WINDOW, *id).is_some()) {
                     self.core.edit_tabs(|tabs, now| match action {
                         "unpinTab" => tabs.set_pinned(id, false, now),
-                        "bookmarkTab" => {
-                            page::refresh(tabs, Some(id))?;
-                            tabs.set_bookmarked(id, true, now)
-                        }
-                        _ => tabs.set_bookmarked(id, false, now),
+                        _ => tabs.set_bookmarked(id, action == "bookmarkTab", now),
                     })?;
                     if self.glanced.get() == Some(id) && self.core.tab_space(WINDOW, id).is_none() {
                         self.end_glance()?;

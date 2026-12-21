@@ -68,7 +68,6 @@ impl Core {
                 .then_some(closed.id)
             });
             let Some(entry) = entry else { return Ok(false) };
-            page::refresh(tabs, tabs.active(window, space))?;
             tabs.reopen(entry, None, Some(window), now)?;
             Ok(true)
         })
