@@ -1,3 +1,5 @@
+#[path = "split/moves.rs"]
+mod moves;
 #[path = "split/resize.rs"]
 mod resize;
 use lilo_core::handler::{Core, Opening, tabs::format_id};
