@@ -10,9 +10,6 @@ use super::tabs::{format_id, ordered, parse_id, space_fields, space_list, write_
 use super::{Core, PoisonError, app::new_props, sidebar, text, ui};
 use crate::chrome;
 
-pub(super) const PROFILE: Id = 1;
-const LAST: &str = "lastActiveSpaceId";
-
 fn public(tabs: &Tabs, id: Id) -> bool {
     tabs.space(id).is_some_and(|s| !s.props.private)
 }
@@ -39,8 +36,9 @@ fn select(tabs: &Tabs, preferred: Option<Id>, except: Option<Id>) -> Option<Id> 
 
 impl Core {
     pub fn restore_window(&self, window: u64) -> io::Result<String> {
-        let saved = self.settings.get(LAST, |s| s.and_then(parse_id));
+        let saved = self.last_space();
         let active = self.edit_tabs(|tabs, now| {
+            self.adopt_spaces(tabs);
             let id = select(tabs, saved, None).unwrap_or_else(|| {
                 let occupied = tabs.space(1).is_some() || tabs.node(1).is_some();
                 let id = if occupied { tabs.fresh_id() } else { 1 };
@@ -50,10 +48,11 @@ impl Core {
                 id
             });
             tabs.show(window, Some(id));
+            self.index_spaces(tabs);
             Ok(id)
         })?;
         if saved != Some(active) {
-            self.settings.set(LAST, Some(&format_id(active)));
+            self.remember_space(active);
         }
         self.initial_state(window, active)
     }
@@ -63,13 +62,11 @@ impl Core {
             let mut out = ui::initial(&self.settings);
             write_id(&mut out, active);
             out.extend_from_slice(br#","activeProfileId":"#);
-            write_id(&mut out, PROFILE);
-            out.extend_from_slice(br#","profiles":[{"id":"#);
-            write_id(&mut out, PROFILE);
-            out.extend_from_slice(
-                br##","name":"Lilo","color":"#5865f2","isDefault":true}],"spaces":"##,
-            );
-            space_list(&mut out, tabs, ordered(tabs, true), Some(PROFILE));
+            write_id(&mut out, tabs.profile);
+            out.extend_from_slice(br#","profiles":["#);
+            self.home.write_profile(&mut out, tabs.profile);
+            out.extend_from_slice(br#"],"spaces":"#);
+            space_list(&mut out, tabs, ordered(tabs, true), Some(tabs.profile));
             out.push(b',');
             sidebar::initial_state(
                 &mut out,
@@ -95,7 +92,7 @@ impl Core {
             && payload.get("isPrivate").is_some_and(Value::truthy) != private.is_some())
             || text(payload, "newProfileName").is_some_and(|v| !v.is_empty())
             || text(payload, "profileId")
-                .is_some_and(|v| !v.is_empty() && parse_id(v) != Some(PROFILE))
+                .is_some_and(|v| !v.is_empty() && parse_id(v) != Some(self.profile_id()))
         {
             return Ok(false);
         }
@@ -113,9 +110,10 @@ impl Core {
                         .unwrap_or_default()
                         .saturating_add(1);
                     created.extend_from_slice(br#"{"event":"spaceCreated","#);
-                    space_fields(&mut created, id, Some(PROFILE), &props);
+                    space_fields(&mut created, id, Some(tabs.profile), &props);
                     created.push(b'}');
                     tabs.put_space_props(id, props);
+                    self.index_spaces(tabs);
                     id
                 }
                 "switchSpace" => match text(payload, "id").and_then(parse_id) {
@@ -139,7 +137,7 @@ impl Core {
             return Ok(false);
         };
         if changed && private.is_none() {
-            self.settings.set(LAST, Some(&format_id(id)));
+            self.remember_space(id);
         } else if !changed && transition.is_none() {
             return Ok(false);
         }
@@ -200,7 +198,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        core.settings.set(LAST, Some(&format_id(2)));
+        core.remember_space(2);
         let boot = core.restore_window(7).unwrap();
         assert!(!boot.contains(r#""name":"Private""#));
         assert_eq!(core.with_tabs(|tabs| tabs.shown_space(7)), Some(1));

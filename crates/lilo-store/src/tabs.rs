@@ -493,6 +493,8 @@ pub struct Siblings {
 
 #[derive(Debug)]
 pub struct Tabs {
+    /// The profile the tabs belong to.
+    pub profile: Id,
     spaces: HashMap<Id, Space>,
     nodes: HashMap<Id, Node>,
     active: HashMap<(u64, Id), Option<Id>>,
@@ -827,6 +829,7 @@ impl Tabs {
 
     fn new(log: Log) -> Self {
         Self {
+            profile: 1,
             spaces: HashMap::new(),
             nodes: HashMap::new(),
             active: HashMap::new(),

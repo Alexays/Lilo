@@ -2,10 +2,33 @@ use crate::{Browser, Context, Result, WAIT, WindowApp};
 use std::{
     io::{Read, Write},
     net::TcpListener,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 use stitch_sdk::window::{ActivationPolicy, Window, WindowConfig};
+
+/// The folder of the profile a new Lilo folder `root` gets.
+pub fn profile(root: &Path) -> PathBuf {
+    root.join("Profiles")
+        .join(lilo_core::handler::tabs::format_id(1))
+}
+
+/// The Lilo folder of the profile kept in `dir`.
+pub fn root(dir: &Path) -> &Path {
+    dir.ancestors().nth(2).unwrap()
+}
+
+/// Copies what the folder keeps outside its profiles, for the profile folder `to`.
+#[allow(dead_code, reason = "the measuring example includes this file")]
+pub fn copy_root(from: &Path, to: &Path) -> Result<()> {
+    for file in ["settings.log", "state.log", "app.log"] {
+        let source = root(from).join(file);
+        if source.exists() {
+            std::fs::copy(source, root(to).join(file))?;
+        }
+    }
+    Ok(())
+}
 
 // Launching a regular app can switch desktops and suspend the page under test.
 pub fn open<'a>(
@@ -14,7 +37,7 @@ pub fn open<'a>(
     create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
 ) -> Result<(Rc<WindowApp>, Browser<'a>)> {
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
-    let browser = Browser::open(&app, context, dir, create, |_| Ok([42; 32]))?;
+    let browser = Browser::open(&app, context, root(dir), create, |_| Ok([42; 32]))?;
     assert!(
         app.run_until(WAIT, || browser.ready()),
         "chrome did not render"

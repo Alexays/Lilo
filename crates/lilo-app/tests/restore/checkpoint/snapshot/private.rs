@@ -89,7 +89,10 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     assert_eq!(b.private_space(), None);
     lilo_store::drain();
     assert!(holds(dir, "/normal")?);
-    assert!(!holds(dir, "private-")?, "a private page reached the disk");
+    assert!(
+        !holds(fixture::root(dir), "private-")?,
+        "a private page reached the disk"
+    );
     Ok(())
 }
 

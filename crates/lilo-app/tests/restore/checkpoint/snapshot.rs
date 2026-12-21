@@ -10,6 +10,7 @@ mod transfer;
 mod typed;
 mod visits;
 use super::{Browser, Path, Result, WindowApp, fs};
+use crate::support::fixture::{copy_root, profile};
 use std::process::Command;
 
 pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
@@ -44,9 +45,9 @@ pub(super) fn check(dir: &Path, path: &Path, old_log: &[u8], old_state: &[u8]) -
         ("folder", log.as_slice(), history.as_slice(), "/entry"),
         ("consistent", &log, &history, "/entry"),
     ] {
-        let snapshot = dir.join(name);
+        let snapshot = profile(&dir.join(name));
         fs::create_dir_all(snapshot.join(path.parent().unwrap()))?;
-        fs::copy(dir.join("settings.log"), snapshot.join("settings.log"))?;
+        copy_root(dir, &snapshot)?;
         downloads::prepare(&snapshot)?;
         fs::write(snapshot.join("tabs.log"), log)?;
         fs::write(snapshot.join(path), history)?;

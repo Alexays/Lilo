@@ -1,6 +1,6 @@
 use std::io::Write as _;
 
-use lilo_store::settings::Settings;
+use lilo_store::{settings::Settings, tabs::Id};
 use stitch_sdk::json::{self, Value};
 
 mod settings;
@@ -14,10 +14,10 @@ pub(super) const ACTIONS: &[&str] = &[
     "setSetting",
 ];
 
-pub fn profile_stats(count: usize) -> Vec<u8> {
+pub fn profile_stats(profile: Id, count: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(96);
     out.extend_from_slice(br#"{"event":"profileStats","extensionCounts":{"#);
-    super::tabs::write_id(&mut out, super::spaces::PROFILE);
+    super::tabs::write_id(&mut out, profile);
     out.push(b':');
     json::integer(&mut out, count as u64);
     out.extend_from_slice(b"}}");

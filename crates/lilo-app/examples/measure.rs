@@ -54,7 +54,7 @@ fn main() -> Result<()> {
         "present" => Window::new,
         _ => Window::new_offscreen,
     };
-    let (app, browser) = fixture::open(&context, &dir, create)?;
+    let (app, browser) = fixture::open(&context, &fixture::profile(&dir), create)?;
     if mode == "present" {
         browser.window().set_always_on_top(true);
     }

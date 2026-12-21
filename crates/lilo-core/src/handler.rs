@@ -8,6 +8,7 @@ mod bookmarks;
 pub(crate) mod copy;
 mod downloads;
 mod favicons;
+mod home;
 mod keyed;
 mod legacy;
 mod lifecycle;
@@ -62,6 +63,9 @@ pub struct Core {
     favicons: Mutex<Favicons>,
     tabs: Mutex<Tabs>,
     runtime: Mutex<runtime::Overlay>,
+    /// The folder the profile belongs to: its settings, and the index of every profile's spaces.
+    home: app::AppCore,
+    profile: lilo_store::tabs::Id,
     pub settings: Settings,
     permissions: Arc<Settings>,
     private: Mutex<HashMap<lilo_store::tabs::Id, private::Private>>,
@@ -302,6 +306,15 @@ pub fn import(message: &[u8]) -> Vec<u8> {
 impl Core {
     /// Drain pending writes before reopening a profile. Callbacks run on the notifying thread.
     pub fn open(dir: &Path, changed: impl Fn(&[u8]) + Send + Sync + 'static) -> io::Result<Self> {
+        Self::open_in(app::AppCore::open(dir)?, 1, dir, changed)
+    }
+
+    fn open_in(
+        home: app::AppCore,
+        profile: lilo_store::tabs::Id,
+        dir: &Path,
+        changed: impl Fn(&[u8]) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         lilo_store::drain();
         let changed: Arc<Changed> = Arc::new(changed);
         let heard = Arc::clone(&changed);
@@ -316,14 +329,18 @@ impl Core {
             }
             heard(&json);
         });
+        let mut tabs = Tabs::open(dir, now_ms())?;
+        tabs.profile = profile;
         Ok(Self {
             dir: dir.to_owned(),
             history: Mutex::new(History::open(dir)?),
             bookmarks: Mutex::new(Bookmarks::open(dir, now_ms())?),
             favicons: Mutex::new(Favicons::open(dir)?),
-            tabs: Mutex::new(Tabs::open(dir, now_ms())?),
+            tabs: Mutex::new(tabs),
             runtime: Mutex::default(),
-            settings: Settings::open(dir, "settings")?.0,
+            settings: Settings::open(&home.dir, "settings")?.0,
+            home,
+            profile,
             permissions: Arc::new(Settings::open(dir, "permissions")?.0),
             private: Mutex::default(),
             extension_settings: Settings::open(dir, "extension-settings")?.0,
@@ -436,7 +453,12 @@ impl Core {
                     Ok(())
                 } else if tabs::SIDEBAR_ACTIONS.contains(&action) {
                     self.edit_tabs(|tabs, now| {
-                        tabs::sidebar_action(tabs, window, action, payload, &mut out, now)
+                        let done =
+                            tabs::sidebar_action(tabs, window, action, payload, &mut out, now);
+                        if host.is_some() && matches!(action, "moveSpace" | "updateSpace") {
+                            self.index_spaces(tabs);
+                        }
+                        done
                     })
                 } else if [
                     "tabs.", "spaces.", "folders.", "closed.", "archive.", "windows.",

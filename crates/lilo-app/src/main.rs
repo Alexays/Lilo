@@ -5,7 +5,7 @@ fn main() -> Result<()> {
     let dir = std::env::var_os("LILO_PROFILE")
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|home| home.join(".lilo")))
-        .ok_or("Set LILO_PROFILE to a profile directory")?;
+        .ok_or("Set LILO_PROFILE to a Lilo data folder")?;
     let app = std::rc::Rc::new(WindowApp::new(ActivationPolicy::Regular)?);
     let context = stitch_sdk::Context::new()?;
     let _browser = Browser::open(&app, &context, &dir, Window::new, |web| {

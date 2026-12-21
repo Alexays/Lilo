@@ -8,7 +8,7 @@ use stitch_sdk::{
 };
 
 pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
-    let core = Core::open(dir, |_| {})?;
+    let core = Core::open_home(super::fixture::root(dir), |_| {})?;
     let initial = core.restore_window(1)?;
     let boot = format!("window.__liloBootstrapEvents=[{initial}];");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -114,7 +114,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
     win.unmount(child)?;
     drop(core);
     lilo_store::drain();
-    let core = Core::open(dir, |_| {})?;
+    let core = Core::open_home(super::fixture::root(dir), |_| {})?;
     core.restore_window(1)?;
     core.with_tabs(|tabs| {
         assert_eq!(tabs.shown_space(1), Some(1));

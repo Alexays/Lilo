@@ -769,7 +769,7 @@ pub(super) fn sidebar_action(
                 }
             }
             out.extend_from_slice(br#"{"event":"spacesReordered","spaces":"#);
-            space_list(out, tabs, ids, Some(super::spaces::PROFILE));
+            space_list(out, tabs, ids, Some(tabs.profile));
             out.push(b'}');
         }
         ("updateSpace", _) => {
@@ -782,7 +782,7 @@ pub(super) fn sidebar_action(
             if *current != props {
                 props.modified_at = now;
                 out.extend_from_slice(br#"{"event":"spaceUpdated","#);
-                space_fields(out, space, Some(super::spaces::PROFILE), &props);
+                space_fields(out, space, Some(tabs.profile), &props);
                 out.push(b'}');
                 tabs.put_space_props(space, props);
             }

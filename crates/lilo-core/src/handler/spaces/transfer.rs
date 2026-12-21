@@ -1,4 +1,4 @@
-use super::{Core, Id, LAST, PoisonError, editable, format_id, io, public};
+use super::{Core, Id, PoisonError, editable, format_id, io, public};
 use crate::handler::now_ms;
 
 impl Core {
@@ -90,7 +90,7 @@ impl Core {
         }
         drop(tabs);
         if crossing {
-            self.settings.set(LAST, Some(&format_id(space)));
+            self.remember_space(space);
             self.post_space(window, space, None);
         }
         Ok(true)

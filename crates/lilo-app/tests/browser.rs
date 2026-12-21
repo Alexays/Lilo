@@ -23,12 +23,17 @@ fn main() -> Result<()> {
     let parent = std::env::var("LILO_TEST_PARENT").ok();
     let parent = parent.as_deref().map(str::parse).transpose()?;
     let pid = parent.unwrap_or_else(std::process::id);
-    let dir = std::env::temp_dir().join(format!("lilo-app-test-{pid}"));
+    let root = std::env::temp_dir().join(format!("lilo-app-test-{pid}"));
     if parent.is_none() {
-        std::fs::create_dir(&dir)?;
+        std::fs::create_dir(&root)?;
     }
+    let dir = support::fixture::profile(&root);
     let context = Context::new()?;
     let (app, b) = support::fixture::open(&context, &dir, Window::new_offscreen)?;
+    let again = Browser::open(&app, &context, &root, Window::new_offscreen, |_| {
+        panic!("a second Lilo opened the folder")
+    });
+    assert!(again.unwrap_err().to_string().contains("in use"));
     if parent.is_some() {
         let expected = std::env::var("LILO_TEST_TAB")?;
         assert_eq!(format_id(b.active().unwrap()), expected);
@@ -54,6 +59,6 @@ fn main() -> Result<()> {
     restore::relaunch(b, &app, &url, &dir)?;
     support::history::check_background(&dir)?;
     support::editor::check(&context, &app, &dir)?;
-    std::fs::remove_dir_all(dir)?;
+    std::fs::remove_dir_all(root)?;
     Ok(())
 }

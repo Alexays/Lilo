@@ -21,7 +21,7 @@ const MATERIALS: [&str; 3] = ["solid", "glass", "grain"];
 /// id (`lastActiveSpaceId`, `lastPersistentSpaceId`, `extension <id>` and `access <id>`).
 #[derive(Debug)]
 pub struct AppCore {
-    app: Mutex<App>,
+    pub(super) app: Mutex<App>,
     pub(super) state: Settings,
     pub(super) dir: PathBuf,
 }

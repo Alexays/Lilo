@@ -1,4 +1,4 @@
-use super::{Core, Id, LAST, chrome, editable, format_id, io, select};
+use super::{Core, Id, chrome, editable, format_id, io, select};
 use crate::handler::now_ms;
 use std::sync::PoisonError;
 
@@ -30,6 +30,7 @@ impl Core {
             self.states().remove_space(&key)?;
         }
         tabs.delete_space(id);
+        self.index_spaces(&tabs);
         if changed {
             tabs.show(window, Some(active));
         }
@@ -37,7 +38,7 @@ impl Core {
         drop(tabs);
         let active_id = format_id(active);
         if changed {
-            self.settings.set(LAST, Some(&active_id));
+            self.remember_space(active);
         }
         let event =
             format!(r#"{{"event":"spaceDeleted","id":"{key}","activeSpaceId":"{active_id}"}}"#);

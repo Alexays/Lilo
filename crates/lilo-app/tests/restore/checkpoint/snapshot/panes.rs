@@ -12,11 +12,10 @@ use std::{env, process::Command};
 
 pub(crate) fn restart(b: &Browser<'_>, dir: &Path, left: Id, right: Id) -> Result<()> {
     gesture::drag(b, dir, left, right)?;
-    let snapshot = dir.join("split");
-    fs::create_dir(&snapshot)?;
-    for file in ["settings.log", "tabs.log"] {
-        fs::copy(dir.join(file), snapshot.join(file))?;
-    }
+    let snapshot = support::fixture::profile(&dir.join("split"));
+    fs::create_dir_all(&snapshot)?;
+    support::fixture::copy_root(dir, &snapshot)?;
+    fs::copy(dir.join("tabs.log"), snapshot.join("tabs.log"))?;
     support::visibility::address::submit(b)?;
     let child = Command::new(env::current_exe()?)
         .env("LILO_TEST_CHECKPOINT", snapshot)

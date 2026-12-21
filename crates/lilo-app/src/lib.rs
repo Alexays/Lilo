@@ -42,6 +42,8 @@ const WINDOW: u64 = 1;
 const GLANCE_ENDED: &[u8] = br#"{"event":"tabGlanceEnded"}"#;
 
 struct Host {
+    /// Held until exit, so that two Lilos never write one folder.
+    _lock: std::fs::File,
     core: Arc<Core>,
     window: Window,
     child: ChildId,
@@ -87,9 +89,16 @@ impl<'a> Browser<'a> {
         key: fn(&Path) -> std::io::Result<[u8; 32]>,
     ) -> Result<Self> {
         std::fs::create_dir_all(dir)?;
-        let web = dir.join("web");
+        let lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("Lilo.lock"))?;
+        lock.try_lock()
+            .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
+        let core = Arc::new(Core::open_home(dir, |_| {})?);
+        let web = core.dir().join("web");
         let cookie_key = key(&web)?;
-        let core = Arc::new(Core::open(dir, |_| {})?);
         let initial = core.restore_window(WINDOW)?;
         let boot = format!("window.__liloBootstrapEvents=[{initial}];");
         let window = create(&WindowConfig {
@@ -114,9 +123,10 @@ impl<'a> Browser<'a> {
             size,
         )?;
         let child = window.mount_ui_page(&page.ui_handle(), Rect::new(0., 0., width, height))?;
-        let addons = Arc::new(Mutex::new(addons::Catalog::open(dir)?));
+        let addons = Arc::new(Mutex::new(addons::Catalog::open(core.dir())?));
         let profiles = profiles::Profiles::open(&core, &web, &cookie_key, Arc::clone(&addons))?;
         let host = Rc::new(Host {
+            _lock: lock,
             core,
             window,
             child,
@@ -321,7 +331,10 @@ impl Host {
             "focusPage" => self.focus(self.page())?,
             "focusPeek" => self.focus(&self.peek)?,
             "focusExtensionSurface" => self.focus(&self.extension)?,
-            "getProfileStats" => chrome::send(WINDOW, &ui::profile_stats(self.addons().count())),
+            "getProfileStats" => chrome::send(
+                WINDOW,
+                &ui::profile_stats(self.core.profile_id(), self.addons().count()),
+            ),
             "loadUnpackedExtension" => self.pick_extension()?,
             "openExtensionPopup" => {
                 if let Some(id) = text("id") {

@@ -13,7 +13,7 @@ use stitch_sdk::{
 };
 
 pub fn prepare(dir: &Path) -> Result<()> {
-    Settings::open(dir, "settings")?
+    Settings::open(fixture::root(dir), "settings")?
         .0
         .set("downloadsFolder", dir.to_str());
     drain();
