@@ -86,7 +86,7 @@ impl<'a> Browser<'a> {
         context: &'a Context,
         dir: &Path,
         create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
-        key: fn(&Path) -> std::io::Result<[u8; 32]>,
+        key: impl FnOnce(&Path) -> std::io::Result<[u8; 32]>,
     ) -> Result<Self> {
         std::fs::create_dir_all(dir)?;
         let lock = std::fs::File::options()
@@ -97,7 +97,7 @@ impl<'a> Browser<'a> {
         lock.try_lock()
             .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
         let core = Arc::new(Core::open_home(dir, |_| {})?);
-        let web = core.dir().join("web");
+        let web = core.dir().join("Stitch");
         let cookie_key = key(&web)?;
         let initial = core.restore_window(WINDOW)?;
         let boot = format!("window.__liloBootstrapEvents=[{initial}];");

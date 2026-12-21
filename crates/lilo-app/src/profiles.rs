@@ -64,6 +64,9 @@ impl Profiles {
         };
         config.options.remote = true;
         config.options.incognito = directory.is_none();
+        config.options.restore_session_cookies = core
+            .settings
+            .get("emptyWindowOnLaunch", |value| value != Some("true"));
         let profile = ProfileHandle::create_with(engine, &config, events)?;
         extensions::register_profile(profile.raw(), directory.is_none(), directory.map(|_| core));
         session::configure(core, profile.raw(), vec!["en-US".into()]);

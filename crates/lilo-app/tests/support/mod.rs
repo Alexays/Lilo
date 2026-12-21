@@ -49,8 +49,8 @@ pub fn server() -> Result<String> {
     fixture::serve(concat!(
         "<body style='margin:0'><textarea style='width:100%;height:100vh'></textarea>",
         "<script>const field=document.querySelector('textarea');let n=0;function tick(){document.title=String(++n);requestAnimationFrame(tick)}",
-        "if(location.pathname==='/destination'){localStorage.setItem('saved','yes');document.cookie='fixture=ok; Max-Age=3600; Path=/'}",
-        "const restored=location.pathname==='/final' && localStorage.getItem('saved')==='yes' && document.cookie.includes('fixture=ok');",
+        "if(location.pathname==='/destination'){localStorage.setItem('saved','yes');document.cookie='fixture=ok; Max-Age=3600; Path=/';document.cookie='session=ok; Path=/'}",
+        "const restored=location.pathname==='/final' && localStorage.getItem('saved')==='yes' && document.cookie.includes('fixture=ok') && document.cookie.includes('session=ok');",
         "if(location.hash==='#metrics')setInterval(()=>document.title=innerWidth+':'+(++n),30);",
         "document.onkeydown=e=>{if(!n&&e.key==='a')document.title=e.key};",
         "field.onpointerdown=()=>document.title='down';field.onpointerup=()=>document.title='up';",

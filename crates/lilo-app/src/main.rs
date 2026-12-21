@@ -1,6 +1,6 @@
 use lilo_app::{Browser, Result};
 use std::path::PathBuf;
-use stitch_sdk::window::{ActivationPolicy, Window, WindowApp};
+use stitch_sdk::window::{ActivationPolicy, Window, WindowApp, profile_key};
 fn main() -> Result<()> {
     let dir = std::env::var_os("LILO_PROFILE")
         .map(PathBuf::from)
@@ -8,8 +8,22 @@ fn main() -> Result<()> {
         .ok_or("Set LILO_PROFILE to a Lilo data folder")?;
     let app = std::rc::Rc::new(WindowApp::new(ActivationPolicy::Regular)?);
     let context = stitch_sdk::Context::new()?;
-    let _browser = Browser::open(&app, &context, &dir, Window::new, |web| {
-        stitch_sdk::window::profile_key("fr.arouillard.lilo.stitch", web)
+    let _browser = Browser::open(&app, &context, &dir, Window::new, |session| {
+        let root = dir.canonicalize()?;
+        // The Swift app's data folders open under the key it keeps for each of its builds.
+        let app = match root.file_name().and_then(|name| name.to_str()) {
+            Some("Lilo") => "fr.arouillard.lilo.stitch-cookies",
+            Some("Lilo-Nightly") => "fr.arouillard.lilo.nightly.stitch-cookies",
+            Some("Lilo-Debug") => "fr.arouillard.lilo.debug.stitch-cookies",
+            _ => {
+                return profile_key(
+                    "fr.arouillard.lilo.stitch",
+                    &root.to_string_lossy(),
+                    session,
+                );
+            }
+        };
+        profile_key(app, "cookies", session)
     })?;
     app.run();
     Ok(())

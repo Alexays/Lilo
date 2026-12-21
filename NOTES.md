@@ -14,7 +14,7 @@ The graphical journey uses a synthetic key in an isolated directory. Relaunch fa
 
 ## Ownership
 
-Lilo persists tabs, spaces, material, settings and final sidebar width. Regular web data lives in LILO_PROFILE/web. Removing FFI broke the Swift link.
+Lilo persists tabs, spaces, material, settings and final sidebar width. Regular web data lives in Profiles/<id>/Stitch. Removing FFI broke the Swift link.
 Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate handles. Only lazy creation reads geometry.
 Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen visibility. Promotion survives delayed dismissal.
 Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Pointer and keyboard focus update only the previous and next slots. Held presses and wheel gestures use direct slot indices. Hit routing checks the live name and painted node and reuses the painted content box. DOM hit testing, placement, window state and wake checks can still scan.
@@ -909,7 +909,10 @@ lilo-app opens the Swift app's folder as it is: settings.log, state.log and app.
 Both apps lock Lilo.lock with flock, so a folder has one writer. lilo-app refuses to start on a folder in use.
 app.log has the last word on spaces. The first version pushed the profile's copy into it: on a copy of a real folder, opening alone changed app.log, and a space the profile never saw would have been dropped. The profile now adopts the index on opening, and space commands update the index. home_folder.rs checks both, and that other profiles keep their spaces.
 Only the last used profile opens. The others are kept untouched and do not show yet. Databases from before lilo-core (global.db, lilo.db, ArchivedTabs.json) are not moved in by lilo-app: open such a folder with the Swift app first.
-Sign-ins do not carry over. The Swift app seals cookies in Profiles/<id>/Stitch with its own Keychain key. lilo-app keeps its session in web/ beside it, so going back to the Swift app loses nothing. Extensions installed by the Swift app are not read either.
+Sign-ins carry over both ways: lilo-app opens the profile's Stitch session (Profiles/<id>/Stitch) under the key the Swift app keeps in the Keychain. The folder's name (Lilo, Lilo-Nightly, Lilo-Debug) picks the key. Any other folder gets its own. Session cookies stay too, unless Lilo is set to open with an empty window. A session whose key is missing or refused stops lilo-app before the engine opens the folder.
+macOS may ask before giving a differently signed build the Swift app's key. Not checked with the real item.
+The cookie file has one format since Stitch 3109ac6831. Site storage does not: this engine rewrites localStorage, IndexedDB and service worker files as version 2, and Cache API files as version 3, which an older engine takes for damaged. Before going back to a Lilo whose engine predates them, keep a copy of the folder.
+Extensions installed by the Swift app are not read. Folders of the Swift tests (LILO_APP_SUPPORT_DIR) keep their key in a file, which lilo-app does not read.
 
 ## Private spaces
 
