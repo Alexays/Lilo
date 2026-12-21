@@ -1,4 +1,4 @@
-use lilo_store::tabs::{Field, RECENTLY_CLOSED, SpaceProps, Tab, Tabs};
+use lilo_store::tabs::{Field, RECENTLY_CLOSED, Section, SpaceProps, Tab, Tabs};
 use std::{fs, io};
 
 #[test]
@@ -7,13 +7,11 @@ fn private_closures_cannot_evict_regular_or_other_private_undo() -> io::Result<(
     fs::create_dir(&dir)?;
     let mut tabs = Tabs::open(&dir, 0)?;
     for id in 1..=4 {
-        tabs.put_space_props(
-            id,
-            SpaceProps {
-                private: id > 2,
-                ..SpaceProps::default()
-            },
-        );
+        let props = SpaceProps {
+            private: id > 2,
+            ..SpaceProps::default()
+        };
+        tabs.put_space_props(id, props);
     }
     let limit = RECENTLY_CLOSED as u128;
     for i in 0..limit {
@@ -23,6 +21,7 @@ fn private_closures_cannot_evict_regular_or_other_private_undo() -> io::Result<(
     tabs.sync()?;
     let log = dir.join("tabs.log");
     let regular = fs::read(&log)?;
+    tabs.create_tab(3, 42, Tab::default(), Section::Unpinned, Some(7), 2)?;
     tabs.show(7, Some(3));
     tabs.close_window(7, true, 2);
     for i in 0..=limit {
@@ -32,17 +31,17 @@ fn private_closures_cannot_evict_regular_or_other_private_undo() -> io::Result<(
     }
     tabs.finish(3)?;
     tabs.sync()?;
-    assert!(
-        fs::read(&log)? == regular,
-        "private undo changed the public log"
-    );
+    assert_eq!(fs::read(&log)?, regular);
     assert_eq!(tabs.recently_closed().count(), 2 * RECENTLY_CLOSED + 1);
-    assert!(tabs.recently_closed().any(|e| e.window == Some((3, None))));
     assert!(
-        !tabs
-            .recently_closed()
-            .any(|e| e.tabs.iter().any(|t| t.id == 200))
+        tabs.recently_closed()
+            .any(|e| e.window == Some((3, Some(42))))
     );
+    let oldest = tabs
+        .recently_closed()
+        .flat_map(|e| &e.tabs)
+        .find(|t| t.space == 4);
+    assert_eq!(oldest.unwrap().id, 201);
     tabs.push_closed_page(2, 300, Tab::default(), 4)?;
     tabs.delete_space(4);
     tabs.finish(4)?;
