@@ -29,11 +29,7 @@ pub fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
             }
         })?;
         for &(key, value) in fields {
-            assert_eq!(
-                got.get(key),
-                Some(&value),
-                "missing or stale {key} in {got:?}"
-            );
+            assert_eq!(got.get(key), Some(&value), "stale {key} in {got:?}");
         }
         Ok(())
     };

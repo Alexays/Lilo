@@ -6,12 +6,12 @@ pub(crate) mod panes;
 mod permissions;
 mod saved;
 mod transfer;
+mod visits;
 use super::{Browser, Path, Result, WindowApp, fs};
 use std::process::Command;
 
 pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
-    let expected = std::env::var("LILO_TEST_DESTINATION")?;
-    super::loaded(b, app, &expected, "Loaded");
+    super::loaded(b, app, &std::env::var("LILO_TEST_DESTINATION")?, "Loaded");
     let case = std::env::var("LILO_TEST_CASE")?;
     match case.as_str() {
         "consistent" => return super::navigation::check(b, app),
@@ -61,5 +61,5 @@ pub(super) fn check(
             .status()?;
         assert!(child.success(), "{name} did not restore");
     }
-    Ok(())
+    visits::check(&dir.join("consistent"))
 }
