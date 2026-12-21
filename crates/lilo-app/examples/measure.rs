@@ -1,30 +1,15 @@
 //! Drive real hosted pages. Collect CPU and wake counters outside the browser.
+#[path = "../tests/support/fixture.rs"]
+mod fixture;
 mod pages;
 use lilo_app::{Browser, Result};
 use lilo_core::handler::tabs::format_id;
-use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::rc::Rc;
+use std::io::Write;
 use std::time::{Duration, Instant, SystemTime};
-use stitch_sdk::window::{ActivationPolicy, WindowApp};
+use stitch_sdk::window::WindowApp;
 use stitch_sdk::{Context, json::Value};
 
 const WAIT: Duration = Duration::from_secs(15);
-
-fn serve(page: &'static [u8]) -> Result<String> {
-    let server = TcpListener::bind("127.0.0.1:0")?;
-    let url = format!("http://{}/", server.local_addr()?);
-    std::thread::spawn(move || {
-        for mut stream in server.incoming().flatten() {
-            let _ = stream.read(&mut [0; 2048]);
-            let _ = stream.write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n",
-            );
-            let _ = stream.write_all(page);
-        }
-    });
-    Ok(url)
-}
 
 fn animation(browser: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let view = browser.view().ok_or("missing animated page")?;
@@ -60,17 +45,12 @@ fn main() -> Result<()> {
         "anim" => (1, animated.as_bytes()),
         _ => return Err("LILO_MEASURE must be switch, present, selection, anim, 1 or 20".into()),
     };
-    let url = serve(page)?;
+    let url = fixture::serve(page)?;
     let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
     let dir = std::env::temp_dir().join(format!("lilo-measure-{}", stamp.as_nanos()));
     std::fs::create_dir(&dir)?;
-    let app = Rc::new(WindowApp::new(ActivationPolicy::Regular)?);
     let context = Context::new()?;
-    let browser = Browser::open(&app, &context, &dir)?;
-    let runner = Rc::clone(&app);
-    browser.window().set_always_on_top(true);
-    browser.on_ready(move || runner.stop());
-    app.run();
+    let (app, browser) = fixture::open(&context, &dir)?;
     let settle = |ms| app.run_until(Duration::from_millis(ms), || false);
     settle(300);
     let mut tabs = Vec::with_capacity(count);

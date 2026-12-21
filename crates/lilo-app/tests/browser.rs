@@ -3,11 +3,11 @@ mod support;
 
 use lilo_app::{Browser, Result};
 use lilo_core::handler::tabs::format_id;
-use std::{rc::Rc, time::Duration};
+use std::time::Duration;
 use stitch_sdk::{
     Context,
     json::{self, Value},
-    window::{ActivationPolicy, WindowApp},
+    window::WindowApp,
 };
 use support::visibility::address;
 
@@ -24,21 +24,8 @@ fn main() -> Result<()> {
     if parent.is_none() {
         std::fs::create_dir(&dir)?;
     }
-    let app = Rc::new(WindowApp::new(ActivationPolicy::Regular)?);
     let context = Context::new()?;
-    let b = Browser::open(&app, &context, &dir)?;
-    let runner = Rc::clone(&app);
-    b.window().set_always_on_top(true);
-    b.on_ready(move || runner.stop());
-    // The first native event loop must start before run_until can pump events.
-    let (started, watchdog) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        if watchdog.recv_timeout(WAIT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-            std::process::abort();
-        }
-    });
-    app.run();
-    started.send(())?;
+    let (app, b) = support::fixture::open(&context, &dir)?;
     let loaded = || {
         b.view()
             .is_some_and(|v| v.state().is_ok_and(|s| s.title() == "Loaded"))
