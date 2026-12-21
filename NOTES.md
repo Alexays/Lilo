@@ -172,13 +172,10 @@ Stitch still needs atomic load-time restrictions and submission results per ID. 
 
 ## History commands
 
-The browser test first failed after relaunch with "history command did not open a tab".
-It now exercises Back and Forward destinations in foreground tabs, the forward boundary,
-the source view and position after closing a copy, and a background copy saved to disk.
-The test sends commands directly. Menu tests check nearest-first offsets, repeated titles,
-empty titles and boundaries. A selection is discarded if the view or its history changed
-while the menu was open. Native menu selection and the timing of the chrome's enabled
-buttons still need verification with real pointer input.
+Offscreen relaunch checks Back and Forward in foreground and background tabs, the forward boundary and the original view after closing a copy. Menu tests check nearest-first offsets, repeated or empty titles, boundaries and stale selections. Verify native menu clicks and enabled state timing separately.
+The regular profile used to record zero visits. After restoring opaque session state the child goes forward, back and to a fragment. A refused load, cancellation and shutdown leave exactly those three visits on disk. A successful URL-only fallback still counts as a load. Check rapid replacements with identical history positions once Stitch supplies navigation IDs.
+History readers refresh directly after writes. No Swift history.changed relay or JSON visit for a hosted load. ProfileOptions.extension_host is off, so history.onVisited for hosted loads needs host call handling and permission coverage before enabling it.
+A seeded profile checks typed HTTPS root completion against a known www site. Literal links, explicit paths, ports and unknown sites retain their URL. Background creates leave the active tab unchanged and have no view.
 
 ## Copy Page URL
 
