@@ -1586,6 +1586,7 @@ fn subtree(out: &mut Vec<u8>, tree: &NewNode) {
 mod tests {
     use super::super::Core;
     use super::*;
+    use crate::chrome::take_posted;
 
     const SPACE: &str = "0A1B2C3D-0000-4000-8000-000000000001";
     const FIRST: &str = "0A1B2C3D-0000-4000-8000-0000000000A1";
@@ -1858,28 +1859,17 @@ mod tests {
         format!("0A1B2C3D-0000-4000-8000-{n:012X}")
     }
 
-    /// A space of two folders holding three tabs each, window 7 on it and window 8 on another space; each test reads
-    /// what the change callback heard.
-    fn sidebar_core(
-        name: &str,
-    ) -> (
-        Core,
-        std::path::PathBuf,
-        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-    ) {
+    /// Two folders of three tabs in window 7 and another space in window 8.
+    fn sidebar_core(name: &str) -> (Core, std::path::PathBuf) {
         let dir =
             std::env::temp_dir().join(format!("lilo-core-sidebar-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink = std::sync::Arc::clone(&heard);
-        // The save report comes from the process's one log writer, so the other tests' stores raise it too.
-        let core = Core::open(&dir, move |change| {
-            if !change.starts_with(br#"{"saved""#) {
-                sink.lock()
-                    .unwrap()
-                    .push(String::from_utf8(change.to_vec()).unwrap());
-            }
+        let core = Core::open(&dir, |change| {
+            assert!(
+                !change.starts_with(br#"{"held""#),
+                "redundant tab membership notification"
+            );
         })
         .unwrap();
         for space in [SPACE, OTHER] {
@@ -1926,29 +1916,18 @@ mod tests {
         for window in [7, 8] {
             crate::chrome::attach(window, stitch_sdk::app::UiPageHandle::from_raw(window));
         }
-        heard.lock().unwrap().clear();
-        (core, dir, heard)
-    }
-
-    /// The sidebar patches posted since, with their page (its window's number), after dropping what was heard.
-    fn take(heard: &std::sync::Mutex<Vec<String>>) -> Vec<(u64, String)> {
-        heard.lock().unwrap().clear();
-        crate::chrome::take_posted()
-    }
-
-    /// The tabs held notices heard, in order.
-    fn take_held(heard: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
-        let heard = std::mem::take(&mut *heard.lock().unwrap());
-        heard
-            .into_iter()
-            .filter(|change| change.starts_with(r#"{"held""#))
-            .collect()
+        (core, dir)
     }
 
     #[test]
-    fn each_action_tells_the_tabs_the_tree_gained_and_lost() {
-        let (core, dir, heard) = sidebar_core("held");
-        take(&heard);
+    fn tab_membership_follows_the_tree_without_a_second_notification() {
+        let (core, dir) = sidebar_core("membership");
+        let space_of = |id: &str| {
+            core.with_tabs(|tabs| {
+                tabs.node(parse_id(id).unwrap())
+                    .map(|node| format_id(node.space))
+            })
+        };
         let new = tab_id(40);
         call(
             &core,
@@ -1957,31 +1936,17 @@ mod tests {
                 r#"{{"space":"{SPACE}","tab":{{"id":"{new}","url":"https://new.example.com/"}}}}"#
             ),
         );
-        assert_eq!(
-            take_held(&heard),
-            [format!(r#"{{"held":{{"added":["{new}"]}}}}"#)]
-        );
-
-        // A folder moved to another space keeps its tabs in the tree: nothing to tell.
+        assert_eq!(space_of(&new).as_deref(), Some(SPACE));
         call(
             &core,
             "tabs.moveToSpace",
             &format!(r#"{{"id":"{FOLDER_A}","space":"{OTHER}"}}"#),
         );
-        let moved = take_held(&heard);
-        assert!(
-            moved.iter().all(|notice| !notice.contains("removed")),
-            "{moved:?}"
-        );
-
         call(&core, "tabs.remove", &format!(r#"{{"id":"{FOLDER_B}"}}"#));
-        let (four, five, six) = (tab_id(4), tab_id(5), tab_id(6));
-        assert_eq!(
-            take_held(&heard),
-            [format!(
-                r#"{{"held":{{"removed":["{six}","{five}","{four}"]}}}}"#
-            )]
-        );
+        for n in 1..=3 {
+            assert_eq!(space_of(&tab_id(n)).as_deref(), Some(OTHER));
+            assert_eq!(space_of(&tab_id(n + 3)), None);
+        }
 
         let adopted = tab_id(41);
         call(
@@ -1991,20 +1956,14 @@ mod tests {
                 r#"{{"space":"{SPACE}","node":{{"id":"{adopted}","url":"https://adopted.example.com/"}}}}"#
             ),
         );
-        assert_eq!(
-            take_held(&heard),
-            [format!(r#"{{"held":{{"added":["{adopted}"]}}}}"#)]
-        );
-
-        // Reads tell nothing.
-        call(&core, "tabs.get", &format!(r#"{{"tab":"{adopted}"}}"#));
-        assert!(take_held(&heard).is_empty());
+        assert_eq!(space_of(&adopted).as_deref(), Some(SPACE));
+        drop(core);
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn sidebar_and_space_theme_survive_reopen() {
-        let (core, dir, _) = sidebar_core("theme");
+        let (core, dir) = sidebar_core("theme");
         core.handle(br#"{"action":"sidebarResized","payload":{"width":319}}"#);
         core.handle(br#"{"action":"sidebarResized","payload":{"width":0}}"#);
         core.handle(br#"{"action":"setSidebarRail","payload":{"rail":true}}"#);
@@ -2031,7 +1990,7 @@ mod tests {
 
     #[test]
     fn a_sidebar_action_runs_as_the_chrome_posted_it_on_the_windows_space_only() {
-        let (core, dir, heard) = sidebar_core("actions");
+        let (core, dir) = sidebar_core("actions");
         let post = |action: &str, payload: &str| {
             let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
             assert!(core.dispatch(Some(7), json::parse(&message)).is_empty());
@@ -2048,7 +2007,7 @@ mod tests {
             core.with_tabs(|t| t.active(7, parse_id(SPACE).unwrap())),
             Some(target)
         );
-        take(&heard);
+        take_posted();
         for (window, id) in [
             (7, target),
             (8, target),
@@ -2057,12 +2016,12 @@ mod tests {
         ] {
             assert!(!core.switch_tab(window, id).unwrap());
         }
-        assert!(take(&heard).is_empty());
+        assert!(take_posted().is_empty());
         post(
             "renameTab",
             &format!(r#"{{"id":"{three}","title":"Mine"}}"#),
         );
-        assert!(take(&heard)[0].1.contains(r#""customTitle":"Mine""#));
+        assert!(take_posted()[0].1.contains(r#""customTitle":"Mine""#));
         let folder = parse_id(FOLDER_A).unwrap();
         post(
             "setTabFolderCollapsed",
@@ -2072,9 +2031,9 @@ mod tests {
         let insert = format!(
             r#"{{"type":"insert","kind":"tab","id":"{one}","section":"unpinned","parentFolderId":"{FOLDER_B}","fallbackIndex":0,"insertAfterId":"{five}"}}"#
         );
-        take(&heard);
+        take_posted();
         post("commitSidebarDrop", &insert);
-        let patches = take(&heard);
+        let patches = take_posted();
         assert_eq!(
             patches.len(),
             1,
@@ -2103,7 +2062,7 @@ mod tests {
 
     #[test]
     fn a_full_state_holds_the_sidebar_and_the_icons_the_window_lacks() {
-        let (core, dir, heard) = sidebar_core("state");
+        let (core, dir) = sidebar_core("state");
         let icon = r#"{"url":"https://site1.example.com/","dataURL":"data:image/png;base64,QQ"}"#;
         call(&core, "favicons.put", icon);
         call(
@@ -2111,9 +2070,9 @@ mod tests {
             "tabs.activate",
             &format!(r#"{{"window":7,"space":"{SPACE}","tab":"{}"}}"#, tab_id(2)),
         );
-        take(&heard);
+        take_posted();
         core.post_space(7, parse_id(SPACE).unwrap(), Some("t1"));
-        let state = take(&heard).pop().unwrap().1;
+        let state = take_posted().pop().unwrap().1;
         let parsed = json::parse(&state).unwrap();
         assert_eq!(
             parsed.get("event").and_then(Value::as_str),
@@ -2162,7 +2121,7 @@ mod tests {
             "{state}"
         );
         core.post_space(7, parse_id(SPACE).unwrap(), None);
-        let again = take(&heard).pop().unwrap().1;
+        let again = take_posted().pop().unwrap().1;
         assert!(
             !again.contains("favicons"),
             "an icon crosses once per window: {again}"
@@ -2180,7 +2139,7 @@ mod tests {
 
     #[test]
     fn a_changed_icon_joins_the_sidebars_that_held_the_old_one() {
-        let (core, dir, heard) = sidebar_core("icon");
+        let (core, dir) = sidebar_core("icon");
         let archived = tab_id(50);
         call(
             &core,
@@ -2200,13 +2159,13 @@ mod tests {
             r#"{"url":"https://site1.example.com/","dataURL":"data:image/png;base64,QQ"}"#,
         );
         core.post_space(7, parse_id(SPACE).unwrap(), None);
-        take(&heard);
+        take_posted();
         call(
             &core,
             "favicons.push",
             &format!(r#"{{"space":"{SPACE}","url":"https://site1.example.com/a"}}"#),
         );
-        assert!(take(&heard).is_empty(), "window 7 holds it");
+        assert!(take_posted().is_empty(), "window 7 holds it");
         call(
             &core,
             "favicons.put",
@@ -2217,7 +2176,7 @@ mod tests {
             "favicons.push",
             &format!(r#"{{"space":"{SPACE}","url":"https://site1.example.com/a"}}"#),
         );
-        let posted = take(&heard);
+        let posted = take_posted();
         assert_eq!(posted.len(), 1);
         assert_eq!(posted[0].0, 7);
         assert!(
@@ -2231,7 +2190,7 @@ mod tests {
             "favicons.push",
             &format!(r#"{{"space":"{SPACE}","url":"https://site1.example.com/a"}}"#),
         );
-        assert!(take(&heard).is_empty(), "pushed once per window");
+        assert!(take_posted().is_empty(), "pushed once per window");
         let archive = call(
             &core,
             "archive.state",
@@ -2247,7 +2206,7 @@ mod tests {
 
     #[test]
     fn a_switch_tells_only_the_window_that_switched() {
-        let (core, dir, heard) = sidebar_core("switch");
+        let (core, dir) = sidebar_core("switch");
         call(
             &core,
             "windows.show",
@@ -2259,7 +2218,7 @@ mod tests {
             &format!(r#"{{"window":7,"space":"{SPACE}","tab":"{}"}}"#, tab_id(3)),
         );
         assert_eq!(
-            take(&heard),
+            take_posted(),
             [(
                 7,
                 format!(
@@ -2274,14 +2233,14 @@ mod tests {
 
     #[test]
     fn a_title_change_sends_the_field_with_its_url() {
-        let (core, dir, heard) = sidebar_core("title");
+        let (core, dir) = sidebar_core("title");
         call(
             &core,
             "tabs.update",
             &format!(r#"{{"tab":"{}","title":"Renamed"}}"#, tab_id(1)),
         );
         assert_eq!(
-            take(&heard),
+            take_posted(),
             [(
                 7,
                 format!(
@@ -2296,7 +2255,7 @@ mod tests {
 
     #[test]
     fn a_move_sends_the_moved_tab_and_only_the_items_whose_place_changed() {
-        let (core, dir, heard) = sidebar_core("move");
+        let (core, dir) = sidebar_core("move");
         // The last tab of folder A to the end of folder B: nothing else moves.
         call(
             &core,
@@ -2306,7 +2265,7 @@ mod tests {
                 tab_id(3)
             ),
         );
-        let heard = take(&heard);
+        let heard = take_posted();
         assert_eq!(heard.len(), 1, "{heard:?}");
         let patch = json::parse(&heard[0].1).unwrap();
         let operation = &patch.get("operations").and_then(Value::as_array).unwrap()[0];
@@ -2332,13 +2291,13 @@ mod tests {
 
     #[test]
     fn a_move_to_another_space_leaves_one_window_and_enters_the_other() {
-        let (core, dir, heard) = sidebar_core("space");
+        let (core, dir) = sidebar_core("space");
         call(
             &core,
             "tabs.moveToSpace",
             &format!(r#"{{"id":"{FOLDER_A}","space":"{OTHER}"}}"#),
         );
-        let mut heard = take(&heard);
+        let mut heard = take_posted();
         heard.sort();
         assert_eq!(heard.len(), 2, "{heard:?}");
         let left = json::parse(&heard[0].1).unwrap();
@@ -2397,19 +2356,19 @@ mod tests {
 
     #[test]
     fn a_close_removes_the_tab_and_moves_the_window_on() {
-        let (core, dir, heard) = sidebar_core("close");
+        let (core, dir) = sidebar_core("close");
         call(
             &core,
             "tabs.activate",
             &format!(r#"{{"window":7,"space":"{SPACE}","tab":"{}"}}"#, tab_id(5)),
         );
-        take(&heard);
+        take_posted();
         call(
             &core,
             "tabs.close",
             &format!(r#"{{"tab":"{}","record":true}}"#, tab_id(5)),
         );
-        let heard = take(&heard);
+        let heard = take_posted();
         assert_eq!(heard.len(), 1, "{heard:?}");
         let patch = json::parse(&heard[0].1).unwrap();
         let operation = &patch.get("operations").and_then(Value::as_array).unwrap()[0];
@@ -2436,7 +2395,7 @@ mod tests {
 
     #[test]
     fn queries_reply_with_one_tab_or_the_fields_asked_for() {
-        let (core, dir, heard) = sidebar_core("queries");
+        let (core, dir) = sidebar_core("queries");
         let one = call(&core, "tabs.get", &format!(r#"{{"tab":"{}"}}"#, tab_id(4)));
         assert!(
             one.starts_with(&format!(
@@ -2542,14 +2501,14 @@ mod tests {
             call(&core, "tabs.subtree", &format!(r#"{{"id":"{FOLDER_A}"}}"#))
                 .ends_with(r#"}],"section":"unpinned"}"#)
         );
-        assert!(take(&heard).is_empty(), "a query changes nothing");
+        assert!(take_posted().is_empty(), "a query changes nothing");
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_tab_names_the_locked_folder_that_hides_it() {
-        let (core, dir, _heard) = sidebar_core("protecting");
+        let (core, dir) = sidebar_core("protecting");
         let protecting = |n| {
             call(
                 &core,
@@ -2624,7 +2583,7 @@ mod tests {
 
     #[test]
     fn archive_candidates_picks_only_idle_top_level_unpinned_web_tabs() {
-        let (core, dir, _) = sidebar_core("archive-candidates");
+        let (core, dir) = sidebar_core("archive-candidates");
         let space = SPACE;
         let idle = tab_id(20);
         let pinned = tab_id(21);
@@ -2714,7 +2673,7 @@ mod tests {
 
     #[test]
     fn closed_tabs_reports_removed_closed_and_archived_tabs_only() {
-        let (core, dir, _) = sidebar_core("closed-tabs");
+        let (core, dir) = sidebar_core("closed-tabs");
         let unpinned = tab_id(30);
         let pinned = tab_id(31);
         let archived = tab_id(32);
@@ -2786,14 +2745,14 @@ mod tests {
 
     #[test]
     fn favicons_push_posts_once_per_window_showing_the_space() {
-        let (core, dir, heard) = sidebar_core("favicons-push");
+        let (core, dir) = sidebar_core("favicons-push");
         call(
             &core,
             "windows.show",
             &format!(r#"{{"window":9,"space":"{SPACE}"}}"#),
         );
         crate::chrome::attach(9, stitch_sdk::app::UiPageHandle::from_raw(9));
-        take(&heard);
+        take_posted();
 
         call(
             &core,
@@ -2805,7 +2764,7 @@ mod tests {
             "favicons.push",
             &format!(r#"{{"space":"{SPACE}","url":"https://www.example.com/page"}}"#),
         );
-        let mut posted = take(&heard);
+        let mut posted = take_posted();
         posted.sort_by_key(|(window, _)| *window);
         let expected = format!(
             r#"{{"event":"browserStatePatch","changedSpaceId":"{SPACE}","operations":[],"favicons":{{"example.com":"data:image/png;base64,AAAA"}},"stateSeq":1}}"#
@@ -2818,7 +2777,7 @@ mod tests {
             "favicons.push",
             &format!(r#"{{"space":"{SPACE}","url":"https://www.example.com/other"}}"#),
         );
-        assert!(take(&heard).is_empty());
+        assert!(take_posted().is_empty());
 
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
