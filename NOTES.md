@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch cfeb048c72 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch 50d5f8bd51 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session. Browser tests, relaunch and measurements use Window::new_offscreen except LILO_MEASURE=present. It requires a desktop window because Stitch capture uses CGWindowListCreateImage, which returned no image offscreen. Plain `make app-rs` launches the desktop app. LILO_PROFILE overrides ~/.lilo.
 Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
@@ -155,14 +155,10 @@ the MV3 manifest on each launch. Missing directories retain their IDs. Only side
 Tests 328c810a7 (+62), c0847011b (−23) originally failed on unpacked-2 in the second process.
 9fee158ca (+130) adds the registry. After four loads, move one directory and request activeTab in
 another. The original popup and panel must still open under IDs 2 and 4 and the profile count must be two.
-make core-test passed 142 tests, Clippy and the journey. The test drains completions via extension_ready. In normal use, a quiet window can delay subsequent
-restores and closing before a confirmation is drained can lose a new install. There is no removal UI yet.
-Site access
-is applied after loading. The manifest check is not a sandbox for untrusted or changing directories.
-Stitch needs atomic load-time restrictions, submission results per ID and a window-loop
-callback for completions. Today the toolbar entry is provisional until the next command drains
-the channel. An early click can need a retry. A rejected second submission without a completion
-can stall later loads. Live extension calls, badge changes and action overrides remain unsupported.
+At fd796b4fb (−30), extension_ready drained the channel and hid a stall. Passive test a2adcead1 (−2) timed out on the first install.
+Stitch f68b50a09a (+41), 4975c494ac (−4), 759330771f (+238), 50d5f8bd51 (−176) add ProfileHandle::create_with on the engine queue. SDK tests cover isolation, ordering and handler release, plus the channel API. Targeted Clippy, formatting, rules and commit lint passed.
+Site access is applied after loading. The manifest check is not a sandbox for untrusted or changing directories.
+Stitch still needs atomic load-time restrictions and submission results per ID. An immediate rejection without a completion after another successful load can stall later loads. Removal, live extension calls, badge changes and action overrides remain unsupported.
 
 ## History commands
 
