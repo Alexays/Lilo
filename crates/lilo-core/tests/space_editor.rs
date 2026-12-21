@@ -8,9 +8,8 @@ fn settings_edits_an_inactive_space_without_selecting_it() -> io::Result<()> {
     let dir = std::env::temp_dir().join(format!("lilo-editor-{}", std::process::id()));
     std::fs::create_dir(&dir)?;
     let core = Core::open(&dir, |_| {})?;
-    core.restore_window(7)?;
     core.edit_tabs(|tabs, _| {
-        for id in 2..=4 {
+        for id in 1..=4 {
             tabs.put_space_props(
                 id,
                 SpaceProps {
@@ -22,6 +21,7 @@ fn settings_edits_an_inactive_space_without_selecting_it() -> io::Result<()> {
         tabs.show(8, Some(4));
         Ok(())
     })?;
+    core.restore_window(7)?;
     let edit = |id| {
         let msg = format!(
             r##"{{"action":"updateSpace","payload":{{"id":"{}","name":"Travel","color":"#173456","material":"glass","archiveAfterHours":0}}}}"##,

@@ -6,10 +6,11 @@ fn main() -> Result<()> {
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|home| home.join(".lilo")))
         .ok_or("Set LILO_PROFILE to a Lilo data folder")?;
+    let root = dir.clone();
     let app = std::rc::Rc::new(WindowApp::new(ActivationPolicy::Regular)?);
     let context = stitch_sdk::Context::new()?;
-    let _browser = Browser::open(&app, &context, &dir, Window::new, |session| {
-        let root = dir.canonicalize()?;
+    let _browser = Browser::open(&app, &context, &dir, Window::new, move |session| {
+        let root = root.canonicalize()?;
         // The Swift app's data folders open under the key it keeps for each of its builds.
         let app = match root.file_name().and_then(|name| name.to_str()) {
             Some("Lilo") => "fr.arouillard.lilo.stitch-cookies",

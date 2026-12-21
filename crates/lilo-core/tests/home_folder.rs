@@ -4,7 +4,7 @@ use lilo_core::handler::{
     tabs::{format_id, parse_id},
 };
 use lilo_store::{app::App, settings::Settings, tabs::Id};
-use std::{error::Error, path::Path};
+use std::{error::Error, path::Path, sync::Arc};
 use stitch_sdk::json;
 
 const WORK: Id = 0xA0;
@@ -17,6 +17,11 @@ fn index(root: &Path) -> Vec<(Id, Id, String)> {
         .iter()
         .map(|s| (s.id, s.profile, s.props.name.to_string()))
         .collect()
+}
+
+fn open(root: &Path) -> std::io::Result<Core> {
+    let home = Arc::new(AppCore::open(root)?);
+    Core::open_profile(&home, home.first_profile(), |_| {})
 }
 
 /// A folder of two profiles, as the app lays it out: spaces 1 and 3 at work, 2 and 4 at home.
@@ -75,15 +80,38 @@ fn the_last_profile_opens_and_only_its_spaces_change_in_the_index() -> Result<()
     folder(&root)?;
     lilo_store::drain();
     let before = std::fs::read(root.join("app.log"))?;
-    let core = Core::open_home(&root, |_| {})?;
+    let core = open(&root)?;
     let boot = core.restore_window(7)?;
     let state = json::parse(&boot)?;
     assert_eq!(core.profile_id(), HOME);
     assert_eq!(core.with_tabs(|t| t.shown_space(7)), Some(4));
-    let profile = &state.get("profiles").unwrap().as_array().unwrap()[0];
-    let text = |key| profile.get(key).and_then(json::Value::as_str);
-    assert_eq!(text("name"), Some("Home"));
-    assert_eq!(text("color"), Some("#112233"));
+    let rows = |key| state.get(key).unwrap().as_array().unwrap();
+    let named = |key, name| {
+        let text = |row: &json::Value<'_>, key| {
+            row.get(key)
+                .and_then(json::Value::as_str)
+                .map(str::to_owned)
+        };
+        let row = rows(key)
+            .iter()
+            .find(|r| text(r, "name").as_deref() == Some(name));
+        row.and_then(|r| {
+            text(
+                r,
+                if key == "spaces" {
+                    "profileId"
+                } else {
+                    "color"
+                },
+            )
+        })
+    };
+    for name in ["Work", "Home"] {
+        assert_eq!(named("profiles", name).as_deref(), Some("#112233"));
+    }
+    assert_eq!(rows("spaces").len(), 5, "every profile's spaces");
+    assert_eq!(named("spaces", "3"), Some(format_id(WORK)));
+    assert_eq!(named("spaces", "5"), Some(format_id(HOME)));
     lilo_store::drain();
     let opened = std::fs::read(root.join("app.log"))?;
     assert_eq!(opened, before, "opening changed the index");
@@ -102,7 +130,7 @@ fn the_last_profile_opens_and_only_its_spaces_change_in_the_index() -> Result<()
     let payload = json::parse(br#"{"name":"New"}"#)?;
     assert!(core.change_space(7, "createSpace", &payload, None)?);
     let new = core.with_tabs(|t| t.shown_space(7)).unwrap();
-    core.delete_space(7, 2, false)?;
+    core.delete_space(7, 2)?.expect("a hidden space goes");
     let after = index(&root);
     let of = |profile| {
         let own = after.iter().filter(move |s| s.1 == profile);
@@ -112,7 +140,7 @@ fn the_last_profile_opens_and_only_its_spaces_change_in_the_index() -> Result<()
     assert_eq!(of(HOME), [(4, "Den"), (5, "5"), (new, "New")]);
     drop(core);
     lilo_store::drain();
-    let core = Core::open_home(&root, |_| {})?;
+    let core = open(&root)?;
     core.restore_window(7)?;
     assert_eq!(core.with_tabs(|t| t.shown_space(7)), Some(new));
     drop(core);
@@ -125,7 +153,7 @@ fn the_last_profile_opens_and_only_its_spaces_change_in_the_index() -> Result<()
 fn an_empty_folder_gets_a_profile_the_app_can_list() -> Result<(), Box<dyn Error>> {
     let root = std::env::temp_dir().join(format!("lilo-home-new-{}", std::process::id()));
     std::fs::create_dir(&root)?;
-    let core = Core::open_home(&root, |_| {})?;
+    let core = open(&root)?;
     core.restore_window(1)?;
     drop(core);
     lilo_store::drain();
@@ -135,6 +163,70 @@ fn an_empty_folder_gets_a_profile_the_app_can_list() -> Result<(), Box<dyn Error
     });
     assert_eq!(profiles, [1]);
     assert_eq!(index(&root), [(1, 1, "Lilo".into())]);
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn spaces_of_two_open_profiles_share_one_list() -> Result<(), Box<dyn Error>> {
+    let root = std::env::temp_dir().join(format!("lilo-home-two-{}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    folder(&root)?;
+    let app = Arc::new(AppCore::open(&root)?);
+    let home = Core::open_profile(&app, HOME, |_| {})?;
+    let work = Core::open_profile(&app, WORK, |_| {})?;
+    home.restore_window(7)?;
+    let act = |action: &str, payload: &str| {
+        let message = format!(r#"{{"action":"{action}","payload":{payload}}}"#);
+        home.dispatch(Some(7), json::parse(&message));
+    };
+    let one = format_id(1);
+    act("updateSpace", &format!(r#"{{"id":"{one}","name":"Den"}}"#));
+    act("moveSpace", &format!(r#"{{"id":"{one}","toIndex":4}}"#));
+    let names = |root| index(root).into_iter().map(|s| s.2).collect::<Vec<_>>();
+    assert_eq!(names(&root), ["2", "3", "4", "5", "Den"]);
+
+    // A tab signed in at home moves to work with its history, and leaves nothing behind.
+    let tab = home.new_tab(7, "https://example.com/", false)?;
+    let states = |profile, space| {
+        let dir = root.join("Profiles").join(format_id(profile));
+        dir.join("states")
+            .join(format_id(space))
+            .join(format_id(tab))
+    };
+    std::fs::create_dir_all(states(HOME, 4).parent().unwrap())?;
+    std::fs::write(states(HOME, 4), b"history")?;
+    assert!(home.send(7, &work, tab, 99, false).is_err());
+    assert!(home.with_tabs(|t| t.node(tab).is_some()));
+    assert_eq!(home.send(7, &work, tab, 1, false)?, [tab]);
+    assert!(home.with_tabs(|t| t.node(tab).is_none()));
+    assert_eq!(work.with_tabs(|t| t.node(tab).unwrap().space), 1);
+    assert_eq!(std::fs::read(states(WORK, 1))?, b"history");
+    assert!(!states(HOME, 4).exists());
+
+    let switch = format!(r#"{{"id":"{one}"}}"#);
+    let switch = json::parse(&switch)?;
+    assert!(!home.change_space(7, "switchSpace", &switch, None)?);
+    assert!(work.change_space(7, "switchSpace", &switch, None)?);
+    home.leave_window(7)?;
+    work.with_tabs(|t| assert_eq!(t.space(1).unwrap().props.name.as_ref(), "Den"));
+    drop((home, work, app));
+    lilo_store::drain();
+    let app = AppCore::open(&root)?;
+    assert_eq!(app.first_profile(), WORK);
+    let (id, _) = app.create_profile("Trip", None);
+    let rename = format!(r#"{{"id":"{}","name":"Away"}}"#, format_id(id));
+    let event = app
+        .update_profile(&json::parse(rename.as_bytes())?)
+        .unwrap();
+    assert!(String::from_utf8(event)?.contains(r##""name":"Away","color":"#92a8ff""##));
+    assert_eq!(
+        app.first_profile(),
+        WORK,
+        "a profile without a space opens last"
+    );
+    drop(app);
+    lilo_store::drain();
     std::fs::remove_dir_all(root)?;
     Ok(())
 }

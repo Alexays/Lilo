@@ -31,7 +31,7 @@ impl Surface {
     pub(super) fn open(&self, host: &Host, url: &str, kind: ViewKind) -> Result<bool> {
         let (profile, state) = host.view_context(host.private_space())?;
         let config = ViewConfig::new(profile, url, state).kind(kind);
-        let view = page::Hosted::new(&host.core, &config)?;
+        let view = page::Hosted::new(&host.core(), &config)?;
         let old = self.replace(host, Some(view.handle()))?;
         self.owned.set(Some(view));
         Ok(old.is_none())
@@ -77,7 +77,7 @@ impl Host {
         if let Some(old) = self.glanced.replace(id)
             && Some(old) != id
             && !self
-                .core
+                .core()
                 .with_tabs(|tabs| tabs.node(old).is_some_and(Node::open_tab))
         {
             page::detach(old);
@@ -102,19 +102,19 @@ impl Host {
 
     fn view_for(&self, id: Option<Id>) -> stitch_sdk::Result<Option<ViewHandle>> {
         let Some(id) = id else { return Ok(None) };
-        self.core.view_for(id, |space| self.view_context(space))
+        self.core().view_for(id, |space| self.view_context(space))
     }
 
     pub(super) fn downloads(&self, action: &str, payload: &Value<'_>) {
         let private = self.private_space();
-        if let Some(msg) = self.core.download_command(private, action, payload) {
+        if let Some(msg) = self.core().download_command(private, action, payload) {
             chrome::send(WINDOW, &msg);
         }
     }
 
     pub(super) fn permissions(&self, action: &str, payload: &Value<'_>) {
         let private = self.private_space();
-        let msg = self.core.site_permissions(private, action, payload);
+        let msg = self.core().site_permissions(private, action, payload);
         chrome::send(WINDOW, &msg);
     }
 
@@ -138,7 +138,7 @@ impl Host {
         let Some(view) = self.peek.view() else {
             return Ok(());
         };
-        let id = self.core.new_tab(WINDOW, view.state()?.url(), false)?;
+        let id = self.core().new_tab(WINDOW, view.state()?.url(), false)?;
         if self.shell_open.get() {
             self.peek.replace(self, None)?;
             chrome::send(WINDOW, Self::PEEK_CLOSED);
@@ -149,7 +149,12 @@ impl Host {
 
     pub(super) fn show(&self) -> Result<()> {
         let private = self.private_space();
-        if self.listed.replace(private) != private {
+        let listed = (self.core().profile_id(), private);
+        let before = self.listed.replace(listed);
+        if before.0 != listed.0 {
+            self.profiles.current().addons().announce();
+        }
+        if before != listed {
             self.downloads("requestDownloadsSnapshot", &Value::Null);
             self.permissions("getSitePermissions", &Value::Null);
         }

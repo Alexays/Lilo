@@ -6,10 +6,7 @@ mod manifest;
 mod tests;
 use super::{Browser, Host, Result, WINDOW};
 use lilo_core::{chrome, extensions};
-use std::{
-    path::Path,
-    sync::{MutexGuard, PoisonError},
-};
+use std::path::Path;
 use stitch_sdk::{
     ProfileEvent, ViewHandle, ViewKind,
     json::{self, Value},
@@ -27,6 +24,8 @@ struct Addon {
 pub(super) struct Catalog {
     installed: installed::Installed,
     items: Vec<Addon>,
+    /// Whether the window shows the profile.
+    pub shown: bool,
 }
 
 impl Catalog {
@@ -35,7 +34,10 @@ impl Catalog {
         items.len() - usize::from(items.last().is_some_and(|item| item.origin.is_none()))
     }
 
-    fn announce(&self) {
+    pub(super) fn announce(&self) {
+        if !self.shown {
+            return;
+        }
         let items = &self.items;
         let mut out = br#"{"event":"extensionsChanged","ids":["#.to_vec();
         for (i, item) in items.iter().enumerate() {
@@ -109,12 +111,13 @@ impl Catalog {
 
 impl Browser<'_> {
     pub fn load_unpacked(&self, path: &Path) -> Result<String> {
-        self.host
-            .addons()
-            .load(self.host.profiles.regular.raw(), path)
+        let profile = self.host.profiles.current();
+        profile.addons().load(profile.web.raw(), path)
     }
     pub fn extension_ready(&self, id: &str) -> bool {
         self.host
+            .profiles
+            .current()
             .addons()
             .items
             .iter()
@@ -126,26 +129,24 @@ impl Browser<'_> {
 }
 
 impl Host {
-    pub(super) fn addons(&self) -> MutexGuard<'_, Catalog> {
-        self.addons.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     pub(super) fn pick_extension(&self) -> Result<()> {
         if let Some(path) = super::Core::pick_folder()? {
-            self.addons().load(self.profiles.regular.raw(), &path)?;
+            let profile = self.profiles.current();
+            profile.addons().load(profile.web.raw(), &path)?;
         }
         Ok(())
     }
 
     pub(super) fn open_extension(&self, id: &str) -> Result<()> {
-        let catalog = self.addons();
+        let profile = self.profiles.current();
+        let catalog = profile.addons();
         let Some(item) = catalog.items.iter().find(|item| item.id == id) else {
             return Ok(());
         };
         let Some(origin) = &item.origin else {
             return Ok(());
         };
-        let info = extensions::side_panel_info_json(self.profiles.regular.raw(), id, None);
+        let info = extensions::side_panel_info_json(profile.web.raw(), id, None);
         let info = json::parse(&info)?;
         let popup = item
             .popup

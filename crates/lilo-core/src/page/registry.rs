@@ -75,6 +75,12 @@ pub fn detach(tab: Id) {
     PAGES.with_borrow_mut(|pages| pages.remove(&tab));
 }
 
-pub(crate) fn drain() -> impl Iterator<Item = (Id, (Hosted, Live))> {
-    PAGES.take().into_iter()
+/// Takes out the pages whose tab `owns` picks.
+pub(crate) fn drain(owns: impl Fn(Id) -> bool) -> Vec<(Id, (Hosted, Live))> {
+    PAGES.with_borrow_mut(|pages| pages.extract_if(|&id, _| owns(id)).collect())
+}
+
+/// Every page ends before the engine does.
+pub fn clear() {
+    drop(PAGES.take());
 }

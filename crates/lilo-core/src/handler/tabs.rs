@@ -735,58 +735,15 @@ pub(super) fn sidebar_action(
     window: Option<u64>,
     action: &str,
     payload: &Value<'_>,
-    out: &mut Vec<u8>,
     now: i64,
 ) -> io::Result<()> {
-    let Some((window, space)) = window.zip(window.and_then(|w| tabs.shown_space(w))) else {
+    let Some(space) = window.and_then(|w| tabs.shown_space(w)) else {
         return Ok(());
     };
     let here = |id| tabs.node(id).filter(|n| n.space == space);
     let tab_here = |id| here(id).and_then(Node::tab).is_some();
     let folder_here = |id| here(id).and_then(Node::folder).is_some();
     match (action, text(payload, "type")) {
-        ("moveSpace", _) => {
-            let id = required(payload, "id")?;
-            let Some(to) = number(payload.get("toIndex")).and_then(|n| usize::try_from(n).ok())
-            else {
-                return Ok(());
-            };
-            let mut ids = ordered(tabs, true);
-            let Some(from) = ids.iter().position(|&(_, item)| item == id) else {
-                return Ok(());
-            };
-            let to = to.min(ids.len() - 1);
-            if from == to {
-                return Ok(());
-            }
-            let moved = ids.remove(from);
-            ids.insert(to, moved);
-            for (index, &(old, id)) in (0_i64..).zip(&ids) {
-                if old != index {
-                    let mut props = tabs.space(id).unwrap().props.clone();
-                    props.sort_order = index;
-                    tabs.put_space_props(id, props);
-                }
-            }
-            out.extend_from_slice(br#"{"event":"spacesReordered","spaces":"#);
-            space_list(out, tabs, ids, Some(tabs.profile));
-            out.push(b'}');
-        }
-        ("updateSpace", _) => {
-            let space = required(payload, "id")?;
-            let Some((_, current)) = super::spaces::editable(tabs, window, space) else {
-                return Ok(());
-            };
-            let mut props = current.clone();
-            super::app::update_props(&mut props, payload);
-            if *current != props {
-                props.modified_at = now;
-                out.extend_from_slice(br#"{"event":"spaceUpdated","#);
-                space_fields(out, space, Some(tabs.profile), &props);
-                out.push(b'}');
-                tabs.put_space_props(space, props);
-            }
-        }
         ("renameTab", _) => {
             let id = required(payload, "id")?;
             if tab_here(id) {

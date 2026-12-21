@@ -1,25 +1,38 @@
 use super::{
     Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
-    WINDOW,
+    WINDOW, addons::Catalog, chrome, parse_id,
 };
-use lilo_core::{extensions, session};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::{cell::RefCell, collections::HashMap, path::Path};
+use lilo_core::{extensions, handler::app::AppCore, page, session};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::{cell::RefCell, collections::HashMap, io, path::Path, rc::Rc};
 use stitch_sdk::ProfileEvent;
 
+pub(super) type Key = Box<dyn Fn(&Path) -> io::Result<[u8; 32]>>;
+
+pub(super) struct Profile {
+    pub core: Arc<Core>,
+    pub web: OwnedProfile,
+    addons: Arc<Mutex<Catalog>>,
+}
+
+impl Profile {
+    pub fn addons(&self) -> MutexGuard<'_, Catalog> {
+        self.addons.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A profile opens the first time the window shows one of its spaces, and stays open until Lilo quits.
 pub(super) struct Profiles {
-    pub regular: OwnedProfile,
-    private: RefCell<HashMap<Id, OwnedProfile>>,
+    pub home: Arc<AppCore>,
+    key: Key,
     engine: EngineHandle,
+    open: RefCell<Vec<Rc<Profile>>>,
+    current: RefCell<Rc<Profile>>,
+    private: RefCell<HashMap<Id, (Arc<Core>, OwnedProfile)>>,
 }
 
 impl Profiles {
-    pub fn open(
-        core: &Arc<Core>,
-        web: &Path,
-        key: &[u8],
-        addons: Arc<Mutex<super::addons::Catalog>>,
-    ) -> Result<Self> {
+    pub fn open(home: Arc<AppCore>, key: Key) -> Result<Self> {
         let helpers = match std::env::var_os("LILO_HELPERS") {
             Some(path) => path.into(),
             None => std::env::current_exe()?.with_file_name(""),
@@ -30,23 +43,75 @@ impl Profiles {
             &helpers.join("stitch-rtc"),
             &helpers.join("stitch-gpu"),
         ))?;
-        let owner = Arc::downgrade(core);
-        let regular = Self::create(core, &engine, Some(web), key, move |mut event| {
-            if let Some(core) = owner.upgrade() {
-                core.download_events(WINDOW, None, &mut event.events);
-            }
-            if !event.events.is_empty() {
-                addons
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .update(event);
-            }
-        })?;
+        let first = Rc::new(Self::open_one(&home, &key, &engine, home.first_profile())?);
+        first.addons().shown = true;
         Ok(Self {
-            regular,
+            home,
+            key,
             engine,
+            open: RefCell::new(vec![Rc::clone(&first)]),
+            current: RefCell::new(first),
             private: RefCell::default(),
         })
+    }
+
+    fn open_one(home: &Arc<AppCore>, key: &Key, engine: &EngineHandle, id: Id) -> Result<Profile> {
+        let core = Arc::new(Core::open_profile(home, id, |_| {})?);
+        let session = core.dir().join("Stitch");
+        let cookie_key = key(&session)?;
+        let addons = Arc::new(Mutex::new(Catalog::open(core.dir())?));
+        let (owner, catalog) = (Arc::downgrade(&core), Arc::clone(&addons));
+        let web = Self::create(
+            &core,
+            engine,
+            Some(&session),
+            &cookie_key,
+            move |mut event| {
+                if let Some(core) = owner.upgrade() {
+                    core.download_events(WINDOW, None, &mut event.events);
+                }
+                if !event.events.is_empty() {
+                    catalog
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .update(event);
+                }
+            },
+        )?;
+        Ok(Profile { core, web, addons })
+    }
+
+    pub fn current(&self) -> Rc<Profile> {
+        Rc::clone(&self.current.borrow())
+    }
+
+    pub fn load(&self, id: Id) -> Result<Rc<Profile>> {
+        let known = |p: &&Rc<Profile>| p.core.profile_id() == id;
+        if let Some(profile) = self.open.borrow().iter().find(known) {
+            return Ok(Rc::clone(profile));
+        }
+        let profile = Rc::new(Self::open_one(&self.home, &self.key, &self.engine, id)?);
+        profile.addons().resume(profile.web.raw());
+        self.open.borrow_mut().push(Rc::clone(&profile));
+        Ok(profile)
+    }
+
+    /// `next` shows one of its spaces in the window, in place of the current profile.
+    fn select(&self, next: Rc<Profile>) -> io::Result<()> {
+        if Rc::ptr_eq(&next, &self.current.borrow()) {
+            return Ok(());
+        }
+        next.addons().shown = true;
+        let old = self.current.replace(next);
+        old.addons().shown = false;
+        old.core.leave_window(WINDOW)
+    }
+
+    pub fn extension_counts(&self) -> Vec<(Id, usize)> {
+        let open = self.open.borrow();
+        open.iter()
+            .map(|p| (p.core.profile_id(), p.addons().count()))
+            .collect()
     }
 
     fn create(
@@ -73,7 +138,7 @@ impl Profiles {
         Ok(profile)
     }
 
-    pub fn start(&self, core: &Arc<Core>) -> Result<Id> {
+    fn start(&self, core: &Arc<Core>) -> Result<Id> {
         let id = core.with_tabs(lilo_store::tabs::Tabs::fresh_id);
         let owner = Arc::downgrade(core);
         let profile = Self::create(core, &self.engine, None, &[], move |mut event| {
@@ -82,7 +147,9 @@ impl Profiles {
             }
         })?;
         core.open_private(id, profile.handle());
-        self.private.borrow_mut().insert(id, profile);
+        self.private
+            .borrow_mut()
+            .insert(id, (Arc::clone(core), profile));
         Ok(id)
     }
 
@@ -90,64 +157,103 @@ impl Profiles {
         self.private.borrow().contains_key(&id)
     }
 
-    pub fn retire(&self, core: &Core, id: Id) {
+    pub fn retire(&self, id: Id) {
         let retired = self.private.borrow_mut().remove(&id);
-        if let Some(profile) = retired {
+        if let Some((core, profile)) = retired {
             core.close_private(id);
             session::end(profile.raw());
         }
     }
 
-    pub fn close(&self, core: &Core) {
+    /// Saves every open profile, then ends their sessions. Returns the first failure.
+    pub fn close(&self) -> io::Result<()> {
+        let mut result = Ok(());
+        for profile in self.open.borrow().iter() {
+            let saved = profile.core.save_session();
+            result = result.and(saved);
+        }
+        page::clear();
         let spaces: Vec<Id> = self.private.borrow().keys().copied().collect();
         for space in spaces {
-            self.retire(core, space);
+            self.retire(space);
         }
-        session::end(self.regular.raw());
+        for profile in self.open.borrow().iter() {
+            session::end(profile.web.raw());
+        }
+        result
     }
 
     pub fn handle(&self, private: Option<Id>) -> stitch_sdk::Result<ProfileHandle> {
         match private {
-            None => Ok(self.regular.handle()),
+            None => Ok(self.current.borrow().web.handle()),
             Some(space) => self
                 .private
                 .borrow()
                 .get(&space)
-                .map(OwnedProfile::handle)
+                .map(|(_, profile)| profile.handle())
                 .ok_or(stitch_sdk::Error::Invalid),
         }
     }
 }
 
 impl Host {
-    pub(super) fn private_space(&self) -> Option<Id> {
-        self.core.private_space(WINDOW)
+    pub(super) fn core(&self) -> Arc<Core> {
+        Arc::clone(&self.profiles.current.borrow().core)
     }
+
+    pub(super) fn private_space(&self) -> Option<Id> {
+        self.core().private_space(WINDOW)
+    }
+
     pub(super) fn private_restriction(&self, action: &str) -> bool {
         matches!(action, "openExtensionPopup" | "loadUnpackedExtension")
             && self.private_space().is_some()
     }
+
+    /// The profile a space command is about: the one a new space names or creates, or the shown space's owner.
+    fn space_owner(
+        &self,
+        create: bool,
+        payload: &super::Value<'_>,
+        id: Option<Id>,
+    ) -> Result<Rc<Profile>> {
+        let text = |key| {
+            let value = payload.get(key).and_then(super::Value::as_str);
+            value.filter(|v| !v.trim().is_empty())
+        };
+        let home = &self.profiles.home;
+        let owner = if !create {
+            id.and_then(|id| home.space_profile(id))
+        } else if let Some(name) = text("newProfileName") {
+            let (id, event) = home.create_profile(name, text("newProfileColor"));
+            chrome::send(WINDOW, &event);
+            Some(id)
+        } else {
+            let known = |id: &Id| home.has_profile(*id);
+            text("profileId").and_then(parse_id).filter(known)
+        };
+        owner.map_or_else(|| Ok(self.profiles.current()), |id| self.profiles.load(id))
+    }
+
     pub(super) fn select_space(
         &self,
         action: &str,
         payload: &super::Value<'_>,
         id: Option<Id>,
     ) -> Result<bool> {
-        let create =
-            action == "createSpace" && payload.get("isPrivate").is_some_and(super::Value::truthy);
-        let private = if create {
-            Some(self.profiles.start(&self.core)?)
-        } else if action == "switchSpace" {
-            id.filter(|&space| self.profiles.owns(space))
+        let create = action == "createSpace";
+        let owner = self.space_owner(create, payload, id)?;
+        let started = create && payload.get("isPrivate").is_some_and(super::Value::truthy);
+        let private = if started {
+            Some(self.profiles.start(&owner.core)?)
         } else {
-            None
+            id.filter(|&space| !create && self.profiles.owns(space))
         };
-        let result = self.core.change_space(WINDOW, action, payload, private);
-        if create
-            && !matches!(result, Ok(true))
-            && let Some(space) = private
-        {
-            self.profiles.retire(&self.core, space);
+        let result = owner.core.change_space(WINDOW, action, payload, private);
+        if matches!(result, Ok(true)) {
+            self.profiles.select(owner)?;
+        } else if started && let Some(space) = private {
+            self.profiles.retire(space);
         }
         Ok(result?)
     }

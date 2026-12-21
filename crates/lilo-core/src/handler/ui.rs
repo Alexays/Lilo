@@ -14,12 +14,17 @@ pub(super) const ACTIONS: &[&str] = &[
     "setSetting",
 ];
 
-pub fn profile_stats(profile: Id, count: usize) -> Vec<u8> {
+pub fn profile_stats(counts: &[(Id, usize)]) -> Vec<u8> {
     let mut out = Vec::with_capacity(96);
     out.extend_from_slice(br#"{"event":"profileStats","extensionCounts":{"#);
-    super::tabs::write_id(&mut out, profile);
-    out.push(b':');
-    json::integer(&mut out, count as u64);
+    for (at, &(profile, count)) in counts.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        super::tabs::write_id(&mut out, profile);
+        out.push(b':');
+        json::integer(&mut out, count as u64);
+    }
     out.extend_from_slice(b"}}");
     out
 }

@@ -4,7 +4,7 @@ use lilo_store::tabs::Section;
 impl Host {
     pub(super) fn navigate_tab(&self, id: Id, url: &str) -> Result<()> {
         let pending = page::load(id, url)?;
-        self.core.edit_tabs(|tabs, _| tabs.update(id, &pending))?;
+        self.core().edit_tabs(|tabs, _| tabs.update(id, &pending))?;
         if self.active() == Some(id) {
             if self.page().view().is_some() {
                 self.focus(self.page())?;
@@ -17,7 +17,7 @@ impl Host {
 
     pub(super) fn saved_tab(&self, action: &str, target: Option<Id>, url: &str) -> Result<()> {
         let Some(id) = target else { return Ok(()) };
-        let Some((section, destination)) = self.core.with_tabs(|tabs| {
+        let Some((section, destination)) = self.core().with_tabs(|tabs| {
             let node = tabs.node(id)?;
             let tab = node.tab()?;
             if Some(node.space) != tabs.shown_space(WINDOW) || tabs.locked(id) {
@@ -44,11 +44,11 @@ impl Host {
             ("duplicateActiveTab", Some(url)) => self.new_tab(&url, false)?,
             ("returnTabHome", Some(url)) => self.navigate_tab(id, &url)?,
             ("setTabHomeURL", _) if !url.is_empty() => {
-                self.core
+                self.core()
                     .edit_tabs(|tabs, _| tabs.set_home(id, Some(url)))?;
             }
             ("bookmarkTab" | "unbookmarkTab" | "unpinTab" | "togglePinActiveTab", _) => {
-                self.core.edit_tabs(|tabs, now| match action {
+                self.core().edit_tabs(|tabs, now| match action {
                     "togglePinActiveTab" => tabs.set_pinned(id, section != Section::Pinned, now),
                     "unpinTab" => tabs.set_pinned(id, false, now),
                     _ => tabs.set_bookmarked(id, action == "bookmarkTab", now),
@@ -56,7 +56,7 @@ impl Host {
                 if self.panes.multiple() && self.panes.contains(id) {
                     self.panes.mount(self, true)?;
                 } else if self.glanced.get() == Some(id)
-                    && self.core.tab_space(WINDOW, id).is_none()
+                    && self.core().tab_space(WINDOW, id).is_none()
                 {
                     self.end_glance()?;
                 }

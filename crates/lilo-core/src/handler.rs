@@ -64,9 +64,9 @@ pub struct Core {
     tabs: Mutex<Tabs>,
     runtime: Mutex<runtime::Overlay>,
     /// The folder the profile belongs to: its settings, and the index of every profile's spaces.
-    home: app::AppCore,
+    home: Arc<app::AppCore>,
     profile: lilo_store::tabs::Id,
-    pub settings: Settings,
+    pub settings: Arc<Settings>,
     permissions: Arc<Settings>,
     private: Mutex<HashMap<lilo_store::tabs::Id, private::Private>>,
     extension_settings: Settings,
@@ -306,11 +306,11 @@ pub fn import(message: &[u8]) -> Vec<u8> {
 impl Core {
     /// Drain pending writes before reopening a profile. Callbacks run on the notifying thread.
     pub fn open(dir: &Path, changed: impl Fn(&[u8]) + Send + Sync + 'static) -> io::Result<Self> {
-        Self::open_in(app::AppCore::open(dir)?, 1, dir, changed)
+        Self::open_in(Arc::new(app::AppCore::open(dir)?), 1, dir, changed)
     }
 
     fn open_in(
-        home: app::AppCore,
+        home: Arc<app::AppCore>,
         profile: lilo_store::tabs::Id,
         dir: &Path,
         changed: impl Fn(&[u8]) + Send + Sync + 'static,
@@ -338,7 +338,7 @@ impl Core {
             favicons: Mutex::new(Favicons::open(dir)?),
             tabs: Mutex::new(tabs),
             runtime: Mutex::default(),
-            settings: Settings::open(&home.dir, "settings")?.0,
+            settings: Arc::clone(&home.settings),
             home,
             profile,
             permissions: Arc::new(Settings::open(dir, "permissions")?.0),
@@ -453,12 +453,11 @@ impl Core {
                     Ok(())
                 } else if tabs::SIDEBAR_ACTIONS.contains(&action) {
                     self.edit_tabs(|tabs, now| {
-                        let done =
-                            tabs::sidebar_action(tabs, window, action, payload, &mut out, now);
-                        if host.is_some() && matches!(action, "moveSpace" | "updateSpace") {
-                            self.index_spaces(tabs);
+                        if matches!(action, "moveSpace" | "updateSpace") {
+                            self.edit_space(tabs, window, action, payload, &mut out, now);
+                            return Ok(());
                         }
-                        done
+                        tabs::sidebar_action(tabs, window, action, payload, now)
                     })
                 } else if [
                     "tabs.", "spaces.", "folders.", "closed.", "archive.", "windows.",

@@ -1,35 +1,76 @@
-use super::{Core, Id, PoisonError, editable, format_id, io, public};
+use super::{Core, Id, PoisonError, Tabs, editable, format_id, io, public};
 use crate::handler::now_ms;
 
+/// The tabs that move with `id`, a tab or folder of `from`, or nothing when it has to stay.
+fn movable(tabs: &Tabs, id: Id, from: Id, folder: bool) -> Option<Vec<Id>> {
+    let node = tabs.node(id).filter(|n| n.space == from)?;
+    if tabs.locked(id) {
+        return None;
+    }
+    if !folder {
+        return node.open_tab().then(|| vec![id]);
+    }
+    node.folder()
+        .filter(|f| !f.agent_owned && (f.lock.is_none() || f.unlocked))?;
+    let mut members = Vec::new();
+    tabs.walk_folder(id, |child, node, _| {
+        if node.tab().is_some() {
+            members.push(child);
+        }
+    });
+    Some(members)
+}
+
 impl Core {
+    /// Moves a tab or folder of the window's space to a space of another profile, and returns the pages to release:
+    /// they are signed in as this one. The target is on disk before anything leaves here.
+    pub fn send(
+        &self,
+        window: u64,
+        target: &Self,
+        id: Id,
+        to: Id,
+        folder: bool,
+    ) -> io::Result<Vec<Id>> {
+        let Some((from, members, node, section)) = self.with_tabs(|tabs| {
+            let from = tabs.shown_space(window).filter(|&s| public(tabs, s))?;
+            let members = movable(tabs, id, from, folder)?;
+            Some((from, members, tabs.subtree(id)?, tabs.node(id)?.section))
+        }) else {
+            return Ok(Vec::new());
+        };
+        let (source, space) = (format_id(from), format_id(to));
+        target.edit_tabs(|tabs, now| {
+            target.sync_spaces(tabs);
+            if !public(tabs, to) {
+                return Err(io::Error::other("missing space"));
+            }
+            for &member in &members {
+                let name = format_id(member);
+                let history = self.states().read(&source, &name)?;
+                target.states().set(&space, &name, history.as_deref())?;
+            }
+            tabs.adopt(to, node, section, true, true, now)
+        })?;
+        target.with_tabs(Tabs::sync)?;
+        self.edit_tabs(|tabs, now| {
+            tabs.remove_node(id, now);
+            Ok(())
+        })?;
+        for &member in &members {
+            self.forget_history(from, member)?;
+        }
+        Ok(members)
+    }
+
     pub fn transfer(&self, window: u64, id: Id, to: Id, folder: bool) -> io::Result<bool> {
         let mut tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
         let Some((from, _)) = editable(&tabs, window, to) else {
             return Ok(false);
         };
-        let Some(node) = tabs.node(id).filter(|n| n.space == from && from != to) else {
+        let Some(members) = movable(&tabs, id, from, folder).filter(|_| from != to) else {
             return Ok(false);
         };
-        if tabs.locked(id)
-            || if folder {
-                node.folder()
-                    .is_none_or(|f| f.agent_owned || f.lock.is_some() && !f.unlocked)
-            } else {
-                !node.open_tab()
-            }
-        {
-            return Ok(false);
-        }
-        let mut members = Vec::new();
-        if folder {
-            tabs.walk_folder(id, |child, node, _| {
-                if node.tab().is_some() {
-                    members.push(child);
-                }
-            });
-        } else {
-            members.push(id);
-        }
         let (source, target) = (format_id(from), format_id(to));
         let mut states = self.states();
         let mut staged = Vec::new();

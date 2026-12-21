@@ -1,4 +1,5 @@
 use crate::{Browser, Context, Result, WAIT, WindowApp};
+use lilo_core::handler::{Core, app::AppCore};
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -16,6 +17,13 @@ pub fn profile(root: &Path) -> PathBuf {
 /// The Lilo folder of the profile kept in `dir`.
 pub fn root(dir: &Path) -> &Path {
     dir.ancestors().nth(2).unwrap()
+}
+
+/// The stores of the profile kept in `dir`, without a browser.
+#[allow(dead_code, reason = "the measuring example includes this file")]
+pub fn core(dir: &Path) -> std::io::Result<Core> {
+    let home = std::sync::Arc::new(AppCore::open(root(dir))?);
+    Core::open_profile(&home, home.first_profile(), |_| {})
 }
 
 /// Copies what the folder keeps outside its profiles, for the profile folder `to`.

@@ -3,7 +3,7 @@ use lilo_store::tabs::SpaceProps;
 use std::io;
 
 #[test]
-fn deletion_protects_other_windows_private_spaces_and_the_last_regular_space() -> io::Result<()> {
+fn deletion_protects_shown_spaces_and_the_last_regular_space() -> io::Result<()> {
     let dir = std::env::temp_dir().join(format!("lilo-removal-{}", std::process::id()));
     std::fs::create_dir(&dir)?;
     let core = Core::open(&dir, |_| {})?;
@@ -17,21 +17,27 @@ fn deletion_protects_other_windows_private_spaces_and_the_last_regular_space() -
                 },
             );
         }
-        tabs.show(7, Some(1));
         tabs.show(8, Some(2));
         Ok(())
     })?;
-    for id in [2, 3] {
-        assert_eq!(core.delete_space(7, id, false)?, (false, vec![]));
+    core.restore_window(7)?;
+    for id in [1, 2, 9] {
+        assert_eq!(core.delete_space(7, id)?, None);
     }
     core.edit_tabs(|tabs, _| {
         assert_eq!(tabs.shown_space(8), Some(2));
         assert_eq!(tabs.spaces().count(), 3);
+        tabs.show(7, Some(2));
         tabs.show(8, None);
         Ok(())
     })?;
-    assert!(core.delete_space(7, 1, false)?.0);
-    assert_eq!(core.delete_space(7, 2, false)?, (false, vec![]));
+    assert_eq!(core.delete_space(7, 3)?, Some(vec![]));
+    assert_eq!(core.delete_space(7, 1)?, Some(vec![]));
+    core.edit_tabs(|tabs, _| {
+        tabs.show(7, None);
+        Ok(())
+    })?;
+    assert_eq!(core.delete_space(7, 2)?, None);
     drop(core);
     lilo_store::drain();
     let core = Core::open(&dir, |_| {})?;

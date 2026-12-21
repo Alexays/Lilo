@@ -3,11 +3,13 @@ mod split;
 mod transfer;
 use std::io;
 
+use lilo_store::app::IndexedSpace;
 use lilo_store::tabs::{Field, Id, Section, SpaceProps, Tab, Tabs};
 use stitch_sdk::json::Value;
 
-use super::tabs::{format_id, ordered, parse_id, space_fields, space_list, write_id};
-use super::{Core, PoisonError, app::new_props, sidebar, text, ui};
+use super::app::{new_props, rows, update_props};
+use super::tabs::{format_id, parse_id, space_fields, write_id};
+use super::{Core, PoisonError, number, sidebar, text, ui};
 use crate::chrome;
 
 fn public(tabs: &Tabs, id: Id) -> bool {
@@ -38,7 +40,7 @@ impl Core {
     pub fn restore_window(&self, window: u64) -> io::Result<String> {
         let saved = self.last_space();
         let active = self.edit_tabs(|tabs, now| {
-            self.adopt_spaces(tabs);
+            self.sync_spaces(tabs);
             let id = select(tabs, saved, None).unwrap_or_else(|| {
                 let occupied = tabs.space(1).is_some() || tabs.node(1).is_some();
                 let id = if occupied { tabs.fresh_id() } else { 1 };
@@ -48,7 +50,7 @@ impl Core {
                 id
             });
             tabs.show(window, Some(id));
-            self.index_spaces(tabs);
+            self.sync_spaces(tabs);
             Ok(id)
         })?;
         if saved != Some(active) {
@@ -63,10 +65,10 @@ impl Core {
             write_id(&mut out, active);
             out.extend_from_slice(br#","activeProfileId":"#);
             write_id(&mut out, tabs.profile);
-            out.extend_from_slice(br#","profiles":["#);
-            self.home.write_profile(&mut out, tabs.profile);
-            out.extend_from_slice(br#"],"spaces":"#);
-            space_list(&mut out, tabs, ordered(tabs, true), Some(tabs.profile));
+            out.extend_from_slice(br#","profiles":"#);
+            self.home.write_profiles(&mut out);
+            out.extend_from_slice(br#","spaces":"#);
+            rows(&mut out, self.home.index().spaces());
             out.push(b',');
             sidebar::initial_state(
                 &mut out,
@@ -88,32 +90,28 @@ impl Core {
         payload: &Value<'_>,
         private: Option<Id>,
     ) -> io::Result<bool> {
-        if (action == "createSpace"
-            && payload.get("isPrivate").is_some_and(Value::truthy) != private.is_some())
-            || text(payload, "newProfileName").is_some_and(|v| !v.is_empty())
-            || text(payload, "profileId")
-                .is_some_and(|v| !v.is_empty() && parse_id(v) != Some(self.profile_id()))
+        if action == "createSpace"
+            && payload.get("isPrivate").is_some_and(Value::truthy) != private.is_some()
         {
             return Ok(false);
         }
         let transition = text(payload, "transitionId");
         let mut created = Vec::new();
         let selection = self.edit_tabs(|tabs, now| {
+            self.sync_spaces(tabs);
             let id = match action {
                 "createSpace" => {
                     let id = private.unwrap_or_else(|| tabs.fresh_id());
-                    let mut props = new_props(payload, now);
-                    props.sort_order = tabs
-                        .spaces()
-                        .map(|(_, s)| s.props.sort_order)
-                        .max()
-                        .unwrap_or_default()
-                        .saturating_add(1);
+                    self.home.index().put_space(IndexedSpace {
+                        id,
+                        profile: self.profile,
+                        props: new_props(payload, now),
+                    });
+                    self.sync_spaces(tabs);
+                    let props = &tabs.space(id).expect("indexed space").props;
                     created.extend_from_slice(br#"{"event":"spaceCreated","#);
-                    space_fields(&mut created, id, Some(tabs.profile), &props);
+                    space_fields(&mut created, id, Some(tabs.profile), props);
                     created.push(b'}');
-                    tabs.put_space_props(id, props);
-                    self.index_spaces(tabs);
                     id
                 }
                 "switchSpace" => match text(payload, "id").and_then(parse_id) {
@@ -146,6 +144,57 @@ impl Core {
         }
         self.post_space(window, id, transition);
         Ok(changed)
+    }
+
+    /// The window shows a space of another profile now.
+    pub fn leave_window(&self, window: u64) -> io::Result<()> {
+        self.edit_tabs(|tabs, _| {
+            tabs.show(window, None);
+            Ok(())
+        })
+    }
+
+    /// The space list belongs to every profile, so an edit goes to the index and the profile copies it. A window on a
+    /// private space edits no regular one.
+    pub(super) fn edit_space(
+        &self,
+        tabs: &mut Tabs,
+        window: Option<u64>,
+        action: &str,
+        payload: &Value<'_>,
+        out: &mut Vec<u8>,
+        now: i64,
+    ) {
+        let Some((window, current)) = window.zip(window.and_then(|w| tabs.shown_space(w))) else {
+            return;
+        };
+        let Some(id) = text(payload, "id").and_then(parse_id) else {
+            return;
+        };
+        let mut app = self.home.index();
+        if action == "moveSpace" {
+            let to = number(payload.get("toIndex")).and_then(|n| usize::try_from(n).ok());
+            if to.is_some_and(|to| app.move_space(id, to)) {
+                out.extend_from_slice(br#"{"event":"spacesReordered","spaces":"#);
+                rows(out, app.spaces());
+                out.push(b'}');
+            }
+        } else if public(tabs, current)
+            && !tabs.shown().any(|(w, s)| w != window && s == id)
+            && let Some(known) = app.space(id).filter(|s| !s.props.private)
+        {
+            let mut space = known.clone();
+            update_props(&mut space.props, payload);
+            if space != *known {
+                space.props.modified_at = now;
+                out.extend_from_slice(br#"{"event":"spaceUpdated","#);
+                space_fields(out, id, Some(space.profile), &space.props);
+                out.push(b'}');
+                app.put_space(space);
+            }
+        }
+        drop(app);
+        self.sync_spaces(tabs);
     }
 
     pub(super) fn post_space(&self, window: u64, id: Id, transition: Option<&str>) {
@@ -208,8 +257,6 @@ mod tests {
                 .unwrap()
         };
         assert!(!core.change_space(7, "createSpace", &private, None).unwrap());
-        assert!(!change("createSpace", r#"{"newProfileName":"Other"}"#));
-        assert!(!change("createSpace", r#"{"profileId":"unknown"}"#));
         assert!(!change(
             "switchSpace",
             &format!(r#"{{"id":"{}"}}"#, format_id(2))

@@ -14,6 +14,7 @@ use lilo_core::{
     chrome,
     handler::{
         Core,
+        app::AppCore,
         tabs::{ids, parse_id},
         ui,
     },
@@ -25,7 +26,7 @@ use page::web_url;
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use stitch_sdk::window::{
     ChildId, MenuAction, MenuItem, Rect, TitlebarStyle, Window, WindowApp, WindowConfig,
     WindowEvent,
@@ -44,7 +45,6 @@ const GLANCE_ENDED: &[u8] = br#"{"event":"tabGlanceEnded"}"#;
 struct Host {
     /// Held until exit, so that two Lilos never write one folder.
     _lock: std::fs::File,
-    core: Arc<Core>,
     window: Window,
     child: ChildId,
     profiles: profiles::Profiles,
@@ -54,12 +54,11 @@ struct Host {
     folder: folder::Confirmation,
     peek: Surface,
     extension: Surface,
-    addons: Arc<Mutex<addons::Catalog>>,
     shell_open: Cell<bool>,
     ready: Cell<bool>,
     closed: Cell<bool>,
-    /// The private space whose downloads and permissions the chrome lists, or the profile's.
-    listed: Cell<Option<Id>>,
+    /// The profile, and its private space if one is shown, whose downloads and permissions the chrome lists.
+    listed: Cell<(Id, Option<Id>)>,
 }
 
 pub struct Browser<'a> {
@@ -86,7 +85,7 @@ impl<'a> Browser<'a> {
         context: &'a Context,
         dir: &Path,
         create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
-        key: impl FnOnce(&Path) -> std::io::Result<[u8; 32]>,
+        key: impl Fn(&Path) -> std::io::Result<[u8; 32]> + 'static,
     ) -> Result<Self> {
         std::fs::create_dir_all(dir)?;
         let lock = std::fs::File::options()
@@ -96,9 +95,9 @@ impl<'a> Browser<'a> {
             .open(dir.join("Lilo.lock"))?;
         lock.try_lock()
             .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
-        let core = Arc::new(Core::open_home(dir, |_| {})?);
-        let web = core.dir().join("Stitch");
-        let cookie_key = key(&web)?;
+        let home = Arc::new(AppCore::open(dir)?);
+        let profiles = profiles::Profiles::open(home, Box::new(key))?;
+        let core = Arc::clone(&profiles.current().core);
         let initial = core.restore_window(WINDOW)?;
         let boot = format!("window.__liloBootstrapEvents=[{initial}];");
         let window = create(&WindowConfig {
@@ -123,11 +122,8 @@ impl<'a> Browser<'a> {
             size,
         )?;
         let child = window.mount_ui_page(&page.ui_handle(), Rect::new(0., 0., width, height))?;
-        let addons = Arc::new(Mutex::new(addons::Catalog::open(core.dir())?));
-        let profiles = profiles::Profiles::open(&core, &web, &cookie_key, Arc::clone(&addons))?;
         let host = Rc::new(Host {
             _lock: lock,
-            core,
             window,
             child,
             profiles,
@@ -137,11 +133,10 @@ impl<'a> Browser<'a> {
             folder: folder::Confirmation::default(),
             peek: Surface::new("peek"),
             extension: Surface::new("extension"),
-            addons,
             shell_open: Cell::default(),
             ready: Cell::default(),
             closed: Cell::default(),
-            listed: Cell::default(),
+            listed: Cell::new((core.profile_id(), None)),
         });
         chrome::attach(WINDOW, page.ui_handle());
         let weak = Rc::downgrade(&host);
@@ -237,20 +232,19 @@ impl Host {
         let _ = self.window.unmount(self.child);
         self.peek.clear();
         self.extension.clear();
-        if let Err(error) = self.core.save_session() {
-            let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
+        if let Err(error) = self.profiles.close() {
+            Self::alert(error);
         }
-        self.profiles.close(&self.core);
         self.window.hide();
         lilo_store::drain();
     }
 
     fn active(&self) -> Option<Id> {
-        self.core
+        self.core()
             .with_tabs(|tabs| tabs.active(WINDOW, tabs.shown_space(WINDOW)?))
     }
     fn align_controls(&self) {
-        let compact = ui::layout(&self.core.settings) == ("left", "tabs");
+        let compact = ui::layout(&self.core().settings) == ("left", "tabs");
         self.window
             .set_control_position(15, if compact { 22 } else { 26 });
     }
@@ -272,7 +266,7 @@ impl Host {
         if ui::handles(action, channel == "core") {
             let setting = action == "setSetting";
             let moved = action == "commitSidebarDrop" && self.panes.multiple();
-            let reply = self.core.dispatch(Some(WINDOW), Ok(msg));
+            let reply = self.core().dispatch(Some(WINDOW), Ok(msg));
             if moved {
                 self.panes.mount(self, true).unwrap_or_else(Self::alert);
             }
@@ -306,17 +300,18 @@ impl Host {
         }
         match action {
             "chromeVisualReady" if !self.ready.replace(true) => {
-                self.addons().resume(self.profiles.regular.raw());
+                let profile = self.profiles.current();
+                profile.addons().resume(profile.web.raw());
             }
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }
-            "chooseDownloadsFolder" => self.core.choose_downloads_folder(WINDOW)?,
+            "chooseDownloadsFolder" => self.core().choose_downloads_folder(WINDOW)?,
             "requestDownloadsSnapshot" | "cancelDownload" | "eraseDownload" => {
                 self.downloads(action, payload);
             }
             "permissionResponse" => {
-                chrome::permission::respond(&self.core, WINDOW, self.page().view(), payload);
+                chrome::permission::respond(&self.core(), WINDOW, self.page().view(), payload);
             }
             "getSitePermissions" | "setSitePermission" | "revokeSitePermission" => {
                 self.permissions(action, payload);
@@ -333,8 +328,19 @@ impl Host {
             "focusExtensionSurface" => self.focus(&self.extension)?,
             "getProfileStats" => chrome::send(
                 WINDOW,
-                &ui::profile_stats(self.core.profile_id(), self.addons().count()),
+                &ui::profile_stats(&self.profiles.extension_counts()),
             ),
+            "createProfile" => {
+                if let Some(name) = text("name").filter(|name| !name.trim().is_empty()) {
+                    let (_, event) = self.profiles.home.create_profile(name, text("color"));
+                    chrome::send(WINDOW, &event);
+                }
+            }
+            "updateProfile" => {
+                if let Some(event) = self.profiles.home.update_profile(payload) {
+                    chrome::send(WINDOW, &event);
+                }
+            }
             "loadUnpackedExtension" => self.pick_extension()?,
             "openExtensionPopup" => {
                 if let Some(id) = text("id") {
@@ -355,7 +361,7 @@ impl Host {
                 self.open_address()?;
             }
             "createTab" | "navigate" => {
-                let destination = self.core.typed_destination(url, payload);
+                let destination = self.core().typed_destination(url, payload);
                 let url = destination.as_deref().unwrap_or(url);
                 if action == "navigate"
                     && let Some(id) = self.active()
@@ -375,7 +381,7 @@ impl Host {
             }
             "showTabGlance" => {
                 let target = text("tabId").and_then(parse_id).filter(|id| {
-                    !self.panes.contains(*id) && self.core.tab_space(WINDOW, *id).is_some()
+                    !self.panes.contains(*id) && self.core().tab_space(WINDOW, *id).is_some()
                 });
                 self.glance(target)?;
                 if self.glance.view().is_none() {
@@ -385,7 +391,7 @@ impl Host {
             "hideTabGlance" => self.glance(None)?,
             "newSplitView" | "splitTab" | "splitURL" | "unsplitTab" | "closeSplitView"
             | "resizeSplit" => {
-                if self.core.split_command(WINDOW, action, payload)? && action != "resizeSplit" {
+                if self.core().split_command(WINDOW, action, payload)? && action != "resizeSplit" {
                     self.show_tab(action == "newSplitView")?;
                 }
             }
@@ -396,9 +402,9 @@ impl Host {
             }
             "switchTab" | "restoreClosedTab" | "openDroppedLinks" => {
                 let changed = match (action, id()) {
-                    ("openDroppedLinks", _) => self.core.open_dropped_links(WINDOW, payload)?,
-                    ("restoreClosedTab", _) => self.core.restore_closed_tab(WINDOW)?,
-                    (_, Some(id)) => self.core.switch_tab(WINDOW, id)?,
+                    ("openDroppedLinks", _) => self.core().open_dropped_links(WINDOW, payload)?,
+                    ("restoreClosedTab", _) => self.core().restore_closed_tab(WINDOW)?,
+                    (_, Some(id)) => self.core().switch_tab(WINDOW, id)?,
                     _ => false,
                 };
                 if changed {
@@ -409,12 +415,12 @@ impl Host {
             "closeTab" => self.close_tabs(id())?,
             "closeTabs" => self.close_tabs(ids(payload, "ids"))?,
             "clearUnpinnedTabs" => {
-                self.release_tabs(self.core.archive_idle(WINDOW, self.glanced.get())?)?;
+                self.release_tabs(self.core().archive_idle(WINDOW, self.glanced.get())?)?;
             }
-            "loadArchivedTabs" => chrome::send(WINDOW, &self.core.archived_tabs(WINDOW)),
-            "clearArchivedTabs" => self.core.clear_archive(WINDOW)?,
+            "loadArchivedTabs" => chrome::send(WINDOW, &self.core().archived_tabs(WINDOW)),
+            "clearArchivedTabs" => self.core().clear_archive(WINDOW)?,
             "restoreArchivedTabs" => {
-                if self.core.restore_archived(WINDOW, &ids(payload, "ids"))? {
+                if self.core().restore_archived(WINDOW, &ids(payload, "ids"))? {
                     self.show()?;
                 }
             }
@@ -434,7 +440,7 @@ impl Host {
                     };
                     // Settings lists and resets the regular profile's levels.
                     let private = self.private_space().filter(|_| !reset);
-                    let factor = self.core.adjust_zoom(private, site, delta)?;
+                    let factor = self.core().adjust_zoom(private, site, delta)?;
                     if active.as_deref() == Some(site) && private == self.private_space() {
                         chrome::send(
                             WINDOW,
@@ -442,11 +448,11 @@ impl Host {
                         );
                     }
                     if reset {
-                        chrome::send(WINDOW, &self.core.zoom_levels());
+                        chrome::send(WINDOW, &self.core().zoom_levels());
                     }
                 }
             }
-            "getZoomLevels" => chrome::send(WINDOW, &self.core.zoom_levels()),
+            "getZoomLevels" => chrome::send(WINDOW, &self.core().zoom_levels()),
             _ => self.history(action, payload)?,
         }
         Ok(())
@@ -461,7 +467,7 @@ impl Host {
     }
 
     fn new_tab(&self, url: &str, background: bool) -> Result<()> {
-        self.core.new_tab(WINDOW, url, background)?;
+        self.core().new_tab(WINDOW, url, background)?;
         if !background {
             self.show_tab(url.is_empty())?;
         }

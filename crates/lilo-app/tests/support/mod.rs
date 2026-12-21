@@ -42,7 +42,10 @@ pub fn loaded(b: &Browser<'_>, app: &WindowApp, suffix: &str, title: &str) {
                 .is_ok_and(|s| !s.loading() && s.title() == title && s.url().ends_with(suffix))
         })
     };
-    assert!(app.run_until(WAIT, ready), "expected {title} at {suffix}");
+    let done = app.run_until(WAIT, ready);
+    let state = b.view().and_then(|v| v.state().ok());
+    let found = state.as_ref().map(|s| (s.title(), s.url(), s.loading()));
+    assert!(done, "expected {title} at {suffix}, found {found:?}");
 }
 
 pub fn server() -> Result<String> {

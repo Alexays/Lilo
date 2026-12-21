@@ -1,6 +1,6 @@
 mod folder;
 use lilo_app::Result;
-use lilo_core::handler::{Core, ui};
+use lilo_core::handler::ui;
 use std::path::Path;
 use stitch_sdk::{
     Context, Size, json,
@@ -8,7 +8,7 @@ use stitch_sdk::{
 };
 
 pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
-    let core = Core::open_home(super::fixture::root(dir), |_| {})?;
+    let core = super::fixture::core(dir)?;
     let initial = core.restore_window(1)?;
     let boot = format!("window.__liloBootstrapEvents=[{initial}];");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -114,7 +114,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
     win.unmount(child)?;
     drop(core);
     lilo_store::drain();
-    let core = Core::open_home(super::fixture::root(dir), |_| {})?;
+    let core = super::fixture::core(dir)?;
     core.restore_window(1)?;
     core.with_tabs(|tabs| {
         assert_eq!(tabs.shown_space(1), Some(1));

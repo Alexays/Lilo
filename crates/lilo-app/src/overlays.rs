@@ -19,7 +19,7 @@ impl Host {
     }
 
     pub(super) fn close_tabs(&self, ids: impl IntoIterator<Item = Id>) -> Result<()> {
-        self.release_tabs(self.core.close_tabs(WINDOW, ids)?)
+        self.release_tabs(self.core().close_tabs(WINDOW, ids)?)
     }
 
     pub(super) fn release_tabs(&self, removed: Option<(Id, Vec<Id>)>) -> Result<()> {
@@ -38,7 +38,7 @@ impl Host {
                 result = result.and(ended);
             }
             page::detach(id);
-            let forgotten = self.core.forget_history(space, id).map_err(Into::into);
+            let forgotten = self.core().forget_history(space, id).map_err(Into::into);
             result = result.and(forgotten);
         }
         result

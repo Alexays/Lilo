@@ -42,7 +42,7 @@ impl Panes {
             ids.iter().position(|&id| id == active)
         };
         let selected = visible
-            .then(|| host.core.with_tabs(layout))
+            .then(|| host.core().with_tabs(layout))
             .flatten()
             .unwrap_or_default();
         let previous = self.members.get();
@@ -82,7 +82,7 @@ impl Host {
         if let Some(at) = panes.slots.iter().position(|s| s.view() == Some(view))
             && let Some(id) = panes.members.get()[at]
         {
-            match self.core.switch_tab(WINDOW, id) {
+            match self.core().switch_tab(WINDOW, id) {
                 Ok(true) => panes.selected.set(at),
                 Ok(false) => {}
                 Err(error) => Self::alert(error),

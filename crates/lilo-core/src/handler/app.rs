@@ -4,7 +4,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lilo_store::app::{App, IndexedSpace, Move, Window};
 use lilo_store::settings::Settings;
@@ -23,6 +23,7 @@ const MATERIALS: [&str; 3] = ["solid", "glass", "grain"];
 pub struct AppCore {
     pub(super) app: Mutex<App>,
     pub(super) state: Settings,
+    pub settings: Arc<Settings>,
     pub(super) dir: PathBuf,
 }
 
@@ -65,7 +66,7 @@ fn row(out: &mut Vec<u8>, space: &IndexedSpace) {
     out.push(b'}');
 }
 
-fn rows<'a>(out: &mut Vec<u8>, spaces: impl IntoIterator<Item = &'a IndexedSpace>) {
+pub(super) fn rows<'a>(out: &mut Vec<u8>, spaces: impl IntoIterator<Item = &'a IndexedSpace>) {
     out.push(b'[');
     for space in spaces {
         if out.last() != Some(&b'[') {
@@ -139,6 +140,7 @@ impl AppCore {
         Ok(Self {
             app: Mutex::new(App::open(dir)?),
             state: Settings::open(dir, "state")?.0,
+            settings: Arc::new(Settings::open(dir, "settings")?.0),
             dir: dir.to_owned(),
         })
     }

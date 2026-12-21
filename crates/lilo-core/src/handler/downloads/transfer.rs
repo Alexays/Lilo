@@ -211,7 +211,10 @@ impl Core {
             };
             // The chrome lists one space at a time and takes a snapshot when that changes.
             if let Some(message) = message
-                && self.private_space(window) == private
+                && self.with_tabs(|tabs| {
+                    let shown = tabs.shown_space(window)?;
+                    Some(tabs.space(shown)?.props.private.then_some(shown))
+                }) == Some(private)
             {
                 chrome::send(window, &message);
             }
